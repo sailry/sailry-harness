@@ -20,14 +20,15 @@ type windowDockedConversation struct {
 	session, viewed protocol.SessionID
 	draft           *viewmodel.Conversation
 	draftID         string
-	history         dockedSessionHistory
 	tools           *dockedToolObserver
 	closed          bool
 }
 
 func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conversation {
 	r := h.runtime
-	if spec.Match == nil || (spec.Config == nil && spec.Draft == nil) || !h.open() || r.App.DemoOn() {
+	fixed := spec.Session != (protocol.SessionID{})
+	if !h.open() || r.App.DemoOn() || (fixed && (spec.Config != nil || spec.Draft != nil)) ||
+		(!fixed && (spec.Match == nil || (spec.Config == nil && spec.Draft == nil))) {
 		return view.Conversation{}
 	}
 	if spec.Draft != nil {
@@ -48,12 +49,12 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 	if resource != nil && !connectionResourceExists(r.snapshot(), resource) {
 		return view.Conversation{}
 	}
-	mounted := &windowDockedConversation{runtime: r, spec: spec, resource: resource}
+	mounted := &windowDockedConversation{runtime: r, spec: spec, resource: resource, session: spec.Session}
 	if spec.Tools != nil && spec.Tools.Publish != nil {
 		mounted.tools = newDockedToolObserver(r.ctx, *spec.Tools)
 	}
-	return view.Conversation{
-		Render: mounted.render, Header: mounted.header, HasDraft: mounted.hasDraft,
+	result := view.Conversation{
+		Render: mounted.render, Header: mounted.header, HasDraft: mounted.hasDraft, SelectedSession: mounted.selectedSession,
 		Close: h.trackMount(nativeWindowResource{
 			afterFrame: func() {
 				available := mounted.resourceAvailable()
@@ -67,6 +68,10 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 			close: mounted.close,
 		}),
 	}
+	if !fixed {
+		result.FocusSession = mounted.focusSession
+	}
+	return result
 }
 
 func (mounted *windowDockedConversation) resourceAvailable() bool {
@@ -74,20 +79,16 @@ func (mounted *windowDockedConversation) resourceAvailable() bool {
 }
 
 func (mounted *windowDockedConversation) hasDraft() bool {
-	if mounted.closed {
-		return false
-	}
+	return !mounted.closed && (mounted.keepDraft() ||
+		mounted.session != (protocol.SessionID{}) && mounted.hasComposerDraft(mounted.session.String()))
+}
+
+func (mounted *windowDockedConversation) keepDraft() bool {
+	return mounted.draft != nil && (mounted.runtime.draftSubmitted(mounted.draft) || mounted.hasComposerDraft(mounted.draftID))
+}
+
+func (mounted *windowDockedConversation) hasComposerDraft(id string) bool {
 	r := mounted.runtime
-	id := mounted.draftID
-	if id == "" && mounted.session != (protocol.SessionID{}) {
-		id = mounted.session.String()
-	}
-	if id == "" {
-		return false
-	}
-	if mounted.draft != nil && r.draftSubmitted(mounted.draft) {
-		return true
-	}
 	if _, retrying := r.turnRetries[id]; retrying || r.composerOutgoing[id] != nil || r.composerTrayOutgoing[id] != nil {
 		return true
 	}
@@ -102,6 +103,9 @@ func (mounted *windowDockedConversation) hasDraft() bool {
 }
 
 func (mounted *windowDockedConversation) match(session protocol.Session) bool {
+	if mounted.spec.Session != (protocol.SessionID{}) {
+		return session.ID == mounted.spec.Session && !session.Archived && (mounted.spec.Match == nil || mounted.spec.Match(session))
+	}
 	return !session.Archived && session.Delegation == nil &&
 		(mounted.resource == nil || pluginNativeResourceEqual(mounted.resource, session.Config.Resource)) && mounted.spec.Match(session)
 }
@@ -118,7 +122,7 @@ func (mounted *windowDockedConversation) sessions() []protocol.Session {
 }
 
 func (mounted *windowDockedConversation) selectTarget() {
-	if mounted.draft != nil {
+	if mounted.session == (protocol.SessionID{}) && mounted.draft != nil {
 		return
 	}
 	r := mounted.runtime
@@ -128,7 +132,7 @@ func (mounted *windowDockedConversation) selectTarget() {
 	all := r.visibleSessions()
 	for i := len(all) - 1; i >= 0; i-- {
 		if mounted.match(all[i]) {
-			mounted.session = all[i].ID
+			mounted.showSession(all[i].ID)
 			return
 		}
 	}
@@ -139,8 +143,31 @@ func (mounted *windowDockedConversation) target() *viewmodel.Conversation {
 	if mounted.closed || mounted.runtime.ctx.Err() != nil || mounted.runtime.App.DemoOn() || !mounted.resourceAvailable() {
 		return nil
 	}
+	if id := mounted.spec.Session; id != (protocol.SessionID{}) {
+		r := mounted.runtime
+		if r.sessionHidden(id) {
+			return nil
+		}
+		// Use the current host inventory, not an old admission cached for a tab.
+		for _, session := range r.snapshot().Sessions {
+			if session.ID != id {
+				continue
+			}
+			if !mounted.match(session) {
+				return nil
+			}
+			if session.Delegation != nil {
+				return r.childConversationView(id, session.Activity.Title)
+			}
+			if cv := r.App.Data.Find(id.String()); cv != nil && cv.Node == r.controller.Target().String() {
+				return cv
+			}
+			break
+		}
+		return nil
+	}
 	mounted.selectTarget()
-	if mounted.draft != nil {
+	if mounted.session == (protocol.SessionID{}) {
 		return mounted.draft
 	}
 	r := mounted.runtime
@@ -150,29 +177,74 @@ func (mounted *windowDockedConversation) target() *viewmodel.Conversation {
 	return nil
 }
 
+func (mounted *windowDockedConversation) selectedSession() protocol.SessionID {
+	if mounted.closed {
+		return protocol.SessionID{}
+	}
+	return mounted.session
+}
+
+func (mounted *windowDockedConversation) focusSession(id protocol.SessionID) bool {
+	r := mounted.runtime
+	if id == (protocol.SessionID{}) || mounted.closed || r.ctx.Err() != nil || r.App.DemoOn() || !mounted.resourceAvailable() {
+		return false
+	}
+	session, ok := r.sessionWithID(id)
+	if !ok || r.sessionHidden(id) || !mounted.match(session) {
+		return false
+	}
+	mounted.showSession(id)
+	return true
+}
+
+func (mounted *windowDockedConversation) showSession(id protocol.SessionID) {
+	if id == mounted.session {
+		return
+	}
+	if !mounted.keepDraft() {
+		mounted.releaseDraft()
+	}
+	mounted.session, mounted.viewed = id, protocol.SessionID{}
+	mounted.runtime.wake()
+}
+
 func (mounted *windowDockedConversation) header(c *ui.Context, heading string) {
 	if mounted.closed || mounted.runtime.App.DemoOn() || mounted.runtime.ctx.Err() != nil || !mounted.resourceAvailable() {
 		return
 	}
+	if heading != "" {
+		ui.Text(c, heading).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+	}
+	if mounted.spec.Session != (protocol.SessionID{}) {
+		return
+	}
 	target := mounted.target()
-	ui.Text(c, heading).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 	r := mounted.runtime
-	blocked := !r.controller.Connected() || target == nil || target.Running() || r.draftSubmitted(target)
-	dockedSessionControls(c, &mounted.history, blocked, mounted.draft != nil, mounted.session, mounted.sessions, func(session *protocol.Session) {
-		if target == nil || mounted.target() != target || !r.controller.Connected() || target.Running() || r.draftSubmitted(target) {
-			return
-		}
-		if session == nil {
-			mounted.newDraft(r.App.Composer(target.ID))
-			return
-		}
-		current, ok := r.sessionWithID(session.ID)
-		if !ok || r.sessionHidden(current.ID) || !mounted.match(current) {
-			return
-		}
-		mounted.releaseDraft()
-		mounted.session = session.ID
-		mounted.viewed = protocol.SessionID{}
+	if target != nil {
+		c = c.Key(target.ID)
+	}
+	controls := ui.Row(c.Key("native-session-controls")).Gap(4).AlignItems(ui.Center).Shrink(0)
+	type headerState struct {
+		dockedSessionHistory
+		retired bool
+	}
+	state := ui.Local(controls, "history", func() headerState { return headerState{} })
+	blocked := func() bool {
+		return target == nil || !r.controller.Connected() || target.Running() || r.draftSubmitted(target)
+	}
+	controls.OnUnmount(func() { state.retired = true }).Children(func() {
+		dockedSessionControls(c, &state.dockedSessionHistory, blocked(), mounted.session == (protocol.SessionID{}), mounted.session, mounted.sessions, func(session *protocol.Session) {
+			if state.retired || blocked() || mounted.target() != target {
+				return
+			}
+			if session == nil {
+				if mounted.session != (protocol.SessionID{}) {
+					mounted.newDraft(r.App.Composer(target.ID))
+				}
+				return
+			}
+			mounted.focusSession(session.ID)
+		})
 	})
 }
 
@@ -189,12 +261,12 @@ func (mounted *windowDockedConversation) render(c *ui.Context) {
 			if target.ID != root.keptUnread && (root.updatesFocused == nil || root.updatesFocused()) {
 				r.acknowledge(target.ID)
 			}
-		} else if mounted.viewed != mounted.session {
+		} else if mounted.spec.Session == (protocol.SessionID{}) && mounted.viewed != mounted.session {
 			mounted.viewed = mounted.session
 			r.read(target, true)
 		}
 	}
-	if mounted.draft != nil && comp.Model == "" {
+	if mounted.draft == target && comp.Model == "" {
 		revision := r.composerBaseRevision
 		r.defaultComposer(comp)
 		if r.composerBaseRevision != revision {
@@ -209,12 +281,26 @@ func (mounted *windowDockedConversation) render(c *ui.Context) {
 		})
 	}
 	c = c.Key(target.ID)
-	ui.Column(c).Fill().MinWidth(0).MinHeight(0).Children(func() {
+	body := ui.Column(c).Fill().MinWidth(0).MinHeight(0)
+	if mounted.draft == target {
+		draftID := target.ID
+		body.OnUnmount(func() {
+			// Adoption moves this composer to the new session before unmount.
+			if target.ID == draftID {
+				comp.ClearLiveCallbacks()
+			}
+		})
+	}
+	body.Children(func() {
 		context, actions := r.conversation(c, target, comp)
 		context.LocationLocked, context.Docked = true, true
 		if live, valid := actions.(*conversationActions); valid {
-			if mounted.spec.CanSend != nil {
-				live.canSend = func() bool { return !mounted.closed && mounted.spec.CanSend() }
+			if mounted.spec.CanSend != nil || mounted.spec.Session == (protocol.SessionID{}) {
+				session := mounted.session
+				live.canSend = func() bool {
+					return !mounted.closed && mounted.session == session && (session != (protocol.SessionID{}) || mounted.draft == target) &&
+						(mounted.spec.CanSend == nil || mounted.spec.CanSend())
+				}
 				context.SendBlocked = !live.sendAllowed() || context.SendBlocked
 			}
 			if mounted.draft == target {
@@ -222,7 +308,10 @@ func (mounted *windowDockedConversation) render(c *ui.Context) {
 				live.created = func(session protocol.Session) {
 					if !mounted.closed && mounted.draft == target && mounted.match(session) {
 						mounted.releaseDraft()
-						mounted.session = session.ID
+						if mounted.session == (protocol.SessionID{}) {
+							mounted.session = session.ID
+						}
+						r.wake()
 					}
 				}
 			}
@@ -238,9 +327,13 @@ func (mounted *windowDockedConversation) render(c *ui.Context) {
 			if mounted.spec.Identity != nil {
 				identity = mounted.spec.Identity()
 			}
+			var fillPrompt func(string)
+			if !mounted.spec.HideWelcomeShortcuts {
+				fillPrompt = func(prompt string) { comp.Draft = prompt }
+			}
 			conversation.WelcomeFor(c, r.App.Messages, func() {
 				composer.View(c, comp, context, actions)
-			}, func(prompt string) { comp.Draft = prompt }, identity.Name, identity.Avatar)
+			}, fillPrompt, identity.Name, identity.Avatar)
 			return
 		}
 		r.drawDockedConversation(c, target, comp, context, actions, false)
@@ -276,7 +369,12 @@ func (mounted *windowDockedConversation) projectScope(target *viewmodel.Conversa
 
 func (mounted *windowDockedConversation) newDraft(previous *composer.State) {
 	r := mounted.runtime
-	mounted.releaseDraft()
+	if mounted.draft != nil {
+		// History can be viewed without releasing the owner's unsent draft.
+		mounted.session, mounted.viewed = protocol.SessionID{}, protocol.SessionID{}
+		r.wake()
+		return
+	}
 	r.drafts++
 	id := fmt.Sprintf("draft/native/%d", r.drafts)
 	target := &viewmodel.Conversation{Node: r.controller.Target().String(), ID: id}
@@ -297,6 +395,7 @@ func (mounted *windowDockedConversation) newDraft(previous *composer.State) {
 	r.pluginViews.drafts[id] = target
 	mounted.session, mounted.viewed = protocol.SessionID{}, protocol.SessionID{}
 	mounted.draft, mounted.draftID = target, id
+	r.wake()
 }
 
 func (mounted *windowDockedConversation) scopeDraft(comp *composer.State) {

@@ -89,6 +89,26 @@ func TestLetteringWraps(t *testing.T) {
 	}
 }
 
+func TestNamedWelcomeCanOmitShortcutCards(t *testing.T) {
+	state := &State{}
+	for _, shortcuts := range []bool{false, true} {
+		w := ui.NewTester(func(c *ui.Context) {
+			theme.Apply(c, "", theme.Light)
+			var prompt func(string)
+			if shortcuts {
+				prompt = func(string) {}
+			}
+			WelcomeFor(c, state, func() { ui.Text(c, "Chat input") }, prompt, "Research", nil)
+		}, 900, 700)
+		w.SetLocale("en")
+		w.Frame()
+		w.Frame()
+		if !w.HasText("Research") || !w.HasText("Chat input") || w.HasText("Explore project") != shortcuts {
+			t.Fatalf("welcome shortcuts=%v: %v", shortcuts, w.Texts())
+		}
+	}
+}
+
 func TestWelcomeDefaultMarkPrecedenceAndLayout(t *testing.T) {
 	t.Run("precedence between custom Mark, DefaultMark, and DefaultWordmark", func(t *testing.T) {
 		state := &State{}

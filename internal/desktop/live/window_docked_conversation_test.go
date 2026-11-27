@@ -9,6 +9,41 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func TestWindowPinnedConversationDoesNotFallBackOrSelectAnotherSession(t *testing.T) {
+	snapshot, _ := liveChildFixture()
+	child := snapshot.Sessions[1].ID
+	r, services, _ := newWindowServicesFixture(t, &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot}}, nil)
+	before := r.App.SelectedConversation()
+	spec := view.ConversationSpec{Session: child}
+	viewHandle := services.MountConversation(spec)
+	if viewHandle.Render == nil {
+		t.Fatal("existing child session did not mount")
+	}
+	viewHandle.Close()
+	// The window has a single tracker for all mounts; reopening must reuse it.
+	again := services.MountConversation(spec)
+	again.Close()
+	if windowServiceMountTrackers(r) != 1 {
+		t.Fatal("reopening the session accumulated window trackers")
+	}
+	m := windowDockedConversation{runtime: r, spec: spec, session: child}
+	cv := m.target()
+	if cv == nil || cv.ID != child.String() || cv.Node != snapshot.Node.String() || cv != m.target() {
+		t.Fatal("pinned child was not projected consistently")
+	}
+	m.spec.Match = func(view.Session) bool { return false }
+	if m.target() != nil {
+		t.Fatal("stale association was still visible")
+	}
+	m.spec = view.ConversationSpec{Session: protocol.SessionID{99}}
+	if m.target() != nil || m.draft != nil || r.App.SelectedConversation() != before {
+		t.Fatal("missing session created a draft or changed the selected conversation")
+	}
+	if handle := services.MountConversation(view.ConversationSpec{Session: child, Draft: &view.ConversationDraft{}}); handle.Render != nil {
+		t.Fatal("pinned mount offered a draft")
+	}
+}
+
 func TestWindowScopedConversationCapturesDraft(t *testing.T) {
 	project, team, role := protocol.ProjectID{1}, protocol.TeamID{2}, protocol.RoleID{3}
 	other, provider := protocol.RoleID{4}, protocol.ProviderID{6}

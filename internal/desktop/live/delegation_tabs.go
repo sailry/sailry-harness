@@ -317,15 +317,7 @@ func (r *Runtime) renderLiveChild(c *ui.Context, id string) {
 		kit.Result(c, kit.ResultProps{Title: i18n.T(c, "chat_child_unavailable")}).Grow(1).Justify(ui.Center)
 		return
 	}
-	if r.childConversations == nil {
-		r.childConversations = map[protocol.SessionID]*viewmodel.Conversation{}
-	}
-	cv := r.childConversations[session.ID]
-	if cv == nil {
-		cv = &viewmodel.Conversation{Node: r.controller.Target().String(), ID: id}
-		r.childConversations[session.ID] = cv
-	}
-	cv.Title = liveChildTitle(page, scope.target, c.Locale())
+	cv := r.childConversationView(session.ID, liveChildTitle(page, scope.target, c.Locale()))
 	comp := r.App.Composer(id)
 	ctx, actions := r.conversation(c, cv, comp)
 	ctx.Readonly = true
@@ -333,4 +325,19 @@ func (r *Runtime) renderLiveChild(c *ui.Context, id string) {
 		composer.View(c, comp, ctx, actions)
 	})
 	conversation.Navigation(c, r.App.Messages)
+}
+
+// Child sessions share their view across native surfaces. The normal
+// conversation frame sweep retires it when the last surface stops rendering.
+func (r *Runtime) childConversationView(id protocol.SessionID, title string) *viewmodel.Conversation {
+	if r.childConversations == nil {
+		r.childConversations = map[protocol.SessionID]*viewmodel.Conversation{}
+	}
+	cv := r.childConversations[id]
+	if cv == nil {
+		cv = &viewmodel.Conversation{Node: r.controller.Target().String(), ID: id.String()}
+		r.childConversations[id] = cv
+	}
+	cv.Title = title
+	return cv
 }

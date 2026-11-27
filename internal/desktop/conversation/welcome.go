@@ -44,7 +44,7 @@ func Welcome(c *ui.Context, s *State, composer func(), prompt func(string)) {
 // WelcomeFor is Welcome for a named agent such as a team or role: with a name,
 // the agent's avatar (drawn by avatar at the brand's size, when given) and its
 // name take the place of the theme's hero, brand and wordmark; the layout,
-// title, composer and mode cards stay the same. An empty name is Welcome.
+// title and composer stay the same. A nil prompt omits the shortcut cards.
 func WelcomeFor(c *ui.Context, s *State, composer func(), prompt func(string), name string, avatar func(*ui.Context, float32)) {
 	name = strings.TrimSpace(name)
 	scroll := ui.Scroll(c.Key("welcome")).Grow(1)
@@ -107,6 +107,9 @@ func WelcomeFor(c *ui.Context, s *State, composer func(), prompt func(string), n
 				ui.Text(c, i18n.T(c, "welcome_title")).FontSize(18).TextAlign(ui.Center).FillWidth()
 			})
 			composer()
+			if prompt == nil {
+				return
+			}
 			ui.Row(c.Key("modes")).FillWidth().PaddingX(padding).Gap(12).Wrap().Children(func() {
 				for i := 0; i < len(modes); i += 2 {
 					pair := ui.Row(c).Grow(1).Basis(pairWidth).MinWidth(0).Gap(12).AlignItems(ui.Stretch)

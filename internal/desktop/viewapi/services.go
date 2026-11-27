@@ -64,7 +64,11 @@ type ConversationIdentity struct {
 }
 
 type ConversationSpec struct {
-	Match func(Session) bool
+	// Session pins the mount to one existing session on this Node, including a
+	// listed delegated session. It has no draft or history picker. Match, if
+	// supplied, further limits the session; removal never opens a replacement.
+	Session protocol.SessionID
+	Match   func(Session) bool
 	// Config supplies a draft configuration. Its resource, if any, is
 	// captured at mount time by calling Config with a default configuration.
 	Config func(SessionConfig) SessionConfig
@@ -72,6 +76,9 @@ type ConversationSpec struct {
 	Draft *ConversationDraft
 	// Identity, if given, is read on the UI thread when drawing the welcome surface.
 	Identity func() ConversationIdentity
+	// HideWelcomeShortcuts omits development prompt cards from this mount's
+	// empty conversation without replacing its identity or native composer.
+	HideWelcomeShortcuts bool
 	// CanSend optionally gates composer submissions without hiding the editor.
 	// It is checked on the UI thread during rendering and again at submission.
 	CanSend func() bool
@@ -82,6 +89,12 @@ type ConversationSpec struct {
 type Conversation struct {
 	Render func(*ui.Context)
 	Header func(*ui.Context, string)
+	// SelectedSession reports the current history selection, or zero for a
+	// draft or an as-yet unselected mount. Call on the UI thread.
+	SelectedSession func() protocol.SessionID
+	// FocusSession selects an existing session that matches the mount's scope.
+	// It is available only on unpinned mounts. Call on the UI thread.
+	FocusSession func(protocol.SessionID) bool
 	// HasDraft reports whether the mount has unsent input or a submission
 	// that is still in flight or unconfirmed. Call on the UI thread.
 	HasDraft func() bool
