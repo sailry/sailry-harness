@@ -103,6 +103,14 @@ func captureEventAudience(ctx context.Context, db *sql.Conn, event protocol.Even
 		return eventAudience{Kind: "provider", Owner: &user.ID}, err
 	case "knowledge_collections_changed", "projection_invalidated":
 		return eventAudience{Kind: "reset"}, nil
+	case "project_task_work_changed":
+		var owner string
+		change := event.Data.(protocol.EventProjectTaskWorkChangedPayload)
+		if err := db.QueryRowContext(ctx, `SELECT owner FROM project_task_work WHERE id=?1`, change.Task.String()).Scan(&owner); err != nil {
+			return eventAudience{}, err
+		}
+		id, err := protocol.ParseUserID(owner)
+		return eventAudience{Kind: "user", Owner: &id}, err
 	case "model_catalog_changed", "computer_settings_changed":
 		return eventAudience{Kind: "host"}, nil
 	}

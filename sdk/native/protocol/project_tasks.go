@@ -3,13 +3,28 @@ package protocol
 import "github.com/sailry/sailry-harness/internal/protocol"
 
 type (
-	StartProjectTaskInput = protocol.StartProjectTaskInput
-	ReadProjectTaskInput  = protocol.ReadProjectTaskInput
-	ProjectTaskProgress   = protocol.ProjectTaskProgress
-	ProjectTaskPage       = protocol.ProjectTaskPage
+	StartProjectTaskInput    = protocol.StartProjectTaskInput
+	ReadProjectTaskInput     = protocol.ReadProjectTaskInput
+	ProjectTaskProgress      = protocol.ProjectTaskProgress
+	ProjectTaskPage          = protocol.ProjectTaskPage
+	ListProjectTaskWorkInput = protocol.ListProjectTaskWorkInput
+	ProjectTaskWork          = protocol.ProjectTaskWork
+	ProjectTaskWorkState     = protocol.ProjectTaskWorkState
+	ProjectTaskWorkPage      = protocol.ProjectTaskWorkPage
+	TeamSelection            = protocol.TeamSelection
+	RoleReference            = protocol.RoleReference
+	TurnID                   = protocol.TurnID
 )
 
 const (
-	ToolOperationStartProjectTask = protocol.ToolOperationStartProjectTask
-	ToolOperationReadProjectTask  = protocol.ToolOperationReadProjectTask
+	ToolOperationStartProjectTask  = protocol.ToolOperationStartProjectTask
+	ToolOperationReadProjectTask   = protocol.ToolOperationReadProjectTask
+	ToolOperationCreateProjectTodo = protocol.ToolOperationCreateProjectTodo
+	ToolOperationReportProjectTask = protocol.ToolOperationReportProjectTask
+
+	ProjectTaskWorkTodo       = protocol.ProjectTaskWorkTodo
+	ProjectTaskWorkQueued     = protocol.ProjectTaskWorkQueued
+	ProjectTaskWorkInProgress = protocol.ProjectTaskWorkInProgress
+	ProjectTaskWorkNeedsInput = protocol.ProjectTaskWorkNeedsInput
+	ProjectTaskWorkSubmitted  = protocol.ProjectTaskWorkSubmitted
 )

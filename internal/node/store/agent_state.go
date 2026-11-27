@@ -37,6 +37,8 @@ type AgentInvocation struct {
 	Media MediaCapture
 	// Assistant is the declaration frozen by the turn's assistant binding.
 	Assistant *protocol.PluginConversationDeclaration
+	// ProjectTask is present only for the owner of the dispatched work session.
+	ProjectTask *protocol.ProjectTaskWork
 	// ConnectionTargets bounds the existing profiles reachable by this turn.
 	// A delegated turn starts with its parent's capture, including an empty one.
 	ConnectionTargets []protocol.ConnectionResource

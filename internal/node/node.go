@@ -826,6 +826,10 @@ func (node *Node) read(ctx context.Context, caller protocol.NodeID, request prot
 			value, err := store.ListAssociatedSessions(ctx, db, request)
 			output = protocol.Output{Kind: "associated_sessions", Data: value}
 			return err
+		case "list_project_task_work":
+			value, err := store.ListProjectTaskWork(ctx, db, *request.Command.Data.(*protocol.ListProjectTaskWorkInput), nil)
+			output = protocol.Output{Kind: "project_task_work_page", Data: value}
+			return err
 		case "list_conversation_assets":
 			if err := node.authorizeCommandDB(ctx, db, caller, request); err != nil {
 				return err

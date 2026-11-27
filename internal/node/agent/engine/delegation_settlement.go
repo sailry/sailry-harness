@@ -154,7 +154,11 @@ func effectiveChildMaxTurns(x *execution) (uint32, bool) {
 type childBudget struct{ used, limit uint32 }
 
 func childBudgetFor(x *execution, state store.AgentState) childBudget {
-	if role := groupChatReplyRole(x.inv); role != nil && role.MaxTurns != nil {
+	role := selectedProjectTaskRole(x.inv)
+	if role == nil {
+		role = groupChatReplyRole(x.inv)
+	}
+	if role != nil && role.MaxTurns != nil {
 		return childBudget{used: usedChildTurns(x, state), limit: *role.MaxTurns}
 	}
 	if limit, bounded := effectiveChildMaxTurns(x); bounded {

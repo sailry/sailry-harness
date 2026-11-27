@@ -161,6 +161,18 @@ CREATE TABLE IF NOT EXISTS project_tasks (
     source_turn TEXT NOT NULL REFERENCES turns(id)
 );
 CREATE INDEX IF NOT EXISTS project_tasks_source_turn ON project_tasks(source_turn);
+CREATE TABLE IF NOT EXISTS project_task_work (
+    id TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    project TEXT REFERENCES projects(id),
+    source TEXT,
+    session TEXT UNIQUE,
+    turn TEXT,
+    input BLOB NOT NULL,
+    body BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS project_task_work_owner ON project_task_work(owner,project);
+CREATE INDEX IF NOT EXISTS project_task_work_source ON project_task_work(source,owner);
 CREATE TABLE IF NOT EXISTS events (
     cursor INTEGER PRIMARY KEY,
     audience BLOB,

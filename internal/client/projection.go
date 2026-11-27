@@ -83,6 +83,7 @@ func (projection *Projection) Apply(generation uint64, update protocol.Update) (
 			return Ignored, nil
 		}
 		snapshot = copyValue(snapshot)
+		snapshot.ProjectTaskWorkCursor = snapshot.Cursor
 		if !projection.recovery && snapshot.Cursor < projection.providerCursor {
 			snapshot.Providers = projection.snapshot.Providers
 			snapshot.ProviderQuotas = projection.snapshot.ProviderQuotas
@@ -141,7 +142,12 @@ func (projection *Projection) Apply(generation uint64, update protocol.Update) (
 		if err != nil {
 			return Ignored, err
 		}
-		recover, err := projection.reduce(copyValue(envelope.Event))
+		event := envelope.Event
+		if event.Kind == "project_task_work_changed" {
+			projection.snapshot.ProjectTaskWorkCursor = envelope.Cursor
+			event = protocol.Event{Kind: "cursor"}
+		}
+		recover, err := projection.reduce(copyValue(event))
 		if err != nil {
 			return Ignored, err
 		}

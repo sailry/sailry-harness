@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"strconv"
+	"time"
 
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/admission"
@@ -14,12 +15,12 @@ import (
 )
 
 func projectTaskApprovalBinding(binding *ApprovalBinding) bool {
-	return binding != nil && binding.Operation != nil && *binding.Operation == protocol.ToolOperationStartProjectTask
+	return binding != nil && binding.Operation != nil && (*binding.Operation == protocol.ToolOperationStartProjectTask || *binding.Operation == protocol.ToolOperationCreateProjectTodo)
 }
 
 type projectTaskApproval struct {
 	Input    protocol.StartProjectTaskInput `json:"input"`
-	Worktree protocol.WorktreeID            `json:"worktree"`
+	Worktree protocol.WorktreeID            `json:"worktree,omitzero"`
 }
 
 // PrepareProjectTaskApproval freezes the displayed request and resolves the
@@ -43,19 +44,30 @@ func PrepareProjectTaskApproval(ctx context.Context, db *sql.Conn, approval prot
 	if err != nil {
 		return err
 	}
+	binding, err := readApprovalBinding(ctx, db, approval.ID)
+	if err != nil {
+		return err
+	}
+	if !projectTaskApprovalBinding(binding) {
+		return projectTaskDenied()
+	}
+	todo := *binding.Operation == protocol.ToolOperationCreateProjectTodo
 	var displayed protocol.StartProjectTaskInput
-	if err = protocol.DecodeObject(call.Arguments, &displayed, []string{"project", "message"}, true); err != nil {
+	if err = protocol.DecodeObject(call.Arguments, &displayed, []string{"message"}, true); err != nil {
 		return invalid("invalid project task arguments")
 	}
 	if !sameProjectTaskInput(input, displayed) {
 		return projectTaskDenied()
 	}
-	if err = validateAgentInput(protocol.ConversationInput{Text: input.Message}); err != nil {
+	if err = validateProjectTaskInput(ctx, db, input, todo); err != nil {
 		return err
 	}
-	worktree, err := projectTaskTarget(ctx, db, input.Project, input.Worktree)
-	if err != nil {
-		return err
+	var worktree protocol.WorktreeID
+	if input.Project != (protocol.ProjectID{}) {
+		worktree, err = projectTaskTarget(ctx, db, input.Project, input.Worktree)
+		if err != nil {
+			return err
+		}
 	}
 	body, err := encode(projectTaskApproval{Input: displayed, Worktree: worktree})
 	if err != nil {
@@ -66,8 +78,9 @@ func PrepareProjectTaskApproval(ctx context.Context, db *sql.Conn, approval prot
 }
 
 func sameProjectTaskInput(a, b protocol.StartProjectTaskInput) bool {
-	return a.Project == b.Project && a.Title == b.Title && a.Message == b.Message &&
-		(a.Worktree == nil && b.Worktree == nil || a.Worktree != nil && b.Worktree != nil && *a.Worktree == *b.Worktree)
+	return a.Project == b.Project && a.Title == b.Title && a.Message == b.Message && sameTaskPointer(a.Task, b.Task) &&
+		sameTaskPointer(a.Worktree, b.Worktree) && sameTaskPointer(a.Role, b.Role) &&
+		(a.Team == nil && b.Team == nil || a.Team != nil && b.Team != nil && a.Team.ID == b.Team.ID && sameTaskPointer(a.Team.Revision, b.Team.Revision))
 }
 
 func projectTaskTarget(ctx context.Context, db *sql.Conn, project protocol.ProjectID, worktree *protocol.WorktreeID) (protocol.WorktreeID, error) {
@@ -91,6 +104,60 @@ func projectTaskTarget(ctx context.Context, db *sql.Conn, project protocol.Proje
 	return protocol.ParseWorktreeID(selected)
 }
 
+func approvedProjectTask(ctx context.Context, db *sql.Conn, parent protocol.TurnID, approval protocol.ApprovalID, request protocol.Request, input protocol.StartProjectTaskInput, operation protocol.ToolOperation) (*projectTaskApproval, error) {
+	if err := admittedToolRequest(ctx, db, parent, approval, request); err != nil {
+		return nil, err
+	}
+	binding, err := readApprovalBinding(ctx, db, approval)
+	if err != nil {
+		return nil, err
+	}
+	if binding == nil || binding.Operation == nil || *binding.Operation != operation || binding.Owner != (protocol.PluginReference{}) {
+		return nil, projectTaskDenied()
+	}
+	decision, err := ReadApproval(ctx, db, approval)
+	if err != nil {
+		return nil, err
+	}
+	if decision.Source != protocol.ConversationApprovalSourceUser || decision.CanRemember || decision.Choice == nil || decision.Choice.Kind != "once" {
+		return nil, projectTaskDenied()
+	}
+	var prepared []byte
+	if err = db.QueryRowContext(ctx, "SELECT prepared FROM agent_approvals WHERE id=?1", approval.String()).Scan(&prepared); err != nil {
+		return nil, err
+	}
+	var snapshot *projectTaskApproval
+	if err = json.Unmarshal(prepared, &snapshot); err != nil {
+		return nil, err
+	}
+	if snapshot == nil || !sameProjectTaskInput(snapshot.Input, input) {
+		return nil, projectTaskDenied()
+	}
+	return snapshot, nil
+}
+
+// CreateProjectTodo records the approved brief and recipient without creating a
+// conversation, scheduling a turn, or resolving a model.
+func CreateProjectTodo(ctx context.Context, db *sql.Conn, source protocol.SessionID, parent protocol.TurnID, approval protocol.ApprovalID, requestID protocol.RequestID, input protocol.StartProjectTaskInput, now time.Time) (protocol.ProjectTaskWork, []protocol.Event, error) {
+	ctx, err := projectTaskSource(ctx, db, source, parent)
+	if err != nil {
+		return protocol.ProjectTaskWork{}, nil, err
+	}
+	snapshot, err := approvedProjectTask(ctx, db, parent, approval, protocol.Request{ID: requestID}, input, protocol.ToolOperationCreateProjectTodo)
+	if err != nil {
+		return protocol.ProjectTaskWork{}, nil, err
+	}
+	if input.Task == nil {
+		input.Task = &requestID
+	}
+	owner, work, create, err := projectTaskWorkRecord(ctx, db, *input.Task, input, &snapshot.Worktree, &source, &parent, true, now)
+	if err == nil && create {
+		err = saveProjectTaskWork(ctx, db, owner, input, work)
+		return work, []protocol.Event{projectTaskWorkChanged(work.ID)}, err
+	}
+	return work, nil, err
+}
+
 // StartProjectTask admits a normal project conversation and its first turn in
 // the caller's write transaction. The claimed approval supplies the request ID.
 func StartProjectTask(ctx context.Context, db *sql.Conn, node protocol.NodeID, profile string, source protocol.SessionID, parent protocol.TurnID, approval protocol.ApprovalID, requestID protocol.RequestID, input protocol.StartProjectTaskInput) (protocol.ProjectTaskProgress, []protocol.Event, error) {
@@ -108,33 +175,9 @@ func StartProjectTask(ctx context.Context, db *sql.Conn, node protocol.NodeID, p
 	// private origin record, and no model-facing input can set its provenance.
 	request := protocol.NewRequest(node, protocol.Command{Kind: "start_session", Data: &draft})
 	request.ID = requestID
-	if err = admittedToolRequest(ctx, db, parent, approval, request); err != nil {
-		return result, nil, err
-	}
-	binding, err := readApprovalBinding(ctx, db, approval)
+	snapshot, err := approvedProjectTask(ctx, db, parent, approval, request, input, protocol.ToolOperationStartProjectTask)
 	if err != nil {
 		return result, nil, err
-	}
-	if !projectTaskApprovalBinding(binding) || binding.Owner != (protocol.PluginReference{}) {
-		return result, nil, projectTaskDenied()
-	}
-	decision, err := ReadApproval(ctx, db, approval)
-	if err != nil {
-		return result, nil, err
-	}
-	if decision.Source != protocol.ConversationApprovalSourceUser || decision.CanRemember || decision.Choice == nil || decision.Choice.Kind != "once" {
-		return result, nil, projectTaskDenied()
-	}
-	var prepared []byte
-	if err = db.QueryRowContext(ctx, "SELECT prepared FROM agent_approvals WHERE id=?1", approval.String()).Scan(&prepared); err != nil {
-		return result, nil, err
-	}
-	var snapshot *projectTaskApproval
-	if err = json.Unmarshal(prepared, &snapshot); err != nil {
-		return result, nil, err
-	}
-	if snapshot == nil || !sameProjectTaskInput(snapshot.Input, input) {
-		return result, nil, projectTaskDenied()
 	}
 	encoded, err := json.Marshal(request)
 	if err != nil {
@@ -161,10 +204,25 @@ func StartProjectTask(ctx context.Context, db *sql.Conn, node protocol.NodeID, p
 		if !ok {
 			return result, nil, projectTaskDenied()
 		}
-		result, err = projectTaskProgress(ctx, db, source, queued.Session, &parent)
+		result, err = projectTaskProgress(ctx, db, source, queued.Session, nil)
 		return result, nil, err
 	}
-	if _, err = projectTaskTarget(ctx, db, input.Project, &snapshot.Worktree); err != nil {
+	if input.Task == nil {
+		input.Task = &requestID
+	}
+	owner, work, start, err := projectTaskWorkRecord(ctx, db, *input.Task, input, &snapshot.Worktree, &source, &parent, false, time.Now())
+	if err != nil {
+		return result, nil, err
+	}
+	if !start {
+		queued, err := readTurnCapture(ctx, db, *work.Turn)
+		if err != nil {
+			return result, nil, err
+		}
+		if err = admission.Complete(ctx, db, caller, request.ID, link.Response{Output: protocol.Output{Kind: "queued_turn", Data: queued}}); err != nil {
+			return result, nil, err
+		}
+		result, err = projectTaskProgress(ctx, db, source, *work.Session, nil)
 		return result, nil, err
 	}
 	settings, err := readTurnSettings(ctx, db, parent)
@@ -175,11 +233,31 @@ func StartProjectTask(ctx context.Context, db *sql.Conn, node protocol.NodeID, p
 	if config.Mode == protocol.WorkModePlan {
 		return result, nil, projectTaskDenied()
 	}
-	// Do not carry the source's assistant, connection or module settings into
-	// a project. Preserve its work mode and never elevate Ask or export Full.
-	config.Assistant, config.Resource, config.Options = nil, nil, nil
-	if config.Permission == protocol.PermissionFull {
-		config.Permission = protocol.PermissionProject
+	config = projectWorkConfig(config)
+	sourceSession, err := ReadSession(ctx, db, source)
+	if err != nil {
+		return result, nil, err
+	}
+	modelOnlyBot := sourceSession.Association != nil && sourceSession.Roles.Execution == protocol.ConversationExecutionModel
+	if input.Team != nil || input.Role != nil || modelOnlyBot {
+		var fallback *protocol.SessionConfig
+		if input.Team == nil && input.Role == nil {
+			// Older Bot sessions can have a working model but no saved Node
+			// default. Use that model, never their addressed discussion roster.
+			fallback = &config
+		}
+		queued, events, err := queueProjectTaskWork(ctx, db, node, profile, caller, request, fallback, &work)
+		if err != nil {
+			return result, nil, err
+		}
+		if err = saveProjectTaskWork(ctx, db, owner, input, work); err != nil {
+			return result, nil, err
+		}
+		if err = admission.Complete(ctx, db, caller, request.ID, link.Response{Output: protocol.Output{Kind: "queued_turn", Data: queued}}); err != nil {
+			return result, nil, err
+		}
+		result, err = projectTaskProgress(ctx, db, source, queued.Session, nil)
+		return result, events, err
 	}
 	// Keep the actual provider and model already frozen on the source turn;
 	// do not resolve the current default, team lead, or latest role revisions.
@@ -222,7 +300,9 @@ func StartProjectTask(ctx context.Context, db *sql.Conn, node protocol.NodeID, p
 	if err != nil {
 		return result, nil, err
 	}
-	if _, err = db.ExecContext(ctx, "INSERT INTO project_tasks(session,turn,source_turn) VALUES(?1,?2,?3)", session.ID.String(), queued.ID.String(), parent.String()); err != nil {
+	work.Session, work.Turn, work.State = &queued.Session, &queued.ID, protocol.ProjectTaskWorkQueued
+	recordProjectTaskExecutor(&work, queued.Roles)
+	if err = saveProjectTaskWork(ctx, db, owner, input, work); err != nil {
 		return result, nil, err
 	}
 	if err = admission.Complete(ctx, db, caller, request.ID, link.Response{Output: protocol.Output{Kind: "queued_turn", Data: queued}}); err != nil {
@@ -232,12 +312,16 @@ func StartProjectTask(ctx context.Context, db *sql.Conn, node protocol.NodeID, p
 	if err != nil {
 		return result, nil, err
 	}
+	origin := parent
+	if work.SourceTurn != nil {
+		origin = *work.SourceTurn
+	}
 	result = protocol.ProjectTaskProgress{
 		Session: session.ID, Turn: queued.ID, Project: input.Project, Worktree: session.Worktree,
-		Source: source, SourceTurn: parent, Status: protocol.ConversationStatusQueued, Title: session.Activity.Title,
+		Source: source, SourceTurn: origin, Status: protocol.ConversationStatusQueued, Title: session.Activity.Title, Work: &work,
 	}
 	session.ProjectTask = nil // Project events attach the origin only for the recipient who owns it.
-	return result, []protocol.Event{{Kind: "task_started", Data: protocol.EventTaskStartedPayload{Session: &session, Turn: queued}}}, nil
+	return result, []protocol.Event{{Kind: "task_started", Data: protocol.EventTaskStartedPayload{Session: &session, Turn: queued}}, projectTaskWorkChanged(work.ID)}, nil
 }
 
 func ReadProjectTask(ctx context.Context, db *sql.Conn, source protocol.SessionID, current protocol.TurnID, target protocol.SessionID) (protocol.ProjectTaskProgress, error) {
@@ -248,26 +332,55 @@ func ReadProjectTask(ctx context.Context, db *sql.Conn, source protocol.SessionI
 	return projectTaskProgress(ctx, db, source, target, nil)
 }
 
+// ReadProjectTaskWork is the stable-ID view of work created by this discussion.
+func ReadProjectTaskWork(ctx context.Context, db *sql.Conn, source protocol.SessionID, current protocol.TurnID, input protocol.ReadProjectTaskInput) (any, error) {
+	ctx, err := projectTaskSource(ctx, db, source, current)
+	if err != nil {
+		return nil, err
+	}
+	page, err := ListProjectTaskWork(ctx, db, protocol.ListProjectTaskWorkInput{Task: input.Task, Before: input.Before, Limit: input.Limit}, &source)
+	if err != nil || input.Task == nil {
+		return page, err
+	}
+	if len(page.Tasks) == 0 {
+		return nil, projectTaskDenied()
+	}
+	return page.Tasks[0], nil
+}
+
+func projectTaskPageBounds(requestedLimit *uint16, requestedBefore *string) (uint16, int64, error) {
+	limit := uint16(20)
+	if requestedLimit != nil {
+		limit = *requestedLimit
+	}
+	if limit == 0 || limit > 50 {
+		return 0, 0, invalid("project task list limit is invalid")
+	}
+	upper := int64(math.MaxInt64)
+	if requestedBefore != nil {
+		before, err := strconv.ParseInt(*requestedBefore, 10, 64)
+		if err != nil || before < 1 || strconv.FormatInt(before, 10) != *requestedBefore {
+			return 0, 0, invalid("project task list cursor is invalid")
+		}
+		upper = before - 1
+	}
+	return limit, upper, nil
+}
+
+func projectTaskCursor(last int64) *string {
+	cursor := strconv.FormatInt(last, 10)
+	return &cursor
+}
+
 // ListProjectTasks pages the persisted receipts, independent of request-ledger
 // retention or which source turn is currently running.
 func ListProjectTasks(ctx context.Context, db *sql.Conn, source protocol.SessionID, current protocol.TurnID, input protocol.ReadProjectTaskInput) (protocol.ProjectTaskPage, error) {
 	page := protocol.ProjectTaskPage{Tasks: []protocol.ProjectTaskProgress{}}
-	limit := uint16(20)
-	if input.Limit != nil {
-		limit = *input.Limit
+	limit, upper, err := projectTaskPageBounds(input.Limit, input.Before)
+	if err != nil {
+		return page, err
 	}
-	if limit == 0 || limit > 50 {
-		return page, invalid("project task list limit is invalid")
-	}
-	upper := int64(math.MaxInt64)
-	if input.Before != nil {
-		before, err := strconv.ParseInt(*input.Before, 10, 64)
-		if err != nil || before < 1 || strconv.FormatInt(before, 10) != *input.Before {
-			return page, invalid("project task list cursor is invalid")
-		}
-		upper = before - 1
-	}
-	ctx, err := projectTaskSource(ctx, db, source, current)
+	ctx, err = projectTaskSource(ctx, db, source, current)
 	if err != nil {
 		return page, err
 	}
@@ -281,8 +394,7 @@ func ListProjectTasks(ctx context.Context, db *sql.Conn, source protocol.Session
 	var last int64
 	for rows.Next() {
 		if len(page.Tasks) == int(limit) {
-			cursor := strconv.FormatInt(last, 10)
-			page.NextBefore = &cursor
+			page.NextBefore = projectTaskCursor(last)
 			break
 		}
 		progress, order, err := scanProjectTask(rows, source)
@@ -296,6 +408,10 @@ func ListProjectTasks(ctx context.Context, db *sql.Conn, source protocol.Session
 		return page, err
 	}
 	for i := range page.Tasks {
+		page.Tasks[i].Work, err = readProjectTaskWorkForSession(ctx, db, user.ID, page.Tasks[i].Session)
+		if err != nil {
+			return page, err
+		}
 		if page.Tasks[i].Title == "" {
 			title, err := activityTitle(ctx, db, page.Tasks[i].Session)
 			if err != nil {
@@ -382,6 +498,10 @@ func projectTaskProgress(ctx context.Context, db *sql.Conn, source, session prot
 			return result, err
 		}
 		result.Title = shortTitle(title)
+	}
+	result.Work, err = readProjectTaskWorkForSession(ctx, db, user.ID, session)
+	if err != nil {
+		return result, err
 	}
 	// Reuse the bounded public reply projection, excluding hidden messages,
 	// thinking, tool outputs and later turns of the target conversation.

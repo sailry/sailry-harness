@@ -29,6 +29,10 @@ func agentInput(command protocol.Command) (protocol.ConversationInput, error) {
 		return protocol.ConversationInput{}, invalid("transaction has no pending input")
 	case *protocol.ConversationStart:
 		return v.Message, nil
+	case *protocol.StartProjectTaskInput:
+		input := protocol.DefaultConversationInput()
+		input.Text = v.Message
+		return input, nil
 	case *protocol.CommandSubmitTaskPayload:
 		return v.Message, nil
 	case *protocol.CommandSubmitTurnPayload:

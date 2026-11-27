@@ -177,26 +177,27 @@ func (r *Runtime) captureTools(x *execution) error {
 			x.toolCleanup = append(x.toolCleanup, tool.Close)
 		}
 	}
+	role := selectedProjectTaskRole(x.inv)
 	if child {
 		x.tools = x.parentTools.restrict(x.tools)
-		if x.childRole != nil && x.childRole.Tools != nil {
-			legacy := legacyToolAliases(x.tools)
-			if len(missingRoleTools(*x.childRole, x.inv.Turn.Config.Mode, modelSupportsTools(x.inv.Provider, x.inv.Turn.Config.Model), x.tools, legacy)) != 0 {
-				return &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "role references an unavailable tool"}
-			}
-			x.tools = slices.DeleteFunc(x.tools, func(tool Tool) bool {
-				return tool.Definition.Name != "read_tool_output" && !slices.ContainsFunc(*x.childRole.Tools, func(selection protocol.PluginConversationTool) bool {
-					return roleToolMatches(selection, tool, legacy)
-				})
-			})
-		} else {
-			// Default children are bounded workers; omit update_plan so they act
-			// directly instead of spending turns maintaining a separate plan.
-			// Roles that want plan tracking can still opt in via role.Tools.
-			x.tools = slices.DeleteFunc(x.tools, func(tool Tool) bool {
-				return tool.Definition.Name == operations.UpdatePlanTool
-			})
+		role = x.childRole
+	}
+	if role != nil && role.Tools != nil {
+		legacy := legacyToolAliases(x.tools)
+		if len(missingRoleTools(*role, x.inv.Turn.Config.Mode, modelSupportsTools(x.inv.Provider, x.inv.Turn.Config.Model), x.tools, legacy)) != 0 {
+			return &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "role references an unavailable tool"}
 		}
+		x.tools = slices.DeleteFunc(x.tools, func(tool Tool) bool {
+			return tool.Definition.Name != "read_tool_output" && !projectTaskReport(x.inv, &tool) && !slices.ContainsFunc(*role.Tools, func(selection protocol.PluginConversationTool) bool {
+				return roleToolMatches(selection, tool, legacy)
+			})
+		})
+	} else if child {
+		// Default children are bounded workers; omit update_plan so they act
+		// directly instead of spending turns maintaining a separate plan.
+		x.tools = slices.DeleteFunc(x.tools, func(tool Tool) bool {
+			return tool.Definition.Name == operations.UpdatePlanTool
+		})
 	}
 	if err := r.deferTools(x); err != nil {
 		return err
@@ -249,7 +250,7 @@ func (r *Runtime) captureGroupChatTools(x *execution) error {
 			len(tool.Flow) != 0 || tool.Delegation || tool.BindDelegation != nil {
 			continue
 		}
-		if *binding.Operation == protocol.ToolOperationStartProjectTask {
+		if *binding.Operation == protocol.ToolOperationStartProjectTask || *binding.Operation == protocol.ToolOperationCreateProjectTodo {
 			if x.inv.Turn.Config.Mode == protocol.WorkModePlan || tool.ReadOnly || !tool.Approval {
 				continue
 			}
@@ -509,6 +510,11 @@ func nativeTool(tool Tool) bool {
 	return tool.Binding == nil || tool.Binding.Owner.Name == ""
 }
 
+func projectTaskReport(inv *store.AgentInvocation, tool *Tool) bool {
+	return inv.ProjectTask != nil && tool.Binding != nil && tool.Binding.Owner == (protocol.PluginReference{}) &&
+		tool.Binding.Operation != nil && *tool.Binding.Operation == protocol.ToolOperationReportProjectTask
+}
+
 func isPlanRunCommand(tool *Tool) bool {
 	return tool != nil && tool.Approval && tool.ConfigureApproval != nil &&
 		nativeTool(*tool) && tool.Binding != nil && tool.Binding.Operation != nil &&
@@ -605,8 +611,12 @@ func (r *Runtime) runToolBatch(x *execution, step context.Context, state store.A
 	child := x.inv.Session.Delegation != nil
 	readOnlyRole := child && x.childRole != nil && x.childRole.ReadOnly
 	readOnlyChild := child && (planning || readOnlyRole)
+	readOnlyTask := false
+	if role := selectedProjectTaskRole(x.inv); role != nil {
+		readOnlyTask = role.ReadOnly
+	}
 	readOnlyMessage := "planning mode permits read-only tools"
-	if readOnlyRole {
+	if readOnlyRole || readOnlyTask {
 		readOnlyMessage = "read-only role permits read-only tools"
 	}
 	// A concurrent read the reply already asked for, with the same
@@ -655,7 +665,7 @@ func (r *Runtime) runToolBatch(x *execution, step context.Context, state store.A
 		planException := !child && (tool.Delegation || call.Name == "ask_user" ||
 			tool.Binding != nil && tool.Binding.Operation != nil && *tool.Binding.Operation == protocol.ToolOperationWriteArtifact)
 		planCommand := planning && isPlanRunCommand(tool)
-		if !tool.ReadOnly && (readOnlyChild || planning && !planException) && !planCommand {
+		if !tool.ReadOnly && !projectTaskReport(x.inv, tool) && (readOnlyChild || readOnlyTask || planning && !planException) && !planCommand {
 			results[i] = ToolResult{Failure: &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: readOnlyMessage}}
 			continue
 		}

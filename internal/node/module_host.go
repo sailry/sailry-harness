@@ -598,18 +598,20 @@ func (h nodeModuleHost) ScopedTool(inv *store.AgentInvocation, cfg moduleapi.Sco
 }
 
 type scopedToolCall struct {
-	request      protocol.Request
-	approval     protocol.ApprovalID
-	projectStart *protocol.StartProjectTaskInput
-	projectRead  *protocol.ReadProjectTaskInput
+	request       protocol.Request
+	approval      protocol.ApprovalID
+	projectStart  *protocol.StartProjectTaskInput
+	projectRead   *protocol.ReadProjectTaskInput
+	projectReport *protocol.ReportProjectTaskInput
 }
 
 func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protocol.PluginReference, cfg moduleapi.ScopedToolConfig) (engine.Tool, error) {
 	spec := cfg.Spec
 	op := spec.Operation
-	projectTask := op == protocol.ToolOperationStartProjectTask || op == protocol.ToolOperationReadProjectTask
+	report := op == protocol.ToolOperationReportProjectTask
+	projectTask := report || op == protocol.ToolOperationStartProjectTask || op == protocol.ToolOperationReadProjectTask || op == protocol.ToolOperationCreateProjectTodo
 	if projectTask {
-		if owner != (protocol.PluginReference{}) {
+		if owner != (protocol.PluginReference{}) || report && inv.ProjectTask == nil {
 			return engine.Tool{}, permissionDenied()
 		}
 		if len(spec.Parameters) == 0 {
@@ -631,7 +633,7 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 		ReadOnly:      readOnly,
 		Concurrent:    concurrent,
 		Deferred:      !spec.Initial,
-		Approval:      !readOnly,
+		Approval:      !readOnly && !report,
 		Binding:       &store.ApprovalBinding{Owner: owner, Tool: spec.Name, Operation: &op},
 		LegacyPackage: spec.LegacyPackage,
 		LegacyName:    spec.LegacyName,
@@ -698,7 +700,7 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 			return workspaceToolFault(errors.New("native tool was not prepared"))
 		}
 		if projectTask {
-			return h.executeProjectTask(ctx, source, parent, prepared)
+			return h.executeProjectTask(ctx, source, parent, op, prepared)
 		}
 		output, err := h.node.connectionDispatch(ctx, prepared.request, connectionFault(protocol.ErrorCodeCancelled, cancelledMsg),
 			connectionFault(protocol.ErrorCodeOutcomeUnknown, unavailableMsg))
@@ -1547,17 +1549,27 @@ func (node *Node) moduleToolPresentation(name string) (protocol.ToolPresentation
 }
 
 func (node *Node) moduleTools(ctx context.Context, inv *store.AgentInvocation) ([]engine.Tool, error) {
-	if len(node.registeredModules) == 0 {
-		return nil, nil
-	}
 	host := nodeModuleHost{node: node}
+	var tools []engine.Tool
+	if inv.ProjectTask != nil {
+		tool, err := host.ScopedTool(inv, moduleapi.ScopedToolConfig{Spec: moduleapi.ToolSpec{
+			Name: "report_project_task", Operation: protocol.ToolOperationReportProjectTask, Initial: true,
+			Description: "Update the linked project task. Use in_progress to record progress, needs_input to ask a specific blocking question, or submitted to provide the deliverables and how they were verified. A normal reply does not submit work.",
+		}, Instruction: "This session is executing project task " + inv.ProjectTask.ID.String() + ". Use report_project_task to record progress, blockers, or an explicit delivery to its board card."})
+		if err != nil {
+			return nil, err
+		}
+		tools = append(tools, tool)
+	}
+	if len(node.registeredModules) == 0 {
+		return tools, nil
+	}
 	claimed := map[string]bool{}
 	for _, reference := range inv.Turn.Plugins {
 		if !legacyNativeToolPackage(reference.Name, reference.Digest) {
 			claimed[reference.Name] = true
 		}
 	}
-	var tools []engine.Tool
 	// A code-index module can still provide file-only tools without its service.
 	running := node.runningModuleServices() | moduleapi.ServiceCodeIndex
 	for _, module := range node.registeredModules {

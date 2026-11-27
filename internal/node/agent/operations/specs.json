@@ -5,12 +5,49 @@
     "parameters": {
       "type": "object",
       "properties": {
+        "task": {"type": "string"},
         "project": {"type": "string"},
         "worktree": {"type": "string"},
+        "team": {"type": "object", "properties": {"id": {"type": "string"}, "revision": {"type": "integer", "minimum": 1}}, "required": ["id", "revision"], "additionalProperties": false},
+        "role": {"type": "object", "properties": {"id": {"type": "string"}, "revision": {"type": "integer", "minimum": 1}}, "required": ["id", "revision"], "additionalProperties": false},
         "message": {"type": "string"},
         "title": {"type": "string"}
       },
       "required": ["project", "message"],
+      "additionalProperties": false
+    },
+    "read_only": false,
+    "concurrent": false
+  },
+  {
+    "operation": "project_tasks.create_todo",
+    "description": "Record a project task without starting work",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "project": {"type": "string"},
+        "worktree": {"type": "string"},
+        "team": {"type": "object", "properties": {"id": {"type": "string"}, "revision": {"type": "integer", "minimum": 1}}, "required": ["id", "revision"], "additionalProperties": false},
+        "role": {"type": "object", "properties": {"id": {"type": "string"}, "revision": {"type": "integer", "minimum": 1}}, "required": ["id", "revision"], "additionalProperties": false},
+        "message": {"type": "string"},
+        "title": {"type": "string"}
+      },
+      "required": ["message"],
+      "additionalProperties": false
+    },
+    "read_only": false,
+    "concurrent": false
+  },
+  {
+    "operation": "project_tasks.report",
+    "description": "Report explicit progress, an input request, or a delivery for the current project task",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "state": {"type": "string", "enum": ["in_progress", "needs_input", "submitted"]},
+        "detail": {"type": "string", "minLength": 1, "maxLength": 65536}
+      },
+      "required": ["state", "detail"],
       "additionalProperties": false
     },
     "read_only": false,
@@ -23,6 +60,8 @@
       "type": "object",
       "properties": {
         "session": {"type": "string"},
+        "task": {"type": "string"},
+        "work": {"type": "boolean"},
         "before": {"type": "string"},
         "limit": {"type": "integer", "minimum": 1, "maximum": 50}
       },

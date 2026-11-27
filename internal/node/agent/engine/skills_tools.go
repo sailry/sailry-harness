@@ -50,14 +50,31 @@ func (r *Runtime) captureResources(x *execution) error {
 	if err != nil {
 		return err
 	}
-	if x.childRole != nil {
-		x.rolePolicy = x.childRole.Instructions
-		for _, key := range x.childRole.Skills {
+	role := x.childRole
+	if role == nil {
+		role = selectedProjectTaskRole(x.inv)
+	}
+	if role != nil {
+		x.rolePolicy = role.Instructions
+		for _, key := range role.Skills {
 			text, err := x.resources.Read(x.ctx, key, "SKILL.md")
 			if err != nil {
 				return err
 			}
 			x.rolePolicy += "\n\nSelected skill " + key + "\nDirectory: " + text.Directory + "\n" + text.Content
+		}
+	}
+	return nil
+}
+
+func selectedProjectTaskRole(inv *store.AgentInvocation) *protocol.RoleProfile {
+	if inv.ProjectTask == nil || inv.ProjectTask.Role == nil {
+		return nil
+	}
+	for i := range inv.Turn.Roles.Profiles {
+		role := &inv.Turn.Roles.Profiles[i]
+		if role.ID == inv.ProjectTask.Role.ID && role.Revision == inv.ProjectTask.Role.Revision {
+			return role
 		}
 	}
 	return nil

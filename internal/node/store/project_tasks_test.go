@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -125,12 +126,15 @@ func TestProjectTaskAdmissionAndRecovery(t *testing.T) {
 	var changes []protocol.Event
 	var err error
 	first, changes, err = start(ownerCtx, input, approved, request)
-	if err != nil || len(changes) != 1 || changes[0].Kind != "task_started" || first.Session == source.ID || first.Source != source.ID ||
-		first.SourceTurn != parent || first.Project != shared.ID || first.Worktree != *input.Worktree || first.Status != protocol.ConversationStatusQueued {
+	if err != nil || len(changes) != 2 || changes[0].Kind != "task_started" || changes[1].Kind != "project_task_work_changed" || first.Session == source.ID || first.Source != source.ID ||
+		first.SourceTurn != parent || first.Project != shared.ID || first.Worktree != *input.Worktree || first.Status != protocol.ConversationStatusQueued || first.Work == nil || first.Work.State != protocol.ProjectTaskWorkQueued {
 		t.Fatalf("unexpected dispatch: %+v, %v, %v", first, changes, err)
 	}
+	if team := first.Work.Team; team == nil || team.ID != frozen.turn.Roles.Team.ID || team.Revision == nil || *team.Revision != frozen.turn.Roles.Team.Revision || first.Work.Role != nil || first.Work.ModelExecutor {
+		t.Fatalf("task owner did not use the actual frozen team: %+v", first.Work)
+	}
 	replay, changes, err := start(ownerCtx, input, approved, request)
-	if err != nil || len(changes) != 0 || replay != first {
+	if err != nil || len(changes) != 0 || !reflect.DeepEqual(replay, first) {
 		t.Fatalf("dispatch was not idempotent: %+v, %v, %v", replay, changes, err)
 	}
 	changed := input
@@ -210,7 +214,7 @@ func TestProjectTaskAdmissionAndRecovery(t *testing.T) {
 			return fmt.Errorf("second task page after reopening (a project reference must not dispatch): %+v, %v", page, err)
 		}
 		progress, err := ReadProjectTask(ownerCtx, db, source.ID, followup, first.Session)
-		if err != nil || progress.Turn != first.Turn || progress.SourceTurn != parent || progress.Status != protocol.ConversationStatusCompleted || progress.Reply != "Public result" {
+		if err != nil || progress.Turn != first.Turn || progress.SourceTurn != parent || progress.Status != protocol.ConversationStatusCompleted || progress.Reply != "Public result" || progress.Work == nil || progress.Work.State != protocol.ProjectTaskWorkInProgress || progress.Work.Detail != "" {
 			return fmt.Errorf("progress after reopening: %+v, %v", progress, err)
 		}
 		memberCtx := WithUser(ctx, member)
@@ -257,7 +261,11 @@ func projectTaskFixtureProject(t *testing.T, ctx context.Context, db *sql.Conn, 
 }
 
 func projectTaskFixtureApproval(ctx context.Context, db *sql.Conn, source protocol.SessionID, parent protocol.TurnID, draft protocol.StartProjectTaskInput, callID string, now time.Time) (protocol.ApprovalID, protocol.RequestID, error) {
-	const tool = "fixture_start_project_task"
+	return projectTaskFixtureOperationApproval(ctx, db, source, parent, draft, callID, protocol.ToolOperationStartProjectTask, now)
+}
+
+func projectTaskFixtureOperationApproval(ctx context.Context, db *sql.Conn, source protocol.SessionID, parent protocol.TurnID, draft protocol.StartProjectTaskInput, callID string, op protocol.ToolOperation, now time.Time) (protocol.ApprovalID, protocol.RequestID, error) {
+	const tool = "fixture_project_task"
 	args, err := json.Marshal(draft)
 	if err != nil {
 		return protocol.ApprovalID{}, protocol.RequestID{}, err
@@ -268,7 +276,6 @@ func projectTaskFixtureApproval(ctx context.Context, db *sql.Conn, source protoc
 	if _, _, err = AppendCanonical(ctx, db, source, record); err != nil {
 		return protocol.ApprovalID{}, protocol.RequestID{}, err
 	}
-	op := protocol.ToolOperationStartProjectTask
 	approval, _, err := BeginApproval(ctx, db, parent, canonical.ToolIdentity{ID: &callID, Name: tool, Arguments: args}, &ApprovalBinding{Tool: tool, Operation: &op}, now)
 	if err != nil || approval.State != protocol.ConversationApprovalStatePending || approval.Source != protocol.ConversationApprovalSourceUser || approval.CanRemember {
 		return approval.ID, protocol.RequestID{}, fmt.Errorf("project task approval: %s, %v", approval.State, err)

@@ -21,6 +21,7 @@ import (
 type projectTaskFixtureModule struct {
 	serviceTestModule
 	permissions chan protocol.Permission
+	operation   protocol.ToolOperation
 }
 
 const fixtureProjectTaskTool = "fixture_start_project_task"
@@ -35,21 +36,29 @@ func (m projectTaskFixtureModule) ToolsForTurn(_ context.Context, host moduleapi
 	default:
 	}
 	tool, err := host.ScopedTool(inv, moduleapi.ScopedToolConfig{Spec: moduleapi.ToolSpec{
-		Name: fixtureProjectTaskTool, Operation: protocol.ToolOperationStartProjectTask, Description: "Start a project task", Initial: true,
+		Name: fixtureProjectTaskTool, Operation: m.operation, Description: "Manage project work", Initial: true,
 	}})
 	return []engine.Tool{tool}, err
 }
 
 func TestProjectTaskRequiresOneTimeUserApprovalInFullMode(t *testing.T) {
 	t.Parallel()
-	for _, decision := range []string{"deny", "approve"} {
-		t.Run(decision, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, decision string
+		operation      protocol.ToolOperation
+	}{
+		{"deny", "deny", protocol.ToolOperationStartProjectTask},
+		{"approve", "approve", protocol.ToolOperationStartProjectTask},
+		{"approve unassigned todo", "approve", protocol.ToolOperationCreateProjectTodo},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			script := &harnessToolScript{}
 			permissions := make(chan protocol.Permission, 1)
 			node, err := StartWithOptions(ctx, filepath.Join(t.TempDir(), "profile"), Options{
-				Headless: true, MCP: fixtureMCPOptions(), Assembly: moduleapi.Assembly{Modules: []moduleapi.Module{projectTaskFixtureModule{serviceTestModule("fixture-project-tasks"), permissions}}},
+				Headless: true, MCP: fixtureMCPOptions(), Assembly: moduleapi.Assembly{Modules: []moduleapi.Module{projectTaskFixtureModule{serviceTestModule("fixture-project-tasks"), permissions, tc.operation}}},
 				Model: func(context.Context, model.Binding) (fantasy.LanguageModel, error) { return script, nil },
 			})
 			if err != nil {
@@ -61,7 +70,11 @@ func TestProjectTaskRequiresOneTimeUserApprovalInFullMode(t *testing.T) {
 			project.Name, project.Path = "Target project", t.TempDir()
 			project.Source = protocol.ProjectsSource{Kind: "local"}
 			target := commandFixture(t, node, protocol.Command{Kind: "create_project", Data: project}).Data.(protocol.Project)
-			arguments, err := json.Marshal(protocol.StartProjectTaskInput{Project: target.ID, Message: "Do the approved work"})
+			input := protocol.StartProjectTaskInput{Project: target.ID, Message: "Do the approved work"}
+			if tc.operation == protocol.ToolOperationCreateProjectTodo {
+				input.Project = protocol.ProjectID{}
+			}
+			arguments, err := json.Marshal(input)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -120,17 +133,28 @@ func TestProjectTaskRequiresOneTimeUserApprovalInFullMode(t *testing.T) {
 					if response.Fault == nil || response.Fault.Code != protocol.ErrorCodeInvalidRequest {
 						t.Fatalf("dispatch approval was reusable: %+v", response)
 					}
-					commandFixture(t, node, resolve(decision))
+					commandFixture(t, node, resolve(tc.decision))
 					handled = true
 				}
 				for _, run := range history.Page.Runs {
 					if run.Status == protocol.ConversationStatusCompleted {
 						want := 0
-						if decision == "approve" {
+						if tc.decision == "approve" && tc.operation == protocol.ToolOperationStartProjectTask {
 							want = 1
 						}
 						if !handled || count != want {
-							t.Fatalf("%s did not settle as intended: handled=%v, created=%d, want=%d", decision, handled, count, want)
+							t.Fatalf("%s did not settle as intended: handled=%v, created=%d, want=%d", tc.decision, handled, count, want)
+						}
+						if tc.operation == protocol.ToolOperationCreateProjectTodo {
+							page := commandFixture(t, node, protocol.Command{Kind: "list_project_task_work", Data: &protocol.ListProjectTaskWorkInput{}}).Data.(protocol.ProjectTaskWorkPage)
+							if len(page.Tasks) != 1 || page.Tasks[0].State != protocol.ProjectTaskWorkTodo || page.Tasks[0].Project != (protocol.ProjectID{}) || page.Tasks[0].Session != nil || page.Tasks[0].Turn != nil || page.Tasks[0].ModelExecutor {
+								t.Fatalf("approved Bot todo did not stay unassigned and unstarted: %+v", page)
+							}
+						} else if tc.decision == "approve" {
+							page := commandFixture(t, node, protocol.Command{Kind: "list_project_task_work", Data: &protocol.ListProjectTaskWorkInput{}}).Data.(protocol.ProjectTaskWorkPage)
+							if len(page.Tasks) != 1 || !page.Tasks[0].ModelExecutor || page.Tasks[0].Team != nil || page.Tasks[0].Role != nil {
+								t.Fatalf("model-only Bot dispatch has no real executor: %+v", page)
+							}
 						}
 						return
 					}
@@ -159,8 +183,11 @@ func TestProjectTaskScopedToolArguments(t *testing.T) {
 	}{
 		{protocol.ToolOperationStartProjectTask, false,
 			[]string{fmt.Sprintf(`{"project":%q,"message":"Run this task"}`, project)},
-			[]string{fmt.Sprintf(`{"project":%q,"message":"Run this task","source_session":%q}`, project, session),
+			[]string{`{"message":"Run this task"}`, fmt.Sprintf(`{"project":%q,"message":"Run this task","source_session":%q}`, project, session),
 				fmt.Sprintf(`{"project":%q,"message":"Run this task","owner":%q}`, project, session)}},
+		{protocol.ToolOperationCreateProjectTodo, false,
+			[]string{`{"message":"Keep this for later"}`, fmt.Sprintf(`{"project":%q,"message":"Keep this for later"}`, project)},
+			[]string{fmt.Sprintf(`{"worktree":%q,"message":"Worktree without a project"}`, protocol.NewWorktreeID()), `{"owner":"another user","message":"not allowed"}`}},
 		{protocol.ToolOperationReadProjectTask, true,
 			[]string{`{}`, `{"before":"12","limit":1}`, fmt.Sprintf(`{"session":%q}`, session)},
 			[]string{fmt.Sprintf(`{"session":%q,"limit":1}`, session), fmt.Sprintf(`{"source_session":%q}`, session)}},

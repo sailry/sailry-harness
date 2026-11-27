@@ -10,7 +10,10 @@ import (
 )
 
 func startSession(ctx context.Context, db *sql.Conn, node protocol.NodeID, profile string, caller protocol.NodeID, request protocol.Request) (protocol.Output, []protocol.Event, error) {
-	draft := *request.Command.Data.(*protocol.ConversationStart)
+	return startSessionDraft(ctx, db, node, profile, caller, request, *request.Command.Data.(*protocol.ConversationStart), false)
+}
+
+func startSessionDraft(ctx context.Context, db *sql.Conn, node protocol.NodeID, profile string, caller protocol.NodeID, request protocol.Request, draft protocol.ConversationStart, projectWork bool) (protocol.Output, []protocol.Event, error) {
 	if draft.UseExplicitConfig && request.Plugin != nil {
 		return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "the selected configuration requires a native controller")
 	}
@@ -51,12 +54,17 @@ func startSession(ctx context.Context, db *sql.Conn, node protocol.NodeID, profi
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}
-	effective, err := startSessionConfig(ctx, db, draft)
+	var effective protocol.SessionConfig
+	if projectWork {
+		effective, err = startProjectWorkConfig(ctx, db, draft, roles)
+	} else {
+		effective, err = startSessionConfig(ctx, db, draft)
+		if err == nil && draft.Association.IsGroupChat() {
+			effective = groupChatTurnConfig(effective)
+		}
+	}
 	if err != nil {
 		return protocol.Output{}, nil, err
-	}
-	if draft.Association.IsGroupChat() {
-		effective = groupChatTurnConfig(effective)
 	}
 	output, _, err := createSession(ctx, db, node, profile, protocol.CommandCreateSessionPayload{Project: draft.Project, Worktree: draft.Worktree, Config: &effective}, roles)
 	if err != nil {

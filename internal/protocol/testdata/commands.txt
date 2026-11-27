@@ -147,6 +147,7 @@ discover_models
 put_provider
 read_session
 list_associated_sessions
+list_project_task_work
 read_conversation
 read_conversation_runs
 read_conversation_run
@@ -338,6 +339,7 @@ create_project
 update_project
 remove_project
 create_session
+start_project_task
 start_session
 read_project_catalog
 read_worktree_catalog

@@ -26,7 +26,7 @@ func isGroupChatTurn(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (b
 
 // GroupChatOperation is the native scoped operation allowlist for discussion.
 func GroupChatOperation(operation protocol.ToolOperation) bool {
-	return operation == protocol.ToolOperationStartProjectTask || operation == protocol.ToolOperationReadProjectTask
+	return operation == protocol.ToolOperationStartProjectTask || operation == protocol.ToolOperationReadProjectTask || operation == protocol.ToolOperationCreateProjectTodo
 }
 
 func groupChatTurnConfig(config protocol.SessionConfig) protocol.SessionConfig {

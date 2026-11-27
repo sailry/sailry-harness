@@ -459,6 +459,15 @@ func claimAgentInvocation(ctx context.Context, db *sql.Conn, turn protocol.TurnI
 	session.Roles = queued.Turn.Roles
 	inv := &AgentInvocation{Session: session, Run: run, Turn: queued.Turn, Message: queued.Message, Instructions: []AgentInstruction{}}
 	inv.User, inv.StorageUser = user, origin.ID
+	if run.Kind == protocol.ConversationRunKindTask && !run.Notice && session.Delegation == nil && session.Project != nil {
+		inv.ProjectTask, err = readProjectTaskWorkForSession(ctx, db, user.ID, session.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if inv.ProjectTask != nil && (inv.ProjectTask.Project != *session.Project || inv.ProjectTask.Worktree != run.Worktree) {
+			inv.ProjectTask = nil
+		}
+	}
 	if err = captureAssistant(ctx, db, inv); err != nil {
 		return rejectInvocationCapture(ctx, db, turn, err, now)
 	}
@@ -585,7 +594,18 @@ func claimAgentInvocation(ctx context.Context, db *sql.Conn, turn protocol.TurnI
 		return nil, nil, err
 	}
 	events, err := activityEvent(ctx, db, run.Session)
-	return inv, events, err
+	if err != nil {
+		return nil, nil, err
+	}
+	if work := inv.ProjectTask; work != nil && work.Turn != nil && *work.Turn == run.Turn && work.State == protocol.ProjectTaskWorkQueued {
+		// Only the queue claim establishes that work has begun. Normal turn
+		// completion, failures and later replies do not submit a delivery.
+		if err = beginProjectTaskWork(ctx, db, work, now); err != nil {
+			return nil, nil, err
+		}
+		events = append(events, projectTaskWorkChanged(work.ID))
+	}
+	return inv, events, nil
 }
 
 // A permanent error in this turn's captured configuration must not block the

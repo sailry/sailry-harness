@@ -1009,10 +1009,16 @@ only to the addressed turn; the session defaults and project never change.
 A named group accepts only its explicitly selected role and team IDs. Group
 replies run in that discussion's own turn with the captured speaker and model;
 the discussion cannot spawn agents or acquire project execution tools. A
-registered native product can offer scoped project-task dispatch and queries:
-starting an independent project session requires a one-time user approval,
-whereas listing the issuing conversation's admitted work is read-only. Project
-membership is rechecked. Selecting a project mention alone does neither.
+registered native product can offer scoped project-task dispatch, todo creation,
+and reads. Both Bot writes require one-time user approval; an unassigned todo
+is private and does not start a session. A native board can start work after
+its own confirmation. The Node binds a stable task ID to one project execution,
+rechecks the project and recipient, and records when the queue starts the turn.
+Only a report from the work session records progress, a request for input, or
+a delivery for review. A later user message can authorize a revised delivery;
+the report retains that turn and its actual start time without changing the
+initial dispatch. An ordinary completed turn is not a delivery. A project
+mention does not start or assign work.
 Reply bylines use the captured team or role name, never the mention label or
 live catalog. Outside a group, a delegated role's completed response is shown
 separately from the main model's unsigned synthesis. The runtime retains the ordinary author kinds
@@ -1070,13 +1076,17 @@ Listing does not resume, collect or replay work. An explicit spawn using a
 listed child session starts a new child turn with its own admission receipt;
 waiting only observes a specific execution.
 
-Native modules may register scoped project-task tools. Starting a task requires
-a one-time user approval even in Full mode. The Node binds the request to the
-current turn and owner, then atomically creates an ordinary project conversation,
-queues its first turn with the source's captured model and roles, and records the
-origin. A project reference alone is not a dispatch. Progress and receipt pages
-are scoped to the original conversation and its owner, not to everyone with
-access to the project. They survive Node recovery independently of delegation.
+Native modules may register scoped project-task tools. Recording a todo does not
+start a conversation. Bot dispatch requires one-time user approval even in Full
+mode; a user's direct board start is a separate command bound to the project
+and execution target. The Node records a stable work ID and queues one initial
+turn atomically. Replaying an identical start does not allocate another session.
+New work stays queued until execution starts. Only the associated execution can
+report progress, a question or a concrete delivery; ending a turn is not delivery
+or acceptance. A project reference alone is not a dispatch. Board reads are
+owner-scoped, and Bot queries are additionally bound to their conversation.
+The Client refreshes work on its own change signal or recovery, not on every
+conversation token. The product owns human board stages and review decisions.
 
 Input received during a running task is durable guidance. Guidance is admitted
 directly with the running turn's frozen settings (ignoring intervening session
