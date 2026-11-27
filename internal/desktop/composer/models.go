@@ -540,8 +540,10 @@ func memberButton(c *ui.Context, key, name string, face func() ui.Element, overr
 	}).OnClick(pick)
 }
 
-// teamAvatar is a team's picture (kit.TeamAvatar).
 func teamAvatar(c *ui.Context, team Team, size float32) ui.Element {
+	if role := team.AvatarRole; role != nil {
+		return kit.RoleAvatar(c, role.ID, role.Avatar, size)
+	}
 	return kit.TeamAvatar(c, team.ID, team.Avatar, size)
 }
 

@@ -264,6 +264,7 @@ func (mounted *windowDockedConversation) projectScope(target *viewmodel.Conversa
 	if draft.Role != (protocol.RoleID{}) && team.ID == defaultTeamID && (mounted.draft == target || len(team.Members) == 1) {
 		roleID := draft.Role.String()
 		if i := slices.IndexFunc(team.Members, func(member composer.Member) bool { return member.ID == roleID }); i >= 0 {
+			team.AvatarRole = &team.Members[i]
 			team.Name, team.Members = team.Members[i].Name, team.Members[i:i+1]
 		} else if mounted.draft == target {
 			ctx.Teams = nil // A missing role must not be presented as all roles.

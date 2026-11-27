@@ -16,8 +16,11 @@ func TestWindowScopedConversationCapturesDraft(t *testing.T) {
 	inherited.ID, selected.ID = "inherited", "selected"
 	snapshot := protocol.DefaultSnapshot()
 	snapshot.Node = protocol.NodeID{7}
-	snapshot.Teams = []protocol.TeamProfile{{ID: team, Revision: 8, Name: "Team", Members: []protocol.RoleID{role, other}}}
-	snapshot.Roles = []protocol.RoleProfile{{ID: role, Revision: 9, Name: "Role", Model: &protocol.RoleModel{Provider: provider, Model: inherited.ID}}, {ID: other, Name: "Other"}}
+	snapshot.Teams = []protocol.TeamProfile{{ID: team, Revision: 8, Name: "Team", Members: []protocol.RoleID{role}}}
+	snapshot.Roles = []protocol.RoleProfile{
+		{ID: other, Name: "Other"},
+		{ID: role, Revision: 9, Name: "Role", Appearance: &protocol.ProjectsAppearance{Icon: "avatar-fox", Color: "none"}, Model: &protocol.RoleModel{Provider: provider, Model: inherited.ID}},
+	}
 	snapshot.Providers = []protocol.ConversationProvider{{ID: provider, Enabled: true, DefaultModel: inherited.ID, Models: []protocol.ConversationModel{inherited, selected}}}
 	r, services, _ := newWindowServicesFixture(t, &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot}}, nil)
 	association := protocol.ConversationAssociation{Namespace: "test", Kind: "role", ID: role.String()}
@@ -77,11 +80,18 @@ func TestWindowScopedConversationCapturesDraft(t *testing.T) {
 			if len(ctx.Teams) != 1 || ctx.Teams[0].Name != tc.label {
 				t.Fatalf("wrong projected scope: %#v", ctx.Teams)
 			}
+			projected := ctx.Teams[0]
 			if tc.team != (protocol.TeamID{}) {
+				if projected.ID != team.String() || len(projected.Members) != 1 || projected.AvatarRole != nil {
+					t.Fatalf("single-member team lost its team identity: %#v", projected)
+				}
 				if start.Role != nil || start.Team == nil || start.Team.ID != team || start.Team.Revision == nil || *start.Team.Revision != 8 {
 					t.Fatalf("wrong team capture: %#v", start)
 				}
 			} else {
+				if projected.ID != defaultTeamID || projected.AvatarRole == nil || projected.AvatarRole.ID != role.String() || projected.AvatarRole.Avatar != "avatar-fox" {
+					t.Fatalf("wrong scoped role avatar: %#v", projected.AvatarRole)
+				}
 				if start.Team != nil || start.Role == nil || *start.Role != (protocol.RoleReference{ID: role, Revision: 9}) || len(ctx.Teams[0].Members) != 1 {
 					t.Fatalf("wrong single-role capture: %#v, %#v", start, ctx.Teams)
 				}
