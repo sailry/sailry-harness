@@ -20,6 +20,9 @@ var (
 // Harness ReIcon glyphs for product sidebar rows, drawn in the row's text
 // color (ui.Icon) like Database.
 var (
+	ImageEdit = icons.ByName("reicon:newicons/edit")
+	Picture   = icons.ByName("reicon:video/image")
+	Person    = icons.ByName("reicon:users/user")
 	Tasks     = icons.ByName("reicon:ui/tasks")
 	Cards     = icons.ByName("reicon:newicons/cards")
 	VideoPlay = icons.ByName("reicon:video/play")
