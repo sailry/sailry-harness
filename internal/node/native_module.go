@@ -91,6 +91,10 @@ func (h nativeModuleHandler) ExecuteCommand(ctx context.Context, host moduleapi.
 	}); err != nil {
 		return protocol.Output{}, nil, err
 	}
+	path, err := h.node.boundedProjectPath(path)
+	if err != nil {
+		return protocol.Output{}, nil, err
+	}
 	ctx = moduleapi.WithCallEnvironment(ctx, host, path)
 	data, err := h.node.profileServices.byModule[call.Module].Call(ctx, caller, request.ID, *call)
 	if err != nil {

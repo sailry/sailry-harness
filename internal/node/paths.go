@@ -14,13 +14,36 @@ func (node *Node) prepare(ctx context.Context, command protocol.Command) (store.
 		return store.PreparedPaths{}, err
 	}
 	if draft, ok := command.Data.(*protocol.ProjectsDraft); ok && command.Kind == "create_project" && draft.Source.Kind != "local" {
+		if node.projectRoot != "" {
+			return store.PreparedPaths{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "only local projects are allowed in this workspace"}
+		}
 		if err := store.ValidateProjectDraft(*draft); err != nil {
 			return store.PreparedPaths{}, err
 		}
 		canonical, err := node.workspace.ProjectSources[draft.Source.Kind](ctx, draft.Path, draft.Source)
 		return store.PreparedPaths{Path: canonical}, err
 	}
-	return store.PreparePaths(command)
+	prepared, err := store.PreparePaths(command)
+	if err == nil && prepared.Path != "" {
+		prepared.Path, err = node.boundedProjectPath(prepared.Path)
+	}
+	return prepared, err
+}
+
+// Re-resolve even an unchanged stored path: a previously valid directory may
+// now be a symbolic link outside the demo's project tree.
+func (node *Node) boundedProjectPath(path string) (string, error) {
+	if node.projectRoot == "" {
+		return path, nil
+	}
+	canonical, err := store.WorkspaceDirectory(path)
+	if err != nil {
+		return "", err
+	}
+	if !withinWorkspace(canonical, node.projectRoot) {
+		return "", &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "project directory is outside this workspace"}
+	}
+	return canonical, nil
 }
 
 func (node *Node) checkProjectWorktreeRoots(ctx context.Context, command protocol.Command, prepared store.PreparedPaths) error {

@@ -86,6 +86,7 @@ type Node struct {
 	codeIndex        *codeIndexControls
 	modules          moduleapi.Assembly
 	productID        string
+	projectRoot      string // canonical project-directory boundary, if configured
 	computerOverlay  computer.Overlay
 	environment      process.Environment
 	processAfter     func(time.Duration) <-chan time.Time
@@ -163,6 +164,9 @@ var _ link.Handler = (*Node)(nil)
 
 // Options injects native process and clock boundaries for deterministic owners.
 type Options struct {
+	// ProjectRoot, when set, restricts project registration to existing local
+	// directories in this tree. Empty keeps normal project admission unchanged.
+	ProjectRoot     string
 	ProductID       string
 	Headless        bool
 	MCP             *mcp.Options
@@ -203,6 +207,13 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 		options.Assembly.CodeIndex = options.CodeIndex
 	}
 	services := options.Assembly.ResolveServices()
+	if options.ProjectRoot != "" {
+		root, err := store.WorkspaceDirectory(options.ProjectRoot)
+		if err != nil {
+			return nil, fmt.Errorf("project root: %w", err)
+		}
+		options.ProjectRoot = root
+	}
 	profile, err := OpenProfile(ctx, path)
 	if err != nil {
 		return nil, err
@@ -224,6 +235,7 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	}
 	nodeContext, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	value := &Node{cancel: cancel, profile: profile, ctx: nodeContext, modules: options.Assembly, productID: options.ProductID, knowledgeAdjust: options.knowledge, closed: make(chan struct{}), stopDone: make(chan struct{}), subscribers: make(map[*events]struct{})}
+	value.projectRoot = options.ProjectRoot
 	value.registeredModules = services.Modules
 	for index := range value.lanes {
 		value.lanes[index] = commandLane{wake: make(chan struct{}, 1), done: make(chan struct{})}

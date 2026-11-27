@@ -97,8 +97,11 @@ func (node *Node) workspaceRoot(ctx context.Context, id protocol.WorktreeID, int
 		}
 		return nil
 	})
-	if err != nil || !owned {
-		return root, err
+	if err != nil {
+		return "", err
+	}
+	if !owned {
+		return node.boundedProjectPath(root)
 	}
 	profile, err := core.OpenFiles(node.profile.Ownership.Path, core.ManualFiles)
 	if err != nil {

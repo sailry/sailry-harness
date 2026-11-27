@@ -37,7 +37,10 @@ func (node *Node) projectWorkspaceRoot(ctx context.Context, project protocol.Pro
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "project main worktree is unavailable"}
 	}
-	return root, err
+	if err != nil {
+		return "", err
+	}
+	return node.boundedProjectPath(root)
 }
 
 func (s moduleWorkspaceScope) CaptureWorktree(id protocol.WorktreeID) (value store.ProjectWorktree, err error) {
