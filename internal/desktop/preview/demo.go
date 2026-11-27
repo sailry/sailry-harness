@@ -279,7 +279,7 @@ func DemoDrafts(locale string) map[string]DemoDraft {
 	return map[string]DemoDraft{
 		"lumen-web/metrics": {Text: b.t("metrics.draft"), Attachments: []*composer.Attachment{
 			{ID: "draft-chart", Name: "signup-funnel.png", Mime: "image/png", Size: 184 << 10, Image: pics[1].Source, Path: "~/Desktop/signup-funnel.png", Status: composer.Ready, Progress: 1},
-			{ID: "draft-events", Name: "events-week-45.csv", Mime: "text/csv", Size: 2 << 20, Path: "~/Downloads/events-week-45.csv", Data: []byte("day,signups\n"), Status: composer.Ready, Progress: 1},
+			{ID: "draft-events", Name: "events-week-45.csv", PickedName: "exports/events-week-45.csv", Mime: "text/csv", Size: 2 << 20, Path: "~/Downloads/events-week-45.csv", Data: []byte("day,signups\n"), Status: composer.Ready, Progress: 1},
 			{ID: "draft-cohorts", Name: "cohorts.xlsx", Mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Size: 640 << 10, Status: composer.Sending, Progress: 0.62},
 			{ID: "draft-notes", Name: "interview-notes.md", Mime: "text/markdown", Size: 12 << 10, Status: composer.Preparing},
 			{ID: "draft-survey", Name: "survey-results.pdf", Mime: "application/pdf", Size: 3 << 20, Status: composer.Publishing, Progress: 1},

@@ -1,6 +1,8 @@
 package composer
 
 import (
+	"os"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 )
@@ -13,7 +15,12 @@ import (
 // from the backend's data. The composer reads it and changes none of it;
 // conversation changes go to State and the backend through Actions.
 type Context struct {
-	Models []Model
+	SingleModel, HideDevelopment bool
+	TopSlot, ToolbarSlot         func(*ui.Context)
+	ToolbarCompactSlot           func(*ui.Context)
+	Models                       []Model
+	// ProfileModels explains an empty Models list on a single-model mount.
+	ProfileModels ProfileModelStatus
 	// MemberModels are the models a team member may take, nil for Models:
 	// on another Node only that Node's own, since a member's choice is not
 	// forwarded with the local Node's provider as the lead's is.
@@ -61,12 +68,26 @@ type Context struct {
 	Readonly bool
 	// LocationLocked keeps an admitted session on its captured project.
 	LocationLocked bool
-	// Docked panels omit the execution context bar. A WorkspaceProject, if
-	// given, shows only its navigation picker there instead.
+	// Docked is a package's assistant panel: it draws no context bar, as
+	// its location is captured and its session's usage shows on its page.
+	// A WorkspaceProject, if given, shows only its navigation picker there
+	// instead.
 	Docked           bool
 	WorkspaceProject *WorkspaceProjectPicker
 	// HideExecutionLocation keeps captured locations out of compact settings.
 	HideExecutionLocation bool
+	// MaxWidth, when positive, replaces Width as the composer's maximum and
+	// drops its side gutters: the host's layout already insets it, so the
+	// input surface spans the host's content edges. Zero keeps Width.
+	MaxWidth float32
+	// EditorMinHeight, when positive, raises the draft editor's minimum
+	// height for a start surface; it still grows to its usual maximum lines.
+	// Zero keeps the two-line minimum.
+	EditorMinHeight float32
+	// AboveSlot, when set, is a host row outside the input surface, aboveGap
+	// over it and under the activity strip; a queue tray shows between the
+	// two, still tucked onto the surface.
+	AboveSlot func(*ui.Context)
 	// PackageBranch says a package's context control chooses the branch and
 	// worktree of the conversation's Git project: the bar shows that one
 	// and not the native worktree menu, so there is one such control.
@@ -107,6 +128,15 @@ type Context struct {
 	// row until the Node lists it; nil for none.
 	Outgoing *Queued
 }
+
+type ProfileModelStatus uint8
+
+const (
+	ProfileModelsUnavailable ProfileModelStatus = iota
+	ProfileModelsConnecting
+	ProfileModelsLoading
+	ProfileModelsEmpty
+)
 
 // PluginMode is a package's conversation mode (live/mode.rs PluginMode).
 type PluginMode struct {
@@ -337,11 +367,15 @@ type Attachment struct {
 	ImageRevision string
 	// Path is where a dropped or chosen file is; Data a pasted picture's
 	// PNG bytes.
-	Path     string
-	Data     []byte
-	Status   AttachmentStatus
-	Progress float32 // 0 to 1 while Sending
-	Error    string  // i18n key while Failed
+	Path string
+	// OpenPicked reopens only the regular file admitted by a scoped picker.
+	OpenPicked func() (*os.File, error) `json:"-"`
+	PickedName string                   `json:"-"` // Display-only relative name within the selected folder.
+	ProductKey string                   `json:"-"` // Identifies a native product's file within its mounted draft.
+	Data       []byte
+	Status     AttachmentStatus
+	Progress   float32 // 0 to 1 while Sending
+	Error      string  // i18n key while Failed
 	// Chip is the ID of the reference whose chip in the draft stands for
 	// this file, as an element picked in the browser: it has no card in the
 	// attachment row and leaves with its chip.

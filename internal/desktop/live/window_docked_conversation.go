@@ -20,42 +20,82 @@ type windowDockedConversation struct {
 	runtime         *Runtime
 	spec            view.ConversationSpec
 	resource        *protocol.ConnectionResource
+	project         *protocol.ProjectID
 	session, viewed protocol.SessionID
 	readOnlyHistory bool
 	draft           *viewmodel.Conversation
 	draftID         string
 	tools           *dockedToolObserver
+	results         map[string][]mountedResult
+	resultSession   protocol.SessionID
 	closed          bool
+	pickCancel      func()
 }
 
 func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conversation {
 	r := h.runtime
 	fixed := spec.Session != (protocol.SessionID{})
-	if !h.open() || r.App.DemoOn() || (fixed && (spec.Config != nil || spec.Draft != nil)) ||
-		(!fixed && (spec.ReadOnly || spec.Match == nil || (spec.Config == nil && spec.Draft == nil))) {
+	if !h.open() || r.App.DemoOn() || fixed && (spec.Config != nil || spec.Draft != nil) ||
+		!fixed && (spec.ReadOnly || spec.Association == nil && (spec.Match == nil || spec.Config == nil && spec.Draft == nil)) ||
+		spec.AssociationAtSend != nil && (spec.Association == nil || spec.Match == nil) {
 		return view.Conversation{}
+	}
+	var project *protocol.ProjectID
+	if spec.Project != "" {
+		id, err := protocol.ParseProjectID(spec.Project)
+		if err != nil {
+			return view.Conversation{}
+		}
+		project = &id
+	}
+	if spec.Association != nil {
+		association := *spec.Association
+		spec.Association = &association
 	}
 	if spec.Draft != nil {
 		draft := *spec.Draft
 		if draft.Team != (protocol.TeamID{}) && draft.Role != (protocol.RoleID{}) {
 			return view.Conversation{}
 		}
-		if draft.Association != nil {
+		if project != nil {
+			draft.Project = *project
+		}
+		if spec.Association != nil {
+			draft.Association = spec.Association
+		} else if draft.Association != nil {
 			association := *draft.Association
 			draft.Association = &association
 		}
 		spec.Draft = &draft
 	}
+	if spec.Profile != nil {
+		profile := *spec.Profile
+		spec.Profile = &profile
+	}
 	var resource *protocol.ConnectionResource
 	if spec.Config != nil {
 		resource = spec.Config(protocol.DefaultSessionConfig()).Resource
 	}
-	if resource != nil && !connectionResourceExists(r.snapshot(), resource) {
+	mounted := &windowDockedConversation{
+		runtime: r, spec: spec, project: project, resource: resource,
+		session: spec.Session, readOnlyHistory: fixed && spec.ReadOnly,
+	}
+	if !mounted.resourceAvailable() {
 		return view.Conversation{}
 	}
-	mounted := &windowDockedConversation{runtime: r, spec: spec, resource: resource, session: spec.Session, readOnlyHistory: fixed && spec.ReadOnly}
-	if spec.Tools != nil && spec.Tools.Publish != nil {
-		mounted.tools = newDockedToolObserver(r.ctx, *spec.Tools)
+	if spec.Tools != nil && (spec.Tools.Publish != nil || spec.Tools.Present != nil) {
+		observer := *spec.Tools
+		publish := observer.Publish
+		observer.Publish = func(history view.ConversationToolHistory) {
+			if observer.Present != nil {
+				mounted.projectResults(history, observer.Present)
+				r.wake()
+			}
+			if publish != nil {
+				publish(history)
+			}
+		}
+		mounted.tools = newDockedToolObserver(r.ctx, observer)
 	}
 	result := view.Conversation{
 		Render: mounted.render, Header: mounted.header, HasDraft: mounted.hasDraft, SelectedSession: mounted.selectedSession,
@@ -75,11 +115,24 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 	if !fixed {
 		result.FocusSession = mounted.focusSession
 	}
+	if !spec.ReadOnly {
+		result.PickAttachments = func(mode view.AttachmentPickMode, done func(view.AttachmentSelection, error)) bool {
+			return mounted.pickAttachments(h, mode, done)
+		}
+		result.ReplaceProductAttachments = mounted.replaceProductAttachments
+		result.ReadyAttachments = mounted.readyAttachments
+		result.FillPrompt = mounted.fillPrompt
+		result.RenderComposer = func(c *ui.Context) { mounted.renderSurface(c, true) }
+	}
 	return result
 }
 
 func (mounted *windowDockedConversation) resourceAvailable() bool {
-	return mounted.resource == nil || connectionResourceExists(mounted.runtime.snapshot(), mounted.resource)
+	snapshot := mounted.runtime.snapshot()
+	if mounted.project != nil && !slices.ContainsFunc(snapshot.Projects, func(p protocol.Project) bool { return p.ID == *mounted.project }) {
+		return false
+	}
+	return mounted.resource == nil || connectionResourceExists(snapshot, mounted.resource)
 }
 
 func (mounted *windowDockedConversation) available() bool {
@@ -112,15 +165,23 @@ func (mounted *windowDockedConversation) hasComposerDraft(id string) bool {
 }
 
 func (mounted *windowDockedConversation) match(session protocol.Session) bool {
-	if mounted.spec.Session != (protocol.SessionID{}) {
-		return session.ID == mounted.spec.Session && !session.Archived && (mounted.spec.Match == nil || mounted.spec.Match(session))
-	}
-	return mounted.matchableHistory(session) && mounted.spec.Match(session)
+	return mounted.matchableHistory(session) && (mounted.spec.Match == nil || mounted.spec.Match(session))
 }
 
 func (mounted *windowDockedConversation) matchableHistory(session protocol.Session) bool {
-	return !session.Archived && session.Delegation == nil &&
-		(mounted.resource == nil || pluginNativeResourceEqual(mounted.resource, session.Config.Resource))
+	if session.Archived {
+		return false
+	}
+	if fixed := mounted.spec.Session; fixed != (protocol.SessionID{}) {
+		if session.ID != fixed {
+			return false
+		}
+	} else if session.Delegation != nil {
+		return false
+	}
+	return (mounted.project == nil || session.Project != nil && *session.Project == *mounted.project) &&
+		(mounted.resource == nil || pluginNativeResourceEqual(mounted.resource, session.Config.Resource)) &&
+		mounted.matchAssociation(session.Association)
 }
 
 func (mounted *windowDockedConversation) matchesReadOnlyHistory(session protocol.Session) bool {
@@ -143,6 +204,20 @@ func (mounted *windowDockedConversation) listedReadOnlyHistory(id protocol.Sessi
 		}
 	}
 	return false
+}
+
+func (mounted *windowDockedConversation) matchAssociation(association *protocol.ConversationAssociation) bool {
+	key := mounted.spec.Association
+	if key == nil {
+		return true
+	}
+	if association == nil {
+		return false
+	}
+	if mounted.spec.AssociationAtSend != nil {
+		return association.Namespace == key.Namespace && association.Kind == key.Kind
+	}
+	return association.SameIdentity(*key)
 }
 
 func (mounted *windowDockedConversation) sessions() []protocol.Session {
@@ -304,18 +379,24 @@ func (mounted *windowDockedConversation) header(c *ui.Context, heading string) {
 }
 
 func (mounted *windowDockedConversation) render(c *ui.Context) {
+	mounted.renderSurface(c, false)
+}
+
+func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOnly bool) {
 	if !mounted.available() {
 		return
 	}
 	if mounted.spec.ReadOnly {
-		if mounted.listedReadOnlyHistory(mounted.session) {
+		if !composerOnly && mounted.listedReadOnlyHistory(mounted.session) {
 			mounted.renderReadOnlyHistory(c)
 		}
 		return // A removed transcript releases its own observation on unmount.
 	}
 	target := mounted.target()
 	if mounted.readOnlyHistory {
-		mounted.renderReadOnlyHistory(c)
+		if !composerOnly {
+			mounted.renderReadOnlyHistory(c)
+		}
 		return
 	}
 	if target == nil {
@@ -349,7 +430,10 @@ func (mounted *windowDockedConversation) render(c *ui.Context) {
 		})
 	}
 	c = c.Key(target.ID)
-	body := ui.Column(c).Fill().MinWidth(0).MinHeight(0)
+	body := ui.Column(c).FillWidth().MinWidth(0)
+	if !composerOnly {
+		body.Fill().MinHeight(0)
+	}
 	if mounted.draft == target {
 		draftID := target.ID
 		body.OnUnmount(func() {
@@ -363,24 +447,47 @@ func (mounted *windowDockedConversation) render(c *ui.Context) {
 		var draftScope *view.ConversationDraft
 		if target == mounted.draft {
 			draftScope = mounted.spec.Draft
+			if mounted.project != nil {
+				comp.Project = mounted.project.String()
+			}
+		}
+		models := mounted.profileModels(target.ID)
+		if len(models) > 0 && !slices.ContainsFunc(models, func(m composer.Model) bool { return m.ID == comp.Model }) {
+			comp.Model, comp.Features, comp.Effort = models[0].ID, nil, 0
 		}
 		context, actions := r.scopedConversation(c, target, comp, draftScope, mounted.spec.ProjectMentions)
+		if profile := mounted.spec.Profile; profile != nil {
+			context.SingleModel, context.HideDevelopment = true, profile.HideDevelopment
+			context.Models, context.Teams, context.Commands = models, nil, nil
+			comp.Team, comp.MemberModels = "", nil
+			if len(models) == 0 {
+				context.ProfileModels = r.emptyProfileModelStatus(target.ID)
+				context.SendBlocked = true
+			}
+		}
 		context.LocationLocked, context.Docked = true, true
 		context.HideModeControls = mounted.spec.HideModeControls
+		context.TopSlot, context.ToolbarSlot = mounted.spec.ComposerTop, mounted.spec.ComposerToolbar
+		context.ToolbarCompactSlot = mounted.spec.ComposerToolbarCompact
 		if live, valid := actions.(*conversationActions); valid {
 			if mounted.spec.Draft != nil {
 				live.fixedRole = mounted.spec.Draft.Role
 			}
-			if mounted.spec.CanSend != nil || mounted.spec.Session == (protocol.SessionID{}) {
+			if mounted.spec.CanSend != nil || mounted.spec.SendBlocked != nil || mounted.spec.Session == (protocol.SessionID{}) {
 				session := mounted.session
 				live.canSend = func() bool {
-					return !mounted.closed && !mounted.readOnlyHistory && mounted.session == session && (session != (protocol.SessionID{}) || mounted.draft == target) &&
-						(mounted.spec.CanSend == nil || mounted.spec.CanSend())
+					return !mounted.closed && !mounted.readOnlyHistory && mounted.session == session &&
+						(session != (protocol.SessionID{}) || mounted.draft == target) &&
+						(mounted.spec.CanSend == nil || mounted.spec.CanSend()) &&
+						(mounted.spec.SendBlocked == nil || !mounted.spec.SendBlocked())
 				}
 				context.SendBlocked = !live.sendAllowed() || context.SendBlocked
 			}
 			if mounted.draft == target {
-				live.draft = mounted.spec.Draft
+				live.draft = draftScope
+				live.association = mounted.spec.Association
+				live.mountedDraft = mounted
+				context.SendBlocked = context.SendBlocked || mounted.project != nil && r.draftWorktree(comp, mounted.project) == nil
 				live.created = func(session protocol.Session) {
 					if !mounted.closed && mounted.draft == target && mounted.match(session) {
 						mounted.releaseDraft()
@@ -392,24 +499,31 @@ func (mounted *windowDockedConversation) render(c *ui.Context) {
 				}
 			}
 		}
-		if mounted.spec.Draft == nil {
-			r.drawDockedConversation(c, target, comp, context, actions, true)
+		if mounted.spec.Draft != nil {
+			// The mount owns execution scope; compact settings must not offer it as
+			// another project picker alongside the caller's workspace navigation.
+			context.HideExecutionLocation = true
+			context.WorkspaceProject = mounted.workspaceProjectPicker(target)
+			mounted.projectScope(target, comp, context)
+		}
+		if composerOnly {
+			context.MaxWidth = max(mounted.spec.ComposerMaxWidth, 0)
+			context.EditorMinHeight = max(mounted.spec.ComposerEditorMinHeight, 0)
+			context.AboveSlot = mounted.spec.ComposerAbove
+			composer.View(c, comp, context, actions)
 			return
 		}
-		// The mount owns execution scope; compact settings must not offer it as
-		// another project picker alongside the caller's workspace navigation.
-		context.HideExecutionLocation = true
-		context.WorkspaceProject = mounted.workspaceProjectPicker(target)
-		mounted.projectScope(target, comp, context)
-		if len(target.Turns) == 0 && (mounted.draft == target || !target.Session.Loading &&
+		if mounted.spec.Draft != nil && len(target.Turns) == 0 && (mounted.draft == target || !target.Session.Loading &&
 			target.Session.Connection == conversation.Connected && target.Session.Diagnostic == nil && !context.Activity.Unsynced) {
 			var identity view.ConversationIdentity
 			if mounted.spec.Identity != nil {
 				identity = mounted.spec.Identity()
 			}
-			var fillPrompt func(string)
+			var activateCard func(conversation.WelcomeCard)
 			if !mounted.spec.HideWelcomeShortcuts {
-				fillPrompt = func(prompt string) { comp.Draft = prompt }
+				activateCard = func(card conversation.WelcomeCard) {
+					r.App.ActivateWelcomeCard(c, card, func(prompt string) { comp.Draft = prompt })
+				}
 			}
 			welcome := conversation.WelcomeFor
 			if context.DiscussionOnly {
@@ -417,14 +531,20 @@ func (mounted *windowDockedConversation) render(c *ui.Context) {
 			}
 			welcome(c, r.App.Messages, func() {
 				composer.View(c, comp, context, actions)
-			}, fillPrompt, identity.Name, identity.Avatar)
+			}, activateCard, identity.Name, identity.Avatar)
 			return
 		}
-		if context.DiscussionOnly {
-			r.drawGroupConversation(c, target, comp, context, actions)
+		display := target
+		if mounted.resultSession != (protocol.SessionID{}) && mounted.resultSession.String() == target.ID && len(mounted.results) != 0 {
+			local := *target
+			local.Session.RenderTurnResult = mounted.renderResults
+			display = &local
+		}
+		if mounted.spec.Draft != nil && context.DiscussionOnly {
+			r.drawGroupConversation(c, display, comp, context, actions)
 			return
 		}
-		r.drawDockedConversation(c, target, comp, context, actions, false)
+		r.drawDockedConversation(c, display, comp, context, actions, mounted.spec.Draft == nil)
 	})
 }
 
@@ -723,7 +843,9 @@ func (mounted *windowDockedConversation) newDraft(previous *composer.State) {
 		r.defaultComposer(comp)
 	}
 	comp.Host = target.Node
-	if draft := mounted.spec.Draft; draft != nil && draft.Project != (protocol.ProjectID{}) {
+	if mounted.project != nil {
+		comp.Project = mounted.project.String()
+	} else if draft := mounted.spec.Draft; draft != nil && draft.Project != (protocol.ProjectID{}) {
 		comp.Project = draft.Project.String()
 	}
 	mounted.scopeDraft(comp)
@@ -732,6 +854,60 @@ func (mounted *windowDockedConversation) newDraft(previous *composer.State) {
 	mounted.session, mounted.viewed = protocol.SessionID{}, protocol.SessionID{}
 	mounted.draft, mounted.draftID = target, id
 	r.wake()
+}
+
+// Resolve only models the current Node offers this session. The display key
+// includes its provider, so identically named models never cross channels.
+func (mounted *windowDockedConversation) profileModels(id string) []composer.Model {
+	p := mounted.spec.Profile
+	if p == nil {
+		return nil
+	}
+	r := mounted.runtime
+	qualified := make(map[string]bool)
+	for _, provider := range r.snapshot().Providers {
+		if !provider.Enabled || !r.hasLocalProviderCredential(provider) {
+			continue
+		}
+		for _, model := range provider.Models {
+			if p.RequireTools && !model.Tools {
+				continue
+			}
+			if p.MatchModel == nil || p.MatchModel(view.ComposerModel{Provider: provider.ID.String(), Model: model}) {
+				qualified[modelKey(provider.ID, model.ID)] = true
+			}
+		}
+	}
+	var models []composer.Model
+	for _, model := range r.offeredModels(id, r.models()) {
+		if qualified[model.ID] {
+			models = append(models, model)
+		}
+	}
+	return models
+}
+
+// An empty offer is actionable only once the Node's provider list is known.
+func (r *Runtime) emptyProfileModelStatus(id string) composer.ProfileModelStatus {
+	if !r.controller.Connected() {
+		err := r.controller.Err()
+		code := faultCode(err)
+		// The Client retries only these faults while opening a snapshot.
+		if err == nil || code == protocol.ErrorCodeUnavailable || code == protocol.ErrorCodeBusy {
+			return composer.ProfileModelsConnecting
+		}
+		return composer.ProfileModelsUnavailable
+	}
+	// The Client can publish a provider update between projecting models and
+	// drawing a mount. Wait for that projection rather than reporting no models.
+	if !r.modelProjection.ready || r.modelProjection.source.providers != r.controller.ProviderRevision() {
+		return composer.ProfileModelsLoading
+	}
+	if session, exists := r.session(id); exists && session.Profile != nil && session.Profile.Source != r.controller.Target() {
+		// A session bound to a different source can't use this Node's models.
+		return composer.ProfileModelsUnavailable
+	}
+	return composer.ProfileModelsEmpty
 }
 
 func (mounted *windowDockedConversation) scopeDraft(comp *composer.State) {
@@ -773,16 +949,43 @@ func (mounted *windowDockedConversation) scopeDraft(comp *composer.State) {
 
 func (mounted *windowDockedConversation) releaseDraft() {
 	if id := mounted.draftID; id != "" {
+		r := mounted.runtime
+		// The first turn owns files it has captured. Otherwise only the
+		// abandoned draft's product cards are this mount's to retire.
+		if comp := r.App.DraftComposer(id); comp != nil && !r.draftSubmitted(mounted.draft) {
+			for _, card := range slices.Clone(comp.Attachments) {
+				if card.ProductKey != "" {
+					r.retireProductAttachment(comp, card)
+				}
+			}
+		}
 		mounted.draft, mounted.draftID = nil, ""
-		delete(mounted.runtime.pluginViews.drafts, id)
-		mounted.runtime.releaseDraftComposer(id)
+		delete(r.pluginViews.drafts, id)
+		r.releaseDraftComposer(id)
 	}
 }
 
 func (mounted *windowDockedConversation) close() {
+	if mounted.pickCancel != nil {
+		mounted.pickCancel()
+	}
 	mounted.closed = true
+	mounted.results = nil
 	if mounted.tools != nil {
 		mounted.tools.close()
 	}
 	mounted.releaseDraft()
+}
+
+func (mounted *windowDockedConversation) fillPrompt(text string) bool {
+	target := mounted.target()
+	r := mounted.runtime
+	if target == nil || r.draftSubmitted(target) || mounted.draft == nil && !r.controller.Connected() {
+		return false
+	}
+	if !r.App.Composer(target.ID).FillPrompt(text) {
+		return false
+	}
+	r.wake()
+	return true
 }

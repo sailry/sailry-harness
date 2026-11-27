@@ -209,4 +209,40 @@ func TestDraftAttachmentFirstMessage(t *testing.T) {
 	node.collectAttachments(ctx)
 	assertMissing(expired.ID)
 	checkCount(1)
+	t.Run("native tool reads only the invoking controller's current project turn", func(t *testing.T) {
+		project, tree := subscriptionProjectFixture(t, ctx, node, owner)
+		published, _ := stage()
+		input := draft
+		input.Project = &project
+		input.Worktree = &tree
+		input.Message.Attachments = []protocol.AttachmentID{published.ID}
+		accepted := require(dispatchFixture(t, node, owner, request("start_session", &input)), "queued_turn").(protocol.QueuedTurn)
+		inv := store.AgentInvocation{Caller: owner, Turn: accepted, Message: input.Message, Worktree: protocol.Worktree{ID: tree, Project: &project}, Session: protocol.Session{ID: accepted.Session}}
+		h := nodeModuleHost{node: node}
+		name, data, err := h.ReadTurnAttachment(ctx, &inv, published.ID.String(), 1000)
+		if err != nil || name != spec.Name || string(data) != payload {
+			t.Fatalf("scoped read = %q %q %v", name, data, err)
+		}
+		if _, _, err = h.ReadTurnAttachment(ctx, &inv, published.ID.String(), 1); err == nil {
+			t.Fatal("ignored byte bound")
+		}
+		cases := map[string]func(*store.AgentInvocation){
+			"other controller":         func(i *store.AgentInvocation) { i.Caller = other },
+			"other turn":               func(i *store.AgentInvocation) { i.Turn.ID = turn.ID },
+			"other project":            func(i *store.AgentInvocation) { p := protocol.NewProjectID(); i.Worktree.Project = &p },
+			"other session":            func(i *store.AgentInvocation) { i.Session.ID = turn.Session },
+			"not published in message": func(i *store.AgentInvocation) { i.Message.Attachments = nil },
+		}
+		for label, alter := range cases {
+			t.Run(label, func(t *testing.T) {
+				outside := inv
+				alter(&outside)
+				_, _, err := h.ReadTurnAttachment(ctx, &outside, published.ID.String(), 1000)
+				var fault *protocol.Fault
+				if !errors.As(err, &fault) || fault.Code != protocol.ErrorCodeNotFound {
+					t.Fatalf("outside scope = %v", err)
+				}
+			})
+		}
+	})
 }

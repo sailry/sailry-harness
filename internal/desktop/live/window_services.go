@@ -108,6 +108,7 @@ func (h *windowViewHost) services() view.Services {
 		RevealDetails:   h.revealDetails,
 		OnChange:        h.onChange,
 		Usage:           h.usageServices(),
+		ProjectActions:  h.projectActions(),
 		TerminalLaunch: func(c *ui.Context) any {
 			return protocol.SshTerminalLaunch{Viewport: terminalViewport, Appearance: pluginNativeAppearance(theme.Of(c))}
 		},

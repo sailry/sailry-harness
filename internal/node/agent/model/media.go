@@ -588,22 +588,11 @@ func generateVideo(ctx context.Context, binding Binding, prompt, resume string, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, mediaVideoDeadline)
 	defer cancel()
-	type job struct {
-		ID     string       `json:"id"`
-		Status string       `json:"status"`
-		Usage  *mediaTokens `json:"usage"`
-		Error  *struct {
-			Message string `json:"message"`
-		} `json:"error"`
-	}
 	// A resumed job is read after the first interval like any queued one.
-	current := job{ID: resume, Status: "queued"}
+	current := videoJob{ID: resume, Status: "queued"}
 	if resume == "" {
-		request, err := call.request(ctx, http.MethodPost, "/videos", map[string]any{"model": call.config.Model, "prompt": prompt})
+		current, err = call.submitVideo(ctx, prompt, "")
 		if err != nil {
-			return MediaOutput{}, err
-		}
-		if err := call.json(request, mediaJSONBytes, &current); err != nil {
 			return MediaOutput{}, err
 		}
 	}
@@ -618,20 +607,9 @@ func generateVideo(ctx context.Context, binding Binding, prompt, resume string, 
 		switch current.Status {
 		case "completed":
 			output.Usage = current.Usage.usage()
-			request, err := call.request(ctx, http.MethodGet, "/videos/"+id+"/content", nil)
+			output.Data, err = call.downloadVideo(ctx, id)
 			if err != nil {
 				return output, err
-			}
-			response, err := call.send(request)
-			if err != nil {
-				return output, err
-			}
-			defer response.Body.Close()
-			if output.Data, err = bounded(ctx, response.Body, MaxMediaVideoBytes); err != nil {
-				return output, err
-			}
-			if len(output.Data) < 12 || string(output.Data[4:8]) != "ftyp" {
-				return output, &Failure{Kind: InvalidResponse, Message: "media provider returned a video that is not MP4"}
 			}
 			output.MediaType = "video/mp4"
 			return output, nil
@@ -652,12 +630,8 @@ func generateVideo(ctx context.Context, binding Binding, prompt, resume string, 
 		case <-timer.C:
 			timer.Reset(poll)
 		}
-		request, err := call.request(ctx, http.MethodGet, "/videos/"+id, nil)
+		current, err = call.readVideo(ctx, id)
 		if err != nil {
-			return output, err
-		}
-		current = job{}
-		if err := call.json(request, mediaJSONBytes, &current); err != nil {
 			return output, err
 		}
 	}

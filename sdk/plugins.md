@@ -364,7 +364,7 @@ execution Node independently of API and application versions:
 are `harness` and `code`. `requires_modules` lists native module IDs that must
 **all** be present after the product's Node module assembly. IDs are distinct,
 lowercase package-style identifiers of at most 64 characters. An omitted
-`products` accepts any product; omitted or empty `requires_modules` requires no
+`products` or an explicit `"all"` entry accepts any product. Omitted or empty `requires_modules` requires no
 native modules. These fields require a minimum framework version of `0.2.14`.
 Unrelated legacy packages without them retain unrestricted defaults. Reviewed
 official historical packages that depended on built-in native services have

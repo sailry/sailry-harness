@@ -75,7 +75,9 @@ type State struct {
 	Mark string
 	// DefaultMark is the product's runtime default welcome lettering (never
 	// persisted to user preferences).
-	DefaultMark string
+	DefaultMark  string
+	DefaultCards []WelcomeCard
+	WelcomeCards map[int]WelcomeCard
 	// Aside is the room Docked keeps clear at the transcript's end for what
 	// floats there (the session overview card): the turns, the dock and the
 	// rail center in what is left, while the list still fills the pane, so
@@ -489,6 +491,9 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 		// The session's state follows the last turn whatever it is, a
 		// compaction too.
 		defer func() {
+			if sess != nil && sess.RenderTurnResult != nil {
+				sess.RenderTurnResult(c.Key("turn-results"), t.ID)
+			}
 			if last && sess != nil {
 				s.diagnostic(c, sess.Diagnostic)
 				banner(c, sess)

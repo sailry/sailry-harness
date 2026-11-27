@@ -29,6 +29,7 @@ import (
 
 type startupOptions struct {
 	Preview             bool
+	Demo                bool
 	DataDir             string
 	AcceptanceUI        bool
 	AcceptanceDirectory string
@@ -36,6 +37,7 @@ type startupOptions struct {
 	AcceptanceMode      string
 	AcceptanceReplay    string
 	Relays              []string
+	demo                *demoProfile
 }
 
 func parseOptions(args []string) (startupOptions, error) {
@@ -43,6 +45,7 @@ func parseOptions(args []string) (startupOptions, error) {
 	flags := flag.NewFlagSet("sailry-desktop", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	flags.BoolVar(&options.Preview, "preview", false, "Show the isolated preview without starting a Node")
+	flags.BoolVar(&options.Demo, "demo", false, "Start the product's isolated demonstration workspace")
 	flags.Func("data-dir", "Use this Node profile directory", func(value string) error {
 		if value == "" {
 			return errors.New("--data-dir requires a directory")
@@ -64,6 +67,11 @@ func parseOptions(args []string) (startupOptions, error) {
 	}
 	if flags.NArg() != 0 {
 		return options, errors.New("unexpected desktop argument")
+	}
+	if options.Demo && (options.Preview || options.DataDir != "" || len(options.Relays) != 0 ||
+		options.AcceptanceUI || options.AcceptanceDirectory != "" || options.AcceptanceSocket != "" ||
+		options.AcceptanceMode != "" || options.AcceptanceReplay != "") {
+		return options, errors.New("--demo cannot be combined with --preview, --data-dir, --relay or acceptance options")
 	}
 	if options.AcceptanceUI {
 		if options.AcceptanceDirectory == "" || options.Preview || options.DataDir != "" || len(options.Relays) != 0 {
@@ -118,49 +126,80 @@ type desktopBackend struct {
 	err     error
 }
 
-func openBackend(ctx context.Context, options startupOptions, product identity.Desktop, hostAssembly moduleapi.Assembly) (*desktopBackend, error) {
+func openBackend(ctx context.Context, options startupOptions, product identity.Desktop, hostAssembly moduleapi.Assembly) (result *desktopBackend, err error) {
 	backend := &desktopBackend{}
 	if options.Preview {
 		return backend, nil
 	}
-	path, err := product.DataDir(options.DataDir)
-	if err != nil {
-		return nil, err
-	}
-	if options.DataDir == "" {
-		if err := node.MigrateLegacyProfile(ctx, product.LegacyProfile, path); err != nil {
+	var path string
+	if options.Demo {
+		if options.demo == nil {
+			return nil, errors.New("desktop: demo workspace not prepared")
+		}
+		path = options.demo.profileDir()
+	} else {
+		path, err = product.DataDir(options.DataDir)
+		if err != nil {
 			return nil, err
 		}
+		if options.DataDir == "" {
+			if err := node.MigrateLegacyProfile(ctx, product.LegacyProfile, path); err != nil {
+				return nil, err
+			}
+		}
 	}
-	// First-launch detection must precede creation of the Node database.
-	backend.Path, backend.Preferences = path, preferences.ForStartup(path)
-	if backend.logs, err = logging.Install(path, "desktop"); err != nil {
-		_, _ = fmt.Fprintln(os.Stderr, "sailry-desktop: continuing without a diagnostic log:", err)
+	defer func() {
+		if result == nil {
+			if closeErr := backend.Close(); closeErr != nil {
+				err = errors.Join(err, closeErr)
+			}
+		}
+	}()
+	backend.Path = path
+	if options.Demo {
+		backend.Preferences = options.demo.openPreferences()
+	} else {
+		// First-launch detection must precede creation of the Node database.
+		backend.Preferences = preferences.ForStartup(path)
+		backend.installLogs()
 	}
-	backend.Node, err = node.StartWithOptions(ctx, path, node.Options{
-		MCP:             &mcp.Options{Warm: true},
-		Network:         startupScope(options.Relays),
+	nodeOptions := node.Options{
 		LocalModels:     localmodels.Options{Capabilities: node.LocalModelCapabilities()},
 		HostRelease:     product.HostRelease,
 		ProductID:       product.ID,
 		SoftwareVersion: product.Version,
 		Telemetry:       telemetry.Options{Product: product.ID, Version: product.Version},
 		Assembly:        hostAssembly,
-	})
+	}
+	if options.Demo {
+		options.demo.configureNode(&nodeOptions)
+	} else {
+		nodeOptions.MCP = &mcp.Options{Warm: true}
+		nodeOptions.Network = startupScope(options.Relays)
+	}
+	backend.Node, err = node.StartWithOptions(ctx, path, nodeOptions)
 	if err != nil {
-		backend.closeLogs()
 		return nil, err
 	}
+	if options.Demo {
+		// A second demo launch must not write logs to the occupied profile.
+		backend.installLogs()
+		if err := options.demo.seedNode(ctx, backend.Node); err != nil {
+			return nil, err
+		}
+	}
 	// Only the profile owner may consume or truncate its previous crash trace.
-	if backend.logs != nil {
+	if backend.logs != nil && !options.Demo {
 		backend.reports = catchCrashes()
 		backend.reports.start(backend.Node.Telemetry())
 	}
 	backend.Client = client.New(link.NewLocal(backend.Node.ID(), backend.Node.ID(), backend.Node))
 	if err = backend.Client.Start(ctx); err != nil {
-		return nil, errors.Join(err, backend.Close())
+		return nil, err
 	}
-	backend.Network = live.NewNetwork(ctx, backend.Client, backend.Node.Link())
+	if !options.Demo {
+		backend.Network = live.NewNetwork(ctx, backend.Client, backend.Node.Link())
+	}
 	return backend, nil
 }
 
@@ -178,6 +217,13 @@ func (backend *desktopBackend) updates(product identity.Desktop, quit func()) *l
 		return nil
 	}
 	return live.NewUpdates(product, backend.Preferences, backend.Path, backend.Stop, quit)
+}
+
+func (backend *desktopBackend) installLogs() {
+	var err error
+	if backend.logs, err = logging.Install(backend.Path, "desktop"); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, "sailry-desktop: continuing without a diagnostic log:", err)
+	}
 }
 
 func (backend *desktopBackend) closeLogs() {

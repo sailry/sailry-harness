@@ -3,6 +3,10 @@ package view
 import "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 
 type (
+	ActionCard               = viewapi.ActionCard
+	ChipStrip                = viewapi.ChipStrip
+	MediaGrid                = viewapi.MediaGrid
+	MediaTile                = viewapi.MediaTile
 	ConversationToolObserver = viewapi.ConversationToolObserver
 	ConversationToolHistory  = viewapi.ConversationToolHistory
 	ConversationToolCall     = viewapi.ConversationToolCall

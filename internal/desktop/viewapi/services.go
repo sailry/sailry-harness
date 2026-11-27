@@ -76,6 +76,19 @@ type ConversationSpec struct {
 	// history picker and FocusSession. It does not select sessions automatically,
 	// adopt drafts, or grant write access. Match takes precedence.
 	ReadOnlyHistory func(Session) bool
+	// Project is the selected project ID on this mount's execution Node. A
+	// nonempty ID scopes history and the first turn to that project's worktree.
+	Project string
+	Profile *ComposerProfile
+	// Association scopes the history and is captured on the first submitted
+	// turn. When supplied, Match and Config are optional refinements.
+	Association *ConversationAssociation
+	// AssociationAtSend optionally supplies the association ID (empty keeps
+	// Association.ID) at a draft's first send, on the UI thread. Namespace and
+	// Kind stay fixed; retries of an unresolved request use the captured ID.
+	// Set both Association and Match: Match then selects IDs within that
+	// Namespace and Kind, including any ID the callback can supply.
+	AssociationAtSend func() string
 	// Config supplies a draft configuration. Its resource, if any, is
 	// captured at mount time by calling Config with a default configuration.
 	Config func(SessionConfig) SessionConfig
@@ -103,6 +116,46 @@ type ConversationSpec struct {
 	CanSend func() bool
 	// Tools is optional. Its callback runs on the UI thread while mounted.
 	Tools *ConversationToolObserver
+	// FirstMessageContext supplies optional text appended to a new session's
+	// first message. It runs on the UI thread at send time. The editor and
+	// its recoverable draft are not changed, and retries of an unresolved
+	// request use the originally captured text.
+	FirstMessageContext func() string
+	// SendBlocked temporarily holds submission while the module prepares draft
+	// inputs. It does not override the Shell's existing model or upload checks.
+	SendBlocked func() bool
+	// ComposerTop renders above the editor. ComposerToolbar renders inline
+	// beside Attach; it should use controls with intrinsic widths. If set,
+	// ComposerToolbarCompact replaces it when the editor gets narrow.
+	ComposerTop, ComposerToolbar func(*ui.Context)
+	ComposerToolbarCompact       func(*ui.Context)
+	// ComposerMaxWidth, if positive, lets RenderComposer's input surface span
+	// up to this width with no side gutter of its own, so a page that already
+	// pads its content can align the surface with its other content. Zero
+	// keeps the transcript composer's width and gutter. Render ignores it.
+	ComposerMaxWidth float32
+	// ComposerEditorMinHeight, if positive, raises RenderComposer's editor
+	// minimum height (two lines, 42) for a start page; the editor still grows
+	// to its usual maximum. Fonts and toolbar sizes are unchanged. Render
+	// ignores it.
+	ComposerEditorMinHeight float32
+	// ComposerAbove, if set, renders a row outside the input surface, 8 above
+	// it: under the activity strip and over the queue tray, which stays
+	// tucked onto the surface. It takes no room of the activity strip or the
+	// queue, and leaves the surface's own content as it is. Render ignores it.
+	ComposerAbove func(*ui.Context)
+}
+
+// ComposerProfile limits the mount to single-model execution. MatchModel
+// refines the authenticated Node catalog, including when RequireTools is set.
+type ComposerProfile struct {
+	RequireTools, HideDevelopment bool
+	MatchModel                    func(ComposerModel) bool
+}
+
+type ComposerModel struct {
+	Provider string // provider ID
+	Model    protocol.ConversationModel
 }
 
 type Conversation struct {
@@ -117,7 +170,24 @@ type Conversation struct {
 	// HasDraft reports whether the mount has unsent input or a submission
 	// that is still in flight or unconfirmed. Call on the UI thread.
 	HasDraft func() bool
-	Close    func()
+	// PickAttachments opens an OS picker. Call on the UI thread. If accepted,
+	// done runs on the UI thread after selection, while this target is current.
+	PickAttachments func(AttachmentPickMode, func(AttachmentSelection, error)) bool
+	// ReplaceProductAttachments, when available, stages files in this mount's
+	// unsent draft without changing attachments added through the composer.
+	// Call on the UI thread, including before the first render if the mount
+	// resolves to a draft. An empty batch clears only the product files.
+	// An admission error keeps existing cards; uploads report on their cards.
+	ReplaceProductAttachments func([]ProductAttachment) error
+	// ReadyAttachments is an ordered, all-or-nothing snapshot for submission.
+	ReadyAttachments func() ([]ComposerAttachment, bool)
+	// FillPrompt replaces the current editor text and requests focus. UI thread
+	// only. False means the mounted target cannot currently accept this edit.
+	FillPrompt func(string) bool
+	// RenderComposer lays out only the native editor at its intrinsic height.
+	// Render either RenderComposer or Render once per mount per frame.
+	RenderComposer func(*ui.Context)
+	Close          func()
 }
 
 // NodeInfo describes an execution Node visible to this window.
@@ -274,6 +344,8 @@ type Services struct {
 	RevealDetails   func()
 	OnChange        func(func()) func()
 	Usage           *UsageServices
+	// ProjectActions opens the shared editor and confirmation on the UI thread.
+	ProjectActions ProjectActions
 
 	// Mounting and interacting with these elements run on the window's UI thread.
 	TerminalLaunch    func(*ui.Context) any

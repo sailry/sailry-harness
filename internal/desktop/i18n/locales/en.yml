@@ -113,6 +113,9 @@ composer_attachment: Add attachment
 send: Send
 chat_stop: Stop
 composer_select_model: Select model
+composer_no_model: No models
+composer_manage_models: Open model settings
+composer_models_loading: Loading models…
 composer_effort: Reasoning effort
 composer_effort_unavailable: Default
 dictation_start: Voice input
@@ -2227,3 +2230,5 @@ computer_settings_failed: Could not save computer use settings
 computer_settings_conflict: Computer use settings changed; reload to continue
 computer_settings_unknown: Saving computer use settings could not be confirmed
 search_driver_auto: Auto
+appearance_welcome_cards: Welcome shortcuts
+appearance_welcome_card_invalid: Enter a title and exactly one prompt or destination.

@@ -22,7 +22,13 @@ const (
 	File
 	// Files chooses one or more files.
 	Files
+	// Entries chooses one or more files or directories, as an attachment
+	// does; opening a directory still browses into it.
+	Entries
 )
+
+// several reports whether the mode chooses several entries by their names.
+func (m Mode) several() bool { return m == Files || m == Entries }
 
 // Entry is a directory's child.
 type Entry struct {
@@ -162,7 +168,8 @@ func Selectable(mode Mode, e Entry) bool { return mode != Directory || e.Dir() }
 
 // Resolve is what Confirm would choose, nil for nothing: in Directory mode the
 // directory shown, or the one directory selected; in the file modes the
-// selected files, exactly one for File.
+// selected files, exactly one for File; in Entries mode the selected files and
+// directories.
 func Resolve(mode Mode, l Listing, selected []int) []string {
 	if mode == Directory {
 		if len(selected) == 0 {
@@ -175,7 +182,7 @@ func Resolve(mode Mode, l Listing, selected []int) []string {
 	}
 	var files []string
 	for _, i := range selected {
-		if i < len(l.Entries) && l.Entries[i].Kind == "file" {
+		if i < len(l.Entries) && (l.Entries[i].Kind == "file" || mode == Entries && l.Entries[i].Dir()) {
 			files = append(files, l.Join(l.Entries[i].Name))
 		}
 	}

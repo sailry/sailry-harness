@@ -878,7 +878,7 @@ func (a *App) page(c *ui.Context) {
 		a.notificationCenter(c)
 		return
 	case SettingsPage:
-		settings.Page(c, a.Settings, a.Data, settings.Look{Theme: &a.Theme, Mode: &a.Mode, Effects: &a.Effects, Surfaces: &a.Surfaces, Mark: &a.Messages.Mark, DefaultMark: a.Messages.DefaultMark})
+		settings.Page(c, a.Settings, a.Data, settings.Look{Theme: &a.Theme, Mode: &a.Mode, Effects: &a.Effects, Surfaces: &a.Surfaces, Mark: &a.Messages.Mark, DefaultMark: a.Messages.DefaultMark, Cards: &a.Messages.WelcomeCards, CardAt: a.Messages.WelcomeCardAt})
 		return
 	case PluginPage:
 		if a.Hooks.PluginPage != nil {
@@ -1006,7 +1006,9 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Han
 		// cards, whose prompts go to the composer as drafts.
 		conversation.Welcome(c, a.Messages, func() {
 			composer.View(c, comp, ctx, act)
-		}, func(prompt string) { comp.Draft = prompt })
+		}, func(card conversation.WelcomeCard) {
+			a.ActivateWelcomeCard(c, card, func(prompt string) { comp.FillPrompt(prompt) })
+		})
 		return
 	}
 	// The composer floats over the transcript's end, which fills the pane.
@@ -1526,4 +1528,19 @@ func (x *actions) OpenFile(f conversation.File) {
 	}
 	x.a.RevealConversationPanel()
 	x.a.Panel.ShowArtifact(f)
+}
+
+// ActivateWelcomeCard runs a clicked welcome card: a prompt card hands its
+// prompt to fill, and a navigation card opens its page (and subview), with a
+// toast when that is not available in this window.
+func (a *App) ActivateWelcomeCard(c *ui.Context, card conversation.WelcomeCard, fill func(string)) {
+	if card.Navigate == "" {
+		if fill != nil {
+			fill(card.FillPrompt)
+		}
+		return
+	}
+	if !a.navigateWelcome(card.Navigate) {
+		kit.Toast(c, kit.Failed, i18n.T(c, "shortcut_unavailable"))
+	}
 }

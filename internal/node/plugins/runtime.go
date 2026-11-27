@@ -62,7 +62,7 @@ func runtimeCompatibility(products, modules []string, runtimes []Runtime) protoc
 		if !ValidateName(runtime.ProductID) {
 			return unsupportedCompatibility("Sailry Node product is invalid")
 		}
-		if len(products) != 0 && !slices.Contains(products, runtime.ProductID) {
+		if len(products) != 0 && !slices.Contains(products, "all") && !slices.Contains(products, runtime.ProductID) {
 			return unsupportedCompatibility("plugin does not support product " + runtime.ProductID)
 		}
 		for _, id := range modules {

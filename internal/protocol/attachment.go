@@ -4,7 +4,13 @@ package protocol
 
 import (
 	"encoding/json"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 )
+
+// MaxAttachmentBytes bounds the contents of one uploaded attachment.
+const MaxAttachmentBytes = 64 << 20
 
 type AttachmentSpec struct {
 	// A zero Worktree stages a private controller attachment before the first turn.
@@ -13,6 +19,26 @@ type AttachmentSpec struct {
 	MediaType string     `json:"media_type"`
 	Size      uint64     `json:"size"`
 	Revision  string     `json:"revision"`
+}
+
+// ValidMetadata checks the shared upload metadata before transfer admission.
+func (value AttachmentSpec) ValidMetadata() bool {
+	token := func(value string) bool {
+		if value == "" {
+			return false
+		}
+		for _, b := range []byte(value) {
+			if b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || strings.ContainsRune("!#$&^_.+-", rune(b)) {
+				continue
+			}
+			return false
+		}
+		return true
+	}
+	kind, subtype, ok := strings.Cut(value.MediaType, "/")
+	return value.Name != "" && len(value.Name) <= 1024 && utf8.ValidString(value.Name) &&
+		!strings.ContainsAny(value.Name, "/\\") && strings.IndexFunc(value.Name, unicode.IsControl) < 0 &&
+		ok && len(value.MediaType) <= 127 && token(kind) && token(subtype) && value.Size <= MaxAttachmentBytes
 }
 
 // attachmentWorktreeID admits the draft scope only on attachment transfers.

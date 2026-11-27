@@ -617,17 +617,17 @@ func (s *State) entries(c *ui.Context, valid bool, width float32) {
 		var view ui.Element
 		label := func(i int) string { return entries[rows[i]].Name }
 		key := func(i int) any { return entries[rows[i]].Name }
-		// Files mode chooses several entries, by their names; the other modes
-		// one, the row the list holds.
+		// Files and Entries mode choose several entries, by their names; the
+		// other modes one, the row the list holds.
 		var chosen ui.Selector
-		if s.o.Mode == Files {
+		if s.o.Mode.several() {
 			chosen = &s.chosen
 		}
 		// A chosen row is filled with the neutral selected color (the list
 		// is built under theme.Neutral), so its tile and details keep their
 		// own colors; its name is bold.
 		on := func(i int) bool {
-			if s.o.Mode == Files {
+			if s.o.Mode.several() {
 				return s.chosen.Has(entries[rows[i]].Name)
 			}
 			return i == s.row

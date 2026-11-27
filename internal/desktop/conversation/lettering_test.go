@@ -94,11 +94,11 @@ func TestNamedWelcomeCanOmitShortcutCards(t *testing.T) {
 	for _, shortcuts := range []bool{false, true} {
 		w := ui.NewTester(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
-			var prompt func(string)
+			var activate func(WelcomeCard)
 			if shortcuts {
-				prompt = func(string) {}
+				activate = func(WelcomeCard) {}
 			}
-			WelcomeFor(c, state, func() { ui.Text(c, "Chat input") }, prompt, "Research", nil)
+			WelcomeFor(c, state, func() { ui.Text(c, "Chat input") }, activate, "Research", nil)
 		}, 900, 700)
 		w.SetLocale("en")
 		w.Frame()
@@ -114,7 +114,7 @@ func TestWelcomeDefaultMarkPrecedenceAndLayout(t *testing.T) {
 		state := &State{}
 		tt := ui.NewTester(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Dark)
-			Welcome(c, state, func() {}, func(string) {})
+			Welcome(c, state, func() {}, func(WelcomeCard) {})
 		}, 900, 700)
 		tt.SetLocale("en")
 		tt.Frame()
@@ -162,7 +162,7 @@ func TestWelcomeDefaultMarkPrecedenceAndLayout(t *testing.T) {
 			state := &State{DefaultMark: tc.mark}
 			tt := ui.NewTester(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Dark)
-				Welcome(c, state, func() {}, func(string) {})
+				Welcome(c, state, func() {}, func(WelcomeCard) {})
 			}, tc.width, 700)
 			tt.SetLocale("en")
 			tt.Frame()
@@ -182,4 +182,23 @@ func TestWelcomeDefaultMarkPrecedenceAndLayout(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestNamedWelcomeActivatesNavigationCards(t *testing.T) {
+	state := &State{WelcomeCards: map[int]WelcomeCard{0: {Title: "Open tasks", Navigate: "tasks"}}}
+	var got []WelcomeCard
+	w := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		WelcomeNearInputFor(c, state, func() { ui.Text(c, "Chat input") }, func(card WelcomeCard) { got = append(got, card) }, "Research", nil)
+	}, 900, 700)
+	w.SetLocale("en")
+	w.Frame()
+	w.Frame()
+	if err := w.Click("Open tasks"); err != nil {
+		t.Fatalf("click navigation card: %v (%v)", err, w.Texts())
+	}
+	w.Frame()
+	if len(got) != 1 || got[0].Navigate != "tasks" || got[0].FillPrompt != "" {
+		t.Fatalf("activated cards = %+v, want the navigation card", got)
+	}
 }

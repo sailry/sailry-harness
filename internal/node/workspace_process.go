@@ -16,7 +16,7 @@ import (
 )
 
 func (node *Node) turnHooks(ctx context.Context, inv *store.AgentInvocation) *hooks.Binding {
-	if store.DiscussionOnly(inv.Session) {
+	if node.modules.DisableManagementRoutes || store.DiscussionOnly(inv.Session) {
 		return nil
 	}
 	var project protocol.ProjectID

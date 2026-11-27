@@ -86,6 +86,7 @@ type Node struct {
 	codeIndex        *codeIndexControls
 	modules          moduleapi.Assembly
 	productID        string
+	projectRoot      string // canonical project-directory boundary, if configured
 	computerOverlay  computer.Overlay
 	environment      process.Environment
 	processAfter     func(time.Duration) <-chan time.Time
@@ -125,6 +126,7 @@ type Node struct {
 	workspaceRuntime      *moduleapi.WorkspaceRuntime
 	workspaceCapabilities moduleapi.ServiceCapabilities
 	registeredModules     []moduleapi.RegisteredModule
+	profileServices       profileModuleServices
 	stopMemory            func()
 }
 
@@ -162,6 +164,9 @@ var _ link.Handler = (*Node)(nil)
 
 // Options injects native process and clock boundaries for deterministic owners.
 type Options struct {
+	// ProjectRoot, when set, restricts project registration to existing local
+	// directories in this tree. Empty keeps normal project admission unchanged.
+	ProjectRoot     string
 	ProductID       string
 	Headless        bool
 	MCP             *mcp.Options
@@ -202,6 +207,13 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 		options.Assembly.CodeIndex = options.CodeIndex
 	}
 	services := options.Assembly.ResolveServices()
+	if options.ProjectRoot != "" {
+		root, err := store.WorkspaceDirectory(options.ProjectRoot)
+		if err != nil {
+			return nil, fmt.Errorf("project root: %w", err)
+		}
+		options.ProjectRoot = root
+	}
 	profile, err := OpenProfile(ctx, path)
 	if err != nil {
 		return nil, err
@@ -223,6 +235,7 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	}
 	nodeContext, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	value := &Node{cancel: cancel, profile: profile, ctx: nodeContext, modules: options.Assembly, productID: options.ProductID, knowledgeAdjust: options.knowledge, closed: make(chan struct{}), stopDone: make(chan struct{}), subscribers: make(map[*events]struct{})}
+	value.projectRoot = options.ProjectRoot
 	value.registeredModules = services.Modules
 	for index := range value.lanes {
 		value.lanes[index] = commandLane{wake: make(chan struct{}, 1), done: make(chan struct{})}
@@ -315,10 +328,15 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 		_ = profile.Close()
 		return nil, err
 	}
-	if err := value.initLocalModels(ctx, options.LocalModels); err != nil {
+	err = value.openModuleServices()
+	if err == nil {
+		err = value.initLocalModels(ctx, options.LocalModels)
+	}
+	if err != nil {
 		value.detachLogging()
 		value.telemetry.Close()
 		cancel()
+		err = errors.Join(err, value.closeModuleServices())
 		value.closeAuth()
 		_ = value.closeTerminals()
 		_ = value.closeSSH()
@@ -424,6 +442,7 @@ func (node *Node) shutdown(grace time.Duration) {
 		{"local models", quiet(node.closeLocalModels)},
 		{"external browsers", quiet(node.externalBrowser.Shutdown)},
 		{"requests in flight", quiet(node.work.Wait)},
+		{"native module services", node.closeModuleServices},
 		{"plugins and MCP servers", node.closePlugins},
 		// No request holds a package version or a settings revision any more.
 		{"plugin collection", quiet(func() { node.collectPlugins(context.Background()) })},
@@ -581,6 +600,9 @@ func (node *Node) admitCommand(ctx context.Context, caller protocol.NodeID, requ
 	}
 	if computerCommand(request.Command.Kind) {
 		return node.dispatchComputer(ctx, caller, request)
+	}
+	if request.Command.Kind == protocol.CallNativeModule {
+		return node.dispatchModuleCommand(ctx, caller, request, encoded, nativeModuleHandler{node})
 	}
 	if handler := node.modules.CommandHandlerFor(request.Command.Kind); handler != nil {
 		return node.dispatchModuleCommand(ctx, caller, request, encoded, handler)

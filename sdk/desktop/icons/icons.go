@@ -13,4 +13,21 @@ var (
 	CircleX   = icons.CircleX
 	Plus      = icons.Plus
 	Trash     = icons.Trash
+	// Scan is the viewfinder glyph, for reading text from a picture (OCR).
+	Scan = icons.ByName("phosphor:scan")
+)
+
+// Harness ReIcon glyphs for product sidebar rows, drawn in the row's text
+// color (ui.Icon) like Database.
+var (
+	ImageEdit = icons.ByName("reicon:newicons/edit")
+	Picture   = icons.ByName("reicon:video/image")
+	Person    = icons.ByName("reicon:users/user")
+	Tasks     = icons.ByName("reicon:ui/tasks")
+	Cards     = icons.ByName("reicon:newicons/cards")
+	VideoPlay = icons.ByName("reicon:video/play")
+	Grid2     = icons.ByName("reicon:newicons/grid2")
+	Flash     = icons.ByName("reicon:newicons/flash2")
+	Heart     = icons.ByName("reicon:like/heart")
+	Crown     = icons.ByName("reicon:ui/crown")
 )

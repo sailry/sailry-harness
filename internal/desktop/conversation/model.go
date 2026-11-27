@@ -617,6 +617,7 @@ const (
 // connection, a diagnostic of what failed, and its usage. nil is a loaded,
 // connected session at its start.
 type Session struct {
+	RenderTurnResult func(*ui.Context, string) `json:"-"`
 	// ResolveImage belongs to the Node that owns this transcript, including child panes.
 	ResolveImage       func(session string, image Image) Image                           `json:"-"`
 	ResolveViewerImage func(session string, image Image) ui.ImageSource                  `json:"-"`

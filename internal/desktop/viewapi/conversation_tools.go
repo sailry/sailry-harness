@@ -14,6 +14,9 @@ type ConversationToolObserver struct {
 	Names         []string
 	LegacyPackage string
 	Publish       func(ConversationToolHistory)
+	// Present maps a retained, completed tool call into native result blocks
+	// below its own turn in the mounted transcript. Nil omits the card.
+	Present func(ConversationToolCall) *ActionCard
 }
 
 type ConversationToolHistory struct {
@@ -25,6 +28,7 @@ type ConversationToolHistory struct {
 }
 
 type ConversationToolCall struct {
+	Turn        string          `json:"turn,omitempty"`
 	Key         string          `json:"key"`
 	Name        string          `json:"name"`
 	Arguments   json.RawMessage `json:"arguments"`

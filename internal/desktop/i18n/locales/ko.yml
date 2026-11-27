@@ -113,6 +113,9 @@ composer_attachment: 첨부 파일 추가
 send: 보내기
 chat_stop: 중지
 composer_select_model: 모델 선택
+composer_no_model: 모델 없음
+composer_manage_models: 모델 설정 열기
+composer_models_loading: 모델 불러오는 중…
 composer_effort: 추론 노력
 composer_effort_unavailable: 기본값
 dictation_start: 음성 입력
@@ -2227,3 +2230,5 @@ computer_settings_failed: 컴퓨터 제어 설정을 저장할 수 없습니다
 computer_settings_conflict: 컴퓨터 제어 설정이 변경되었습니다. 계속하려면 다시 불러오세요
 computer_settings_unknown: 컴퓨터 제어 설정의 저장 여부를 확인할 수 없습니다
 search_driver_auto: 자동
+appearance_welcome_cards: 시작 화면 바로가기
+appearance_welcome_card_invalid: 제목과 함께 프롬프트 또는 이동 대상 중 하나를 입력하세요.

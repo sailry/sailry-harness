@@ -351,7 +351,10 @@ type Assembly struct {
 	// Deprecated: retained for source compatibility. Workspace modules must
 	// register their own handlers through WorkspaceServiceProvider.
 	LegacyWorkspaceModules bool
-	Modules                []Module
+	// DisableManagementRoutes excludes the shared hooks and remote host/runtime
+	// administration commands from this product. Existing assemblies retain them.
+	DisableManagementRoutes bool
+	Modules                 []Module
 }
 
 // NativeSkillPackages returns the skill trees contributed by assembled modules.

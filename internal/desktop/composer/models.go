@@ -128,8 +128,60 @@ func Badge(name string) string {
 	return string(b)
 }
 
-// modelChip is model_menu: the round chip that opens the model controls
-// above it, right-aligned (Anchor::BottomRight, bottom_2, p_3).
+// profileModelMenu selects a single model for a mounted composer.
+func (s *State) profileModelMenu(c *ui.Context, ctx *Context) {
+	selected := s.Chosen(ctx.Models)
+	inline := ctx.ToolbarSlot != nil || ctx.ToolbarCompactSlot != nil
+	if selected.ID == "" {
+		profileModelPlaceholder(c, ctx, inline)
+		return
+	}
+	kit.MenuButton(c.Key("profile-model"), s.menuID("profile-model"), func(b ui.Element) {
+		b.Disabled(ctx.Readonly)
+		if inline && s.inlineToolbarCompact() {
+			kit.IconLook(c, b, icons.Bot, selected.Name, selected.Name, 32, false)
+		} else {
+			subtle(c, b, icons.Bot, selected.Name, theme.Of(c).Foreground)
+			if inline {
+				b.MaxWidth(144)
+			}
+		}
+	}, func(menu *kit.Menu) {
+		for _, model := range ctx.Models {
+			if menu.Item(model.Name).Description(model.Provider).Checked(model.ID == s.Model).Chosen() {
+				s.Model, s.Effort, s.Features = model.ID, 0, nil
+			}
+		}
+	}, kit.MenuOptions{At: ui.AnchorTopEnd, Self: ui.AnchorBottomEnd, CheckRight: true})
+}
+
+func profileModelPlaceholder(c *ui.Context, ctx *Context, inline bool) {
+	key := "unavailable"
+	switch ctx.ProfileModels {
+	case ProfileModelsConnecting:
+		key = "connection_connecting"
+	case ProfileModelsLoading:
+		key = "composer_models_loading"
+	case ProfileModelsEmpty:
+		key = "composer_no_model"
+		if ctx.SelectModel != nil {
+			label := i18n.T(c, key)
+			button := kit.Ghost(c.Key("no-model"), label, false).Height(32).PaddingX(8).Radius(16)
+			if inline {
+				button.MaxWidth(96).MinWidth(0).Shrink(1)
+			}
+			kit.Tooltip(c, button, i18n.T(c, "composer_manage_models"))
+			button.Children(func() { ui.Text(c, label).FontSize(14).SingleLine().MinWidth(0).Shrink(1) }).OnClick(ctx.SelectModel)
+			return
+		}
+	}
+	notice := ui.Text(c.Key("no-model"), i18n.T(c, key)).FontSize(12).TextColor(theme.Of(c).MutedForeground)
+	if inline {
+		notice.SingleLine().MaxWidth(96)
+	}
+}
+
+// modelChip opens the full model controls above it, right-aligned.
 func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 	p := theme.Of(c)
 	narrow := s.width > 0 && s.width < iconWidth

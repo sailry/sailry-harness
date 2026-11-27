@@ -113,6 +113,9 @@ composer_attachment: 添付ファイルを追加
 send: 送信
 chat_stop: 停止
 composer_select_model: モデルを選択
+composer_no_model: モデルなし
+composer_manage_models: モデル設定を開く
+composer_models_loading: モデルを読み込み中…
 composer_effort: 推論努力
 composer_effort_unavailable: デフォルト
 dictation_start: 音声入力
@@ -2227,3 +2230,5 @@ computer_settings_failed: コンピュータ操作の設定を保存できませ
 computer_settings_conflict: コンピュータ操作の設定が変更されました。再読み込みして続行してください
 computer_settings_unknown: コンピュータ操作の設定が保存されたか確認できませんでした
 search_driver_auto: 自動
+appearance_welcome_cards: ウェルカム画面のショートカット
+appearance_welcome_card_invalid: タイトルと、プロンプトまたは移動先のいずれかを入力してください。

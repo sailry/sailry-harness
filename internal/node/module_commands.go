@@ -49,6 +49,34 @@ func (node *Node) runningModuleServices() moduleapi.ServiceCapabilities {
 
 func (node *Node) checkCommandModule(command protocol.Command) error {
 	kind := command.Kind
+	if kind == protocol.CallNativeModule {
+		call, ok := command.Data.(*protocol.NativeModuleCall)
+		if !ok || call == nil {
+			return &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "invalid native module call"}
+		}
+		if node.profileServices.byModule[call.Module] == nil {
+			return moduleUnavailable(call.Module)
+		}
+	}
+	if node.modules.DisableManagementRoutes {
+		switch kind {
+		case "read_hooks", "save_hooks":
+			return moduleUnavailable("hooks")
+		case "identity":
+			if action, ok := command.Data.(*protocol.IdentityCommand); ok {
+				switch action.Kind {
+				case "read_host_directory", "sponsor_device", "revoke_device", "confirm_sponsorship":
+					return moduleUnavailable("connections")
+				}
+			}
+		case "read_network_settings", "save_network_settings", "list_network_presets", "probe_network":
+			return moduleUnavailable("connections")
+		case "read_python_settings", "save_python_settings":
+			return moduleUnavailable("runtime")
+		case "inspect_host", "read_host_metrics", "stop_host_process", "install_host", "update_ssh_host", "read_host_install", "list_wsl_distributions", "install_wsl_host", "read_wsl_host_install", "cancel_wsl_host_install":
+			return moduleUnavailable("runtime")
+		}
+	}
 	if (databaseCommand(kind) || databaseProfileCommand(kind)) && node.executeDatabase == nil {
 		return moduleUnavailable("databases")
 	}

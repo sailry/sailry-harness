@@ -442,7 +442,7 @@ func (s *State) ChooseFiles(c *ui.Context, host, initial string, choose func(pat
 	if catalog := s.Catalog(host); catalog != nil {
 		initial = catalog.Expand(initial)
 	}
-	o := picker.Options{Mode: picker.Files, Title: "composer_attachment", Confirm: "directory_open", Initial: initial,
+	o := picker.Options{Mode: picker.Entries, Title: "composer_attachment", Confirm: "directory_open", Initial: initial,
 		Source: source, Projects: s.projectPlaces(host), Preview: s.Actions == nil,
 		Choose: func(paths []string) bool {
 			choose(paths)

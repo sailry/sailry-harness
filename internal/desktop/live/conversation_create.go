@@ -219,9 +219,43 @@ func (x *conversationActions) start(m composer.Message, config protocol.SessionC
 		r.failCreation(x.c, x, err)
 		return
 	}
+	if mount := x.mountedDraft; mount != nil && !mount.closed && mount.draft == x.cv {
+		if input.Association != nil && mount.spec.AssociationAtSend != nil {
+			if id := mount.spec.AssociationAtSend(); id != "" {
+				association := *input.Association
+				association.ID = id
+				input.Association = &association
+			}
+		}
+		if mount.spec.FirstMessageContext != nil {
+			if context := strings.TrimSpace(mount.spec.FirstMessageContext()); context != "" {
+				if input.Message.Text != "" {
+					input.Message.Text += "\n\n"
+				}
+				input.Message.Text += context
+			}
+		}
+	}
 	pending := &conversationCreation{actions: x, team: composerTeamKey(x.comp), transcript: transcript}
 	begin := func() {
 		input.Worktree = r.draftWorktree(x.comp, input.Project)
+		if mount := x.mountedDraft; mount != nil {
+			valid := !mount.closed && mount.draft == x.cv && mount.resourceAvailable()
+			if mount.project != nil {
+				valid = valid && input.Project != nil && *mount.project == *input.Project && input.Worktree != nil
+			}
+			if mount.spec.Profile != nil {
+				key := modelKey(config.Provider, config.Model)
+				valid = valid && input.Execution == protocol.ConversationExecutionModel && slices.ContainsFunc(mount.profileModels(x.cv.ID), func(model composer.Model) bool {
+					return model.ID == key
+				})
+			}
+			if !valid {
+				r.discardUnsubmitted(x.cv.ID)
+				x.unavailable()
+				return
+			}
+		}
 		pending.request = r.controller.Prepare(protocol.Command{Kind: "start_session", Data: &input})
 		r.conversationCreations[x.cv.ID] = pending
 		pending.resume()
@@ -243,6 +277,7 @@ func (x *conversationActions) start(m composer.Message, config protocol.SessionC
 
 func (x *conversationActions) captureStartScope(input *protocol.ConversationStart) error {
 	r := x.r
+	input.Association = x.association
 	if draft := x.draft; draft != nil {
 		input.Association = draft.Association
 		if draft.Team != (protocol.TeamID{}) && x.comp.Team != draft.Team.String() {

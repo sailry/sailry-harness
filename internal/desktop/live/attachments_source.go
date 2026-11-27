@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"mime"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -16,7 +17,7 @@ import (
 	"lukechampine.com/blake3"
 )
 
-const attachmentMaximum = 64 << 20
+const attachmentMaximum = protocol.MaxAttachmentBytes
 
 type localAttachmentSource struct {
 	reader         io.ReadCloser
@@ -39,11 +40,18 @@ func fileActionFault(code protocol.ErrorCode, message string) error {
 	return &link.FaultError{Fault: protocol.Fault{Code: code, Message: message}}
 }
 func localSource(ctx context.Context, path string, data []byte, media string, maximum ...uint64) (out localAttachmentSource, err error) {
-	out.mime = media
 	limit := uint64(attachmentMaximum)
 	if len(maximum) > 0 {
 		limit = maximum[0]
 	}
+	if path != "" && !filepath.IsAbs(path) {
+		return out, sourceAttachmentFault("files_upload_source", "not_absolute", protocol.ErrorCodeInvalidRequest, "an absolute attachment source is required")
+	}
+	return readAttachmentSource(ctx, path, data, media, limit, func() (*os.File, error) { return openLocalAttachment(path) })
+}
+
+func readAttachmentSource(ctx context.Context, path string, data []byte, media string, limit uint64, open func() (*os.File, error)) (out localAttachmentSource, err error) {
+	out.mime = media
 	defer func() {
 		var sourceError *attachmentSourceError
 		if err != nil && !errors.As(err, &sourceError) {
@@ -66,10 +74,7 @@ func localSource(ctx context.Context, path string, data []byte, media string, ma
 		}
 		return out, nil
 	}
-	if !filepath.IsAbs(path) {
-		return out, sourceAttachmentFault("files_upload_source", "not_absolute", protocol.ErrorCodeInvalidRequest, "an absolute attachment source is required")
-	}
-	file, err := openLocalAttachment(path)
+	file, err := open()
 	if err != nil {
 		return out, err
 	}

@@ -34,7 +34,9 @@ func (s *State) add(c *ui.Context, list []*Attachment, actions Actions) {
 		return
 	}
 	if len(list) > MaxAttachments-len(s.Attachments) {
-		kit.Toast(c, kit.Failed, i18n.T(c, "chat_attachment_limit"))
+		if c != nil {
+			kit.Toast(c, kit.Failed, i18n.T(c, "chat_attachment_limit"))
+		}
 		return
 	}
 	for _, a := range list {

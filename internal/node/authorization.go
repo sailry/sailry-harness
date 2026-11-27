@@ -35,6 +35,7 @@ var commandPolicies = func() map[string]accessPolicy {
 			values[kind] = policy
 		}
 	}
+	add(accessResource, protocol.CallNativeModule)
 	add(accessCreateProject, `create_project register_project`)
 	add(accessManageProject, `update_project remove_project`)
 	// A configuration transfer is personal; its machine settings are included
@@ -112,6 +113,16 @@ func (node *Node) authorizeCommandDB(ctx context.Context, db *sql.Conn, caller p
 	}
 	if request.Plugin != nil && (request.Command.Kind == "start_project_task" || request.Command.Kind == "list_project_task_work") {
 		return permissionDenied()
+	}
+	if request.Command.Kind == protocol.CallNativeModule {
+		// Module JSON is opaque to the core. Authorize the typed outer project and
+		// keep scoped plugin callers on their existing, capability-checked APIs.
+		input, ok := request.Command.Data.(*protocol.NativeModuleCall)
+		if request.Plugin != nil || !ok || input == nil {
+			return permissionDenied()
+		}
+		_, err := moduleProjectPath(ctx, db, input.ProjectID)
+		return err
 	}
 	if request.Command.UsesDraftAttachment() {
 		storage, captured := store.CapturedUserFromContext(ctx)

@@ -23,7 +23,7 @@ func (r *Runtime) uploadAttachment(x *conversationActions, a *composer.Attachmen
 			return
 		}
 		if existing.pending != nil {
-			r.checkAttachmentPending(x, a, existing)
+			r.checkAttachmentPending(a, existing)
 			return
 		}
 		if existing.ready != nil {
@@ -46,7 +46,12 @@ func (r *Runtime) uploadAttachment(x *conversationActions, a *composer.Attachmen
 	a.Status, a.Error, a.Progress = composer.Preparing, "", 0
 	ctx, cancel := context.WithCancel(r.attachments.ctx)
 	record.cancel, record.running = cancel, true
-	path, data, name, media := a.Path, slices.Clone(a.Data), a.Name, a.Mime
+	path, data, name, media := a.Path, a.Data, a.Name, a.Mime
+	// Product data was copied on admission and is immutable.
+	if a.ProductKey == "" {
+		data = slices.Clone(data)
+	}
+	openPicked, pickedSize := a.OpenPicked, a.Size
 	r.async(func() {
 		if name == "" {
 			r.finishAttachment(a, record, protocol.Output{}, sourceAttachmentFault("files_upload_name", "name", protocol.ErrorCodeInvalidRequest, "attachment name is unavailable"), nil, protocol.AttachmentSpec{})
@@ -59,7 +64,13 @@ func (r *Runtime) uploadAttachment(x *conversationActions, a *composer.Attachmen
 			r.finishAttachment(a, record, protocol.Output{}, ctx.Err(), nil, protocol.AttachmentSpec{})
 			return
 		}
-		source, err := localSource(ctx, path, data, media)
+		var source localAttachmentSource
+		var err error
+		if openPicked != nil {
+			source, err = readAttachmentSource(ctx, name, nil, media, uint64(pickedSize), openPicked)
+		} else {
+			source, err = localSource(ctx, path, data, media)
+		}
 		if err != nil {
 			r.finishAttachment(a, record, protocol.Output{}, err, nil, protocol.AttachmentSpec{})
 			return
@@ -142,6 +153,10 @@ func (r *Runtime) finishAttachment(a *composer.Attachment, record *attachmentRec
 				err, unexpected = fileActionFault(protocol.ErrorCodeOutcomeUnknown, "attachment publication result is unavailable"), true
 			} else {
 				record.ready, record.pending = &attachment, nil
+				if record.retired {
+					r.startAttachmentDiscard(a, record)
+					return
+				}
 				a.ID, a.Name, a.Mime, a.Size, a.Status, a.Progress, a.Error = attachment.ID.String(), attachment.Spec.Name, attachment.Spec.MediaType, int64(attachment.Spec.Size), composer.Ready, 1, ""
 				r.registerConversationAttachment(record.conversation, attachment)
 				if record.removing {
@@ -150,7 +165,7 @@ func (r *Runtime) finishAttachment(a *composer.Attachment, record *attachmentRec
 				return
 			}
 		}
-		if record.removing && pending == nil {
+		if record.retired || record.removing && pending == nil {
 			r.removeDraftAttachment(a, record)
 			return
 		}
@@ -190,7 +205,7 @@ func (r *Runtime) finishAttachment(a *composer.Attachment, record *attachmentRec
 		r.attachmentOutcome(c, err)
 	})
 }
-func (r *Runtime) checkAttachmentPending(x *conversationActions, a *composer.Attachment, record *attachmentRecord) {
+func (r *Runtime) checkAttachmentPending(a *composer.Attachment, record *attachmentRecord) {
 	if record.running || record.pending == nil {
 		return
 	}
@@ -224,6 +239,27 @@ func (r *Runtime) discardAttachment(x *conversationActions, a *composer.Attachme
 		}
 		r.attachments.items[a] = record
 	}
+	r.discardAttachmentRecord(a, record)
+}
+
+// retireProductAttachment frees the card's slot immediately while the existing
+// discard flow cancels its upload or removes its private Node attachment.
+func (r *Runtime) retireProductAttachment(comp *composer.State, a *composer.Attachment) {
+	comp.DetachAttachment(a)
+	a.Data = nil
+	if r.attachments != nil {
+		if record := r.attachments.items[a]; record != nil {
+			record.retired = true
+			if r.attachments.ctx.Err() != nil {
+				r.removeDraftAttachment(a, record)
+			} else {
+				r.discardAttachmentRecord(a, record)
+			}
+		}
+	}
+}
+
+func (r *Runtime) discardAttachmentRecord(a *composer.Attachment, record *attachmentRecord) {
 	record.removing = true
 	if record.cancel != nil {
 		record.cancel()
@@ -233,7 +269,7 @@ func (r *Runtime) discardAttachment(x *conversationActions, a *composer.Attachme
 		return
 	}
 	if record.pending != nil {
-		r.checkAttachmentPending(x, a, record)
+		r.checkAttachmentPending(a, record)
 		return
 	}
 	if record.ready == nil {
@@ -262,7 +298,7 @@ func (r *Runtime) finishAttachmentDiscard(a *composer.Attachment, record *attach
 		if err == nil && (output.Kind != "attachment_discarded" || !ok || result.Attachment != expected.Attachment) {
 			err = fileActionFault(protocol.ErrorCodeOutcomeUnknown, "attachment discard result is unavailable")
 		}
-		if err == nil || faultCode(err) == protocol.ErrorCodeNotFound || faultCode(err) == protocol.ErrorCodeConflict {
+		if record.retired || err == nil || faultCode(err) == protocol.ErrorCodeNotFound || faultCode(err) == protocol.ErrorCodeConflict {
 			r.removeDraftAttachment(a, record)
 			return
 		}

@@ -22,6 +22,8 @@ type (
 	ConversationAssociation = viewapi.ConversationAssociation
 	GroupChatMembers        = protocol.GroupChatMembers
 	ConversationIdentity    = viewapi.ConversationIdentity
+	ComposerProfile         = viewapi.ComposerProfile
+	ComposerModel           = viewapi.ComposerModel
 	Conversation            = viewapi.Conversation
 	ProviderAccount         = viewapi.ProviderAccount
 	Services                = viewapi.Services

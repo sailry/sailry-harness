@@ -38,6 +38,9 @@ const (
 	iconWidth    = 440
 )
 
+// aboveGap is the space between a host's AboveSlot row and the input surface.
+const aboveGap = 8
+
 // State is the composer's part of the app state: the draft and the
 // choices the user makes for it, kept per conversation, and which of its
 // popovers show.
@@ -128,6 +131,20 @@ func New(model string) *State {
 // Focus puts the keyboard focus in the draft at the next frame that builds
 // the composer: New session over the draft already shown asks for it.
 func (s *State) Focus() { s.focus = true }
+
+// FillPrompt places text in the native editor and focuses its end. It never
+// submits a turn. IME composition retains ownership of its pending edit.
+func (s *State) FillPrompt(text string) bool {
+	if s.pluginEdit.composing || strings.TrimSpace(text) == "" {
+		return false
+	}
+	s.Draft = text
+	s.ref = refState{}
+	s.pluginEdit.pending = nil
+	s.caret = len([]rune(text))
+	s.Focus()
+	return true
+}
 
 // OpenModels is the ModelControls shortcut: it opens the model controls, in
 // the compact settings popover when the toolbar is folded, or the Node's model
@@ -296,11 +313,20 @@ func View(c *ui.Context, s *State, ctx *Context, actions Actions) {
 	s.syncReferences()
 	s.dropChipped(actions)
 	s.offer(ctx.Interactions.Approvals, ctx.Interactions.Question)
-	ui.Column(c.Key("composer")).FillWidth().MaxWidth(Width).Margin(0, ui.Auto).Padding(8, 24, 16, 24).Gap(8).Children(func() {
+	width, gutter := float32(Width), float32(24)
+	if ctx.MaxWidth > 0 {
+		width, gutter = ctx.MaxWidth, 0
+	}
+	ui.Column(c.Key("composer")).FillWidth().MaxWidth(width).Margin(0, ui.Auto).Padding(8, gutter, 16, gutter).Gap(8).Children(func() {
 		s.activity(c, ctx, actions)
 		// the queue tray and the reference picker over the surface, the context bar
 		// under it.
 		ui.Column(c.Key("stack")).FillWidth().Shrink(0).Children(func() {
+			if ctx.AboveSlot != nil {
+				ui.Column(c.Key("above")).FillWidth().MinWidth(0).Margin(0, 0, aboveGap, 0).Children(func() {
+					ctx.AboveSlot(c.Key("native-above"))
+				})
+			}
 			s.queueTray(c, ctx, actions)
 			surface := s.surface(c, ctx, actions, submit)
 			s.referencePicker(c, ctx, actions, surface)
@@ -355,6 +381,9 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 		s.width = b.W - 24
 	}
 	surface.Children(func() {
+		if ctx.TopSlot != nil {
+			ctx.TopSlot(c.Key("native-top"))
+		}
 		s.attachments(c, actions)
 		s.input(c, ctx, actions, submit)
 		s.toolbar(c, ctx, actions, submit)
@@ -380,6 +409,9 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 	area := ui.TextAreaBase(c.Key("draft"), &s.Draft).Label(i18n.T(c, "composer")).Placeholder(i18n.T(c, "composer")).
 		PlaceholderColor(placeholder(p)).Lines(2, 6).FontSize(14).LineHeight(1.5).TextColor(p.Foreground).
 		ReadOnly(ctx.Readonly)
+	if ctx.EditorMinHeight > 0 {
+		area.MinHeight(ctx.EditorMinHeight)
+	}
 	s.area = area
 	if s.referenceDraft != "" && s.referenceDraft != s.Draft {
 		_, caret := area.TextSelection()
@@ -451,7 +483,7 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 			return true
 		case k.Key == ui.KeyTab && k.Mods == ui.Shift:
 			// CycleMode (OutdentInline): the next mode.
-			if !ctx.Readonly && !ctx.modeHidden() {
+			if !ctx.Readonly && !ctx.HideDevelopment && !ctx.modeHidden() {
 				s.cycleMode(ctx)
 			}
 			return true
@@ -470,31 +502,60 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 // controls are rows of the settings popover. Everything is 4 apart.
 func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit func() bool) {
 	compact := s.width > 0 && s.width < compactWidth
-	ui.Row(c.Key("toolbar")).FillWidth().MinWidth(0).MinHeight(32).Gap(4).Wrap().AlignItems(ui.Center).Children(func() {
-		ui.Row(c.Key("start")).Gap(4).Wrap().AlignItems(ui.Center).Children(func() {
+	slot := ctx.ToolbarSlot
+	if s.inlineToolbarCompact() && ctx.ToolbarCompactSlot != nil {
+		slot = ctx.ToolbarCompactSlot
+	}
+	bar := ui.Row(c.Key("toolbar")).FillWidth().MinWidth(0).MinHeight(32).Gap(4).AlignItems(ui.Center)
+	if slot == nil {
+		bar.Wrap()
+	}
+	bar.Children(func() {
+		start := ui.Row(c.Key("start")).Gap(4).AlignItems(ui.Center)
+		if slot == nil {
+			start.Wrap()
+		} else {
+			start.MinWidth(0).Shrink(1)
+		}
+		start.Children(func() {
 			kit.IconButton(c.Key("attach"), icons.Plus, i18n.T(c, "composer_attachment"), 32, false).Radius(16).
-				Disabled(!s.canPickFiles(ctx)).OnClick(func() { s.openFiles(c, ctx) })
-			if compact {
+				Shrink(0).Disabled(!s.canPickFiles(ctx)).OnClick(func() { s.openFiles(c, ctx) })
+			if slot != nil {
+				slot(c.Key("native-toolbar"))
+			}
+			if !ctx.HideDevelopment && compact {
 				s.settingsButton(c, ctx, actions)
-			} else if !ctx.modeHidden() {
+			} else if !ctx.HideDevelopment && !ctx.modeHidden() {
 				s.modeMenu(c, ctx)
 				s.permissionMenu(c, ctx)
 			}
-			s.indicators(c, ctx, true)
-			if !compact {
+			if !ctx.HideDevelopment {
+				s.indicators(c, ctx, true)
+			}
+			if !compact && !ctx.HideDevelopment {
 				s.renderPluginControls(c, "composer", ControlStart)
 			}
 		})
-		ui.Row(c.Key("end")).Gap(4).Wrap().Justify(ui.End).AlignItems(ui.Center).MinWidth(0).Shrink(1).Margin(0, 0, 0, ui.Auto).Children(func() {
-			if !compact {
+		end := ui.Row(c.Key("end")).Gap(4).Justify(ui.End).AlignItems(ui.Center).MinWidth(0).Margin(0, 0, 0, ui.Auto)
+		if slot == nil {
+			end.Wrap().Shrink(1)
+		} else {
+			end.Shrink(0)
+		}
+		end.Children(func() {
+			if !compact && !ctx.HideDevelopment {
 				s.renderPluginControls(c, "composer", ControlEnd)
 			}
-			s.renderPluginControls(c, "model", ControlStart)
-			s.indicators(c, ctx, false)
-			if s.Indicator != nil {
-				s.Indicator(c)
+			if !ctx.HideDevelopment {
+				s.renderPluginControls(c, "model", ControlStart)
+				s.indicators(c, ctx, false)
+				if s.Indicator != nil {
+					s.Indicator(c)
+				}
 			}
-			if !compact {
+			if ctx.SingleModel {
+				s.profileModelMenu(c, ctx)
+			} else if !compact {
 				s.modelChip(c, ctx, actions)
 			}
 			s.dictation(c, ctx, actions)
@@ -504,6 +565,8 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 		})
 	})
 }
+
+func (s *State) inlineToolbarCompact() bool { return s.width > 0 && s.width < 510 }
 
 // sendButton is the round primary action, 32 across: the arrow sends, the
 // square stops the running reply. Send looks disabled and does nothing while

@@ -10,6 +10,15 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func TestAllProductsRequiresModules(t *testing.T) {
+	for _, product := range []string{"harness", "code", "custom"} {
+		available := Runtime{ProductID: product, Modules: []string{"files"}}
+		if runtimeCompatibility([]string{"all"}, []string{"files"}, []Runtime{available}).Kind != "compatible" || runtimeCompatibility([]string{"all"}, []string{"git"}, []Runtime{available}).Kind != "unsupported" {
+			t.Fatalf("unexpected module compatibility for %s", product)
+		}
+	}
+}
+
 func TestRuntimeRequirements(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []struct {

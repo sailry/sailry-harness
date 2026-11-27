@@ -67,15 +67,10 @@ func modeTint(key string) [2]ui.Color {
 	return theme.Tints[h.Sum32()%uint32(len(theme.Tints)-1)]
 }
 
-// subtle is crate::theme::subtle_button on a round trigger: a ghost
-// button of Kit's default size, 32 high, 10 at each end, with an icon 8
-// before its label.
+// subtle is Kit's Subtle trigger (crate::theme::subtle_button) with icon
+// before its label in color.
 func subtle(c *ui.Context, b ui.Element, icon *ui.SVG, label string, color ui.Color) ui.Element {
-	return kit.GhostLook(c, b, false).Label(label).Height(32).PaddingX(10).Gap(8).Radius(16).TextColor(color).
-		Children(func() {
-			ui.Icon(c, icon).FontSize(16)
-			ui.Text(c, label).FontSize(14).SingleLine()
-		})
+	return kit.Subtle(c, b, kit.SubtleProps{Text: label, Icon: icon, Color: color})
 }
 
 // menuID names one of this composer's menus. Kit keeps a menu's open state

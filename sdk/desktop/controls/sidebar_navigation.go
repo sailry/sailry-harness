@@ -1,0 +1,40 @@
+package controls
+
+import (
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
+)
+
+// SidebarGroup draws a native collapsible title and optional actions.
+type SidebarGroup = kit.SidebarGroup
+
+// SidebarProjectRow draws a generic project row. For an inventory project,
+// Services.ProjectActions.DrawRow also binds the Shell menu and folding prefs.
+type SidebarProjectRow = kit.SidebarProjectRow
+
+func SidebarEntry(c *ui.Context, key, title string, selected, nested bool, activate func()) {
+	kit.SidebarEntry(c, key, title, selected, nested, activate)
+}
+
+// SidebarIconEntry is SidebarEntry with an optional leading mark before the
+// title, such as ui.Image of a colored SVG, which keeps its own colors when
+// the row hovers or is selected. A nil leading draws SidebarEntry.
+func SidebarIconEntry(c *ui.Context, key, title string, selected, nested bool, leading func(), activate func()) {
+	kit.SidebarIconEntry(c, key, title, selected, nested, leading, activate)
+}
+
+// SidebarDetailRowHeight is a SidebarDetailEntry's height.
+const SidebarDetailRowHeight = kit.SidebarDetailRowHeight
+
+// SidebarDetailEntry is SidebarIconEntry with a short detail line under the
+// title; the whole row is one button. An empty detail draws SidebarIconEntry.
+func SidebarDetailEntry(c *ui.Context, key, title, detail string, selected, nested bool, leading func(), activate func()) {
+	kit.SidebarDetailEntry(c, key, title, detail, selected, nested, leading, activate)
+}
+
+// NewSessionButton is the Shell sidebar's full-width "+ label" primary
+// button, in the theme's new-session look, for a page's own "new" entry
+// at the head of its navigation. The caller binds OnClick.
+func NewSessionButton(c *ui.Context, key any, label string) ui.Element {
+	return kit.NewSessionButton(c, key, label)
+}
