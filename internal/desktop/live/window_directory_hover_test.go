@@ -1,0 +1,169 @@
+package live
+
+import (
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"os"
+	"slices"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/protocol"
+	controls "github.com/sailry/sailry-harness/sdk/desktop/controls"
+)
+
+// Exercise the production page directory service and the real conversation
+// sidebar in the same window. Each capture takes pixels from the renderer.
+func TestWindowDirectoryFolderPixels(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		atlas, birch := protocol.ProjectID{1}, protocol.ProjectID{2}
+		snap := protocol.DefaultSnapshot()
+		snap.Node = protocol.NodeID{7}
+		for i, id := range []protocol.ProjectID{atlas, birch} {
+			name := []string{"Atlas", "Birch"}[i]
+			snap.Projects = append(snap.Projects, protocol.Project{ID: id, Name: name, Path: "/fixture/" + name, Appearance: protocol.DefaultProjectsAppearance()})
+		}
+		source := &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snap, updates: make(chan protocol.Update)}}
+		r, services, _ := newWindowServicesFixture(t, source, nil)
+		*r.App.Sidebar.Sort = int(sidebar.SortName)
+		for _, pr := range r.App.Data.Projects {
+			pr.Conversations = []*viewmodel.Conversation{{Node: pr.Host, ID: pr.Name + "-session", Title: pr.Name + " conversation", Updated: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)}}
+		}
+		native := false
+		var selected protocol.ProjectID
+		tt := ui.NewTester(func(c *ui.Context) {
+			theme.Apply(c, "", theme.Dark)
+			ui.Column(c).Fill().Background(theme.Of(c).Sidebar).Children(func() {
+				if native {
+					sidebar.View(c, r.App.Sidebar)
+					return
+				}
+				ui.Scroll(c).Fill().Padding(8, 12).Gap(4).Children(func() {
+					services.ProjectActions.DrawDirectory(c, "Workbench projects", func(id protocol.ProjectID, _ bool) {
+						name := "Atlas document"
+						if id == birch {
+							name = "Birch document"
+						}
+						controls.SidebarEntry(c, "work", name, id == selected, true, func() { selected = id })
+					})
+				})
+			})
+		}, 320, 600)
+		tt.SetLocale("en")
+		settle := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
+		settle()
+		rect := func(name string) ui.Rect {
+			t.Helper()
+			b, ok := tt.Find(name)
+			if !ok {
+				t.Fatalf("%s absent: %v", name, tt.Texts())
+			}
+			return b
+		}
+		click := func(name string) { b := rect(name); tt.ClickAt(b.X+b.W/2, b.Y+b.H/2); settle() }
+		if !tt.HasText("Atlas document") || !tt.HasText("Birch document") {
+			t.Fatal("both folders should be visible")
+		}
+		click("Atlas document")
+		if selected != atlas {
+			t.Fatal("child activation did not select its project")
+		}
+		captures := [2][3]*image.RGBA{}
+		sections := [2][3]*image.RGBA{}
+		for side := range 2 {
+			native = side == 1
+			settle()
+			if !tt.HasText("Sort") {
+				t.Fatal("native project sort missing")
+			}
+			if a, ok := tt.Access("Atlas"); !ok || !a.Expanded {
+				t.Fatal("initial folder not expanded")
+			}
+			for state := range 3 {
+				b := rect("Atlas")
+				switch state {
+				case 1:
+					tt.Move(b.X+95, b.Y+b.H/2)
+				case 2:
+					click("Atlas")
+					tt.Move(1, 2)
+				default:
+					tt.Move(1, 2)
+				}
+				settle()
+				b = rect("Atlas")
+				frame := tt.Image()
+				box := image.Rect(int(b.X), int(b.Y), int(b.X+b.W), int(b.Y+b.H))
+				crop := image.NewRGBA(image.Rect(0, 0, box.Dx(), box.Dy()))
+				draw.Draw(crop, crop.Bounds(), frame, box.Min, draw.Src)
+				captures[side][state] = crop
+				section := image.NewRGBA(image.Rect(0, 0, box.Dx(), 120))
+				draw.Draw(section, section.Bounds(), frame, box.Min, draw.Src)
+				sections[side][state] = section
+				if state == 2 {
+					if a, _ := tt.Access("Atlas"); a.Expanded {
+						t.Fatal("click did not collapse folder")
+					}
+					if !native && (!tt.HasText("Birch document") || tt.HasText("Atlas document") || selected != atlas) {
+						t.Fatal("collapse changed another folder or the open work")
+					}
+				}
+			}
+			click("Atlas")
+			tt.Move(1, 2)
+			settle()
+		}
+		for state := range 3 {
+			a, b := captures[0][state], captures[1][state]
+			if a.Bounds() != b.Bounds() || !slices.Equal(a.Pix, b.Pix) {
+				t.Errorf("folder screenshot differs between workbench and conversation in state %d", state)
+			}
+		}
+		idle, hover, closed := captures[0][0], captures[0][1], captures[0][2]
+		if idle.RGBAAt(95, 4) == hover.RGBAAt(95, 4) || idle.RGBAAt(95, 4) != closed.RGBAAt(95, 4) {
+			t.Errorf("folder hover/leave background: %v %v %v", idle.RGBAAt(95, 4), hover.RGBAAt(95, 4), closed.RGBAAt(95, 4))
+		}
+		// Rightmost disclosure chevron appears only while hovered.
+		hasGlyph := func(im *image.RGBA) bool {
+			bg := im.RGBAAt(im.Bounds().Dx()-21, 5)
+			for y := 9; y < 20; y++ {
+				for x := im.Bounds().Dx() - 20; x < im.Bounds().Dx()-8; x++ {
+					if im.RGBAAt(x, y) != bg {
+						return true
+					}
+				}
+			}
+			return false
+		}
+		if hasGlyph(idle) || !hasGlyph(hover) || hasGlyph(closed) {
+			t.Fatal("unexpected disclosure chevron visibility")
+		}
+		if path := os.Getenv("SAILRY_PROJECT_FOLDER_COMPARISON"); path != "" {
+			w, h := sections[0][0].Bounds().Dx(), sections[0][0].Bounds().Dy()
+			out := image.NewRGBA(image.Rect(0, 0, w*2+4, h*3+8))
+			draw.Draw(out, out.Bounds(), image.NewUniform(color.RGBA{85, 89, 95, 255}), image.Point{}, draw.Src)
+			for side := range 2 {
+				for state := range 3 {
+					im := sections[side][state]
+					pos := image.Pt(side*(w+4), state*(h+4))
+					draw.Draw(out, im.Bounds().Add(pos), im, image.Point{}, draw.Src)
+				}
+			}
+			f, err := os.Create(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if err = png.Encode(f, out); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+}

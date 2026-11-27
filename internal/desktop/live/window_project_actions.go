@@ -24,6 +24,20 @@ func (h *windowViewHost) projectActions() view.ProjectActions {
 		return nil
 	}
 	return view.ProjectActions{
+		DrawDirectory: func(c *ui.Context, title string, children func(protocol.ProjectID, bool)) {
+			if c == nil || children == nil || !h.open() {
+				return
+			}
+			var create func()
+			if active() && r.App.Sidebar.Actions.SaveProject != nil {
+				create = func() { r.App.Sidebar.OpenEditorAtHost(r.controller.Target().String()); r.wake() }
+			}
+			r.App.Sidebar.ProjectDirectory(c, title, r.controller.Target().String(), create, func(raw string, archived bool) {
+				if id, err := protocol.ParseProjectID(raw); err == nil {
+					children(id, archived)
+				}
+			})
+		},
 		DrawRow: func(c *ui.Context, id protocol.ProjectID, selected bool, selectProject, children func()) bool {
 			if c == nil || !h.open() || id == (protocol.ProjectID{}) {
 				return false

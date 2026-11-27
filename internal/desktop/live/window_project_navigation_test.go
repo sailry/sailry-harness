@@ -29,7 +29,7 @@ func TestWindowProjectNavigationSharesSidebar(t *testing.T) {
 					sidebar.View(c, r.App.Sidebar)
 					return
 				}
-				controls.SidebarGroup{Key: "projects", Title: "Workbench projects", Divider: true}.Draw(c, func() {
+				controls.SidebarGroup{Key: "projects", Title: "Workbench projects"}.Draw(c, func() {
 					if filtered {
 						return
 					}
@@ -65,9 +65,8 @@ func TestWindowProjectNavigationSharesSidebar(t *testing.T) {
 			tt.RightClickAt(a.Bounds.X+16, a.Bounds.Y+a.Bounds.H/2)
 			return slices.Clone(tt.Menu())
 		}
-		// In this top-aligned fixture the project follows the 1px divider and
-		// the 32px group header. Its sole title lives on the text child.
-		if bounds := row("Atlas").Bounds; bounds.Y != 33 || bounds.H != 28 {
+		// The project follows the 32px group header directly.
+		if bounds := row("Atlas").Bounds; bounds.Y != 32 || bounds.H != 28 {
 			t.Fatalf("project bounds after the group header: %+v", bounds)
 		}
 		click("Atlas")

@@ -7,12 +7,11 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// SidebarGroup is the conversation navigation's disclosure header, optional
-// section divider and action strip. A nil Open keeps state on the keyed group.
+// SidebarGroup is the conversation navigation's disclosure header and action
+// strip. A nil Open keeps state on the keyed group.
 type SidebarGroup struct {
 	Key, Title, Art string
 	Open            *bool
-	Divider         bool
 	Actions         func(color ui.Color)
 	// AddProject supplies the native folder-plus action in the header.
 	AddProject func()
@@ -25,9 +24,6 @@ func (g SidebarGroup) Draw(c *ui.Context, children func()) {
 		g.Open = ui.Local(group, "open", func() bool { return true })
 	}
 	group.Children(func() {
-		if g.Divider {
-			ui.Box(c.Key("divider")).Height(1).FillWidth().Shrink(0).Background(p.Separator()).PassThrough()
-		}
 		muted := p.MutedForeground.Alpha(.7)
 		var parts ui.CollapsibleParts
 		ui.Row(c).Height(32).AlignItems(ui.Center).Children(func() {

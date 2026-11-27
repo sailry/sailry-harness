@@ -325,7 +325,7 @@ var groupIcons = map[string]string{"pinned": "group.recent", "unassigned": "grou
 // the title. The group grows open and closed (MyGo's collapsible motion);
 // an empty one is its header alone.
 func section(c *ui.Context, s *State, key, title string, plus *add, body func()) {
-	group := kit.SidebarGroup{Key: key, Title: title, Art: groupIcons[key], Open: s.opened(key), Divider: key == "projects"}
+	group := kit.SidebarGroup{Key: key, Title: title, Art: groupIcons[key], Open: s.opened(key)}
 	if key == "projects" && plus != nil {
 		group.Actions = func(muted ui.Color) { s.sortMenu(c, muted) }
 		group.AddProject = plus.run
@@ -389,6 +389,23 @@ func (s *State) project(c *ui.Context, pr *preview.Project) {
 				s.conversation(c, row.conversation, rowTree)
 			} else {
 				s.terminal(c, *row.terminal, row.title)
+			}
+		})
+	})
+}
+
+// ProjectDirectory draws local inventory folders, sharing the conversation
+// sidebar's sorting, group disclosure, native menus and per-project preferences.
+func (s *State) ProjectDirectory(c *ui.Context, title, host string, create func(), children func(string, bool)) {
+	group := kit.SidebarGroup{Key: "projects", Title: title, Art: groupIcons["projects"], Open: s.opened("projects"), AddProject: create,
+		Actions: func(color ui.Color) { s.sortMenu(c, color) },
+	}
+	group.Draw(c, func() {
+		ui.Column(c).Gap(rowGap).Children(func() {
+			for _, pr := range s.projects() {
+				if pr.Host == host {
+					s.DirectoryProject(c, pr, false, nil, func() { children(pr.ID, s.Archived) })
+				}
 			}
 		})
 	})

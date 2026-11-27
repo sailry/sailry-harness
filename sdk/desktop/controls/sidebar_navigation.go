@@ -5,7 +5,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 )
 
-// SidebarGroup draws a native collapsible title and optional dividers/actions.
+// SidebarGroup draws a native collapsible title and optional actions.
 type SidebarGroup = kit.SidebarGroup
 
 // SidebarProjectRow draws a generic project row. For an inventory project,
