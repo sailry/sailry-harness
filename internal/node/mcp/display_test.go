@@ -35,3 +35,38 @@ func TestAliasDisplayReadsServerAndTool(t *testing.T) {
 		t.Errorf("listed display = %+v", display)
 	}
 }
+
+func TestAliasDisplayCachesAndBoundsSize(t *testing.T) {
+	alias := Alias("github", "github", "actions_list")
+	want := Display("github", "actions_list").Label
+	if got, ok := AliasDisplay(alias); !ok || got.Label != want {
+		t.Fatalf("first lookup = (%q, %v), want (%q, true)", got.Label, ok, want)
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		got, ok := AliasDisplay(alias)
+		if !ok || got.Label != want {
+			t.Fatalf("cached lookup = (%q, %v)", got.Label, ok)
+		}
+	}); allocs != 0 {
+		t.Fatalf("cached AliasDisplay allocs = %v, want 0", allocs)
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		if _, ok := AliasDisplay("files_read_file"); ok {
+			t.Fatal("non-MCP tool matched")
+		}
+	}); allocs != 0 {
+		t.Fatalf("non-MCP AliasDisplay allocs = %v, want 0", allocs)
+	}
+	for i := range aliasDisplayCacheLimit + 200 {
+		candidate := Alias("pkg", "srv", "tool_"+string(rune('a'+i%26))+string(rune('a'+(i/26)%26))+string(rune('a'+(i/676)%26)))
+		if _, ok := AliasDisplay(candidate); !ok {
+			t.Fatalf("alias %d (%q) failed to resolve", i, candidate)
+		}
+	}
+	aliasDisplayMu.RLock()
+	size := len(aliasDisplayCache)
+	aliasDisplayMu.RUnlock()
+	if size > aliasDisplayCacheLimit {
+		t.Fatalf("aliasDisplayCache grew to %d, want <= %d", size, aliasDisplayCacheLimit)
+	}
+}

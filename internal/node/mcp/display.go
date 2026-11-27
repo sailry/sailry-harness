@@ -3,6 +3,7 @@ package mcp
 import (
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -18,6 +19,18 @@ func Display(server, tool string) protocol.ToolDisplay {
 	return display("mcp_" + server + " " + tool)
 }
 
+type aliasDisplayEntry struct {
+	display protocol.ToolDisplay
+	ok      bool
+}
+
+const aliasDisplayCacheLimit = 1024
+
+var (
+	aliasDisplayMu    sync.RWMutex
+	aliasDisplayCache map[string]aliasDisplayEntry
+)
+
 // AliasDisplay shows a call recorded before listed tools carried a display,
 // as Display shows the tool. A label holds every name when it was not cut:
 // the split whose names give the alias's own digest is the tool's. A cut
@@ -25,6 +38,26 @@ func Display(server, tool string) protocol.ToolDisplay {
 // mcp_github_github_actions_list_<digest> reads "mcp_github actions_list",
 // when exactly one such repeat starts it. Any other label stays as recorded.
 func AliasDisplay(alias string) (protocol.ToolDisplay, bool) {
+	if !strings.HasPrefix(alias, "mcp_") || len(alias) < 30 || len(alias) > 61 {
+		return protocol.ToolDisplay{}, false
+	}
+	aliasDisplayMu.RLock()
+	entry, cached := aliasDisplayCache[alias]
+	aliasDisplayMu.RUnlock()
+	if cached {
+		return entry.display, entry.ok
+	}
+	resolved, ok := resolveAliasDisplay(alias)
+	aliasDisplayMu.Lock()
+	if aliasDisplayCache == nil || len(aliasDisplayCache) >= aliasDisplayCacheLimit {
+		aliasDisplayCache = make(map[string]aliasDisplayEntry, 64)
+	}
+	aliasDisplayCache[alias] = aliasDisplayEntry{display: resolved, ok: ok}
+	aliasDisplayMu.Unlock()
+	return resolved, ok
+}
+
+func resolveAliasDisplay(alias string) (protocol.ToolDisplay, bool) {
 	match := aliasPattern.FindStringSubmatch(alias)
 	if match == nil {
 		return protocol.ToolDisplay{}, false
