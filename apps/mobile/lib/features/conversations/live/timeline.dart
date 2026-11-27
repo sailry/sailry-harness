@@ -136,39 +136,57 @@ class _LiveTimelineState extends State<LiveTimeline> {
       bool continuing = false,
       bool interactive = true,
       bool selectable = true,
+      String speaker = '',
     }) {
       final data = part['data'];
       switch (part['kind']) {
         case 'text':
           final worktree = transcript.worktree(entry['turn'], session);
+          final answer = MarkdownContent(
+            data as String,
+            selectable: selectable,
+            onOpenLink: links(worktree).openUri,
+            imageBuilder: (uri, _, alt) {
+              final reference = imageReference(uri);
+              if (reference == null) return contentImage(host, worktree, uri);
+              final image = transcript.image(reference);
+              if (image == null) {
+                return Text(
+                  [
+                    if (alt != null && alt.trim().isNotEmpty) alt.trim(),
+                    context.tr('conversationImageUnavailable'),
+                  ].join(' · '),
+                  style: TextStyle(color: colors.onSurfaceVariant),
+                );
+              }
+              return AttachmentView(
+                key: ValueKey(('reference', reference.call, reference.index)),
+                host: host,
+                attachment: object(image['attachment']),
+                image: image,
+                session: session['id'] as String,
+              );
+            },
+          );
           return Padding(
             padding: const EdgeInsets.only(bottom: 16),
-            child: MarkdownContent(
-              data as String,
-              selectable: selectable,
-              onOpenLink: links(worktree).openUri,
-              imageBuilder: (uri, _, alt) {
-                final reference = imageReference(uri);
-                if (reference == null) return contentImage(host, worktree, uri);
-                final image = transcript.image(reference);
-                if (image == null) {
-                  return Text(
-                    [
-                      if (alt != null && alt.trim().isNotEmpty) alt.trim(),
-                      context.tr('conversationImageUnavailable'),
-                    ].join(' · '),
-                    style: TextStyle(color: colors.onSurfaceVariant),
-                  );
-                }
-                return AttachmentView(
-                  key: ValueKey(('reference', reference.call, reference.index)),
-                  host: host,
-                  attachment: object(image['attachment']),
-                  image: image,
-                  session: session['id'] as String,
-                );
-              },
-            ),
+            child: speaker.isEmpty
+                ? answer
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        speaker,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      answer,
+                    ],
+                  ),
           );
         case 'thinking':
           // Reasoning stays out of the mobile transcript; tools merge around it.
@@ -349,13 +367,16 @@ class _LiveTimelineState extends State<LiveTimeline> {
         final steps = <Widget>[];
         final answerParts = <Widget>[];
         var count = 0;
+        Set<Object?>? signedEntries;
         for (final (position, row) in visible.indexed) {
           final (entry, index, value) = row;
           final call = transcript.call(entry['id'], index);
           final childReferences = objects(call?['children']);
           if (call?['progress'] != null && progressShown) continue;
           final continuing = continuingTools && row == last;
-          final work = position < split && value['kind'] != 'image';
+          final speaker = value['kind'] == 'text' ? text(entry['speaker']) : '';
+          final work =
+              position < split && value['kind'] != 'image' && speaker.isEmpty;
           final pending = work && call != null && pendingTool(call);
           final childRuns = [
             for (final reference in childReferences)
@@ -399,6 +420,11 @@ class _LiveTimelineState extends State<LiveTimeline> {
                   continuing: continuing,
                   interactive: !pending,
                   selectable: !pressable,
+                  speaker:
+                      speaker.isNotEmpty &&
+                          (signedEntries ??= <Object?>{}).add(entry['id'])
+                      ? speaker
+                      : '',
                 );
           if (call?['progress'] != null) progressShown = true;
           if (rendered is SizedBox) continue;

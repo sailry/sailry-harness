@@ -169,6 +169,9 @@ func canonicalEntry(record canonical.Record, sequence uint64, resolve func(canon
 			var part protocol.ConversationPart
 			switch v := block.Data.(type) {
 			case *canonical.TextContent:
+				if p := record.Metadata.Presentation; p != nil && value.Author == "assistant" && message.Role == canonical.Assistant {
+					value.Speaker = p.Speaker
+				}
 				part = protocol.ConversationPart{Kind: "text", Data: v.Text}
 			case *canonical.Thinking:
 				part = protocol.ConversationPart{Kind: "thinking", Data: v.Text}
@@ -233,6 +236,14 @@ func canonicalEntry(record canonical.Record, sequence uint64, resolve func(canon
 		}
 	}
 	if p := record.Metadata.Presentation; p != nil {
+		if speaker, result := record.AddressedChildReply(); result != nil {
+			text := *result.Response
+			if result.ResponseTruncated {
+				text += "\n\n..."
+			}
+			value.Speaker = speaker
+			value.Parts = append(value.Parts, protocol.ConversationPart{Kind: "text", Data: text})
+		}
 		for _, failure := range p.Failures {
 			value.Parts = append(value.Parts, resourcePart(map[string]any{"type": "tool_failed", "index": failure.Index, "id": failure.ID, "name": failure.Name, "failure": failure.Failure}))
 		}

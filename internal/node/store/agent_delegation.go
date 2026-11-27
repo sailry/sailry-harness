@@ -336,6 +336,19 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 	}
 	turn := protocol.DefaultQueuedTurn()
 	turn.ID, turn.Kind, turn.Session, turn.Request, turn.Revision, turn.Config, turn.Roles, turn.Plugins = protocol.NewTurnID(), protocol.ConversationRunKindTask, session.ID, capture.Request, session.Revision, session.Config, session.Roles, capture.Plugins
+	if created && selected != nil && role != nil {
+		input, err := queuedInvocationInput(ctx, db, parent)
+		if err != nil {
+			return empty, nil, err
+		}
+		recipient, err := readInputRecipient(input.Message)
+		if err != nil {
+			return empty, nil, err
+		}
+		if recipient.role.ID == role.ID && recipient.role.Revision == role.Revision {
+			turn.Roles.ReplySpeaker = role.Name
+		}
+	}
 	var hooks []byte
 	if guidance != nil {
 		// Guidance can join an already-admitted turn using its frozen settings.
@@ -344,6 +357,7 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 			return empty, nil, e
 		}
 		turn.Config, turn.Roles, turn.Plugins, turn.Revision = saved.Config, saved.Roles, saved.Plugins, saved.Revision
+		turn.Roles.ReplySpeaker = ""
 		if e = db.QueryRowContext(ctx, "SELECT provider,hooks FROM agent_runs WHERE turn=?1", guidance.Turn.String()).Scan(&providerBody, &hooks); e != nil {
 			return empty, nil, e
 		}

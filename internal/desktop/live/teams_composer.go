@@ -11,6 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -533,11 +534,66 @@ func (r *Runtime) teamSelectionCommand(session protocol.Session, comp *composer.
 	return protocol.Command{Kind: "set_session_team", Data: value}, nil
 }
 
-func (r *Runtime) teamReferences(cv *viewmodel.Conversation, _ *composer.State) []composer.Reference {
+type recipientScope struct {
+	group bool
+	team  string
+	role  protocol.RoleID
+}
+
+func mentionScope(s protocol.Session, exists bool, selected string, draft *viewapi.ConversationDraft) recipientScope {
+	if exists {
+		return recipientScope{group: s.Association != nil && s.Association.Kind == protocol.GroupChatAssociationKind && s.Project == nil && s.Delegation == nil && s.Config.Resource == nil && s.Config.Assistant == nil}
+	}
+	scope := recipientScope{team: selected}
+	if draft != nil {
+		scope.role = draft.Role
+		if draft.Team != (protocol.TeamID{}) {
+			scope.team = draft.Team.String()
+		}
+		scope.group = draft.Association != nil && draft.Association.Kind == protocol.GroupChatAssociationKind && draft.Project == (protocol.ProjectID{}) && draft.Role == (protocol.RoleID{}) && draft.Team == (protocol.TeamID{})
+	}
+	return scope
+}
+
+func groupTeamReferences(teams []protocol.TeamProfile) []composer.Reference {
+	rows := make([]composer.Reference, 0, len(teams))
+	for _, team := range teams {
+		ref := protocol.TeamReference{ID: team.ID, Revision: team.Revision}
+		encoded, _ := json.Marshal(ref)
+		rows = append(rows, composer.Reference{ID: team.ID.String(), Kind: composer.TeamReference, Label: team.Name, Description: team.Description, Alias: team.Key, Icon: icons.Users, Insert: string(encoded)})
+	}
+	return rows
+}
+
+func (r *Runtime) teamReferences(cv *viewmodel.Conversation, scope recipientScope) []composer.Reference {
 	var agents []composer.Reference
-	roles := r.snapshot().Roles
-	if session, ok := r.session(cv.ID); ok {
-		roles = session.Roles.Profiles
+	snapshot := r.snapshot()
+	var roles []protocol.RoleProfile
+	if scope.group {
+		roles = snapshot.Roles
+	} else if s, ok := r.session(cv.ID); ok {
+		roles = s.Roles.Profiles
+	} else if scope.role != (protocol.RoleID{}) {
+		for i, role := range snapshot.Roles {
+			if role.ID == scope.role {
+				roles = snapshot.Roles[i : i+1]
+				break
+			}
+		}
+	} else if scope.team == defaultTeamID {
+		roles = snapshot.Roles
+	} else {
+		for _, team := range snapshot.Teams {
+			if team.ID.String() != scope.team {
+				continue
+			}
+			for _, role := range snapshot.Roles {
+				if slices.Contains(team.Members, role.ID) {
+					roles = append(roles, role)
+				}
+			}
+			break
+		}
 	}
 	for _, role := range roles {
 		encoded, _ := json.Marshal(protocol.RoleReference{ID: role.ID, Revision: role.Revision})

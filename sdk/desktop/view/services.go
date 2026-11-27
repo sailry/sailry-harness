@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 type (
@@ -24,6 +25,9 @@ type (
 	ProviderAccount         = viewapi.ProviderAccount
 	Services                = viewapi.Services
 )
+
+// GroupChatAssociationKind identifies a group chat in a ConversationAssociation.
+const GroupChatAssociationKind = protocol.GroupChatAssociationKind
 
 func WithServices(ctx context.Context, services Services) context.Context {
 	return viewapi.WithServices(ctx, services)

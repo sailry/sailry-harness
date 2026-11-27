@@ -104,6 +104,20 @@ func (r Record) Background() *Background {
 	return nil
 }
 
+// AddressedChildReply identifies the only background evidence that has a
+// transcript presentation: the completed response of an addressed child.
+func (r Record) AddressedChildReply() (string, *BackgroundResult) {
+	p, background := r.Metadata.Presentation, r.Background()
+	if p == nil || strings.TrimSpace(p.Speaker) == "" || background == nil || background.Initial || !background.CompactSummary || len(background.Results) != 1 {
+		return "", nil
+	}
+	result := &background.Results[0]
+	if result.Notice.Kind.Kind != "agent" || result.Notice.Outcome != protocol.ConversationBackgroundOutcomeCompleted || result.Response == nil || strings.TrimSpace(*result.Response) == "" {
+		return "", nil
+	}
+	return p.Speaker, result
+}
+
 // ModelContent separates runtime evidence from messages, including historical
 // records that stored a reserved notice part alongside actual input.
 func (r Record) ModelContent() (*Message, string, error) {

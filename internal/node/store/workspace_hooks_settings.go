@@ -69,7 +69,7 @@ func ClaimHook(ctx context.Context, db *sql.Conn, turn protocol.TurnID, phase pr
 	}
 	var body []byte
 	var status, kind string
-	err := db.QueryRowContext(ctx, "SELECT r.config,json_extract(a.body,'$.status'),t.kind FROM turns t JOIN session_revisions r ON r.session=t.session AND r.revision=t.revision JOIN agent_runs a ON a.turn=t.id WHERE t.id=?1", turn.String()).Scan(&body, &status, &kind)
+	err := db.QueryRowContext(ctx, "SELECT coalesce(t.config_override,r.config),json_extract(a.body,'$.status'),t.kind FROM turns t JOIN session_revisions r ON r.session=t.session AND r.revision=t.revision JOIN agent_runs a ON a.turn=t.id WHERE t.id=?1", turn.String()).Scan(&body, &status, &kind)
 	if err != nil {
 		return err
 	}

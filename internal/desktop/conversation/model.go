@@ -168,7 +168,7 @@ const (
 type Block struct {
 	Kind     BlockKind
 	Text     string
-	Label    string      // ErrorBlock: its localized title
+	Label    string      // TextBlock: its addressed speaker; ErrorBlock: its localized title
 	Fields   [][2]string // ErrorBlock: diagnostic fields in display order
 	Calls    []Call
 	Question *Question

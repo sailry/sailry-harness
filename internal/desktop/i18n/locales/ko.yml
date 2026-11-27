@@ -650,6 +650,7 @@ composer_permission_project_description: 프로젝트 파일 자동 편집; 명�
 composer_permission_full_description: 프로젝트 외부에서도 파일을 편집하고 명령을 자동으로 실행
 composer_host_local: 로컬
 composer_no_project: 대화
+composer_workspace_no_project: 프로젝트 없음
 composer_execution_host: 실행 호스트
 composer_branch_none: 브랜치 없음
 composer_settings: 세션 설정
@@ -708,6 +709,7 @@ reference_host: 호스트
 reference_project: 프로젝트
 reference_worktree: 작업 트리
 reference_one_agent: 메시지당 하나의 하위 에이전트만; 선택한 하위 에이전트를 먼저 제거
+reference_one_recipient: 메시지당 수신자는 하나만 선택할 수 있습니다. 이미 선택한 수신자를 먼저 제거하세요.
 composer_commands: 지침
 composer_command_review: 변경 사항 검토
 composer_command_test: 테스트 실행

@@ -110,7 +110,7 @@ func readTurnCapture(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (p
 	value.ID = turn
 	var session, request, kind string
 	var config, roles, plugins []byte
-	err := db.QueryRowContext(ctx, "SELECT t.session,t.request,t.revision,r.config,t.kind,t.roles,t.plugins FROM turns t JOIN session_revisions r ON r.session=t.session AND r.revision=t.revision WHERE t.id=?1", turn.String()).Scan(&session, &request, &value.Revision, &config, &kind, &roles, &plugins)
+	err := db.QueryRowContext(ctx, "SELECT t.session,t.request,t.revision,coalesce(t.config_override,r.config),t.kind,t.roles,t.plugins FROM turns t JOIN session_revisions r ON r.session=t.session AND r.revision=t.revision WHERE t.id=?1", turn.String()).Scan(&session, &request, &value.Revision, &config, &kind, &roles, &plugins)
 	if errors.Is(err, sql.ErrNoRows) {
 		return value, fault(protocol.ErrorCodeNotFound, "turn capture does not exist")
 	}
@@ -143,11 +143,12 @@ func readTurnCapture(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (p
 
 // turnSettings is everything a turn freezes when it is admitted.
 type turnSettings struct {
-	turn       protocol.QueuedTurn
-	provider   []byte
-	hooks      []byte
-	compaction CompactionPolicy
-	media      []byte
+	turn           protocol.QueuedTurn
+	configOverride []byte // nil uses the configuration of the captured session revision
+	provider       []byte
+	hooks          []byte
+	compaction     CompactionPolicy
+	media          []byte
 }
 
 func admitAgentTurn(ctx context.Context, db *sql.Conn, node, caller protocol.NodeID, request protocol.Request, session protocol.Session, kind protocol.ConversationRunKind, ready bool) (protocol.QueuedTurn, error) {
@@ -165,6 +166,7 @@ func captureTurnSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	value.Revision = session.Revision
 	value.Config = session.Config
 	value.Roles = session.Roles
+	value.Roles.ReplySpeaker = ""
 	settings := turnSettings{turn: value}
 	// A forwarded session keeps the roles its source Node captured.
 	if session.Profile == nil {
@@ -259,7 +261,7 @@ func readTurnSettings(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (
 	if err != nil {
 		return settings, err
 	}
-	err = db.QueryRowContext(ctx, "SELECT provider,hooks,compaction_percent,media,compaction_default FROM agent_runs WHERE turn=?1", turn.String()).Scan(&settings.provider, &settings.hooks, &settings.compaction.Percent, &settings.media, &settings.compaction.UseDefault)
+	err = db.QueryRowContext(ctx, "SELECT t.config_override,a.provider,a.hooks,a.compaction_percent,a.media,a.compaction_default FROM agent_runs a JOIN turns t ON t.id=a.turn WHERE a.turn=?1", turn.String()).Scan(&settings.configOverride, &settings.provider, &settings.hooks, &settings.compaction.Percent, &settings.media, &settings.compaction.UseDefault)
 	return settings, err
 }
 
@@ -273,7 +275,7 @@ func saveTurnSettings(ctx context.Context, db *sql.Conn, turn protocol.TurnID, s
 	if err != nil {
 		return err
 	}
-	if _, err = db.ExecContext(ctx, "UPDATE turns SET revision=?2,plugins=?3,roles=?4 WHERE id=?1", turn.String(), settings.turn.Revision, plugins, roles); err != nil {
+	if _, err = db.ExecContext(ctx, "UPDATE turns SET revision=?2,plugins=?3,roles=?4,config_override=?5 WHERE id=?1", turn.String(), settings.turn.Revision, plugins, roles, settings.configOverride); err != nil {
 		return err
 	}
 	if _, err = db.ExecContext(ctx, "UPDATE agent_runs SET provider=?2,hooks=?3,compaction_percent=?4,media=?5,compaction_default=?6 WHERE turn=?1", turn.String(), settings.provider, settings.hooks, settings.compaction.Percent, settings.media, settings.compaction.UseDefault); err != nil {
@@ -315,7 +317,7 @@ func insertAgentTurn(ctx context.Context, db *sql.Conn, caller protocol.NodeID, 
 	if err != nil {
 		return value, err
 	}
-	if _, err = db.ExecContext(ctx, "INSERT INTO turns(id,session,revision,request,caller,kind,plugins,roles,rowid,user) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)", value.ID.String(), session.ID.String(), value.Revision, request.ID.String(), caller[:], string(value.Kind), plugins, roles, seq, user.ID.String()); err != nil {
+	if _, err = db.ExecContext(ctx, "INSERT INTO turns(id,session,revision,request,caller,kind,plugins,roles,rowid,user,config_override) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)", value.ID.String(), session.ID.String(), value.Revision, request.ID.String(), caller[:], string(value.Kind), plugins, roles, seq, user.ID.String(), settings.configOverride); err != nil {
 		return value, err
 	}
 	if err = retainTurnOrigin(ctx, db, value.ID); err != nil {

@@ -431,15 +431,16 @@ func addressGuidance(ctx context.Context, db *sql.Conn, turn, recipient protocol
 	if err != nil {
 		return nil, err
 	}
+	queued, err := readQueuedMessage(ctx, db, turn)
+	if err != nil {
+		return nil, err
+	}
+	var targetSettings turnSettings
 	if !compatible {
 		// Guiding a running turn always joins it under the running turn's
 		// frozen settings rather than splitting into a separate queued turn or
 		// stopping the active reply.
-		targetSettings, err := readTurnSettings(ctx, db, recipient)
-		if err != nil {
-			return nil, err
-		}
-		queued, err := readQueuedMessage(ctx, db, turn)
+		targetSettings, err = readTurnSettings(ctx, db, recipient)
 		if err != nil {
 			return nil, err
 		}
@@ -449,9 +450,14 @@ func addressGuidance(ctx context.Context, db *sql.Conn, turn, recipient protocol
 		}
 		frozen := session
 		frozen.Config, frozen.Roles = targetSettings.turn.Config, targetSettings.turn.Roles
-		if err = validateAgentReferences(ctx, db, frozen, queued.Message, targetSettings.turn.Plugins); err != nil {
+		if err = validateAgentReferences(ctx, db, frozen, queued.Message, targetSettings.turn.Plugins, nil); err != nil {
 			return nil, err
 		}
+	}
+	if err = rejectAddressedGuidance(queued.Message); err != nil {
+		return nil, err
+	}
+	if !compatible {
 		if err = saveTurnSettings(ctx, db, turn, targetSettings); err != nil {
 			return nil, err
 		}
@@ -491,10 +497,15 @@ func addressGuidance(ctx context.Context, db *sql.Conn, turn, recipient protocol
 	return nil, reorderQueue(ctx, db, source.Session, turn, before)
 }
 
-func sendGuidanceToIdleQueue(ctx context.Context, db *sql.Conn, source protocol.ConversationRun) error {
+func hasRunningTurn(ctx context.Context, db *sql.Conn, session protocol.SessionID) (bool, error) {
 	var active bool
 	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agent_runs a JOIN turns t ON t.id=a.turn
-		WHERE t.session=?1 AND json_extract(a.body,'$.status') IN ('running','stopping'))`, source.Session.String()).Scan(&active)
+		WHERE t.session=?1 AND json_extract(a.body,'$.status') IN ('running','stopping'))`, session.String()).Scan(&active)
+	return active, err
+}
+
+func sendGuidanceToIdleQueue(ctx context.Context, db *sql.Conn, source protocol.ConversationRun) error {
+	active, err := hasRunningTurn(ctx, db, source.Session)
 	if err != nil {
 		return err
 	}

@@ -172,11 +172,31 @@ func referenceCursorSession(ctx context.Context, db *sql.Conn, before uint64, pr
 // validateAgentReferences checks every reference of an input before its turn
 // is admitted. captured names the packages of an already admitted turn, whose
 // config and roster the session then carries; a new turn resolves the current
-// packages.
-func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol.Session, message protocol.ConversationInput, captured []protocol.PluginReference) error {
+// packages. A team recipient is valid only on the independent turn it routes.
+func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol.Session, message protocol.ConversationInput, captured []protocol.PluginReference, team *protocol.TeamReference) error {
 	var targets []string
-	role := false
+	var recipient string
+	var matchedTeam bool
 	for _, reference := range message.References {
+		kind := reference.Target.Kind
+		if kind == "agent" || kind == "team" {
+			if recipient == "agent" && kind == "agent" {
+				return invalid(frozenRoleRecipientMessage)
+			}
+			if recipient != "" {
+				return invalid("select at most one agent or team recipient")
+			}
+			recipient = kind
+		}
+		if kind == "team" {
+			if team == nil {
+				return fault(protocol.ErrorCodePermissionDenied, "a team recipient requires an independent turn in a native group chat")
+			}
+			if selected, ok := dispatchValue[protocol.TeamReference](reference.Target.Data); !ok || selected != *team {
+				return invalid("queued input cannot change the team recipient")
+			}
+			matchedTeam = true
+		}
 		target, err := encode(reference.Target)
 		if err != nil {
 			return err
@@ -185,7 +205,6 @@ func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol
 			return invalid("references require distinct targets and bounded labels")
 		}
 		targets = append(targets, string(target))
-		kind := reference.Target.Kind
 		if session.Config.Resource != nil && session.Config.Assistant == nil && kind != "database" && kind != "ssh" && kind != "session" && kind != "attachment" {
 			return fault(protocol.ErrorCodePermissionDenied, "connection conversations only accept connection references")
 		}
@@ -230,12 +249,14 @@ func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol
 			}
 		case "agent":
 			selected, _ := dispatchValue[protocol.RoleReference](reference.Target.Data)
-			if role || !slices.ContainsFunc(session.Roles.Profiles, func(profile protocol.RoleProfile) bool {
+			if !slices.ContainsFunc(session.Roles.Profiles, func(profile protocol.RoleProfile) bool {
 				return profile.ID == selected.ID && profile.Revision == selected.Revision
 			}) {
-				return invalid("select one role from the frozen session roster")
+				return invalid(frozenRoleRecipientMessage)
 			}
-			role = true
+			if !DelegationAvailable(session, protocol.QueuedTurn{Roles: session.Roles, Config: session.Config}) {
+				return fault(protocol.ErrorCodePermissionDenied, "selected agent cannot delegate in this conversation")
+			}
 		case "session":
 			id, _ := dispatchValue[protocol.SessionID](reference.Target.Data)
 			target, err := ReadSession(ctx, db, id)
@@ -254,6 +275,9 @@ func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol
 				return invalid("attachment references require an attachment of the same input")
 			}
 		}
+	}
+	if team != nil && !matchedTeam {
+		return invalid("queued input cannot remove the team recipient")
 	}
 	return nil
 }

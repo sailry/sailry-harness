@@ -15,6 +15,7 @@ import (
 type ChildState struct {
 	Run       protocol.ConversationRun
 	Response  *string
+	Speaker   string
 	Recipient *protocol.TurnID
 	Paused    bool
 	Ready     bool
@@ -286,7 +287,7 @@ func readChildState(ctx context.Context, db *sql.Conn, parent protocol.TurnID, c
 		return state, err
 	}
 	if state.Run.Status == protocol.ConversationStatusCompleted {
-		state.Response, err = childResponse(ctx, db, state.Run.Turn)
+		state.Response, state.Speaker, err = childResponseWithSpeaker(ctx, db, state.Run.Turn)
 		if err != nil {
 			return state, err
 		}
@@ -432,20 +433,26 @@ func childTurnLimitReached(ctx context.Context, db *sql.Conn, turn protocol.Turn
 }
 
 func childResponse(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (*string, error) {
+	response, _, err := childResponseWithSpeaker(ctx, db, turn)
+	return response, err
+}
+
+func childResponseWithSpeaker(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (*string, string, error) {
 	rows, err := db.QueryContext(ctx, "SELECT body FROM agent_events WHERE turn=?1 AND json_extract(body,'$.kind')='message' AND json_extract(body,'$.role')='assistant' ORDER BY sequence DESC", turn.String())
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer rows.Close()
 	var fallback *string
+	var fallbackSpeaker string
 	for rows.Next() {
 		var body sql.RawBytes
 		if err := rows.Scan(&body); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		var record canonical.Record
 		if err := json.Unmarshal(body, &record); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		message := record.Message()
 		if message == nil || message.Role != canonical.Assistant {
@@ -466,22 +473,27 @@ func childResponse(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (*st
 		if strings.TrimSpace(text.String()) == "" {
 			continue
 		}
+		speaker := ""
+		if p := record.Metadata.Presentation; p != nil && record.Provenance.Author == "assistant" &&
+			(record.Metadata.Runtime == nil || record.Metadata.Runtime.UserVisible) {
+			speaker = p.Speaker
+		}
 		if valid {
 			value := text.String()
-			return &value, nil
+			return &value, speaker, nil
 		}
 		// If the child stopped on a tool-calling step (for example at its
 		// turn limit) with no pure final reply, fall back to its latest
 		// assistant text while still stripping all tool and thinking blocks.
 		if fallback == nil {
 			value := text.String()
-			fallback = &value
+			fallback, fallbackSpeaker = &value, speaker
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return fallback, nil
+	return fallback, fallbackSpeaker, nil
 }
 func PendingGuidance(ctx context.Context, db *sql.Conn, recipient protocol.TurnID) (bool, error) {
 	var pending bool

@@ -91,6 +91,10 @@ func (r *Runtime) session(id string) (protocol.Session, bool) {
 }
 
 func (r *Runtime) conversation(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State) (*composer.Context, shell.ConversationActions) {
+	return r.scopedConversation(c, cv, comp, nil)
+}
+
+func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State, draft *viewapi.ConversationDraft) (*composer.Context, shell.ConversationActions) {
 	if root := r.localRuntime(); unsentDraft(cv) && root.draftsShown != nil {
 		root.draftsShown[cv.ID] = true
 	}
@@ -229,7 +233,8 @@ func (r *Runtime) conversation(c *ui.Context, cv *viewmodel.Conversation, comp *
 			}
 		}
 	}
-	ctx.References, ctx.Commands = r.catalogReferences(c, cv, comp)
+	ctx.References, ctx.Commands = r.scopedCatalogReferences(cv, comp, draft)
+	ctx.GroupChatTeams = r.composerCatalog(cv.ID).groupTeams
 	comp.Running = cv.Running()
 	// Keep model controls durable without treating UI-only location edits as config.
 	selectedEffort := ""
@@ -368,7 +373,7 @@ func (r *Runtime) rememberConfig(config protocol.SessionConfig, team string) {
 	r.localRuntime().Preferences.Data.Composer = &preferences.Composer{Mode: config.Mode, Permission: config.Permission, Team: team, Model: &preferences.Model{Source: source, Provider: config.Provider, Model: config.Model, Effort: config.Effort, Features: config.Features}}
 }
 
-func (r *Runtime) references(cv *viewmodel.Conversation, comp *composer.State, offered []composer.Model, models []composer.Reference) ([]composer.Reference, []composer.Reference) {
+func (r *Runtime) references(cv *viewmodel.Conversation, comp *composer.State, offered []composer.Model, models []composer.Reference, roster recipientScope) ([]composer.Reference, []composer.Reference) {
 	snapshot := r.snapshot()
 	locations := []composer.Reference{{ID: "host", Kind: composer.Location, Label: "local_host_name", Key: true, Icon: icons.Monitor}}
 	for _, project := range snapshot.Projects {
@@ -422,7 +427,7 @@ func (r *Runtime) references(cv *viewmodel.Conversation, comp *composer.State, o
 	for _, prompt := range []string{"review", "test", "explain"} {
 		commands = append(commands, composer.Reference{ID: prompt, Kind: composer.Prompt, Label: "/" + prompt, Insert: "composer_prompt_" + prompt, Icon: icons.Writing, Group: "composer_group_prompts"})
 	}
-	refs = append(refs, r.teamReferences(cv, comp)...)
+	refs = append(refs, r.teamReferences(cv, roster)...)
 	return refs, commands
 }
 
@@ -444,6 +449,11 @@ func conversationInput(m composer.Message) protocol.ConversationInput {
 		case composer.Session:
 			if id, err := protocol.ParseSessionID(ref.ID); err == nil {
 				target = protocol.ConversationReferenceTarget{Kind: "session", Data: id}
+			}
+		case composer.TeamReference:
+			var team protocol.TeamReference
+			if json.Unmarshal([]byte(ref.Insert), &team) == nil && team.ID.String() == ref.ID {
+				target = protocol.ConversationReferenceTarget{Kind: "team", Data: team}
 			}
 		case composer.Agent:
 			var role protocol.RoleReference
@@ -500,6 +510,16 @@ func composerReference(ref protocol.ConversationReference) (composer.Reference, 
 			return value, false
 		}
 		value.ID, value.Kind, value.Icon = id.String(), composer.Session, icons.Chat
+	case "team":
+		team, ok := detail[protocol.TeamReference](ref.Target.Data)
+		if !ok {
+			return value, false
+		}
+		encoded, err := json.Marshal(team)
+		if err != nil {
+			return value, false
+		}
+		value.ID, value.Kind, value.Icon, value.Insert = team.ID.String(), composer.TeamReference, icons.Users, string(encoded)
 	case "agent":
 		role, ok := detail[protocol.RoleReference](ref.Target.Data)
 		if !ok {

@@ -294,7 +294,7 @@ func View(c *ui.Context, s *State, ctx *Context, actions Actions) {
 			s.queueTray(c, ctx, actions)
 			surface := s.surface(c, ctx, actions, submit)
 			s.referencePicker(c, ctx, actions, surface)
-			if !ctx.Docked {
+			if !ctx.Docked || ctx.WorkspaceProject != nil {
 				s.contextBar(c, ctx, actions)
 			}
 		})
@@ -519,8 +519,8 @@ func (s *State) sendButton(c *ui.Context, ctx *Context, submit func() bool, stop
 
 // contextBar is under the surface: the project and the worktree, then the
 // usage at its end. Wide, both wrap; compact, they stay on one line and the
-// usage is one button; below the icon width the location is in the settings
-// popover and the bar keeps the usage alone.
+// usage is one button; below the icon width the execution location moves to
+// settings. A docked workspace picker stays here at every width.
 func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 	p := theme.Of(c)
 	compact := s.width > 0 && s.width < compactWidth
@@ -531,6 +531,10 @@ func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 		bar.Wrap()
 	}
 	bar.Children(func() {
+		if ctx.Docked {
+			s.workspaceProjectButton(c, ctx)
+			return
+		}
 		location := ui.Row(c.Key("location")).Grow(1).MinWidth(0).Gap(4).AlignItems(ui.Center)
 		if !compact {
 			location.Wrap()

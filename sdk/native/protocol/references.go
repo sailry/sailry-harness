@@ -6,4 +6,6 @@ type (
 	ConversationReference                      = protocol.ConversationReference
 	ConversationReferenceTarget                = protocol.ConversationReferenceTarget
 	ConversationReferenceTargetDatabasePayload = protocol.ConversationReferenceTargetDatabasePayload
+	TeamID                                     = protocol.TeamID
+	TeamReference                              = protocol.TeamReference
 )

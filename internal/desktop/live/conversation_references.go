@@ -1,6 +1,8 @@
 package live
 
 import (
+	"fmt"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
@@ -115,6 +117,34 @@ func (r *Runtime) bindReferenceLinks() error {
 		return nil
 	}); err != nil {
 		return err
+	}
+	// Inspect the recipient captured on this message, not a possibly renamed
+	// or removed entry in today's role/team catalog. Opening it never sends.
+	for _, spec := range []struct{ kind, key string }{{"agent", "teams_roles"}, {"team", "settings_teams"}} {
+		if err := register(spec.kind, func(c *ui.Context, target shell.LinkTarget, actions shell.LinkActions) error {
+			if actions.ShowReference == nil {
+				return unavailableLink()
+			}
+			var id string
+			var rev uint64
+			if spec.kind == "team" {
+				v, ok := detail[protocol.TeamReference](target.Reference.Target.Data)
+				if !ok {
+					return unavailableLink()
+				}
+				id, rev = v.ID.String(), v.Revision
+			} else {
+				v, ok := detail[protocol.RoleReference](target.Reference.Target.Data)
+				if !ok {
+					return unavailableLink()
+				}
+				id, rev = v.ID.String(), v.Revision
+			}
+			actions.ShowReference(target.Reference.Label, i18n.T(c, spec.key), fmt.Sprintf("%s · r%d", id, rev))
+			return nil
+		}); err != nil {
+			return err
+		}
 	}
 	for _, spec := range []struct{ kind, key string }{{"project", "reference_project"}, {"worktree", "reference_worktree"}} {
 		if err := register(spec.kind, func(c *ui.Context, target shell.LinkTarget, actions shell.LinkActions) error {

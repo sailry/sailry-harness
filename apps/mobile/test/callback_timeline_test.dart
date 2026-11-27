@@ -289,6 +289,30 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('addressed replies display their captured speaker', (
+    tester,
+  ) async {
+    final view = _projection();
+    final entries = view['snapshot']['page']['entries'] as List;
+    final rows = view['segments']['launch'][0]['rows'] as List;
+    final answer = _text('Reviewed by the addressed role.');
+    entries.add({
+      'id': 'signed',
+      'turn': 'launch',
+      'author': 'system',
+      'speaker': 'Captured reviewer',
+      'parts': [answer],
+    });
+    // Put the signed answer before more work. It stays visible while the
+    // work disclosure is collapsed, alongside the lead's unsigned answer.
+    rows.insert(0, _row('signed', 0, answer));
+    await show(tester, view);
+    expect(find.text('Captured reviewer'), findsOneWidget);
+    expect(markdown('Reviewed by the addressed role.'), findsOneWidget);
+    expect(markdown('I started the export.'), findsOneWidget);
+    expectNoCallbackBubbles();
+  });
+
   testWidgets(
     'callback bubbles disappear without hiding input or turn status',
     (tester) async {
@@ -363,59 +387,58 @@ void main() {
     expect(find.text(_childFailure), findsOneWidget);
   });
 
-  testWidgets(
-    'an old command stays one line and never reads its output',
-    (tester) async {
-      final connection = _CommandConnection();
-      final detailHost = HostConnection.test(
-        id: 'node',
-        label: 'Test host',
-        connection: connection,
-      );
-      addTearDown(detailHost.dispose);
-      final view = _projection(historyOnly: true, child: 'completed');
-      final page = (view['snapshot'] as Map)['page'] as Map;
-      page['background'] = [
-        for (var index = 1; index <= 20; index++)
-          {
-            ..._notice('new-$index', 'Recent command $index', 'completed'),
-            'state': 'consumed',
-          },
-      ];
-      const reference = {
-        'session': 'original-execution-session',
-        'command': 'export',
-        'detail': {
-          'session': 'parent',
-          'turn': 'launch',
-          'entry': 'result',
-          'index': 0,
-          'call': 'run-export',
-          'revision': 'original-result-revision',
+  testWidgets('an old command stays one line and never reads its output', (
+    tester,
+  ) async {
+    final connection = _CommandConnection();
+    final detailHost = HostConnection.test(
+      id: 'node',
+      label: 'Test host',
+      connection: connection,
+    );
+    addTearDown(detailHost.dispose);
+    final view = _projection(historyOnly: true, child: 'completed');
+    final page = (view['snapshot'] as Map)['page'] as Map;
+    page['background'] = [
+      for (var index = 1; index <= 20; index++)
+        {
+          ..._notice('new-$index', 'Recent command $index', 'completed'),
+          'state': 'consumed',
         },
-      };
-      final call = (view['calls'] as List).first as Map;
-      call['command_detail'] = reference;
-      call['row'] = {
-        'label': {'label': _commandTitle},
-        'detail': {'text': '\n$_commandInput \\\n  --format csv'},
-      };
-      await show(tester, view, detailHost: detailHost);
-      await expand(tester);
-      expectNoCallbackBubbles();
-      final line = find.widgetWithText(ToolRow, '$_commandInput \\');
-      expect(line, findsOneWidget);
-      expect(row(tester, line).detail, isNull);
-      expect(row(tester, line).onTap, isNull);
-      expect(find.textContaining('--format'), findsNothing);
-      expect(find.text(_commandTitle), findsNothing);
+    ];
+    const reference = {
+      'session': 'original-execution-session',
+      'command': 'export',
+      'detail': {
+        'session': 'parent',
+        'turn': 'launch',
+        'entry': 'result',
+        'index': 0,
+        'call': 'run-export',
+        'revision': 'original-result-revision',
+      },
+    };
+    final call = (view['calls'] as List).first as Map;
+    call['command_detail'] = reference;
+    call['row'] = {
+      'label': {'label': _commandTitle},
+      'detail': {'text': '\n$_commandInput \\\n  --format csv'},
+    };
+    await show(tester, view, detailHost: detailHost);
+    await expand(tester);
+    expectNoCallbackBubbles();
+    final line = find.widgetWithText(ToolRow, '$_commandInput \\');
+    expect(line, findsOneWidget);
+    expect(row(tester, line).detail, isNull);
+    expect(row(tester, line).onTap, isNull);
+    expect(find.textContaining('--format'), findsNothing);
+    expect(find.text(_commandTitle), findsNothing);
 
-      await tester.tap(line);
-      await tester.pumpAndSettle();
-      expect(connection.references, isEmpty);
-      expect(find.byType(CodeBlock), findsNothing);
-      expect(find.text(tr('loading')), findsNothing);
-      expectNoCallbackBubbles();
-    },
-  );
+    await tester.tap(line);
+    await tester.pumpAndSettle();
+    expect(connection.references, isEmpty);
+    expect(find.byType(CodeBlock), findsNothing);
+    expect(find.text(tr('loading')), findsNothing);
+    expectNoCallbackBubbles();
+  });
 }

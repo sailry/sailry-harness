@@ -650,6 +650,7 @@ composer_permission_project_description: Editar archivos de proyecto automática
 composer_permission_full_description: Edite archivos y ejecute comandos automáticamente, incluso fuera del proyecto
 composer_host_local: Local
 composer_no_project: Chats
+composer_workspace_no_project: Sin proyecto
 composer_execution_host: Host de ejecución
 composer_branch_none: Sin rama
 composer_settings: Configuración de sesión
@@ -708,6 +709,7 @@ reference_host: Host
 reference_project: Proyecto
 reference_worktree: Árbol de trabajo
 reference_one_agent: Solo un subagent por mensaje; eliminar primero el subagent seleccionado
+reference_one_recipient: Solo se permite un destinatario por mensaje. Quite primero el destinatario seleccionado.
 composer_commands: Instrucciones
 composer_command_review: Revisar los cambios
 composer_command_test: Ejecutar pruebas

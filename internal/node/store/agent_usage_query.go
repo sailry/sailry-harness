@@ -37,7 +37,7 @@ FROM agent_usage_records u
 WHERE u.created_sec>=?1 AND u.created_sec<=?2
 ORDER BY u.created_sec,u.sequence`
 
-const agentUsageTurnMetaBatchQuery = `SELECT t.id,s.project,s.owner,r.worktree,r.config,a.provider
+const agentUsageTurnMetaBatchQuery = `SELECT t.id,s.project,s.owner,r.worktree,coalesce(t.config_override,r.config),a.provider
 FROM turns t
 JOIN agent_runs a ON a.turn=t.id
 JOIN session_revisions r ON r.session=t.session AND r.revision=t.revision

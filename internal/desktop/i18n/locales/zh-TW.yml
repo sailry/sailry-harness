@@ -650,6 +650,7 @@ composer_permission_project_description: 自動修改專案檔案，執行命令
 composer_permission_full_description: 自動修改檔案和執行命令，可影響專案外檔案
 composer_host_local: 本地
 composer_no_project: 對話
+composer_workspace_no_project: 無專案
 composer_execution_host: 執行主機
 composer_branch_none: 無分支
 composer_settings: 會話設定
@@ -708,6 +709,7 @@ reference_host: 主機
 reference_project: 專案
 reference_worktree: 工作樹
 reference_one_agent: 一條訊息只能引用一個子智能體，請先移除已選子智能體
+reference_one_recipient: 一條訊息只能有一位收件者，請先移除已選取的收件者。
 composer_commands: 指令
 composer_command_review: 審查變更
 composer_command_test: 執行測試

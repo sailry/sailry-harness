@@ -840,6 +840,9 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 		row.Children(func() {
 			switch b.Kind {
 			case TextBlock:
+				if b.Label != "" {
+					ui.Text(c, b.Label).FontSize(size).FontWeight(500).SingleLine().TextColor(p.MutedForeground).Margin(0, 0, 4, 0)
+				}
 				streaming := continuing && last && phase == Generating
 				text := streamSource(c, row, b.Text, streaming)
 				s.span(kit.Markdown(c, text, kit.MarkdownProps{Variant: kit.Chat, Animated: streaming, Options: &s.md}), 0, 0, 0)

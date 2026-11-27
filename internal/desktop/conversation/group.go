@@ -218,17 +218,31 @@ func (p replySections) runningToolVisible() bool {
 	return false
 }
 
-// partitionReply only groups visible blocks. Error blocks always escape the
-// work fold, as do terminal calls following the last nonterminal call.
+func addressedText(b Block) bool {
+	return b.Kind == TextBlock && b.Label != "" && strings.TrimSpace(b.Text) != ""
+}
+
+// partitionReply only groups visible blocks. Addressed replies and errors
+// stay outside the work fold, as do trailing terminal calls.
 func partitionReply(blocks []Block, expanded bool) replySections {
 	var parts replySections
-	var visible []Block
+	var visible, addressed []Block
 	if expanded {
 		visible = Compact(blocks)
 		start := AnswerFrom(visible)
 		parts.work = visible[:start]
-		parts.hasWork = start > 0
-		parts.endsInRetry = start > 0 && visible[start-1].Kind == RetryBlock
+		for i, b := range visible[:start] {
+			if addressedText(b) {
+				if len(addressed) == 0 {
+					parts.work = append(make([]Block, 0, start-1), visible[:i]...)
+				}
+				addressed = append(addressed, b)
+			} else if len(addressed) > 0 {
+				parts.work = append(parts.work, b)
+			}
+		}
+		parts.hasWork = len(parts.work) > 0
+		parts.endsInRetry = parts.hasWork && parts.work[len(parts.work)-1].Kind == RetryBlock
 		visible = visible[start:]
 	} else {
 		start := AnswerFrom(blocks)
@@ -237,6 +251,8 @@ func partitionReply(blocks []Block, expanded bool) replySections {
 		for i := 0; i < start; i++ {
 			if blocks[i].Kind == ErrorBlock {
 				parts.failures = append(parts.failures, blocks[i])
+			} else if addressedText(blocks[i]) {
+				addressed = append(addressed, blocks[i])
 			}
 		}
 		if start > 0 && blocks[start-1].Kind == ToolsBlock {
@@ -261,6 +277,9 @@ func partitionReply(blocks []Block, expanded bool) replySections {
 		end--
 	}
 	parts.answer = visible[:end]
+	if len(addressed) > 0 {
+		parts.answer = append(addressed, parts.answer...)
+	}
 	if len(parts.failures) == 0 {
 		parts.failures = visible[end:]
 	} else {

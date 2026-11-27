@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
+	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -25,6 +26,7 @@ type composerCatalog struct {
 	referencesKey        composerReferencesKey
 	referencesGen        uint64
 	references, commands []composer.Reference
+	groupTeams           []composer.Reference
 	modelCommands        []composer.Reference
 	filesRefKey          composerFilesReferencesKey
 	filesRefGen          uint64
@@ -79,6 +81,7 @@ type composerReferencesKey struct {
 	teamLocale    string
 	snapshotHash  uint64
 	rolesHash     uint64
+	recipients    recipientScope
 	pluginsHash   uint64
 	skillsHash    uint64
 }
@@ -225,6 +228,10 @@ func (r *Runtime) referencesSnapshotHash(snapshot protocol.Snapshot, revision ui
 		h = catalogMixString(h, s.Activity.Title)
 	}
 	h = catalogMixU64(h, hashRoleProfiles(snapshot.Roles))
+	for _, team := range snapshot.Teams {
+		h = catalogMixBytes(h, team.ID[:])
+		h = catalogMixU64(h, team.Revision)
+	}
 	h = catalogMixU64(h, uint64(len(snapshot.Plugins)))
 	for i := range snapshot.Plugins {
 		p := &snapshot.Plugins[i]
@@ -374,13 +381,19 @@ func (r *Runtime) projectComposerModels(c *ui.Context, cv *viewmodel.Conversatio
 	ctx.Models, ctx.MemberModels, ctx.Families = catalog.models, catalog.members, catalog.families
 }
 
-// catalogReferences are the conversation's reference and command pages.
-func (r *Runtime) catalogReferences(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State) ([]composer.Reference, []composer.Reference) {
+func (r *Runtime) scopedCatalogReferences(cv *viewmodel.Conversation, comp *composer.State, draft *viewapi.ConversationDraft) ([]composer.Reference, []composer.Reference) {
 	catalog := r.composerCatalog(cv.ID)
-	if key := r.composerReferencesKey(cv, comp, catalog.modelsGen); catalog.referencesKey != key {
+	key := r.composerReferencesKey(cv, comp, catalog.modelsGen)
+	session, exists := r.session(cv.ID)
+	key.recipients = mentionScope(session, exists, comp.Team, draft)
+	if catalog.referencesKey != key {
 		catalog.referencesKey = key
 		catalog.referencesGen++
-		references, commands := r.references(cv, comp, catalog.models, catalog.modelCommands)
+		references, commands := r.references(cv, comp, catalog.models, catalog.modelCommands, key.recipients)
+		catalog.groupTeams = nil
+		if key.recipients.group && r.teams != nil {
+			catalog.groupTeams = groupTeamReferences(r.snapshot().Teams)
+		}
 		catalog.references, catalog.commands = slices.Clip(references), slices.Clip(commands)
 	}
 	return catalog.references, catalog.commands

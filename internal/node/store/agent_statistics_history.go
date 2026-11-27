@@ -53,12 +53,12 @@ const agentStatisticsTurns = `WITH membership AS (
  SELECT t.id,t.rowid,t.kind='task',h.own,h.child,
  CASE WHEN h.own THEN coalesce(json_extract(a.body,'$.status') IN ('completed','failed','cancelled','interrupted'),0) ELSE 0 END,
  coalesce((SELECT e.sequence FROM agent_events e WHERE e.turn=t.id ORDER BY e.sequence DESC LIMIT 1),0),
- json_array(a.turn IS NOT NULL,r.session IS NOT NULL,json_valid(r.config),json_valid(a.provider),
- CASE WHEN json_valid(r.config) THEN json_extract(r.config,'$.model') ELSE CAST(r.config AS TEXT) END,
+ json_array(a.turn IS NOT NULL,r.session IS NOT NULL,json_valid(coalesce(t.config_override,r.config)),json_valid(a.provider),
+ CASE WHEN json_valid(coalesce(t.config_override,r.config)) THEN json_extract(coalesce(t.config_override,r.config),'$.model') ELSE CAST(coalesce(t.config_override,r.config) AS TEXT) END,
  CASE WHEN json_valid(a.provider) THEN json_array(json_extract(a.provider,'$.id'),json_extract(a.provider,'$.api'),
   json_extract(a.provider,'$.preset.source.kind'),json_extract(a.provider,'$.preset.id'),
   (SELECT json_extract(model.value,'$.context') FROM json_each(a.provider,'$.models') model
-   WHERE CASE WHEN json_valid(model.value) AND json_valid(r.config) THEN json_extract(model.value,'$.id')=json_extract(r.config,'$.model') END LIMIT 1))
+   WHERE CASE WHEN json_valid(model.value) AND json_valid(coalesce(t.config_override,r.config)) THEN json_extract(model.value,'$.id')=json_extract(coalesce(t.config_override,r.config),'$.model') END LIMIT 1))
  ELSE CAST(a.provider AS TEXT) END,CAST(media.body AS TEXT))
  FROM selected h JOIN turns t ON t.id=h.turn LEFT JOIN agent_runs a ON a.turn=t.id
  LEFT JOIN session_revisions r ON r.session=t.session AND r.revision=t.revision

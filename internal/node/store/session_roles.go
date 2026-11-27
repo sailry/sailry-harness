@@ -27,17 +27,9 @@ func CaptureSessionRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	if team == nil {
 		value.Profiles, err = ReadRoles(ctx, db)
 	} else {
-		selected, e := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", team.ID.String())
+		selected, e := readSelectedTeam(ctx, db, *team)
 		if e != nil {
 			return value, e
-		}
-		if selected == nil {
-			return value, fault(protocol.ErrorCodeNotFound, "team does not exist")
-		}
-		if team.Revision != nil {
-			if e = checkRevision(selected.Revision, *team.Revision); e != nil {
-				return value, e
-			}
 		}
 		value.Team = &protocol.TeamReference{ID: selected.ID, Revision: selected.Revision}
 		value.Instructions = selected.Instructions
@@ -244,16 +236,29 @@ func sessionTeamCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 	return reviseSession(ctx, db, session)
 }
 
+func readSelectedTeam(ctx context.Context, db *sql.Conn, selection protocol.TeamSelection) (*protocol.TeamProfile, error) {
+	team, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", selection.ID.String())
+	if err != nil {
+		return nil, err
+	}
+	if team == nil {
+		return nil, fault(protocol.ErrorCodeNotFound, "team does not exist")
+	}
+	if selection.Revision != nil {
+		if err = checkRevision(team.Revision, *selection.Revision); err != nil {
+			return nil, err
+		}
+	}
+	return team, nil
+}
+
 func configureSessionTeam(ctx context.Context, db *sql.Conn, config protocol.SessionConfig, selection *protocol.TeamSelection) (protocol.SessionConfig, error) {
 	if selection == nil {
 		return config, nil
 	}
-	team, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", selection.ID.String())
+	team, err := readSelectedTeam(ctx, db, *selection)
 	if err != nil {
 		return config, err
-	}
-	if team == nil {
-		return config, fault(protocol.ErrorCodeNotFound, "team does not exist")
 	}
 	if team.Model == nil {
 		return config, nil

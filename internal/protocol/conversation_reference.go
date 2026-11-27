@@ -69,6 +69,7 @@ var conversationReferenceTargetVariants = variantFactories{"ssh": func() any { r
 	"file":       func() any { return new(string) },
 	"directory":  func() any { return new(string) },
 	"agent":      func() any { return new(RoleReference) },
+	"team":       func() any { return new(TeamReference) },
 	"session":    func() any { return new(SessionID) },
 	"plugin":     func() any { return new(string) },
 	"skill":      func() any { return new(ConversationReferenceTargetSkillPayload) },

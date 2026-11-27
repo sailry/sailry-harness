@@ -9,6 +9,27 @@ import (
 
 func StartSessionProvider(ctx context.Context, db *sql.Conn, draft protocol.ConversationStart) (protocol.ProviderID, error) {
 	config, err := startSessionConfig(ctx, db, draft)
+	if err != nil {
+		return protocol.ProviderID{}, err
+	}
+	return TaskInputProvider(ctx, db, protocol.Session{Config: config, Project: draft.Project, Association: draft.Association}, draft.Message)
+}
+
+// TaskInputProvider resolves the lead provider for native command login
+// preflight. Turn admission rechecks the recipient against the same catalogue.
+func TaskInputProvider(ctx context.Context, db *sql.Conn, session protocol.Session, input protocol.ConversationInput) (protocol.ProviderID, error) {
+	recipient, err := readInputRecipient(input)
+	if err != nil {
+		return protocol.ProviderID{}, err
+	}
+	selection := recipient.teamSelection()
+	if selection == nil {
+		return session.Config.Provider, nil
+	}
+	if !nativeGroupChat(session) {
+		return protocol.ProviderID{}, fault(protocol.ErrorCodePermissionDenied, "team recipients require a native group chat")
+	}
+	config, err := configureSessionTeam(ctx, db, session.Config, selection)
 	return config.Provider, err
 }
 

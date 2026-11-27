@@ -11,7 +11,7 @@ import (
 
 // Context is what the conversation offers the composer, built by the page
 // from the backend's data. The composer reads it and changes none of it;
-// the user's choices go to State and the backend through Actions.
+// conversation changes go to State and the backend through Actions.
 type Context struct {
 	Models []Model
 	// MemberModels are the models a team member may take, nil for Models:
@@ -32,9 +32,14 @@ type Context struct {
 	// Projects and Repository locate the conversation and its checkout.
 	Projects   []Project
 	Repository Repository
-	// References is the @ picker's root page; Commands the / picker's.
+	// References is the @ picker's root. Supply the allowed role roster as
+	// Agent rows at the root or as children of its "agents" page.
+	// Commands is the / picker's root.
 	References []Reference
 	Commands   []Reference
+	// GroupChatTeams supplies TeamReference rows only in group chats. It is
+	// separate from Teams, which changes how the conversation runs.
+	GroupChatTeams []Reference
 	// Last is the user's last message, which Up puts back in an empty
 	// draft; "" when it has none or it was more than text.
 	Last string
@@ -42,9 +47,12 @@ type Context struct {
 	Readonly bool
 	// LocationLocked keeps an admitted session on its captured project.
 	LocationLocked bool
-	// Docked is a package's assistant panel: it draws no context bar, as
-	// its location is captured and its session's usage shows on its page.
-	Docked bool
+	// Docked panels omit the execution context bar. A WorkspaceProject, if
+	// given, shows only its navigation picker there instead.
+	Docked           bool
+	WorkspaceProject *WorkspaceProjectPicker
+	// HideExecutionLocation keeps captured locations out of compact settings.
+	HideExecutionLocation bool
 	// PackageBranch says a package's context control chooses the branch and
 	// worktree of the conversation's Git project: the bar shows that one
 	// and not the native worktree menu, so there is one such control.
@@ -203,6 +211,13 @@ type Project struct {
 	Worktrees []Worktree
 }
 
+// WorkspaceProjectPicker navigates the caller's project scope without moving
+// the conversation. It offers Context.Projects on Node and the empty ID.
+type WorkspaceProjectPicker struct {
+	Node, Selected string
+	Select         func(string)
+}
+
 // Worktree is a checkout of a project.
 type Worktree struct {
 	Branch string
@@ -233,7 +248,7 @@ const (
 	Page          ReferenceKind = iota // opens its Children
 	File                               // a file of the worktree
 	Folder                             // a folder: a page whose first row selects it
-	Agent                              // a subagent: one per message
+	Agent                              // a role recipient
 	Session                            // another conversation
 	Location                           // the host, project or worktree
 	Database                           // a database or table
@@ -246,6 +261,7 @@ const (
 	Compact                            // /compact: compacts the conversation
 	AttachFiles                        // opens the window's file picker
 	Element                            // an element picked in the browser: its chip stands for its attachments
+	TeamReference                      // a team recipient in a group chat, exclusive with Agent
 )
 
 // Reference is a row of the @ and / pickers (live/references): a page of
@@ -261,7 +277,8 @@ type Reference struct {
 	Icon        *ui.SVG
 	// Alias is a word the filter matches besides the label, as "files".
 	Alias string
-	// Insert is what a command puts in the draft or chooses.
+	// Insert is what a command puts in the draft or chooses, or a recipient's
+	// captured payload.
 	Insert   string
 	Children []Reference
 	// Group is the i18n key of the heading the picker shows over the

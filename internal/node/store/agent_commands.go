@@ -87,10 +87,11 @@ func ExecuteAgentCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		if err = validateAgentInput(message); err != nil {
 			return protocol.Output{}, nil, err
 		}
-		if err = validateAgentReferences(ctx, db, session, message, nil); err != nil {
+		settings, err := captureTaskSettings(ctx, db, node, request, session, message)
+		if err != nil {
 			return protocol.Output{}, nil, err
 		}
-		turn, err := admitAgentTurn(ctx, db, node, caller, request, session, protocol.ConversationRunKindTask, ready)
+		turn, err := insertAgentTurn(ctx, db, caller, request, session, settings, ready)
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
@@ -134,6 +135,9 @@ func ExecuteAgentCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		if err = validateAgentInput(v.Message); err != nil {
 			return protocol.Output{}, nil, err
 		}
+		if err = rejectAddressedGuidance(v.Message); err != nil {
+			return protocol.Output{}, nil, err
+		}
 		if session.Delegation != nil {
 			return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "child conversation is read-only")
 		}
@@ -147,7 +151,7 @@ func ExecuteAgentCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		}
 		frozen := session
 		frozen.Config, frozen.Roles = settings.turn.Config, settings.turn.Roles
-		if err = validateAgentReferences(ctx, db, frozen, v.Message, settings.turn.Plugins); err != nil {
+		if err = validateAgentReferences(ctx, db, frozen, v.Message, settings.turn.Plugins, nil); err != nil {
 			return protocol.Output{}, nil, err
 		}
 		turn, err := insertAgentTurn(ctx, db, caller, request, session, settings, true)
@@ -254,17 +258,42 @@ func executeQueueCommand(ctx context.Context, db *sql.Conn, caller protocol.Node
 		if err = recaptureDetachedGuidance(ctx, db, v.Turn); err != nil {
 			return protocol.Output{}, nil, err
 		}
-		queued, err := readTurnCapture(ctx, db, v.Turn)
+		queued, err := readQueuedMessage(ctx, db, v.Turn)
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
-		owner, err := ReadSession(ctx, db, queued.Session)
+		recipient, err := readInputRecipient(queued.Message)
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
-		owner.Config, owner.Roles = queued.Config, queued.Roles
-		if err = validateAgentReferences(ctx, db, owner, v.Message, queued.Plugins); err != nil {
+		owner, err := ReadSession(ctx, db, queued.Turn.Session)
+		if err != nil {
 			return protocol.Output{}, nil, err
+		}
+		var team *protocol.TeamReference
+		if recipient.team.Revision != 0 {
+			team = &recipient.team
+		}
+		if nativeGroupChat(owner) {
+			selected, err := readInputRecipient(v.Message)
+			if err != nil {
+				return protocol.Output{}, nil, err
+			}
+			if selected != recipient {
+				return protocol.Output{}, nil, invalid("queued input cannot change its group chat recipient")
+			}
+			if request.Plugin != nil && selected != (inputRecipient{}) {
+				return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "group chat recipients require a native controller")
+			}
+		}
+		owner.Config, owner.Roles = queued.Turn.Config, queued.Turn.Roles
+		if err = validateAgentReferences(ctx, db, owner, v.Message, queued.Turn.Plugins, team); err != nil {
+			return protocol.Output{}, nil, err
+		}
+		if run.Guidance != nil {
+			if err = rejectAddressedGuidance(v.Message); err != nil {
+				return protocol.Output{}, nil, err
+			}
 		}
 		if run.Notice || run.Kind != protocol.ConversationRunKindTask {
 			return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "queued maintenance input is read-only")
@@ -285,7 +314,7 @@ func executeQueueCommand(ctx context.Context, db *sql.Conn, caller protocol.Node
 			return protocol.Output{}, nil, err
 		}
 		session = run.Session
-		run.Revision = queued.Revision
+		run.Revision = queued.Turn.Revision
 		changed = append(changed, run)
 		if err = bumpQueue(ctx, db, session); err != nil {
 			return protocol.Output{}, nil, err

@@ -39,6 +39,8 @@ type RoleSnapshot struct {
 	Team         *TeamReference         `json:"team,omitempty"`
 	Instructions string                 `json:"instructions,omitempty"`
 	Models       map[RoleID]RoleModel   `json:"models,omitempty"`
+	// ReplySpeaker is set on a turn capture, never on the session roster.
+	ReplySpeaker string `json:"reply_speaker,omitempty"`
 }
 
 func DefaultRoleSnapshot() RoleSnapshot {

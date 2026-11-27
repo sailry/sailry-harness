@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 )
 
+// GroupChatAssociationKind identifies a group chat in a ConversationAssociation.
+const GroupChatAssociationKind = "group_chat"
+
 type ConversationAssociation struct {
 	Namespace string `json:"namespace"`
 	Kind      string `json:"kind"`

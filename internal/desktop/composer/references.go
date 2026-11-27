@@ -190,10 +190,19 @@ func (s *State) deleteChip(start, end int, k ui.TextKey) bool {
 // current (reference_select_current).
 func (s *State) rows(c *ui.Context, ctx *Context) []Reference {
 	st := &s.ref
+	q := strings.ToLower(st.at.query)
 	var list []Reference
 	switch {
 	case len(st.path) > 0:
 		page := st.path[len(st.path)-1]
+		if len(st.path) == 1 && isRosterPage(page) {
+			// The roster can change while its page is open.
+			if i := slices.IndexFunc(ctx.References, func(r Reference) bool { return refKey(r) == refKey(page) }); i >= 0 {
+				page = ctx.References[i]
+			} else {
+				page.Children = nil
+			}
+		}
 		if s.referenceChildren != nil {
 			if children, ok := s.referenceChildren(page); ok {
 				page.Children = children
@@ -207,20 +216,58 @@ func (s *State) rows(c *ui.Context, ctx *Context) []Reference {
 	case st.at.marker == '/':
 		list = ctx.Commands
 	default:
-		list = ctx.References
+		return rootReferences(c, ctx, q)
 	}
-	q := strings.ToLower(st.at.query)
 	if q == "" {
 		return list
 	}
 	var out []Reference
 	for _, r := range list {
-		if strings.Contains(strings.ToLower(label(c, r)), q) || strings.Contains(strings.ToLower(description(c, r)), q) ||
-			(r.Alias != "" && strings.Contains(r.Alias, q)) {
+		if matchesReference(c, r, q) {
 			out = append(out, r)
 		}
 	}
 	return out
+}
+
+// rootReferences searches the supplied role rows inside the roster page as
+// well as the root. It never opens a page or reads any of its dynamic rows.
+func rootReferences(c *ui.Context, ctx *Context, q string) []Reference {
+	if q == "" && len(ctx.GroupChatTeams) == 0 && !slices.ContainsFunc(ctx.References, Reference.isRecipient) {
+		return ctx.References
+	}
+	var rows []Reference
+	for _, r := range ctx.References {
+		if !r.isRecipient() && matchesReference(c, r, q) {
+			rows = append(rows, r)
+		}
+	}
+	for _, r := range ctx.References {
+		switch {
+		case r.Kind == Agent && matchesReference(c, r, q):
+			r.Group = "teams_roles"
+			rows = append(rows, r)
+		case q != "" && isRosterPage(r):
+			for _, child := range r.Children {
+				if child.Kind == Agent && matchesReference(c, child, q) {
+					child.Group = "teams_roles"
+					rows = append(rows, child)
+				}
+			}
+		}
+	}
+	for _, r := range ctx.GroupChatTeams {
+		if r.Kind == TeamReference && matchesReference(c, r, q) {
+			r.Group = "settings_teams"
+			rows = append(rows, r)
+		}
+	}
+	return rows
+}
+
+func matchesReference(c *ui.Context, r Reference, q string) bool {
+	return q == "" || strings.Contains(strings.ToLower(label(c, r)), q) ||
+		strings.Contains(strings.ToLower(description(c, r)), q) || strings.Contains(r.Alias, q)
 }
 
 func label(c *ui.Context, r Reference) string {
@@ -266,14 +313,56 @@ func (s *State) replace(with string) {
 	s.focus = true
 }
 
+func isRosterPage(r Reference) bool { return r.Kind == Page && r.ID == "agents" }
+
+func (r Reference) isRecipient() bool { return r.Kind == Agent || r.Kind == TeamReference }
+
+// offeredRecipient resolves the row by ID against the current choices, not
+// the copy held by an open page or the name shown in the draft.
+func (ctx *Context) offeredRecipient(r Reference) (Reference, bool) {
+	if r.ID == "" {
+		return Reference{}, false
+	}
+	matches := func(row Reference) bool { return row.Kind == r.Kind && row.ID == r.ID }
+	if r.Kind == TeamReference {
+		if i := slices.IndexFunc(ctx.GroupChatTeams, matches); i >= 0 {
+			return ctx.GroupChatTeams[i], true
+		}
+		return Reference{}, false
+	}
+	for _, row := range ctx.References {
+		if matches(row) {
+			return row, true
+		}
+		if isRosterPage(row) {
+			if i := slices.IndexFunc(row.Children, matches); i >= 0 {
+				return row.Children[i], true
+			}
+		}
+	}
+	return Reference{}, false
+}
+
 // choose carries out a row.
 func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference) {
 	st := &s.ref
-	if ctx.Stale != nil && ctx.Stale(r) {
-		// The command or skill has gone since the picker listed it: say so
-		// and show the picker's root again (reference_stale).
+	stale := ctx.Stale != nil && ctx.Stale(r)
+	if r.isRecipient() && !stale {
+		if ctx.Readonly || st.at.marker != '@' {
+			return
+		}
+		current, ok := ctx.offeredRecipient(r)
+		r, stale = current, !ok
+	}
+	if stale {
+		// The row is no longer available: say so and show the picker's root.
 		s.inFrame(c, func(c *ui.Context) { kit.Toast(c, kit.Failed, i18n.T(c, "reference_stale")) })
 		st.path, st.sel = nil, 0
+		return
+	}
+	if r.isRecipient() {
+		s.chip(c, r)
+		st.path = nil
 		return
 	}
 	if s.pluginCommand != nil {
@@ -370,19 +459,21 @@ func (s *State) compact(ctx *Context, actions Actions, focus string) {
 	actions.Compact()
 }
 
-// chip puts a reference in the draft as "@label ", one subagent a message.
+// chip puts a reference in the draft as "@label ", with at most one
+// recipient (a role or a team) per message.
 func (s *State) chip(c *ui.Context, r Reference) {
-	if r.Kind == Agent {
-		for _, x := range s.active() {
-			if x.Kind == Agent && x.ID != r.ID {
-				s.inFrame(c, func(c *ui.Context) { kit.Toast(c, kit.Failed, i18n.T(c, "reference_one_agent")) })
+	if r.isRecipient() {
+		s.syncReferences()
+		for _, x := range s.References {
+			if x.isRecipient() && (x.Kind != r.Kind || x.ID != r.ID) {
+				s.inFrame(c, func(c *ui.Context) { kit.Toast(c, kit.Failed, i18n.T(c, "reference_one_recipient")) })
 				return
 			}
 		}
 	}
 	r.Label, r.Description, r.Key, r.Children = label(c, r), description(c, r), false, nil
 	s.replace(token(r) + " ")
-	if !slices.ContainsFunc(s.References, func(x Reference) bool { return x.ID == r.ID }) {
+	if !slices.ContainsFunc(s.References, func(x Reference) bool { return x.Kind == r.Kind && x.ID == r.ID }) {
 		s.References = append(s.References, r)
 	}
 }
@@ -513,7 +604,12 @@ func (s *State) referenceRow(c *ui.Context, ctx *Context, actions Actions, r Ref
 	}
 	icon := r.Icon
 	if icon == nil {
-		icon = icons.File
+		switch r.Kind {
+		case TeamReference:
+			icon = icons.Users
+		default:
+			icon = icons.File
+		}
 	}
 	b.Children(func() {
 		ui.Icon(c, icon).FontSize(16).Shrink(0).TextColor(p.MutedForeground)

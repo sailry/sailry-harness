@@ -31,7 +31,7 @@ const agentStatisticsUsageRows = `WITH selected AS (
  SELECT coalesce(json_extract(e.body,'$.usage'),json_extract(e.body,'$.summary.usage')) AS usage,
  coalesce(json_extract(e.body,'$.metadata.execution.source.model'),
   CASE WHEN json_extract(e.body,'$.metadata.execution.media') IS NULL OR m.value IS NULL
-   THEN json_extract(r.config,'$.model') ELSE json_extract(m.value,'$.model') END) AS model,
+   THEN json_extract(coalesce(t.config_override,r.config),'$.model') ELSE json_extract(m.value,'$.model') END) AS model,
  coalesce(json_extract(e.body,'$.metadata.execution.source'),
   CASE WHEN json_extract(e.body,'$.metadata.execution.media') IS NULL OR m.value IS NULL
    THEN a.provider ELSE json_extract(m.value,'$.provider') END) AS provider,
@@ -238,7 +238,7 @@ func AgentCompactionBudget(selected protocol.ConversationModel, policy Compactio
 func agentStatisticsBudget(ctx context.Context, db *sql.Conn, session protocol.Session) (*protocol.ConversationCompactionBudget, error) {
 	var provider, config []byte
 	var policy CompactionPolicy
-	err := db.QueryRowContext(ctx, `SELECT r.provider,revision.config,r.compaction_percent,r.compaction_default FROM agent_runs r JOIN turns t ON t.id=r.turn
+	err := db.QueryRowContext(ctx, `SELECT r.provider,coalesce(t.config_override,revision.config),r.compaction_percent,r.compaction_default FROM agent_runs r JOIN turns t ON t.id=r.turn
  JOIN session_revisions revision ON revision.session=t.session AND revision.revision=t.revision
  LEFT JOIN agent_pending pending ON pending.turn=r.turn
  WHERE t.session=?1 AND json_extract(r.body,'$.status') IN ('running','stopping','queued')

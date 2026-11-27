@@ -74,12 +74,24 @@ func (node *Node) renewCommandProvider(ctx context.Context, request protocol.Req
 			if err != nil {
 				return err
 			}
+			switch request.Command.Kind {
+			case "submit_turn":
+				if v, ok := dispatchPayload[protocol.CommandSubmitTurnPayload](request.Command.Data); ok {
+					provider, err = store.TaskInputProvider(ctx, db, session, v.Message)
+					return err
+				}
+			case "queue_turn":
+				if v, ok := dispatchPayload[protocol.CommandQueueTurnPayload](request.Command.Data); ok {
+					provider, err = store.TaskInputProvider(ctx, db, session, v.Message)
+					return err
+				}
+			}
 			provider = session.Config.Provider
 			return nil
 		}
 		if input.Turn != nil {
 			var config []byte
-			err := db.QueryRowContext(ctx, "SELECT r.config FROM turns t JOIN session_revisions r ON r.session=t.session AND r.revision=t.revision WHERE t.id=?1", input.Turn.String()).Scan(&config)
+			err := db.QueryRowContext(ctx, "SELECT coalesce(t.config_override,r.config) FROM turns t JOIN session_revisions r ON r.session=t.session AND r.revision=t.revision WHERE t.id=?1", input.Turn.String()).Scan(&config)
 			if err != nil {
 				return err
 			}

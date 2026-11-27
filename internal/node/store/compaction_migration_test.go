@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -36,10 +37,32 @@ func TestV026CompactionUpgradeAndRecovery(t *testing.T) {
 	ctx := t.Context()
 	now := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
 	if err := fixture.db.Write(ctx, func(db *sql.Conn) error {
-		if err := queueFixtureInput(ctx, db, fixture.session.ID, running, now.Add(-time.Second)); err != nil {
+		// Seed the pre-upgrade user entry and guidance with the archived layout.
+		// Current command and event writers expect the upgraded turn schema.
+		record := canonical.NewRecord(running, "message", ptr(canonical.NewMessage(canonical.User, canonical.Text(0, "Fixture input"))), now.Add(-time.Second))
+		record.Provenance.Author = "user"
+		sequence, err := NextCounter(ctx, db, CounterAgentEvents)
+		if err != nil {
 			return err
 		}
-		if err := tagGuidance(ctx, db, explicit, running); err != nil {
+		if _, err = db.ExecContext(ctx, "INSERT INTO agent_events(sequence,session,id,turn,body) VALUES(?1,?2,?3,?4,?5)", sequence, fixture.session.ID.String(), record.ID, running.String(), v026CompactionJSON(t, record)); err != nil {
+			return err
+		}
+		if _, err = db.ExecContext(ctx, "INSERT INTO conversation_events(session,sequence) VALUES(?1,?2)", fixture.session.ID.String(), sequence); err != nil {
+			return err
+		}
+		if _, err = db.ExecContext(ctx, "DELETE FROM agent_pending WHERE turn=?1", running.String()); err != nil {
+			return err
+		}
+		run, err := ReadAgentRun(ctx, db, explicit)
+		if err != nil {
+			return err
+		}
+		run.Guidance = &running
+		if err = putAgentRun(ctx, db, run); err != nil {
+			return err
+		}
+		if _, err = db.ExecContext(ctx, "UPDATE agent_pending SET recipient=?2,position=0,revision=revision+1 WHERE turn=?1", explicit.String(), running.String()); err != nil {
 			return err
 		}
 		queue, err := ReadQueue(ctx, db, fixture.session.ID)
@@ -87,6 +110,9 @@ func TestV026CompactionUpgradeAndRecovery(t *testing.T) {
 		}
 	}
 	upgraded := reopenSchemaFixture(t, fixture.profile, fixture.node)
+	if count := schemaInteger(t, upgraded.Node, "SELECT count(*) FROM turns WHERE config_override IS NULL"); count != int64(len(queued)+len(history)) {
+		t.Fatalf("the upgrade changed existing turn configurations: %d use the original session revision", count)
+	}
 	checkPolicies(upgraded.Node)
 	if err := upgraded.Node.Write(ctx, func(db *sql.Conn) error {
 		if _, _, err := saveCompaction(ctx, db, protocol.ConversationCompactionSettings{Percent: 71}); err != nil {

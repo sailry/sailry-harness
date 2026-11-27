@@ -21,6 +21,9 @@ func startSession(ctx context.Context, db *sql.Conn, node protocol.NodeID, profi
 		return protocol.Output{}, nil, err
 	}
 	if draft.Association != nil {
+		if draft.Association.Kind == protocol.GroupChatAssociationKind && request.Plugin != nil {
+			return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "group chat associations require a native controller")
+		}
 		if err := validateSessionAssociation(*draft.Association); err != nil {
 			return protocol.Output{}, nil, err
 		}
@@ -58,6 +61,7 @@ func startSession(ctx context.Context, db *sql.Conn, node protocol.NodeID, profi
 		if _, err = db.ExecContext(ctx, "INSERT INTO session_associations(session,namespace,kind,identity) VALUES(?1,?2,?3,?4)", session.ID.String(), draft.Association.Namespace, draft.Association.Kind, draft.Association.ID); err != nil {
 			return protocol.Output{}, nil, err
 		}
+		session.Association = draft.Association
 	}
 	if draft.Title != "" || request.Plugin != nil {
 		output, _, err = renameSession(ctx, db, protocol.CommandRenameSessionPayload{Session: session.ID, ExpectedRevision: session.Revision, Title: draft.Title})
@@ -71,10 +75,11 @@ func startSession(ctx context.Context, db *sql.Conn, node protocol.NodeID, profi
 			return protocol.Output{}, nil, err
 		}
 	}
-	if err = validateAgentReferences(ctx, db, session, draft.Message, nil); err != nil {
+	settings, err := captureTaskSettings(ctx, db, node, request, session, draft.Message)
+	if err != nil {
 		return protocol.Output{}, nil, err
 	}
-	turn, err := admitAgentTurn(ctx, db, node, caller, request, session, protocol.ConversationRunKindTask, true)
+	turn, err := insertAgentTurn(ctx, db, caller, request, session, settings, true)
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}
@@ -105,10 +110,11 @@ func submitTask(ctx context.Context, db *sql.Conn, node, caller protocol.NodeID,
 	if err = validateAgentInput(input.Message); err != nil {
 		return protocol.Output{}, nil, err
 	}
-	if err = validateAgentReferences(ctx, db, session, input.Message, nil); err != nil {
+	settings, err := captureTaskSettings(ctx, db, node, request, session, input.Message)
+	if err != nil {
 		return protocol.Output{}, nil, err
 	}
-	turn, err := admitAgentTurn(ctx, db, node, caller, request, session, protocol.ConversationRunKindTask, true)
+	turn, err := insertAgentTurn(ctx, db, caller, request, session, settings, true)
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}

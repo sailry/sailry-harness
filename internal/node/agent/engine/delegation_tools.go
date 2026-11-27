@@ -373,7 +373,7 @@ func (r *Runtime) spawnChild(x *execution, call canonical.ToolRequest, arguments
 	if args.Background && explicitOverlap {
 		return invalidTool("overlap requires a foreground child")
 	}
-	selectedCall := call.ID == "sailry-selected-"+x.inv.Run.Turn.String()
+	selectedCall := call.Name == "spawn_agent" && call.ID == "sailry-selected-"+x.inv.Run.Turn.String() && selectedRole(x.inv.Message) != nil
 	defaultOverlap := args.Overlap == nil && call.Name == "spawn_agent" && !selectedCall && x.inv.Turn.Config.Mode == protocol.WorkModeFlagship
 	mode := childForeground
 	if args.Background {

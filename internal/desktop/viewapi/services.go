@@ -69,11 +69,20 @@ type ConversationSpec struct {
 	// supplied, further limits the session; removal never opens a replacement.
 	Session protocol.SessionID
 	Match   func(Session) bool
+	// ReadOnlyHistory admits additional sessions to an unpinned mount's
+	// history picker and FocusSession. It does not select sessions automatically,
+	// adopt drafts, or grant write access. Match takes precedence.
+	ReadOnlyHistory func(Session) bool
 	// Config supplies a draft configuration. Its resource, if any, is
 	// captured at mount time by calling Config with a default configuration.
 	Config func(SessionConfig) SessionConfig
 	// Draft opts into the native welcome composer and sets its draft scope.
 	Draft *ConversationDraft
+	// SelectWorkspaceProject offers project navigation under the composer of a
+	// team or role mount. The zero ID selects No project. The callback runs on
+	// the UI thread and changes the caller's workspace, not the mounted draft
+	// or session's project.
+	SelectWorkspaceProject func(protocol.ProjectID)
 	// Identity, if given, is read on the UI thread when drawing the welcome surface.
 	Identity func() ConversationIdentity
 	// HideWelcomeShortcuts omits development prompt cards from this mount's
@@ -92,8 +101,8 @@ type Conversation struct {
 	// SelectedSession reports the current history selection, or zero for a
 	// draft or an as-yet unselected mount. Call on the UI thread.
 	SelectedSession func() protocol.SessionID
-	// FocusSession selects an existing session that matches the mount's scope.
-	// It is available only on unpinned mounts. Call on the UI thread.
+	// FocusSession explicitly selects an existing session admitted by Match or
+	// ReadOnlyHistory. It is available only on unpinned mounts. Call on the UI thread.
 	FocusSession func(protocol.SessionID) bool
 	// HasDraft reports whether the mount has unsent input or a submission
 	// that is still in flight or unconfirmed. Call on the UI thread.

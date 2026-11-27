@@ -63,6 +63,12 @@ func (r *Runtime) deliverForeground(x *execution, state store.ChildState) error 
 		record := canonical.NewRecord(turn, "background", &canonical.Background{CompactSummary: true, Results: []canonical.BackgroundResult{result}}, r.clock.Now())
 		record.Provenance.Author = "system"
 		runtimeMeta := &canonical.Runtime{AgentVisible: true}
+		if result.Response != nil && state.Speaker != "" && selectedRole(x.inv.Message) != nil {
+			// Keep the callback's proven child text visible without changing the
+			// model-facing result, its author kind, or the lead's later reply.
+			record.Metadata.Presentation = &canonical.Presentation{Speaker: state.Speaker}
+			runtimeMeta.UserVisible = true
+		}
 		if len(state.FileRevisions) > 0 {
 			runtimeMeta.FileChanges = map[string]map[string]string{child.Worktree.String(): state.FileRevisions}
 		}
@@ -118,7 +124,11 @@ func (r *Runtime) commitCallback(x *execution, commit func(*sql.Conn) (*protocol
 	r.publish()
 	if entry != nil {
 		x.callbackPending = true
-		r.feed.Publish(x.inv.Session.ID, protocol.ConversationChange{Kind: "hidden", Data: protocol.ConversationChangeHiddenPayload{Turn: entry.Turn, ID: entry.ID}})
+		if entry.Speaker != "" {
+			r.feed.Publish(x.inv.Session.ID, protocol.ConversationChange{Kind: "entry", Data: *entry})
+		} else {
+			r.feed.Publish(x.inv.Session.ID, protocol.ConversationChange{Kind: "hidden", Data: protocol.ConversationChangeHiddenPayload{Turn: entry.Turn, ID: entry.ID}})
+		}
 	}
 	r.RefreshCommitted(x.inv.Session.ID)
 	return entry != nil, nil

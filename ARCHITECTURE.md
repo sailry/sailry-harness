@@ -1001,7 +1001,17 @@ and remaining work; tools are neither offered nor executed on that step. A child
 that finishes earlier returns a normal result.
 Guidance for an active child uses that task's capture. A new task for an idle
 child uses the admitting parent's capture and keeps the child's original role.
-Team selection supplies named roles and optional model overrides. Code Review
+Team selection supplies named roles and optional model overrides. A structured
+`@role` addresses one role from the conversation's captured roster. An explicitly
+marked, project-independent native group chat can also address a local role or
+team by ID and revision. A team applies its lead model, instructions and roster
+only to the addressed turn; the session defaults and project never change.
+Reply bylines use the captured team or role name, never the mention label or
+live catalog. A direct role's completed response is shown separately from the
+main model's unsigned synthesis. The runtime retains the ordinary author kinds
+and only addressed child replies are visible as foreground result records.
+Selecting a recipient edits the draft; typing a bare name is ordinary text.
+Code Review
 requires a tool-capable captured role for new assignments when the roster is populated.
 Team settings control child concurrency, with a default of eight per root session.
 In Collaborate, a model's `spawn_agent` call overlaps foreground work with the

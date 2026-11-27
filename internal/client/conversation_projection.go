@@ -284,7 +284,7 @@ func (p *ConversationProjection) Apply(generation uint64, update protocol.Update
 		}
 		if i := slices.IndexFunc(v.Drafts, func(d protocol.ConversationDraft) bool { return d.ID == x.ID && d.Turn == x.Turn }); i >= 0 {
 			d := &v.Drafts[i]
-			if d.Author != x.Author || d.Branch != x.Branch {
+			if d.Author != x.Author || d.Branch != x.Branch || d.Speaker != x.Speaker {
 				return Ignored, fault(protocol.ErrorCodeInvalidRequest, "streaming identity changed")
 			}
 			parts := slices.Clone(d.Parts)

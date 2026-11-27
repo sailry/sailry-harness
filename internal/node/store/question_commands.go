@@ -229,7 +229,7 @@ func resolveQuestion(ctx context.Context, db *sql.Conn, node, caller protocol.No
 		if e = validateAgentInput(response.Message); e != nil {
 			return protocol.Output{}, nil, e
 		}
-		if e = validateAgentReferences(ctx, db, session, response.Message, nil); e != nil {
+		if e = validateAgentReferences(ctx, db, session, response.Message, nil, nil); e != nil {
 			return protocol.Output{}, nil, e
 		}
 		events := []protocol.Event{}

@@ -1430,6 +1430,7 @@ reference_preview: "Reference preview · Filter, ↑↓ to select, Enter to conf
 reference_stale: "Reference ownership or configuration changed; remove and select again"
 reference_unavailable: "Can't open reference"
 reference_one_agent: "Only one subagent per message; remove the selected subagent first"
+reference_one_recipient: "Only one recipient per message. Remove the selected recipient first."
 worktree_remove: "Remove worktree"
 worktree_remove_preview: "Remove worktree"
 worktree_remove_description: "Switches to the main worktree after removal"

@@ -683,6 +683,9 @@ func checkPluginScheduledStart(ctx context.Context, db *sql.Conn, scope protocol
 
 func checkPluginSessionDraft(ctx context.Context, db *sql.Conn, scope protocol.PluginContext, draft protocol.ConversationStart, dispatched bool) error {
 	if draft.Association != nil {
+		if draft.Association.Kind == protocol.GroupChatAssociationKind {
+			return fault(protocol.ErrorCodePermissionDenied, "group chat associations require a native controller")
+		}
 		if err := validateSessionAssociation(*draft.Association); err != nil {
 			return err
 		}

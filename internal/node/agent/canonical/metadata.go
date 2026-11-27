@@ -38,6 +38,8 @@ const (
 )
 
 type Presentation struct {
+	// Speaker names the addressed responder whose actual reply this record carries.
+	Speaker     string                               `json:"speaker,omitempty"`
 	Groupings   map[string]protocol.ToolGrouping     `json:"groupings,omitempty"`
 	Displays    map[string]protocol.ToolDisplay      `json:"displays,omitempty"`
 	Tools       map[string]protocol.ToolPresentation `json:"tools,omitempty"`

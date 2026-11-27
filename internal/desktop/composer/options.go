@@ -326,6 +326,35 @@ func (s *State) projectButton(c *ui.Context, ctx *Context, actions Actions, form
 	}, kit.MenuOptions{At: ui.AnchorTopStart, Self: ui.AnchorBottomStart})
 }
 
+// workspaceProjectButton changes only what the caller's workspace shows.
+func (s *State) workspaceProjectButton(c *ui.Context, ctx *Context) {
+	picker := ctx.WorkspaceProject
+	noProject := i18n.T(c, "composer_workspace_no_project")
+	icon, label := icons.Inbox, noProject
+	for _, project := range ctx.Projects {
+		if project.Host == picker.Node && project.ID == picker.Selected {
+			icon, label = icons.Folder, project.Name
+			break
+		}
+	}
+	kit.MenuButton(c.Key("workspace-project"), s.menuID("workspace-project"), func(b ui.Element) {
+		ContextButton(c, b, icon, label, false, true)
+	}, func(m *kit.Menu) {
+		if m.Item(noProject).Icon(icons.Inbox).Checked(picker.Selected == "").Chosen() && picker.Selected != "" {
+			picker.Select("")
+		}
+		for _, project := range ctx.Projects {
+			if project.Host != picker.Node {
+				continue
+			}
+			selected := project.ID == picker.Selected
+			if m.Item(project.Name).Icon(icons.Folder).Checked(selected).Chosen() && !selected {
+				picker.Select(project.ID)
+			}
+		}
+	}, kit.MenuOptions{At: ui.AnchorTopStart, Self: ui.AnchorBottomStart})
+}
+
 // hostButton sits beside the location choice for a projectless chat. A
 // project's host is captured by the project and cannot be chosen separately.
 func (s *State) hostButton(c *ui.Context, ctx *Context, form controlForm) {
@@ -526,7 +555,7 @@ func (s *State) settingsButton(c *ui.Context, ctx *Context, actions Actions) {
 			row("mode-page", modeIcon, modeLabel, p.Foreground, settingsMode)
 			row("permission-page", pm.icon, i18n.T(c, pm.label), permissionColor(p, s.Permission), settingsPermission)
 			s.renderPluginControls(c, "composer", ControlMenu)
-			if narrow {
+			if narrow && !ctx.HideExecutionLocation {
 				s.projectButton(c, ctx, actions, menuForm)
 				s.hostButton(c, ctx, menuForm)
 				s.worktreeMenu(c, ctx, actions, menuForm)

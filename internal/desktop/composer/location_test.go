@@ -63,6 +63,63 @@ func TestDraftLocationMenu(t *testing.T) {
 	}
 }
 
+func TestDockedWorkspaceProjectMenu(t *testing.T) {
+	uitest.Parallel(t)
+	state := New("model")
+	state.Draft, state.Host, state.Project, state.Worktree = "Keep this", "local", "captured", "checkout"
+	actions := &pastedImageActions{}
+	picker := &WorkspaceProjectPicker{Node: "local", Selected: "one"}
+	picker.Select = func(id string) { picker.Selected = id }
+	ctx := &Context{
+		Docked: true, WorkspaceProject: picker, LocationLocked: true, HideExecutionLocation: true,
+		Activity: Activity{Connected: true}, Models: []Model{{ID: "model"}},
+		Projects: []Project{
+			{ID: "one", Host: "remote", Name: "Remote project"},
+			{ID: "one", Host: "local", Name: "Local project"},
+			{ID: "two", Host: "local", Name: "Other project"},
+			{ID: "captured", Host: "local", Name: "Execution project"},
+		},
+	}
+	tester := uitest.New(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		ui.Column(c).Fill().Justify(ui.Center).Children(func() { View(c, state, ctx, actions) })
+	}, 420, 480, 1, "en", uitest.Quiet)
+	tester.Frame()
+	button, found := tester.Access("Local project")
+	send, sendFound := tester.Access(i18n.In("en", "send"))
+	if gap := button.Bounds.Y - send.Bounds.Y - send.Bounds.H; !found || !sendFound || send.Disabled || gap < 0 || gap > 28 {
+		t.Fatalf("workspace picker is not just under the composer: picker=%+v send=%+v", button, send)
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("click %q: %v; texts=%v", label, err, tester.Texts())
+		}
+		tester.Frame()
+	}
+	click("Local project")
+	if tester.HasText("Remote project") || tester.HasText(i18n.In("en", "project_add")) || tester.HasText("checkout") {
+		t.Fatalf("workspace menu exposed another Node or execution controls: %v", tester.Texts())
+	}
+	click("Other project")
+	if picker.Selected != "two" {
+		t.Fatalf("workspace project = %q, want two", picker.Selected)
+	}
+	click("Other project")
+	click("No project")
+	if _, found := tester.Access("No project"); !found {
+		t.Fatalf("projectless workspace button does not say No project: %v", tester.Texts())
+	}
+	if picker.Selected != "" || state.Project != "captured" || state.Host != "local" || state.Worktree != "checkout" ||
+		state.Draft != "Keep this" || actions.sent.Text != "" {
+		t.Fatalf("project navigation changed the captured composer or sent a message: picker=%q state=%+v sent=%+v", picker.Selected, state, actions.sent)
+	}
+	click(i18n.In("en", "send"))
+	if actions.sent.Text != "Keep this" {
+		t.Fatalf("send no longer delivers the captured draft: %+v", actions.sent)
+	}
+}
+
 func TestWorktreeMenuCreateFollowsAssembly(t *testing.T) {
 	uitest.Parallel(t)
 	for _, hidden := range []bool{false, true} {

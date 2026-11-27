@@ -1,6 +1,7 @@
 package live
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -8,6 +9,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -18,6 +21,7 @@ type windowDockedConversation struct {
 	spec            view.ConversationSpec
 	resource        *protocol.ConnectionResource
 	session, viewed protocol.SessionID
+	readOnlyHistory bool
 	draft           *viewmodel.Conversation
 	draftID         string
 	tools           *dockedToolObserver
@@ -62,7 +66,7 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 					mounted.releaseDraft()
 				}
 				if mounted.tools != nil {
-					mounted.observeTools(available)
+					mounted.observeTools(available && !mounted.readOnlyHistory)
 				}
 			},
 			close: mounted.close,
@@ -78,9 +82,14 @@ func (mounted *windowDockedConversation) resourceAvailable() bool {
 	return mounted.resource == nil || connectionResourceExists(mounted.runtime.snapshot(), mounted.resource)
 }
 
+func (mounted *windowDockedConversation) available() bool {
+	r := mounted.runtime
+	return !mounted.closed && r.ctx.Err() == nil && !r.App.DemoOn() && mounted.resourceAvailable()
+}
+
 func (mounted *windowDockedConversation) hasDraft() bool {
 	return !mounted.closed && (mounted.keepDraft() ||
-		mounted.session != (protocol.SessionID{}) && mounted.hasComposerDraft(mounted.session.String()))
+		!mounted.readOnlyHistory && mounted.session != (protocol.SessionID{}) && mounted.hasComposerDraft(mounted.session.String()))
 }
 
 func (mounted *windowDockedConversation) keepDraft() bool {
@@ -106,15 +115,38 @@ func (mounted *windowDockedConversation) match(session protocol.Session) bool {
 	if mounted.spec.Session != (protocol.SessionID{}) {
 		return session.ID == mounted.spec.Session && !session.Archived && (mounted.spec.Match == nil || mounted.spec.Match(session))
 	}
+	return mounted.matchableHistory(session) && mounted.spec.Match(session)
+}
+
+func (mounted *windowDockedConversation) matchableHistory(session protocol.Session) bool {
 	return !session.Archived && session.Delegation == nil &&
-		(mounted.resource == nil || pluginNativeResourceEqual(mounted.resource, session.Config.Resource)) && mounted.spec.Match(session)
+		(mounted.resource == nil || pluginNativeResourceEqual(mounted.resource, session.Config.Resource))
+}
+
+func (mounted *windowDockedConversation) matchesReadOnlyHistory(session protocol.Session) bool {
+	return mounted.spec.Session == (protocol.SessionID{}) && mounted.spec.ReadOnlyHistory != nil &&
+		mounted.matchableHistory(session) && mounted.spec.ReadOnlyHistory(session)
+}
+
+func (mounted *windowDockedConversation) listedReadOnlyHistory(id protocol.SessionID) bool {
+	r := mounted.runtime
+	if mounted.spec.ReadOnlyHistory == nil || r.sessionHidden(id) || r.conversationCache[id].state.Removed {
+		return false
+	}
+	// Unlike a draft admission, history must still be in the Node's inventory.
+	for _, session := range r.snapshot().Sessions {
+		if session.ID == id {
+			return mounted.matchesReadOnlyHistory(session)
+		}
+	}
+	return false
 }
 
 func (mounted *windowDockedConversation) sessions() []protocol.Session {
 	all := mounted.runtime.visibleSessions()
 	var matching []protocol.Session
 	for i := len(all) - 1; i >= 0; i-- {
-		if mounted.match(all[i]) {
+		if mounted.match(all[i]) || mounted.matchesReadOnlyHistory(all[i]) {
 			matching = append(matching, all[i])
 		}
 	}
@@ -122,6 +154,14 @@ func (mounted *windowDockedConversation) sessions() []protocol.Session {
 }
 
 func (mounted *windowDockedConversation) selectTarget() {
+	if mounted.readOnlyHistory {
+		// An explicitly opened record never silently becomes writable or gives
+		// way to a different session when it leaves the history scope.
+		if !mounted.listedReadOnlyHistory(mounted.session) {
+			mounted.newDraft(nil)
+		}
+		return
+	}
 	if mounted.session == (protocol.SessionID{}) && mounted.draft != nil {
 		return
 	}
@@ -132,7 +172,7 @@ func (mounted *windowDockedConversation) selectTarget() {
 	all := r.visibleSessions()
 	for i := len(all) - 1; i >= 0; i-- {
 		if mounted.match(all[i]) {
-			mounted.showSession(all[i].ID)
+			mounted.showSession(all[i].ID, false)
 			return
 		}
 	}
@@ -140,7 +180,7 @@ func (mounted *windowDockedConversation) selectTarget() {
 }
 
 func (mounted *windowDockedConversation) target() *viewmodel.Conversation {
-	if mounted.closed || mounted.runtime.ctx.Err() != nil || mounted.runtime.App.DemoOn() || !mounted.resourceAvailable() {
+	if !mounted.available() {
 		return nil
 	}
 	if id := mounted.spec.Session; id != (protocol.SessionID{}) {
@@ -167,6 +207,9 @@ func (mounted *windowDockedConversation) target() *viewmodel.Conversation {
 		return nil
 	}
 	mounted.selectTarget()
+	if mounted.readOnlyHistory {
+		return nil
+	}
 	if mounted.session == (protocol.SessionID{}) {
 		return mounted.draft
 	}
@@ -178,7 +221,7 @@ func (mounted *windowDockedConversation) target() *viewmodel.Conversation {
 }
 
 func (mounted *windowDockedConversation) selectedSession() protocol.SessionID {
-	if mounted.closed {
+	if mounted.closed || mounted.readOnlyHistory && (!mounted.available() || !mounted.listedReadOnlyHistory(mounted.session)) {
 		return protocol.SessionID{}
 	}
 	return mounted.session
@@ -186,30 +229,34 @@ func (mounted *windowDockedConversation) selectedSession() protocol.SessionID {
 
 func (mounted *windowDockedConversation) focusSession(id protocol.SessionID) bool {
 	r := mounted.runtime
-	if id == (protocol.SessionID{}) || mounted.closed || r.ctx.Err() != nil || r.App.DemoOn() || !mounted.resourceAvailable() {
+	if id == (protocol.SessionID{}) || mounted.spec.Session != (protocol.SessionID{}) || !mounted.available() || r.sessionHidden(id) {
 		return false
 	}
-	session, ok := r.sessionWithID(id)
-	if !ok || r.sessionHidden(id) || !mounted.match(session) {
-		return false
+	if session, ok := r.sessionWithID(id); ok && mounted.match(session) {
+		mounted.showSession(id, false)
+		return true
 	}
-	mounted.showSession(id)
-	return true
+	if mounted.listedReadOnlyHistory(id) {
+		mounted.showSession(id, true)
+		return true
+	}
+	return false
 }
 
-func (mounted *windowDockedConversation) showSession(id protocol.SessionID) {
-	if id == mounted.session {
+func (mounted *windowDockedConversation) showSession(id protocol.SessionID, readOnlyHistory bool) {
+	if id == mounted.session && readOnlyHistory == mounted.readOnlyHistory {
 		return
 	}
 	if !mounted.keepDraft() {
 		mounted.releaseDraft()
 	}
 	mounted.session, mounted.viewed = id, protocol.SessionID{}
+	mounted.readOnlyHistory = readOnlyHistory
 	mounted.runtime.wake()
 }
 
 func (mounted *windowDockedConversation) header(c *ui.Context, heading string) {
-	if mounted.closed || mounted.runtime.App.DemoOn() || mounted.runtime.ctx.Err() != nil || !mounted.resourceAvailable() {
+	if !mounted.available() {
 		return
 	}
 	if heading != "" {
@@ -220,7 +267,10 @@ func (mounted *windowDockedConversation) header(c *ui.Context, heading string) {
 	}
 	target := mounted.target()
 	r := mounted.runtime
-	if target != nil {
+	selected, readOnly := mounted.session, mounted.readOnlyHistory
+	if readOnly {
+		c = c.Key("read-only-history").Key(selected.String())
+	} else if target != nil {
 		c = c.Key(target.ID)
 	}
 	controls := ui.Row(c.Key("native-session-controls")).Gap(4).AlignItems(ui.Center).Shrink(0)
@@ -230,15 +280,17 @@ func (mounted *windowDockedConversation) header(c *ui.Context, heading string) {
 	}
 	state := ui.Local(controls, "history", func() headerState { return headerState{} })
 	blocked := func() bool {
-		return target == nil || !r.controller.Connected() || target.Running() || r.draftSubmitted(target)
+		return !readOnly && (target == nil || !r.controller.Connected() || target.Running() || r.draftSubmitted(target))
 	}
 	controls.OnUnmount(func() { state.retired = true }).Children(func() {
-		dockedSessionControls(c, &state.dockedSessionHistory, blocked(), mounted.session == (protocol.SessionID{}), mounted.session, mounted.sessions, func(session *protocol.Session) {
-			if state.retired || blocked() || mounted.target() != target {
+		dockedSessionControls(c, &state.dockedSessionHistory, blocked(), selected == (protocol.SessionID{}), selected, mounted.sessions, func(session *protocol.Session) {
+			if state.retired || mounted.closed || blocked() || mounted.target() != target || mounted.session != selected || mounted.readOnlyHistory != readOnly {
 				return
 			}
 			if session == nil {
-				if mounted.session != (protocol.SessionID{}) {
+				if readOnly {
+					mounted.newDraft(nil)
+				} else if selected != (protocol.SessionID{}) {
 					mounted.newDraft(r.App.Composer(target.ID))
 				}
 				return
@@ -249,7 +301,14 @@ func (mounted *windowDockedConversation) header(c *ui.Context, heading string) {
 }
 
 func (mounted *windowDockedConversation) render(c *ui.Context) {
+	if !mounted.available() {
+		return
+	}
 	target := mounted.target()
+	if mounted.readOnlyHistory {
+		mounted.renderReadOnlyHistory(c)
+		return
+	}
 	if target == nil {
 		return
 	}
@@ -292,13 +351,17 @@ func (mounted *windowDockedConversation) render(c *ui.Context) {
 		})
 	}
 	body.Children(func() {
-		context, actions := r.conversation(c, target, comp)
+		var draftScope *view.ConversationDraft
+		if target == mounted.draft {
+			draftScope = mounted.spec.Draft
+		}
+		context, actions := r.scopedConversation(c, target, comp, draftScope)
 		context.LocationLocked, context.Docked = true, true
 		if live, valid := actions.(*conversationActions); valid {
 			if mounted.spec.CanSend != nil || mounted.spec.Session == (protocol.SessionID{}) {
 				session := mounted.session
 				live.canSend = func() bool {
-					return !mounted.closed && mounted.session == session && (session != (protocol.SessionID{}) || mounted.draft == target) &&
+					return !mounted.closed && !mounted.readOnlyHistory && mounted.session == session && (session != (protocol.SessionID{}) || mounted.draft == target) &&
 						(mounted.spec.CanSend == nil || mounted.spec.CanSend())
 				}
 				context.SendBlocked = !live.sendAllowed() || context.SendBlocked
@@ -320,6 +383,10 @@ func (mounted *windowDockedConversation) render(c *ui.Context) {
 			r.drawDockedConversation(c, target, comp, context, actions, true)
 			return
 		}
+		// The mount owns execution scope; compact settings must not offer it as
+		// another project picker alongside the caller's workspace navigation.
+		context.HideExecutionLocation = true
+		context.WorkspaceProject = mounted.workspaceProjectPicker(target)
 		mounted.projectScope(target, comp, context)
 		if len(target.Turns) == 0 && (mounted.draft == target || !target.Session.Loading &&
 			target.Session.Connection == conversation.Connected && target.Session.Diagnostic == nil && !context.Activity.Unsynced) {
@@ -338,6 +405,243 @@ func (mounted *windowDockedConversation) render(c *ui.Context) {
 		}
 		r.drawDockedConversation(c, target, comp, context, actions, false)
 	})
+}
+
+// History shares the observed transcript feed, not its writable presentation,
+// optimistic composer rows, editor state or plugin action cards.
+func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context) {
+	r, id := mounted.runtime, mounted.session
+	c = c.Key("native-read-only-history").Key(id.String())
+	body := ui.Column(c).Fill().MinWidth(0).MinHeight(0)
+	type transcript struct {
+		viewmodel.Conversation
+		messages *conversation.State
+		ctx      context.Context
+		cancel   context.CancelFunc
+	}
+	history := ui.Local(body, "transcript", func() transcript {
+		ctx, cancel := context.WithCancel(r.ctx)
+		return transcript{Conversation: viewmodel.Conversation{ID: id.String(), Node: r.controller.Target().String(),
+			Session: conversation.Session{Loading: true, ReadOnly: true}}, messages: conversation.New(), ctx: ctx, cancel: cancel}
+	})
+	cv := &history.Conversation
+	body.OnUnmount(func() {
+		history.cancel()
+		delete(r.conversationPresentations, cv)
+	}).Children(func() {
+		r.projectDockedHistory(history.ctx, c, id, cv, history.messages)
+		actions := dockedHistoryActions{
+			live: &conversationActions{r: r, c: c, cv: cv},
+			current: func() bool {
+				return history.ctx.Err() == nil && mounted.readOnlyHistory && mounted.selectedSession() == id
+			},
+			older: func() {
+				r.async(func() { _ = r.controller.LoadOlderConversation(history.ctx, id) })
+			},
+			start: func(text string) {
+				mounted.newDraft(nil)
+				comp := r.App.Composer(mounted.draftID)
+				if comp.Draft != "" {
+					comp.Draft += "\n\n"
+				}
+				comp.Draft += text
+			},
+		}
+		conversation.View(c, history.messages, cv.ID, cv.Turns, &cv.Session, actions)
+		conversation.Navigation(c, history.messages)
+	})
+}
+
+func (r *Runtime) projectDockedHistory(ctx context.Context, c *ui.Context, id protocol.SessionID, cv *viewmodel.Conversation, messages *conversation.State) {
+	r.conversationSeen[id] = true
+	if r.conversationWatches[id] == nil {
+		r.startConversationFeed(id, c.Locale())
+	}
+	feed := r.conversationFeeds[id]
+	if feed != nil {
+		feed.setLanguage(c.Locale())
+		if r.conversationCopies == nil {
+			r.takeConversationFeed(id, feed)
+		}
+	}
+	state, ok := r.conversationState(id)
+	if !ok || state.Removed {
+		return
+	}
+	cached := r.conversationCache[id]
+	saved := r.conversationPresentations[cv]
+	if saved.generation == 0 || saved.generation != cached.generation || saved.language != c.Locale() {
+		p := cached.prepared
+		switch {
+		case p != nil && p.language == c.Locale():
+			cached.prepared = nil
+			r.conversationCache[id] = cached
+		case feed == nil:
+			p = r.prepareConversation(id, state, c.Locale())
+		default:
+			p = nil
+			if !state.Loading && saved.requested <= cached.request {
+				saved.requested = feed.request.Add(1)
+				feed.refresh()
+			}
+		}
+		if p != nil {
+			cv.Turns, cv.Session = p.view.Turns, p.view.Session
+			messages.SetReferences(cv.ID, p.references)
+			r.replaceTranscriptAttachmentSources(id)
+			r.bindAttachmentSources(cv.ID, state.Snapshot.Page, p.attachments)
+			r.projectConversationAssets(cv, state, p.attachments)
+			markDockedHistoryReadOnly(cv.Turns)
+			if cv.Session.Diagnostic != nil {
+				cv.Session.Diagnostic.Title = i18n.T(c, cv.Session.Diagnostic.Title)
+			}
+			if p.blank && !state.LoadingOlder && state.OlderErr == nil {
+				r.async(func() { _ = r.controller.LoadBlankConversationTurn(ctx, id) })
+			}
+			saved.generation, saved.language, saved.connection, saved.clocks = cached.generation, p.language, cv.Session.Connection, p.clocks
+		}
+	}
+	cv.Session.ReadOnly = true
+	cv.Session.LoadingOlder, cv.Session.OlderFailed = state.LoadingOlder, state.OlderErr != nil
+	cv.Session.Connection = saved.connection
+	if !r.controller.Connected() {
+		cv.Session.Connection = conversation.Reconnecting
+	}
+	saved.clocks.advance(cv.Turns, c.Now())
+	cv.Session.ResolveImage, cv.Session.ResolveViewerImage = r.resolveConversationImage, r.resolveConversationViewerImage
+	cv.Session.Embed = func(_, dest, label string, image bool) (conversation.Embed, bool) {
+		embed, ok := r.chatEmbed(cv, dest, label, image)
+		if embed.File != nil {
+			embed.File.Editable = false
+		}
+		return embed, ok
+	}
+	saved.mounted = true
+	r.saveConversationPresentation(cv, saved)
+}
+
+func markDockedHistoryReadOnly(turns []conversation.Turn) {
+	for i := range turns {
+		turn := &turns[i]
+		turn.Controls = conversation.Controls{ReadOnly: true}
+		turn.Editing, turn.Reply.Changes, turn.Reply.LoginRecovery = nil, nil, false
+		for j := range turn.Files {
+			turn.Files[j].Editable = false
+		}
+		for j := range turn.Reply.Blocks {
+			block := &turn.Reply.Blocks[j]
+			for k := range block.Files {
+				block.Files[k].Editable = false
+			}
+			for k := range block.Calls {
+				call := &block.Calls[k]
+				if load := call.Load; load != nil {
+					call.Load = func(apply func(*conversation.Output)) func() {
+						return load(func(output *conversation.Output) {
+							if output != nil {
+								output.AttachCards = nil
+							}
+							apply(output)
+						})
+					}
+				}
+			}
+		}
+	}
+}
+
+// Only transcript reads are forwarded. Do not embed the writable actions (or
+// give them a composer): this view must not expose their other interfaces.
+type dockedHistoryActions struct {
+	live    *conversationActions
+	current func() bool
+	older   func()
+	start   func(string)
+}
+
+func (a dockedHistoryActions) LoadOlder() {
+	if a.current() {
+		a.older()
+	}
+}
+func (a dockedHistoryActions) ReturnToLatest(ctx context.Context) {
+	if a.current() {
+		a.live.ReturnToLatest(ctx)
+	}
+}
+func (a dockedHistoryActions) Start(text string) {
+	if a.current() {
+		a.start(text)
+	}
+}
+func (a dockedHistoryActions) Read(turn, text string) {
+	if a.current() {
+		a.live.Read(turn, text)
+	}
+}
+func (a dockedHistoryActions) Export(turn string, format conversation.ExportFormat) {
+	if a.current() {
+		a.live.Export(turn, format)
+	}
+}
+func (a dockedHistoryActions) OpenFile(file conversation.File) {
+	if a.current() {
+		file.Editable = false
+		a.live.OpenFile(file)
+	}
+}
+func (a dockedHistoryActions) FileAction(file conversation.File, action conversation.FileAction) {
+	switch action {
+	case conversation.Download, conversation.OpenExternal, conversation.Reveal, conversation.ExportDocumentHTML, conversation.ExportDocumentImage:
+		if a.current() {
+			file.Editable = false
+			a.live.FileAction(file, action)
+		}
+	}
+}
+func (a dockedHistoryActions) ImageAction(action kit.ImageAction, image conversation.Image) {
+	if a.current() {
+		a.live.ImageAction(action, image)
+	}
+}
+func (dockedHistoryActions) OpenChild(string)        {}
+func (dockedHistoryActions) Retry(string)            {}
+func (dockedHistoryActions) ResumeLogin(string)      {}
+func (dockedHistoryActions) Fork(string)             {}
+func (dockedHistoryActions) Rewind(string)           {}
+func (dockedHistoryActions) Worktree(string)         {}
+func (dockedHistoryActions) Edit(string)             {}
+func (dockedHistoryActions) SaveEdit(string, string) {}
+func (dockedHistoryActions) CancelEdit(string)       {}
+func (dockedHistoryActions) Undo(string, string)     {}
+func (dockedHistoryActions) Review(string, string)   {}
+func (dockedHistoryActions) Quote(string)            {}
+
+func (mounted *windowDockedConversation) workspaceProjectPicker(target *viewmodel.Conversation) *composer.WorkspaceProjectPicker {
+	draft, selectProject := mounted.spec.Draft, mounted.spec.SelectWorkspaceProject
+	if draft == nil || selectProject == nil || draft.Role == (protocol.RoleID{}) && draft.Team == (protocol.TeamID{}) {
+		return nil
+	}
+	selected := ""
+	if draft.Project != (protocol.ProjectID{}) {
+		selected = draft.Project.String()
+	}
+	r, session := mounted.runtime, mounted.session
+	return &composer.WorkspaceProjectPicker{Node: r.controller.Target().String(), Selected: selected, Select: func(id string) {
+		if mounted.closed || r.ctx.Err() != nil || r.App.DemoOn() || !mounted.resourceAvailable() ||
+			mounted.session != session || session == (protocol.SessionID{}) && mounted.draft != target {
+			return
+		}
+		var project protocol.ProjectID
+		if id != "" {
+			var err error
+			project, err = protocol.ParseProjectID(id)
+			if err != nil {
+				return
+			}
+		}
+		selectProject(project)
+	}}
 }
 
 // The existing composer shares its model controls with the execution picker.
@@ -368,6 +672,7 @@ func (mounted *windowDockedConversation) projectScope(target *viewmodel.Conversa
 }
 
 func (mounted *windowDockedConversation) newDraft(previous *composer.State) {
+	mounted.readOnlyHistory = false
 	r := mounted.runtime
 	if mounted.draft != nil {
 		// History can be viewed without releasing the owner's unsent draft.

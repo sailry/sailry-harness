@@ -122,11 +122,12 @@ func guideDelegatedTurn(ctx context.Context, db *sql.Conn, caller protocol.NodeI
 		return protocol.Output{}, nil, err
 	}
 	child.Config, child.Roles = capture.Config, capture.Roles
-	if err = validateAgentReferences(ctx, db, child, input.Message, capture.Plugins); err != nil {
+	if err = validateAgentReferences(ctx, db, child, input.Message, capture.Plugins, nil); err != nil {
 		return protocol.Output{}, nil, err
 	}
 	turn := capture
 	turn.ID, turn.Request = protocol.NewTurnID(), request.ID
+	turn.Roles.ReplySpeaker = ""
 	sequence, err := NextCounter(ctx, db, CounterTurns)
 	if err != nil {
 		return protocol.Output{}, nil, err

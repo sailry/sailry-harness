@@ -4,7 +4,12 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
+	"github.com/sailry/sailry-harness/internal/desktop/conversation"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -146,6 +151,94 @@ func TestWindowScopedConversationCapturesDraft(t *testing.T) {
 			delete(r.conversationCreations, mounted.draftID)
 			if mounted.hasDraft() {
 				t.Fatal("settled empty mount is not releasable")
+			}
+		})
+	}
+}
+
+func TestWindowConversationWorkspaceProjectNavigation(t *testing.T) {
+	project, other := protocol.ProjectID{1}, protocol.ProjectID{2}
+	tree, session := protocol.WorktreeID{3}, protocol.SessionID{4}
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node = protocol.NodeID{5}
+	snapshot.Projects = []protocol.Project{{ID: project, Name: "Captured project", Path: "/captured"}, {ID: other, Name: "Other project", Path: "/other"}}
+	snapshot.Worktrees = []protocol.Worktree{{ID: tree, Project: &project, Path: "/captured", Main: true}}
+	snapshot.Sessions = []protocol.Session{{ID: session, Project: &project, Worktree: tree, Revision: 1, Config: protocol.DefaultSessionConfig(), Roles: protocol.DefaultRoleSnapshot()}}
+	r, _, _ := newWindowServicesFixture(t, &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot}}, nil)
+	history := r.App.Data.Find(session.String())
+	if history == nil {
+		t.Fatal("fixture history is not projected")
+	}
+	// Use a fixed transcript; this test does not need the Node's conversation feed.
+	r.conversationWatches[session] = func() {}
+	history.Session.Loading = false
+	history.Turns = []conversation.Turn{{ID: "previous", User: "Earlier message"}}
+	for _, scope := range []struct {
+		name string
+		role protocol.RoleID
+		team protocol.TeamID
+	}{
+		{name: "role", role: protocol.RoleID{6}},
+		{name: "team", team: protocol.TeamID{7}},
+		{name: "global"},
+	} {
+		t.Run(scope.name, func(t *testing.T) {
+			var choices []protocol.ProjectID
+			draft := &view.ConversationDraft{Project: project, Role: scope.role, Team: scope.team}
+			mounted := &windowDockedConversation{runtime: r, spec: view.ConversationSpec{
+				Draft: draft, Match: func(s view.Session) bool { return s.ID == session },
+				SelectWorkspaceProject: func(id protocol.ProjectID) { choices = append(choices, id) },
+				HideWelcomeShortcuts:   true,
+			}}
+			defer mounted.close()
+			mounted.newDraft(nil)
+			original := mounted.draft
+			comp := r.App.Composer(original.ID)
+			comp.Draft = "Unsent draft"
+			tester := uitest.Fast(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Light)
+				mounted.render(c)
+			}, 560, 740, "en")
+			tester.Frame()
+			if !tester.HasText(i18n.In("en", "welcome_title")) {
+				t.Fatalf("no native welcome for %s: %v", scope.name, tester.Texts())
+			}
+			checkPicker := func(option string) {
+				t.Helper()
+				_, found := tester.Access("Captured project")
+				if found != (scope.name != "global") {
+					t.Fatalf("picker present = %v for %s: %v", found, scope.name, tester.Texts())
+				}
+				if found {
+					for _, name := range []string{"Captured project", option} {
+						if err := tester.Click(name); err != nil {
+							t.Fatalf("click %q: %v; texts=%v", name, err, tester.Texts())
+						}
+						tester.Frame()
+					}
+				}
+			}
+			checkPicker("Other project")
+			if mounted.selectedSession() != (protocol.SessionID{}) || mounted.draft != original || comp.Project != project.String() || comp.Draft != "Unsent draft" {
+				t.Fatal("project navigation changed the captured draft")
+			}
+			if !mounted.focusSession(session) {
+				t.Fatal("fixture session did not become active")
+			}
+			tester.Frame()
+			if tester.HasText(i18n.In("en", "welcome_title")) {
+				t.Fatal("history still rendered the welcome surface")
+			}
+			checkPicker(i18n.In("en", "composer_workspace_no_project"))
+			if mounted.selectedSession() != session || r.App.Composer(session.String()).Project != project.String() || draft.Project != project {
+				t.Fatal("project navigation altered the captured session")
+			}
+			if scope.name == "global" {
+				if len(choices) != 0 {
+					t.Fatalf("global recipient navigated projects: %v", choices)
+				}
+			} else if want := []protocol.ProjectID{other, {}}; !reflect.DeepEqual(choices, want) {
+				t.Fatalf("project navigation = %v, want %v", choices, want)
 			}
 		})
 	}

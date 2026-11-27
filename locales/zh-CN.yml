@@ -1149,6 +1149,7 @@ composer_mode_flagship: "协作"
 composer_mode_flagship_description: "多代理协作处理代码和文件，适合重构与整理"
 composer_context: 上下文 —
 composer_no_project: 对话
+composer_workspace_no_project: 无项目
 composer_execution_host: 执行主机
 composer_branch_none: 无 worktree
 composer_host_local: "本地"
@@ -1594,6 +1595,7 @@ reference_preview: 仅引用预览 · 输入筛选，↑↓ 选择，Enter 确�
 reference_stale: 引用的归属或配置已改变，请移除后重新选择
 reference_unavailable: 无法打开引用
 reference_one_agent: 一条消息只能引用一个子智能体，请先移除已选子智能体
+reference_one_recipient: 一条消息只能有一个收件人，请先移除已选收件人。
 worktree_remove: 删除 worktree
 worktree_remove_preview: 移除示例记录
 worktree_remove_description: 移除后切回主 worktree
