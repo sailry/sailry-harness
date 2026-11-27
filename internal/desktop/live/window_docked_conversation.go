@@ -183,9 +183,16 @@ func (mounted *windowDockedConversation) render(c *ui.Context) {
 	}
 	r := mounted.runtime
 	comp := r.App.Composer(target.ID)
-	if mounted.session != (protocol.SessionID{}) && mounted.viewed != mounted.session {
-		mounted.viewed = mounted.session
-		r.read(target, true)
+	if mounted.session != (protocol.SessionID{}) {
+		if mounted.spec.Draft != nil {
+			root := r.localRuntime()
+			if target.ID != root.keptUnread && (root.updatesFocused == nil || root.updatesFocused()) {
+				r.acknowledge(target.ID)
+			}
+		} else if mounted.viewed != mounted.session {
+			mounted.viewed = mounted.session
+			r.read(target, true)
+		}
 	}
 	if mounted.draft != nil && comp.Model == "" {
 		revision := r.composerBaseRevision

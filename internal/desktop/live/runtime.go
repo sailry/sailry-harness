@@ -104,7 +104,7 @@ type Runtime struct {
 	admittedSessions    map[string]protocol.Session
 
 	// acknowledged is the attention revision each shown session was marked
-	// read at (attentionFrame).
+	// read at.
 	acknowledged map[string]uint64
 	// keptUnread is the shown session the user marked unread: it stays so
 	// until another one is shown.
@@ -690,23 +690,27 @@ func (r *Runtime) attentionFrame() {
 		return
 	}
 	r.keptUnread = ""
-	owner := r.conversationRuntime(cv, nil)
-	if owner == nil {
-		return
+	if owner := r.conversationRuntime(cv, nil); owner != nil {
+		owner.acknowledge(cv.ID)
 	}
-	session, ok := owner.session(cv.ID)
+}
+
+// acknowledge marks the owning Node's current attention revision without a
+// toast if that revision has already changed.
+func (r *Runtime) acknowledge(id string) {
+	session, ok := r.session(id)
 	if !ok || !session.Activity.Attention.Unread {
 		return
 	}
 	revision := session.Activity.Attention.Revision
-	if sent, ok := owner.acknowledged[cv.ID]; ok && sent == revision {
+	if sent, ok := r.acknowledged[id]; ok && sent == revision {
 		return
 	}
-	if owner.acknowledged == nil {
-		owner.acknowledged = map[string]uint64{}
+	if r.acknowledged == nil {
+		r.acknowledged = map[string]uint64{}
 	}
-	owner.acknowledged[cv.ID] = revision
-	owner.execute(protocol.Command{Kind: "set_session_read", Data: protocol.CommandSetSessionReadPayload{Session: session.ID, ExpectedRevision: revision, Read: true}}, func(*ui.Context, protocol.Output, error) {})
+	r.acknowledged[id] = revision
+	r.execute(protocol.Command{Kind: "set_session_read", Data: protocol.CommandSetSessionReadPayload{Session: session.ID, ExpectedRevision: revision, Read: true}}, func(*ui.Context, protocol.Output, error) {})
 }
 
 func (r *Runtime) afterFrame() {
