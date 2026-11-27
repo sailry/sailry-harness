@@ -69,6 +69,9 @@ type ConversationSpec struct {
 	// supplied, further limits the session; removal never opens a replacement.
 	Session protocol.SessionID
 	Match   func(Session) bool
+	// ReadOnly renders a pinned session as a transcript, without composer or
+	// execution controls. It does not admit sessions outside Match.
+	ReadOnly bool
 	// ReadOnlyHistory admits additional sessions to an unpinned mount's
 	// history picker and FocusSession. It does not select sessions automatically,
 	// adopt drafts, or grant write access. Match takes precedence.

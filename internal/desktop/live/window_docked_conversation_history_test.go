@@ -84,6 +84,19 @@ func TestWindowConversationReadOnlyHistorySelection(t *testing.T) {
 		t.Fatal("pinned mount accepted history navigation")
 	}
 	pinned.Close()
+	admitted := true
+	read := services.MountConversation(view.ConversationSpec{Session: writable, ReadOnly: true, Match: func(s view.Session) bool { return admitted && s.ID == writable }})
+	if read.Render == nil || read.FocusSession != nil || read.SelectedSession() != writable || read.HasDraft() {
+		t.Fatal("invalid fixed transcript mount")
+	}
+	defer read.Close()
+	admitted = false
+	if read.SelectedSession() != (protocol.SessionID{}) || read.HasDraft() {
+		t.Fatal("read-only transcript outlived its admission or acquired a draft")
+	}
+	if invalid := services.MountConversation(view.ConversationSpec{ReadOnly: true, Draft: &view.ConversationDraft{}, Match: spec.Match}); invalid.Render != nil {
+		t.Fatal("an unpinned transcript could create a draft")
+	}
 }
 
 func TestWindowConversationReadOnlyHistoryTranscript(t *testing.T) {

@@ -32,7 +32,7 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 	r := h.runtime
 	fixed := spec.Session != (protocol.SessionID{})
 	if !h.open() || r.App.DemoOn() || (fixed && (spec.Config != nil || spec.Draft != nil)) ||
-		(!fixed && (spec.Match == nil || (spec.Config == nil && spec.Draft == nil))) {
+		(!fixed && (spec.ReadOnly || spec.Match == nil || (spec.Config == nil && spec.Draft == nil))) {
 		return view.Conversation{}
 	}
 	if spec.Draft != nil {
@@ -53,7 +53,7 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 	if resource != nil && !connectionResourceExists(r.snapshot(), resource) {
 		return view.Conversation{}
 	}
-	mounted := &windowDockedConversation{runtime: r, spec: spec, resource: resource, session: spec.Session}
+	mounted := &windowDockedConversation{runtime: r, spec: spec, resource: resource, session: spec.Session, readOnlyHistory: fixed && spec.ReadOnly}
 	if spec.Tools != nil && spec.Tools.Publish != nil {
 		mounted.tools = newDockedToolObserver(r.ctx, *spec.Tools)
 	}
@@ -130,12 +130,15 @@ func (mounted *windowDockedConversation) matchesReadOnlyHistory(session protocol
 
 func (mounted *windowDockedConversation) listedReadOnlyHistory(id protocol.SessionID) bool {
 	r := mounted.runtime
-	if mounted.spec.ReadOnlyHistory == nil || r.sessionHidden(id) || r.conversationCache[id].state.Removed {
+	if (!mounted.spec.ReadOnly && mounted.spec.ReadOnlyHistory == nil) || r.sessionHidden(id) || r.conversationCache[id].state.Removed {
 		return false
 	}
 	// Unlike a draft admission, history must still be in the Node's inventory.
 	for _, session := range r.snapshot().Sessions {
 		if session.ID == id {
+			if mounted.spec.ReadOnly {
+				return mounted.match(session)
+			}
 			return mounted.matchesReadOnlyHistory(session)
 		}
 	}
@@ -304,6 +307,12 @@ func (mounted *windowDockedConversation) render(c *ui.Context) {
 	if !mounted.available() {
 		return
 	}
+	if mounted.spec.ReadOnly {
+		if mounted.listedReadOnlyHistory(mounted.session) {
+			mounted.renderReadOnlyHistory(c)
+		}
+		return // A removed transcript releases its own observation on unmount.
+	}
 	target := mounted.target()
 	if mounted.readOnlyHistory {
 		mounted.renderReadOnlyHistory(c)
@@ -450,6 +459,9 @@ func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context) {
 				r.async(func() { _ = r.controller.LoadOlderConversation(history.ctx, id) })
 			},
 			start: func(text string) {
+				if mounted.spec.ReadOnly {
+					return
+				}
 				mounted.newDraft(nil)
 				comp := r.App.Composer(mounted.draftID)
 				if comp.Draft != "" {
