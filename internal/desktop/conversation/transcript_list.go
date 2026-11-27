@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
 // MyGo retains its last row frame in ListState. Keep it only while mounted.
@@ -16,8 +15,6 @@ type transcriptList struct {
 	olderVisible bool
 	olderRetry   bool
 	row          func(int)
-	link         func(string)
-	block        func(*ui.Context, *parser.Document, int) bool
 	paint        func(*ui.Painter, ui.Rect)
 	jump         func()
 	input        func(ui.InputEvent) bool
@@ -73,7 +70,7 @@ func (s *State) listOf(id string) *transcriptList {
 	}
 	l := &transcriptList{}
 	l.layout.FollowEnd, l.layout.Key = true, l.key
-	l.row, l.link, l.block, l.paint = l.buildRow, l.openLink, l.embedBlock, l.beginPaint
+	l.row, l.paint = l.buildRow, l.beginPaint
 	l.jump, l.input = l.jumpToLatest, l.handleInput
 	s.lists[id] = l
 	return l
@@ -269,13 +266,10 @@ func (l *transcriptList) buildRow(i int) {
 	if f.session != nil {
 		s.resolveImage = f.session.ResolveImage
 	}
-	session, block, link := s.renderSession, s.md.Block, s.md.OnLink
-	s.renderSession, s.md.Block, s.md.OnLink = f.id, nil, l.link
-	if s.Embed != nil || f.session != nil && f.session.Embed != nil {
-		s.md.Block = l.block
-	}
+	session := s.renderSession
+	s.renderSession = f.id
 	defer func() {
-		s.renderSession, s.md.Block, s.md.OnLink, s.resolveImage = session, block, link, resolveImage
+		s.renderSession, s.resolveImage = session, resolveImage
 	}()
 	// Row actions can keep a turn, but must not keep the whole slice alive
 	// through a pointer into its backing array.
@@ -284,23 +278,4 @@ func (l *transcriptList) buildRow(i int) {
 	s.turn(f.c, f.id, i, &t, len(f.turns), f.session, f.actions).DrawOver(func(_ *ui.Painter, rect ui.Rect) {
 		l.paintRow(turn, rect)
 	})
-}
-
-func (l *transcriptList) openLink(link string) {
-	f := &l.frame
-	if f.state != nil {
-		f.state.follow(f.c, f.id, link)
-	}
-}
-
-func (l *transcriptList) embedBlock(c *ui.Context, d *parser.Document, i int) bool {
-	f := &l.frame
-	if f.state == nil {
-		return false
-	}
-	resolve := f.state.Embed
-	if f.session != nil && f.session.Embed != nil {
-		resolve = f.session.Embed
-	}
-	return resolve != nil && f.state.embed(c, f.id, d, i, f.actions, resolve)
 }

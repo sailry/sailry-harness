@@ -509,8 +509,9 @@ func (r *Runtime) projectDockedHistory(ctx context.Context, c *ui.Context, id pr
 	}
 	saved.clocks.advance(cv.Turns, c.Now())
 	cv.Session.ResolveImage, cv.Session.ResolveViewerImage = r.resolveConversationImage, r.resolveConversationViewerImage
-	cv.Session.Embed = func(_, dest, label string, image bool) (conversation.Embed, bool) {
-		embed, ok := r.chatEmbed(cv, dest, label, image)
+	cv.Session.OpenTurnLink = r.openTurnChatLink
+	cv.Session.Embed = func(_, turn, dest, label string, image bool) (conversation.Embed, bool) {
+		embed, ok := r.chatEmbed(cv, turn, dest, label, image)
 		if embed.File != nil {
 			embed.File.Editable = false
 		}

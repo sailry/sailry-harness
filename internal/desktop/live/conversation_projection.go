@@ -930,11 +930,11 @@ type transcriptText struct {
 	runes   int
 }
 
-func (text *transcriptText) append(reply *conversation.Reply, value, speaker string, from int) {
+func (text *transcriptText) append(reply *conversation.Reply, value, speaker, turn string, from int) {
 	text.runes += utf8.RuneCountInString(value)
 	n := len(reply.Blocks)
-	if n <= from || reply.Blocks[n-1].Kind != conversation.TextBlock || reply.Blocks[n-1].Label != speaker {
-		reply.Blocks = append(reply.Blocks, conversation.Block{Kind: conversation.TextBlock, Text: value, Label: speaker})
+	if n <= from || reply.Blocks[n-1].Kind != conversation.TextBlock || reply.Blocks[n-1].Label != speaker || reply.Blocks[n-1].SourceTurn != turn {
+		reply.Blocks = append(reply.Blocks, conversation.Block{Kind: conversation.TextBlock, Text: value, Label: speaker, SourceTurn: turn})
 		text.builder.Reset()
 		return
 	}
@@ -957,7 +957,7 @@ func projectParts(reply *conversation.Reply, text *transcriptText, parts []proto
 			continue
 		case "text":
 			if value, ok := detail[string](part.Data); ok && value != "" {
-				text.append(reply, value, speaker, from)
+				text.append(reply, value, speaker, turn.String(), from)
 			}
 		case "compaction":
 			if text, ok := detail[string](part.Data); ok {

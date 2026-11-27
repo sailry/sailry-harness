@@ -150,8 +150,9 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	}
 	cv.Session.ResolveImage = r.resolveConversationImage
 	cv.Session.ResolveViewerImage = r.resolveConversationViewerImage
-	cv.Session.Embed = func(_, dest, label string, image bool) (conversation.Embed, bool) {
-		return r.chatEmbed(cv, dest, label, image)
+	cv.Session.OpenTurnLink = r.openTurnChatLink
+	cv.Session.Embed = func(_, turn, dest, label string, image bool) (conversation.Embed, bool) {
+		return r.chatEmbed(cv, turn, dest, label, image)
 	}
 	if hadTurns != (len(cv.Turns) > 0) {
 		// The header above the transcript uses the presence of its rows.

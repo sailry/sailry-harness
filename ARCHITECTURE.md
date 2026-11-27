@@ -1463,6 +1463,10 @@ expansion cache miss reads the captured revision without filling the Client
 cache. Transcript attachment sources and inactive plugin card bindings follow
 the loaded range. The Node's tool summary includes published file and artifact
 descriptors. Older peers can require a detail read to recover those descriptors.
+Relative Markdown pictures and file links in a reply resolve against the run
+that produced the text, including joined runs displayed in one row. Workspace
+image caches distinguish identical paths in different worktrees; moving a
+conversation does not redirect its historical files to the new tree.
 Open file previews retain their own sources, and card authorization recovery
 keeps its original request identity.
 Desktop requests a small derivative for conversation image cards. The Node

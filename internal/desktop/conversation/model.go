@@ -166,17 +166,20 @@ const (
 
 // Block is one part of a reply.
 type Block struct {
-	Kind     BlockKind
-	Text     string
-	Label    string      // TextBlock: its addressed speaker; ErrorBlock: its localized title
-	Fields   [][2]string // ErrorBlock: diagnostic fields in display order
-	Calls    []Call
-	Question *Question
-	Children []Child
-	Steps    []Step
-	Images   []Image
-	Files    []File
-	Sources  []Citation
+	// SourceTurn identifies the run that produced this Markdown, even when
+	// joined runs are displayed in the same transcript row.
+	SourceTurn string `json:",omitempty"`
+	Kind       BlockKind
+	Text       string
+	Label      string      // TextBlock: its addressed speaker; ErrorBlock: its localized title
+	Fields     [][2]string // ErrorBlock: diagnostic fields in display order
+	Calls      []Call
+	Question   *Question
+	Children   []Child
+	Steps      []Step
+	Images     []Image
+	Files      []File
+	Sources    []Citation
 	// Suggestions are the links of the search provider's own suggestions.
 	Suggestions []Citation
 	Retry       *Retry
@@ -615,9 +618,11 @@ const (
 // connected session at its start.
 type Session struct {
 	// ResolveImage belongs to the Node that owns this transcript, including child panes.
-	ResolveImage       func(session string, image Image) Image                     `json:"-"`
-	ResolveViewerImage func(session string, image Image) ui.ImageSource            `json:"-"`
-	Embed              func(session, dest, label string, image bool) (Embed, bool) `json:"-"`
+	ResolveImage       func(session string, image Image) Image                           `json:"-"`
+	ResolveViewerImage func(session string, image Image) ui.ImageSource                  `json:"-"`
+	Embed              func(session, turn, dest, label string, image bool) (Embed, bool) `json:"-"`
+	// OpenTurnLink routes Markdown links using the Node and turn that produced the reply.
+	OpenTurnLink func(c *ui.Context, session, turn, link string) bool `json:"-"`
 	// Older is how many turns come before the first one shown, 0 at the
 	// start; LoadingOlder while the page before loads, OlderFailed when it
 	// did not.

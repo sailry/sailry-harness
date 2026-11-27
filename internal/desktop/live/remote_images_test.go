@@ -84,7 +84,7 @@ func TestRemoteConversationImagesFormatsAndViewer(t *testing.T) {
 
 		// Large PNG with query string and fragment: scaled thumbnail + on-demand full-res viewer.
 		pngDest := remoteImageFixtureOrigin + "/gen/poster.png?sig=abc&exp=123#frag"
-		embed, ok := r.chatEmbed(cv, pngDest, "Generated poster", true)
+		embed, ok := r.chatEmbed(cv, "", pngDest, "Generated poster", true)
 		if !ok || embed.Image == nil || embed.Image.Name != "Generated poster" {
 			t.Fatalf("PNG chatEmbed = (%+v, %v)", embed, ok)
 		}
@@ -111,7 +111,7 @@ func TestRemoteConversationImagesFormatsAndViewer(t *testing.T) {
 
 		// WebP served as octet-stream: decoded via webp decoder; small size needs no viewer re-fetch.
 		webpDest := remoteImageFixtureOrigin + "/assets/desktop-home.webp"
-		webpEmbed, ok := r.chatEmbed(cv, webpDest, "Sailry desktop", true)
+		webpEmbed, ok := r.chatEmbed(cv, "", webpDest, "Sailry desktop", true)
 		if !ok || webpEmbed.Image == nil {
 			t.Fatalf("WebP chatEmbed = (%+v, %v)", webpEmbed, ok)
 		}
@@ -130,7 +130,7 @@ func TestRemoteConversationImagesFormatsAndViewer(t *testing.T) {
 
 		// SVG served as octet-stream on .svg path: parsed as *ui.SVG; viewer reuses vector directly.
 		svgDest := remoteImageFixtureOrigin + "/badges/status.svg"
-		svgEmbed, ok := r.chatEmbed(cv, svgDest, "", true)
+		svgEmbed, ok := r.chatEmbed(cv, "", svgDest, "", true)
 		if !ok || svgEmbed.Image == nil || svgEmbed.Image.Name != "status.svg" {
 			t.Fatalf("SVG chatEmbed = (%+v, %v)", svgEmbed, ok)
 		}
@@ -177,7 +177,7 @@ func TestRemoteConversationImageActions(t *testing.T) {
 			return documentImageFixtureResponse("application/octet-stream", pngBytes), nil
 		})
 
-		embed, ok := r.chatEmbed(cv, dest, "Result", true)
+		embed, ok := r.chatEmbed(cv, "", dest, "Result", true)
 		if !ok || embed.Image == nil {
 			t.Fatalf("chatEmbed = (%+v, %v)", embed, ok)
 		}
@@ -286,11 +286,11 @@ func TestRemoteConversationImageFailuresAndSecurity(t *testing.T) {
 		})
 
 		// Non-HTTPS http:// URL degrades immediately to a clickable link without any fetch.
-		if embed, ok := r.chatEmbed(cv, "http://cdn.example.test/plain.png", "Plain", true); !ok || embed != (conversation.Embed{}) {
+		if embed, ok := r.chatEmbed(cv, "", "http://cdn.example.test/plain.png", "Plain", true); !ok || embed != (conversation.Embed{}) {
 			t.Fatalf("http:// chatEmbed = (%+v, %v), want empty fallback embed", embed, ok)
 		}
 		// Credentials in URL are rejected completely without fetching.
-		if embed, ok := r.chatEmbed(cv, "https://user:secret@cdn.example.test/private.png", "Secret", true); ok || embed != (conversation.Embed{}) {
+		if embed, ok := r.chatEmbed(cv, "", "https://user:secret@cdn.example.test/private.png", "Secret", true); ok || embed != (conversation.Embed{}) {
 			t.Fatalf("credentials chatEmbed = (%+v, %v), want declined", embed, ok)
 		}
 		if len(requested) != 0 {
@@ -306,7 +306,7 @@ func TestRemoteConversationImageFailuresAndSecurity(t *testing.T) {
 			"https://127.0.0.1/secret.png",
 			remoteImageFixtureOrigin + "/local-redirect.png",
 		} {
-			embed, ok := r.chatEmbed(cv, target, "Fail", true)
+			embed, ok := r.chatEmbed(cv, "", target, "Fail", true)
 			if !ok || embed.Image == nil {
 				t.Fatalf("%s initial chatEmbed = (%+v, %v)", target, embed, ok)
 			}
@@ -317,7 +317,7 @@ func TestRemoteConversationImageFailuresAndSecurity(t *testing.T) {
 			if !cache.missing[key] {
 				t.Errorf("%s did not mark missing (failed=%v)", target, cache.failed[key])
 			}
-			fallback, ok := r.chatEmbed(cv, target, "Fail", true)
+			fallback, ok := r.chatEmbed(cv, "", target, "Fail", true)
 			if !ok || fallback != (conversation.Embed{}) {
 				t.Errorf("%s after failure chatEmbed = (%+v, %v), want clickable link fallback", target, fallback, ok)
 			}
@@ -325,7 +325,7 @@ func TestRemoteConversationImageFailuresAndSecurity(t *testing.T) {
 
 		// Transient 503 marks failed (not missing) and still degrades to clickable link instead of spinning forever.
 		transient := remoteImageFixtureOrigin + "/server-error.png"
-		embed, ok := r.chatEmbed(cv, transient, "Retryable", true)
+		embed, ok := r.chatEmbed(cv, "", transient, "Retryable", true)
 		if !ok || embed.Image == nil {
 			t.Fatalf("transient initial chatEmbed = (%+v, %v)", embed, ok)
 		}
@@ -336,7 +336,7 @@ func TestRemoteConversationImageFailuresAndSecurity(t *testing.T) {
 		if !cache.failed[key] || cache.missing[key] {
 			t.Fatalf("503 status: failed=%v missing=%v, want failed=true missing=false", cache.failed[key], cache.missing[key])
 		}
-		if fallback, ok := r.chatEmbed(cv, transient, "Retryable", true); !ok || fallback != (conversation.Embed{}) {
+		if fallback, ok := r.chatEmbed(cv, "", transient, "Retryable", true); !ok || fallback != (conversation.Embed{}) {
 			t.Fatalf("503 after failure chatEmbed = (%+v, %v), want clickable link fallback", fallback, ok)
 		}
 	})
@@ -359,7 +359,7 @@ func TestRemoteConversationImageCancelsOnClose(t *testing.T) {
 		return nil, request.Context().Err()
 	})
 
-	embed, ok := r.chatEmbed(cv, remoteImageFixtureOrigin+"/slow.png", "Slow", true)
+	embed, ok := r.chatEmbed(cv, "", remoteImageFixtureOrigin+"/slow.png", "Slow", true)
 	if !ok || embed.Image == nil {
 		t.Fatalf("chatEmbed = (%+v, %v)", embed, ok)
 	}
@@ -401,7 +401,7 @@ func TestRemoteConversationImageActionsMatchShownPicture(t *testing.T) {
 			CopyImage: func(data []byte, _ string) { copied = append(copied, append([]byte(nil), data...)) },
 			SaveFile:  func(_ string, selected func(string)) { selected(saveTarget) },
 		})
-		embed, ok := r.chatEmbed(cv, remoteImageFixtureOrigin+"/live/result.png", "Result", true)
+		embed, ok := r.chatEmbed(cv, "", remoteImageFixtureOrigin+"/live/result.png", "Result", true)
 		if !ok || embed.Image == nil {
 			t.Fatalf("chatEmbed = (%+v, %v)", embed, ok)
 		}

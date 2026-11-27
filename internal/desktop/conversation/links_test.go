@@ -54,6 +54,40 @@ func linksTurns() []conversation.Turn {
 		}}}}
 }
 
+func TestMarkdownLinksRetainEachBlockSourceTurn(t *testing.T) {
+	const session, target = "fixture", "src/main.go#L7"
+	turns := []conversation.Turn{{ID: "row", User: "Show the file", Reply: conversation.Reply{Status: conversation.Completed,
+		Blocks: []conversation.Block{
+			{Kind: conversation.TextBlock, SourceTurn: "original", Text: "See the [original file](" + target + ")."},
+			{Kind: conversation.TextBlock, SourceTurn: "joined", Text: "See the [joined file](" + target + ")."},
+		}}}}
+	s := conversation.New()
+	s.OpenLink = func(*ui.Context, string, string) bool { t.Error("file link lost its turn"); return true }
+	var opened []string
+	sess := &conversation.Session{OpenTurnLink: func(_ *ui.Context, id, turn, link string) bool {
+		if id != session || link != target {
+			t.Errorf("opened (%q, %q), want (%q, %q)", id, link, session, target)
+		}
+		opened = append(opened, turn)
+		return true
+	}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		ui.Column(c).Fill().Children(func() { conversation.View(c, s, session, turns, sess, noActions{}) })
+	}, 900, 600)
+	tt.Frame()
+	tt.Frame()
+	for _, label := range []string{"joined file", "original file"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	if !slices.Equal(opened, []string{"joined", "original"}) {
+		t.Fatalf("clicks routed to turns %q", opened)
+	}
+}
+
 func TestMarkdownLinkTooltip(t *testing.T) {
 	const (
 		locale     = "zh-CN"

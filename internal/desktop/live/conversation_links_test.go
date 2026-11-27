@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/core"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -145,6 +146,54 @@ func TestConversationFileLinkDefaultsRevealLocal(t *testing.T) {
 		run(nil)
 		if want := []string{filepath.Join(directory, "README.md"), filepath.Join(directory, "docs"), directory, filepath.Join(directory, "README.md")}; !slices.Equal(revealed, want) || len(opened) != 0 || len(window.OpenedURLs()) != 0 || len(r.App.Panel.Tabs) != 0 {
 			t.Fatalf("default link actions: revealed %v, opened %v, tabs %v, URLs %v", revealed, opened, r.App.Panel.Tabs, window.OpenedURLs())
+		}
+	})
+}
+
+func TestMarkdownFileLinkUsesProducingTurnWorktree(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		snapshot, session, current := conversationLinkSnapshot(1, conversationLinkFixtureDirectory(t))
+		old := protocol.Worktree{ID: protocol.WorktreeID{2}, Path: conversationLinkFixtureDirectory(t), Project: current.Project}
+		snapshot.Worktrees = append(snapshot.Worktrees, old)
+		r, source := conversationLinkRuntime(t, shell.Assembly{}, snapshot)
+		turn := protocol.TurnID{3}
+		page := protocol.ConversationPage{Session: session.ID, Runs: []protocol.ConversationRun{{Session: session.ID, Turn: turn, Worktree: old.ID}}}
+		state := client.ConversationState{Snapshot: protocol.ConversationSnapshot{Node: snapshot.Node, Page: page}}
+		r.conversationCopies = map[protocol.SessionID]conversationCopy{session.ID: {ok: true, state: state}}
+		listOld, listCurrent := conversationLinkLocalResponse(old.Path, old.ID), conversationLinkLocalResponse(current.Path, current.ID)
+		source.respond = func(request protocol.Request) link.Response {
+			if input, ok := detail[protocol.CommandListDirectoryPayload](request.Command.Data); ok && input.Worktree == old.ID {
+				return listOld(request)
+			}
+			return listCurrent(request)
+		}
+		var revealed []string
+		r.SetNativeFileActions(NativeFileActions{LocalNode: snapshot.Node, RevealLocal: func(name string) { revealed = append(revealed, name) }})
+		window, run := conversationLinkWindow(t, r)
+		click := func(turn, link string) {
+			run(func(c *ui.Context) { r.openTurnChatLink(c, session.ID.String(), turn, link) })
+		}
+		click(turn.String(), "README.md#L7")
+		click(turn.String(), filepath.ToSlash(filepath.Join(old.Path, "README.md")))
+		for _, unknown := range []string{"", "not-a-turn", (protocol.TurnID{}).String(), (protocol.TurnID{4}).String()} {
+			click(unknown, "README.md")
+		}
+		if file := filepath.Join(old.Path, "README.md"); !slices.Equal(revealed, []string{file, file}) {
+			t.Fatalf("opened %v; unresolved turns must not fall back to %s", revealed, current.Path)
+		}
+		requests := source.sent("list_directory")
+		if len(requests) != 2 {
+			t.Fatalf("workspace listings = %d, want two scoped reads", len(requests))
+		}
+		for _, request := range requests {
+			if input, ok := detail[protocol.CommandListDirectoryPayload](request.Data); !ok || input.Worktree != old.ID {
+				t.Fatalf("listing escaped the turn worktree: %+v", request)
+			}
+		}
+		const site = "https://example.invalid/"
+		click("", site)
+		if !slices.Equal(window.OpenedURLs(), []string{site}) {
+			t.Fatalf("external link was made dependent on the turn: %v", window.OpenedURLs())
 		}
 	})
 }

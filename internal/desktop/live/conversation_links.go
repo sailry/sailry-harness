@@ -165,7 +165,15 @@ func absoluteFileLinkDrive(name string) bool {
 // openChatLink opens a link of a reply: every link the application routes
 // itself; false leaves a heading anchor to the transcript.
 func (r *Runtime) openChatLink(c *ui.Context, session, link string) bool {
-	r = r.localRuntime()
+	return r.localRuntime().routeChatLink(c, session, link, nil, "")
+}
+
+// openTurnChatLink is bound by the transcript's owning Node, not the selected pane.
+func (r *Runtime) openTurnChatLink(c *ui.Context, session, turn, link string) bool {
+	return r.localRuntime().routeChatLink(c, session, link, r, turn)
+}
+
+func (r *Runtime) routeChatLink(c *ui.Context, session, link string, turnOwner *Runtime, turn string) bool {
 	if strings.HasPrefix(strings.TrimSpace(link), "#") {
 		return false
 	}
@@ -215,6 +223,21 @@ func (r *Runtime) openChatLink(c *ui.Context, session, link string) bool {
 			return true
 		}
 		target.Route = shell.LinkRoute{}
+	}
+	if turnOwner != nil {
+		id, err := protocol.ParseTurnID(turn)
+		if err != nil || id == (protocol.TurnID{}) || !turnOwner.ownsLinkConversation(session) {
+			r.reportLink(c, unavailableLink(), "files_open_failed")
+			return true
+		}
+		owner = turnOwner
+		current, found := owner.session(session)
+		if !found {
+			r.reportLink(c, unavailableLink(), "files_open_failed")
+			return true
+		}
+		target.Node, target.Turn = owner.controller.Target(), id
+		target.Worktree = owner.fileReferenceWorktree(current, id)
 	}
 	r.openMarkdownFileLink(c, owner, target)
 	return true

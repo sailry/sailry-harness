@@ -44,7 +44,7 @@ func imageReference(dest string) (string, bool) {
 // chatEmbed resolves image markup, a tool's image reference, a public HTTPS
 // picture, a workspace picture or its file fallback, and a standalone link to
 // a deliverable or a picture. A link to source code remains navigation.
-func (r *Runtime) chatEmbed(cv *viewmodel.Conversation, dest, label string, image bool) (conversation.Embed, bool) {
+func (r *Runtime) chatEmbed(cv *viewmodel.Conversation, sourceTurn, dest, label string, image bool) (conversation.Embed, bool) {
 	if r.attachments == nil {
 		return conversation.Embed{}, false
 	}
@@ -96,13 +96,16 @@ func (r *Runtime) chatEmbed(cv *viewmodel.Conversation, dest, label string, imag
 		return conversation.Embed{}, false
 	}
 	current, ok := r.session(session)
-	if !ok {
+	turn, err := protocol.ParseTurnID(sourceTurn)
+	if !ok || err != nil || turn == (protocol.TurnID{}) {
 		return conversation.Embed{}, false
 	}
+	worktree := r.fileReferenceWorktree(current, turn)
 	root := ""
 	for _, candidate := range r.snapshot().Worktrees {
-		if candidate.ID == current.Worktree {
+		if candidate.ID == worktree {
 			root = candidate.Path
+			break
 		}
 	}
 	target, ok := resolveFileLink(normalizeLink(dest), root)
@@ -113,8 +116,8 @@ func (r *Runtime) chatEmbed(cv *viewmodel.Conversation, dest, label string, imag
 	if !image && kind != conversation.ImageFile && !core.DeliverableFile(target.path) {
 		return conversation.Embed{}, false
 	}
-	id := "link/" + target.path
-	r.registerWorkspaceFile(session, id, current.Worktree, target.path, nil)
+	id := "link/" + worktree.String() + "/" + target.path
+	r.registerWorkspaceFile(session, id, worktree, target.path, nil)
 	r.trackTranscriptAttachment(current.ID, attachmentKey(session, id))
 	if kind == conversation.ImageFile && r.attachmentConversationVisible(session) {
 		cache := r.attachmentImages(session)
@@ -127,7 +130,7 @@ func (r *Runtime) chatEmbed(cv *viewmodel.Conversation, dest, label string, imag
 		}
 	}
 	file := conversation.File{ID: id, Path: target.path, Kind: kind,
-		Editable: kind == conversation.TextFile || kind == conversation.CodeFile || kind == conversation.MarkdownFile}
+		Editable: worktree == current.Worktree && (kind == conversation.TextFile || kind == conversation.CodeFile || kind == conversation.MarkdownFile)}
 	return conversation.Embed{File: &file}, true
 }
 

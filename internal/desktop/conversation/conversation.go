@@ -54,7 +54,6 @@ type State struct {
 	area          map[string]ui.Rect             // each conversation's list above its dock: what shows of it
 	docks         map[string]*dock               // what floats over each conversation's end (Docked)
 	md            markdown.Options               // the replies' (kit.Markdown fills the rest)
-	embedMD       markdown.Options               // text runs beside embedded pictures
 	mdBase        *markdown.Theme
 	mdSize        float32
 	light         float32            // the welcome wordmark's beam, in window DIPs
@@ -115,9 +114,32 @@ func External(c *ui.Context) bool { return c.Modifiers()&ui.Cmd != 0 }
 // follow opens a link or a file path of session's content, and reports
 // whether the application took it (OpenLink).
 func (s *State) follow(c *ui.Context, session, link string) bool {
-	switch {
-	case s.OpenLink != nil && s.OpenLink(c, session, link):
+	if s.OpenLink != nil && s.OpenLink(c, session, link) {
 		return true
+	}
+	s.followDefault(c, link)
+	return false
+}
+
+// followTurn routes a reply link with the Node bound to its transcript. A live
+// turn with no known worktree must not retry as an unscoped session link.
+func (s *State) followTurn(c *ui.Context, session, turn, link string) bool {
+	l := s.lists[session]
+	if l == nil || l.frame.state == nil {
+		return true // a click retained after the transcript was unmounted
+	}
+	if l.frame.session != nil && l.frame.session.OpenTurnLink != nil {
+		if l.frame.session.OpenTurnLink(c, session, turn, link) {
+			return true
+		}
+		s.followDefault(c, link)
+		return false
+	}
+	return s.follow(c, session, link)
+}
+
+func (s *State) followDefault(c *ui.Context, link string) {
+	switch {
 	case strings.HasPrefix(link, "#"):
 		// OnLink takes every link, so a heading link scrolls here.
 		s.md.Anchor = strings.TrimPrefix(link, "#")
@@ -125,7 +147,6 @@ func (s *State) follow(c *ui.Context, session, link string) bool {
 	case ui.SafeToOpen(link):
 		c.OpenURL(link)
 	}
-	return false
 }
 
 // pathLink is a file's path as the link OpenLink takes: the characters a
@@ -290,6 +311,7 @@ func Docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, act
 	defer func() { s.renderSession = previousSession }()
 	s.messageTheme(c)
 	s.md.ShareSelection = true
+	s.md.CodeBlock = kit.CodeBlock
 	kit.BindMermaid(&s.md, drawMermaidChart)
 	bindMath(&s.md)
 	s.md.LinkIcon, s.md.Preview = nil, nil
@@ -845,7 +867,7 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 				}
 				streaming := continuing && last && phase == Generating
 				text := streamSource(c, row, b.Text, streaming)
-				s.span(kit.Markdown(c, text, kit.MarkdownProps{Variant: kit.Chat, Animated: streaming, Options: &s.md}), 0, 0, 0)
+				s.span(s.replyMarkdown(c, row, b.SourceTurn, text, streaming), 0, 0, 0)
 			case ReasoningBlock:
 				head := Call{Label: i18n.T(c, "turn_reasoning"), Icon: "bot", Running: continuing && last && phase == Thinking}
 				s.disclosure(c, "reasoning-"+key, func(hovered, open bool, sw *kit.Sweep) { summary(c, head, hovered, true, open, sw) }, 4, 8, func() {

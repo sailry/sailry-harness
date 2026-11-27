@@ -37,6 +37,8 @@ var unshown = map[string]string{
 	"conversation.Session.ResolveViewerImage":  "loads an original on the owning Node; the demo already holds its full image",
 	"conversation.Image.OriginalRevision":      "the revision of a thumbnail's original on a live Node",
 	"conversation.Session.Embed":               "the owning Node's image and workspace lookup",
+	"conversation.Session.OpenTurnLink":        "routes historical file links on the owning live Node",
+	"conversation.Block.SourceTurn":            "the live run whose worktree owns a reply's relative paths",
 	"conversation.Call.DetailRevision":         "the live revision used to invalidate a loaded disclosure",
 	"conversation.Call.Load":                   "a live disclosure's request",
 	"conversation.Output.AttachCards":          "binds live result cards when its disclosure opens",

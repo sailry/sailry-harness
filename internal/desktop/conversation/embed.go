@@ -32,6 +32,51 @@ type embedRun struct {
 	embed Embed
 }
 
+// Markdown retains its options for link clicks after layout. Bind them to the
+// mounted text block, not mutable window-wide state or a transcript row index.
+type replyMarkup struct {
+	list           *transcriptList
+	turn           string
+	options, mixed markdown.Options
+	open           func(string)
+	block          func(*ui.Context, *parser.Document, int) bool
+}
+
+func (s *State) replyMarkdown(c *ui.Context, row ui.Element, turn, text string, streaming bool) ui.Element {
+	binding := *ui.Local(row, "reply-markup", func() *replyMarkup {
+		m := &replyMarkup{}
+		m.open, m.block = m.openLink, m.embedBlock
+		return m
+	})
+	binding.list, binding.turn = s.lists[s.renderSession], turn
+	binding.options = s.md
+	binding.options.OnLink = binding.open
+	if binding.list != nil && (s.Embed != nil || binding.list.frame.session != nil && binding.list.frame.session.Embed != nil) {
+		binding.options.Block = binding.block
+	}
+	return kit.Markdown(c, text, kit.MarkdownProps{Variant: kit.Chat, Animated: streaming, Options: &binding.options})
+}
+
+func (m *replyMarkup) openLink(dest string) {
+	if m.list != nil && m.list.frame.state != nil {
+		f := &m.list.frame
+		f.state.followTurn(f.c, f.id, m.turn, dest)
+	}
+}
+
+func (m *replyMarkup) embedBlock(c *ui.Context, d *parser.Document, i int) bool {
+	f := &m.list.frame
+	return f.state != nil && f.state.embed(c, d, i, f.actions, m)
+}
+
+func (m *replyMarkup) resolve(dest, label string, image bool) (Embed, bool) {
+	f := &m.list.frame
+	if f.session != nil && f.session.Embed != nil {
+		return f.session.Embed(f.id, m.turn, dest, label, image)
+	}
+	return f.state.Embed(f.id, dest, label, image)
+}
+
 // wrappedImage reports a link whose content is a single complete image.
 func wrappedImage(inlines []parser.Inline) (dest, label string, ok bool) {
 	found := false
@@ -55,7 +100,7 @@ func wrappedImage(inlines []parser.Inline) (dest, label string, ok bool) {
 }
 
 // embed builds paragraph i of d as its cards and reports whether it did.
-func (s *State) embed(c *ui.Context, session string, d *parser.Document, i int, actions Actions, resolve func(string, string, string, bool) (Embed, bool)) bool {
+func (s *State) embed(c *ui.Context, d *parser.Document, i int, actions Actions, m *replyMarkup) bool {
 	if d.Block(i).Kind != parser.Paragraph {
 		return false
 	}
@@ -104,23 +149,23 @@ func (s *State) embed(c *ui.Context, session string, d *parser.Document, i int, 
 	if standalone && len(entries) > 0 && (links == 0 || len(entries) == 1) {
 		embeds := make([]Embed, len(entries))
 		for n, entry := range entries {
-			e, ok := resolve(session, entry.dest, entry.label, !entry.link)
+			e, ok := m.resolve(entry.dest, entry.label, !entry.link)
 			if links > 0 && !ok || !ok && webLink(entry.dest) {
 				return false
 			}
 			embeds[n] = e
 		}
 		ui.Column(c.Key("embed")).FillWidth().Gap(12).Children(func() {
-			s.renderEmbedEntries(c, session, 0, entries, embeds, actions)
+			s.renderEmbedEntries(c, m, 0, entries, embeds, actions)
 		})
 		return true
 	}
-	return s.embedMixed(c, session, d, i, inlines, parentKind == parser.Root, actions, resolve)
+	return s.embedMixed(c, m, d, inlines, parentKind == parser.Root, actions)
 }
 
 // embedMixed splits a paragraph containing both text and complete image markup
 // into Markdown text runs and embedded image cards.
-func (s *State) embedMixed(c *ui.Context, session string, d *parser.Document, _ int, inlines []parser.Inline, topLevel bool, actions Actions, resolve func(string, string, string, bool) (Embed, bool)) bool {
+func (s *State) embedMixed(c *ui.Context, m *replyMarkup, d *parser.Document, inlines []parser.Inline, topLevel bool, actions Actions) bool {
 	src := d.Source()
 	hasImage := false
 	for at := 0; at < len(inlines); at++ {
@@ -186,7 +231,7 @@ func (s *State) embedMixed(c *ui.Context, session string, d *parser.Document, _ 
 			}
 		}
 		if entry != nil {
-			e, ok := resolve(session, entry.dest, entry.label, true)
+			e, ok := m.resolve(entry.dest, entry.label, true)
 			if !ok {
 				return false
 			}
@@ -216,19 +261,15 @@ func (s *State) embedMixed(c *ui.Context, session string, d *parser.Document, _ 
 	if resolved == 0 || !flushText() {
 		return false
 	}
-	s.embedMD.Theme, s.embedMD.Extensions, s.embedMD.CodeBlock = s.md.Theme, s.md.Extensions, s.md.CodeBlock
-	s.embedMD.OnLink, s.embedMD.LinkMenu, s.embedMD.Preview = s.md.OnLink, s.md.LinkMenu, s.md.Preview
-	s.embedMD.LinkIcon, s.embedMD.Resolve = s.md.LinkIcon, s.md.Resolve
-	s.embedMD.Code, s.embedMD.WrapCode, s.embedMD.Math, s.embedMD.InlineMath = s.md.Code, s.md.WrapCode, s.md.Math, s.md.InlineMath
-	s.embedMD.Block = nil
-	s.embedMD.ShareSelection = true
+	m.mixed = m.options
+	m.mixed.Block = nil
 	ui.Column(c.Key("embed")).FillWidth().Gap(8).Children(func() {
 		var entries []embedEntry
 		var embeds []Embed
 		group := 0
 		flushEmbeds := func() {
 			if len(entries) > 0 {
-				s.renderEmbedEntries(c, session, group, entries, embeds, actions)
+				s.renderEmbedEntries(c, m, group, entries, embeds, actions)
 				entries = nil
 				embeds = nil
 				group++
@@ -241,14 +282,14 @@ func (s *State) embedMixed(c *ui.Context, session string, d *parser.Document, _ 
 				continue
 			}
 			flushEmbeds()
-			kit.Markdown(c.Key(fmt.Sprintf("embed-text-%d", idx)), run.text, kit.MarkdownProps{Variant: kit.Chat, Options: &s.embedMD})
+			kit.Markdown(c.Key(fmt.Sprintf("embed-text-%d", idx)), run.text, kit.MarkdownProps{Variant: kit.Chat, Options: &m.mixed})
 		}
 		flushEmbeds()
 	})
 	return true
 }
 
-func (s *State) renderEmbedEntries(c *ui.Context, session string, group int, entries []embedEntry, embeds []Embed, actions Actions) {
+func (s *State) renderEmbedEntries(c *ui.Context, m *replyMarkup, group int, entries []embedEntry, embeds []Embed, actions Actions) {
 	p := theme.Of(c)
 	var pictures []Image
 	flush := func(n int) {
@@ -264,7 +305,7 @@ func (s *State) renderEmbedEntries(c *ui.Context, session string, group int, ent
 			if detail := entries[n].fallbackDest; detail != "" && detail != entries[n].dest {
 				// A linked picture shows itself and keeps the page it links to.
 				flush(n + 1)
-				s.embedLink(c, session, fmt.Sprintf("embed-detail-%d-%d", group, n), detail)
+				s.embedLink(c, m, fmt.Sprintf("embed-detail-%d-%d", group, n), detail)
 			}
 			continue
 		}
@@ -279,17 +320,17 @@ func (s *State) renderEmbedEntries(c *ui.Context, session string, group int, ent
 		case e.File != nil:
 			s.fileCard(c, fmt.Sprintf("embed-file-%d-%d-%s", group, n, e.File.ID), *e.File, actions)
 		default:
-			s.embedLink(c, session, fmt.Sprintf("embed-link-%d-%d", group, n), dest)
+			s.embedLink(c, m, fmt.Sprintf("embed-link-%d-%d", group, n), dest)
 		}
 	}
 	flush(len(embeds))
 }
 
-func (s *State) embedLink(c *ui.Context, session, key, dest string) {
+func (s *State) embedLink(c *ui.Context, m *replyMarkup, key, dest string) {
 	p := theme.Of(c)
 	ui.ButtonBase(c.Key(key)).AlignSelf(ui.Start).MaxWidthPercent(100).Cursor(ui.CursorPointer).Children(func() {
 		ui.Text(c, dest).FontSize(textSize(c)).SingleLine().TextColor(p.Primary)
-	}).OnClick(func() { s.follow(c, session, dest) })
+	}).OnClick(func() { m.open(dest) })
 }
 
 // inlineRun keeps a text run cut from a paragraph one paragraph when it
