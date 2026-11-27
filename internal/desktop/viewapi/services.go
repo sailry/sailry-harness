@@ -84,6 +84,11 @@ type ConversationSpec struct {
 	// to its usual maximum. Fonts and toolbar sizes are unchanged. Render
 	// ignores it.
 	ComposerEditorMinHeight float32
+	// ComposerAbove, if set, renders a row outside the input surface, 8 above
+	// it: under the activity strip and over the queue tray, which stays
+	// tucked onto the surface. It takes no room of the activity strip or the
+	// queue, and leaves the surface's own content as it is. Render ignores it.
+	ComposerAbove func(*ui.Context)
 }
 
 // ComposerProfile limits the mount to single-model execution. MatchModel

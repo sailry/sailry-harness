@@ -60,6 +60,10 @@ type Context struct {
 	// height for a start surface; it still grows to its usual maximum lines.
 	// Zero keeps the two-line minimum.
 	EditorMinHeight float32
+	// AboveSlot, when set, is a host row outside the input surface, aboveGap
+	// over it and under the activity strip; a queue tray shows between the
+	// two, still tucked onto the surface.
+	AboveSlot func(*ui.Context)
 	// PackageBranch says a package's context control chooses the branch and
 	// worktree of the conversation's Git project: the bar shows that one
 	// and not the native worktree menu, so there is one such control.

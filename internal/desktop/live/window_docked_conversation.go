@@ -248,6 +248,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 		if composerOnly {
 			context.MaxWidth = max(mounted.spec.ComposerMaxWidth, 0)
 			context.EditorMinHeight = max(mounted.spec.ComposerEditorMinHeight, 0)
+			context.AboveSlot = mounted.spec.ComposerAbove
 			composer.View(c, comp, context, actions)
 		} else if mounted.resultSession != (protocol.SessionID{}) && mounted.resultSession.String() == target.ID && len(mounted.results) != 0 {
 			local := *target

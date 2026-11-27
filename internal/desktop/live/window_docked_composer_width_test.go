@@ -83,3 +83,71 @@ func TestMountedComposerMaxWidthSpansHostContent(t *testing.T) {
 		t.Fatalf("raised editor %vx%v, Attach h %v; want h 68, w %v, Attach h %v", tall.Bounds.W, tall.Bounds.H, tallAttach.Bounds.H, wide.Bounds.W, nativeAttach.Bounds.H)
 	}
 }
+
+// ComposerAbove draws its row 8 over the input surface, after the composer's
+// own top padding and its activity strip's reserved room, which it neither
+// takes nor covers. The surface's content and width are unchanged.
+func TestMountedComposerAboveSitsOnTheSurface(t *testing.T) {
+	snapshot := conversationDefaultsSnapshot()
+	snapshot.Providers[1].Models[0].Tools = true
+	source := &conversationTestTransport{snapshot: snapshot}
+	controller := client.New(source)
+	if err := controller.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = controller.Close() })
+	r, err := NewWithAssembly(t.Context(), controller, preferences.Open(filepath.Join(t.TempDir(), "prefs.json")), shell.Assembly{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.workers.Wait(); _ = r.Close() })
+	host := &windowViewHost{runtime: r}
+	const rowH, gap = 32, 8
+	measure := func(id string, above func(*ui.Context)) (field ui.AccessInfo, window *ui.Tester) {
+		t.Helper()
+		mount := host.mountConversation(view.ConversationSpec{
+			Association:      &view.ConversationAssociation{Namespace: "studio", Kind: "document", ID: id},
+			Profile:          &view.ComposerProfile{RequireTools: true, HideDevelopment: true},
+			ComposerMaxWidth: 956,
+			ComposerAbove:    above,
+		})
+		t.Cleanup(mount.Close)
+		window = ui.NewTester(func(c *ui.Context) { r.drain(c); mount.RenderComposer(c) }, 1200, 400)
+		window.SetLocale("en")
+		window.Frame()
+		window.Frame()
+		var ok bool
+		if field, ok = window.AccessByRole(ui.RoleTextField, i18n.In("en", "composer")); !ok {
+			t.Fatalf("%s: no editor", id)
+		}
+		return field, window
+	}
+	near := func(a, b float32) bool { return math.Abs(float64(a-b)) <= 0.5 }
+	base, _ := measure("base", nil)
+	field, window := measure("above", func(c *ui.Context) {
+		ui.ButtonBase(c.Key("shortcut")).Label("shortcut").FillWidth().Height(rowH)
+	})
+	row, ok := window.AccessByRole(ui.RoleButton, "shortcut")
+	if !ok {
+		t.Fatal("no above row")
+	}
+	// Composer top padding 8, the empty activity strip's 28 and the composer
+	// gap 8 stay over the row: it starts where the base surface did.
+	const reserved = 8 + 28 + 8
+	if !near(row.Bounds.Y, reserved) || !near(row.Bounds.H, rowH) {
+		t.Fatalf("above row at y=%v h=%v, want y=%v h=%v", row.Bounds.Y, row.Bounds.H, reserved, rowH)
+	}
+	// The measure a window uses: the surface's top (its editor less the
+	// surface's 12 padding) is gap under the row's bottom.
+	if got := field.Bounds.Y - 12 - (row.Bounds.Y + row.Bounds.H); !near(got, gap) {
+		t.Fatalf("row bottom to surface %v, want %v", got, gap)
+	}
+	// Only the row and its gap push the surface; its editor keeps its inset.
+	if !near(field.Bounds.Y-base.Bounds.Y, rowH+gap) || !near(field.Bounds.W, base.Bounds.W) || !near(field.Bounds.H, base.Bounds.H) {
+		t.Fatalf("editor moved %v (want %v) or resized %vx%v→%vx%v", field.Bounds.Y-base.Bounds.Y, rowH+gap,
+			base.Bounds.W, base.Bounds.H, field.Bounds.W, field.Bounds.H)
+	}
+	if !near(row.Bounds.X, field.Bounds.X-12) || !near(row.Bounds.W, field.Bounds.W+24) {
+		t.Fatalf("above row x=%v w=%v, want the surface's x=%v w=%v", row.Bounds.X, row.Bounds.W, field.Bounds.X-12, field.Bounds.W+24)
+	}
+}

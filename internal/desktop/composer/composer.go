@@ -38,6 +38,9 @@ const (
 	iconWidth    = 440
 )
 
+// aboveGap is the space between a host's AboveSlot row and the input surface.
+const aboveGap = 8
+
 // State is the composer's part of the app state: the draft and the
 // choices the user makes for it, kept per conversation, and which of its
 // popovers show.
@@ -309,6 +312,11 @@ func View(c *ui.Context, s *State, ctx *Context, actions Actions) {
 		// the queue tray and the reference picker over the surface, the context bar
 		// under it.
 		ui.Column(c.Key("stack")).FillWidth().Shrink(0).Children(func() {
+			if ctx.AboveSlot != nil {
+				ui.Column(c.Key("above")).FillWidth().MinWidth(0).Margin(0, 0, aboveGap, 0).Children(func() {
+					ctx.AboveSlot(c.Key("native-above"))
+				})
+			}
 			s.queueTray(c, ctx, actions)
 			surface := s.surface(c, ctx, actions, submit)
 			s.referencePicker(c, ctx, actions, surface)
