@@ -12,7 +12,7 @@ import (
 )
 
 func TestNativeToastsExpireAndIgnoreActions(t *testing.T) {
-	for _, kind := range []string{"info", "error"} {
+	for _, kind := range []string{"info", "success", "error"} {
 		t.Run(kind, func(t *testing.T) {
 			root := &Runtime{ctx: t.Context()}
 			native := plugins.NewNativeBinding(t.Context())
@@ -83,6 +83,7 @@ func TestNativeErrorToastRecordsFailure(t *testing.T) {
 	for _, invalid := range []map[string]any{
 		{"id": "bad", "message": "Failed", "kind": "error", "code": "Not Configured"},
 		{"id": "bad", "message": "Done", "kind": "info", "code": "unavailable"},
+		{"id": "bad", "message": "Saved", "kind": "success", "code": "unavailable"},
 	} {
 		if _, err := state.showToast(t.Context(), pluginLocationTestArguments(t, invalid)); err == nil {
 			t.Fatalf("accepted %v", invalid)

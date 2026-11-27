@@ -2,7 +2,8 @@
 export function toast(value: {
   id: string;
   message: string;
-  kind: "info" | "error";
+  /** "success" is accepted as a compatibility alias for "info". */
+  kind: "info" | "success" | "error";
   /**
    * Why an error toast was shown: a protocol-style code such as
    * `unavailable`. The error toast is logged under its id and code, not its message.

@@ -249,6 +249,10 @@ func (state *pluginNativeState) showToast(_ context.Context, arguments []json.Ra
 	if err != nil {
 		return nil, err
 	}
+	// Older delegation packages report a successful save using this spelling.
+	if value.Kind == "success" {
+		value.Kind = "info"
+	}
 	if value.ID == "" || strings.TrimSpace(value.Message) == "" || len(value.Message) > 4096 ||
 		(value.Kind != "info" && value.Kind != "error") || value.Code != "" && (value.Kind != "error" || !pluginToastCode(value.Code)) ||
 		(value.Action != nil && (value.Action.ID == "" || strings.TrimSpace(value.Action.Label) == "" || len(value.Action.Label) > 512)) {
