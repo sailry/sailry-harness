@@ -117,6 +117,10 @@ func (d *savedDraft) onHost(host string) bool {
 
 func (s *State) applyDraft(d *savedDraft) {
 	s.Draft, s.References, s.Attachments = d.text, d.references, d.attachments
+	s.referenceDraft = ""
+	if slices.ContainsFunc(d.references, func(r Reference) bool { return r.chipStarts != nil }) {
+		s.referenceDraft = d.text
+	}
 	s.ref = refState{}
 	s.caret = utf8.RuneCountInString(d.text)
 }

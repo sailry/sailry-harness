@@ -30,6 +30,8 @@ type CatalogSpec = moduleapi.CatalogSpec
 
 type WorkspaceToolConfig = moduleapi.WorkspaceToolConfig
 
+type ScopedToolConfig = moduleapi.ScopedToolConfig
+
 type ConnectionToolConfig = moduleapi.ConnectionToolConfig
 
 // FileReadMetadata records the revisions of files whose source a native tool

@@ -53,9 +53,16 @@ func ReadSession(ctx context.Context, db *sql.Conn, id protocol.SessionID) (prot
 		}
 	}
 	association := protocol.ConversationAssociation{}
-	err = db.QueryRowContext(ctx, "SELECT namespace,kind,identity FROM session_associations WHERE session=?1", id.String()).Scan(&association.Namespace, &association.Kind, &association.ID)
+	var members []byte
+	err = db.QueryRowContext(ctx, "SELECT namespace,kind,identity,group_members FROM session_associations WHERE session=?1", id.String()).Scan(&association.Namespace, &association.Kind, &association.ID, &members)
 	if err == nil {
+		if err = decodeGroupChatMembers(&association, members); err != nil {
+			return value, err
+		}
 		value.Association = &association
+		if association.IsGroupChat() {
+			value.Config = groupChatTurnConfig(value.Config)
+		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return value, err
 	}
@@ -233,19 +240,34 @@ func ReadSessions(ctx context.Context, db *sql.Conn) ([]protocol.Session, error)
 			return nil, err
 		}
 		allowedArg := string(allowedJSON)
-		assocRows, err := db.QueryContext(ctx, "SELECT session,namespace,kind,identity FROM session_associations WHERE session IN (SELECT value FROM json_each(?1))", allowedArg)
+		if err := projectTaskOrigins(ctx, db, user.ID, allowedArg, func(id string, origin *protocol.ProjectTaskOrigin) {
+			session := sessionsByID[id]
+			session.ProjectTask = origin
+			sessionsByID[id] = session
+		}); err != nil {
+			return nil, err
+		}
+		assocRows, err := db.QueryContext(ctx, "SELECT session,namespace,kind,identity,group_members FROM session_associations WHERE session IN (SELECT value FROM json_each(?1))", allowedArg)
 		if err != nil {
 			return nil, err
 		}
 		for assocRows.Next() {
 			var sessionText string
 			assoc := protocol.ConversationAssociation{}
-			if err = assocRows.Scan(&sessionText, &assoc.Namespace, &assoc.Kind, &assoc.ID); err != nil {
+			var members []byte
+			if err = assocRows.Scan(&sessionText, &assoc.Namespace, &assoc.Kind, &assoc.ID, &members); err != nil {
+				_ = assocRows.Close()
+				return nil, err
+			}
+			if err = decodeGroupChatMembers(&assoc, members); err != nil {
 				_ = assocRows.Close()
 				return nil, err
 			}
 			session := sessionsByID[sessionText]
 			session.Association = &assoc
+			if assoc.IsGroupChat() {
+				session.Config = groupChatTurnConfig(session.Config)
+			}
 			sessionsByID[sessionText] = session
 		}
 		if err = errors.Join(assocRows.Err(), assocRows.Close()); err != nil {
@@ -416,6 +438,11 @@ func createProfiledSession(ctx context.Context, db *sql.Conn, node protocol.Node
 	if err := validateAssistant(ctx, db, input.Project, *config); err != nil {
 		return protocol.Output{}, nil, err
 	}
+	return insertProfiledSession(ctx, db, node, profile, input, *config, forwarded, capturedRoles)
+}
+
+func insertProfiledSession(ctx context.Context, db *sql.Conn, node protocol.NodeID, profile string, input protocol.CommandCreateSessionPayload, configuration protocol.SessionConfig, forwarded *protocol.SessionProfile, capturedRoles *protocol.RoleSnapshot) (protocol.Output, []protocol.Event, error) {
+	config := &configuration
 	if input.Project != nil && config.Resource != nil {
 		return protocol.Output{}, nil, invalid("choose a project or a connection for the conversation")
 	}
@@ -433,13 +460,7 @@ func createProfiledSession(ctx context.Context, db *sql.Conn, node protocol.Node
 	}
 	if input.Project != nil {
 		var selected string
-		query := "SELECT id FROM worktrees WHERE project=?1 AND main=1"
-		args := []any{input.Project.String()}
-		if input.Worktree != nil {
-			query = "SELECT id FROM worktrees WHERE project=?1 AND id=?2 AND id NOT IN (SELECT worktree FROM removed_worktrees)"
-			args = append(args, input.Worktree.String())
-		}
-		err := db.QueryRowContext(ctx, query, args...).Scan(&selected)
+		err := selectProjectWorktree(ctx, db, *input.Project, input.Worktree).Scan(&selected)
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.Output{}, nil, fault(protocol.ErrorCodeNotFound, "worktree does not belong to the selected project")
 		}
@@ -500,6 +521,14 @@ func createProfiledSession(ctx context.Context, db *sql.Conn, node protocol.Node
 		return protocol.Output{}, nil, err
 	}
 	return protocol.Output{Kind: "session", Data: value}, []protocol.Event{{Kind: "session_changed", Data: &value}}, nil
+}
+
+func selectProjectWorktree(ctx context.Context, db *sql.Conn, project protocol.ProjectID, worktree *protocol.WorktreeID) *sql.Row {
+	query := "SELECT id FROM worktrees WHERE project=?1 AND id NOT IN (SELECT worktree FROM removed_worktrees)"
+	if worktree != nil {
+		return db.QueryRowContext(ctx, query+" AND id=?2", project.String(), worktree.String())
+	}
+	return db.QueryRowContext(ctx, query+" AND main=1", project.String())
 }
 
 func checkedSession(ctx context.Context, db *sql.Conn, id protocol.SessionID, expected uint64) (protocol.Session, error) {

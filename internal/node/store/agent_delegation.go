@@ -26,6 +26,7 @@ type delegationArguments struct {
 // Collaborate also supports children that inherit the parent's model.
 func DelegationAvailable(session protocol.Session, turn protocol.QueuedTurn) bool {
 	return session.Delegation == nil &&
+		!session.Association.IsGroupChat() &&
 		(turn.Config.Resource == nil || turn.Config.Assistant != nil) &&
 		(turn.Roles.Execution == protocol.ConversationExecutionTeam ||
 			turn.Roles.Execution == protocol.ConversationExecutionModel && turn.Config.Mode == protocol.WorkModeFlagship)
@@ -112,6 +113,9 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 	}
 	if previous.Delegation != nil {
 		return empty, nil, fault(protocol.ErrorCodePermissionDenied, "delegated children cannot delegate")
+	}
+	if previous.Association.IsGroupChat() {
+		return empty, nil, fault(protocol.ErrorCodePermissionDenied, "group chat turns cannot delegate")
 	}
 	entry, part, _, err := locateAgentCall(ctx, db, parent, identity)
 	if err != nil {

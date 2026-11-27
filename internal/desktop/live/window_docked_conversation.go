@@ -355,9 +355,12 @@ func (mounted *windowDockedConversation) render(c *ui.Context) {
 		if target == mounted.draft {
 			draftScope = mounted.spec.Draft
 		}
-		context, actions := r.scopedConversation(c, target, comp, draftScope)
+		context, actions := r.scopedConversation(c, target, comp, draftScope, mounted.spec.ProjectMentions)
 		context.LocationLocked, context.Docked = true, true
 		if live, valid := actions.(*conversationActions); valid {
+			if mounted.spec.Draft != nil {
+				live.fixedRole = mounted.spec.Draft.Role
+			}
 			if mounted.spec.CanSend != nil || mounted.spec.Session == (protocol.SessionID{}) {
 				session := mounted.session
 				live.canSend = func() bool {
@@ -398,9 +401,17 @@ func (mounted *windowDockedConversation) render(c *ui.Context) {
 			if !mounted.spec.HideWelcomeShortcuts {
 				fillPrompt = func(prompt string) { comp.Draft = prompt }
 			}
-			conversation.WelcomeFor(c, r.App.Messages, func() {
+			welcome := conversation.WelcomeFor
+			if context.DiscussionOnly {
+				welcome = conversation.WelcomeNearInputFor
+			}
+			welcome(c, r.App.Messages, func() {
 				composer.View(c, comp, context, actions)
 			}, fillPrompt, identity.Name, identity.Avatar)
+			return
+		}
+		if context.DiscussionOnly {
+			r.drawGroupConversation(c, target, comp, context, actions)
 			return
 		}
 		r.drawDockedConversation(c, target, comp, context, actions, false)
@@ -652,6 +663,12 @@ func (mounted *windowDockedConversation) projectScope(target *viewmodel.Conversa
 	if mounted.draft == target && draft.Team == (protocol.TeamID{}) && draft.Role == (protocol.RoleID{}) {
 		return
 	}
+	switch {
+	case draft.Role != (protocol.RoleID{}):
+		ctx.FixedRecipient = composer.FixedRecipient{Role: draft.Role.String()}
+	case draft.Team != (protocol.TeamID{}):
+		ctx.FixedRecipient = composer.FixedRecipient{Team: draft.Team.String()}
+	}
 	comp.SelectTeam = func(string) bool { return false }
 	index := slices.IndexFunc(ctx.Teams, func(team composer.Team) bool { return team.ID == comp.Team })
 	if index < 0 {
@@ -716,8 +733,17 @@ func (mounted *windowDockedConversation) scopeDraft(comp *composer.State) {
 	}
 	if draft := mounted.spec.Draft; draft != nil {
 		switch {
+		case draft.Association.IsGroupChat():
+			comp.Team, comp.Mode, comp.Permission = "", composer.Code, composer.AskFirst
 		case draft.Team != (protocol.TeamID{}):
 			comp.Team = draft.Team.String()
+			for _, team := range r.snapshot().Teams {
+				if team.ID == draft.Team && team.Model != nil {
+					choice := memberChoice(comp, protocol.RoleProfile{Model: team.Model}, protocol.DefaultRoleSnapshot(), r.models())
+					comp.Model, comp.Effort, comp.Features = choice.Model, choice.Effort, choice.Features
+					break
+				}
+			}
 		case draft.Role != (protocol.RoleID{}):
 			// A team execution with no named team also represents a captured
 			// single role. The start request supplies the actual roster.

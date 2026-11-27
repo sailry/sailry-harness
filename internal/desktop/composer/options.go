@@ -487,7 +487,13 @@ func (s *State) settingsButton(c *ui.Context, ctx *Context, actions Actions) {
 	p := theme.Of(c)
 	narrow := s.width > 0 && s.width < iconWidth
 	modeIcon, modeLabel := s.modeLook(c, ctx)
-	hint := i18n.T(c, "composer_settings") + " · " + modeLabel + " · " + i18n.T(c, Permissions[s.Permission].label)
+	hint := i18n.T(c, "composer_settings")
+	if ctx.DiscussionOnly {
+		// A page left open before the scope changed is not shown.
+		s.page = settingsMain
+	} else {
+		hint += " · " + modeLabel + " · " + i18n.T(c, Permissions[s.Permission].label)
+	}
 	b := kit.IconButton(c.Key("settings"), icons.Settings2, hint, 32, s.settings).Radius(16).Disabled(ctx.Readonly)
 	b.HasPopup(ui.PopupDialog).Expanded(s.settings).OnClick(func() {
 		s.settings, s.page, s.layer = !s.settings, settingsMain, layerMain
@@ -552,8 +558,10 @@ func (s *State) settingsButton(c *ui.Context, ctx *Context, actions Actions) {
 			if len(ctx.Models) > 0 && s.layer != layerMain {
 				return
 			}
-			row("mode-page", modeIcon, modeLabel, p.Foreground, settingsMode)
-			row("permission-page", pm.icon, i18n.T(c, pm.label), permissionColor(p, s.Permission), settingsPermission)
+			if !ctx.DiscussionOnly {
+				row("mode-page", modeIcon, modeLabel, p.Foreground, settingsMode)
+				row("permission-page", pm.icon, i18n.T(c, pm.label), permissionColor(p, s.Permission), settingsPermission)
+			}
 			s.renderPluginControls(c, "composer", ControlMenu)
 			if narrow && !ctx.HideExecutionLocation {
 				s.projectButton(c, ctx, actions, menuForm)

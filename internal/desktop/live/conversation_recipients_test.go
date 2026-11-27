@@ -8,6 +8,28 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func TestNamedProjectMentionRoundTripDoesNotReplaceRecipient(t *testing.T) {
+	p := protocol.Project{ID: protocol.NewProjectID(), Name: "Example", Path: "/not-a-worktree-grant"}
+	page := projectMentionPage([]protocol.Project{p})
+	team := protocol.TeamProfile{ID: protocol.NewTeamID(), Revision: 1, Name: p.Name}
+	refs := append(groupTeamReferences([]protocol.TeamProfile{team}, nil), page.Children[0])
+	input := conversationInput(composer.Message{References: refs})
+	if len(input.References) != 2 || input.References[0].Target.Kind != "team" {
+		t.Fatalf("lost recipient: %#v", input.References)
+	}
+	project := input.References[1]
+	if project.Label != p.Name || project.Target.Kind != "project_ref" || project.Target.Data != p.ID {
+		t.Fatalf("unexpected project: %#v", project)
+	}
+	restored, ok := composerReference(project)
+	if !ok || restored.Kind != composer.ProjectReference || restored.ID != p.ID.String() || restored.Label != p.Name {
+		t.Fatalf("lost saved project: %#v", restored)
+	}
+	if staleReference(&composer.Context{References: []composer.Reference{page}}, restored) || !staleReference(&composer.Context{}, restored) {
+		t.Fatal("removed project is indistinguishable from a live one")
+	}
+}
+
 func TestGroupRecipientScopeAndTeamRoundTrip(t *testing.T) {
 	group := &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: protocol.GroupChatAssociationKind, ID: "sailry"}
 	draft := &viewapi.ConversationDraft{Association: group}
@@ -32,7 +54,7 @@ func TestGroupRecipientScopeAndTeamRoundTrip(t *testing.T) {
 		t.Fatal("project session offered group recipients")
 	}
 	team := protocol.TeamProfile{ID: protocol.NewTeamID(), Revision: 12, Name: "Research"}
-	offers := groupTeamReferences([]protocol.TeamProfile{team})
+	offers := groupTeamReferences([]protocol.TeamProfile{team}, nil)
 	input := conversationInput(composer.Message{Text: "Discuss", References: offers})
 	if len(input.References) != 1 {
 		t.Fatal("selected team disappeared on send")

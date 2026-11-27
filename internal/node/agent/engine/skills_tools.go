@@ -14,6 +14,12 @@ import (
 )
 
 func (r *Runtime) captureResources(x *execution) error {
+	if x.inv.Session.Association.IsGroupChat() {
+		if role := groupChatReplyRole(x.inv); role != nil {
+			x.rolePolicy = role.Instructions
+		}
+		return nil
+	}
 	var err error
 	x.resources, err = operations.CaptureResources(x.ctx, r.profile, x.inv.Turn.Plugins)
 	if err != nil {

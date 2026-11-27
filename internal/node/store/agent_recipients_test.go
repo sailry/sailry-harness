@@ -91,7 +91,7 @@ func TestGroupChatTeamRecipientsAreFrozenPerTurn(t *testing.T) {
 		}
 		firstTurn := started.Data.(protocol.QueuedTurn)
 		before, err := ReadSession(ctx, db, firstTurn.Session)
-		if err != nil || !nativeGroupChat(before) || before.Roles.Execution != protocol.ConversationExecutionModel || !reflect.DeepEqual(before.Config, base.Config) {
+		if err != nil || !before.Association.IsGroupChat() || before.Roles.Execution != protocol.ConversationExecutionModel || !reflect.DeepEqual(before.Config, base.Config) {
 			return fmt.Errorf("draft did not retain a solo group session: %+v (%v)", before, err)
 		}
 		revision := before.Revision
@@ -107,6 +107,22 @@ func TestGroupChatTeamRecipientsAreFrozenPerTurn(t *testing.T) {
 			return fmt.Errorf("task login preflight did not select its team lead: %v (%v)", provider, err)
 		}
 		secondTurn, err := submit(secondInput)
+		if err != nil {
+			return err
+		}
+		roleInput := groupRecipientInput("agent", secondRole.Name, protocol.RoleReference{ID: secondRole.ID, Revision: secondRole.Revision})
+		if provider, err := TaskInputProvider(ctx, db, before, roleInput); err != nil || provider != secondRole.Model.Provider {
+			return fmt.Errorf("task login preflight did not select its role provider: %v (%v)", provider, err)
+		}
+		if provider, err := TaskInputProvider(ctx, db, base, roleInput); err != nil || provider != base.Config.Provider {
+			return fmt.Errorf("ordinary session preflight changed to the delegate's model: %v (%v)", provider, err)
+		}
+		roleDraft := groupChatDraft(base.Config)
+		roleDraft.Message = roleInput
+		if provider, err := StartSessionProvider(ctx, db, roleDraft); err != nil || provider != secondRole.Model.Provider {
+			return fmt.Errorf("draft login preflight did not select its role provider: %v (%v)", provider, err)
+		}
+		roleTurn, err := submit(roleInput)
 		if err != nil {
 			return err
 		}
@@ -126,7 +142,7 @@ func TestGroupChatTeamRecipientsAreFrozenPerTurn(t *testing.T) {
 			turn protocol.QueuedTurn
 			team protocol.TeamProfile
 			role protocol.RoleProfile
-		}{{firstTurn, first, firstRole}, {secondTurn, second, secondRole}, {turn: defaultTurn}} {
+		}{{firstTurn, first, firstRole}, {secondTurn, second, secondRole}, {turn: roleTurn, role: secondRole}, {turn: defaultTurn}} {
 			inv, _, err := ClaimNext(ctx, db, now)
 			if err != nil || inv == nil || inv.Run.Turn != expected.turn.ID {
 				return fmt.Errorf("did not claim %v: %v", expected.turn.ID, err)
@@ -138,6 +154,11 @@ func TestGroupChatTeamRecipientsAreFrozenPerTurn(t *testing.T) {
 					roles.Team == nil || *roles.Team != (protocol.TeamReference{ID: expected.team.ID, Revision: expected.team.Revision}) ||
 					len(roles.Profiles) != 1 || roles.Profiles[0].ID != expected.role.ID {
 					return fmt.Errorf("invocation lost its team lead or roster: %+v", inv.Turn)
+				}
+			} else if expected.role.Model != nil {
+				if inv.Provider == nil || inv.Provider.ID != expected.role.Model.Provider || inv.Turn.Config.Model != expected.role.Model.Model ||
+					inv.Turn.Roles.ReplySpeaker != expected.role.Name || DelegationAvailable(inv.Session, inv.Turn) {
+					return fmt.Errorf("invocation lost its scoped role model or speaker: %+v", inv.Turn)
 				}
 			} else if !reflect.DeepEqual(inv.Turn.Config, before.Config) || !reflect.DeepEqual(inv.Turn.Roles, before.Roles) {
 				return fmt.Errorf("unaddressed invocation inherited a team: %+v", inv.Turn)

@@ -5,6 +5,22 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func groupChatReplyRole(inv *store.AgentInvocation) *protocol.RoleProfile {
+	if !inv.Session.Association.IsGroupChat() || inv.Run.Kind != protocol.ConversationRunKindTask {
+		return nil
+	}
+	selected := selectedRole(inv.Message)
+	if selected != nil {
+		for i := range inv.Turn.Roles.Profiles {
+			role := &inv.Turn.Roles.Profiles[i]
+			if role.ID == selected.ID && role.Revision == selected.Revision && role.Name == inv.Turn.Roles.ReplySpeaker {
+				return role
+			}
+		}
+	}
+	return nil
+}
+
 func capturedReplySpeaker(inv *store.AgentInvocation) string {
 	roles := inv.Turn.Roles
 	if roles.ReplySpeaker == "" || inv.Run.Kind != protocol.ConversationRunKindTask {
@@ -12,6 +28,9 @@ func capturedReplySpeaker(inv *store.AgentInvocation) string {
 	}
 	if inv.Session.Delegation != nil {
 		// The admitting Node marks only the actual child of a structured @role.
+		return roles.ReplySpeaker
+	}
+	if groupChatReplyRole(inv) != nil {
 		return roles.ReplySpeaker
 	}
 	if roles.Team == nil {

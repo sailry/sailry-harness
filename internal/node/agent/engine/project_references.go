@@ -1,0 +1,120 @@
+package engine
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+
+	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
+	"github.com/sailry/sailry-harness/internal/node/store"
+	"github.com/sailry/sailry-harness/internal/protocol"
+)
+
+const inputReferencePart = 0
+
+func isProjectReference(ref protocol.ConversationReference) bool {
+	return ref.Target.Kind == "project_ref"
+}
+
+func projectReferenceID(data any) protocol.ProjectID {
+	switch id := data.(type) {
+	case protocol.ProjectID:
+		return id
+	case *protocol.ProjectID:
+		if id != nil {
+			return *id
+		}
+	}
+	return protocol.ProjectID{}
+}
+
+// Canonical input passes nil projectNames and keeps project mentions only in
+// its typed metadata. The model projection supplies the names it may expose.
+func inputReferenceBlock(references []protocol.ConversationReference, projectNames map[protocol.ProjectID]string) canonical.Block {
+	prefix := "User-selected references (plugin and skill targets are explicit capability requests; attachment targets identify attachments of this message by id, and references sharing a label form one selection; other targets are context identifiers, not contents. Use read_file/list_directory for paths and read_session for conversations before describing them"
+	if slices.ContainsFunc(references, isProjectReference) {
+		if projectNames != nil {
+			prefix += "; project_ref targets name projects for context only and are distinguished by ID, not label. They do not authorize switching worktrees, reading files from those projects, changing projects, or dispatching work. The legacy project target means the conversation's current project"
+		}
+		visible := make([]protocol.ConversationReference, 0, len(references))
+		omitted := false
+		for _, reference := range references {
+			if isProjectReference(reference) {
+				name := projectNames[projectReferenceID(reference.Target.Data)]
+				if name == "" {
+					omitted = true
+					continue
+				}
+				reference.Label = name
+			}
+			visible = append(visible, reference)
+		}
+		if projectNames != nil && omitted {
+			prefix += "; unavailable project mentions are omitted"
+		}
+		references = visible
+	}
+	raw, _ := json.Marshal(references)
+	return canonical.Text(inputReferencePart, prefix+"):\n"+string(raw))
+}
+
+// Project names are resolved for the current invocation, not written to
+// canonical input blocks. Replay hydrates only mentions that are still visible.
+func (r *Runtime) projectModelReferences(ctx context.Context, records []canonical.Record) ([]canonical.Record, error) {
+	type location struct{ record, block int }
+	var locations []location
+	for i, record := range records {
+		input := record.Metadata.Input
+		if input == nil || input.TextPart == nil || *input.TextPart != inputReferencePart+1 || !slices.ContainsFunc(input.References, isProjectReference) {
+			continue
+		}
+		if message := record.Message(); message != nil && message.Role == canonical.User {
+			if j := slices.IndexFunc(message.Content, func(block canonical.Block) bool {
+				return block.Index == inputReferencePart && block.Kind == "text"
+			}); j >= 0 {
+				locations = append(locations, location{i, j})
+			}
+		}
+	}
+	if len(locations) == 0 {
+		return records, nil
+	}
+
+	names := map[protocol.ProjectID]string{}
+	if err := r.db.Read(ctx, func(db *sql.Conn) error {
+		for _, loc := range locations {
+			for _, reference := range records[loc.record].Metadata.Input.References {
+				if !isProjectReference(reference) {
+					continue
+				}
+				id := projectReferenceID(reference.Target.Data)
+				if _, known := names[id]; known || id == (protocol.ProjectID{}) {
+					continue
+				}
+				name, err := store.ReadAgentProjectReferenceName(ctx, db, id)
+				if err != nil {
+					failure, known := errors.AsType[*protocol.Fault](err)
+					if !known || (failure.Code != protocol.ErrorCodeNotFound && failure.Code != protocol.ErrorCodePermissionDenied) {
+						return err
+					}
+				}
+				names[id] = name
+			}
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	projected := slices.Clone(records)
+	for _, loc := range locations {
+		record := &projected[loc.record]
+		message := *record.Message()
+		message.Content = slices.Clone(message.Content)
+		message.Content[loc.block] = inputReferenceBlock(record.Metadata.Input.References, names)
+		record.Data = &message
+	}
+	return projected, nil
+}

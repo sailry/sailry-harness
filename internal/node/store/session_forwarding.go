@@ -98,7 +98,8 @@ func ListAssociatedSessions(ctx context.Context, db *sql.Conn, request protocol.
 		if err != nil {
 			return page, err
 		}
-		if session.Association == nil || *session.Association != input.Association || worktree != nil && *worktree != session.Worktree {
+		a := session.Association
+		if a == nil || !a.SameIdentity(input.Association) || worktree != nil && *worktree != session.Worktree {
 			return page, fault(protocol.ErrorCodeWrongTarget, "session cursor belongs to another association")
 		}
 		sequence = session.CreationOrder

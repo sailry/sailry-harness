@@ -23,7 +23,7 @@ func TestModelPickerChoosesAtAClickedEffort(t *testing.T) {
 		theme.Apply(c, "", theme.Dark)
 		ui.Column(c).Size(640, 400).Children(func() {
 			if state.layer == layerModels {
-				state.modelPicker(c, ctx)
+				state.modelPicker(c, ctx, ctx.Models, nil)
 			}
 		})
 	}, 640, 400, "en")

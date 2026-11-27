@@ -282,6 +282,16 @@ func (r *Runtime) drawDockedConversation(view *ui.Context, target *viewmodel.Con
 	conversation.Navigation(view, r.App.Messages)
 }
 
+// drawGroupConversation is drawDockedConversation for a verified group chat:
+// its short history rests on the composer. It has no empty-session nudge; a
+// group chat without turns shows its welcome instead.
+func (r *Runtime) drawGroupConversation(view *ui.Context, target *viewmodel.Conversation, comp *composer.State, context *composer.Context, actions shell.ConversationActions) {
+	conversation.DockedNearInput(view, r.App.Messages, target.ID, target.Turns, &target.Session, actions, func() {
+		composer.View(view, comp, context, actions)
+	})
+	conversation.Navigation(view, r.App.Messages)
+}
+
 func (state *pluginNativeState) newAssistantDraft(identity string, session protocol.Session) (*viewmodel.Conversation, *composer.State) {
 	target := &viewmodel.Conversation{
 		Node: state.runtime.controller.Target().String(),

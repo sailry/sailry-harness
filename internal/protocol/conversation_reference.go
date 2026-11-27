@@ -65,18 +65,19 @@ func (value ConversationReferenceTargetSkillPayload) MarshalJSON() ([]byte, erro
 }
 
 var conversationReferenceTargetVariants = variantFactories{"ssh": func() any { return new(SshID) },
-	"database":   func() any { return new(ConversationReferenceTargetDatabasePayload) },
-	"file":       func() any { return new(string) },
-	"directory":  func() any { return new(string) },
-	"agent":      func() any { return new(RoleReference) },
-	"team":       func() any { return new(TeamReference) },
-	"session":    func() any { return new(SessionID) },
-	"plugin":     func() any { return new(string) },
-	"skill":      func() any { return new(ConversationReferenceTargetSkillPayload) },
-	"host":       nil,
-	"project":    nil,
-	"worktree":   nil,
-	"attachment": func() any { return new(AttachmentID) }}
+	"database":    func() any { return new(ConversationReferenceTargetDatabasePayload) },
+	"file":        func() any { return new(string) },
+	"directory":   func() any { return new(string) },
+	"agent":       func() any { return new(RoleReference) },
+	"team":        func() any { return new(TeamReference) },
+	"session":     func() any { return new(SessionID) },
+	"plugin":      func() any { return new(string) },
+	"skill":       func() any { return new(ConversationReferenceTargetSkillPayload) },
+	"host":        nil,
+	"project":     nil,                                  // The conversation's current project.
+	"project_ref": func() any { return new(ProjectID) }, // A specific project in the Node catalog.
+	"worktree":    nil,
+	"attachment":  func() any { return new(AttachmentID) }}
 
 func (value ConversationReferenceTarget) MarshalJSON() ([]byte, error) {
 	return MarshalUnion("kind", "data", value.Kind, value.Data, conversationReferenceTargetVariants)

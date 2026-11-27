@@ -334,7 +334,7 @@ func filterEvent(ctx context.Context, db *sql.Conn, event protocol.Event, a even
 	if !visible {
 		return protocol.Event{Kind: "cursor"}, nil
 	}
-	return event, nil
+	return projectTaskEvent(ctx, db, event, user.ID)
 }
 
 // NextEvent pins only a cursor watermark across deliveries. The next row and

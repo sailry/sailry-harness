@@ -20,6 +20,7 @@ type (
 	ConversationSpec        = viewapi.ConversationSpec
 	ConversationDraft       = viewapi.ConversationDraft
 	ConversationAssociation = viewapi.ConversationAssociation
+	GroupChatMembers        = protocol.GroupChatMembers
 	ConversationIdentity    = viewapi.ConversationIdentity
 	Conversation            = viewapi.Conversation
 	ProviderAccount         = viewapi.ProviderAccount
@@ -28,6 +29,7 @@ type (
 
 // GroupChatAssociationKind identifies a group chat in a ConversationAssociation.
 const GroupChatAssociationKind = protocol.GroupChatAssociationKind
+const NamedGroupChatAssociationKind = protocol.NamedGroupChatAssociationKind
 
 func WithServices(ctx context.Context, services Services) context.Context {
 	return viewapi.WithServices(ctx, services)

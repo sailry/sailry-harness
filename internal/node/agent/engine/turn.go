@@ -304,8 +304,7 @@ func (r *Runtime) waitSettlementRetry(x *execution, operation string, err error,
 func inputRecord(turn protocol.TurnID, input protocol.ConversationInput, nowClock *Runtime) canonical.Record {
 	var blocks []canonical.Block
 	if len(input.References) > 0 {
-		raw, _ := json.Marshal(input.References)
-		blocks = append(blocks, canonical.Text(0, "User-selected references (plugin and skill targets are explicit capability requests; attachment targets identify attachments of this message by id, and references sharing a label form one selection; other targets are context identifiers, not contents. Use read_file/list_directory for paths and read_session for conversations before describing them):\n"+string(raw)))
+		blocks = append(blocks, inputReferenceBlock(input.References, nil))
 	}
 	index := uint64(len(blocks))
 	blocks = append(blocks, canonical.Text(index, input.Text))
@@ -354,6 +353,9 @@ func (r *Runtime) turn(x *execution) error {
 		return err
 	}
 	policy := prompt.Policy(inv.Turn.Config.Mode, inv.Turn.Config.Permission, inv.Session.Delegation != nil)
+	if inv.Session.Association.IsGroupChat() {
+		policy = "This is a group discussion. Reply in this conversation. Project work runs only as a separate, explicitly approved project task. Use the available project task tools to request work or check its progress; do not claim execution you did not perform."
+	}
 	if x.assistantContext != "" {
 		policy += "\n\n" + x.assistantContext
 	}
@@ -390,14 +392,17 @@ func (r *Runtime) turn(x *execution) error {
 	if err != nil {
 		return err
 	}
-	if inv.Worktree.Project == nil {
-		if err = core.PrivateDirectory(inv.Worktree.Path); err != nil {
+	var guides map[string]canonical.Guide
+	if !inv.Session.Association.IsGroupChat() {
+		if inv.Worktree.Project == nil {
+			if err = core.PrivateDirectory(inv.Worktree.Path); err != nil {
+				return err
+			}
+		}
+		guides, err = prompt.CaptureGuides(x.ctx, inv.Worktree.Path, nil)
+		if err != nil {
 			return err
 		}
-	}
-	guides, err := prompt.CaptureGuides(x.ctx, inv.Worktree.Path, nil)
-	if err != nil {
-		return err
 	}
 	var initial []canonical.Record
 	if delta := prompt.Changes(state.Context, policy, environment, personal, guides); delta != nil {

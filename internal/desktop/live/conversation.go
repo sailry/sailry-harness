@@ -91,10 +91,10 @@ func (r *Runtime) session(id string) (protocol.Session, bool) {
 }
 
 func (r *Runtime) conversation(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State) (*composer.Context, shell.ConversationActions) {
-	return r.scopedConversation(c, cv, comp, nil)
+	return r.scopedConversation(c, cv, comp, nil, false)
 }
 
-func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State, draft *viewapi.ConversationDraft) (*composer.Context, shell.ConversationActions) {
+func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State, draft *viewapi.ConversationDraft, projectMentions bool) (*composer.Context, shell.ConversationActions) {
 	if root := r.localRuntime(); unsentDraft(cv) && root.draftsShown != nil {
 		root.draftsShown[cv.ID] = true
 	}
@@ -234,8 +234,10 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 			}
 		}
 	}
-	ctx.References, ctx.Commands = r.scopedCatalogReferences(cv, comp, draft)
-	ctx.GroupChatTeams = r.composerCatalog(cv.ID).groupTeams
+	ctx.References, ctx.Commands = r.scopedCatalogReferences(cv, comp, draft, projectMentions)
+	catalog := r.composerCatalog(cv.ID)
+	ctx.GroupChatTeams = catalog.groupTeams
+	ctx.DiscussionOnly = catalog.referencesKey.recipients.group
 	comp.Running = cv.Running()
 	// Keep model controls durable without treating UI-only location edits as config.
 	selectedEffort := ""
@@ -374,7 +376,7 @@ func (r *Runtime) rememberConfig(config protocol.SessionConfig, team string) {
 	r.localRuntime().Preferences.Data.Composer = &preferences.Composer{Mode: config.Mode, Permission: config.Permission, Team: team, Model: &preferences.Model{Source: source, Provider: config.Provider, Model: config.Model, Effort: config.Effort, Features: config.Features}}
 }
 
-func (r *Runtime) references(cv *viewmodel.Conversation, comp *composer.State, offered []composer.Model, models []composer.Reference, roster recipientScope) ([]composer.Reference, []composer.Reference) {
+func (r *Runtime) references(cv *viewmodel.Conversation, comp *composer.State, offered []composer.Model, models []composer.Reference, roster recipientScope, projectMentions bool) ([]composer.Reference, []composer.Reference) {
 	snapshot := r.snapshot()
 	locations := []composer.Reference{{ID: "host", Kind: composer.Location, Label: "local_host_name", Key: true, Icon: icons.Monitor}}
 	for _, project := range snapshot.Projects {
@@ -392,6 +394,9 @@ func (r *Runtime) references(cv *viewmodel.Conversation, comp *composer.State, o
 		}
 	}
 	refs := []composer.Reference{{ID: "context", Kind: composer.Page, Label: "reference_context", Key: true, Group: "reference_group_context", Icon: icons.Folder, Children: locations}}
+	if projectMentions && len(snapshot.Projects) != 0 {
+		refs = append(refs, projectMentionPage(snapshot.Projects))
+	}
 	var sessions []composer.Reference
 	current, _ := protocol.ParseSessionID(cv.ID)
 	project, projectErr := protocol.ParseProjectID(comp.Project)
@@ -432,6 +437,14 @@ func (r *Runtime) references(cv *viewmodel.Conversation, comp *composer.State, o
 	return refs, commands
 }
 
+func projectMentionPage(projects []protocol.Project) composer.Reference {
+	page := composer.Reference{ID: "projects", Kind: composer.Page, Label: "projects", Key: true, Group: "reference_group_context", Icon: icons.Folder, Children: make([]composer.Reference, 0, len(projects))}
+	for _, p := range projects {
+		page.Children = append(page.Children, composer.Reference{ID: p.ID.String(), Kind: composer.ProjectReference, Label: p.Name, Icon: icons.Folder, Description: p.Path})
+	}
+	return page
+}
+
 func conversationInput(m composer.Message) protocol.ConversationInput {
 	input := protocol.DefaultConversationInput()
 	input.Text = m.Text
@@ -450,6 +463,10 @@ func conversationInput(m composer.Message) protocol.ConversationInput {
 		case composer.Session:
 			if id, err := protocol.ParseSessionID(ref.ID); err == nil {
 				target = protocol.ConversationReferenceTarget{Kind: "session", Data: id}
+			}
+		case composer.ProjectReference:
+			if id, err := protocol.ParseProjectID(ref.ID); err == nil {
+				target = protocol.ConversationReferenceTarget{Kind: "project_ref", Data: id}
 			}
 		case composer.TeamReference:
 			var team protocol.TeamReference
@@ -511,6 +528,12 @@ func composerReference(ref protocol.ConversationReference) (composer.Reference, 
 			return value, false
 		}
 		value.ID, value.Kind, value.Icon = id.String(), composer.Session, icons.Chat
+	case "project_ref":
+		id, ok := detail[protocol.ProjectID](ref.Target.Data)
+		if !ok {
+			return value, false
+		}
+		value.ID, value.Kind, value.Icon = id.String(), composer.ProjectReference, icons.Folder
 	case "team":
 		team, ok := detail[protocol.TeamReference](ref.Target.Data)
 		if !ok {
@@ -576,6 +599,7 @@ type conversationActions struct {
 	restore      *composer.Message
 	restoreDraft string // the composer's fingerprint when it was captured
 	draft        *viewapi.ConversationDraft
+	fixedRole    protocol.RoleID
 	canSend      func() bool
 	// settled hears whether a send from another surface was admitted.
 	settled func(bool)
@@ -677,7 +701,21 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 		}
 		return
 	}
-	config, _, err := x.r.composerConfig(x.comp, m)
+	// In a role DM the visible member model is the speaker, not merely a
+	// delegation override. Keep this local to the admitted message; changing a
+	// member of a named team must never change its lead's model.
+	settings := m
+	if x.fixedRole != (protocol.RoleID{}) {
+		if member := x.comp.MemberModels[x.fixedRole.String()]; member != nil {
+			choice := composer.New(member.Model)
+			choice.Effort = member.Effort
+			settings.Model, settings.Features, settings.Effort = member.Model, member.Features, ""
+			if selected := choice.Chosen(x.r.models()); selected.Reasoning {
+				settings.Effort = choice.EffortName(nil, selected)
+			}
+		}
+	}
+	config, _, err := x.r.composerConfig(x.comp, settings)
 	if err != nil {
 		x.r.discardCapturedOutgoing(x.cv.ID, pending)
 		if exists {
@@ -689,7 +727,7 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 		return
 	}
 	if draftSession {
-		if config.Assistant == nil && (x.draft == nil || x.draft.Team == (protocol.TeamID{}) && x.draft.Role == (protocol.RoleID{})) {
+		if config.Assistant == nil && (x.draft == nil || !x.draft.Association.IsGroupChat() && x.draft.Team == (protocol.TeamID{}) && x.draft.Role == (protocol.RoleID{})) {
 			x.r.rememberConfig(config, x.comp.Team)
 		}
 		x.start(m, config, !guide && !queue)

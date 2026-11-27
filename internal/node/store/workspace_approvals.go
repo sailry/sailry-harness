@@ -113,6 +113,24 @@ func storageApproval(ctx context.Context, db *sql.Conn, value protocol.Conversat
 // ApprovedWorkspaceRequest keeps the exact durable identity already claimed by
 // the loop; preparing an effect never creates another request after approval.
 func ApprovedWorkspaceRequest(ctx context.Context, db *sql.Conn, turn protocol.TurnID, approval protocol.ApprovalID, request protocol.Request) error {
+	if err := admittedToolRequest(ctx, db, turn, approval, request); err != nil {
+		return err
+	}
+	run, err := activeAgentRun(ctx, db, turn)
+	if err != nil {
+		return err
+	}
+	if group, err := IsGroupChatSession(ctx, db, run.Session); err != nil {
+		return err
+	} else if group {
+		return fault(protocol.ErrorCodePermissionDenied, "group chat cannot execute workspace tools")
+	}
+	return nil
+}
+
+// Independent dispatch shares the one-time request identity check, not the
+// authority to execute a workspace tool inside a group discussion.
+func admittedToolRequest(ctx context.Context, db *sql.Conn, turn protocol.TurnID, approval protocol.ApprovalID, request protocol.Request) error {
 	run, err := activeAgentRun(ctx, db, turn)
 	if err != nil {
 		return err

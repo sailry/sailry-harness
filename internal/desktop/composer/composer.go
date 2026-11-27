@@ -86,6 +86,7 @@ type State struct {
 	referenceVisible        bool
 	Attachments             []*Attachment
 	References              []Reference // chipped into the draft
+	referenceDraft          string      // draft at the last tracked chip edit
 	Dictation               Dictation
 	recovery                draftRecovery
 
@@ -196,9 +197,15 @@ func (s *State) message(ctx *Context) Message {
 	if list := efforts(m); len(list) > 0 {
 		effort = s.EffortName(nil, m)
 	}
-	return Message{Text: strings.TrimSpace(s.Draft), Attachments: slices.Clone(s.Attachments), References: s.active(),
+	msg := Message{Text: strings.TrimSpace(s.Draft), Attachments: slices.Clone(s.Attachments), References: s.active(),
 		Mode: s.Mode, Permission: s.Permission, Model: s.Model, Effort: effort, Features: s.Features, Team: s.Team,
 		draftText: s.Draft, draftHost: s.Host}
+	if ctx.DiscussionOnly {
+		// A discussion runs the model alone, as standard and asking first,
+		// whatever the draft kept from before.
+		msg.Mode, msg.Permission, msg.Team = Code, AskFirst, ""
+	}
+	return msg
 }
 
 // Reply is text another surface of the conversation sends, such as a
@@ -371,6 +378,11 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 		PlaceholderColor(placeholder(p)).Lines(2, 6).FontSize(14).LineHeight(1.5).TextColor(p.Foreground).
 		ReadOnly(ctx.Readonly)
 	s.area = area
+	if s.referenceDraft != "" && s.referenceDraft != s.Draft {
+		_, caret := area.TextSelection()
+		s.syncChipPositions(caret)
+		s.syncReferences()
+	}
 	if s.caret >= 0 {
 		area.SetTextSelection(s.caret, s.caret)
 		s.caret = -1
@@ -436,7 +448,7 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 			return true
 		case k.Key == ui.KeyTab && k.Mods == ui.Shift:
 			// CycleMode (OutdentInline): the next mode.
-			if !ctx.Readonly {
+			if !ctx.Readonly && !ctx.DiscussionOnly {
 				s.cycleMode(ctx)
 			}
 			return true
@@ -461,7 +473,7 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 				Disabled(!s.canPickFiles(ctx)).OnClick(func() { s.openFiles(c, ctx) })
 			if compact {
 				s.settingsButton(c, ctx, actions)
-			} else {
+			} else if !ctx.DiscussionOnly {
 				s.modeMenu(c, ctx)
 				s.permissionMenu(c, ctx)
 			}

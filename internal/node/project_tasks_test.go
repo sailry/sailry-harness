@@ -1,0 +1,189 @@
+package node
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"charm.land/fantasy"
+	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
+	"github.com/sailry/sailry-harness/internal/node/agent/engine"
+	"github.com/sailry/sailry-harness/internal/node/agent/model"
+	"github.com/sailry/sailry-harness/internal/node/moduleapi"
+	"github.com/sailry/sailry-harness/internal/node/store"
+	"github.com/sailry/sailry-harness/internal/protocol"
+)
+
+type projectTaskFixtureModule struct {
+	serviceTestModule
+	permissions chan protocol.Permission
+}
+
+const fixtureProjectTaskTool = "fixture_start_project_task"
+
+func (m projectTaskFixtureModule) ToolsForTurn(_ context.Context, host moduleapi.Host, inv *store.AgentInvocation) ([]engine.Tool, error) {
+	association := inv.Session.Association
+	if inv.Session.Project != nil || association == nil || association.Namespace != "fixture-project-tasks" || association.Kind != "bot" {
+		return nil, nil
+	}
+	select {
+	case m.permissions <- inv.Turn.Config.Permission:
+	default:
+	}
+	tool, err := host.ScopedTool(inv, moduleapi.ScopedToolConfig{Spec: moduleapi.ToolSpec{
+		Name: fixtureProjectTaskTool, Operation: protocol.ToolOperationStartProjectTask, Description: "Start a project task", Initial: true,
+	}})
+	return []engine.Tool{tool}, err
+}
+
+func TestProjectTaskRequiresOneTimeUserApprovalInFullMode(t *testing.T) {
+	t.Parallel()
+	for _, decision := range []string{"deny", "approve"} {
+		t.Run(decision, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			script := &harnessToolScript{}
+			permissions := make(chan protocol.Permission, 1)
+			node, err := StartWithOptions(ctx, filepath.Join(t.TempDir(), "profile"), Options{
+				Headless: true, MCP: fixtureMCPOptions(), Assembly: moduleapi.Assembly{Modules: []moduleapi.Module{projectTaskFixtureModule{serviceTestModule("fixture-project-tasks"), permissions}}},
+				Model: func(context.Context, model.Binding) (fantasy.LanguageModel, error) { return script, nil },
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = node.Stop(context.Background()) }()
+			provider := seedFixtureModelProvider(t, node)
+			project := protocol.DefaultProjectsDraft()
+			project.Name, project.Path = "Target project", t.TempDir()
+			project.Source = protocol.ProjectsSource{Kind: "local"}
+			target := commandFixture(t, node, protocol.Command{Kind: "create_project", Data: project}).Data.(protocol.Project)
+			arguments, err := json.Marshal(protocol.StartProjectTaskInput{Project: target.ID, Message: "Do the approved work"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			script.mu.Lock()
+			script.calls = [][2]string{{fixtureProjectTaskTool, string(arguments)}}
+			script.mu.Unlock()
+			feed, err := node.Subscribe(ctx, node.ID(), protocol.Topic{Kind: "node"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer feed.Close()
+			draft := protocol.DefaultConversationStart()
+			draft.Association = &protocol.ConversationAssociation{Namespace: "fixture-project-tasks", Kind: "bot", ID: "direct-message"}
+			config := protocol.DefaultSessionConfig()
+			config.Provider, config.Model, config.Permission, config.Mode = provider.ID, provider.DefaultModel, protocol.PermissionFull, protocol.WorkModeCode
+			draft.Config, draft.Execution, draft.Message.Text = &config, protocol.ConversationExecutionModel, "Please dispatch this task"
+			turn := commandFixture(t, node, protocol.Command{Kind: "start_session", Data: draft}).Data.(protocol.QueuedTurn)
+			var handled bool
+			for {
+				var history protocol.ConversationHistory
+				var count int
+				if err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+					var err error
+					history, err = store.ReadConversation(ctx, db, turn.Session, nil, 100)
+					if err != nil {
+						return err
+					}
+					return db.QueryRowContext(ctx, "SELECT count(*) FROM sessions WHERE project=?1", target.ID.String()).Scan(&count)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if !handled && count != 0 {
+					t.Fatalf("project task created a session before explicit approval: %d", count)
+				}
+				for _, approval := range history.Page.Approvals {
+					if approval.State != protocol.ConversationApprovalStatePending {
+						continue
+					}
+					if handled || approval.Source != protocol.ConversationApprovalSourceUser || approval.CanRemember {
+						t.Fatalf("expected a one-time confirmation: %+v", approval)
+					}
+					select {
+					case captured := <-permissions:
+						if captured != protocol.PermissionFull {
+							t.Fatalf("Bot DM did not execute with Full permission: %s", captured)
+						}
+					default:
+						t.Fatal("approval did not come from the fixture Bot DM")
+					}
+					resolve := func(decision string) protocol.Command {
+						return protocol.Command{Kind: "resolve_approval", Data: protocol.CommandResolveApprovalPayload{
+							Session: turn.Session, Approval: approval.ID, Decision: protocol.ConversationDecision{Kind: decision},
+						}}
+					}
+					response := dispatchFixture(t, node, node.ID(), protocol.NewRequest(node.ID(), resolve("approve_session")))
+					if response.Fault == nil || response.Fault.Code != protocol.ErrorCodeInvalidRequest {
+						t.Fatalf("dispatch approval was reusable: %+v", response)
+					}
+					commandFixture(t, node, resolve(decision))
+					handled = true
+				}
+				for _, run := range history.Page.Runs {
+					if run.Status == protocol.ConversationStatusCompleted {
+						want := 0
+						if decision == "approve" {
+							want = 1
+						}
+						if !handled || count != want {
+							t.Fatalf("%s did not settle as intended: handled=%v, created=%d, want=%d", decision, handled, count, want)
+						}
+						return
+					}
+					if run.Status == protocol.ConversationStatusFailed {
+						t.Fatalf("source run failed: %+v", run.Error)
+					}
+				}
+				if _, err := feed.Next(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestProjectTaskScopedToolArguments(t *testing.T) {
+	t.Parallel()
+	var host nodeModuleHost
+	inv := &store.AgentInvocation{}
+	project, session := protocol.NewProjectID(), protocol.NewSessionID()
+	for _, test := range []struct {
+		operation protocol.ToolOperation
+		readOnly  bool
+		valid     []string
+		invalid   []string
+	}{
+		{protocol.ToolOperationStartProjectTask, false,
+			[]string{fmt.Sprintf(`{"project":%q,"message":"Run this task"}`, project)},
+			[]string{fmt.Sprintf(`{"project":%q,"message":"Run this task","source_session":%q}`, project, session),
+				fmt.Sprintf(`{"project":%q,"message":"Run this task","owner":%q}`, project, session)}},
+		{protocol.ToolOperationReadProjectTask, true,
+			[]string{`{}`, `{"before":"12","limit":1}`, fmt.Sprintf(`{"session":%q}`, session)},
+			[]string{fmt.Sprintf(`{"session":%q,"limit":1}`, session), fmt.Sprintf(`{"source_session":%q}`, session)}},
+	} {
+		cfg := moduleapi.ScopedToolConfig{Spec: moduleapi.ToolSpec{Name: "fixture_project_task", Operation: test.operation}}
+		tool, err := host.ScopedTool(inv, cfg)
+		if err != nil || tool.ReadOnly != test.readOnly || tool.Approval == test.readOnly || len(tool.SchemaJSON) == 0 {
+			t.Fatalf("invalid native tool policy for %s: %v", test.operation, err)
+		}
+		if _, err := host.buildScopedTool(inv, protocol.PluginReference{Name: "non-native"}, cfg); err == nil {
+			t.Fatalf("a package registered native operation %s", test.operation)
+		}
+		for _, args := range test.valid {
+			call := canonical.ToolRequest{ID: "fixture", Arguments: []byte(args)}
+			if err := tool.Prepare(t.Context(), call); err != nil {
+				t.Errorf("%s rejected %s: %v", test.operation, args, err)
+			}
+			tool.ReleasePrepared(call)
+		}
+		for _, args := range test.invalid {
+			if err := tool.Prepare(t.Context(), canonical.ToolRequest{ID: "fixture", Arguments: []byte(args)}); err == nil {
+				t.Errorf("%s accepted %s", test.operation, args)
+			}
+		}
+	}
+}

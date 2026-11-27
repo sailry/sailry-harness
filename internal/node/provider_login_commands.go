@@ -85,6 +85,16 @@ func (node *Node) renewCommandProvider(ctx context.Context, request protocol.Req
 					provider, err = store.TaskInputProvider(ctx, db, session, v.Message)
 					return err
 				}
+			case "submit_task":
+				if v, ok := dispatchPayload[protocol.CommandSubmitTaskPayload](request.Command.Data); ok {
+					provider, err = store.TaskInputProvider(ctx, db, session, v.Message)
+					return err
+				}
+			case "replace_turn":
+				if v, ok := dispatchPayload[protocol.CommandReplaceTurnPayload](request.Command.Data); ok {
+					provider, err = store.TaskInputProvider(ctx, db, session, v.Message)
+					return err
+				}
 			}
 			provider = session.Config.Provider
 			return nil

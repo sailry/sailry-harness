@@ -83,6 +83,9 @@ type ConversationSpec struct {
 	// the UI thread and changes the caller's workspace, not the mounted draft
 	// or session's project.
 	SelectWorkspaceProject func(protocol.ProjectID)
+	// ProjectMentions offers projects visible on the current Node as message
+	// references. Choosing one does not change the session or its worktree.
+	ProjectMentions bool
 	// Identity, if given, is read on the UI thread when drawing the welcome surface.
 	Identity func() ConversationIdentity
 	// HideWelcomeShortcuts omits development prompt cards from this mount's

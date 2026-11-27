@@ -394,7 +394,11 @@ func (r *Runtime) summarize(x *execution, binding model.Binding, route model.Rou
 			return r.compactWith(x, binding, route, state, manual, false)
 		}
 	}
-	system, err := handoff.Prepare(selection.Prefix, uint64(window), uint64(output), requestText, systemBytes)
+	prefix, err := r.projectModelReferences(x.ctx, selection.Prefix)
+	if err != nil {
+		return failed(protocol.ConversationCompactionStageRequest, compactionReason(err), err)
+	}
+	system, err := handoff.Prepare(prefix, uint64(window), uint64(output), requestText, systemBytes)
 	if err != nil {
 		return failed(protocol.ConversationCompactionStageBudget, protocol.ConversationCompactionReasonNoFittingPrefix, err)
 	}
@@ -412,7 +416,7 @@ func (r *Runtime) summarize(x *execution, binding model.Binding, route model.Rou
 	for shrink := 0; shrink < maxCompactionShrinks && err != nil && x.ctx.Err() == nil && model.Classify(err).Kind == model.ContextOverflow; shrink++ {
 		// The model's actual input limit can be much smaller than the captured
 		// window. Shrink repeatedly until it fits or reaches the minimum budget.
-		smaller, ok := handoff.PrepareSmaller(selection.Prefix, uint64(window), uint64(output), requestText, system)
+		smaller, ok := handoff.PrepareSmaller(prefix, uint64(window), uint64(output), requestText, system)
 		if !ok || smaller == system {
 			break
 		}

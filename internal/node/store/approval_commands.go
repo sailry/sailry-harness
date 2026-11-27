@@ -117,6 +117,12 @@ func BeginApproval(ctx context.Context, db *sql.Conn, turn protocol.TurnID, iden
 			return value, nil, fault(protocol.ErrorCodePermissionDenied, "approval owner is outside the admitted tool catalog")
 		}
 	}
+	explicitProjectTask := projectTaskApprovalBinding(binding)
+	if group, err := IsGroupChatSession(ctx, db, run.Session); err != nil {
+		return value, nil, err
+	} else if group && (!explicitProjectTask || binding.Owner != (protocol.PluginReference{})) {
+		return value, nil, fault(protocol.ErrorCodePermissionDenied, "group chat can only approve project tasks")
+	}
 	value.ID = protocol.NewApprovalID()
 	value.Session = run.Session
 	value.Turn = turn
@@ -124,8 +130,8 @@ func BeginApproval(ctx context.Context, db *sql.Conn, turn protocol.TurnID, iden
 	value.Index = index
 	value.State = protocol.ConversationApprovalStatePending
 	value.Source = protocol.ConversationApprovalSourceUser
-	value.CanRemember = binding != nil
-	if binding != nil {
+	value.CanRemember = binding != nil && !explicitProjectTask
+	if value.CanRemember {
 		if command := approvalCommand(binding, identity.Arguments); command != nil {
 			if words := approvalPrefixWords(*command); len(words) > 0 {
 				prefix := strings.Join(words[:min(2, len(words))], " ")
@@ -133,13 +139,13 @@ func BeginApproval(ctx context.Context, db *sql.Conn, turn protocol.TurnID, iden
 			}
 		}
 	}
-	if capture.Config.Permission == protocol.PermissionFull {
+	if !explicitProjectTask && capture.Config.Permission == protocol.PermissionFull {
 		value.State = protocol.ConversationApprovalStateApproved
 		value.Source = protocol.ConversationApprovalSourceFull
 		value.CanRemember = false
 		value.Prefix = nil
 	}
-	if binding != nil && value.State == protocol.ConversationApprovalStatePending {
+	if value.CanRemember && value.State == protocol.ConversationApprovalStatePending {
 		body, e := encode(binding)
 		if e != nil {
 			return value, nil, e
@@ -211,6 +217,17 @@ func resolveApproval(ctx context.Context, db *sql.Conn, input protocol.CommandRe
 	}
 	if value.Session != input.Session {
 		return protocol.Output{}, nil, fault(protocol.ErrorCodeWrongTarget, "approval belongs to another session")
+	}
+	if value.State == protocol.ConversationApprovalStatePending && !value.CanRemember {
+		binding, err := readApprovalBinding(ctx, db, value.ID)
+		if err != nil {
+			return protocol.Output{}, nil, err
+		}
+		if projectTaskApprovalBinding(binding) {
+			if _, err = projectTaskSource(ctx, db, value.Session, value.Turn); err != nil {
+				return protocol.Output{}, nil, err
+			}
+		}
 	}
 	state := protocol.ConversationApprovalStateApproved
 	var choice *protocol.ConversationApprovalChoice

@@ -1,0 +1,173 @@
+package composer
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
+)
+
+type discussionActions struct {
+	Actions
+	sent []Message
+}
+
+func (a *discussionActions) Send(m Message) { a.sent = append(a.sent, m) }
+
+func discussionComposer(t *testing.T, discussion bool, width int) (*ui.Tester, *State, *Context, *discussionActions) {
+	t.Helper()
+	state, ctx := fixedModelFixture()
+	state.Mode, state.Permission = Plan, FullAccess
+	ctx.DiscussionOnly = discussion
+	ctx.Activity.Connected = true
+	ctx.SelectMode = func(key string) { t.Fatalf("the composer chose mode %q", key) }
+	ctx.Commands = []Reference{
+		{ID: "mode/flagship", Kind: ModeCommand, Label: "/flagship", Insert: "composer_mode_flagship"},
+		{ID: "compact", Kind: Compact, Label: "/compact"},
+	}
+	ctx.GroupChatTeams = []Reference{{ID: "group-team", Kind: TeamReference, Label: "Group team"}}
+	ctx.References = []Reference{{ID: "projects", Kind: Page, Label: "Projects", Children: []Reference{{ID: "p", Kind: ProjectReference, Label: "Project"}}}}
+	state.SelectTeam = func(id string) bool { t.Fatalf("the composer selected team %q", id); return false }
+	actions := &discussionActions{}
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		kit.SetPreferences(c, kit.Preferences{})
+		ui.Column(c).Fill().Justify(ui.End).Children(func() { View(c, state, ctx, actions) })
+	}, width, 680, "en")
+	tt.Frame()
+	tt.Frame()
+	return tt, state, ctx, actions
+}
+
+func discussionOptions(tt *ui.Tester) []string {
+	var options []string
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleOption {
+			options = append(options, info.Name)
+		}
+	}
+	return options
+}
+
+func hasButton(tt *ui.Tester, label string) bool {
+	_, ok := tt.AccessByRole(ui.RoleButton, label)
+	return ok
+}
+
+func TestDiscussionOnlyComposerLocksExecution(t *testing.T) {
+	mode, permission := i18n.In("en", "composer_mode_plan"), i18n.In("en", "composer_permission_full")
+	for _, viewport := range []struct {
+		name  string
+		width int
+	}{{"wide", 760}, {"compact", 420}} {
+		t.Run(viewport.name+"/control", func(t *testing.T) {
+			uitest.Parallel(t)
+			tt, _, _, _ := discussionComposer(t, false, viewport.width)
+			if viewport.width >= compactWidth {
+				if !tt.HasText(mode) || !tt.HasText(permission) {
+					t.Fatalf("an ordinary conversation lost its mode or permission: %q", tt.Texts())
+				}
+				return
+			}
+			clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_settings")+" · "+mode+" · "+permission)
+			if !tt.HasText(mode) || !tt.HasText(permission) {
+				t.Fatalf("ordinary compact settings lost its mode or permission rows: %q", tt.Texts())
+			}
+		})
+		t.Run(viewport.name+"/discussion", func(t *testing.T) {
+			uitest.Parallel(t)
+			tt, state, _, actions := discussionComposer(t, true, viewport.width)
+			if tt.HasText(mode) || tt.HasText(permission) {
+				t.Fatalf("a discussion shows its mode or permission: %q", tt.Texts())
+			}
+			if !hasButton(tt, i18n.In("en", "composer_attachment")) {
+				t.Fatal("a discussion lost its attachment button")
+			}
+			if viewport.width < compactWidth {
+				clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_settings"))
+			} else {
+				clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_model_settings")+": Lead model")
+			}
+			if tt.HasText(mode) || tt.HasText(permission) {
+				t.Fatalf("the discussion's settings show its mode or permission: %q", tt.Texts())
+			}
+			for _, label := range []string{"Current team", "Reviewer", i18n.In("en", "composer_team_lead"), i18n.In("en", "composer_execution_model")} {
+				if hasButton(tt, label) {
+					t.Fatalf("the discussion's settings offered %q", label)
+				}
+			}
+			clickModelControl(t, tt, ui.RoleButton, "Lead model")
+			clickModelControl(t, tt, ui.RoleButton, "Other lead model")
+			if state.Model != "other-lead" || state.member != "" {
+				t.Fatalf("the discussion model did not change alone: model %q, member %q", state.Model, state.member)
+			}
+			if state.picker || state.settings {
+				// Close the popover so the draft takes the keys.
+				state.picker, state.settings = false, false
+				tt.Frame()
+			}
+			if err := tt.Click(i18n.In("en", "composer")); err != nil {
+				t.Fatal(err)
+			}
+			tt.Key(ui.Shift, ui.KeyTab)
+			tt.Frame()
+			if state.Mode != Plan {
+				t.Fatalf("Shift+Tab changed a discussion's mode to %v", state.Mode)
+			}
+			tt.Type("/")
+			tt.Frame()
+			if options := discussionOptions(tt); slices.Contains(options, "/flagship") || !slices.Contains(options, "/compact") {
+				t.Fatalf("the discussion's commands are %q", options)
+			}
+			tt.Key(0, ui.KeyBackspace)
+			tt.Frame()
+			tt.Type("@")
+			tt.Frame()
+			if options := discussionOptions(tt); !slices.Contains(options, "Group team") || !slices.Contains(options, "Projects") {
+				t.Fatalf("the discussion lost its recipients or projects: %q", options)
+			}
+			tt.Key(0, ui.KeyBackspace)
+			tt.Frame()
+			tt.Type("hello")
+			tt.Frame()
+			tt.Key(0, ui.KeyEnter)
+			tt.Frame()
+			if len(actions.sent) != 1 {
+				t.Fatalf("the discussion did not send its message: %+v", actions.sent)
+			}
+			if m := actions.sent[0]; m.Text != "hello" || m.Mode != Code || m.Permission != AskFirst || m.Team != "" || m.Model != "other-lead" {
+				t.Fatalf("the discussion message carried execution settings: %+v", m)
+			}
+			if state.Mode != Plan || state.Permission != FullAccess || state.Team != "current" {
+				t.Fatal("sending a discussion rewrote the draft's own settings")
+			}
+		})
+	}
+}
+
+func TestDiscussionOnlyModelPopoverHasNoTeams(t *testing.T) {
+	for _, width := range []int{760, 300} {
+		state, ctx := fixedModelFixture()
+		ctx.DiscussionOnly = true
+		ctx.FixedRecipient = FixedRecipient{Role: "reviewer"}
+		state.member = "partner"
+		tt := openModelControls(state, ctx, width, layerTeams)
+		if state.layer == layerTeams || state.member != "" {
+			t.Fatalf("width %d: the team list or a member stayed open", width)
+		}
+		for _, label := range []string{"Current team", "Other team", "Reviewer", "Partner", i18n.In("en", "composer_execution_model")} {
+			if hasButton(tt, label) {
+				t.Fatalf("width %d: the discussion popover offered %q", width, label)
+			}
+		}
+		clickModelControl(t, tt, ui.RoleButton, "Lead model")
+		clickModelControl(t, tt, ui.RoleButton, "Other lead model")
+		if state.Model != "other-lead" || state.MemberModels["reviewer"].Model != "role" {
+			t.Fatalf("width %d: the discussion model edited a member", width)
+		}
+	}
+}

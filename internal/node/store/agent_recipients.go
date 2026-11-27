@@ -52,11 +52,6 @@ func readInputRecipient(input protocol.ConversationInput) (inputRecipient, error
 	return recipient, nil
 }
 
-func nativeGroupChat(session protocol.Session) bool {
-	return session.Association != nil && session.Association.Kind == protocol.GroupChatAssociationKind &&
-		session.Project == nil && session.Delegation == nil && session.Config.Resource == nil && session.Config.Assistant == nil
-}
-
 func rejectAddressedGuidance(message protocol.ConversationInput) error {
 	for _, reference := range message.References {
 		if reference.Target.Kind == "team" || reference.Target.Kind == "agent" {
@@ -73,11 +68,17 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	if err != nil {
 		return turnSettings{}, err
 	}
-	group := nativeGroupChat(session)
+	group := session.Association.IsGroupChat()
 	selection := recipient.teamSelection()
 	addressed := recipient != (inputRecipient{})
 	if (selection != nil && !group) || (group && addressed && request.Plugin != nil) {
 		return turnSettings{}, fault(protocol.ErrorCodePermissionDenied, "team and group chat recipients require a native group chat controller")
+	}
+	if err = checkGroupChatRecipient(session, recipient); err != nil {
+		return turnSettings{}, err
+	}
+	if group {
+		session.Config = groupChatTurnConfig(session.Config)
 	}
 	if group && addressed && request.Command.Kind == "queue_turn" {
 		active, err := hasRunningTurn(ctx, db, session.ID)
@@ -89,6 +90,7 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		}
 	}
 	var team *protocol.TeamReference
+	var speaker string
 	if selection != nil {
 		team = &recipient.team
 		if hasRemoteModelCapture(session, node) {
@@ -105,23 +107,108 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		// The team lead selects a model from the local Node catalogue rather
 		// than from a provider snapshot retained by the session.
 		session.Profile = nil
+		selected, err := readSelectedTeam(ctx, db, *selection)
+		if err != nil {
+			return turnSettings{}, err
+		}
+		speaker = selected.Name
 	} else if group && recipient.role.Revision != 0 {
 		session.Roles, err = SelectSessionRoles(ctx, db, node, protocol.DefaultRoleSnapshot(), []protocol.RoleReference{recipient.role})
 		if err != nil {
 			return turnSettings{}, err
 		}
+		role := session.Roles.Profiles[0]
+		if role.Model != nil {
+			if hasRemoteModelCapture(session, node) {
+				return turnSettings{}, fault(protocol.ErrorCodeNotConfigured, "new turns require a model channel configured on this Node")
+			}
+			session.Profile = nil
+		}
+		session.Config, _, err = groupRoleConfig(session.Config, session.Roles, role)
+		if err != nil {
+			return turnSettings{}, err
+		}
+		speaker = role.Name
 	}
-	if err = validateAgentReferences(ctx, db, session, input, nil, team); err != nil {
+	var plugins []protocol.PluginReference
+	if group {
+		plugins = []protocol.PluginReference{}
+	}
+	if err = validateAgentReferences(ctx, db, session, input, plugins, team); err != nil {
 		return turnSettings{}, err
 	}
 	settings, err := captureTurnSettings(ctx, db, node, session, protocol.ConversationRunKindTask)
-	if err == nil && selection != nil {
-		selected, teamErr := readSelectedTeam(ctx, db, *selection)
-		if teamErr != nil {
-			return turnSettings{}, teamErr
-		}
-		settings.turn.Roles.ReplySpeaker = selected.Name
+	if err == nil && group && addressed {
+		settings.turn.Roles.ReplySpeaker = speaker
 		settings.configOverride, err = encode(settings.turn.Config)
 	}
 	return settings, err
+}
+
+func groupRoleConfig(config protocol.SessionConfig, roles protocol.RoleSnapshot, role protocol.RoleProfile) (protocol.SessionConfig, *protocol.ConversationProvider, error) {
+	if role.ReadOnly {
+		config.Mode = protocol.WorkModePlan
+	}
+	selection := role.Model
+	if override, ok := roles.Models[role.ID]; ok {
+		selection = &override
+	}
+	if selection == nil {
+		return config, nil, nil
+	}
+	for _, provider := range roles.Providers {
+		if provider.ID == selection.Provider {
+			config, err := roleModelConfig(config, provider, *selection)
+			return config, &provider, err
+		}
+	}
+	return config, nil, fault(protocol.ErrorCodeNotConfigured, "captured role provider is unavailable")
+}
+
+// Group role turns queued by older Nodes captured the recipient and its model
+// for an internal child. Bind that frozen recipient directly before claiming
+// the turn, without consulting the current role catalog or replaying any call.
+func bindLegacyGroupRole(ctx context.Context, db *sql.Conn, queued *protocol.ConversationQueuedMessage) error {
+	turn := &queued.Turn
+	if turn.Roles.ReplySpeaker != "" {
+		return nil
+	}
+	recipient, err := readInputRecipient(queued.Message)
+	if err != nil || recipient.role.Revision == 0 {
+		return err
+	}
+	for _, role := range turn.Roles.Profiles {
+		if role.ID != recipient.role.ID || role.Revision != recipient.role.Revision {
+			continue
+		}
+		config, provider, err := groupRoleConfig(turn.Config, turn.Roles, role)
+		if err != nil {
+			return err
+		}
+		settings, err := readTurnSettings(ctx, db, turn.ID)
+		if err != nil {
+			return err
+		}
+		settings.turn.Config, settings.turn.Roles.ReplySpeaker = config, role.Name
+		settings.configOverride, err = encode(config)
+		if err != nil {
+			return err
+		}
+		if provider != nil {
+			captured, err := captureTurnProvider(ctx, db, *provider, config.Model)
+			if err != nil {
+				return err
+			}
+			settings.provider, err = encode(captured)
+			if err != nil {
+				return err
+			}
+		}
+		if err = saveTurnSettings(ctx, db, turn.ID, settings); err != nil {
+			return err
+		}
+		*turn = settings.turn
+		return nil
+	}
+	return invalid(frozenRoleRecipientMessage)
 }

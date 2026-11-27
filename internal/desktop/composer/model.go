@@ -20,6 +20,15 @@ type Context struct {
 	MemberModels []Model
 	Families     []Family // the model picker's rail, in order
 	Teams        []Team
+	// FixedRecipient scopes the model popover. Its zero value offers the
+	// full execution and model picker.
+	FixedRecipient FixedRecipient
+	// DiscussionOnly is a group chat that only discusses: the toolbar, the
+	// compact settings, Shift+Tab and the / mode commands leave the mode and
+	// permission alone, and the model popover sets the discussion model
+	// without a team, member or execution choice. Recipients, project
+	// references, messages and files are unaffected.
+	DiscussionOnly bool
 	// Interactions are the approvals and question the run waits on.
 	Interactions Interactions
 	// Activity is what runs around the conversation: the activity strip.
@@ -33,7 +42,8 @@ type Context struct {
 	Projects   []Project
 	Repository Repository
 	// References is the @ picker's root. Supply the allowed role roster as
-	// Agent rows at the root or as children of its "agents" page.
+	// Agent rows at the root or as children of its "agents" page, and the
+	// accessible project references as ProjectReference children of "projects".
 	// Commands is the / picker's root.
 	References []Reference
 	Commands   []Reference
@@ -153,6 +163,13 @@ type FeatureOption struct {
 	Icon     *ui.SVG
 }
 
+// FixedRecipient fixes the model popover to one role or team. Set at most
+// one ID. A role edits State.MemberModels[Role]; a team must match State.Team
+// and uses its roster in Context.Teams.
+type FixedRecipient struct {
+	Role, Team string
+}
+
 // Team is a team the conversation can run as: its lead model and members.
 type Team struct {
 	ID, Name string
@@ -245,23 +262,24 @@ type Repository struct {
 type ReferenceKind int
 
 const (
-	Page          ReferenceKind = iota // opens its Children
-	File                               // a file of the worktree
-	Folder                             // a folder: a page whose first row selects it
-	Agent                              // a role recipient
-	Session                            // another conversation
-	Location                           // the host, project or worktree
-	Database                           // a database or table
-	Skill                              // a plugin's skill
-	Plugin                             // a plugin of the catalog
-	Prompt                             // a / command putting Insert in the draft
-	ModeCommand                        // a / command choosing the mode Insert names
-	ModelCommand                       // a / command choosing the model Insert names
-	EffortCommand                      // a / command choosing the effort Insert names
-	Compact                            // /compact: compacts the conversation
-	AttachFiles                        // opens the window's file picker
-	Element                            // an element picked in the browser: its chip stands for its attachments
-	TeamReference                      // a team recipient in a group chat, exclusive with Agent
+	Page             ReferenceKind = iota // opens its Children
+	File                                  // a file of the worktree
+	Folder                                // a folder: a page whose first row selects it
+	Agent                                 // a role recipient
+	Session                               // another conversation
+	Location                              // the host, project or worktree
+	Database                              // a database or table
+	Skill                                 // a plugin's skill
+	Plugin                                // a plugin of the catalog
+	Prompt                                // a / command putting Insert in the draft
+	ModeCommand                           // a / command choosing the mode Insert names
+	ModelCommand                          // a / command choosing the model Insert names
+	EffortCommand                         // a / command choosing the effort Insert names
+	Compact                               // /compact: compacts the conversation
+	AttachFiles                           // opens the window's file picker
+	Element                               // an element picked in the browser: its chip stands for its attachments
+	TeamReference                         // a team recipient in a group chat, exclusive with Agent
+	ProjectReference                      // a selected project, not an execution location or recipient
 )
 
 // Reference is a row of the @ and / pickers (live/references): a page of
@@ -284,6 +302,9 @@ type Reference struct {
 	// Group is the i18n key of the heading the picker shows over the
 	// first row of a run of rows sharing it; "" for none.
 	Group string
+	// chipStarts holds the selected occurrences in the draft (rune offsets).
+	// Nil leaves legacy text-backed references unchanged.
+	chipStarts []int
 }
 
 // AttachmentStatus is where an attachment is on its way to the host.

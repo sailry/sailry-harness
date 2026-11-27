@@ -46,6 +46,59 @@ func TestConversationInputTeamReferenceRoundTrip(t *testing.T) {
 	}
 }
 
+func TestConversationInputProjectReferencesRoundTrip(t *testing.T) {
+	t.Parallel()
+	const projectID = "11318a1b-01f5-4fda-9512-034490868e0c"
+	wire := []byte(`{"text":"Compare these projects","attachments":[],"references":[
+		{"target":{"kind":"project"},"label":"Current project"},
+		{"target":{"kind":"project_ref","data":"` + projectID + `"},"label":"Another project"}
+	]}`)
+	var input ConversationInput
+	if err := json.Unmarshal(wire, &input); err != nil {
+		t.Fatal(err)
+	}
+	if len(input.References) != 2 {
+		t.Fatalf("decoded references = %+v", input.References)
+	}
+	current, selected := input.References[0].Target, input.References[1].Target
+	if current.Kind != "project" || current.Data != nil {
+		t.Fatalf("decoded legacy project reference = %+v", current)
+	}
+	id, ok := selected.Data.(*ProjectID)
+	if selected.Kind != "project_ref" || !ok || id.String() != projectID {
+		t.Fatalf("decoded project reference = %+v", selected)
+	}
+	for _, payload := range []any{id, *id} {
+		input.References[1].Target.Data = payload
+		encoded, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(fixtureJSON(t, encoded), fixtureJSON(t, wire)) {
+			t.Fatalf("project references changed for %T: got %s, want %s", payload, encoded, wire)
+		}
+	}
+}
+
+func TestConversationReferenceTargetRejectsInvalidProjectPayload(t *testing.T) {
+	t.Parallel()
+	for _, wire := range []string{
+		`{"kind":"project_ref"}`,
+		`{"kind":"project_ref","data":null}`,
+		`{"kind":"project_ref","data":"/some/path"}`,
+		`{"kind":"project_ref","data":"00000000-0000-0000-0000-000000000000"}`,
+		`{"kind":"project_ref","data":{"id":"11318a1b-01f5-4fda-9512-034490868e0c"}}`,
+	} {
+		var target ConversationReferenceTarget
+		if err := json.Unmarshal([]byte(wire), &target); err == nil {
+			t.Errorf("accepted invalid project reference %s", wire)
+		}
+	}
+	if _, err := json.Marshal(ConversationReferenceTarget{Kind: "project_ref", Data: "/some/path"}); err == nil {
+		t.Error("encoded a path as a project reference")
+	}
+}
+
 func TestConversationReferenceTargetRejectsInvalidTeamPayload(t *testing.T) {
 	t.Parallel()
 	for _, wire := range []string{

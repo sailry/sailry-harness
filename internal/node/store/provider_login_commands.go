@@ -8,6 +8,14 @@ import (
 )
 
 func StartSessionProvider(ctx context.Context, db *sql.Conn, draft protocol.ConversationStart) (protocol.ProviderID, error) {
+	if err := prepareStartAssociation(&draft); err != nil {
+		return protocol.ProviderID{}, err
+	}
+	if draft.Association != nil && draft.Association.Members != nil {
+		if err := validateAgentInput(draft.Message); err != nil {
+			return protocol.ProviderID{}, err
+		}
+	}
 	config, err := startSessionConfig(ctx, db, draft)
 	if err != nil {
 		return protocol.ProviderID{}, err
@@ -15,18 +23,30 @@ func StartSessionProvider(ctx context.Context, db *sql.Conn, draft protocol.Conv
 	return TaskInputProvider(ctx, db, protocol.Session{Config: config, Project: draft.Project, Association: draft.Association}, draft.Message)
 }
 
-// TaskInputProvider resolves the lead provider for native command login
+// TaskInputProvider resolves the recipient's provider for native command login
 // preflight. Turn admission rechecks the recipient against the same catalogue.
 func TaskInputProvider(ctx context.Context, db *sql.Conn, session protocol.Session, input protocol.ConversationInput) (protocol.ProviderID, error) {
 	recipient, err := readInputRecipient(input)
 	if err != nil {
 		return protocol.ProviderID{}, err
 	}
+	if err = checkGroupChatRecipient(session, recipient); err != nil {
+		return protocol.ProviderID{}, err
+	}
 	selection := recipient.teamSelection()
 	if selection == nil {
+		if session.Association.IsGroupChat() && recipient.role.Revision != 0 {
+			role, err := readSelectedRole(ctx, db, recipient.role)
+			if err != nil {
+				return protocol.ProviderID{}, err
+			}
+			if role.Model != nil {
+				return role.Model.Provider, nil
+			}
+		}
 		return session.Config.Provider, nil
 	}
-	if !nativeGroupChat(session) {
+	if !session.Association.IsGroupChat() {
 		return protocol.ProviderID{}, fault(protocol.ErrorCodePermissionDenied, "team recipients require a native group chat")
 	}
 	config, err := configureSessionTeam(ctx, db, session.Config, selection)
@@ -47,6 +67,9 @@ func startSessionConfig(ctx context.Context, db *sql.Conn, draft protocol.Conver
 	}
 	if config == nil {
 		return protocol.SessionConfig{}, protocol.NewConfigurationFault(protocol.ConfigurationDefaultsMissing, "Node model defaults are not configured")
+	}
+	if draft.Association != nil && draft.Association.Members != nil && (config.Resource != nil || config.Assistant != nil) {
+		return protocol.SessionConfig{}, invalid("named group chat cannot use a connection or assistant scope")
 	}
 	if draft.Execution == protocol.ConversationExecutionTeam && !draft.UseExplicitConfig {
 		return configureSessionTeam(ctx, db, *config, draft.Team)

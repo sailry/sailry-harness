@@ -56,6 +56,14 @@ func ExecuteAgentCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		if hasRemoteModelCapture(session, node) {
 			return protocol.Output{}, nil, fault(protocol.ErrorCodeNotConfigured, "legacy remote model sessions cannot be reassigned; create a new session on this Node")
 		}
+		if session.Association.IsGroupChat() {
+			if v.Config.Permission != protocol.PermissionAsk {
+				return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "group chat permission is fixed to Ask")
+			}
+			if v.Config.Resource != nil || v.Config.Assistant != nil {
+				return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "group chat cannot bind an assistant or connection")
+			}
+		}
 		if err = validateConfig(ctx, db, node, v.Config); err != nil {
 			return protocol.Output{}, nil, err
 		}
@@ -274,7 +282,7 @@ func executeQueueCommand(ctx context.Context, db *sql.Conn, caller protocol.Node
 		if recipient.team.Revision != 0 {
 			team = &recipient.team
 		}
-		if nativeGroupChat(owner) {
+		if owner.Association.IsGroupChat() {
 			selected, err := readInputRecipient(v.Message)
 			if err != nil {
 				return protocol.Output{}, nil, err

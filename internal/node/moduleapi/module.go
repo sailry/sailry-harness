@@ -108,6 +108,9 @@ func LoadCatalog(raw []byte) (CatalogSpec, error) {
 
 // Available reports whether this tool can be offered in the captured turn.
 func (s ToolSpec) Available(inv *store.AgentInvocation) bool {
+	if inv.Session.Association.IsGroupChat() && !store.GroupChatOperation(s.Operation) {
+		return false
+	}
 	if len(s.Platforms) > 0 && !slices.Contains(s.Platforms, runtime.GOOS) {
 		return false
 	}
@@ -174,8 +177,9 @@ type WorkspaceToolConfig struct {
 	FormatResult    func(ctx context.Context, args json.RawMessage, result engine.ToolResult) engine.ToolResult
 }
 
-// ScopedToolConfig configures one native tool backed by a scoped Node operation
-// such as local model install/removal.
+// ScopedToolConfig configures one native tool backed by a scoped Node operation.
+// Project task operations use the invocation's session and turn as their source.
+// Modules opt in by registering tools; declaring an operation does not expose it.
 type ScopedToolConfig struct {
 	Spec        ToolSpec
 	Instruction string

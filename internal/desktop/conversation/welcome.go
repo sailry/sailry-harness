@@ -46,6 +46,21 @@ func Welcome(c *ui.Context, s *State, composer func(), prompt func(string)) {
 // name take the place of the theme's hero, brand and wordmark; the layout,
 // title and composer stay the same. A nil prompt omits the shortcut cards.
 func WelcomeFor(c *ui.Context, s *State, composer func(), prompt func(string), name string, avatar func(*ui.Context, float32)) {
+	welcome(c, s, composer, prompt, name, avatar, false)
+}
+
+// WelcomeNearInputFor is WelcomeFor with the title just over the composer's
+// field, as a group chat opens: the composer comes up over its activity
+// strip, which a chat not yet started leaves empty.
+func WelcomeNearInputFor(c *ui.Context, s *State, composer func(), prompt func(string), name string, avatar func(*ui.Context, float32)) {
+	welcome(c, s, composer, prompt, name, avatar, true)
+}
+
+// nearInputPull is how far WelcomeNearInputFor raises the composer: the
+// minimum height of the composer's activity strip above its surface.
+const nearInputPull = 28
+
+func welcome(c *ui.Context, s *State, composer func(), prompt func(string), name string, avatar func(*ui.Context, float32), nearInput bool) {
 	name = strings.TrimSpace(name)
 	scroll := ui.Scroll(c.Key("welcome")).Grow(1)
 	// The wordmark's light follows the pointer across the page and stays where
@@ -106,7 +121,11 @@ func WelcomeFor(c *ui.Context, s *State, composer func(), prompt func(string), n
 				}
 				ui.Text(c, i18n.T(c, "welcome_title")).FontSize(18).TextAlign(ui.Center).FillWidth()
 			})
-			composer()
+			if nearInput {
+				ui.Column(c.Key("composer-near")).FillWidth().Margin(-nearInputPull, 0, 0, 0).Children(composer)
+			} else {
+				composer()
+			}
 			if prompt == nil {
 				return
 			}

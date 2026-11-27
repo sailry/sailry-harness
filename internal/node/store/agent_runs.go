@@ -110,7 +110,11 @@ func readTurnCapture(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (p
 	value.ID = turn
 	var session, request, kind string
 	var config, roles, plugins []byte
-	err := db.QueryRowContext(ctx, "SELECT t.session,t.request,t.revision,coalesce(t.config_override,r.config),t.kind,t.roles,t.plugins FROM turns t JOIN session_revisions r ON r.session=t.session AND r.revision=t.revision WHERE t.id=?1", turn.String()).Scan(&session, &request, &value.Revision, &config, &kind, &roles, &plugins)
+	var group bool
+	err := db.QueryRowContext(ctx, `SELECT t.session,t.request,t.revision,coalesce(t.config_override,r.config),t.kind,t.roles,t.plugins,
+		EXISTS(SELECT 1 FROM session_associations a WHERE a.session=t.session AND a.kind IN (?2,?3))
+		FROM turns t JOIN session_revisions r ON r.session=t.session AND r.revision=t.revision WHERE t.id=?1`,
+		turn.String(), protocol.GroupChatAssociationKind, protocol.NamedGroupChatAssociationKind).Scan(&session, &request, &value.Revision, &config, &kind, &roles, &plugins, &group)
 	if errors.Is(err, sql.ErrNoRows) {
 		return value, fault(protocol.ErrorCodeNotFound, "turn capture does not exist")
 	}
@@ -132,7 +136,10 @@ func readTurnCapture(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (p
 			return value, err
 		}
 	}
-	if err = json.Unmarshal(plugins, &value.Plugins); err != nil {
+	if group {
+		value.Config = groupChatTurnConfig(value.Config)
+		value.Plugins = []protocol.PluginReference{}
+	} else if err = json.Unmarshal(plugins, &value.Plugins); err != nil {
 		return value, err
 	}
 	if err = bindTurnAssistant(&value); err != nil {
@@ -176,8 +183,14 @@ func captureTurnSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	}
 	value.Kind = kind
 	var err error
-	if value.Plugins, err = captureTurnPlugins(ctx, db, session.Config.Assistant); err != nil {
-		return settings, err
+	if session.Association.IsGroupChat() {
+		session.Config = groupChatTurnConfig(session.Config)
+		value.Config = session.Config
+		value.Plugins = []protocol.PluginReference{}
+	} else {
+		if value.Plugins, err = captureTurnPlugins(ctx, db, session.Config.Assistant); err != nil {
+			return settings, err
+		}
 	}
 	if err = bindTurnAssistant(&value); err != nil {
 		return settings, err
@@ -434,6 +447,11 @@ func claimAgentInvocation(ctx context.Context, db *sql.Conn, turn protocol.TurnI
 	session, err := ReadSession(ctx, db, run.Session)
 	if err != nil {
 		return nil, nil, err
+	}
+	if session.Association.IsGroupChat() && !run.Notice && run.Kind == protocol.ConversationRunKindTask {
+		if err = bindLegacyGroupRole(ctx, db, &queued); err != nil {
+			return rejectInvocationCapture(ctx, db, turn, err, now)
+		}
 	}
 	session.Config = queued.Turn.Config
 	session.Revision = queued.Turn.Revision

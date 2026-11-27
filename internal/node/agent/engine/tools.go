@@ -143,6 +143,9 @@ func (result ToolResult) WithModelFailure(failure *model.Failure) ToolResult {
 }
 
 func (r *Runtime) captureTools(x *execution) error {
+	if x.inv.Session.Association.IsGroupChat() {
+		return r.captureGroupChatTools(x)
+	}
 	child := x.inv.Session.Delegation != nil && *x.inv.Session.Delegation != nil
 	if child && x.parentTools == nil {
 		return &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "parent tool capture is unavailable"}
@@ -217,6 +220,53 @@ func (r *Runtime) captureTools(x *execution) error {
 		if spawn := findTool(x.tools, "spawn_agent"); spawn != nil {
 			spawn.Definition.Description = spawnDescriptionFor(x, r.usableRoles(x))
 		}
+	}
+	return nil
+}
+
+// Group chats have no general tool catalog. Only native scoped project task
+// operations can enter the executable set, not package tools or old aliases
+// to tools that were available before the discussion policy was introduced.
+func (r *Runtime) captureGroupChatTools(x *execution) error {
+	if r.toolsForTurn == nil || x.inv.Run.Kind != protocol.ConversationRunKindTask {
+		return nil
+	}
+	tools, err := r.toolsForTurn(x.ctx, x.inv)
+	if err != nil {
+		return err
+	}
+	for _, tool := range tools {
+		if tool.Close != nil {
+			x.toolCleanup = append(x.toolCleanup, tool.Close)
+		}
+	}
+	role := groupChatReplyRole(x.inv)
+	legacy := legacyToolAliases(tools)
+	for _, tool := range tools {
+		binding := tool.Binding
+		if binding == nil || binding.Owner != (protocol.PluginReference{}) || binding.Operation == nil ||
+			!store.GroupChatOperation(*binding.Operation) || tool.MCPAuthority != (mcp.AuthorityKey{}) ||
+			len(tool.Flow) != 0 || tool.Delegation || tool.BindDelegation != nil {
+			continue
+		}
+		if *binding.Operation == protocol.ToolOperationStartProjectTask {
+			if x.inv.Turn.Config.Mode == protocol.WorkModePlan || tool.ReadOnly || !tool.Approval {
+				continue
+			}
+		} else if !tool.ReadOnly {
+			continue
+		}
+		if role != nil && role.Tools != nil && !slices.ContainsFunc(*role.Tools, func(selection protocol.PluginConversationTool) bool {
+			return roleToolMatches(selection, tool, legacy)
+		}) {
+			continue
+		}
+		tool.Deferred = false
+		tool.schema, err = compileToolSchema(tool.Definition.Name, tool.SchemaJSON, tool.Definition.InputSchema)
+		if err != nil {
+			return err
+		}
+		x.tools = append(x.tools, tool)
 	}
 	return nil
 }

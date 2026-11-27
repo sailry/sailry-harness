@@ -221,6 +221,7 @@ func (value Defaults) MarshalJSON() ([]byte, error) {
 type Session struct {
 	ID            SessionID                `json:"id"`
 	Association   *ConversationAssociation `json:"association,omitempty"`
+	ProjectTask   *ProjectTaskOrigin       `json:"project_task,omitempty"`
 	CreationOrder uint64                   `json:"creation_order"`
 	Archived      bool                     `json:"archived"`
 	Activity      ActivitySummary          `json:"activity"`

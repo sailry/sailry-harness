@@ -1,17 +1,23 @@
 package conversation
 
 import (
+	"cmp"
+	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// Reference binds a visible mention to its controller-owned target opener.
+// Reference binds a saved mention to its controller-owned target opener.
 // Canonical targets remain outside the renderer and its Turn contract.
 type Reference struct {
 	ID, Label string
+	TypeKey   string // translation key for the target type on detached links
 	Open      func()
 }
 
@@ -52,29 +58,69 @@ type referencePiece struct {
 	target *Reference
 }
 
-func referencePieces(text string, references []Reference) []referencePiece {
-	var pieces []referencePiece
-	for offset := 0; offset < len(text); {
-		start, size, selected := len(text), 0, -1
-		for i, ref := range references {
-			if ref.Label == "" {
-				continue
-			}
-			token := "@" + strings.TrimPrefix(ref.Label, "@")
-			if index := strings.Index(text[offset:], token); index >= 0 && (offset+index < start || offset+index == start && len(token) > size) {
-				start, size, selected = offset+index, len(token), i
-			}
-		}
-		if start > offset {
-			pieces = append(pieces, referencePiece{text: text[offset:start], start: offset})
-		}
-		if selected < 0 {
-			break
-		}
-		pieces = append(pieces, referencePiece{text: text[start : start+size], start: start, target: &references[selected]})
-		offset = start + size
+type referenceKey struct {
+	Index       int
+	ID, TypeKey string
+}
+
+func referenceToken(label string) string { return "@" + strings.TrimPrefix(label, "@") }
+
+func uniqueReferenceStart(text, token string) int {
+	start := strings.Index(text, token)
+	if start < 0 || strings.Contains(text[start+1:], token) {
+		return -1
 	}
-	return pieces
+	// A picker chip is inserted between spaces (or at the text's edges).
+	// Don't label an embedded substring as the picked mention.
+	end := start + len(token)
+	before, _ := utf8.DecodeLastRuneInString(text[:start])
+	after, _ := utf8.DecodeRuneInString(text[end:])
+	if start > 0 && !unicode.IsSpace(before) || end < len(text) && !unicode.IsSpace(after) {
+		return -1
+	}
+	return start
+}
+
+// History saves the picked targets, not the chip positions. Only an isolated,
+// unique occurrence with no competing target can be linked in the message.
+// Keep uncertain text plain and expose the saved targets separately.
+func referencePieces(text string, references []Reference) ([]referencePiece, []*Reference) {
+	type match struct{ start, end, index int }
+	var matches []match
+	for i, ref := range references {
+		if ref.Label != "" {
+			token := referenceToken(ref.Label)
+			if start := uniqueReferenceStart(text, token); start >= 0 {
+				matches = append(matches, match{start, start + len(token), i})
+			}
+		}
+	}
+	slices.SortFunc(matches, func(a, b match) int { return cmp.Compare(a.start, b.start) })
+	linked := make([]bool, len(references))
+	var pieces []referencePiece
+	offset, previousEnd := 0, 0
+	for i, m := range matches {
+		overlaps := m.start < previousEnd || i+1 < len(matches) && matches[i+1].start < m.end
+		previousEnd = max(previousEnd, m.end)
+		if overlaps {
+			continue
+		}
+		if m.start > offset {
+			pieces = append(pieces, referencePiece{text: text[offset:m.start], start: offset})
+		}
+		pieces = append(pieces, referencePiece{text: text[m.start:m.end], start: m.start, target: &references[m.index]})
+		linked[m.index], offset = true, m.end
+	}
+	if offset < len(text) {
+		pieces = append(pieces, referencePiece{text: text[offset:], start: offset})
+	}
+	var detached []*Reference
+	for i, ref := range references {
+		if !linked[i] && ref.Label != "" && ref.Open != nil {
+			detached = append(detached, &references[i])
+		}
+	}
+	return pieces, detached
 }
 
 func sliceSpans(spans []ui.Span, start, end int) []ui.Span {
@@ -94,8 +140,9 @@ func sliceSpans(spans []ui.Span, start, end int) []ui.Span {
 
 func referenceText(c *ui.Context, text string, marks []ui.Span, references []Reference) ui.Element {
 	palette := theme.Of(c)
+	pieces, detached := referencePieces(text, references)
 	return ui.RichText(c).Children(func() {
-		for i, piece := range referencePieces(text, references) {
+		for i, piece := range pieces {
 			spans := sliceSpans(marks, piece.start, piece.start+len(piece.text))
 			if len(spans) == 0 {
 				spans = []ui.Span{{Text: piece.text}}
@@ -105,17 +152,44 @@ func referenceText(c *ui.Context, text string, marks []ui.Span, references []Ref
 					spans[j].Color, spans[j].Weight = palette.Primary, 500
 				}
 			}
-			key := struct {
-				Index int
-				ID    string
-			}{Index: i}
+			key := referenceKey{Index: i}
 			if piece.target != nil {
-				key.ID = piece.target.ID
+				key.ID, key.TypeKey = piece.target.ID, piece.target.TypeKey
 			}
 			inline := ui.RichText(c.Key(key), spans...)
 			if piece.target != nil && piece.target.Open != nil {
-				inline.Role(ui.RoleLink).Label(piece.target.Label).Focusable().Cursor(ui.CursorPointer).OnClick(piece.target.Open)
+				referenceLink(inline, piece.target.Label, piece.target.Open)
 			}
 		}
+		if len(detached) != 0 {
+			detachedReferenceLinks(c, detached, palette)
+		}
 	})
+}
+
+func detachedReferenceLinks(c *ui.Context, references []*Reference, palette *theme.Palette) {
+	names := make([]string, len(references))
+	counts := make(map[string]int, len(references))
+	for i, ref := range references {
+		name := referenceToken(ref.Label)
+		if ref.TypeKey != "" {
+			name = i18n.T(c, ref.TypeKey) + ": " + name
+		}
+		names[i] = name
+		counts[name]++
+	}
+	for i, ref := range references {
+		name := names[i]
+		if counts[name] > 1 {
+			name += " · " + ref.ID
+		}
+		ui.Text(c.Key("reference-break").Key(i), "\n")
+		key := referenceKey{Index: i, ID: ref.ID, TypeKey: ref.TypeKey}
+		link := ui.RichText(c.Key("selected-reference").Key(key), ui.Span{Text: name, Color: palette.Primary, Weight: 500})
+		referenceLink(link, name, ref.Open)
+	}
+}
+
+func referenceLink(el ui.Element, label string, open func()) {
+	el.Role(ui.RoleLink).Label(label).Focusable().Cursor(ui.CursorPointer).OnClick(open)
 }

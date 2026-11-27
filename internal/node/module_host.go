@@ -597,17 +597,34 @@ func (h nodeModuleHost) ScopedTool(inv *store.AgentInvocation, cfg moduleapi.Sco
 	return h.buildScopedTool(inv, protocol.PluginReference{}, cfg)
 }
 
+type scopedToolCall struct {
+	request      protocol.Request
+	approval     protocol.ApprovalID
+	projectStart *protocol.StartProjectTaskInput
+	projectRead  *protocol.ReadProjectTaskInput
+}
+
 func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protocol.PluginReference, cfg moduleapi.ScopedToolConfig) (engine.Tool, error) {
 	spec := cfg.Spec
+	op := spec.Operation
+	projectTask := op == protocol.ToolOperationStartProjectTask || op == protocol.ToolOperationReadProjectTask
+	if projectTask {
+		if owner != (protocol.PluginReference{}) {
+			return engine.Tool{}, permissionDenied()
+		}
+		if len(spec.Parameters) == 0 {
+			spec.Parameters = operations.Parameters(op)
+		}
+	}
 	var schema map[string]any
 	if err := json.Unmarshal(spec.Parameters, &schema); err != nil {
 		return engine.Tool{}, err
 	}
-	op := spec.Operation
 	readOnly, concurrent := operations.Policy(op)
+	source, parent := inv.Session.ID, inv.Run.Turn
 	scope := protocol.PluginContext{Turn: &inv.Run.Turn, Package: owner, Worktree: &inv.Run.Worktree, Session: &inv.Session.ID, Surface: protocol.PluginDesktopSurface{Kind: "workspace"}}
 	var mu sync.Mutex
-	calls := map[string]*protocol.Request{}
+	calls := map[string]*scopedToolCall{}
 	tool := engine.Tool{
 		Definition:    fantasy.FunctionTool{Name: spec.Name, Description: spec.Description, InputSchema: schema},
 		SchemaJSON:    spec.Parameters,
@@ -631,32 +648,42 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 				return err
 			}
 		}
-		command, err := operations.ScopedCommand(op, args, inv.Session.ID)
-		if err != nil {
-			return err
-		}
-		if save, saving := command.Data.(*protocol.CommandPutRolePayload); saving {
-			if err := store.ValidateRole(save.Role); err != nil {
+		prepared := &scopedToolCall{}
+		if projectTask {
+			if err := prepared.projectTask(op, args); err != nil {
 				return err
 			}
+		} else {
+			command, err := operations.ScopedCommand(op, args, source)
+			if err != nil {
+				return err
+			}
+			if save, saving := command.Data.(*protocol.CommandPutRolePayload); saving {
+				if err := store.ValidateRole(save.Role); err != nil {
+					return err
+				}
+			}
+			prepared.request = protocol.NewRequest(h.node.ID(), command)
+			prepared.request.Plugin = &scope
 		}
-		request := protocol.NewRequest(h.node.ID(), command)
-		request.Plugin = &scope
 		mu.Lock()
-		calls[call.ID] = &request
+		calls[call.ID] = prepared
 		mu.Unlock()
 		return nil
 	}
 	tool.ConfigureApproval = func(ctx context.Context, db *sql.Conn, call canonical.ToolRequest, value protocol.ConversationApproval) (protocol.ConversationApproval, error) {
 		mu.Lock()
-		command := calls[call.ID].Command
+		prepared := calls[call.ID]
 		mu.Unlock()
-		return store.ConfigureWorkspaceApproval(ctx, db, inv.Run.Turn, value, op, command, nil)
+		if prepared.projectStart != nil {
+			return value, store.PrepareProjectTaskApproval(ctx, db, value, *prepared.projectStart)
+		}
+		return store.ConfigureWorkspaceApproval(ctx, db, parent, value, op, prepared.request.Command, nil)
 	}
-	tool.Approved = func(call canonical.ToolRequest, _ protocol.ApprovalID, request protocol.RequestID) {
+	tool.Approved = func(call canonical.ToolRequest, approval protocol.ApprovalID, request protocol.RequestID) {
 		mu.Lock()
 		defer mu.Unlock()
-		calls[call.ID].ID = request
+		calls[call.ID].approval, calls[call.ID].request.ID = approval, request
 	}
 	cancelledMsg, unavailableMsg := "tool was cancelled", "tool response is unavailable"
 	if owner.Name != "" {
@@ -664,13 +691,16 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 	}
 	tool.Execute = func(ctx context.Context, call canonical.ToolRequest) engine.ToolResult {
 		mu.Lock()
-		request := calls[call.ID]
+		prepared := calls[call.ID]
 		delete(calls, call.ID)
 		mu.Unlock()
-		if request == nil {
+		if prepared == nil {
 			return workspaceToolFault(errors.New("native tool was not prepared"))
 		}
-		output, err := h.node.connectionDispatch(ctx, *request, connectionFault(protocol.ErrorCodeCancelled, cancelledMsg),
+		if projectTask {
+			return h.executeProjectTask(ctx, source, parent, prepared)
+		}
+		output, err := h.node.connectionDispatch(ctx, prepared.request, connectionFault(protocol.ErrorCodeCancelled, cancelledMsg),
 			connectionFault(protocol.ErrorCodeOutcomeUnknown, unavailableMsg))
 		if err != nil {
 			return workspaceToolFault(err)

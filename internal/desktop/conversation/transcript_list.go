@@ -26,6 +26,15 @@ type transcriptList struct {
 	latest       context.CancelFunc
 	jumping      bool
 	mounted      bool
+	// nearInput rests a short transcript on the dock (DockedNearInput): the
+	// list leads with the room its rows leave, measured in the last paint
+	// that drew both its first and last rows. A transcript taller than the
+	// pane has no lead and scrolls as before.
+	nearInput bool
+	rowsTop   float32
+	extent    float32
+	sawFirst  bool
+	measured  bool
 }
 
 type transcriptAnchor struct {
@@ -229,6 +238,36 @@ func (s *State) restoreTranscript(l *transcriptList) {
 
 func (l *transcriptList) beginPaint(_ *ui.Painter, rect ui.Rect) {
 	l.paintTop = rect.Y
+	l.sawFirst, l.measured = false, false
+}
+
+// leadFor is the room above the first row that rests the rows on the dock
+// when room DIPs show above it; 0 unless nearInput and the last paint
+// measured every row.
+func (l *transcriptList) leadFor(room float32) float32 {
+	if !l.nearInput || !l.measured {
+		return 0
+	}
+	return max(room-l.extent, 0)
+}
+
+// measureRow records the rows' extent from row i of n laid out at rect,
+// asking for another frame when it changed so the lead follows it.
+func (l *transcriptList) measureRow(i, n int, rect ui.Rect) {
+	if !l.nearInput {
+		return
+	}
+	if i == 0 {
+		l.rowsTop, l.sawFirst = rect.Y, true
+	}
+	if i != n-1 || !l.sawFirst {
+		return
+	}
+	extent := rect.Y + rect.H - l.rowsTop
+	if d := extent - l.extent; d > 0.5 || d < -0.5 {
+		l.frame.c.Invalidate()
+	}
+	l.extent, l.measured = extent, true
 }
 
 func (l *transcriptList) paintRow(turn string, rect ui.Rect) {
@@ -274,8 +313,9 @@ func (l *transcriptList) buildRow(i int) {
 	// Row actions can keep a turn, but must not keep the whole slice alive
 	// through a pointer into its backing array.
 	t := f.turns[i]
-	turn := t.ID
-	s.turn(f.c, f.id, i, &t, len(f.turns), f.session, f.actions).DrawOver(func(_ *ui.Painter, rect ui.Rect) {
+	turn, n := t.ID, len(f.turns)
+	s.turn(f.c, f.id, i, &t, n, f.session, f.actions).DrawOver(func(_ *ui.Painter, rect ui.Rect) {
+		l.measureRow(i, n, rect)
 		l.paintRow(turn, rect)
 	})
 }

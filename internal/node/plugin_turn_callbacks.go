@@ -16,7 +16,7 @@ import (
 )
 
 func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation) engine.TurnCompletion {
-	if len(inv.Turn.Plugins) == 0 {
+	if inv.Session.Association.IsGroupChat() || len(inv.Turn.Plugins) == 0 {
 		return engine.TurnCompletion{}
 	}
 	bind := func(packages []protocol.PluginInfo) func(context.Context, protocol.ConversationRun, engine.TurnObservation) {

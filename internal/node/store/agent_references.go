@@ -169,6 +169,23 @@ func referenceCursorSession(ctx context.Context, db *sql.Conn, before uint64, pr
 	return nil
 }
 
+// ReadAgentProjectReferenceName resolves only mention metadata; the project's
+// worktree and filesystem path are not part of a conversation reference.
+func ReadAgentProjectReferenceName(ctx context.Context, db *sql.Conn, id protocol.ProjectID) (string, error) {
+	if id == (protocol.ProjectID{}) {
+		return "", invalid("project reference requires a project ID")
+	}
+	if err := CheckProjectAccess(ctx, db, id, false); err != nil {
+		return "", err
+	}
+	var name string
+	err := db.QueryRowContext(ctx, `SELECT name FROM projects WHERE id=?1 AND id NOT IN (SELECT project FROM removed_projects)`, id.String()).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fault(protocol.ErrorCodeNotFound, "referenced project is unavailable")
+	}
+	return name, err
+}
+
 // validateAgentReferences checks every reference of an input before its turn
 // is admitted. captured names the packages of an already admitted turn, whose
 // config and roster the session then carries; a new turn resolves the current
@@ -242,6 +259,11 @@ func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol
 				selected.Table != nil && (selected.Database == nil || !bounded(selected.Table.Schema) || !bounded(selected.Table.Name)) {
 				return invalid("invalid database reference")
 			}
+		case "project_ref":
+			id, _ := dispatchValue[protocol.ProjectID](reference.Target.Data)
+			if _, err = ReadAgentProjectReferenceName(ctx, db, id); err != nil {
+				return err
+			}
 		case "file", "directory":
 			path, _ := dispatchValue[string](reference.Target.Data)
 			if err = core.CheckFilePath(path); err != nil {
@@ -254,7 +276,7 @@ func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol
 			}) {
 				return invalid(frozenRoleRecipientMessage)
 			}
-			if !DelegationAvailable(session, protocol.QueuedTurn{Roles: session.Roles, Config: session.Config}) {
+			if !session.Association.IsGroupChat() && !DelegationAvailable(session, protocol.QueuedTurn{Roles: session.Roles, Config: session.Config}) {
 				return fault(protocol.ErrorCodePermissionDenied, "selected agent cannot delegate in this conversation")
 			}
 		case "session":

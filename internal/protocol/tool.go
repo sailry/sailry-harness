@@ -215,6 +215,8 @@ const (
 	ToolOperationSaveRole                ToolOperation = "roles.save"
 	ToolOperationRemoveRole              ToolOperation = "roles.remove"
 	ToolOperationApplyRoles              ToolOperation = "roles.apply"
+	ToolOperationStartProjectTask        ToolOperation = "project_tasks.start"
+	ToolOperationReadProjectTask         ToolOperation = "project_tasks.read"
 	ToolOperationReadArtifact            ToolOperation = "artifacts.read"
 	ToolOperationListArtifacts           ToolOperation = "artifacts.list"
 	ToolOperationListArtifactRevisions   ToolOperation = "artifacts.revisions"
@@ -309,6 +311,9 @@ func (value *ToolOperation) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	switch ToolOperation(decoded) {
+	case ToolOperationStartProjectTask, ToolOperationReadProjectTask:
+		*value = ToolOperation(decoded)
+		return nil
 	case ToolOperationInstallModel, ToolOperationRemoveModel, ToolOperationListRoles, ToolOperationSaveRole, ToolOperationRemoveRole, ToolOperationApplyRoles, ToolOperationReadArtifact, ToolOperationListArtifacts, ToolOperationListArtifactRevisions, ToolOperationWriteArtifact, ToolOperationSearchCode, ToolOperationOutlineCode, ToolOperationGraphCode, ToolOperationCodePackages, ToolOperationCodeCatalog, ToolOperationCodeServers, ToolOperationStartCodeServer, ToolOperationStopCodeServer, ToolOperationInstallCodeServer, ToolOperationUninstallCodeServer, ToolOperationCodeDiagnostics, ToolOperationCodeDefinition, ToolOperationCodeReferences, ToolOperationCodeHover, ToolOperationCodeSymbols, ToolOperationInspectGit, ToolOperationReadGitDiff, ToolOperationReadGitLog, ToolOperationReadGitShow, ToolOperationReadGitBlame, ToolOperationListGitChanges, ToolOperationReadGitChange, ToolOperationListWorktrees, ToolOperationCreateManagedWorktree, ToolOperationRegisterWorktree, ToolOperationRemoveWorktree, ToolOperationListDatabaseConnections, ToolOperationSaveDatabaseConnection, ToolOperationListSshConnections, ToolOperationSaveSshConnection, ToolOperationBrowseDatabase, ToolOperationQueryDatabase, ToolOperationExecuteDatabase, ToolOperationRunSsh, ToolOperationTransferSsh, ToolOperationDelegateAgent, ToolOperationGuideAgent, ToolOperationWaitAgent, ToolOperationListDirectory, ToolOperationReadFile, ToolOperationReadFileLines, ToolOperationWriteFile, ToolOperationEditFile, ToolOperationDeleteFile, ToolOperationMoveFile, ToolOperationApplyChanges, ToolOperationCreateDirectory, ToolOperationFindFiles, ToolOperationSearchFiles, ToolOperationReadOffice, ToolOperationReadNotebook, ToolOperationEditNotebook, ToolOperationInspectMedia, ToolOperationGenerateImage, ToolOperationGenerateVideo, ToolOperationReadComputer, ToolOperationControlComputer, ToolOperationReadBrowser, ToolOperationControlBrowser, ToolOperationReadExternalBrowser, ToolOperationControlExternalBrowser, ToolOperationHttp, ToolOperationFetchWeb, ToolOperationSearchWeb, ToolOperationProgress, ToolOperationGetValue, ToolOperationListKeys, ToolOperationSetValue, ToolOperationDeleteValue, ToolOperationStorageTransaction, ToolOperationKnowledgeQuery, ToolOperationKnowledgeRead, ToolOperationKnowledgeCollections, ToolOperationKnowledgeCreate, ToolOperationKnowledgeRebuild, ToolOperationKnowledgeRemove, ToolOperationReadSettings, ToolOperationRunCommand, ToolOperationReadCommand, ToolOperationStopCommand, ToolOperationWriteCommand:
 		*value = ToolOperation(decoded)
 		return nil

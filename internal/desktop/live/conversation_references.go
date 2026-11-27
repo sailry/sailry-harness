@@ -20,14 +20,22 @@ func (r *Runtime) conversationReferences(session string, page protocol.Conversat
 			fallback[run.Turn] = run.Input.Message.References
 		}
 	}
+	typeKeys := map[string]string{
+		"file": "directory_file_kind", "directory": "directory_folder_kind",
+		"session": "reference_sessions", "agent": "teams_roles", "team": "settings_teams",
+		"host": "reference_host", "project": "reference_project", "project_ref": "reference_project", "worktree": "reference_worktree",
+		"ssh": "reference_ssh", "database": "reference_databases", "plugin": "settings_plugins", "skill": "settings_skills",
+	}
 	appendReference := func(turn protocol.TurnID, ref protocol.ConversationReference) {
 		value, ok := composerReference(ref)
 		if !ok {
 			return
 		}
-		bound[turn.String()] = append(bound[turn.String()], conversation.Reference{ID: value.ID, Label: ref.Label, Open: func() {
-			r.openReference(session, turn, ref, r)
-		}})
+		bound[turn.String()] = append(bound[turn.String()], conversation.Reference{
+			ID: value.ID, Label: ref.Label, TypeKey: typeKeys[ref.Target.Kind], Open: func() {
+				r.openReference(session, turn, ref, r)
+			},
+		})
 	}
 	for _, entry := range page.Entries {
 		if entry.Author != "user" {
@@ -104,6 +112,17 @@ func (r *Runtime) bindReferenceLinks() error {
 		}
 		r.App.Sidebar.SelectOn(cv.Node, cv.ID)
 		r.OpenSession(id.String())
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := register("project_ref", func(c *ui.Context, target shell.LinkTarget, actions shell.LinkActions) error {
+		id, ok := detail[protocol.ProjectID](target.Reference.Target.Data)
+		if !ok || actions.ShowReference == nil {
+			return unavailableLink()
+		}
+		// Inspect the saved mention without navigating or changing execution scope.
+		actions.ShowReference(target.Reference.Label, i18n.T(c, "reference_project"), id.String())
 		return nil
 	}); err != nil {
 		return err

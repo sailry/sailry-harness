@@ -107,7 +107,7 @@ func (r *Runtime) composerHosts(c *ui.Context) []composer.Host {
 // page entered earlier and the conversation offers no more: its package was
 // disabled, removed or reconfigured meanwhile.
 func staleReference(ctx *composer.Context, reference composer.Reference) bool {
-	if reference.Kind != composer.Skill && reference.Source != "plugin-contribution" {
+	if reference.Kind != composer.Skill && reference.Kind != composer.ProjectReference && reference.Source != "plugin-contribution" {
 		return false
 	}
 	var offered func([]composer.Reference) bool

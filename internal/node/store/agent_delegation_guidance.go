@@ -106,6 +106,11 @@ func guideDelegatedTurn(ctx context.Context, db *sql.Conn, caller protocol.NodeI
 	if origin == nil {
 		return protocol.Output{}, nil, invalid("guidance recipient is not a child")
 	}
+	if group, err := IsGroupChatSession(ctx, db, origin.Session); err != nil {
+		return protocol.Output{}, nil, err
+	} else if group {
+		return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "group chat turns cannot guide delegated children")
+	}
 	var active bool
 	if err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agent_runs a JOIN turns t ON t.id=a.turn WHERE t.session=?1 AND json_extract(a.body,'$.status')='running')", origin.Session.String()).Scan(&active); err != nil {
 		return protocol.Output{}, nil, err

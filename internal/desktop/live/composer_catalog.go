@@ -71,19 +71,20 @@ type composerModelsKey struct {
 // composerReferencesKey tracks only the inputs catalogReferences reads, so
 // active turn streaming and unrelated callbacks keep the reference pages warm.
 type composerReferencesKey struct {
-	valid         bool
-	modelsGen     uint64
-	sessionExists bool
-	model         string
-	project       string
-	worktree      string
-	packageLocale string
-	teamLocale    string
-	snapshotHash  uint64
-	rolesHash     uint64
-	recipients    recipientScope
-	pluginsHash   uint64
-	skillsHash    uint64
+	valid           bool
+	modelsGen       uint64
+	sessionExists   bool
+	model           string
+	project         string
+	worktree        string
+	packageLocale   string
+	teamLocale      string
+	snapshotHash    uint64
+	rolesHash       uint64
+	recipients      recipientScope
+	projectMentions bool
+	pluginsHash     uint64
+	skillsHash      uint64
 }
 
 func (r *Runtime) composerModelsKey(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State, models []composer.Model) composerModelsKey {
@@ -381,18 +382,19 @@ func (r *Runtime) projectComposerModels(c *ui.Context, cv *viewmodel.Conversatio
 	ctx.Models, ctx.MemberModels, ctx.Families = catalog.models, catalog.members, catalog.families
 }
 
-func (r *Runtime) scopedCatalogReferences(cv *viewmodel.Conversation, comp *composer.State, draft *viewapi.ConversationDraft) ([]composer.Reference, []composer.Reference) {
+func (r *Runtime) scopedCatalogReferences(cv *viewmodel.Conversation, comp *composer.State, draft *viewapi.ConversationDraft, projectMentions bool) ([]composer.Reference, []composer.Reference) {
 	catalog := r.composerCatalog(cv.ID)
 	key := r.composerReferencesKey(cv, comp, catalog.modelsGen)
 	session, exists := r.session(cv.ID)
 	key.recipients = mentionScope(session, exists, comp.Team, draft)
+	key.projectMentions = projectMentions
 	if catalog.referencesKey != key {
 		catalog.referencesKey = key
 		catalog.referencesGen++
-		references, commands := r.references(cv, comp, catalog.models, catalog.modelCommands, key.recipients)
+		references, commands := r.references(cv, comp, catalog.models, catalog.modelCommands, key.recipients, projectMentions)
 		catalog.groupTeams = nil
 		if key.recipients.group && r.teams != nil {
-			catalog.groupTeams = groupTeamReferences(r.snapshot().Teams)
+			catalog.groupTeams = groupTeamReferences(r.snapshot().Teams, key.recipients.members)
 		}
 		catalog.references, catalog.commands = slices.Clip(references), slices.Clip(commands)
 	}

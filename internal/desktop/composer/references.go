@@ -108,7 +108,21 @@ func tokenAt(text string, r Reference, from int) int {
 }
 
 // chipped reports whether the reference's chip is still in the draft.
-func (s *State) chipped(r Reference) bool { return tokenAt(s.Draft, r, 0) >= 0 }
+func (s *State) chipped(r Reference) bool {
+	if r.chipStarts != nil {
+		return len(r.chipStarts) > 0
+	}
+	return s.untrackedTokenAt(r, 0) >= 0
+}
+
+func (s *State) untrackedTokenAt(r Reference, from int) int {
+	for at := tokenAt(s.Draft, r, from); at >= 0; at = tokenAt(s.Draft, r, at+1) {
+		if s.referenceDraft == "" || !s.hasChipStart(utf8.RuneCountInString(s.Draft[:at])) {
+			return at
+		}
+	}
+	return -1
+}
 
 // rowKey keys a picker row by its owning page's Source, its Kind and its ID
 // together, so rows from independent owners that share a bare ID (a files
@@ -123,9 +137,10 @@ func refKey(r Reference) rowKey { return rowKey{source: r.Source, kind: r.Kind, 
 
 // active are the references whose chip is still in the draft.
 func (s *State) active() []Reference {
+	s.syncChipPositions(-1)
 	var out []Reference
 	for _, r := range s.References {
-		if strings.Contains(s.Draft, token(r)) {
+		if s.chipped(r) {
 			out = append(out, r)
 		}
 	}
@@ -134,6 +149,7 @@ func (s *State) active() []Reference {
 
 // syncReferences forgets the references whose chip was deleted.
 func (s *State) syncReferences() {
+	s.syncChipPositions(-1)
 	if slices.ContainsFunc(s.References, func(r Reference) bool { return !s.chipped(r) }) {
 		s.References = s.active()
 	}
@@ -157,8 +173,14 @@ func (s *State) chipRanges(yield func(start, end int)) {
 	for _, r := range s.References {
 		label := strings.TrimPrefix(r.Label, "@")
 		size, runes := 1+len(label), 1+utf8.RuneCountInString(label)
+		if r.chipStarts != nil {
+			for _, start := range r.chipStarts {
+				yield(start, start+runes)
+			}
+			continue
+		}
 		index, from := 0, 0
-		for at := tokenAt(s.Draft, r, 0); at >= 0; at = tokenAt(s.Draft, r, from) {
+		for at := s.untrackedTokenAt(r, 0); at >= 0; at = s.untrackedTokenAt(r, from) {
 			index += utf8.RuneCountInString(s.Draft[from:at])
 			yield(index, index+runes)
 			index += runes
@@ -173,12 +195,22 @@ func (s *State) deleteChip(start, end int, k ui.TextKey) bool {
 	if start != end || len(s.References) == 0 {
 		return false
 	}
+	s.syncChipPositions(-1)
 	rs := []rune(k.Text())
 	for _, r := range s.References {
 		t := []rune(token(r))
-		if end >= len(t) && end <= len(rs) && slices.Equal(rs[end-len(t):end], t) {
-			k.SetText(string(rs[:end-len(t)]) + string(rs[end:]))
-			s.caret = end - len(t)
+		from := end - len(t)
+		if from < 0 || end > len(rs) {
+			continue
+		}
+		if r.chipStarts != nil && !slices.Contains(r.chipStarts, from) || r.chipStarts == nil && s.hasChipStart(from) {
+			continue
+		}
+		if slices.Equal(rs[from:end], t) {
+			s.Draft = string(rs[:from]) + string(rs[end:])
+			s.editChipPositions(from, end, 0)
+			k.SetText(s.Draft)
+			s.caret = from
 			return true
 		}
 	}
@@ -195,13 +227,16 @@ func (s *State) rows(c *ui.Context, ctx *Context) []Reference {
 	switch {
 	case len(st.path) > 0:
 		page := st.path[len(st.path)-1]
-		if len(st.path) == 1 && isRosterPage(page) {
-			// The roster can change while its page is open.
+		if len(st.path) == 1 && (isRosterPage(page) || isProjectsPage(page)) {
+			// These listings can change while their page is open.
 			if i := slices.IndexFunc(ctx.References, func(r Reference) bool { return refKey(r) == refKey(page) }); i >= 0 {
 				page = ctx.References[i]
 			} else {
 				page.Children = nil
 			}
+		}
+		if isProjectsPage(page) {
+			return appendProjectMatches(nil, c, page.Children, q, "")
 		}
 		if s.referenceChildren != nil {
 			if children, ok := s.referenceChildren(page); ok {
@@ -215,6 +250,9 @@ func (s *State) rows(c *ui.Context, ctx *Context) []Reference {
 		list = append(list, page.Children...)
 	case st.at.marker == '/':
 		list = ctx.Commands
+		if ctx.DiscussionOnly {
+			list = slices.DeleteFunc(slices.Clone(list), func(r Reference) bool { return r.Kind == ModeCommand })
+		}
 	default:
 		return rootReferences(c, ctx, q)
 	}
@@ -230,15 +268,15 @@ func (s *State) rows(c *ui.Context, ctx *Context) []Reference {
 	return out
 }
 
-// rootReferences searches the supplied role rows inside the roster page as
-// well as the root. It never opens a page or reads any of its dynamic rows.
+// rootReferences searches the supplied roles and projects as well as the root.
+// It never opens a page or reads any of its dynamic rows.
 func rootReferences(c *ui.Context, ctx *Context, q string) []Reference {
-	if q == "" && len(ctx.GroupChatTeams) == 0 && !slices.ContainsFunc(ctx.References, Reference.isRecipient) {
+	if q == "" && len(ctx.GroupChatTeams) == 0 && !slices.ContainsFunc(ctx.References, Reference.isScoped) {
 		return ctx.References
 	}
 	var rows []Reference
 	for _, r := range ctx.References {
-		if !r.isRecipient() && matchesReference(c, r, q) {
+		if !r.isScoped() && matchesReference(c, r, q) {
 			rows = append(rows, r)
 		}
 	}
@@ -259,6 +297,23 @@ func rootReferences(c *ui.Context, ctx *Context, q string) []Reference {
 	for _, r := range ctx.GroupChatTeams {
 		if r.Kind == TeamReference && matchesReference(c, r, q) {
 			r.Group = "settings_teams"
+			rows = append(rows, r)
+		}
+	}
+	if q != "" {
+		for _, r := range ctx.References {
+			if isProjectsPage(r) {
+				rows = appendProjectMatches(rows, c, r.Children, q, "projects")
+			}
+		}
+	}
+	return rows
+}
+
+func appendProjectMatches(rows []Reference, c *ui.Context, projects []Reference, q, group string) []Reference {
+	for _, r := range projects {
+		if r.Kind == ProjectReference && matchesReference(c, r, q) {
+			r.Group = group
 			rows = append(rows, r)
 		}
 	}
@@ -290,6 +345,9 @@ func (s *State) trackTrigger(area ui.Element) {
 	st := &s.ref
 	_, caret := area.TextSelection()
 	t := parseTrigger(s.Draft, caret)
+	if t.ok && t.marker == '@' && s.hasChipStart(t.start) {
+		t = trigger{}
+	}
 	if t.start != st.at.start || t.marker != st.at.marker || t.ok != st.at.ok {
 		st.path, st.sel = nil, 0
 		if t.start != st.dismissed.start || t.marker != st.dismissed.marker {
@@ -305,21 +363,26 @@ func (s *State) trackTrigger(area ui.Element) {
 
 // replace puts with in place of the trigger, the caret after it.
 func (s *State) replace(with string) {
+	s.syncChipPositions(-1)
 	rs := []rune(s.Draft)
 	t := s.ref.at
-	end := min(t.start+1+len([]rune(t.query)), len(rs))
+	end := min(t.start+1+utf8.RuneCountInString(t.query), len(rs))
 	s.Draft = string(rs[:t.start]) + with + string(rs[end:])
-	s.caret = t.start + len([]rune(with))
+	size := utf8.RuneCountInString(with)
+	s.editChipPositions(t.start, end, size)
+	s.caret = t.start + size
 	s.focus = true
 }
 
-func isRosterPage(r Reference) bool { return r.Kind == Page && r.ID == "agents" }
+func isRosterPage(r Reference) bool   { return r.Kind == Page && r.ID == "agents" }
+func isProjectsPage(r Reference) bool { return r.Kind == Page && r.ID == "projects" }
 
 func (r Reference) isRecipient() bool { return r.Kind == Agent || r.Kind == TeamReference }
+func (r Reference) isScoped() bool    { return r.isRecipient() || r.Kind == ProjectReference }
 
-// offeredRecipient resolves the row by ID against the current choices, not
+// offeredReference resolves the row by ID against the current choices, not
 // the copy held by an open page or the name shown in the draft.
-func (ctx *Context) offeredRecipient(r Reference) (Reference, bool) {
+func (ctx *Context) offeredReference(r Reference) (Reference, bool) {
 	if r.ID == "" {
 		return Reference{}, false
 	}
@@ -331,10 +394,10 @@ func (ctx *Context) offeredRecipient(r Reference) (Reference, bool) {
 		return Reference{}, false
 	}
 	for _, row := range ctx.References {
-		if matches(row) {
+		if r.Kind == Agent && matches(row) {
 			return row, true
 		}
-		if isRosterPage(row) {
+		if (r.Kind == Agent && isRosterPage(row)) || (r.Kind == ProjectReference && isProjectsPage(row)) {
 			if i := slices.IndexFunc(row.Children, matches); i >= 0 {
 				return row.Children[i], true
 			}
@@ -347,11 +410,12 @@ func (ctx *Context) offeredRecipient(r Reference) (Reference, bool) {
 func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference) {
 	st := &s.ref
 	stale := ctx.Stale != nil && ctx.Stale(r)
-	if r.isRecipient() && !stale {
+	scoped := r.isScoped()
+	if scoped && !stale {
 		if ctx.Readonly || st.at.marker != '@' {
 			return
 		}
-		current, ok := ctx.offeredRecipient(r)
+		current, ok := ctx.offeredReference(r)
 		r, stale = current, !ok
 	}
 	if stale {
@@ -360,8 +424,9 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 		st.path, st.sel = nil, 0
 		return
 	}
-	if r.isRecipient() {
-		s.chip(c, r)
+	trackChips := s.referenceDraft != "" || r.Kind == ProjectReference || slices.ContainsFunc(ctx.References, isProjectsPage)
+	if scoped {
+		s.chip(c, r, trackChips)
 		st.path = nil
 		return
 	}
@@ -376,7 +441,7 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 	case Page, Folder:
 		if r.Kind == Folder && r.Insert != "" {
 			// Select current: the folder itself.
-			s.chip(c, Reference{ID: r.ID, Kind: Folder, Label: r.Insert, Icon: icons.Folder})
+			s.chip(c, Reference{ID: r.ID, Kind: Folder, Label: r.Insert, Icon: icons.Folder}, trackChips)
 			break
 		}
 		// Enter the page: the query starts over after the marker.
@@ -393,9 +458,11 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 			s.replace(i18n.T(c, r.Insert))
 		})
 	case ModeCommand:
-		for i, m := range Modes {
-			if m.label == r.Insert {
-				s.selectMode(ctx, Mode(i))
+		if !ctx.DiscussionOnly {
+			for i, m := range Modes {
+				if m.label == r.Insert {
+					s.selectMode(ctx, Mode(i))
+				}
 			}
 		}
 		s.replace("")
@@ -425,7 +492,7 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 			// Select current: the database page itself.
 			r.Label, r.Description, r.Key = r.Insert, "", false
 		}
-		s.chip(c, r)
+		s.chip(c, r, trackChips)
 	}
 	st.path = nil
 }
@@ -461,7 +528,7 @@ func (s *State) compact(ctx *Context, actions Actions, focus string) {
 
 // chip puts a reference in the draft as "@label ", with at most one
 // recipient (a role or a team) per message.
-func (s *State) chip(c *ui.Context, r Reference) {
+func (s *State) chip(c *ui.Context, r Reference, track bool) {
 	if r.isRecipient() {
 		s.syncReferences()
 		for _, x := range s.References {
@@ -472,9 +539,19 @@ func (s *State) chip(c *ui.Context, r Reference) {
 		}
 	}
 	r.Label, r.Description, r.Key, r.Children = label(c, r), description(c, r), false, nil
+	r.chipStarts = nil
 	s.replace(token(r) + " ")
-	if !slices.ContainsFunc(s.References, func(x Reference) bool { return x.Kind == r.Kind && x.ID == r.ID }) {
+	i := slices.IndexFunc(s.References, func(x Reference) bool { return x.Kind == r.Kind && x.ID == r.ID })
+	if i < 0 {
+		if track {
+			s.referenceDraft = s.Draft
+			r.chipStarts = []int{s.ref.at.start}
+		}
 		s.References = append(s.References, r)
+	} else if track && s.References[i].Label == r.Label {
+		s.referenceDraft = s.Draft
+		current := &s.References[i]
+		current.chipStarts = append(slices.Clone(current.chipStarts), s.ref.at.start)
 	}
 }
 
@@ -607,6 +684,8 @@ func (s *State) referenceRow(c *ui.Context, ctx *Context, actions Actions, r Ref
 		switch r.Kind {
 		case TeamReference:
 			icon = icons.Users
+		case ProjectReference:
+			icon = icons.Folder
 		default:
 			icon = icons.File
 		}

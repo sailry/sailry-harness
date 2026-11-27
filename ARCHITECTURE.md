@@ -1006,9 +1006,16 @@ Team selection supplies named roles and optional model overrides. A structured
 marked, project-independent native group chat can also address a local role or
 team by ID and revision. A team applies its lead model, instructions and roster
 only to the addressed turn; the session defaults and project never change.
+A named group accepts only its explicitly selected role and team IDs. Group
+replies run in that discussion's own turn with the captured speaker and model;
+the discussion cannot spawn agents or acquire project execution tools. A
+registered native product can offer scoped project-task dispatch and queries:
+starting an independent project session requires a one-time user approval,
+whereas listing the issuing conversation's admitted work is read-only. Project
+membership is rechecked. Selecting a project mention alone does neither.
 Reply bylines use the captured team or role name, never the mention label or
-live catalog. A direct role's completed response is shown separately from the
-main model's unsigned synthesis. The runtime retains the ordinary author kinds
+live catalog. Outside a group, a delegated role's completed response is shown
+separately from the main model's unsigned synthesis. The runtime retains the ordinary author kinds
 and only addressed child replies are visible as foreground result records.
 Selecting a recipient edits the draft; typing a bare name is ordinary text.
 Code Review
@@ -1062,6 +1069,14 @@ call instead of reopening a reply.
 Listing does not resume, collect or replay work. An explicit spawn using a
 listed child session starts a new child turn with its own admission receipt;
 waiting only observes a specific execution.
+
+Native modules may register scoped project-task tools. Starting a task requires
+a one-time user approval even in Full mode. The Node binds the request to the
+current turn and owner, then atomically creates an ordinary project conversation,
+queues its first turn with the source's captured model and roles, and records the
+origin. A project reference alone is not a dispatch. Progress and receipt pages
+are scoped to the original conversation and its owner, not to everyone with
+access to the project. They survive Node recovery independently of delegation.
 
 Input received during a running task is durable guidance. Guidance is admitted
 directly with the running turn's frozen settings (ignoring intervening session

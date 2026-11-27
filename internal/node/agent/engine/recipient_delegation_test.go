@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"charm.land/fantasy"
@@ -55,7 +57,10 @@ func TestAddressedTeamUsesLeadModelAndInstructions(t *testing.T) {
 	}
 	draft := protocol.DefaultConversationStart()
 	draft.Config, draft.Execution = &f.session.Config, protocol.ConversationExecutionModel
-	draft.Association = &protocol.ConversationAssociation{Namespace: "native", Kind: protocol.GroupChatAssociationKind, ID: "room"}
+	draft.Association = &protocol.ConversationAssociation{
+		Namespace: "sailry-code", Kind: protocol.NamedGroupChatAssociationKind, ID: "review-room",
+		Members: &protocol.GroupChatMembers{Teams: []protocol.TeamID{team.ID}},
+	}
 	draft.Message = protocol.ConversationInput{Text: "Review the plan", References: []protocol.ConversationReference{{
 		Label: "@Not the team name", Target: protocol.ConversationReferenceTarget{Kind: "team", Data: protocol.TeamReference{ID: team.ID, Revision: team.Revision}},
 	}}}
@@ -82,19 +87,72 @@ func TestAddressedTeamUsesLeadModelAndInstructions(t *testing.T) {
 	if got := promptText(lead.calls[0]); !strings.Contains(got, team.Instructions) || !strings.Contains(got, draft.Message.Text) {
 		t.Fatalf("lead model request lost its capture: %s", got)
 	}
+	if len(lead.calls[0].Tools) != 0 {
+		t.Fatalf("group lead acquired tools without a scoped module: %+v", lead.calls[0].Tools)
+	}
 	checkAddressedReply(f, turn, stream, map[string]replySignature{
 		"Team lead reply": {"assistant", capturedName},
 	}, true)
 }
 
+func TestGroupChatToolPolicyRejectsDirectCallsAndDiscovery(t *testing.T) {
+	t.Parallel()
+	model := &scriptedModel{scripts: []script{
+		response(
+			call("spawn", "spawn_agent", `{"task":"Run work"}`),
+			call("guess", "run_command", `{"command":"echo not allowed"}`),
+			call("file", "plugin_file", `{}`),
+			call("discover", "tool_search", `{"query":"select:run_command,plugin_file"}`),
+			call("load", "call_tool", `{"name":"run_command","arguments":{"command":"echo not allowed"}}`),
+			call("read", "read_project_task", `{}`), finish()),
+		response(text("Only project progress was available."), finish()),
+	}}
+	var forbidden, reads atomic.Int32
+	blocked := func(context.Context, canonical.ToolRequest) ToolResult {
+		forbidden.Add(1)
+		return ToolResult{Value: "unexpected effect"}
+	}
+	f := newFixture(t, model, objectTool("run_command", true, true, blocked))
+	f.r.toolsForTurn = func(context.Context, *store.AgentInvocation) ([]Tool, error) {
+		read := objectTool("read_project_task", true, true, func(context.Context, canonical.ToolRequest) ToolResult {
+			reads.Add(1)
+			return ToolResult{Value: "project progress result"}
+		})
+		run := objectTool("run_command", true, true, blocked)
+		plugin := objectTool("plugin_file", true, true, blocked)
+		start := objectTool("start_project_task", false, false, blocked)
+		readOp, runOp, startOp := protocol.ToolOperationReadProjectTask, protocol.ToolOperationRunCommand, protocol.ToolOperationStartProjectTask
+		read.Binding = &store.ApprovalBinding{Tool: read.Definition.Name, Operation: &readOp}
+		run.Binding = &store.ApprovalBinding{Tool: run.Definition.Name, Operation: &runOp}
+		plugin.Binding = &store.ApprovalBinding{Owner: protocol.PluginReference{Name: "fixture"}, Tool: plugin.Definition.Name, Operation: &readOp}
+		start.Binding = &store.ApprovalBinding{Tool: start.Definition.Name, Operation: &startOp}
+		start.Approval = true
+		read.Deferred, run.Deferred, plugin.Deferred, start.Deferred = true, true, true, true
+		return []Tool{read, start, run, plugin}, nil
+	}
+	draft := protocol.DefaultConversationStart()
+	draft.Association = &protocol.ConversationAssociation{Namespace: "fixture", Kind: protocol.GroupChatAssociationKind, ID: "discussion"}
+	draft.Config, draft.Execution, draft.Message.Text = &f.session.Config, protocol.ConversationExecutionModel, "Check project progress"
+	turn := f.command("start_session", &draft).Data.(protocol.QueuedTurn)
+	f.start()
+	f.waitRun(turn.ID, protocol.ConversationStatusCompleted)
+	if model.count() != 2 || reads.Load() != 1 || forbidden.Load() != 0 {
+		t.Fatalf("requests=%d project reads=%d forbidden effects=%d", model.count(), reads.Load(), forbidden.Load())
+	}
+	for _, request := range model.calls {
+		names := offeredNames(request)
+		slices.Sort(names)
+		if !slices.Equal(names, []string{"read_project_task", "start_project_task"}) {
+			t.Fatalf("discussion exposed the wrong catalog: %v", names)
+		}
+	}
+}
+
 func TestAddressedRoleExecutesUnderCapturedPermissions(t *testing.T) {
 	t.Parallel()
-	for _, group := range []bool{false, true} {
-		name := "ordinary frozen roster"
-		if group {
-			name = "solo group draft"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, scope := range []string{"ordinary", "legacy group", "named group"} {
+		t.Run(scope, func(t *testing.T) {
+			group := scope != "ordinary"
 			t.Parallel()
 			main := &scriptedModel{scripts: []script{response(text("Parent reply"), finish())}}
 			child := &scriptedModel{scripts: []script{response(text("Role result"), finish())}}
@@ -137,19 +195,41 @@ func TestAddressedRoleExecutesUnderCapturedPermissions(t *testing.T) {
 			if group {
 				draft := protocol.DefaultConversationStart()
 				draft.Config, draft.Execution, draft.Message = &initial.Config, protocol.ConversationExecutionModel, message
-				draft.Association = &protocol.ConversationAssociation{Namespace: "native", Kind: protocol.GroupChatAssociationKind, ID: "room"}
+				draft.Association = &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: protocol.GroupChatAssociationKind, ID: "sailry"}
+				if scope == "named group" {
+					draft.Association.Kind = protocol.NamedGroupChatAssociationKind
+					draft.Association.Members = &protocol.GroupChatMembers{Roles: []protocol.RoleID{role.ID}}
+				}
 				turn = f.command("start_session", &draft).Data.(protocol.QueuedTurn)
+				if scope == "legacy group" {
+					// Exercise a pending turn stored before direct group replies.
+					if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+						_, err := db.ExecContext(f.ctx, `UPDATE turns SET config_override=NULL, roles=json_remove(roles,'$.reply_speaker') WHERE id=?1`, turn.ID.String())
+						return err
+					}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				// A queued discussion must not switch to the latest role or label
+				// another model's reply with the name from its captured role.
+				role.ReadOnly, role.Model, role.Instructions, role.Name = false, nil, "Do not use current catalogue instructions.", "Renamed reviewer"
+				if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+					_, _, err := store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: role, ExpectedRevision: role.Revision}})
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
 			} else {
 				turn = f.command("submit_turn", &protocol.CommandSubmitTurnPayload{Session: f.session.ID, ExpectedRevision: f.session.Revision, Message: message}).Data.(protocol.QueuedTurn)
 			}
-			var gotChild model.Binding
-			childBinding := make(chan model.Binding, 1)
+			var gotRole model.Binding
+			roleBinding := make(chan model.Binding, 1)
 			f.r.model = func(_ context.Context, binding model.Binding) (fantasy.LanguageModel, error) {
-				if binding.Session == turn.Session {
+				if binding.Config.Model != "role-model" {
 					return main, nil
 				}
 				select {
-				case childBinding <- binding:
+				case roleBinding <- binding:
 				default:
 				}
 				return child, nil
@@ -157,23 +237,31 @@ func TestAddressedRoleExecutesUnderCapturedPermissions(t *testing.T) {
 			stream := observeAddressedReply(f, turn.Session)
 			f.start()
 			f.waitRun(turn.ID, protocol.ConversationStatusCompleted)
-			checkAddressedReply(f, turn, stream, map[string]replySignature{
+			want := map[string]replySignature{
 				"Role result":  {"system", "Reviewer"},
 				"Parent reply": {"assistant", ""},
-			}, false)
+			}
+			wantMainCount := 1
+			if group {
+				want = map[string]replySignature{"Role result": {"assistant", "Reviewer"}}
+				wantMainCount = 0
+			}
+			checkAddressedReply(f, turn, stream, want, group)
 			select {
-			case gotChild = <-childBinding:
+			case gotRole = <-roleBinding:
 			default:
 				t.Fatal("addressed input never executed a role model")
 			}
-			if gotChild.Config.Mode != protocol.WorkModePlan || gotChild.Config.Model != "role-model" || child.count() != 1 || main.count() != 1 {
-				t.Fatalf("addressed role did not use the captured model/mode once: %+v", gotChild.Config)
+			if gotRole.Config.Mode != protocol.WorkModePlan || gotRole.Config.Model != "role-model" || child.count() != 1 || main.count() != wantMainCount || (gotRole.Session == turn.Session) != group {
+				t.Fatalf("addressed role did not use the captured model/mode in the expected session: %+v", gotRole)
 			}
 			if got := promptText(child.calls[0]); !strings.Contains(got, "Use the captured reviewer instructions.") || !strings.Contains(got, message.Text) {
 				t.Fatalf("role request lost its own instructions or original input: %s", got)
 			}
-			if got := promptText(main.calls[0]); !strings.Contains(got, "Role result") {
-				t.Fatalf("lead replied without the real foreground result: %s", got)
+			if !group {
+				if got := promptText(main.calls[0]); !strings.Contains(got, "Role result") {
+					t.Fatalf("lead replied without the real foreground result: %s", got)
+				}
 			}
 			if err := f.db.Node.Read(f.ctx, func(db *sql.Conn) error {
 				current, err := store.ReadSession(f.ctx, db, turn.Session)
@@ -203,8 +291,12 @@ func TestAddressedRoleExecutesUnderCapturedPermissions(t *testing.T) {
 						}
 					}
 				}
-				if !delegated || !wrapped {
-					t.Errorf("missing assistant delegation or distinctly authored parent reply: delegated=%v wrapped=%v", delegated, wrapped)
+				var children int
+				if err := db.QueryRowContext(f.ctx, "SELECT count(*) FROM agent_delegations WHERE parent_turn=?1", turn.ID.String()).Scan(&children); err != nil {
+					return err
+				}
+				if group && (delegated || wrapped || children != 0) || !group && (!delegated || !wrapped || children != 1) {
+					t.Errorf("unexpected delegation or parent reply: delegated=%v wrapped=%v children=%d", delegated, wrapped, children)
 				}
 				return nil
 			}); err != nil {

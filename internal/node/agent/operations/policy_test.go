@@ -20,7 +20,8 @@ func TestFlowOperationsNeedNoApproval(t *testing.T) {
 		protocol.ToolOperationSetValue, protocol.ToolOperationDeleteValue, protocol.ToolOperationStorageTransaction, protocol.ToolOperationHttp,
 	}
 	for operation, spec := range policies {
-		want := spec.ReadOnly && operation != protocol.ToolOperationProgress || slices.Contains(own, operation)
+		// Native project task reads are not available to a package flow.
+		want := spec.ReadOnly && operation != protocol.ToolOperationProgress && operation != protocol.ToolOperationReadProjectTask || slices.Contains(own, operation)
 		if got := plugins.FlowOperation(operation); got != want {
 			t.Errorf("%s: a flow may declare it = %v, read-only = %v", operation, got, spec.ReadOnly)
 		}

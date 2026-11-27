@@ -10,7 +10,7 @@ import (
 )
 
 func startSession(ctx context.Context, db *sql.Conn, node protocol.NodeID, profile string, caller protocol.NodeID, request protocol.Request) (protocol.Output, []protocol.Event, error) {
-	draft := request.Command.Data.(*protocol.ConversationStart)
+	draft := *request.Command.Data.(*protocol.ConversationStart)
 	if draft.UseExplicitConfig && request.Plugin != nil {
 		return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "the selected configuration requires a native controller")
 	}
@@ -20,11 +20,14 @@ func startSession(ctx context.Context, db *sql.Conn, node protocol.NodeID, profi
 	if err := validateAgentInput(draft.Message); err != nil {
 		return protocol.Output{}, nil, err
 	}
-	if draft.Association != nil {
-		if draft.Association.Kind == protocol.GroupChatAssociationKind && request.Plugin != nil {
-			return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "group chat associations require a native controller")
-		}
-		if err := validateSessionAssociation(*draft.Association); err != nil {
+	if draft.Association.IsGroupChat() && request.Plugin != nil {
+		return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "group chat associations require a native controller")
+	}
+	if err := prepareStartAssociation(&draft); err != nil {
+		return protocol.Output{}, nil, err
+	}
+	if draft.Association != nil && draft.Association.Members != nil {
+		if err := validateGroupChatMembers(ctx, db, *draft.Association.Members); err != nil {
 			return protocol.Output{}, nil, err
 		}
 	}
@@ -48,9 +51,12 @@ func startSession(ctx context.Context, db *sql.Conn, node protocol.NodeID, profi
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}
-	effective, err := startSessionConfig(ctx, db, *draft)
+	effective, err := startSessionConfig(ctx, db, draft)
 	if err != nil {
 		return protocol.Output{}, nil, err
+	}
+	if draft.Association.IsGroupChat() {
+		effective = groupChatTurnConfig(effective)
 	}
 	output, _, err := createSession(ctx, db, node, profile, protocol.CommandCreateSessionPayload{Project: draft.Project, Worktree: draft.Worktree, Config: &effective}, roles)
 	if err != nil {
@@ -58,7 +64,7 @@ func startSession(ctx context.Context, db *sql.Conn, node protocol.NodeID, profi
 	}
 	session := output.Data.(protocol.Session)
 	if draft.Association != nil {
-		if _, err = db.ExecContext(ctx, "INSERT INTO session_associations(session,namespace,kind,identity) VALUES(?1,?2,?3,?4)", session.ID.String(), draft.Association.Namespace, draft.Association.Kind, draft.Association.ID); err != nil {
+		if err = insertSessionAssociation(ctx, db, session.ID, *draft.Association); err != nil {
 			return protocol.Output{}, nil, err
 		}
 		session.Association = draft.Association
@@ -140,6 +146,9 @@ func validateSessionAssociation(association protocol.ConversationAssociation) er
 	}
 	if !label(association.Namespace) || !label(association.Kind) || strings.TrimSpace(association.ID) == "" || len(association.ID) > 256 || strings.TrimSpace(association.ID) != association.ID || strings.ContainsFunc(association.ID, unicode.IsControl) {
 		return invalid("session association is invalid")
+	}
+	if association.Members != nil && association.Kind != protocol.NamedGroupChatAssociationKind {
+		return invalid("only a named group chat association can have members")
 	}
 	return nil
 }

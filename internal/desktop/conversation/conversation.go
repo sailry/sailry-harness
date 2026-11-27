@@ -306,6 +306,19 @@ func (d *dock) settle(*ui.Painter, ui.Rect) {
 // show behind it (fadeUnder), so the dock needs no sheet of its own. A
 // session still loading has below under its loader.
 func Docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, actions Actions, below func()) {
+	docked(c, s, id, turns, sess, actions, below, false)
+}
+
+// DockedNearInput is Docked for a chat whose short history rests on the
+// dock rather than at the pane's top, as a group chat's does: while every
+// turn fits above the dock the list leads with the room they leave, so the
+// last reply sits just over the composer. A longer history scrolls and
+// follows its end as Docked's.
+func DockedNearInput(c *ui.Context, s *State, id string, turns []Turn, sess *Session, actions Actions, below func()) {
+	docked(c, s, id, turns, sess, actions, below, true)
+}
+
+func docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, actions Actions, below func(), nearInput bool) {
 	previousSession := s.renderSession
 	s.renderSession = id
 	defer func() { s.renderSession = previousSession }()
@@ -360,10 +373,10 @@ func Docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, act
 	// press on it is one the transcript does not see.
 	pane := ui.Box(c.Key(id)).Grow(1)
 	if d == nil {
-		s.transcript(c, pane, id, turns, sess, actions, 0)
+		s.transcript(c, pane, id, turns, sess, actions, 0, false)
 	} else {
 		pane.DrawOver(d.check).Children(func() {
-			s.transcript(c, ui.Box(c.Key("transcript")).Fill(), id, turns, sess, actions, reserve)
+			s.transcript(c, ui.Box(c.Key("transcript")).Fill(), id, turns, sess, actions, reserve, nearInput)
 			ui.Column(c.Key("dock")).Absolute().Left(0).Right(s.Aside).Bottom(0).PassThrough().Bind(&d.box).Children(func() {
 				ui.Column(c.Key("sheet")).FillWidth().MaxWidth(theme.ContentWidth).Margin(0, ui.Auto).Children(below)
 			})
@@ -378,11 +391,15 @@ func Docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, act
 // transcript fills pane with the list of turns, the jump button and the
 // search bar, over the theme's conversation effects. reserve is the room the
 // list leaves under its last turn: the height of what floats over its end.
-func (s *State) transcript(c *ui.Context, pane ui.Element, id string, turns []Turn, sess *Session, actions Actions, reserve float32) {
+// nearInput rests a short list on that room (DockedNearInput).
+func (s *State) transcript(c *ui.Context, pane ui.Element, id string, turns []Turn, sess *Session, actions Actions, reserve float32, nearInput bool) {
 	kit.Draws(pane, kit.Backdrop(c, "conversation"))
 	s.pressOf(id).watch(pane)
 	pane.Children(func() {
 		l, n := s.bindTranscript(c, id, turns, sess, actions), len(turns)
+		l.nearInput = nearInput && n > 0
+		// The room shown above the dock as the last frame laid the list out.
+		lead := l.leadFor(s.area[id].H)
 		wasVisible := l.olderVisible
 		l.olderVisible = false
 		if sess != nil && sess.Older > 0 && n > 0 && l.olderTurn == turns[0].ID {
@@ -399,7 +416,7 @@ func (s *State) transcript(c *ui.Context, pane ui.Element, id string, turns []Tu
 		}
 		l.olderRetry = false
 		// What shows of the transcript is the list above the dock.
-		list := ui.List(c, &l.layout, n, l.row).TrackScroll(&l.scroll).Fill().Padding(0, s.Aside, reserve, 0).Role(ui.RoleLog).Draw(l.paint)
+		list := ui.List(c, &l.layout, n, l.row).TrackScroll(&l.scroll).Fill().Padding(lead, s.Aside, reserve, 0).Role(ui.RoleLog).Draw(l.paint)
 		if l.latest != nil || l.jumping || l.olderVisible && sess.OlderFailed && !sess.LoadingOlder {
 			list.HandleInput(l.input)
 		}
@@ -459,6 +476,10 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 	}
 	if last {
 		bottom = 24
+		if list := s.lists[session]; list != nil && list.nearInput {
+			// The group dock already separates its input from the reply actions.
+			bottom = 4
+		}
 	}
 	q, current, marked := s.highlight(session, i, t)
 	col := ui.Column(c).FillWidth().MaxWidth(theme.ContentWidth).Margin(0, ui.Auto).Padding(top, padX, bottom, padX).Gap(turnGap).Selectable()

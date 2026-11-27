@@ -1,5 +1,37 @@
 [
   {
+    "operation": "project_tasks.start",
+    "description": "Start a task in a separate conversation in a registered project",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "project": {"type": "string"},
+        "worktree": {"type": "string"},
+        "message": {"type": "string"},
+        "title": {"type": "string"}
+      },
+      "required": ["project", "message"],
+      "additionalProperties": false
+    },
+    "read_only": false,
+    "concurrent": false
+  },
+  {
+    "operation": "project_tasks.read",
+    "description": "Read the progress of a project task started from this conversation, or list those tasks when session is omitted",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "session": {"type": "string"},
+        "before": {"type": "string"},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 50}
+      },
+      "additionalProperties": false
+    },
+    "read_only": true,
+    "concurrent": true
+  },
+  {
     "operation": "files.list",
     "description": "List a directory in the captured worktree",
     "parameters": {

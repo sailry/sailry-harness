@@ -535,14 +535,18 @@ func (r *Runtime) teamSelectionCommand(session protocol.Session, comp *composer.
 }
 
 type recipientScope struct {
-	group bool
-	team  string
-	role  protocol.RoleID
+	members *protocol.GroupChatMembers
+	group   bool
+	team    string
+	role    protocol.RoleID
 }
 
 func mentionScope(s protocol.Session, exists bool, selected string, draft *viewapi.ConversationDraft) recipientScope {
 	if exists {
-		return recipientScope{group: s.Association != nil && s.Association.Kind == protocol.GroupChatAssociationKind && s.Project == nil && s.Delegation == nil && s.Config.Resource == nil && s.Config.Assistant == nil}
+		if s.Association.IsGroupChat() && s.Project == nil && s.Delegation == nil && s.Config.Resource == nil && s.Config.Assistant == nil {
+			return recipientScope{group: true, members: s.Association.Members}
+		}
+		return recipientScope{}
 	}
 	scope := recipientScope{team: selected}
 	if draft != nil {
@@ -550,14 +554,20 @@ func mentionScope(s protocol.Session, exists bool, selected string, draft *viewa
 		if draft.Team != (protocol.TeamID{}) {
 			scope.team = draft.Team.String()
 		}
-		scope.group = draft.Association != nil && draft.Association.Kind == protocol.GroupChatAssociationKind && draft.Project == (protocol.ProjectID{}) && draft.Role == (protocol.RoleID{}) && draft.Team == (protocol.TeamID{})
+		scope.group = draft.Association.IsGroupChat() && draft.Project == (protocol.ProjectID{}) && draft.Role == (protocol.RoleID{}) && draft.Team == (protocol.TeamID{})
+		if scope.group {
+			scope.members = draft.Association.Members
+		}
 	}
 	return scope
 }
 
-func groupTeamReferences(teams []protocol.TeamProfile) []composer.Reference {
+func groupTeamReferences(teams []protocol.TeamProfile, members *protocol.GroupChatMembers) []composer.Reference {
 	rows := make([]composer.Reference, 0, len(teams))
 	for _, team := range teams {
+		if !members.AllowsTeam(team.ID) {
+			continue
+		}
 		ref := protocol.TeamReference{ID: team.ID, Revision: team.Revision}
 		encoded, _ := json.Marshal(ref)
 		rows = append(rows, composer.Reference{ID: team.ID.String(), Kind: composer.TeamReference, Label: team.Name, Description: team.Description, Alias: team.Key, Icon: icons.Users, Insert: string(encoded)})
@@ -596,6 +606,9 @@ func (r *Runtime) teamReferences(cv *viewmodel.Conversation, scope recipientScop
 		}
 	}
 	for _, role := range roles {
+		if !scope.members.AllowsRole(role.ID) {
+			continue
+		}
 		encoded, _ := json.Marshal(protocol.RoleReference{ID: role.ID, Revision: role.Revision})
 		agents = append(agents, composer.Reference{ID: role.ID.String(), Kind: composer.Agent, Label: role.Name, Description: role.Description, Icon: icons.Bot, Insert: string(encoded)})
 	}

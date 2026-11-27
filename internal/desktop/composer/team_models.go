@@ -15,7 +15,13 @@ type MemberModel struct {
 	InheritFeatures bool
 }
 
-func (s *State) memberSelection() *MemberModel {
+func (s *State) controlMember(ctx *Context) *MemberModel {
+	if ctx.DiscussionOnly {
+		return nil
+	}
+	if role := ctx.FixedRecipient.Role; role != "" {
+		return s.MemberModels[role]
+	}
 	if s.member == "" || s.Team == "" {
 		return nil
 	}
@@ -30,15 +36,15 @@ func (s *State) memberSelection() *MemberModel {
 
 // controlModels are the models the controls choose among: a member's own
 // list when the context has one, otherwise the lead's.
-func (s *State) controlModels(ctx *Context) []Model {
-	if s.memberSelection() != nil && ctx.MemberModels != nil {
+func controlModels(ctx *Context, member *MemberModel) []Model {
+	if member != nil && ctx.MemberModels != nil {
 		return ctx.MemberModels
 	}
 	return ctx.Models
 }
 
-func (s *State) controlModel(models []Model) Model {
-	if member := s.memberSelection(); member != nil {
+func (s *State) controlModel(models []Model, member *MemberModel) Model {
+	if member != nil {
 		copy := *s
 		copy.Model = member.Model
 		return copy.Chosen(models)
@@ -46,50 +52,44 @@ func (s *State) controlModel(models []Model) Model {
 	return s.Chosen(models)
 }
 
-func (s *State) controlEffort() *float64 {
-	if member := s.memberSelection(); member != nil {
+func (s *State) controlEffort(member *MemberModel) *float64 {
+	if member != nil {
 		return &member.Effort
 	}
 	return &s.Effort
 }
 
-func (s *State) controlEffortName(c *ui.Context, model Model) string {
+func (s *State) controlEffortName(c *ui.Context, model Model, member *MemberModel) string {
 	copy := *s
-	copy.Effort = *s.controlEffort()
+	copy.Effort = *s.controlEffort(member)
 	return copy.EffortName(c, model)
 }
 
-func (s *State) controlFeatures() map[string]string {
-	if member := s.memberSelection(); member != nil {
-		if member.Features == nil {
-			member.Features = map[string]string{}
-		}
+func (s *State) controlFeatures(member *MemberModel) map[string]string {
+	if member != nil {
 		return member.Features
-	}
-	if s.Features == nil {
-		s.Features = map[string]string{}
 	}
 	return s.Features
 }
 
-func (s *State) setControlFeatures(features map[string]string) {
-	if member := s.memberSelection(); member != nil {
+func (s *State) setControlFeatures(member *MemberModel, features map[string]string) {
+	if member != nil {
 		member.Features = features
-		member.InheritFeatures = false
+		member.Overridden, member.InheritFeatures = true, false
 	} else {
 		s.Features = features
 	}
 }
 
-func (s *State) markMemberOverride() {
-	if member := s.memberSelection(); member != nil {
-		member.Overridden = true
+func (s *State) selectControlFeature(member *MemberModel, id string, option *FeatureOption) {
+	features := s.controlFeatures(member)
+	if option == nil {
+		delete(features, id)
+	} else {
+		if features == nil {
+			features = map[string]string{}
+		}
+		features[id] = option.ID
 	}
-}
-
-func (s *State) markMemberFeatureOverride() {
-	if member := s.memberSelection(); member != nil {
-		member.Overridden = true
-		member.InheritFeatures = false
-	}
+	s.setControlFeatures(member, features)
 }

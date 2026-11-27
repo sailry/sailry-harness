@@ -70,7 +70,8 @@ CREATE TABLE IF NOT EXISTS session_associations (
     session TEXT PRIMARY KEY REFERENCES sessions(id),
     namespace TEXT NOT NULL,
     kind TEXT NOT NULL,
-    identity TEXT NOT NULL
+    identity TEXT NOT NULL,
+    group_members BLOB
 );
 CREATE INDEX IF NOT EXISTS session_association_identity ON session_associations(namespace,kind,identity);
 CREATE TABLE IF NOT EXISTS artifacts (
@@ -154,6 +155,12 @@ CREATE TABLE IF NOT EXISTS turns (
     FOREIGN KEY(caller,request) REFERENCES requests(caller,id)
 );
 CREATE INDEX IF NOT EXISTS turns_session ON turns(session);
+CREATE TABLE IF NOT EXISTS project_tasks (
+    session TEXT PRIMARY KEY REFERENCES sessions(id),
+    turn TEXT NOT NULL UNIQUE REFERENCES turns(id),
+    source_turn TEXT NOT NULL REFERENCES turns(id)
+);
+CREATE INDEX IF NOT EXISTS project_tasks_source_turn ON project_tasks(source_turn);
 CREATE TABLE IF NOT EXISTS events (
     cursor INTEGER PRIMARY KEY,
     audience BLOB,

@@ -49,12 +49,23 @@ func (s *State) replyMarkdown(c *ui.Context, row ui.Element, turn, text string, 
 		return m
 	})
 	binding.list, binding.turn = s.lists[s.renderSession], turn
-	binding.options = s.md
+	bindReplyOptions(&binding.options, &s.md)
 	binding.options.OnLink = binding.open
+	binding.options.Block = nil
 	if binding.list != nil && (s.Embed != nil || binding.list.frame.session != nil && binding.list.frame.session.Embed != nil) {
 		binding.options.Block = binding.block
 	}
 	return kit.Markdown(c, text, kit.MarkdownProps{Variant: kit.Chat, Animated: streaming, Options: &binding.options})
+}
+
+// A mounted reply owns its Markdown options and their internal synchronized
+// image cache. Share the transcript's render settings, never the cache itself.
+func bindReplyOptions(dst, src *markdown.Options) {
+	dst.Theme, dst.Extensions, dst.ShareSelection = src.Theme, src.Extensions, src.ShareSelection
+	dst.Anchor, dst.AnchorVersion = src.Anchor, src.AnchorVersion
+	dst.CodeBlock, dst.Code = src.CodeBlock, src.Code
+	dst.Math, dst.InlineMath = src.Math, src.InlineMath
+	dst.LinkIcon, dst.Preview = src.LinkIcon, src.Preview
 }
 
 func (m *replyMarkup) openLink(dest string) {
@@ -261,8 +272,8 @@ func (s *State) embedMixed(c *ui.Context, m *replyMarkup, d *parser.Document, in
 	if resolved == 0 || !flushText() {
 		return false
 	}
-	m.mixed = m.options
-	m.mixed.Block = nil
+	bindReplyOptions(&m.mixed, &m.options)
+	m.mixed.OnLink = m.open
 	ui.Column(c.Key("embed")).FillWidth().Gap(8).Children(func() {
 		var entries []embedEntry
 		var embeds []Embed

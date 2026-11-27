@@ -16,6 +16,9 @@ import (
 )
 
 func (node *Node) turnHooks(ctx context.Context, inv *store.AgentInvocation) *hooks.Binding {
+	if inv.Session.Association.IsGroupChat() {
+		return nil
+	}
 	var project protocol.ProjectID
 	if inv.Worktree.Project != nil {
 		project = *inv.Worktree.Project
@@ -100,6 +103,11 @@ func (node *Node) launchWorkspaceCommand(ctx context.Context, caller protocol.No
 		}
 		if run.Status != protocol.ConversationStatusRunning || run.Kind != protocol.ConversationRunKindTask {
 			return &protocol.Fault{Code: protocol.ErrorCodeConflict, Message: "task turn is not running"}
+		}
+		if group, err := store.IsGroupChatSession(ctx, db, run.Session); err != nil {
+			return err
+		} else if group {
+			return permissionDenied()
 		}
 		planMode, err = store.TurnIsPlanMode(ctx, db, input.Turn)
 		if err != nil {

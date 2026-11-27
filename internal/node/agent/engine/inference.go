@@ -93,12 +93,20 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 	if hasTools && findTool(x.tools, "load_skill") != nil {
 		skills = x.skillContext
 	}
+	budgetText := budget.context()
+	if budget.limit != 0 && x.inv.Session.Association.IsGroupChat() {
+		if finalHandoff {
+			budgetText = "This is your final model step for this discussion turn. Reply in the conversation using the information already available; no tools remain."
+		} else {
+			budgetText = fmt.Sprintf("Discussion role budget: %d of %d model steps used. Reserve the last step for your reply.", budget.used, budget.limit)
+		}
+	}
 	parts := []prompt.Part{
 		{Key: "workflow", Text: prompt.Workflow(binding.Config.Mode, x.inv.Session.Delegation != nil, canDelegate)},
 		{Key: "execution_identity", Text: identity},
 		{Key: "delegation", Text: delegation},
 		{Key: "skills", Text: skills},
-		{Key: "child_budget", Text: budget.context()},
+		{Key: "child_budget", Text: budgetText},
 	}
 	if hasTools {
 		parts = append(parts, prompt.Part{Key: "deferred_tools", Text: r.deferredContext(x, state)})
@@ -113,7 +121,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 	if state.Context.Environment != nil {
 		parts = append(parts, prompt.Part{Key: "environment", Text: *state.Context.Environment})
 	}
-	if title := prompt.TitleInstruction(state.Context.Title, hasTools, x.inv.Session.Delegation != nil); title != nil {
+	if title := prompt.TitleInstruction(state.Context.Title, hasTools && !x.inv.Session.Association.IsGroupChat(), x.inv.Session.Delegation != nil); title != nil {
 		parts = append(parts, prompt.Part{Key: "title", Text: *title})
 	}
 	var instructions []string
@@ -724,7 +732,10 @@ func (r *Runtime) mainRequest(x *execution, binding model.Binding, state store.A
 			schemas[tool.Name] = captured.SchemaJSON
 		}
 	}
-	projected := model.VisibleAnsweredRecords(state.Records)
+	projected, err := r.projectModelReferences(x.ctx, model.VisibleAnsweredRecords(state.Records))
+	if err != nil {
+		return model.Request{}, err
+	}
 	if err := r.hydrateModelToolResults(x.ctx, projected); err != nil {
 		return model.Request{}, err
 	}

@@ -113,6 +113,15 @@ func checkPluginRequest(ctx context.Context, db *sql.Conn, request protocol.Requ
 	if scope == nil {
 		return nil
 	}
+	if scope.Turn != nil {
+		group, err := isGroupChatTurn(ctx, db, *scope.Turn)
+		if err != nil {
+			return err
+		}
+		if group {
+			return fault(protocol.ErrorCodePermissionDenied, "group chat cannot invoke plugin or connection actions")
+		}
+	}
 	if scope.Turn != nil && scope.Package == (protocol.PluginReference{}) {
 		// Native module turn-scoped requests still enforce connection sharing,
 		// claimed save approvals, and explicit SSH host-key trust checks.
@@ -683,7 +692,7 @@ func checkPluginScheduledStart(ctx context.Context, db *sql.Conn, scope protocol
 
 func checkPluginSessionDraft(ctx context.Context, db *sql.Conn, scope protocol.PluginContext, draft protocol.ConversationStart, dispatched bool) error {
 	if draft.Association != nil {
-		if draft.Association.Kind == protocol.GroupChatAssociationKind {
+		if draft.Association.IsGroupChat() {
 			return fault(protocol.ErrorCodePermissionDenied, "group chat associations require a native controller")
 		}
 		if err := validateSessionAssociation(*draft.Association); err != nil {

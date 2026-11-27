@@ -123,14 +123,8 @@ func SelectSessionRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 			return previous, invalid("session roles must be distinct")
 		}
 		ids[reference.ID] = true
-		role, err := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", reference.ID.String())
+		role, err := readSelectedRole(ctx, db, reference)
 		if err != nil {
-			return previous, err
-		}
-		if role == nil {
-			return previous, fault(protocol.ErrorCodeNotFound, "role does not exist")
-		}
-		if err = checkRevision(role.Revision, reference.Revision); err != nil {
 			return previous, err
 		}
 		previous.Profiles = append(previous.Profiles, *role)
@@ -143,6 +137,20 @@ func SelectSessionRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 	}
 	previous.Models = models
 	return completeRoleSnapshot(ctx, db, node, previous)
+}
+
+func readSelectedRole(ctx context.Context, db *sql.Conn, reference protocol.RoleReference) (*protocol.RoleProfile, error) {
+	role, err := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", reference.ID.String())
+	if err != nil {
+		return nil, err
+	}
+	if role == nil {
+		return nil, fault(protocol.ErrorCodeNotFound, "role does not exist")
+	}
+	if err = checkRevision(role.Revision, reference.Revision); err != nil {
+		return nil, err
+	}
+	return role, nil
 }
 func AssignSessionMemberModel(ctx context.Context, db *sql.Conn, node protocol.NodeID, previous protocol.RoleSnapshot, role protocol.RoleID, model *protocol.RoleModel) (protocol.RoleSnapshot, error) {
 	if !slices.ContainsFunc(previous.Profiles, func(p protocol.RoleProfile) bool { return p.ID == role }) {
@@ -218,6 +226,9 @@ func sessionTeamCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 	session, err := checkedSession(ctx, db, id, revision)
 	if err != nil {
 		return protocol.Output{}, nil, err
+	}
+	if session.Association != nil && session.Association.Kind == protocol.NamedGroupChatAssociationKind {
+		return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "named group chats select recipients per turn")
 	}
 	switch v := command.Data.(type) {
 	case *protocol.CommandSetSessionRolesPayload:
