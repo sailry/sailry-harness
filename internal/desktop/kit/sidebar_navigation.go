@@ -183,7 +183,7 @@ func SidebarDetailEntry(c *ui.Context, key, title, detail string, selected, nest
 		if leading != nil {
 			leading()
 		}
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
 			ui.Text(c, title).FontSize(14).SingleLine()
 			ui.Text(c, detail).FontSize(12).SingleLine().TextColor(p.MutedForeground)
 		})
