@@ -16,6 +16,9 @@ func Group(c *ui.Context, key any, title, description string, actions, body func
 
 func Card(c *ui.Context, rows func()) ui.Element { return kit.Card(c, rows) }
 
+// Floating applies the same frosted surface as the desktop's menus and popovers.
+func Floating(c *ui.Context, el ui.Element) ui.Element { return kit.Floating(c, el) }
+
 func SwitchRow(c *ui.Context, key any, title, description string, value *bool) bool {
 	return kit.SwitchRow(c, key, title, description, value)
 }
