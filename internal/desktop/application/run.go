@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -39,6 +40,8 @@ type Options struct {
 	Identity     identity.Desktop
 	Assembly     shell.Assembly
 	Host         moduleapi.Assembly
+	// DemoSeed is optional and is never called outside an explicit demo launch.
+	DemoSeed DemoSeed
 	// MyGo uses NativeName for preferences and its instance lock. An empty
 	// value keeps the name MyGo derives from the bundle or executable.
 	NativeName string
@@ -55,7 +58,7 @@ type desktopWindow struct {
 }
 
 // Run starts the Desktop from the main goroutine and returns after shutdown.
-func Run(args []string, config Options) error {
+func Run(args []string, config Options) (failure error) {
 	if len(config.WelcomeCards) > preferences.WelcomeCardCount {
 		return fmt.Errorf("desktop: at most %d welcome cards are supported", preferences.WelcomeCardCount)
 	}
@@ -68,9 +71,12 @@ func Run(args []string, config Options) error {
 	if config.Identity.Version != "" {
 		link.ProductVersion = config.Identity.Version
 	}
-	options, err := parseOptions(args)
+	options, err := prepareStartup(args, config)
 	if err != nil {
 		return err
+	}
+	if options.Demo {
+		options.demo.configureMyGo(mygo.App)
 	}
 	configureMyGo(mygo.App, config)
 	product := config.Identity
@@ -84,12 +90,14 @@ func Run(args []string, config Options) error {
 	if options.AcceptanceUI {
 		return runAcceptanceUI(options, config.Assembly)
 	}
-	serveProfiles()
-	successor := os.Getenv(successorVariable) != ""
-	_ = os.Unsetenv(successorVariable)
-	if !options.Preview && options.DataDir == "" && !instanceLock(mygo.App.RequestSingleInstanceLock, successor, successorWait) {
-		// The Desktop that owns the default profile was told and raises its window.
-		return nil
+	if !options.Demo {
+		serveProfiles()
+		successor := os.Getenv(successorVariable) != ""
+		_ = os.Unsetenv(successorVariable)
+		if !options.Preview && options.DataDir == "" && !instanceLock(mygo.App.RequestSingleInstanceLock, successor, successorWait) {
+			// The Desktop that owns the default profile was told and raises its window.
+			return nil
+		}
 	}
 	if !options.Preview {
 		useSystemIcons()
@@ -99,6 +107,10 @@ func Run(args []string, config Options) error {
 	backend, err := openBackend(ctx, options, product, config.Host)
 	if err != nil {
 		return reportStartFailure(name, err)
+	}
+	if options.Demo {
+		defer func() { failure = errors.Join(failure, backend.Close()) }()
+		return runInterface(ctx, cancel, config, options, name, backend)
 	}
 	// Keep the runtime's crash output installed if the interface panics.
 	err = runInterface(ctx, cancel, config, options, name, backend)
@@ -117,7 +129,7 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 		mygo.Power.OnResume(backend.Node.CheckSchedules)
 	}
 	var notifier *live.Notifier
-	if backend.Client != nil {
+	if backend.Client != nil && !options.Demo {
 		notifier = live.NewNotifier(backend.Client, backend.Preferences)
 		// Remote hosts' notices take the same channels as the local Node's.
 		notifier.SetNetwork(backend.Network)
@@ -158,12 +170,15 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 	// Installation retains pending native input and waits for every
 	// window's read-only frame before stopping the Node. Its successful
 	// handoff therefore needs no further exit prompt.
-	updates := backend.updates(product, func() { mygo.RunOnMain(guard.pass) })
+	var updates *live.Updates
+	if !options.Demo {
+		updates = backend.updates(product, func() { mygo.RunOnMain(guard.pass) })
+	}
 	if updates != nil && updates.Service != nil {
 		defer updates.Service.Close()
 	}
 	var restart *profileRestart
-	if backend.Client != nil {
+	if backend.Client != nil && !options.Demo {
 		restart = newProfileRestart(backend, func() {
 			guard.passing = true
 			mygo.App.Relaunch()
@@ -177,6 +192,9 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 		entry := active
 		lang := i18n.Match(mygo.App.Locale())
 		mygo.App.SetMenu(mygo.NewMenu(entry.app.Menu(lang, func(id string) { entry.app.Do(id); entry.window.Invalidate() })))
+		if options.Demo {
+			return // do not take global shortcuts away from the regular desktop
+		}
 		system.apply(entry.app.SystemShortcuts(), func(command string) {
 			if active == nil {
 				return
@@ -281,13 +299,15 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 				}
 			})
 			runtime.SetPreferencesChanged(applyPreferences)
-			runtime.SetRestartProfile(func(restored string, refused func(error)) {
-				restart.run(restored, refused, func(proceed func()) {
-					if !guard.ask(entry, restartProfile, proceed) {
-						proceed()
-					}
+			if restart != nil {
+				runtime.SetRestartProfile(func(restored string, refused func(error)) {
+					restart.run(restored, refused, func(proceed func()) {
+						if !guard.ask(entry, restartProfile, proceed) {
+							proceed()
+						}
+					})
 				})
-			})
+			}
 			if updates != nil {
 				runtime.SetUpdates(updates, func() bool { return active == entry }, func() error {
 					// MyGo defers hidden/occluded windows' requested frames.
