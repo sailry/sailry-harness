@@ -218,6 +218,14 @@ func (x *conversationActions) start(m composer.Message, config protocol.SessionC
 		Project:     project, Config: &config, Message: conversationInput(m), UseExplicitConfig: true,
 		Execution: execution.Execution, Team: execution.Team, Models: execution.Models,
 	}
+	if mount := x.mountedDraft; mount != nil && !mount.closed && mount.draft == x.cv && mount.spec.FirstMessageContext != nil {
+		if context := strings.TrimSpace(mount.spec.FirstMessageContext()); context != "" {
+			if input.Message.Text != "" {
+				input.Message.Text += "\n\n"
+			}
+			input.Message.Text += context
+		}
+	}
 	pending := &conversationCreation{actions: x, team: composerTeamKey(x.comp), transcript: transcript}
 	begin := func() {
 		input.Worktree = r.draftWorktree(x.comp, project)

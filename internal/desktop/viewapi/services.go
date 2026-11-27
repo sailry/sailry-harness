@@ -61,9 +61,16 @@ type ConversationSpec struct {
 	Config func(SessionConfig) SessionConfig
 	// Tools is optional. Its callback runs on the UI thread while mounted.
 	Tools *ConversationToolObserver
-	// ComposerTop and ComposerToolbar render window-local context and controls
-	// inside the native composer, including when the transcript is empty.
+	// FirstMessageContext supplies optional text appended to a new session's
+	// first message. It runs on the UI thread at send time. The editor and
+	// its recoverable draft are not changed, and retries of an unresolved
+	// request use the originally captured text.
+	FirstMessageContext func() string
+	// ComposerTop renders above the editor. ComposerToolbar renders inline
+	// beside Attach; it should use controls with intrinsic widths. If set,
+	// ComposerToolbarCompact replaces it when the editor gets narrow.
 	ComposerTop, ComposerToolbar func(*ui.Context)
+	ComposerToolbarCompact       func(*ui.Context)
 }
 
 // ComposerProfile limits the mount to single-model execution. MatchModel

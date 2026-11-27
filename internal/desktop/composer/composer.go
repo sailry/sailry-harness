@@ -472,10 +472,27 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 // controls are rows of the settings popover. Everything is 4 apart.
 func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit func() bool) {
 	compact := s.width > 0 && s.width < compactWidth
-	ui.Row(c.Key("toolbar")).FillWidth().MinWidth(0).MinHeight(32).Gap(4).Wrap().AlignItems(ui.Center).Children(func() {
-		ui.Row(c.Key("start")).Gap(4).Wrap().AlignItems(ui.Center).Children(func() {
+	slot := ctx.ToolbarSlot
+	if s.inlineToolbarCompact() && ctx.ToolbarCompactSlot != nil {
+		slot = ctx.ToolbarCompactSlot
+	}
+	bar := ui.Row(c.Key("toolbar")).FillWidth().MinWidth(0).MinHeight(32).Gap(4).AlignItems(ui.Center)
+	if slot == nil {
+		bar.Wrap()
+	}
+	bar.Children(func() {
+		start := ui.Row(c.Key("start")).Gap(4).AlignItems(ui.Center)
+		if slot == nil {
+			start.Wrap()
+		} else {
+			start.MinWidth(0).Shrink(1)
+		}
+		start.Children(func() {
 			kit.IconButton(c.Key("attach"), icons.Plus, i18n.T(c, "composer_attachment"), 32, false).Radius(16).
-				Disabled(!s.canPickFiles(ctx)).OnClick(func() { s.openFiles(c, ctx) })
+				Shrink(0).Disabled(!s.canPickFiles(ctx)).OnClick(func() { s.openFiles(c, ctx) })
+			if slot != nil {
+				slot(c.Key("native-toolbar"))
+			}
 			if !ctx.HideDevelopment && compact {
 				s.settingsButton(c, ctx, actions)
 			} else if !ctx.HideDevelopment {
@@ -485,14 +502,17 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 			if !ctx.HideDevelopment {
 				s.indicators(c, ctx, true)
 			}
-			if ctx.ToolbarSlot != nil {
-				ctx.ToolbarSlot(c.Key("native-toolbar"))
-			}
 			if !compact && !ctx.HideDevelopment {
 				s.renderPluginControls(c, "composer", ControlStart)
 			}
 		})
-		ui.Row(c.Key("end")).Gap(4).Wrap().Justify(ui.End).AlignItems(ui.Center).MinWidth(0).Shrink(1).Margin(0, 0, 0, ui.Auto).Children(func() {
+		end := ui.Row(c.Key("end")).Gap(4).Justify(ui.End).AlignItems(ui.Center).MinWidth(0).Margin(0, 0, 0, ui.Auto)
+		if slot == nil {
+			end.Wrap().Shrink(1)
+		} else {
+			end.Shrink(0)
+		}
+		end.Children(func() {
 			if !compact && !ctx.HideDevelopment {
 				s.renderPluginControls(c, "composer", ControlEnd)
 			}
@@ -515,6 +535,8 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 		})
 	})
 }
+
+func (s *State) inlineToolbarCompact() bool { return s.width > 0 && s.width < 510 }
 
 // sendButton is the round primary action, 32 across: the arrow sends, the
 // square stops the running reply. Send looks disabled and does nothing while

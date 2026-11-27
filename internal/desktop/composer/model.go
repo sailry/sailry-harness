@@ -17,6 +17,7 @@ import (
 type Context struct {
 	SingleModel, HideDevelopment bool
 	TopSlot, ToolbarSlot         func(*ui.Context)
+	ToolbarCompactSlot           func(*ui.Context)
 	Models                       []Model
 	// MemberModels are the models a team member may take, nil for Models:
 	// on another Node only that Node's own, since a member's choice is not

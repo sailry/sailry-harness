@@ -226,6 +226,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 		}
 		context.LocationLocked, context.Docked = true, true
 		context.TopSlot, context.ToolbarSlot = mounted.spec.ComposerTop, mounted.spec.ComposerToolbar
+		context.ToolbarCompactSlot = mounted.spec.ComposerToolbarCompact
 		if draft, valid := actions.(*conversationActions); valid && mounted.draft == target {
 			draft.association = mounted.spec.Association
 			draft.mountedDraft = mounted

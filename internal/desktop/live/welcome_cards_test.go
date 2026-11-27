@@ -10,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
+	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -161,5 +162,119 @@ func TestMountedComposerPresentationAndAssociation(t *testing.T) {
 	mount.Close()
 	if mount.FillPrompt("late edit") {
 		t.Fatal("closed mount accepted an edit")
+	}
+}
+
+func TestMountedComposerInlineToolbarAndFirstSend(t *testing.T) {
+	snapshot := conversationDefaultsSnapshot()
+	snapshot.Providers[1].Models[0].Tools = true
+	source := &conversationTestTransport{snapshot: snapshot, failure: protocol.ErrorCodeInvalidRequest}
+	controller := client.New(source)
+	if err := controller.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = controller.Close() })
+	r, err := NewWithAssembly(t.Context(), controller, preferences.Open(filepath.Join(t.TempDir(), "prefs.json")), shell.Assembly{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.workers.Wait(); _ = r.Close() })
+	host := &windowViewHost{runtime: r}
+	parameter, reads := "docx", 0
+	slot := func(extra string) func(*ui.Context) {
+		return func(c *ui.Context) {
+			ui.Row(c.Key("options")).Gap(4).AlignItems(ui.Center).Children(func() {
+				ui.ButtonBase(c.Key("project")).Label("Studio project").Size(80, 32)
+				ui.ButtonBase(c.Key("format")).Label("Studio format").Size(70, 32)
+				ui.ButtonBase(c.Key("extra")).Label(extra).Size(32, 32)
+			})
+		}
+	}
+	mount := host.mountConversation(view.ConversationSpec{
+		Association:     &view.ConversationAssociation{Namespace: "studio", Kind: "document", ID: "inline"},
+		Profile:         &view.ComposerProfile{RequireTools: true, HideDevelopment: true},
+		ComposerToolbar: slot("Secondary"), ComposerToolbarCompact: slot("More"),
+		FirstMessageContext: func() string { reads++; return "Format: " + parameter },
+	})
+	defer mount.Close()
+	const draft = "Write the report from my notes"
+	if !mount.FillPrompt(draft) {
+		t.Fatal("could not fill draft")
+	}
+	var draftID string
+	for id := range r.pluginViews.drafts {
+		draftID = id
+	}
+	comp := r.App.Composer(draftID)
+	render := func(c *ui.Context) { r.drain(c); mount.RenderComposer(c) }
+	for _, layout := range []struct {
+		width         int
+		extra, absent string
+	}{{700, "Secondary", "More"}, {380, "More", "Secondary"}} {
+		window := ui.NewTester(render, layout.width, 460)
+		window.SetLocale("en")
+		window.Frame()
+		window.Frame()
+		attach, ok := window.AccessByRole(ui.RoleButton, i18n.In("en", "composer_attachment"))
+		if !ok {
+			t.Fatal("missing Attach")
+		}
+		lastX := attach.Bounds.X
+		for _, label := range []string{"Studio project", "Studio format", layout.extra, i18n.In("en", "send")} {
+			button, ok := window.AccessByRole(ui.RoleButton, label)
+			if !ok || attach.Bounds.Y != button.Bounds.Y || button.Bounds.X <= lastX || button.Bounds.X+button.Bounds.W > float32(layout.width) {
+				t.Fatalf("width %d: %q=%+v is not on Attach row %+v", layout.width, label, button.Bounds, attach.Bounds)
+			}
+			lastX = button.Bounds.X
+		}
+		if _, ok := window.AccessByRole(ui.RoleButton, layout.absent); ok {
+			t.Fatalf("wrong toolbar slot at width %d", layout.width)
+		}
+	}
+	if reads != 0 {
+		t.Fatal("read settings before send")
+	}
+	window := ui.NewTester(render, 700, 460)
+	window.SetLocale("en")
+	window.Frame()
+	parameter = "xlsx"
+	click(t, window, ui.RoleButton, i18n.In("en", "send"))
+	r.workers.Wait()
+	window.Frame()
+	if comp.Draft != draft || r.conversationCreations[draftID] != nil || reads != 1 {
+		t.Fatalf("rejected first send: draft=%q, reads=%d", comp.Draft, reads)
+	}
+	source.mu.Lock()
+	source.handle = func(req protocol.Request) (link.Response, bool) {
+		if req.Command.Kind != "start_session" {
+			return link.Response{}, false
+		}
+		out := source.admitStart(req)
+		turn := out.Data.(protocol.QueuedTurn)
+		session := source.sessions[turn.Session]
+		session.Association = req.Command.Data.(*protocol.ConversationStart).Association
+		source.sessions[session.ID] = session
+		return link.Response{Output: out}, true
+	}
+	source.mu.Unlock()
+	parameter = "pptx"
+	click(t, window, ui.RoleButton, i18n.In("en", "send"))
+	for range 3 {
+		r.workers.Wait()
+		window.Frame()
+	}
+	if reads != 2 || comp.Draft != "" || r.conversationCreations[draftID] != nil {
+		t.Fatalf("retry did not settle: reads=%d, draft=%q", reads, comp.Draft)
+	}
+	source.mu.Lock()
+	defer source.mu.Unlock()
+	var first []string
+	for _, req := range source.requests {
+		if req.Command.Kind == "start_session" {
+			first = append(first, req.Command.Data.(*protocol.ConversationStart).Message.Text)
+		}
+	}
+	if len(first) != 2 || first[0] != draft+"\n\nFormat: xlsx" || first[1] != draft+"\n\nFormat: pptx" {
+		t.Fatalf("first-send payloads=%q, reads=%d", first, reads)
 	}
 }

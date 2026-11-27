@@ -127,12 +127,25 @@ func Badge(name string) string {
 // above it, right-aligned (Anchor::BottomRight, bottom_2, p_3).
 func (s *State) profileModelMenu(c *ui.Context, ctx *Context) {
 	selected := s.Chosen(ctx.Models)
+	inline := ctx.ToolbarSlot != nil || ctx.ToolbarCompactSlot != nil
 	if selected.ID == "" {
-		ui.Text(c.Key("no-model"), i18n.T(c, "chat_config_unavailable")).FontSize(12).TextColor(theme.Of(c).MutedForeground)
+		label := i18n.T(c, "chat_config_unavailable")
+		notice := ui.Text(c.Key("no-model"), label).FontSize(12).TextColor(theme.Of(c).MutedForeground)
+		if inline {
+			kit.Tooltip(c, notice.SingleLine().MaxWidth(96), label)
+		}
 		return
 	}
 	kit.MenuButton(c.Key("profile-model"), s.menuID("profile-model"), func(b ui.Element) {
-		subtle(c, b.Disabled(ctx.Readonly), icons.Bot, selected.Name, theme.Of(c).Foreground)
+		b.Disabled(ctx.Readonly)
+		if inline && s.inlineToolbarCompact() {
+			kit.IconLook(c, b, icons.Bot, selected.Name, selected.Name, 32, false)
+		} else {
+			subtle(c, b, icons.Bot, selected.Name, theme.Of(c).Foreground)
+			if inline {
+				b.MaxWidth(144)
+			}
+		}
 	}, func(menu *kit.Menu) {
 		for _, model := range ctx.Models {
 			if menu.Item(model.Name).Description(model.Provider).Checked(model.ID == s.Model).Chosen() {
