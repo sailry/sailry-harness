@@ -110,6 +110,12 @@ func SavePrefs(dir string, p Prefs) error {
 	return os.Rename(tmp, filepath.Join(dir, PrefsFile))
 }
 
+// FeaturePreferencesVersion advances whenever feature order or pin state
+// changes, allowing callers to skip cloning them on unchanged frames.
+func (a *App) FeaturePreferencesVersion() uint64 {
+	return a.featurePrefsVersion
+}
+
 // FeaturePreferences includes saved choices for destinations this window does
 // not provide, so changing its rail cannot erase those preferences.
 func (a *App) FeaturePreferences() ([]string, map[string]bool) {
@@ -138,6 +144,7 @@ func (a *App) SetFeaturePreferences(order []string, pins map[string]bool) {
 		f, _ := a.lookupFeature(id)
 		a.unpinned[id] = !pinned && !f.Fixed
 	}
+	a.featurePrefsVersion++
 }
 
 func (a *App) mergeFeatureOrder(order []string) []string {

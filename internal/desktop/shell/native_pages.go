@@ -232,6 +232,7 @@ func (a *App) installPages(assembly Assembly) {
 	for _, p := range a.nativePages {
 		a.unpinned[p.Feature.ID] = !p.Feature.DefaultPinned && !p.Feature.Fixed
 	}
+	a.featurePrefsVersion++
 }
 
 func (a *App) nativePage(page Page) *NativePage {

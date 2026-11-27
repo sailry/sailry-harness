@@ -197,11 +197,12 @@ type App struct {
 	workspaceOverlay     workspaceOverlay
 	translations         *i18n.Catalog
 
-	features       []string // saved rail order, including unavailable features
-	pluginFeatures map[string]Feature
-	legacyFeatures map[string]string // native feature ID to verified profile-local predecessor
-	pluginPage     string
-	unpinned       map[string]bool // features off the rail
+	features            []string // saved rail order, including unavailable features
+	pluginFeatures      map[string]Feature
+	legacyFeatures      map[string]string // native feature ID to verified profile-local predecessor
+	pluginPage          string
+	unpinned            map[string]bool // features off the rail
+	featurePrefsVersion uint64
 	// previewRail is the preview's rail in the shared UI state file, which a
 	// live window writes back as it found it (Prefs).
 	previewRail struct{ features, unpinned []string }

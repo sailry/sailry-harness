@@ -76,6 +76,7 @@ func (a *App) SetPluginFeatures(features []Feature) {
 		position++
 	}
 	a.features = a.mergeFeatureOrder(a.features)
+	a.featurePrefsVersion++
 	if a.OnFeatureMenuChanged != nil && !maps.EqualFunc(previous, a.pluginFeatures, func(x, y Feature) bool { return x.Label == y.Label }) {
 		a.OnFeatureMenuChanged()
 	}
@@ -105,6 +106,7 @@ func (a *App) moveFeature(source, target string, after bool) {
 		at++
 	}
 	a.features = a.mergeFeatureOrder(slices.Insert(out, at, source))
+	a.featurePrefsVersion++
 	if a.OnFeatureMenuChanged != nil {
 		a.OnFeatureMenuChanged()
 	}
@@ -242,7 +244,10 @@ func (a *App) moreButton(c *ui.Context) {
 					if pinned {
 						pin = i18n.T(c, "feature_unpin")
 					}
-					pb := kit.IconButton(c.Key("pin"), icons.Pin, pin, 20, false).OnClick(func() { a.unpinned[f.ID] = pinned })
+					pb := kit.IconButton(c.Key("pin"), icons.Pin, pin, 20, false).OnClick(func() {
+						a.unpinned[f.ID] = pinned
+						a.featurePrefsVersion++
+					})
 					switch {
 					case pinned:
 						pb.TextColor(p.Foreground)

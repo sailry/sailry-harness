@@ -20,16 +20,35 @@ func Ring(c *ui.Context, percent float64, loading bool, tone Tone, label string)
 	return RingSized(c, RingSize, RingSize*0.15, percent, loading, tone, label)
 }
 
+type ringPaths struct {
+	track, arc ui.Path
+	cx, cy     float32
+	rad        float32
+	from, to   float64
+	hasTrack   bool
+	hasArc     bool
+}
+
 // RingSized is Ring at another diameter and stroke width: the context
 // meter's gauge.
 func RingSized(c *ui.Context, size, stroke float32, percent float64, loading bool, tone Tone, label string) ui.Element {
 	color := tone.color(theme.Of(c))
 	still := c.Preferences().ReduceMotion
-	return ui.Box(c).Size(size, size).Shrink(0).Label(label).Draw(func(pt *ui.Painter, r ui.Rect) {
+	box := ui.Box(c).Size(size, size).Shrink(0).Label(label)
+	paths := ui.Local(box, "ring", func() ringPaths { return ringPaths{} })
+	return box.Draw(func(pt *ui.Painter, r ui.Rect) {
+		p := paths
+		if p == nil {
+			p = &ringPaths{}
+		}
 		cx, cy, rad := r.X+r.W/2, r.Y+r.H/2, (min(r.W, r.H)-stroke)/2
-		var track ui.Path
-		track.Circle(cx, cy, rad)
-		pt.StrokePath(&track, stroke, color.Alpha(0.2))
+		if !p.hasTrack || p.cx != cx || p.cy != cy || p.rad != rad {
+			p.track.Reset().Circle(cx, cy, rad)
+			p.cx, p.cy, p.rad = cx, cy, rad
+			p.hasTrack = true
+			p.hasArc = false
+		}
+		pt.StrokePath(&p.track, stroke, color.Alpha(0.2))
 		from, to := 0.0, min(max(percent, 0), 100)/100
 		if loading {
 			// The end eases round in a second, the start follows through
@@ -44,18 +63,21 @@ func RingSized(c *ui.Context, size, stroke float32, percent float64, loading boo
 		if to <= from {
 			return
 		}
-		var arc ui.Path
-		steps := max(2, int(math.Ceil(64*(to-from))))
-		for i := 0; i <= steps; i++ {
-			a := 2*math.Pi*(from+(to-from)*float64(i)/float64(steps)) - math.Pi/2
-			x, y := cx+rad*float32(math.Cos(a)), cy+rad*float32(math.Sin(a))
-			if i == 0 {
-				arc.MoveTo(x, y)
-			} else {
-				arc.LineTo(x, y)
+		if !p.hasArc || p.from != from || p.to != to {
+			p.arc.Reset()
+			steps := max(2, int(math.Ceil(64*(to-from))))
+			for i := 0; i <= steps; i++ {
+				a := 2*math.Pi*(from+(to-from)*float64(i)/float64(steps)) - math.Pi/2
+				x, y := cx+rad*float32(math.Cos(a)), cy+rad*float32(math.Sin(a))
+				if i == 0 {
+					p.arc.MoveTo(x, y)
+				} else {
+					p.arc.LineTo(x, y)
+				}
 			}
+			p.from, p.to, p.hasArc = from, to, true
 		}
-		pt.StrokePath(&arc, stroke, color)
+		pt.StrokePath(&p.arc, stroke, color)
 	})
 }
 

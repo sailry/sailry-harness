@@ -20,16 +20,33 @@ import (
 // session. Packages keep the composer's indicator slot for rings of their
 // own (Context.Indicators).
 
+type contextMeterCache struct {
+	valid      bool
+	statistics *protocol.ConversationStatistics
+	model      string
+	limit      uint32
+	compacting bool
+	revision   uint64
+	comp       *composer.State
+	indicator  func(*ui.Context)
+}
+
 // projectContextMeter gives a session's composer its context meter. A draft
 // has no session and no meter.
 func (r *Runtime) projectContextMeter(cv *viewmodel.Conversation, comp *composer.State, config protocol.SessionConfig) {
 	comp.Indicator = nil
 	session, exists := r.session(cv.ID)
 	if !exists {
+		if catalog := r.composerCatalogs[cv.ID]; catalog != nil {
+			catalog.meter = contextMeterCache{}
+		}
 		return
 	}
 	history, loaded := r.conversationState(session.ID)
 	if !loaded {
+		if catalog := r.composerCatalogs[cv.ID]; catalog != nil {
+			catalog.meter = contextMeterCache{}
+		}
 		return
 	}
 	compacting := slices.ContainsFunc(history.Snapshot.Drafts, func(draft protocol.ConversationDraft) bool {
@@ -49,10 +66,25 @@ func (r *Runtime) projectContextMeter(cv *viewmodel.Conversation, comp *composer
 			}
 		}
 	}
-	stats := contextStats(history.Snapshot.Statistics, config.Model, limit, compacting)
-	if record := history.Snapshot.Statistics; record != nil && record.LastCompaction != nil && stats.LastCompaction != nil {
+	statistics := history.Snapshot.Statistics
+	revision := history.Snapshot.Page.Revision
+	catalog := r.composerCatalog(cv.ID)
+	cache := &catalog.meter
+	if cache.valid && cache.model == config.Model && cache.limit == limit && cache.compacting == compacting && cache.revision == revision && cache.comp == comp {
+		if cache.statistics == statistics {
+			comp.Indicator = cache.indicator
+			return
+		}
+		if sameComposerStatistics(cache.statistics, statistics) {
+			cache.statistics = statistics
+			comp.Indicator = cache.indicator
+			return
+		}
+	}
+	stats := contextStats(statistics, config.Model, limit, compacting)
+	if statistics != nil && statistics.LastCompaction != nil && stats.LastCompaction != nil {
 		sessionID := cv.ID
-		target, revision := *record.LastCompaction, history.Snapshot.Page.Revision
+		target := *statistics.LastCompaction
 		stats.LastCompaction.Reveal = func() {
 			comp.Meter.Open = false
 			if r.App.Messages.Reveal == nil {
@@ -67,7 +99,18 @@ func (r *Runtime) projectContextMeter(cv *viewmodel.Conversation, comp *composer
 			})
 		}
 	}
-	comp.Indicator = func(c *ui.Context) { conversation.ContextMeter(c, &comp.Meter, stats) }
+	indicator := func(c *ui.Context) { conversation.ContextMeter(c, &comp.Meter, stats) }
+	*cache = contextMeterCache{
+		valid:      true,
+		statistics: statistics,
+		model:      config.Model,
+		limit:      limit,
+		compacting: compacting,
+		revision:   revision,
+		comp:       comp,
+		indicator:  indicator,
+	}
+	comp.Indicator = indicator
 }
 
 // contextStats are a session's statistics as the meter shows them. model and
@@ -130,18 +173,21 @@ func contextStats(s *protocol.ConversationStatistics, model string, limit uint32
 		}
 	}
 	d.Reasoning = o.Reasoning
-	grouped := map[string]uint64{}
+	grouped := make(map[string]uint64, len(o.Tools))
 	var calls uint64
 	for name, count := range o.Tools {
 		grouped[contextToolName(name)] += count
 		calls += count
 	}
-	for name, count := range grouped {
-		d.Tools = append(d.Tools, conversation.ContextTool{Name: name, Count: count})
+	if len(grouped) > 0 {
+		d.Tools = make([]conversation.ContextTool, 0, len(grouped))
+		for name, count := range grouped {
+			d.Tools = append(d.Tools, conversation.ContextTool{Name: name, Count: count})
+		}
+		slices.SortFunc(d.Tools, func(a, b conversation.ContextTool) int {
+			return cmp.Or(cmp.Compare(b.Count, a.Count), strings.Compare(a.Name, b.Name))
+		})
 	}
-	slices.SortFunc(d.Tools, func(a, b conversation.ContextTool) int {
-		return cmp.Or(cmp.Compare(b.Count, a.Count), strings.Compare(a.Name, b.Name))
-	})
 	d.ToolCalls = &calls
 	d.Children = o.Children
 	if t := s.Delegated.Tokens; t != nil {
@@ -149,7 +195,8 @@ func contextStats(s *protocol.ConversationStatistics, model string, limit uint32
 	}
 
 	d.Active = o.Phases.ActiveUs
-	for _, phase := range []struct {
+	d.Phases = make([]conversation.ContextPhase, 0, 4)
+	for _, phase := range [4]struct {
 		key   string
 		value *uint64
 		chart int
@@ -160,6 +207,9 @@ func contextStats(s *protocol.ConversationStatistics, model string, limit uint32
 		if phase.value != nil {
 			d.Phases = append(d.Phases, conversation.ContextPhase{Key: phase.key, Micros: *phase.value, Chart: phase.chart})
 		}
+	}
+	if len(d.Phases) == 0 {
+		d.Phases = nil
 	}
 	if throughput := s.Throughput; throughput != nil && throughput.ElapsedUs > 0 {
 		speed := modelTPS(throughput.OutputTokens, throughput.ElapsedUs)
@@ -193,13 +243,23 @@ const identifiedMethod = "identified_source_characters_quarter"
 // requests, in the turns' order. A request without its turn or its place in
 // it is left out rather than shown as an invented step.
 func contextSteps(recent []protocol.ConversationObservationRequest) []conversation.ContextStep {
-	turns := map[string]int{}
-	var steps []conversation.ContextStep
+	if len(recent) == 0 {
+		return nil
+	}
+	turns := make(map[protocol.TurnID]int, len(recent))
+	steps := make([]conversation.ContextStep, 0, len(recent))
 	for _, request := range recent {
 		if request.Turn == (protocol.TurnID{}) || request.TurnIndex == nil || *request.TurnIndex < 1 {
 			continue
 		}
-		step := conversation.ContextStep{ID: request.Turn.String(), Step: *request.TurnIndex, Model: request.Model}
+		at, seen := turns[request.Turn]
+		id := ""
+		if seen {
+			id = steps[at].ID
+		} else {
+			id = request.Turn.String()
+		}
+		step := conversation.ContextStep{ID: id, Step: *request.TurnIndex, Model: request.Model}
 		if request.ContextLimit != nil {
 			step.Limit = uint64(*request.ContextLimit)
 		}
@@ -207,8 +267,9 @@ func contextSteps(recent []protocol.ConversationObservationRequest) []conversati
 			attempt := request.Attempts[len(request.Attempts)-1]
 			step.Complete = attempt.CompleteContext
 			step.FirstTokenUs = attempt.FirstTokenUs
+			step.Parts = make([]conversation.ContextPart, len(contextCategories))
 			whole, known := uint64(0), true
-			for _, category := range contextCategories {
+			for i, category := range contextCategories {
 				part := conversation.ContextPart{Key: category.key, Chart: category.chart}
 				for _, value := range attempt.Categories {
 					if value.Kind == category.kind {
@@ -221,7 +282,7 @@ func contextSteps(recent []protocol.ConversationObservationRequest) []conversati
 				} else {
 					whole += *part.Tokens
 				}
-				step.Parts = append(step.Parts, part)
+				step.Parts[i] = part
 			}
 			if u := attempt.Usage; u != nil {
 				total := u.Input + u.Output
@@ -235,12 +296,15 @@ func contextSteps(recent []protocol.ConversationObservationRequest) []conversati
 				step.Tokens, step.Estimated = &whole, true
 			}
 		}
-		if at, seen := turns[step.ID]; seen {
+		if seen {
 			steps[at] = step
 			continue
 		}
-		turns[step.ID] = len(steps)
+		turns[request.Turn] = len(steps)
 		steps = append(steps, step)
+	}
+	if len(steps) == 0 {
+		return nil
 	}
 	slices.SortStableFunc(steps, func(a, b conversation.ContextStep) int { return cmp.Compare(a.Step, b.Step) })
 	return steps
@@ -282,8 +346,10 @@ func contextAggregate(steps []conversation.ContextStep) ([]conversation.ContextP
 var pluginToolAlias = regexp.MustCompile(`^plugin_[0-9a-f]{16}_(.+)$`)
 
 func contextToolName(name string) string {
-	if m := pluginToolAlias.FindStringSubmatch(name); m != nil {
-		return m[1]
+	if strings.HasPrefix(name, "plugin_") {
+		if m := pluginToolAlias.FindStringSubmatch(name); m != nil {
+			return m[1]
+		}
 	}
 	if display, ok := mcp.AliasDisplay(name); ok {
 		return display.Label

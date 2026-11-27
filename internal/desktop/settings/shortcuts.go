@@ -96,6 +96,7 @@ func fixed(ch Chord) bool {
 // the shortcut being recorded.
 type Keys struct {
 	set     map[string]Chord // a zero Chord turns the shortcut off
+	version uint64
 	panel   iter.Seq[Shortcut]
 	Active  string // the shortcut being recorded, "" for none
 	problem string // a refused key's i18n key, toasted next frame
@@ -209,12 +210,14 @@ func (k *Keys) Cancel() { k.Active = "" }
 // Reset puts the shortcut being recorded back on its default.
 func (k *Keys) Reset() {
 	delete(k.set, k.Active)
+	k.version++
 	k.Active = ""
 }
 
 // Clear turns the shortcut being recorded off.
 func (k *Keys) Clear() {
 	k.set[k.Active] = Chord{}
+	k.version++
 	k.Active = ""
 }
 
@@ -235,6 +238,7 @@ func (k *Keys) Capture(ch Chord) string {
 	} else {
 		k.set[s.ID] = ch
 	}
+	k.version++
 	k.Active = ""
 	return ""
 }

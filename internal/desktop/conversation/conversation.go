@@ -709,7 +709,8 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 		// without completing keeps them open to show where it stopped.
 		workOpen = r.Status != Completed
 	}
-	parts := partitionReply(blocks, workOpen)
+	col := ui.Column(c.Key("reply"))
+	parts := cachedPartitionReply(col, blocks, workOpen)
 	active := r.Status.Active()
 	live := latest && active && r.Status != Unsynced
 	shimmerTools := r.Status == Running || r.Status == Stopping
@@ -717,7 +718,7 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 	if parts.hasWork {
 		gap = workGap
 	}
-	col := ui.Column(c.Key("reply")).Gap(gap)
+	col.Gap(gap)
 	over := col.Hovered()
 	col.Children(func() {
 		// The header: the status, its time, and the work region's trigger.

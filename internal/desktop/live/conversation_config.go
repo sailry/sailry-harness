@@ -138,37 +138,38 @@ func (r *Runtime) resetDraftComposer(id string, comp *composer.State) {
 // the frame saves preferences, including a team change with the same lead model.
 func (r *Runtime) rememberDraftComposers() {
 	root := r.localRuntime()
-	remember := func(owner *Runtime) {
-		if owner.teams == nil {
-			return
-		}
-		for id, state := range owner.teams.composers {
-			cv := root.App.Data.Find(id)
-			if cv == nil || !unsentDraft(cv) || cv.Node != owner.controller.Target().String() || owner.draftSubmitted(cv) {
-				continue
-			}
-			comp := state.composer
-			if comp.Host != "" && comp.Host != cv.Node {
-				continue
-			}
-			key := owner.composerKey(comp) + "\x00" + comp.Team
-			if key == state.draftConfig {
-				continue
-			}
-			state.draftConfig = key
-			effort := ""
-			if chosen := comp.Chosen(owner.models()); chosen.Reasoning {
-				effort = comp.EffortName(nil, chosen)
-			}
-			config, _, err := owner.composerConfig(comp, composer.Message{Model: comp.Model, Mode: comp.Mode, Permission: comp.Permission, Features: comp.Features, Effort: effort})
-			if _, executionErr := owner.composerExecution(comp); err == nil && executionErr == nil && config.Assistant == nil {
-				owner.rememberConfig(config, comp.Team)
-			}
-		}
-	}
-	remember(root)
+	root.rememberOwnerDraftComposers(root)
 	for _, bound := range root.bindings {
-		remember(bound)
+		bound.rememberOwnerDraftComposers(root)
+	}
+}
+
+func (owner *Runtime) rememberOwnerDraftComposers(root *Runtime) {
+	if owner.teams == nil {
+		return
+	}
+	for id, state := range owner.teams.composers {
+		cv := root.App.Data.Find(id)
+		if cv == nil || !unsentDraft(cv) || cv.Node != owner.controller.Target().String() || owner.draftSubmitted(cv) {
+			continue
+		}
+		comp := state.composer
+		if comp.Host != "" && comp.Host != cv.Node {
+			continue
+		}
+		key := owner.composerKey(comp) + "\x00" + comp.Team
+		if key == state.draftConfig {
+			continue
+		}
+		state.draftConfig = key
+		effort := ""
+		if chosen := comp.Chosen(owner.models()); chosen.Reasoning {
+			effort = comp.EffortName(nil, chosen)
+		}
+		config, _, err := owner.composerConfig(comp, composer.Message{Model: comp.Model, Mode: comp.Mode, Permission: comp.Permission, Features: comp.Features, Effort: effort})
+		if _, executionErr := owner.composerExecution(comp); err == nil && executionErr == nil && config.Assistant == nil {
+			owner.rememberConfig(config, comp.Team)
+		}
 	}
 }
 

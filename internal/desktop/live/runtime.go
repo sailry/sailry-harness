@@ -164,11 +164,20 @@ type Runtime struct {
 	drafts                    uint64
 	openDrafts                map[string]bool // drafts New session opened, on the local Runtime
 	draftsShown               map[string]bool // those a pane showed this frame
-	lastPreferences           preferences.Data
-	lastMaterials             [3]float32
-	lastFeatureOrder          []string
-	lastFeaturePins           map[string]bool
-	lastKeys                  map[string]string
+	lastPreferences       preferences.Data
+	lastMaterials         [3]float32
+	lastFeatureOrder      []string
+	lastFeaturePins       map[string]bool
+	lastFeatureVersion    uint64
+	featurePrefsSynced    bool
+	lastKeys              map[string]string
+	lastKeysVersion       uint64
+	keysSynced            bool
+	initialChannelVersion string
+	initialChannel        string
+	refSnapshotRev        uint64
+	refSnapshotHash       uint64
+	refSnapshotValid      bool
 	powerObservedRevision     uint64
 	powerSaving               map[protocol.PowerSettings]func() bool
 	compactionObserved        uint64
@@ -989,25 +998,44 @@ func (r *Runtime) trimMemory() {
 }
 
 func (r *Runtime) prunePins(snapshot protocol.Snapshot) {
-	if pins := r.Preferences.Data.Pins; pins != nil {
-		keep := map[string]bool{}
-		for _, s := range snapshot.Sessions {
-			if !s.Archived {
-				keep[preferences.PinKey(snapshot.Node, s.ID.String())] = true
-			}
+	pins := r.Preferences.Data.Pins
+	if pins == nil || len(*pins) == 0 {
+		return
+	}
+	prefix := preferences.PinKey(snapshot.Node, "")
+	for key := range *pins {
+		if !strings.HasPrefix(key, prefix) {
+			continue
 		}
-		for _, t := range snapshot.Terminals {
-			if t.Status.Kind != "closed" {
-				keep[preferences.PinKey(snapshot.Node, "terminal/"+t.ID.String())] = true
-			}
-		}
-		prefix := preferences.PinKey(snapshot.Node, "")
-		for key := range *pins {
-			if strings.HasPrefix(key, prefix) && !keep[key] {
-				delete(*pins, key)
-			}
+		if !pinTargetAlive(snapshot, key[len(prefix):]) {
+			delete(*pins, key)
 		}
 	}
+}
+
+func pinTargetAlive(snapshot protocol.Snapshot, target string) bool {
+	if rest, ok := strings.CutPrefix(target, "terminal/"); ok {
+		id, err := protocol.ParseTerminalID(rest)
+		if err != nil {
+			return false
+		}
+		for i := range snapshot.Terminals {
+			if snapshot.Terminals[i].ID == id && snapshot.Terminals[i].Status.Kind != "closed" {
+				return true
+			}
+		}
+		return false
+	}
+	id, err := protocol.ParseSessionID(target)
+	if err != nil {
+		return false
+	}
+	for i := range snapshot.Sessions {
+		if snapshot.Sessions[i].ID == id && !snapshot.Sessions[i].Archived {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Runtime) async(work func()) bool {

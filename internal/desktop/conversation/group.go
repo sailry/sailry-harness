@@ -1,6 +1,11 @@
 package conversation
 
-import "strings"
+import (
+	"strings"
+	"unsafe"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // Grouping rules as pure functions over the view models so tests can check
 // them without a view.
@@ -263,6 +268,176 @@ func partitionReply(blocks []Block, expanded bool) replySections {
 	}
 	parts.endsInRetry = parts.endsInRetry && len(parts.answer) == 0 && len(parts.failures) == 0
 	return parts
+}
+
+type replyPartitionCache struct {
+	valid     bool
+	blocksPtr *Block
+	blocksLen int
+	expanded  bool
+	sig       uint64
+	parts     replySections
+}
+
+// cachedPartitionReply reuses a reply's compacted sections across unchanged
+// frames while the row stays mounted, falling back to partitionReply whenever
+// the slice, fold state, or any rendered block/call field changes.
+func cachedPartitionReply(owner ui.Element, blocks []Block, expanded bool) replySections {
+	if len(blocks) == 0 {
+		return replySections{}
+	}
+	cache := ui.Local(owner, "reply-parts", func() replyPartitionCache { return replyPartitionCache{} })
+	if cache == nil {
+		return partitionReply(blocks, expanded)
+	}
+	ptr := &blocks[0]
+	sig := blocksSignature(blocks)
+	if cache.valid && cache.blocksPtr == ptr && cache.blocksLen == len(blocks) && cache.expanded == expanded && cache.sig == sig {
+		return cache.parts
+	}
+	parts := partitionReply(blocks, expanded)
+	*cache = replyPartitionCache{
+		valid:     true,
+		blocksPtr: ptr,
+		blocksLen: len(blocks),
+		expanded:  expanded,
+		sig:       sig,
+		parts:     parts,
+	}
+	return parts
+}
+
+const (
+	fnvOffset64 = 14695981039346656037
+	fnvPrime64  = 1099511628211
+)
+
+func mixU64(h, v uint64) uint64 {
+	return (h ^ v) * fnvPrime64
+}
+
+func mixBool(h uint64, v bool) uint64 {
+	if v {
+		return mixU64(h, 1)
+	}
+	return mixU64(h, 0)
+}
+
+func mixStringHeader(h uint64, s string) uint64 {
+	h = mixU64(h, uint64(len(s)))
+	if len(s) == 0 {
+		return h
+	}
+	return mixU64(h, uint64(uintptr(unsafe.Pointer(unsafe.StringData(s)))))
+}
+
+func blocksSignature(blocks []Block) uint64 {
+	h := uint64(fnvOffset64)
+	h = mixU64(h, uint64(len(blocks)))
+	for i := range blocks {
+		b := &blocks[i]
+		h = mixU64(h, uint64(b.Kind))
+		h = mixStringHeader(h, b.Text)
+		h = mixStringHeader(h, b.Label)
+		h = mixU64(h, uint64(len(b.Fields)))
+		if len(b.Fields) > 0 {
+			h = mixU64(h, uint64(uintptr(unsafe.Pointer(&b.Fields[0]))))
+		}
+		h = mixU64(h, uint64(uintptr(unsafe.Pointer(b.Question))))
+		h = mixU64(h, uint64(len(b.Children)))
+		if len(b.Children) > 0 {
+			h = mixU64(h, uint64(uintptr(unsafe.Pointer(&b.Children[0]))))
+		}
+		h = mixU64(h, uint64(len(b.Steps)))
+		if len(b.Steps) > 0 {
+			h = mixU64(h, uint64(uintptr(unsafe.Pointer(&b.Steps[0]))))
+		}
+		h = mixU64(h, uint64(len(b.Images)))
+		if len(b.Images) > 0 {
+			h = mixU64(h, uint64(uintptr(unsafe.Pointer(&b.Images[0]))))
+		}
+		h = mixU64(h, uint64(len(b.Files)))
+		for j := range b.Files {
+			f := &b.Files[j]
+			h = mixStringHeader(h, f.ID)
+			h = mixU64(h, uint64(f.State))
+			h = mixBool(h, f.Exportable)
+		}
+		h = mixU64(h, uint64(len(b.Sources)))
+		h = mixU64(h, uint64(len(b.Suggestions)))
+		h = mixU64(h, uint64(uintptr(unsafe.Pointer(b.Retry))))
+		h = mixU64(h, uint64(uintptr(unsafe.Pointer(b.Visual))))
+		h = mixU64(h, uint64(len(b.Calls)))
+		for j := range b.Calls {
+			c := &b.Calls[j]
+			h = mixStringHeader(h, c.ID)
+			h = mixStringHeader(h, c.Name)
+			h = mixStringHeader(h, c.Label)
+			h = mixStringHeader(h, c.LabelKey)
+			h = mixStringHeader(h, c.Icon)
+			h = mixStringHeader(h, c.Detail)
+			h = mixStringHeader(h, c.Error)
+			h = mixStringHeader(h, c.DetailRevision)
+			flags := uint64(c.State)
+			if c.Code {
+				flags |= 1 << 8
+			}
+			if c.Failed {
+				flags |= 1 << 9
+			}
+			if c.Warning {
+				flags |= 1 << 10
+			}
+			if c.Pending {
+				flags |= 1 << 11
+			}
+			if c.Running {
+				flags |= 1 << 12
+			}
+			if c.AwaitingModel {
+				flags |= 1 << 13
+			}
+			if c.Standalone {
+				flags |= 1 << 14
+			}
+			if c.Terminal {
+				flags |= 1 << 15
+			}
+			if c.wrap {
+				flags |= 1 << 16
+			}
+			if c.Load != nil {
+				flags |= 1 << 17
+			}
+			if c.BackgroundDetail != nil {
+				flags |= 1 << 18
+			}
+			h = mixU64(h, flags)
+			h = mixU64(h, uint64(uintptr(unsafe.Pointer(c.Output))))
+			if out := c.Output; out != nil {
+				h = mixStringHeader(h, out.Text)
+				h = mixStringHeader(h, out.Failure)
+				h = mixBool(h, out.Command)
+				h = mixBool(h, out.ToolFailure)
+				h = mixU64(h, uint64(len(out.Paths)))
+				h = mixU64(h, uint64(len(out.Notices)))
+				h = mixU64(h, uint64(len(out.Images)))
+				h = mixU64(h, uint64(uintptr(unsafe.Pointer(out.Diff))))
+				h = mixU64(h, uint64(uintptr(unsafe.Pointer(out.Table))))
+			}
+			h = mixU64(h, uint64(uintptr(unsafe.Pointer(c.Background))))
+			if bg := c.Background; bg != nil {
+				h = mixBool(h, bg.Running)
+				h = mixU64(h, uint64(bg.Outcome))
+				h = mixBool(h, bg.Waiting)
+				h = mixStringHeader(h, bg.Preview)
+				if bg.Exit != nil {
+					h = mixU64(h, uint64(*bg.Exit)^0x8000000000000000)
+				}
+			}
+		}
+	}
+	return h
 }
 
 // work reports a block that belongs in the collapsible work region:

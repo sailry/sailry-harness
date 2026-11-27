@@ -3,7 +3,6 @@ package live
 import (
 	"encoding/json"
 	"maps"
-	"reflect"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
@@ -105,7 +104,9 @@ func (r *Runtime) applyPreferences() {
 		a.SetWelcome(*d.WelcomeSeen)
 	}
 	r.lastFeatureOrder, r.lastFeaturePins = a.FeaturePreferences()
+	r.lastFeatureVersion, r.featurePrefsSynced = a.FeaturePreferencesVersion(), true
 	r.lastKeys = m.Keys.Overrides()
+	r.lastKeysVersion, r.keysSynced = m.Keys.Version(), true
 	r.lastPreferences = protocol.Clone(d)
 }
 
@@ -114,7 +115,8 @@ func setChoice[T comparable](field **T, value, fallback T) {
 	if *field != nil && **field == value || *field == nil && value == fallback {
 		return
 	}
-	*field = &value
+	next := value
+	*field = &next
 }
 
 // savePreferences captures edits on the UI thread and writes one immutable JSON
@@ -130,7 +132,7 @@ func (r *Runtime) savePreferences() {
 	if m.Language >= 0 && m.Language < len(preferences.Languages) {
 		setChoice(&d.Language, preferences.Languages[m.Language], "system")
 	}
-	setChoice(&d.MessageDisplay, []string{"detailed", "compact"}[min(max(m.MessageDisplay, 0), 1)], "detailed")
+	setChoice(&d.MessageDisplay, [2]string{"detailed", "compact"}[min(max(m.MessageDisplay, 0), 1)], "detailed")
 	// The sidebar orders its rows by the choice; a profile that never chose
 	// keeps none, which is updated.
 	setChoice(&d.SessionOrder, sidebar.Sort(m.SessionOrder).Preference(), sidebar.SortUpdated.Preference())
@@ -143,7 +145,11 @@ func (r *Runtime) savePreferences() {
 	}
 	// A profile that never chose keeps none and follows the running build,
 	// until About shows the channel: what was seen there stays.
-	initial := updateChannels[updater.InitialChannel(link.ProductVersion)]
+	if r.initialChannelVersion != link.ProductVersion {
+		r.initialChannel = updateChannels[updater.InitialChannel(link.ProductVersion)]
+		r.initialChannelVersion = link.ProductVersion
+	}
+	initial := r.initialChannel
 	if a.Page == shell.SettingsPage && a.Settings.Section == settings.About {
 		initial = ""
 	}
@@ -153,12 +159,14 @@ func (r *Runtime) savePreferences() {
 	if packageID == "" {
 		packageID = "builtin"
 	}
-	d.Appearance = preferences.Selection{Package: packageID, Mode: []string{"system", "light", "dark"}[min(max(int(a.Mode), 0), 2)]}
+	d.Appearance = preferences.Selection{Package: packageID, Mode: [3]string{"system", "light", "dark"}[min(max(int(a.Mode), 0), 2)]}
 	setChoice(&d.ThemeEffects, a.Effects, true)
 	setChoice(&d.WelcomeSeen, a.Welcome.Seen, true)
-	d.WelcomeMark = nil
-	if mark := preferences.CleanWelcomeMark(a.Messages.Mark); mark != "" {
-		d.WelcomeMark = &mark
+	if mark := preferences.CleanWelcomeMark(a.Messages.Mark); mark == "" {
+		d.WelcomeMark = nil
+	} else if d.WelcomeMark == nil || *d.WelcomeMark != mark {
+		next := mark
+		d.WelcomeMark = &next
 	}
 	// Every window of the profile shows the interface size last chosen in
 	// one of them.
@@ -182,27 +190,33 @@ func (r *Runtime) savePreferences() {
 		}
 		r.lastMaterials = now
 	}
-	order, pins := a.FeaturePreferences()
-	if !slices.Equal(order, r.lastFeatureOrder) || !maps.Equal(pins, r.lastFeaturePins) {
-		d.FeatureOrder = &order
-		d.FeaturePins = &pins
-		r.lastFeatureOrder, r.lastFeaturePins = slices.Clone(order), maps.Clone(pins)
-	}
-	if keys := m.Keys.Overrides(); !maps.Equal(keys, r.lastKeys) {
-		all := map[string]string{}
-		if d.Shortcuts != nil {
-			all = maps.Clone(*d.Shortcuts)
+	if version := a.FeaturePreferencesVersion(); !r.featurePrefsSynced || version != r.lastFeatureVersion {
+		order, pins := a.FeaturePreferences()
+		if !slices.Equal(order, r.lastFeatureOrder) || !maps.Equal(pins, r.lastFeaturePins) {
+			d.FeatureOrder = &order
+			d.FeaturePins = &pins
+			r.lastFeatureOrder, r.lastFeaturePins = slices.Clone(order), maps.Clone(pins)
 		}
-		for _, s := range settings.Registry {
-			delete(all, s.ID)
-			if value, ok := keys[s.ID]; ok {
-				all[s.ID] = value
+		r.lastFeatureVersion, r.featurePrefsSynced = version, true
+	}
+	if version := m.Keys.Version(); !r.keysSynced || version != r.lastKeysVersion {
+		if keys := m.Keys.Overrides(); !maps.Equal(keys, r.lastKeys) {
+			all := map[string]string{}
+			if d.Shortcuts != nil {
+				all = maps.Clone(*d.Shortcuts)
 			}
+			for _, s := range settings.Registry {
+				delete(all, s.ID)
+				if value, ok := keys[s.ID]; ok {
+					all[s.ID] = value
+				}
+			}
+			d.Shortcuts = &all
+			r.lastKeys = keys
 		}
-		d.Shortcuts = &all
-		r.lastKeys = keys
+		r.lastKeysVersion, r.keysSynced = version, true
 	}
-	if equalProtocolValue(reflect.ValueOf(d).Elem(), reflect.ValueOf(&r.lastPreferences).Elem()) {
+	if preferences.EqualData(d, &r.lastPreferences) {
 		return
 	}
 	bytes, err := json.MarshalIndent(d, "", "  ")

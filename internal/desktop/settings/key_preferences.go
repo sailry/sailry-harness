@@ -7,6 +7,12 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 )
 
+// Version advances whenever shortcut overrides change, allowing callers to
+// skip rebuilding the portable map on unchanged frames.
+func (k *Keys) Version() uint64 {
+	return k.version
+}
+
 // Overrides uses the controller's portable GPUI keystroke notation.
 func (k *Keys) Overrides() map[string]string {
 	out := map[string]string{}
@@ -30,6 +36,7 @@ func (k *Keys) SetOverrides(values map[string]string) {
 			k.set[id] = ch
 		}
 	}
+	k.version++
 }
 
 var portableKeys = map[ui.Key]string{
