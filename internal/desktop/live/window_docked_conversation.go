@@ -30,7 +30,8 @@ type windowDockedConversation struct {
 
 func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conversation {
 	r := h.runtime
-	if !h.open() || r.App.DemoOn() || spec.Association == nil && (spec.Match == nil || spec.Config == nil) {
+	if !h.open() || r.App.DemoOn() || spec.Association == nil && (spec.Match == nil || spec.Config == nil) ||
+		spec.AssociationAtSend != nil && (spec.Association == nil || spec.Match == nil) {
 		return view.Conversation{}
 	}
 	if spec.Association != nil {
@@ -109,8 +110,22 @@ func (mounted *windowDockedConversation) match(session protocol.Session) bool {
 	return !session.Archived && session.Delegation == nil &&
 		(mounted.project == nil || session.Project != nil && *session.Project == *mounted.project) &&
 		(mounted.resource == nil || pluginNativeResourceEqual(mounted.resource, session.Config.Resource)) &&
-		(mounted.spec.Association == nil || session.Association != nil && *session.Association == *mounted.spec.Association) &&
+		mounted.matchAssociation(session.Association) &&
 		(mounted.spec.Match == nil || mounted.spec.Match(session))
+}
+
+func (mounted *windowDockedConversation) matchAssociation(association *protocol.ConversationAssociation) bool {
+	key := mounted.spec.Association
+	if key == nil {
+		return true
+	}
+	if association == nil {
+		return false
+	}
+	if mounted.spec.AssociationAtSend != nil {
+		return association.Namespace == key.Namespace && association.Kind == key.Kind
+	}
+	return *association == *key
 }
 
 func (mounted *windowDockedConversation) sessions() []protocol.Session {

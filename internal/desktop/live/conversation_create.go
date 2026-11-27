@@ -218,12 +218,21 @@ func (x *conversationActions) start(m composer.Message, config protocol.SessionC
 		Project:     project, Config: &config, Message: conversationInput(m), UseExplicitConfig: true,
 		Execution: execution.Execution, Team: execution.Team, Models: execution.Models,
 	}
-	if mount := x.mountedDraft; mount != nil && !mount.closed && mount.draft == x.cv && mount.spec.FirstMessageContext != nil {
-		if context := strings.TrimSpace(mount.spec.FirstMessageContext()); context != "" {
-			if input.Message.Text != "" {
-				input.Message.Text += "\n\n"
+	if mount := x.mountedDraft; mount != nil && !mount.closed && mount.draft == x.cv {
+		if input.Association != nil && mount.spec.AssociationAtSend != nil {
+			if id := mount.spec.AssociationAtSend(); id != "" {
+				association := *input.Association
+				association.ID = id
+				input.Association = &association
 			}
-			input.Message.Text += context
+		}
+		if mount.spec.FirstMessageContext != nil {
+			if context := strings.TrimSpace(mount.spec.FirstMessageContext()); context != "" {
+				if input.Message.Text != "" {
+					input.Message.Text += "\n\n"
+				}
+				input.Message.Text += context
+			}
 		}
 	}
 	pending := &conversationCreation{actions: x, team: composerTeamKey(x.comp), transcript: transcript}

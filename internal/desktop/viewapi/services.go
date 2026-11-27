@@ -56,6 +56,12 @@ type ConversationSpec struct {
 	// turn. When supplied, Match and Config are optional refinements.
 	Association *ConversationAssociation
 	Match       func(Session) bool
+	// AssociationAtSend optionally supplies the association ID (empty keeps
+	// Association.ID) at a draft's first send, on the UI thread. Namespace and
+	// Kind stay fixed; retries of an unresolved request use the captured ID.
+	// Set both Association and Match: Match then selects IDs within that
+	// Namespace and Kind, including any ID the callback can supply.
+	AssociationAtSend func() string
 	// Config supplies a draft configuration. Its resource, if any, is
 	// captured at mount time by calling Config with a default configuration.
 	Config func(SessionConfig) SessionConfig
