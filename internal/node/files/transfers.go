@@ -22,7 +22,7 @@ import (
 	"lukechampine.com/blake3"
 )
 
-const attachmentLimit = 64 << 20
+const attachmentLimit = protocol.MaxAttachmentBytes
 const prepareTimeout = 8 * time.Second
 const openTimeout = 60 * time.Second
 const idleTimeout = 30 * time.Second

@@ -17,7 +17,7 @@ import (
 	"lukechampine.com/blake3"
 )
 
-const attachmentMaximum = 64 << 20
+const attachmentMaximum = protocol.MaxAttachmentBytes
 
 type localAttachmentSource struct {
 	reader         io.ReadCloser

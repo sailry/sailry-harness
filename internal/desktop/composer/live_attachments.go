@@ -49,6 +49,9 @@ func (s *State) attachmentsLocked() bool {
 	return s.attachmentCallbacks != nil && s.attachmentCallbacks.Locked != nil && s.attachmentCallbacks.Locked()
 }
 
+// AttachmentEditsLocked reports the composer lock to callers staging a batch.
+func (s *State) AttachmentEditsLocked() bool { return s.attachmentsLocked() }
+
 // SetReferenceChildren keeps an open page tied to its current shared listing.
 func (s *State) SetReferenceChildren(children func(Reference) ([]Reference, bool)) {
 	s.referenceChildren = children

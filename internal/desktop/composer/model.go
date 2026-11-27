@@ -302,6 +302,7 @@ type Attachment struct {
 	// OpenPicked reopens only the regular file admitted by a scoped picker.
 	OpenPicked func() (*os.File, error) `json:"-"`
 	PickedName string                   `json:"-"` // Display-only relative name within the selected folder.
+	ProductKey string                   `json:"-"` // Identifies a native product's file within its mounted draft.
 	Data       []byte
 	Status     AttachmentStatus
 	Progress   float32 // 0 to 1 while Sending

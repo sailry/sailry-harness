@@ -1,8 +1,12 @@
 package live
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -20,6 +24,92 @@ func (m *windowDockedConversation) attachmentTarget(c *ui.Context) *conversation
 		return nil
 	}
 	return x
+}
+
+func (m *windowDockedConversation) replaceProductAttachments(files []view.ProductAttachment) error {
+	// target can initialize this mount's draft before the first render. It
+	// checks the mount and window lifetimes before selecting anything.
+	x := m.attachmentTarget(nil)
+	if x == nil || x.cv != m.draft || !unsentDraft(x.cv) || x.r.draftSubmitted(x.cv) ||
+		x.comp.AttachmentEditsLocked() || x.comp.Host != x.cv.Node || (m.project != nil && x.comp.Project != m.project.String()) {
+		return errors.New("conversation draft cannot accept attachments")
+	}
+	previous := make(map[string]*composer.Attachment)
+	manual := len(x.comp.Attachments)
+	for _, card := range x.comp.Attachments {
+		if card.ProductKey != "" {
+			previous[card.ProductKey] = card
+			manual--
+		}
+	}
+	if len(files) > composer.MaxAttachments-manual {
+		return fmt.Errorf("a message supports up to %d attachments", composer.MaxAttachments)
+	}
+
+	// Validate the entire batch before copying or retiring anything. The byte
+	// budget applies to this selection, just as for the native picker.
+	seen := make(map[string]bool, len(files))
+	media := make([]string, len(files))
+	remaining := attachmentMaximum
+	for i, file := range files {
+		if strings.TrimSpace(file.Key) == "" || seen[file.Key] {
+			return fmt.Errorf("missing or duplicate product attachment key at position %d", i+1)
+		}
+		seen[file.Key] = true
+		if len(file.Data) == 0 {
+			return fmt.Errorf("product attachment at position %d has no data", i+1)
+		}
+		if len(file.Data) > remaining {
+			return fmt.Errorf("selection exceeds %d MiB", attachmentMaximum>>20)
+		}
+		remaining -= len(file.Data)
+		media[i] = file.MediaType
+		if media[i] == "" {
+			media[i] = "application/octet-stream"
+		}
+		spec := protocol.AttachmentSpec{Name: file.Name, MediaType: media[i], Size: uint64(len(file.Data))}
+		name := strings.TrimSpace(file.Name)
+		if name == "" || name == "." || name == ".." || !spec.ValidMetadata() {
+			return fmt.Errorf("invalid product attachment filename or media type at position %d", i+1)
+		}
+	}
+
+	ordered := make([]*composer.Attachment, 0, len(files))
+	var added []*composer.Attachment
+	for i, file := range files {
+		card := previous[file.Key]
+		if card != nil && card.Name == file.Name && card.Mime == media[i] && bytes.Equal(card.Data, file.Data) {
+			if record := x.r.attachments.items[card]; record == nil || !record.removing {
+				ordered = append(ordered, card)
+				delete(previous, file.Key)
+				continue
+			}
+		}
+		card = &composer.Attachment{ProductKey: file.Key, Name: file.Name, PickedName: file.Name, Mime: media[i], Size: int64(len(file.Data)), Data: bytes.Clone(file.Data)}
+		added = append(added, card)
+		ordered = append(ordered, card)
+	}
+	for _, card := range previous {
+		x.r.retireProductAttachment(x.comp, card)
+	}
+	if len(added) > 0 {
+		x.comp.AttachPicked(nil, added, productAttachmentActions{x})
+	}
+	// Keep the product selection in the requested order without disturbing the
+	// relative order or identity of the other cards.
+	x.comp.Attachments = append(slices.DeleteFunc(x.comp.Attachments, func(card *composer.Attachment) bool {
+		return card.ProductKey != ""
+	}), ordered...)
+	x.r.wake()
+	return nil
+}
+
+type productAttachmentActions struct{ *conversationActions }
+
+// The batch has already passed the UI-thread checks. A subsequent loss of the
+// Node connection must surface as an upload failure, not an unstarted card.
+func (x productAttachmentActions) Upload(card *composer.Attachment) {
+	x.r.uploadAttachment(x.conversationActions, card)
 }
 
 func (m *windowDockedConversation) pickAttachments(h *windowViewHost, mode view.AttachmentPickMode, done func(view.AttachmentSelection, error)) bool {

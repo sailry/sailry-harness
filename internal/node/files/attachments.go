@@ -4,30 +4,14 @@ import (
 	"context"
 	"errors"
 	"os"
-	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/sailry/sailry-harness/internal/core"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 func ValidateAttachment(spec protocol.AttachmentSpec) error {
-	token := func(value string) bool {
-		if value == "" {
-			return false
-		}
-		for _, b := range []byte(value) {
-			if b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || strings.ContainsRune("!#$&^_.+-", rune(b)) {
-				continue
-			}
-			return false
-		}
-		return true
-	}
-	kind, subtype, ok := strings.Cut(spec.MediaType, "/")
-	if spec.Name == "" || len(spec.Name) > 1024 || !utf8.ValidString(spec.Name) || strings.ContainsAny(spec.Name, "/\\") || strings.IndexFunc(spec.Name, unicode.IsControl) >= 0 || len(spec.MediaType) > 127 || !ok || !token(kind) || !token(subtype) || spec.Size > attachmentLimit {
+	if !spec.ValidMetadata() {
 		return invalid("invalid attachment metadata")
 	}
 	return nil

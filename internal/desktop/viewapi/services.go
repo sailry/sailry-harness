@@ -66,6 +66,9 @@ type ConversationSpec struct {
 	// its recoverable draft are not changed, and retries of an unresolved
 	// request use the originally captured text.
 	FirstMessageContext func() string
+	// SendBlocked temporarily holds submission while the module prepares draft
+	// inputs. It does not override the Shell's existing model or upload checks.
+	SendBlocked func() bool
 	// ComposerTop renders above the editor. ComposerToolbar renders inline
 	// beside Attach; it should use controls with intrinsic widths. If set,
 	// ComposerToolbarCompact replaces it when the editor gets narrow.
@@ -89,6 +92,12 @@ type Conversation struct {
 	// PickAttachments opens an OS picker. Call on the UI thread. If accepted,
 	// done runs on the UI thread after selection, while this target is current.
 	PickAttachments func(AttachmentPickMode, func(AttachmentSelection, error)) bool
+	// ReplaceProductAttachments, when available, stages files in this mount's
+	// unsent draft without changing attachments added through the composer.
+	// Call on the UI thread, including before the first render if the mount
+	// resolves to a draft. An empty batch clears only the product files.
+	// An admission error keeps existing cards; uploads report on their cards.
+	ReplaceProductAttachments func([]ProductAttachment) error
 	// ReadyAttachments is an ordered, all-or-nothing snapshot for submission.
 	ReadyAttachments func() ([]ComposerAttachment, bool)
 	// FillPrompt replaces the current editor text and requests focus. UI thread

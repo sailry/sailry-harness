@@ -26,3 +26,12 @@ type ComposerAttachment struct {
 	Name, RelativeName, Revision string
 	Size                         uint64
 }
+
+// ProductAttachment is an in-memory file the user explicitly selected through
+// a native product's scoped UI. Key is a nonempty identity unique in the batch;
+// Name is a filename, not a path. MediaType does not include parameters; an
+// empty value uses application/octet-stream. The composer copies Data.
+type ProductAttachment struct {
+	Key, Name, MediaType string
+	Data                 []byte
+}

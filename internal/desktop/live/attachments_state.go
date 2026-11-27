@@ -35,6 +35,7 @@ type NativeFileActions struct {
 type attachmentRecord struct {
 	cancel            context.CancelFunc
 	running, removing bool
+	retired           bool // The product card is gone; only transfer cleanup may continue.
 	conversation      string
 	worktree          protocol.WorktreeID
 	ready             *protocol.Attachment
@@ -115,6 +116,11 @@ func (r *Runtime) closeAttachments() {
 		return
 	}
 	state.cancel()
+	for card, record := range state.items {
+		if record.retired {
+			r.removeDraftAttachment(card, record)
+		}
+	}
 	for _, cache := range state.imageSessions {
 		state.releaseImageSession(cache)
 	}

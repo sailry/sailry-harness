@@ -77,10 +77,11 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 		PickAttachments: func(mode view.AttachmentPickMode, done func(view.AttachmentSelection, error)) bool {
 			return mounted.pickAttachments(h, mode, done)
 		},
-		ReadyAttachments: mounted.readyAttachments,
-		FillPrompt:       mounted.fillPrompt,
-		RenderComposer:   func(c *ui.Context) { mounted.renderSurface(c, true) },
-		Render:           mounted.render, Header: mounted.header,
+		ReplaceProductAttachments: mounted.replaceProductAttachments,
+		ReadyAttachments:          mounted.readyAttachments,
+		FillPrompt:                mounted.fillPrompt,
+		RenderComposer:            func(c *ui.Context) { mounted.renderSurface(c, true) },
+		Render:                    mounted.render, Header: mounted.header,
 		Close: h.trackMount(nativeWindowResource{
 			afterFrame: func() {
 				available := mounted.resourceAvailable()
@@ -227,6 +228,9 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 		context.LocationLocked, context.Docked = true, true
 		context.TopSlot, context.ToolbarSlot = mounted.spec.ComposerTop, mounted.spec.ComposerToolbar
 		context.ToolbarCompactSlot = mounted.spec.ComposerToolbarCompact
+		if mounted.spec.SendBlocked != nil && mounted.spec.SendBlocked() {
+			context.SendBlocked = true
+		}
 		if draft, valid := actions.(*conversationActions); valid && mounted.draft == target {
 			draft.association = mounted.spec.Association
 			draft.mountedDraft = mounted
@@ -326,9 +330,19 @@ func (mounted *windowDockedConversation) scopeDraft(comp *composer.State) {
 
 func (mounted *windowDockedConversation) releaseDraft() {
 	if id := mounted.draftID; id != "" {
+		r := mounted.runtime
+		// The first turn owns files it has captured. Otherwise only the
+		// abandoned draft's product cards are this mount's to retire.
+		if comp := r.App.DraftComposer(id); comp != nil && !r.draftSubmitted(mounted.draft) {
+			for _, card := range slices.Clone(comp.Attachments) {
+				if card.ProductKey != "" {
+					r.retireProductAttachment(comp, card)
+				}
+			}
+		}
 		mounted.draft, mounted.draftID = nil, ""
-		delete(mounted.runtime.pluginViews.drafts, id)
-		mounted.runtime.releaseDraftComposer(id)
+		delete(r.pluginViews.drafts, id)
+		r.releaseDraftComposer(id)
 	}
 }
 
