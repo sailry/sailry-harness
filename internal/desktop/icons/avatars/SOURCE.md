@@ -1,4 +1,4 @@
-# Role avatar source
+# Avatar sources
 
 `gaze.json` (role avatars) and `shape-grid.json` (team avatars) are the Gaze
 and Shape Grid style definitions from DiceBear Styles v10.6.0
@@ -11,6 +11,12 @@ Gaze and Shape Grid by DiceBear (https://www.dicebear.com) are licensed under
 CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). Each definition
 repeats this in its `meta` block.
 
-The pictures are rendered from it at run time by
+The pictures are rendered from these definitions at run time by
 `github.com/dicebear/dicebear-go/v10` (MIT), listed in
-`third_party_licenses/go-modules.md`.
+`third_party_licenses/go-modules.md`. Sailry keeps DiceBear's seed and
+variant choices. For Shape Grid it shades the resolved `backgroundColor`
+and uses it as `shapeColor`, leaving the canvas transparent. For Gaze it
+shades the resolved `bodyColor` and uses light eye ink. Both shades keep
+that seed's hue while making the foreground visible over a lightly tinted
+tile. Default and lead faces instead use the caller's opaque RGB color
+and Gaze's contrast selection for the eyes.

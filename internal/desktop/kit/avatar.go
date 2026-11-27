@@ -6,8 +6,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// face clips the picture and its background to the same circle. Team
-// artwork fills the circle; role artwork shows the fill around its face.
+// face clips the artwork and its lightly tinted background to the same circle.
 func face(c *ui.Context, picture *ui.SVG, fill ui.Color, size float32) ui.Element {
 	return ui.Box(c).Size(size, size).Shrink(0).Radius(size / 2).Clip().Background(fill).Children(func() {
 		ui.Image(c, picture).Fill().Fit(ui.Contain)
@@ -18,9 +17,9 @@ func face(c *ui.Context, picture *ui.SVG, fill ui.Color, size float32) ui.Elemen
 // tell the tile from the page, light enough for the face to stand out.
 func avatarTint(c *ui.Context) float32 {
 	if theme.Of(c).Dark {
-		return 0.22
+		return 0.18
 	}
-	return 0.3
+	return 0.14
 }
 
 // Avatar draws the picture of a role avatar's identifier. It reports
@@ -37,12 +36,14 @@ func Avatar(c *ui.Context, avatar string, size float32) (ui.Element, bool) {
 // DefaultAvatar is a role without an avatar: the default face on the
 // color its ID picks.
 func DefaultAvatar(c *ui.Context, id string, size float32) ui.Element {
-	return face(c, icons.DefaultFace(), AgentColor(c, id), size)
+	ink := AgentColor(c, id)
+	return face(c, icons.DefaultFaceWithColor(ink), ink.Alpha(avatarTint(c)), size)
 }
 
 // LeadAvatar is a team's lead: its own face on the primary color.
 func LeadAvatar(c *ui.Context, size float32) ui.Element {
-	return face(c, icons.LeadFace(), theme.Of(c).Primary, size)
+	ink := theme.Of(c).Primary
+	return face(c, icons.LeadFaceWithColor(ink), ink.Alpha(avatarTint(c)), size)
 }
 
 // RoleAvatar is how a role shows: its avatar's picture, or the default
@@ -56,13 +57,13 @@ func RoleAvatar(c *ui.Context, id, avatar string, size float32) ui.Element {
 }
 
 // TeamAvatar is how a team shows: its avatar's Shape Grid, or the one its
-// ID picks for a team without one. The pictures fill their tile.
+// ID picks for a team without one.
 func TeamAvatar(c *ui.Context, id, avatar string, size float32) ui.Element {
 	picture := icons.TeamAvatar(avatar)
 	if picture == nil {
 		picture = icons.DefaultTeamAvatar(id)
 	}
-	return face(c, picture.Face, ui.Color{}, size)
+	return face(c, picture.Face, picture.Body.Alpha(avatarTint(c)), size)
 }
 
 // RoleIdenticon is a subagent's mark: its role's avatar when the role has

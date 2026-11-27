@@ -1,6 +1,8 @@
 package icons
 
 import (
+	"bytes"
+	"image/color"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -8,8 +10,7 @@ import (
 )
 
 // An avatar's seed always draws the same picture, a random one included;
-// an icon that names no seed draws none. The default and lead faces are
-// white, for Kit to show on a color.
+// an icon that names no seed draws none.
 func TestAvatar(t *testing.T) {
 	for range 8 {
 		avatar := RandomAvatar()
@@ -17,15 +18,17 @@ func TestAvatar(t *testing.T) {
 			t.Fatalf("random avatar %q: no picture or body color", avatar)
 		}
 	}
-	fox := Avatar("avatar-fox").Face.Image(64, 64, nil)
+	picture := Avatar("avatar-fox")
+	checkAvatarPixels(t, picture.Face, picture.Body, ui.RGB(255, 255, 255))
+	fox := picture.Face.Image(64, 64, nil)
 	avatars.Lock()
 	avatars.pictures = nil
 	avatars.Unlock()
 	again := Avatar("avatar-fox").Face.Image(64, 64, nil)
-	if string(fox.Pix) != string(again.Pix) {
+	if !bytes.Equal(fox.Pix, again.Pix) {
 		t.Error("avatar-fox draws differently the second time")
 	}
-	if string(fox.Pix) == string(Avatar("avatar-owl").Face.Image(64, 64, nil).Pix) {
+	if bytes.Equal(fox.Pix, Avatar("avatar-owl").Face.Image(64, 64, nil).Pix) {
 		t.Error("two seeds draw the same picture")
 	}
 	for _, icon := range []string{"avatar-", "avatar-Fox", "fox", "code", ""} {
@@ -33,21 +36,77 @@ func TestAvatar(t *testing.T) {
 			t.Errorf("%q has a picture", icon)
 		}
 	}
-	// Teams draw from the same seeds, in their own style, and a team
-	// without one from its ID.
-	if TeamAvatar("avatar-fox") == nil || TeamAvatar("code") != nil || DefaultTeamAvatar("ship") == nil ||
-		string(TeamAvatar("avatar-fox").Face.Image(64, 64, nil).Pix) == string(fox.Pix) {
-		t.Error("team avatars are not their own pictures")
+}
+
+func TestTeamAvatar(t *testing.T) {
+	picked := TeamAvatar("avatar-fox")
+	fallback := DefaultTeamAvatar("fox")
+	if picked == nil || fallback == nil || TeamAvatar("code") != nil {
+		t.Fatal("team avatar did not resolve its seed")
 	}
-	if corner := DefaultTeamAvatar("ship").Face.Image(64, 64, nil).RGBAAt(2, 2); corner.A != 255 {
-		t.Errorf("a team's picture does not fill its square: %v", corner)
+	checkAvatarPixels(t, picked.Face, picked.Body, ui.Color{})
+	checkAvatarPixels(t, fallback.Face, fallback.Body, ui.Color{})
+	pixels := picked.Face.Image(64, 64, nil).Pix
+	if picked.Body != fallback.Body || !bytes.Equal(pixels, fallback.Face.Image(64, 64, nil).Pix) {
+		t.Error("the selected and default team avatars disagree for the same seed")
 	}
+	if bytes.Equal(pixels, Avatar("avatar-fox").Face.Image(64, 64, nil).Pix) {
+		t.Error("team and role avatars share a style")
+	}
+}
+
+func TestPresetFaces(t *testing.T) {
+	white, dark := ui.Hex("#ffffff"), ui.Hex("#0f172a")
 	for _, f := range []struct {
-		name string
-		draw func() *ui.SVG
-	}{{"default", DefaultFace}, {"lead", LeadFace}} {
-		if body := f.draw().Image(64, 64, nil).RGBAAt(32, 44); body.R < 240 || body.G < 240 || body.B < 240 {
-			t.Errorf("the %s face's body is %v, want white", f.name, body)
+		name    string
+		old     func() *ui.SVG
+		colored func(ui.Color) *ui.SVG
+	}{
+		{"default", DefaultFace, DefaultFaceWithColor},
+		{"lead", LeadFace, LeadFaceWithColor},
+	} {
+		t.Run(f.name, func(t *testing.T) {
+			checkAvatarPixels(t, f.old(), white, dark)
+			lightBody, darkBody := ui.Hex("#ffd0a2"), ui.Hex("#3659a0")
+			lightFace := f.colored(lightBody.Alpha(0.3))
+			if lightFace != f.colored(lightBody) {
+				t.Error("the same RGB did not reuse the cached face")
+			}
+			checkAvatarPixels(t, lightFace, lightBody, dark)
+			checkAvatarPixels(t, f.colored(darkBody), darkBody, white)
+		})
+	}
+}
+
+// The unpainted canvas should show Kit's tile; the solid pixels should
+// match the advertised body, with eye ink only where requested.
+func checkAvatarPixels(t *testing.T, face *ui.SVG, body, ink ui.Color) {
+	t.Helper()
+	if face == nil || body.A != 255 {
+		t.Fatal("avatar has no face or opaque body color")
+	}
+	const size = 96
+	img := face.Image(size, size, nil)
+	if corner := img.RGBAAt(2, 2); corner.A != 0 {
+		t.Errorf("avatar fills its corner: %v", corner)
+	}
+	wantBody := color.RGBA{R: body.R, G: body.G, B: body.B, A: body.A}
+	wantInk := color.RGBA{R: ink.R, G: ink.G, B: ink.B, A: ink.A}
+	var bodies, eyes int
+	for y := range size {
+		for x := range size {
+			px := img.RGBAAt(x, y)
+			switch {
+			case px == wantBody:
+				bodies++
+			case ink.A != 0 && px == wantInk:
+				eyes++
+			case ink.A == 0 && px.A == 255:
+				t.Fatalf("team foreground at (%d,%d) = %v, want %v", x, y, px, wantBody)
+			}
 		}
+	}
+	if bodies == 0 || (ink.A != 0 && (eyes == 0 || eyes >= bodies)) {
+		t.Errorf("avatar has %d body pixels, %d eye pixels", bodies, eyes)
 	}
 }
