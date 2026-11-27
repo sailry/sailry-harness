@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -32,9 +33,12 @@ import (
 )
 
 type Options struct {
-	Identity identity.Desktop
-	Assembly shell.Assembly
-	Host     moduleapi.Assembly
+	// WelcomeCards replaces the built-in shortcuts by position. Omitted slots
+	// keep their localized defaults. The product defaults are never persisted.
+	WelcomeCards []preferences.WelcomeCard
+	Identity     identity.Desktop
+	Assembly     shell.Assembly
+	Host         moduleapi.Assembly
 	// MyGo uses NativeName for preferences and its instance lock. An empty
 	// value keeps the name MyGo derives from the bundle or executable.
 	NativeName string
@@ -52,6 +56,14 @@ type desktopWindow struct {
 
 // Run starts the Desktop from the main goroutine and returns after shutdown.
 func Run(args []string, config Options) error {
+	if len(config.WelcomeCards) > preferences.WelcomeCardCount {
+		return fmt.Errorf("desktop: at most %d welcome cards are supported", preferences.WelcomeCardCount)
+	}
+	for i, card := range config.WelcomeCards {
+		if !card.Valid() {
+			return fmt.Errorf("desktop: invalid welcome card in slot %d", i+1)
+		}
+	}
 	computer.Trampoline()
 	if config.Identity.Version != "" {
 		link.ProductVersion = config.Identity.Version
@@ -215,6 +227,7 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 		}
 		app := entry.app
 		applyProduct(app, product, name)
+		app.Messages.DefaultCards = slices.Clone(config.WelcomeCards)
 		app.OnMode = func(mode theme.Mode) {
 			mygo.Theme.SetSource(map[theme.Mode]mygo.ThemeSource{theme.System: mygo.ThemeSystem, theme.Light: mygo.ThemeLight, theme.Dark: mygo.ThemeDark}[mode])
 		}

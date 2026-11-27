@@ -62,6 +62,10 @@ func (s *State) AttachPaths(c *ui.Context, paths []string, actions Actions) {
 	s.attachPaths(c, paths, actions)
 }
 
+func (s *State) AttachPicked(c *ui.Context, list []*Attachment, actions Actions) {
+	s.add(c, list, actions)
+}
+
 func (s *State) DetachAttachment(a *Attachment) {
 	if i := slices.Index(s.Attachments, a); i >= 0 {
 		s.Attachments = slices.Delete(s.Attachments, i, i+1)

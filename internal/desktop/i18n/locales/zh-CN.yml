@@ -2225,3 +2225,5 @@ computer_settings_failed: 无法保存电脑操作设置
 computer_settings_conflict: 电脑操作设置已更改，请重新加载
 computer_settings_unknown: 无法确认电脑操作设置是否已保存
 search_driver_auto: 自动
+appearance_welcome_cards: 欢迎页快捷入口
+appearance_welcome_card_invalid: 请输入标题，并在提示词和跳转目标之间选择一项。

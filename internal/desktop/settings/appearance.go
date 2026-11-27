@@ -35,6 +35,8 @@ type Look struct {
 	// DefaultMark or the default welcome lettering. Nil hides its row.
 	Mark        *string
 	DefaultMark string
+	Cards       *map[int]preferences.WelcomeCard
+	CardAt      func(*ui.Context, int) preferences.WelcomeCard
 }
 
 // ThemePreviewHeight is a theme card's preview (h_24).
@@ -122,6 +124,51 @@ func appearance(c *ui.Context, look Look, m *Model) {
 				look.Actions.Preview = nil
 			}
 		}
+	})
+	if look.Cards != nil && look.CardAt != nil {
+		welcomeCardSettings(c, look)
+	}
+}
+
+func welcomeCardSettings(c *ui.Context, look Look) {
+	type editor struct {
+		open bool
+		slot int
+		card preferences.WelcomeCard
+	}
+	kit.Group(c, "welcome-cards", i18n.T(c, "appearance_welcome_cards"), "", nil, func() {
+		group := ui.Column(c.Key("editor")).FillWidth()
+		draft := ui.Local(group, "draft", func() editor { return editor{} })
+		group.Children(func() {
+			kit.Card(c, func() {
+				for slot := range preferences.WelcomeCardCount {
+					card := look.CardAt(c, slot)
+					kit.Row(c, slot, card.Title, card.Detail, func() {
+						kit.Secondary(c.Key(slot).Key("edit"), i18n.T(c, "settings_edit")).OnClick(func() {
+							*draft = editor{open: true, slot: slot, card: card}
+						})
+						if _, custom := (*look.Cards)[slot]; custom {
+							kit.Secondary(c.Key(slot).Key("reset"), i18n.T(c, "telemetry_reset_action")).OnClick(func() { delete(*look.Cards, slot) })
+						}
+					})
+				}
+			})
+			DraftDialog(c, "shortcut", &draft.open, "appearance_welcome_cards", []DraftField{
+				{Label: "memory_title", Value: &draft.card.Title},
+				{Label: "details", Value: &draft.card.Detail},
+				{Label: "settings_custom_prompt", Value: &draft.card.FillPrompt},
+				{Label: "project_destination", Hint: "page#subview", Value: &draft.card.Navigate},
+			}, func() string {
+				if !draft.card.Valid() {
+					return "appearance_welcome_card_invalid"
+				}
+				if *look.Cards == nil {
+					*look.Cards = make(map[int]preferences.WelcomeCard)
+				}
+				(*look.Cards)[draft.slot] = draft.card
+				return ""
+			})
+		})
 	})
 }
 

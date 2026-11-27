@@ -8,6 +8,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -17,6 +18,24 @@ import (
 
 // pairWidth is the basis of a row of two cards; narrower, they stack.
 const pairWidth = 320
+
+type WelcomeCard = preferences.WelcomeCard
+
+// WelcomeCardAt returns the copy and action currently visible in one slot.
+func (s *State) WelcomeCardAt(c *ui.Context, slot int) WelcomeCard {
+	if card, ok := s.WelcomeCards[slot]; ok {
+		return card
+	}
+	m := modes[slot]
+	card := WelcomeCard{Title: m.title, Detail: m.detail, FillPrompt: m.prompt}
+	if slot < len(s.DefaultCards) {
+		card = s.DefaultCards[slot]
+	}
+	card.Title = i18n.T(c, card.Title)
+	card.Detail = i18n.T(c, card.Detail)
+	card.FillPrompt = i18n.T(c, card.FillPrompt)
+	return card
+}
 
 // mode is a welcome card: its theme key, copy keys and default icon and
 // color (Kit's base colors).
@@ -37,7 +56,7 @@ var modes = []mode{
 // the composer under the title; prompt gets a card's prompt. Below pairWidth
 // the page is compact: narrower padding, the cards stacked, and the wordmark
 // shrinks with the width, leaving room for the theme's brand beside it.
-func Welcome(c *ui.Context, s *State, composer func(), prompt func(string)) {
+func Welcome(c *ui.Context, s *State, composer func(), activate func(WelcomeCard)) {
 	scroll := ui.Scroll(c.Key("welcome")).Grow(1)
 	// The wordmark's light follows the pointer across the page and stays where
 	// it left.
@@ -101,8 +120,8 @@ func Welcome(c *ui.Context, s *State, composer func(), prompt func(string)) {
 						pair = ui.Column(c).Grow(1).Basis(pairWidth).MinWidth(0).Gap(12).AlignItems(ui.Stretch)
 					}
 					pair.Children(func() {
-						card(c, modes[i], compact, prompt)
-						card(c, modes[i+1], compact, prompt)
+						card(c, modes[i], s.WelcomeCardAt(c, i), compact, activate)
+						card(c, modes[i+1], s.WelcomeCardAt(c, i+1), compact, activate)
 					})
 				}
 			})
@@ -112,7 +131,7 @@ func Welcome(c *ui.Context, s *State, composer func(), prompt func(string)) {
 
 // card is a mode card: Kit's custom button in the mode's color at 20%, or the
 // package's card colors, texture, border and radius.
-func card(c *ui.Context, m mode, stacked bool, prompt func(string)) {
+func card(c *ui.Context, m mode, shortcut WelcomeCard, stacked bool, activate func(WelcomeCard)) {
 	p := theme.Of(c)
 	color := m.color(p)
 	style := theme.Card{}
@@ -124,7 +143,7 @@ func card(c *ui.Context, m mode, stacked bool, prompt func(string)) {
 		radius = *style.Radius
 	}
 	icon := style.Icon.Or(color)
-	title := i18n.T(c, m.title)
+	title := shortcut.Title
 	b := ui.ButtonBase(c.Key(m.key)).Label(title).MinWidth(0).Padding(16).Radius(radius).
 		TextColor(style.Foreground.Or(p.Foreground)).Cursor(ui.CursorPointer)
 	if !stacked {
@@ -166,10 +185,10 @@ func card(c *ui.Context, m mode, stacked bool, prompt func(string)) {
 			})
 			ui.Column(c).MinWidth(0).Gap(4).Children(func() {
 				ui.Text(c, title).FontSize(14)
-				ui.Text(c, i18n.T(c, m.detail)).FontSize(12).TextColor(style.Detail.Or(p.MutedForeground))
+				ui.Text(c, shortcut.Detail).FontSize(12).TextColor(style.Detail.Or(p.MutedForeground))
 			})
 		})
-	}).OnClick(func() { prompt(i18n.T(c, m.prompt)) })
+	}).OnClick(func() { activate(shortcut) })
 }
 
 // DefaultWordmark is the fallback lettering shown on the welcome page when

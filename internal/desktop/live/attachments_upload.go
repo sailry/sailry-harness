@@ -47,6 +47,7 @@ func (r *Runtime) uploadAttachment(x *conversationActions, a *composer.Attachmen
 	ctx, cancel := context.WithCancel(r.attachments.ctx)
 	record.cancel, record.running = cancel, true
 	path, data, name, media := a.Path, slices.Clone(a.Data), a.Name, a.Mime
+	openPicked, pickedSize := a.OpenPicked, a.Size
 	r.async(func() {
 		if name == "" {
 			r.finishAttachment(a, record, protocol.Output{}, sourceAttachmentFault("files_upload_name", "name", protocol.ErrorCodeInvalidRequest, "attachment name is unavailable"), nil, protocol.AttachmentSpec{})
@@ -59,7 +60,13 @@ func (r *Runtime) uploadAttachment(x *conversationActions, a *composer.Attachmen
 			r.finishAttachment(a, record, protocol.Output{}, ctx.Err(), nil, protocol.AttachmentSpec{})
 			return
 		}
-		source, err := localSource(ctx, path, data, media)
+		var source localAttachmentSource
+		var err error
+		if openPicked != nil {
+			source, err = readAttachmentSource(ctx, name, nil, media, uint64(pickedSize), openPicked)
+		} else {
+			source, err = localSource(ctx, path, data, media)
+		}
 		if err != nil {
 			r.finishAttachment(a, record, protocol.Output{}, err, nil, protocol.AttachmentSpec{})
 			return

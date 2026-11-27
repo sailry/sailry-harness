@@ -1,0 +1,28 @@
+package viewapi
+
+import "github.com/sailry/sailry-harness/internal/protocol"
+
+type AttachmentPickMode uint8
+
+const (
+	PickSingleFile AttachmentPickMode = iota
+	PickMultipleFiles
+	PickDirectory
+)
+
+// AttachmentSelection describes one admitted selection. Directories includes
+// the chosen root. Cancellation yields a zero selection and no cards.
+type AttachmentSelection struct {
+	Directories, Files int
+	Bytes              uint64
+}
+
+// ComposerAttachment names a published Node attachment. A zero Worktree
+// identifies a private draft belonging to the authenticated controller.
+type ComposerAttachment struct {
+	Node                         protocol.NodeID
+	Worktree                     protocol.WorktreeID
+	ID                           protocol.AttachmentID
+	Name, RelativeName, Revision string
+	Size                         uint64
+}

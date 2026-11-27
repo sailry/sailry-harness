@@ -94,7 +94,7 @@ func TestWelcomeDefaultMarkPrecedenceAndLayout(t *testing.T) {
 		state := &State{}
 		tt := ui.NewTester(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Dark)
-			Welcome(c, state, func() {}, func(string) {})
+			Welcome(c, state, func() {}, func(WelcomeCard) {})
 		}, 900, 700)
 		tt.SetLocale("en")
 		tt.Frame()
@@ -142,7 +142,7 @@ func TestWelcomeDefaultMarkPrecedenceAndLayout(t *testing.T) {
 			state := &State{DefaultMark: tc.mark}
 			tt := ui.NewTester(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Dark)
-				Welcome(c, state, func() {}, func(string) {})
+				Welcome(c, state, func() {}, func(WelcomeCard) {})
 			}, tc.width, 700)
 			tt.SetLocale("en")
 			tt.Frame()

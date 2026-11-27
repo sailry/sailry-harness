@@ -1,6 +1,8 @@
 package composer
 
 import (
+	"os"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 )
@@ -13,7 +15,9 @@ import (
 // from the backend's data. The composer reads it and changes none of it;
 // the user's choices go to State and the backend through Actions.
 type Context struct {
-	Models []Model
+	SingleModel, HideDevelopment bool
+	TopSlot, ToolbarSlot         func(*ui.Context)
+	Models                       []Model
 	// MemberModels are the models a team member may take, nil for Models:
 	// on another Node only that Node's own, since a member's choice is not
 	// forwarded with the local Node's provider as the lead's is.
@@ -293,11 +297,14 @@ type Attachment struct {
 	ImageRevision string
 	// Path is where a dropped or chosen file is; Data a pasted picture's
 	// PNG bytes.
-	Path     string
-	Data     []byte
-	Status   AttachmentStatus
-	Progress float32 // 0 to 1 while Sending
-	Error    string  // i18n key while Failed
+	Path string
+	// OpenPicked reopens only the regular file admitted by a scoped picker.
+	OpenPicked func() (*os.File, error) `json:"-"`
+	PickedName string                   `json:"-"` // Display-only relative name within the selected folder.
+	Data       []byte
+	Status     AttachmentStatus
+	Progress   float32 // 0 to 1 while Sending
+	Error      string  // i18n key while Failed
 	// Chip is the ID of the reference whose chip in the draft stands for
 	// this file, as an element picked in the browser: it has no card in the
 	// attachment row and leaves with its chip.

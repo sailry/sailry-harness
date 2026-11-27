@@ -1,0 +1,66 @@
+package live
+
+import (
+	"github.com/egoist/mygo/ui"
+	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/protocol"
+)
+
+func (h *windowViewHost) projectActions() view.ProjectActions {
+	r := h.runtime
+	active := func() bool {
+		return h.open() && !r.App.DemoOn() && r.controller.Connected() && r.App.Sidebar.Actions != nil
+	}
+	current := func(id protocol.ProjectID) *viewmodel.Project {
+		if !active() || id == (protocol.ProjectID{}) {
+			return nil
+		}
+		for _, p := range r.App.Data.Projects {
+			if p.Host == r.controller.Target().String() && p.ID == id.String() && !p.Offline {
+				return p
+			}
+		}
+		return nil
+	}
+	return view.ProjectActions{
+		DrawRow: func(c *ui.Context, id protocol.ProjectID, selected bool, selectProject, children func()) bool {
+			if c == nil || !h.open() || id == (protocol.ProjectID{}) {
+				return false
+			}
+			for _, p := range r.App.Data.Projects {
+				if p.Host == r.controller.Target().String() && p.ID == id.String() {
+					r.App.Sidebar.DirectoryProject(c, p, selected, selectProject, children)
+					return true
+				}
+			}
+			return false
+		},
+		Create: func() bool {
+			if !active() || r.App.Sidebar.Actions.SaveProject == nil {
+				return false
+			}
+			r.App.Sidebar.OpenEditorAtHost(r.controller.Target().String())
+			r.wake()
+			return true
+		},
+		Edit: func(id protocol.ProjectID) bool {
+			p := current(id)
+			if p == nil || r.App.Sidebar.Actions.SaveProject == nil {
+				return false
+			}
+			r.App.Sidebar.OpenEditor(p)
+			r.wake()
+			return true
+		},
+		AskRemove: func(c *ui.Context, id protocol.ProjectID) bool {
+			p := current(id)
+			if c == nil || p == nil || r.App.Sidebar.Actions.RemoveProject == nil {
+				return false
+			}
+			r.App.Sidebar.AskRemove(c, p)
+			r.wake()
+			return true
+		},
+	}
+}

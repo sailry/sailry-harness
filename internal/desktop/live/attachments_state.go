@@ -20,6 +20,7 @@ import (
 type NativeFileActions struct {
 	LocalNode      protocol.NodeID
 	PickFiles      func(func([]string))
+	PickFile       func(func([]string))
 	SaveFile       func(string, func(string))
 	OpenLocal      func(string)
 	CopyImage      func([]byte, string)

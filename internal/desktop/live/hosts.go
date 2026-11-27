@@ -14,6 +14,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
@@ -469,14 +470,17 @@ func (r *Runtime) hostsFrame(c *ui.Context) {
 	if r.App.Page == shell.HostPage {
 		selected = r.App.Host
 	}
-	footer := r.App.Settings.SidebarMetrics && r.App.NavShown()
+	// Keep the snapshot-backed host and project directory in all products.
+	// Background management probes belong to the assembled Connections UI.
+	management := r.App.Settings.HasNativePage(settings.Connections)
+	footer := management && r.App.Settings.SidebarMetrics && r.App.NavShown()
 	for id, state := range r.hosts {
 		// The host's page is its monitor: it samples in detail while it
 		// shows, as the reference's bind_host_monitor, whether or not the
 		// summary column is open.
 		detailed := r.App.Page == shell.HostPage && r.App.Host == id
 		demand := detailed || footer && selected == id
-		if state.owner != nil && (state.info == nil || r.App.Page == shell.HostPage && r.App.Host == id) {
+		if state.owner != nil && (management && state.info == nil || detailed) {
 			if !state.infoPending && !now.Before(state.infoNext) {
 				r.readHostInfo(state)
 			}

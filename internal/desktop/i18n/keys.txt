@@ -2252,3 +2252,5 @@ computer_settings_failed
 computer_settings_conflict
 computer_settings_unknown
 search_driver_auto
+appearance_welcome_cards
+appearance_welcome_card_invalid

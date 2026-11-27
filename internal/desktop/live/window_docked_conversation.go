@@ -3,6 +3,7 @@ package live
 import (
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -15,29 +16,71 @@ type windowDockedConversation struct {
 	runtime         *Runtime
 	spec            view.ConversationSpec
 	resource        *protocol.ConnectionResource
+	project         *protocol.ProjectID
 	session, viewed protocol.SessionID
 	draft           *viewmodel.Conversation
 	draftID         string
 	history         dockedSessionHistory
 	tools           *dockedToolObserver
+	results         map[string][]mountedResult
+	resultSession   protocol.SessionID
 	closed          bool
+	pickCancel      func()
 }
 
 func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conversation {
 	r := h.runtime
-	if spec.Match == nil || spec.Config == nil || !h.open() || r.App.DemoOn() {
+	if !h.open() || r.App.DemoOn() || spec.Association == nil && (spec.Match == nil || spec.Config == nil) {
 		return view.Conversation{}
 	}
-	resource := spec.Config(protocol.DefaultSessionConfig()).Resource
+	if spec.Association != nil {
+		association := *spec.Association
+		spec.Association = &association
+	}
+	var resource *protocol.ConnectionResource
+	if spec.Config != nil {
+		resource = spec.Config(protocol.DefaultSessionConfig()).Resource
+	}
 	if resource != nil && !connectionResourceExists(r.snapshot(), resource) {
 		return view.Conversation{}
 	}
 	mounted := &windowDockedConversation{runtime: r, spec: spec, resource: resource}
-	if spec.Tools != nil && spec.Tools.Publish != nil {
-		mounted.tools = newDockedToolObserver(r.ctx, *spec.Tools)
+	if spec.Project != "" {
+		id, err := protocol.ParseProjectID(spec.Project)
+		if err != nil {
+			return view.Conversation{}
+		}
+		mounted.project = &id
+		if !mounted.resourceAvailable() {
+			return view.Conversation{}
+		}
+	}
+	if spec.Profile != nil {
+		profile := *spec.Profile
+		mounted.spec.Profile = &profile
+	}
+	if spec.Tools != nil && (spec.Tools.Publish != nil || spec.Tools.Present != nil) {
+		observer := *spec.Tools
+		publish := observer.Publish
+		observer.Publish = func(history view.ConversationToolHistory) {
+			if observer.Present != nil {
+				mounted.projectResults(history, observer.Present)
+				r.wake()
+			}
+			if publish != nil {
+				publish(history)
+			}
+		}
+		mounted.tools = newDockedToolObserver(r.ctx, observer)
 	}
 	return view.Conversation{
-		Render: mounted.render, Header: mounted.header,
+		PickAttachments: func(mode view.AttachmentPickMode, done func(view.AttachmentSelection, error)) bool {
+			return mounted.pickAttachments(h, mode, done)
+		},
+		ReadyAttachments: mounted.readyAttachments,
+		FillPrompt:       mounted.fillPrompt,
+		RenderComposer:   func(c *ui.Context) { mounted.renderSurface(c, true) },
+		Render:           mounted.render, Header: mounted.header,
 		Close: h.trackMount(nativeWindowResource{
 			afterFrame: func() {
 				available := mounted.resourceAvailable()
@@ -54,12 +97,19 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 }
 
 func (mounted *windowDockedConversation) resourceAvailable() bool {
-	return mounted.resource == nil || connectionResourceExists(mounted.runtime.snapshot(), mounted.resource)
+	snapshot := mounted.runtime.snapshot()
+	if mounted.project != nil && !slices.ContainsFunc(snapshot.Projects, func(p protocol.Project) bool { return p.ID == *mounted.project }) {
+		return false
+	}
+	return mounted.resource == nil || connectionResourceExists(snapshot, mounted.resource)
 }
 
 func (mounted *windowDockedConversation) match(session protocol.Session) bool {
 	return !session.Archived && session.Delegation == nil &&
-		(mounted.resource == nil || pluginNativeResourceEqual(mounted.resource, session.Config.Resource)) && mounted.spec.Match(session)
+		(mounted.project == nil || session.Project != nil && *session.Project == *mounted.project) &&
+		(mounted.resource == nil || pluginNativeResourceEqual(mounted.resource, session.Config.Resource)) &&
+		(mounted.spec.Association == nil || session.Association != nil && *session.Association == *mounted.spec.Association) &&
+		(mounted.spec.Match == nil || mounted.spec.Match(session))
 }
 
 func (mounted *windowDockedConversation) sessions() []protocol.Session {
@@ -133,6 +183,10 @@ func (mounted *windowDockedConversation) header(c *ui.Context, heading string) {
 }
 
 func (mounted *windowDockedConversation) render(c *ui.Context) {
+	mounted.renderSurface(c, false)
+}
+
+func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOnly bool) {
 	target := mounted.target()
 	if target == nil {
 		return
@@ -151,10 +205,31 @@ func (mounted *windowDockedConversation) render(c *ui.Context) {
 		}
 	}
 	c = c.Key(target.ID)
-	ui.Column(c).Fill().MinWidth(0).MinHeight(0).Children(func() {
+	panel := ui.Column(c).FillWidth().MinWidth(0)
+	if !composerOnly {
+		panel.Fill().MinHeight(0)
+	}
+	panel.Children(func() {
+		if mounted.draft == target && mounted.project != nil {
+			comp.Project = mounted.project.String()
+		}
+		models := mounted.profileModels(target.ID)
+		if mounted.spec.Profile != nil && len(models) > 0 && !slices.ContainsFunc(models, func(m composer.Model) bool { return m.ID == comp.Model }) {
+			comp.Model, comp.Features, comp.Effort = models[0].ID, nil, 0
+		}
 		context, actions := r.conversation(c, target, comp)
+		if profile := mounted.spec.Profile; profile != nil {
+			context.SingleModel, context.HideDevelopment = true, profile.HideDevelopment
+			context.Models, context.Teams, context.Commands = models, nil, nil
+			comp.Team, comp.MemberModels = "", nil
+			context.SendBlocked = context.SendBlocked || len(models) == 0
+		}
 		context.LocationLocked, context.Docked = true, true
+		context.TopSlot, context.ToolbarSlot = mounted.spec.ComposerTop, mounted.spec.ComposerToolbar
 		if draft, valid := actions.(*conversationActions); valid && mounted.draft == target {
+			draft.association = mounted.spec.Association
+			draft.mountedDraft = mounted
+			context.SendBlocked = context.SendBlocked || mounted.project != nil && r.draftWorktree(comp, mounted.project) == nil
 			draft.created = func(session protocol.Session) {
 				if !mounted.closed && mounted.draft == target && mounted.match(session) {
 					mounted.releaseDraft()
@@ -162,7 +237,15 @@ func (mounted *windowDockedConversation) render(c *ui.Context) {
 				}
 			}
 		}
-		r.drawDockedConversation(c, target, comp, context, actions, true)
+		if composerOnly {
+			composer.View(c, comp, context, actions)
+		} else if mounted.resultSession != (protocol.SessionID{}) && mounted.resultSession.String() == target.ID && len(mounted.results) != 0 {
+			local := *target
+			local.Session.RenderTurnResult = mounted.renderResults
+			r.drawDockedConversation(c, &local, comp, context, actions, true)
+		} else {
+			r.drawDockedConversation(c, target, comp, context, actions, true)
+		}
 	})
 }
 
@@ -181,11 +264,45 @@ func (mounted *windowDockedConversation) newDraft(previous *composer.State) {
 		r.defaultComposer(comp)
 	}
 	comp.Host = target.Node
+	if mounted.project != nil {
+		comp.Project = mounted.project.String()
+	}
 	mounted.scopeDraft(comp)
 	r.composerInitialized[id] = true
 	r.pluginViews.drafts[id] = target
 	mounted.session, mounted.viewed = protocol.SessionID{}, protocol.SessionID{}
 	mounted.draft, mounted.draftID = target, id
+}
+
+// Resolve only models the current Node offers this session. The display key
+// includes its provider, so identically named models never cross channels.
+func (mounted *windowDockedConversation) profileModels(id string) []composer.Model {
+	p := mounted.spec.Profile
+	if p == nil {
+		return nil
+	}
+	r := mounted.runtime
+	qualified := make(map[string]bool)
+	for _, provider := range r.snapshot().Providers {
+		if !provider.Enabled || !r.hasLocalProviderCredential(provider) {
+			continue
+		}
+		for _, model := range provider.Models {
+			if p.RequireTools && !model.Tools {
+				continue
+			}
+			if p.MatchModel == nil || p.MatchModel(view.ComposerModel{Provider: provider.ID.String(), Model: model}) {
+				qualified[modelKey(provider.ID, model.ID)] = true
+			}
+		}
+	}
+	var models []composer.Model
+	for _, model := range r.offeredModels(id, r.models()) {
+		if qualified[model.ID] {
+			models = append(models, model)
+		}
+	}
+	return models
 }
 
 func (mounted *windowDockedConversation) scopeDraft(comp *composer.State) {
@@ -195,7 +312,9 @@ func (mounted *windowDockedConversation) scopeDraft(comp *composer.State) {
 		base = protocol.DefaultSessionConfig()
 	}
 	base.Assistant = nil
-	base = mounted.spec.Config(base)
+	if mounted.spec.Config != nil {
+		base = mounted.spec.Config(base)
+	}
 	if mounted.resource != nil {
 		base.Resource = mounted.resource
 	}
@@ -213,9 +332,26 @@ func (mounted *windowDockedConversation) releaseDraft() {
 }
 
 func (mounted *windowDockedConversation) close() {
+	if mounted.pickCancel != nil {
+		mounted.pickCancel()
+	}
 	mounted.closed = true
+	mounted.results = nil
 	if mounted.tools != nil {
 		mounted.tools.close()
 	}
 	mounted.releaseDraft()
+}
+
+func (mounted *windowDockedConversation) fillPrompt(text string) bool {
+	target := mounted.target()
+	r := mounted.runtime
+	if target == nil || r.draftSubmitted(target) || mounted.draft == nil && !r.controller.Connected() {
+		return false
+	}
+	if !r.App.Composer(target.ID).FillPrompt(text) {
+		return false
+	}
+	r.wake()
+	return true
 }

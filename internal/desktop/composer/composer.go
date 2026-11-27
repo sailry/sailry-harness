@@ -128,6 +128,20 @@ func New(model string) *State {
 // the composer: New session over the draft already shown asks for it.
 func (s *State) Focus() { s.focus = true }
 
+// FillPrompt places text in the native editor and focuses its end. It never
+// submits a turn. IME composition retains ownership of its pending edit.
+func (s *State) FillPrompt(text string) bool {
+	if s.pluginEdit.composing || strings.TrimSpace(text) == "" {
+		return false
+	}
+	s.Draft = text
+	s.ref = refState{}
+	s.pluginEdit.pending = nil
+	s.caret = len([]rune(text))
+	s.Focus()
+	return true
+}
+
 // OpenModels is the ModelControls shortcut: it opens the model controls, in
 // the compact settings popover when the toolbar is folded, or the Node's model
 // settings while no model is offered. A read-only composer does nothing.
@@ -345,6 +359,9 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 		s.width = b.W - 24
 	}
 	surface.Children(func() {
+		if ctx.TopSlot != nil {
+			ctx.TopSlot(c.Key("native-top"))
+		}
 		s.attachments(c, actions)
 		s.input(c, ctx, actions, submit)
 		s.toolbar(c, ctx, actions, submit)
@@ -436,7 +453,7 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 			return true
 		case k.Key == ui.KeyTab && k.Mods == ui.Shift:
 			// CycleMode (OutdentInline): the next mode.
-			if !ctx.Readonly {
+			if !ctx.Readonly && !ctx.HideDevelopment {
 				s.cycleMode(ctx)
 			}
 			return true
@@ -459,27 +476,36 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 		ui.Row(c.Key("start")).Gap(4).Wrap().AlignItems(ui.Center).Children(func() {
 			kit.IconButton(c.Key("attach"), icons.Plus, i18n.T(c, "composer_attachment"), 32, false).Radius(16).
 				Disabled(!s.canPickFiles(ctx)).OnClick(func() { s.openFiles(c, ctx) })
-			if compact {
+			if !ctx.HideDevelopment && compact {
 				s.settingsButton(c, ctx, actions)
-			} else {
+			} else if !ctx.HideDevelopment {
 				s.modeMenu(c, ctx)
 				s.permissionMenu(c, ctx)
 			}
-			s.indicators(c, ctx, true)
-			if !compact {
+			if !ctx.HideDevelopment {
+				s.indicators(c, ctx, true)
+			}
+			if ctx.ToolbarSlot != nil {
+				ctx.ToolbarSlot(c.Key("native-toolbar"))
+			}
+			if !compact && !ctx.HideDevelopment {
 				s.renderPluginControls(c, "composer", ControlStart)
 			}
 		})
 		ui.Row(c.Key("end")).Gap(4).Wrap().Justify(ui.End).AlignItems(ui.Center).MinWidth(0).Shrink(1).Margin(0, 0, 0, ui.Auto).Children(func() {
-			if !compact {
+			if !compact && !ctx.HideDevelopment {
 				s.renderPluginControls(c, "composer", ControlEnd)
 			}
-			s.renderPluginControls(c, "model", ControlStart)
-			s.indicators(c, ctx, false)
-			if s.Indicator != nil {
-				s.Indicator(c)
+			if !ctx.HideDevelopment {
+				s.renderPluginControls(c, "model", ControlStart)
+				s.indicators(c, ctx, false)
+				if s.Indicator != nil {
+					s.Indicator(c)
+				}
 			}
-			if !compact {
+			if ctx.SingleModel {
+				s.profileModelMenu(c, ctx)
+			} else if !compact {
 				s.modelChip(c, ctx, actions)
 			}
 			s.dictation(c, ctx, actions)

@@ -2225,3 +2225,5 @@ computer_settings_failed: Não foi possível salvar as configurações de contro
 computer_settings_conflict: As configurações de controle do computador foram alteradas; recarregue para continuar
 computer_settings_unknown: Não foi possível confirmar o salvamento das configurações de controle do computador
 search_driver_auto: Automático
+appearance_welcome_cards: Atalhos de boas-vindas
+appearance_welcome_card_invalid: Insira um título e escolha entre uma instrução e um destino.

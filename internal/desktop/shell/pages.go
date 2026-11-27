@@ -1,6 +1,8 @@
 package shell
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -75,6 +77,24 @@ func (a *App) project() *panel.Project {
 		return nil
 	}
 	return a.Projects.Of(pr.ID)
+}
+
+// navigateWelcome resolves only local pages and their registered subviews.
+func (a *App) navigateWelcome(target string) bool {
+	id, subview, nested := strings.Cut(target, "#")
+	page := Page(id)
+	if !a.hasPage(page) {
+		return false
+	}
+	if nested {
+		binding := a.nativeWindowBindings[page]
+		definition := a.nativePage(page)
+		if binding.OpenSubview == nil || definition == nil || a.DemoOn() && !definition.SupportsDemo || !binding.OpenSubview(subview) {
+			return false
+		}
+	}
+	a.Navigate(page)
+	return true
 }
 
 // Navigate shows an available page in the main column.

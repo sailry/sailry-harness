@@ -143,6 +143,8 @@ type Data struct {
 	// product's default welcome lettering. An optional Go presentation
 	// extension.
 	WelcomeMark *string `json:"welcome_mark,omitempty"`
+	// Only user-customized slots are persisted. Missing slots follow the product.
+	WelcomeCards map[int]WelcomeCard `json:"welcome_cards,omitempty"`
 	// Retained for preference round trips. Developer launch modes no longer
 	// restore or update these former UI switches.
 	DemoMode bool `json:"demo_mode,omitempty"`
@@ -278,6 +280,11 @@ func (d Data) Validate() error {
 	}
 	if d.WelcomeMark != nil && CleanWelcomeMark(*d.WelcomeMark) != *d.WelcomeMark {
 		return errors.New("invalid welcome lettering")
+	}
+	for slot, card := range d.WelcomeCards {
+		if slot < 0 || slot >= WelcomeCardCount || !card.Valid() {
+			return errors.New("invalid welcome card")
+		}
 	}
 	if d.Surfaces != nil {
 		valid := func(v float32, lo float32) bool { return !math.IsNaN(float64(v)) && v >= lo && v <= 100 }

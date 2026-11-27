@@ -2225,3 +2225,5 @@ computer_settings_failed: Could not save computer use settings
 computer_settings_conflict: Computer use settings changed; reload to continue
 computer_settings_unknown: Saving computer use settings could not be confirmed
 search_driver_auto: Auto
+appearance_welcome_cards: Welcome shortcuts
+appearance_welcome_card_invalid: Enter a title and exactly one prompt or destination.

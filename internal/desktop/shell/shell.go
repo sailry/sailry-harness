@@ -877,7 +877,7 @@ func (a *App) page(c *ui.Context) {
 		a.notificationCenter(c)
 		return
 	case SettingsPage:
-		settings.Page(c, a.Settings, a.Data, settings.Look{Theme: &a.Theme, Mode: &a.Mode, Effects: &a.Effects, Surfaces: &a.Surfaces, Mark: &a.Messages.Mark, DefaultMark: a.Messages.DefaultMark})
+		settings.Page(c, a.Settings, a.Data, settings.Look{Theme: &a.Theme, Mode: &a.Mode, Effects: &a.Effects, Surfaces: &a.Surfaces, Mark: &a.Messages.Mark, DefaultMark: a.Messages.DefaultMark, Cards: &a.Messages.WelcomeCards, CardAt: a.Messages.WelcomeCardAt})
 		return
 	case PluginPage:
 		if a.Hooks.PluginPage != nil {
@@ -1005,7 +1005,13 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Han
 		// cards, whose prompts go to the composer as drafts.
 		conversation.Welcome(c, a.Messages, func() {
 			composer.View(c, comp, ctx, act)
-		}, func(prompt string) { comp.Draft = prompt })
+		}, func(card conversation.WelcomeCard) {
+			if card.Navigate == "" {
+				comp.FillPrompt(card.FillPrompt)
+			} else if !a.navigateWelcome(card.Navigate) {
+				kit.Toast(c, kit.Failed, i18n.T(c, "shortcut_unavailable"))
+			}
+		})
 		return
 	}
 	// The composer floats over the transcript's end, which fills the pane.

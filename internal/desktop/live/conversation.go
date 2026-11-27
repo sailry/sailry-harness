@@ -545,11 +545,13 @@ func composerReference(ref protocol.ConversationReference) (composer.Reference, 
 }
 
 type conversationActions struct {
-	r       *Runtime
-	c       *ui.Context
-	cv      *viewmodel.Conversation
-	comp    *composer.State
-	created func(protocol.Session)
+	r            *Runtime
+	c            *ui.Context
+	cv           *viewmodel.Conversation
+	comp         *composer.State
+	created      func(protocol.Session)
+	association  *protocol.ConversationAssociation
+	mountedDraft *windowDockedConversation
 	// restore is the submission a failed send offers to put back.
 	restore      *composer.Message
 	restoreDraft string // the composer's fingerprint when it was captured

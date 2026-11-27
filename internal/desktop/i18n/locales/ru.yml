@@ -2225,3 +2225,5 @@ computer_settings_failed: Не удалось сохранить настрой�
 computer_settings_conflict: Настройки управления компьютером изменились; обновите страницу, чтобы продолжить
 computer_settings_unknown: Не удалось подтвердить сохранение настроек управления компьютером
 search_driver_auto: Автоматически
+appearance_welcome_cards: Ярлыки на начальном экране
+appearance_welcome_card_invalid: Введите заголовок и укажите либо запрос, либо страницу назначения.

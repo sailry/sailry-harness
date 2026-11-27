@@ -214,12 +214,27 @@ func (x *conversationActions) start(m composer.Message, config protocol.SessionC
 		return
 	}
 	input := protocol.ConversationStart{
-		Project: project, Config: &config, Message: conversationInput(m), UseExplicitConfig: true,
+		Association: x.association,
+		Project:     project, Config: &config, Message: conversationInput(m), UseExplicitConfig: true,
 		Execution: execution.Execution, Team: execution.Team, Models: execution.Models,
 	}
 	pending := &conversationCreation{actions: x, team: composerTeamKey(x.comp), transcript: transcript}
 	begin := func() {
 		input.Worktree = r.draftWorktree(x.comp, project)
+		if mount := x.mountedDraft; mount != nil {
+			valid := !mount.closed && mount.draft == x.cv && mount.resourceAvailable()
+			if mount.project != nil {
+				valid = valid && project != nil && *mount.project == *project && input.Worktree != nil
+			}
+			if mount.spec.Profile != nil {
+				valid = valid && input.Execution == protocol.ConversationExecutionModel && slices.ContainsFunc(mount.profileModels(x.cv.ID), func(model composer.Model) bool { return model.ID == modelKey(config.Provider, config.Model) })
+			}
+			if !valid {
+				r.discardUnsubmitted(x.cv.ID)
+				x.unavailable()
+				return
+			}
+		}
 		pending.request = r.controller.Prepare(protocol.Command{Kind: "start_session", Data: &input})
 		r.conversationCreations[x.cv.ID] = pending
 		pending.resume()

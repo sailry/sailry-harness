@@ -85,6 +85,7 @@ func (r *Runtime) applyPreferences() {
 	}
 	a.Surfaces = d.Materials()
 	a.Messages.Mark = ""
+	a.Messages.WelcomeCards = maps.Clone(d.WelcomeCards)
 	if d.WelcomeMark != nil {
 		a.Messages.Mark = preferences.CleanWelcomeMark(*d.WelcomeMark)
 	}
@@ -157,6 +158,9 @@ func (r *Runtime) savePreferences() {
 	setChoice(&d.ThemeEffects, a.Effects, true)
 	setChoice(&d.WelcomeSeen, a.Welcome.Seen, true)
 	d.WelcomeMark = nil
+	if !maps.Equal(a.Messages.WelcomeCards, d.WelcomeCards) {
+		d.WelcomeCards = maps.Clone(a.Messages.WelcomeCards)
+	}
 	if mark := preferences.CleanWelcomeMark(a.Messages.Mark); mark != "" {
 		d.WelcomeMark = &mark
 	}

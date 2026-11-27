@@ -12,9 +12,10 @@ import (
 )
 
 type (
-	Session       = protocol.Session
-	SessionConfig = protocol.SessionConfig
-	TerminalInfo  = protocol.TerminalInfo
+	Session                 = protocol.Session
+	ConversationAssociation = protocol.ConversationAssociation
+	SessionConfig           = protocol.SessionConfig
+	TerminalInfo            = protocol.TerminalInfo
 )
 
 type Change struct {
@@ -47,18 +48,51 @@ type Terminal struct {
 }
 
 type ConversationSpec struct {
-	Match func(Session) bool
+	// Project is the selected project ID on this mount's execution Node. A
+	// nonempty ID scopes history and the first turn to that project's worktree.
+	Project string
+	Profile *ComposerProfile
+	// Association scopes the history and is captured on the first submitted
+	// turn. When supplied, Match and Config are optional refinements.
+	Association *ConversationAssociation
+	Match       func(Session) bool
 	// Config supplies a draft configuration. Its resource, if any, is
 	// captured at mount time by calling Config with a default configuration.
 	Config func(SessionConfig) SessionConfig
 	// Tools is optional. Its callback runs on the UI thread while mounted.
 	Tools *ConversationToolObserver
+	// ComposerTop and ComposerToolbar render window-local context and controls
+	// inside the native composer, including when the transcript is empty.
+	ComposerTop, ComposerToolbar func(*ui.Context)
+}
+
+// ComposerProfile limits the mount to single-model execution. MatchModel
+// refines the authenticated Node catalog, including when RequireTools is set.
+type ComposerProfile struct {
+	RequireTools, HideDevelopment bool
+	MatchModel                    func(ComposerModel) bool
+}
+
+type ComposerModel struct {
+	Provider string // provider ID
+	Model    protocol.ConversationModel
 }
 
 type Conversation struct {
-	Render func(*ui.Context)
-	Header func(*ui.Context, string)
-	Close  func()
+	// PickAttachments opens an OS picker. Call on the UI thread. If accepted,
+	// done runs on the UI thread after selection, while this target is current.
+	PickAttachments func(AttachmentPickMode, func(AttachmentSelection, error)) bool
+	// ReadyAttachments is an ordered, all-or-nothing snapshot for submission.
+	ReadyAttachments func() ([]ComposerAttachment, bool)
+	// FillPrompt replaces the current editor text and requests focus. UI thread
+	// only. False means the mounted target cannot currently accept this edit.
+	FillPrompt func(string) bool
+	// RenderComposer lays out only the native editor at its intrinsic height.
+	// Render either RenderComposer or Render once per mount per frame.
+	RenderComposer func(*ui.Context)
+	Render         func(*ui.Context)
+	Header         func(*ui.Context, string)
+	Close          func()
 }
 
 // NodeInfo describes an execution Node visible to this window.
@@ -215,6 +249,8 @@ type Services struct {
 	RevealDetails   func()
 	OnChange        func(func()) func()
 	Usage           *UsageServices
+	// ProjectActions opens the shared editor and confirmation on the UI thread.
+	ProjectActions ProjectActions
 
 	// Mounting and interacting with these elements run on the window's UI thread.
 	TerminalLaunch    func(*ui.Context) any

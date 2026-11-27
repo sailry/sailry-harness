@@ -132,10 +132,13 @@ type WindowContext struct {
 // WindowBinding belongs to one registered page in one window. Sync runs
 // before layout; Close releases whatever the page still owns at window close.
 type WindowBinding struct {
-	Render func(*ui.Context)
-	Slots  func() WorkspaceSlots
-	Sync   func()
-	Close  func()
+	// OpenSubview selects a window-local destination for a page#subview welcome
+	// shortcut. Return false for an unknown subview to keep the current page.
+	OpenSubview func(string) bool
+	Render      func(*ui.Context)
+	Slots       func() WorkspaceSlots
+	Sync        func()
+	Close       func()
 }
 
 // WorkspaceSlots are a native page's current frame: the Shell places the

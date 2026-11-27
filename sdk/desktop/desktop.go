@@ -3,10 +3,12 @@ package desktop
 
 import (
 	"github.com/sailry/sailry-harness/internal/desktop/application"
+	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 )
 
 type Options = application.Options
+type WelcomeCard = preferences.WelcomeCard
 type Assembly = shell.Assembly
 type Module = shell.Module
 

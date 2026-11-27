@@ -325,39 +325,16 @@ var groupIcons = map[string]string{"pinned": "group.recent", "unassigned": "grou
 // the title. The group grows open and closed (MyGo's collapsible motion);
 // an empty one is its header alone.
 func section(c *ui.Context, s *State, key, title string, plus *add, body func()) {
-	p := theme.Of(c)
-	ui.Column(c.Key(key)).Children(func() {
-		muted := p.MutedForeground.Alpha(0.7)
-		var parts ui.CollapsibleParts
-		ui.Row(c).Height(32).AlignItems(ui.Center).Children(func() {
-			parts = ui.CollapsibleBase(c, s.opened(key))
-			hovered := parts.Trigger.Hovered()
-			parts.Trigger.Grow(1).Shrink(1).MinWidth(0).Height(32).PaddingX(8).Gap(4).Radius(p.Radius).Cursor(ui.CursorPointer).
-				TextColor(muted).Children(func() {
-				if icon := groupIcons[key]; kit.HasArtIcon(c, icon) {
-					kit.ArtIcon(c, icon, nil, 16, ui.Color{}).Margin(0, 4, 0, 0)
-				}
-				kit.Level(c, ui.Text(c, title).FontSize(14).SingleLine(), 14, title)
-				chevron := ui.Icon(c, icons.ChevronDown).FontSize(12).Rotate(-90 * (1 - parts.Progress()))
-				if !hovered {
-					chevron.Opacity(0)
-				}
-			})
-			if plus == nil {
-				return
-			}
-			// The rows' buttons: 20 square, 8 apart and from the edge.
-			ui.Row(c).Gap(8).PaddingEnd(8).AlignItems(ui.Center).Children(func() {
-				icon := icons.Plus
-				if key == "projects" {
-					s.sortMenu(c, muted)
-					icon = icons.FolderPlus
-				}
-				kit.IconButton(c.Key("add"), icon, i18n.T(c, plus.label), 20, false).TextColor(muted).OnClick(plus.run)
-			})
-		})
-		parts.Panel(body)
-	})
+	group := kit.SidebarGroup{Key: key, Title: title, Art: groupIcons[key], Open: s.opened(key), Divider: key == "projects"}
+	if key == "projects" && plus != nil {
+		group.Actions = func(muted ui.Color) { s.sortMenu(c, muted) }
+		group.AddProject = plus.run
+	} else if plus != nil {
+		group.Actions = func(muted ui.Color) {
+			kit.IconButton(c.Key("add"), icons.Plus, i18n.T(c, plus.label), 20, false).TextColor(muted).OnClick(plus.run)
+		}
+	}
+	group.Draw(c, body)
 }
 
 // sortMenu is the projects' sort button: a menu of the orders with a check
@@ -406,14 +383,24 @@ func limited[T any](c *ui.Context, s *State, key string, list []T, row func(T)) 
 // from the tree guide. They grow in and out as it opens and closes. Its
 // right-click menu is the system's.
 func (s *State) project(c *ui.Context, pr *preview.Project) {
+	s.DirectoryProject(c, pr, false, nil, func() {
+		limited(c, s, pr.Host+"/"+pr.ID, s.projectRows(pr), func(row projectRow) {
+			if row.conversation != nil {
+				s.conversation(c, row.conversation, rowTree)
+			} else {
+				s.terminal(c, *row.terminal, row.title)
+			}
+		})
+	})
+}
+
+// DirectoryProject binds the common row to this window's persisted project
+// disclosure, native context menu, offline state and new-session action.
+func (s *State) DirectoryProject(c *ui.Context, pr *viewmodel.Project, selected bool, selectProject, children func()) {
 	p := theme.Of(c)
-	ui.Column(c.Key(pr.Host + "/" + pr.ID)).Gap(rowGap).Children(func() {
-		parts := ui.CollapsibleBase(c, s.opened("project/"+pr.ID))
-		hovered := parts.Trigger.Hovered()
-		parts.Trigger.Label(pr.Name).Height(rowHeight).PaddingX(8).Gap(8).Radius(p.Radius).TextColor(p.SidebarForeground).
-			Cursor(ui.CursorPointer).ContextMenu(func(m *ui.Menu) { s.projectMenu(c, m, pr) }).Children(func() {
-			kit.ProjectGlyph(c, pr.Icon, pr.Color, 14).Label(i18n.T(c, "project_icon_"+appearanceIcon(pr.Icon)))
-			kit.Level(c, ui.Text(c, pr.Name).FontSize(14).SingleLine().Grow(1).Shrink(1), 14, pr.Name)
+	row := kit.SidebarProjectRow{Key: pr.Host + "/" + pr.ID, Title: pr.Name, Icon: pr.Icon, Color: pr.Color, Open: s.opened("project/" + pr.ID), Selected: selected, Select: selectProject,
+		Menu: func(m *ui.Menu) { s.projectMenu(c, m, pr) },
+		Trailing: func(hovered bool) {
 			if pr.Offline {
 				badge := ui.Text(c, i18n.T(c, "resource_offline")).FontSize(12).TextColor(p.MutedForeground)
 				label := i18n.T(c, "resource_offline_action")
@@ -423,33 +410,11 @@ func (s *State) project(c *ui.Context, pr *preview.Project) {
 				kit.Tooltip(c, badge, label)
 			}
 			if hovered {
-				// A new conversation in this project, without the menu.
-				kit.IconButton(c.Key("new"), icons.Plus, i18n.T(c, "workspace_new_session"), 20, false).
-					TextColor(p.MutedForeground).OnClick(func() { s.newIn(pr) })
+				kit.IconButton(c.Key("new"), icons.Plus, i18n.T(c, "workspace_new_session"), 20, false).TextColor(p.MutedForeground).OnClick(func() { s.newIn(pr) })
 			}
-			label := i18n.T(c, "workspace_collapse")
-			if !*s.opened("project/" + pr.ID) {
-				label = i18n.T(c, "workspace_expand")
-			}
-			chevron := ui.Icon(c, icons.ChevronDown).FontSize(14).TextColor(p.MutedForeground).Label(label).
-				Rotate(-90 * (1 - parts.Progress()))
-			if !hovered {
-				chevron.Opacity(0)
-			}
-		})
-		parts.Panel(func() {
-			ui.Column(c).Gap(rowGap).Children(func() {
-				rows := s.projectRows(pr)
-				limited(c, s, pr.Host+"/"+pr.ID, rows, func(row projectRow) {
-					if row.conversation != nil {
-						s.conversation(c, row.conversation, rowTree)
-					} else {
-						s.terminal(c, *row.terminal, row.title)
-					}
-				})
-			})
-		})
-	})
+		},
+	}
+	row.Draw(c, children)
 }
 
 // rowKind is where a conversation row is: its look and what it shows.
@@ -493,20 +458,8 @@ func (s *State) conversation(c *ui.Context, cv *preview.Conversation, kind rowKi
 			}
 		})
 	}
-	b.Height(rowHeight).PaddingStart(indent).PaddingEnd(8).Gap(8).Radius(p.Radius)
 	hovered := b.Hovered()
-	selected := s.rows.Has(position.key)
-	b.Background(p.SidebarItem(selected, hovered))
-	if selected && !editing {
-		b.AccessSelected(true)
-	}
-	text := p.MutedForeground
-	switch {
-	case selected:
-		text = p.SidebarAccentForeground
-	case hovered || cv.Status == preview.Running:
-		text = p.SidebarForeground
-	}
+	text := kit.SidebarRowLook(c, b, s.rows.Has(position.key), cv.Status == preview.Running, editing, indent)
 	if !editing {
 		b.Drag(panes.Drag{Target: panes.Target{Kind: panes.Session, ID: cv.ID}, Node: cv.Node})
 		switch {

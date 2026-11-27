@@ -2225,3 +2225,5 @@ computer_settings_failed: Einstellungen für Computersteuerung konnten nicht ges
 computer_settings_conflict: Einstellungen für Computersteuerung wurden geändert; zum Fortfahren neu laden
 computer_settings_unknown: Speichern der Computersteuerungseinstellungen konnte nicht bestätigt werden
 search_driver_auto: Automatisch
+appearance_welcome_cards: Verknüpfungen der Startseite
+appearance_welcome_card_invalid: Gib einen Titel und entweder einen Prompt oder ein Ziel ein.

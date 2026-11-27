@@ -2225,3 +2225,5 @@ computer_settings_failed: コンピュータ操作の設定を保存できませ
 computer_settings_conflict: コンピュータ操作の設定が変更されました。再読み込みして続行してください
 computer_settings_unknown: コンピュータ操作の設定が保存されたか確認できませんでした
 search_driver_auto: 自動
+appearance_welcome_cards: ウェルカム画面のショートカット
+appearance_welcome_card_invalid: タイトルと、プロンプトまたは移動先のいずれかを入力してください。

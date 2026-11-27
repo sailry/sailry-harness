@@ -175,6 +175,7 @@ func (r *Runtime) projectConversationTools(current client.ConversationState, mat
 			continue
 		}
 		projected := view.ConversationToolCall{
+			Turn: call.Turn.String(),
 			Key:  fmt.Sprintf("%s:%s-%d", call.Turn, call.Source.Entry, call.Source.Index),
 			Name: name, Arguments: detail.Arguments, State: call.State,
 			TimestampMs: source.TimestampMs, Result: json.RawMessage("null"),

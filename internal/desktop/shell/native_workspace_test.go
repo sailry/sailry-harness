@@ -148,3 +148,30 @@ func TestNativeWindowBindingBelongsToOneWindow(t *testing.T) {
 	}
 	second.CloseWindowBindings()
 }
+
+func TestWelcomeNavigateSubview(t *testing.T) {
+	const route Page = "example.com/studio"
+	var active string
+	page := NativePage{
+		Page: route, Feature: Feature{ID: string(route), Label: "Studio", Icon: icons.Terminal},
+		BindWindow: func(WindowContext) WindowBinding {
+			return WindowBinding{Render: func(*ui.Context) {}, OpenSubview: func(id string) bool {
+				if id != "library" {
+					return false
+				}
+				active = id
+				return true
+			}}
+		},
+	}
+	app := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, page)
+	app.BindWindow(t.Context())
+	t.Cleanup(app.CloseWindowBindings)
+	previous := app.Page
+	if app.navigateWelcome(string(route)+"#unknown") || app.Page != previous || active != "" {
+		t.Fatal("unknown destination changed the current page")
+	}
+	if !app.navigateWelcome(string(route)+"#library") || app.Page != route || active != "library" {
+		t.Fatal("registered shortcut did not open its subview")
+	}
+}
