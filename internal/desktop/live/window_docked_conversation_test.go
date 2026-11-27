@@ -1,0 +1,162 @@
+package live
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/sailry/sailry-harness/internal/desktop/composer"
+	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
+	"github.com/sailry/sailry-harness/internal/protocol"
+)
+
+func TestWindowScopedConversationCapturesDraft(t *testing.T) {
+	project, team, role := protocol.ProjectID{1}, protocol.TeamID{2}, protocol.RoleID{3}
+	other, provider := protocol.RoleID{4}, protocol.ProviderID{6}
+	inherited, selected := protocol.DefaultConversationModel(), protocol.DefaultConversationModel()
+	inherited.ID, selected.ID = "inherited", "selected"
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node = protocol.NodeID{7}
+	snapshot.Teams = []protocol.TeamProfile{{ID: team, Revision: 8, Name: "Team", Members: []protocol.RoleID{role, other}}}
+	snapshot.Roles = []protocol.RoleProfile{{ID: role, Revision: 9, Name: "Role", Model: &protocol.RoleModel{Provider: provider, Model: inherited.ID}}, {ID: other, Name: "Other"}}
+	snapshot.Providers = []protocol.ConversationProvider{{ID: provider, Enabled: true, DefaultModel: inherited.ID, Models: []protocol.ConversationModel{inherited, selected}}}
+	r, services, _ := newWindowServicesFixture(t, &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot}}, nil)
+	association := protocol.ConversationAssociation{Namespace: "test", Kind: "role", ID: role.String()}
+	match := func(s view.Session) bool { return s.Association != nil && *s.Association == association }
+	invalid := services.MountConversation(view.ConversationSpec{Match: match, Draft: &view.ConversationDraft{Team: team, Role: role}})
+	if invalid.Render != nil {
+		t.Fatal("draft with both a team and a role mounted")
+	}
+	for _, tc := range []struct {
+		name  string
+		team  protocol.TeamID
+		role  protocol.RoleID
+		label string
+	}{
+		{name: "team", team: team, label: "Team"},
+		{name: "role", role: role, label: "Role"},
+		{name: "missing role", role: protocol.RoleID{5}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			draft := &view.ConversationDraft{Project: project, Association: &association, Team: tc.team, Role: tc.role}
+			mounted := &windowDockedConversation{runtime: r, spec: view.ConversationSpec{Match: match, Draft: draft}}
+			defer mounted.close()
+			mounted.newDraft(nil)
+			comp := r.App.DraftComposer(mounted.draftID)
+			if comp.Project != project.String() || mounted.hasDraft() {
+				t.Fatal("a new composer should carry the mount's project without claiming an empty draft")
+			}
+			ctx := &composer.Context{Models: r.models()}
+			projectComposer := func() {
+				r.projectTeamComposer(mounted.draft, comp, ctx, "en")
+				mounted.projectScope(mounted.draft, comp, ctx)
+			}
+			projectComposer()
+			if tc.role == role {
+				choice := comp.MemberModels[role.String()]
+				if choice == nil || choice.Model != modelKey(provider, inherited.ID) {
+					t.Fatalf("draft did not inherit its role's model: %#v", choice)
+				}
+				choice.Model, choice.Overridden = modelKey(provider, selected.ID), true
+				projectComposer()
+			}
+			if comp.SelectTeam("") || comp.SelectTeam(defaultTeamID) || comp.TeamLocked {
+				t.Fatal("scoped composer lets the execution change or locks the model controls")
+			}
+			x := &conversationActions{r: r, cv: mounted.draft, comp: comp, draft: draft}
+			var start protocol.ConversationStart
+			err := x.captureStartScope(&start)
+			if tc.label == "" {
+				if len(ctx.Teams) != 0 || faultCode(err) != protocol.ErrorCodeNotFound {
+					t.Fatalf("an unavailable role must not fall back to all roles: teams %#v, error %v", ctx.Teams, err)
+				}
+				return
+			}
+			if err != nil || start.Execution != protocol.ConversationExecutionTeam || !mounted.match(protocol.Session{Association: start.Association}) {
+				t.Fatalf("invalid native start scope: %#v, error %v", start, err)
+			}
+			if len(ctx.Teams) != 1 || ctx.Teams[0].Name != tc.label {
+				t.Fatalf("wrong projected scope: %#v", ctx.Teams)
+			}
+			if tc.team != (protocol.TeamID{}) {
+				if start.Role != nil || start.Team == nil || start.Team.ID != team || start.Team.Revision == nil || *start.Team.Revision != 8 {
+					t.Fatalf("wrong team capture: %#v", start)
+				}
+			} else {
+				if start.Team != nil || start.Role == nil || *start.Role != (protocol.RoleReference{ID: role, Revision: 9}) || len(ctx.Teams[0].Members) != 1 {
+					t.Fatalf("wrong single-role capture: %#v, %#v", start, ctx.Teams)
+				}
+				if model := start.Models[role]; len(start.Models) != 1 || model.Provider != provider || model.Model != selected.ID {
+					t.Fatalf("single-role start did not retain the selected model: %#v", start.Models)
+				}
+			}
+			comp.Draft = "Unsent"
+			if !mounted.hasDraft() {
+				t.Fatal("mount did not retain unsent input")
+			}
+			comp.Draft = ""
+			r.conversationCreations[mounted.draftID] = &conversationCreation{}
+			if !mounted.hasDraft() {
+				t.Fatal("mount did not retain an unconfirmed submission")
+			}
+			delete(r.conversationCreations, mounted.draftID)
+			if mounted.hasDraft() {
+				t.Fatal("settled empty mount is not releasable")
+			}
+		})
+	}
+}
+
+func TestWindowConversationStartUsesMountedProject(t *testing.T) {
+	mountedProject, editorProject := protocol.ProjectID{1}, protocol.ProjectID{2}
+	mountedTree, editorTree := protocol.WorktreeID{3}, protocol.WorktreeID{4}
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node = protocol.NodeID{7}
+	snapshot.Worktrees = []protocol.Worktree{
+		{ID: mountedTree, Project: &mountedProject, Path: "/mounted", Main: true},
+		{ID: editorTree, Project: &editorProject, Path: "/editor", Main: true},
+	}
+	r, _, _ := newWindowServicesFixture(t, &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot}}, nil)
+	for _, tc := range []struct {
+		name     string
+		draft    *view.ConversationDraft
+		project  *protocol.ProjectID
+		worktree *protocol.WorktreeID
+	}{
+		{name: "mounted project", draft: &view.ConversationDraft{Project: mountedProject}, project: &mountedProject, worktree: &mountedTree},
+		{name: "no project", draft: &view.ConversationDraft{}},
+		{name: "legacy editor project", project: &editorProject, worktree: &editorTree},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mounted := &windowDockedConversation{runtime: r, spec: view.ConversationSpec{Draft: tc.draft}}
+			defer mounted.close()
+			mounted.newDraft(nil)
+			comp := r.App.Composer(mounted.draftID)
+			comp.Project = editorProject.String()
+			x := &conversationActions{r: r, cv: mounted.draft, comp: comp, draft: tc.draft}
+			x.start(composer.Message{Text: "Start"}, protocol.DefaultSessionConfig(), false)
+			pending := r.conversationCreations[mounted.draftID]
+			if pending == nil || pending.request.Command.Kind != "start_session" {
+				t.Fatal("native start was not prepared")
+			}
+			input, ok := detail[protocol.ConversationStart](pending.request.Command.Data)
+			if !ok || !reflect.DeepEqual(input.Project, tc.project) || !reflect.DeepEqual(input.Worktree, tc.worktree) {
+				t.Fatalf("start did not capture the expected project and worktree: %#v", input)
+			}
+		})
+	}
+}
+
+func TestWindowConversationSendGateKeepsComposerInput(t *testing.T) {
+	comp := composer.New("")
+	allow := true
+	x := &conversationActions{comp: comp, canSend: func() bool { return allow }}
+	if !x.sendAllowed() {
+		t.Fatal("initial send gate is closed")
+	}
+	allow = false
+	file := &composer.Attachment{}
+	x.Send(composer.Message{Text: "Keep this", Attachments: []*composer.Attachment{file}, References: []composer.Reference{{ID: "ref"}}})
+	if comp.Draft != "Keep this" || len(comp.Attachments) != 1 || comp.Attachments[0] != file || len(comp.References) != 1 {
+		t.Fatal("a stale send action lost text, attachments or references")
+	}
+}

@@ -38,6 +38,15 @@ var modes = []mode{
 // the page is compact: narrower padding, the cards stacked, and the wordmark
 // shrinks with the width, leaving room for the theme's brand beside it.
 func Welcome(c *ui.Context, s *State, composer func(), prompt func(string)) {
+	WelcomeFor(c, s, composer, prompt, "", nil)
+}
+
+// WelcomeFor is Welcome for a named agent such as a team or role: with a name,
+// the agent's avatar (drawn by avatar at the brand's size, when given) and its
+// name take the place of the theme's hero, brand and wordmark; the layout,
+// title, composer and mode cards stay the same. An empty name is Welcome.
+func WelcomeFor(c *ui.Context, s *State, composer func(), prompt func(string), name string, avatar func(*ui.Context, float32)) {
+	name = strings.TrimSpace(name)
 	scroll := ui.Scroll(c.Key("welcome")).Grow(1)
 	// The wordmark's light follows the pointer across the page and stays where
 	// it left.
@@ -86,11 +95,15 @@ func Welcome(c *ui.Context, s *State, composer func(), prompt func(string)) {
 		}
 		page.Padding(32, 0).Gap(12).Justify(ui.Center).Children(func() {
 			ui.Column(c.Key("hero")).FillWidth().PaddingX(padding).Gap(16).AlignItems(ui.Center).Children(func() {
-				kit.Banner(c, "hero.new_session")
-				ui.Row(c).Gap(12).Padding(4, 0).AlignItems(ui.Center).Children(func() {
-					kit.Brand(c, logo)
-					letters(c, s, mark, logo, available-logo)
-				})
+				if name != "" {
+					agentHero(c, name, avatar, logo, compact, width-2*padding)
+				} else {
+					kit.Banner(c, "hero.new_session")
+					ui.Row(c).Gap(12).Padding(4, 0).AlignItems(ui.Center).Children(func() {
+						kit.Brand(c, logo)
+						letters(c, s, mark, logo, available-logo)
+					})
+				}
 				ui.Text(c, i18n.T(c, "welcome_title")).FontSize(18).TextAlign(ui.Center).FillWidth()
 			})
 			composer()
@@ -107,6 +120,21 @@ func Welcome(c *ui.Context, s *State, composer func(), prompt func(string)) {
 				}
 			})
 		})
+	})
+}
+
+// agentHero is a named agent's hero row: its avatar at the brand's size and
+// its name in the wordmark's place, the name wrapping within room DIPs.
+func agentHero(c *ui.Context, name string, avatar func(*ui.Context, float32), logo float32, compact bool, room float32) {
+	size := float32(28)
+	if compact {
+		size = 20
+	}
+	ui.Row(c.Key("agent")).MaxWidth(max(room, 0)).Gap(12).Padding(4, 0).AlignItems(ui.Center).Children(func() {
+		if avatar != nil {
+			avatar(c, logo)
+		}
+		ui.Text(c, name).FontSize(size).Shrink(1).MinWidth(0).TextAlign(ui.Center)
 	})
 }
 

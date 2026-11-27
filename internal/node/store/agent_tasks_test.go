@@ -14,10 +14,11 @@ import (
 )
 
 func testTaskAdmission(t *testing.T) {
-	for _, selection := range []string{"explicit model", "default model", "fixed team lead", "selected team lead"} {
+	for _, selection := range []string{"explicit model", "default model", "fixed team lead", "selected team lead", "selected role"} {
 		t.Run(selection, func(t *testing.T) {
 			t.Parallel()
 			usingTeam := selection == "fixed team lead" || selection == "selected team lead"
+			usingRole := selection == "selected role"
 			storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
 			ctx := context.Background()
 			draft := protocol.DefaultConversationStart()
@@ -40,16 +41,16 @@ func testTaskAdmission(t *testing.T) {
 					}
 					draft.Config = nil
 				}
-				if !usingTeam {
+				if !usingTeam && !usingRole {
 					return nil
 				}
 				provider, err := readBody[providerConfiguration](ctx, db, "SELECT body FROM providers WHERE id=?1", base.Config.Provider.String())
 				if err != nil {
 					return err
 				}
-				lead := provider.Provider.Models[0]
-				lead.ID = "lead"
-				provider.Provider.Models = append(provider.Provider.Models, lead)
+				alternate := provider.Provider.Models[0]
+				alternate.ID = "alternate"
+				provider.Provider.Models = append(provider.Provider.Models, alternate)
 				body, err := encode(provider)
 				if err != nil {
 					return err
@@ -64,20 +65,30 @@ func testTaskAdmission(t *testing.T) {
 				if err != nil {
 					return err
 				}
+				draft.Execution = protocol.ConversationExecutionTeam
+				if usingRole {
+					other := protocol.DefaultRoleProfile()
+					other.ID, other.Key, other.Name = protocol.NewRoleID(), "other_role", "Other role"
+					if _, err = putRole(ctx, db, other, 0); err != nil {
+						return err
+					}
+					draft.Role = &protocol.RoleReference{ID: role.ID, Revision: role.Revision}
+					draft.Models = map[protocol.RoleID]protocol.RoleModel{role.ID: {Provider: base.Config.Provider, Model: alternate.ID}}
+					return nil
+				}
 				team = protocol.DefaultTeamProfile()
 				team.ID, team.Key, team.Name = protocol.NewTeamID(), "task_team", "Task team"
-				team.Model = &protocol.RoleModel{Provider: base.Config.Provider, Model: lead.ID}
+				team.Model = &protocol.RoleModel{Provider: base.Config.Provider, Model: alternate.ID}
 				team.Instructions, team.Members = "Original team instructions", []protocol.RoleID{role.ID}
 				team, err = putTeam(ctx, db, team, 0)
 				if err != nil {
 					return err
 				}
-				draft.Execution = protocol.ConversationExecutionTeam
 				draft.Team = &protocol.TeamSelection{ID: team.ID, Revision: &team.Revision}
 				draft.Models = map[protocol.RoleID]protocol.RoleModel{role.ID: *role.Model}
 				draft.UseExplicitConfig = selection == "selected team lead"
 				if !draft.UseExplicitConfig {
-					expected.Model = lead.ID
+					expected.Model = alternate.ID
 				}
 				return nil
 			})
@@ -114,6 +125,14 @@ func testTaskAdmission(t *testing.T) {
 				if usingTeam {
 					if turn.Roles.Team == nil || turn.Roles.Team.ID != team.ID || turn.Roles.Team.Revision != team.Revision || turn.Roles.Instructions != team.Instructions || len(turn.Roles.Profiles) != 1 || turn.Roles.Profiles[0].Name != role.Name || !reflect.DeepEqual(turn.Roles.Models, draft.Models) {
 						return errors.New("first admission lost the selected team capture")
+					}
+				} else if usingRole {
+					roles := turn.Roles
+					if roles.Execution != protocol.ConversationExecutionTeam || roles.Team != nil || len(roles.Profiles) != 1 || roles.Profiles[0].ID != role.ID || roles.Profiles[0].Revision != role.Revision || roles.Profiles[0].Name != role.Name || !reflect.DeepEqual(roles.Models, draft.Models) {
+						return errors.New("first admission did not capture only the selected role and its model override")
+					}
+					if !reflect.DeepEqual(started.Session.Roles.Profiles, roles.Profiles) || !reflect.DeepEqual(started.Session.Roles.Models, roles.Models) {
+						return errors.New("started session lost the first turn's role selection")
 					}
 				} else if turn.Roles.Execution != protocol.ConversationExecutionModel || len(turn.Roles.Profiles) != 0 {
 					return errors.New("model execution captured a delegation roster")
@@ -159,11 +178,13 @@ func testTaskAdmission(t *testing.T) {
 				if _, err = db.ExecContext(ctx, "UPDATE providers SET body=?2 WHERE id=?1", base.Config.Provider.String(), changed); err != nil {
 					return err
 				}
-				if usingTeam {
+				if usingTeam || usingRole {
 					role.Name = "Changed task reviewer"
 					if _, err = putRole(ctx, db, role, role.Revision); err != nil {
 						return err
 					}
+				}
+				if usingTeam {
 					team.Instructions = "Changed team instructions"
 					if _, err = putTeam(ctx, db, team, team.Revision); err != nil {
 						return err
@@ -227,6 +248,89 @@ func testTaskAdmission(t *testing.T) {
 			if after := schemaInteger(t, storage.Node, "SELECT count(*) FROM "+table); after != before[table] {
 				t.Fatalf("failed first admission retained %s rows: before=%d after=%d", table, before[table], after)
 			}
+		}
+	})
+	t.Run("invalid role selection does not start a task", func(t *testing.T) {
+		t.Parallel()
+		storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+		ctx := t.Context()
+		role := protocol.DefaultRoleProfile()
+		role.ID, role.Key, role.Name = protocol.NewRoleID(), "revised_role", "Original role"
+		var stale uint64
+		if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+			var err error
+			role, err = putRole(ctx, db, role, 0)
+			if err != nil {
+				return err
+			}
+			stale = role.Revision
+			role.Name = "Revised role"
+			role, err = putRole(ctx, db, role, stale)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		before := map[string]int64{}
+		for _, table := range []string{"sessions", "turns", "requests", "events"} {
+			before[table] = schemaInteger(t, storage.Node, "SELECT count(*) FROM "+table)
+		}
+		for _, item := range []struct {
+			name   string
+			code   protocol.ErrorCode
+			change func(*protocol.Request, *protocol.ConversationStart)
+		}{
+			{"stale revision", protocol.ErrorCodeRevisionConflict, func(_ *protocol.Request, draft *protocol.ConversationStart) {
+				draft.Role.Revision = stale
+			}},
+			{"plugin provenance", protocol.ErrorCodePermissionDenied, func(request *protocol.Request, _ *protocol.ConversationStart) {
+				plugin := protocol.DefaultPluginContext()
+				request.Plugin = &plugin
+			}},
+			{"model execution", protocol.ErrorCodeInvalidRequest, func(_ *protocol.Request, draft *protocol.ConversationStart) {
+				draft.Execution = protocol.ConversationExecutionModel
+			}},
+			{"selected team", protocol.ErrorCodeInvalidRequest, func(_ *protocol.Request, draft *protocol.ConversationStart) {
+				draft.Team = &protocol.TeamSelection{ID: protocol.NewTeamID()}
+			}},
+			{"unrelated role model", protocol.ErrorCodeInvalidRequest, func(_ *protocol.Request, draft *protocol.ConversationStart) {
+				model := protocol.RoleModel{Provider: base.Config.Provider, Model: base.Config.Model}
+				draft.Models = map[protocol.RoleID]protocol.RoleModel{role.ID: model, protocol.NewRoleID(): model}
+			}},
+		} {
+			t.Run(item.name, func(t *testing.T) {
+				draft := protocol.DefaultConversationStart()
+				draft.Config = &base.Config
+				draft.Role = &protocol.RoleReference{ID: role.ID, Revision: role.Revision}
+				draft.Message.Text = "Do not admit this message"
+				request := protocol.NewRequest(node, protocol.Command{Kind: "start_session", Data: &draft})
+				item.change(&request, &draft)
+				body, err := encode(request)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var output protocol.Output
+				var events []protocol.Event
+				err = storage.Node.Write(ctx, func(db *sql.Conn) error {
+					if _, err := admission.Admit(ctx, db, node, request, body); err != nil {
+						return fmt.Errorf("admit fixture request: %v", err)
+					}
+					var err error
+					output, events, err = ExecuteAgentCommand(ctx, db, node, storage.Profile, node, request, now)
+					return err
+				})
+				var rejected *protocol.Fault
+				if !errors.As(err, &rejected) || rejected.Code != item.code {
+					t.Fatalf("expected %s, got %v", item.code, err)
+				}
+				if output.Kind != "" || len(events) != 0 {
+					t.Fatalf("rejected task published %q or %d events", output.Kind, len(events))
+				}
+				for table, count := range before {
+					if after := schemaInteger(t, storage.Node, "SELECT count(*) FROM "+table); after != count {
+						t.Fatalf("rejected task retained %s rows: before=%d after=%d", table, count, after)
+					}
+				}
+			})
 		}
 	})
 	t.Run("submit task stays ordinary and preserves optional revisions", func(t *testing.T) {

@@ -47,6 +47,8 @@ func (x *conversationActions) queued(id string) (protocol.ConversationPending, b
 	}
 	return pendingQueueItem(state.Page.Queue, id)
 }
+func (x *conversationActions) sendAllowed() bool { return x.canSend == nil || x.canSend() }
+
 func (x *conversationActions) SendQueued(id string) {
 	if x.readonly() {
 		return

@@ -12,9 +12,10 @@ import (
 )
 
 type (
-	Session       = protocol.Session
-	SessionConfig = protocol.SessionConfig
-	TerminalInfo  = protocol.TerminalInfo
+	Session                 = protocol.Session
+	SessionConfig           = protocol.SessionConfig
+	TerminalInfo            = protocol.TerminalInfo
+	ConversationAssociation = protocol.ConversationAssociation
 )
 
 type Change struct {
@@ -46,11 +47,34 @@ type Terminal struct {
 	Close  func()
 }
 
+// ConversationDraft supplies the project, association and execution scope for
+// a new conversation. A zero Project means no project. Team and Role are
+// mutually exclusive; leaving both zero keeps the default scope.
+type ConversationDraft struct {
+	Project     protocol.ProjectID
+	Association *protocol.ConversationAssociation
+	Team        protocol.TeamID
+	Role        protocol.RoleID
+}
+
+// ConversationIdentity gives the welcome surface a name and optional avatar.
+type ConversationIdentity struct {
+	Name   string
+	Avatar func(*ui.Context, float32)
+}
+
 type ConversationSpec struct {
 	Match func(Session) bool
 	// Config supplies a draft configuration. Its resource, if any, is
 	// captured at mount time by calling Config with a default configuration.
 	Config func(SessionConfig) SessionConfig
+	// Draft opts into the native welcome composer and sets its draft scope.
+	Draft *ConversationDraft
+	// Identity, if given, is read on the UI thread when drawing the welcome surface.
+	Identity func() ConversationIdentity
+	// CanSend optionally gates composer submissions without hiding the editor.
+	// It is checked on the UI thread during rendering and again at submission.
+	CanSend func() bool
 	// Tools is optional. Its callback runs on the UI thread while mounted.
 	Tools *ConversationToolObserver
 }
@@ -58,7 +82,10 @@ type ConversationSpec struct {
 type Conversation struct {
 	Render func(*ui.Context)
 	Header func(*ui.Context, string)
-	Close  func()
+	// HasDraft reports whether the mount has unsent input or a submission
+	// that is still in flight or unconfirmed. Call on the UI thread.
+	HasDraft func() bool
+	Close    func()
 }
 
 // NodeInfo describes an execution Node visible to this window.

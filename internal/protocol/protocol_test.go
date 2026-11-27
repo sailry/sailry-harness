@@ -173,6 +173,46 @@ func TestCommandKinds(t *testing.T) {
 	})
 }
 
+func TestConversationStartRoleWire(t *testing.T) {
+	t.Parallel()
+	draft := DefaultConversationStart()
+	draft.Message.Text = "Start"
+	command := Command{Kind: "start_session", Data: &draft}
+	const legacy = `{"data":{"config":null,"message":{"text":"Start","attachments":[]},"project":null,"title":"","worktree":null},"kind":"start_session"}`
+	if body, err := json.Marshal(command); err != nil || string(body) != legacy {
+		t.Fatalf("start without a role changed wire bytes: %s (%v)", body, err)
+	}
+
+	role := RoleReference{ID: RoleID{15: 1}, Revision: 7}
+	draft.Role = &role
+	for _, input := range []any{draft, &draft} {
+		body, err := json.Marshal(Command{Kind: "start_session", Data: input})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded Command
+		if err := DecodeAs(PeerCommand, body, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		got, ok := decoded.Data.(*ConversationStart)
+		if decoded.Kind != "start_session" || !ok || got.Execution != ConversationExecutionTeam || got.Role == nil || *got.Role != role {
+			t.Fatalf("start lost its role or changed execution: %+v", decoded)
+		}
+
+		legacyVariants := map[string]func() any{"start_session": commandVariants["start_session"]}
+		decoder := newDecoder(body)
+		decoder.tolerance = PeerCommand
+		_, _, err = decoder.Union("kind", "data", legacyVariants, false)
+		decoder.release()
+		if err == nil || !strings.Contains(err.Error(), `unknown variant "start_session_with_role"`) {
+			t.Fatalf("legacy peer did not reject the role-aware wire command: %s (%v)", body, err)
+		}
+	}
+	if err := DecodeAs(PeerCommand, []byte(strings.Replace(legacy, `"start_session"`, `"start_session_with_role"`, 1)), new(Command)); err == nil {
+		t.Fatal("role-aware wire command accepted a missing role")
+	}
+}
+
 func TestDenyUnknownFields(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -181,6 +221,12 @@ func TestDenyUnknownFields(t *testing.T) {
 		invalid string
 		target  func() any
 	}{
+		{
+			name:    "conversation start",
+			valid:   `{"message":{"text":"Start","attachments":[]}}`,
+			invalid: `{"message":{"text":"Start","attachments":[]},"future_roster":true}`,
+			target:  func() any { return new(ConversationStart) },
+		},
 		{
 			name:    "team settings",
 			valid:   `{"revision":0,"child_concurrency":8}`,

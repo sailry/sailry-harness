@@ -8761,6 +8761,7 @@ var commandVariants = variantFactories{"write_artifact": func() any { return new
 	"remove_project":                   func() any { return new(CommandRemoveProjectPayload) },
 	"create_session":                   func() any { return new(CommandCreateSessionPayload) },
 	"start_session":                    func() any { return new(ConversationStart) },
+	startSessionWithRoleKind:           func() any { return new(ConversationStart) },
 	"read_project_catalog":             nil,
 	"read_worktree_catalog":            func() any { return new(CommandReadWorktreeCatalogPayload) },
 	"create_session_at":                func() any { return new(CommandCreateSessionAtPayload) },
@@ -8780,14 +8781,37 @@ var commandVariants = variantFactories{"write_artifact": func() any { return new
 	"set_session_member_model":         func() any { return new(CommandSetSessionMemberModelPayload) },
 	"queue_turn":                       func() any { return new(CommandQueueTurnPayload) }}
 
+// Older peers ignore unknown command fields, but reject unknown kinds. Use a
+// wire discriminator for a selected role so they cannot start with a wider roster.
+const startSessionWithRoleKind = "start_session_with_role"
+
 func (value Command) MarshalJSON() ([]byte, error) {
-	return MarshalUnion("kind", "data", value.Kind, value.Data, commandVariants)
+	kind := value.Kind
+	if kind == "start_session" {
+		switch draft := value.Data.(type) {
+		case ConversationStart:
+			if draft.Role != nil {
+				kind = startSessionWithRoleKind
+			}
+		case *ConversationStart:
+			if draft != nil && draft.Role != nil {
+				kind = startSessionWithRoleKind
+			}
+		}
+	}
+	return MarshalUnion("kind", "data", kind, value.Data, commandVariants)
 }
 func (value *Command) UnmarshalJSON(data []byte) error { return Decode(data, value) }
 func (value *Command) DecodeJSON(decoder *Decoder) error {
 	kind, decoded, err := decoder.Union("kind", "data", commandVariants, false)
 	if err != nil {
 		return err
+	}
+	if kind == startSessionWithRoleKind {
+		if decoded.(*ConversationStart).Role == nil {
+			return errors.New("role selection is required")
+		}
+		kind = "start_session"
 	}
 	value.Kind, value.Data = kind, decoded
 	return nil

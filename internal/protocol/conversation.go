@@ -83,6 +83,7 @@ type ConversationStart struct {
 	Execution   ConversationExecution    `json:"execution"`
 	Association *ConversationAssociation `json:"association,omitempty"`
 	Team        *TeamSelection           `json:"team,omitempty"`
+	Role        *RoleReference           `json:"role,omitempty"`
 	Models      map[RoleID]RoleModel     `json:"models,omitempty"`
 	// UseExplicitConfig keeps a native controller's selected lead configuration
 	// when the team also has a default lead. Config is required when set.
@@ -99,6 +100,7 @@ func DefaultConversationStart() ConversationStart {
 		Execution:   ConversationExecutionTeam,
 		Association: nil,
 		Team:        nil,
+		Role:        nil,
 		Models:      map[RoleID]RoleModel{},
 	}
 }
@@ -108,6 +110,7 @@ func (value *ConversationStart) UnmarshalJSON(data []byte) error {
 	decoded.Execution = ConversationExecutionTeam
 	decoded.Association = nil
 	decoded.Team = nil
+	decoded.Role = nil
 	decoded.Models = map[RoleID]RoleModel{}
 	if err := DecodeObject(data, &decoded, []string{"message"}, true); err != nil {
 		return err

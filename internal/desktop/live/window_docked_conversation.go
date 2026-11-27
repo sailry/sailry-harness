@@ -3,9 +3,11 @@ package live
 import (
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
+	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -25,10 +27,24 @@ type windowDockedConversation struct {
 
 func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conversation {
 	r := h.runtime
-	if spec.Match == nil || spec.Config == nil || !h.open() || r.App.DemoOn() {
+	if spec.Match == nil || (spec.Config == nil && spec.Draft == nil) || !h.open() || r.App.DemoOn() {
 		return view.Conversation{}
 	}
-	resource := spec.Config(protocol.DefaultSessionConfig()).Resource
+	if spec.Draft != nil {
+		draft := *spec.Draft
+		if draft.Team != (protocol.TeamID{}) && draft.Role != (protocol.RoleID{}) {
+			return view.Conversation{}
+		}
+		if draft.Association != nil {
+			association := *draft.Association
+			draft.Association = &association
+		}
+		spec.Draft = &draft
+	}
+	var resource *protocol.ConnectionResource
+	if spec.Config != nil {
+		resource = spec.Config(protocol.DefaultSessionConfig()).Resource
+	}
 	if resource != nil && !connectionResourceExists(r.snapshot(), resource) {
 		return view.Conversation{}
 	}
@@ -37,7 +53,7 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 		mounted.tools = newDockedToolObserver(r.ctx, *spec.Tools)
 	}
 	return view.Conversation{
-		Render: mounted.render, Header: mounted.header,
+		Render: mounted.render, Header: mounted.header, HasDraft: mounted.hasDraft,
 		Close: h.trackMount(nativeWindowResource{
 			afterFrame: func() {
 				available := mounted.resourceAvailable()
@@ -55,6 +71,34 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 
 func (mounted *windowDockedConversation) resourceAvailable() bool {
 	return mounted.resource == nil || connectionResourceExists(mounted.runtime.snapshot(), mounted.resource)
+}
+
+func (mounted *windowDockedConversation) hasDraft() bool {
+	if mounted.closed {
+		return false
+	}
+	r := mounted.runtime
+	id := mounted.draftID
+	if id == "" && mounted.session != (protocol.SessionID{}) {
+		id = mounted.session.String()
+	}
+	if id == "" {
+		return false
+	}
+	if mounted.draft != nil && r.draftSubmitted(mounted.draft) {
+		return true
+	}
+	if _, retrying := r.turnRetries[id]; retrying || r.composerOutgoing[id] != nil || r.composerTrayOutgoing[id] != nil {
+		return true
+	}
+	if comp := r.App.DraftComposer(id); comp != nil {
+		// Keep composer recovery and pending editor input, but an admitted
+		// run does not need its view to stay mounted.
+		state := *comp
+		state.Running, state.Stoppable = false, false
+		return !state.Idle()
+	}
+	return false
 }
 
 func (mounted *windowDockedConversation) match(session protocol.Session) bool {
@@ -150,20 +194,76 @@ func (mounted *windowDockedConversation) render(c *ui.Context) {
 			mounted.scopeDraft(comp)
 		}
 	}
+	if mounted.spec.Draft != nil && mounted.draft == target && r.composerOutgoing[target.ID] == nil {
+		// This draft is outside the main conversation index. After a failed
+		// or released send, discard its retired optimistic row here.
+		target.Turns = slices.DeleteFunc(target.Turns, func(turn conversation.Turn) bool {
+			return turn.InputOnly && turn.ID == "outgoing/"+target.ID
+		})
+	}
 	c = c.Key(target.ID)
 	ui.Column(c).Fill().MinWidth(0).MinHeight(0).Children(func() {
 		context, actions := r.conversation(c, target, comp)
 		context.LocationLocked, context.Docked = true, true
-		if draft, valid := actions.(*conversationActions); valid && mounted.draft == target {
-			draft.created = func(session protocol.Session) {
-				if !mounted.closed && mounted.draft == target && mounted.match(session) {
-					mounted.releaseDraft()
-					mounted.session = session.ID
+		if live, valid := actions.(*conversationActions); valid {
+			if mounted.spec.CanSend != nil {
+				live.canSend = func() bool { return !mounted.closed && mounted.spec.CanSend() }
+				context.SendBlocked = !live.sendAllowed() || context.SendBlocked
+			}
+			if mounted.draft == target {
+				live.draft = mounted.spec.Draft
+				live.created = func(session protocol.Session) {
+					if !mounted.closed && mounted.draft == target && mounted.match(session) {
+						mounted.releaseDraft()
+						mounted.session = session.ID
+					}
 				}
 			}
 		}
-		r.drawDockedConversation(c, target, comp, context, actions, true)
+		if mounted.spec.Draft == nil {
+			r.drawDockedConversation(c, target, comp, context, actions, true)
+			return
+		}
+		mounted.projectScope(target, comp, context)
+		if len(target.Turns) == 0 && (mounted.draft == target || !target.Session.Loading &&
+			target.Session.Connection == conversation.Connected && target.Session.Diagnostic == nil && !context.Activity.Unsynced) {
+			var identity view.ConversationIdentity
+			if mounted.spec.Identity != nil {
+				identity = mounted.spec.Identity()
+			}
+			conversation.WelcomeFor(c, r.App.Messages, func() {
+				composer.View(c, comp, context, actions)
+			}, func(prompt string) { comp.Draft = prompt }, identity.Name, identity.Avatar)
+			return
+		}
+		r.drawDockedConversation(c, target, comp, context, actions, false)
 	})
+}
+
+// The existing composer shares its model controls with the execution picker.
+// Limit the picker without locking the whole control or changing its model.
+func (mounted *windowDockedConversation) projectScope(target *viewmodel.Conversation, comp *composer.State, ctx *composer.Context) {
+	draft := mounted.spec.Draft
+	if mounted.draft == target && draft.Team == (protocol.TeamID{}) && draft.Role == (protocol.RoleID{}) {
+		return
+	}
+	comp.SelectTeam = func(string) bool { return false }
+	index := slices.IndexFunc(ctx.Teams, func(team composer.Team) bool { return team.ID == comp.Team })
+	if index < 0 {
+		ctx.Teams = nil
+		return
+	}
+	team := ctx.Teams[index]
+	if draft.Role != (protocol.RoleID{}) && team.ID == defaultTeamID && (mounted.draft == target || len(team.Members) == 1) {
+		roleID := draft.Role.String()
+		if i := slices.IndexFunc(team.Members, func(member composer.Member) bool { return member.ID == roleID }); i >= 0 {
+			team.Name, team.Members = team.Members[i].Name, team.Members[i:i+1]
+		} else if mounted.draft == target {
+			ctx.Teams = nil // A missing role must not be presented as all roles.
+			return
+		}
+	}
+	ctx.Teams = []composer.Team{team}
 }
 
 func (mounted *windowDockedConversation) newDraft(previous *composer.State) {
@@ -181,6 +281,9 @@ func (mounted *windowDockedConversation) newDraft(previous *composer.State) {
 		r.defaultComposer(comp)
 	}
 	comp.Host = target.Node
+	if draft := mounted.spec.Draft; draft != nil && draft.Project != (protocol.ProjectID{}) {
+		comp.Project = draft.Project.String()
+	}
 	mounted.scopeDraft(comp)
 	r.composerInitialized[id] = true
 	r.pluginViews.drafts[id] = target
@@ -195,7 +298,19 @@ func (mounted *windowDockedConversation) scopeDraft(comp *composer.State) {
 		base = protocol.DefaultSessionConfig()
 	}
 	base.Assistant = nil
-	base = mounted.spec.Config(base)
+	if mounted.spec.Config != nil {
+		base = mounted.spec.Config(base)
+	}
+	if draft := mounted.spec.Draft; draft != nil {
+		switch {
+		case draft.Team != (protocol.TeamID{}):
+			comp.Team = draft.Team.String()
+		case draft.Role != (protocol.RoleID{}):
+			// A team execution with no named team also represents a captured
+			// single role. The start request supplies the actual roster.
+			comp.Team = defaultTeamID
+		}
+	}
 	if mounted.resource != nil {
 		base.Resource = mounted.resource
 	}
