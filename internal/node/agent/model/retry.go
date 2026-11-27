@@ -124,7 +124,7 @@ func Run(ctx context.Context, languageModel fantasy.LanguageModel, call fantasy.
 		}
 		attempt := Attempt{RequestID: requestID, RequestStarted: requestStarted, Index: index, Started: timer.Now(), RetryLimit: MainRetries}
 		owner, cancel := context.WithCancel(ctx)
-		firstOutputTimer := schedule.firstOutputTimer(attempt.Started, cancel)
+		firstOutputTimer, replayIdle := schedule.firstOutputTimer(attempt.Started, cancel)
 		owner, capture := captureAttempt(owner, call, timer, attempt.Started)
 		owner, largeHTTP1 := withLargeHTTP1State(owner, skipHTTP1)
 		nextModel := languageModel
@@ -191,6 +191,10 @@ func Run(ctx context.Context, languageModel fantasy.LanguageModel, call fantasy.
 		}
 		if ctx.Err() != nil {
 			err, waitExhausted = ctx.Err(), false
+		} else if waitExhausted && schedule.originDeadline.IsZero() {
+			// Charge a heartbeat-only replay like a transport stall and let the
+			// remaining retry budget decide whether another attempt is safe.
+			err, waitExhausted = stallError{idle: replayIdle}, false
 		}
 		cancel()
 		attempt.Finished = timer.Now()

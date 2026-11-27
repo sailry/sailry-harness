@@ -53,6 +53,12 @@ func TestHTTP524RecoveryDoesNotReplayTools(t *testing.T) {
 	checkModelFailureRecovery(t, &fantasy.ProviderError{StatusCode: 524, Message: diagnostic}, model.Unavailable, diagnostic, 1)
 }
 
+func TestHTTP503RateLimitRecoveryDoesNotReplayTools(t *testing.T) {
+	t.Parallel()
+	const message = "Upstream rate limit exceeded, please retry later"
+	checkModelFailureRecovery(t, &fantasy.ProviderError{StatusCode: 503, ResponseBody: []byte(`{"error":{"message":"` + message + `"}}`)}, model.RateLimited, message+" (HTTP 503)", model.MainRetries)
+}
+
 func TestAttemptPricesAreFrozenAndCountedOnce(t *testing.T) {
 	t.Parallel()
 	billed := func(part fantasy.StreamPart, input, output int64) fantasy.StreamPart {

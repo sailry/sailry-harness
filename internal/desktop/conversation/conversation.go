@@ -865,7 +865,7 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 			case SearchBlock:
 				s.grounding(c, key, b)
 			case RetryBlock:
-				s.retry(c, key, b.Retry, continuing && last)
+				s.retry(c, key, b.Retry, continuing && last && phase == AwaitingResponse)
 			case VisualBlock:
 				visual(c, "visual", b.Visual)
 			case CompactionBlock:

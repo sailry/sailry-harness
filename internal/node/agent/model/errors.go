@@ -245,6 +245,7 @@ func Classify(err error, secrets ...protocol.Secret) *Failure {
 		for _, path := range [][]string{{"error", "reason"}, {"response", "error", "reason"}, {"reason"}} {
 			usageMissing = usageMissing || containsCode(jsonString(body, path...), "upstream_usage_missing")
 		}
+		upstreamRateLimit := status == http.StatusServiceUnavailable && strings.EqualFold(strings.TrimSpace(strings.SplitN(message, ",", 2)[0]), "upstream rate limit exceeded")
 		usageMissing = (status == 0 || status >= 200 && status <= 299) && (usageMissing || strings.HasPrefix(message, `error: code=502 reason="UPSTREAM_USAGE_MISSING" message="`))
 		if len(provider.ResponseBody) > 0 {
 			if message == "" {
@@ -282,7 +283,7 @@ func Classify(err error, secrets ...protocol.Secret) *Failure {
 			f.Kind = Authentication
 			// A 403 that names a credential failure is not an account rotation.
 			f.forbidden = status == 403 && !invalidKey && !anyCode(codes, "authentication_error", "unauthorized", "AccessDeniedException")
-		case status == 429 || anyCode(codes, rateLimitCodes...) || concurrencyLimit:
+		case status == 429 || anyCode(codes, rateLimitCodes...) || concurrencyLimit || upstreamRateLimit:
 			f.Kind = RateLimited
 			f.concurrencyLimited = concurrencyLimit
 		// Bedrock reports stream exceptions by type after a 200 response.

@@ -464,6 +464,11 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 						retry.Exhausted = reason == protocol.ConversationRecoveryStopAttemptsExhausted
 						break
 					}
+					// A wait can expire before this request emits a retry row.
+					// Don't mark an older request across completed work.
+					if reason == protocol.ConversationRecoveryStopWaitExhausted {
+						break
+					}
 				}
 			}
 			title := failureKey(*r.Error)

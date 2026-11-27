@@ -237,8 +237,14 @@ func TestRetryWaitHintsKeepFirstRetryQuiet(t *testing.T) {
 				for index := range waits {
 					select {
 					case wait := <-f.r.clock.(*manualClock).waits:
-						if wait.duration != time.Duration(row.seconds)*time.Second {
-							t.Fatalf("retry wait = %s, want %ds", wait.duration, row.seconds)
+						// The fixture clock advances on each read. Main also timestamps
+						// the provisional draft reset before sleeping.
+						want := time.Duration(row.seconds)*time.Second - time.Millisecond
+						if !summary {
+							want -= time.Millisecond
+						}
+						if wait.duration != want {
+							t.Fatalf("remaining retry wait = %s, want %s", wait.duration, want)
 						}
 						retries, observations := records()
 						if len(retries) != index+1 || len(observations) != index+1 {
