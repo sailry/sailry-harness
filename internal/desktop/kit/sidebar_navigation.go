@@ -132,11 +132,60 @@ func SidebarRowLook(c *ui.Context, row ui.Element, selected, active, editing boo
 
 // SidebarEntry is a selectable page or project child with the session row's look.
 func SidebarEntry(c *ui.Context, key, title string, selected, nested bool, activate func()) {
+	SidebarIconEntry(c, key, title, selected, nested, nil, activate)
+}
+
+// SidebarIconEntry is SidebarEntry with an optional leading mark that the
+// row's geometry and colors leave alone: leading builds it before the title,
+// in its own colors when it is an image, in every state. A nil leading is
+// SidebarEntry.
+func SidebarIconEntry(c *ui.Context, key, title string, selected, nested bool, leading func(), activate func()) {
 	inset := float32(8)
 	if nested {
 		inset = 30
 	}
 	row := ui.ButtonBase(c.Key(key)).Label(title)
 	color := SidebarRowLook(c, row, selected, false, false, inset)
-	row.TextColor(color).Children(func() { Level(c, ui.Text(c, title).FontSize(14).SingleLine().Grow(1).Shrink(1), 14, title) }).OnClick(activate)
+	row.TextColor(color).Children(func() {
+		if leading != nil {
+			leading()
+		}
+		Level(c, ui.Text(c, title).FontSize(14).SingleLine().Grow(1).Shrink(1), 14, title)
+	}).OnClick(activate)
+}
+
+// SidebarDetailRowHeight is a SidebarDetailEntry's height: a 14 DIP title
+// over a 12 DIP detail line.
+const SidebarDetailRowHeight = 46
+
+// SidebarDetailEntry is SidebarIconEntry with a short detail under the
+// title, the whole row one button. The title reads in the sidebar's
+// foreground (the accent one when selected), the detail in the muted one;
+// hover and selection change neither size nor weight, and each line ends in
+// an ellipsis where the row is too narrow. leading, at the left, is centred
+// on both lines. An empty detail is SidebarIconEntry.
+func SidebarDetailEntry(c *ui.Context, key, title, detail string, selected, nested bool, leading func(), activate func()) {
+	if detail == "" {
+		SidebarIconEntry(c, key, title, selected, nested, leading, activate)
+		return
+	}
+	p := theme.Of(c)
+	inset := float32(8)
+	if nested {
+		inset = 30
+	}
+	row := ui.ButtonBase(c.Key(key)).Label(title).Description(detail)
+	color := SidebarRowLook(c, row, selected, false, false, inset)
+	if !selected {
+		color = p.SidebarForeground
+	}
+	row.Height(SidebarDetailRowHeight).Gap(10).AlignItems(ui.Center).TextColor(color).Children(func() {
+		if leading != nil {
+			leading()
+		}
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
+			ui.Text(c, title).FontSize(14).SingleLine()
+			ui.Text(c, detail).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+		})
+	}).OnClick(activate)
 }

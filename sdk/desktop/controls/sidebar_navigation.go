@@ -15,3 +15,19 @@ type SidebarProjectRow = kit.SidebarProjectRow
 func SidebarEntry(c *ui.Context, key, title string, selected, nested bool, activate func()) {
 	kit.SidebarEntry(c, key, title, selected, nested, activate)
 }
+
+// SidebarIconEntry is SidebarEntry with an optional leading mark before the
+// title, such as ui.Image of a colored SVG, which keeps its own colors when
+// the row hovers or is selected. A nil leading draws SidebarEntry.
+func SidebarIconEntry(c *ui.Context, key, title string, selected, nested bool, leading func(), activate func()) {
+	kit.SidebarIconEntry(c, key, title, selected, nested, leading, activate)
+}
+
+// SidebarDetailRowHeight is a SidebarDetailEntry's height.
+const SidebarDetailRowHeight = kit.SidebarDetailRowHeight
+
+// SidebarDetailEntry is SidebarIconEntry with a short detail line under the
+// title; the whole row is one button. An empty detail draws SidebarIconEntry.
+func SidebarDetailEntry(c *ui.Context, key, title, detail string, selected, nested bool, leading func(), activate func()) {
+	kit.SidebarDetailEntry(c, key, title, detail, selected, nested, leading, activate)
+}
