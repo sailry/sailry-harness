@@ -16,8 +16,11 @@ func TestRemoteGitInspectionDiagnostic(t *testing.T) {
 		t.Fatalf("remote Git inspection fields = %v", remote)
 	}
 	fields["area"] = "command"
-	if got := Remote(fields); got["stage"] != "parse_status" || got["reason"] != "unsupported_path_encoding" || got["detail"] != nil {
-		t.Fatalf("command Git inspection fields = %v", got)
+	for _, operation := range []string{"inspect_git", "read_git_diff"} {
+		fields["operation"] = operation
+		if got := Remote(fields); got["stage"] != "parse_status" || got["reason"] != "unsupported_path_encoding" || got["detail"] != nil {
+			t.Fatalf("%s fields = %v", operation, got)
+		}
 	}
 	for _, invalid := range []struct {
 		key   string

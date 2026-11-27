@@ -228,7 +228,7 @@ func rejectCommand(span *logging.Span, kind string, fault *protocol.Fault, aband
 		return
 	}
 	diagnostic := fault.Details != nil && fault.Details.Kind == "system_diagnostic"
-	if kind == "inspect_git" {
+	if kind == "inspect_git" || kind == "read_git_diff" {
 		if stage := fault.GitInspectionReason.Stage(); stage != "" {
 			span.Set(slog.String("stage", stage))
 			span.Set(slog.String("reason", string(fault.GitInspectionReason)))

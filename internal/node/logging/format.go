@@ -209,7 +209,7 @@ func Remote(values Fields) Fields {
 			safe["reason_code"] = reason
 		}
 		stage, _ := values["stage"].(string)
-		if (safe["area"] == "desktop" || safe["area"] == "command") && safe["operation"] == "inspect_git" {
+		if (safe["area"] == "desktop" || safe["area"] == "command") && (safe["operation"] == "inspect_git" || safe["operation"] == "read_git_diff") {
 			reason, _ := values["reason"].(string)
 			if stage != "" && protocol.GitInspectionReason(reason).Stage() == stage && safe["code"] != string(protocol.ErrorCodeCancelled) {
 				safe["stage"], safe["reason"] = stage, reason
