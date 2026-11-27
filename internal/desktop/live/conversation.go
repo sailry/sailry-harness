@@ -17,6 +17,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -553,6 +554,8 @@ type conversationActions struct {
 	// restore is the submission a failed send offers to put back.
 	restore      *composer.Message
 	restoreDraft string // the composer's fingerprint when it was captured
+	draft        *viewapi.ConversationDraft
+	canSend      func() bool
 	// settled hears whether a send from another surface was admitted.
 	settled func(bool)
 }
@@ -567,6 +570,11 @@ func (x *conversationActions) Guide(m composer.Message) { x.deliver(m, true, fal
 func (x *conversationActions) Queue(m composer.Message) { x.deliver(m, false, true) }
 
 func (x *conversationActions) deliver(m composer.Message, guide, queue bool) {
+	if !x.sendAllowed() {
+		// The frame that cleared the editor may predate the send gate.
+		x.comp.KeepFailedDraft(m, true)
+		return
+	}
 	x.countSubmit(m, guide, queue)
 	// The view clears before dispatch; the live owner retains the captured draft.
 	x.comp.Draft = m.Text
@@ -660,7 +668,7 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 		return
 	}
 	if draftSession {
-		if config.Assistant == nil {
+		if config.Assistant == nil && (x.draft == nil || x.draft.Team == (protocol.TeamID{}) && x.draft.Role == (protocol.RoleID{})) {
 			x.r.rememberConfig(config, x.comp.Team)
 		}
 		x.start(m, config, !guide && !queue)

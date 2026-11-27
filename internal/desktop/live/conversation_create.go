@@ -188,7 +188,11 @@ func (x *conversationActions) start(m composer.Message, config protocol.SessionC
 		return
 	}
 	var project *protocol.ProjectID
-	if x.comp.Project != "" {
+	if draft := x.draft; draft != nil {
+		if id := draft.Project; id != (protocol.ProjectID{}) {
+			project = &id
+		}
+	} else if x.comp.Project != "" {
 		id, err := protocol.ParseProjectID(x.comp.Project)
 		if err != nil {
 			r.discardUnsubmitted(x.cv.ID)
@@ -208,18 +212,16 @@ func (x *conversationActions) start(m composer.Message, config protocol.SessionC
 			return
 		}
 	}
-	execution, err := r.composerExecution(x.comp)
-	if err != nil {
+	input := protocol.ConversationStart{
+		Project: project, Config: &config, Message: conversationInput(m), UseExplicitConfig: true,
+	}
+	if err := x.captureStartScope(&input); err != nil {
 		r.failCreation(x.c, x, err)
 		return
 	}
-	input := protocol.ConversationStart{
-		Project: project, Config: &config, Message: conversationInput(m), UseExplicitConfig: true,
-		Execution: execution.Execution, Team: execution.Team, Models: execution.Models,
-	}
 	pending := &conversationCreation{actions: x, team: composerTeamKey(x.comp), transcript: transcript}
 	begin := func() {
-		input.Worktree = r.draftWorktree(x.comp, project)
+		input.Worktree = r.draftWorktree(x.comp, input.Project)
 		pending.request = r.controller.Prepare(protocol.Command{Kind: "start_session", Data: &input})
 		r.conversationCreations[x.cv.ID] = pending
 		pending.resume()
@@ -237,6 +239,40 @@ func (x *conversationActions) start(m composer.Message, config protocol.SessionC
 		return
 	}
 	begin()
+}
+
+func (x *conversationActions) captureStartScope(input *protocol.ConversationStart) error {
+	r := x.r
+	if draft := x.draft; draft != nil {
+		input.Association = draft.Association
+		if draft.Team != (protocol.TeamID{}) && x.comp.Team != draft.Team.String() {
+			return fileActionFault(protocol.ErrorCodeConflict, "draft team changed")
+		}
+		if draft.Role != (protocol.RoleID{}) {
+			for _, role := range r.controller.Snapshot().Roles {
+				if role.ID == draft.Role {
+					models, err := selectedMemberModels(x.comp, r.models(), protocol.RoleSnapshot{Profiles: []protocol.RoleProfile{role}})
+					if err != nil {
+						return err
+					}
+					input.Execution, input.Models = protocol.ConversationExecutionTeam, models
+					input.Role = &protocol.RoleReference{ID: role.ID, Revision: role.Revision}
+					// The observed composer key follows the captured roster, not the
+					// draft's inherited choices for the whole role catalog.
+					for id := range x.comp.MemberModels {
+						if id != role.ID.String() {
+							delete(x.comp.MemberModels, id)
+						}
+					}
+					return nil
+				}
+			}
+			return fileActionFault(protocol.ErrorCodeNotFound, "selected role is unavailable")
+		}
+	}
+	execution, err := r.composerExecution(x.comp)
+	input.Execution, input.Team, input.Models = execution.Execution, execution.Team, execution.Models
+	return err
 }
 
 func (r *Runtime) guardedCreation(draft string) *conversationCreation {

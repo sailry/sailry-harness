@@ -6,15 +6,10 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// Avatars are a picture in a rounded square size across, its corners a
-// quarter of the size. A role's own face (icons.Avatar) is on a pale tile
-// of its body's color, and a role without one has a white face on a solid
-// color, which tells such roles apart by their color alone. A team's
-// picture fills its tile.
-
-// face draws picture in a tile of fill.
+// face clips the picture and its background to the same circle. Team
+// artwork fills the circle; role artwork shows the fill around its face.
 func face(c *ui.Context, picture *ui.SVG, fill ui.Color, size float32) ui.Element {
-	return ui.Box(c).Size(size, size).Shrink(0).Radius(size / 4).Clip().Background(fill).Children(func() {
+	return ui.Box(c).Size(size, size).Shrink(0).Radius(size / 2).Clip().Background(fill).Children(func() {
 		ui.Image(c, picture).Fill().Fit(ui.Contain)
 	})
 }

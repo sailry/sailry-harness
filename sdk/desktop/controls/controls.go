@@ -43,3 +43,17 @@ func Record(c *ui.Context, title, detail string) { kit.Record(c, title, detail) 
 func Action(c *ui.Context, icon *ui.SVG, label string, disabled bool) ui.Element {
 	return kit.Action(c, icon, label, disabled)
 }
+
+// RoleAvatar renders a role's avatar using its actual role ID and saved avatar
+// ID. An empty or unrecognized avatar ID falls back to the default face in a
+// color selected by the role ID.
+func RoleAvatar(c *ui.Context, id, avatar string, size float32) ui.Element {
+	return kit.RoleAvatar(c, id, avatar, size)
+}
+
+// TeamAvatar renders a team's avatar using its actual team ID and saved avatar
+// ID. An empty or unrecognized avatar ID falls back to the default Shape Grid
+// selected by the team ID.
+func TeamAvatar(c *ui.Context, id, avatar string, size float32) ui.Element {
+	return kit.TeamAvatar(c, id, avatar, size)
+}

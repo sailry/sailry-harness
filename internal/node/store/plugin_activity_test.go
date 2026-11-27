@@ -7,11 +7,100 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
+	"github.com/sailry/sailry-harness/internal/node/agent/prompt"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+func TestReadActivityPreviewsAcrossTurns(t *testing.T) {
+	t.Parallel()
+	storage, node, session, previous, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+	const previousText, currentText = "Latest reply from the previous turn", "Reply from the current turn"
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		if err := queueFixtureInput(ctx, db, session.ID, previous, now); err != nil {
+			return err
+		}
+		for _, text := range []string{"Earlier reply", previousText} {
+			if _, err := appendActivityFixtureText(ctx, db, session.ID, previous, text, now); err != nil {
+				return err
+			}
+		}
+		if _, _, err := FinishTurn(ctx, db, previous, protocol.ConversationStatusCompleted, nil, now.Add(time.Second)); err != nil {
+			return err
+		}
+		started := now.Add(2 * time.Second)
+		current, err := delegationFixtureParent(ctx, db, node, session, started)
+		if err != nil {
+			return err
+		}
+		if err := queueFixtureInput(ctx, db, session.ID, current, started); err != nil {
+			return err
+		}
+		checkPreview := func(want string) error {
+			previews, err := ReadActivityPreviews(ctx, db, []protocol.SessionID{session.ID})
+			if err != nil {
+				return err
+			}
+			if len(previews) != 1 || previews[0].Session != session.ID || previews[0].Turn == nil || *previews[0].Turn != current {
+				return fmt.Errorf("expected an activity preview for current turn %s, got %+v", current, previews)
+			}
+			if previews[0].Text == nil {
+				return fmt.Errorf("activity preview has no text, want %q", want)
+			}
+			if got := *previews[0].Text; got != want {
+				return fmt.Errorf("activity preview text = %q, want %q", got, want)
+			}
+			return nil
+		}
+		message := func(role canonical.Role, author, text string) canonical.Record {
+			record := canonical.NewRecord(current, "message", canonical.NewMessage(role, canonical.Text(0, text)), started)
+			record.Provenance.Author = author
+			return record
+		}
+		hidden := message(canonical.Assistant, "assistant", "Hidden assistant text")
+		hidden.Metadata.Runtime = &canonical.Runtime{AgentVisible: true}
+		for _, record := range []canonical.Record{
+			*prompt.ContextMessage(current, []prompt.Part{{Key: "workflow", Text: "Hidden context"}}, nil, started),
+			hidden,
+			message(canonical.User, "assistant", "Non-assistant role"),
+			message(canonical.Assistant, "system", "Non-assistant author"),
+			message(canonical.Assistant, "assistant", "   "),
+		} {
+			if _, _, err := AppendCanonical(ctx, db, session.ID, record); err != nil {
+				return err
+			}
+		}
+		if err := checkPreview(previousText); err != nil {
+			return err
+		}
+		stored, err := ReadSession(ctx, db, session.ID)
+		if err != nil {
+			return err
+		}
+		run := stored.Activity.Run
+		if run == nil || run.Turn != current || run.Status != protocol.ConversationStatusRunning || run.StartedMs == nil || *run.StartedMs != started.UnixMilli() || run.FinishedMs != nil {
+			return fmt.Errorf("expected the current running turn started at %v with no finish time, got %+v", started, run)
+		}
+		reply := started.Add(time.Second)
+		entry, err := appendActivityFixtureText(ctx, db, session.ID, current, currentText, reply)
+		if err != nil {
+			return err
+		}
+		if err := checkPreview(currentText); err != nil {
+			return err
+		}
+		if err := hideActivityFixtureEntry(ctx, db, session.ID, current, entry.ID, reply.Add(time.Second)); err != nil {
+			return err
+		}
+		return checkPreview(previousText)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func testPluginActivityReads(t *testing.T) {
 	storage, node, session, turn, now := agentHistoryFixture(t, protocol.WorkModeCode)
@@ -55,6 +144,18 @@ func testPluginActivityReads(t *testing.T) {
 				}
 			}
 		}
+		parts := []prompt.Part{{Key: "workflow", Text: "Fixture context"}}
+		contextRecord := prompt.ContextMessage(turn, parts, nil, now)
+		if _, _, err := AppendCanonical(ctx, db, session.ID, *contextRecord); err != nil {
+			return err
+		}
+		previews, err := ReadActivityPreviews(ctx, db, []protocol.SessionID{session.ID})
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(previews, []protocol.ActivityPreview{{Session: session.ID, Turn: &turn}}) {
+			return fmt.Errorf("activity without assistant text: %+v", previews)
+		}
 		for _, author := range []canonical.Role{canonical.Assistant, canonical.User} {
 			content := "Private user input"
 			if author == canonical.Assistant {
@@ -66,6 +167,11 @@ func testPluginActivityReads(t *testing.T) {
 				return err
 			}
 		}
+		contextRecord = prompt.ContextMessage(turn, parts, nil, now)
+		contextRecord.Provenance.Author = "system"
+		if _, _, err := AppendCanonical(ctx, db, session.ID, *contextRecord); err != nil {
+			return err
+		}
 		for _, index := range []byte{2, 1} {
 			terminal := protocol.DefaultTerminalInfo()
 			terminal.ID, terminal.Worktree, terminal.Revision = protocol.TerminalID{index}, &session.Worktree, 1
@@ -74,7 +180,7 @@ func testPluginActivityReads(t *testing.T) {
 				return err
 			}
 		}
-		_, err := RecordEvents(ctx, db, node, []protocol.Event{{Kind: "session_changed", Data: session}})
+		_, err = RecordEvents(ctx, db, node, []protocol.Event{{Kind: "session_changed", Data: session}})
 		return err
 	})
 	if err != nil {

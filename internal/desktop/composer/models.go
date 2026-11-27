@@ -527,7 +527,7 @@ func memberButton(c *ui.Context, key, name string, face func() ui.Element, overr
 	p := theme.Of(c)
 	b := ui.ButtonBase(c.Key("member-" + key)).Label(name)
 	kit.Tooltip(c, b, name)
-	b.Size(member, member).Radius(member / 4).Cursor(ui.CursorPointer).AccessSelected(selected)
+	b.Size(member, member).Radius(member / 2).Cursor(ui.CursorPointer).AccessSelected(selected)
 	b.Children(func() {
 		ui.Box(c).Size(member, member).Shrink(0).Children(func() {
 			if drawn := face(); !selected {
@@ -540,21 +540,22 @@ func memberButton(c *ui.Context, key, name string, face func() ui.Element, overr
 	}).OnClick(pick)
 }
 
-// teamAvatar is a team's picture (kit.TeamAvatar).
 func teamAvatar(c *ui.Context, team Team, size float32) ui.Element {
+	if role := team.AvatarRole; role != nil {
+		return kit.RoleAvatar(c, role.ID, role.Avatar, size)
+	}
 	return kit.TeamAvatar(c, team.ID, team.Avatar, size)
 }
 
 // avatar is the identity's icon on its fill, faded unless selected, with a
-// dot where the model was set apart. Its tile is the rounded square of Kit's
-// avatars, so it lines up with the roles' and the teams'.
+// dot where the model was set apart. Its circular fill matches Kit's avatars.
 func avatar(c *ui.Context, icon *ui.SVG, fill ui.Color, size float32, selected, overridden bool) {
 	p := theme.Of(c)
 	a := float32(1)
 	if !selected {
 		a = 0.35
 	}
-	ui.Box(c).Size(size, size).Shrink(0).Radius(size / 4).Background(fill.Alpha(a)).Center().Children(func() {
+	ui.Box(c).Size(size, size).Shrink(0).Radius(size / 2).Background(fill.Alpha(a)).Center().Children(func() {
 		glyph := ui.Icon(c, icon).FontSize(size * 0.58).TextColor(p.PrimaryForeground)
 		if !selected {
 			glyph.Opacity(0.6)

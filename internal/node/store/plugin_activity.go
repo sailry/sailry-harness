@@ -51,13 +51,16 @@ func ReadActivityPreviews(ctx context.Context, db *sql.Conn, sessions []protocol
 		value := protocol.ActivityPreview{Session: id}
 		if run := session.Activity.Run; run != nil {
 			value.Turn = &run.Turn
+			// Preview text can come from an earlier turn; status still follows the current run.
 			var text string
 			err := db.QueryRowContext(ctx, `SELECT substr(json_extract(part.value,'$.text'),1,512)
-				FROM agent_events e,json_each(e.body,'$.content') part
-				WHERE e.turn=?1 AND json_extract(e.body,'$.provenance.author')!='user'
+				FROM conversation_events h JOIN agent_events e ON e.sequence=h.sequence
+				CROSS JOIN json_each(e.body,'$.content') part
+				WHERE h.session=?1 AND json_extract(e.body,'$.provenance.author')='assistant'
+				AND json_extract(e.body,'$.role')='assistant' AND `+visibleCanonical+`
 				AND json_extract(part.value,'$.type')='text'
 				AND length(trim(json_extract(part.value,'$.text')))>0
-				ORDER BY e.sequence DESC,part.key ASC LIMIT 1`, run.Turn.String()).Scan(&text)
+				ORDER BY h.sequence DESC,part.key ASC LIMIT 1`, id.String()).Scan(&text)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return nil, err
 			}

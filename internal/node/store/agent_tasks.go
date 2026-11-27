@@ -14,6 +14,9 @@ func startSession(ctx context.Context, db *sql.Conn, node protocol.NodeID, profi
 	if draft.UseExplicitConfig && request.Plugin != nil {
 		return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "the selected configuration requires a native controller")
 	}
+	if draft.Role != nil && request.Plugin != nil {
+		return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "role selection requires a native controller")
+	}
 	if err := validateAgentInput(draft.Message); err != nil {
 		return protocol.Output{}, nil, err
 	}
@@ -22,7 +25,23 @@ func startSession(ctx context.Context, db *sql.Conn, node protocol.NodeID, profi
 			return protocol.Output{}, nil, err
 		}
 	}
-	roles, err := CaptureSessionRoles(ctx, db, node, draft.Execution, draft.Team, draft.Models)
+	var roles protocol.RoleSnapshot
+	var err error
+	if draft.Role != nil {
+		if draft.Execution != protocol.ConversationExecutionTeam || draft.Team != nil {
+			return protocol.Output{}, nil, invalid("role selection requires team execution without a selected team")
+		}
+		for id := range draft.Models {
+			if id != draft.Role.ID {
+				return protocol.Output{}, nil, invalid("member model requires a role in the session roster")
+			}
+		}
+		initial := protocol.DefaultRoleSnapshot()
+		initial.Models = draft.Models
+		roles, err = SelectSessionRoles(ctx, db, node, initial, []protocol.RoleReference{*draft.Role})
+	} else {
+		roles, err = CaptureSessionRoles(ctx, db, node, draft.Execution, draft.Team, draft.Models)
+	}
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}

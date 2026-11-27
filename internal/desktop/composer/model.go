@@ -152,6 +152,8 @@ type Team struct {
 	// Avatar is the team's picture (icons.TeamAvatar), "" for the one its
 	// ID picks.
 	Avatar string
+	// AvatarRole supplies the picture when a scoped team represents a single role.
+	AvatarRole *Member
 }
 
 // Member is a team's role, whose model the controls set apart.

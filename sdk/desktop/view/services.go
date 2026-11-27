@@ -8,18 +8,21 @@ import (
 )
 
 type (
-	Session          = viewapi.Session
-	SessionConfig    = viewapi.SessionConfig
-	TerminalInfo     = viewapi.TerminalInfo
-	Change           = viewapi.Change
-	Receipt          = viewapi.Receipt
-	SourceFile       = viewapi.SourceFile
-	Destination      = viewapi.Destination
-	Terminal         = viewapi.Terminal
-	ConversationSpec = viewapi.ConversationSpec
-	Conversation     = viewapi.Conversation
-	ProviderAccount  = viewapi.ProviderAccount
-	Services         = viewapi.Services
+	Session                 = viewapi.Session
+	SessionConfig           = viewapi.SessionConfig
+	TerminalInfo            = viewapi.TerminalInfo
+	Change                  = viewapi.Change
+	Receipt                 = viewapi.Receipt
+	SourceFile              = viewapi.SourceFile
+	Destination             = viewapi.Destination
+	Terminal                = viewapi.Terminal
+	ConversationSpec        = viewapi.ConversationSpec
+	ConversationDraft       = viewapi.ConversationDraft
+	ConversationAssociation = viewapi.ConversationAssociation
+	ConversationIdentity    = viewapi.ConversationIdentity
+	Conversation            = viewapi.Conversation
+	ProviderAccount         = viewapi.ProviderAccount
+	Services                = viewapi.Services
 )
 
 func WithServices(ctx context.Context, services Services) context.Context {
