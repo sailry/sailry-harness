@@ -390,6 +390,14 @@ func (s *State) project(c *ui.Context, pr *preview.Project) {
 // ProjectDirectory draws local inventory folders, sharing the conversation
 // sidebar's sorting, group disclosure, native menus and per-project preferences.
 func (s *State) ProjectDirectory(c *ui.Context, title, host string, create func(), children func(string, bool)) {
+	s.ProjectDirectoryMenu(c, title, host, create, nil, children)
+}
+
+// ProjectDirectoryMenu is ProjectDirectory whose project rows let menu add
+// product items after the Shell's new-session item. A menu that reports a
+// chosen item opens the project's disclosure so its result shows. A nil
+// menu is ProjectDirectory.
+func (s *State) ProjectDirectoryMenu(c *ui.Context, title, host string, create func(), menu func(string, *ui.Menu) bool, children func(string, bool)) {
 	group := kit.SidebarGroup{Key: "projects", Title: title, Art: groupIcons["projects"], Open: s.opened("projects"), AddProject: create,
 		Actions: func(color ui.Color) { s.sortMenu(c, color) },
 	}
@@ -397,7 +405,15 @@ func (s *State) ProjectDirectory(c *ui.Context, title, host string, create func(
 		ui.Column(c).Gap(rowGap).Children(func() {
 			for _, pr := range s.projects() {
 				if pr.Host == host {
-					s.DirectoryProject(c, pr, false, nil, func() { children(pr.ID, s.Archived) })
+					var extra func(*ui.Menu)
+					if menu != nil {
+						extra = func(m *ui.Menu) {
+							if menu(pr.ID, m) {
+								*s.opened("project/" + pr.ID) = true
+							}
+						}
+					}
+					s.directoryProject(c, pr, false, nil, extra, func() { children(pr.ID, s.Archived) })
 				}
 			}
 		})
@@ -407,9 +423,13 @@ func (s *State) ProjectDirectory(c *ui.Context, title, host string, create func(
 // DirectoryProject binds the common row to this window's persisted project
 // disclosure, native context menu, offline state and new-session action.
 func (s *State) DirectoryProject(c *ui.Context, pr *viewmodel.Project, selected bool, selectProject, children func()) {
+	s.directoryProject(c, pr, selected, selectProject, nil, children)
+}
+
+func (s *State) directoryProject(c *ui.Context, pr *viewmodel.Project, selected bool, selectProject func(), extra func(*ui.Menu), children func()) {
 	p := theme.Of(c)
 	row := kit.SidebarProjectRow{Key: pr.Host + "/" + pr.ID, Title: pr.Name, Icon: pr.Icon, Color: pr.Color, Open: s.opened("project/" + pr.ID), Selected: selected, Select: selectProject,
-		Menu: func(m *ui.Menu) { s.projectMenu(c, m, pr) },
+		Menu: func(m *ui.Menu) { s.projectMenuWith(c, m, pr, extra) },
 		Trailing: func(hovered bool) {
 			if pr.Offline {
 				badge := ui.Text(c, i18n.T(c, "resource_offline")).FontSize(12).TextColor(p.MutedForeground)

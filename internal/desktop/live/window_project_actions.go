@@ -23,21 +23,36 @@ func (h *windowViewHost) projectActions() view.ProjectActions {
 		}
 		return nil
 	}
+	directory := func(c *ui.Context, title string, menu func(protocol.ProjectID, *ui.Menu) bool, children func(protocol.ProjectID, bool)) {
+		if c == nil || children == nil || !h.open() {
+			return
+		}
+		var create func()
+		if active() && r.App.Sidebar.Actions.SaveProject != nil {
+			create = func() { r.App.Sidebar.OpenEditorAtHost(r.controller.Target().String()); r.wake() }
+		}
+		var extra func(string, *ui.Menu) bool
+		if menu != nil {
+			extra = func(raw string, m *ui.Menu) bool {
+				id, err := protocol.ParseProjectID(raw)
+				if err != nil || !menu(id, m) {
+					return false
+				}
+				r.wake()
+				return true
+			}
+		}
+		r.App.Sidebar.ProjectDirectoryMenu(c, title, r.controller.Target().String(), create, extra, func(raw string, archived bool) {
+			if id, err := protocol.ParseProjectID(raw); err == nil {
+				children(id, archived)
+			}
+		})
+	}
 	return view.ProjectActions{
 		DrawDirectory: func(c *ui.Context, title string, children func(protocol.ProjectID, bool)) {
-			if c == nil || children == nil || !h.open() {
-				return
-			}
-			var create func()
-			if active() && r.App.Sidebar.Actions.SaveProject != nil {
-				create = func() { r.App.Sidebar.OpenEditorAtHost(r.controller.Target().String()); r.wake() }
-			}
-			r.App.Sidebar.ProjectDirectory(c, title, r.controller.Target().String(), create, func(raw string, archived bool) {
-				if id, err := protocol.ParseProjectID(raw); err == nil {
-					children(id, archived)
-				}
-			})
+			directory(c, title, nil, children)
 		},
+		DrawDirectoryMenu: directory,
 		DrawRow: func(c *ui.Context, id protocol.ProjectID, selected bool, selectProject, children func()) bool {
 			if c == nil || !h.open() || id == (protocol.ProjectID{}) {
 				return false

@@ -238,6 +238,12 @@ func (s *State) ProjectActions(c *ui.Context, m *kit.Menu, pr *preview.Project) 
 // actions. The live window fills the slot through Actions.ProjectMenu; the
 // sample's New terminal and worktree actions stay in memory.
 func (s *State) projectMenu(c *ui.Context, m *ui.Menu, pr *preview.Project) {
+	s.projectMenuWith(c, m, pr, nil)
+}
+
+// projectMenuWith is projectMenu with a product's items, when extra is set,
+// after the new-session item.
+func (s *State) projectMenuWith(c *ui.Context, m *ui.Menu, pr *preview.Project, extra func(*ui.Menu)) {
 	t := func(key string) string { return i18n.T(c, key) }
 	if m.Item(t("workspace_project")).Chosen() {
 		s.OpenOverview(c, pr)
@@ -248,6 +254,9 @@ func (s *State) projectMenu(c *ui.Context, m *ui.Menu, pr *preview.Project) {
 	m.Separator()
 	if m.Item(t("workspace_new_session")).Chosen() {
 		s.newIn(pr)
+	}
+	if extra != nil {
+		extra(m)
 	}
 	if s.Actions == nil {
 		s.TerminalItem(c, m, pr)
