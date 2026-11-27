@@ -280,9 +280,9 @@ func (s *State) reload() {
 }
 
 // selected is the selected entries' indexes in the listing, as Resolve takes
-// them: those chosen in Files mode, else the one selected.
+// them: those chosen in Files and Entries mode, else the one selected.
 func (s *State) selected() []int {
-	if s.o.Mode == Files {
+	if s.o.Mode.several() {
 		var out []int
 		for i, e := range s.listing.Entries {
 			if s.chosen.Has(e.Name) {

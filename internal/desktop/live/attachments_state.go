@@ -3,8 +3,10 @@ package live
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
@@ -13,6 +15,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/transfers"
+	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -170,12 +173,15 @@ func (r *Runtime) bindComposerAttachments(x *conversationActions) {
 	x.comp.SetAttachmentCallbacks(callbacks)
 }
 
-// chooseAttachments opens the window's file picker in its multi-file mode
-// for a composer's Add attachment. An attachment is read on this machine and
-// uploaded to the conversation's Node, so the picker browses the local Node
-// whichever Host the conversation runs on, as the package path chooser
-// does. It opens at the conversation's worktree, or its draft's project,
-// when that is on this machine, and at the home otherwise.
+// chooseAttachments opens the window's file picker in its entries mode for
+// a composer's Add attachment: files attach as they are, a folder chosen
+// beside them attaches its files by their names inside it, as the folder
+// pick of a native page's composer does (collectPicked). An attachment is
+// read on this machine and uploaded to the conversation's Node, so the
+// picker browses the local Node whichever Host the conversation runs on, as
+// the package path chooser does. It opens at the conversation's worktree, or
+// its draft's project, when that is on this machine, and at the home
+// otherwise.
 func (r *Runtime) chooseAttachments(x *conversationActions) {
 	root := r.localRuntime()
 	initial := ""
@@ -195,9 +201,60 @@ func (r *Runtime) chooseAttachments(x *conversationActions) {
 		}
 	}
 	root.App.Sidebar.ChooseFiles(x.c, root.controller.Target().String(), initial, func(paths []string) {
-		if !x.readonly() && !x.attachmentsLocked() {
-			x.comp.AttachPaths(x.c, paths, x)
+		if x.readonly() || x.attachmentsLocked() {
+			return
 		}
+		var files, folders []string
+		for _, path := range paths {
+			if info, err := os.Lstat(path); err == nil && info.IsDir() {
+				folders = append(folders, path)
+			} else {
+				files = append(files, path)
+			}
+		}
+		if len(files) > 0 {
+			x.comp.AttachPaths(x.c, files, x)
+		}
+		if len(folders) > 0 {
+			r.attachFolders(x, folders)
+		}
+	})
+}
+
+// attachFolders reads the folders' files off the UI thread, within what the
+// draft can still take, and attaches them to the same composer if it is still
+// the conversation's and open to attachments.
+func (r *Runtime) attachFolders(x *conversationActions, folders []string) {
+	id, comp := x.cv.ID, x.comp
+	capacity := composer.MaxAttachments - len(comp.Attachments)
+	r.async(func() {
+		var cards []*composer.Attachment
+		var total uint64
+		var err error
+		for _, folder := range folders {
+			var batch pickedBatch
+			if batch, err = collectPicked(r.ctx, view.PickDirectory, []string{folder}, capacity-len(cards)); err != nil {
+				break
+			}
+			if total += batch.Bytes; total > attachmentMaximum {
+				err = fmt.Errorf("selection exceeds %d MiB", attachmentMaximum>>20)
+				break
+			}
+			cards = append(cards, batch.cards...)
+		}
+		r.enqueue(func(c *ui.Context) {
+			if r.ctx.Err() != nil || r.App.Composer(id) != comp || x.readonly() || x.attachmentsLocked() {
+				return
+			}
+			if err == nil && len(cards) > composer.MaxAttachments-len(comp.Attachments) {
+				err = errors.New("attachment capacity changed")
+			}
+			if err != nil {
+				r.attachmentOutcome(c, err)
+				return
+			}
+			comp.AttachPicked(c, cards, x)
+		})
 	})
 }
 func (r *Runtime) attachmentsCommitted(attachments []*composer.Attachment) {

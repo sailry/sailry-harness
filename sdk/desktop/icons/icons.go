@@ -13,4 +13,6 @@ var (
 	CircleX   = icons.CircleX
 	Plus      = icons.Plus
 	Trash     = icons.Trash
+	// Scan is the viewfinder glyph, for reading text from a picture (OCR).
+	Scan = icons.ByName("phosphor:scan")
 )
