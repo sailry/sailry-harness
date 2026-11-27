@@ -53,11 +53,13 @@ func ReadActivityPreviews(ctx context.Context, db *sql.Conn, sessions []protocol
 			value.Turn = &run.Turn
 			var text string
 			err := db.QueryRowContext(ctx, `SELECT substr(json_extract(part.value,'$.text'),1,512)
-				FROM agent_events e,json_each(e.body,'$.content') part
-				WHERE e.turn=?1 AND json_extract(e.body,'$.provenance.author')!='user'
+				FROM agent_events e CROSS JOIN conversation_events h ON h.session=?2 AND h.sequence=e.sequence
+				CROSS JOIN json_each(e.body,'$.content') part
+				WHERE e.turn=?1 AND json_extract(e.body,'$.provenance.author')='assistant'
+				AND json_extract(e.body,'$.role')='assistant' AND `+visibleCanonical+`
 				AND json_extract(part.value,'$.type')='text'
 				AND length(trim(json_extract(part.value,'$.text')))>0
-				ORDER BY e.sequence DESC,part.key ASC LIMIT 1`, run.Turn.String()).Scan(&text)
+				ORDER BY e.sequence DESC,part.key ASC LIMIT 1`, run.Turn.String(), id.String()).Scan(&text)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return nil, err
 			}

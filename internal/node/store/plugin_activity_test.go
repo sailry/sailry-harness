@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
+	"github.com/sailry/sailry-harness/internal/node/agent/prompt"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -55,6 +56,18 @@ func testPluginActivityReads(t *testing.T) {
 				}
 			}
 		}
+		parts := []prompt.Part{{Key: "workflow", Text: "Fixture context"}}
+		contextRecord := prompt.ContextMessage(turn, parts, nil, now)
+		if _, _, err := AppendCanonical(ctx, db, session.ID, *contextRecord); err != nil {
+			return err
+		}
+		previews, err := ReadActivityPreviews(ctx, db, []protocol.SessionID{session.ID})
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(previews, []protocol.ActivityPreview{{Session: session.ID, Turn: &turn}}) {
+			return fmt.Errorf("activity without assistant text: %+v", previews)
+		}
 		for _, author := range []canonical.Role{canonical.Assistant, canonical.User} {
 			content := "Private user input"
 			if author == canonical.Assistant {
@@ -66,6 +79,11 @@ func testPluginActivityReads(t *testing.T) {
 				return err
 			}
 		}
+		contextRecord = prompt.ContextMessage(turn, parts, nil, now)
+		contextRecord.Provenance.Author = "system"
+		if _, _, err := AppendCanonical(ctx, db, session.ID, *contextRecord); err != nil {
+			return err
+		}
 		for _, index := range []byte{2, 1} {
 			terminal := protocol.DefaultTerminalInfo()
 			terminal.ID, terminal.Worktree, terminal.Revision = protocol.TerminalID{index}, &session.Worktree, 1
@@ -74,7 +92,7 @@ func testPluginActivityReads(t *testing.T) {
 				return err
 			}
 		}
-		_, err := RecordEvents(ctx, db, node, []protocol.Event{{Kind: "session_changed", Data: session}})
+		_, err = RecordEvents(ctx, db, node, []protocol.Event{{Kind: "session_changed", Data: session}})
 		return err
 	})
 	if err != nil {
