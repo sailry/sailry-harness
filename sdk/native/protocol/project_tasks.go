@@ -14,6 +14,7 @@ type (
 	TeamSelection            = protocol.TeamSelection
 	RoleReference            = protocol.RoleReference
 	TurnID                   = protocol.TurnID
+	CommandStopTurnPayload   = protocol.CommandStopTurnPayload
 )
 
 const (
