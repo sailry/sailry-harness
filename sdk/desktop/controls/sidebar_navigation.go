@@ -31,3 +31,10 @@ const SidebarDetailRowHeight = kit.SidebarDetailRowHeight
 func SidebarDetailEntry(c *ui.Context, key, title, detail string, selected, nested bool, leading func(), activate func()) {
 	kit.SidebarDetailEntry(c, key, title, detail, selected, nested, leading, activate)
 }
+
+// NewSessionButton is the Shell sidebar's full-width "+ label" primary
+// button, in the theme's new-session look, for a page's own "new" entry
+// at the head of its navigation. The caller binds OnClick.
+func NewSessionButton(c *ui.Context, key any, label string) ui.Element {
+	return kit.NewSessionButton(c, key, label)
+}
