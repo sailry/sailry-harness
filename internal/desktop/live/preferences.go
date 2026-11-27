@@ -166,7 +166,8 @@ func (r *Runtime) savePreferences() {
 	if mark := preferences.CleanWelcomeMark(a.Messages.Mark); mark == "" {
 		d.WelcomeMark = nil
 	} else if d.WelcomeMark == nil || *d.WelcomeMark != mark {
-		d.WelcomeMark = &mark
+		next := mark
+		d.WelcomeMark = &next
 	}
 	if !maps.Equal(a.Messages.WelcomeCards, d.WelcomeCards) {
 		d.WelcomeCards = maps.Clone(a.Messages.WelcomeCards)
