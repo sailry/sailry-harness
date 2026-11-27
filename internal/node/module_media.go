@@ -43,6 +43,11 @@ func (h nodeModuleHost) moduleMediaRoute(ctx context.Context, kind protocol.Medi
 		if p == nil {
 			return mediaFault(protocol.ErrorCodeNotConfigured, "selected media model is unavailable or lacks this capability")
 		}
+		// Native workbenches may use profile-configured API keys, never a
+		// signed-in account (including during recovery of an existing task).
+		if p.Authentication != protocol.AuthenticationApiKey || p.Credential == nil {
+			return mediaFault(protocol.ErrorCodeNotConfigured, "select a user API-key media provider")
+		}
 		for _, m := range p.Models {
 			if m.ID == b.Model {
 				if ch, ok := model.MediaChannelFor(kind, *p, m); ok {

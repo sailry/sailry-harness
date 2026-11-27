@@ -12,3 +12,14 @@ type MediaHost interface {
 	ReadVideo(ctx context.Context, ref, job string) (string, error)
 	DownloadVideo(ctx context.Context, ref, job string) ([]byte, error)
 }
+
+// CapabilityMediaHost is the optional input-aware native media API. Resolve
+// checks support for the exact capability; it never falls back to a text
+// route or account authorization. Input paths name validated local assets
+// owned by the native caller, never paths supplied by a tool/client.
+type CapabilityMediaHost interface {
+	MediaHost
+	ResolveMediaCapability(ctx context.Context, capability, ref string) (string, error)
+	CreateImageWithInputs(ctx context.Context, ref, capability, prompt, pose string, inputs map[string]string) ([]byte, error)
+	SubmitVideoWithFrames(ctx context.Context, ref, prompt, key, ratio string, durationMS int, startPath, endPath string) (string, error)
+}
