@@ -134,7 +134,7 @@ const (
 	// Runtime-managed default step budgets for delegated children when no role
 	// MaxTurns is set, preventing unbounded serial loops without requiring users
 	// to tune turn caps per role.
-	defaultChildMaxTurns         uint32 = 20
+	defaultChildMaxTurns                = defaultMaxMainModelSteps
 	defaultReadOnlyChildMaxTurns uint32 = 12
 )
 
@@ -151,27 +151,40 @@ func effectiveChildMaxTurns(x *execution) (uint32, bool) {
 	return defaultChildMaxTurns, true
 }
 
-func childTurnBudgetExhausted(x *execution, state store.AgentState) bool {
-	limit, bounded := effectiveChildMaxTurns(x)
-	return bounded && usedChildTurns(x, state) >= limit
+type childBudget struct{ used, limit uint32 }
+
+func childBudgetFor(x *execution, state store.AgentState) childBudget {
+	if limit, bounded := effectiveChildMaxTurns(x); bounded {
+		return childBudget{used: usedChildTurns(x, state), limit: limit}
+	}
+	return childBudget{}
 }
 
+func (b childBudget) exhausted() bool { return b.limit != 0 && b.used >= b.limit }
+func (b childBudget) handoff() bool   { return b.limit != 0 && b.used == b.limit-1 }
+
 func (r *Runtime) recordChildTurnLimit(x *execution) error {
+	return r.save(x.ctx, x.inv.Session.ID, r.childTurnLimitNote(x))
+}
+
+func (r *Runtime) childTurnLimitNote(x *execution) canonical.Record {
 	// The runtime ended the turn, so it says so as a note clients localize,
 	// not as an assistant reply in the child's model history.
 	value := &canonical.Note{Note: canonical.OperationNote{Kind: "turn_limit"}}
 	record := canonical.NewRecord(x.inv.Run.Turn, "operation", &canonical.Operation{Kind: "note", Data: value}, r.clock.Now())
 	record.Provenance.Author = "system"
 	record.Metadata.Runtime = &canonical.Runtime{UserVisible: true, Notes: &canonical.OperationNotes{TurnLimit: true}}
-	return r.save(x.ctx, x.inv.Session.ID, record)
+	return record
 }
 
-func childBudgetContext(x *execution, state store.AgentState) string {
-	limit, bounded := effectiveChildMaxTurns(x)
-	if !bounded || limit == 0 {
+func (b childBudget) context() string {
+	used, limit := b.used, b.limit
+	if b.handoff() {
+		return fmt.Sprintf("<turn-budget>%d/%d used. Final step: no tools. Report completed work, which checks actually ran and their results, and what remains or is unverified. Do not claim unfinished work is complete.</turn-budget>", used, limit)
+	}
+	if limit == 0 {
 		return ""
 	}
-	used := usedChildTurns(x, state)
 	if uint64(used)*2 < uint64(limit) {
 		return ""
 	}

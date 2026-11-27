@@ -468,6 +468,7 @@ func (r *Runtime) waitChild(x *execution, call canonical.ToolRequest) ToolResult
 			value := map[string]any{"session": state.Run.Session, "turn": state.Run.Turn, "status": state.Run.Status, "response": state.Response, "error": state.Run.Error}
 			if state.TurnLimit {
 				value["turn_limit"] = store.ChildTurnLimitSummary
+				value["partial"] = true
 			}
 			var meta *map[string]json.RawMessage
 			if len(state.FileRevisions) > 0 {

@@ -171,7 +171,7 @@ func FinishChildBackground(ctx context.Context, db *sql.Conn, child protocol.Con
 		}
 		summary := record.Response
 		if limited {
-			summary = new(ChildTurnLimitSummary)
+			summary = new(ChildTurnLimitNotice(record.Response))
 		} else if summary == nil && child.Error != nil {
 			summary = &child.Error.Message
 		}

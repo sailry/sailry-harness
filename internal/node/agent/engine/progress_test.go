@@ -127,7 +127,7 @@ func TestChildRestoresCompactedPlanOnlyWithItsPlanTool(t *testing.T) {
 				t.Fatal(err)
 			}
 			x.timeline = newTimeline(f.r.clock)
-			if err := f.r.infer(x, binding, m, f.state()); err != nil {
+			if err := f.r.infer(x, binding, m, f.state(), childBudget{}); err != nil {
 				t.Fatal(err)
 			}
 			prompt := promptText(m.calls[0])

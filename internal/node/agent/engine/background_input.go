@@ -33,7 +33,7 @@ func (r *Runtime) deliverForeground(x *execution, state store.ChildState) error 
 	case protocol.ConversationStatusCompleted:
 		result.Notice.Outcome = protocol.ConversationBackgroundOutcomeCompleted
 		if state.TurnLimit {
-			result.Notice.Summary = new(store.ChildTurnLimitSummary)
+			result.Notice.Summary = new(store.ChildTurnLimitNotice(state.Response))
 		}
 		if state.Response != nil {
 			result.ChildResponse(*state.Response, uint64(len(*state.Response)), 16384)

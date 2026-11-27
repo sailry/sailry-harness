@@ -16,20 +16,22 @@ func TestChildAtBudgetHandsGuidanceToSuccessor(t *testing.T) {
 	t.Parallel()
 	const guidance = "Check the newly supplied constraint"
 	requested := make(chan fantasy.Call, 1)
-	toolStarted := make(chan struct{})
+	handoffStarted, release := make(chan struct{}), make(chan struct{})
 	language := &scriptedModel{scripts: []script{
-		response(call("check", "check_fixture", `{}`), finish()),
+		func(ctx context.Context, request fantasy.Call, yield func(fantasy.StreamPart) bool) {
+			close(handoffStarted)
+			select {
+			case <-release:
+				response(text("No checks completed yet"), finish())(ctx, request, yield)
+			case <-ctx.Done():
+			}
+		},
 		func(ctx context.Context, request fantasy.Call, yield func(fantasy.StreamPart) bool) {
 			requested <- request
 			response(text("Checked the constraint"), finish())(ctx, request, yield)
 		},
 	}}
 	f, parent := delegationFixture(t, language)
-	f.r.tools = []Tool{objectTool("check_fixture", true, true, func(ctx context.Context, _ canonical.ToolRequest) ToolResult {
-		close(toolStarted)
-		<-ctx.Done()
-		return toolFault(ctx.Err())
-	})}
 	parent.inv.Turn.Roles.Profiles = []protocol.RoleProfile{{ID: protocol.NewRoleID(), Key: "bounded", Name: "Bounded check", MaxTurns: new(uint32(1))}}
 	roster, err := json.Marshal(parent.inv.Turn.Roles)
 	if err != nil {
@@ -57,16 +59,29 @@ func TestChildAtBudgetHandsGuidanceToSuccessor(t *testing.T) {
 	turn := result.Value.(map[string]any)["turn"].(protocol.TurnID)
 	f.start()
 	select {
-	case <-toolStarted:
+	case <-handoffStarted:
 	case <-f.ctx.Done():
-		t.Fatal("child did not reach the tool boundary on its only step")
+		t.Fatal("child did not reach its handoff")
 	}
-	running := f.waitRun(turn, protocol.ConversationStatusRunning)
-	queued := f.command("guide_turn", &protocol.CommandGuideTurnPayload{
-		Recipient: turn, ExpectedRevision: running.Revision, Message: protocol.ConversationInput{Text: guidance},
-	}).Data.(protocol.QueuedTurn)
+	// Guide from the parent: it queues guidance without interrupting the
+	// in-flight model stream, so the exhausted turn must leave it to its successor.
+	args, err := json.Marshal(map[string]any{"session": result.Value.(map[string]any)["session"], "message": guidance})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guide := canonical.ToolRequest{ID: "guide bounded", Name: "guide_agent", Arguments: args}
+	record = canonical.NewRecord(parent.inv.Run.Turn, "message", canonical.NewMessage(canonical.Assistant, canonical.Block{Index: 0, Kind: "tool_request", Data: &guide}), f.r.clock.Now())
+	record.Provenance.Author = "assistant"
+	if err := f.r.save(parent.ctx, parent.inv.Session.ID, record); err != nil {
+		t.Fatal(err)
+	}
+	queued := f.r.guideChild(parent, guide, args)
+	if queued.Failure != nil {
+		t.Fatal(queued.Failure)
+	}
+	close(release)
 	first := f.waitRun(turn, protocol.ConversationStatusCompleted)
-	next := f.waitRun(queued.ID, protocol.ConversationStatusCompleted)
+	next := f.waitRun(queued.Value.(map[string]any)["turn"].(protocol.TurnID), protocol.ConversationStatusCompleted)
 	if next.Joined != nil || next.StartedMs == nil || first.FinishedMs == nil || *next.StartedMs <= *first.FinishedMs || next.Session != first.Session {
 		t.Fatalf("guidance did not run in its own successor: recipient=%+v guidance=%+v", first, next)
 	}

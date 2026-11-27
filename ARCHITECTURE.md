@@ -994,8 +994,11 @@ child's calls. Explicit role tool lists narrow the catalog further. Read-only
 roles use Plan, and the child's effects follow its own approval and connection
 checks. Assistant selectors prioritize initial tools within this catalog.
 Delegated children without an explicit role turn limit use runtime-managed
-default step budgets (`12` for read-only/Plan children, `20` otherwise) with
-halfway `<turn-budget>` cues and a wrap-up prompt near the limit.
+budgets of 12 model steps for read-only/Plan children and 200 otherwise. Explicit
+role limits take precedence. Children get a budget cue halfway through. The last
+step is reserved for a text-only handoff of completed work, actual check results
+and remaining work; tools are neither offered nor executed on that step. A child
+that finishes earlier returns a normal result.
 Guidance for an active child uses that task's capture. A new task for an idle
 child uses the admitting parent's capture and keeps the child's original role.
 Team selection supplies named roles and optional model overrides. Code Review
@@ -1021,9 +1024,11 @@ model retain structured error reasons and retryability so parent turns can conti
 children with `guide_agent`, and controllers can recover a child session whose
 latest turn ended failed or interrupted via `retry_child_turn` using the child's
 persisted inherited tool boundary (`delegated_tools`) without unlocking general
-writes on delegated sessions. Automatic child results keep the first
-16 KiB of the answer (falling back to text-only assistant content stripped of
-tool and thinking blocks if the child hit its turn limit on a tool step) and
+writes on delegated sessions. A budget-limited child returns a partial result,
+not an automatic restart. The parent can use `guide_agent` on that same session
+to finish remaining authorized work. Automatic child results keep the first
+16 KiB of the answer (older limited turns can fall back to text from a tool
+step, excluding tool and thinking blocks) and
 mark a cut with `response_truncated` and the full byte count; `wait_agent` with
 the exact turn returns all of it. Delegated children do not expose `ask_user`,
 `set_session_title`, or catalog management tools, so ambiguities return to the

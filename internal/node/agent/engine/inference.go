@@ -53,7 +53,7 @@ func (r *Runtime) credential(x *execution, binding model.Binding) (model.Binding
 	return binding, nil
 }
 
-func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fantasy.LanguageModel, state store.AgentState) error {
+func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fantasy.LanguageModel, state store.AgentState, budget childBudget) error {
 	// Foreground wait has already passed for this step; clear foregroundSteered
 	// so any new guidance arriving during streaming immediately redirects it.
 	x.foregroundSteered = false
@@ -71,7 +71,8 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		}
 		languageModel = x.renewedModel
 	}
-	hasTools := capturedModel(binding).Tools
+	finalHandoff := budget.handoff()
+	hasTools := capturedModel(binding).Tools && !finalHandoff
 	var delegation string
 	if hasTools {
 		delegation = r.delegationRoster(x, state)
@@ -97,7 +98,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		{Key: "execution_identity", Text: identity},
 		{Key: "delegation", Text: delegation},
 		{Key: "skills", Text: skills},
-		{Key: "child_budget", Text: childBudgetContext(x, state)},
+		{Key: "child_budget", Text: budget.context()},
 	}
 	if hasTools {
 		parts = append(parts, prompt.Part{Key: "deferred_tools", Text: r.deferredContext(x, state)})
@@ -174,6 +175,9 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		return err
 	}
 	system, projected := request.System, request.Records
+	if finalHandoff {
+		request.Tools, request.ToolSchemas = nil, nil
+	}
 	call, err := model.BuildVisibleProjectedCall(binding, request)
 	if err != nil {
 		return err
@@ -254,6 +258,14 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 			if streamCtx.Err() != nil {
 				return false
 			}
+			// A misbehaving provider can emit calls even without declarations.
+			// Never pre-execute a streamed read or persist a pending call here.
+			if finalHandoff {
+				switch part.Type {
+				case fantasy.StreamPartTypeToolInputStart, fantasy.StreamPartTypeToolInputDelta, fantasy.StreamPartTypeToolInputEnd, fantasy.StreamPartTypeToolCall:
+					return true
+				}
+			}
 			if e := out.receive(part); e != nil {
 				streamErr = e
 				return false
@@ -298,7 +310,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		for _, attempt := range attempts {
 			billing = append(billing, r.observationRecord(x, binding, purpose, attempt))
 		}
-		retryEmpty := empty && err == nil && !out.limited && !successfulTool(state.Records)
+		retryEmpty := !finalHandoff && empty && err == nil && !out.limited && !successfulTool(state.Records)
 		if retryEmpty {
 			diagnostic = model.RequestObservation{Failure: model.InvalidResponse}
 		}
@@ -331,7 +343,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 			message.Model = &binding.Config.Model
 			message.Finish = &finish
 			out.record.Metadata.Runtime.OutputLimitReached = out.limited
-			if empty && err == nil && x.ctx.Err() == nil && !steered && !out.limited {
+			if !finalHandoff && empty && err == nil && x.ctx.Err() == nil && !steered && !out.limited {
 				if successfulTool(state.Records) {
 					out.record.Metadata.Runtime.UserVisible = false
 				} else {
@@ -341,18 +353,32 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 				}
 			}
 			out.record.Data = &message
-			if len(billing) > 0 && (len(message.Content) > 0 || !steered && (out.finished || out.limited)) {
+			keepReply := len(message.Content) > 0 || !steered && (out.finished || out.limited)
+			if len(billing) > 0 && keepReply {
 				last := billing[len(billing)-1]
 				billing = billing[:len(billing)-1]
 				message.Usage = last.Message().Usage
 				out.record.Metadata.Execution = last.Metadata.Execution
+			}
+			if finalHandoff && err == nil && !steered && x.ctx.Err() == nil {
+				if keepReply {
+					if empty {
+						out.record.Metadata.Runtime.AgentVisible, out.record.Metadata.Runtime.UserVisible = false, false
+					}
+					billing = append(billing, out.record)
+				}
+				// Publish the handoff and its partial status in one transaction.
+				if e := r.saveWithProvider(x.ctx, x.inv.Session.ID, &binding.Provider, append(billing, r.childTurnLimitNote(x))...); e != nil {
+					return e
+				}
+				return errChildHandedOff
 			}
 			if len(billing) > 0 {
 				if e := r.saveWithProvider(context.WithoutCancel(x.ctx), x.inv.Session.ID, &binding.Provider, billing...); e != nil {
 					return e
 				}
 			}
-			if len(message.Content) > 0 || !steered && (out.finished || out.limited) {
+			if keepReply {
 				if e := r.saveWithProvider(context.WithoutCancel(x.ctx), x.inv.Session.ID, &binding.Provider, out.record); e != nil {
 					return e
 				}

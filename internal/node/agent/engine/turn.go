@@ -26,6 +26,7 @@ import (
 const settlementRetry = time.Second
 
 var errSettleStoppedChildren = errors.New("settle children before finishing a stopped turn")
+var errChildHandedOff = errors.New("partial child handoff recorded")
 
 // stoppedStatus names the end of a turn whose context was cancelled. Only a
 // Node that is shutting down interrupts; every deliberate stop, of the turn
@@ -481,7 +482,8 @@ func (r *Runtime) turn(x *execution) error {
 		}
 		// One batch joins after tool results or a finished reply, before the
 		// next inference. A failed step or exhausted child leaves it queued.
-		childLimited := childTurnBudgetExhausted(x, state)
+		budget := childBudgetFor(x, state)
+		childLimited := budget.exhausted()
 		if failed := lastMessage(state.Records); !childLimited && !x.foregroundSteered && (failed == nil || failed.Error == nil) {
 			joined, err := r.guidance(x)
 			if err != nil {
@@ -612,7 +614,10 @@ func (r *Runtime) turn(x *execution) error {
 			}
 		}
 		x.modelSteps++
-		if err = r.infer(x, binding, languageModel, state); err != nil {
+		if err = r.infer(x, binding, languageModel, state, budget); err != nil {
+			if err == errChildHandedOff {
+				return nil
+			}
 			if err == errQueuedSteer {
 				x.modelSteps--
 				continue

@@ -412,8 +412,18 @@ func childFileRevisions(ctx context.Context, db *sql.Conn, turn protocol.TurnID)
 	return changes, rows.Err()
 }
 
-// ChildTurnLimitSummary accompanies the potentially partial child response.
+// ChildTurnLimitSummary is the fallback when a limited child has no response.
 const ChildTurnLimitSummary = "Stopped at its action limit before finishing; guide_agent can continue it."
+
+// ChildTurnLimitNotice includes a bounded preview for callers that only see the
+// notice. The separate response retains its own delivery and truncation limits.
+func ChildTurnLimitNotice(response *string) string {
+	if response == nil {
+		return ChildTurnLimitSummary
+	}
+	const prefix = "Partial result at the action limit; guide_agent can continue this session.\n"
+	return prefix + referencePrefix(*response, 512-len(prefix))
+}
 
 func childTurnLimitReached(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (bool, error) {
 	var reached bool
