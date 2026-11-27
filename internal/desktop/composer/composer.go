@@ -200,10 +200,13 @@ func (s *State) message(ctx *Context) Message {
 	msg := Message{Text: strings.TrimSpace(s.Draft), Attachments: slices.Clone(s.Attachments), References: s.active(),
 		Mode: s.Mode, Permission: s.Permission, Model: s.Model, Effort: effort, Features: s.Features, Team: s.Team,
 		draftText: s.Draft, draftHost: s.Host}
+	if ctx.modeHidden() {
+		// Hidden controls carry nothing: standard and asking first, whatever
+		// the draft kept from before. A discussion also runs the model alone.
+		msg.Mode, msg.Permission = Code, AskFirst
+	}
 	if ctx.DiscussionOnly {
-		// A discussion runs the model alone, as standard and asking first,
-		// whatever the draft kept from before.
-		msg.Mode, msg.Permission, msg.Team = Code, AskFirst, ""
+		msg.Team = ""
 	}
 	return msg
 }
@@ -448,7 +451,7 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 			return true
 		case k.Key == ui.KeyTab && k.Mods == ui.Shift:
 			// CycleMode (OutdentInline): the next mode.
-			if !ctx.Readonly && !ctx.DiscussionOnly {
+			if !ctx.Readonly && !ctx.modeHidden() {
 				s.cycleMode(ctx)
 			}
 			return true
@@ -473,7 +476,7 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 				Disabled(!s.canPickFiles(ctx)).OnClick(func() { s.openFiles(c, ctx) })
 			if compact {
 				s.settingsButton(c, ctx, actions)
-			} else if !ctx.DiscussionOnly {
+			} else if !ctx.modeHidden() {
 				s.modeMenu(c, ctx)
 				s.permissionMenu(c, ctx)
 			}

@@ -116,14 +116,10 @@ func ApprovedWorkspaceRequest(ctx context.Context, db *sql.Conn, turn protocol.T
 	if err := admittedToolRequest(ctx, db, turn, approval, request); err != nil {
 		return err
 	}
-	run, err := activeAgentRun(ctx, db, turn)
-	if err != nil {
+	if discussion, err := IsDiscussionTurn(ctx, db, turn); err != nil {
 		return err
-	}
-	if group, err := IsGroupChatSession(ctx, db, run.Session); err != nil {
-		return err
-	} else if group {
-		return fault(protocol.ErrorCodePermissionDenied, "group chat cannot execute workspace tools")
+	} else if discussion {
+		return fault(protocol.ErrorCodePermissionDenied, "a discussion cannot execute workspace tools")
 	}
 	return nil
 }

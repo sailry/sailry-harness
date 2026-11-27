@@ -110,11 +110,13 @@ func readTurnCapture(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (p
 	value.ID = turn
 	var session, request, kind string
 	var config, roles, plugins []byte
-	var group bool
+	var scope discussionScope
+	var executable bool
+	targets := append([]any{&session, &request, &value.Revision, &config, &kind, &roles, &plugins, &executable}, scope.scanTargets()...)
 	err := db.QueryRowContext(ctx, `SELECT t.session,t.request,t.revision,coalesce(t.config_override,r.config),t.kind,t.roles,t.plugins,
-		EXISTS(SELECT 1 FROM session_associations a WHERE a.session=t.session AND a.kind IN (?2,?3))
-		FROM turns t JOIN session_revisions r ON r.session=t.session AND r.revision=t.revision WHERE t.id=?1`,
-		turn.String(), protocol.GroupChatAssociationKind, protocol.NamedGroupChatAssociationKind).Scan(&session, &request, &value.Revision, &config, &kind, &roles, &plugins, &group)
+		coalesce(json_extract(run.body,'$.status') IN ('queued','running','stopping'),0),`+discussionScopeColumns+`
+		FROM turns t JOIN sessions s ON s.id=t.session JOIN session_revisions r ON r.session=s.id AND r.revision=t.revision
+		LEFT JOIN agent_runs run ON run.turn=t.id`+discussionAssociationJoin+`WHERE t.id=?1`, turn.String()).Scan(targets...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return value, fault(protocol.ErrorCodeNotFound, "turn capture does not exist")
 	}
@@ -136,8 +138,11 @@ func readTurnCapture(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (p
 			return value, err
 		}
 	}
-	if group {
-		value.Config = groupChatTurnConfig(value.Config)
+	if executable && scope.bot() {
+		value.Config = botTurnConfig(value.Config, &scope.association, value.Roles)
+		value.Plugins = []protocol.PluginReference{}
+	} else if !scope.codeAssociation() && scope.association.IsGroupChat() {
+		value.Config = discussionConfig(value.Config)
 		value.Plugins = []protocol.PluginReference{}
 	} else if err = json.Unmarshal(plugins, &value.Plugins); err != nil {
 		return value, err
@@ -183,8 +188,12 @@ func captureTurnSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	}
 	value.Kind = kind
 	var err error
-	if session.Association.IsGroupChat() {
-		session.Config = groupChatTurnConfig(session.Config)
+	if DiscussionOnly(session) {
+		if session.IsSailryBotDiscussion() {
+			session.Config = botTurnConfig(session.Config, session.Association, value.Roles)
+		} else {
+			session.Config = discussionConfig(session.Config)
+		}
 		value.Config = session.Config
 		value.Plugins = []protocol.PluginReference{}
 	} else {
@@ -196,6 +205,12 @@ func captureTurnSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		return settings, err
 	}
 	settings.turn = value
+	if session.IsSailryBotDiscussion() {
+		settings.configOverride, err = encode(value.Config)
+		if err != nil {
+			return settings, err
+		}
+	}
 	if err = validateAssistant(ctx, db, session.Project, value.Config); err != nil {
 		return settings, err
 	}
@@ -254,7 +269,9 @@ func captureTurnSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	if settings.compaction, err = readCompactionPolicy(ctx, db); err != nil {
 		return settings, err
 	}
-	if settings.hooks, err = captureHooks(ctx, db); err != nil {
+	if DiscussionOnly(session) {
+		settings.hooks = defaultHooksColumn
+	} else if settings.hooks, err = captureHooks(ctx, db); err != nil {
 		return settings, err
 	}
 	// Media assignments are frozen here; later settings changes reach only
@@ -448,7 +465,7 @@ func claimAgentInvocation(ctx context.Context, db *sql.Conn, turn protocol.TurnI
 	if err != nil {
 		return nil, nil, err
 	}
-	if session.Association.IsGroupChat() && !run.Notice && run.Kind == protocol.ConversationRunKindTask {
+	if session.Association.IsGroupChat() && DiscussionOnly(session) && !run.Notice && run.Kind == protocol.ConversationRunKindTask {
 		if err = bindLegacyGroupRole(ctx, db, &queued); err != nil {
 			return rejectInvocationCapture(ctx, db, turn, err, now)
 		}
@@ -487,8 +504,10 @@ func claimAgentInvocation(ctx context.Context, db *sql.Conn, turn protocol.TurnI
 			return nil, nil, err
 		}
 	}
-	if err = json.Unmarshal(hookSettings, &inv.Hooks); err != nil {
-		return nil, nil, err
+	if !DiscussionOnly(session) {
+		if err = json.Unmarshal(hookSettings, &inv.Hooks); err != nil {
+			return nil, nil, err
+		}
 	}
 	if err = json.Unmarshal(provider, &inv.Provider); err != nil {
 		return nil, nil, err

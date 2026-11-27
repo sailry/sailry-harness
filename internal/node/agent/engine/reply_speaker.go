@@ -21,6 +21,13 @@ func groupChatReplyRole(inv *store.AgentInvocation) *protocol.RoleProfile {
 	return nil
 }
 
+func discussionRole(inv *store.AgentInvocation) (*protocol.RoleProfile, bool) {
+	if inv.Session.Association.IsGroupChat() {
+		return groupChatReplyRole(inv), true
+	}
+	return store.BotRecipientRoster(inv.Session.Association, inv.Turn.Roles)
+}
+
 func capturedReplySpeaker(inv *store.AgentInvocation) string {
 	roles := inv.Turn.Roles
 	if roles.ReplySpeaker == "" || inv.Run.Kind != protocol.ConversationRunKindTask {

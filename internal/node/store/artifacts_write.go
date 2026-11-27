@@ -24,9 +24,24 @@ type ArtifactWrite struct {
 	Warnings []string
 	Digest   string
 	Request  protocol.Request
+	// Preserve the captured restriction when publishing after the file write.
+	discussionDocument bool
 }
 
-func authorizeArtifactWrite(ctx context.Context, db *sql.Conn, request protocol.Request) (protocol.ArtifactWrite, error) {
+// ApprovedDiscussionDocumentRequest admits only a claimed write whose scope was
+// bound by the native document tool. Other workspace commands stay unavailable.
+func ApprovedDiscussionDocumentRequest(ctx context.Context, db *sql.Conn, turn protocol.TurnID, approval protocol.ApprovalID, request protocol.Request) error {
+	if request.Command.Kind != "write_artifact" || request.Plugin == nil || request.Plugin.Turn == nil || *request.Plugin.Turn != turn {
+		return fault(protocol.ErrorCodePermissionDenied, "document write is outside its captured turn")
+	}
+	if err := admittedToolRequest(ctx, db, turn, approval, request); err != nil {
+		return err
+	}
+	_, err := authorizeArtifactWrite(ctx, db, request, true)
+	return err
+}
+
+func authorizeArtifactWrite(ctx context.Context, db *sql.Conn, request protocol.Request, discussionDocument bool) (protocol.ArtifactWrite, error) {
 	draft, ok := filePayload[protocol.ArtifactWrite](request.Command.Data)
 	if request.Command.Kind != "write_artifact" || !ok {
 		return draft, invalid("artifact write command required")
@@ -41,10 +56,6 @@ func authorizeArtifactWrite(ctx context.Context, db *sql.Conn, request protocol.
 	}
 	if run.Origin != nil || run.Status != protocol.ConversationStatusRunning || run.Worktree != *captured.Worktree {
 		return draft, fault(protocol.ErrorCodeCancelled, "artifact turn is no longer active")
-	}
-	turn, err := readTurnCapture(ctx, db, *captured.Turn)
-	if err != nil {
-		return draft, err
 	}
 	var body, bound []byte
 	err = db.QueryRowContext(ctx, "SELECT body,binding FROM agent_approvals WHERE request=?1 AND turn=?2 AND claimed=1", request.ID.String(), captured.Turn.String()).Scan(&body, &bound)
@@ -65,14 +76,23 @@ func authorizeArtifactWrite(ctx context.Context, db *sql.Conn, request protocol.
 	if approval.State != protocol.ConversationApprovalStateApproved || binding == nil || binding.Operation == nil || *binding.Operation != protocol.ToolOperationWriteArtifact {
 		return draft, fault(protocol.ErrorCodePermissionDenied, "artifact write is outside its captured approval")
 	}
+	if discussionDocument && !IsDiscussionDocumentBinding(binding) {
+		return draft, fault(protocol.ErrorCodePermissionDenied, "document write is outside its captured approval")
+	}
 	if binding.ArtifactPackage != nil {
 		// Only a native tool can bind an artifact identity without a plugin
 		// capture. The request cannot select the owner independently.
 		if binding.Owner != (protocol.PluginReference{}) || *binding.ArtifactPackage != captured.Package {
 			return draft, fault(protocol.ErrorCodePermissionDenied, "artifact write is outside its captured approval")
 		}
-	} else if !containsPlugin(turn.Plugins, captured.Package) || !containsPlugin([]protocol.PluginReference{binding.Owner}, captured.Package) {
-		return draft, fault(protocol.ErrorCodePermissionDenied, "artifact package is outside the captured tool catalog")
+	} else {
+		turn, err := readTurnCapture(ctx, db, *captured.Turn)
+		if err != nil {
+			return draft, err
+		}
+		if !containsPlugin(turn.Plugins, captured.Package) || !containsPlugin([]protocol.PluginReference{binding.Owner}, captured.Package) {
+			return draft, fault(protocol.ErrorCodePermissionDenied, "artifact package is outside the captured tool catalog")
+		}
 	}
 	call, err := approvalRequest(ctx, db, approval)
 	if err != nil {
@@ -93,11 +113,22 @@ func authorizeArtifactWrite(ctx context.Context, db *sql.Conn, request protocol.
 	if !bytes.Equal(a, b) {
 		return draft, fault(protocol.ErrorCodePermissionDenied, "artifact write differs from its canonical tool call")
 	}
+	if discussionDocument && draft.Kind != protocol.ArtifactKindDocument {
+		return draft, invalid("only HTML documents can be written in this conversation")
+	}
 	return draft, nil
 }
 func CaptureArtifactWrite(ctx context.Context, db *sql.Conn, request protocol.Request, allowedClasses []string, now time.Time) (ArtifactWrite, error) {
-	out := ArtifactWrite{Request: request}
-	draft, err := authorizeArtifactWrite(ctx, db, request)
+	return captureArtifactWrite(ctx, db, request, allowedClasses, now, false)
+}
+
+func CaptureDiscussionDocumentWrite(ctx context.Context, db *sql.Conn, request protocol.Request, allowedClasses []string, now time.Time) (ArtifactWrite, error) {
+	return captureArtifactWrite(ctx, db, request, allowedClasses, now, true)
+}
+
+func captureArtifactWrite(ctx context.Context, db *sql.Conn, request protocol.Request, allowedClasses []string, now time.Time, documentsOnly bool) (ArtifactWrite, error) {
+	out := ArtifactWrite{Request: request, discussionDocument: documentsOnly}
+	draft, err := authorizeArtifactWrite(ctx, db, request, documentsOnly)
 	if err != nil {
 		return out, err
 	}
@@ -114,6 +145,9 @@ func CaptureArtifactWrite(ctx context.Context, db *sql.Conn, request protocol.Re
 		}
 		if previous.Session != *request.Plugin.Session || previous.Package.Name != request.Plugin.Package.Name {
 			return out, fault(protocol.ErrorCodePermissionDenied, "artifact belongs to another session or package")
+		}
+		if documentsOnly && previous.Kind != protocol.ArtifactKindDocument {
+			return out, fault(protocol.ErrorCodePermissionDenied, "artifact is not a document")
 		}
 		if previous.Revision != *draft.ExpectedRevision {
 			return out, fault(protocol.ErrorCodeRevisionConflict, "artifact revision changed; read it before editing")
@@ -161,7 +195,7 @@ func PublishArtifactWrite(ctx context.Context, db *sql.Conn, capture ArtifactWri
 	if digest != capture.Digest {
 		return protocol.Output{}, fault(protocol.ErrorCodeOutcomeUnknown, "artifact file publication could not be confirmed")
 	}
-	if _, err := authorizeArtifactWrite(ctx, db, capture.Request); err != nil {
+	if _, err := authorizeArtifactWrite(ctx, db, capture.Request, capture.discussionDocument); err != nil {
 		return protocol.Output{}, err
 	}
 	var rowid uint64

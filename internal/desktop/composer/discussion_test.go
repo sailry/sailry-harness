@@ -149,6 +149,55 @@ func TestDiscussionOnlyComposerLocksExecution(t *testing.T) {
 	}
 }
 
+func TestHideModeControlsKeepsOtherComposerControls(t *testing.T) {
+	mode, permission := i18n.In("en", "composer_mode_plan"), i18n.In("en", "composer_permission_full")
+	for _, width := range []int{760, 420} {
+		tt, state, ctx, actions := discussionComposer(t, false, width)
+		ctx.HideModeControls = true
+		tt.Frame()
+		if tt.HasText(mode) || tt.HasText(permission) {
+			t.Fatalf("width %d: hidden mode controls still show: %q", width, tt.Texts())
+		}
+		if !hasButton(tt, i18n.In("en", "composer_attachment")) {
+			t.Fatalf("width %d: the attachment button was removed", width)
+		}
+		if width < compactWidth {
+			clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_settings"))
+			if tt.HasText(mode) || tt.HasText(permission) {
+				t.Fatalf("width %d: compact settings show mode or permission: %q", width, tt.Texts())
+			}
+			state.settings = false
+			tt.Frame()
+		}
+		if err := tt.Click(i18n.In("en", "composer")); err != nil {
+			t.Fatal(err)
+		}
+		tt.Key(ui.Shift, ui.KeyTab)
+		tt.Frame()
+		if state.Mode != Plan {
+			t.Fatalf("width %d: Shift+Tab changed a hidden mode to %v", width, state.Mode)
+		}
+		tt.Type("/")
+		tt.Frame()
+		if options := discussionOptions(tt); slices.Contains(options, "/flagship") || !slices.Contains(options, "/compact") {
+			t.Fatalf("width %d: commands are %q", width, options)
+		}
+		tt.Key(0, ui.KeyBackspace)
+		tt.Frame()
+		tt.Type("hello")
+		tt.Frame()
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		if len(actions.sent) != 1 {
+			t.Fatalf("width %d: the message was not sent: %+v", width, actions.sent)
+		}
+		// Unlike a discussion, the team and model still go with the message.
+		if m := actions.sent[0]; m.Mode != Code || m.Permission != AskFirst || m.Team != "current" || m.Model != state.Model {
+			t.Fatalf("width %d: hidden controls changed the message: %+v", width, m)
+		}
+	}
+}
+
 func TestDiscussionOnlyModelPopoverHasNoTeams(t *testing.T) {
 	for _, width := range []int{760, 300} {
 		state, ctx := fixedModelFixture()

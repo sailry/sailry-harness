@@ -6,6 +6,51 @@ import (
 	"testing"
 )
 
+func TestSailryBotDiscussionScope(t *testing.T) {
+	t.Parallel()
+	const namespace = "sailry-code"
+	const groupKey = "group:00112233445566778899aabbccddeeff"
+	const id = "00112233-4455-6677-8899-aabbccddeeff"
+	for _, test := range []struct {
+		name        string
+		association ConversationAssociation
+		want        bool
+	}{
+		{"default group", ConversationAssociation{Namespace: namespace, Kind: GroupChatAssociationKind, ID: "sailry"}, true},
+		{"named group", ConversationAssociation{Namespace: namespace, Kind: NamedGroupChatAssociationKind, ID: groupKey, Members: &GroupChatMembers{}}, true},
+		{"legacy default", ConversationAssociation{Namespace: namespace, Kind: "assistant", ID: "sailry"}, true},
+		{"team", ConversationAssociation{Namespace: namespace, Kind: "assistant", ID: "team:" + id}, true},
+		{"role", ConversationAssociation{Namespace: namespace, Kind: "assistant", ID: "role:" + id}, true},
+		{"wrong namespace", ConversationAssociation{Namespace: "plugin", Kind: "assistant", ID: "sailry"}, false},
+		{"wrong kind", ConversationAssociation{Namespace: namespace, Kind: "execution", ID: "sailry"}, false},
+		{"wrong default recipient", ConversationAssociation{Namespace: namespace, Kind: GroupChatAssociationKind, ID: "other"}, false},
+		{"unbound named group", ConversationAssociation{Namespace: namespace, Kind: NamedGroupChatAssociationKind, ID: groupKey}, false},
+		{"malformed named group", ConversationAssociation{Namespace: namespace, Kind: NamedGroupChatAssociationKind, ID: "group:fake", Members: &GroupChatMembers{}}, false},
+		{"suffix is not a role ID", ConversationAssociation{Namespace: namespace, Kind: "assistant", ID: "role:reviewer"}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			base := Session{Association: &test.association}
+			if got := base.IsSailryBotDiscussion(); got != test.want {
+				t.Fatalf("IsSailryBotDiscussion() = %v, want %v", got, test.want)
+			}
+			project, origin := ProjectID{1}, &Delegation{}
+			for _, scoped := range []Session{
+				{Association: base.Association, Project: &project},
+				{Association: base.Association, ProjectTask: &ProjectTaskOrigin{}},
+				{Association: base.Association, Delegation: &origin},
+				{Association: base.Association, Config: SessionConfig{Assistant: &PluginConversationBinding{}}},
+			} {
+				if scoped.IsSailryBotDiscussion() {
+					t.Fatalf("execution or plugin captured as Bot discussion: %+v", scoped)
+				}
+			}
+		})
+	}
+	if (Session{}).IsSailryBotDiscussion() {
+		t.Fatal("ordinary unassociated conversation was classified as a Bot")
+	}
+}
+
 func TestGroupChatAssociationMembersWireCompatibility(t *testing.T) {
 	legacyJSON := `{"namespace":"sailry-code","kind":"group_chat","id":"sailry"}`
 	var legacy ConversationAssociation

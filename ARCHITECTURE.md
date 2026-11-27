@@ -1009,9 +1009,13 @@ only to the addressed turn; the session defaults and project never change.
 A named group accepts only its explicitly selected role and team IDs. Group
 replies run in that discussion's own turn with the captured speaker and model;
 the discussion cannot spawn agents or acquire project execution tools. A
-registered native product can offer scoped project-task dispatch, todo creation,
-and reads. Both Bot writes require one-time user approval; an unassigned todo
-is private and does not start a session. A native board can start work after
+registered native product can offer scoped project-task operations. Global Sailry
+Bot, team and role discussions have no general tool discovery, workspace, command,
+plugin or MCP access. A trusted document module can read, create and revise
+sanitized documents owned by the current discussion. When the Code board is
+available, recording an explicitly requested card or changing its responsible
+owner in an authorized project does not prompt again, start execution or change
+the executor. Dispatch requires a separate one-time user decision. A native board can start work after
 its own confirmation. The Node binds a stable task ID to one project execution,
 rechecks the project and recipient, and records when the queue starts the turn.
 Only a report from the work session records progress, a request for input, or
@@ -1080,7 +1084,10 @@ Native modules may register scoped project-task tools. Recording a todo does not
 start a conversation. Bot dispatch requires one-time user approval even in Full
 mode; a user's direct board start is a separate command bound to the project
 and execution target. The Node records a stable work ID and queues one initial
-turn atomically. Replaying an identical start does not allocate another session.
+turn atomically. The execution uses the project's selected worktree and effective
+execution configuration; Full is capped at Project. Approving dispatch is not
+approval of tools called later in the execution session. Replaying an identical
+start does not allocate another session.
 New work stays queued until execution starts. Only the associated execution can
 report progress, a question or a concrete delivery; ending a turn is not delivery
 or acceptance. A project reference alone is not a dispatch. Board reads are

@@ -155,8 +155,8 @@ type childBudget struct{ used, limit uint32 }
 
 func childBudgetFor(x *execution, state store.AgentState) childBudget {
 	role := selectedProjectTaskRole(x.inv)
-	if role == nil {
-		role = groupChatReplyRole(x.inv)
+	if role == nil && store.DiscussionOnly(x.inv.Session) {
+		role, _ = discussionRole(x.inv)
 	}
 	if role != nil && role.MaxTurns != nil {
 		return childBudget{used: usedChildTurns(x, state), limit: *role.MaxTurns}

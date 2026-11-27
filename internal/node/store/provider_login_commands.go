@@ -68,13 +68,20 @@ func startSessionConfig(ctx context.Context, db *sql.Conn, draft protocol.Conver
 	if config == nil {
 		return protocol.SessionConfig{}, protocol.NewConfigurationFault(protocol.ConfigurationDefaultsMissing, "Node model defaults are not configured")
 	}
-	if draft.Association != nil && draft.Association.Members != nil && (config.Resource != nil || config.Assistant != nil) {
+	if draft.Association != nil && draft.Association.Members != nil && !draft.Association.IsSailryBotDiscussion() && (config.Resource != nil || config.Assistant != nil) {
 		return protocol.SessionConfig{}, invalid("named group chat cannot use a connection or assistant scope")
 	}
-	if draft.Execution == protocol.ConversationExecutionTeam && !draft.UseExplicitConfig {
-		return configureSessionTeam(ctx, db, *config, draft.Team)
+	selected := *config
+	if draft.Project == nil && draft.Association.IsSailryBotDiscussion() {
+		if draft.Config != nil && config.Assistant != nil {
+			return protocol.SessionConfig{}, fault(protocol.ErrorCodePermissionDenied, "a Bot discussion cannot bind a plugin assistant")
+		}
+		selected = discussionConfig(selected)
 	}
-	return *config, nil
+	if draft.Execution == protocol.ConversationExecutionTeam && !draft.UseExplicitConfig {
+		return configureSessionTeam(ctx, db, selected, draft.Team)
+	}
+	return selected, nil
 }
 
 func PluginTransactionProviders(ctx context.Context, db *sql.Conn, request protocol.Request) ([]protocol.ProviderID, error) {

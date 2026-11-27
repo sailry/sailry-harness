@@ -3,8 +3,10 @@
 package protocol
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"slices"
+	"strings"
 )
 
 // GroupChatAssociationKind identifies an open group chat.
@@ -53,6 +55,48 @@ func (value *GroupChatMembers) AllowsRole(id RoleID) bool {
 // IsGroupChat reports whether the association describes an open or named group.
 func (value *ConversationAssociation) IsGroupChat() bool {
 	return value != nil && (value.Kind == GroupChatAssociationKind || value.Kind == NamedGroupChatAssociationKind)
+}
+
+// IsSailryBotDiscussion identifies a native Sailry Code Bot recipient. A
+// recipient is stable even when the conversation's model or roster changes.
+func (value *ConversationAssociation) IsSailryBotDiscussion() bool {
+	if value == nil || value.Namespace != "sailry-code" {
+		return false
+	}
+	switch value.Kind {
+	case GroupChatAssociationKind:
+		return value.Members == nil && value.ID == "sailry"
+	case NamedGroupChatAssociationKind:
+		id, ok := strings.CutPrefix(value.ID, "group:")
+		var key [16]byte
+		if value.Members == nil || !ok || len(id) != hex.EncodedLen(len(key)) || strings.ToLower(id) != id {
+			return false
+		}
+		_, err := hex.Decode(key[:], []byte(id))
+		return err == nil && key != [16]byte{}
+	case "assistant":
+		if value.Members != nil {
+			return false
+		}
+		kind, id, ok := strings.Cut(value.ID, ":")
+		if !ok {
+			return value.ID == "sailry"
+		}
+		// Team and role IDs share the same canonical UUID encoding.
+		if kind != "team" && kind != "role" {
+			return false
+		}
+		parsed, err := ParseRoleID(id)
+		return err == nil && parsed != (RoleID{}) && parsed.String() == id
+	default:
+		return false
+	}
+}
+
+// IsSailryBotDiscussion excludes execution and plugin assistant sessions, even
+// if their history uses an association with the same recipient identity.
+func (value Session) IsSailryBotDiscussion() bool {
+	return value.Project == nil && value.ProjectTask == nil && value.Delegation == nil && value.Config.Assistant == nil && value.Association.IsSailryBotDiscussion()
 }
 
 // SameIdentity reports whether both associations identify the same target.

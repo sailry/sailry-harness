@@ -29,6 +29,10 @@ type Context struct {
 	// without a team, member or execution choice. Recipients, project
 	// references, messages and files are unaffected.
 	DiscussionOnly bool
+	// HideModeControls removes only the mode and permission entries from the
+	// same places as DiscussionOnly, and sends as standard and asking first.
+	// Teams, recipients and the model picker stay as they are.
+	HideModeControls bool
 	// Interactions are the approvals and question the run waits on.
 	Interactions Interactions
 	// Activity is what runs around the conversation: the activity strip.

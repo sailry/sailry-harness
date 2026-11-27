@@ -43,7 +43,7 @@ func (r *Runtime) execute(x *execution) {
 		defer r.working()()
 	}
 	x.timeline = newTimeline(r.clock)
-	if r.hooksForTurn != nil {
+	if r.hooksForTurn != nil && !store.DiscussionOnly(x.inv.Session) {
 		x.hooks = r.hooksForTurn(x.ctx, x.inv)
 	}
 	err := r.recoveredTurn(x)
@@ -111,7 +111,7 @@ func (r *Runtime) execute(x *execution) {
 	finishUnknown := false
 	mainTask := child == nil && x.inv.Session.Delegation == nil && x.inv.Run.Kind == protocol.ConversationRunKindTask
 	var completion TurnCompletion
-	if mainTask && r.turnCompletion != nil && r.ctx.Err() == nil {
+	if mainTask && r.turnCompletion != nil && r.ctx.Err() == nil && !store.DiscussionOnly(x.inv.Session) {
 		completion = r.turnCompletion(r.ctx, x.inv)
 	}
 	var unlock, releaseSession func()
@@ -340,6 +340,7 @@ func (r *Runtime) turn(x *execution) error {
 	if err != nil {
 		return err
 	}
+	binding.Discussion = inv.Session.IsSailryBotDiscussion()
 	languageModel, err := r.model(x.ctx, binding)
 	if err != nil {
 		return err
@@ -353,8 +354,9 @@ func (r *Runtime) turn(x *execution) error {
 		return err
 	}
 	policy := prompt.Policy(inv.Turn.Config.Mode, inv.Turn.Config.Permission, inv.Session.Delegation != nil)
-	if inv.Session.Association.IsGroupChat() {
-		policy = "This is a group discussion. Reply in this conversation. Project work runs only as a separate, explicitly approved project task. Use the available project task tools to request work or check its progress; do not claim execution you did not perform."
+	discussion := store.DiscussionOnly(inv.Session)
+	if discussion {
+		policy = "This is a discussion. Reply in this conversation. Use only the available discussion tools. Project work runs only as a separate, explicitly approved project task; do not claim execution you did not perform."
 	}
 	if x.assistantContext != "" {
 		policy += "\n\n" + x.assistantContext
@@ -393,7 +395,7 @@ func (r *Runtime) turn(x *execution) error {
 		return err
 	}
 	var guides map[string]canonical.Guide
-	if !inv.Session.Association.IsGroupChat() {
+	if !discussion {
 		if inv.Worktree.Project == nil {
 			if err = core.PrivateDirectory(inv.Worktree.Path); err != nil {
 				return err
@@ -414,7 +416,10 @@ func (r *Runtime) turn(x *execution) error {
 		initial = append(initial, record)
 	}
 	if inv.Run.Kind != protocol.ConversationRunKindCompaction {
-		current := canonical.Context{Policy: &policy, Personal: &personal, Guides: maps.Clone(state.Context.Guides)}
+		current := canonical.Context{Policy: &policy, Personal: &personal}
+		if !discussion {
+			current.Guides = maps.Clone(state.Context.Guides)
+		}
 		if current.Guides == nil {
 			current.Guides = map[string]canonical.Guide{}
 		}

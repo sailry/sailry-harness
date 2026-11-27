@@ -83,16 +83,51 @@ func sameProjectTaskInput(a, b protocol.StartProjectTaskInput) bool {
 		(a.Team == nil && b.Team == nil || a.Team != nil && b.Team != nil && a.Team.ID == b.Team.ID && sameTaskPointer(a.Team.Revision, b.Team.Revision))
 }
 
-func projectTaskTarget(ctx context.Context, db *sql.Conn, project protocol.ProjectID, worktree *protocol.WorktreeID) (protocol.WorktreeID, error) {
-	if err := CheckProjectAccess(ctx, db, project, false); err != nil {
-		return protocol.WorktreeID{}, err
+// AuthorizeProjectTaskBoard confines the product's profile-local board to the
+// authenticated local user and an active project. Board mutations require
+// project management access; read access to a shared project is not sufficient.
+func AuthorizeProjectTaskBoard(ctx context.Context, db *sql.Conn, source protocol.SessionID, turn protocol.TurnID, project protocol.ProjectID, owner *protocol.ProjectTaskOwnerSelection, requireOwner bool) (context.Context, error) {
+	ctx, err := projectTaskSource(ctx, db, source, turn)
+	if err != nil {
+		return ctx, err
+	}
+	user, _ := UserFromContext(ctx)
+	if !user.Local || project == (protocol.ProjectID{}) {
+		return ctx, projectTaskDenied()
+	}
+	if err := checkProjectTaskProject(ctx, db, project, owner != nil); err != nil {
+		return ctx, err
+	}
+	if owner != nil {
+		turn, err := readTurnCapture(ctx, db, turn)
+		if err != nil {
+			return ctx, err
+		}
+		if turn.Config.Mode == protocol.WorkModePlan {
+			return ctx, projectTaskDenied()
+		}
+		return ctx, validateProjectTaskOwner(ctx, db, *owner, requireOwner)
+	}
+	return ctx, nil
+}
+
+func checkProjectTaskProject(ctx context.Context, db *sql.Conn, project protocol.ProjectID, manage bool) error {
+	if err := CheckProjectAccess(ctx, db, project, manage); err != nil {
+		return err
 	}
 	var active bool
 	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM projects p WHERE p.id=?1 AND NOT EXISTS(SELECT 1 FROM removed_projects WHERE project=p.id))`, project.String()).Scan(&active); err != nil {
-		return protocol.WorktreeID{}, err
+		return err
 	}
 	if !active {
-		return protocol.WorktreeID{}, fault(protocol.ErrorCodeNotFound, "project is unavailable")
+		return fault(protocol.ErrorCodeNotFound, "project is unavailable")
+	}
+	return nil
+}
+
+func projectTaskTarget(ctx context.Context, db *sql.Conn, project protocol.ProjectID, worktree *protocol.WorktreeID) (protocol.WorktreeID, error) {
+	if err := checkProjectTaskProject(ctx, db, project, false); err != nil {
+		return protocol.WorktreeID{}, err
 	}
 	var selected string
 	if err := selectProjectWorktree(ctx, db, project, worktree).Scan(&selected); err != nil {
@@ -136,8 +171,9 @@ func approvedProjectTask(ctx context.Context, db *sql.Conn, parent protocol.Turn
 	return snapshot, nil
 }
 
-// CreateProjectTodo records the approved brief and recipient without creating a
-// conversation, scheduling a turn, or resolving a model.
+// CreateProjectTodo records the approved brief for generic native modules
+// without creating a conversation, scheduling a turn, or resolving a model.
+// The Code Bot records new cards on its product board instead.
 func CreateProjectTodo(ctx context.Context, db *sql.Conn, source protocol.SessionID, parent protocol.TurnID, approval protocol.ApprovalID, requestID protocol.RequestID, input protocol.StartProjectTaskInput, now time.Time) (protocol.ProjectTaskWork, []protocol.Event, error) {
 	ctx, err := projectTaskSource(ctx, db, source, parent)
 	if err != nil {
@@ -238,6 +274,19 @@ func StartProjectTask(ctx context.Context, db *sql.Conn, node protocol.NodeID, p
 	if err != nil {
 		return result, nil, err
 	}
+	if sourceSession.IsSailryBotDiscussion() {
+		// The discussion mode controls only the source turn. Preserve the
+		// saved mode at that turn's revision for an independent executor that
+		// falls back to the source configuration; never re-read current mode.
+		var mode string
+		if err = db.QueryRowContext(ctx, `SELECT json_extract(config,'$.mode') FROM session_revisions WHERE session=?1 AND revision=?2`,
+			source.String(), settings.turn.Revision).Scan(&mode); err != nil {
+			return result, nil, err
+		}
+		if mode != string(protocol.WorkModePlan) {
+			config.Mode = protocol.WorkMode(mode)
+		}
+	}
 	modelOnlyBot := sourceSession.Association != nil && sourceSession.Roles.Execution == protocol.ConversationExecutionModel
 	if input.Team != nil || input.Role != nil || modelOnlyBot {
 		var fallback *protocol.SessionConfig
@@ -292,6 +341,12 @@ func StartProjectTask(ctx context.Context, db *sql.Conn, node protocol.NodeID, p
 	}
 	settings.turn.Config, settings.turn.Revision, settings.turn.Roles = config, session.Revision, roles
 	settings.turn.Kind, settings.configOverride = protocol.ConversationRunKindTask, nil
+	if sourceSession.IsSailryBotDiscussion() {
+		settings.hooks, err = captureHooks(ctx, db)
+		if err != nil {
+			return result, nil, err
+		}
+	}
 	settings.turn.Plugins, err = captureTurnPlugins(ctx, db, nil)
 	if err != nil {
 		return result, nil, err

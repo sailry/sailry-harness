@@ -13,6 +13,20 @@ import (
 
 func TestLegacyGroupChatEnforcesScopedProjectTasksAtNode(t *testing.T) {
 	t.Parallel()
+	t.Run("generic group", func(t *testing.T) {
+		checkLegacyDiscussionPolicy(t, protocol.ConversationAssociation{Namespace: "fixture", Kind: protocol.GroupChatAssociationKind, ID: "legacy"}, protocol.WorkModeFlagship)
+	})
+	t.Run("Sailry Bot named group", func(t *testing.T) {
+		checkLegacyDiscussionPolicy(t, protocol.ConversationAssociation{Namespace: "sailry-code", Kind: protocol.NamedGroupChatAssociationKind,
+			ID: "group:00112233445566778899aabbccddeeff", Members: &protocol.GroupChatMembers{}}, protocol.WorkModeCode)
+	})
+	t.Run("Sailry Bot legacy direct association", func(t *testing.T) {
+		checkLegacyDiscussionPolicy(t, protocol.ConversationAssociation{Namespace: "sailry-code", Kind: "assistant", ID: "sailry"}, protocol.WorkModeCode)
+	})
+}
+
+func checkLegacyDiscussionPolicy(t *testing.T, association protocol.ConversationAssociation, mode protocol.WorkMode) {
+	t.Helper()
 	storage, node, session, turn, now := agentHistoryFixture(t, protocol.WorkModeFlagship)
 	ctx := t.Context()
 	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
@@ -47,12 +61,11 @@ func TestLegacyGroupChatEnforcesScopedProjectTasksAtNode(t *testing.T) {
 		if err = db.QueryRowContext(ctx, "UPDATE agent_approvals SET claimed=1 WHERE id=?1 RETURNING request", old.ID.String()).Scan(&id); err != nil {
 			return err
 		}
-		association := protocol.ConversationAssociation{Namespace: "fixture", Kind: protocol.GroupChatAssociationKind, ID: "legacy"}
 		if err = insertSessionAssociation(ctx, db, session.ID, association); err != nil {
 			return err
 		}
 		capture, err := readTurnCapture(ctx, db, turn)
-		if err != nil || capture.Config.Permission != protocol.PermissionAsk || len(capture.Plugins) != 0 {
+		if err != nil || capture.Config.Permission != protocol.PermissionAsk || capture.Config.Mode != mode || len(capture.Plugins) != 0 {
 			return fmt.Errorf("legacy turn retained unrestricted settings: %+v, %v", capture, err)
 		}
 		if _, err = queueFixtureCommand(ctx, db, storage, node, "set_session_config", &protocol.CommandSetSessionConfigPayload{Session: session.ID, ExpectedRevision: session.Revision, Config: config}, now); !providerFixtureFault(err, protocol.ErrorCodePermissionDenied) {
@@ -100,12 +113,26 @@ func TestLegacyGroupChatEnforcesScopedProjectTasksAtNode(t *testing.T) {
 			return fmt.Errorf("project task inherited the group scope or escalated permissions: %+v, %v", task, err)
 		}
 		taskCapture, err := readTurnCapture(ctx, db, progress.Turn)
-		if err != nil || !DelegationAvailable(task, taskCapture) {
+		if err != nil || taskCapture.Config.Mode != protocol.WorkModeFlagship || !DelegationAvailable(task, taskCapture) {
 			return fmt.Errorf("project task lost its own delegation capabilities: %+v, %v", taskCapture, err)
+		}
+		var unchanged string
+		if err := db.QueryRowContext(ctx, `SELECT json_extract(config,'$.permission') FROM session_revisions WHERE session=?1 AND revision=?2`,
+			session.ID.String(), session.Revision).Scan(&unchanged); err != nil || unchanged != string(protocol.PermissionFull) {
+			return fmt.Errorf("discussion policy rewrote historical settings: %q, %v", unchanged, err)
 		}
 		status, err := ReadProjectTask(ownerCtx, db, session.ID, turn, task.ID)
 		if err != nil || status.Turn != progress.Turn {
 			return fmt.Errorf("group could not check its task: %+v, %v", status, err)
+		}
+		if association.IsSailryBotDiscussion() {
+			if _, _, err = FinishTurn(ctx, db, turn, protocol.ConversationStatusCompleted, nil, now); err != nil {
+				return err
+			}
+			history, err := readTurnCapture(ctx, db, turn)
+			if err != nil || history.Config.Mode != protocol.WorkModeFlagship || history.Config.Permission != protocol.PermissionFull {
+				return fmt.Errorf("finished turn lost its original capture: %+v, %v", history, err)
+			}
 		}
 		return nil
 	}); err != nil {

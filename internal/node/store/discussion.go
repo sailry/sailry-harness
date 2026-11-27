@@ -1,0 +1,142 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+
+	"github.com/sailry/sailry-harness/internal/protocol"
+)
+
+// DiscussionOnly retains the existing group policy and also covers Sailry Code
+// Bot conversations that are not group chats. It does not route recipients.
+func DiscussionOnly(session protocol.Session) bool {
+	if session.Association.IsSailryBotDiscussion() {
+		return session.IsSailryBotDiscussion()
+	}
+	return session.Association.IsGroupChat()
+}
+
+// IsDiscussionDocumentBinding distinguishes the native, current-session
+// document path from workspace or package tools with the same operation.
+func IsDiscussionDocumentBinding(binding *ApprovalBinding) bool {
+	if binding == nil || !binding.DiscussionDocument || binding.Operation == nil ||
+		binding.Owner != (protocol.PluginReference{}) || binding.ArtifactPackage == nil || binding.ArtifactPackage.Name != "brief" {
+		return false
+	}
+	switch *binding.Operation {
+	case protocol.ToolOperationListArtifacts, protocol.ToolOperationReadArtifact, protocol.ToolOperationWriteArtifact:
+		return true
+	default:
+		return false
+	}
+}
+
+// The saved session revision determines whether the turn has a plugin
+// assistant. An old turn override or a mutable roster is not a scope change.
+const discussionScopeColumns = `coalesce(a.namespace,''),coalesce(a.kind,''),coalesce(a.identity,''),a.group_members IS NOT NULL,
+	CASE WHEN a.namespace='sailry-code' AND s.project IS NULL THEN
+		coalesce(json_type(r.config,'$.assistant')!='null',0)=0
+		AND NOT EXISTS(SELECT 1 FROM project_tasks pt WHERE pt.session=s.id)
+		AND NOT EXISTS(
+			SELECT 1 FROM agent_delegations d JOIN turns child ON child.id=d.turn WHERE child.session=s.id
+		) ELSE 0 END`
+
+const discussionAssociationJoin = ` LEFT JOIN session_associations a ON a.session=s.id `
+
+type discussionScope struct {
+	association protocol.ConversationAssociation
+	memberList  bool
+	global      bool
+}
+
+func (scope *discussionScope) scanTargets() []any {
+	return []any{&scope.association.Namespace, &scope.association.Kind, &scope.association.ID, &scope.memberList, &scope.global}
+}
+
+func (scope discussionScope) codeAssociation() bool {
+	// Identity checks only need to know whether a member list was captured.
+	if scope.memberList {
+		scope.association.Members = &protocol.GroupChatMembers{}
+	}
+	return scope.association.IsSailryBotDiscussion()
+}
+
+func (scope discussionScope) bot() bool {
+	return scope.global && scope.codeAssociation()
+}
+
+func (scope discussionScope) restricted() bool {
+	if scope.codeAssociation() {
+		return scope.global
+	}
+	return scope.association.IsGroupChat()
+}
+
+// IsDiscussionSession checks the persisted scope before an operation executes.
+func IsDiscussionSession(ctx context.Context, db *sql.Conn, session protocol.SessionID) (bool, error) {
+	var scope discussionScope
+	err := db.QueryRowContext(ctx, `SELECT `+discussionScopeColumns+`
+		FROM sessions s JOIN session_revisions r ON r.session=s.id AND r.revision=s.revision`+discussionAssociationJoin+`WHERE s.id=?1`, session.String()).Scan(scope.scanTargets()...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return scope.restricted(), err
+}
+
+func readDiscussionTurnScope(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (discussionScope, error) {
+	var scope discussionScope
+	err := db.QueryRowContext(ctx, `SELECT `+discussionScopeColumns+`
+		FROM turns t JOIN sessions s ON s.id=t.session JOIN session_revisions r ON r.session=s.id AND r.revision=t.revision`+discussionAssociationJoin+`WHERE t.id=?1`, turn.String()).Scan(scope.scanTargets()...)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return scope, err
+}
+
+// IsDiscussionTurn uses the turn's saved revision, not the current draft.
+func IsDiscussionTurn(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (bool, error) {
+	scope, err := readDiscussionTurnScope(ctx, db, turn)
+	return scope.restricted(), err
+}
+
+func projectDiscussionSession(session *protocol.Session) {
+	if !session.Archived && DiscussionOnly(*session) {
+		session.Config = discussionConfig(session.Config)
+	}
+}
+
+// BotRecipientRoster resolves an associated standalone role, or checks the
+// associated team's capture. A changed or incomplete roster cannot turn a
+// restricted recipient into a more powerful default Bot.
+func BotRecipientRoster(association *protocol.ConversationAssociation, roles protocol.RoleSnapshot) (*protocol.RoleProfile, bool) {
+	if !association.IsSailryBotDiscussion() || association.IsGroupChat() || association.ID == "sailry" {
+		return nil, true
+	}
+	kind, id, _ := strings.Cut(association.ID, ":")
+	if roles.Execution != protocol.ConversationExecutionTeam {
+		return nil, false
+	}
+	if kind == "team" {
+		return nil, roles.Team != nil && roles.Team.ID.String() == id
+	}
+	if roles.Team == nil && len(roles.Profiles) == 1 && roles.Profiles[0].ID.String() == id {
+		return &roles.Profiles[0], true
+	}
+	return nil, false
+}
+
+func botTurnConfig(config protocol.SessionConfig, association *protocol.ConversationAssociation, roles protocol.RoleSnapshot) protocol.SessionConfig {
+	config = discussionConfig(config)
+	// The saved mode belongs to independent project execution, not to this turn.
+	config.Mode = protocol.WorkModeCode
+	role, _ := BotRecipientRoster(association, roles)
+	if association.IsGroupChat() && roles.Team == nil && len(roles.Profiles) == 1 && roles.ReplySpeaker == roles.Profiles[0].Name && roles.ReplySpeaker != "" {
+		role = &roles.Profiles[0]
+	}
+	if role != nil && role.ReadOnly {
+		config.Mode = protocol.WorkModePlan
+	}
+	return config
+}

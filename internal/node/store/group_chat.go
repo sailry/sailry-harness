@@ -8,28 +8,13 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// IsGroupChatSession checks the persisted association, not the caller's draft
-// or the session's mutable configuration.
-func IsGroupChatSession(ctx context.Context, db *sql.Conn, session protocol.SessionID) (bool, error) {
-	var group bool
-	err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM session_associations WHERE session=?1 AND kind IN (?2,?3))",
-		session.String(), protocol.GroupChatAssociationKind, protocol.NamedGroupChatAssociationKind).Scan(&group)
-	return group, err
-}
-
-func isGroupChatTurn(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (bool, error) {
-	var group bool
-	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM turns t JOIN session_associations a ON a.session=t.session
-		WHERE t.id=?1 AND a.kind IN (?2,?3))`, turn.String(), protocol.GroupChatAssociationKind, protocol.NamedGroupChatAssociationKind).Scan(&group)
-	return group, err
-}
-
 // GroupChatOperation is the native scoped operation allowlist for discussion.
 func GroupChatOperation(operation protocol.ToolOperation) bool {
-	return operation == protocol.ToolOperationStartProjectTask || operation == protocol.ToolOperationReadProjectTask || operation == protocol.ToolOperationCreateProjectTodo
+	return operation == protocol.ToolOperationStartProjectTask || operation == protocol.ToolOperationReadProjectTask ||
+		operation == protocol.ToolOperationCreateProjectTodo || operation == protocol.ToolOperationAssignProjectTaskOwner
 }
 
-func groupChatTurnConfig(config protocol.SessionConfig) protocol.SessionConfig {
+func discussionConfig(config protocol.SessionConfig) protocol.SessionConfig {
 	config.Permission = protocol.PermissionAsk
 	// Historic settings remain intact, but a discussion does not bind a
 	// plugin assistant, mode options, or a connection as its execution scope.

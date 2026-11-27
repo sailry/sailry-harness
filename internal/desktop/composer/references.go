@@ -250,7 +250,7 @@ func (s *State) rows(c *ui.Context, ctx *Context) []Reference {
 		list = append(list, page.Children...)
 	case st.at.marker == '/':
 		list = ctx.Commands
-		if ctx.DiscussionOnly {
+		if ctx.modeHidden() {
 			list = slices.DeleteFunc(slices.Clone(list), func(r Reference) bool { return r.Kind == ModeCommand })
 		}
 	default:
@@ -458,7 +458,7 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 			s.replace(i18n.T(c, r.Insert))
 		})
 	case ModeCommand:
-		if !ctx.DiscussionOnly {
+		if !ctx.modeHidden() {
 			for i, m := range Modes {
 				if m.label == r.Insert {
 					s.selectMode(ctx, Mode(i))

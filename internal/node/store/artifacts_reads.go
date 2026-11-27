@@ -119,6 +119,14 @@ func artifactLimit(limit uint16) error {
 	return nil
 }
 func ListArtifacts(ctx context.Context, db *sql.Conn, session protocol.SessionID, after *protocol.ArtifactID, limit uint16) (protocol.ArtifactPage, error) {
+	return listArtifacts(ctx, db, session, after, limit, false)
+}
+
+func ListDiscussionDocuments(ctx context.Context, db *sql.Conn, session protocol.SessionID, after *protocol.ArtifactID, limit uint16) (protocol.ArtifactPage, error) {
+	return listArtifacts(ctx, db, session, after, limit, true)
+}
+
+func listArtifacts(ctx context.Context, db *sql.Conn, session protocol.SessionID, after *protocol.ArtifactID, limit uint16, documentsOnly bool) (protocol.ArtifactPage, error) {
 	out := protocol.DefaultArtifactPage()
 	if err := requireSession(ctx, db, session); err != nil {
 		return out, err
@@ -129,15 +137,21 @@ func ListArtifacts(ctx context.Context, db *sql.Conn, session protocol.SessionID
 	boundary := int64(math.MaxInt64)
 	if after != nil {
 		var owner string
-		err := db.QueryRowContext(ctx, "SELECT rowid,session FROM artifacts WHERE id=?1", after.String()).Scan(&boundary, &owner)
+		err := db.QueryRowContext(ctx, `SELECT rowid,session FROM artifacts
+			WHERE id=?1 AND (NOT ?2 OR coalesce(json_extract(body,'$.kind'),'document')='document')`, after.String(), documentsOnly).Scan(&boundary, &owner)
 		if errors.Is(err, sql.ErrNoRows) || err == nil && owner != session.String() {
+			if documentsOnly {
+				return out, fault(protocol.ErrorCodePermissionDenied, "artifact cursor is not for this conversation's documents")
+			}
 			return out, invalid("artifact cursor belongs to another session")
 		}
 		if err != nil {
 			return out, err
 		}
 	}
-	values, err := readBodies[protocol.ArtifactSummary](ctx, db, "SELECT body FROM artifacts WHERE session=?1 AND rowid<?2 ORDER BY rowid DESC LIMIT ?3", session.String(), boundary, int(limit)+1)
+	values, err := readBodies[protocol.ArtifactSummary](ctx, db, `SELECT body FROM artifacts
+		WHERE session=?1 AND rowid<?2 AND (NOT ?4 OR coalesce(json_extract(body,'$.kind'),'document')='document')
+		ORDER BY rowid DESC LIMIT ?3`, session.String(), boundary, int(limit)+1, documentsOnly)
 	if err != nil {
 		return out, err
 	}
@@ -214,6 +228,17 @@ func ListArtifactRevisions(ctx context.Context, db *sql.Conn, id protocol.Artifa
 	return out, nil
 }
 func CaptureArtifactRead(ctx context.Context, db *sql.Conn, request protocol.Request) (ArtifactRead, error) {
+	return captureArtifactRead(ctx, db, request, false)
+}
+
+func CaptureDiscussionDocumentRead(ctx context.Context, db *sql.Conn, request protocol.Request) (ArtifactRead, error) {
+	if request.Plugin == nil || request.Plugin.Session == nil || request.Plugin.Turn == nil {
+		return ArtifactRead{}, fault(protocol.ErrorCodePermissionDenied, "document read requires a captured conversation turn")
+	}
+	return captureArtifactRead(ctx, db, request, true)
+}
+
+func captureArtifactRead(ctx context.Context, db *sql.Conn, request protocol.Request, documentsOnly bool) (ArtifactRead, error) {
 	out := ArtifactRead{}
 	if request.Command.Kind != "read_artifact" {
 		return out, invalid("artifact read command required")
@@ -226,6 +251,9 @@ func CaptureArtifactRead(ctx context.Context, db *sql.Conn, request protocol.Req
 	latest, err := requiredArtifact(ctx, db, input.ID)
 	if err != nil {
 		return out, err
+	}
+	if documentsOnly && (latest.Session != session || latest.Kind != protocol.ArtifactKindDocument) {
+		return out, fault(protocol.ErrorCodePermissionDenied, "artifact is not a document owned by this conversation")
 	}
 	visible := latest.Revision
 	if latest.Session != session {
@@ -255,6 +283,9 @@ func CaptureArtifactRead(ctx context.Context, db *sql.Conn, request protocol.Req
 	}
 	if out.Content.Artifact.Revision != revision {
 		return out, errors.New("invalid stored artifact revision")
+	}
+	if documentsOnly && out.Content.Artifact.Kind != protocol.ArtifactKindDocument {
+		return out, fault(protocol.ErrorCodePermissionDenied, "artifact revision is not a document")
 	}
 	allowed, err := artifactVisible(ctx, db, session, latest, out.Content.Artifact)
 	if err != nil {

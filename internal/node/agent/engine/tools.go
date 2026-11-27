@@ -143,7 +143,7 @@ func (result ToolResult) WithModelFailure(failure *model.Failure) ToolResult {
 }
 
 func (r *Runtime) captureTools(x *execution) error {
-	if x.inv.Session.Association.IsGroupChat() {
+	if store.DiscussionOnly(x.inv.Session) {
 		return r.captureGroupChatTools(x)
 	}
 	child := x.inv.Session.Delegation != nil && *x.inv.Session.Delegation != nil
@@ -225,11 +225,11 @@ func (r *Runtime) captureTools(x *execution) error {
 	return nil
 }
 
-// Group chats have no general tool catalog. Only native scoped project task
-// operations can enter the executable set, not package tools or old aliases
-// to tools that were available before the discussion policy was introduced.
+// Discussions have no general catalog or discovery workflow. The native
+// operation binding, not a tool's name or a model argument, supplies authority.
 func (r *Runtime) captureGroupChatTools(x *execution) error {
-	if r.toolsForTurn == nil || x.inv.Run.Kind != protocol.ConversationRunKindTask {
+	role, rosterOK := discussionRole(x.inv)
+	if r.toolsForTurn == nil || x.inv.Run.Kind != protocol.ConversationRunKindTask || !rosterOK || x.inv.Session.Archived {
 		return nil
 	}
 	tools, err := r.toolsForTurn(x.ctx, x.inv)
@@ -241,22 +241,11 @@ func (r *Runtime) captureGroupChatTools(x *execution) error {
 			x.toolCleanup = append(x.toolCleanup, tool.Close)
 		}
 	}
-	role := groupChatReplyRole(x.inv)
+	bot := x.inv.Session.IsSailryBotDiscussion()
+	readOnly := role != nil && role.ReadOnly || !bot && x.inv.Turn.Config.Mode == protocol.WorkModePlan
+	tools = slices.DeleteFunc(tools, func(tool Tool) bool { return !discussionToolAllowed(tool, bot, readOnly) })
 	legacy := legacyToolAliases(tools)
 	for _, tool := range tools {
-		binding := tool.Binding
-		if binding == nil || binding.Owner != (protocol.PluginReference{}) || binding.Operation == nil ||
-			!store.GroupChatOperation(*binding.Operation) || tool.MCPAuthority != (mcp.AuthorityKey{}) ||
-			len(tool.Flow) != 0 || tool.Delegation || tool.BindDelegation != nil {
-			continue
-		}
-		if *binding.Operation == protocol.ToolOperationStartProjectTask || *binding.Operation == protocol.ToolOperationCreateProjectTodo {
-			if x.inv.Turn.Config.Mode == protocol.WorkModePlan || tool.ReadOnly || !tool.Approval {
-				continue
-			}
-		} else if !tool.ReadOnly {
-			continue
-		}
 		if role != nil && role.Tools != nil && !slices.ContainsFunc(*role.Tools, func(selection protocol.PluginConversationTool) bool {
 			return roleToolMatches(selection, tool, legacy)
 		}) {
@@ -270,6 +259,36 @@ func (r *Runtime) captureGroupChatTools(x *execution) error {
 		x.tools = append(x.tools, tool)
 	}
 	return nil
+}
+
+func discussionToolAllowed(tool Tool, bot, readOnly bool) bool {
+	binding := tool.Binding
+	if binding == nil || binding.Tool != tool.Definition.Name || binding.Owner != (protocol.PluginReference{}) || binding.Operation == nil ||
+		tool.MCPAuthority != (mcp.AuthorityKey{}) || tool.Confirm != nil || tool.BeforeModel != nil ||
+		len(tool.Flow) != 0 || tool.Delegation || tool.BindDelegation != nil {
+		return false
+	}
+	if bot && store.IsDiscussionDocumentBinding(binding) {
+		if *binding.Operation == protocol.ToolOperationWriteArtifact {
+			return !readOnly && !tool.ReadOnly && tool.Approval
+		}
+		return tool.ReadOnly && !tool.Approval
+	}
+	if !store.GroupChatOperation(*binding.Operation) || bot && !binding.DiscussionProject {
+		return false
+	}
+	switch *binding.Operation {
+	case protocol.ToolOperationReadProjectTask:
+		return tool.ReadOnly && !tool.Approval
+	case protocol.ToolOperationStartProjectTask:
+		return !readOnly && !tool.ReadOnly && tool.Approval
+	case protocol.ToolOperationCreateProjectTodo:
+		return !readOnly && !tool.ReadOnly && (bot && !tool.Approval || !bot && tool.Approval)
+	case protocol.ToolOperationAssignProjectTaskOwner:
+		return bot && !readOnly && !tool.ReadOnly && !tool.Approval
+	default:
+		return false
+	}
 }
 
 const maxCompiledToolSchemas = 512

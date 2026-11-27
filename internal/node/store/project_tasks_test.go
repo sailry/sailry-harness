@@ -276,7 +276,7 @@ func projectTaskFixtureOperationApproval(ctx context.Context, db *sql.Conn, sour
 	if _, _, err = AppendCanonical(ctx, db, source, record); err != nil {
 		return protocol.ApprovalID{}, protocol.RequestID{}, err
 	}
-	approval, _, err := BeginApproval(ctx, db, parent, canonical.ToolIdentity{ID: &callID, Name: tool, Arguments: args}, &ApprovalBinding{Tool: tool, Operation: &op}, now)
+	approval, _, err := BeginApproval(ctx, db, parent, canonical.ToolIdentity{ID: &callID, Name: tool, Arguments: args}, &ApprovalBinding{Tool: tool, Operation: &op, DiscussionProject: true}, now)
 	if err != nil || approval.State != protocol.ConversationApprovalStatePending || approval.Source != protocol.ConversationApprovalSourceUser || approval.CanRemember {
 		return approval.ID, protocol.RequestID{}, fmt.Errorf("project task approval: %s, %v", approval.State, err)
 	}

@@ -121,6 +121,9 @@ func (s *State) modeLook(c *ui.Context, ctx *Context) (*ui.SVG, string) {
 	return m.icon, i18n.T(c, m.label)
 }
 
+// modeHidden reports whether the mode and permission entries are left out.
+func (ctx *Context) modeHidden() bool { return ctx.DiscussionOnly || ctx.HideModeControls }
+
 // selectMode chooses a built-in mode, which ends a package's.
 func (s *State) selectMode(ctx *Context, m Mode) {
 	s.Mode = m
@@ -488,7 +491,7 @@ func (s *State) settingsButton(c *ui.Context, ctx *Context, actions Actions) {
 	narrow := s.width > 0 && s.width < iconWidth
 	modeIcon, modeLabel := s.modeLook(c, ctx)
 	hint := i18n.T(c, "composer_settings")
-	if ctx.DiscussionOnly {
+	if ctx.modeHidden() {
 		// A page left open before the scope changed is not shown.
 		s.page = settingsMain
 	} else {
@@ -558,7 +561,7 @@ func (s *State) settingsButton(c *ui.Context, ctx *Context, actions Actions) {
 			if len(ctx.Models) > 0 && s.layer != layerMain {
 				return
 			}
-			if !ctx.DiscussionOnly {
+			if !ctx.modeHidden() {
 				row("mode-page", modeIcon, modeLabel, p.Foreground, settingsMode)
 				row("permission-page", pm.icon, i18n.T(c, pm.label), permissionColor(p, s.Permission), settingsPermission)
 			}

@@ -87,18 +87,26 @@ func validateProjectTaskInput(ctx context.Context, db *sql.Conn, input protocol.
 	if err := validateAgentInput(protocol.ConversationInput{Text: input.Message}); err != nil {
 		return err
 	}
-	if input.Team != nil {
-		if input.Team.ID == (protocol.TeamID{}) || input.Team.Revision == nil || *input.Team.Revision == 0 {
+	return validateProjectTaskOwner(ctx, db, protocol.ProjectTaskOwnerSelection{Team: input.Team, Role: input.Role}, false)
+}
+
+func validateProjectTaskOwner(ctx context.Context, db *sql.Conn, owner protocol.ProjectTaskOwnerSelection, required bool) error {
+	if owner.Team != nil && owner.Role != nil || owner.Human && (owner.Team != nil || owner.Role != nil) ||
+		required && owner.Team == nil && owner.Role == nil && !owner.Human {
+		return invalid("project task requires exactly one selected owner")
+	}
+	if owner.Team != nil {
+		if owner.Team.ID == (protocol.TeamID{}) || owner.Team.Revision == nil || *owner.Team.Revision == 0 {
 			return invalid("project task team requires a team ID and revision")
 		}
-		_, err := readSelectedTeam(ctx, db, *input.Team)
+		_, err := readSelectedTeam(ctx, db, *owner.Team)
 		return err
 	}
-	if input.Role != nil {
-		if input.Role.ID == (protocol.RoleID{}) || input.Role.Revision == 0 {
+	if owner.Role != nil {
+		if owner.Role.ID == (protocol.RoleID{}) || owner.Role.Revision == 0 {
 			return invalid("project task role requires a role ID and revision")
 		}
-		_, err := readSelectedRole(ctx, db, *input.Role)
+		_, err := readSelectedRole(ctx, db, *owner.Role)
 		return err
 	}
 	return nil

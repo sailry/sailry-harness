@@ -14,10 +14,12 @@ import (
 )
 
 type ApprovalBinding struct {
-	Owner           protocol.PluginReference  `json:"owner"`
-	Tool            string                    `json:"tool"`
-	Operation       *protocol.ToolOperation   `json:"operation"`
-	ArtifactPackage *protocol.PluginReference `json:"artifact_package,omitempty"`
+	Owner              protocol.PluginReference  `json:"owner"`
+	Tool               string                    `json:"tool"`
+	Operation          *protocol.ToolOperation   `json:"operation"`
+	ArtifactPackage    *protocol.PluginReference `json:"artifact_package,omitempty"`
+	DiscussionDocument bool                      `json:"discussion_document,omitempty"`
+	DiscussionProject  bool                      `json:"discussion_project,omitempty"`
 }
 
 func (v *ApprovalBinding) UnmarshalJSON(data []byte) error {
@@ -118,10 +120,18 @@ func BeginApproval(ctx context.Context, db *sql.Conn, turn protocol.TurnID, iden
 		}
 	}
 	explicitProjectTask := projectTaskApprovalBinding(binding)
-	if group, err := IsGroupChatSession(ctx, db, run.Session); err != nil {
+	discussionDocument := IsDiscussionDocumentBinding(binding) && *binding.Operation == protocol.ToolOperationWriteArtifact
+	if scope, err := readDiscussionTurnScope(ctx, db, turn); err != nil {
 		return value, nil, err
-	} else if group && (!explicitProjectTask || binding.Owner != (protocol.PluginReference{})) {
-		return value, nil, fault(protocol.ErrorCodePermissionDenied, "group chat can only approve project tasks")
+	} else if scope.restricted() {
+		project := explicitProjectTask && binding.Owner == (protocol.PluginReference{})
+		allowed := project
+		if scope.bot() {
+			allowed = discussionDocument || project && binding.DiscussionProject && *binding.Operation == protocol.ToolOperationStartProjectTask
+		}
+		if !allowed || capture.Config.Mode == protocol.WorkModePlan && scope.bot() {
+			return value, nil, fault(protocol.ErrorCodePermissionDenied, "a discussion cannot approve this operation")
+		}
 	}
 	value.ID = protocol.NewApprovalID()
 	value.Session = run.Session
@@ -130,7 +140,7 @@ func BeginApproval(ctx context.Context, db *sql.Conn, turn protocol.TurnID, iden
 	value.Index = index
 	value.State = protocol.ConversationApprovalStatePending
 	value.Source = protocol.ConversationApprovalSourceUser
-	value.CanRemember = binding != nil && !explicitProjectTask
+	value.CanRemember = binding != nil && !explicitProjectTask && !discussionDocument
 	if value.CanRemember {
 		if command := approvalCommand(binding, identity.Arguments); command != nil {
 			if words := approvalPrefixWords(*command); len(words) > 0 {
@@ -139,7 +149,7 @@ func BeginApproval(ctx context.Context, db *sql.Conn, turn protocol.TurnID, iden
 			}
 		}
 	}
-	if !explicitProjectTask && capture.Config.Permission == protocol.PermissionFull {
+	if !explicitProjectTask && !discussionDocument && capture.Config.Permission == protocol.PermissionFull {
 		value.State = protocol.ConversationApprovalStateApproved
 		value.Source = protocol.ConversationApprovalSourceFull
 		value.CanRemember = false

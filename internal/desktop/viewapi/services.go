@@ -94,6 +94,10 @@ type ConversationSpec struct {
 	// HideWelcomeShortcuts omits development prompt cards from this mount's
 	// empty conversation without replacing its identity or native composer.
 	HideWelcomeShortcuts bool
+	// HideModeControls removes the composer's mode and permission entries,
+	// including Shift+Tab and / mode commands; sends use the standard mode and
+	// ask first. Models, teams, attachments and references are unaffected.
+	HideModeControls bool
 	// CanSend optionally gates composer submissions without hiding the editor.
 	// It is checked on the UI thread during rendering and again at submission.
 	CanSend func() bool

@@ -366,6 +366,7 @@ func (mounted *windowDockedConversation) render(c *ui.Context) {
 		}
 		context, actions := r.scopedConversation(c, target, comp, draftScope, mounted.spec.ProjectMentions)
 		context.LocationLocked, context.Docked = true, true
+		context.HideModeControls = mounted.spec.HideModeControls
 		if live, valid := actions.(*conversationActions); valid {
 			if mounted.spec.Draft != nil {
 				live.fixedRole = mounted.spec.Draft.Role

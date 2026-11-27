@@ -117,6 +117,9 @@ func (node *Node) captureAgentModel(ctx context.Context, binding model.Binding) 
 		if declaration.Capabilities != selection.Adapter.Capabilities {
 			return captured, false, &protocol.Fault{Code: protocol.ErrorCodeRevisionConflict, Message: "captured model adapter differs from its declaration"}
 		}
+		if binding.Discussion {
+			return captured, false, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "Bot discussions cannot use an external agent as their model"}
+		}
 		// Starting a program is its own action; the user saw it when the package was installed or updated.
 		if !slices.Contains(info.Extension.Actions, protocol.PluginActionRunPrograms) {
 			return captured, false, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "plugin may not run programs"}

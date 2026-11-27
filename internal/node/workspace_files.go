@@ -48,10 +48,14 @@ func (node *Node) inspectWorkspaceFiles(ctx context.Context, request protocol.Re
 	return files.Inspect(ctx, root, request.Command, access, node.inspectDocumentOptions)
 }
 func (node *Node) readWorkspaceArtifact(ctx context.Context, request protocol.Request) (protocol.Output, error) {
+	return node.readArtifact(ctx, request, store.CaptureArtifactRead)
+}
+
+func (node *Node) readArtifact(ctx context.Context, request protocol.Request, captureRead func(context.Context, *sql.Conn, protocol.Request) (store.ArtifactRead, error)) (protocol.Output, error) {
 	var capture store.ArtifactRead
 	err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
 		var err error
-		capture, err = store.CaptureArtifactRead(ctx, db, request)
+		capture, err = captureRead(ctx, db, request)
 		return err
 	})
 	if err != nil {
@@ -71,7 +75,7 @@ func (node *Node) readWorkspaceArtifact(ctx context.Context, request protocol.Re
 		}
 	}
 	err = node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
-		current, err := store.CaptureArtifactRead(ctx, db, request)
+		current, err := captureRead(ctx, db, request)
 		if err != nil {
 			return err
 		}
@@ -133,6 +137,10 @@ func (node *Node) applyWorkspaceHunk(ctx context.Context, request protocol.Reque
 }
 
 func (node *Node) writeWorkspaceArtifact(ctx context.Context, request protocol.Request, effect *workspaceCompletion) (protocol.Output, error) {
+	return node.writeArtifact(ctx, request, effect, store.CaptureArtifactWrite)
+}
+
+func (node *Node) writeArtifact(ctx context.Context, request protocol.Request, effect *workspaceCompletion, captureWrite func(context.Context, *sql.Conn, protocol.Request, []string, time.Time) (store.ArtifactWrite, error)) (protocol.Output, error) {
 	var classes []string
 	if request.Plugin != nil {
 		classes = node.artifactClasses(ctx, request.Plugin.Package)
@@ -140,7 +148,7 @@ func (node *Node) writeWorkspaceArtifact(ctx context.Context, request protocol.R
 	var capture store.ArtifactWrite
 	err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
 		var err error
-		capture, err = store.CaptureArtifactWrite(ctx, db, request, classes, time.Now())
+		capture, err = captureWrite(ctx, db, request, classes, time.Now())
 		return err
 	})
 	if err != nil {

@@ -2,8 +2,8 @@ package protocol
 
 // StartProjectTaskInput identifies the work and an optional, revision-bound recipient.
 // Controllers supply a stable Task ID. A Bot may omit it when dispatching new work;
-// the Node then uses the ID of the approved request. Only an unstarted todo may
-// omit the project.
+// the Node then uses the ID of the approved request. A Node todo created by a
+// generic native module may also use this input without a project.
 type StartProjectTaskInput struct {
 	Task     *RequestID     `json:"task,omitempty"`
 	Project  ProjectID      `json:"project,omitzero"`
@@ -12,6 +12,43 @@ type StartProjectTaskInput struct {
 	Role     *RoleReference `json:"role,omitempty"`
 	Message  string         `json:"message"`
 	Title    string         `json:"title,omitempty"`
+}
+
+// ProjectTaskOwnerSelection identifies a card's primary owner, not an executor.
+// Human denotes the local user. Team and role references are revision-bound.
+type ProjectTaskOwnerSelection struct {
+	Team  *TeamSelection `json:"team,omitempty"`
+	Role  *RoleReference `json:"role,omitempty"`
+	Human bool           `json:"human,omitempty"`
+}
+
+// CreateProjectTodoInput records a card in a specific project without starting work.
+type CreateProjectTodoInput struct {
+	Project            ProjectID      `json:"project"`
+	Title              string         `json:"title"`
+	Message            string         `json:"message"`
+	AcceptanceCriteria string         `json:"acceptance_criteria,omitempty"`
+	Team               *TeamSelection `json:"team,omitempty"`
+	Role               *RoleReference `json:"role,omitempty"`
+	Human              bool           `json:"human,omitempty"`
+}
+
+func (input CreateProjectTodoInput) OwnerSelection() ProjectTaskOwnerSelection {
+	return ProjectTaskOwnerSelection{Team: input.Team, Role: input.Role, Human: input.Human}
+}
+
+// AssignProjectTaskOwnerInput changes just the owner of an existing card.
+type AssignProjectTaskOwnerInput struct {
+	Project  ProjectID      `json:"project"`
+	Item     uint64         `json:"item"`
+	Revision uint64         `json:"revision"`
+	Team     *TeamSelection `json:"team,omitempty"`
+	Role     *RoleReference `json:"role,omitempty"`
+	Human    bool           `json:"human,omitempty"`
+}
+
+func (input AssignProjectTaskOwnerInput) OwnerSelection() ProjectTaskOwnerSelection {
+	return ProjectTaskOwnerSelection{Team: input.Team, Role: input.Role, Human: input.Human}
 }
 
 type ProjectTaskWorkState string
@@ -77,6 +114,8 @@ type ReadProjectTaskInput struct {
 	Session *SessionID `json:"session,omitempty"`
 	Task    *RequestID `json:"task,omitempty"`
 	Work    bool       `json:"work,omitempty"`
+	Project *ProjectID `json:"project,omitempty"`
+	Item    *uint64    `json:"item,omitempty"`
 	Before  *string    `json:"before,omitempty"`
 	Limit   *uint16    `json:"limit,omitempty"`
 }

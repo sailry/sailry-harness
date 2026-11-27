@@ -32,6 +32,10 @@ type WorkspaceToolConfig = moduleapi.WorkspaceToolConfig
 
 type ScopedToolConfig = moduleapi.ScopedToolConfig
 
+type ProjectTaskBoard = moduleapi.ProjectTaskBoard
+type ProjectTaskBoardScope = moduleapi.ProjectTaskBoardScope
+type ProjectTaskOwnerChoice = moduleapi.ProjectTaskOwnerChoice
+
 type ConnectionToolConfig = moduleapi.ConnectionToolConfig
 
 // FileReadMetadata records the revisions of files whose source a native tool

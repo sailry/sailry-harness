@@ -60,9 +60,6 @@ func ReadSession(ctx context.Context, db *sql.Conn, id protocol.SessionID) (prot
 			return value, err
 		}
 		value.Association = &association
-		if association.IsGroupChat() {
-			value.Config = groupChatTurnConfig(value.Config)
-		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return value, err
 	}
@@ -88,6 +85,7 @@ func ReadSession(ctx context.Context, db *sql.Conn, id protocol.SessionID) (prot
 	if delegation != nil {
 		value.Delegation = &delegation
 	}
+	projectDiscussionSession(&value)
 	value.Activity, err = readActivity(ctx, db, id)
 	return value, err
 }
@@ -265,9 +263,6 @@ func ReadSessions(ctx context.Context, db *sql.Conn) ([]protocol.Session, error)
 			}
 			session := sessionsByID[sessionText]
 			session.Association = &assoc
-			if assoc.IsGroupChat() {
-				session.Config = groupChatTurnConfig(session.Config)
-			}
 			sessionsByID[sessionText] = session
 		}
 		if err = errors.Join(assocRows.Err(), assocRows.Close()); err != nil {
@@ -361,7 +356,9 @@ func ReadSessions(ctx context.Context, db *sql.Conn) ([]protocol.Session, error)
 		if !allowedByID[idText] {
 			continue
 		}
-		values = append(values, sessionsByID[idText])
+		value := sessionsByID[idText]
+		projectDiscussionSession(&value)
+		values = append(values, value)
 	}
 	return values, nil
 }

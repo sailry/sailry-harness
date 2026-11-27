@@ -108,7 +108,7 @@ func LoadCatalog(raw []byte) (CatalogSpec, error) {
 
 // Available reports whether this tool can be offered in the captured turn.
 func (s ToolSpec) Available(inv *store.AgentInvocation) bool {
-	if inv.Session.Association.IsGroupChat() && !store.GroupChatOperation(s.Operation) {
+	if store.DiscussionOnly(inv.Session) && !store.GroupChatOperation(s.Operation) {
 		return false
 	}
 	if len(s.Platforms) > 0 && !slices.Contains(s.Platforms, runtime.GOOS) {
@@ -184,6 +184,35 @@ type ScopedToolConfig struct {
 	Spec        ToolSpec
 	Instruction string
 	PrepareArgs func(ctx context.Context, args json.RawMessage) (json.RawMessage, error)
+	// ProjectTaskBoard serves native card operations. It is not a replacement for
+	// the Node's approved project execution path.
+	ProjectTaskBoard ProjectTaskBoard
+}
+
+// ProjectTaskBoard delegates card storage to the assembled product while Node
+// retains source, project and recipient authorization. It is native-only.
+type ProjectTaskBoard interface {
+	CreateTodo(context.Context, ProjectTaskBoardScope, protocol.CreateProjectTodoInput) (any, error)
+	AssignOwner(context.Context, ProjectTaskBoardScope, protocol.AssignProjectTaskOwnerInput) (any, error)
+	ReadProject(context.Context, ProjectTaskBoardScope, protocol.ReadProjectTaskInput) (any, error)
+	// CheckStart recognizes a work ID in the selected project without writing it.
+	CheckStart(context.Context, ProjectTaskBoardScope, protocol.RequestID) (bool, error)
+}
+
+// ProjectTaskBoardScope identifies the authorized local profile and project.
+// Team and role choices are populated only when reading the board.
+type ProjectTaskBoardScope struct {
+	ProfileDir string
+	Node       protocol.NodeID
+	Project    protocol.ProjectID
+	Teams      []ProjectTaskOwnerChoice
+	Roles      []ProjectTaskOwnerChoice
+}
+
+type ProjectTaskOwnerChoice struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Revision uint64 `json:"revision"`
 }
 
 // ConnectionToolConfig configures one native tool backed by a database or SSH

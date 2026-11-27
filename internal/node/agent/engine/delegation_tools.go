@@ -223,7 +223,7 @@ func selectedRole(input protocol.ConversationInput) *protocol.RoleReference {
 }
 
 func (r *Runtime) selectedAgent(x *execution, state store.AgentState) (bool, error) {
-	if x.inv.Session.Association.IsGroupChat() {
+	if store.DiscussionOnly(x.inv.Session) {
 		return false, nil // Its recipient is the speaker of this turn, not a child.
 	}
 	selected := selectedRole(x.inv.Message)

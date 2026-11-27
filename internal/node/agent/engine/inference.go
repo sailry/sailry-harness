@@ -94,7 +94,13 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		skills = x.skillContext
 	}
 	budgetText := budget.context()
-	if budget.limit != 0 && x.inv.Session.Association.IsGroupChat() {
+	discussion := store.DiscussionOnly(x.inv.Session)
+	workflow := prompt.Workflow(binding.Config.Mode, x.inv.Session.Delegation != nil, canDelegate)
+	if discussion {
+		workflow = ""
+		state.Context.Guides = nil
+	}
+	if budget.limit != 0 && discussion {
 		if finalHandoff {
 			budgetText = "This is your final model step for this discussion turn. Reply in the conversation using the information already available; no tools remain."
 		} else {
@@ -102,7 +108,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		}
 	}
 	parts := []prompt.Part{
-		{Key: "workflow", Text: prompt.Workflow(binding.Config.Mode, x.inv.Session.Delegation != nil, canDelegate)},
+		{Key: "workflow", Text: workflow},
 		{Key: "execution_identity", Text: identity},
 		{Key: "delegation", Text: delegation},
 		{Key: "skills", Text: skills},
@@ -121,7 +127,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 	if state.Context.Environment != nil {
 		parts = append(parts, prompt.Part{Key: "environment", Text: *state.Context.Environment})
 	}
-	if title := prompt.TitleInstruction(state.Context.Title, hasTools && !x.inv.Session.Association.IsGroupChat(), x.inv.Session.Delegation != nil); title != nil {
+	if title := prompt.TitleInstruction(state.Context.Title, hasTools && !discussion, x.inv.Session.Delegation != nil); title != nil {
 		parts = append(parts, prompt.Part{Key: "title", Text: *title})
 	}
 	var instructions []string
@@ -724,6 +730,9 @@ func (out *streamOutput) order() {
 // history of a main model step. Compaction reuses it unchanged so a summary
 // request shares the provider prompt cache of the conversation it replaces.
 func (r *Runtime) mainRequest(x *execution, binding model.Binding, state store.AgentState, instruction string) (model.Request, error) {
+	if store.DiscussionOnly(x.inv.Session) {
+		state.Context.Guides = nil
+	}
 	system := prompt.System(instruction, state.Context)
 	tools := r.declarations(x, binding, state)
 	schemas := map[string]json.RawMessage{}

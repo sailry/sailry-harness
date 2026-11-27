@@ -68,17 +68,17 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	if err != nil {
 		return turnSettings{}, err
 	}
-	group := session.Association.IsGroupChat()
+	group := session.Association.IsGroupChat() && DiscussionOnly(session)
+	bot := session.IsSailryBotDiscussion()
 	selection := recipient.teamSelection()
 	addressed := recipient != (inputRecipient{})
 	if (selection != nil && !group) || (group && addressed && request.Plugin != nil) {
 		return turnSettings{}, fault(protocol.ErrorCodePermissionDenied, "team and group chat recipients require a native group chat controller")
 	}
-	if err = checkGroupChatRecipient(session, recipient); err != nil {
-		return turnSettings{}, err
-	}
 	if group {
-		session.Config = groupChatTurnConfig(session.Config)
+		if err = checkGroupChatRecipient(session, recipient); err != nil {
+			return turnSettings{}, err
+		}
 	}
 	if group && addressed && request.Command.Kind == "queue_turn" {
 		active, err := hasRunningTurn(ctx, db, session.ID)
@@ -131,7 +131,7 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		speaker = role.Name
 	}
 	var plugins []protocol.PluginReference
-	if group {
+	if group || bot {
 		plugins = []protocol.PluginReference{}
 	}
 	if err = validateAgentReferences(ctx, db, session, input, plugins, team); err != nil {
@@ -140,6 +140,9 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	settings, err := captureTurnSettings(ctx, db, node, session, protocol.ConversationRunKindTask)
 	if err == nil && group && addressed {
 		settings.turn.Roles.ReplySpeaker = speaker
+		if bot {
+			settings.turn.Config = botTurnConfig(settings.turn.Config, session.Association, settings.turn.Roles)
+		}
 		settings.configOverride, err = encode(settings.turn.Config)
 	}
 	return settings, err

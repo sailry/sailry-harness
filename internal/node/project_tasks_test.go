@@ -175,26 +175,53 @@ func TestProjectTaskScopedToolArguments(t *testing.T) {
 	var host nodeModuleHost
 	inv := &store.AgentInvocation{}
 	project, session := protocol.NewProjectID(), protocol.NewSessionID()
+	otherProject := protocol.NewProjectID()
+	inv.Message.References = []protocol.ConversationReference{{Target: protocol.ConversationReferenceTarget{Kind: "project_ref", Data: &project}}}
 	for _, test := range []struct {
 		operation protocol.ToolOperation
 		readOnly  bool
+		approval  bool
+		board     bool
 		valid     []string
 		invalid   []string
 	}{
-		{protocol.ToolOperationStartProjectTask, false,
+		{protocol.ToolOperationStartProjectTask, false, true, false,
 			[]string{fmt.Sprintf(`{"project":%q,"message":"Run this task"}`, project)},
 			[]string{`{"message":"Run this task"}`, fmt.Sprintf(`{"project":%q,"message":"Run this task","source_session":%q}`, project, session),
 				fmt.Sprintf(`{"project":%q,"message":"Run this task","owner":%q}`, project, session)}},
-		{protocol.ToolOperationCreateProjectTodo, false,
+		{protocol.ToolOperationCreateProjectTodo, false, true, false,
 			[]string{`{"message":"Keep this for later"}`, fmt.Sprintf(`{"project":%q,"message":"Keep this for later"}`, project)},
 			[]string{fmt.Sprintf(`{"worktree":%q,"message":"Worktree without a project"}`, protocol.NewWorktreeID()), `{"owner":"another user","message":"not allowed"}`}},
-		{protocol.ToolOperationReadProjectTask, true,
+		{protocol.ToolOperationCreateProjectTodo, false, false, true,
+			[]string{fmt.Sprintf(`{"project":%q,"title":"Todo","message":"Keep this for later","human":true}`, project)},
+			[]string{`{"title":"Todo","message":"Missing project"}`,
+				fmt.Sprintf(`{"project":%q,"title":"Todo","message":"Wrong mentioned project"}`, otherProject),
+				fmt.Sprintf(`{"project":%q,"title":"Todo","message":"Invalid executor","worktree":%q}`, project, protocol.NewWorktreeID())}},
+		{protocol.ToolOperationAssignProjectTaskOwner, false, false, true,
+			[]string{fmt.Sprintf(`{"project":%q,"item":1,"revision":2,"human":true}`, project),
+				fmt.Sprintf(`{"project":%q,"item":1,"revision":2,"role":{"id":%q,"revision":3}}`, project, protocol.NewRoleID())},
+			[]string{fmt.Sprintf(`{"project":%q,"item":1,"human":true}`, project),
+				fmt.Sprintf(`{"project":%q,"item":0,"revision":2,"human":true}`, project),
+				fmt.Sprintf(`{"project":%q,"item":1,"revision":2,"executor":"self"}`, project)}},
+		{protocol.ToolOperationReadProjectTask, true, false, false,
 			[]string{`{}`, `{"before":"12","limit":1}`, fmt.Sprintf(`{"session":%q}`, session)},
-			[]string{fmt.Sprintf(`{"session":%q,"limit":1}`, session), fmt.Sprintf(`{"source_session":%q}`, session)}},
+			[]string{fmt.Sprintf(`{"session":%q,"limit":1}`, session), fmt.Sprintf(`{"project":%q,"item":1}`, project)}},
+		{protocol.ToolOperationReadProjectTask, true, false, true,
+			[]string{`{}`, `{"before":"12","limit":1}`, fmt.Sprintf(`{"session":%q}`, session), fmt.Sprintf(`{"project":%q,"item":1}`, project)},
+			[]string{`{"item":1}`, fmt.Sprintf(`{"session":%q,"limit":1}`, session), fmt.Sprintf(`{"source_session":%q}`, session),
+				fmt.Sprintf(`{"project":%q,"work":true}`, project)}},
 	} {
 		cfg := moduleapi.ScopedToolConfig{Spec: moduleapi.ToolSpec{Name: "fixture_project_task", Operation: test.operation}}
+		if test.board {
+			inv.Session.Association = &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: protocol.GroupChatAssociationKind, ID: "sailry"}
+			host.discussionProject = true
+			cfg.ProjectTaskBoard = struct{ moduleapi.ProjectTaskBoard }{}
+		} else {
+			inv.Session.Association = nil
+			host.discussionProject = false
+		}
 		tool, err := host.ScopedTool(inv, cfg)
-		if err != nil || tool.ReadOnly != test.readOnly || tool.Approval == test.readOnly || len(tool.SchemaJSON) == 0 {
+		if err != nil || tool.ReadOnly != test.readOnly || tool.Approval != test.approval || len(tool.SchemaJSON) == 0 {
 			t.Fatalf("invalid native tool policy for %s: %v", test.operation, err)
 		}
 		if _, err := host.buildScopedTool(inv, protocol.PluginReference{Name: "non-native"}, cfg); err == nil {

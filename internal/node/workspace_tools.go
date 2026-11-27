@@ -121,10 +121,8 @@ func releasePrepared[T any](mu *sync.Mutex, calls map[string]T) func(canonical.T
 }
 
 func (node *Node) workspaceTools(ctx context.Context, inv *store.AgentInvocation) ([]engine.Tool, error) {
-	if inv.Session.Association.IsGroupChat() {
-		// Only compile-time module contributions can supply discussion tools.
-		// Do not capture package catalogs, MCP servers, or workspace services.
-		return node.moduleTools(ctx, inv)
+	if store.DiscussionOnly(inv.Session) {
+		return node.discussionTools(ctx, inv)
 	}
 	if _, err := node.workspaceRoot(ctx, inv.Run.Worktree, false); err != nil {
 		return nil, err

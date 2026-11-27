@@ -48,10 +48,10 @@ func RetryChildTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, cal
 	if origin == nil {
 		return protocol.Output{}, nil, fault(protocol.ErrorCodeWrongTarget, "turn is not a delegated child")
 	}
-	if group, err := IsGroupChatSession(ctx, db, origin.Session); err != nil {
+	if discussion, err := IsDiscussionSession(ctx, db, origin.Session); err != nil {
 		return protocol.Output{}, nil, err
-	} else if group {
-		return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "group chat turns cannot retry delegated children")
+	} else if discussion {
+		return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "discussion turns cannot retry delegated children")
 	}
 	targetRun, err := ReadAgentRun(ctx, db, targetTurn)
 	if err != nil {

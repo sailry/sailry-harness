@@ -32,7 +32,8 @@ import (
 )
 
 type nodeModuleHost struct {
-	node *Node
+	node              *Node
+	discussionProject bool // Set only for the registered Code assistant module.
 }
 
 var _ moduleapi.Host = nodeModuleHost{}
@@ -317,6 +318,9 @@ func (h nodeModuleHost) CaptureConnectionTargets(inv *store.AgentInvocation, tar
 }
 
 func (h nodeModuleHost) RunWorkspaceOperation(ctx context.Context, inv *store.AgentInvocation, op protocol.ToolOperation, args json.RawMessage) (protocol.Output, error) {
+	if store.DiscussionOnly(inv.Session) {
+		return protocol.Output{}, permissionDenied()
+	}
 	readOnly, _ := operations.Policy(op)
 	if !readOnly {
 		return protocol.Output{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "workflow helper only runs read-only workspace operations"}
@@ -349,6 +353,8 @@ func (h nodeModuleHost) WorkspaceTool(inv *store.AgentInvocation, cfg moduleapi.
 	op := spec.Operation
 	binding := &store.ApprovalBinding{Tool: spec.Name, Operation: &op}
 	var artifactScope *protocol.PluginContext
+	run := h.node.workspaceIO
+	approvedRequest := store.ApprovedWorkspaceRequest
 	if cfg.ArtifactPackage.Name != "" {
 		artifactScope = &protocol.PluginContext{
 			Package: cfg.ArtifactPackage, Session: &inv.Session.ID, Turn: &inv.Run.Turn,
@@ -357,6 +363,20 @@ func (h nodeModuleHost) WorkspaceTool(inv *store.AgentInvocation, cfg moduleapi.
 		if op == protocol.ToolOperationWriteArtifact {
 			binding.ArtifactPackage = &artifactScope.Package
 		}
+		if inv.Session.IsSailryBotDiscussion() {
+			switch op {
+			case protocol.ToolOperationListArtifacts, protocol.ToolOperationReadArtifact, protocol.ToolOperationWriteArtifact:
+				binding.DiscussionDocument = true
+				binding.ArtifactPackage = &artifactScope.Package
+				run = h.node.discussionDocumentIO
+				approvedRequest = store.ApprovedDiscussionDocumentRequest
+			default:
+				return engine.Tool{}, permissionDenied()
+			}
+		}
+	}
+	if store.DiscussionOnly(inv.Session) && !store.IsDiscussionDocumentBinding(binding) {
+		return engine.Tool{}, permissionDenied()
 	}
 	if op == protocol.ToolOperationRunCommand && inv.Turn.Config.Mode == protocol.WorkModePlan {
 		spec.Description = planRunCommandDescription
@@ -550,7 +570,7 @@ func (h nodeModuleHost) WorkspaceTool(inv *store.AgentInvocation, cfg moduleapi.
 			}
 			unlock := h.node.agent.LockPublication()
 			err = h.node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
-				if err := store.ApprovedWorkspaceRequest(ctx, db, inv.Run.Turn, current.approval, request); err != nil {
+				if err := approvedRequest(ctx, db, inv.Run.Turn, current.approval, request); err != nil {
 					return err
 				}
 				previous, err := admission.Admit(ctx, db, inv.Caller, request, body)
@@ -572,7 +592,7 @@ func (h nodeModuleHost) WorkspaceTool(inv *store.AgentInvocation, cfg moduleapi.
 		}
 		effect := &workspaceCompletion{commandControl: current.commandControl, fileScope: scope}
 		defer effect.close()
-		output, effectErr := h.node.workspaceIO(ctx, inv.Caller, request, current.prepared, effect)
+		output, effectErr := run(ctx, inv.Caller, request, current.prepared, effect)
 		if !readOnly {
 			output, effectErr = h.node.recordWorkspaceEffect(context.WithoutCancel(ctx), inv.Caller, request, output, effectErr, effect)
 		}
@@ -603,15 +623,30 @@ type scopedToolCall struct {
 	projectStart  *protocol.StartProjectTaskInput
 	projectRead   *protocol.ReadProjectTaskInput
 	projectReport *protocol.ReportProjectTaskInput
+	projectCreate *protocol.CreateProjectTodoInput
+	projectAssign *protocol.AssignProjectTaskOwnerInput
+	legacyTodo    bool
 }
 
 func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protocol.PluginReference, cfg moduleapi.ScopedToolConfig) (engine.Tool, error) {
 	spec := cfg.Spec
 	op := spec.Operation
+	if inv.Session.IsSailryBotDiscussion() && (!h.discussionProject || !store.GroupChatOperation(op)) {
+		return engine.Tool{}, permissionDenied()
+	}
 	report := op == protocol.ToolOperationReportProjectTask
-	projectTask := report || op == protocol.ToolOperationStartProjectTask || op == protocol.ToolOperationReadProjectTask || op == protocol.ToolOperationCreateProjectTodo
+	create := op == protocol.ToolOperationCreateProjectTodo
+	assign := op == protocol.ToolOperationAssignProjectTaskOwner
+	// Preserve generic native modules' approved Node todos. Only the trusted
+	// Code Bot capture can opt into direct card mutations on its local board.
+	var board moduleapi.ProjectTaskBoard
+	if h.discussionProject && inv.Session.IsSailryBotDiscussion() {
+		board = cfg.ProjectTaskBoard
+	}
+	boardMutation := board != nil && (create || assign)
+	projectTask := report || create || assign || op == protocol.ToolOperationStartProjectTask || op == protocol.ToolOperationReadProjectTask
 	if projectTask {
-		if owner != (protocol.PluginReference{}) || report && inv.ProjectTask == nil {
+		if owner != (protocol.PluginReference{}) || report && inv.ProjectTask == nil || assign && board == nil || create && h.discussionProject && board == nil {
 			return engine.Tool{}, permissionDenied()
 		}
 		if len(spec.Parameters) == 0 {
@@ -633,8 +668,8 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 		ReadOnly:      readOnly,
 		Concurrent:    concurrent,
 		Deferred:      !spec.Initial,
-		Approval:      !readOnly && !report,
-		Binding:       &store.ApprovalBinding{Owner: owner, Tool: spec.Name, Operation: &op},
+		Approval:      !readOnly && !report && !boardMutation,
+		Binding:       &store.ApprovalBinding{Owner: owner, Tool: spec.Name, Operation: &op, DiscussionProject: h.discussionProject},
 		LegacyPackage: spec.LegacyPackage,
 		LegacyName:    spec.LegacyName,
 		Instruction:   strings.TrimSpace(cfg.Instruction),
@@ -652,8 +687,11 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 		}
 		prepared := &scopedToolCall{}
 		if projectTask {
-			if err := prepared.projectTask(op, args); err != nil {
+			if err := prepared.projectTask(op, args, board != nil); err != nil {
 				return err
+			}
+			if !prepared.matchesTaskBoardProject(inv.Message.References) {
+				return &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "task project does not match the user's project references"}
 			}
 		} else {
 			command, err := operations.ScopedCommand(op, args, source)
@@ -678,7 +716,10 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 		prepared := calls[call.ID]
 		mu.Unlock()
 		if prepared.projectStart != nil {
-			return value, store.PrepareProjectTaskApproval(ctx, db, value, *prepared.projectStart)
+			if err := store.PrepareProjectTaskApproval(ctx, db, value, *prepared.projectStart); err != nil {
+				return value, err
+			}
+			return value, h.checkProjectTaskBoardStart(ctx, db, source, parent, board, *prepared.projectStart)
 		}
 		return store.ConfigureWorkspaceApproval(ctx, db, parent, value, op, prepared.request.Command, nil)
 	}
@@ -700,7 +741,7 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 			return workspaceToolFault(errors.New("native tool was not prepared"))
 		}
 		if projectTask {
-			return h.executeProjectTask(ctx, source, parent, op, prepared)
+			return h.executeProjectTask(ctx, source, parent, board, prepared)
 		}
 		output, err := h.node.connectionDispatch(ctx, prepared.request, connectionFault(protocol.ErrorCodeCancelled, cancelledMsg),
 			connectionFault(protocol.ErrorCodeOutcomeUnknown, unavailableMsg))

@@ -39,6 +39,25 @@
     "concurrent": false
   },
   {
+    "operation": "project_tasks.assign_owner",
+    "description": "Change the primary owner of one project task without starting or changing its execution",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "project": {"type": "string"},
+        "item": {"type": "integer", "minimum": 1},
+        "revision": {"type": "integer", "minimum": 1},
+        "team": {"type": "object", "properties": {"id": {"type": "string"}, "revision": {"type": "integer", "minimum": 1}}, "required": ["id", "revision"], "additionalProperties": false},
+        "role": {"type": "object", "properties": {"id": {"type": "string"}, "revision": {"type": "integer", "minimum": 1}}, "required": ["id", "revision"], "additionalProperties": false},
+        "human": {"type": "boolean"}
+      },
+      "required": ["project", "item", "revision"],
+      "additionalProperties": false
+    },
+    "read_only": false,
+    "concurrent": false
+  },
+  {
     "operation": "project_tasks.report",
     "description": "Report explicit progress, an input request, or a delivery for the current project task",
     "parameters": {
