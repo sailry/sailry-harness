@@ -113,6 +113,9 @@ composer_attachment: 新增附件
 send: 傳送
 chat_stop: 停止
 composer_select_model: 選擇模型
+composer_no_model: 暫無模型
+composer_manage_models: 開啟模型管理
+composer_models_loading: 正在載入模型…
 composer_effort: 推理強度
 composer_effort_unavailable: 預設
 dictation_start: 語音輸入

@@ -113,6 +113,9 @@ composer_attachment: 첨부 파일 추가
 send: 보내기
 chat_stop: 중지
 composer_select_model: 모델 선택
+composer_no_model: 모델 없음
+composer_manage_models: 모델 설정 열기
+composer_models_loading: 모델 불러오는 중…
 composer_effort: 추론 노력
 composer_effort_unavailable: 기본값
 dictation_start: 음성 입력

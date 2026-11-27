@@ -3,6 +3,7 @@ package live
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
@@ -136,8 +137,12 @@ func TestMountedComposerPresentationAndAssociation(t *testing.T) {
 	empty.SetLocale("en")
 	empty.Frame()
 	empty.Frame()
-	if !empty.HasText(i18n.In("en", "chat_config_unavailable")) {
+	label := i18n.In("en", "composer_no_model")
+	if !empty.HasText(label) {
 		t.Fatal("missing model state")
+	}
+	if _, ok := empty.AccessByRole(ui.RoleButton, label); ok {
+		t.Fatal("model setup was offered without a registered settings page")
 	}
 	empty.Key(0, ui.KeyEnter)
 	empty.Frame()
@@ -167,7 +172,11 @@ func TestMountedComposerPresentationAndAssociation(t *testing.T) {
 
 func TestMountedComposerInlineToolbarAndFirstSend(t *testing.T) {
 	snapshot := conversationDefaultsSnapshot()
-	snapshot.Providers[1].Models[0].Tools = true
+	provider := &snapshot.Providers[1]
+	provider.Models[0].Tools = true
+	alternate := provider.Models[0]
+	alternate.ID = "alternate-model"
+	provider.Models = append(provider.Models, alternate)
 	source := &conversationTestTransport{snapshot: snapshot, failure: protocol.ErrorCodeInvalidRequest}
 	controller := client.New(source)
 	if err := controller.Start(t.Context()); err != nil {
@@ -237,6 +246,12 @@ func TestMountedComposerInlineToolbarAndFirstSend(t *testing.T) {
 	window := ui.NewTester(render, 700, 460)
 	window.SetLocale("en")
 	window.Frame()
+	click(t, window, ui.RoleMenuButton, provider.Models[0].ID)
+	window.Advance(300 * time.Millisecond)
+	click(t, window, ui.RoleMenuItem, alternate.ID)
+	if comp.Model != modelKey(provider.ID, alternate.ID) {
+		t.Fatalf("mounted model picker chose %q", comp.Model)
+	}
 	parameter = "xlsx"
 	click(t, window, ui.RoleButton, i18n.In("en", "send"))
 	r.workers.Wait()
@@ -271,7 +286,11 @@ func TestMountedComposerInlineToolbarAndFirstSend(t *testing.T) {
 	var first []string
 	for _, req := range source.requests {
 		if req.Command.Kind == "start_session" {
-			first = append(first, req.Command.Data.(*protocol.ConversationStart).Message.Text)
+			start := req.Command.Data.(*protocol.ConversationStart)
+			if start.Config == nil || start.Config.Provider != provider.ID || start.Config.Model != alternate.ID {
+				t.Fatalf("first send lost the explicitly selected model: %+v", start.Config)
+			}
+			first = append(first, start.Message.Text)
 		}
 	}
 	if len(first) != 2 || first[0] != draft+"\n\nFormat: xlsx" || first[1] != draft+"\n\nFormat: pptx" {

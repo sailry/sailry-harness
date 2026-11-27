@@ -74,6 +74,16 @@ type ConversationSpec struct {
 	// ComposerToolbarCompact replaces it when the editor gets narrow.
 	ComposerTop, ComposerToolbar func(*ui.Context)
 	ComposerToolbarCompact       func(*ui.Context)
+	// ComposerMaxWidth, if positive, lets RenderComposer's input surface span
+	// up to this width with no side gutter of its own, so a page that already
+	// pads its content can align the surface with its other content. Zero
+	// keeps the transcript composer's width and gutter. Render ignores it.
+	ComposerMaxWidth float32
+	// ComposerEditorMinHeight, if positive, raises RenderComposer's editor
+	// minimum height (two lines, 42) for a start page; the editor still grows
+	// to its usual maximum. Fonts and toolbar sizes are unchanged. Render
+	// ignores it.
+	ComposerEditorMinHeight float32
 }
 
 // ComposerProfile limits the mount to single-model execution. MatchModel

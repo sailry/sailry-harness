@@ -19,6 +19,8 @@ type Context struct {
 	TopSlot, ToolbarSlot         func(*ui.Context)
 	ToolbarCompactSlot           func(*ui.Context)
 	Models                       []Model
+	// ProfileModels explains an empty Models list on a single-model mount.
+	ProfileModels ProfileModelStatus
 	// MemberModels are the models a team member may take, nil for Models:
 	// on another Node only that Node's own, since a member's choice is not
 	// forwarded with the local Node's provider as the lead's is.
@@ -50,6 +52,14 @@ type Context struct {
 	// Docked is a package's assistant panel: it draws no context bar, as
 	// its location is captured and its session's usage shows on its page.
 	Docked bool
+	// MaxWidth, when positive, replaces Width as the composer's maximum and
+	// drops its side gutters: the host's layout already insets it, so the
+	// input surface spans the host's content edges. Zero keeps Width.
+	MaxWidth float32
+	// EditorMinHeight, when positive, raises the draft editor's minimum
+	// height for a start surface; it still grows to its usual maximum lines.
+	// Zero keeps the two-line minimum.
+	EditorMinHeight float32
 	// PackageBranch says a package's context control chooses the branch and
 	// worktree of the conversation's Git project: the bar shows that one
 	// and not the native worktree menu, so there is one such control.
@@ -90,6 +100,15 @@ type Context struct {
 	// row until the Node lists it; nil for none.
 	Outgoing *Queued
 }
+
+type ProfileModelStatus uint8
+
+const (
+	ProfileModelsUnavailable ProfileModelStatus = iota
+	ProfileModelsConnecting
+	ProfileModelsLoading
+	ProfileModelsEmpty
+)
 
 // PluginMode is a package's conversation mode (live/mode.rs PluginMode).
 type PluginMode struct {

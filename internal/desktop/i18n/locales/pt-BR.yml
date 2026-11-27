@@ -113,6 +113,9 @@ composer_attachment: Adicionar anexo
 send: Enviar
 chat_stop: Parar
 composer_select_model: Selecione o modelo
+composer_no_model: Sem modelos
+composer_manage_models: Abrir configurações de modelos
+composer_models_loading: Carregando modelos…
 composer_effort: Esforço de raciocínio
 composer_effort_unavailable: Padrão
 dictation_start: Entrada de voz

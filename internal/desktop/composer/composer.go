@@ -300,7 +300,11 @@ func View(c *ui.Context, s *State, ctx *Context, actions Actions) {
 	s.syncReferences()
 	s.dropChipped(actions)
 	s.offer(ctx.Interactions.Approvals, ctx.Interactions.Question)
-	ui.Column(c.Key("composer")).FillWidth().MaxWidth(Width).Margin(0, ui.Auto).Padding(8, 24, 16, 24).Gap(8).Children(func() {
+	width, gutter := float32(Width), float32(24)
+	if ctx.MaxWidth > 0 {
+		width, gutter = ctx.MaxWidth, 0
+	}
+	ui.Column(c.Key("composer")).FillWidth().MaxWidth(width).Margin(0, ui.Auto).Padding(8, gutter, 16, gutter).Gap(8).Children(func() {
 		s.activity(c, ctx, actions)
 		// the queue tray and the reference picker over the surface, the context bar
 		// under it.
@@ -387,6 +391,9 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 	area := ui.TextAreaBase(c.Key("draft"), &s.Draft).Label(i18n.T(c, "composer")).Placeholder(i18n.T(c, "composer")).
 		PlaceholderColor(placeholder(p)).Lines(2, 6).FontSize(14).LineHeight(1.5).TextColor(p.Foreground).
 		ReadOnly(ctx.Readonly)
+	if ctx.EditorMinHeight > 0 {
+		area.MinHeight(ctx.EditorMinHeight)
+	}
 	s.area = area
 	if s.caret >= 0 {
 		area.SetTextSelection(s.caret, s.caret)

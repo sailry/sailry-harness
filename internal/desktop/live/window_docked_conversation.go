@@ -223,7 +223,10 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			context.SingleModel, context.HideDevelopment = true, profile.HideDevelopment
 			context.Models, context.Teams, context.Commands = models, nil, nil
 			comp.Team, comp.MemberModels = "", nil
-			context.SendBlocked = context.SendBlocked || len(models) == 0
+			if len(models) == 0 {
+				context.ProfileModels = r.emptyProfileModelStatus(target.ID)
+				context.SendBlocked = true
+			}
 		}
 		context.LocationLocked, context.Docked = true, true
 		context.TopSlot, context.ToolbarSlot = mounted.spec.ComposerTop, mounted.spec.ComposerToolbar
@@ -243,6 +246,8 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			}
 		}
 		if composerOnly {
+			context.MaxWidth = max(mounted.spec.ComposerMaxWidth, 0)
+			context.EditorMinHeight = max(mounted.spec.ComposerEditorMinHeight, 0)
 			composer.View(c, comp, context, actions)
 		} else if mounted.resultSession != (protocol.SessionID{}) && mounted.resultSession.String() == target.ID && len(mounted.results) != 0 {
 			local := *target
@@ -308,6 +313,29 @@ func (mounted *windowDockedConversation) profileModels(id string) []composer.Mod
 		}
 	}
 	return models
+}
+
+// An empty offer is actionable only once the Node's provider list is known.
+func (r *Runtime) emptyProfileModelStatus(id string) composer.ProfileModelStatus {
+	if !r.controller.Connected() {
+		err := r.controller.Err()
+		code := faultCode(err)
+		// The Client retries only these faults while opening a snapshot.
+		if err == nil || code == protocol.ErrorCodeUnavailable || code == protocol.ErrorCodeBusy {
+			return composer.ProfileModelsConnecting
+		}
+		return composer.ProfileModelsUnavailable
+	}
+	// The Client can publish a provider update between projecting models and
+	// drawing a mount. Wait for that projection rather than reporting no models.
+	if !r.modelProjection.ready || r.modelProjection.source.providers != r.controller.ProviderRevision() {
+		return composer.ProfileModelsLoading
+	}
+	if session, exists := r.session(id); exists && session.Profile != nil && session.Profile.Source != r.controller.Target() {
+		// A session bound to a different source can't use this Node's models.
+		return composer.ProfileModelsUnavailable
+	}
+	return composer.ProfileModelsEmpty
 }
 
 func (mounted *windowDockedConversation) scopeDraft(comp *composer.State) {

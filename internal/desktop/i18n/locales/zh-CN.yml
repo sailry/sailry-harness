@@ -113,6 +113,9 @@ composer_attachment: 添加附件
 send: 发送
 chat_stop: 停止
 composer_select_model: 选择模型
+composer_no_model: 暂无模型
+composer_manage_models: 打开模型管理
+composer_models_loading: 正在加载模型…
 composer_effort: 推理强度
 composer_effort_unavailable: 默认
 dictation_start: 语音输入

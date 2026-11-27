@@ -113,6 +113,9 @@ composer_attachment: Добавить приложение
 send: Отправить
 chat_stop: Остановить
 composer_select_model: Выберите модель
+composer_no_model: Нет моделей
+composer_manage_models: Открыть настройки моделей
+composer_models_loading: Загрузка моделей…
 composer_effort: Усилия по размышлению
 composer_effort_unavailable: По умолчанию
 dictation_start: Голосовой ввод

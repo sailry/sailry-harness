@@ -113,6 +113,9 @@ composer_attachment: 添付ファイルを追加
 send: 送信
 chat_stop: 停止
 composer_select_model: モデルを選択
+composer_no_model: モデルなし
+composer_manage_models: モデル設定を開く
+composer_models_loading: モデルを読み込み中…
 composer_effort: 推論努力
 composer_effort_unavailable: デフォルト
 dictation_start: 音声入力

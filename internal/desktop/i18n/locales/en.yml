@@ -113,6 +113,9 @@ composer_attachment: Add attachment
 send: Send
 chat_stop: Stop
 composer_select_model: Select model
+composer_no_model: No models
+composer_manage_models: Open model settings
+composer_models_loading: Loading models…
 composer_effort: Reasoning effort
 composer_effort_unavailable: Default
 dictation_start: Voice input
