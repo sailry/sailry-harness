@@ -154,6 +154,9 @@ type WorkspaceSlots struct {
 	DetailsHeader       func(*ui.Context)
 	Title               func(*ui.Context)
 	Header              func(*ui.Context)
+	// HideDetailsToggle omits the Shell header's details toggle without
+	// affecting the details panel.
+	HideDetailsToggle bool
 	// Close handles the scoped Close Tab action, including when it is a no-op.
 	Close func(*ui.Context)
 }

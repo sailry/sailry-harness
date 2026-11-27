@@ -96,6 +96,47 @@ func TestNativeWorkspaceSlots(t *testing.T) {
 	}
 }
 
+func TestNativeWorkspaceHideDetailsToggle(t *testing.T) {
+	const route Page = "example.com/custom-header"
+	var slots WorkspaceSlots
+	a := New(preview.Load(), NativePage{
+		Page: route, Feature: Feature{ID: string(route), Label: "Fixture workspace", Icon: icons.Terminal},
+		Render:    func(*ui.Context, *App) {},
+		Workspace: func(*App) WorkspaceSlots { return slots },
+	})
+	a.Navigate(route)
+	tester := ui.NewTesterWith(a.View, 1280, 820, opaque)
+	tester.SetLocale("en")
+	details := i18n.In("en", "details")
+	still(tester)
+	if toggle, ok := headerButton(tester, details); !ok || !toggle.Disabled {
+		t.Fatal("a workspace without details did not keep the default disabled toggle")
+	}
+
+	slots.HideDetailsToggle = true
+	still(tester)
+	if _, ok := headerButton(tester, details); ok {
+		t.Fatal("the details toggle was still rendered for an opted-in workspace without details")
+	}
+
+	slots.Details = func(c *ui.Context) { ui.Text(c, "Fixture details body") }
+	slots.DetailsHeader = func(c *ui.Context) { ui.Text(c, "Fixture details heading") }
+	a.RevealDetails()
+	still(tester)
+	if _, ok := headerButton(tester, details); ok {
+		t.Fatal("the details toggle was still rendered with the details panel open")
+	}
+	if !tester.HasText("Fixture details body") || !tester.HasText("Fixture details heading") {
+		t.Fatal("hiding the toggle hid the details panel or its header")
+	}
+
+	slots.HideDetailsToggle = false
+	still(tester)
+	if toggle, ok := headerButton(tester, details); !ok || toggle.Disabled {
+		t.Fatal("clearing the opt-in did not restore the enabled details toggle")
+	}
+}
+
 func TestNativeWindowBindingBelongsToOneWindow(t *testing.T) {
 	const route Page = "example.com/bound-workspace"
 	type windowID struct{}

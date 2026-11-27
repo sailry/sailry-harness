@@ -339,10 +339,9 @@ func HeaderInsets(bar ui.TitleBar) float32 { return 12 + bar.Right }
 
 // headerSide is the header from the split to the window's right edge. It is
 // as wide as the panel shows (sideWidth), so its left edge is the panel's,
-// and holds the panel's own header content, then the fold toggle alone, end
-// clear of the window's right edge. With the panel closed only the toggle is
-// left, at the end of the main region. The session status is the main
-// region's (strip).
+// and holds the panel's own header content, then the fold toggle if shown,
+// clear of the window's right edge. With the panel closed, any toggle sits
+// at the end of the main region. The session status is the main region's (strip).
 func (a *App) headerSide(c *ui.Context, f frame, end float32) {
 	p := theme.Of(c)
 	shown := f.panelW * f.details
@@ -358,12 +357,15 @@ func (a *App) headerSide(c *ui.Context, f frame, end float32) {
 			seg := ui.Row(c.Key("segment")).Width(0).Grow(1).MinWidth(0).Height(HeaderHeight).ClipX().Gap(4)
 			seg.Children(func() { a.panelHeader(c, seg) })
 		}
-		// The fold toggle is the right column's only close control. It cannot
-		// act, and is disabled, while the page has nothing to show there or
+		slots := a.workspaceSlots()
+		if slots.HideDetailsToggle {
+			return
+		}
+		// The fold toggle is disabled while the page has nothing to show or
 		// the window has no room for the column: the choice stays and shows
 		// when there is room.
 		label := i18n.T(c, "details")
-		if slots := a.workspaceSlots(); slots.Details != nil && slots.DetailsLabel != "" {
+		if slots.Details != nil && slots.DetailsLabel != "" {
 			label = slots.DetailsLabel
 			if a.Page != PluginPage {
 				label = i18n.T(c, label)
