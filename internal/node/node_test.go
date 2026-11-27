@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -257,7 +258,7 @@ func TestAdmissionSameRequestID(t *testing.T) {
 		}
 		// A restore names a backup that does not exist here and is refused
 		// before admission; it reaches the ledger through the same call.
-		if want := []string{"restore_backup", "restore_backup_file"}; !slices.Equal(refused, want) {
+		if want := []string{protocol.CallNativeModule, "restore_backup", "restore_backup_file"}; !slices.Equal(refused, want) {
 			t.Fatalf("refused before admission: %v, want %v", refused, want)
 		}
 		if text := ledger(); strings.Contains(text, "ledger-canary") || strings.Contains(text, "another-secret") {
@@ -1244,6 +1245,7 @@ func secretCommands(canary string) map[string]protocol.Command {
 	transferred, _ := json.Marshal(store.ConfigurationDocument{Format: "sailry-configuration", Version: 1, ExportedAt: "2026-11-20T08:00:00Z",
 		Providers: []store.ConfigurationProvider{{Provider: provider, Key: &secret}}})
 	return map[string]protocol.Command{
+		protocol.CallNativeModule: {Kind: protocol.CallNativeModule, Data: protocol.NativeModuleCall{Module: "absent", Action: "save", ProjectID: protocol.NewProjectID(), Input: json.RawMessage(strconv.Quote(canary))}},
 		"import_configuration":    {Kind: "import_configuration", Data: &protocol.CommandImportConfigurationPayload{Document: transferred, Preview: true}},
 		"configuration_follow":    {Kind: "configuration_follow", Data: &protocol.ConfigurationFollowCommand{Action: "apply", Manifest: &protocol.ConfigurationManifest{Source: protocol.NodeID{1}, Category: "providers", Revision: 1, Records: []protocol.ConfigurationFollowRecord{{ID: provider.ID.String(), Revision: 1, Digest: strings.Repeat("a", 64), Body: json.RawMessage(`{}`), Secret: &secret}}}}},
 		"save_provider":           {Kind: "save_provider", Data: &protocol.CommandSaveProviderPayload{Provider: provider, Secret: &secret}},

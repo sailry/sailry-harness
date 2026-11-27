@@ -125,6 +125,7 @@ type Node struct {
 	workspaceRuntime      *moduleapi.WorkspaceRuntime
 	workspaceCapabilities moduleapi.ServiceCapabilities
 	registeredModules     []moduleapi.RegisteredModule
+	profileServices       profileModuleServices
 	stopMemory            func()
 }
 
@@ -315,10 +316,15 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 		_ = profile.Close()
 		return nil, err
 	}
-	if err := value.initLocalModels(ctx, options.LocalModels); err != nil {
+	err = value.openModuleServices()
+	if err == nil {
+		err = value.initLocalModels(ctx, options.LocalModels)
+	}
+	if err != nil {
 		value.detachLogging()
 		value.telemetry.Close()
 		cancel()
+		err = errors.Join(err, value.closeModuleServices())
 		value.closeAuth()
 		_ = value.closeTerminals()
 		_ = value.closeSSH()
@@ -424,6 +430,7 @@ func (node *Node) shutdown(grace time.Duration) {
 		{"local models", quiet(node.closeLocalModels)},
 		{"external browsers", quiet(node.externalBrowser.Shutdown)},
 		{"requests in flight", quiet(node.work.Wait)},
+		{"native module services", node.closeModuleServices},
 		{"plugins and MCP servers", node.closePlugins},
 		// No request holds a package version or a settings revision any more.
 		{"plugin collection", quiet(func() { node.collectPlugins(context.Background()) })},
@@ -581,6 +588,9 @@ func (node *Node) admitCommand(ctx context.Context, caller protocol.NodeID, requ
 	}
 	if computerCommand(request.Command.Kind) {
 		return node.dispatchComputer(ctx, caller, request)
+	}
+	if request.Command.Kind == protocol.CallNativeModule {
+		return node.dispatchModuleCommand(ctx, caller, request, encoded, nativeModuleHandler{node})
 	}
 	if handler := node.modules.CommandHandlerFor(request.Command.Kind); handler != nil {
 		return node.dispatchModuleCommand(ctx, caller, request, encoded, handler)

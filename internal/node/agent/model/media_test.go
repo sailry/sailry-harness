@@ -274,6 +274,34 @@ func TestMediaDrivers(t *testing.T) {
 		failure(err, InvalidResponse)
 	})
 
+	t.Run("separate video job operations", func(t *testing.T) {
+		var submits atomic.Int32
+		handle("POST /v1/videos", func(w http.ResponseWriter, r *http.Request) {
+			submits.Add(1)
+			if r.Header.Get("Idempotency-Key") != "shot-42" {
+				t.Error("missing stable request key")
+			}
+			_, _ = w.Write([]byte(`{"id":"split_1","status":"queued"}`))
+		})
+		handle("GET /v1/videos/split_1", func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"id":"split_1","status":"completed"}`))
+		})
+		handle("GET /v1/videos/split_1/content", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("0000ftypmp42test")) })
+		binding := bind(protocol.ConversationModelApiChatCompletions, "/v1", "director")
+		id, err := SubmitVideoJob(t.Context(), binding, "a wave", "shot-42")
+		if err != nil || id != "split_1" {
+			t.Fatalf("submit %q %v", id, err)
+		}
+		state, err := ReadVideoJob(t.Context(), binding, id)
+		if err != nil || state != "completed" {
+			t.Fatalf("status %q %v", state, err)
+		}
+		data, err := DownloadVideoJob(t.Context(), binding, id)
+		if err != nil || len(data) != 16 || submits.Load() != 1 {
+			t.Fatalf("download %d, submits %d, %v", len(data), submits.Load(), err)
+		}
+	})
+
 	t.Run("video job", func(t *testing.T) {
 		movie := append([]byte{0, 0, 0, 24}, []byte("ftypmp42 fixture video")...)
 		var polls atomic.Int32

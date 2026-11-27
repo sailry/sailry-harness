@@ -16,6 +16,9 @@ import (
 )
 
 func (node *Node) turnHooks(ctx context.Context, inv *store.AgentInvocation) *hooks.Binding {
+	if node.modules.DisableManagementRoutes {
+		return nil
+	}
 	var project protocol.ProjectID
 	if inv.Worktree.Project != nil {
 		project = *inv.Worktree.Project

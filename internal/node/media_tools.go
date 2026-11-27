@@ -87,6 +87,11 @@ func (node *Node) mediaTools(inv *store.AgentInvocation) ([]engine.Tool, error) 
 	}
 	var tools []engine.Tool
 	for _, spec := range specs {
+		// A compiled module may own the workflow for this media purpose.
+		// Expose only its schema and execution path under the shared tool name.
+		if _, owned := node.modules.LookupTool(spec.Name); owned {
+			continue
+		}
 		kind, _ := mediaOperationKind(spec.Operation)
 		route, offered := routeMedia(inv, kind)
 		if !offered {

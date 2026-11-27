@@ -1,0 +1,48 @@
+package moduleapi
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/sailry/sailry-harness/internal/protocol"
+)
+
+// ModuleServiceProvider opens one service per Node profile. The context is
+// canceled when the Node stops or opening its remaining services fails.
+type ModuleServiceProvider interface {
+	OpenModuleService(ctx context.Context, profilePath string) (ModuleService, error)
+}
+
+// ModuleService serves project-authorized controller calls and owns its workers.
+// Calls can run concurrently. A service must scope its records by call.ProjectID
+// and close its workers before returning from Close.
+type ModuleService interface {
+	Call(ctx context.Context, caller protocol.NodeID, requestID protocol.RequestID, call protocol.NativeModuleCall) (json.RawMessage, error)
+	Close() error
+}
+
+type callEnvironmentKey struct{}
+type callEnvironment struct {
+	host Host
+	path string
+}
+
+func WithCallEnvironment(ctx context.Context, host Host, projectPath string) context.Context {
+	return context.WithValue(ctx, callEnvironmentKey{}, callEnvironment{host, projectPath})
+}
+
+func ModuleCallEnvironment(ctx context.Context) (Host, string, bool) {
+	env, ok := ctx.Value(callEnvironmentKey{}).(callEnvironment)
+	return env.host, env.path, ok
+}
+
+// ServiceFor returns the Node-owned service for a native tool's execution host.
+func ServiceFor(host Host, module string) (ModuleService, bool) {
+	h, ok := host.(interface {
+		ModuleService(string) (ModuleService, bool)
+	})
+	if !ok {
+		return nil, false
+	}
+	return h.ModuleService(module)
+}

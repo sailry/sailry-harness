@@ -59,7 +59,7 @@ func captureMedia(ctx context.Context, db *sql.Conn, settings protocol.MediaSett
 		if binding == nil {
 			continue
 		}
-		provider, _, err := mediaProvider(ctx, db, kind, *binding)
+		provider, _, err := MediaProvider(ctx, db, kind, *binding)
 		if err != nil {
 			return nil, err
 		}
@@ -68,10 +68,10 @@ func captureMedia(ctx context.Context, db *sql.Conn, settings protocol.MediaSett
 	return capture, nil
 }
 
-// mediaProvider captures the bound provider. present reports that the enabled
+// MediaProvider captures the bound provider. present reports that the enabled
 // provider still lists the model; the provider is returned only when that
 // model can also run the purpose.
-func mediaProvider(ctx context.Context, db *sql.Conn, kind protocol.MediaKind, binding protocol.MediaBinding) (captured *protocol.ConversationProvider, present bool, err error) {
+func MediaProvider(ctx context.Context, db *sql.Conn, kind protocol.MediaKind, binding protocol.MediaBinding) (captured *protocol.ConversationProvider, present bool, err error) {
 	saved, err := readProviderConfiguration(ctx, db, binding.Provider)
 	if err != nil {
 		return nil, false, err
@@ -178,7 +178,7 @@ func saveMediaSettings(ctx context.Context, db *sql.Conn, input protocol.MediaSe
 		if previous := current.Bindings[kind]; previous != nil && *previous == *binding {
 			continue
 		}
-		provider, present, err := mediaProvider(ctx, db, kind, *binding)
+		provider, present, err := MediaProvider(ctx, db, kind, *binding)
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
