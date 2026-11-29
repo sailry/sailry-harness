@@ -225,13 +225,14 @@ func (h nodeModuleHost) executeProjectTask(ctx context.Context, source protocol.
 		return engine.ToolResult{Value: value}
 	}
 	publication := node.agent.LockPublication()
+	var flowReports store.TeamFlowWorkReports
 	var changes []protocol.Event
 	err := node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
 		var err error
 		resolve := func() (protocol.RequestID, error) {
 			return h.checkProjectTaskBoardStart(ctx, db, source, parent, board, *call.projectStart)
 		}
-		result, changes, err = store.StartProjectTaskBound(ctx, db, node.ID(), node.profile.Ownership.Path, source, parent, call.approval, call.request.ID, *call.projectStart, resolve)
+		result, changes, err = store.StartProjectTaskBound(flowReports.Capture(ctx), db, node.ID(), node.profile.Ownership.Path, source, parent, call.approval, call.request.ID, *call.projectStart, resolve)
 		if err != nil {
 			return err
 		}
@@ -250,6 +251,7 @@ func (h nodeModuleHost) executeProjectTask(ctx context.Context, source protocol.
 		// board binding fails, while letting BindCardStart complete first so
 		// board subscribers see the bound WorkID before importing Node work.
 		defer func() {
+			node.reportTeamFlowWork(ctx, flowReports)
 			node.publish()
 			node.agent.Committed()
 		}()

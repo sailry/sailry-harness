@@ -102,6 +102,7 @@ func (r *Runtime) execute(x *execution) {
 	child := r.children[x.inv.Run.Turn]
 	r.mu.Unlock()
 	var run protocol.ConversationRun
+	var flowReports store.TeamFlowWorkReports
 	var successor *protocol.ConversationRun
 	var reviewEntry *protocol.ConversationEntry
 	var reviewQuestion *protocol.ConversationQuestion
@@ -133,7 +134,7 @@ func (r *Runtime) execute(x *execution) {
 		} else if status == protocol.ConversationStatusCompleted && x.ctx.Err() != nil {
 			finishStatus = r.stoppedStatus()
 		}
-		run, changes, err = store.FinishTurn(ctx, db, x.inv.Run.Turn, finishStatus, failure, r.clock.Now())
+		run, changes, err = store.FinishTurn(flowReports.Capture(ctx), db, x.inv.Run.Turn, finishStatus, failure, r.clock.Now())
 		if err != nil {
 			return err
 		}
@@ -244,6 +245,7 @@ func (r *Runtime) execute(x *execution) {
 	// its end is stored and published. A stopping Node calls none.
 	unlock()
 	unlock = nil
+	r.deliverTeamFlowWork(flowReports)
 	if mainTask && r.ctx.Err() == nil && (completion.Settle != nil || completion.Observe != nil || r.afterTurn != nil) {
 		x.observedMu.Lock()
 		observed := x.observed

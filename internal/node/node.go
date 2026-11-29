@@ -306,7 +306,7 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	value.mediaPoll = model.MediaVideoPoll
 	options.Telemetry.RetryDirectory = filepath.Join(profile.Ownership.Path, "tmp")
 	value.telemetry = newTelemetry(options.Telemetry)
-	value.agent = engine.New(profile.Store.Node, value.ID(), profile.Ownership.Path, value.feed, value.publish, engine.Options{SystemPrompt: value.modules.SystemPrompt, Cooldowns: value.cooldowns, StopCommands: func(session protocol.SessionID) { value.processes.StopAll(session) }, StopTransient: func(session protocol.SessionID) { value.processes.StopTransient(session) }, Telemetry: value.telemetry, RequestObserver: recordModelRequest, Working: value.power.Hold, Python: value.plugins.python, Model: value.newModel, AuthorizeProvider: value.authorizeTurnProvider, Attachment: value.capturedAttachment, AttachmentBytes: value.transfers.AttachmentBytes, ToolsForTurn: value.workspaceTools, HooksForTurn: value.turnHooks, TurnCompletion: value.turnCompletion, PluginAvailability: value.checkPluginAvailability, PluginRuntime: value.pluginRuntime(), ToolPresentation: value.moduleToolPresentation, NativeSkills: value.modules.NativeSkillPackages()})
+	value.agent = engine.New(profile.Store.Node, value.ID(), profile.Ownership.Path, value.feed, value.publish, engine.Options{SystemPrompt: value.modules.SystemPrompt, Cooldowns: value.cooldowns, StopCommands: func(session protocol.SessionID) { value.processes.StopAll(session) }, StopTransient: func(session protocol.SessionID) { value.processes.StopTransient(session) }, Telemetry: value.telemetry, RequestObserver: recordModelRequest, Working: value.power.Hold, Python: value.plugins.python, Model: value.newModel, AuthorizeProvider: value.authorizeTurnProvider, Attachment: value.capturedAttachment, AttachmentBytes: value.transfers.AttachmentBytes, ToolsForTurn: value.workspaceTools, HooksForTurn: value.turnHooks, TurnCompletion: value.turnCompletion, ReportTeamFlowWork: value.reportTeamFlowWork, PluginAvailability: value.checkPluginAvailability, PluginRuntime: value.pluginRuntime(), ToolPresentation: value.moduleToolPresentation, NativeSkills: value.modules.NativeSkillPackages()})
 	if err := value.agent.Recover(ctx); err != nil {
 		cancel()
 		value.closeAuth()
@@ -363,6 +363,10 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 			_ = value.Stop(context.Background())
 			return nil, err
 		}
+	}
+	if err := value.recoverTeamFlowWork(ctx); err != nil {
+		_ = value.Stop(context.Background())
+		return nil, err
 	}
 	return value, nil
 }
@@ -1029,6 +1033,7 @@ func (node *Node) execute(job commandJob, prepared store.PreparedPaths, prepareE
 	var operationErr error
 	var changes []protocol.Event
 	var reviewChanges []store.AgentReviewChange
+	var flowReports store.TeamFlowWorkReports
 	var previous *link.Response
 	err := node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
 		if !job.admitted {
@@ -1062,7 +1067,11 @@ func (node *Node) execute(job commandJob, prepared store.PreparedPaths, prepareE
 			case job.request.Command.Kind == "deliver_background" || job.request.Command.Kind == "continue_turn":
 				output, changes, operationErr = store.ExecuteBackgroundCommand(ctx, db, node.ID(), job.caller, job.request, time.Now())
 			case store.SupportsAgentCommand(job.request.Command.Kind):
-				output, changes, operationErr = store.ExecuteAgentCommand(ctx, db, node.ID(), node.profile.Ownership.Path, job.caller, job.request, time.Now())
+				agentCtx := ctx
+				if job.request.Command.Kind == protocol.ControlTeamFlow || job.request.Command.Kind == "start_project_task" {
+					agentCtx = flowReports.Capture(ctx)
+				}
+				output, changes, operationErr = store.ExecuteAgentCommand(agentCtx, db, node.ID(), node.profile.Ownership.Path, job.caller, job.request, time.Now())
 			case store.SupportsProviderCommand(job.request.Command.Kind):
 				output, changes, operationErr = store.ExecuteProviderCommand(ctx, db, node.ID(), job.request, job.provider)
 			default:
@@ -1160,6 +1169,7 @@ func (node *Node) execute(job commandJob, prepared store.PreparedPaths, prepareE
 			}
 		}
 		if operationErr == nil {
+			node.reportTeamFlowWork(ctx, flowReports)
 			node.refreshKnowledgeStorage(job.request.Command, changes)
 		}
 	}

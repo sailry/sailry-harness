@@ -31,29 +31,38 @@ func (r *Runtime) executeOwned(x *execution) {
 		if x.inv.Session.Delegation != nil {
 			failure.Message = "child " + failure.Message
 		}
+		var reports store.TeamFlowWorkReports
+		var committed bool
 		unlock := r.LockPublication()
-		defer unlock()
+		defer func() {
+			unlock()
+			if committed {
+				r.deliverTeamFlowWork(reports)
+			}
+		}()
 		var run protocol.ConversationRun
 		err := r.db.Write(ctx, func(db *sql.Conn) error {
 			var events []protocol.Event
 			var err error
-			run, events, err = store.FinishTurn(ctx, db, x.inv.Run.Turn, protocol.ConversationStatusFailed, failure, r.clock.Now())
+			run, events, err = store.FinishTurn(reports.Capture(ctx), db, x.inv.Run.Turn, protocol.ConversationStatusFailed, failure, r.clock.Now())
 			if err != nil {
 				return err
 			}
 			_, err = store.RecordEvents(ctx, db, r.node, events)
 			return err
 		})
-		if err == nil {
-			if run.Status == protocol.ConversationStatusCancelled && x.inv.Session.Delegation == nil {
-				r.stopTurnCommands(run.Session, x)
-			}
-			r.publish()
-			r.feed.Publish(run.Session, protocol.ConversationChange{Kind: "run", Data: run})
-			r.RefreshCommitted(run.Session)
-			if x.inv.Session.Delegation != nil && *x.inv.Session.Delegation != nil {
-				r.RefreshCommitted((*x.inv.Session.Delegation).Session, run.Turn)
-			}
+		if err != nil {
+			return
+		}
+		committed = true
+		if run.Status == protocol.ConversationStatusCancelled && x.inv.Session.Delegation == nil {
+			r.stopTurnCommands(run.Session, x)
+		}
+		r.publish()
+		r.feed.Publish(run.Session, protocol.ConversationChange{Kind: "run", Data: run})
+		r.RefreshCommitted(run.Session)
+		if x.inv.Session.Delegation != nil && *x.inv.Session.Delegation != nil {
+			r.RefreshCommitted((*x.inv.Session.Delegation).Session, run.Turn)
 		}
 	}()
 	r.execute(x)

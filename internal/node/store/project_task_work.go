@@ -144,6 +144,9 @@ func saveProjectTaskWork(ctx context.Context, db *sql.Conn, owner protocol.UserI
 	if err == nil && work.Session != nil && work.SourceTurn != nil {
 		_, err = db.ExecContext(ctx, `INSERT INTO project_tasks(session,turn,source_turn) VALUES(?1,?2,?3)`, work.Session.String(), work.Turn.String(), work.SourceTurn.String())
 	}
+	if err == nil {
+		captureTeamFlowWork(ctx, work)
+	}
 	return err
 }
 
@@ -333,7 +336,11 @@ func readProjectTaskWorkForSession(ctx context.Context, db *sql.Conn, owner prot
 
 func beginProjectTaskWork(ctx context.Context, db *sql.Conn, work *protocol.ProjectTaskWork, now time.Time) error {
 	work.State = protocol.ProjectTaskWorkInProgress
-	return updateProjectTaskWork(ctx, db, work, now)
+	if err := updateProjectTaskWork(ctx, db, work, now); err != nil {
+		return err
+	}
+	captureTeamFlowWork(ctx, *work)
+	return nil
 }
 
 func updateProjectTaskWork(ctx context.Context, db *sql.Conn, work *protocol.ProjectTaskWork, now time.Time) error {

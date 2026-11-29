@@ -22,7 +22,9 @@ type ChannelAdapter interface {
 
 // ProjectTaskWorkObserver is an optional interface a profile ModuleService may
 // implement to observe newly committed ProjectTaskWork reports (progress,
-// needs_input, submitted) outside the Node write transaction. Returning true
+// needs_input, submitted), including automatic and owner-directed Squad flow
+// transitions. Recovery may replay the same Work ID and revision. Callbacks
+// run under the work owner after the transaction commits. Returning true
 // indicates the observer owns publishing any local durable notification for the
 // report, suppressing Harness's generic fallback notice.
 type ProjectTaskWorkObserver interface {

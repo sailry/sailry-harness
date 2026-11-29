@@ -279,6 +279,7 @@ func projectTeamFlow(ctx context.Context, db *sql.Conn, flow *protocol.TeamFlowR
 	if err = updateProjectTaskWork(ctx, db, work, now); err != nil {
 		return nil, err
 	}
+	captureTeamFlowWork(ctx, *work)
 	return append(events, projectTaskWorkChanged(work.ID)), nil
 }
 

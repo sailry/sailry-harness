@@ -1135,6 +1135,11 @@ or acceptance. A project reference alone is not a dispatch. Board reads are
 owner-scoped, and Bot queries are additionally bound to their conversation.
 The Client refreshes work on its own change signal or recovery, not on every
 conversation token. The product owns human board stages and review decisions.
+A project Squad's automatic steps and owner controls deliver their committed
+work revisions to native module observers under the work owner's identity.
+After a restart, the Node reconciles each live project flow by its original
+work ID and latest revision. The board can bring its inbox up to date without
+opening a Desktop client.
 
 Input received during a running task is durable guidance. Guidance is admitted
 directly with the running turn's frozen settings (ignoring intervening session
