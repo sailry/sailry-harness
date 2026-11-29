@@ -602,6 +602,9 @@ func (node *Node) admitCommand(ctx context.Context, caller protocol.NodeID, requ
 	if computerCommand(request.Command.Kind) {
 		return node.dispatchComputer(ctx, caller, request)
 	}
+	if request.Command.Kind == protocol.CallPackageSource {
+		return node.dispatchModuleCommand(ctx, caller, request, encoded, nil, packageSourceHandler{node})
+	}
 	if request.Command.Kind == protocol.CallNativeModule {
 		return node.dispatchModuleCommand(ctx, caller, request, encoded, nil, nativeModuleHandler{node})
 	}

@@ -37,6 +37,7 @@ var commandPolicies = func() map[string]accessPolicy {
 		}
 	}
 	add(accessResource, protocol.CallNativeModule)
+	add(accessResource, protocol.CallPackageSource)
 	add(accessCreateProject, `create_project register_project`)
 	add(accessManageProject, `update_project remove_project`)
 	// A configuration transfer is personal; its machine settings are included
@@ -126,6 +127,14 @@ func (node *Node) authorizeCommandDB(ctx context.Context, db *sql.Conn, caller p
 	}
 	if request.Command.Kind == "list_standing_approvals" && (request.Plugin != nil || !user.Local) {
 		return permissionDenied()
+	}
+	if request.Command.Kind == protocol.CallPackageSource {
+		// Only a Node-authenticated callback owns this source binding.
+		if caller != node.ID() {
+			return permissionDenied()
+		}
+		_, err := packageSourceProject(ctx, db, request.Plugin)
+		return err
 	}
 	if request.Command.Kind == protocol.CallNativeModule {
 		// Module JSON is opaque to the core. Authorize the typed outer project

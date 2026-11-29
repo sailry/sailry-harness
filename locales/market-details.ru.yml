@@ -106,3 +106,4 @@ market_skill_document_failed: "Не удалось загрузить докум
 market_skill_document_missing: "Этого навыка больше нет в каталоге"
 market_skill_document_unavailable: "Документ навыка недоступен"
 market_skill_document_host_changed: "Хост навыка изменился"
+market_permission_work_sources: Обмен элементами с подключёнными рабочими источниками

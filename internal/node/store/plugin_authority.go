@@ -531,6 +531,8 @@ func pluginAction(kind string) (protocol.PluginAction, bool) {
 		return protocol.PluginActionReadUsage, true
 	case "list_roles":
 		return protocol.PluginActionReadRoles, true
+	case protocol.CallPackageSource:
+		return protocol.PluginActionWorkSources, true
 	case "list_teams":
 		return protocol.PluginActionReadTeams, true
 	case "put_role", "remove_role", "set_session_roles":

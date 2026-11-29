@@ -13,6 +13,14 @@ export type TeamProfile = {
   id: string; revision: string; key: string; name: string; description: string;
   appearance: Json; model: MemberModel | null; instructions: string; members: string[];
 };
+/** External work sources are available in project-bound Node callbacks of packages
+ * declaring work.sources. Project settings bind each source to one package. */
+export const workSources: {
+  bindings(): Promise<{bindings: {source_id: string; target: string}[]}>;
+  report(input: {source_id: string; event_id: string; external_id: string; title: string; body?: string; url?: string; revision?: string}): Promise<{triage_id: number; inbox_id: number}>;
+  claim(input: {source_id: string; claim_id: string}): Promise<{delivery: null | {id: string; external_id: string; event: string; title: string; summary?: string; detail?: string; state: string; receipt?: string}; can_send: boolean}>;
+  ack(input: {source_id: string; claim_id: string; delivery_id: string; outcome: "succeeded" | "failed" | "unknown"; receipt?: string}): Promise<{id: string; outcome: string}>;
+};
 /** Requires teams.read. Catalog revisions remain exact decimal strings. */
 export function listTeams(): Promise<TeamProfile[]>;
 /** Requires conversation.read; namespace is the calling package's name. */

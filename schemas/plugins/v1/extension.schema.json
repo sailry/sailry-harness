@@ -28,6 +28,7 @@
             "agents.delegate",
             "roles.read",
             "teams.read",
+            "work.sources",
             "roles.write",
             "models.read",
             "decisions.run",

@@ -1690,6 +1690,7 @@ market_permission_ssh_manage: SSH 接続の管理
 market_permission_agents_delegate: Bot への委任
 market_permission_roles_read: Bot の読み取り
 market_permission_teams_read: スクワッドの読み取り
+market_permission_work_sources: 接続した作業ソースと項目を送受信
 market_permission_roles_write: Bot の変更
 market_permission_models_read: モデルの読み取り
 market_permission_decisions_run: ローカル決定を実行

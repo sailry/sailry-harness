@@ -1690,6 +1690,7 @@ market_permission_ssh_manage: SSH 연결 관리
 market_permission_agents_delegate: 봇에 위임
 market_permission_roles_read: 봇 읽기
 market_permission_teams_read: 스쿼드 읽기
+market_permission_work_sources: 연결된 작업 소스와 항목 주고받기
 market_permission_roles_write: 봇 변경
 market_permission_models_read: 모델 읽기
 market_permission_decisions_run: 로컬 결정 실행

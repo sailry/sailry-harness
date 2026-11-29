@@ -106,3 +106,4 @@ market_skill_document_failed: "Das Skill-Dokument konnte nicht geladen werden"
 market_skill_document_missing: "Dieser Skill ist nicht mehr im Katalog"
 market_skill_document_unavailable: "Das Skill-Dokument ist nicht verfügbar"
 market_skill_document_host_changed: "Der Host des Skills hat sich geändert"
+market_permission_work_sources: Einträge mit verbundenen Arbeitsquellen austauschen

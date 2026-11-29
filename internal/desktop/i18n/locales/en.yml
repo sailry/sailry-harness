@@ -1690,6 +1690,7 @@ market_permission_ssh_manage: Manage SSH connections
 market_permission_agents_delegate: Delegate to Bots
 market_permission_roles_read: Read Bots
 market_permission_teams_read: Read squads
+market_permission_work_sources: Exchange items with connected Work sources
 market_permission_roles_write: Change Bots
 market_permission_models_read: Read models
 market_permission_decisions_run: Run local decisions

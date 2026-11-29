@@ -29,6 +29,15 @@ func (command Command) Durable() bool {
 		call, ok := HostHandlerPayload(command)
 		return !ok || !call.ReadOnly
 	}
+	if command.Kind == CallPackageSource {
+		switch call := command.Data.(type) {
+		case *PackageSourceCall:
+			return call == nil || call.Operation != "bindings"
+		case PackageSourceCall:
+			return call.Operation != "bindings"
+		}
+		return true
+	}
 	if command.Kind == CallNativeModule {
 		switch call := command.Data.(type) {
 		case NativeModuleCall:

@@ -106,3 +106,4 @@ market_skill_document_failed: "스킬 문서를 불러올 수 없습니다"
 market_skill_document_missing: "이 스킬은 더 이상 카탈로그에 없습니다"
 market_skill_document_unavailable: "스킬 문서를 사용할 수 없습니다"
 market_skill_document_host_changed: "스킬의 호스트가 변경되었습니다"
+market_permission_work_sources: 연결된 작업 소스와 항목 주고받기

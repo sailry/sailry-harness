@@ -106,3 +106,4 @@ market_skill_document_failed: "スキルのドキュメントを読み込めま�
 market_skill_document_missing: "このスキルはカタログにありません"
 market_skill_document_unavailable: "スキルのドキュメントを利用できません"
 market_skill_document_host_changed: "スキルのホストが変更されました"
+market_permission_work_sources: 接続した作業ソースと項目を送受信

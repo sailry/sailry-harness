@@ -12,6 +12,7 @@ type Assembly = moduleapi.Assembly
 type DefaultPlugin = plugins.DefaultPackage
 
 type Module = moduleapi.Module
+type PackageSourceProvider = moduleapi.PackageSourceProvider
 
 type Host = moduleapi.Host
 

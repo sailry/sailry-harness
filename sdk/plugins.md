@@ -2020,3 +2020,19 @@ reads one visible run; a supplied structural history revision rejects stale
 fork/rewind membership. Both methods require `conversation.read` and the captured
 session. The page's `revision` and `queue_revision` are decimal strings; the latter
 is the current queue control revision.
+
+### Work source adapters
+
+A Node callback in a captured project can import `workSources` from
+`sailry/sdk` when its extension declares the `work.sources` action. The
+installed product must provide a source service. The project owner binds the
+package to an external target in project settings. The Node supplies the
+package identity and the project. The callback cannot choose either in input.
+
+Use `bindings()` to find enabled targets. Pass a stable provider event ID and
+external item ID to `report()`. To send results back, persist a claim ID
+before calling `claim()` and make a remote change only when `can_send` is
+true. A replay returns the existing delivery for inspection. Acknowledge
+the same claim and delivery with `ack()`, using `unknown` when the remote
+result is uncertain. Installed packages keep their own network credentials.
+The Node SDK declarations define the request and response fields.

@@ -24,6 +24,7 @@ var packagePermissionLabels = map[protocol.PluginAction]string{
 	protocol.PluginActionManageSsh:              "market_permission_ssh_manage",
 	protocol.PluginActionDelegateAgents:         "market_permission_agents_delegate",
 	protocol.PluginActionReadRoles:              "market_permission_roles_read",
+	protocol.PluginActionWorkSources:            "market_permission_work_sources",
 	protocol.PluginActionReadTeams:              "market_permission_teams_read",
 	protocol.PluginActionWriteRoles:             "market_permission_roles_write",
 	protocol.PluginActionReadModels:             "market_permission_models_read",

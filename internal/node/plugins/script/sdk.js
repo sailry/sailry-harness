@@ -16,6 +16,26 @@ const scope = call("context", null);
 export function modelCall(operation, value) { return call(operation, value); }
 export function context() { return JSON.parse(JSON.stringify(scope)); }
 export async function readProjectCatalog() { return read("read_project_catalog"); }
+// Each exchange uses the captured project. Stable event and claim IDs allow a
+// source to reconcile a lost reply without repeating the external effect.
+async function exchangeSource(operation, input) {
+  const data = {operation, input};
+  if (operation === "bindings") return (await read("call_package_source", data)).output;
+  const id = prepareRequest({kind:"call_package_source", data});
+  try {
+    const outcome = await completeRequest(id);
+    if (outcome.Err) {
+      throw Object.assign(new Error(outcome.Err.message), {code:outcome.Err.code});
+    }
+    return outcome.Ok.data.output;
+  } finally { forgetRequest(id); }
+}
+export const workSources = Object.freeze({
+  bindings: () => exchangeSource("bindings", {}),
+  report: input => exchangeSource("report", input),
+  claim: input => exchangeSource("claim", input),
+  ack: input => exchangeSource("ack", input),
+});
 export async function listTeams() { return read("list_teams"); }
 export async function listAssociatedSessions(association, before=null, limit=32) {
   return read("list_associated_sessions", {association:ownedAssociation(association),before,limit});
