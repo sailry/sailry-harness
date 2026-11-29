@@ -22,6 +22,7 @@ type WindowBinding = shell.WindowBinding
 type (
 	SidebarSection    = shell.SidebarSection
 	SidebarSectionRow = shell.SidebarSectionRow
+	SidebarMenuEntry  = shell.SidebarMenuEntry
 	NewSessionEntry   = shell.NewSessionEntry
 )
 type Feature = shell.Feature

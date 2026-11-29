@@ -155,6 +155,7 @@ type WindowBinding struct {
 type (
 	SidebarSection    = sidebar.Section
 	SidebarSectionRow = sidebar.SectionRow
+	SidebarMenuEntry  = sidebar.SessionMenuEntry
 	NewSessionEntry   = sidebar.NewSessionEntry
 )
 

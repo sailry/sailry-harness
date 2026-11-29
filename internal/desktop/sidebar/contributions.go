@@ -18,6 +18,8 @@ type Section struct {
 	Title    string // localized
 	AddLabel string // localized label of the header's "+"; with Add
 	Add      func()
+	// AddMenu replaces the header action with a menu of window-local actions.
+	AddMenu []SessionMenuEntry
 	// Empty renders the section body when it has no rows.
 	Empty func(*ui.Context)
 	Rows  []SectionRow
@@ -87,8 +89,8 @@ func (s *State) sections(c *ui.Context, sections []Section, top bool) {
 			continue
 		}
 		var plus *add
-		if sec.Add != nil {
-			plus = &add{label: sec.AddLabel, run: sec.Add, localized: true}
+		if sec.Add != nil || len(sec.AddMenu) != 0 {
+			plus = &add{label: sec.AddLabel, run: sec.Add, menu: sec.AddMenu, localized: true}
 		}
 		section(c, s, key, sec.Title, plus, rows)
 	}

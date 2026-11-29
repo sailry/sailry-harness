@@ -99,3 +99,21 @@ func TestNativeSectionEmptyContentFollowsItsRows(t *testing.T) {
 		t.Fatal("populated section retained its empty state")
 	}
 }
+
+func TestNativeSectionHeaderMenu(t *testing.T) {
+	s := New(&viewmodel.Data{}, "")
+	called := false
+	s.Sections = func(*ui.Context) []Section {
+		return []Section{{Key: "things", Title: "Things", AddLabel: "Add item", AddMenu: []SessionMenuEntry{
+			{Label: "Blank", Run: func() {}}, {Label: "From template", Run: func() { called = true }},
+		}}}
+	}
+	tt := selectionTester(s)
+	if err := tt.Click("Add item"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("From template"); err != nil || !called {
+		t.Fatalf("header menu selection = %v, %v", called, err)
+	}
+}

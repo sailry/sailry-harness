@@ -320,6 +320,7 @@ type add struct {
 	label     string // i18n key, or the label itself when localized
 	run       func()
 	localized bool
+	menu      []SessionMenuEntry
 }
 
 // groupIcons are the theme's icon.group.* slots of the groups; pinned
@@ -343,7 +344,19 @@ func section(c *ui.Context, s *State, key, title string, plus *add, body func())
 			if !plus.localized {
 				label = i18n.T(c, label)
 			}
-			kit.IconButton(c.Key("add"), icons.Plus, label, 20, false).TextColor(muted).OnClick(plus.run)
+			if len(plus.menu) == 0 {
+				kit.IconButton(c.Key("add"), icons.Plus, label, 20, false).TextColor(muted).OnClick(plus.run)
+				return
+			}
+			kit.MenuButton(c.Key("add"), key+"/add", func(b ui.Element) {
+				kit.IconLook(c, b, icons.Plus, label, "", 20, false).TextColor(muted)
+			}, func(menu *kit.Menu) {
+				for _, entry := range plus.menu {
+					if menu.Item(entry.Label).Disabled(entry.Run == nil).Chosen() {
+						entry.Run()
+					}
+				}
+			}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
 		}
 	}
 	group.Draw(c, body)
