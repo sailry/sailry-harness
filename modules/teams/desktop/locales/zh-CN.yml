@@ -56,7 +56,7 @@ team_duplicate: "复制为新小队"
 team_copy_name: "%{name} 副本"
 team_create: "创建"
 teams_role_edit: "编辑 Bot"
-role_presets: 预设
+role_presets: 模板
 role_id: 标识
 teams_key_hint: "如 code-reviewer"
 teams_model: "模型"
