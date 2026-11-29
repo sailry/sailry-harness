@@ -46,14 +46,16 @@ class BotAvatar extends StatelessWidget {
     final id = preset != null && _gallery.contains(preset)
         ? preset
         : forIdentity(_oldShape.hasMatch(icon) ? icon : identity ?? icon);
-    return Image.asset(
-      'assets/icons/$id.png',
-      bundle: DefaultAssetBundle.of(context),
-      scale: 1,
-      width: size,
-      height: size,
-      fit: BoxFit.contain,
-      excludeFromSemantics: true,
+    return ClipOval(
+      child: Image.asset(
+        'assets/icons/$id.png',
+        bundle: DefaultAssetBundle.of(context),
+        scale: 1,
+        width: size,
+        height: size,
+        fit: BoxFit.contain,
+        excludeFromSemantics: true,
+      ),
     );
   }
 }

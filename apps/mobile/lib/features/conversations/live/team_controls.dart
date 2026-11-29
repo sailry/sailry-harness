@@ -139,9 +139,6 @@ class TeamBar extends StatelessWidget {
     required VoidCallback onTap,
   }) {
     final colors = Theme.of(context).colorScheme;
-    final border = fallback == 'bot'
-        ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(6))
-        : const CircleBorder();
     return Padding(
       padding: const EdgeInsets.only(right: 4),
       child: Tooltip(
@@ -156,12 +153,12 @@ class TeamBar extends StatelessWidget {
               dimension: 40,
               child: Material(
                 color: Colors.transparent,
-                shape: border,
+                shape: const CircleBorder(),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   key: key,
                   onTap: onTap,
-                  customBorder: border,
+                  customBorder: const CircleBorder(),
                   child: Stack(
                     children: [
                       Center(

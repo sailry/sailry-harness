@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sailry_mobile/features/conversations/live/children.dart';
@@ -55,6 +56,7 @@ void main() {
             format: ui.ImageByteFormat.rawRgba,
           ))!;
           expect(rgba.getUint8(3), 0, reason: '$id rounded corner');
+          expect(rgba.getUint8((48 * 512 + 48) * 4 + 3), 255, reason: id);
           expect(rgba.getUint8((256 * 512 + 256) * 4 + 3), 255, reason: id);
         } finally {
           frame.image.dispose();
@@ -63,6 +65,55 @@ void main() {
         codec.dispose();
       }
     }
+  });
+
+  testWidgets('the painted portrait has a circular silhouette', (tester) async {
+    const boundary = Key('portrait-boundary');
+    const icon = 'ow-fox-orange';
+    const placeholder = Key('precache-context');
+    await tester.pumpWidget(
+      const MaterialApp(home: SizedBox(key: placeholder)),
+    );
+    final context = tester.element(find.byKey(placeholder));
+    await tester.runAsync(
+      () => precacheImage(
+        ExactAssetImage(
+          'assets/icons/$icon.png',
+          bundle: DefaultAssetBundle.of(context),
+        ),
+        context,
+      ),
+    );
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Center(
+          child: RepaintBoundary(
+            key: boundary,
+            child: BotAvatar(icon, size: 64),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final surface = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(boundary),
+    );
+    final rgba = (await tester.runAsync(() async {
+      final frame = await surface.toImage(pixelRatio: 1);
+      try {
+        expect((frame.width, frame.height), (64, 64));
+        return await frame.toByteData(format: ui.ImageByteFormat.rawRgba);
+      } finally {
+        frame.dispose();
+      }
+    }))!;
+    int alpha(int x, int y) => rgba.getUint8((y * 64 + x) * 4 + 3);
+    // (6, 6) is opaque in the original rounded gallery card.
+    expect(alpha(6, 6), 0);
+    expect(alpha(57, 57), 0);
+    expect(alpha(2, 32), 255);
+    expect(alpha(32, 2), 255);
+    expect(alpha(32, 32), 255);
   });
 
   testWidgets('stored, remapped and default identities draw the correct card', (
@@ -92,7 +143,7 @@ void main() {
       expect(asset(tester, widget), 'assets/icons/$expected.png');
       expect(
         find.descendant(of: widget, matching: find.byType(ClipOval)),
-        findsNothing,
+        findsOneWidget,
       );
     }
     for (final (icon, renderer) in [
@@ -173,10 +224,7 @@ void main() {
         asset(tester, find.byKey(const Key('child'))),
         'assets/icons/ow-fox-orange.png',
       );
-      expect(
-        tester.widget<InkWell>(member).customBorder,
-        isA<RoundedRectangleBorder>(),
-      );
+      expect(tester.widget<InkWell>(member).customBorder, isA<CircleBorder>());
       expect(tester.takeException(), isNull);
     },
   );
