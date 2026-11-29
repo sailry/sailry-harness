@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"io/fs"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -95,10 +96,10 @@ func TestCommandLogClassification(t *testing.T) {
 			}
 		}
 	}
-	// Its server definitions hold a free-form environment and headers rather
-	// than a typed secret; it is digested as in the Rust engine. A
-	// configuration import carries plaintext secrets inside its document.
-	if want := []string{"save_plugin_mcp", "import_configuration", protocol.CallNativeModule}; !slices.Equal(free, want) {
+	// Opaque module and source inputs, imported configuration documents,
+	// server environments and Bot notebooks can contain private user data.
+	slices.Sort(free)
+	if want := []string{protocol.CallNativeModule, protocol.CallPackageSource, "import_configuration", "save_bot_memory", "save_plugin_mcp"}; !slices.Equal(free, want) {
 		t.Errorf("digested without a secret-typed field: %v, want %v", free, want)
 	}
 	for kind := range typed {
@@ -175,15 +176,25 @@ func secretCommandKinds(t *testing.T) map[string]bool {
 		})
 		return found
 	}
+	// Registration can use package-level constants declared in another file.
+	constants := map[string]string{}
+	symbolic := map[string]ast.Expr{}
 	command := func(key, value ast.Expr) {
-		kind, ok := key.(*ast.BasicLit)
-		if !ok {
-			return
-		}
-		// A command without a payload has no factory.
-		commands[strings.Trim(kind.Value, `"`)] = ast.NewIdent("nil")
+		var payload ast.Expr = ast.NewIdent("nil")
 		if built := constructed(value); len(built) == 1 {
-			commands[strings.Trim(kind.Value, `"`)] = built[0]
+			payload = built[0]
+		}
+		switch key := key.(type) {
+		case *ast.BasicLit:
+			kind, err := strconv.Unquote(key.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			commands[kind] = payload
+		case *ast.Ident:
+			symbolic[key.Name] = payload
+		default:
+			t.Fatalf("unsupported command name expression %T", key)
 		}
 	}
 	for _, file := range packages["protocol"].Files {
@@ -198,6 +209,12 @@ func secretCommandKinds(t *testing.T) map[string]bool {
 						for index, name := range spec.Names {
 							if index >= len(spec.Values) {
 								continue
+							}
+							if literal, ok := spec.Values[index].(*ast.BasicLit); declaration.Tok == token.CONST && ok && literal.Kind == token.STRING {
+								constants[name.Name], err = strconv.Unquote(literal.Value)
+								if err != nil {
+									t.Fatal(err)
+								}
 							}
 							factories[name.Name] = constructed(spec.Values[index])
 							if literal, ok := spec.Values[index].(*ast.CompositeLit); ok && name.Name == "commandVariants" {
@@ -242,6 +259,13 @@ func secretCommandKinds(t *testing.T) map[string]bool {
 				}
 			}
 		}
+	}
+	for name, payload := range symbolic {
+		kind, ok := constants[name]
+		if !ok {
+			t.Fatalf("missing command constant %s", name)
+		}
+		commands[kind] = payload
 	}
 	if len(commands) != len(protocol.CommandKinds()) {
 		t.Fatalf("read %d command payload types for %d registered commands", len(commands), len(protocol.CommandKinds()))

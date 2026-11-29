@@ -45,11 +45,11 @@ func CredentialBody(body []byte) []byte {
 // DigestOnly reports whether the ledger keeps only the digest of a command's
 // request. It names every durable command whose payload can hold a secret: a
 // protocol.Secret, directly or inside a command carried by a schedule
-// callback, and the server definitions of save_plugin_mcp, whose environment
-// and headers are free-form.
+// callback, and free-form inputs such as connector settings, package source
+// operations and Bot notebook text.
 func DigestOnly(kind string) bool {
 	switch kind {
-	case protocol.CallNativeModule, protocol.CallPackageSource, "save_provider", "complete_provider_login", "import_session",
+	case protocol.CallNativeModule, protocol.CallPackageSource, "save_bot_memory", "save_provider", "complete_provider_login", "import_session",
 		"save_ssh", "save_database", "save_search_settings",
 		"save_plugin_settings", "save_plugin_mcp", "install_mcp",
 		"start_connector_login", "submit_connector_input", "update_connection",
@@ -155,7 +155,8 @@ const unresolved = "(status='unknown' OR status='completed' AND json_extract(res
 func record(ctx context.Context, db *sql.Conn, caller protocol.NodeID, id protocol.RequestID, response link.Response, state string) error {
 	value := protocol.Result[protocol.Output, protocol.Fault]{Err: response.Fault}
 	if response.Fault == nil {
-		value.Ok = &response.Output
+		out := privateReceipt(response.Output)
+		value.Ok = &out
 	}
 	body, err := json.Marshal(value)
 	if err != nil {
@@ -213,6 +214,9 @@ func settle(ctx context.Context, write func(context.Context, func(*sql.Conn) err
 // Recover runs once at startup, before any command. A request still admitted
 // was interrupted by the previous stop: its outcome becomes unknown.
 func Recover(ctx context.Context, db *sql.Conn) error {
+	if err := migrateBotMemoryReceipts(ctx, db); err != nil {
+		return err
+	}
 	_, err := db.ExecContext(ctx, "UPDATE requests SET status='unknown' WHERE status='admitted'")
 	return err
 }

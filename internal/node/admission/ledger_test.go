@@ -1,6 +1,7 @@
 package admission_test
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -64,6 +65,88 @@ func TestLedger(t *testing.T) {
 	}
 	applied := link.Response{Output: protocol.Output{Kind: "notifications_updated"}}
 	failed := link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeBusy, Message: "storage transaction was rolled back; retry the operation"}}
+
+	t.Run("recover legacy notebook receipts", func(t *testing.T) {
+		note := protocol.BotMemory{Role: protocol.NewRoleID(), Revision: 7, CanUndo: true, Text: "retired notebook contents"}
+		for _, command := range []protocol.Command{
+			{Kind: "save_bot_memory", Data: protocol.SaveBotMemory{Role: note.Role, ExpectedRevision: 6, Text: note.Text}},
+			{Kind: "undo_bot_memory", Data: protocol.UndoBotMemory{Role: note.Role, ExpectedRevision: 6}},
+		} {
+			req := protocol.NewRequest(node, command)
+			body, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			legacy, err := json.Marshal(protocol.Result[protocol.Output, protocol.Fault]{Ok: &protocol.Output{Kind: "bot_memory", Data: note}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = write(ctx, func(db *sql.Conn) error {
+				_, err := db.ExecContext(ctx, "INSERT INTO requests(caller,id,body,status,result) VALUES(?1,?2,?3,'completed',?4)", caller[:], req.ID.String(), body, string(legacy))
+				if err != nil {
+					return err
+				}
+				// Recreate this receipt as if it came from the old profile.
+				if _, err = db.ExecContext(ctx, "DELETE FROM agent_state WHERE owner='node' AND key='sailry.bot_memory_receipts_v1'"); err != nil {
+					return err
+				}
+				return admission.Recover(ctx, db)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			replay := admit(req, body)
+			if replay == nil || replay.Fault != nil {
+				t.Fatal(replay)
+			}
+			revision, ok := protocol.DataAs[protocol.BotMemoryRevision](replay.Output.Data)
+			if !ok || replay.Output.Kind != "bot_memory_revision" || revision != note.Receipt() {
+				t.Fatal("legacy receipt lost its revision or retained its text", replay)
+			}
+			if err := storage.Node.Read(ctx, func(db *sql.Conn) error {
+				var kept, result []byte
+				if err := db.QueryRowContext(ctx, "SELECT body,result FROM requests WHERE caller=?1 AND id=?2", caller[:], req.ID.String()).Scan(&kept, &result); err != nil {
+					return err
+				}
+				if bytes.Contains(kept, []byte(note.Text)) || bytes.Contains(result, []byte(note.Text)) {
+					t.Fatal("migration kept private text")
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+
+	t.Run("opaque package source input is admitted by digest", func(t *testing.T) {
+		value := protocol.NewRequest(node, protocol.Command{Kind: protocol.CallPackageSource, Data: protocol.PackageSourceCall{
+			Operation: "report", Input: json.RawMessage(`{"body":"private source content"}`),
+		}})
+		body, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first := admit(value, body); first != nil {
+			t.Fatal("unexpected initial receipt", first)
+		}
+		if err := admission.Settle(ctx, write, caller, value.ID, applied); err != nil {
+			t.Fatal(err)
+		}
+		if err := storage.Node.Read(ctx, func(db *sql.Conn) error {
+			var kept []byte
+			if err := db.QueryRowContext(ctx, "SELECT body FROM requests WHERE caller=?1 AND id=?2", caller[:], value.ID.String()).Scan(&kept); err != nil {
+				return err
+			}
+			if !bytes.Equal(kept, admission.CredentialBody(body)) {
+				t.Fatal("source report retained its message")
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if replay := admit(value, body); replay == nil || replay.Fault != nil || replay.Output.Kind != applied.Output.Kind {
+			t.Fatal("failed to replay the source receipt", replay)
+		}
+	})
 
 	t.Run("ordered ID outside the age window", func(t *testing.T) {
 		for name, id := range map[string]string{

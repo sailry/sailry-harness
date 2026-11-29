@@ -9,6 +9,18 @@ type BotMemory struct {
 	CanUndo  bool   `json:"can_undo"`
 }
 
+// BotMemoryRevision is the durable result of saving or undoing an edit.
+// The owner reads the current text separately when displaying the notebook.
+type BotMemoryRevision struct {
+	Role     RoleID `json:"role"`
+	Revision uint64 `json:"revision"`
+	CanUndo  bool   `json:"can_undo"`
+}
+
+func (note BotMemory) Receipt() BotMemoryRevision {
+	return BotMemoryRevision{Role: note.Role, Revision: note.Revision, CanUndo: note.CanUndo}
+}
+
 type ReadBotMemory struct {
 	Role RoleID `json:"role"`
 }
@@ -46,5 +58,6 @@ func init() {
 	commandVariants["save_bot_memory"] = func() any { return new(SaveBotMemory) }
 	commandVariants["undo_bot_memory"] = func() any { return new(UndoBotMemory) }
 	commandVariants["install_team_template"] = func() any { return new(InstallTeamTemplate) }
+	outputVariants["bot_memory_revision"] = func() any { return new(BotMemoryRevision) }
 	outputVariants["bot_memory"] = func() any { return new(BotMemory) }
 }

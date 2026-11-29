@@ -1060,7 +1060,10 @@ Team settings control child concurrency, with a default of eight per root sessio
 Bot notebooks are revision-checked Node configuration scoped to an owner and
 role ID. The engine reads the notebook of the Bot taking the turn and attaches
 quoted reference data to the outgoing model request. Shared conversation
-history and roster snapshots contain no notebook text. Installing a Squad
+history and roster snapshots contain no notebook text. The admission ledger
+retains a digest for a notebook edit and only its role, revision and undo
+availability on successful save or undo. Reopening the notebook reads the
+canonical text under its owner's credentials. Installing a Squad
 template creates its missing Bots and the Squad in one Node transaction.
 Existing Bots are identified by catalog key and keep their configuration.
 

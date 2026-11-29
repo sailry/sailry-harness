@@ -71,7 +71,7 @@ func updateBotMemory(ctx context.Context, db *sql.Conn, id protocol.RoleID, expe
 			return protocol.Output{}, nil, invalid("Bot memory must be text within 8192 bytes")
 		}
 		if *replacement == note.Text {
-			return protocol.Output{Kind: "bot_memory", Data: note}, nil, nil
+			return protocol.Output{Kind: "bot_memory_revision", Data: note.Receipt()}, nil, nil
 		}
 		undo = append(undo, note.Text)
 		if len(undo) > botMemoryUndoLimit {
@@ -90,5 +90,5 @@ func updateBotMemory(ctx context.Context, db *sql.Conn, id protocol.RoleID, expe
 	_, err = db.ExecContext(ctx, `INSERT INTO bot_notes(role,revision,text,undo) VALUES(?1,?2,?3,?4)
 	ON CONFLICT(role) DO UPDATE SET revision=excluded.revision,text=excluded.text,undo=excluded.undo`, id.String(), note.Revision, note.Text, body)
 	note.CanUndo = len(undo) > 0
-	return protocol.Output{Kind: "bot_memory", Data: note}, nil, err
+	return protocol.Output{Kind: "bot_memory_revision", Data: note.Receipt()}, nil, err
 }
