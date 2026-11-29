@@ -283,3 +283,31 @@ func TestSidebarOnlyRouteIgnoresFormerRailPin(t *testing.T) {
 		t.Fatal("hidden sidebar retained its subscriptions")
 	}
 }
+
+func TestNativeProjectRowDecorationAndMenuShareWindowAndProject(t *testing.T) {
+	const route Page = "fixture/overview"
+	var selected string
+	page := NativePage{Page: route, HideRail: true, Feature: Feature{ID: string(route)}, BindWindow: func(WindowContext) WindowBinding {
+		return WindowBinding{Render: func(*ui.Context) {}, ProjectRowLeading: func(c *ui.Context, p *viewmodel.Project) { ui.Text(c, "Status of "+p.Name) },
+			ProjectMenuEntry: func(_ *ui.Context, p *viewmodel.Project) SidebarMenuEntry {
+				return SidebarMenuEntry{Label: "Configure project", Run: func() { selected = p.Host + "/" + p.ID }}
+			}}
+	}}
+	project := &viewmodel.Project{ID: "project", Host: "host", Name: "Fixture project"}
+	a := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}, Projects: []*viewmodel.Project{project}}, page)
+	a.BindWindow(t.Context())
+	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
+	tt.SetLocale("en")
+	still(tt)
+	if !tt.HasText("Status of Fixture project") {
+		t.Fatal("missing project decoration")
+	}
+	b := visibleSidebarRow(t, tt, project.Name).Bounds
+	tt.RightClickAt(b.X+b.W/2, b.Y+b.H/2)
+	if err := tt.ChooseMenuItem("Configure project"); err != nil {
+		t.Fatal(err)
+	}
+	if selected != "host/project" || a.Page != route || !a.sidebarShown() {
+		t.Fatalf("selected %q on %q", selected, a.Page)
+	}
+}

@@ -63,6 +63,7 @@ type SidebarProjectRow struct {
 	Selected                bool
 	Select                  func()
 	Menu                    func(*ui.Menu)
+	Leading                 func()
 	Trailing                func(hovered bool)
 }
 
@@ -95,6 +96,9 @@ func (r SidebarProjectRow) Draw(c *ui.Context, children func()) {
 				icon = "folder"
 			}
 			ProjectGlyph(c, r.Icon, r.Color, 14).Label(i18n.T(c, "project_icon_"+icon))
+			if r.Leading != nil {
+				r.Leading()
+			}
 			Level(c, ui.Text(c, r.Title).FontSize(14).SingleLine().Grow(1).Shrink(1), 14, r.Title)
 			if r.Trailing != nil {
 				r.Trailing(hovered)

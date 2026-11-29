@@ -258,6 +258,9 @@ func (s *State) projectMenuWith(c *ui.Context, m *ui.Menu, pr *preview.Project, 
 	if m.Item(t("workspace_new_session")).Chosen() {
 		s.newIn(pr)
 	}
+	if s.ProjectMenuActions != nil {
+		s.ProjectMenuActions(c, m, pr)
+	}
 	if extra != nil {
 		extra(m)
 	}

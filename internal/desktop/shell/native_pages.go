@@ -16,6 +16,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -153,6 +154,10 @@ type WindowBinding struct {
 	SidebarSections   func(*ui.Context) []SidebarSection
 	NewSessionEntries func(*ui.Context) []NewSessionEntry
 	SessionMenuEntry  func(*ui.Context, sidebar.SessionMenuTarget) sidebar.SessionMenuEntry
+	// ProjectRowLeading renders before the project name on a shared project row.
+	ProjectRowLeading func(*ui.Context, *viewmodel.Project)
+	// ProjectMenuEntry contributes an action to the row's native context menu.
+	ProjectMenuEntry func(*ui.Context, *viewmodel.Project) SidebarMenuEntry
 }
 
 // SidebarSection, SidebarSectionRow and NewSessionEntry are a native page's
@@ -200,6 +205,30 @@ func (a *App) sidebarSections(c *ui.Context) []SidebarSection {
 		}
 	}
 	return out
+}
+
+func (a *App) projectRowLeading(c *ui.Context, project *viewmodel.Project) {
+	for _, page := range a.nativePages {
+		binding := a.nativeWindowBindings[page.Page]
+		if binding.ProjectRowLeading != nil && (!a.DemoOn() || page.SupportsDemo) {
+			binding.ProjectRowLeading(c.Key(page.Page), project)
+		}
+	}
+}
+
+func (a *App) projectMenuActions(c *ui.Context, menu *ui.Menu, project *viewmodel.Project) {
+	for _, page := range a.nativePages {
+		binding := a.nativeWindowBindings[page.Page]
+		if binding.ProjectMenuEntry == nil || a.DemoOn() && !page.SupportsDemo {
+			continue
+		}
+		entry := binding.ProjectMenuEntry(c, project)
+		if entry.Run != nil && menu.Item(entry.Label).Chosen() {
+			a.Navigate(page.Page)
+			a.sidebarPage = page.Page
+			entry.Run()
+		}
+	}
 }
 
 // sessionMenuActions opens the contributing page in the window that owns this row.

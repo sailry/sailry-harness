@@ -628,6 +628,7 @@ func (a *App) nav(c *ui.Context, f frame, panel ui.Color) {
 	}
 	a.Sidebar.Sections, a.Sidebar.NewSessionEntries = a.sidebarSections, a.newSessionEntries
 	a.Sidebar.SessionMenuActions = a.sessionMenuActions
+	a.Sidebar.ProjectRowLeading, a.Sidebar.ProjectMenuActions = a.projectRowLeading, a.projectMenuActions
 	a.Sidebar.SectionShown = a.sidebarShown()
 	a.Sidebar.Preview = a.Preview || a.Demo()
 	p := theme.Of(c)

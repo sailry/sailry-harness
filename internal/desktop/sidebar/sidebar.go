@@ -41,6 +41,8 @@ type State struct {
 	// Sections and NewSessionEntries are what native pages add: groups after
 	// Pinned, and items in New session's menu. The shell sets them.
 	SessionMenuActions func(*ui.Context, *ui.Menu, SessionMenuTarget)
+	ProjectRowLeading  func(*ui.Context, *viewmodel.Project)
+	ProjectMenuActions func(*ui.Context, *ui.Menu, *viewmodel.Project)
 	Sections           func(*ui.Context) []Section
 	NewSessionEntries  func(*ui.Context) []NewSessionEntry
 	// Terminal is the project terminal the workspace shows, whose row is
@@ -475,6 +477,9 @@ func (s *State) directoryProject(c *ui.Context, pr *viewmodel.Project, selected 
 				kit.IconButton(c.Key("new"), icons.Plus, i18n.T(c, "workspace_new_session"), 20, false).TextColor(p.MutedForeground).OnClick(func() { s.newIn(pr) })
 			}
 		},
+	}
+	if s.ProjectRowLeading != nil {
+		row.Leading = func() { s.ProjectRowLeading(c, pr) }
 	}
 	row.Draw(c, children)
 }
