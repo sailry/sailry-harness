@@ -375,7 +375,7 @@ func follows(texts, want []string) (string, bool) {
 // system's and asks before it ends one. An offline host keeps what is known
 // under a warning.
 func TestPage(t *testing.T) {
-	const platform = "darwin · 27.2 · arm64"
+	const platform = "darwin 27.2 arm64"
 	m := &Metrics{
 		At: time.Unix(1_800_000_000, 0), CPU: 12.5, Cores: []float64{10, 20}, Load: &[3]float64{1, 0.5, 0.25},
 		MemoryUsed: 8 << 30, MemoryCached: 4 << 30, Memory: 32 << 30,
@@ -419,7 +419,8 @@ func TestPage(t *testing.T) {
 	tt.Frame()
 	en := func(key string, args ...any) string { return i18n.In("en", key, args...) }
 	// The header's line: the platform, then the two versions after their labels.
-	line := platform + " · " + en("host_version") + " 0.1.0 · " + en("host_protocol") + " v1"
+	// The header's facts are tags: the platform, then the versions.
+	line, hostVersion, protocolVersion := platform, en("host_version")+" 0.1.0", en("host_protocol")+" v1"
 	count := func() map[string]int {
 		out := map[string]int{}
 		for _, text := range tt.Texts() {
@@ -430,7 +431,7 @@ func TestPage(t *testing.T) {
 
 	t.Run("sections in order", func(t *testing.T) {
 		order := []string{
-			"studio", en("live_connected"), line, en("host_uptime"), en("host_node_uptime"),
+			"studio", en("live_connected"), line, hostVersion, protocolVersion, en("host_uptime"), en("host_node_uptime"),
 			en("metrics_cpu"), en("metrics_gpu"), "Apple M4 Pro", en("metrics_memory"), en("host_utilization"), en("metrics_network"), en("metrics_disks"),
 			en("host_storage"), en("host_process_search"), en("host_pid"),
 			en("workspace_running"), "Rebuild the host page", "sailry-harness / main",
@@ -441,9 +442,9 @@ func TestPage(t *testing.T) {
 	})
 	t.Run("header once", func(t *testing.T) {
 		shown := count()
-		// The platform and the versions are the header's one line.
-		if shown[line] != 1 || shown[platform] != 0 {
-			t.Errorf("the header's line shows %d times, the platform alone %d: %q", shown[line], shown[platform], tt.Texts())
+		// The platform and the versions are the header's tags, once each.
+		if shown[line] != 1 || shown[hostVersion] != 1 || shown[protocolVersion] != 1 {
+			t.Errorf("the header's tags show %d, %d and %d times: %q", shown[line], shown[hostVersion], shown[protocolVersion], tt.Texts())
 		}
 		// The computer's uptime and Sailry's are two facts.
 		days := en("host_uptime_days", "count", 6) + " " + en("host_uptime_hours", "count", 9)
@@ -773,7 +774,7 @@ func TestPage(t *testing.T) {
 		if tt.HasText(en("host_utilization")) || tt.HasText("Host is disconnected") {
 			t.Errorf("an offline host shows a sample or the error's text in the page: %q", tt.Texts())
 		}
-		if missing, ok := follows(tt.Texts(), []string{"studio", line, en("workspace_running"), "Rebuild the host page"}); !ok {
+		if missing, ok := follows(tt.Texts(), []string{"studio", line, hostVersion, protocolVersion, en("workspace_running"), "Rebuild the host page"}); !ok {
 			t.Errorf("no %q offline: %q", missing, tt.Texts())
 		}
 		if tt.HasText(en("projects")) || tt.HasText(en("project_add")) {

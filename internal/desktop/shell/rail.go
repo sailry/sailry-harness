@@ -172,6 +172,7 @@ func (a *App) rail(c *ui.Context, width float32) {
 		}
 		a.moreButton(c)
 		ui.Spacer(c)
+		a.Sidebar.HostButton(c, RailButton)
 		a.bell(c)
 		if transfers.Visible(a.installs) {
 			// Only the preview plays a retry itself; a live queue retries

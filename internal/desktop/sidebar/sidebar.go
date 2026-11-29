@@ -38,6 +38,13 @@ type State struct {
 	// SectionShown is set while a Section row's page shows: no session row
 	// is drawn as the current one.
 	SectionShown bool
+	// FooterHost is the host of the selected conversation, which the footer
+	// names and whose metrics it shows; the runtime sets it. Empty falls back
+	// to the local host.
+	FooterHost string
+	// ManageHosts opens Settings → Remote connections from the footer's host
+	// menu; nil leaves the entry out.
+	ManageHosts func()
 	// Sections and NewSessionEntries are what native pages add: groups after
 	// Pinned, and items in New session's menu. The shell sets them.
 	SessionMenuActions func(*ui.Context, *ui.Menu, SessionMenuTarget)
@@ -245,7 +252,8 @@ func View(c *ui.Context, s *State) {
 			sections = s.Sections(c)
 		}
 		s.sections(c, sections, true)
-		s.hosts(c)
+		// Hosts are not a group: the rail's host button names the current one and opens
+		// its monitor (Settings → Remote connections lists every device).
 		if pinned := s.pinned(); len(pinned) > 0 {
 			section(c, s, "pinned", i18n.T(c, "sidebar_pinned"), nil, func() {
 				ui.Column(c).Gap(rowGap).Children(func() {
@@ -271,24 +279,33 @@ func View(c *ui.Context, s *State) {
 			})
 		})
 	})
-	metricsFooter(c, s.Metrics)
+	s.footer(c)
 	s.dialogs(c)
 }
 
-func (s *State) hosts(c *ui.Context) {
-	if s.Data.Workspace != nil && len(s.Data.Workspace.Hosts) > 0 {
-		section(c, s, "hosts", i18n.T(c, "hosts"), nil, func() {
-			ui.Column(c).Gap(rowGap).Children(func() {
-				for _, host := range s.Data.Workspace.Hosts {
-					s.host(c, host)
-				}
-			})
-		})
+// footerHost is the host the rail's host button names: the runtime's,
+// else the local one, else the first.
+func (s *State) footerHost() (viewmodel.Host, bool) {
+	if s.Data == nil || s.Data.Workspace == nil || len(s.Data.Workspace.Hosts) == 0 {
+		return viewmodel.Host{}, false
 	}
+	hosts := s.Data.Workspace.Hosts
+	for _, want := range []string{s.SelectedHost, s.FooterHost} {
+		for _, h := range hosts {
+			if want != "" && h.ID == want {
+				return h, true
+			}
+		}
+	}
+	for _, h := range hosts {
+		if h.Local {
+			return h, true
+		}
+	}
+	return hosts[0], true
 }
 
-func (s *State) host(c *ui.Context, host viewmodel.Host) {
-	p := theme.Of(c)
+func (s *State) hostTitle(c *ui.Context, host viewmodel.Host) string {
 	title := host.Name
 	if title == "" {
 		title = host.ID
@@ -296,29 +313,57 @@ func (s *State) host(c *ui.Context, host viewmodel.Host) {
 	if s.Preview || title == "local_host_name" {
 		title = i18n.T(c, title)
 	}
-	selected := host.ID == s.SelectedHost
-	b := ui.ButtonBase(c.Key(host.ID)).Label(title).Height(rowHeight).PaddingX(8).Gap(8).Radius(p.Radius)
-	hovered := b.Hovered()
-	b.Background(p.SidebarItem(selected, hovered))
-	color := p.MutedForeground
-	if selected || hovered {
-		color = p.SidebarForeground
+	return title
+}
+
+func (s *State) openHost(id string) {
+	if s.Actions != nil && s.Actions.OpenHost != nil {
+		s.Actions.OpenHost(id)
+		return
 	}
-	if selected {
-		b.AccessSelected(true)
+	if s.Sample.OpenHost != nil {
+		s.Sample.OpenHost(id)
 	}
-	b.TextColor(color).Children(func() {
-		ui.Icon(c, icons.Platform(host.Platform)).FontSize(14).TextColor(color)
-		ui.Text(c, title).FontSize(14).SingleLine().Grow(1).Shrink(1)
-	}).OnClick(func() {
-		if s.Actions != nil && s.Actions.OpenHost != nil {
-			s.Actions.OpenHost(host.ID)
-			return
+}
+
+// HostButton is the rail's host control, size DIP square: the current
+// host's platform mark. With one host and no Remote connections it opens
+// that host's monitor; otherwise it opens a menu of hosts, ending with
+// Remote connections, to its right. It draws nothing before hosts load.
+func (s *State) HostButton(c *ui.Context, size float32) {
+	current, ok := s.footerHost()
+	if !ok {
+		return
+	}
+	title := s.hostTitle(c, current)
+	selected := current.ID == s.SelectedHost
+	look := func(b ui.Element) {
+		kit.IconLook(c, b, icons.Platform(current.Platform), title, "", size, selected)
+		if selected {
+			b.AccessSelected(true)
 		}
-		if s.Sample.OpenHost != nil {
-			s.Sample.OpenHost(host.ID)
+	}
+	hosts := s.Data.Workspace.Hosts
+	if len(hosts) == 1 && s.ManageHosts == nil {
+		b := ui.ButtonBase(c.Key("rail-host"))
+		look(b)
+		b.OnClick(func() { s.openHost(current.ID) })
+		return
+	}
+	kit.MenuButton(c.Key("rail-host"), "rail-host", look, func(m *kit.Menu) {
+		for _, h := range hosts {
+			id := h.ID
+			if m.Item(s.hostTitle(c, h)).Icon(icons.Platform(h.Platform)).Checked(id == current.ID).Chosen() {
+				s.openHost(id)
+			}
 		}
-	})
+		if s.ManageHosts != nil {
+			m.Separator()
+			if m.Item(i18n.T(c, "settings_connections")).Icon(icons.Settings).Chosen() {
+				s.ManageHosts()
+			}
+		}
+	}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorBottomStart})
 }
 
 // add is a group header's "+" button.
@@ -368,7 +413,7 @@ func section(c *ui.Context, s *State, key, title string, plus *add, body func())
 	group.Draw(c, body)
 }
 
-// sortMenu is the projects' sort button: a menu of the orders with a check
+// sortMenu is the projects' sort button: a menu of the orders with a fill
 // on the one chosen, which also orders the conversations of the chats and
 // of each project.
 func (s *State) sortMenu(c *ui.Context, color ui.Color) {
@@ -388,7 +433,7 @@ func (s *State) sortMenu(c *ui.Context, color ui.Color) {
 		if m.Item(i18n.T(c, "sidebar_sessions_archived")).Checked(s.Archived).Chosen() {
 			s.Archived = true
 		}
-	}, kit.MenuOptions{CheckRight: true})
+	}, kit.MenuOptions{Fill: true})
 }
 
 // limited applies one expansion toggle to the entire group.

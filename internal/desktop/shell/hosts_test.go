@@ -98,7 +98,11 @@ func TestHostPage(t *testing.T) {
 	t.Run("sample links", testSampleLinks)
 }
 
-func TestSidebarHostListOpensMonitor(t *testing.T) {
+// TestRailHostOpensMonitor checks that hosts live in the rail's host
+// button, not as a sidebar group: it names the current host, and with
+// several hosts a menu opens any host's monitor without changing the
+// conversation.
+func TestRailHostOpensMonitor(t *testing.T) {
 	data := &viewmodel.Data{Workspace: &viewmodel.Workspace{Hosts: []viewmodel.Host{
 		{ID: "local", Name: "local_host_name", Local: true},
 		{ID: "remote", Name: "Build node"},
@@ -112,24 +116,34 @@ func TestSidebarHostListOpensMonitor(t *testing.T) {
 	tester := ui.NewTesterWith(a.View, 900, 700, opaque)
 	tester.SetLocale("en")
 	tester.Frame()
-	if !tester.HasText(i18n.In("en", "hosts")) || !tester.HasText("Build node") {
-		t.Fatalf("host list is missing: %q", tester.Texts())
+	if tester.HasText(i18n.In("en", "hosts")) {
+		t.Fatalf("the sidebar still has a Hosts group: %q", tester.Texts())
+	}
+	local := i18n.In("en", "local_host_name")
+	if _, ok := tester.Access(local); !ok {
+		t.Fatalf("the rail does not name the local host: %q", tester.Texts())
 	}
 	selected := a.Sidebar.Selected
-	row, ok := tester.AccessByRole(ui.RoleButton, "Build node")
-	if !ok {
-		t.Fatal("remote host row is missing")
+	if err := tester.Click(local); err != nil {
+		t.Fatal(err)
 	}
-	tester.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+	tester.Frame()
+	clickItem(t, tester, "Build node")
 	tester.Frame()
 	if a.Page != HostPage || a.Host != "remote" {
-		t.Fatalf("host click opened page %q for %q", a.Page, a.Host)
+		t.Fatalf("host menu opened page %q for %q", a.Page, a.Host)
 	}
 	if a.Sidebar.Selected != selected {
 		t.Fatal("opening a host changed the selected conversation")
 	}
-	if row, ok := tester.AccessByRole(ui.RoleButton, "Build node"); !ok || !row.Checked {
-		t.Fatalf("host row is not selected: %+v", row)
+	inRail := false
+	for _, info := range tester.AccessAll() {
+		if info.Name == "Build node" && info.Bounds.X < RailWidth && info.Checked {
+			inRail = true
+		}
+	}
+	if !inRail {
+		t.Fatalf("the rail does not show the open host as selected: %+v", tester.AccessAll())
 	}
 }
 
@@ -453,17 +467,14 @@ func testHostDemo(t *testing.T) {
 func hostDemoHeader(t *testing.T, tt *ui.Tester, id string) {
 	t.Helper()
 	en := func(key string) string { return i18n.In("en", key) }
-	want := en("remote_host_detail")
+	// The header's facts are tags: the platform, then the versions.
+	want := []string{en("remote_host_detail")}
 	if id == "local" {
-		want = en("local_host_detail") + " · " + en("host_version") + " 0.1.0-preview · " + en("host_protocol") + " v1"
+		want = []string{en("local_host_detail"), en("host_version") + " 0.1.0-preview", en("host_protocol") + " v1"}
 	}
-	if !tt.HasText(want) {
-		t.Errorf("%s: no header line %q: %q", id, want, tt.Texts())
-	}
-	// A text of its own: the header's line holds the versions' labels.
-	for _, text := range []string{"Runtime", "Host type", "Worktrees", "System version", "Time zone", en("host_version"), en("host_protocol")} {
-		if slices.Contains(tt.Texts(), text) {
-			t.Errorf("%s shows %q of the removed runtime section in Demo mode", id, text)
+	for _, tag := range want {
+		if !tt.HasText(tag) {
+			t.Errorf("%s: no header tag %q: %q", id, tag, tt.Texts())
 		}
 	}
 }

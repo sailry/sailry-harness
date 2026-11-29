@@ -621,6 +621,12 @@ func (a *App) frame(c *ui.Context, root ui.Element) frame {
 	return f
 }
 
+// openConnections shows Settings → Remote connections, every device.
+func (a *App) openConnections() {
+	a.Navigate(SettingsPage)
+	a.Settings.Open(settings.Connections)
+}
+
 // nav is the sidebar's column: its full width clipped to how open it is, so
 // its content slides rather than reflows, and the resize handle on its edge
 // while it is fully open.
@@ -631,6 +637,10 @@ func (a *App) nav(c *ui.Context, f frame, panel ui.Color) {
 	a.Sidebar.SelectedHost = ""
 	if a.Page == HostPage {
 		a.Sidebar.SelectedHost = a.Host
+	}
+	a.Sidebar.ManageHosts = nil
+	if a.Settings.HasNativePage(settings.Connections) {
+		a.Sidebar.ManageHosts = a.openConnections
 	}
 	a.Sidebar.Sections, a.Sidebar.NewSessionEntries = a.sidebarSections, a.newSessionEntries
 	a.Sidebar.SessionMenuActions = a.sessionMenuActions

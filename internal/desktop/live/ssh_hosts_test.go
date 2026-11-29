@@ -144,7 +144,7 @@ func testSSHHostInstall(t *testing.T) {
 		info.Os, info.OsVersion, info.Architecture, info.Timezone = &system, &release, &machine, &zone
 		local.info = &info
 		root.projectHosts(root.App.Data)
-		if local.view.Detail != "darwin · 27.2 · arm64" || local.view.Runtime.Version != link.ProductVersion ||
+		if local.view.Detail != "darwin 27.2 arm64" || local.view.Runtime.Version != link.ProductVersion ||
 			host.Protocol(local.view.Runtime.ProtocolMin, local.view.Runtime.ProtocolMax) != fmt.Sprintf("v%d", protocol.VERSION) {
 			t.Fatalf("the header's facts: %q, version %q, protocol %d-%d", local.view.Detail, local.view.Runtime.Version, local.view.Runtime.ProtocolMin, local.view.Runtime.ProtocolMax)
 		}
@@ -155,9 +155,10 @@ func testSSHHostInstall(t *testing.T) {
 		header.SetLocale("en")
 		header.Frame()
 		header.Frame()
-		line := fmt.Sprintf("darwin · 27.2 · arm64 · %s %s · %s v%d", i18n.In("en", "host_version"), link.ProductVersion, i18n.In("en", "host_protocol"), protocol.VERSION)
-		if !header.HasText(line) {
-			t.Fatalf("the live host's header has no %q: %q", line, header.Texts())
+		for _, tag := range []string{"darwin 27.2 arm64", fmt.Sprintf("%s %s", i18n.In("en", "host_version"), link.ProductVersion), fmt.Sprintf("%s v%d", i18n.In("en", "host_protocol"), protocol.VERSION)} {
+			if !header.HasText(tag) {
+				t.Fatalf("the live host's header has no %q: %q", tag, header.Texts())
+			}
 		}
 		for _, text := range []string{"Runtime", "Host type", "Worktrees", "Time zone", zone, i18n.In("en", "host_version"), i18n.In("en", "host_protocol")} {
 			// A text of its own: the header's line holds the versions' labels.

@@ -13,12 +13,24 @@ type Metrics struct {
 	CPU, Memory *float64
 }
 
-func metricsFooter(c *ui.Context, metrics *Metrics) {
+// footer is the sidebar's foot: the host's metrics when the preference
+// shows them. The host itself is the rail's (HostButton).
+func (s *State) footer(c *ui.Context) {
+	if s.Metrics == nil {
+		return
+	}
+	palette := theme.Of(c)
+	ui.Column(c.Key("sidebar-footer")).Shrink(0).Padding(8, 12).Gap(8).BorderWidth(1, 0, 0, 0).BorderColor(palette.Border).Children(func() {
+		metricsRow(c, s.Metrics)
+	})
+}
+
+func metricsRow(c *ui.Context, metrics *Metrics) {
 	if metrics == nil {
 		return
 	}
 	palette := theme.Of(c)
-	ui.Row(c.Key("sidebar-metrics")).Shrink(0).Padding(8, 12).Gap(12).BorderWidth(1, 0, 0, 0).BorderColor(palette.Border).Children(func() {
+	ui.Row(c.Key("sidebar-metrics")).PaddingX(8).Gap(12).Children(func() {
 		for _, metric := range []struct {
 			key   string
 			value *float64

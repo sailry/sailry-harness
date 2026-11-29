@@ -143,7 +143,7 @@ func header(c *ui.Context, s *State, h *Host, act Actions) {
 				if !h.plain(c) {
 					ui.Text(c, i18n.T(c, "workspace_host_status")).FontSize(12).SingleLine().TextColor(p.MutedForeground)
 				}
-				ui.Text(c.Key("platform"), h.detail(c)).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+				kit.Tags(c.Key("platform"), h.detail(c)...)
 			})
 		})
 		ui.Row(c.Key("facts")).Wrap().GapX(24).GapY(8).AlignItems(ui.Center).Children(func() {
@@ -171,11 +171,10 @@ func header(c *ui.Context, s *State, h *Host, act Actions) {
 	})
 }
 
-// detail is the header's line under the name: the platform, then the host's
-// version and its protocol, each after its label, as
-// "darwin · 27.2 · arm64 · Host version 0.1.6 · Protocol version v1". A
-// version not known is left out.
-func (h *Host) detail(c *ui.Context) string {
+// detail is the header's facts as tags: the platform ("darwin 27.2 arm64"),
+// the host version and the protocol version. A version not known is left
+// out.
+func (h *Host) detail(c *ui.Context) []string {
 	parts := []string{h.label(c, h.Detail)}
 	if version := strings.TrimSpace(h.Runtime.Version); version != "" {
 		parts = append(parts, i18n.T(c, "host_version")+" "+version)
@@ -183,7 +182,7 @@ func (h *Host) detail(c *ui.Context) string {
 	if protocol := Protocol(h.Runtime.ProtocolMin, h.Runtime.ProtocolMax); protocol != "" {
 		parts = append(parts, i18n.T(c, "host_protocol")+" "+protocol)
 	}
-	return strings.Join(parts, " · ")
+	return parts
 }
 
 // headerFact is a fact of the header: the muted label over its value in

@@ -395,7 +395,7 @@ func (r *Runtime) projectHost(state *liveHost, d *viewmodel.Data) {
 			}
 		}
 		// The platform is the header's line, before the versions.
-		view.Detail = strings.Join(details, " · ")
+		view.Detail = strings.Join(details, " ")
 		// The computer's uptime and the Node's are two facts: a Node started
 		// minutes ago on a computer up for days shows both.
 		view.Runtime.Uptime, view.Runtime.NodeUptime = seconds(info.HostUptimeSecs), seconds(info.NodeUptimeSecs)
@@ -500,6 +500,7 @@ func (r *Runtime) hostsFrame(c *ui.Context) {
 			}
 		}
 	}
+	r.App.Sidebar.FooterHost = selected
 	r.projectSidebarMetrics(selected, footer)
 }
 
