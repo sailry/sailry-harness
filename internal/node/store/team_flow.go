@@ -142,7 +142,6 @@ func settleTeamFlow(ctx context.Context, db *sql.Conn, node protocol.NodeID, run
 	detail := last.Result
 	switch {
 	case last.Status == "failed":
-		flow.Pending = nil
 		flow.Status = protocol.TeamFlowAwaitingDecision
 	case flow.Pending != nil:
 		detail = applyTeamFlowControl(&flow, *flow.Pending, detail)
@@ -150,7 +149,6 @@ func settleTeamFlow(ctx context.Context, db *sql.Conn, node protocol.NodeID, run
 		flow.Current++
 	case last.Status == "rejected" && flow.Current >= 0 && flow.Steps[flow.Current].Kind != protocol.TeamFlowImplement && flow.Round < flow.MaxRounds:
 		flow.Round++
-		flow.SkipSteps = nil
 		for flow.Current > 0 && flow.Steps[flow.Current].Kind != protocol.TeamFlowImplement {
 			flow.Current--
 		}
@@ -226,12 +224,12 @@ func queueTeamStep(ctx context.Context, db *sql.Conn, node protocol.NodeID, flow
 func advanceTeamFlow(ctx context.Context, db *sql.Conn, node protocol.NodeID, flow *protocol.TeamFlowRun, detail string, now time.Time) ([]protocol.Event, error) {
 	var active any
 	if flow.Status == protocol.TeamFlowRunning {
-		for len(flow.SkipSteps) > 0 && flow.SkipSteps[0] == flow.Current {
-			flow.SkipSteps = flow.SkipSteps[1:]
+		for slices.Contains(flow.SkipSteps, flow.Current) {
 			skipTeamFlowStep(flow)
 		}
 		if flow.Current >= len(flow.Steps) {
 			flow.Status = protocol.TeamFlowCompleted
+			flow.SkipSteps = nil
 		} else {
 			// A legacy snapshot can name an unavailable actor. Retain the
 			// settled turn even if admission has to undo part of the next one.
@@ -415,6 +413,11 @@ func skipTeamFlowStep(flow *protocol.TeamFlowRun) {
 
 func applyTeamFlowControl(flow *protocol.TeamFlowRun, control protocol.TeamFlowControl, detail string) string {
 	flow.Current, flow.Status, flow.Pending = control.Step, protocol.TeamFlowRunning, nil
+	if control.Action != "skip" {
+		if i, found := slices.BinarySearch(flow.SkipSteps, control.Step); found {
+			flow.SkipSteps = slices.Delete(flow.SkipSteps, i, i+1)
+		}
+	}
 	switch control.Action {
 	case "reassign":
 		flow.Steps[control.Step].Role = control.Role

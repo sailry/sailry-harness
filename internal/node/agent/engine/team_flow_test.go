@@ -25,7 +25,7 @@ func TestSquadFlowExecutesMembersAndHandsReviewBack(t *testing.T) {
 	}{
 		{true, "Implement the selected policy, then inspect the change."},
 		{true, "Implementation v1."}, {false, "Tighten the boundary condition."},
-		{true, "Implementation v2 fixes the boundary."}, {true, "Reviewed the corrected boundary."}, {true, "Regression test passed."},
+		{true, "Implementation v2 fixes the boundary."}, {true, "Reviewed the corrected boundary."},
 	} {
 		body, _ := json.Marshal(map[string]any{"passed": verdict.passed, "result": verdict.result})
 		finishStep := response(text("Handoff recorded."), finish())
@@ -41,8 +41,7 @@ func TestSquadFlowExecutesMembersAndHandsReviewBack(t *testing.T) {
 	case <-f.ctx.Done():
 		t.Fatal("the lead did not report")
 	}
-	// A test the owner skipped in round one must run after the rejected
-	// review sends the work through a new implementation round.
+	// The owner's skip stays in force when a rejected review starts a new round.
 	active := readTestSquad(t, f, root)
 	f.command(protocol.ControlTeamFlow, &protocol.CommandControlTeamFlowPayload{
 		Session: root.Session, Turn: root.ID, ExpectedRevision: active.Revision, Step: 2, Action: "skip",
@@ -55,14 +54,14 @@ func TestSquadFlowExecutesMembersAndHandsReviewBack(t *testing.T) {
 	steps := []int{}
 	for _, a := range flow.Attempts {
 		steps = append(steps, a.Step)
-		if a.Result == "" || a.Turn == (protocol.TurnID{}) {
+		if a.Result == "" || (a.Turn == (protocol.TurnID{})) != (a.Status == "skipped") {
 			t.Fatalf("missing turn outcome: %+v", a)
 		}
 		if a.Step >= 0 && a.Role != team.Flow.Steps[a.Step].Role {
 			t.Fatalf("wrong actor: %+v", a)
 		}
 	}
-	if !slices.Equal(steps, []int{-1, 0, 1, 0, 1, 2}) || flow.Attempts[2].Status != "rejected" || model.count() != 12 {
+	if !slices.Equal(steps, []int{-1, 0, 1, 0, 1, 2}) || flow.Attempts[2].Status != "rejected" || flow.Attempts[5].Status != "skipped" || model.count() != 10 {
 		t.Fatalf("unexpected relay: %+v, %d requests", flow.Attempts, model.count())
 	}
 	if flow.Attempts[0].Role != flow.Lead {
@@ -92,7 +91,7 @@ func TestSquadFlowExecutesMembersAndHandsReviewBack(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if len(history.Page.Runs) != len(flow.Attempts) || history.Page.NextBefore != nil {
+		if len(history.Page.Runs) != len(flow.Attempts)-1 || history.Page.NextBefore != nil {
 			return fmt.Errorf("incomplete shared history: %d runs, cursor %v", len(history.Page.Runs), history.Page.NextBefore)
 		}
 		data, err := json.Marshal(history)

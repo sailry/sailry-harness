@@ -1026,9 +1026,10 @@ The owner can inspect attempts and use revision-checked `control_team_flow`
 to retry, skip or reassign a step. While a turn is running, one action on
 the active or an earlier step can wait for that turn to settle. The Node
 records the active Bot's verdict before applying the requested change. A
-cancelled turn or an unconfirmed result clears the queued action and waits
-for the owner. A future step can be reassigned or marked for skipping while
-an outstanding decision remains open. A new round clears unused skips. An
+cancelled turn or an unconfirmed result preserves the queued action as a
+suggestion until the owner confirms it or chooses another action. A future step can be reassigned or marked for skipping while
+an outstanding decision remains open. Skips persist across rounds until the
+run finishes or the owner explicitly retries that step. An
 owner can retry the lead's handoff with step `-1` while it is current.
 Project work exposes the same history in
 `list_project_task_work` and publishes changes on `project_task_work_changed`.

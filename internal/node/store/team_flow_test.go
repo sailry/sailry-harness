@@ -227,7 +227,7 @@ func TestSquadFlowCapsProjectWorkAndRecoversStepControls(t *testing.T) {
 		t.Fatal(err)
 	}
 	stopped := read()
-	if stopped.Status != protocol.TeamFlowAwaitingDecision || stopped.Pending != nil || len(stopped.Attempts) != len(active.Attempts) || stopped.Attempts[len(stopped.Attempts)-1].Status != "failed" {
+	if stopped.Status != protocol.TeamFlowAwaitingDecision || stopped.Pending == nil || stopped.Pending.Action != "retry" || len(stopped.Attempts) != len(active.Attempts) || stopped.Attempts[len(stopped.Attempts)-1].Status != "failed" {
 		t.Fatalf("the cancelled turn restarted work: %+v", stopped)
 	}
 }

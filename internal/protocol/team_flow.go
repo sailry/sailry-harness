@@ -98,7 +98,7 @@ func (run *TeamFlowRun) CanControlStep(step int, action string) bool {
 	if step > run.Current {
 		return action == "reassign" || action == "skip" && !slices.Contains(run.SkipSteps, step)
 	}
-	if run.Pending != nil {
+	if run.Status == TeamFlowRunning && run.Pending != nil {
 		return false
 	}
 	return action == "retry" || action == "reassign" || action == "skip" && step == run.Current
