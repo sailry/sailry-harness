@@ -70,13 +70,38 @@ func TestTeamsProjection(t *testing.T) {
 		team.ID, team.Revision, team.Key, team.Name = protocol.TeamID{1}, 7, "stable-key", "Team"
 		team.Appearance = role.Appearance
 		team.Model = role.Model
+		leadID := role.ID
+		team.Lead = &leadID
+		team.MemberModels = map[protocol.RoleID]protocol.RoleModel{leadID: *role.Model}
 		team.Members = []protocol.RoleID{role.ID, protocol.NewRoleID()}
 		r.teams.teams[profileKey(team.ID.String(), team.Revision)] = team
 		td := teamView(team)
+		if td.GroupLead != leadID.String() || td.MemberModels[leadID.String()].Model == "" {
+			t.Fatalf("teamView dropped group lead or member model: %+v", td)
+		}
 		td.Name = "Renamed team"
 		tg, err := r.teamDraft(td)
-		if err != nil || tg.Key != team.Key || tg.Revision != 7 || !reflect.DeepEqual(tg.Appearance, team.Appearance) || !reflect.DeepEqual(tg.Model.Features, team.Model.Features) {
+		if err != nil || tg.Key != team.Key || tg.Revision != 7 || !reflect.DeepEqual(tg.Appearance, team.Appearance) || !reflect.DeepEqual(tg.Model.Features, team.Model.Features) || tg.Lead == nil || *tg.Lead != leadID || !reflect.DeepEqual(tg.MemberModels, team.MemberModels) {
 			t.Fatal("team rename discarded captured fields", tg, err)
+		}
+		// A new draft with DraftID reuses the same TeamID across retries, whereas a second DraftID gets a distinct TeamID.
+		draft1ID, draft2ID := protocol.NewTeamID(), protocol.NewTeamID()
+		draft1 := viewmodel.Team{DraftID: draft1ID.String(), Name: "Shared Name", Members: []string{leadID.String()}, GroupLead: leadID.String()}
+		draft2 := viewmodel.Team{DraftID: draft2ID.String(), Name: "Shared Name", Members: []string{leadID.String()}, GroupLead: leadID.String()}
+		p1a, err := r.teamDraft(draft1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p1b, err := r.teamDraft(draft1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p2, err := r.teamDraft(draft2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p1a.ID != draft1ID || p1b.ID != draft1ID || p2.ID != draft2ID || p1a.ID == p2.ID {
+			t.Fatalf("draft ID reuse/distinctness failed: p1a=%s p1b=%s p2=%s", p1a.ID, p1b.ID, p2.ID)
 		}
 		if got := teamKey("123 Team", []protocol.TeamProfile{{Key: "team-123-team"}}); got != "team-123-team-2" {
 			t.Fatal(got)

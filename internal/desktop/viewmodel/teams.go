@@ -20,13 +20,22 @@ type Role struct {
 	Avatar string
 }
 
+// TeamMemberModel holds a member's per-group model override; an empty Model
+// inherits from the Bot's own profile.
+type TeamMemberModel struct {
+	Model, Effort string
+	Features      map[string]string
+}
+
 // Team keeps its stored revision with the editable presentation fields.
 type Team struct {
-	ID, Key, Name, Description string
-	Revision                   uint64
-	ConfigurationReadOnly      bool
-	Members                    []string
-	Lead, Effort, Instructions string
+	ID, DraftID, Key, Name, Description string
+	Revision                            uint64
+	ConfigurationReadOnly               bool
+	Members                             []string
+	GroupLead                           string
+	MemberModels                        map[string]TeamMemberModel
+	Lead, Effort, Instructions          string
 	// Features are the lead model's feature options, as Role.Features;
 	// nil follows the conversation.
 	Features map[string]string

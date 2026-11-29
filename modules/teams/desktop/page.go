@@ -82,6 +82,10 @@ var rolePresets = []rolePreset{
 type teamEditor struct {
 	open            bool
 	def             bool
+	group           bool
+	hadGroupLead    bool
+	seededLeadModel bool
+	expandedMembers map[string]bool
 	team            viewmodel.Team
 	pending, locked bool
 	request         *bool
@@ -159,6 +163,42 @@ func (m *page) role(id string) *viewmodel.Role {
 	return nil
 }
 
+func cloneTeamView(tm viewmodel.Team) viewmodel.Team {
+	x := tm
+	x.Members = slices.Clone(tm.Members)
+	if tm.Features != nil {
+		x.Features = maps.Clone(tm.Features)
+	}
+	if len(tm.MemberModels) > 0 {
+		x.MemberModels = make(map[string]viewmodel.TeamMemberModel, len(tm.MemberModels))
+		for id, mm := range tm.MemberModels {
+			cloned := mm
+			if mm.Features != nil {
+				cloned.Features = maps.Clone(mm.Features)
+			}
+			x.MemberModels[id] = cloned
+		}
+	}
+	return x
+}
+
+func seedGroupLeadModel(e *teamEditor) {
+	if e.hadGroupLead || e.seededLeadModel || e.team.GroupLead == "" || e.team.Lead == "" {
+		return
+	}
+	if e.team.MemberModels[e.team.GroupLead].Model == "" {
+		if e.team.MemberModels == nil {
+			e.team.MemberModels = map[string]viewmodel.TeamMemberModel{}
+		}
+		e.team.MemberModels[e.team.GroupLead] = viewmodel.TeamMemberModel{
+			Model:    e.team.Lead,
+			Effort:   e.team.Effort,
+			Features: maps.Clone(e.team.Features),
+		}
+	}
+	e.seededLeadModel = true
+}
+
 func (m *page) openRosterEditor(kind, id string) bool {
 	switch kind {
 	case "templates":
@@ -181,21 +221,23 @@ func (m *page) openRosterEditor(kind, id string) bool {
 		}
 		m.CloseDialogs()
 		m.tab, m.roleEdit = 1, roleEditor{open: true, role: bot}
-	case "squad":
+	case "squad", "group":
+		group := kind == "group"
 		squad := viewmodel.Team{}
 		if id != "" {
 			t := m.team(id)
 			if t == nil || t.ConfigurationReadOnly {
 				return false
 			}
-			squad = *t
-			squad.Members = slices.Clone(t.Members)
+			squad = cloneTeamView(*t)
+		} else {
+			squad.DraftID = protocol.NewTeamID().String()
 		}
-		if m.teamEdit.open && m.teamEdit.team.ID == id && !m.teamEdit.def {
+		if m.teamEdit.open && m.teamEdit.team.ID == id && !m.teamEdit.def && m.teamEdit.group == group {
 			return true
 		}
 		m.CloseDialogs()
-		m.tab, m.teamEdit = 0, teamEditor{open: true, team: squad}
+		m.tab, m.teamEdit = 0, teamEditor{open: true, group: group, hadGroupLead: squad.GroupLead != "", team: squad}
 	default:
 		return false
 	}
@@ -221,7 +263,7 @@ func (m *page) render(c *ui.Context, showDialogs bool) {
 			}
 			settings.IconButton(c, "new", icons.Plus, label, true, false).OnClick(func() {
 				if m.tab == 0 {
-					m.teamEdit = teamEditor{open: true}
+					m.teamEdit = teamEditor{open: true, team: viewmodel.Team{DraftID: protocol.NewTeamID().String()}}
 				} else {
 					m.roleEdit = roleEditor{open: true}
 				}
@@ -293,6 +335,10 @@ func (m *page) dialogs(c *ui.Context) {
 				m.Roles = slices.DeleteFunc(m.Roles, func(x viewmodel.Role) bool { return x.ID == r.ID })
 				for i := range m.Teams {
 					m.Teams[i].Members = slices.DeleteFunc(m.Teams[i].Members, func(id string) bool { return id == r.ID })
+					if m.Teams[i].GroupLead == r.ID {
+						m.Teams[i].GroupLead = ""
+					}
+					delete(m.Teams[i].MemberModels, r.ID)
 				}
 				kit.Toast(c, kit.Done, t("teams_role_deleted"))
 			}
@@ -394,9 +440,8 @@ func teamRows(c *ui.Context, m *page) {
 				if tm.ConfigurationReadOnly {
 					return
 				}
-				x := *tm
-				x.Members = slices.Clone(tm.Members)
-				m.teamEdit = teamEditor{open: true, team: x}
+				x := cloneTeamView(*tm)
+				m.teamEdit = teamEditor{open: true, hadGroupLead: x.GroupLead != "", team: x}
 			})
 		}
 	})
@@ -492,7 +537,12 @@ func teamDialog(c *ui.Context, m *page) {
 	}
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	title := t("team_edit")
-	if e.team.ID == "" && !e.def {
+	if e.group {
+		title = t("team_group_edit")
+		if e.team.ID == "" {
+			title = t("team_group_new")
+		}
+	} else if e.team.ID == "" && !e.def {
 		title = t("team_new")
 	}
 	kit.Dialog(c.Key("team-editor"), &e.open, func() {
@@ -507,7 +557,9 @@ func teamDialog(c *ui.Context, m *page) {
 				kit.Field(c, "description", t("teams_description"), "", func() {
 					ui.TextInput(c.Key("input"), &e.team.Description).Label(t("teams_description")).Placeholder(t("teams_description")).FillWidth()
 				})
-				modelField(c, m, "lead", t("team_lead_model"), "team_follow_conversation", &e.team.Lead, &e.team.Effort, &e.team.Features)
+				if !e.group {
+					modelField(c, m, "lead", t("team_lead_model"), "team_follow_conversation", &e.team.Lead, &e.team.Effort, &e.team.Features)
+				}
 				kit.Field(c, "instructions", t("team_lead_instructions"), t("team_instructions_hint"), func() {
 					ui.TextArea(c.Key("input"), &e.team.Instructions).Label(t("team_lead_instructions")).FillWidth().MinHeight(80)
 				})
@@ -520,12 +572,45 @@ func teamDialog(c *ui.Context, m *page) {
 						continue
 					}
 					sub := m.modelSummary(c, r.Model, "teams_follow_lead")
+					if e.group {
+						sub = t("team_group_member_inherit")
+						if mm, ok := e.team.MemberModels[id]; ok && mm.Model != "" {
+							sub = m.modelSummary(c, mm.Model, "team_group_member_inherit")
+						}
+					}
 					row := settings.ListRow{Subtitle: sub, Leading: func() { kit.RoleAvatar(c, r.ID, r.Avatar, 28) }}
+					if id == e.team.GroupLead {
+						row.Tags = append(row.Tags, t("team_group_lead"))
+					}
 					if r.ReadOnly {
-						row.Tags = []string{t("teams_read_only")}
+						row.Tags = append(row.Tags, t("teams_read_only"))
 					}
 					if !e.def {
 						row.Remove, row.RemoveLabel = func() { removeSquadMember(&e.team, i) }, t("team_member_remove")
+					}
+					if e.group && !e.def {
+						expanded := e.expandedMembers[id]
+						row.Expanded = &expanded
+						row.OnClick = func() {
+							if e.expandedMembers == nil {
+								e.expandedMembers = map[string]bool{}
+							}
+							e.expandedMembers[id] = !e.expandedMembers[id]
+						}
+						row.Content = func() {
+							mm := e.team.MemberModels[id]
+							modelField(c, m, "member-model-"+id, t("teams_model"), "team_group_member_inherit", &mm.Model, &mm.Effort, &mm.Features)
+							if mm.Model == "" {
+								if len(e.team.MemberModels) > 0 {
+									delete(e.team.MemberModels, id)
+								}
+							} else {
+								if e.team.MemberModels == nil {
+									e.team.MemberModels = map[string]viewmodel.TeamMemberModel{}
+								}
+								e.team.MemberModels[id] = mm
+							}
+						}
 					}
 					row.Render(c, id, r.Name)
 				}
@@ -549,13 +634,39 @@ func teamDialog(c *ui.Context, m *page) {
 					}
 				})
 			})
+			if !e.def {
+				noneLabel := t("team_group_lead_optional_none")
+				if e.group {
+					noneLabel = t("team_group_lead_none")
+				}
+				options := []string{noneLabel}
+				optionIDs := []string{""}
+				chosen := 0
+				for _, id := range e.team.Members {
+					if r := m.role(id); r != nil {
+						if id == e.team.GroupLead {
+							chosen = len(options)
+						}
+						options = append(options, r.Name)
+						optionIDs = append(optionIDs, id)
+					}
+				}
+				kit.Field(c, "coordinator", t("team_group_lead"), "", func() {
+					if settings.Pick(c, "coordinator-pick", t("team_group_lead"), &chosen, options, len(optionIDs) <= 1).Changed() {
+						e.team.GroupLead = optionIDs[chosen]
+						seedGroupLeadModel(e)
+					}
+				})
+			}
 		})
 		kit.DialogFooter(c, func() {
 			if !e.def && e.team.ID != "" {
 				kit.Secondary(c.Key("duplicate"), t("team_duplicate")).Disabled(e.pending || e.locked).OnClick(func() {
-					x := e.team
-					x.ID, x.Key, x.Name, x.Members, x.Revision = "", "", t("team_copy_name", "name", x.Name), slices.Clone(x.Members), 0
+					x := cloneTeamView(e.team)
+					x.ID, x.DraftID, x.Key, x.Name, x.Revision = "", protocol.NewTeamID().String(), "", t("team_copy_name", "name", x.Name), 0
 					e.team = x
+					e.hadGroupLead = false
+					e.seededLeadModel = false
 				})
 				kit.Danger(c.Key("delete"), t("team_delete")).Disabled(e.pending || e.locked).OnClick(func() { m.teamRemoving = e.team.ID })
 			}
@@ -570,6 +681,17 @@ func teamDialog(c *ui.Context, m *page) {
 				action = t("team_create")
 			}
 			kit.PrimaryBusy(c.Key("ok"), action, false, e.pending).OnClick(func() {
+				if e.group {
+					if e.team.GroupLead == "" {
+						if len(e.team.Members) == 1 {
+							e.team.GroupLead = e.team.Members[0]
+						} else {
+							kit.Toast(c, kit.Failed, t("team_group_lead_required"))
+							return
+						}
+					}
+					seedGroupLeadModel(e)
+				}
 				if m.Live && m.TeamActions != nil {
 					e.pending = true
 					token := new(bool)
@@ -586,7 +708,7 @@ func teamDialog(c *ui.Context, m *page) {
 					})
 					return
 				}
-				if problem := m.saveTeam(e.team); problem != "" {
+				if problem := m.saveTeamDraft(e.team, e.group); problem != "" {
 					kit.Toast(c, kit.Failed, t(problem))
 					return
 				}
@@ -602,13 +724,19 @@ func teamDialog(c *ui.Context, m *page) {
 
 // saveTeam checks and stores a team: the i18n key of the problem, or "".
 func (m *page) saveTeam(x viewmodel.Team) string {
+	return m.saveTeamDraft(x, false)
+}
+
+func (m *page) saveTeamDraft(x viewmodel.Team, allowDuplicateName bool) string {
 	x.Name = strings.TrimSpace(x.Name)
 	if x.Name == "" {
 		return "team_invalid"
 	}
-	for _, y := range m.Teams {
-		if y.ID != x.ID && strings.EqualFold(y.Name, x.Name) {
-			return "team_name_taken"
+	if !allowDuplicateName {
+		for _, y := range m.Teams {
+			if y.ID != x.ID && strings.EqualFold(y.Name, x.Name) {
+				return "team_name_taken"
+			}
 		}
 	}
 	if tm := m.team(x.ID); tm != nil {

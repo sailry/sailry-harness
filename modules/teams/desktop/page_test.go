@@ -185,10 +185,10 @@ func TestRosterEditorDestinationsUseTheSettingsCatalog(t *testing.T) {
 	m := &settings.Model{Roles: []viewmodel.Role{{ID: "r", Name: "Reviewer"}}, Teams: []viewmodel.Team{{ID: "s", Name: "Delivery"}}}
 	page := pageFor(m)
 	open := Page().OpenEditor
-	if !open(m, "bot", "r") || page.roleEdit.role.ID != "r" || !open(m, "squad", "s") || page.teamEdit.team.ID != "s" {
+	if !open(m, "bot", "r") || page.roleEdit.role.ID != "r" || !open(m, "squad", "s") || page.teamEdit.team.ID != "s" || !open(m, "group", "s") || page.teamEdit.team.ID != "s" || !page.teamEdit.group {
 		t.Fatal("saved editor destinations")
 	}
-	if !open(m, "bot", "") || page.roleEdit.role.ID != "" || !open(m, "squad", "") || page.teamEdit.team.ID != "" {
+	if !open(m, "bot", "") || page.roleEdit.role.ID != "" || !open(m, "squad", "") || page.teamEdit.team.ID != "" || !open(m, "group", "") || page.teamEdit.team.ID != "" || !page.teamEdit.group || page.teamEdit.team.DraftID == "" {
 		t.Fatal("new editor destinations")
 	}
 	if !open(m, "templates", "") || !page.openTemplates {
@@ -236,5 +236,72 @@ func TestRosterEditorReusesTheRequestedDraftAndReplacesOtherDialogs(t *testing.T
 	}
 	if !m.openRosterEditor("templates", "") || m.roleEdit.open || !m.openTemplates {
 		t.Fatal("opening the template chooser retained the Bot draft")
+	}
+}
+
+func TestGroupEditorLeadSelectionAndSeededModel(t *testing.T) {
+	m := pageFor(settings.New().Model)
+	if len(m.Roles) < 2 {
+		t.Fatal("expected at least two preview roles")
+	}
+	r1, r2 := m.Roles[0], m.Roles[1]
+	m.Teams = append(m.Teams, viewmodel.Team{
+		ID:           "legacy-group",
+		Name:         "Legacy",
+		Lead:         "ch/model-a",
+		Effort:       "high",
+		Members:      []string{r1.ID, r2.ID},
+		MemberModels: map[string]viewmodel.TeamMemberModel{},
+	})
+	if !m.openRosterEditor("group", "legacy-group") || !m.teamEdit.group {
+		t.Fatal("failed to open group editor")
+	}
+	m.teamEdit.team.GroupLead = r1.ID
+	seedGroupLeadModel(&m.teamEdit)
+	if got := m.teamEdit.team.MemberModels[r1.ID].Model; got != "ch/model-a" {
+		t.Fatalf("expected seeded lead model ch/model-a, got %q", got)
+	}
+	// Removing the coordinator clears GroupLead and its member model override.
+	removeSquadMember(&m.teamEdit.team, 0)
+	if m.teamEdit.team.GroupLead != "" || len(m.teamEdit.team.MemberModels) != 0 {
+		t.Fatalf("removing coordinator left lead=%q models=%v", m.teamEdit.team.GroupLead, m.teamEdit.team.MemberModels)
+	}
+	// Group mode requires a coordinator when 2+ members exist, and auto-assigns when 1 member remains.
+	m.teamEdit = teamEditor{
+		open:  true,
+		group: true,
+		team: viewmodel.Team{
+			DraftID: "01020304-0506-4708-890a-0b0c0d0e0f10",
+			Name:    "Duplicate Allowed",
+			Members: []string{r1.ID, r2.ID},
+		},
+	}
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		teamDialog(c, m)
+	}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tt.SetLocale("en")
+	tt.Frame()
+	tt.Advance(time.Second)
+	createBtn, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "team_create"))
+	if !ok {
+		t.Fatal("missing Create button")
+	}
+	tt.ClickAt(createBtn.Bounds.X+createBtn.Bounds.W/2, createBtn.Bounds.Y+createBtn.Bounds.H/2)
+	tt.Frame()
+	if !m.teamEdit.open {
+		t.Fatal("saving 2-member group without coordinator should remain open")
+	}
+	// Dropping to 1 member auto-assigns coordinator on save.
+	removeSquadMember(&m.teamEdit.team, 1)
+	tt.Frame()
+	createBtn, _ = tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "team_create"))
+	tt.ClickAt(createBtn.Bounds.X+createBtn.Bounds.W/2, createBtn.Bounds.Y+createBtn.Bounds.H/2)
+	tt.Frame()
+	if m.teamEdit.open {
+		t.Fatal("saving 1-member group should auto-assign coordinator and close")
+	}
+	if saved := m.Teams[len(m.Teams)-1]; saved.GroupLead != r1.ID {
+		t.Fatalf("expected auto-assigned coordinator %q, got %q", r1.ID, saved.GroupLead)
 	}
 }

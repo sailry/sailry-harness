@@ -7,9 +7,17 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// removeSquadMember drops the member at i from the draft.
+// removeSquadMember drops the member at i from the draft and clears any
+// coordinator or per-group model override attached to that member.
 func removeSquadMember(team *viewmodel.Team, i int) {
+	removed := team.Members[i]
 	team.Members = slices.Delete(team.Members, i, i+1)
+	if team.GroupLead == removed {
+		team.GroupLead = ""
+	}
+	if len(team.MemberModels) > 0 {
+		delete(team.MemberModels, removed)
+	}
 }
 
 func (m *page) previewTeamTemplate(template protocol.TeamTemplate) {

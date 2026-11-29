@@ -130,8 +130,20 @@ func (r *Runtime) teamDraft(d viewmodel.Team) (protocol.TeamProfile, error) {
 			return profile, fileActionFault(protocol.ErrorCodeNotFound, "team editor base is unavailable")
 		}
 	} else {
-		profile.ID = protocol.NewTeamID()
-		profile.Key = teamKey(d.Name, r.snapshot().Teams)
+		if d.DraftID != "" {
+			id, err := protocol.ParseTeamID(d.DraftID)
+			if err != nil {
+				return profile, err
+			}
+			profile.ID = id
+		} else {
+			profile.ID = protocol.NewTeamID()
+		}
+		var existingTeams []protocol.TeamProfile
+		if r.controller != nil {
+			existingTeams = r.snapshot().Teams
+		}
+		profile.Key = teamKey(d.Name, existingTeams)
 	}
 	model, err := modelDraft(d.Lead, d.Effort, profile.Model)
 	if err != nil {
@@ -141,6 +153,40 @@ func (r *Runtime) teamDraft(d viewmodel.Team) (protocol.TeamProfile, error) {
 	profile.Revision = d.Revision
 	profile.Name, profile.Description, profile.Instructions, profile.Model = strings.TrimSpace(d.Name), d.Description, d.Instructions, model
 	profile.Appearance = draftAppearance(profile.Appearance, d.Avatar, teamAvatar(profile.Appearance) != "")
+	profile.Lead = nil
+	if strings.TrimSpace(d.GroupLead) != "" {
+		leadID, err := protocol.ParseRoleID(d.GroupLead)
+		if err != nil {
+			return profile, err
+		}
+		profile.Lead = &leadID
+	}
+	baseMemberModels := profile.MemberModels
+	profile.MemberModels = nil
+	for idStr, mm := range d.MemberModels {
+		if mm.Model == "" {
+			continue
+		}
+		roleID, err := protocol.ParseRoleID(idStr)
+		if err != nil {
+			return profile, err
+		}
+		var prev *protocol.RoleModel
+		if base, ok := baseMemberModels[roleID]; ok {
+			prev = &base
+		}
+		roleModel, err := modelDraft(mm.Model, mm.Effort, prev)
+		if err != nil {
+			return profile, err
+		}
+		draftFeatures(roleModel, mm.Features)
+		if roleModel != nil {
+			if profile.MemberModels == nil {
+				profile.MemberModels = map[protocol.RoleID]protocol.RoleModel{}
+			}
+			profile.MemberModels[roleID] = *roleModel
+		}
+	}
 	profile.Members = nil
 	for _, member := range d.Members {
 		id, err := protocol.ParseRoleID(member)

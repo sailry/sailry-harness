@@ -162,6 +162,16 @@ func roleFeatures(model *protocol.RoleModel) map[string]string {
 func teamView(team protocol.TeamProfile) viewmodel.Team {
 	model, effort := roleModelView(team.Model)
 	view := viewmodel.Team{ConfigurationReadOnly: team.Source != nil, ID: team.ID.String(), Revision: team.Revision, Name: team.Name, Description: team.Description, Lead: model, Effort: effort, Instructions: team.Instructions, Features: roleFeatures(team.Model), Avatar: teamAvatar(team.Appearance)}
+	if team.Lead != nil {
+		view.GroupLead = team.Lead.String()
+	}
+	if len(team.MemberModels) > 0 {
+		view.MemberModels = make(map[string]viewmodel.TeamMemberModel, len(team.MemberModels))
+		for id, mm := range team.MemberModels {
+			m, eff := roleModelView(&mm)
+			view.MemberModels[id.String()] = viewmodel.TeamMemberModel{Model: m, Effort: eff, Features: roleFeatures(&mm)}
+		}
+	}
 	for _, member := range team.Members {
 		view.Members = append(view.Members, member.String())
 	}

@@ -97,6 +97,17 @@ func ExecuteTeamCommandAt(ctx context.Context, db *sql.Conn, command protocol.Co
 			}
 			// Drop every member already gone along with the one removed now.
 			team.Members = slices.DeleteFunc(team.Members, func(id protocol.RoleID) bool { return !installed[id] })
+			if team.Lead != nil && !installed[*team.Lead] {
+				team.Lead = nil
+			}
+			for id := range team.MemberModels {
+				if !installed[id] {
+					delete(team.MemberModels, id)
+				}
+			}
+			if len(team.MemberModels) == 0 {
+				team.MemberModels = nil
+			}
 			if err := ValidateTeam(team); err != nil {
 				return protocol.Output{}, nil, err
 			}
@@ -170,5 +181,12 @@ func ExecuteTeamCommandAt(ctx context.Context, db *sql.Conn, command protocol.Co
 }
 
 func referencesTeamRole(team protocol.TeamProfile, id protocol.RoleID) bool {
-	return slices.Contains(team.Members, id)
+	if slices.Contains(team.Members, id) {
+		return true
+	}
+	if team.Lead != nil && *team.Lead == id {
+		return true
+	}
+	_, hasModel := team.MemberModels[id]
+	return hasModel
 }

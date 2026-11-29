@@ -228,6 +228,17 @@ func ValidateTeam(team protocol.TeamProfile) error {
 		}
 		seen[id] = true
 	}
+	if team.Lead != nil && !seen[*team.Lead] {
+		return invalid("team lead must be a team member")
+	}
+	for id, model := range team.MemberModels {
+		if !seen[id] {
+			return invalid("team member model must belong to a team member")
+		}
+		if strings.TrimSpace(model.Model) == "" {
+			return invalid("team member model identifier is invalid")
+		}
+	}
 	return nil
 }
 func putTeam(ctx context.Context, db *sql.Conn, team protocol.TeamProfile, expected uint64) (protocol.TeamProfile, error) {
@@ -274,6 +285,15 @@ func putTeam(ctx context.Context, db *sql.Conn, team protocol.TeamProfile, expec
 			return team, err
 		}
 		if err = validateRoleModel(provider, *team.Model); err != nil {
+			return team, err
+		}
+	}
+	for _, model := range team.MemberModels {
+		provider, err := listedRoleProvider(ctx, db, model.Provider)
+		if err != nil {
+			return team, err
+		}
+		if err = validateRoleModel(provider, model); err != nil {
 			return team, err
 		}
 	}
