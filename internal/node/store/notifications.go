@@ -3,11 +3,15 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+const notificationTargetPayloadLimit = 16 * 1024
 
 func ReadNotifications(ctx context.Context, db *sql.Conn) ([]protocol.NotificationNotice, error) {
 	user, err := CurrentUser(ctx, db)
@@ -24,6 +28,72 @@ func putNotice(ctx context.Context, db *sql.Conn, value protocol.NotificationNot
 	}
 	_, err = db.ExecContext(ctx, "UPDATE notifications SET body=?2 WHERE id=?1", value.ID.String(), body)
 	return err
+}
+
+func validateNotificationDraft(ctx context.Context, db *sql.Conn, content protocol.NotificationDraft) error {
+	switch content.Kind {
+	case protocol.NotificationKindInfo, protocol.NotificationKindSuccess, protocol.NotificationKindWarning, protocol.NotificationKindError:
+	default:
+		return invalid("invalid notification kind")
+	}
+	if strings.TrimSpace(content.Title) == "" || len(content.Title) > 512 || len(content.Message) > 4096 {
+		return invalid("invalid notification content")
+	}
+	if p := content.Presentation; p != nil {
+		if strings.TrimSpace(p.Heading) == "" || len(p.Heading) > 128 || len(p.Locales) > 32 {
+			return invalid("invalid notification presentation")
+		}
+		for locale, heading := range p.Locales {
+			valid := locale != "" && len(locale) <= 32
+			for _, b := range []byte(locale) {
+				if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-') {
+					valid = false
+				}
+			}
+			if !valid || strings.TrimSpace(heading) == "" || len(heading) > 128 {
+				return invalid("invalid notification presentation")
+			}
+		}
+	}
+	if content.Session != nil {
+		if err := CheckSessionAccess(ctx, db, *content.Session); err != nil {
+			return err
+		}
+		if err := requireSession(ctx, db, *content.Session); err != nil {
+			return err
+		}
+	}
+	if details := content.Details; details != nil {
+		var body string
+		switch value := details.Data.(type) {
+		case *protocol.NotificationDetailsTextPayload:
+			if value != nil {
+				body = value.Body
+			}
+		case protocol.NotificationDetailsTextPayload:
+			body = value.Body
+		}
+		if details.Kind != "text" || strings.TrimSpace(body) == "" || len(body) > 8192 {
+			return invalid("notification details must be bounded text")
+		}
+	}
+	if target := content.Target; target != nil {
+		page := target.Page
+		if page == "" || len(page) > 128 || strings.TrimSpace(page) != page || strings.ContainsFunc(page, unicode.IsControl) {
+			return invalid("invalid notification target page")
+		}
+		if len(target.Payload) > 0 {
+			if len(target.Payload) > notificationTargetPayloadLimit || !json.Valid(target.Payload) {
+				return invalid("invalid notification target payload")
+			}
+		}
+	}
+	if content.Key != "" {
+		if len(content.Key) > 256 || strings.TrimSpace(content.Key) != content.Key || strings.ContainsFunc(content.Key, unicode.IsControl) {
+			return invalid("invalid notification key")
+		}
+	}
+	return nil
 }
 
 func notificationCommand(ctx context.Context, db *sql.Conn, command protocol.Command) (protocol.Output, []protocol.Event, error) {
@@ -49,35 +119,8 @@ func notificationCommand(ctx context.Context, db *sql.Conn, command protocol.Com
 			return protocol.Output{}, nil, fault(protocol.ErrorCodeNotConfigured, "notification plugin is disabled")
 		}
 		content := input.Content
-		if strings.TrimSpace(content.Title) == "" || len(content.Title) > 512 || len(content.Message) > 4096 {
-			return protocol.Output{}, nil, invalid("invalid notification content")
-		}
-		if p := content.Presentation; p != nil {
-			if strings.TrimSpace(p.Heading) == "" || len(p.Heading) > 128 || len(p.Locales) > 32 {
-				return protocol.Output{}, nil, invalid("invalid notification presentation")
-			}
-			for locale, heading := range p.Locales {
-				valid := locale != "" && len(locale) <= 32
-				for _, b := range []byte(locale) {
-					if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-') {
-						valid = false
-					}
-				}
-				if !valid || strings.TrimSpace(heading) == "" || len(heading) > 128 {
-					return protocol.Output{}, nil, invalid("invalid notification presentation")
-				}
-			}
-		}
-		if content.Session != nil {
-			if err := requireSession(ctx, db, *content.Session); err != nil {
-				return protocol.Output{}, nil, err
-			}
-		}
-		if details := content.Details; details != nil {
-			value, ok := details.Data.(*protocol.NotificationDetailsTextPayload)
-			if details.Kind != "text" || !ok || strings.TrimSpace(value.Body) == "" || len(value.Body) > 8192 {
-				return protocol.Output{}, nil, invalid("notification details must be bounded text")
-			}
+		if err := validateNotificationDraft(ctx, db, content); err != nil {
+			return protocol.Output{}, nil, err
 		}
 		value, err := insertNotice(ctx, db, input.Package.Name, content, time.Now().UnixMilli())
 		return protocol.Output{Kind: "notification", Data: value}, []protocol.Event{{Kind: "notification_changed", Data: value}}, err

@@ -29,6 +29,15 @@ func (command Command) Durable() bool {
 		call, ok := HostHandlerPayload(command)
 		return !ok || !call.ReadOnly
 	}
+	if command.Kind == CallNativeModule {
+		switch call := command.Data.(type) {
+		case NativeModuleCall:
+			return !call.ReadOnly
+		case *NativeModuleCall:
+			return call == nil || !call.ReadOnly
+		}
+		return true
+	}
 	if command.Kind == "identity" {
 		switch action := command.Data.(type) {
 		case IdentityCommand:
@@ -162,6 +171,7 @@ func (command Command) Durable() bool {
 		"list_network_presets",
 		"probe_network",
 		"read_sandbox_settings",
+		"list_standing_approvals",
 		"read_search_settings",
 		"read_backup_settings",
 		"export_configuration",

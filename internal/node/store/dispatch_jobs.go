@@ -12,6 +12,18 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+// ListDispatchJobs returns one history page of dispatch jobs (including native
+// module wake jobs) for packageName.
+func ListDispatchJobs(ctx context.Context, db *sql.Conn, packageName string, before *uint64, limit uint16) (protocol.DispatchPage, error) {
+	return listDispatchJobs(ctx, db, packageName, before, limit)
+}
+
+// ReadDispatchJob returns one stored dispatch job (including native module wake
+// jobs) by ID in packageName.
+func ReadDispatchJob(ctx context.Context, db *sql.Conn, packageName string, id protocol.JobID) (protocol.DispatchJob, error) {
+	return dispatchRequired[protocol.DispatchJob](ctx, db, "dispatch_jobs", packageName, "id", id.String())
+}
+
 func listDispatchJobs(ctx context.Context, db *sql.Conn, packageName string, before *uint64, limit uint16) (protocol.DispatchPage, error) {
 	if limit < 1 || limit > 100 || before != nil && (*before == 0 || *before > math.MaxInt64) {
 		return protocol.DispatchPage{}, invalid("invalid dispatch page bounds")
@@ -159,22 +171,51 @@ func decodeDispatchReceipt(value sql.NullString) (protocol.Result[protocol.Outpu
 	return result, nil
 }
 
-// claimDispatchJobs starts every queued job. A job whose package or callback
-// is no longer authorized fails here; its notices are the returned events.
+// claimDispatchJobs starts every claimable queued job. A job whose package or
+// callback is no longer authorized fails here; its notices are the returned events.
 func claimDispatchJobs(ctx context.Context, db *sql.Conn, node protocol.NodeID, timestamp int64) ([]dispatcher.Work, []string, []protocol.Event, error) {
+	work, owners, notices, _, err := claimDispatchJobsBatch(ctx, db, node, timestamp)
+	return work, owners, notices, err
+}
+
+func claimDispatchJobsBatch(ctx context.Context, db *sql.Conn, node protocol.NodeID, timestamp int64) ([]dispatcher.Work, []string, []protocol.Event, bool, error) {
 	user, actor, userErr := pluginUserIDs(ctx, db)
 	if userErr != nil {
-		return nil, nil, nil, userErr
+		return nil, nil, nil, false, userErr
 	}
-	type record struct{ owner, identity string }
-	rows, err := db.QueryContext(ctx, "SELECT package,id FROM dispatch_jobs WHERE status='queued' AND "+dispatchJobFilter("", 1, 2)+" ORDER BY sequence LIMIT 128", user, actor)
+	type record struct {
+		owner, queue, identity, wakeKind string
+		attempt                          int
+	}
+	rows, err := db.QueryContext(ctx,
+		"SELECT j.package,j.queue,j.id,coalesce(j.wake_kind,''),j.attempt FROM dispatch_jobs j WHERE j.status='queued' AND (j.not_before_ms IS NULL OR j.not_before_ms<=?3) AND (j.wake_kind IS NULL OR NOT EXISTS(SELECT 1 FROM dispatch_jobs r WHERE r.status='running' AND r.package=j.package AND r.queue=j.queue AND r.wake_kind='module' AND "+dispatchJobFilter("r.", 1, 2)+")) AND "+dispatchJobFilter("j.", 1, 2)+" ORDER BY j.sequence",
+		user, actor, timestamp)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, false, err
 	}
 	records := []record{}
+	claimedWakeQueue := map[[2]string]bool{}
+	morePending := false
 	for rows.Next() {
 		var item record
-		if err = rows.Scan(&item.owner, &item.identity); err != nil {
+		if err = rows.Scan(&item.owner, &item.queue, &item.identity, &item.wakeKind, &item.attempt); err != nil {
+			break
+		}
+		if item.wakeKind == wakeJobKindModule {
+			if !hasNativeWakeNamespace(ctx, item.owner) {
+				continue
+			}
+			key := [2]string{item.owner, item.queue}
+			if claimedWakeQueue[key] {
+				continue
+			}
+			if len(records) >= 128 {
+				morePending = true
+				break
+			}
+			claimedWakeQueue[key] = true
+		} else if len(records) >= 128 {
+			morePending = true
 			break
 		}
 		records = append(records, item)
@@ -182,7 +223,7 @@ func claimDispatchJobs(ctx context.Context, db *sql.Conn, node protocol.NodeID, 
 	readErr := rows.Err()
 	closeErr := rows.Close()
 	if err = errors.Join(err, readErr, closeErr); err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, false, err
 	}
 	work := []dispatcher.Work{}
 	owners := []string{}
@@ -190,11 +231,55 @@ func claimDispatchJobs(ctx context.Context, db *sql.Conn, node protocol.NodeID, 
 	for _, item := range records {
 		job, callback, reference, err := readDispatchInvocation(ctx, db, item.identity)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, false, err
 		}
 		jobContext, err := DispatchJobContext(ctx, db, job.ID)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, false, err
+		}
+		if item.wakeKind == wakeJobKindModule {
+			owners = append(owners, item.owner)
+			if err := bindDispatchLocation(node, &job); err != nil {
+				job.Status, job.Error, job.FinishedMs = protocol.DispatchStatusFailed, wakeFault(err), &timestamp
+				if err := putWakeDispatchJob(ctx, db, job, item.attempt, nil); err != nil {
+					return nil, nil, nil, false, err
+				}
+				notice, err := dispatchNotice(ctx, db, job, nil, timestamp)
+				if err != nil {
+					return nil, nil, nil, false, err
+				}
+				notices = append(notices, notice...)
+				continue
+			}
+			nextAttempt := item.attempt + 1
+			job.Status, job.StartedMs, job.FinishedMs, job.Error = protocol.DispatchStatusRunning, &timestamp, nil, nil
+			actorUser, err := CurrentUser(jobContext, db)
+			if err != nil {
+				return nil, nil, nil, false, err
+			}
+			storageUser, err := CapturedUser(jobContext, db)
+			if err != nil {
+				return nil, nil, nil, false, err
+			}
+			if err := putWakeDispatchJob(ctx, db, job, nextAttempt, nil); err != nil {
+				return nil, nil, nil, false, err
+			}
+			work = append(work, dispatcher.Work{
+				User:        actorUser,
+				StorageUser: storageUser,
+				Job:         job.ID,
+				Completion:  protocol.DispatchCompletionCommand,
+				Wake: &dispatcher.WakeWork{
+					Namespace:   item.owner,
+					Topic:       job.Event.Source.Topic,
+					EventID:     job.Event.ID,
+					Payload:     bytes.Clone(job.Event.Payload),
+					Schedule:    job.Event.Schedule,
+					ScheduledMs: cloneInt64Ptr(job.Event.ScheduledMs),
+					Attempt:     nextAttempt,
+				},
+			})
+			continue
 		}
 		var authorityErr error
 		if reference != nil {
@@ -211,31 +296,31 @@ func claimDispatchJobs(ctx context.Context, db *sql.Conn, node protocol.NodeID, 
 			job.Status, job.StartedMs = protocol.DispatchStatusRunning, &timestamp
 			actor, err := CurrentUser(jobContext, db)
 			if err != nil {
-				return nil, nil, nil, err
+				return nil, nil, nil, false, err
 			}
 			storage, err := CapturedUser(jobContext, db)
 			if err != nil {
-				return nil, nil, nil, err
+				return nil, nil, nil, false, err
 			}
 			work = append(work, dispatcher.Work{User: actor, StorageUser: storage, Job: job.ID, Request: request, Completion: callback.Completion})
 		} else {
 			job.Status, job.Error, job.FinishedMs = protocol.DispatchStatusFailed, dispatchFault(authorityErr), &timestamp
 		}
 		if err := putDispatchJob(ctx, db, job); err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, false, err
 		}
 		notice, err := dispatchNotice(ctx, db, job, reference, timestamp)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, false, err
 		}
 		notices = append(notices, notice...)
 	}
 	if len(owners) != 0 {
 		if err := pruneDispatchJobs(ctx, db); err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, false, err
 		}
 	}
-	return work, owners, notices, nil
+	return work, owners, notices, morePending, nil
 }
 
 func dispatchPackageVersion(ctx context.Context, db *sql.Conn, reference protocol.PluginReference) (protocol.PluginInfo, error) {
@@ -259,7 +344,7 @@ func dispatchPackage(ctx context.Context, db *sql.Conn, node, caller protocol.No
 	}
 	var identity string
 	var sessionStart bool
-	err := db.QueryRowContext(ctx, "SELECT id,coalesce(json_extract(reference,'$.session_start'),0) FROM dispatch_jobs WHERE status='running' AND json_extract(body,'$.request')=?1 AND "+dispatchJobFilter("", 2, 3), submitted.ID.String(), user, actor).Scan(&identity, &sessionStart)
+	err := db.QueryRowContext(ctx, "SELECT id,coalesce(json_extract(reference,'$.session_start'),0) FROM dispatch_jobs WHERE status='running' AND wake_kind IS NULL AND json_extract(body,'$.request')=?1 AND "+dispatchJobFilter("", 2, 3), submitted.ID.String(), user, actor).Scan(&identity, &sessionStart)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -298,7 +383,8 @@ func readDispatchInvocation(ctx context.Context, db *sql.Conn, identity string) 
 		return protocol.DispatchJob{}, protocol.DispatchCallback{}, nil, userErr
 	}
 	var body, encodedCallback, encodedReference []byte
-	if err := db.QueryRowContext(ctx, "SELECT body,callback,reference FROM dispatch_jobs WHERE id=?1 AND "+dispatchJobFilter("", 2, 3), identity, user, actor).Scan(&body, &encodedCallback, &encodedReference); err != nil {
+	var wakeKind string
+	if err := db.QueryRowContext(ctx, "SELECT body,callback,reference,coalesce(wake_kind,'') FROM dispatch_jobs WHERE id=?1 AND "+dispatchJobFilter("", 2, 3), identity, user, actor).Scan(&body, &encodedCallback, &encodedReference, &wakeKind); err != nil {
 		return protocol.DispatchJob{}, protocol.DispatchCallback{}, nil, err
 	}
 	var job protocol.DispatchJob
@@ -310,24 +396,31 @@ func readDispatchInvocation(ctx context.Context, db *sql.Conn, identity string) 
 	if err := bindStoredDispatchLocation(ctx, db, &job); err != nil {
 		return job, callback, reference, err
 	}
-	if err := json.Unmarshal(encodedCallback, &callback); err != nil {
-		return job, callback, reference, err
+	if wakeKind != wakeJobKindModule {
+		if err := json.Unmarshal(encodedCallback, &callback); err != nil {
+			return job, callback, reference, err
+		}
 	}
 	err := json.Unmarshal(encodedReference, &reference)
 	return job, callback, reference, err
 }
 
 func FinishDispatch(ctx context.Context, db *sql.Conn, identity protocol.JobID, result error, timestamp int64) ([]protocol.Event, error) {
-	captured, captureErr := DispatchJobContext(ctx, db, identity)
-	if errors.Is(captureErr, sql.ErrNoRows) {
-		return nil, nil
+	_, hasUser := UserFromContext(ctx)
+	_, hasCaptured := CapturedUserFromContext(ctx)
+	if !hasUser || !hasCaptured {
+		captured, captureErr := DispatchJobContext(ctx, db, identity)
+		if errors.Is(captureErr, sql.ErrNoRows) {
+			return nil, nil
+		}
+		if captureErr != nil {
+			return nil, captureErr
+		}
+		ctx = captured
 	}
-	if captureErr != nil {
-		return nil, captureErr
-	}
-	ctx = captured
-	var owner string
-	if err := db.QueryRowContext(ctx, "SELECT package FROM dispatch_jobs WHERE id=?1", identity.String()).Scan(&owner); err != nil {
+	var owner, wakeKind string
+	var attempt int
+	if err := db.QueryRowContext(ctx, "SELECT package,coalesce(wake_kind,''),attempt FROM dispatch_jobs WHERE id=?1", identity.String()).Scan(&owner, &wakeKind, &attempt); err != nil {
 		// An uncertain commit may already have ended this job and pruned it
 		// under the history limit. There is no running owner left to settle.
 		if errors.Is(err, sql.ErrNoRows) {
@@ -347,6 +440,39 @@ func FinishDispatch(ctx context.Context, db *sql.Conn, identity protocol.JobID, 
 			return nil, nil
 		}
 		return nil, fault(protocol.ErrorCodeConflict, "callback is not running")
+	}
+	if wakeKind == wakeJobKindModule {
+		if result == nil {
+			job.Status, job.Error, job.FinishedMs = protocol.DispatchStatusCompleted, nil, &timestamp
+			if err := putWakeDispatchJob(ctx, db, job, attempt, nil); err != nil {
+				return nil, err
+			}
+			if err := pruneDispatchJobs(ctx, db); err != nil {
+				return nil, err
+			}
+			return []protocol.Event{dispatchChanged([]string{owner})}, nil
+		}
+		job.Error = wakeFault(result)
+		if attempt < wakeMaxAttempts {
+			notBefore := timestamp + wakeRetryBackoffMs(attempt)
+			job.Status, job.FinishedMs = protocol.DispatchStatusQueued, nil
+			if err := putWakeDispatchJob(ctx, db, job, attempt, &notBefore); err != nil {
+				return nil, err
+			}
+			return []protocol.Event{dispatchChanged([]string{owner})}, nil
+		}
+		job.Status, job.FinishedMs = protocol.DispatchStatusFailed, &timestamp
+		if err := putWakeDispatchJob(ctx, db, job, attempt, nil); err != nil {
+			return nil, err
+		}
+		notices, err := dispatchNotice(ctx, db, job, nil, timestamp)
+		if err != nil {
+			return nil, err
+		}
+		if err := pruneDispatchJobs(ctx, db); err != nil {
+			return nil, err
+		}
+		return append([]protocol.Event{dispatchChanged([]string{owner})}, notices...), nil
 	}
 	job.Error, job.FinishedMs = dispatchFault(result), &timestamp
 	switch {
@@ -390,13 +516,59 @@ func recoverDispatchJobs(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	if userErr != nil {
 		return nil, nil, userErr
 	}
-	jobs, err := readBodies[protocol.DispatchJob](ctx, db, "SELECT body FROM dispatch_jobs WHERE status='running' AND "+dispatchJobFilter("", 1, 2), user, actor)
+	type runningRecord struct {
+		owner, wakeKind string
+		attempt         int
+		body            []byte
+	}
+	rows, err := db.QueryContext(ctx, "SELECT package,coalesce(wake_kind,''),attempt,body FROM dispatch_jobs WHERE status='running' AND "+dispatchJobFilter("", 1, 2), user, actor)
 	if err != nil {
+		return nil, nil, err
+	}
+	records := []runningRecord{}
+	for rows.Next() {
+		var item runningRecord
+		if err = rows.Scan(&item.owner, &item.wakeKind, &item.attempt, &item.body); err != nil {
+			break
+		}
+		records = append(records, item)
+	}
+	if err = errors.Join(err, rows.Err(), rows.Close()); err != nil {
 		return nil, nil, err
 	}
 	owners := []string{}
 	notices := []protocol.Event{}
-	for _, job := range jobs {
+	for _, item := range records {
+		var job protocol.DispatchJob
+		if err := json.Unmarshal(item.body, &job); err != nil {
+			return nil, nil, err
+		}
+		if item.wakeKind == wakeJobKindModule {
+			if item.attempt < wakeMaxAttempts {
+				jobCtx, err := DispatchJobContext(ctx, db, job.ID)
+				if err != nil {
+					return nil, nil, err
+				}
+				job.Status, job.StartedMs, job.FinishedMs, job.Error = protocol.DispatchStatusQueued, nil, nil, nil
+				if err := putWakeDispatchJob(jobCtx, db, job, item.attempt, nil); err != nil {
+					return nil, nil, err
+				}
+				owners = append(owners, item.owner)
+				continue
+			}
+			events, err := FinishDispatch(ctx, db, job.ID, fault(protocol.ErrorCodeUnavailable, "wake callback was interrupted after maximum attempts"), timestamp)
+			if err != nil {
+				return nil, nil, err
+			}
+			for _, event := range events {
+				if changed, ok := event.Data.(protocol.EventDispatchChangedPayload); ok {
+					owners = append(owners, changed.Packages...)
+				} else {
+					notices = append(notices, event)
+				}
+			}
+			continue
+		}
 		_, callback, _, err := readDispatchInvocation(ctx, db, job.ID.String())
 		if err != nil {
 			return nil, nil, err
@@ -461,7 +633,7 @@ func observeDispatchJobs(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	if ownerErr != nil {
 		return nil, ownerErr
 	}
-	rows, err := db.QueryContext(ctx, "SELECT j.body,j.callback,r.body,coalesce(j.storage_user,j.user) FROM dispatch_jobs j JOIN requests r ON r.id=json_extract(j.body,'$.request') AND r.caller=?1 WHERE j.status='running' AND r.status='completed' AND "+dispatchJobFilter("j.", 2, 3), node[:], storageOwner, user.ID.String())
+	rows, err := db.QueryContext(ctx, "SELECT j.body,j.callback,r.body,coalesce(j.storage_user,j.user) FROM dispatch_jobs j JOIN requests r ON r.id=json_extract(j.body,'$.request') AND r.caller=?1 WHERE j.status='running' AND j.wake_kind IS NULL AND r.status='completed' AND "+dispatchJobFilter("j.", 2, 3), node[:], storageOwner, user.ID.String())
 	if err != nil {
 		return nil, err
 	}
@@ -515,23 +687,24 @@ func DispatchTick(ctx context.Context, db *sql.Conn, node protocol.NodeID, times
 		return batch, nil, err
 	}
 	owners = append(owners, due...)
-	work, changed, notices, err := claimDispatchJobs(ctx, db, node, timestamp)
+	work, changed, notices, pending, err := claimDispatchJobsBatch(ctx, db, node, timestamp)
 	if err != nil {
 		return batch, nil, err
 	}
 	events = append(events, notices...)
 	batch.Work = append(batch.Work, work...)
+	batch.Pending = pending
 	owners = append(owners, changed...)
 	batch.NextMs, err = nextDispatchSchedule(ctx, db, timestamp)
 	if err != nil {
 		return batch, nil, err
 	}
-	user, actor, userErr := pluginUserIDs(ctx, db)
-	if userErr != nil {
-		return batch, nil, userErr
-	}
-	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM dispatch_jobs WHERE status='queued' AND "+dispatchJobFilter("", 1, 2)+")", user, actor).Scan(&batch.Pending); err != nil {
+	retryMs, err := nextWakeRetry(ctx, db, timestamp)
+	if err != nil {
 		return batch, nil, err
+	}
+	if retryMs != nil && (batch.NextMs == nil || *retryMs < *batch.NextMs) {
+		batch.NextMs = retryMs
 	}
 	if len(owners) != 0 {
 		events = append(events, dispatchChanged(owners))

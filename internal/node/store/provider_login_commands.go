@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"strings"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -20,7 +21,14 @@ func StartSessionProvider(ctx context.Context, db *sql.Conn, draft protocol.Conv
 	if err != nil {
 		return protocol.ProviderID{}, err
 	}
-	return TaskInputProvider(ctx, db, protocol.Session{Config: config, Project: draft.Project, Association: draft.Association}, draft.Message)
+	roles := protocol.DefaultRoleSnapshot()
+	if draft.Team != nil {
+		roles.Team = &protocol.TeamReference{ID: draft.Team.ID}
+	}
+	if len(draft.Models) > 0 {
+		roles.Models = draft.Models
+	}
+	return TaskInputProvider(ctx, db, protocol.Session{Config: config, Project: draft.Project, Association: draft.Association, Roles: roles}, draft.Message)
 }
 
 // TaskInputProvider resolves the recipient's provider for native command login
@@ -35,7 +43,13 @@ func TaskInputProvider(ctx context.Context, db *sql.Conn, session protocol.Sessi
 	}
 	selection := recipient.teamSelection()
 	if selection == nil {
-		if session.Association.IsGroupChat() && recipient.role.Revision != 0 {
+		teamBot := session.Project == nil && session.Association.IsSailryBotDiscussion() &&
+			!session.Association.IsGroupChat() &&
+			(strings.HasPrefix(session.Association.ID, "team:") || session.Association.Kind == protocol.ProjectLeadAssociationKind && session.Roles.Team != nil)
+		if (session.Association.IsGroupChat() || teamBot) && recipient.role.Revision != 0 {
+			if override, ok := session.Roles.Models[recipient.role.ID]; ok {
+				return override.Provider, nil
+			}
 			role, err := readSelectedRole(ctx, db, recipient.role)
 			if err != nil {
 				return protocol.ProviderID{}, err
@@ -79,9 +93,29 @@ func startSessionConfig(ctx context.Context, db *sql.Conn, draft protocol.Conver
 		selected = discussionConfig(selected)
 	}
 	if draft.Execution == protocol.ConversationExecutionTeam && !draft.UseExplicitConfig {
+		if draft.Model != nil {
+			return protocol.SessionConfig{}, invalid("a model selection requires model execution")
+		}
 		return configureSessionTeam(ctx, db, selected, draft.Team)
 	}
+	if draft.Model != nil {
+		return startModelConfig(ctx, db, selected, *draft.Model)
+	}
 	return selected, nil
+}
+
+// startModelConfig applies a start's model selection over its resolved
+// configuration with the provider's current captured channel.
+func startModelConfig(ctx context.Context, db *sql.Conn, base protocol.SessionConfig, selection protocol.RoleModel) (protocol.SessionConfig, error) {
+	saved, err := currentProvider(ctx, db, selection.Provider, nil)
+	if err != nil {
+		return protocol.SessionConfig{}, err
+	}
+	provider, err := CaptureProvider(ctx, db, *saved.Provider)
+	if err != nil {
+		return protocol.SessionConfig{}, err
+	}
+	return roleModelConfig(base, provider, selection)
 }
 
 func PluginTransactionProviders(ctx context.Context, db *sql.Conn, request protocol.Request) ([]protocol.ProviderID, error) {

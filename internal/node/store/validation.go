@@ -139,6 +139,9 @@ func validateRecords(ctx context.Context, connection *sql.Conn, archives bool) e
 		{"plugin_packages", "body", func() any { return new(protocol.PluginInfo) }},
 	} {
 		query := "SELECT " + record.column + " FROM " + record.table + " WHERE " + record.column + " IS NOT NULL"
+		if record.table == "dispatch_jobs" && record.column == "callback" {
+			query += " AND wake_kind IS NULL"
+		}
 		if !archives {
 			switch record.table {
 			case "artifact_revisions":

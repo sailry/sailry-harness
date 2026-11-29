@@ -94,7 +94,7 @@ func checkGroupChatRecipient(session protocol.Session, recipient inputRecipient)
 }
 
 func insertSessionAssociation(ctx context.Context, db *sql.Conn, session protocol.SessionID, association protocol.ConversationAssociation) error {
-	var members any
+	var members, channel any
 	if association.Members != nil {
 		body, err := encode(association.Members)
 		if err != nil {
@@ -102,14 +102,30 @@ func insertSessionAssociation(ctx context.Context, db *sql.Conn, session protoco
 		}
 		members = body
 	}
-	_, err := db.ExecContext(ctx, "INSERT INTO session_associations(session,namespace,kind,identity,group_members) VALUES(?1,?2,?3,?4,?5)", session.String(), association.Namespace, association.Kind, association.ID, members)
+	if association.Channel != nil {
+		body, err := encode(association.Channel)
+		if err != nil {
+			return err
+		}
+		channel = body
+	}
+	_, err := db.ExecContext(ctx, "INSERT INTO session_associations(session,namespace,kind,identity,group_members,channel) VALUES(?1,?2,?3,?4,?5,?6)",
+		session.String(), association.Namespace, association.Kind, association.ID, members, channel)
 	return err
 }
 
-func decodeGroupChatMembers(association *protocol.ConversationAssociation, body []byte) error {
-	if body != nil {
+func decodeSessionAssociationBlobs(association *protocol.ConversationAssociation, members, channel []byte) error {
+	if members != nil {
 		association.Members = new(protocol.GroupChatMembers)
-		return json.Unmarshal(body, association.Members)
+		if err := json.Unmarshal(members, association.Members); err != nil {
+			return err
+		}
+	}
+	if channel != nil {
+		association.Channel = new(protocol.ExternalRef)
+		if err := json.Unmarshal(channel, association.Channel); err != nil {
+			return err
+		}
 	}
 	return nil
 }

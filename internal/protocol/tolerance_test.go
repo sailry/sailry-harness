@@ -286,6 +286,38 @@ func TestPeerTolerance(t *testing.T) {
 			check:  func(*testing.T, any) {},
 			open:   true,
 		},
+		{
+			name: "notification draft with target and unknown members",
+			data: future(t, NotificationDraft{
+				Title:   "Brief",
+				Message: "Ready",
+				Kind:    NotificationKindInfo,
+				Key:     "brief/1",
+				Target:  &NotificationTarget{Page: "page:code-assistant", Payload: json.RawMessage(`{"id":"1"}`)},
+			}, set("future_priority", 2), "target"),
+			target: func() any { return new(NotificationDraft) },
+			check: func(t *testing.T, value any) {
+				got := value.(*NotificationDraft)
+				if got.Key != "brief/1" || got.Target == nil || got.Target.Page != "page:code-assistant" || string(got.Target.Payload) != `{"id":"1"}` {
+					t.Fatalf("draft = %+v", got)
+				}
+			},
+		},
+		{
+			name: "turn origin with an unknown member",
+			data: future(t, TurnOrigin{
+				Module:  "code/assistant",
+				Label:   "Daily brief",
+				Locales: map[string]string{"zh-CN": "每日简报"},
+			}, set("future_icon", "sparkle")),
+			target: func() any { return new(TurnOrigin) },
+			check: func(t *testing.T, value any) {
+				got := value.(*TurnOrigin)
+				if got.Module != "code/assistant" || got.Label != "Daily brief" || got.Locales["zh-CN"] != "每日简报" {
+					t.Fatalf("origin = %+v", got)
+				}
+			},
+		},
 	}
 	for _, item := range cases {
 		t.Run(item.name, func(t *testing.T) {
@@ -614,5 +646,139 @@ func TestUsageThroughputWire(t *testing.T) {
 	var decoded ConversationStatistics
 	if err = DecodeAs(PeerData, body, &decoded); err != nil || !reflect.DeepEqual(decoded.Throughput, want) || !reflect.DeepEqual(decoded.Delegated, metrics) {
 		t.Fatalf("session rate samples from wire = %+v and %+v, error %v", decoded.Throughput, decoded.Delegated, err)
+	}
+}
+
+func TestStandingApprovalsTolerance(t *testing.T) {
+	t.Parallel()
+	proj := NewProjectID()
+	grantID := NewStandingApprovalID()
+	grant := StandingApproval{
+		ID:          grantID,
+		Revision:    1,
+		Module:      "code-assistant",
+		Operation:   ToolOperationStartProjectTask,
+		Scope:       StandingApprovalScope{Project: &proj},
+		Uses:        2,
+		CreatedAtMs: 1000,
+	}
+	futureGrant := future(t, grant, set("future_limit", 99))
+	var peerGrant StandingApproval
+	if err := DecodeAs(PeerData, futureGrant, &peerGrant); err != nil || peerGrant.ID != grantID || peerGrant.Uses != 2 {
+		t.Fatalf("peer StandingApproval = %+v, err=%v", peerGrant, err)
+	}
+	var authoredGrant StandingApproval
+	if err := DecodeAs(Authored, futureGrant, &authoredGrant); err == nil {
+		t.Fatalf("authored StandingApproval accepted unknown field: %+v", authoredGrant)
+	}
+
+	approval := DefaultConversationApproval()
+	approval.ID = NewApprovalID()
+	approval.Session = NewSessionID()
+	approval.Turn = NewTurnID()
+	approval.Entry = "e1"
+	approval.State = ConversationApprovalStateApproved
+	approval.Source = ConversationApprovalSourceStandingGrant
+	approval.StandingGrant = &grantID
+	futureApproval := future(t, approval, set("future_meta", "x"))
+	var peerApproval ConversationApproval
+	if err := DecodeAs(PeerData, futureApproval, &peerApproval); err != nil || peerApproval.Source != ConversationApprovalSourceStandingGrant || peerApproval.StandingGrant == nil || *peerApproval.StandingGrant != grantID {
+		t.Fatalf("peer ConversationApproval = %+v, err=%v", peerApproval, err)
+	}
+
+	// Legacy ConversationApproval without standing_grant still decodes with nil StandingGrant.
+	legacyApproval := approval
+	legacyApproval.Source = ConversationApprovalSourceUser
+	legacyApproval.StandingGrant = nil
+	legacyBytes, err := json.Marshal(legacyApproval)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(legacyBytes), `"standing_grant"`) {
+		t.Fatalf("omitted standing_grant appeared on wire: %s", legacyBytes)
+	}
+	var decodedLegacy ConversationApproval
+	if err := DecodeAs(PeerData, legacyBytes, &decodedLegacy); err != nil || decodedLegacy.StandingGrant != nil {
+		t.Fatalf("legacy approval = %+v, err=%v", decodedLegacy, err)
+	}
+}
+
+func TestProjectTasksFeedbackAndConnectorTolerance(t *testing.T) {
+	t.Parallel()
+	nodeID := NodeID{1}
+	feedback := TaskFeedbackEvent{
+		Key:   "task:1:delivered",
+		Kind:  TaskFeedbackDelivered,
+		Node:  nodeID,
+		Title: "Ship feature",
+		At:    1700000000000,
+	}
+	futureFeedback := future(t, feedback, func(object map[string]any) {
+		object["kind"] = "future_feedback_kind"
+		object["extra_field"] = true
+	})
+	if err := DecodeAs(Authored, futureFeedback, new(TaskFeedbackEvent)); err == nil {
+		t.Fatal("authored decode accepted unknown feedback kind and member")
+	}
+	if err := DecodeAs(PeerCommand, futureFeedback, new(TaskFeedbackEvent)); err == nil {
+		t.Fatal("peer command decode accepted unknown feedback kind")
+	}
+	var peerFeedback TaskFeedbackEvent
+	if err := DecodeAs(PeerData, futureFeedback, &peerFeedback); err != nil || peerFeedback.Kind != TaskFeedbackKind("future_feedback_kind") {
+		t.Fatalf("peer feedback decode = %+v, err=%v", peerFeedback, err)
+	}
+
+	work := ProjectTaskWork{
+		ID:        NewRequestID(),
+		Title:     "Task",
+		Message:   "Run checks",
+		State:     ProjectTaskWorkInProgress,
+		Revision:  1,
+		CreatedAt: 10,
+		UpdatedAt: 20,
+	}
+	workPage := ProjectTaskWorkPage{Tasks: []ProjectTaskWork{work}}
+	futureWorkPage := future(t, workPage, set("future_page_field", "ok"))
+	futureWorkPage = future(t, fixtureJSON(t, futureWorkPage), func(object map[string]any) {
+		object["state"] = "future_state"
+		object["future_task_field"] = 1
+	}, "tasks", 0)
+	if err := DecodeAs(Authored, futureWorkPage, new(ProjectTaskWorkPage)); err == nil {
+		t.Fatal("authored decode accepted unknown work state and member")
+	}
+	var peerWorkPage ProjectTaskWorkPage
+	if err := DecodeAs(PeerData, futureWorkPage, &peerWorkPage); err != nil || len(peerWorkPage.Tasks) != 1 || peerWorkPage.Tasks[0].State != ProjectTaskWorkState("future_state") {
+		t.Fatalf("peer work page = %+v, err=%v", peerWorkPage, err)
+	}
+
+	nilWorkPageBytes, err := json.Marshal(ProjectTaskWorkPage{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(nilWorkPageBytes), `"tasks":[]`) {
+		t.Fatalf("expected non-null empty tasks in ProjectTaskWorkPage JSON, got %s", nilWorkPageBytes)
+	}
+
+	summary := ConnectorAccountSummary{
+		ID:        NewConnectorAccountID(),
+		Kind:      ConnectorKindGitHub,
+		Package:   "github",
+		Connector: "github",
+		Label:     "GitHub",
+		Method:    PluginConnectorKindSecret,
+		Enabled:   true,
+		State:     PluginConnectorStateConnected,
+		Revision:  1,
+	}
+	futureSummary := future(t, summary, func(object map[string]any) {
+		object["kind"] = " linear_custom"
+		object["future_summary_field"] = "v2"
+	})
+	if err := DecodeAs(Authored, futureSummary, new(ConnectorAccountSummary)); err == nil {
+		t.Fatal("authored decode accepted unknown ConnectorAccountSummary member")
+	}
+	var peerSummary ConnectorAccountSummary
+	if err := DecodeAs(PeerData, futureSummary, &peerSummary); err != nil || peerSummary.Kind != ConnectorKind(" linear_custom") {
+		t.Fatalf("peer summary = %+v, err=%v", peerSummary, err)
 	}
 }

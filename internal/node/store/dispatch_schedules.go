@@ -61,7 +61,7 @@ func saveDispatchSchedule(ctx context.Context, db *sql.Conn, packageName string,
 		return protocol.DispatchSchedule{}, err
 	}
 	schedule.NextMs = &first
-	if previous != nil {
+	if previous != nil && (schedule.Timing.Kind == "once" || previous.Enabled || (previous.NextMs != nil && *previous.NextMs > timestamp)) {
 		oldTiming, err := encode(previous.Timing)
 		if err != nil {
 			return protocol.DispatchSchedule{}, err
@@ -113,8 +113,12 @@ func dueDispatchSchedules(ctx context.Context, db *sql.Conn, timestamp int64) ([
 	if userErr != nil {
 		return nil, userErr
 	}
-	type record struct{ packageName, identity, digest string }
-	rows, err := db.QueryContext(ctx, `SELECT s.package,s.id,coalesce(json_extract(h.reference,'$.digest'),'')`+scheduleHandlerJoin+
+	type record struct {
+		packageName, identity, digest string
+		isWake                        bool
+		missedPolicy                  string
+	}
+	rows, err := db.QueryContext(ctx, `SELECT s.package,s.id,coalesce(json_extract(h.reference,'$.digest'),''),s.wake_key IS NOT NULL,coalesce(s.missed_policy,'')`+scheduleHandlerJoin+
 		`WHERE s.next_ms<=?1 AND s.user=?2 ORDER BY s.next_ms`, timestamp, user)
 	if err != nil {
 		return nil, err
@@ -122,7 +126,7 @@ func dueDispatchSchedules(ctx context.Context, db *sql.Conn, timestamp int64) ([
 	records := []record{}
 	for rows.Next() {
 		var item record
-		if err = rows.Scan(&item.packageName, &item.identity, &item.digest); err != nil {
+		if err = rows.Scan(&item.packageName, &item.identity, &item.digest, &item.isWake, &item.missedPolicy); err != nil {
 			break
 		}
 		records = append(records, item)
@@ -150,6 +154,9 @@ func dueDispatchSchedules(ctx context.Context, db *sql.Conn, timestamp int64) ([
 		}
 	}
 	records = slices.DeleteFunc(records, func(item record) bool {
+		if item.isWake {
+			return !hasNativeWakeNamespace(ctx, item.packageName)
+		}
 		if item.packageName == dispatchNativeOwner || enabled[item.packageName] {
 			return false
 		}
@@ -173,6 +180,52 @@ func dueDispatchSchedules(ctx context.Context, db *sql.Conn, timestamp int64) ([
 			return nil, err
 		}
 		attempted++
+		if item.isWake {
+			policy := WakeMissedPolicy(item.missedPolicy)
+			if policy == "" {
+				policy = WakeMissedCoalesce
+			}
+			if policy == WakeMissedSkip && timestamp-scheduled > wakeSkipGraceMs {
+				schedule.NextMs = next
+				if err := putDispatchSchedule(ctx, db, item.packageName, schedule); err != nil {
+					return nil, err
+				}
+				changed = append(changed, item.packageName)
+				continue
+			}
+			event := protocol.DispatchEvent{
+				ID: protocol.NewEventID(), Source: protocol.DispatchSource{Package: item.packageName, Topic: schedule.Topic},
+				Payload: schedule.Payload, TimestampMs: timestamp, Schedule: &schedule.ID, ScheduledMs: &scheduled,
+			}
+			if _, err := db.ExecContext(ctx, "SAVEPOINT dispatch_due"); err != nil {
+				return nil, err
+			}
+			_, publishErr := enqueueNativeWakeJob(ctx, db, item.packageName, schedule.Topic, event, "", timestamp)
+			if publishErr == nil {
+				publishErr = recordDispatchEvent(ctx, db, user, event)
+			}
+			if publishErr != nil {
+				_, rollbackErr := db.ExecContext(ctx, "ROLLBACK TO dispatch_due")
+				_, releaseErr := db.ExecContext(ctx, "RELEASE dispatch_due")
+				if err := errors.Join(rollbackErr, releaseErr); err != nil {
+					return nil, err
+				}
+				var failure *protocol.Fault
+				if errors.As(publishErr, &failure) && failure.Code == protocol.ErrorCodeBusy {
+					continue
+				}
+				return nil, publishErr
+			}
+			if _, err := db.ExecContext(ctx, "RELEASE dispatch_due"); err != nil {
+				return nil, err
+			}
+			changed = append(changed, item.packageName)
+			schedule.NextMs = next
+			if err := putDispatchSchedule(ctx, db, item.packageName, schedule); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		event := protocol.DispatchEvent{
 			ID: protocol.NewEventID(), Source: protocol.DispatchSource{Package: item.packageName, Topic: schedule.Topic},
 			Payload: schedule.Payload, TimestampMs: timestamp, Schedule: &schedule.ID, ScheduledMs: &scheduled,
@@ -213,17 +266,18 @@ func nextDispatchSchedule(ctx context.Context, db *sql.Conn, timestamp int64) (*
 	}
 	type record struct {
 		packageName, digest string
+		isWake              bool
 		due                 int64
 	}
-	rows, err := db.QueryContext(ctx, `SELECT s.package,coalesce(json_extract(h.reference,'$.digest'),'') AS digest,min(s.next_ms)`+scheduleHandlerJoin+
-		`WHERE s.next_ms IS NOT NULL AND s.user=?1 GROUP BY s.package,digest`, user)
+	rows, err := db.QueryContext(ctx, `SELECT s.package,coalesce(json_extract(h.reference,'$.digest'),'') AS digest,s.wake_key IS NOT NULL AS is_wake,min(s.next_ms)`+scheduleHandlerJoin+
+		`WHERE s.next_ms IS NOT NULL AND s.user=?1 GROUP BY s.package,digest,is_wake`, user)
 	if err != nil {
 		return nil, err
 	}
 	records := []record{}
 	for rows.Next() {
 		var item record
-		if err = rows.Scan(&item.packageName, &item.digest, &item.due); err != nil {
+		if err = rows.Scan(&item.packageName, &item.digest, &item.isWake, &item.due); err != nil {
 			break
 		}
 		records = append(records, item)
@@ -235,7 +289,11 @@ func nextDispatchSchedule(ctx context.Context, db *sql.Conn, timestamp int64) (*
 	}
 	var next *int64
 	for _, item := range records {
-		if item.packageName != dispatchNativeOwner {
+		if item.isWake {
+			if !hasNativeWakeNamespace(ctx, item.packageName) {
+				continue
+			}
+		} else if item.packageName != dispatchNativeOwner {
 			info, err := ReadPlugin(ctx, db, item.packageName)
 			if err != nil {
 				return nil, err

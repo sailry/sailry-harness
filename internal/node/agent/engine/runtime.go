@@ -358,7 +358,7 @@ func (r *Runtime) run() {
 				break
 			}
 			parent, parentTools := r.startClaimedChild(inv)
-			ctx, cancel := context.WithCancel(store.WithCapturedUser(store.WithUser(parent, inv.User), inv.StorageUser))
+			ctx, cancel := context.WithCancel(WithTurnSession(store.WithCapturedUser(store.WithUser(parent, inv.User), inv.StorageUser), inv.Session.ID))
 			ctx, trace := r.responsesHistory.Start(ctx, inv.Session.ID, inv.Run.Turn)
 			x := &execution{inv: inv, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), guidance: make(chan struct{}, 1), parentTools: parentTools}
 			// A turn has one owner. A claim that finds an earlier owner waits
@@ -571,4 +571,23 @@ func (r *Runtime) GuidanceSignal(turn protocol.TurnID) <-chan struct{} {
 		return x.guidance
 	}
 	return nil
+}
+
+type activeTurnSessionKey struct{}
+
+// WithTurnSession attaches the active turn's session ID to ctx so native
+// module callbacks invoked inside a running turn can detect re-entrant calls
+// targeting the same session.
+func WithTurnSession(ctx context.Context, session protocol.SessionID) context.Context {
+	return context.WithValue(ctx, activeTurnSessionKey{}, session)
+}
+
+// ActiveTurnSession returns the session ID attached to ctx when executing
+// inside a running agent turn.
+func ActiveTurnSession(ctx context.Context) (protocol.SessionID, bool) {
+	if ctx == nil {
+		return protocol.SessionID{}, false
+	}
+	id, ok := ctx.Value(activeTurnSessionKey{}).(protocol.SessionID)
+	return id, ok
 }

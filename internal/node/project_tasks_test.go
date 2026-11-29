@@ -20,8 +20,9 @@ import (
 
 type projectTaskFixtureModule struct {
 	serviceTestModule
-	permissions chan protocol.Permission
-	operation   protocol.ToolOperation
+	permissions           chan protocol.Permission
+	operation             protocol.ToolOperation
+	allowStandingApproval bool
 }
 
 const fixtureProjectTaskTool = "fixture_start_project_task"
@@ -35,9 +36,12 @@ func (m projectTaskFixtureModule) ToolsForTurn(_ context.Context, host moduleapi
 	case m.permissions <- inv.Turn.Config.Permission:
 	default:
 	}
-	tool, err := host.ScopedTool(inv, moduleapi.ScopedToolConfig{Spec: moduleapi.ToolSpec{
-		Name: fixtureProjectTaskTool, Operation: m.operation, Description: "Manage project work", Initial: true,
-	}})
+	tool, err := host.ScopedTool(inv, moduleapi.ScopedToolConfig{
+		Spec: moduleapi.ToolSpec{
+			Name: fixtureProjectTaskTool, Operation: m.operation, Description: "Manage project work", Initial: true,
+		},
+		AllowStandingApproval: m.allowStandingApproval,
+	})
 	return []engine.Tool{tool}, err
 }
 
@@ -58,7 +62,7 @@ func TestProjectTaskRequiresOneTimeUserApprovalInFullMode(t *testing.T) {
 			script := &harnessToolScript{}
 			permissions := make(chan protocol.Permission, 1)
 			node, err := StartWithOptions(ctx, filepath.Join(t.TempDir(), "profile"), Options{
-				Headless: true, MCP: fixtureMCPOptions(), Assembly: moduleapi.Assembly{Modules: []moduleapi.Module{projectTaskFixtureModule{serviceTestModule("fixture-project-tasks"), permissions, tc.operation}}},
+				Headless: true, MCP: fixtureMCPOptions(), Assembly: moduleapi.Assembly{Modules: []moduleapi.Module{projectTaskFixtureModule{serviceTestModule: serviceTestModule("fixture-project-tasks"), permissions: permissions, operation: tc.operation}}},
 				Model: func(context.Context, model.Binding) (fantasy.LanguageModel, error) { return script, nil },
 			})
 			if err != nil {
@@ -239,5 +243,80 @@ func TestProjectTaskScopedToolArguments(t *testing.T) {
 				t.Errorf("%s accepted %s", test.operation, args)
 			}
 		}
+	}
+}
+
+func TestMatchesTaskBoardProjectLeadScopeAndCustomToolBinding(t *testing.T) {
+	t.Parallel()
+	leadProject := protocol.NewProjectID()
+	otherProject := protocol.NewProjectID()
+	leadAssoc := &protocol.ConversationAssociation{
+		Namespace: "sailry-code",
+		Kind:      protocol.ProjectLeadAssociationKind,
+		ID:        "project:" + leadProject.String(),
+	}
+	otherMention := []protocol.ConversationReference{{
+		Label:  "@other",
+		Target: protocol.ConversationReferenceTarget{Kind: "project_ref", Data: &otherProject},
+	}}
+
+	// Matching lead project succeeds with no references AND even if another project was mentioned.
+	for _, call := range []scopedToolCall{
+		{projectCreate: &protocol.CreateProjectTodoInput{Project: leadProject}},
+		{projectAssign: &protocol.AssignProjectTaskOwnerInput{Project: leadProject}},
+		{projectStart: &protocol.StartProjectTaskInput{Project: leadProject}},
+		{projectRead: &protocol.ReadProjectTaskInput{Project: &leadProject}},
+		{projectRead: &protocol.ReadProjectTaskInput{}},
+	} {
+		if !call.matchesTaskBoardProject(leadAssoc, nil) {
+			t.Fatalf("lead session rejected its own project without references: %+v", call)
+		}
+		if !call.matchesTaskBoardProject(leadAssoc, otherMention) {
+			t.Fatalf("lead session rejected its own project when another project was mentioned: %+v", call)
+		}
+	}
+
+	// Foreign project is always rejected in a project_lead session, even if @mentioned.
+	for _, call := range []scopedToolCall{
+		{projectCreate: &protocol.CreateProjectTodoInput{Project: otherProject}},
+		{projectAssign: &protocol.AssignProjectTaskOwnerInput{Project: otherProject}},
+		{projectStart: &protocol.StartProjectTaskInput{Project: otherProject}},
+		{projectStart: &protocol.StartProjectTaskInput{}},
+		{projectRead: &protocol.ReadProjectTaskInput{Project: &otherProject}},
+	} {
+		if call.matchesTaskBoardProject(leadAssoc, nil) {
+			t.Fatalf("lead session allowed foreign/empty project: %+v", call)
+		}
+		if call.matchesTaskBoardProject(leadAssoc, otherMention) {
+			t.Fatalf("lead session allowed @mentioned foreign project: %+v", call)
+		}
+	}
+
+	// BuildCustomTool attaches ApprovalBinding only when DiscussionAllowed is true.
+	allowedTool, err := moduleapi.BuildCustomTool(moduleapi.ToolSpec{
+		Name:              "lead_tool",
+		Description:       "Lead tool",
+		Parameters:        json.RawMessage(`{"type":"object"}`),
+		ReadOnly:          true,
+		DiscussionAllowed: true,
+	}, "", func(context.Context, canonical.ToolRequest) engine.ToolResult { return engine.ToolResult{} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if allowedTool.Binding == nil || !allowedTool.Binding.DiscussionAllowed || allowedTool.Binding.Tool != "lead_tool" || allowedTool.Binding.Owner != (protocol.PluginReference{}) || allowedTool.Binding.Operation != nil {
+		t.Fatalf("unexpected DiscussionAllowed binding: %+v", allowedTool.Binding)
+	}
+
+	plainTool, err := moduleapi.BuildCustomTool(moduleapi.ToolSpec{
+		Name:        "plain_tool",
+		Description: "Plain tool",
+		Parameters:  json.RawMessage(`{"type":"object"}`),
+		ReadOnly:    true,
+	}, "", func(context.Context, canonical.ToolRequest) engine.ToolResult { return engine.ToolResult{} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plainTool.Binding != nil {
+		t.Fatalf("expected nil binding when DiscussionAllowed is false, got %+v", plainTool.Binding)
 	}
 }

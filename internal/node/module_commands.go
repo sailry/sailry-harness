@@ -54,7 +54,7 @@ func (node *Node) checkCommandModule(command protocol.Command) error {
 		if !ok || call == nil {
 			return &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "invalid native module call"}
 		}
-		if node.profileServices.byModule[call.Module] == nil {
+		if svc, ok := (nodeModuleHost{node: node}).ModuleService(call.Module); !ok || svc == nil {
 			return moduleUnavailable(call.Module)
 		}
 	}

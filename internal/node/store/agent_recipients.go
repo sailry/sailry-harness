@@ -69,10 +69,11 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		return turnSettings{}, err
 	}
 	group := session.Association.IsGroupChat() && DiscussionOnly(session)
+	teamBot := IsTeamBotDiscussion(session)
 	bot := session.IsSailryBotDiscussion()
 	selection := recipient.teamSelection()
 	addressed := recipient != (inputRecipient{})
-	if (selection != nil && !group) || (group && addressed && request.Plugin != nil) {
+	if (selection != nil && !group) || ((group || teamBot) && addressed && request.Plugin != nil) {
 		return turnSettings{}, fault(protocol.ErrorCodePermissionDenied, "team and group chat recipients require a native group chat controller")
 	}
 	if group {
@@ -80,7 +81,7 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 			return turnSettings{}, err
 		}
 	}
-	if group && addressed && request.Command.Kind == "queue_turn" {
+	if (group || teamBot) && addressed && request.Command.Kind == "queue_turn" {
 		active, err := hasRunningTurn(ctx, db, session.ID)
 		if err != nil {
 			return turnSettings{}, err
@@ -129,6 +130,31 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 			return turnSettings{}, err
 		}
 		speaker = role.Name
+	} else if teamBot && recipient.role.Revision != 0 {
+		// Addressing a member of this team Bot's frozen roster lets that role
+		// reply directly in this turn without changing the session's team identity.
+		var matched *protocol.RoleProfile
+		for i := range session.Roles.Profiles {
+			role := &session.Roles.Profiles[i]
+			if role.ID == recipient.role.ID && role.Revision == recipient.role.Revision {
+				matched = role
+				break
+			}
+		}
+		if matched == nil {
+			return turnSettings{}, invalid(frozenRoleRecipientMessage)
+		}
+		if _, overridden := session.Roles.Models[matched.ID]; overridden || matched.Model != nil {
+			if hasRemoteModelCapture(session, node) {
+				return turnSettings{}, fault(protocol.ErrorCodeNotConfigured, "new turns require a model channel configured on this Node")
+			}
+			session.Profile = nil
+		}
+		session.Config, _, err = groupRoleConfig(session.Config, session.Roles, *matched)
+		if err != nil {
+			return turnSettings{}, err
+		}
+		speaker = matched.Name
 	}
 	var plugins []protocol.PluginReference
 	if group || bot {
@@ -138,7 +164,7 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		return turnSettings{}, err
 	}
 	settings, err := captureTurnSettings(ctx, db, node, session, protocol.ConversationRunKindTask)
-	if err == nil && group && addressed {
+	if err == nil && (group || teamBot) && addressed {
 		settings.turn.Roles.ReplySpeaker = speaker
 		if bot {
 			settings.turn.Config = botTurnConfig(settings.turn.Config, session.Association, settings.turn.Roles)

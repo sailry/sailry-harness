@@ -11,7 +11,7 @@ import (
 
 // ReadTurnAttachment is a native tool host operation. It is deliberately scoped
 // more narrowly than the conversation-history reader used by other harness tools.
-func (h *nodeModuleHost) ReadTurnAttachment(ctx context.Context, inv *store.AgentInvocation, raw string, maxBytes uint64) (string, []byte, error) {
+func (h nodeModuleHost) ReadTurnAttachment(ctx context.Context, inv *store.AgentInvocation, raw string, maxBytes uint64) (string, []byte, error) {
 	id, err := protocol.ParseAttachmentID(raw)
 	if err != nil {
 		return "", nil, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "invalid attachment ID"}

@@ -536,7 +536,7 @@ type usageTurnMeta struct {
 	scopeName  string
 }
 
-func buildUsageTurnMeta(lookups *usageLookups, turnText string, projectID, sessionOwner sql.NullString, worktreeID string, configRaw, capturedRaw []byte) (*usageTurnMeta, error) {
+func buildUsageTurnMeta(lookups *usageLookups, turnText string, projectID, sessionOwner sql.NullString, worktreeID string, configRaw, capturedRaw []byte, leadNamespace, leadKind, leadIdentity sql.NullString, leadHasMembers bool) (*usageTurnMeta, error) {
 	meta := &usageTurnMeta{}
 	meta.projectID = projectID
 	meta.worktreeID = worktreeID
@@ -546,6 +546,19 @@ func buildUsageTurnMeta(lookups *usageLookups, turnText string, projectID, sessi
 			owner = sessionOwner.String
 		}
 		meta.accessible = owner == lookups.userID
+		if meta.accessible && leadNamespace.Valid && leadKind.Valid && leadIdentity.Valid && !leadHasMembers {
+			assoc := protocol.ConversationAssociation{
+				Namespace: leadNamespace.String,
+				Kind:      leadKind.String,
+				ID:        leadIdentity.String,
+			}
+			if leadProject, ok := assoc.ProjectLeadID(); ok {
+				if info, exists := lookups.projects[leadProject.String()]; exists && info.accessible {
+					meta.projectID = sql.NullString{String: leadProject.String(), Valid: true}
+					meta.scopeName = info.name
+				}
+			}
+		}
 	} else if info, ok := lookups.projects[projectID.String]; ok {
 		meta.accessible = info.accessible
 		meta.scopeName = info.name
@@ -594,11 +607,13 @@ func loadUsageTurnMetaBatch(ctx context.Context, db *sql.Conn, lookups *usageLoo
 		var turnText, worktreeID string
 		var projectID, sessionOwner sql.NullString
 		var configRaw, capturedRaw []byte
-		if err = rows.Scan(&turnText, &projectID, &sessionOwner, &worktreeID, &configRaw, &capturedRaw); err != nil {
+		var leadNamespace, leadKind, leadIdentity sql.NullString
+		var leadHasMembers bool
+		if err = rows.Scan(&turnText, &projectID, &sessionOwner, &worktreeID, &configRaw, &capturedRaw, &leadNamespace, &leadKind, &leadIdentity, &leadHasMembers); err != nil {
 			_ = rows.Close()
 			return err
 		}
-		meta, err := buildUsageTurnMeta(lookups, turnText, projectID, sessionOwner, worktreeID, configRaw, capturedRaw)
+		meta, err := buildUsageTurnMeta(lookups, turnText, projectID, sessionOwner, worktreeID, configRaw, capturedRaw, leadNamespace, leadKind, leadIdentity, leadHasMembers)
 		if err != nil {
 			_ = rows.Close()
 			return err

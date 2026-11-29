@@ -14,12 +14,20 @@ import (
 )
 
 type ApprovalBinding struct {
-	Owner              protocol.PluginReference  `json:"owner"`
-	Tool               string                    `json:"tool"`
-	Operation          *protocol.ToolOperation   `json:"operation"`
-	ArtifactPackage    *protocol.PluginReference `json:"artifact_package,omitempty"`
-	DiscussionDocument bool                      `json:"discussion_document,omitempty"`
-	DiscussionProject  bool                      `json:"discussion_project,omitempty"`
+	Owner                 protocol.PluginReference  `json:"owner"`
+	Module                string                    `json:"module,omitempty"`
+	Tool                  string                    `json:"tool"`
+	Operation             *protocol.ToolOperation   `json:"operation"`
+	ArtifactPackage       *protocol.PluginReference `json:"artifact_package,omitempty"`
+	DiscussionDocument    bool                      `json:"discussion_document,omitempty"`
+	DiscussionProject     bool                      `json:"discussion_project,omitempty"`
+	DiscussionAllowed     bool                      `json:"discussion_allowed,omitempty"`
+	AllowStandingApproval bool                      `json:"allow_standing_approval,omitempty"`
+	// StandingOperation and StandingProject let a module's custom write tool
+	// (no Operation of its own) match the module's standing grant for that
+	// operation in that fixed project.
+	StandingOperation *protocol.ToolOperation `json:"standing_operation,omitempty"`
+	StandingProject   *protocol.ProjectID     `json:"standing_project,omitempty"`
 }
 
 func (v *ApprovalBinding) UnmarshalJSON(data []byte) error {
@@ -121,13 +129,14 @@ func BeginApproval(ctx context.Context, db *sql.Conn, turn protocol.TurnID, iden
 	}
 	explicitProjectTask := projectTaskApprovalBinding(binding)
 	discussionDocument := IsDiscussionDocumentBinding(binding) && *binding.Operation == protocol.ToolOperationWriteArtifact
+	discussionAllowed := binding != nil && binding.DiscussionAllowed && binding.Owner == (protocol.PluginReference{}) && binding.Operation == nil
 	if scope, err := readDiscussionTurnScope(ctx, db, turn); err != nil {
 		return value, nil, err
 	} else if scope.restricted() {
 		project := explicitProjectTask && binding.Owner == (protocol.PluginReference{})
 		allowed := project
 		if scope.bot() {
-			allowed = discussionDocument || project && binding.DiscussionProject && *binding.Operation == protocol.ToolOperationStartProjectTask
+			allowed = discussionDocument || discussionAllowed || project && binding.DiscussionProject && *binding.Operation == protocol.ToolOperationStartProjectTask
 		}
 		if !allowed || capture.Config.Mode == protocol.WorkModePlan && scope.bot() {
 			return value, nil, fault(protocol.ErrorCodePermissionDenied, "a discussion cannot approve this operation")
@@ -140,7 +149,7 @@ func BeginApproval(ctx context.Context, db *sql.Conn, turn protocol.TurnID, iden
 	value.Index = index
 	value.State = protocol.ConversationApprovalStatePending
 	value.Source = protocol.ConversationApprovalSourceUser
-	value.CanRemember = binding != nil && !explicitProjectTask && !discussionDocument
+	value.CanRemember = binding != nil && !explicitProjectTask && !discussionDocument && !discussionAllowed
 	if value.CanRemember {
 		if command := approvalCommand(binding, identity.Arguments); command != nil {
 			if words := approvalPrefixWords(*command); len(words) > 0 {
@@ -149,7 +158,7 @@ func BeginApproval(ctx context.Context, db *sql.Conn, turn protocol.TurnID, iden
 			}
 		}
 	}
-	if !explicitProjectTask && !discussionDocument && capture.Config.Permission == protocol.PermissionFull {
+	if !explicitProjectTask && !discussionDocument && !discussionAllowed && capture.Config.Permission == protocol.PermissionFull {
 		value.State = protocol.ConversationApprovalStateApproved
 		value.Source = protocol.ConversationApprovalSourceFull
 		value.CanRemember = false

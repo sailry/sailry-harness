@@ -71,7 +71,8 @@ CREATE TABLE IF NOT EXISTS session_associations (
     namespace TEXT NOT NULL,
     kind TEXT NOT NULL,
     identity TEXT NOT NULL,
-    group_members BLOB
+    group_members BLOB,
+    channel BLOB
 );
 CREATE INDEX IF NOT EXISTS session_association_identity ON session_associations(namespace,kind,identity);
 CREATE TABLE IF NOT EXISTS artifacts (
@@ -485,6 +486,21 @@ CREATE TABLE IF NOT EXISTS agent_approval_rules (
     approval TEXT NOT NULL REFERENCES agent_approvals(id),
     PRIMARY KEY(session,worktree,binding,choice)
 );
+CREATE TABLE IF NOT EXISTS standing_approvals (
+    id TEXT PRIMARY KEY,
+    user TEXT NOT NULL REFERENCES users(id),
+    module TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    project TEXT REFERENCES projects(id),
+    revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>0),
+    max_uses INTEGER CHECK(max_uses IS NULL OR max_uses>0),
+    uses INTEGER NOT NULL DEFAULT 0 CHECK(uses>=0),
+    expires_at_ms INTEGER,
+    created_at_ms INTEGER NOT NULL,
+    revoked_at_ms INTEGER,
+    note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS standing_approvals_lookup ON standing_approvals(user,module,operation,project);
 CREATE TABLE IF NOT EXISTS agent_questions (
     id TEXT PRIMARY KEY,
     turn TEXT NOT NULL REFERENCES turns(id),
@@ -604,9 +620,12 @@ CREATE TABLE dispatch_user_schedules (
     id TEXT NOT NULL,
     next_ms INTEGER,
     body BLOB NOT NULL,
+    wake_key TEXT,
+    missed_policy TEXT,
     PRIMARY KEY(user,package,id)
 );
 CREATE INDEX dispatch_user_schedules_due ON dispatch_user_schedules(user,next_ms);
+CREATE UNIQUE INDEX IF NOT EXISTS dispatch_user_schedules_wake_key ON dispatch_user_schedules(user,package,wake_key) WHERE wake_key IS NOT NULL;
 CREATE TABLE dispatch_events (
     user TEXT REFERENCES users(id),
     sequence INTEGER PRIMARY KEY,
@@ -623,16 +642,25 @@ CREATE TABLE dispatch_jobs (
     status TEXT NOT NULL,
     body BLOB NOT NULL,
     callback BLOB NOT NULL,
-    reference BLOB NOT NULL
+    reference BLOB NOT NULL,
+    wake_kind TEXT,
+    attempt INTEGER NOT NULL DEFAULT 0,
+    not_before_ms INTEGER,
+    dedupe_key TEXT
 );
 CREATE INDEX dispatch_jobs_queue ON dispatch_jobs(package,queue,status,sequence);
 CREATE INDEX dispatch_jobs_user ON dispatch_jobs(user,status,sequence);
+CREATE INDEX IF NOT EXISTS dispatch_jobs_dedupe ON dispatch_jobs(package,queue,dedupe_key,status) WHERE dedupe_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS dispatch_jobs_not_before ON dispatch_jobs(user,not_before_ms) WHERE status='queued' AND not_before_ms IS NOT NULL;
 CREATE TABLE notifications (
     sequence INTEGER PRIMARY KEY,
     id TEXT NOT NULL UNIQUE,
     owner TEXT REFERENCES users(id),
-    body BLOB NOT NULL
+    body BLOB NOT NULL,
+    module_id TEXT,
+    notice_key TEXT
 );
+CREATE INDEX IF NOT EXISTS notifications_module_key ON notifications(owner,module_id,notice_key) WHERE notice_key IS NOT NULL;
 
 CREATE TABLE code_index_settings (singleton INTEGER PRIMARY KEY CHECK(singleton=1),body BLOB NOT NULL);
 CREATE TABLE python_settings (singleton INTEGER PRIMARY KEY CHECK(singleton=1),body BLOB NOT NULL);
@@ -967,3 +995,31 @@ CREATE TABLE configuration_snapshot_pages (
  PRIMARY KEY(user,root,page),
  FOREIGN KEY(user,root) REFERENCES configuration_snapshots(user,root) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS module_session_idempotency (
+ user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ module TEXT NOT NULL,
+ key TEXT NOT NULL,
+ session TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+ expires_ms INTEGER NOT NULL,
+ PRIMARY KEY(user,module,key)
+);
+CREATE INDEX IF NOT EXISTS module_session_idempotency_expires ON module_session_idempotency(expires_ms);
+CREATE TABLE IF NOT EXISTS module_turn_idempotency (
+ user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ module TEXT NOT NULL,
+ session TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+ key TEXT NOT NULL,
+ turn TEXT NOT NULL REFERENCES turns(id) ON DELETE CASCADE,
+ expires_ms INTEGER NOT NULL,
+ PRIMARY KEY(user,module,session,key)
+);
+CREATE INDEX IF NOT EXISTS module_turn_idempotency_expires ON module_turn_idempotency(expires_ms);
+CREATE TABLE IF NOT EXISTS module_daily_turns (
+ user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ module TEXT NOT NULL,
+ day TEXT NOT NULL,
+ count INTEGER NOT NULL CHECK(count>=0),
+ PRIMARY KEY(user,module,day)
+);
+CREATE INDEX IF NOT EXISTS module_daily_turns_day ON module_daily_turns(day);

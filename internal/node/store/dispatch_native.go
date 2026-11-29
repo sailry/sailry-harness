@@ -9,6 +9,7 @@ import (
 )
 
 type nativeDispatchKey struct{}
+type nativeWakeKey struct{}
 
 // WithNativeDispatch binds the namespaces owned by assembled native Node
 // modules (such as scheduled-tasks and reminders) so existing dispatch
@@ -27,6 +28,28 @@ func hasNativeDispatchNamespace(ctx context.Context, name string) bool {
 	namespaces, _ := ctx.Value(nativeDispatchKey{}).([]string)
 	return slices.Contains(namespaces, name)
 }
+
+// WithNativeWakeNamespaces binds the dispatch namespaces owned by assembled
+// WakeProvider modules. Unlisted namespaces remain stored in SQLite without
+// firing schedules or claiming jobs.
+func WithNativeWakeNamespaces(ctx context.Context, namespaces []string) context.Context {
+	if len(namespaces) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, nativeWakeKey{}, slices.Clone(namespaces))
+}
+
+func hasNativeWakeNamespace(ctx context.Context, name string) bool {
+	if name == "" {
+		return false
+	}
+	namespaces, _ := ctx.Value(nativeWakeKey{}).([]string)
+	return slices.Contains(namespaces, name)
+}
+
+// ValidateDispatchName checks that a dispatch namespace or topic uses the
+// standard dispatch identifier characters and length limit.
+func ValidateDispatchName(value string) error { return dispatchName(value) }
 
 // The retired package and native module share a namespace, but only their
 // own saved handlers and jobs can continue under the built-in declaration.

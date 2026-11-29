@@ -104,8 +104,23 @@ func captureEventAudience(ctx context.Context, db *sql.Conn, event protocol.Even
 	case "knowledge_collections_changed", "projection_invalidated":
 		return eventAudience{Kind: "reset"}, nil
 	case "project_task_work_changed":
+		var change protocol.EventProjectTaskWorkChangedPayload
+		switch payload := event.Data.(type) {
+		case protocol.EventProjectTaskWorkChangedPayload:
+			change = payload
+		case *protocol.EventProjectTaskWorkChangedPayload:
+			if payload == nil {
+				return eventAudience{}, invalid("project_task_work_changed event requires a payload")
+			}
+			change = *payload
+		default:
+			return eventAudience{}, invalid("project_task_work_changed event payload has invalid type")
+		}
+		if change.Task == (protocol.RequestID{}) {
+			user, err := CurrentUser(ctx, db)
+			return eventAudience{Kind: "user", Owner: &user.ID}, err
+		}
 		var owner string
-		change := event.Data.(protocol.EventProjectTaskWorkChangedPayload)
 		if err := db.QueryRowContext(ctx, `SELECT owner FROM project_task_work WHERE id=?1`, change.Task.String()).Scan(&owner); err != nil {
 			return eventAudience{}, err
 		}
@@ -113,6 +128,8 @@ func captureEventAudience(ctx context.Context, db *sql.Conn, event protocol.Even
 		return eventAudience{Kind: "user", Owner: &id}, err
 	case "model_catalog_changed", "computer_settings_changed":
 		return eventAudience{Kind: "host"}, nil
+	case "standing_approvals_changed":
+		return personalAudience(ctx, db)
 	}
 	if event.Kind == "plugin_values_changed" {
 		var payload *protocol.EventPluginValuesChangedPayload

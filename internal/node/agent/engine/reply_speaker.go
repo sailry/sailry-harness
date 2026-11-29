@@ -6,7 +6,7 @@ import (
 )
 
 func groupChatReplyRole(inv *store.AgentInvocation) *protocol.RoleProfile {
-	if !inv.Session.Association.IsGroupChat() || inv.Run.Kind != protocol.ConversationRunKindTask {
+	if (!inv.Session.Association.IsGroupChat() && !store.IsTeamBotDiscussion(inv.Session)) || inv.Run.Kind != protocol.ConversationRunKindTask {
 		return nil
 	}
 	selected := selectedRole(inv.Message)
@@ -24,6 +24,9 @@ func groupChatReplyRole(inv *store.AgentInvocation) *protocol.RoleProfile {
 func discussionRole(inv *store.AgentInvocation) (*protocol.RoleProfile, bool) {
 	if inv.Session.Association.IsGroupChat() {
 		return groupChatReplyRole(inv), true
+	}
+	if role := groupChatReplyRole(inv); role != nil {
+		return role, true
 	}
 	return store.BotRecipientRoster(inv.Session.Association, inv.Turn.Roles)
 }

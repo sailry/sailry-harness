@@ -67,7 +67,9 @@ const (
 	DatabaseEnginePostgres            = protocol.DatabaseEnginePostgres
 	DatabaseEngineSqlite              = protocol.DatabaseEngineSqlite
 	ErrorCodeBusy                     = protocol.ErrorCodeBusy
+	ErrorCodeLimitExceeded            = protocol.ErrorCodeLimitExceeded
 	ErrorCodeCancelled                = protocol.ErrorCodeCancelled
+	ErrorCodeExpired                  = protocol.ErrorCodeExpired
 	ErrorCodeInternal                 = protocol.ErrorCodeInternal
 	ErrorCodeInvalidRequest           = protocol.ErrorCodeInvalidRequest
 	ErrorCodeNotConfigured            = protocol.ErrorCodeNotConfigured

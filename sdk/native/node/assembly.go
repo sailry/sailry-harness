@@ -17,6 +17,9 @@ type Host = moduleapi.Host
 
 type ModuleService = moduleapi.ModuleService
 type ModuleServiceProvider = moduleapi.ModuleServiceProvider
+type ProfileModuleService = moduleapi.ProfileModuleService
+type EventModuleService = moduleapi.EventModuleService
+type DiscussionToolProvider = moduleapi.DiscussionToolProvider
 
 func ServiceFor(host Host, module string) (ModuleService, bool) {
 	return moduleapi.ServiceFor(host, module)

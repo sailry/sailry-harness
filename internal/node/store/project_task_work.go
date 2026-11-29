@@ -78,8 +78,14 @@ func sameTaskPointer[T comparable](a, b *T) bool {
 }
 
 func validateProjectTaskInput(ctx context.Context, db *sql.Conn, input protocol.StartProjectTaskInput, todo bool) error {
-	if input.Project == (protocol.ProjectID{}) && (!todo || input.Worktree != nil) {
+	if input.Project == (protocol.ProjectID{}) && (!todo || input.Worktree != nil || input.Item != nil || input.Revision != nil) {
 		return invalid("dispatch or worktree selection requires a project")
+	}
+	if todo && (input.Item != nil || input.Revision != nil) {
+		return invalid("creating a todo does not accept an existing board item")
+	}
+	if (input.Item == nil) != (input.Revision == nil) || input.Item != nil && (*input.Item == 0 || *input.Revision == 0) {
+		return invalid("starting an existing board card requires both a positive item number and revision")
 	}
 	if input.Task != nil && *input.Task == (protocol.RequestID{}) || input.Team != nil && input.Role != nil {
 		return invalid("project task requires a valid task ID and at most one target")
@@ -150,6 +156,23 @@ func projectWorkConfig(config protocol.SessionConfig) protocol.SessionConfig {
 	return config
 }
 
+type projectExecutorModelKey struct{}
+
+// WithProjectExecutorModel carries a project's default executor model to the
+// project work started under ctx. A nil model keeps the Node default.
+func WithProjectExecutorModel(ctx context.Context, model *protocol.RoleModel) context.Context {
+	if model == nil || model.Provider == (protocol.ProviderID{}) || strings.TrimSpace(model.Model) == "" {
+		return ctx
+	}
+	copied := *model
+	return context.WithValue(ctx, projectExecutorModelKey{}, &copied)
+}
+
+func projectExecutorModel(ctx context.Context) *protocol.RoleModel {
+	model, _ := ctx.Value(projectExecutorModelKey{}).(*protocol.RoleModel)
+	return model
+}
+
 func startProjectWorkConfig(ctx context.Context, db *sql.Conn, draft protocol.ConversationStart, roles protocol.RoleSnapshot) (protocol.SessionConfig, error) {
 	defaults, err := ReadDefaults(ctx, db)
 	if err != nil {
@@ -161,6 +184,17 @@ func startProjectWorkConfig(ctx context.Context, db *sql.Conn, draft protocol.Co
 		config = *defaults.Config
 	} else if draft.Config != nil {
 		config = *draft.Config
+	}
+	if model := projectExecutorModel(ctx); model != nil {
+		// The project's default executor model replaces the Node default; a
+		// team's or role's bound model still wins below.
+		provider, err := listedRoleProvider(ctx, db, model.Provider)
+		if err != nil {
+			return protocol.SessionConfig{}, err
+		}
+		if config, err = roleModelConfig(config, provider, *model); err != nil {
+			return protocol.SessionConfig{}, err
+		}
 	}
 	if draft.Role != nil {
 		config, _, err = groupRoleConfig(config, roles, roles.Profiles[0])
@@ -212,6 +246,9 @@ func startBoardProjectTask(ctx context.Context, db *sql.Conn, node protocol.Node
 	}
 	if input.Task == nil || *input.Task == (protocol.RequestID{}) {
 		return protocol.Output{}, nil, invalid("starting board work requires a stable task ID")
+	}
+	if input.Item != nil || input.Revision != nil {
+		return protocol.Output{}, nil, invalid("direct board start uses a stable task ID, not board item coordinates")
 	}
 	owner, work, start, err := projectTaskWorkRecord(ctx, db, *input.Task, input, input.Worktree, nil, nil, false, now)
 	var events []protocol.Event

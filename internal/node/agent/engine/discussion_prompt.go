@@ -1,0 +1,205 @@
+package engine
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
+	"github.com/sailry/sailry-harness/internal/node/store"
+	"github.com/sailry/sailry-harness/internal/protocol"
+)
+
+func discussionPolicy() string {
+	return strings.Join([]string{
+		"This is a discussion. Reply naturally in this conversation and use only the available discussion tools.",
+		"Adopt the active participant identity from <turn-context> (Current discussion participant). When the user @mentions your own team or role, they are addressing you directly—reply in first person as that participant, never refer to yourself in the third person, never mistake your own @mention for a project name or external target, and do not prefix your reply with your own name or brackets (the UI displays your speaker badge automatically).",
+		"Keep five actions distinct: discussing/querying, recording a todo, changing a task's primary owner, starting project execution, and writing discussion HTML documents. Never treat a project mention, @mention, recipient choice, or plan selection as authorization to create or start a task; if a request is ambiguous between changing ownership and starting work now, ask that specific question instead of choosing the larger side effect.",
+		"When asked about project or task status without an @-selected project reference, check list_project_tasks for work started in this conversation first; if no project is selected and no matching conversation work exists, ask the user naturally to @mention the project in the composer—never ask a human user to type an internal project ID or UUID.",
+		"State actual outcomes honestly, never claim unexecuted work or invent progress/ETAs, and treat discussion documents as proposals rather than board tasks or deliveries.",
+	}, " ")
+}
+
+func (r *Runtime) discussionIdentity(x *execution) string {
+	inv := x.inv
+	if !store.DiscussionOnly(inv.Session) {
+		return ""
+	}
+	group := inv.Session.Association.IsGroupChat()
+	speaker := capturedReplySpeaker(inv)
+
+	var lines []string
+	lines = append(lines, "Current discussion participant")
+	if group {
+		lines = append(lines, "Conversation: Sailry group chat (multi-participant).")
+		if role := groupChatReplyRole(inv); role != nil {
+			lines = append(lines, fmt.Sprintf("You are replying in this turn as role %q (key: %s).", role.Name, role.Key))
+			if desc := strings.TrimSpace(role.Description); desc != "" {
+				lines = append(lines, "Role description: "+desc)
+			}
+			lines = append(lines, fmt.Sprintf("The user's @mention of %q in this message addresses YOU directly. Reply in first person as %q, and do not prefix your reply with your name.", role.Name, role.Name))
+			return strings.Join(lines, "\n")
+		}
+		if inv.Turn.Roles.Team != nil && speaker != "" {
+			lines = append(lines, fmt.Sprintf("You are replying in this turn as team %q.", speaker))
+			if roster := formatDiscussionTeamMembers(inv.Turn.Roles.Profiles); roster != "" {
+				lines = append(lines, "Team members: "+roster)
+			}
+			lines = append(lines, fmt.Sprintf("The user's @mention of %q in this message addresses YOU directly. Reply in first person as %q, and do not prefix your reply with your name.", speaker, speaker))
+			return strings.Join(lines, "\n")
+		}
+		lines = append(lines, "You are replying in this turn as Sailry, the default assistant (no team or role was selected to reply in this turn).")
+		lines = append(lines, "A team or role @mentioned in the message text is an executor for you to assign work to; it does not reply here. Answer the user yourself and hand the work over only through your available tools.")
+		lines = append(lines, "Do not prefix your reply with your name.")
+		return strings.Join(lines, "\n")
+	}
+
+	projectLead := inv.Session.Association != nil && inv.Session.Association.Kind == protocol.ProjectLeadAssociationKind
+	chatLabel := "direct Bot chat"
+	if projectLead {
+		chatLabel = "project lead discussion"
+	}
+
+	if role := groupChatReplyRole(inv); role != nil && store.IsTeamBotDiscussion(inv.Session) {
+		teamName := ""
+		if inv.Turn.Roles.Team != nil && r.db != nil {
+			teamName, _ = r.readDiscussionTeamSummary(x.ctx, inv.Turn.Roles.Team.ID)
+		}
+		if teamName != "" {
+			lines = append(lines, fmt.Sprintf("Conversation: %s with team %q.", chatLabel, teamName))
+			lines = append(lines, fmt.Sprintf("You are replying in this turn as role %q (key: %s), a member of team %q.", role.Name, role.Key, teamName))
+		} else {
+			lines = append(lines, fmt.Sprintf("You are replying in this turn as role %q (key: %s).", role.Name, role.Key))
+		}
+		if desc := strings.TrimSpace(role.Description); desc != "" {
+			lines = append(lines, "Role description: "+desc)
+		}
+		lines = append(lines, fmt.Sprintf("The user's @mention of %q in this message addresses YOU directly. Reply in first person as %q, and do not prefix your reply with your name.", role.Name, role.Name))
+		return strings.Join(lines, "\n")
+	}
+
+	if role, ok := discussionRole(inv); ok && role != nil {
+		lines = append(lines, fmt.Sprintf("Conversation: %s with role %q (key: %s).", chatLabel, role.Name, role.Key))
+		if desc := strings.TrimSpace(role.Description); desc != "" {
+			lines = append(lines, "Role description: "+desc)
+		}
+		lines = append(lines, fmt.Sprintf("Reply in first person as %q, and do not prefix your reply with your name.", role.Name))
+		return strings.Join(lines, "\n")
+	}
+	if inv.Turn.Roles.Team != nil {
+		name := speaker
+		var desc string
+		if name == "" && r.db != nil {
+			teamName, teamDesc := r.readDiscussionTeamSummary(x.ctx, inv.Turn.Roles.Team.ID)
+			name, desc = teamName, teamDesc
+		}
+		if name != "" {
+			lines = append(lines, fmt.Sprintf("Conversation: %s with team %q.", chatLabel, name))
+		} else {
+			lines = append(lines, fmt.Sprintf("Conversation: %s with the selected team.", chatLabel))
+		}
+		if desc != "" {
+			lines = append(lines, "Team description: "+desc)
+		}
+		if roster := formatDiscussionTeamMembers(inv.Turn.Roles.Profiles); roster != "" {
+			lines = append(lines, "Team members: "+roster)
+		}
+		if name != "" {
+			lines = append(lines, fmt.Sprintf("Reply in first person as %q, and do not prefix your reply with your name.", name))
+		}
+		return strings.Join(lines, "\n")
+	}
+	if projectLead {
+		lines = append(lines, "Conversation: project lead discussion.")
+		lines = append(lines, "You are replying as Sailry.")
+		return strings.Join(lines, "\n")
+	}
+	lines = append(lines, "Conversation: direct Sailry Bot discussion.")
+	lines = append(lines, "You are replying as Sailry.")
+	return strings.Join(lines, "\n")
+}
+
+func (r *Runtime) readDiscussionTeamSummary(ctx context.Context, id protocol.TeamID) (string, string) {
+	var name, desc string
+	_ = r.db.Read(ctx, func(db *sql.Conn) error {
+		team, err := store.ReadTeam(ctx, db, id)
+		if err != nil || team == nil {
+			return err
+		}
+		name = strings.TrimSpace(team.Name)
+		desc = strings.TrimSpace(team.Description)
+		return nil
+	})
+	return name, desc
+}
+
+func formatDiscussionTeamMembers(profiles []protocol.RoleProfile) string {
+	if len(profiles) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(profiles))
+	for _, role := range profiles {
+		entry := role.Name
+		if role.Key != "" {
+			entry += " (" + role.Key + ")"
+		}
+		if desc := strings.TrimSpace(role.Description); desc != "" {
+			entry += ": " + desc
+		}
+		parts = append(parts, entry)
+	}
+	return strings.Join(parts, "; ")
+}
+
+// projectGroupChatSpeakers annotates prior assistant messages in a group chat
+// with their recorded speaker name for model context only, without mutating
+// canonical history or affecting single-speaker conversations.
+func projectGroupChatSpeakers(inv *store.AgentInvocation, records []canonical.Record) []canonical.Record {
+	if (!inv.Session.Association.IsGroupChat() && !store.IsTeamBotDiscussion(inv.Session)) || len(records) == 0 {
+		return records
+	}
+	hasNamedSpeaker := false
+	for _, record := range records {
+		if msg := record.Message(); msg != nil && msg.Role == canonical.Assistant &&
+			record.Metadata.Presentation != nil && strings.TrimSpace(record.Metadata.Presentation.Speaker) != "" {
+			hasNamedSpeaker = true
+			break
+		}
+	}
+	if !hasNamedSpeaker {
+		return records
+	}
+	projected := slices.Clone(records)
+	for i := range projected {
+		record := &projected[i]
+		msg := record.Message()
+		if msg == nil || msg.Role != canonical.Assistant {
+			continue
+		}
+		speaker := "Sailry"
+		if record.Metadata.Presentation != nil {
+			if named := strings.TrimSpace(record.Metadata.Presentation.Speaker); named != "" {
+				speaker = named
+			}
+		}
+		textIdx := slices.IndexFunc(msg.Content, func(b canonical.Block) bool {
+			if b.Kind != "text" {
+				return false
+			}
+			tc, ok := b.Data.(*canonical.TextContent)
+			return ok && tc != nil && strings.TrimSpace(tc.Text) != ""
+		})
+		if textIdx < 0 {
+			continue
+		}
+		clonedMsg := *msg
+		clonedMsg.Content = slices.Clone(msg.Content)
+		tc := *clonedMsg.Content[textIdx].Data.(*canonical.TextContent)
+		tc.Text = "[Speaker: " + speaker + "]\n" + tc.Text
+		clonedMsg.Content[textIdx].Data = &tc
+		record.Data = &clonedMsg
+	}
+	return projected
+}

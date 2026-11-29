@@ -54,6 +54,16 @@ func (r *Runtime) approval(x *execution, step context.Context, call canonical.To
 				return err
 			}
 		}
+		if standing, standingEvents, matched, err := store.TryConsumeStandingApproval(x.ctx, db, value, tool.Binding, r.clock.Now()); err != nil {
+			return err
+		} else if matched {
+			value = standing
+			refreshed, err := store.ApprovalActivityEvents(x.ctx, db, value.Session)
+			if err != nil {
+				return err
+			}
+			changes = append(refreshed, standingEvents...)
+		}
 		_, err = store.RecordEvents(x.ctx, db, r.node, changes)
 		return err
 	})

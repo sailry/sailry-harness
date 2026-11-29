@@ -18,6 +18,9 @@ func ReadRoles(ctx context.Context, db *sql.Conn) ([]protocol.RoleProfile, error
 func ReadTeams(ctx context.Context, db *sql.Conn) ([]protocol.TeamProfile, error) {
 	return listUserConfiguration[protocol.TeamProfile](ctx, db, "teams")
 }
+func ReadTeam(ctx context.Context, db *sql.Conn, id protocol.TeamID) (*protocol.TeamProfile, error) {
+	return readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", id.String())
+}
 
 func roleKey(key string) bool {
 	if key == "" || key[0] < 'a' || key[0] > 'z' {

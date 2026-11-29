@@ -18,6 +18,10 @@ func isProjectReference(ref protocol.ConversationReference) bool {
 	return ref.Target.Kind == "project_ref"
 }
 
+func isRecipientReference(ref protocol.ConversationReference) bool {
+	return ref.Target.Kind == "team" || ref.Target.Kind == "agent"
+}
+
 func projectReferenceID(data any) protocol.ProjectID {
 	switch id := data.(type) {
 	case protocol.ProjectID:
@@ -34,6 +38,9 @@ func projectReferenceID(data any) protocol.ProjectID {
 // its typed metadata. The model projection supplies the names it may expose.
 func inputReferenceBlock(references []protocol.ConversationReference, projectNames map[protocol.ProjectID]string) canonical.Block {
 	prefix := "User-selected references (plugin and skill targets are explicit capability requests; attachment targets identify attachments of this message by id, and references sharing a label form one selection; other targets are context identifiers, not contents. Use read_file/list_directory for paths and read_session for conversations before describing them"
+	if slices.ContainsFunc(references, isRecipientReference) {
+		prefix += "; team and agent targets are @mentions addressing that team or role to reply in this turn, not projects or external resources"
+	}
 	if slices.ContainsFunc(references, isProjectReference) {
 		if projectNames != nil {
 			prefix += "; project_ref targets name projects for context only and are distinguished by ID, not label. They do not authorize switching worktrees, reading files from those projects, changing projects, or dispatching work. The legacy project target means the conversation's current project"

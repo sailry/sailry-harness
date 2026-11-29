@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"runtime"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
@@ -16,6 +18,43 @@ import (
 
 // insertNotice stores one durable notice and keeps the newest entries.
 func insertNotice(ctx context.Context, db *sql.Conn, packageName string, content protocol.NotificationDraft, timestamp int64) (protocol.NotificationNotice, error) {
+	return upsertNotice(ctx, db, packageName, "", content, timestamp)
+}
+
+func upsertNotice(ctx context.Context, db *sql.Conn, packageName, moduleID string, content protocol.NotificationDraft, timestamp int64) (protocol.NotificationNotice, error) {
+	user, err := CurrentUser(ctx, db)
+	if err != nil {
+		return protocol.NotificationNotice{}, err
+	}
+	if content.Key != "" && moduleID != "" {
+		var existingBody []byte
+		err := db.QueryRowContext(ctx, `SELECT body FROM notifications WHERE (owner=?1 OR (owner IS NULL AND ?1=(SELECT id FROM users WHERE local=1))) AND module_id=?2 AND notice_key=?3 ORDER BY sequence DESC LIMIT 1`, user.ID.String(), moduleID, content.Key).Scan(&existingBody)
+		if err == nil {
+			var existing protocol.NotificationNotice
+			if err := decodeNotice(existingBody, &existing); err != nil {
+				return protocol.NotificationNotice{}, err
+			}
+			sequence, err := NextCounter(ctx, db, CounterNotifications)
+			if err != nil {
+				return protocol.NotificationNotice{}, err
+			}
+			existing.Sequence = sequence
+			existing.Content = content
+			existing.TimestampMs = timestamp
+			existing.Read = false
+			body, err := encode(existing)
+			if err != nil {
+				return existing, err
+			}
+			if _, err := db.ExecContext(ctx, "UPDATE notifications SET sequence=?2, body=?3 WHERE id=?1", existing.ID.String(), sequence, body); err != nil {
+				return existing, err
+			}
+			_, err = db.ExecContext(ctx, "DELETE FROM notifications WHERE sequence NOT IN (SELECT sequence FROM notifications ORDER BY sequence DESC LIMIT ?1)", protocol.NotificationLimit)
+			return existing, err
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return protocol.NotificationNotice{}, err
+		}
+	}
 	sequence, err := NextCounter(ctx, db, CounterNotifications)
 	if err != nil {
 		return protocol.NotificationNotice{}, err
@@ -25,15 +64,22 @@ func insertNotice(ctx context.Context, db *sql.Conn, packageName string, content
 	if err != nil {
 		return value, err
 	}
-	user, err := CurrentUser(ctx, db)
-	if err != nil {
-		return value, err
+	var modVal, keyVal any
+	if moduleID != "" {
+		modVal = moduleID
 	}
-	if _, err := db.ExecContext(ctx, "INSERT INTO notifications(sequence,id,body,owner) VALUES(?1,?2,?3,?4)", sequence, value.ID.String(), body, user.ID.String()); err != nil {
+	if content.Key != "" {
+		keyVal = content.Key
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO notifications(sequence,id,body,owner,module_id,notice_key) VALUES(?1,?2,?3,?4,?5,?6)", sequence, value.ID.String(), body, user.ID.String(), modVal, keyVal); err != nil {
 		return value, err
 	}
 	_, err = db.ExecContext(ctx, "DELETE FROM notifications WHERE sequence NOT IN (SELECT sequence FROM notifications ORDER BY sequence DESC LIMIT ?1)", protocol.NotificationLimit)
 	return value, err
+}
+
+func decodeNotice(body []byte, target *protocol.NotificationNotice) error {
+	return protocol.DecodeAs(protocol.PeerData, body, target)
 }
 
 // runNoticed is the one rule for which finished run raises an outcome
@@ -214,11 +260,14 @@ func waitingNotice(ctx context.Context, db *sql.Conn, session protocol.SessionID
 	if !waiting || told {
 		return events, nil
 	}
-	var dispatched bool
-	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM dispatch_jobs j JOIN requests r ON r.id=json_extract(j.body,'$.request')
+	if summary.Run.TurnOrigin == nil {
+		var dispatched bool
+		if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM dispatch_jobs j JOIN requests r ON r.id=json_extract(j.body,'$.request')
 		WHERE j.status='running' AND r.status='completed' AND json_extract(r.result,'$.Ok.kind')='queued_turn'
-		AND json_extract(r.result,'$.Ok.data.id')=?1)`, summary.Run.Turn.String()).Scan(&dispatched); err != nil || !dispatched {
-		return events, err
+		AND json_extract(r.result,'$.Ok.data.id')=?1)
+		OR EXISTS(SELECT 1 FROM project_task_work WHERE session=?2)`, summary.Run.Turn.String(), session.String()).Scan(&dispatched); err != nil || !dispatched {
+			return events, err
+		}
 	}
 	notice, err := insertNotice(ctx, db, "", protocol.NotificationDraft{
 		Title: summary.Title, Kind: kind, Session: &session,
@@ -264,4 +313,127 @@ func dispatchNotice(ctx context.Context, db *sql.Conn, job protocol.DispatchJob,
 		report.Plugin = nil
 	}
 	return RecordPluginStatusDiagnostic(ctx, db, report, timestamp)
+}
+
+// PublishSystemNotification stores one durable user-scoped notification inside
+// the caller's transaction and returns its notification_changed event.
+func PublishSystemNotification(ctx context.Context, db *sql.Conn, draft protocol.NotificationDraft, now time.Time) (protocol.NotificationNotice, protocol.Event, error) {
+	return PublishModuleNotification(ctx, db, "", draft, now)
+}
+
+// PublishModuleNotification stores or updates (when draft.Key is set) one
+// durable user-scoped notification scoped to moduleID and returns its
+// notification_changed event.
+func PublishModuleNotification(ctx context.Context, db *sql.Conn, moduleID string, draft protocol.NotificationDraft, now time.Time) (protocol.NotificationNotice, protocol.Event, error) {
+	if draft.Key != "" && moduleID == "" {
+		return protocol.NotificationNotice{}, protocol.Event{}, fault(protocol.ErrorCodePermissionDenied, "notification key requires module identity")
+	}
+	if err := validateNotificationDraft(ctx, db, draft); err != nil {
+		return protocol.NotificationNotice{}, protocol.Event{}, err
+	}
+	notice, err := upsertNotice(ctx, db, "", moduleID, draft, now.UnixMilli())
+	if err != nil {
+		return protocol.NotificationNotice{}, protocol.Event{}, err
+	}
+	return notice, protocol.Event{Kind: "notification_changed", Data: notice}, nil
+}
+
+// ResolveModuleNotification removes any durable notification matching
+// (localUser, moduleID, key) and returns notifications_dismissed when any were
+// deleted. Resolving a missing key is a no-op.
+func ResolveModuleNotification(ctx context.Context, db *sql.Conn, moduleID, key string) ([]protocol.Event, error) {
+	if moduleID == "" {
+		return nil, fault(protocol.ErrorCodePermissionDenied, "module identity is required")
+	}
+	if key == "" || len(key) > 256 || strings.TrimSpace(key) != key || strings.ContainsFunc(key, unicode.IsControl) {
+		return nil, invalid("invalid notification key")
+	}
+	user, err := CurrentUser(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT id FROM notifications WHERE (owner=?1 OR (owner IS NULL AND ?1=(SELECT id FROM users WHERE local=1))) AND module_id=?2 AND notice_key=?3`, user.ID.String(), moduleID, key)
+	if err != nil {
+		return nil, err
+	}
+	var ids []protocol.NotificationID
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		var id protocol.NotificationID
+		if err := id.UnmarshalText([]byte(raw)); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	for _, id := range ids {
+		if err := retainResourceAudience(ctx, db, "notification", id.String()); err != nil {
+			return nil, err
+		}
+		if _, err := db.ExecContext(ctx, "DELETE FROM notifications WHERE id=?1", id.String()); err != nil {
+			return nil, err
+		}
+	}
+	return []protocol.Event{{Kind: "notifications_dismissed", Data: protocol.EventNotificationsDismissedPayload{IDs: ids}}}, nil
+}
+
+// ProjectTaskReportNotice records a durable fallback notification when an
+// executing task explicitly requests user input or submits a formal delivery
+// and no product-level board observer claimed notification delivery.
+func ProjectTaskReportNotice(ctx context.Context, db *sql.Conn, work protocol.ProjectTaskWork, now time.Time) ([]protocol.Event, error) {
+	var heading string
+	var kind protocol.NotificationKind
+	switch work.State {
+	case protocol.ProjectTaskWorkNeedsInput:
+		heading, kind = "Waiting for reply", protocol.NotificationKindWarning
+	case protocol.ProjectTaskWorkSubmitted:
+		heading, kind = "Ready for review", protocol.NotificationKindInfo
+	default:
+		return nil, nil
+	}
+	title := strings.TrimSpace(work.Title)
+	if title == "" {
+		title = heading
+	}
+	title = truncateUTF8Bytes(title, 512)
+	message := work.Detail
+	if runes := []rune(message); len(runes) > 200 {
+		message = string(runes[:200]) + "…"
+	}
+	draft := protocol.NotificationDraft{
+		Title:        title,
+		Message:      message,
+		Kind:         kind,
+		Session:      work.Session,
+		Presentation: &protocol.NotificationPresentation{Heading: heading},
+	}
+	notice, err := insertNotice(ctx, db, "", draft, now.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	return []protocol.Event{{Kind: "notification_changed", Data: notice}}, nil
+}
+
+func truncateUTF8Bytes(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := 0
+	for i := range s {
+		if i > maxBytes {
+			break
+		}
+		cut = i
+	}
+	return strings.TrimSpace(s[:cut])
 }

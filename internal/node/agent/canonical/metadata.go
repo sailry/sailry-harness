@@ -27,6 +27,7 @@ type Input struct {
 	NoticePart     *uint64                          `json:"notice_part,omitempty"`
 	NoticeIDs      []string                         `json:"notice_ids,omitempty"`
 	References     []protocol.ConversationReference `json:"references,omitempty"`
+	TurnOrigin     *protocol.TurnOrigin             `json:"turn_origin,omitempty"`
 }
 type InputSource string
 

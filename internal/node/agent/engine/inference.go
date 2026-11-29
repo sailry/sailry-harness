@@ -110,6 +110,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 	parts := []prompt.Part{
 		{Key: "workflow", Text: workflow},
 		{Key: "execution_identity", Text: identity},
+		{Key: "discussion_identity", Text: r.discussionIdentity(x), RefreshOnInput: discussion},
 		{Key: "delegation", Text: delegation},
 		{Key: "skills", Text: skills},
 		{Key: "child_budget", Text: budgetText},
@@ -745,6 +746,7 @@ func (r *Runtime) mainRequest(x *execution, binding model.Binding, state store.A
 	if err != nil {
 		return model.Request{}, err
 	}
+	projected = projectGroupChatSpeakers(x.inv, projected)
 	if err := r.hydrateModelToolResults(x.ctx, projected); err != nil {
 		return model.Request{}, err
 	}

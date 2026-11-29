@@ -126,7 +126,7 @@ func TestCommandKinds(t *testing.T) {
 		}
 	}
 	got := CommandKinds()
-	if extensions := []string{"apply_git_hunk", "synthesize_speech", "count_feature", "read_plugin_memory", "identity", "configuration_follow", "read_resource_catalog", "call_host_handler", CallNativeModule, "resume_controller_login", "read_personal_instructions", "save_personal_instructions", "read_provider_directory", "read_computer_settings", "save_computer_settings", "read_external_browser_settings", "save_external_browser_settings", "read_memory_catalog", "read_memory_entry", "save_memory_entry", "delete_memory_entry", "save_memory_settings", "read_provider_account_usage", "list_scheduled_tasks", "read_scheduled_task", "save_scheduled_task", "remove_scheduled_task", "run_scheduled_task", "read_scheduled_task_runtime", "read_scheduled_task_history", "cancel_scheduled_task_job", "stop_scheduled_task_job", "list_reminders", "read_reminder", "save_reminder", "remove_reminder", "read_reminder_history", "deliver_reminder", "retry_child_turn"}; len(got) != len(want)+len(extensions) || !reflect.DeepEqual(got[:len(want)], want) || !reflect.DeepEqual(got[len(want):], extensions) {
+	if extensions := []string{"apply_git_hunk", "synthesize_speech", "count_feature", "read_plugin_memory", "identity", "configuration_follow", "read_resource_catalog", "call_host_handler", CallNativeModule, "resume_controller_login", "read_personal_instructions", "save_personal_instructions", "read_provider_directory", "read_computer_settings", "save_computer_settings", "read_external_browser_settings", "save_external_browser_settings", "read_memory_catalog", "read_memory_entry", "save_memory_entry", "delete_memory_entry", "save_memory_settings", "read_provider_account_usage", "list_scheduled_tasks", "read_scheduled_task", "save_scheduled_task", "remove_scheduled_task", "run_scheduled_task", "read_scheduled_task_runtime", "read_scheduled_task_history", "cancel_scheduled_task_job", "stop_scheduled_task_job", "list_reminders", "read_reminder", "save_reminder", "remove_reminder", "read_reminder_history", "deliver_reminder", "retry_child_turn", "list_standing_approvals", "create_standing_approval", "revoke_standing_approval"}; len(got) != len(want)+len(extensions) || !reflect.DeepEqual(got[:len(want)], want) || !reflect.DeepEqual(got[len(want):], extensions) {
 		t.Fatalf("command kinds differ from the captured inventory plus the documented native extensions\nwant: %v + %v\n got: %v", want, extensions, got)
 	}
 	t.Run("native Git hunk extension validates captured revisions", func(t *testing.T) {
@@ -386,6 +386,116 @@ func TestModelAuthWarning(t *testing.T) {
 		widened := bytes.Replace(encoded, []byte(`"text":"Risk"`), []byte(`"text":"Risk","severity":"high"`), 1)
 		if err := DecodeAs(PeerData, widened, &again); err != nil || again.Warning == nil || again.Warning.Text != "Risk" {
 			t.Fatalf("widened preset: %v", err)
+		}
+	})
+}
+
+func TestTurnOriginAndActionableNotificationWire(t *testing.T) {
+	t.Parallel()
+	t.Run("ErrorCodeLimitExceeded Busy and Expired round trip", func(t *testing.T) {
+		for _, tc := range []struct {
+			code ErrorCode
+			want string
+		}{
+			{ErrorCodeLimitExceeded, "limit_exceeded"},
+			{ErrorCodeBusy, "busy"},
+			{ErrorCodeExpired, "expired"},
+		} {
+			raw, err := json.Marshal(tc.code)
+			if err != nil || string(raw) != `"`+tc.want+`"` {
+				t.Fatalf("marshal %s: %s, %v", tc.code, raw, err)
+			}
+			var code ErrorCode
+			if err := json.Unmarshal(raw, &code); err != nil || code != tc.code {
+				t.Fatalf("unmarshal %s: %q, %v", tc.code, code, err)
+			}
+			text, err := tc.code.MarshalText()
+			if err != nil || string(text) != tc.want {
+				t.Fatalf("MarshalText %s: %q, %v", tc.code, text, err)
+			}
+			var textCode ErrorCode
+			if err := textCode.UnmarshalText(text); err != nil || textCode != tc.code {
+				t.Fatalf("UnmarshalText %s: %q, %v", tc.code, textCode, err)
+			}
+		}
+	})
+
+	t.Run("ConversationRun and ConversationEntry carry optional TurnOrigin", func(t *testing.T) {
+		run := DefaultConversationRun()
+		run.Worktree, run.Turn, run.Session = NewWorktreeID(), NewTurnID(), NewSessionID()
+		run.Kind, run.Status = ConversationRunKindTask, ConversationStatusQueued
+		legacyRun, err := json.Marshal(run)
+		if err != nil || bytes.Contains(legacyRun, []byte(`"turn_origin"`)) {
+			t.Fatalf("legacy run wire changed: %s, %v", legacyRun, err)
+		}
+		var decodedLegacyRun ConversationRun
+		if err := json.Unmarshal(legacyRun, &decodedLegacyRun); err != nil || decodedLegacyRun.TurnOrigin != nil {
+			t.Fatalf("legacy run decode: %+v, %v", decodedLegacyRun, err)
+		}
+
+		origin := &TurnOrigin{
+			Module:  "code/assistant",
+			Label:   "Daily brief",
+			Locales: map[string]string{"zh-CN": "每日简报"},
+		}
+		run.TurnOrigin = origin
+		runBytes, err := json.Marshal(run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decodedRun ConversationRun
+		if err := json.Unmarshal(runBytes, &decodedRun); err != nil || !reflect.DeepEqual(decodedRun.TurnOrigin, origin) {
+			t.Fatalf("run TurnOrigin round trip: %+v, %v", decodedRun.TurnOrigin, err)
+		}
+
+		entry := DefaultConversationEntry()
+		entry.ID, entry.Turn, entry.Author, entry.Branch = "e1", run.Turn, "user", "main"
+		legacyEntry, err := json.Marshal(entry)
+		if err != nil || bytes.Contains(legacyEntry, []byte(`"turn_origin"`)) {
+			t.Fatalf("legacy entry wire changed: %s, %v", legacyEntry, err)
+		}
+		entry.TurnOrigin = origin
+		entryBytes, err := json.Marshal(entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decodedEntry ConversationEntry
+		if err := json.Unmarshal(entryBytes, &decodedEntry); err != nil || !reflect.DeepEqual(decodedEntry.TurnOrigin, origin) {
+			t.Fatalf("entry TurnOrigin round trip: %+v, %v", decodedEntry.TurnOrigin, err)
+		}
+	})
+
+	t.Run("NotificationDraft optional Target and Key remain backwards compatible", func(t *testing.T) {
+		legacyJSON := []byte(`{"title":"Build done","message":"All green","kind":"success","session":null,"presentation":null,"details":null}`)
+		var legacy NotificationDraft
+		if err := json.Unmarshal(legacyJSON, &legacy); err != nil {
+			t.Fatalf("decode legacy draft: %v", err)
+		}
+		if legacy.Target != nil || legacy.Key != "" {
+			t.Fatalf("legacy draft unexpectedly gained target/key: %+v", legacy)
+		}
+		reencoded, err := json.Marshal(legacy)
+		if err != nil || bytes.Contains(reencoded, []byte(`"target"`)) || bytes.Contains(reencoded, []byte(`"key"`)) {
+			t.Fatalf("legacy draft reencoded with target/key: %s, %v", reencoded, err)
+		}
+
+		draft := DefaultNotificationDraft()
+		draft.Title, draft.Message, draft.Kind = "Morning brief", "3 updates ready", NotificationKindInfo
+		draft.Key = "brief/proj-1"
+		draft.Target = &NotificationTarget{
+			Page:    "page:code-assistant",
+			Payload: json.RawMessage(`{"item":"brief-1"}`),
+		}
+		raw, err := json.Marshal(draft)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded NotificationDraft
+		if err := json.Unmarshal(raw, &decoded); err != nil {
+			t.Fatalf("decode actionable draft: %v", err)
+		}
+		if decoded.Key != draft.Key || decoded.Target == nil || decoded.Target.Page != draft.Target.Page || string(decoded.Target.Payload) != string(draft.Target.Payload) {
+			t.Fatalf("decoded draft mismatch: %+v", decoded)
 		}
 	})
 }

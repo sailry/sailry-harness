@@ -33,6 +33,7 @@ type WorkspaceToolConfig = moduleapi.WorkspaceToolConfig
 type ScopedToolConfig = moduleapi.ScopedToolConfig
 
 type ProjectTaskBoard = moduleapi.ProjectTaskBoard
+type ProjectTaskBoardStarter = moduleapi.ProjectTaskBoardStarter
 type ProjectTaskBoardScope = moduleapi.ProjectTaskBoardScope
 type ProjectTaskOwnerChoice = moduleapi.ProjectTaskOwnerChoice
 
@@ -53,3 +54,10 @@ func LoadCatalog(raw []byte) (CatalogSpec, error) { return moduleapi.LoadCatalog
 func BuildCustomTool(spec ToolSpec, instruction string, execute func(context.Context, ToolRequest) ToolResult) (Tool, error) {
 	return moduleapi.BuildCustomTool(spec, instruction, execute)
 }
+
+// ProjectSession is one project conversation returned by
+// Host.ListProjectSessions.
+type ProjectSession = moduleapi.ProjectSession
+
+// MaxProjectSessions bounds one Host.ListProjectSessions call.
+const MaxProjectSessions = moduleapi.MaxProjectSessions

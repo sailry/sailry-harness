@@ -1845,6 +1845,59 @@ requests. Issued credentials are saved only against the captured connection
 revision. Cancellation remains available after package changes; public snapshots,
 JavaScript and history never contain registration secrets or private callback URLs.
 
+### Native Go module connector access
+
+Compile-time native Node modules (consuming `sdk/native/node` and
+`sdk/native/protocol`) reuse the same Node-owned connector accounts (`plugin_connections`)
+through `Host.ListConnectorAccounts` and `Host.ConnectorHTTP`:
+
+- `Host.ListConnectorAccounts(ctx)` returns secret-free `ConnectorAccountSummary`
+  records (`ID`, `Kind`, `Package`, `Connector`, `Label`, `AccountName`,
+  `AccountID`, `Method`, `Enabled`, `State`, `AllowedHosts`, `Revision`).
+- `Host.ConnectorHTTP(ctx, account, req)` accepts `HTTPRequest` (`Method`,
+  `URL`, `Headers`, `Body`, `Timeout`) and returns a sanitized `HTTPResponse`
+  (`StatusCode`, `Headers`, `Body`).
+- Built-in native connectors cover `github` (`api.github.com` or configured
+  enterprise HTTPS host) and `sentry` (`sentry.io` or configured instance HTTPS
+  host) without requiring an installed plugin; installed plugins with declared
+  connectors remain fully supported.
+- Security boundaries enforced by Node: strict HTTPS, per-connector host
+  allowlists checked on initial request and every redirect hop (max 5
+  same-origin hops), allowed methods (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`,
+  `HEAD`), rejection of caller `Authorization`, `Cookie`, `Proxy-Authorization`,
+  `Host` and hop-by-hop headers, 1 MiB request / 2 MiB response caps, 15 s
+  default / 30 s max timeout bounded by `ctx`, sensitive response-header
+  stripping, secret-echo rejection, and sanitized protocol faults.
+
+### Native Go module standing approvals and usage aliases
+
+- Standing approvals are strictly opt-in per tool invocation: a native module
+  must explicitly set `ScopedToolConfig.AllowStandingApproval = true` (default
+  `false`) when registering the tool via `Host.ScopedTool`, or explicitly opt an
+  action into a standing grant via `Host.AllowStandingApproval(tool, operation, project)`
+  when registering tool bindings outside `Host.ScopedTool`. Unless enabled on
+  the tool invocation's `ApprovalBinding`, matching active standing grants are
+  ignored and the tool call keeps its one-time user approval prompt.
+- `Host.ListStandingApprovals(ctx, project *protocol.ProjectID) ([]protocol.StandingApproval, error)`
+  (aliased in `sdk/native/node` and `sdk/native/protocol`) returns active
+  user-created standing approval grants scoped to the calling module (and
+  applicable to `project` when non-nil, including all-project grants). Modules
+  and models can never create or revoke standing approvals; users manage them
+  exclusively in Desktop **Settings → Permissions** (`list_standing_approvals`,
+  `create_standing_approval`, `revoke_standing_approval`).
+- `sdk/native/protocol` exports `StandingApprovalID`, `StandingApprovalScope`,
+  `StandingApproval`, `StandingApprovalDraft`,
+  `CommandListStandingApprovalsPayload`, `CommandRevokeStandingApprovalPayload`,
+  `EventStandingApprovalsChangedPayload`, and
+  `ConversationApprovalSourceStandingGrant`, as well as thin aliases for the
+  Sailry usage query/report types (`UsageQuery`, `DefaultUsageQuery`,
+  `UsageDimension`, `UsageDimensionProject`, `UsageReport`, `UsageGroup`,
+  `UsageKey`, `UsageMetrics`, `UsageCost`, `UsagePoint`).
+- `sdk/desktop/view` exports thin aliases for the window-scoped usage service
+  contracts (`UsageServices`, `UsageOverview`, `UsageSummary`, `UsageWatch`,
+  `UsageSource`, `UsageScopedGroup`, `UsageNodeSource`, `UsageNodeView`,
+  `UsageScopedRequest`, `UsageScopedPage`, `UsageInventory`, `UsageSample`).
+
 ## Inline conversation cards
 
 Declare `cards` in the v1 extension. Each card has a unique `key`, a JavaScript

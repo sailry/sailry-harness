@@ -37,9 +37,10 @@ FROM agent_usage_records u
 WHERE u.created_sec>=?1 AND u.created_sec<=?2
 ORDER BY u.created_sec,u.sequence`
 
-const agentUsageTurnMetaBatchQuery = `SELECT t.id,s.project,s.owner,r.worktree,coalesce(t.config_override,r.config),a.provider
+const agentUsageTurnMetaBatchQuery = `SELECT t.id,s.project,s.owner,r.worktree,coalesce(t.config_override,r.config),a.provider,sa.namespace,sa.kind,sa.identity,sa.group_members IS NOT NULL
 FROM turns t
 JOIN agent_runs a ON a.turn=t.id
 JOIN session_revisions r ON r.session=t.session AND r.revision=t.revision
 JOIN sessions s ON s.id=t.session
+LEFT JOIN session_associations sa ON sa.session=s.id AND sa.kind='project_lead'
 WHERE t.id IN (SELECT CAST(value AS TEXT) FROM json_each(?1))`

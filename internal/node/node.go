@@ -287,6 +287,7 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	value.networkDirectory = &networkDirectory{}
 	value.networkProbes = &networkProbes{permits: make(chan struct{}, 4), now: time.Now}
 	value.initHost(options, services.Databases, services.SSH)
+	value.dispatch = newDispatchControls(options.DispatchClock)
 	value.ctx = value.pluginContext(value.ctx)
 	ctx = value.pluginContext(ctx)
 	if err := value.initPluginInventory(ctx); err != nil {
@@ -352,7 +353,7 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 		go value.run(&value.lanes[index])
 	}
 	go value.pruneLedger()
-	value.initDispatch(options.DispatchClock)
+	value.startDispatch()
 	value.startCredentialRenewals()
 	value.initPluginStatus()
 	value.startMCP()
@@ -602,10 +603,10 @@ func (node *Node) admitCommand(ctx context.Context, caller protocol.NodeID, requ
 		return node.dispatchComputer(ctx, caller, request)
 	}
 	if request.Command.Kind == protocol.CallNativeModule {
-		return node.dispatchModuleCommand(ctx, caller, request, encoded, nativeModuleHandler{node})
+		return node.dispatchModuleCommand(ctx, caller, request, encoded, nil, nativeModuleHandler{node})
 	}
-	if handler := node.modules.CommandHandlerFor(request.Command.Kind); handler != nil {
-		return node.dispatchModuleCommand(ctx, caller, request, encoded, handler)
+	if mod, handler := node.modules.CommandModuleFor(request.Command.Kind); handler != nil {
+		return node.dispatchModuleCommand(ctx, caller, request, encoded, mod, handler)
 	}
 	if hostCommand(request.Command.Kind) {
 		return node.dispatchHost(ctx, caller, request, encoded)

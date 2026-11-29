@@ -6,6 +6,8 @@
       "type": "object",
       "properties": {
         "task": {"type": "string"},
+        "item": {"type": "integer", "minimum": 1},
+        "revision": {"type": "integer", "minimum": 1},
         "project": {"type": "string"},
         "worktree": {"type": "string"},
         "team": {"type": "object", "properties": {"id": {"type": "string"}, "revision": {"type": "integer", "minimum": 1}}, "required": ["id", "revision"], "additionalProperties": false},

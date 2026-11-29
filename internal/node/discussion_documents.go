@@ -18,7 +18,9 @@ func (node *Node) discussionDocumentTools(ctx context.Context, inv *store.AgentI
 	for _, module := range node.registeredModules {
 		provider, ok := module.Module.(moduleapi.DiscussionDocumentProvider)
 		if ok {
-			return provider.DiscussionDocumentTools(ctx, nodeModuleHost{node: node}, inv)
+			modHost := node.moduleHostFor(module.Module)
+			modHost.turnSession = inv.Session.ID
+			return provider.DiscussionDocumentTools(ctx, modHost, inv)
 		}
 	}
 	return nil, nil

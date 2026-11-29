@@ -263,10 +263,13 @@ func (r *Runtime) captureGroupChatTools(x *execution) error {
 
 func discussionToolAllowed(tool Tool, bot, readOnly bool) bool {
 	binding := tool.Binding
-	if binding == nil || binding.Tool != tool.Definition.Name || binding.Owner != (protocol.PluginReference{}) || binding.Operation == nil ||
+	if binding == nil || binding.Tool != tool.Definition.Name || binding.Owner != (protocol.PluginReference{}) ||
 		tool.MCPAuthority != (mcp.AuthorityKey{}) || tool.Confirm != nil || tool.BeforeModel != nil ||
 		len(tool.Flow) != 0 || tool.Delegation || tool.BindDelegation != nil {
 		return false
+	}
+	if binding.Operation == nil {
+		return bot && binding.DiscussionAllowed && (!readOnly || tool.ReadOnly)
 	}
 	if bot && store.IsDiscussionDocumentBinding(binding) {
 		if *binding.Operation == protocol.ToolOperationWriteArtifact {

@@ -1,17 +1,33 @@
 package protocol
 
+import "encoding/json"
+
 // StartProjectTaskInput identifies the work and an optional, revision-bound recipient.
 // Controllers supply a stable Task ID. A Bot may omit it when dispatching new work;
 // the Node then uses the ID of the approved request. A Node todo created by a
 // generic native module may also use this input without a project.
 type StartProjectTaskInput struct {
 	Task     *RequestID     `json:"task,omitempty"`
+	Item     *uint64        `json:"item,omitempty"`
+	Revision *uint64        `json:"revision,omitempty"`
 	Project  ProjectID      `json:"project,omitzero"`
 	Worktree *WorktreeID    `json:"worktree,omitempty"`
 	Team     *TeamSelection `json:"team,omitempty"`
 	Role     *RoleReference `json:"role,omitempty"`
 	Message  string         `json:"message"`
 	Title    string         `json:"title,omitempty"`
+}
+
+func (value *StartProjectTaskInput) UnmarshalJSON(data []byte) error { return Decode(data, value) }
+
+func (value *StartProjectTaskInput) DecodeJSON(decoder *Decoder) error {
+	type plain StartProjectTaskInput
+	decoded := plain{}
+	if err := decoder.Object(&decoded, []string{"message"}, true); err != nil {
+		return err
+	}
+	*value = StartProjectTaskInput(decoded)
+	return nil
 }
 
 // ProjectTaskOwnerSelection identifies a card's primary owner, not an executor.
@@ -61,6 +77,50 @@ const (
 	ProjectTaskWorkSubmitted  ProjectTaskWorkState = "submitted"
 )
 
+func (value ProjectTaskWorkState) Valid() bool {
+	switch value {
+	case ProjectTaskWorkTodo, ProjectTaskWorkQueued, ProjectTaskWorkInProgress,
+		ProjectTaskWorkNeedsInput, ProjectTaskWorkSubmitted:
+		return true
+	default:
+		return false
+	}
+}
+
+func (value ProjectTaskWorkState) MarshalJSON() ([]byte, error) { return marshalEnum(value) }
+
+func (value *ProjectTaskWorkState) UnmarshalJSON(data []byte) error {
+	return DecodeValue(data, value)
+}
+
+func (value *ProjectTaskWorkState) DecodeJSON(decoder *Decoder) error {
+	decoded, err := decoder.String()
+	if err != nil {
+		return err
+	}
+	state := ProjectTaskWorkState(decoded)
+	if state.Valid() {
+		*value = state
+		return nil
+	}
+	return settleEnum(decoder.tolerance, value, decoded)
+}
+
+func (value ProjectTaskWorkState) MarshalText() ([]byte, error) {
+	if _, err := value.MarshalJSON(); err != nil {
+		return nil, err
+	}
+	return []byte(value), nil
+}
+
+func (value *ProjectTaskWorkState) UnmarshalText(data []byte) error {
+	encoded, err := json.Marshal(string(data))
+	if err != nil {
+		return err
+	}
+	return value.UnmarshalJSON(encoded)
+}
+
 // ProjectTaskWork is the Node-owned execution record. Its work state is not the
 // outcome of a conversation turn. Submitted work still needs acceptance.
 type ProjectTaskWork struct {
@@ -89,6 +149,18 @@ type ProjectTaskWork struct {
 	UpdatedAt           int64   `json:"updated_at"`
 }
 
+func (value *ProjectTaskWork) UnmarshalJSON(data []byte) error { return Decode(data, value) }
+
+func (value *ProjectTaskWork) DecodeJSON(decoder *Decoder) error {
+	type plain ProjectTaskWork
+	decoded := plain{}
+	if err := decoder.Object(&decoded, []string{"id", "title", "message", "state", "revision", "created_at", "updated_at"}, true); err != nil {
+		return err
+	}
+	*value = ProjectTaskWork(decoded)
+	return nil
+}
+
 type ListProjectTaskWorkInput struct {
 	Task    *RequestID `json:"task,omitempty"`
 	Project *ProjectID `json:"project,omitempty"`
@@ -96,13 +168,59 @@ type ListProjectTaskWorkInput struct {
 	Limit   *uint16    `json:"limit,omitempty"`
 }
 
+func (value *ListProjectTaskWorkInput) UnmarshalJSON(data []byte) error { return Decode(data, value) }
+
+func (value *ListProjectTaskWorkInput) DecodeJSON(decoder *Decoder) error {
+	type plain ListProjectTaskWorkInput
+	decoded := plain{}
+	if err := decoder.Object(&decoded, nil, true); err != nil {
+		return err
+	}
+	*value = ListProjectTaskWorkInput(decoded)
+	return nil
+}
+
 type ProjectTaskWorkPage struct {
 	Tasks      []ProjectTaskWork `json:"tasks"`
 	NextBefore *string           `json:"next_before"`
 }
 
+func (value *ProjectTaskWorkPage) UnmarshalJSON(data []byte) error { return Decode(data, value) }
+
+func (value *ProjectTaskWorkPage) DecodeJSON(decoder *Decoder) error {
+	type plain ProjectTaskWorkPage
+	decoded := plain{Tasks: []ProjectTaskWork{}}
+	if err := decoder.Object(&decoded, []string{"tasks"}, true); err != nil {
+		return err
+	}
+	decoded.Tasks = normalizeCollections(decoded.Tasks)
+	*value = ProjectTaskWorkPage(decoded)
+	return nil
+}
+
+func (value ProjectTaskWorkPage) MarshalJSON() ([]byte, error) {
+	type plain ProjectTaskWorkPage
+	encoded := plain(value)
+	encoded.Tasks = normalizeCollections(encoded.Tasks)
+	return json.Marshal(encoded)
+}
+
 type EventProjectTaskWorkChangedPayload struct {
-	Task RequestID `json:"task"`
+	Task RequestID `json:"task,omitzero"`
+}
+
+func (value *EventProjectTaskWorkChangedPayload) UnmarshalJSON(data []byte) error {
+	return Decode(data, value)
+}
+
+func (value *EventProjectTaskWorkChangedPayload) DecodeJSON(decoder *Decoder) error {
+	type plain EventProjectTaskWorkChangedPayload
+	decoded := plain{}
+	if err := decoder.Object(&decoded, nil, true); err != nil {
+		return err
+	}
+	*value = EventProjectTaskWorkChangedPayload(decoded)
+	return nil
 }
 
 type ReportProjectTaskInput struct {
@@ -142,4 +260,24 @@ type ProjectTaskProgress struct {
 type ProjectTaskPage struct {
 	Tasks      []ProjectTaskProgress `json:"tasks"`
 	NextBefore *string               `json:"next_before"`
+}
+
+func (value *ProjectTaskPage) UnmarshalJSON(data []byte) error { return Decode(data, value) }
+
+func (value *ProjectTaskPage) DecodeJSON(decoder *Decoder) error {
+	type plain ProjectTaskPage
+	decoded := plain{Tasks: []ProjectTaskProgress{}}
+	if err := decoder.Object(&decoded, []string{"tasks"}, true); err != nil {
+		return err
+	}
+	decoded.Tasks = normalizeCollections(decoded.Tasks)
+	*value = ProjectTaskPage(decoded)
+	return nil
+}
+
+func (value ProjectTaskPage) MarshalJSON() ([]byte, error) {
+	type plain ProjectTaskPage
+	encoded := plain(value)
+	encoded.Tasks = normalizeCollections(encoded.Tasks)
+	return json.Marshal(encoded)
 }

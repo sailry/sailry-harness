@@ -79,10 +79,10 @@ func ExecuteConnectorCommand(ctx context.Context, db *sql.Conn, command protocol
 		body, _ := json.Marshal(record)
 		var previous ConnectorRecord
 		_ = json.Unmarshal(body, &previous)
-		if err := connectorFields(&record, input.Input, declaration); err != nil {
+		if err := connectorFields(projection.Package, &record, input.Input, declaration); err != nil {
 			return protocol.Output{}, err
 		}
-		if connectorAuthorizationChanged(previous, record, declaration) {
+		if connectorAuthorizationChanged(projection.Package, previous, record, declaration) {
 			record.Grant, record.Identity, record.Login = nil, nil, nil
 			record.State, record.AuthRevision = protocol.PluginConnectorStateNotConnected, record.Revision+1
 		}
@@ -108,8 +108,12 @@ func ExecuteConnectorCommand(ctx context.Context, db *sql.Conn, command protocol
 	return protocol.Output{Kind: "connection", Data: projection}, err
 }
 
-func connectorAuthorizationChanged(previous, current ConnectorRecord, declaration protocol.PluginConnectorDeclaration) bool {
+func connectorAuthorizationChanged(pkg protocol.PluginReference, previous, current ConnectorRecord, declaration protocol.PluginConnectorDeclaration) bool {
 	if previous.Method != current.Method || !reflect.DeepEqual(previous.Secrets, current.Secrets) {
+		return true
+	}
+	if IsNativeConnectorReference(pkg) && isBuiltInConnectorHostField(current.Plugin, declaration.ID) &&
+		strings.TrimSpace(previous.Fields["host"]) != strings.TrimSpace(current.Fields["host"]) {
 		return true
 	}
 	body, _ := json.Marshal(struct {

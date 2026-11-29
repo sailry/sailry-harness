@@ -34,4 +34,21 @@ func TestNativeModuleProtocol(t *testing.T) {
 	if _, err = json.Marshal(NativeModuleResult{Output: append(append([]byte(`"`), bytes.Repeat([]byte("a"), NativeModuleJSONLimit)...), '"')}); err == nil {
 		t.Fatal("accepted oversized result JSON")
 	}
+
+	ro := call
+	ro.ReadOnly = true
+	roRaw, err := json.Marshal(Command{Kind: CallNativeModule, Data: ro})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roDecoded Command
+	if err := json.Unmarshal(roRaw, &roDecoded); err != nil {
+		t.Fatal(err)
+	}
+	if roDecoded.Durable() {
+		t.Fatal("read-only NativeModuleCall reported Durable() = true")
+	}
+	if roWire := roDecoded.Data.(*NativeModuleCall); !roWire.ReadOnly {
+		t.Fatalf("read_only flag lost across round-trip: %#v", roWire)
+	}
 }

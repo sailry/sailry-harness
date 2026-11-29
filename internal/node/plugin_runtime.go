@@ -34,7 +34,20 @@ func (node *Node) nativeDispatchNamespaces() []string {
 	return namespaces
 }
 
+func (node *Node) nativeWakeNamespaces() []string {
+	var namespaces []string
+	for _, module := range node.registeredModules {
+		if provider, ok := module.Module.(moduleapi.WakeProvider); ok {
+			if name := provider.WakeNamespace(); name != "" {
+				namespaces = append(namespaces, name)
+			}
+		}
+	}
+	return namespaces
+}
+
 func (node *Node) pluginContext(ctx context.Context) context.Context {
 	ctx = plugins.WithRuntime(ctx, node.pluginRuntime())
-	return store.WithNativeDispatch(ctx, node.nativeDispatchNamespaces())
+	ctx = store.WithNativeDispatch(ctx, node.nativeDispatchNamespaces())
+	return store.WithNativeWakeNamespaces(ctx, node.nativeWakeNamespaces())
 }

@@ -76,22 +76,27 @@ func publishDispatch(ctx context.Context, db *sql.Conn, event protocol.DispatchE
 		}
 		jobs = append(jobs, job.ID)
 	}
-	body, err := encode(event)
-	if err != nil {
-		return nil, nil, err
-	}
-	sequence, err := NextCounter(ctx, db, CounterDispatchEvents)
-	if err != nil {
-		return nil, nil, err
-	}
-	if _, err := db.ExecContext(ctx, "INSERT INTO dispatch_events(id,body,sequence,user) VALUES(?1,?2,?3,?4)", event.ID.String(), body, sequence, user); err != nil {
-		return nil, nil, err
-	}
-	if _, err := db.ExecContext(ctx, "DELETE FROM dispatch_events WHERE user=?1 AND sequence NOT IN (SELECT sequence FROM dispatch_events WHERE user=?1 ORDER BY sequence DESC LIMIT 2048)", user); err != nil {
+	if err := recordDispatchEvent(ctx, db, user, event); err != nil {
 		return nil, nil, err
 	}
 	sort.Strings(owners)
 	return jobs, slices.Compact(owners), nil
+}
+
+func recordDispatchEvent(ctx context.Context, db *sql.Conn, user string, event protocol.DispatchEvent) error {
+	body, err := encode(event)
+	if err != nil {
+		return err
+	}
+	sequence, err := NextCounter(ctx, db, CounterDispatchEvents)
+	if err != nil {
+		return err
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO dispatch_events(id,body,sequence,user) VALUES(?1,?2,?3,?4)", event.ID.String(), body, sequence, user); err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, "DELETE FROM dispatch_events WHERE user=?1 AND sequence NOT IN (SELECT sequence FROM dispatch_events WHERE user=?1 ORDER BY sequence DESC LIMIT 2048)", user)
+	return err
 }
 
 func enqueueDispatch(ctx context.Context, db *sql.Conn, reference *protocol.PluginReference, handler protocol.DispatchHandler, event protocol.DispatchEvent, timestamp int64, sessionStart bool) (protocol.DispatchJob, error) {

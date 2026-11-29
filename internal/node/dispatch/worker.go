@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 	"time"
 
@@ -15,12 +16,24 @@ import (
 // that became due during sleep runs within Recheck of the wake.
 const Recheck = 30 * time.Second
 
+// WakeWork describes one claimed in-process native module wake delivery.
+type WakeWork struct {
+	Namespace   string
+	Topic       string
+	EventID     protocol.EventID
+	Payload     json.RawMessage
+	Schedule    *protocol.ScheduleID
+	ScheduledMs *int64
+	Attempt     int
+}
+
 type Work struct {
 	User        protocol.User
 	StorageUser protocol.UserID
 	Job         protocol.JobID
 	Request     protocol.Request
 	Completion  protocol.DispatchCompletion
+	Wake        *WakeWork
 }
 
 type Batch struct {

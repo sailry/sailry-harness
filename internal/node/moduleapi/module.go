@@ -59,23 +59,24 @@ func (m ToolMeta) LegacyAlias() string {
 // ToolSpec holds the declarative metadata of one native module tool, typically
 // embedded as JSON in the module package.
 type ToolSpec struct {
-	Name          string                                `json:"name"`
-	LegacyPackage string                                `json:"legacy_package,omitempty"`
-	LegacyServer  string                                `json:"legacy_server,omitempty"`
-	LegacyName    string                                `json:"legacy_name,omitempty"`
-	Description   string                                `json:"description"`
-	Operation     protocol.ToolOperation                `json:"operation,omitempty"`
-	Action        string                                `json:"action,omitempty"`
-	Parameters    json.RawMessage                       `json:"parameters"`
-	Initial       bool                                  `json:"initial,omitempty"`
-	ReadOnly      bool                                  `json:"read_only,omitempty"`
-	Concurrent    bool                                  `json:"concurrent,omitempty"`
-	StreamRead    bool                                  `json:"stream_read,omitempty"`
-	Contexts      []protocol.PluginConversationResource `json:"contexts,omitempty"`
-	Platforms     []string                              `json:"platforms,omitempty"`
-	Presentation  protocol.ToolPresentation             `json:"presentation,omitempty"`
-	Grouping      protocol.ToolGrouping                 `json:"grouping,omitempty"`
-	Display       *protocol.ToolDisplay                 `json:"display,omitempty"`
+	Name              string                                `json:"name"`
+	LegacyPackage     string                                `json:"legacy_package,omitempty"`
+	LegacyServer      string                                `json:"legacy_server,omitempty"`
+	LegacyName        string                                `json:"legacy_name,omitempty"`
+	Description       string                                `json:"description"`
+	Operation         protocol.ToolOperation                `json:"operation,omitempty"`
+	Action            string                                `json:"action,omitempty"`
+	Parameters        json.RawMessage                       `json:"parameters"`
+	Initial           bool                                  `json:"initial,omitempty"`
+	ReadOnly          bool                                  `json:"read_only,omitempty"`
+	Concurrent        bool                                  `json:"concurrent,omitempty"`
+	StreamRead        bool                                  `json:"stream_read,omitempty"`
+	DiscussionAllowed bool                                  `json:"discussion_allowed,omitempty"`
+	Contexts          []protocol.PluginConversationResource `json:"contexts,omitempty"`
+	Platforms         []string                              `json:"platforms,omitempty"`
+	Presentation      protocol.ToolPresentation             `json:"presentation,omitempty"`
+	Grouping          protocol.ToolGrouping                 `json:"grouping,omitempty"`
+	Display           *protocol.ToolDisplay                 `json:"display,omitempty"`
 }
 
 // CatalogSpec pairs optional module-level instructions with its tool specs.
@@ -181,13 +182,35 @@ type WorkspaceToolConfig struct {
 // Project task operations use the invocation's session and turn as their source.
 // Modules opt in by registering tools; declaring an operation does not expose it.
 type ScopedToolConfig struct {
-	Spec        ToolSpec
-	Instruction string
-	PrepareArgs func(ctx context.Context, args json.RawMessage) (json.RawMessage, error)
+	Spec            ToolSpec
+	Instruction     string
+	TurnInstruction prompt.Part
+	PrepareArgs     func(ctx context.Context, args json.RawMessage) (json.RawMessage, error)
 	// ProjectTaskBoard serves native card operations. It is not a replacement for
 	// the Node's approved project execution path.
 	ProjectTaskBoard ProjectTaskBoard
+	// AllowStandingApproval opts this tool invocation into matching active
+	// user-created standing approval grants. Defaults to false: unless explicitly
+	// set to true, matching standing grants are ignored and the tool call keeps
+	// its one-time user approval prompt.
+	AllowStandingApproval bool
+	// ExecutorModel names a project's default executor model for
+	// project_tasks.start. The executor runs on the selected team's or role's
+	// bound model when it has one, otherwise on this model, otherwise on the
+	// Node default. A nil func or a nil result keeps the Node default.
+	ExecutorModel func(project protocol.ProjectID) *protocol.RoleModel
 }
+
+// ProjectSession is a read-only view of one conversation in a project: the
+// session with its activity and the leading text of its latest public
+// assistant reply.
+type ProjectSession struct {
+	Session protocol.Session
+	Reply   string
+}
+
+// MaxProjectSessions bounds one Host.ListProjectSessions call.
+const MaxProjectSessions = 32
 
 // ProjectTaskBoard delegates card storage to the assembled product while Node
 // retains source, project and recipient authorization. It is native-only.
@@ -197,6 +220,27 @@ type ProjectTaskBoard interface {
 	ReadProject(context.Context, ProjectTaskBoardScope, protocol.ReadProjectTaskInput) (any, error)
 	// CheckStart recognizes a work ID in the selected project without writing it.
 	CheckStart(context.Context, ProjectTaskBoardScope, protocol.RequestID) (bool, error)
+}
+
+// ProjectTaskBoardStarter is optionally implemented by a ProjectTaskBoard so a
+// Bot can start an existing board card by (item, revision) even when the card
+// does not yet hold a work_id, without creating a duplicate card.
+//
+// Contract:
+//   - CheckCardStart runs while Node holds LockPublication and a SQLite write
+//     transaction; implementations must be read-only and must never call back
+//     into Node writes (such as Host.PublishNotification) while holding board
+//     locks.
+//   - BindCardStart runs post-commit outside Node locks and must succeed
+//     idempotently on replay when the card is already bound to work.ID, even
+//     after its revision has advanced.
+type ProjectTaskBoardStarter interface {
+	// CheckCardStart validates (item, revision) read-only prior to approval and
+	// returns any existing work_id already reserved by that card.
+	CheckCardStart(ctx context.Context, scope ProjectTaskBoardScope, item, revision uint64, task *protocol.RequestID) (protocol.RequestID, error)
+	// BindCardStart attaches the confirmed Node execution work to the board card
+	// after StartProjectTask commits and reports whether card state changed.
+	BindCardStart(ctx context.Context, scope ProjectTaskBoardScope, item, revision uint64, work protocol.ProjectTaskWork) (bool, error)
 }
 
 // ProjectTaskBoardScope identifies the authorized local profile and project.
@@ -289,12 +333,62 @@ type Host interface {
 
 	LocalNodeID() protocol.NodeID
 	Now() time.Time
+	CurrentUser(ctx context.Context) (protocol.User, error)
 	ProjectExists(ctx context.Context, id string) (bool, error)
+	CheckProjectAccess(ctx context.Context, project protocol.ProjectID, manage bool) error
+	CheckSessionAccess(ctx context.Context, session protocol.SessionID) error
+	ReadSession(ctx context.Context, session protocol.SessionID) (protocol.Session, error)
+	// SessionCreationWatermark returns the current highest session CreationOrder
+	// (0 when no sessions exist) so callers can verify a session was created
+	// strictly after an earlier point without relying on wall-clock timestamps.
+	SessionCreationWatermark(ctx context.Context) (uint64, error)
 	ReadProjectCatalog(ctx context.Context) (protocol.ProjectsCatalog, error)
 	ListTeams(ctx context.Context) ([]protocol.TeamProfile, error)
+	ListRoles(ctx context.Context) ([]protocol.RoleProfile, error)
+	PublishNotification(ctx context.Context, draft protocol.NotificationDraft) (protocol.NotificationNotice, error)
+	ResolveNotification(ctx context.Context, key string) error
 	ResolveModel(ctx context.Context, model string, effort *protocol.Effort, config *protocol.SessionConfig) (protocol.SessionConfig, error)
 	ReadProviderAccountHTTP(ctx context.Context, provider protocol.ProviderID, expectedRevision uint64, namespace string, resolve func(protocol.Authentication) (protocol.PluginModelAuthEndpoint, bool)) (protocol.Authentication, protocol.PluginHttpResponse, error)
 	ForwardModuleCommand(ctx context.Context, target protocol.NodeID, command protocol.Command) (protocol.Output, error)
+
+	SetWakeSchedule(ctx context.Context, s WakeSchedule) (WakeSchedule, error)
+	RemoveWakeSchedule(ctx context.Context, key string, expectedRevision uint64) error
+	ListWakeSchedules(ctx context.Context, prefix string) ([]WakeSchedule, error)
+	PublishWake(ctx context.Context, topic string, payload json.RawMessage, dedupeKey string) (protocol.EventID, error)
+
+	StartModuleSession(ctx context.Context, req ModuleSessionStart) (protocol.SessionID, error)
+	// QueueModuleTurn admits a turn into an existing session on the calling
+	// module's behalf.
+	//
+	// Error-code contract for session lifecycle detection:
+	//   - The ONLY error codes meaning "this session can no longer take turns"
+	//     are protocol.ErrorCodeNotFound (the session does not exist or was
+	//     removed) and protocol.ErrorCodeExpired (the session is archived).
+	//   - protocol.ErrorCodeBusy is transient/re-entrant (for example, same-session
+	//     re-entrant QueueModuleTurn from inside an active turn, or a full session
+	//     queue) and is NEVER terminal.
+	//   - protocol.ErrorCodeConflict is never returned as a terminal session-gone
+	//     signal and must not be treated as one.
+	QueueModuleTurn(ctx context.Context, req ModuleTurn) (protocol.TurnID, error)
+
+	ConnectorHTTP(ctx context.Context, account protocol.ConnectorAccountID, req HTTPRequest) (HTTPResponse, error)
+	ListConnectorAccounts(ctx context.Context) ([]ConnectorAccountSummary, error)
+
+	// ListStandingApprovals returns active standing approval grants scoped to
+	// the calling module (and applicable to project when non-nil). Modules can
+	// never create or revoke standing grants.
+	ListStandingApprovals(ctx context.Context, project *protocol.ProjectID) ([]protocol.StandingApproval, error)
+
+	// ListProjectSessions returns up to limit (at most MaxProjectSessions)
+	// top-level conversations of project that the current user may access,
+	// newest first. Subagent children are omitted.
+	ListProjectSessions(ctx context.Context, project protocol.ProjectID, limit int) ([]ProjectSession, error)
+
+	// AllowStandingApproval lets a write tool built with BuildCustomTool
+	// (DiscussionAllowed, one-time approval) be approved by the calling
+	// module's active standing grant for operation in project, consuming one
+	// use, instead of prompting. Without a matching grant it still prompts.
+	AllowStandingApproval(tool engine.Tool, operation protocol.ToolOperation, project protocol.ProjectID) (engine.Tool, error)
 }
 
 // BuiltInSkill describes a compile-time skill bundled inside a native module.
@@ -322,6 +416,12 @@ type CommandHandler interface {
 // so existing schedules and jobs continue running after legacy plugins retire.
 type DispatchProvider interface {
 	NativeDispatchNamespace() string
+}
+
+// DiscussionToolProvider identifies a native Node module whose tools should be
+// mounted for workspace discussions.
+type DiscussionToolProvider interface {
+	ProvidesDiscussionTools() bool
 }
 
 // Module is one compile-time native Node feature module.
@@ -404,12 +504,19 @@ func (a Assembly) NativeSkills() []protocol.NativeSkill {
 // CommandHandlerFor returns the assembled module owning the given protocol
 // command kind, if any.
 func (a Assembly) CommandHandlerFor(kind string) CommandHandler {
+	_, handler := a.CommandModuleFor(kind)
+	return handler
+}
+
+// CommandModuleFor returns both the assembled Module and CommandHandler owning
+// the given protocol command kind, if any.
+func (a Assembly) CommandModuleFor(kind string) (Module, CommandHandler) {
 	for _, m := range a.Modules {
 		if handler, ok := m.(CommandHandler); ok && handler.HandlesCommand(kind) {
-			return handler
+			return m, handler
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // ReplacesPlugin reports whether any assembled module supersedes the tool
@@ -467,6 +574,12 @@ func BuildCustomTool(spec ToolSpec, instruction string, execute func(context.Con
 		Instruction:   strings.TrimSpace(instruction),
 		SearchLabels:  spec.SearchLabels(),
 		Execute:       execute,
+	}
+	if spec.DiscussionAllowed {
+		tool.Binding = &store.ApprovalBinding{
+			Tool:              spec.Name,
+			DiscussionAllowed: true,
+		}
 	}
 	return tool, nil
 }

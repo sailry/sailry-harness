@@ -15,6 +15,13 @@ const GroupChatAssociationKind = "group_chat"
 // NamedGroupChatAssociationKind identifies a group chat with a member list.
 const NamedGroupChatAssociationKind = "named_group_chat"
 
+// ProjectLeadAssociationKind identifies a project's dedicated lead discussion.
+const ProjectLeadAssociationKind = "project_lead"
+
+// BotAssociationKind identifies an owner-created Bot's own discussion: ID
+// "bot:<32 lowercase hex>". The built-in Bot keeps group_chat "sailry".
+const BotAssociationKind = "bot"
+
 type ConversationAssociation struct {
 	Namespace string `json:"namespace"`
 	Kind      string `json:"kind"`
@@ -22,6 +29,9 @@ type ConversationAssociation struct {
 	// Members is required to start a named group chat. Legacy group chats
 	// omit it, and an explicit empty list allows no recipients.
 	Members *GroupChatMembers `json:"members,omitempty"`
+	// Channel optionally binds this conversation to an external messaging room,
+	// thread, or issue tracker entity (for example Feishu or GitHub Issues).
+	Channel *ExternalRef `json:"channel,omitempty"`
 }
 
 // GroupChatMembers selects team and standalone role identities independently.
@@ -57,10 +67,33 @@ func (value *ConversationAssociation) IsGroupChat() bool {
 	return value != nil && (value.Kind == GroupChatAssociationKind || value.Kind == NamedGroupChatAssociationKind)
 }
 
-// IsSailryBotDiscussion identifies a native Sailry Code Bot recipient. A
+// IsNativeDiscussionNamespace reports whether namespace identifies a native
+// product discussion rather than an unset or plugin namespace.
+func IsNativeDiscussionNamespace(namespace string) bool {
+	return namespace != "" && namespace != "plugin" && !strings.HasPrefix(namespace, "plugin:")
+}
+
+// ProjectLeadID returns the target project ID when the association identifies a
+// valid native project lead discussion.
+func (value *ConversationAssociation) ProjectLeadID() (ProjectID, bool) {
+	if value == nil || !IsNativeDiscussionNamespace(value.Namespace) || value.Kind != ProjectLeadAssociationKind || value.Members != nil {
+		return ProjectID{}, false
+	}
+	id, ok := strings.CutPrefix(value.ID, "project:")
+	if !ok {
+		return ProjectID{}, false
+	}
+	parsed, err := ParseProjectID(id)
+	if err != nil || parsed == (ProjectID{}) || parsed.String() != id {
+		return ProjectID{}, false
+	}
+	return parsed, true
+}
+
+// IsSailryBotDiscussion identifies a native product Bot recipient. A
 // recipient is stable even when the conversation's model or roster changes.
 func (value *ConversationAssociation) IsSailryBotDiscussion() bool {
-	if value == nil || value.Namespace != "sailry-code" {
+	if value == nil || !IsNativeDiscussionNamespace(value.Namespace) {
 		return false
 	}
 	switch value.Kind {
@@ -70,6 +103,17 @@ func (value *ConversationAssociation) IsSailryBotDiscussion() bool {
 		id, ok := strings.CutPrefix(value.ID, "group:")
 		var key [16]byte
 		if value.Members == nil || !ok || len(id) != hex.EncodedLen(len(key)) || strings.ToLower(id) != id {
+			return false
+		}
+		_, err := hex.Decode(key[:], []byte(id))
+		return err == nil && key != [16]byte{}
+	case ProjectLeadAssociationKind:
+		_, ok := value.ProjectLeadID()
+		return ok
+	case BotAssociationKind:
+		id, ok := strings.CutPrefix(value.ID, "bot:")
+		var key [16]byte
+		if value.Members != nil || !ok || len(id) != hex.EncodedLen(len(key)) || strings.ToLower(id) != id {
 			return false
 		}
 		_, err := hex.Decode(key[:], []byte(id))
@@ -117,6 +161,11 @@ func (value *ConversationAssociation) DecodeJSON(decoder *Decoder) error {
 	decoded := plain{}
 	if err := decoder.Object(&decoded, []string{"namespace", "kind", "id"}, true); err != nil {
 		return err
+	}
+	if decoded.Channel != nil {
+		if err := decoded.Channel.Validate(); err != nil {
+			return err
+		}
 	}
 	*value = ConversationAssociation(decoded)
 	return nil

@@ -33,10 +33,34 @@ import (
 
 type nodeModuleHost struct {
 	node              *Node
+	moduleID          string
+	wakeNamespace     string
+	turnSession       protocol.SessionID
 	discussionProject bool // Set only for the registered Code assistant module.
 }
 
 var _ moduleapi.Host = nodeModuleHost{}
+
+func (node *Node) moduleHostFor(m moduleapi.Module) nodeModuleHost {
+	host := nodeModuleHost{node: node}
+	if m == nil {
+		return host
+	}
+	host.moduleID = m.ID()
+	if provider, ok := m.(moduleapi.WakeProvider); ok {
+		host.wakeNamespace = provider.WakeNamespace()
+	}
+	return host
+}
+
+func (node *Node) moduleHostByID(moduleID string) nodeModuleHost {
+	for _, m := range node.modules.Modules {
+		if m.ID() == moduleID {
+			return node.moduleHostFor(m)
+		}
+	}
+	return nodeModuleHost{node: node, moduleID: moduleID}
+}
 
 func (h nodeModuleHost) HasCodeIndex() bool { return h.node.codeIndex != nil }
 
@@ -205,7 +229,7 @@ func (h nodeModuleHost) ConnectComputerMCP(ctx context.Context, inv *store.Agent
 			Concurrent:    readOnly,
 			Deferred:      !spec.Initial,
 			Approval:      !readOnly,
-			Binding:       &store.ApprovalBinding{Tool: spec.Name},
+			Binding:       &store.ApprovalBinding{Module: h.moduleID, Tool: spec.Name},
 			MCPAuthority:  lease.AuthorityKey(),
 			Instruction:   strings.TrimSpace(catalog.Instructions),
 			SearchLabels:  spec.SearchLabels(),
@@ -351,7 +375,7 @@ func (h nodeModuleHost) WorkspaceTool(inv *store.AgentInvocation, cfg moduleapi.
 		readOnly, concurrent = operations.Policy(spec.Operation)
 	}
 	op := spec.Operation
-	binding := &store.ApprovalBinding{Tool: spec.Name, Operation: &op}
+	binding := &store.ApprovalBinding{Module: h.moduleID, Tool: spec.Name, Operation: &op}
 	var artifactScope *protocol.PluginContext
 	run := h.node.workspaceIO
 	approvedRequest := store.ApprovedWorkspaceRequest
@@ -663,17 +687,25 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 	var mu sync.Mutex
 	calls := map[string]*scopedToolCall{}
 	tool := engine.Tool{
-		Definition:    fantasy.FunctionTool{Name: spec.Name, Description: spec.Description, InputSchema: schema},
-		SchemaJSON:    spec.Parameters,
-		ReadOnly:      readOnly,
-		Concurrent:    concurrent,
-		Deferred:      !spec.Initial,
-		Approval:      !readOnly && !report && !boardMutation,
-		Binding:       &store.ApprovalBinding{Owner: owner, Tool: spec.Name, Operation: &op, DiscussionProject: h.discussionProject},
-		LegacyPackage: spec.LegacyPackage,
-		LegacyName:    spec.LegacyName,
-		Instruction:   strings.TrimSpace(cfg.Instruction),
-		SearchLabels:  spec.SearchLabels(),
+		Definition: fantasy.FunctionTool{Name: spec.Name, Description: spec.Description, InputSchema: schema},
+		SchemaJSON: spec.Parameters,
+		ReadOnly:   readOnly,
+		Concurrent: concurrent,
+		Deferred:   !spec.Initial,
+		Approval:   !readOnly && !report && !boardMutation,
+		Binding: &store.ApprovalBinding{
+			Owner:                 owner,
+			Module:                h.moduleID,
+			Tool:                  spec.Name,
+			Operation:             &op,
+			DiscussionProject:     h.discussionProject,
+			AllowStandingApproval: owner == (protocol.PluginReference{}) && cfg.AllowStandingApproval,
+		},
+		LegacyPackage:   spec.LegacyPackage,
+		LegacyName:      spec.LegacyName,
+		Instruction:     strings.TrimSpace(cfg.Instruction),
+		TurnInstruction: cfg.TurnInstruction,
+		SearchLabels:    spec.SearchLabels(),
 	}
 	tool.ReleasePrepared = releasePrepared(&mu, calls)
 	tool.Prepare = func(ctx context.Context, call canonical.ToolRequest) error {
@@ -690,7 +722,7 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 			if err := prepared.projectTask(op, args, board != nil); err != nil {
 				return err
 			}
-			if !prepared.matchesTaskBoardProject(inv.Message.References) {
+			if !prepared.matchesTaskBoardProject(inv.Session.Association, inv.Message.References) {
 				return &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "task project does not match the user's project references"}
 			}
 		} else {
@@ -719,7 +751,8 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 			if err := store.PrepareProjectTaskApproval(ctx, db, value, *prepared.projectStart); err != nil {
 				return value, err
 			}
-			return value, h.checkProjectTaskBoardStart(ctx, db, source, parent, board, *prepared.projectStart)
+			_, err := h.checkProjectTaskBoardStart(ctx, db, source, parent, board, *prepared.projectStart)
+			return value, err
 		}
 		return store.ConfigureWorkspaceApproval(ctx, db, parent, value, op, prepared.request.Command, nil)
 	}
@@ -741,6 +774,9 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 			return workspaceToolFault(errors.New("native tool was not prepared"))
 		}
 		if projectTask {
+			if prepared.projectStart != nil && cfg.ExecutorModel != nil {
+				ctx = store.WithProjectExecutorModel(ctx, cfg.ExecutorModel(prepared.projectStart.Project))
+			}
 			return h.executeProjectTask(ctx, source, parent, board, prepared)
 		}
 		output, err := h.node.connectionDispatch(ctx, prepared.request, connectionFault(protocol.ErrorCodeCancelled, cancelledMsg),
@@ -780,7 +816,7 @@ func (h nodeModuleHost) buildConnectionTool(inv *store.AgentInvocation, owner pr
 		Concurrent:      concurrent,
 		Deferred:        !spec.Initial,
 		Approval:        !readOnly,
-		Binding:         &store.ApprovalBinding{Owner: owner, Tool: spec.Name, Operation: &op},
+		Binding:         &store.ApprovalBinding{Owner: owner, Module: h.moduleID, Tool: spec.Name, Operation: &op},
 		LegacyPackage:   spec.LegacyPackage,
 		LegacyName:      spec.LegacyName,
 		Instruction:     strings.TrimSpace(cfg.Instruction),
@@ -906,7 +942,7 @@ func (h nodeModuleHost) buildBrowserTool(inv *store.AgentInvocation, owner proto
 		ReadOnly:      readOnly,
 		Deferred:      !spec.Initial,
 		Approval:      !readOnly,
-		Binding:       &store.ApprovalBinding{Owner: owner, Tool: spec.Name, Operation: &op},
+		Binding:       &store.ApprovalBinding{Owner: owner, Module: h.moduleID, Tool: spec.Name, Operation: &op},
 		LegacyPackage: spec.LegacyPackage,
 		LegacyName:    spec.LegacyName,
 		Instruction:   strings.TrimSpace(cfg.Instruction),
@@ -1021,7 +1057,7 @@ func (h nodeModuleHost) buildExternalBrowserTool(inv *store.AgentInvocation, own
 		ReadOnly:      readOnly,
 		Deferred:      !spec.Initial,
 		Approval:      !readOnly,
-		Binding:       &store.ApprovalBinding{Owner: owner, Tool: spec.Name, Operation: &op},
+		Binding:       &store.ApprovalBinding{Owner: owner, Module: h.moduleID, Tool: spec.Name, Operation: &op},
 		LegacyPackage: spec.LegacyPackage,
 		LegacyName:    spec.LegacyName,
 		Instruction:   strings.TrimSpace(cfg.Instruction),
@@ -1191,6 +1227,88 @@ func (h nodeModuleHost) ReadProjectCatalog(ctx context.Context) (protocol.Projec
 	return catalog, err
 }
 
+func (h nodeModuleHost) CurrentUser(ctx context.Context) (protocol.User, error) {
+	var user protocol.User
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		var err error
+		user, err = store.CurrentUser(ctx, db)
+		return err
+	})
+	return user, err
+}
+
+func (h nodeModuleHost) CheckProjectAccess(ctx context.Context, project protocol.ProjectID, manage bool) error {
+	return h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		if err := store.CheckProjectAccess(ctx, db, project, manage); err != nil {
+			return err
+		}
+		var active bool
+		if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM projects p WHERE p.id=?1 AND NOT EXISTS(SELECT 1 FROM removed_projects WHERE project=p.id))`, project.String()).Scan(&active); err != nil {
+			return err
+		}
+		if !active {
+			return &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "project is unavailable"}
+		}
+		return nil
+	})
+}
+
+func (h nodeModuleHost) CheckSessionAccess(ctx context.Context, session protocol.SessionID) error {
+	return h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		if err := store.CheckSessionAccess(ctx, db, session); err != nil {
+			return err
+		}
+		var active bool
+		if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1 AND state!='removed')`, session.String()).Scan(&active); err != nil {
+			return err
+		}
+		if !active {
+			return &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "session is unavailable"}
+		}
+		return nil
+	})
+}
+
+func (h nodeModuleHost) ReadSession(ctx context.Context, session protocol.SessionID) (protocol.Session, error) {
+	if h.node == nil {
+		return protocol.Session{}, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "node is unavailable"}
+	}
+	var value protocol.Session
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		if err := store.CheckSessionAccess(ctx, db, session); err != nil {
+			return err
+		}
+		var active bool
+		if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1 AND state!='removed')`, session.String()).Scan(&active); err != nil {
+			return err
+		}
+		if !active {
+			return &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "session is unavailable"}
+		}
+		var err error
+		value, err = store.ReadSession(ctx, db, session)
+		return err
+	})
+	if err != nil {
+		return protocol.Session{}, err
+	}
+	return value, nil
+}
+
+func (h nodeModuleHost) SessionCreationWatermark(ctx context.Context) (uint64, error) {
+	if h.node == nil {
+		return 0, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "node is unavailable"}
+	}
+	var watermark uint64
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		return db.QueryRowContext(ctx, `SELECT COALESCE(MAX(rowid), 0) FROM sessions`).Scan(&watermark)
+	})
+	if err != nil {
+		return 0, err
+	}
+	return watermark, nil
+}
+
 func (h nodeModuleHost) ListTeams(ctx context.Context) ([]protocol.TeamProfile, error) {
 	var teams []protocol.TeamProfile
 	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
@@ -1199,6 +1317,54 @@ func (h nodeModuleHost) ListTeams(ctx context.Context) ([]protocol.TeamProfile, 
 		return err
 	})
 	return teams, err
+}
+
+func (h nodeModuleHost) ListRoles(ctx context.Context) ([]protocol.RoleProfile, error) {
+	var roles []protocol.RoleProfile
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		var err error
+		roles, err = store.ReadRoles(ctx, db)
+		return err
+	})
+	return roles, err
+}
+
+func (h nodeModuleHost) PublishNotification(ctx context.Context, draft protocol.NotificationDraft) (protocol.NotificationNotice, error) {
+	var notice protocol.NotificationNotice
+	err := h.node.publishWrite(ctx, func(db *sql.Conn) ([]protocol.Event, error) {
+		var event protocol.Event
+		var err error
+		notice, event, err = store.PublishModuleNotification(ctx, db, h.moduleID, draft, h.Now())
+		if err != nil {
+			return nil, err
+		}
+		return []protocol.Event{event}, nil
+	})
+	return notice, err
+}
+
+func requireLocalOrInternalCaller(ctx context.Context) error {
+	if caller, ok := store.UserFromContext(ctx); ok && !caller.Local {
+		return permissionDenied()
+	}
+	return nil
+}
+
+func (h nodeModuleHost) ResolveNotification(ctx context.Context, key string) error {
+	if h.node == nil || h.moduleID == "" {
+		return &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "module identity is required"}
+	}
+	if err := requireLocalOrInternalCaller(ctx); err != nil {
+		return err
+	}
+	return h.node.publishWrite(ctx, func(db *sql.Conn) ([]protocol.Event, error) {
+		local, err := store.LocalUser(ctx, db)
+		if err != nil {
+			return nil, err
+		}
+		localCtx := store.WithCapturedUser(store.WithUser(ctx, local), local.ID)
+		return store.ResolveModuleNotification(localCtx, db, h.moduleID, key)
+	})
 }
 
 func (h nodeModuleHost) ResolveModel(ctx context.Context, model string, effort *protocol.Effort, config *protocol.SessionConfig) (protocol.SessionConfig, error) {
@@ -1216,6 +1382,12 @@ func (h nodeModuleHost) ReadProviderAccountHTTP(ctx context.Context, provider pr
 }
 
 func (h nodeModuleHost) ForwardModuleCommand(ctx context.Context, target protocol.NodeID, command protocol.Command) (protocol.Output, error) {
+	// Standing approvals are strictly local UI-only user grants and can never
+	// be listed, created, or revoked via module command forwarding. Modules use
+	// read-only, module-scoped Host.ListStandingApprovals instead.
+	if command.Kind == "list_standing_approvals" || command.Kind == "create_standing_approval" || command.Kind == "revoke_standing_approval" {
+		return protocol.Output{}, permissionDenied()
+	}
 	// Peers authenticate the outbound connection as this Node's controller.
 	user, verified := store.UserFromContext(ctx)
 	storage, captured := store.CapturedUserFromContext(ctx)
@@ -1426,6 +1598,246 @@ func (h nodeModuleHost) StopDispatchTurn(ctx context.Context, namespace string, 
 	return err
 }
 
+func (h nodeModuleHost) requireWakeNamespace() (string, error) {
+	if h.node == nil || h.wakeNamespace == "" {
+		return "", &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "module does not declare a wake namespace"}
+	}
+	return h.wakeNamespace, nil
+}
+
+func (h nodeModuleHost) SetWakeSchedule(ctx context.Context, s moduleapi.WakeSchedule) (moduleapi.WakeSchedule, error) {
+	namespace, err := h.requireWakeNamespace()
+	if err != nil {
+		return moduleapi.WakeSchedule{}, err
+	}
+	ctx = h.node.pluginContext(ctx)
+	var saved moduleapi.WakeSchedule
+	err = h.node.publishWrite(ctx, func(db *sql.Conn) ([]protocol.Event, error) {
+		var events []protocol.Event
+		var err error
+		saved, events, err = store.SetNativeWakeSchedule(ctx, db, namespace, s, h.Now().UnixMilli())
+		return events, err
+	})
+	if err == nil {
+		h.node.wakeDispatch()
+	}
+	return saved, err
+}
+
+func (h nodeModuleHost) RemoveWakeSchedule(ctx context.Context, key string, expectedRevision uint64) error {
+	namespace, err := h.requireWakeNamespace()
+	if err != nil {
+		return err
+	}
+	ctx = h.node.pluginContext(ctx)
+	err = h.node.publishWrite(ctx, func(db *sql.Conn) ([]protocol.Event, error) {
+		return store.RemoveNativeWakeSchedule(ctx, db, namespace, key, expectedRevision)
+	})
+	if err == nil {
+		h.node.wakeDispatch()
+	}
+	return err
+}
+
+func (h nodeModuleHost) ListWakeSchedules(ctx context.Context, prefix string) ([]moduleapi.WakeSchedule, error) {
+	namespace, err := h.requireWakeNamespace()
+	if err != nil {
+		return nil, err
+	}
+	ctx = h.node.pluginContext(ctx)
+	var schedules []moduleapi.WakeSchedule
+	err = h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		var err error
+		schedules, err = store.ListNativeWakeSchedules(ctx, db, namespace, prefix)
+		return err
+	})
+	return schedules, err
+}
+
+func (h nodeModuleHost) PublishWake(ctx context.Context, topic string, payload json.RawMessage, dedupeKey string) (protocol.EventID, error) {
+	namespace, err := h.requireWakeNamespace()
+	if err != nil {
+		return protocol.EventID{}, err
+	}
+	ctx = h.node.pluginContext(ctx)
+	var id protocol.EventID
+	var wake bool
+	err = h.node.publishWrite(ctx, func(db *sql.Conn) ([]protocol.Event, error) {
+		var events []protocol.Event
+		var err error
+		id, events, err = store.PublishNativeWake(ctx, db, namespace, topic, payload, dedupeKey, h.Now().UnixMilli())
+		wake = err == nil && len(events) > 0
+		return events, err
+	})
+	if wake {
+		h.node.wakeDispatch()
+	}
+	return id, err
+}
+
+func (h nodeModuleHost) StartModuleSession(ctx context.Context, req moduleapi.ModuleSessionStart) (protocol.SessionID, error) {
+	if h.node == nil || h.moduleID == "" {
+		return protocol.SessionID{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "module identity is required"}
+	}
+	if err := requireLocalOrInternalCaller(ctx); err != nil {
+		return protocol.SessionID{}, err
+	}
+	ctx = h.node.pluginContext(ctx)
+	publication := h.node.agent.LockPublication()
+	var sessionID protocol.SessionID
+	var changes []protocol.Event
+	err := h.node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
+		local, err := store.LocalUser(ctx, db)
+		if err != nil {
+			return err
+		}
+		localCtx := store.WithCapturedUser(store.WithUser(ctx, local), local.ID)
+		sessionID, changes, err = store.StartModuleSession(localCtx, db, h.node.ID(), h.node.profile.Ownership.Path, h.moduleID, req.Start, req.IdempotencyKey, h.Now())
+		if err != nil || len(changes) == 0 {
+			return err
+		}
+		_, err = store.RecordEvents(localCtx, db, h.node.ID(), changes)
+		return err
+	})
+	if err == nil && len(changes) != 0 {
+		h.node.conversationEvents(changes)
+	}
+	publication()
+	if err != nil {
+		return protocol.SessionID{}, err
+	}
+	if len(changes) != 0 {
+		h.node.publish()
+		h.node.agent.Committed()
+	}
+	return sessionID, nil
+}
+
+func (h nodeModuleHost) QueueModuleTurn(ctx context.Context, req moduleapi.ModuleTurn) (protocol.TurnID, error) {
+	if h.node == nil || h.moduleID == "" {
+		return protocol.TurnID{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "module identity is required"}
+	}
+	if err := requireLocalOrInternalCaller(ctx); err != nil {
+		return protocol.TurnID{}, err
+	}
+	if h.turnSession != (protocol.SessionID{}) && h.turnSession == req.Session {
+		return protocol.TurnID{}, &protocol.Fault{Code: protocol.ErrorCodeBusy, Message: "re-entrant QueueModuleTurn is not allowed from inside the same session's active turn"}
+	}
+	if active, ok := engine.ActiveTurnSession(ctx); ok && active == req.Session {
+		return protocol.TurnID{}, &protocol.Fault{Code: protocol.ErrorCodeBusy, Message: "re-entrant QueueModuleTurn is not allowed from inside the same session's active turn"}
+	}
+	// Always derive caller module identity from h.moduleID; callers cannot spoof.
+	origin := req.Origin
+	origin.Module = h.moduleID
+	ctx = h.node.pluginContext(ctx)
+	publication := h.node.agent.LockPublication()
+	var turnID protocol.TurnID
+	var changes []protocol.Event
+	err := h.node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
+		local, err := store.LocalUser(ctx, db)
+		if err != nil {
+			return err
+		}
+		localCtx := store.WithCapturedUser(store.WithUser(ctx, local), local.ID)
+		turnID, changes, err = store.QueueModuleTurn(localCtx, db, h.node.ID(), h.moduleID, req.Session, req.Message, origin, req.IdempotencyKey, req.AutoStart, h.Now())
+		if err != nil || len(changes) == 0 {
+			return err
+		}
+		_, err = store.RecordEvents(localCtx, db, h.node.ID(), changes)
+		return err
+	})
+	if err == nil && len(changes) != 0 {
+		h.node.conversationEvents(changes)
+	}
+	publication()
+	if err != nil {
+		return protocol.TurnID{}, err
+	}
+	if len(changes) != 0 {
+		h.node.publish()
+		h.node.agent.Committed()
+	}
+	return turnID, nil
+}
+
+func (h nodeModuleHost) ConnectorHTTP(ctx context.Context, account protocol.ConnectorAccountID, req moduleapi.HTTPRequest) (moduleapi.HTTPResponse, error) {
+	if h.node == nil {
+		return moduleapi.HTTPResponse{}, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "node is unavailable"}
+	}
+	return h.node.connectorHTTP(ctx, account, req)
+}
+
+func (h nodeModuleHost) ListConnectorAccounts(ctx context.Context) ([]moduleapi.ConnectorAccountSummary, error) {
+	if h.node == nil {
+		return nil, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "node is unavailable"}
+	}
+	return h.node.listConnectorAccounts(ctx)
+}
+
+func (h nodeModuleHost) ListProjectSessions(ctx context.Context, project protocol.ProjectID, limit int) ([]moduleapi.ProjectSession, error) {
+	if h.node == nil {
+		return nil, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "node is unavailable"}
+	}
+	if limit < 1 || limit > moduleapi.MaxProjectSessions {
+		return nil, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "project session limit is out of range"}
+	}
+	var out []moduleapi.ProjectSession
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		summaries, err := store.ListProjectSessions(ctx, db, project, limit)
+		if err != nil {
+			return err
+		}
+		out = make([]moduleapi.ProjectSession, 0, len(summaries))
+		for _, summary := range summaries {
+			out = append(out, moduleapi.ProjectSession{Session: summary.Session, Reply: summary.Reply})
+		}
+		return nil
+	})
+	return out, err
+}
+
+func (h nodeModuleHost) AllowStandingApproval(tool engine.Tool, operation protocol.ToolOperation, project protocol.ProjectID) (engine.Tool, error) {
+	if h.moduleID == "" || operation == "" || project == (protocol.ProjectID{}) {
+		return engine.Tool{}, permissionDenied()
+	}
+	binding := tool.Binding
+	if !tool.Approval || tool.ReadOnly || binding == nil || !binding.DiscussionAllowed ||
+		binding.Owner != (protocol.PluginReference{}) || binding.Operation != nil || binding.Module != "" {
+		return engine.Tool{}, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "standing approval requires a custom write tool with one-time approval"}
+	}
+	copied := *binding
+	copied.Module = h.moduleID
+	copied.AllowStandingApproval = true
+	copied.StandingOperation = &operation
+	copied.StandingProject = &project
+	tool.Binding = &copied
+	return tool, nil
+}
+
+func (h nodeModuleHost) ListStandingApprovals(ctx context.Context, project *protocol.ProjectID) ([]protocol.StandingApproval, error) {
+	if h.node == nil || h.moduleID == "" {
+		return nil, permissionDenied()
+	}
+	if err := requireLocalOrInternalCaller(ctx); err != nil {
+		return nil, err
+	}
+	var grants []protocol.StandingApproval
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		local, err := store.LocalUser(ctx, db)
+		if err != nil {
+			return err
+		}
+		localCtx := store.WithUser(ctx, local)
+		grants, err = store.ListStandingApprovals(localCtx, db, protocol.CommandListStandingApprovalsPayload{
+			Module:         h.moduleID,
+			Project:        project,
+			IncludeHistory: false,
+		}, h.Now())
+		return err
+	})
+	return grants, err
+}
+
 func (node *Node) readNativeSkillDocument(source protocol.PluginSkillsDocumentSource) (protocol.PluginSkillsDocument, bool, error) {
 	if source.Kind != "bundled" {
 		return protocol.PluginSkillsDocument{}, false, nil
@@ -1461,7 +1873,7 @@ func (node *Node) readNativeSkillDocument(source protocol.PluginSkillsDocumentSo
 	return protocol.PluginSkillsDocument{}, false, nil
 }
 
-func (node *Node) dispatchModuleCommand(ctx context.Context, caller protocol.NodeID, request protocol.Request, body []byte, handler moduleapi.CommandHandler) (link.Admission, error) {
+func (node *Node) dispatchModuleCommand(ctx context.Context, caller protocol.NodeID, request protocol.Request, body []byte, owner moduleapi.Module, handler moduleapi.CommandHandler) (link.Admission, error) {
 	if err := node.begin(); err != nil {
 		return link.Admission{}, err
 	}
@@ -1492,24 +1904,47 @@ func (node *Node) dispatchModuleCommand(ctx context.Context, caller protocol.Nod
 		// disconnect cannot abort them mid-flight after admission.
 		execCtx = node.commandContext(commandJob{user: userFromContext(ctx), scope: ctx, caller: caller, request: request})
 	}
+	host := node.moduleHostFor(owner)
 	go func() {
 		defer node.work.Done()
 		defer close(completion)
-		output, events, opErr := handler.ExecuteCommand(execCtx, nodeModuleHost{node: node}, caller, request)
+		output, events, opErr := handler.ExecuteCommand(execCtx, host, caller, request)
 		res := response(output, opErr)
+		if !durable && opErr == nil && len(events) > 0 {
+			res = response(protocol.Output{}, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "read-only module call cannot emit events"})
+		}
 		if durable {
+			recordCtx := context.WithoutCancel(execCtx)
 			published := false
-			err := node.profile.Store.Node.Write(node.ctx, func(db *sql.Conn) error {
+			var recordErr error
+			release := node.agent.LockPublication()
+			err := node.profile.Store.Node.Write(recordCtx, func(db *sql.Conn) error {
 				if opErr == nil && len(events) > 0 {
-					if _, err := store.RecordEvents(execCtx, db, node.ID(), events); err != nil {
+					if _, err := store.RecordEvents(recordCtx, db, node.ID(), events); err != nil {
+						recordErr = err
 						return err
 					}
 					published = true
 				}
-				return admission.Complete(execCtx, db, caller, request.ID, res)
+				return admission.Complete(recordCtx, db, caller, request.ID, res)
 			})
+			release()
 			if err != nil {
-				res = node.settle(caller, request.ID, res)
+				if published {
+					node.publish()
+				}
+				if fault, ok := errors.AsType[*protocol.Fault](nodeFault(err)); ok && fault.Code == protocol.ErrorCodeOutcomeUnknown {
+					res = link.Response{Fault: fault}
+				} else if opErr == nil && len(events) > 0 {
+					unknown := response(protocol.Output{}, &protocol.Fault{Code: protocol.ErrorCodeOutcomeUnknown, Message: "operation events could not be recorded; inspect the request before retrying"})
+					if recordErr != nil {
+						res = unknown
+					} else {
+						res = node.settle(caller, request.ID, unknown)
+					}
+				} else {
+					res = node.settle(caller, request.ID, res)
+				}
 			} else if published {
 				node.publish()
 			}
@@ -1595,8 +2030,8 @@ func (node *Node) moduleTools(ctx context.Context, inv *store.AgentInvocation) (
 	if inv.ProjectTask != nil {
 		tool, err := host.ScopedTool(inv, moduleapi.ScopedToolConfig{Spec: moduleapi.ToolSpec{
 			Name: "report_project_task", Operation: protocol.ToolOperationReportProjectTask, Initial: true,
-			Description: "Update the linked project task. Use in_progress to record progress, needs_input to ask a specific blocking question, or submitted to provide the deliverables and how they were verified. A normal reply does not submit work.",
-		}, Instruction: "This session is executing project task " + inv.ProjectTask.ID.String() + ". Use report_project_task to record progress, blockers, or an explicit delivery to its board card."})
+			Description: "Update the linked project task. Use in_progress for confirmed progress (no invented percentages or ETAs), needs_input for a specific blocking question with options, or submitted for an explicit formal delivery stating what was done, where to inspect it, and what was verified versus unverified. A normal reply does not submit work.",
+		}, Instruction: "This session is executing project task " + inv.ProjectTask.ID.String() + ". Keep progress, blockers, approvals, and formal delivery distinct. Ordinary replies never deliver or accept a task; call report_project_task(state=in_progress) for verified progress, report_project_task(state=needs_input) only when missing input affects correctness, safety, or acceptance, and report_project_task(state=submitted) only when deliverables are ready for review (listing verified vs unverified criteria). After a return, address the reviewer's feedback directly and explain what changed on resubmission."})
 		if err != nil {
 			return nil, err
 		}
@@ -1617,7 +2052,9 @@ func (node *Node) moduleTools(ctx context.Context, inv *store.AgentInvocation) (
 		if module.Services&^running != 0 {
 			continue
 		}
-		built, err := module.ToolsForTurn(ctx, host, inv)
+		modHost := node.moduleHostFor(module.Module)
+		modHost.turnSession = inv.Session.ID
+		built, err := module.ToolsForTurn(ctx, modHost, inv)
 		if err != nil {
 			for _, tool := range tools {
 				if tool.Close != nil {

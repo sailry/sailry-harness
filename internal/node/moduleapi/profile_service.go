@@ -21,6 +21,23 @@ type ModuleService interface {
 	Close() error
 }
 
+// ProfileModuleService is an optional capability for native ModuleServices that
+// legitimately serve authenticated user/profile-scoped calls without a single
+// project (for example a cross-project task board). Project-only modules must
+// not implement this interface and stay fail-closed on empty ProjectID.
+type ProfileModuleService interface {
+	ModuleService
+	AllowProfileScope() bool
+}
+
+// EventModuleService is an optional capability for ModuleServices that emit
+// protocol events (such as board invalidation or notices) committed atomically
+// with the durable module command admission.
+type EventModuleService interface {
+	ModuleService
+	CallWithEvents(ctx context.Context, caller protocol.NodeID, requestID protocol.RequestID, call protocol.NativeModuleCall) (json.RawMessage, []protocol.Event, error)
+}
+
 type callEnvironmentKey struct{}
 type callEnvironment struct {
 	host Host

@@ -21,17 +21,28 @@ func TestSailryBotDiscussionScope(t *testing.T) {
 		{"legacy default", ConversationAssociation{Namespace: namespace, Kind: "assistant", ID: "sailry"}, true},
 		{"team", ConversationAssociation{Namespace: namespace, Kind: "assistant", ID: "team:" + id}, true},
 		{"role", ConversationAssociation{Namespace: namespace, Kind: "assistant", ID: "role:" + id}, true},
+		{"project lead", ConversationAssociation{Namespace: namespace, Kind: ProjectLeadAssociationKind, ID: "project:" + id}, true},
+		{"project lead with members", ConversationAssociation{Namespace: namespace, Kind: ProjectLeadAssociationKind, ID: "project:" + id, Members: &GroupChatMembers{}}, false},
+		{"project lead wrong prefix", ConversationAssociation{Namespace: namespace, Kind: ProjectLeadAssociationKind, ID: "team:" + id}, false},
+		{"project lead bad uuid", ConversationAssociation{Namespace: namespace, Kind: ProjectLeadAssociationKind, ID: "project:not-a-uuid"}, false},
+		{"project lead wrong namespace", ConversationAssociation{Namespace: "plugin", Kind: ProjectLeadAssociationKind, ID: "project:" + id}, false},
 		{"wrong namespace", ConversationAssociation{Namespace: "plugin", Kind: "assistant", ID: "sailry"}, false},
 		{"wrong kind", ConversationAssociation{Namespace: namespace, Kind: "execution", ID: "sailry"}, false},
 		{"wrong default recipient", ConversationAssociation{Namespace: namespace, Kind: GroupChatAssociationKind, ID: "other"}, false},
 		{"unbound named group", ConversationAssociation{Namespace: namespace, Kind: NamedGroupChatAssociationKind, ID: groupKey}, false},
 		{"malformed named group", ConversationAssociation{Namespace: namespace, Kind: NamedGroupChatAssociationKind, ID: "group:fake", Members: &GroupChatMembers{}}, false},
 		{"suffix is not a role ID", ConversationAssociation{Namespace: namespace, Kind: "assistant", ID: "role:reviewer"}, false},
+		{"owner bot", ConversationAssociation{Namespace: namespace, Kind: BotAssociationKind, ID: "bot:00112233445566778899aabbccddeeff"}, true},
+		{"owner bot with members", ConversationAssociation{Namespace: namespace, Kind: BotAssociationKind, ID: "bot:00112233445566778899aabbccddeeff", Members: &GroupChatMembers{}}, false},
+		{"owner bot bad id", ConversationAssociation{Namespace: namespace, Kind: BotAssociationKind, ID: "bot:default"}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			base := Session{Association: &test.association}
 			if got := base.IsSailryBotDiscussion(); got != test.want {
 				t.Fatalf("IsSailryBotDiscussion() = %v, want %v", got, test.want)
+			}
+			if gotID, gotOK := test.association.ProjectLeadID(); gotOK != (test.name == "project lead") || (gotOK && gotID.String() != id) {
+				t.Fatalf("ProjectLeadID() = (%s, %v)", gotID, gotOK)
 			}
 			project, origin := ProjectID{1}, &Delegation{}
 			for _, scoped := range []Session{

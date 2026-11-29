@@ -158,5 +158,10 @@ func validateSessionAssociation(association protocol.ConversationAssociation) er
 	if association.Members != nil && association.Kind != protocol.NamedGroupChatAssociationKind {
 		return invalid("only a named group chat association can have members")
 	}
+	if association.Channel != nil {
+		if err := association.Channel.Validate(); err != nil {
+			return invalid(err.Error())
+		}
+	}
 	return nil
 }

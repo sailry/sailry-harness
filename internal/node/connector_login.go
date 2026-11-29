@@ -315,7 +315,7 @@ func (node *Node) probeConnector(ctx context.Context, id protocol.PluginConnecto
 		if err != nil {
 			return err
 		}
-		value, err := store.ReadPlugin(ctx, db, record.Plugin)
+		value, err := store.ReadConnectorPlugin(ctx, db, record.Plugin)
 		if err != nil {
 			return err
 		}

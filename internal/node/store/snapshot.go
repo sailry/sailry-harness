@@ -109,6 +109,11 @@ func Snapshot(ctx context.Context, db *sql.Conn, node protocol.NodeID) (protocol
 	} else {
 		value.MemoryRevision = rev
 	}
+	if rev, err := ReadStandingApprovalsRevision(ctx, db); err != nil {
+		return value, err
+	} else {
+		value.StandingApprovalsRevision = rev
+	}
 	if skills := nativeSkills(ctx); len(skills) > 0 {
 		value.NativeSkills = append([]protocol.NativeSkill(nil), skills...)
 	}

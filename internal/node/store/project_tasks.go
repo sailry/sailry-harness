@@ -62,6 +62,14 @@ func PrepareProjectTaskApproval(ctx context.Context, db *sql.Conn, approval prot
 	if err = validateProjectTaskInput(ctx, db, input, todo); err != nil {
 		return err
 	}
+	if err = checkProjectLeadScope(ctx, db, approval.Session, input.Project); err != nil {
+		return err
+	}
+	if input.Item != nil {
+		if err = authorizeLocalBoardWrite(ctx, db, input.Project); err != nil {
+			return err
+		}
+	}
 	var worktree protocol.WorktreeID
 	if input.Project != (protocol.ProjectID{}) {
 		worktree, err = projectTaskTarget(ctx, db, input.Project, input.Worktree)
@@ -77,8 +85,29 @@ func PrepareProjectTaskApproval(ctx context.Context, db *sql.Conn, approval prot
 	return err
 }
 
+func checkProjectLeadScope(ctx context.Context, db *sql.Conn, session protocol.SessionID, project protocol.ProjectID) error {
+	var namespace, kind, identity string
+	var hasMembers bool
+	err := db.QueryRowContext(ctx, `SELECT namespace,kind,identity,group_members IS NOT NULL FROM session_associations WHERE session=?1`, session.String()).Scan(&namespace, &kind, &identity, &hasMembers)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	assoc := protocol.ConversationAssociation{Namespace: namespace, Kind: kind, ID: identity}
+	if hasMembers {
+		assoc.Members = &protocol.GroupChatMembers{}
+	}
+	if leadProject, ok := assoc.ProjectLeadID(); ok && project != leadProject {
+		return projectTaskDenied()
+	}
+	return nil
+}
+
 func sameProjectTaskInput(a, b protocol.StartProjectTaskInput) bool {
 	return a.Project == b.Project && a.Title == b.Title && a.Message == b.Message && sameTaskPointer(a.Task, b.Task) &&
+		sameTaskPointer(a.Item, b.Item) && sameTaskPointer(a.Revision, b.Revision) &&
 		sameTaskPointer(a.Worktree, b.Worktree) && sameTaskPointer(a.Role, b.Role) &&
 		(a.Team == nil && b.Team == nil || a.Team != nil && b.Team != nil && a.Team.ID == b.Team.ID && sameTaskPointer(a.Team.Revision, b.Team.Revision))
 }
@@ -95,6 +124,9 @@ func AuthorizeProjectTaskBoard(ctx context.Context, db *sql.Conn, source protoco
 	if !user.Local || project == (protocol.ProjectID{}) {
 		return ctx, projectTaskDenied()
 	}
+	if err := checkProjectLeadScope(ctx, db, source, project); err != nil {
+		return ctx, err
+	}
 	if err := checkProjectTaskProject(ctx, db, project, owner != nil); err != nil {
 		return ctx, err
 	}
@@ -109,6 +141,17 @@ func AuthorizeProjectTaskBoard(ctx context.Context, db *sql.Conn, source protoco
 		return ctx, validateProjectTaskOwner(ctx, db, *owner, requireOwner)
 	}
 	return ctx, nil
+}
+
+func authorizeLocalBoardWrite(ctx context.Context, db *sql.Conn, project protocol.ProjectID) error {
+	user, err := CurrentUser(ctx, db)
+	if err != nil {
+		return err
+	}
+	if !user.Local || project == (protocol.ProjectID{}) {
+		return projectTaskDenied()
+	}
+	return checkProjectTaskProject(ctx, db, project, true)
 }
 
 func checkProjectTaskProject(ctx context.Context, db *sql.Conn, project protocol.ProjectID, manage bool) error {
@@ -154,7 +197,9 @@ func approvedProjectTask(ctx context.Context, db *sql.Conn, parent protocol.Turn
 	if err != nil {
 		return nil, err
 	}
-	if decision.Source != protocol.ConversationApprovalSourceUser || decision.CanRemember || decision.Choice == nil || decision.Choice.Kind != "once" {
+	userOnce := decision.Source == protocol.ConversationApprovalSourceUser && !decision.CanRemember && decision.Choice != nil && decision.Choice.Kind == "once"
+	standingGrant := decision.Source == protocol.ConversationApprovalSourceStandingGrant && !decision.CanRemember && decision.StandingGrant != nil
+	if !userOnce && !standingGrant {
 		return nil, projectTaskDenied()
 	}
 	var prepared []byte
@@ -197,6 +242,13 @@ func CreateProjectTodo(ctx context.Context, db *sql.Conn, source protocol.Sessio
 // StartProjectTask admits a normal project conversation and its first turn in
 // the caller's write transaction. The claimed approval supplies the request ID.
 func StartProjectTask(ctx context.Context, db *sql.Conn, node protocol.NodeID, profile string, source protocol.SessionID, parent protocol.TurnID, approval protocol.ApprovalID, requestID protocol.RequestID, input protocol.StartProjectTaskInput) (protocol.ProjectTaskProgress, []protocol.Event, error) {
+	return StartProjectTaskBound(ctx, db, node, profile, source, parent, approval, requestID, input, nil)
+}
+
+// StartProjectTaskBound is StartProjectTask with an optional board resolver
+// invoked only for newly admitted starts (never on idempotent admission
+// replays) to validate a board card and supply any already-reserved work ID.
+func StartProjectTaskBound(ctx context.Context, db *sql.Conn, node protocol.NodeID, profile string, source protocol.SessionID, parent protocol.TurnID, approval protocol.ApprovalID, requestID protocol.RequestID, input protocol.StartProjectTaskInput, resolveBound func() (protocol.RequestID, error)) (protocol.ProjectTaskProgress, []protocol.Event, error) {
 	var result protocol.ProjectTaskProgress
 	ctx, err := projectTaskSource(ctx, db, source, parent)
 	if err != nil {
@@ -243,8 +295,28 @@ func StartProjectTask(ctx context.Context, db *sql.Conn, node protocol.NodeID, p
 		result, err = projectTaskProgress(ctx, db, source, queued.Session, nil)
 		return result, nil, err
 	}
+	if input.Item != nil {
+		if err = authorizeLocalBoardWrite(ctx, db, input.Project); err != nil {
+			return result, nil, err
+		}
+	}
+	var boundTask protocol.RequestID
+	if resolveBound != nil {
+		boundTask, err = resolveBound()
+		if err != nil {
+			return result, nil, err
+		}
+	}
+	if input.Task != nil && boundTask != (protocol.RequestID{}) && *input.Task != boundTask {
+		return result, nil, fault(protocol.ErrorCodeConflict, "task ID does not match the board card")
+	}
 	if input.Task == nil {
-		input.Task = &requestID
+		if boundTask != (protocol.RequestID{}) {
+			id := boundTask
+			input.Task = &id
+		} else {
+			input.Task = &requestID
+		}
 	}
 	owner, work, start, err := projectTaskWorkRecord(ctx, db, *input.Task, input, &snapshot.Worktree, &source, &parent, false, time.Now())
 	if err != nil {

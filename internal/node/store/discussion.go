@@ -22,7 +22,7 @@ func DiscussionOnly(session protocol.Session) bool {
 // document path from workspace or package tools with the same operation.
 func IsDiscussionDocumentBinding(binding *ApprovalBinding) bool {
 	if binding == nil || !binding.DiscussionDocument || binding.Operation == nil ||
-		binding.Owner != (protocol.PluginReference{}) || binding.ArtifactPackage == nil || binding.ArtifactPackage.Name != "brief" {
+		binding.Owner != (protocol.PluginReference{}) || binding.ArtifactPackage == nil || binding.ArtifactPackage.Name == "" {
 		return false
 	}
 	switch *binding.Operation {
@@ -36,7 +36,7 @@ func IsDiscussionDocumentBinding(binding *ApprovalBinding) bool {
 // The saved session revision determines whether the turn has a plugin
 // assistant. An old turn override or a mutable roster is not a scope change.
 const discussionScopeColumns = `coalesce(a.namespace,''),coalesce(a.kind,''),coalesce(a.identity,''),a.group_members IS NOT NULL,
-	CASE WHEN a.namespace='sailry-code' AND s.project IS NULL THEN
+	CASE WHEN a.namespace!='' AND a.namespace!='plugin' AND a.namespace NOT LIKE 'plugin:%' AND s.project IS NULL THEN
 		coalesce(json_type(r.config,'$.assistant')!='null',0)=0
 		AND NOT EXISTS(SELECT 1 FROM project_tasks pt WHERE pt.session=s.id)
 		AND NOT EXISTS(
@@ -114,6 +114,26 @@ func BotRecipientRoster(association *protocol.ConversationAssociation, roles pro
 	if !association.IsSailryBotDiscussion() || association.IsGroupChat() || association.ID == "sailry" {
 		return nil, true
 	}
+	if association.Kind == protocol.BotAssociationKind {
+		// An owner-created Bot always answers on the model itself.
+		return nil, roles.Execution == protocol.ConversationExecutionModel && roles.Team == nil && len(roles.Profiles) == 0
+	}
+	if association.Kind == protocol.ProjectLeadAssociationKind {
+		switch roles.Execution {
+		case protocol.ConversationExecutionModel:
+			return nil, roles.Team == nil && len(roles.Profiles) == 0
+		case protocol.ConversationExecutionTeam:
+			if roles.Team != nil {
+				return nil, true
+			}
+			if len(roles.Profiles) == 1 {
+				return &roles.Profiles[0], true
+			}
+			return nil, false
+		default:
+			return nil, false
+		}
+	}
 	kind, id, _ := strings.Cut(association.ID, ":")
 	if roles.Execution != protocol.ConversationExecutionTeam {
 		return nil, false
@@ -127,13 +147,32 @@ func BotRecipientRoster(association *protocol.ConversationAssociation, roles pro
 	return nil, false
 }
 
+// IsTeamBotDiscussion reports a projectless Sailry Bot discussion bound to a
+// specific team (association ID "team:<id>" or a project lead with a captured
+// team roster).
+func IsTeamBotDiscussion(session protocol.Session) bool {
+	return session.IsSailryBotDiscussion() && !session.Association.IsGroupChat() &&
+		(strings.HasPrefix(session.Association.ID, "team:") || session.Association.Kind == protocol.ProjectLeadAssociationKind) &&
+		session.Roles.Team != nil
+}
+
 func botTurnConfig(config protocol.SessionConfig, association *protocol.ConversationAssociation, roles protocol.RoleSnapshot) protocol.SessionConfig {
 	config = discussionConfig(config)
 	// The saved mode belongs to independent project execution, not to this turn.
 	config.Mode = protocol.WorkModeCode
 	role, _ := BotRecipientRoster(association, roles)
-	if association.IsGroupChat() && roles.Team == nil && len(roles.Profiles) == 1 && roles.ReplySpeaker == roles.Profiles[0].Name && roles.ReplySpeaker != "" {
-		role = &roles.Profiles[0]
+	if role == nil && roles.ReplySpeaker != "" {
+		if association.IsGroupChat() && roles.Team == nil && len(roles.Profiles) == 1 && roles.ReplySpeaker == roles.Profiles[0].Name {
+			role = &roles.Profiles[0]
+		} else if association.IsSailryBotDiscussion() && !association.IsGroupChat() &&
+			(strings.HasPrefix(association.ID, "team:") || association.Kind == protocol.ProjectLeadAssociationKind) && roles.Team != nil {
+			for i := range roles.Profiles {
+				if roles.Profiles[i].Name == roles.ReplySpeaker {
+					role = &roles.Profiles[i]
+					break
+				}
+			}
+		}
 	}
 	if role != nil && role.ReadOnly {
 		config.Mode = protocol.WorkModePlan

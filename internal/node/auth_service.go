@@ -13,19 +13,20 @@ import (
 )
 
 type authControls struct {
-	mu             sync.Mutex
-	entries        map[protocol.RequestID]*authEntry
-	effects        map[protocol.RequestID]func(bool)
-	renewals       map[protocol.CredentialID]*authRenewal
-	changed        chan struct{}
-	cursor         uint64
-	host           string
-	closed         bool
-	connectorLocks sync.Map // PluginConnectorID -> chan struct{}, one renewal owner.
-	cli            map[protocol.PluginConnectorID]connectorCachedCLI
-	resources      map[[32]byte]*providerDocument
-	consents       map[protocol.RequestID]store.ConnectorLoginCapture
-	client         *http.Client
+	mu                 sync.Mutex
+	entries            map[protocol.RequestID]*authEntry
+	effects            map[protocol.RequestID]func(bool)
+	renewals           map[protocol.CredentialID]*authRenewal
+	changed            chan struct{}
+	cursor             uint64
+	host               string
+	closed             bool
+	connectorLocks     sync.Map // PluginConnectorID -> chan struct{}, one renewal owner.
+	cli                map[protocol.PluginConnectorID]connectorCachedCLI
+	resources          map[[32]byte]*providerDocument
+	consents           map[protocol.RequestID]store.ConnectorLoginCapture
+	client             *http.Client
+	connectorTransport http.RoundTripper
 }
 
 type authEntry struct {

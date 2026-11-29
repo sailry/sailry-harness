@@ -47,6 +47,10 @@ type ConversationInput struct {
 	Text        string                  `json:"text"`
 	Attachments []AttachmentID          `json:"attachments"`
 	References  []ConversationReference `json:"references,omitempty"`
+	// ThreadID and ReplyTo reserve topic/reply routing metadata for group
+	// discussions and external channel bridges (such as Feishu threads).
+	ThreadID string `json:"thread_id,omitempty"`
+	ReplyTo  string `json:"reply_to,omitempty"`
 }
 
 func DefaultConversationInput() ConversationInput {
@@ -88,6 +92,11 @@ type ConversationStart struct {
 	// UseExplicitConfig keeps a native controller's selected lead configuration
 	// when the team also has a default lead. Config is required when set.
 	UseExplicitConfig bool `json:"use_explicit_config,omitempty"`
+	// Model, for model execution only, picks the provider, model, effort and
+	// features over the resolved configuration, as a role's model does: a
+	// native module starts a session on a chosen model without restating the
+	// whole configuration.
+	Model *RoleModel `json:"model,omitempty"`
 }
 
 func DefaultConversationStart() ConversationStart {
@@ -462,6 +471,36 @@ func (value *ConversationRunKind) UnmarshalText(data []byte) error {
 	return value.UnmarshalJSON(encoded)
 }
 
+// TurnOrigin identifies the native module that initiated an agent turn.
+type TurnOrigin struct {
+	Module  string            `json:"module"`
+	Label   string            `json:"label"`
+	Locales map[string]string `json:"locales,omitempty"`
+}
+
+func DefaultTurnOrigin() TurnOrigin {
+	return TurnOrigin{
+		Module:  "",
+		Label:   "",
+		Locales: nil,
+	}
+}
+func (value *TurnOrigin) UnmarshalJSON(data []byte) error { return Decode(data, value) }
+func (value *TurnOrigin) DecodeJSON(decoder *Decoder) error {
+	type plain TurnOrigin
+	decoded := plain{}
+	if err := decoder.Object(&decoded, []string{"module"}, true); err != nil {
+		return err
+	}
+	*value = TurnOrigin(decoded)
+	return nil
+}
+func (value TurnOrigin) MarshalJSON() ([]byte, error) {
+	type plain TurnOrigin
+	encoded := plain(value)
+	return json.Marshal(encoded)
+}
+
 type ConversationRun struct {
 	Worktree     WorktreeID                     `json:"worktree"`
 	Turn         TurnID                         `json:"turn"`
@@ -474,6 +513,7 @@ type ConversationRun struct {
 	StartedMs    *int64                         `json:"started_ms"`
 	FinishedMs   *int64                         `json:"finished_ms"`
 	Origin       *SessionID                     `json:"origin,omitempty"`
+	TurnOrigin   *TurnOrigin                    `json:"turn_origin,omitempty"`
 	Continuation *ConversationContinuation      `json:"continuation,omitempty"`
 	Guidance     *TurnID                        `json:"guidance,omitempty"`
 	Joined       *TurnID                        `json:"joined,omitempty"`
@@ -507,6 +547,7 @@ func DefaultConversationRun() ConversationRun {
 		StartedMs:    nil,
 		FinishedMs:   nil,
 		Origin:       nil,
+		TurnOrigin:   nil,
 		Continuation: nil,
 		Guidance:     nil,
 		Joined:       nil,
@@ -519,6 +560,7 @@ func (value *ConversationRun) UnmarshalJSON(data []byte) error { return Decode(d
 func (value *ConversationRun) DecodeJSON(decoder *Decoder) error {
 	type plain ConversationRun
 	decoded := plain{}
+	decoded.TurnOrigin = nil
 	decoded.Continuation = nil
 	decoded.Guidance = nil
 	decoded.Joined = nil
@@ -954,14 +996,15 @@ func (value *ConversationApprovalState) UnmarshalText(data []byte) error {
 type ConversationApprovalSource string
 
 const (
-	ConversationApprovalSourceStorage     ConversationApprovalSource = "storage"
-	ConversationApprovalSourceSandbox     ConversationApprovalSource = "sandbox"
-	ConversationApprovalSourceUser        ConversationApprovalSource = "user"
-	ConversationApprovalSourceProject     ConversationApprovalSource = "project"
-	ConversationApprovalSourceFull        ConversationApprovalSource = "full"
-	ConversationApprovalSourceSessionRule ConversationApprovalSource = "session_rule"
-	ConversationApprovalSourcePrefixRule  ConversationApprovalSource = "prefix_rule"
-	ConversationApprovalSourceCodeRule    ConversationApprovalSource = "code_rule"
+	ConversationApprovalSourceStorage       ConversationApprovalSource = "storage"
+	ConversationApprovalSourceSandbox       ConversationApprovalSource = "sandbox"
+	ConversationApprovalSourceUser          ConversationApprovalSource = "user"
+	ConversationApprovalSourceProject       ConversationApprovalSource = "project"
+	ConversationApprovalSourceFull          ConversationApprovalSource = "full"
+	ConversationApprovalSourceSessionRule   ConversationApprovalSource = "session_rule"
+	ConversationApprovalSourcePrefixRule    ConversationApprovalSource = "prefix_rule"
+	ConversationApprovalSourceCodeRule      ConversationApprovalSource = "code_rule"
+	ConversationApprovalSourceStandingGrant ConversationApprovalSource = "standing_grant"
 )
 
 func (value ConversationApprovalSource) MarshalJSON() ([]byte, error) { return marshalEnum(value) }
@@ -971,7 +1014,7 @@ func (value *ConversationApprovalSource) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	switch ConversationApprovalSource(decoded) {
-	case ConversationApprovalSourceStorage, ConversationApprovalSourceSandbox, ConversationApprovalSourceUser, ConversationApprovalSourceProject, ConversationApprovalSourceFull, ConversationApprovalSourceSessionRule, ConversationApprovalSourcePrefixRule, ConversationApprovalSourceCodeRule:
+	case ConversationApprovalSourceStorage, ConversationApprovalSourceSandbox, ConversationApprovalSourceUser, ConversationApprovalSourceProject, ConversationApprovalSourceFull, ConversationApprovalSourceSessionRule, ConversationApprovalSourcePrefixRule, ConversationApprovalSourceCodeRule, ConversationApprovalSourceStandingGrant:
 		*value = ConversationApprovalSource(decoded)
 		return nil
 	default:
@@ -993,46 +1036,49 @@ func (value *ConversationApprovalSource) UnmarshalText(data []byte) error {
 }
 
 type ConversationApproval struct {
-	ID          ApprovalID                  `json:"id"`
-	Session     SessionID                   `json:"session"`
-	Turn        TurnID                      `json:"turn"`
-	Entry       string                      `json:"entry"`
-	Index       uint64                      `json:"index"`
-	State       ConversationApprovalState   `json:"state"`
-	Source      ConversationApprovalSource  `json:"source"`
-	Choice      *ConversationApprovalChoice `json:"choice"`
-	Reason      *string                     `json:"reason"`
-	Prefix      *string                     `json:"prefix"`
-	CanRemember bool                        `json:"can_remember"`
-	Startup     *CodeStartup                `json:"startup"`
-	Ssh         *SshTrust                   `json:"ssh,omitempty"`
-	Access      *ProcessAccess              `json:"access"`
-	Changes     *ChangePreview              `json:"changes,omitempty"`
+	ID            ApprovalID                  `json:"id"`
+	Session       SessionID                   `json:"session"`
+	Turn          TurnID                      `json:"turn"`
+	Entry         string                      `json:"entry"`
+	Index         uint64                      `json:"index"`
+	State         ConversationApprovalState   `json:"state"`
+	Source        ConversationApprovalSource  `json:"source"`
+	StandingGrant *StandingApprovalID         `json:"standing_grant,omitempty"`
+	Choice        *ConversationApprovalChoice `json:"choice"`
+	Reason        *string                     `json:"reason"`
+	Prefix        *string                     `json:"prefix"`
+	CanRemember   bool                        `json:"can_remember"`
+	Startup       *CodeStartup                `json:"startup"`
+	Ssh           *SshTrust                   `json:"ssh,omitempty"`
+	Access        *ProcessAccess              `json:"access"`
+	Changes       *ChangePreview              `json:"changes,omitempty"`
 }
 
 func DefaultConversationApproval() ConversationApproval {
 	return ConversationApproval{
-		ID:          ApprovalID{},
-		Session:     SessionID{},
-		Turn:        TurnID{},
-		Entry:       "",
-		Index:       0,
-		State:       ConversationApprovalState(""),
-		Source:      ConversationApprovalSource(""),
-		Choice:      nil,
-		Reason:      nil,
-		Prefix:      nil,
-		CanRemember: false,
-		Startup:     nil,
-		Ssh:         nil,
-		Access:      nil,
-		Changes:     nil,
+		ID:            ApprovalID{},
+		Session:       SessionID{},
+		Turn:          TurnID{},
+		Entry:         "",
+		Index:         0,
+		State:         ConversationApprovalState(""),
+		Source:        ConversationApprovalSource(""),
+		StandingGrant: nil,
+		Choice:        nil,
+		Reason:        nil,
+		Prefix:        nil,
+		CanRemember:   false,
+		Startup:       nil,
+		Ssh:           nil,
+		Access:        nil,
+		Changes:       nil,
 	}
 }
 func (value *ConversationApproval) UnmarshalJSON(data []byte) error { return Decode(data, value) }
 func (value *ConversationApproval) DecodeJSON(decoder *Decoder) error {
 	type plain ConversationApproval
 	decoded := plain{}
+	decoded.StandingGrant = nil
 	decoded.Ssh = nil
 	decoded.Changes = nil
 	if err := decoder.Object(&decoded, []string{"id", "session", "turn", "entry", "index", "state", "source", "can_remember"}, false); err != nil {
@@ -1315,7 +1361,8 @@ type ConversationEntry struct {
 	SearchSuggestions *string                `json:"search_suggestions"`
 	Usage             *ConversationUsage     `json:"usage"`
 	// Speaker is the captured display name for an addressed reply, not its author kind.
-	Speaker string `json:"speaker,omitempty"`
+	Speaker    string      `json:"speaker,omitempty"`
+	TurnOrigin *TurnOrigin `json:"turn_origin,omitempty"`
 }
 
 func DefaultConversationEntry() ConversationEntry {
@@ -1330,12 +1377,14 @@ func DefaultConversationEntry() ConversationEntry {
 		Citations:         []ConversationCitation{},
 		SearchSuggestions: nil,
 		Usage:             nil,
+		TurnOrigin:        nil,
 	}
 }
 func (value *ConversationEntry) UnmarshalJSON(data []byte) error { return Decode(data, value) }
 func (value *ConversationEntry) DecodeJSON(decoder *Decoder) error {
 	type plain ConversationEntry
 	decoded := plain{}
+	decoded.TurnOrigin = nil
 	if err := decoder.Object(&decoded, []string{"sequence", "id", "turn", "author", "branch", "timestamp_ms", "parts", "citations"}, false); err != nil {
 		return err
 	}

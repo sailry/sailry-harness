@@ -2,7 +2,9 @@ package node
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"net/http"
 
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/agent/engine"
@@ -78,4 +80,74 @@ func (access TestAccess) CodeQueryCount() int {
 	controls.mu.Lock()
 	defer controls.mu.Unlock()
 	return len(controls.running)
+}
+
+// SetConnectorHTTPTransport replaces the outbound HTTP RoundTripper used by
+// Host.ConnectorHTTP in local httptest fixtures and returns a restore function.
+// Strict HTTPS enforcement and per-connector host allowlist validation remain active.
+func (access TestAccess) SetConnectorHTTPTransport(rt http.RoundTripper) func() {
+	if access.node == nil || access.node.auth == nil {
+		return func() {}
+	}
+	access.node.auth.mu.Lock()
+	previous := access.node.auth.connectorTransport
+	access.node.auth.connectorTransport = rt
+	access.node.auth.mu.Unlock()
+	return func() {
+		access.node.auth.mu.Lock()
+		access.node.auth.connectorTransport = previous
+		access.node.auth.mu.Unlock()
+	}
+}
+
+// ConnectBuiltInSecretAccount seeds a connected built-in connector account
+// ("github" or "sentry") with a secret token and optional custom HTTPS host
+// for downstream integration tests using sdk/sdktest.
+func (access TestAccess) ConnectBuiltInSecretAccount(ctx context.Context, kind protocol.ConnectorKind, token, host, accountName string) (protocol.ConnectorAccountID, error) {
+	if access.node == nil || access.node.profile == nil {
+		return protocol.ConnectorAccountID{}, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "node is unavailable"}
+	}
+	var ref protocol.PluginReference
+	var connector string
+	switch kind {
+	case protocol.ConnectorKindGitHub:
+		ref, connector = store.NativeGitHubConnectorReference(), store.NativeGitHubConnectorName
+	case protocol.ConnectorKindSentry:
+		ref, connector = store.NativeSentryConnectorReference(), store.NativeSentryConnectorName
+	default:
+		return protocol.ConnectorAccountID{}, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "unsupported built-in connector kind"}
+	}
+	fields := map[string]string{}
+	if host != "" {
+		fields["host"] = host
+	}
+	var identity *protocol.PluginConnectorIdentity
+	if accountName != "" {
+		identity = &protocol.PluginConnectorIdentity{ID: accountName, Name: accountName}
+	}
+	var conn protocol.PluginConnectorConnection
+	err := access.node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
+		capture, err := store.PrepareConnectorLogin(ctx, db, protocol.NewRequestID(), protocol.CommandStartConnectorLoginPayload{
+			Package:   ref,
+			Connector: connector,
+			Method:    protocol.PluginConnectorKindSecret,
+			Input: protocol.PluginConnectorInput{
+				Fields:  fields,
+				Secrets: map[string]protocol.Secret{"token": protocol.NewSecret(token)},
+			},
+		})
+		if err != nil {
+			return err
+		}
+		if err := store.StartConnectorLogin(ctx, db, capture); err != nil {
+			return err
+		}
+		conn, err = store.CompleteConnectorLogin(ctx, db, capture, nil, identity, false)
+		return err
+	})
+	if err != nil {
+		return protocol.ConnectorAccountID{}, err
+	}
+	access.node.authChanged()
+	return conn.ID, nil
 }

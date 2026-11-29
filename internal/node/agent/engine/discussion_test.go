@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -167,4 +168,375 @@ func discussionProjectFixture(name string, op protocol.ToolOperation, readonly, 
 	tool.Binding = &store.ApprovalBinding{Tool: name, Operation: &op, DiscussionProject: true}
 	tool.Approval, tool.Deferred = approval, true
 	return tool
+}
+
+func TestGroupChatSelfIdentityAndMultiSpeakerProjection(t *testing.T) {
+	t.Parallel()
+	m := &scriptedModel{scripts: []script{
+		response(text("Hi from Sailry."), finish()),
+		response(text("We are FastDev and ready to check."), finish()),
+		response(text("I am Maya and I saw FastDev's update."), finish()),
+	}}
+	f := newFixture(t, m)
+
+	maya := protocol.DefaultRoleProfile()
+	maya.ID, maya.Key, maya.Name = protocol.NewRoleID(), "ux_designer", "Maya"
+	maya.Description = "Desktop UX specialist"
+	liam := protocol.DefaultRoleProfile()
+	liam.ID, liam.Key, liam.Name = protocol.NewRoleID(), "backend", "Liam"
+	liam.Description = "Backend engineer"
+	team := protocol.DefaultTeamProfile()
+	team.ID, team.Key, team.Name = protocol.NewTeamID(), "fast_dev", "快速开发"
+	team.Members = []protocol.RoleID{liam.ID}
+
+	if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+		out, _, err := store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: maya}})
+		if err != nil {
+			return err
+		}
+		maya = out.Data.(protocol.RoleProfile)
+		out, _, err = store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: liam}})
+		if err != nil {
+			return err
+		}
+		liam = out.Data.(protocol.RoleProfile)
+		team.Members = []protocol.RoleID{liam.ID}
+		out, _, err = store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_team", Data: &protocol.CommandPutTeamPayload{Team: team}})
+		if err != nil {
+			return err
+		}
+		team = out.Data.(protocol.TeamProfile)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Turn 1: Unaddressed Sailry group chat turn.
+	draft := protocol.DefaultConversationStart()
+	draft.Association = &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: protocol.GroupChatAssociationKind, ID: "sailry"}
+	draft.Config, draft.Execution, draft.Message.Text = &f.session.Config, protocol.ConversationExecutionModel, "你好"
+	turn1 := f.command("start_session", &draft).Data.(protocol.QueuedTurn)
+	f.start()
+	f.waitRun(turn1.ID, protocol.ConversationStatusCompleted)
+
+	// Turn 2: Address team @快速开发 (with empty team instructions).
+	turn2 := f.command("submit_turn", &protocol.CommandSubmitTurnPayload{
+		Session:          turn1.Session,
+		ExpectedRevision: turn1.Revision,
+		Message: protocol.ConversationInput{
+			Text: "@快速开发 现在项目情况如何",
+			References: []protocol.ConversationReference{{
+				Label:  "@快速开发",
+				Target: protocol.ConversationReferenceTarget{Kind: "team", Data: protocol.TeamReference{ID: team.ID, Revision: team.Revision}},
+			}},
+		},
+	}).Data.(protocol.QueuedTurn)
+	f.waitRun(turn2.ID, protocol.ConversationStatusCompleted)
+
+	// Turn 3: Address standalone role @Maya.
+	turn3 := f.command("submit_turn", &protocol.CommandSubmitTurnPayload{
+		Session:          turn1.Session,
+		ExpectedRevision: turn2.Revision,
+		Message: protocol.ConversationInput{
+			Text: "@Maya 你这边呢？",
+			References: []protocol.ConversationReference{{
+				Label:  "@Maya",
+				Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: maya.ID, Revision: maya.Revision}},
+			}},
+		},
+	}).Data.(protocol.QueuedTurn)
+	f.waitRun(turn3.ID, protocol.ConversationStatusCompleted)
+
+	if m.count() != 3 {
+		t.Fatalf("model calls = %d, want 3", m.count())
+	}
+
+	req2 := promptText(m.calls[1])
+	for _, want := range []string{
+		`You are replying in this turn as team "快速开发".`,
+		`Team members: Liam (backend): Backend engineer`,
+		`The user's @mention of "快速开发" in this message addresses YOU directly.`,
+		`team and agent targets are @mentions addressing that team or role to reply in this turn`,
+		`never ask a human user to type an internal project ID or UUID`,
+	} {
+		if !strings.Contains(req2, want) {
+			t.Errorf("turn 2 prompt missing %q:\n%s", want, req2)
+		}
+	}
+
+	req3 := promptText(m.calls[2])
+	for _, want := range []string{
+		`You are replying in this turn as role "Maya" (key: ux_designer).`,
+		`Role description: Desktop UX specialist`,
+		`The user's @mention of "Maya" in this message addresses YOU directly.`,
+		`[Speaker: Sailry]`,
+		`[Speaker: 快速开发]`,
+	} {
+		if !strings.Contains(req3, want) {
+			t.Errorf("turn 3 prompt missing %q:\n%s", want, req3)
+		}
+	}
+
+	// Verify persisted canonical records were not mutated by speaker projection.
+	state, err := f.r.load(f.ctx, turn1.Session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rec := range state.Records {
+		if msg := rec.Message(); msg != nil && msg.Role == canonical.Assistant {
+			for _, block := range msg.Content {
+				if tc, ok := block.Data.(*canonical.TextContent); ok && strings.Contains(tc.Text, "[Speaker:") {
+					t.Fatalf("speaker projection mutated canonical history: %q", tc.Text)
+				}
+			}
+		}
+	}
+}
+
+func TestTeamBotAllowsAddressingMemberRoleDirectly(t *testing.T) {
+	t.Parallel()
+	m := &scriptedModel{scripts: []script{
+		response(text("Team reply here."), finish()),
+		response(text("Maya directly replying."), finish()),
+	}}
+	f := newFixture(t, m)
+
+	maya := protocol.DefaultRoleProfile()
+	maya.ID, maya.Key, maya.Name = protocol.NewRoleID(), "ux_designer", "Maya"
+	maya.Description = "Desktop UX specialist"
+	maya.ReadOnly = true
+	outsider := protocol.DefaultRoleProfile()
+	outsider.ID, outsider.Key, outsider.Name = protocol.NewRoleID(), "outsider", "Outsider"
+	team := protocol.DefaultTeamProfile()
+	team.ID, team.Key, team.Name = protocol.NewTeamID(), "fast_dev", "快速开发"
+	team.Description = "Fast delivery team"
+
+	if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+		out, _, err := store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: maya}})
+		if err != nil {
+			return err
+		}
+		maya = out.Data.(protocol.RoleProfile)
+		out, _, err = store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: outsider}})
+		if err != nil {
+			return err
+		}
+		outsider = out.Data.(protocol.RoleProfile)
+		team.Members = []protocol.RoleID{maya.ID}
+		out, _, err = store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_team", Data: &protocol.CommandPutTeamPayload{Team: team}})
+		if err != nil {
+			return err
+		}
+		team = out.Data.(protocol.TeamProfile)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Start a direct Team Bot chat with 快速开发.
+	draft := protocol.DefaultConversationStart()
+	draft.Association = &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: "assistant", ID: "team:" + team.ID.String()}
+	draft.Team = &protocol.TeamSelection{ID: team.ID, Revision: &team.Revision}
+	draft.Config, draft.Execution, draft.Message.Text = &f.session.Config, protocol.ConversationExecutionTeam, "大家好"
+	turn1 := f.command("start_session", &draft).Data.(protocol.QueuedTurn)
+	f.start()
+	f.waitRun(turn1.ID, protocol.ConversationStatusCompleted)
+
+	// Address member role @Maya directly inside the Team Bot chat.
+	turn2 := f.command("submit_turn", &protocol.CommandSubmitTurnPayload{
+		Session:          turn1.Session,
+		ExpectedRevision: turn1.Revision,
+		Message: protocol.ConversationInput{
+			Text: "@Maya 看看这个间距",
+			References: []protocol.ConversationReference{{
+				Label:  "@Maya",
+				Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: maya.ID, Revision: maya.Revision}},
+			}},
+		},
+	}).Data.(protocol.QueuedTurn)
+	f.waitRun(turn2.ID, protocol.ConversationStatusCompleted)
+
+	if m.count() != 2 {
+		t.Fatalf("model calls = %d, want 2", m.count())
+	}
+	req2 := promptText(m.calls[1])
+	for _, want := range []string{
+		`Conversation: direct Bot chat with team "快速开发".`,
+		`You are replying in this turn as role "Maya" (key: ux_designer), a member of team "快速开发".`,
+		`The user's @mention of "Maya" in this message addresses YOU directly.`,
+	} {
+		if !strings.Contains(req2, want) {
+			t.Errorf("turn 2 prompt missing %q:\n%s", want, req2)
+		}
+	}
+
+	// Verify canonical reply recorded Speaker == "Maya" and spawned no child session.
+	state, err := f.r.load(f.ctx, turn1.Session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundMaya := false
+	for _, rec := range state.Records {
+		if msg := rec.Message(); msg != nil && msg.Role == canonical.Assistant && rec.Metadata.Presentation != nil && rec.Metadata.Presentation.Speaker == "Maya" {
+			foundMaya = true
+		}
+	}
+	if !foundMaya {
+		t.Fatal("addressed member role turn in Team Bot chat did not persist Speaker=Maya")
+	}
+
+	// Addressing a role outside this team's frozen roster must be rejected.
+	err = f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+		req := protocol.NewRequest(f.node, protocol.Command{
+			Kind: "submit_turn",
+			Data: &protocol.CommandSubmitTurnPayload{
+				Session:          turn1.Session,
+				ExpectedRevision: turn2.Revision,
+				Message: protocol.ConversationInput{
+					Text: "@Outsider hi",
+					References: []protocol.ConversationReference{{
+						Label:  "@Outsider",
+						Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: outsider.ID, Revision: outsider.Revision}},
+					}},
+				},
+			},
+		})
+		_, _, err := store.ExecuteAgentCommand(f.ctx, db, f.node, f.db.Profile, f.node, req, f.r.clock.Now())
+		return err
+	})
+	if err == nil {
+		t.Fatal("Team Bot chat accepted an @mention of a role outside the team roster")
+	}
+}
+
+func TestDiscussionAllowedCustomNativeTools(t *testing.T) {
+	t.Parallel()
+	readCustom := Tool{
+		Definition: FunctionTool("read_brief_context", "Read brief", nil),
+		SchemaJSON: json.RawMessage(`{"type":"object"}`),
+		ReadOnly:   true,
+		Binding:    &store.ApprovalBinding{Tool: "read_brief_context", DiscussionAllowed: true},
+	}
+	writeCustom := Tool{
+		Definition: FunctionTool("post_brief_note", "Post brief", nil),
+		SchemaJSON: json.RawMessage(`{"type":"object"}`),
+		ReadOnly:   false,
+		Approval:   true,
+		Binding:    &store.ApprovalBinding{Tool: "post_brief_note", DiscussionAllowed: true},
+	}
+	ordinaryCustom := Tool{
+		Definition: FunctionTool("ordinary_custom", "Not opted in", nil),
+		SchemaJSON: json.RawMessage(`{"type":"object"}`),
+		ReadOnly:   true,
+		Binding:    &store.ApprovalBinding{Tool: "ordinary_custom"},
+	}
+	unboundCustom := Tool{
+		Definition: FunctionTool("unbound_custom", "No binding", nil),
+		SchemaJSON: json.RawMessage(`{"type":"object"}`),
+		ReadOnly:   true,
+	}
+	pluginCustom := Tool{
+		Definition: FunctionTool("plugin_custom", "Plugin owned", nil),
+		SchemaJSON: json.RawMessage(`{"type":"object"}`),
+		ReadOnly:   true,
+		Binding: &store.ApprovalBinding{
+			Owner:             protocol.PluginReference{Name: "third-party", Digest: "abc"},
+			Tool:              "plugin_custom",
+			DiscussionAllowed: true,
+		},
+	}
+
+	if !discussionToolAllowed(readCustom, true, false) || !discussionToolAllowed(readCustom, true, true) {
+		t.Fatal("read-only DiscussionAllowed custom tool should be allowed in both rw and ro bot discussions")
+	}
+	if !discussionToolAllowed(writeCustom, true, false) {
+		t.Fatal("write DiscussionAllowed custom tool should be allowed in rw bot discussion")
+	}
+	if discussionToolAllowed(writeCustom, true, true) {
+		t.Fatal("write DiscussionAllowed custom tool must be blocked when readOnly=true")
+	}
+	if discussionToolAllowed(readCustom, false, false) || discussionToolAllowed(writeCustom, false, false) {
+		t.Fatal("DiscussionAllowed custom tools must stay blocked outside Sailry Bot discussions")
+	}
+	for _, blocked := range []Tool{ordinaryCustom, unboundCustom, pluginCustom} {
+		if discussionToolAllowed(blocked, true, false) {
+			t.Fatalf("expected %s to be blocked in discussion", blocked.Definition.Name)
+		}
+	}
+}
+
+func TestProjectLeadDiscussionIdentity(t *testing.T) {
+	t.Parallel()
+	projectID := protocol.NewProjectID()
+	leadAssoc := &protocol.ConversationAssociation{
+		Namespace: "sailry-code",
+		Kind:      protocol.ProjectLeadAssociationKind,
+		ID:        "project:" + projectID.String(),
+	}
+
+	// Bot lead (model execution).
+	m := &scriptedModel{scripts: []script{response(text("Lead reply."), finish())}}
+	f := newFixture(t, m)
+	draft := protocol.DefaultConversationStart()
+	draft.Association = leadAssoc
+	draft.Config, draft.Execution, draft.Message.Text = &f.session.Config, protocol.ConversationExecutionModel, "Status?"
+	turn := f.command("start_session", &draft).Data.(protocol.QueuedTurn)
+	f.start()
+	f.waitRun(turn.ID, protocol.ConversationStatusCompleted)
+	p := promptText(m.calls[0])
+	if !strings.Contains(p, "Conversation: project lead discussion.") || !strings.Contains(p, "You are replying as Sailry.") || strings.Contains(p, "group chat") {
+		t.Fatalf("unexpected bot project lead prompt:\n%s", p)
+	}
+
+	// Team lead + standalone role lead.
+	m2 := &scriptedModel{scripts: []script{
+		response(text("Role lead reply."), finish()),
+		response(text("Team lead reply."), finish()),
+	}}
+	f2 := newFixture(t, m2)
+	leadRole := protocol.DefaultRoleProfile()
+	leadRole.ID, leadRole.Key, leadRole.Name = protocol.NewRoleID(), "tech_lead", "Tech Lead"
+	leadRole.Description = "Owns architecture"
+	leadTeam := protocol.DefaultTeamProfile()
+	leadTeam.ID, leadTeam.Key, leadTeam.Name = protocol.NewTeamID(), "core_team", "Core Team"
+	if err := f2.db.Node.Write(f2.ctx, func(db *sql.Conn) error {
+		out, _, err := store.ExecuteTeamCommand(f2.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: leadRole}})
+		if err != nil {
+			return err
+		}
+		leadRole = out.Data.(protocol.RoleProfile)
+		leadTeam.Members = []protocol.RoleID{leadRole.ID}
+		out, _, err = store.ExecuteTeamCommand(f2.ctx, db, protocol.Command{Kind: "put_team", Data: &protocol.CommandPutTeamPayload{Team: leadTeam}})
+		if err != nil {
+			return err
+		}
+		leadTeam = out.Data.(protocol.TeamProfile)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	roleDraft := protocol.DefaultConversationStart()
+	roleDraft.Association = leadAssoc
+	roleDraft.Role = &protocol.RoleReference{ID: leadRole.ID, Revision: leadRole.Revision}
+	roleDraft.Config, roleDraft.Execution, roleDraft.Message.Text = &f2.session.Config, protocol.ConversationExecutionTeam, "Review plan"
+	f2.start()
+	roleTurn := f2.command("start_session", &roleDraft).Data.(protocol.QueuedTurn)
+	f2.waitRun(roleTurn.ID, protocol.ConversationStatusCompleted)
+
+	teamDraft := protocol.DefaultConversationStart()
+	teamDraft.Association = leadAssoc
+	teamDraft.Team = &protocol.TeamSelection{ID: leadTeam.ID, Revision: &leadTeam.Revision}
+	teamDraft.Config, teamDraft.Execution, teamDraft.Message.Text = &f2.session.Config, protocol.ConversationExecutionTeam, "Team status"
+	teamTurn := f2.command("start_session", &teamDraft).Data.(protocol.QueuedTurn)
+	f2.waitRun(teamTurn.ID, protocol.ConversationStatusCompleted)
+
+	rolePrompt := promptText(m2.calls[0])
+	teamPrompt := promptText(m2.calls[1])
+	if !strings.Contains(rolePrompt, `Conversation: project lead discussion with role "Tech Lead" (key: tech_lead).`) || strings.Contains(rolePrompt, "group chat") {
+		t.Fatalf("unexpected role project lead prompt:\n%s", rolePrompt)
+	}
+	if !strings.Contains(teamPrompt, `Conversation: project lead discussion with team "Core Team".`) || strings.Contains(teamPrompt, "group chat") {
+		t.Fatalf("unexpected team project lead prompt:\n%s", teamPrompt)
+	}
 }

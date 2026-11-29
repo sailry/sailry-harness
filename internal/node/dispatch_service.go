@@ -1,6 +1,7 @@
 package node
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -12,13 +13,21 @@ import (
 	"github.com/jonboulle/clockwork"
 	"github.com/sailry/sailry-harness/internal/link"
 	dispatcher "github.com/sailry/sailry-harness/internal/node/dispatch"
+	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+const (
+	defaultWakeWorkers = 4
+	defaultWakeTimeout = 60 * time.Second
+)
+
 type dispatchControls struct {
-	clock clockwork.Clock
-	wake  chan struct{}
+	clock       clockwork.Clock
+	wake        chan struct{}
+	wakeSlots   chan struct{}
+	wakeTimeout time.Duration
 	// Only the serial runner tick reads and changes per-user recovery state.
 	users map[protocol.UserID]dispatchUserState
 }
@@ -28,13 +37,31 @@ type dispatchUserState struct {
 	retryMs   int64
 }
 
-func (node *Node) initDispatch(clock clockwork.Clock) {
+func newDispatchControls(clock clockwork.Clock) *dispatchControls {
 	if clock == nil {
 		clock = clockwork.NewRealClock()
 	}
-	node.dispatch = &dispatchControls{clock: clock, wake: make(chan struct{}, 1)}
+	return &dispatchControls{
+		clock:       clock,
+		wake:        make(chan struct{}, 1),
+		wakeSlots:   make(chan struct{}, defaultWakeWorkers),
+		wakeTimeout: defaultWakeTimeout,
+	}
+}
+
+func (node *Node) initDispatch(clock clockwork.Clock) {
+	if node.dispatch == nil {
+		node.dispatch = newDispatchControls(clock)
+	}
+	node.startDispatch()
+}
+
+func (node *Node) startDispatch() {
+	if node.dispatch == nil {
+		node.dispatch = newDispatchControls(nil)
+	}
 	runner := dispatcher.Runner{
-		Clock: clock, Wake: node.dispatch.wake, Tick: node.dispatchTick,
+		Clock: node.dispatch.clock, Wake: node.dispatch.wake, Tick: node.dispatchTick,
 		Execute: node.executeDispatchCallback, Finished: node.finishDispatch,
 		Report: func(err error) { _, _ = fmt.Fprintln(os.Stderr, "dispatch service failed: "+err.Error()) },
 	}
@@ -151,6 +178,9 @@ func (node *Node) finishDispatch(ctx context.Context, job protocol.JobID, result
 }
 
 func (node *Node) executeDispatchCallback(ctx context.Context, work dispatcher.Work) error {
+	if work.Wake != nil {
+		return node.executeWakeCallback(ctx, work)
+	}
 	if work.User.ID == (protocol.UserID{}) || work.StorageUser == (protocol.UserID{}) {
 		return &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "scheduled operation has no user capture"}
 	}
@@ -271,6 +301,51 @@ func (node *Node) observeDispatchTurn(ctx context.Context, stream link.Subscript
 			}
 		}
 	}
+}
+
+func (node *Node) wakeProviderFor(namespace string) (moduleapi.Module, moduleapi.WakeProvider, bool) {
+	for _, mod := range node.registeredModules {
+		if provider, ok := mod.Module.(moduleapi.WakeProvider); ok && provider.WakeNamespace() == namespace {
+			return mod.Module, provider, true
+		}
+	}
+	return nil, nil, false
+}
+
+func (node *Node) executeWakeCallback(ctx context.Context, work dispatcher.Work) error {
+	if work.User.ID == (protocol.UserID{}) || work.StorageUser == (protocol.UserID{}) {
+		return &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "scheduled operation has no user capture"}
+	}
+	if node.dispatch != nil && node.dispatch.wakeSlots != nil {
+		select {
+		case node.dispatch.wakeSlots <- struct{}{}:
+			defer func() { <-node.dispatch.wakeSlots }()
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	mod, provider, ok := node.wakeProviderFor(work.Wake.Namespace)
+	if !ok {
+		return &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "wake module is not registered"}
+	}
+	timeout := defaultWakeTimeout
+	if node.dispatch != nil && node.dispatch.wakeTimeout > 0 {
+		timeout = node.dispatch.wakeTimeout
+	}
+	host := node.moduleHostFor(mod)
+	wakeCtx := node.pluginContext(store.WithCapturedUser(store.WithUser(ctx, work.User), work.StorageUser))
+	wakeCtx = moduleapi.WithCallEnvironment(wakeCtx, host, "")
+	wakeCtx, cancel := context.WithTimeout(wakeCtx, timeout)
+	defer cancel()
+	event := moduleapi.WakeEvent{
+		ID:          work.Wake.EventID,
+		Topic:       work.Wake.Topic,
+		Payload:     bytes.Clone(work.Wake.Payload),
+		Schedule:    work.Wake.Schedule,
+		ScheduledMs: work.Wake.ScheduledMs,
+		Attempt:     work.Wake.Attempt,
+	}
+	return provider.OnWake(wakeCtx, host, event)
 }
 
 func dispatchPayload[Value any](input any) (Value, bool) {

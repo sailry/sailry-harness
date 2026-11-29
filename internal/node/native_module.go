@@ -13,26 +13,42 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+type profileModuleServiceEntry struct {
+	moduleID string
+	service  moduleapi.ModuleService
+}
+
 // The collection is immutable once Node starts accepting commands.
 type profileModuleServices struct {
 	mu       sync.RWMutex // Services may start recovery workers during open.
 	byModule map[string]moduleapi.ModuleService
-	order    []moduleapi.ModuleService
+	order    []profileModuleServiceEntry
 }
 
 func (n *Node) openModuleServices() error {
 	seen := make(map[string]bool)
+	seenWake := make(map[string]bool)
 	for _, m := range n.modules.Modules {
 		id := m.ID()
 		if seen[id] {
 			return fmt.Errorf("duplicate native module %q", id)
 		}
 		seen[id] = true
+		if wake, ok := m.(moduleapi.WakeProvider); ok {
+			ns := wake.WakeNamespace()
+			if err := store.ValidateDispatchName(ns); err != nil {
+				return fmt.Errorf("invalid wake namespace %q for native module %q: %w", ns, id, err)
+			}
+			if seenWake[ns] {
+				return fmt.Errorf("duplicate wake namespace %q", ns)
+			}
+			seenWake[ns] = true
+		}
 		provider, ok := m.(moduleapi.ModuleServiceProvider)
 		if !ok {
 			continue
 		}
-		service, err := provider.OpenModuleService(moduleapi.WithCallEnvironment(n.ctx, nodeModuleHost{node: n}, ""), n.profile.Ownership.Path)
+		service, err := provider.OpenModuleService(moduleapi.WithCallEnvironment(n.ctx, n.moduleHostFor(m), ""), n.profile.Ownership.Path)
 		if err != nil {
 			return fmt.Errorf("open native module %q: %w", id, err)
 		}
@@ -44,8 +60,8 @@ func (n *Node) openModuleServices() error {
 			n.profileServices.byModule = make(map[string]moduleapi.ModuleService)
 		}
 		n.profileServices.byModule[id] = service
+		n.profileServices.order = append(n.profileServices.order, profileModuleServiceEntry{moduleID: id, service: service})
 		n.profileServices.mu.Unlock()
-		n.profileServices.order = append(n.profileServices.order, service)
 	}
 	return nil
 }
@@ -53,7 +69,7 @@ func (n *Node) openModuleServices() error {
 func (n *Node) closeModuleServices() error {
 	var err error
 	for i := len(n.profileServices.order) - 1; i >= 0; i-- {
-		err = errors.Join(err, n.profileServices.order[i].Close())
+		err = errors.Join(err, n.profileServices.order[i].service.Close())
 	}
 	return err
 }
@@ -63,6 +79,22 @@ func (host nodeModuleHost) ModuleService(module string) (moduleapi.ModuleService
 	defer host.node.profileServices.mu.RUnlock()
 	service, ok := host.node.profileServices.byModule[module]
 	return service, ok
+}
+
+func (n *Node) notifyProjectTaskWorkReported(ctx context.Context, work protocol.ProjectTaskWork) bool {
+	n.profileServices.mu.RLock()
+	entries := append([]profileModuleServiceEntry(nil), n.profileServices.order...)
+	n.profileServices.mu.RUnlock()
+	handled := false
+	for _, entry := range entries {
+		if observer, ok := entry.service.(moduleapi.ProjectTaskWorkObserver); ok {
+			obsCtx := moduleapi.WithCallEnvironment(ctx, n.moduleHostByID(entry.moduleID), "")
+			if observer.OnProjectTaskWorkReported(obsCtx, work) {
+				handled = true
+			}
+		}
+	}
+	return handled
 }
 
 // Local controllers also need a live project before invoking an opaque service.
@@ -83,27 +115,59 @@ type nativeModuleHandler struct{ node *Node }
 func (nativeModuleHandler) HandlesCommand(kind string) bool { return kind == protocol.CallNativeModule }
 func (h nativeModuleHandler) ExecuteCommand(ctx context.Context, host moduleapi.Host, caller protocol.NodeID, request protocol.Request) (protocol.Output, []protocol.Event, error) {
 	call := request.Command.Data.(*protocol.NativeModuleCall)
+	svc, ok := host.(interface {
+		ModuleService(string) (moduleapi.ModuleService, bool)
+	})
+	if !ok {
+		return protocol.Output{}, nil, permissionDenied()
+	}
+	service, found := svc.ModuleService(call.Module)
+	if !found || service == nil {
+		return protocol.Output{}, nil, permissionDenied()
+	}
 	var path string
-	if err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+	switch call.Scope {
+	case "":
+		if call.ProjectID == (protocol.ProjectID{}) {
+			return protocol.Output{}, nil, permissionDenied()
+		}
+	case protocol.NativeModuleScopeProfile:
+		profileSvc, allowed := service.(moduleapi.ProfileModuleService)
+		if !allowed || !profileSvc.AllowProfileScope() {
+			return protocol.Output{}, nil, permissionDenied()
+		}
+	default:
+		return protocol.Output{}, nil, permissionDenied()
+	}
+	if call.ProjectID != (protocol.ProjectID{}) {
+		if err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+			var err error
+			path, err = moduleProjectPath(ctx, db, call.ProjectID)
+			return err
+		}); err != nil {
+			return protocol.Output{}, nil, err
+		}
 		var err error
-		path, err = moduleProjectPath(ctx, db, call.ProjectID)
-		return err
-	}); err != nil {
-		return protocol.Output{}, nil, err
+		path, err = h.node.boundedProjectPath(path)
+		if err != nil {
+			return protocol.Output{}, nil, err
+		}
 	}
-	path, err := h.node.boundedProjectPath(path)
+	ctx = moduleapi.WithCallEnvironment(ctx, h.node.moduleHostByID(call.Module), path)
+	var data []byte
+	var events []protocol.Event
+	var err error
+	if eventSvc, ok := service.(moduleapi.EventModuleService); ok {
+		data, events, err = eventSvc.CallWithEvents(ctx, caller, request.ID, *call)
+	} else {
+		data, err = service.Call(ctx, caller, request.ID, *call)
+	}
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}
-	ctx = moduleapi.WithCallEnvironment(ctx, host, path)
-	data, err := h.node.profileServices.byModule[call.Module].Call(ctx, caller, request.ID, *call)
-	if err != nil {
-		return protocol.Output{}, nil, err
-	}
-	result := protocol.NativeModuleResult{Output: data}
+	result := protocol.NativeModuleResult{Output: bytes.Clone(data)}
 	if err := result.Validate(); err != nil {
 		return protocol.Output{}, nil, err
 	}
-	result.Output = bytes.Clone(data)
-	return protocol.Output{Kind: protocol.NativeModuleResultKind, Data: &result}, nil, nil
+	return protocol.Output{Kind: protocol.NativeModuleResultKind, Data: &result}, events, nil
 }

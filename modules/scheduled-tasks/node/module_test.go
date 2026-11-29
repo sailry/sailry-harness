@@ -79,12 +79,32 @@ func (h *fakeHost) ConfigureStorageApproval(_ context.Context, _ *sql.Conn, _ pr
 	return value, nil
 }
 
+func (h *fakeHost) CurrentUser(context.Context) (protocol.User, error) {
+	return protocol.User{Local: true, Administrator: true, State: "active"}, nil
+}
+
+func (h *fakeHost) CheckProjectAccess(context.Context, protocol.ProjectID, bool) error {
+	return nil
+}
+
+func (h *fakeHost) CheckSessionAccess(context.Context, protocol.SessionID) error {
+	return nil
+}
+
 func (h *fakeHost) ReadProjectCatalog(context.Context) (protocol.ProjectsCatalog, error) {
 	return h.catalog, nil
 }
 
 func (h *fakeHost) ListTeams(context.Context) ([]protocol.TeamProfile, error) {
 	return h.teams, nil
+}
+
+func (h *fakeHost) ListRoles(context.Context) ([]protocol.RoleProfile, error) {
+	return nil, nil
+}
+
+func (h *fakeHost) PublishNotification(context.Context, protocol.NotificationDraft) (protocol.NotificationNotice, error) {
+	return protocol.NotificationNotice{}, nil
 }
 
 func (h *fakeHost) ResolveModel(_ context.Context, model string, effort *protocol.Effort, config *protocol.SessionConfig) (protocol.SessionConfig, error) {

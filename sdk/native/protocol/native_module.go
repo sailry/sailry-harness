@@ -6,9 +6,10 @@ type NativeModuleCall = protocol.NativeModuleCall
 type NativeModuleResult = protocol.NativeModuleResult
 
 const (
-	CallNativeModule       = protocol.CallNativeModule
-	NativeModuleResultKind = protocol.NativeModuleResultKind
-	NativeModuleJSONLimit  = protocol.NativeModuleJSONLimit
+	CallNativeModule         = protocol.CallNativeModule
+	NativeModuleResultKind   = protocol.NativeModuleResultKind
+	NativeModuleScopeProfile = protocol.NativeModuleScopeProfile
+	NativeModuleJSONLimit    = protocol.NativeModuleJSONLimit
 )
 
 func ParseProjectID(s string) (ProjectID, error) { return protocol.ParseProjectID(s) }

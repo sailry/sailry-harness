@@ -53,10 +53,10 @@ func ReadSession(ctx context.Context, db *sql.Conn, id protocol.SessionID) (prot
 		}
 	}
 	association := protocol.ConversationAssociation{}
-	var members []byte
-	err = db.QueryRowContext(ctx, "SELECT namespace,kind,identity,group_members FROM session_associations WHERE session=?1", id.String()).Scan(&association.Namespace, &association.Kind, &association.ID, &members)
+	var members, channel []byte
+	err = db.QueryRowContext(ctx, "SELECT namespace,kind,identity,group_members,channel FROM session_associations WHERE session=?1", id.String()).Scan(&association.Namespace, &association.Kind, &association.ID, &members, &channel)
 	if err == nil {
-		if err = decodeGroupChatMembers(&association, members); err != nil {
+		if err = decodeSessionAssociationBlobs(&association, members, channel); err != nil {
 			return value, err
 		}
 		value.Association = &association
@@ -245,19 +245,19 @@ func ReadSessions(ctx context.Context, db *sql.Conn) ([]protocol.Session, error)
 		}); err != nil {
 			return nil, err
 		}
-		assocRows, err := db.QueryContext(ctx, "SELECT session,namespace,kind,identity,group_members FROM session_associations WHERE session IN (SELECT value FROM json_each(?1))", allowedArg)
+		assocRows, err := db.QueryContext(ctx, "SELECT session,namespace,kind,identity,group_members,channel FROM session_associations WHERE session IN (SELECT value FROM json_each(?1))", allowedArg)
 		if err != nil {
 			return nil, err
 		}
 		for assocRows.Next() {
 			var sessionText string
 			assoc := protocol.ConversationAssociation{}
-			var members []byte
-			if err = assocRows.Scan(&sessionText, &assoc.Namespace, &assoc.Kind, &assoc.ID, &members); err != nil {
+			var members, channel []byte
+			if err = assocRows.Scan(&sessionText, &assoc.Namespace, &assoc.Kind, &assoc.ID, &members, &channel); err != nil {
 				_ = assocRows.Close()
 				return nil, err
 			}
-			if err = decodeGroupChatMembers(&assoc, members); err != nil {
+			if err = decodeSessionAssociationBlobs(&assoc, members, channel); err != nil {
 				_ = assocRows.Close()
 				return nil, err
 			}

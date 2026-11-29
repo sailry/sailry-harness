@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 
@@ -231,6 +232,11 @@ func canonicalEntry(record canonical.Record, sequence uint64, resolve func(canon
 		}
 	}
 	if record.Metadata.Input != nil {
+		if record.Metadata.Input.TurnOrigin != nil {
+			origin := *record.Metadata.Input.TurnOrigin
+			origin.Locales = maps.Clone(origin.Locales)
+			value.TurnOrigin = &origin
+		}
 		for _, ref := range record.Metadata.Input.References {
 			value.Parts = append(value.Parts, protocol.ConversationPart{Kind: "reference", Data: ref})
 		}

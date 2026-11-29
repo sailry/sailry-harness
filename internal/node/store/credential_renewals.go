@@ -91,7 +91,7 @@ func ReadCredentialRenewals(ctx context.Context, db *sql.Conn, node protocol.Nod
 			if due == nil {
 				continue
 			}
-			info, err := ReadPlugin(owner, db, record.Plugin)
+			info, err := ReadConnectorPlugin(owner, db, record.Plugin)
 			if err != nil {
 				return nil, err
 			}

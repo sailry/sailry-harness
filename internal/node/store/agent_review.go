@@ -115,7 +115,7 @@ func PublishPlanReview(ctx context.Context, db *sql.Conn, turn protocol.TurnID, 
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if session.Delegation != nil {
+	if session.Delegation != nil || DiscussionOnly(session) {
 		return nil, nil, nil, nil
 	}
 	records, err := readBodies[canonical.Record](ctx, db, "SELECT body FROM agent_events WHERE turn=?1 ORDER BY sequence", turn.String())

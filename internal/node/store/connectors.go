@@ -85,17 +85,27 @@ func ConnectorTypes(ctx context.Context, db *sql.Conn) ([]protocol.PluginConnect
 	if err != nil {
 		return nil, err
 	}
+	seen := make(map[string]bool, len(infos))
 	result := []protocol.PluginConnectorType{}
 	for _, info := range infos {
+		seen[info.Summary.Name] = true
 		for _, declaration := range ConnectorDeclarations(info) {
 			result = append(result, protocol.PluginConnectorType{Package: plugins.PackageReference(info), Declaration: declaration, Enabled: info.Summary.Enabled && info.Summary.Compatibility.Kind == "compatible"})
+		}
+	}
+	for _, builtin := range NativeConnectorInfos() {
+		if seen[builtin.Summary.Name] {
+			continue
+		}
+		for _, declaration := range ConnectorDeclarations(builtin) {
+			result = append(result, protocol.PluginConnectorType{Package: plugins.PackageReference(builtin), Declaration: declaration, Enabled: true})
 		}
 	}
 	return result, nil
 }
 
 func ConnectorDeclaration(ctx context.Context, db *sql.Conn, reference protocol.PluginReference, connector string) (protocol.PluginInfo, protocol.PluginConnectorDeclaration, error) {
-	info, err := ReadPlugin(ctx, db, reference.Name)
+	info, err := ReadConnectorPlugin(ctx, db, reference.Name)
 	if err != nil {
 		return protocol.PluginInfo{}, protocol.PluginConnectorDeclaration{}, err
 	}
@@ -183,7 +193,7 @@ func connectorBound(info protocol.PluginInfo, declaration protocol.PluginConnect
 }
 
 func ConnectionProjection(ctx context.Context, db *sql.Conn, record ConnectorRecord) (protocol.PluginConnectorConnection, error) {
-	info, err := ReadPlugin(ctx, db, record.Plugin)
+	info, err := ReadConnectorPlugin(ctx, db, record.Plugin)
 	if err != nil {
 		return protocol.PluginConnectorConnection{}, err
 	}
@@ -255,7 +265,7 @@ func PrepareConnectorConsent(ctx context.Context, db *sql.Conn, id protocol.Plug
 	if err := checkRevision(record.Revision, expected); err != nil {
 		return capture, err
 	}
-	info, err := ReadPlugin(ctx, db, record.Plugin)
+	info, err := ReadConnectorPlugin(ctx, db, record.Plugin)
 	if err != nil {
 		return capture, err
 	}
@@ -314,7 +324,7 @@ func recoverConnectorUserLogins(ctx context.Context, db *sql.Conn) error {
 	return nil
 }
 
-func connectorFields(record *ConnectorRecord, input protocol.PluginConnectorInput, declaration protocol.PluginConnectorDeclaration) error {
+func connectorFields(pkg protocol.PluginReference, record *ConnectorRecord, input protocol.PluginConnectorInput, declaration protocol.PluginConnectorDeclaration) error {
 	for name, value := range input.Fields {
 		field := slices.IndexFunc(declaration.Fields, func(field protocol.PluginConnectorField) bool { return field.Name == name && !field.Secret })
 		if field < 0 || len(value) > 16*1024 || strings.ContainsFunc(value, unicode.IsControl) {
@@ -335,6 +345,19 @@ func connectorFields(record *ConnectorRecord, input protocol.PluginConnectorInpu
 	for _, field := range declaration.Fields {
 		if !field.Secret && record.Fields[field.Name] == "" && field.Default != nil {
 			record.Fields[field.Name] = *field.Default
+		}
+	}
+	if IsNativeConnectorReference(pkg) && isBuiltInConnectorHostField(record.Plugin, declaration.ID) {
+		if raw := strings.TrimSpace(record.Fields["host"]); raw != "" {
+			if record.Method != protocol.PluginConnectorKindSecret {
+				return invalid("custom host is only supported for token-authenticated built-in connectors")
+			}
+			if _, err := NormalizeConnectorHostOrigin(raw); err != nil {
+				return err
+			}
+			record.Fields["host"] = raw
+		} else if _, exists := record.Fields["host"]; exists {
+			delete(record.Fields, "host")
 		}
 	}
 	if len(record.Fields) > 8 || len(record.Secrets) > 8 {
@@ -429,7 +452,7 @@ func PrepareConnectorLogin(ctx context.Context, db *sql.Conn, attempt protocol.R
 		}
 	}
 	record.Method, record.AuthRevision = input.Method, record.Revision
-	if err := connectorFields(&record, input.Input, declaration); err != nil {
+	if err := connectorFields(input.Package, &record, input.Input, declaration); err != nil {
 		return capture, err
 	}
 	record.Grant, record.Identity, record.CheckedAtMs = nil, nil, nil

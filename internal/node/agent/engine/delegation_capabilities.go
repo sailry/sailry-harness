@@ -135,17 +135,27 @@ func (allowed inheritedTools) restrict(tools []Tool) []Tool {
 	return tools
 }
 
+func sameComparablePtr[T comparable](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
 func sameToolBinding(parent, child *store.ApprovalBinding) bool {
 	if parent == nil || child == nil {
 		return parent == child
 	}
-	if parent.Owner != child.Owner || parent.Tool != child.Tool {
-		return false
-	}
-	if parent.Operation == nil || child.Operation == nil {
-		return parent.Operation == child.Operation
-	}
-	return *parent.Operation == *child.Operation
+	return parent.Owner == child.Owner &&
+		parent.Module == child.Module &&
+		parent.Tool == child.Tool &&
+		parent.DiscussionDocument == child.DiscussionDocument &&
+		parent.DiscussionProject == child.DiscussionProject &&
+		parent.DiscussionAllowed == child.DiscussionAllowed &&
+		parent.AllowStandingApproval == child.AllowStandingApproval &&
+		sameComparablePtr(parent.Operation, child.Operation) &&
+		sameComparablePtr(parent.StandingOperation, child.StandingOperation) &&
+		sameComparablePtr(parent.StandingProject, child.StandingProject)
 }
 
 func childSchedulingTool(tool Tool) bool {

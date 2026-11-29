@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -75,6 +76,11 @@ func validateAgentInput(message protocol.ConversationInput) error {
 	}
 	if strings.TrimSpace(message.Text) == "" && len(message.Attachments) == 0 && len(message.References) == 0 || len(message.Text) > 1024*1024 || len(message.Attachments) > 8 || len(message.References) > 32 {
 		return invalid("input must be nonempty with at most one MiB of text, eight distinct attachments and 32 references")
+	}
+	for _, token := range []string{message.ThreadID, message.ReplyTo} {
+		if token != "" && (len(token) > 256 || strings.TrimSpace(token) != token || strings.ContainsFunc(token, unicode.IsControl)) {
+			return invalid("input thread metadata is invalid")
+		}
 	}
 	return nil
 }

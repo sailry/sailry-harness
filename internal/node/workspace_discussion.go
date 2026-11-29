@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/engine"
+	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/store"
 )
 
@@ -18,11 +19,15 @@ func (node *Node) discussionTools(ctx context.Context, inv *store.AgentInvocatio
 	// compile-time Code assistant and the dedicated document provider.
 	var project []engine.Tool
 	for _, module := range node.registeredModules {
-		if module.ID() != "assistant" || !module.RuntimeAvailable(node.runningModuleServices()) {
+		provider, ok := module.Module.(moduleapi.DiscussionToolProvider)
+		if !ok || !provider.ProvidesDiscussionTools() || !module.RuntimeAvailable(node.runningModuleServices()) {
 			continue
 		}
+		modHost := node.moduleHostFor(module.Module)
+		modHost.discussionProject = true
+		modHost.turnSession = inv.Session.ID
 		var err error
-		project, err = module.ToolsForTurn(ctx, nodeModuleHost{node: node, discussionProject: true}, inv)
+		project, err = module.ToolsForTurn(ctx, modHost, inv)
 		if err != nil {
 			return nil, err
 		}

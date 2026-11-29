@@ -356,7 +356,7 @@ func (r *Runtime) turn(x *execution) error {
 	policy := prompt.Policy(inv.Turn.Config.Mode, inv.Turn.Config.Permission, inv.Session.Delegation != nil)
 	discussion := store.DiscussionOnly(inv.Session)
 	if discussion {
-		policy = "This is a discussion. Reply in this conversation. Use only the available discussion tools. Project work runs only as a separate, explicitly approved project task; do not claim execution you did not perform."
+		policy = discussionPolicy()
 	}
 	if x.assistantContext != "" {
 		policy += "\n\n" + x.assistantContext
@@ -434,6 +434,11 @@ func (r *Runtime) turn(x *execution) error {
 			if inv.Session.Delegation != nil {
 				source := canonical.InputParent
 				record.Metadata.Input.Source = &source
+			}
+			if inv.Run.TurnOrigin != nil {
+				origin := *inv.Run.TurnOrigin
+				origin.Locales = maps.Clone(origin.Locales)
+				record.Metadata.Input.TurnOrigin = &origin
 			}
 			initial = append(initial, record)
 		}
