@@ -288,7 +288,19 @@ func draftKey(kind string, value any) string {
 // names, its saved one or the one its ID generates. It reports false for a
 // name no team or role has now: the transcript keeps the name's own face.
 func (r *Runtime) speakerAvatar(c *ui.Context, speaker string, size float32) bool {
+	return r.speakerRoleAvatar(c, speaker, "", size)
+}
+
+func (r *Runtime) speakerRoleAvatar(c *ui.Context, speaker, speakerRole string, size float32) bool {
 	snapshot := r.snapshot()
+	if speakerRole != "" {
+		for _, role := range snapshot.Roles {
+			if role.ID.String() == speakerRole {
+				kit.RoleAvatar(c, role.ID.String(), roleAvatar(role.Appearance), size)
+				return true
+			}
+		}
+	}
 	for _, team := range snapshot.Teams {
 		if team.Name == speaker {
 			kit.SquadAvatar(c, team.ID.String(), memberAvatars(snapshot.Roles, team.Members), size)

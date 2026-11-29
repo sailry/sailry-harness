@@ -664,6 +664,7 @@ git_no_matches: No matches
 composer_model_settings: Model and effort
 composer_model_empty: No matching available models
 composer_effort_reset: Reset to default
+composer_model_inherit: Use Bot default
 composer_feature_description: May cost more
 composer_feature_off: "Off"
 composer_feature_fast: Fast

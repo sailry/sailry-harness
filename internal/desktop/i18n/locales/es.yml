@@ -664,6 +664,7 @@ git_no_matches: No hay coincidencias
 composer_model_settings: Modelo y esfuerzo
 composer_model_empty: No hay modelos disponibles coincidentes
 composer_effort_reset: Restablecer
+composer_model_inherit: Usar valor del Bot
 composer_feature_description: Puede costar más
 composer_feature_off: Desactivado
 composer_feature_fast: Rápido

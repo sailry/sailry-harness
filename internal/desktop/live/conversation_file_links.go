@@ -22,6 +22,7 @@ func (r *Runtime) bindConversationLinks() error {
 	}
 	r.App.Messages.OpenLink = r.openChatLink
 	r.App.Messages.SpeakerAvatar = r.speakerAvatar
+	r.App.Messages.SpeakerRoleAvatar = r.speakerRoleAvatar
 	r.nativeWindowResources = append(r.nativeWindowResources, nativeWindowResource{
 		beforeFrame: func() {
 			if request := r.pendingFileLink; request != nil && !request.current() {

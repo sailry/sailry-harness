@@ -66,7 +66,7 @@ func (r *Runtime) deliverForeground(x *execution, state store.ChildState) error 
 		if result.Response != nil && state.Speaker != "" && x.inv.AddressedRole() != nil {
 			// Keep the callback's proven child text visible without changing the
 			// model-facing result, its author kind, or the lead's later reply.
-			record.Metadata.Presentation = &canonical.Presentation{Speaker: state.Speaker}
+			record.Metadata.Presentation = &canonical.Presentation{Speaker: state.Speaker, SpeakerRole: state.SpeakerRole}
 			runtimeMeta.UserVisible = true
 		}
 		if len(state.FileRevisions) > 0 {

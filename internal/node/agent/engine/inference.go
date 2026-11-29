@@ -221,13 +221,14 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 	// Every retry reuses this exact request without prompt rewriting.
 	purpose := canonical.PurposeMain
 	speaker := capturedReplySpeaker(x.inv)
+	speakerRole := capturedReplySpeakerRole(x.inv)
 	newOutput := func() streamOutput {
 		out := streamOutput{record: canonical.NewRecord(x.inv.Run.Turn, "message", canonical.NewMessage(canonical.Assistant), r.clock.Now()), slots: map[string]int{}, calls: map[string]bool{}}
 		out.record.Provenance.Author = "assistant"
 		scope := model.Scope(binding)
 		out.record.Metadata.Execution = &canonical.Execution{Source: &scope, Purpose: &purpose}
 		if speaker != "" {
-			out.record.Metadata.Presentation = &canonical.Presentation{Speaker: speaker}
+			out.record.Metadata.Presentation = &canonical.Presentation{Speaker: speaker, SpeakerRole: speakerRole}
 		}
 		out.record.Metadata.Runtime = &canonical.Runtime{UserVisible: true, AgentVisible: true, Inference: &canonical.Inference{Provider: "sailry:" + binding.Provider.ID.String(), RequestedModel: binding.Config.Model, ReplayPrefix: model.ReplayPrefix(call)}}
 		return out
@@ -305,7 +306,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 				if part.Type == fantasy.StreamPartTypeReasoningDelta {
 					kind = "thinking"
 				}
-				streamErr = r.feed.Delta(x.inv.Session.ID, protocol.ConversationDraft{ID: out.record.ID, Turn: x.inv.Run.Turn, Author: "assistant", Speaker: speaker, Parts: []protocol.ConversationPart{{Kind: kind, Data: part.Delta}}})
+				streamErr = r.feed.Delta(x.inv.Session.ID, protocol.ConversationDraft{ID: out.record.ID, Turn: x.inv.Run.Turn, Author: "assistant", Speaker: speaker, SpeakerRole: speakerRole, Parts: []protocol.ConversationPart{{Kind: kind, Data: part.Delta}}})
 			}
 			return streamErr == nil
 		}, func() {

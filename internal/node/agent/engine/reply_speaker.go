@@ -42,3 +42,13 @@ func capturedReplySpeaker(inv *store.AgentInvocation) string {
 	}
 	return ""
 }
+
+func capturedReplySpeakerRole(inv *store.AgentInvocation) *protocol.RoleID {
+	if capturedReplySpeaker(inv) == "" {
+		return nil
+	}
+	if id := inv.ExecutingBot(); id != (protocol.RoleID{}) {
+		return &id
+	}
+	return nil
+}

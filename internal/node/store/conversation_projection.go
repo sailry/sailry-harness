@@ -172,6 +172,10 @@ func canonicalEntry(record canonical.Record, sequence uint64, resolve func(canon
 			case *canonical.TextContent:
 				if p := record.Metadata.Presentation; p != nil && value.Author == "assistant" && message.Role == canonical.Assistant {
 					value.Speaker = p.Speaker
+					if p.SpeakerRole != nil {
+						id := *p.SpeakerRole
+						value.SpeakerRole = &id
+					}
 				}
 				part = protocol.ConversationPart{Kind: "text", Data: v.Text}
 			case *canonical.Thinking:
@@ -248,6 +252,10 @@ func canonicalEntry(record canonical.Record, sequence uint64, resolve func(canon
 				text += "\n\n..."
 			}
 			value.Speaker = speaker
+			if p.SpeakerRole != nil {
+				id := *p.SpeakerRole
+				value.SpeakerRole = &id
+			}
 			value.Parts = append(value.Parts, protocol.ConversationPart{Kind: "text", Data: text})
 		}
 		for _, failure := range p.Failures {

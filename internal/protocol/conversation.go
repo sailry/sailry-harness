@@ -1361,8 +1361,9 @@ type ConversationEntry struct {
 	SearchSuggestions *string                `json:"search_suggestions"`
 	Usage             *ConversationUsage     `json:"usage"`
 	// Speaker is the captured display name for an addressed reply, not its author kind.
-	Speaker    string      `json:"speaker,omitempty"`
-	TurnOrigin *TurnOrigin `json:"turn_origin,omitempty"`
+	Speaker     string      `json:"speaker,omitempty"`
+	SpeakerRole *RoleID     `json:"speaker_role,omitempty"`
+	TurnOrigin  *TurnOrigin `json:"turn_origin,omitempty"`
 }
 
 func DefaultConversationEntry() ConversationEntry {
@@ -1522,12 +1523,13 @@ func (value ConversationTurnHistory) MarshalJSON() ([]byte, error) {
 }
 
 type ConversationDraft struct {
-	ID      string             `json:"id"`
-	Turn    TurnID             `json:"turn"`
-	Author  string             `json:"author"`
-	Branch  string             `json:"branch"`
-	Parts   []ConversationPart `json:"parts"`
-	Speaker string             `json:"speaker,omitempty"`
+	ID          string             `json:"id"`
+	Turn        TurnID             `json:"turn"`
+	Author      string             `json:"author"`
+	Branch      string             `json:"branch"`
+	Parts       []ConversationPart `json:"parts"`
+	Speaker     string             `json:"speaker,omitempty"`
+	SpeakerRole *RoleID            `json:"speaker_role,omitempty"`
 }
 
 func DefaultConversationDraft() ConversationDraft {

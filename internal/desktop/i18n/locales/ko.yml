@@ -664,6 +664,7 @@ git_no_matches: 일치하지 않음
 composer_model_settings: 모델과 노력
 composer_model_empty: 일치하는 사용 가능한 모델이 없습니다
 composer_effort_reset: 기본값으로 초기화
+composer_model_inherit: Bot 설정 상속
 composer_feature_description: 추가 요금 발생 가능
 composer_feature_off: 끄기
 composer_feature_fast: 빠름

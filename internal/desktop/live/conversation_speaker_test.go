@@ -95,3 +95,53 @@ func TestConversationDefaultSpeakerAppliesOnlyToPlainReplies(t *testing.T) {
 		bottom = bounds.Y + bounds.H
 	}
 }
+
+func TestConversationSpeakerRoleAvatarSurvivesRename(t *testing.T) {
+	roleID := protocol.NewRoleID()
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Roles = []protocol.RoleProfile{{
+		ID:         roleID,
+		Revision:   2,
+		Name:       "Renamed Coder",
+		Appearance: &protocol.ProjectsAppearance{Icon: "panda", Color: "green"},
+	}}
+	controller := client.New(&conversationTestTransport{snapshot: snapshot})
+	if err := controller.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = controller.Close() }()
+	r := &Runtime{controller: controller}
+
+	turn := protocol.TurnID{9}
+	page := protocol.DefaultConversationPage()
+	page.Runs = []protocol.ConversationRun{{Turn: turn, Sequence: 1, Status: "completed"}}
+	page.Entries = []protocol.ConversationEntry{
+		{ID: "u1", Sequence: 1, Turn: turn, Author: "user", Parts: []protocol.ConversationPart{{Kind: "text", Data: "Hi"}}},
+		{ID: "a1", Sequence: 2, Turn: turn, Author: "assistant", Speaker: "Old Coder Name", SpeakerRole: &roleID, Parts: []protocol.ConversationPart{{Kind: "text", Data: "Done"}}},
+	}
+	turns, session, _, _ := Conversation(client.ConversationState{Connected: true, Snapshot: protocol.ConversationSnapshot{Page: page}}, "en")
+	session.Speakers = conversation.SpeakersAddressed
+	if len(turns) != 1 || len(turns[0].Reply.Blocks) != 1 || turns[0].Reply.Blocks[0].SpeakerRole != roleID.String() {
+		t.Fatalf("projected block lost SpeakerRole: %+v", turns)
+	}
+
+	resolvedByRole := 0
+	view := conversation.New()
+	view.SpeakerRoleAvatar = func(c *ui.Context, speaker, speakerRole string, size float32) bool {
+		if speakerRole == roleID.String() && r.speakerRoleAvatar(c, speaker, speakerRole, size) {
+			resolvedByRole++
+			return true
+		}
+		return false
+	}
+	tester := ui.NewTesterWith(func(c *ui.Context) {
+		kit.SetPreferences(c, kit.Preferences{})
+		ui.Column(c).Fill().Children(func() { conversation.View(c, view, "session", turns, &session, referenceViewActions{}) })
+	}, 900, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	tester.SetLocale("en")
+	tester.Frame()
+	tester.Frame()
+	if resolvedByRole == 0 {
+		t.Fatal("speakerRoleAvatar did not resolve renamed role by immutable RoleID")
+	}
+}

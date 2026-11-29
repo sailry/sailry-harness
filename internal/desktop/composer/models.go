@@ -412,7 +412,7 @@ func (s *State) controls(c *ui.Context, ctx *Context, actions Actions) {
 				noModels(c)
 				return
 			}
-			s.mainPanel(c, s.controlModel(models, choice), choice, scoped)
+			s.mainPanel(c, s.controlModel(models, choice), choice, scoped, fixed.Role != "" && !ctx.DiscussionOnly)
 		}
 	})
 }
@@ -422,7 +422,7 @@ func noModels(c *ui.Context) {
 }
 
 // mainPanel follows the recipient row, if any, with the model and its settings.
-func (s *State) mainPanel(c *ui.Context, m Model, choice *MemberModel, scoped bool) {
+func (s *State) mainPanel(c *ui.Context, m Model, choice *MemberModel, scoped, fixedRole bool) {
 	p := theme.Of(c)
 	effortIndex := s.controlEffort(choice)
 	list := efforts(m)
@@ -466,6 +466,13 @@ func (s *State) mainPanel(c *ui.Context, m Model, choice *MemberModel, scoped bo
 			s.open = map[string]bool{m.Provider: true}
 			s.efforts = effortState{enter: true}
 		})
+		if fixedRole && choice != nil && choice.Overridden {
+			kit.Ghost(c.Key("inherit-default"), i18n.T(c, "composer_model_inherit"), false).Height(24).PaddingX(8).Radius(12).
+				OnClick(func() {
+					choice.Overridden = false
+					choice.InheritFeatures = true
+				})
+		}
 	})
 	if len(list) > 1 {
 		slider := track(c, effortIndex, len(list), highest)

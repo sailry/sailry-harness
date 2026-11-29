@@ -112,6 +112,9 @@ type State struct {
 	// team or role by its captured name, at size; nil, or false, leaves
 	// the face the name generates.
 	SpeakerAvatar func(c *ui.Context, speaker string, size float32) bool
+	// SpeakerRoleAvatar resolves the speaker avatar by canonical RoleID first,
+	// falling back to speaker name when SpeakerRole is empty (historical turns).
+	SpeakerRoleAvatar func(c *ui.Context, speaker, speakerRole string, size float32) bool
 	result        *Block            // the search result open over the window
 	resultOf      string            // the conversation it is of
 	resultMD      *markdown.Options // its answer's Markdown
@@ -744,6 +747,13 @@ func (s *State) reply(c *ui.Context, t *Turn, mark string, actions Actions) {
 	s.replyPart(c, t, cited(t.Reply.Blocks, t.Reply.Citations), mark, actions, true, t.ID)
 }
 
+func (s *State) drawSpeakerAvatar(c *ui.Context, speaker, speakerRole string, size float32) bool {
+	if s.SpeakerRoleAvatar != nil {
+		return s.SpeakerRoleAvatar(c, speaker, speakerRole, size)
+	}
+	return s.SpeakerAvatar != nil && s.SpeakerAvatar(c, speaker, size)
+}
+
 func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, actions Actions, latest bool, key string) {
 	p := theme.Of(c)
 	size := textSize(c)
@@ -768,13 +778,13 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 	// back to that default participant so every reply has an avatar and name.
 	// A plain conversation (SpeakersOff) drops the single speaker's name and
 	// keeps the status line and its divider.
-	speaker := replySpeaker(blocks)
+	speaker, speakerRole := replySpeaker(blocks)
 	stripSpeaker := ""
 	defaultSpeaker := false
 	if speaker != "" {
 		stripSpeaker = speaker
 		if s.speakers == SpeakersOff {
-			speaker = ""
+			speaker, speakerRole = "", ""
 		}
 	} else if s.speakers == SpeakersAlways && !hasAnySpeaker(blocks) && s.defaultSpeaker != "" {
 		speaker = s.defaultSpeaker
@@ -888,7 +898,7 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 		ui.Row(c.Key("speaker-avatar")).Size(avatar, avatar).Shrink(0).Center().Margin(max(0, (rowHeight(size)-avatar)/2), 0, 0, 0).Children(func() {
 			if defaultSpeaker && s.defaultSpeakerAvatar != nil {
 				s.defaultSpeakerAvatar(c, avatar)
-			} else if s.SpeakerAvatar == nil || !s.SpeakerAvatar(c, speaker, avatar) {
+			} else if !s.drawSpeakerAvatar(c, speaker, speakerRole, avatar) {
 				kit.BeamAvatar(c, speaker, avatar)
 			}
 		})
@@ -925,18 +935,18 @@ func streamSource(c *ui.Context, row ui.Element, src string, streaming bool) str
 // replySpeaker is the one speaker a reply's text all names, "" for a plain
 // reply or one where several members answer in turn (each text then keeps
 // its own header).
-func replySpeaker(blocks []Block) string {
-	speaker := ""
+func replySpeaker(blocks []Block) (string, string) {
+	speaker, role := "", ""
 	for _, b := range blocks {
 		if b.Kind != TextBlock {
 			continue
 		}
-		if b.Label == "" || speaker != "" && b.Label != speaker {
-			return ""
+		if b.Label == "" || speaker != "" && (b.Label != speaker || b.SpeakerRole != role) {
+			return "", ""
 		}
-		speaker = b.Label
+		speaker, role = b.Label, b.SpeakerRole
 	}
-	return speaker
+	return speaker, role
 }
 
 func hasAnySpeaker(blocks []Block) bool {
@@ -963,12 +973,12 @@ func withoutSpeaker(blocks []Block, speaker string) []Block {
 // speaker heads an addressed reply's text (a group's or a team's member):
 // its avatar and its name, so who answered reads at a glance. A plain
 // conversation's replies have no speaker and no header.
-func (s *State) speaker(c *ui.Context, name string, size float32) {
+func (s *State) speaker(c *ui.Context, name, role string, size float32) {
 	p := theme.Of(c)
 	avatar := rowHeight(size)
 	ui.Row(c.Key("speaker")).Gap(8).AlignItems(ui.Center).Margin(0, 0, 6, 0).Children(func() {
 		ui.Row(c.Key("avatar")).Size(avatar, avatar).Shrink(0).Center().Children(func() {
-			if s.SpeakerAvatar == nil || !s.SpeakerAvatar(c, name, avatar) {
+			if !s.drawSpeakerAvatar(c, name, role, avatar) {
 				kit.BeamAvatar(c, name, avatar)
 			}
 		})
@@ -988,7 +998,7 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 			switch b.Kind {
 			case TextBlock:
 				if b.Label != "" {
-					s.speaker(c, b.Label, size)
+					s.speaker(c, b.Label, b.SpeakerRole, size)
 				}
 				streaming := continuing && last && phase == Generating
 				text := streamSource(c, row, b.Text, streaming)

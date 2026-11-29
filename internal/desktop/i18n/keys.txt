@@ -682,6 +682,7 @@ git_no_matches
 composer_model_settings
 composer_model_empty
 composer_effort_reset
+composer_model_inherit
 composer_feature_description
 composer_feature_off
 composer_feature_fast

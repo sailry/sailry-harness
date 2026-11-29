@@ -261,6 +261,10 @@ func (r *Runtime) referencesSnapshotHash(snapshot protocol.Snapshot, revision ui
 		h = catalogMixBytes(h, team.ID[:])
 		h = catalogMixU64(h, team.Revision)
 		h = catalogMixString(h, teamAvatar(team.Appearance))
+		h = catalogMixU64(h, uint64(len(team.Members)))
+		for i := range team.Members {
+			h = catalogMixBytes(h, team.Members[i][:])
+		}
 	}
 	h = catalogMixU64(h, uint64(len(snapshot.Plugins)))
 	for i := range snapshot.Plugins {

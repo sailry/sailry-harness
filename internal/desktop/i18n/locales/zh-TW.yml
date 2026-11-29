@@ -664,6 +664,7 @@ git_no_matches: 無匹配項
 composer_model_settings: 模型與強度
 composer_model_empty: 沒有匹配的可用模型
 composer_effort_reset: 恢復預設
+composer_model_inherit: 恢復繼承
 composer_feature_description: 可能額外計費
 composer_feature_off: 關閉
 composer_feature_fast: 快速

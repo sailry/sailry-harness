@@ -169,10 +169,11 @@ type Block struct {
 	// SourceTurn identifies the run that produced this Markdown, even when
 	// joined runs are displayed in the same transcript row.
 	SourceTurn string `json:",omitempty"`
-	Kind       BlockKind
-	Text       string
-	Label      string      // TextBlock: its addressed speaker; ErrorBlock: its localized title
-	Fields     [][2]string // ErrorBlock: diagnostic fields in display order
+	Kind        BlockKind
+	Text        string
+	Label       string      // TextBlock: its addressed speaker; ErrorBlock: its localized title
+	SpeakerRole string      `json:",omitempty"`
+	Fields      [][2]string // ErrorBlock: diagnostic fields in display order
 	Calls      []Call
 	Question   *Question
 	Children   []Child

@@ -284,7 +284,7 @@ func (p *ConversationProjection) Apply(generation uint64, update protocol.Update
 		}
 		if i := slices.IndexFunc(v.Drafts, func(d protocol.ConversationDraft) bool { return d.ID == x.ID && d.Turn == x.Turn }); i >= 0 {
 			d := &v.Drafts[i]
-			if d.Author != x.Author || d.Branch != x.Branch || d.Speaker != x.Speaker {
+			if d.Author != x.Author || d.Branch != x.Branch || d.Speaker != x.Speaker || !sameOptionalRoleID(d.SpeakerRole, x.SpeakerRole) {
 				return Ignored, fault(protocol.ErrorCodeInvalidRequest, "streaming identity changed")
 			}
 			parts := slices.Clone(d.Parts)
@@ -456,6 +456,13 @@ func isTransientToolActivityDraft(d protocol.ConversationDraft) bool {
 
 func activeConversationRun(s protocol.ConversationStatus) bool {
 	return s == "queued" || s == "running" || s == "stopping"
+}
+
+func sameOptionalRoleID(a, b *protocol.RoleID) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 func sameRun(a, b protocol.ConversationRun) bool {

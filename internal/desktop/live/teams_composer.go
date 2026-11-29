@@ -266,8 +266,12 @@ func (r *Runtime) projectTeamComposer(cv *viewmodel.Conversation, comp *composer
 					}
 					base := memberChoice(comp, role, roles, ctx.Models)
 					choice := comp.MemberModels[member.ID]
-					if choice == nil || !choice.Overridden || reflect.DeepEqual(choice, state.members[member.ID]) {
+					_, wasOverridden := roles.Models[role.ID]
+					if choice == nil || (!choice.Overridden && !wasOverridden) || reflect.DeepEqual(choice, state.members[member.ID]) {
 						comp.MemberModels[member.ID] = base
+					} else if !choice.Overridden && wasOverridden {
+						// Preserve a local reset-to-default until set_session_member_model commits.
+						comp.MemberModels[member.ID] = memberChoice(comp, role, protocol.DefaultRoleSnapshot(), ctx.Models)
 					}
 					copy := *base
 					copy.Features = maps.Clone(base.Features)
@@ -551,6 +555,19 @@ func mentionScope(s protocol.Session, exists bool, selected string, draft *viewa
 		if s.Association.IsGroupChat() && s.Project == nil && s.Delegation == nil && s.Config.Resource == nil && s.Config.Assistant == nil {
 			return recipientScope{group: true, members: s.Association.Members}
 		}
+		if s.Project == nil && s.Delegation == nil && s.Config.Resource == nil && s.Config.Assistant == nil {
+			if draft != nil && draft.Project == (protocol.ProjectID{}) {
+				if draft.Team != (protocol.TeamID{}) {
+					return recipientScope{team: draft.Team.String()}
+				}
+				if draft.Role != (protocol.RoleID{}) {
+					return recipientScope{role: draft.Role}
+				}
+			}
+			if draft == nil && s.Roles.Team != nil && s.Roles.Team.ID != (protocol.TeamID{}) {
+				return recipientScope{team: s.Roles.Team.ID.String()}
+			}
+		}
 		return recipientScope{}
 	}
 	scope := recipientScope{team: selected}
@@ -586,8 +603,6 @@ func (r *Runtime) teamReferences(cv *viewmodel.Conversation, scope recipientScop
 	var roles []protocol.RoleProfile
 	if scope.group {
 		roles = snapshot.Roles
-	} else if s, ok := r.session(cv.ID); ok {
-		roles = s.Roles.Profiles
 	} else if scope.role != (protocol.RoleID{}) {
 		for i, role := range snapshot.Roles {
 			if role.ID == scope.role {
@@ -595,13 +610,20 @@ func (r *Runtime) teamReferences(cv *viewmodel.Conversation, scope recipientScop
 				break
 			}
 		}
+		if len(roles) == 0 {
+			if s, ok := r.session(cv.ID); ok {
+				roles = s.Roles.Profiles
+			}
+		}
 	} else if scope.team == defaultTeamID {
 		roles = snapshot.Roles
-	} else {
+	} else if scope.team != "" {
+		foundTeam := false
 		for _, team := range snapshot.Teams {
 			if team.ID.String() != scope.team {
 				continue
 			}
+			foundTeam = true
 			for _, role := range snapshot.Roles {
 				if slices.Contains(team.Members, role.ID) {
 					roles = append(roles, role)
@@ -609,6 +631,13 @@ func (r *Runtime) teamReferences(cv *viewmodel.Conversation, scope recipientScop
 			}
 			break
 		}
+		if !foundTeam {
+			if s, ok := r.session(cv.ID); ok {
+				roles = s.Roles.Profiles
+			}
+		}
+	} else if s, ok := r.session(cv.ID); ok {
+		roles = s.Roles.Profiles
 	}
 	for _, role := range roles {
 		if !scope.members.AllowsRole(role.ID) {

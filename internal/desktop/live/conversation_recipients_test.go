@@ -1,10 +1,17 @@
 package live
 
 import (
+	"context"
+	"slices"
 	"testing"
+	"time"
 
+	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
+	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -67,4 +74,115 @@ func TestGroupRecipientScopeAndTeamRoundTrip(t *testing.T) {
 	if !ok || recovered.Kind != composer.TeamReference || recovered.ID != offers[0].ID || recovered.Insert != offers[0].Insert {
 		t.Fatalf("changed when restored: %#v", recovered)
 	}
+}
+
+func TestGroupMentionCatalogReflectsLiveMembersAndExcludesOutsiders(t *testing.T) {
+	roleA := protocol.RoleProfile{ID: protocol.NewRoleID(), Revision: 1, Name: "Alice", Key: "alice"}
+	roleB := protocol.RoleProfile{ID: protocol.NewRoleID(), Revision: 1, Name: "Bob", Key: "bob"}
+	outsider := protocol.RoleProfile{ID: protocol.NewRoleID(), Revision: 1, Name: "Outsider", Key: "outsider"}
+	teamID := protocol.NewTeamID()
+	teamRev := uint64(1)
+	team := protocol.TeamProfile{ID: teamID, Revision: teamRev, Name: "Dev Group", Key: "dev", Members: []protocol.RoleID{roleA.ID}}
+	otherTeam := protocol.TeamProfile{ID: protocol.NewTeamID(), Revision: 1, Name: "Other Group", Key: "other", Members: []protocol.RoleID{outsider.ID}}
+	sessID := protocol.NewSessionID()
+	sess := protocol.DefaultSession()
+	sess.ID = sessID
+	sess.Revision = 1
+	sess.Association = &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: "squad_desk", ID: teamID.String()}
+	sess.Roles = protocol.RoleSnapshot{
+		Execution: protocol.ConversationExecutionTeam,
+		Team:      &protocol.TeamReference{ID: teamID, Revision: teamRev},
+		Profiles:  []protocol.RoleProfile{roleA}, // Frozen initial session snapshot has only Alice.
+	}
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node = protocol.NodeID{1}
+	snapshot.Roles = []protocol.RoleProfile{roleA, roleB, outsider}
+	snapshot.Teams = []protocol.TeamProfile{team, otherTeam}
+	snapshot.Sessions = []protocol.Session{sess}
+
+	transport := &liveRecipientTestTransport{
+		conversationTestTransport: conversationTestTransport{snapshot: snapshot},
+		nodeUpdates:               make(chan protocol.Update, 4),
+	}
+	controller := client.New(transport)
+	if err := controller.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = controller.Close() }()
+	r := &Runtime{controller: controller, Preferences: &preferences.Store{}, teams: &teamState{composers: map[string]*teamComposer{}}}
+	cv := &viewmodel.Conversation{ID: sessID.String()}
+	comp := composer.New("")
+	draft := &viewapi.ConversationDraft{Team: teamID}
+
+	refs, _ := r.scopedCatalogReferences(cv, comp, draft, false)
+	if catalog := r.composerCatalog(cv.ID); len(catalog.groupTeams) != 0 {
+		t.Fatalf("coordinator-led group offered other teams in @ catalog: %+v", catalog.groupTeams)
+	}
+	var names []string
+	for _, page := range refs {
+		if page.ID == "agents" {
+			for _, child := range page.Children {
+				names = append(names, child.Label)
+			}
+		}
+	}
+	if !slices.Equal(names, []string{"Alice"}) {
+		t.Fatalf("initial live members = %v, want [Alice]", names)
+	}
+
+	// Add Bob to the team and remove Alice in a newer snapshot revision.
+	team.Revision = 2
+	team.Members = []protocol.RoleID{roleB.ID}
+	transport.nodeUpdates <- protocol.Update{
+		Kind: "event",
+		Data: protocol.EventEnvelope{
+			Node:   snapshot.Node,
+			Cursor: snapshot.Cursor + 1,
+			Event:  protocol.Event{Kind: "team_changed", Data: team},
+		},
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if got := r.snapshot().Teams; len(got) > 0 && got[0].Revision == 2 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	refs, _ = r.scopedCatalogReferences(cv, comp, draft, false)
+	names = nil
+	for _, page := range refs {
+		if page.ID == "agents" {
+			for _, child := range page.Children {
+				names = append(names, child.Label)
+			}
+		}
+	}
+	if !slices.Equal(names, []string{"Bob"}) {
+		t.Fatalf("updated live members = %v, want [Bob] without Outsider", names)
+	}
+}
+
+type liveRecipientTestTransport struct {
+	conversationTestTransport
+	nodeUpdates chan protocol.Update
+}
+
+func (t *liveRecipientTestTransport) Subscribe(ctx context.Context, topic protocol.Topic) (link.Subscription, error) {
+	if topic.Kind != "node" {
+		return t.conversationTestTransport.Subscribe(ctx, topic)
+	}
+	sub := &conversationTestSubscription{updates: make(chan protocol.Update, 4), closed: make(chan struct{})}
+	sub.updates <- protocol.Update{Kind: "snapshot", Data: t.snapshot}
+	go func() {
+		for {
+			select {
+			case <-sub.closed:
+				return
+			case u := <-t.nodeUpdates:
+				sub.updates <- u
+			}
+		}
+	}()
+	return sub, nil
 }

@@ -664,6 +664,7 @@ git_no_matches: Нет соответствий
 composer_model_settings: Модель и усилия
 composer_model_empty: Нет соответствующих доступных моделей
 composer_effort_reset: Сбросить
+composer_model_inherit: По умолчанию бота
 composer_feature_description: Может стоить дороже
 composer_feature_off: Выкл.
 composer_feature_fast: Быстро

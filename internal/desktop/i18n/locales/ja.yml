@@ -664,6 +664,7 @@ git_no_matches: マッチしません
 composer_model_settings: モデルと努力
 composer_model_empty: 適合するモデルがありません
 composer_effort_reset: デフォルトに戻す
+composer_model_inherit: Bot設定を継承
 composer_feature_description: 追加料金の可能性あり
 composer_feature_off: オフ
 composer_feature_fast: 高速

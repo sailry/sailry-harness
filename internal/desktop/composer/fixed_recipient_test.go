@@ -190,3 +190,26 @@ func TestEmptyExecutorCatalogKeepsModelControls(t *testing.T) {
 		t.Fatalf("missing model picker: %q", tt.Texts())
 	}
 }
+
+func TestFixedRoleModelResetToInherit(t *testing.T) {
+	uitest.Parallel(t)
+	state, ctx := fixedModelFixture()
+	ctx.FixedRecipient = FixedRecipient{Role: "reviewer"}
+	choice := state.MemberModels["reviewer"]
+	tt := openModelControls(state, ctx, 760, layerMain)
+	if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "composer_model_inherit")); ok {
+		t.Fatal("inherit reset button appeared when role was not overridden")
+	}
+	clickModelControl(t, tt, ui.RoleButton, "Role model")
+	clickModelControl(t, tt, ui.RoleButton, "Plain role model")
+	if !choice.Overridden {
+		t.Fatal("picking a model did not mark role overridden")
+	}
+	clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_model_inherit"))
+	if choice.Overridden {
+		t.Fatal("inherit reset button did not clear role override")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "composer_model_inherit")); ok {
+		t.Fatal("inherit reset button remained visible after clearing override")
+	}
+}

@@ -408,7 +408,7 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 		if entry.Author == "tool" && entry.Turn == owner && t.Reply.Status == conversation.Running {
 			collect = &batch
 		}
-		phase := projectParts(&t.Reply, &texts[position], entry.Parts, entry.ID, entry.Speaker, entry.Turn, entry.Branch, associations, started, launches, language, segmentFrom(t), collect)
+		phase := projectParts(&t.Reply, &texts[position], entry.Parts, entry.ID, entry.Speaker, roleIDString(entry.SpeakerRole), entry.Turn, entry.Branch, associations, started, launches, language, segmentFrom(t), collect)
 		clocks.record(position, time.Time{}, phase)
 		if len(batch) > 0 {
 			awaitingModel[position] = batch
@@ -463,7 +463,7 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 		if position, ok := positions[owner]; ok {
 			t := &turns[position]
 			blockCount := len(t.Reply.Blocks)
-			phase := projectParts(&t.Reply, &texts[position], draft.Parts, draft.ID, draft.Speaker, draft.Turn, draft.Branch, associations, started, launches, language, segmentFrom(t), nil)
+			phase := projectParts(&t.Reply, &texts[position], draft.Parts, draft.ID, draft.Speaker, roleIDString(draft.SpeakerRole), draft.Turn, draft.Branch, associations, started, launches, language, segmentFrom(t), nil)
 			clocks.record(position, time.Time{}, phase)
 			if phase := draftPhase(draft.Parts); phase != conversation.PhaseNone {
 				t.Reply.Phase = phase
@@ -982,11 +982,18 @@ type transcriptText struct {
 	runes   int
 }
 
-func (text *transcriptText) append(reply *conversation.Reply, value, speaker, turn string, from int) {
+func roleIDString(id *protocol.RoleID) string {
+	if id == nil {
+		return ""
+	}
+	return id.String()
+}
+
+func (text *transcriptText) append(reply *conversation.Reply, value, speaker, speakerRole, turn string, from int) {
 	text.runes += utf8.RuneCountInString(value)
 	n := len(reply.Blocks)
-	if n <= from || reply.Blocks[n-1].Kind != conversation.TextBlock || reply.Blocks[n-1].Label != speaker || reply.Blocks[n-1].SourceTurn != turn {
-		reply.Blocks = append(reply.Blocks, conversation.Block{Kind: conversation.TextBlock, Text: value, Label: speaker, SourceTurn: turn})
+	if n <= from || reply.Blocks[n-1].Kind != conversation.TextBlock || reply.Blocks[n-1].Label != speaker || reply.Blocks[n-1].SpeakerRole != speakerRole || reply.Blocks[n-1].SourceTurn != turn {
+		reply.Blocks = append(reply.Blocks, conversation.Block{Kind: conversation.TextBlock, Text: value, Label: speaker, SpeakerRole: speakerRole, SourceTurn: turn})
 		text.builder.Reset()
 		return
 	}
@@ -1001,7 +1008,7 @@ func (text *transcriptText) append(reply *conversation.Reply, value, speaker, tu
 	block.Text = text.builder.String()
 }
 
-func projectParts(reply *conversation.Reply, text *transcriptText, parts []protocol.ConversationPart, entry, speaker string, turn protocol.TurnID, branch string, pending map[toolPendingKey][]toolAssociation, started map[string]string, launches map[string][]conversation.Child, language string, from int, toolBatch *[]*conversation.Call) time.Time {
+func projectParts(reply *conversation.Reply, text *transcriptText, parts []protocol.ConversationPart, entry, speaker, speakerRole string, turn protocol.TurnID, branch string, pending map[toolPendingKey][]toolAssociation, started map[string]string, launches map[string][]conversation.Child, language string, from int, toolBatch *[]*conversation.Call) time.Time {
 	var compacting time.Time
 	for index, part := range parts {
 		switch part.Kind {
@@ -1009,7 +1016,7 @@ func projectParts(reply *conversation.Reply, text *transcriptText, parts []proto
 			continue
 		case "text":
 			if value, ok := detail[string](part.Data); ok && value != "" {
-				text.append(reply, value, speaker, turn.String(), from)
+				text.append(reply, value, speaker, speakerRole, turn.String(), from)
 			}
 		case "compaction":
 			if text, ok := detail[string](part.Data); ok {
