@@ -155,7 +155,8 @@ type WindowBinding struct {
 	SidebarSections   func(*ui.Context) []SidebarSection
 	NewSessionEntries func(*ui.Context) []NewSessionEntry
 	SessionMenuEntry  func(*ui.Context, sidebar.SessionMenuTarget) sidebar.SessionMenuEntry
-	// ProjectRowBadge draws right after the project name and may describe its
+	// ProjectRowBadge draws at the project row's end, giving way to its
+	// actions under the pointer, and may describe its
 	// decoration to assistive technology on the enclosing project row.
 	ProjectRowBadge func(*ui.Context, *viewmodel.Project) string
 	// ProjectMenuEntry contributes an action to the row's native context menu.
