@@ -168,6 +168,9 @@ func TestDirectoryDiscussionsRequireTheirRegisteredModule(t *testing.T) {
 		if _, err := queueFixtureCommand(ctx, db, reopened, node, "submit_task", &protocol.CommandSubmitTaskPayload{Session: session.ID, Message: draft.Message}, now); !providerFixtureFault(err, protocol.ErrorCodeNotConfigured) {
 			return fmt.Errorf("module-free resend: %v", err)
 		}
+		if _, err := queueFixtureCommand(ctx, db, reopened, node, "queue_turn", &protocol.CommandQueueTurnPayload{Session: session.ID, ExpectedRevision: session.Revision, Message: draft.Message}, now); !providerFixtureFault(err, protocol.ErrorCodeNotConfigured) {
+			return fmt.Errorf("module-free queue admission: %v", err)
+		}
 		if _, err := contactApprovalOwner(ctx, db, session.ID, protocol.ProjectTaskOwnerSelection{}); !providerFixtureFault(err, protocol.ErrorCodeNotConfigured) {
 			return fmt.Errorf("module-free approval: %v", err)
 		}

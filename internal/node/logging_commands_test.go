@@ -267,15 +267,15 @@ func secretCommandKinds(t *testing.T) map[string]bool {
 		}
 		commands[kind] = payload
 	}
-	// The role-aware wire discriminator decodes to the same start_session
-	// command for admission, logging and secret classification.
-	const roleWire = "start_session_with_role"
-	alias, isAlias := commands[roleWire].(*ast.Ident)
+	// Narrower wire variants share start_session's admission and log policy.
 	start, isStart := commands["start_session"].(*ast.Ident)
-	if !isAlias || !isStart || alias.Name != start.Name {
-		t.Fatal("role-aware session wire variant must carry the start_session payload")
+	for _, kind := range []string{"start_session_with_role", "start_directory_session"} {
+		alias, isAlias := commands[kind].(*ast.Ident)
+		if !isAlias || !isStart || alias.Name != start.Name {
+			t.Fatalf("%s must carry the start_session payload", kind)
+		}
+		delete(commands, kind)
 	}
-	delete(commands, roleWire)
 	if len(commands) != len(protocol.CommandKinds()) {
 		for name := range commands {
 			if !slices.Contains(protocol.CommandKinds(), name) {
