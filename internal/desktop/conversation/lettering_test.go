@@ -98,12 +98,12 @@ func TestNamedWelcomeCanOmitShortcutCards(t *testing.T) {
 			if shortcuts {
 				activate = func(WelcomeCard) {}
 			}
-			WelcomeIdentity(c, state, func() { ui.Text(c, "Chat input") }, activate, "Research", "Examines project history", nil, false)
+			WelcomeIdentity(c, state, func() { ui.Text(c, "Chat input") }, activate, "Research", nil, false)
 		}, 900, 700)
 		w.SetLocale("en")
 		w.Frame()
 		w.Frame()
-		if !w.HasText("Research") || !w.HasText("Examines project history") || !w.HasText("Chat input") || w.HasText("Explore project") != shortcuts {
+		if !w.HasText("Research") || !w.HasText("Chat input") || w.HasText("Explore project") != shortcuts {
 			t.Fatalf("welcome shortcuts=%v: %v", shortcuts, w.Texts())
 		}
 	}
