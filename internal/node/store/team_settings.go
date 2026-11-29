@@ -86,20 +86,30 @@ func ExecuteTeamCommand(ctx context.Context, db *sql.Conn, command protocol.Comm
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
+		remaining, err := ReadRoles(ctx, db)
+		if err != nil {
+			return protocol.Output{}, nil, err
+		}
+		installed := make(map[protocol.RoleID]bool, len(remaining))
+		for _, role := range remaining {
+			installed[role.ID] = true
+		}
 		changed := []protocol.TeamProfile{}
 		for _, team := range teams {
-			if !slices.Contains(team.Members, v.Role) {
+			if !referencesTeamRole(team, v.Role) {
 				continue
 			}
-			team.Members = slices.DeleteFunc(team.Members, func(id protocol.RoleID) bool { return id == v.Role })
-			if team.Lead == v.Role {
+			// Old deletions could leave a role only in the procedure, or a
+			// missing member or lead alongside the role being removed now.
+			team.Members = slices.DeleteFunc(team.Members, func(id protocol.RoleID) bool { return !installed[id] })
+			if !slices.Contains(team.Members, team.Lead) {
 				team.Lead = protocol.RoleID{}
 			}
 			if len(team.Members) == 0 {
 				team.Flow = nil
 			} else if team.Flow != nil {
 				for i, step := range team.Flow.Steps {
-					if step.Role == v.Role {
+					if !slices.Contains(team.Members, step.Role) {
 						team.Flow.Steps[i].Role = team.EffectiveLead()
 					}
 				}
@@ -120,8 +130,7 @@ func ExecuteTeamCommand(ctx context.Context, db *sql.Conn, command protocol.Comm
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
-		remaining, err := ReadRoles(ctx, db)
-		return protocol.Output{Kind: "roles", Data: remaining}, append([]protocol.Event{{Kind: "role_removed", Data: protocol.EventRoleRemovedPayload{ID: v.Role, Teams: changed}}}, changes...), err
+		return protocol.Output{Kind: "roles", Data: remaining}, append([]protocol.Event{{Kind: "role_removed", Data: protocol.EventRoleRemovedPayload{ID: v.Role, Teams: changed}}}, changes...), nil
 	case *protocol.CommandRemoveTeamPayload:
 		current, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", v.Team.String())
 		if err != nil {
@@ -175,4 +184,11 @@ func ExecuteTeamCommand(ctx context.Context, db *sql.Conn, command protocol.Comm
 		return protocol.Output{Kind: "team_settings", Data: value}, []protocol.Event{{Kind: "team_settings_changed", Data: protocol.EventTeamSettingsChangedPayload{Revision: value.Revision}}}, err
 	}
 	return protocol.Output{}, nil, invalid("unsupported team command")
+}
+
+func referencesTeamRole(team protocol.TeamProfile, id protocol.RoleID) bool {
+	if team.Lead == id || slices.Contains(team.Members, id) {
+		return true
+	}
+	return team.Flow != nil && slices.ContainsFunc(team.Flow.Steps, func(step protocol.TeamFlowStep) bool { return step.Role == id })
 }
