@@ -3,6 +3,8 @@
 go.work
 go.work.sum
 /benchmarks/
+/plans/
+/docs/plans/
 /plugins/
 /themes/
 /sailry
