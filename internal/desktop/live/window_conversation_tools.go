@@ -41,7 +41,7 @@ func (mounted *windowDockedConversation) observeTools(available bool) {
 	var session protocol.SessionID
 	var prefix string
 	if available && !r.App.DemoOn() && mounted.session != (protocol.SessionID{}) {
-		if current, ok := r.sessionWithID(mounted.session); ok && !r.sessionHidden(current.ID) && mounted.match(current) {
+		if current, ok := r.sessionWithID(mounted.session); ok && !r.sessionHidden(current.ID) && (mounted.match(current) || mounted.readOnlyHistory && mounted.listedReadOnlyHistory(current.ID)) {
 			session = current.ID
 			binding := current.Config.Assistant
 			if binding != nil && binding.Package.Name == observer.legacy && nodeplugins.IsLegacyDesktopPackage(binding.Package.Name, binding.Package.Digest) {
@@ -150,6 +150,12 @@ func (r *Runtime) projectConversationTools(current client.ConversationState, mat
 		history.Latest = new(strconv.FormatUint(latest, 10))
 	}
 	waiting := false
+	pending := make(map[string]protocol.ConversationApproval, len(page.Approvals))
+	for _, approval := range page.Approvals {
+		if approval.Session == session && approval.State == "pending" {
+			pending[toolCallKey(approval.Entry, approval.Index)] = approval
+		}
+	}
 	calls := client.ToolCalls(page)
 	if limit > 0 {
 		start := len(calls)
@@ -180,6 +186,9 @@ func (r *Runtime) projectConversationTools(current client.ConversationState, mat
 			Key:  fmt.Sprintf("%s:%s-%d", call.Turn, call.Source.Entry, call.Source.Index),
 			Name: name, Arguments: detail.Arguments, State: call.State,
 			TimestampMs: source.TimestampMs, Result: json.RawMessage("null"),
+		}
+		if approval, ok := pending[toolCallKey(call.Source.Entry, call.Source.Index)]; ok && approval.Turn == call.Turn && call.Response == nil {
+			projected.Approval = approval.ID.String()
 		}
 		if detail.Result != nil {
 			projected.Result = plugins.PublicToolResult(*detail.Result)

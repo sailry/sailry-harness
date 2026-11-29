@@ -64,3 +64,30 @@ func TestResultBodyTracksPresentationWithoutReplayingTheTool(t *testing.T) {
 		t.Fatal("update required another tool result")
 	}
 }
+
+func TestOnlyCurrentWritableMountPresentsPendingApprovals(t *testing.T) {
+	m := &windowDockedConversation{session: protocol.SessionID{1}}
+	var confirm, cancel func()
+	m.spec.Tools = &view.ConversationToolObserver{PresentApproval: func(call view.ConversationToolCall, yes, no func()) *view.ActionCard {
+		if call.Key != "approved-tool" {
+			t.Fatalf("unrelated call: %+v", call)
+		}
+		confirm, cancel = yes, no
+		return &view.ActionCard{Title: "Review the proposal"}
+	}}
+	history := view.ConversationToolHistory{Session: &m.session, Calls: []view.ConversationToolCall{
+		{Turn: "one", Key: "running-tool"}, {Turn: "one", Key: "approved-tool", Approval: "pending-receipt"},
+	}}
+	m.projectResults(history, nil)
+	if confirm == nil || cancel == nil || len(m.results["one"]) != 1 {
+		t.Fatal("missing pending proposal")
+	}
+	m.readOnlyHistory = true
+	confirm()
+	m.projectResults(history, nil)
+	if len(m.results) != 0 {
+		t.Fatal("read-only history retained a pending action")
+	}
+	m.readOnlyHistory, m.closed = false, true
+	cancel()
+}

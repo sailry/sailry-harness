@@ -17,6 +17,12 @@ type ConversationToolObserver struct {
 	// Present maps a retained, completed tool call into native result blocks
 	// below its own turn in the mounted transcript. Nil omits the card.
 	Present func(ConversationToolCall) *ActionCard
+	// PresentApproval may replace a pending tool result with actions for its
+	// original one-time approval. A decision never applies to another session.
+	PresentApproval func(call ConversationToolCall, confirm, cancel func()) *ActionCard
+	// PresentReadOnly opts into completed result cards in authorized history.
+	// Supply navigation-only actions for these historical cards.
+	PresentReadOnly func(ConversationToolCall) *ActionCard
 }
 
 type ConversationToolHistory struct {
@@ -28,6 +34,7 @@ type ConversationToolHistory struct {
 }
 
 type ConversationToolCall struct {
+	Approval    string          `json:"-"` // the pending one-time decision on this exact call, if any
 	Turn        string          `json:"turn,omitempty"`
 	Key         string          `json:"key"`
 	Name        string          `json:"name"`

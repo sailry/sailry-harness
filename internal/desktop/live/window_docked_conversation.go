@@ -98,15 +98,19 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 	if !mounted.resourceAvailable() {
 		return view.Conversation{}
 	}
-	if spec.Tools != nil && (spec.Tools.Publish != nil || spec.Tools.Present != nil) {
+	if spec.Tools != nil && (spec.Tools.Publish != nil || spec.Tools.Present != nil || spec.Tools.PresentApproval != nil || spec.Tools.PresentReadOnly != nil) {
 		observer := *spec.Tools
 		publish := observer.Publish
 		observer.Publish = func(history view.ConversationToolHistory) {
-			if observer.Present != nil {
-				mounted.projectResults(history, observer.Present)
+			present := observer.Present
+			if mounted.readOnlyHistory {
+				present = observer.PresentReadOnly
+			}
+			if present != nil || observer.PresentApproval != nil {
+				mounted.projectResults(history, present)
 				mounted.runtime.wake()
 			}
-			if publish != nil {
+			if publish != nil && !mounted.readOnlyHistory {
 				publish(history)
 			}
 		}
@@ -124,7 +128,7 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 					mounted.releaseDraft()
 				}
 				if mounted.tools != nil {
-					mounted.observeTools(available && !mounted.readOnlyHistory)
+					mounted.observeTools(available && (!mounted.readOnlyHistory || mounted.spec.Tools.PresentReadOnly != nil))
 				}
 			},
 			close: mounted.close,
@@ -696,6 +700,11 @@ func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context) {
 		delete(r.conversationPresentations, cv)
 	}).Children(func() {
 		r.projectDockedHistory(history.ctx, c, id, cv, history.messages)
+		if mounted.resultSession == id && len(mounted.results) != 0 {
+			cv.Session.RenderTurnResult = mounted.renderResults
+		} else {
+			cv.Session.RenderTurnResult = nil
+		}
 		actions := dockedHistoryActions{
 			live: &conversationActions{r: r, c: c, cv: cv},
 			current: func() bool {
