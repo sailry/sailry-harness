@@ -1064,15 +1064,15 @@ the report retains that turn and its actual start time without changing the
 initial dispatch. An ordinary completed turn is not a delivery. A project
 mention does not start or assign work.
 A compiled native module may declare a namespace, association kind, role or
-team directory, and a task-recipient policy through `DirectoryDiscussionProvider`.
+team directory, and a task-recipient policy through `sdk/native/node.DirectoryDiscussionProvider`.
 Controllers can request the participant scope with the optional association field
 `directory` (`role` or `team`). The controller encodes such a start with
-the wire discriminator `start_directory_session`; older Nodes reject it before
+the wire discriminator `start_directory_session`. Older Nodes reject it before
 admission. Legacy clients can still send the original association triple to a
 Node with the module. The Node verifies the namespace and kind against
 the registered module and records the scope on the private, project-independent
-session. Session projections retain their original wire format. Opening that profile without its declaring module retains readable
-history and rejects new work from that association. An unrelated namespace can
+session. Session projections retain their original wire format. Opening that
+profile without its declaring module retains readable history and rejects new work from that association. An unrelated namespace can
 use the same kind for ordinary sessions. The first user message creates the
 discussion. Concurrent starts reuse it for the same user and catalog identity.
 Each user turn captures the live role or squad, its instructions and the
@@ -1100,8 +1100,10 @@ quoted reference data to the outgoing model request. Shared conversation
 history and roster snapshots contain no notebook text. The admission ledger
 retains a digest for a notebook edit and only its role, revision and undo
 availability on successful save or undo. Reopening the notebook reads the
-canonical text under its owner's credentials. The role catalog carries the last
-edit time so an inspector can show it without reading the notebook. Installing a Squad
+canonical text under its owner's credentials. The Go catalog exposes the last
+edit time in `sdk/native/protocol.RoleProfile.MemoryUpdatedAt`. JavaScript
+plugins receive the optional `memory_updated_at` timestamp from `listRoles()`
+in `sdk/node/api.d.ts`. Both use Unix milliseconds. Installing a Squad
 template creates its missing Bots and the Squad in one Node transaction.
 Existing Bots are identified by catalog key and keep their configuration.
 
@@ -1554,7 +1556,7 @@ presentation needs them. Floating surfaces remain Kit's frost; right-click menus
 and confirmation-only dialogs use the operating system. Forms remain Kit surfaces.
 Toasts display outcomes. Interactive recovery belongs to the original surface.
 
-The Node, Desktop and Mobile use the OneWorks portrait catalog. Desktop embeds the same still 512 × 512 gallery PNGs that Flutter packages from `apps/mobile/assets/icons/`. Both clients clip each portrait to a circle with its original background. Desktop's `SquadAvatar` shows up to three member portraits on overlapping circles, or the squad's mark when it has no members. UTF-8 identity seeds and stored `bot-*` IDs map into the original 32 entries as the catalog grows. Products can register aliases for their historical IDs. The Node validates identifiers without loading image data. The Desktop image cache is bounded by the shipped collection. [Portrait sources and export procedure](tools/avatars/README.md).
+The Node, Desktop and Mobile use the OneWorks portrait catalog. Desktop embeds the same still 512 × 512 gallery PNGs that Flutter packages from `apps/mobile/assets/icons/`. Both clients clip each portrait to a circle with its original background. Desktop's `SquadAvatar` shows up to three member portraits on overlapping circles, or the squad's mark when it has no members. UTF-8 identity seeds and stored `bot-*` IDs map into the original 32 entries as the catalog grows. Products register historical IDs through `sdk/native/protocol.RegisterLegacyBotAvatar`. The Node validates identifiers without loading image data. The Desktop image cache is bounded by the shipped collection. [Portrait sources and export procedure](tools/avatars/README.md).
 
 ### GUI resource ownership
 
@@ -1615,7 +1617,7 @@ historical cards with `PresentReadOnly` and supply navigation actions.
 `sdk/native/node.ProjectTaskProposalReader` lists pending dispatch approvals
 for the module's own tool and accessible projects. Its
 `sdk/native/protocol.ProjectTaskProposal` records the originating session and
-approval so a view can reopen the decision.
+`ApprovalID` so a view can reopen the decision.
 
 Conversations center the messages and composer in the whole main pane. The
 transcript's scroll viewport fills that pane, with its scrollbar at the right
