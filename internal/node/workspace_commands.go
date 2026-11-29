@@ -671,6 +671,17 @@ func (node *Node) protectWorkspaceMutation(source, root string, command protocol
 			return err
 		}
 		for _, value := range values {
+			if node.projectRoot != "" {
+				if _, err := node.boundedProjectPath(value.Root); err != nil {
+					return err
+				}
+				targetPath := filepath.Join(value.Root, value.Name)
+				if _, statErr := os.Lstat(targetPath); statErr == nil {
+					if _, err := node.boundedProjectFile(targetPath); err != nil {
+						return err
+					}
+				}
+			}
 			add(value.Root, value.Name)
 		}
 	case *protocol.CommandApplyChangesPayload:

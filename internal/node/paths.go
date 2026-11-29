@@ -3,6 +3,8 @@ package node
 import (
 	"context"
 	"database/sql"
+	"os"
+	"path/filepath"
 
 	"github.com/sailry/sailry-harness/internal/core"
 	"github.com/sailry/sailry-harness/internal/node/store"
@@ -44,6 +46,29 @@ func (node *Node) boundedProjectPath(path string) (string, error) {
 		return "", &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "project directory is outside this workspace"}
 	}
 	return canonical, nil
+}
+
+func (node *Node) boundedProjectFile(path string) (string, error) {
+	if node.projectRoot == "" {
+		return path, nil
+	}
+	clean := filepath.Clean(path)
+	if !filepath.IsAbs(clean) {
+		return "", &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "path is outside this workspace"}
+	}
+	if canonical, err := filepath.EvalSymlinks(clean); err == nil {
+		if !withinWorkspace(canonical, node.projectRoot) {
+			return "", &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "path is outside this workspace"}
+		}
+		return canonical, nil
+	}
+	if _, err := os.Readlink(clean); err == nil {
+		return "", &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "path is outside this workspace"}
+	}
+	if _, err := node.boundedProjectPath(filepath.Dir(clean)); err != nil {
+		return "", err
+	}
+	return clean, nil
 }
 
 func (node *Node) checkProjectWorktreeRoots(ctx context.Context, command protocol.Command, prepared store.PreparedPaths) error {

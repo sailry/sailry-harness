@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/core"
@@ -44,6 +45,38 @@ func (node *Node) inspectWorkspaceFiles(ctx context.Context, request protocol.Re
 		}
 		value, err := node.inspectDocumentOptions(ctx, attachment.Spec.Name, data, input.Options)
 		return protocol.Output{Kind: "office_content", Data: value}, err
+	}
+	if request.Command.Kind == "browse_files" && node.projectRoot != "" {
+		v := request.Command.Data.(*protocol.CommandBrowseFilesPayload)
+		if v.Directory == nil || strings.TrimSpace(*v.Directory) == "" {
+			return protocol.Output{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "project directory is outside this workspace"}
+		}
+		bounded, err := node.boundedProjectPath(*v.Directory)
+		if err != nil {
+			return protocol.Output{}, err
+		}
+		boundedCmd := *v
+		boundedCmd.Directory = &bounded
+		req := request
+		req.Command.Data = &boundedCmd
+		out, err := files.Inspect(ctx, root, req.Command, access, node.inspectDocumentOptions)
+		if err != nil {
+			return out, err
+		}
+		if listing, ok := out.Data.(protocol.FileBrowserListing); ok {
+			if listing.Parent != nil && !withinWorkspace(*listing.Parent, node.projectRoot) {
+				listing.Parent = nil
+			}
+			var kept []protocol.FileBrowserLocation
+			for _, loc := range listing.Locations {
+				if withinWorkspace(loc.Path, node.projectRoot) {
+					kept = append(kept, loc)
+				}
+			}
+			listing.Locations = kept
+			out.Data = listing
+		}
+		return out, nil
 	}
 	return files.Inspect(ctx, root, request.Command, access, node.inspectDocumentOptions)
 }

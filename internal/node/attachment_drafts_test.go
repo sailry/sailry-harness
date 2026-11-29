@@ -15,6 +15,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/admission"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
+	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	"lukechampine.com/blake3"
@@ -218,12 +219,18 @@ func TestDraftAttachmentFirstMessage(t *testing.T) {
 		input.Message.Attachments = []protocol.AttachmentID{published.ID}
 		accepted := require(dispatchFixture(t, node, owner, request("start_session", &input)), "queued_turn").(protocol.QueuedTurn)
 		inv := store.AgentInvocation{Caller: owner, Turn: accepted, Message: input.Message, Worktree: protocol.Worktree{ID: tree, Project: &project}, Session: protocol.Session{ID: accepted.Session}}
-		h := nodeModuleHost{node: node}
-		name, data, err := h.ReadTurnAttachment(ctx, &inv, published.ID.String(), 1000)
+		var host moduleapi.Host = nodeModuleHost{node: node}
+		reader, ok := host.(interface {
+			ReadTurnAttachment(context.Context, *store.AgentInvocation, string, uint64) (string, []byte, error)
+		})
+		if !ok {
+			t.Fatal("moduleapi.Host does not implement AttachmentHost")
+		}
+		name, data, err := reader.ReadTurnAttachment(ctx, &inv, published.ID.String(), 1000)
 		if err != nil || name != spec.Name || string(data) != payload {
 			t.Fatalf("scoped read = %q %q %v", name, data, err)
 		}
-		if _, _, err = h.ReadTurnAttachment(ctx, &inv, published.ID.String(), 1); err == nil {
+		if _, _, err = reader.ReadTurnAttachment(ctx, &inv, published.ID.String(), 1); err == nil {
 			t.Fatal("ignored byte bound")
 		}
 		cases := map[string]func(*store.AgentInvocation){
@@ -237,7 +244,7 @@ func TestDraftAttachmentFirstMessage(t *testing.T) {
 			t.Run(label, func(t *testing.T) {
 				outside := inv
 				alter(&outside)
-				_, _, err := h.ReadTurnAttachment(ctx, &outside, published.ID.String(), 1000)
+				_, _, err := reader.ReadTurnAttachment(ctx, &outside, published.ID.String(), 1000)
 				var fault *protocol.Fault
 				if !errors.As(err, &fault) || fault.Code != protocol.ErrorCodeNotFound {
 					t.Fatalf("outside scope = %v", err)

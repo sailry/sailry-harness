@@ -52,6 +52,11 @@ func (s moduleWorkspaceScope) CaptureWorktree(id protocol.WorktreeID) (value sto
 }
 
 func (s moduleWorkspaceScope) RegisterWorktree(value protocol.Worktree, adopt bool) (protocol.Output, error) {
+	canonical, err := s.node.boundedProjectPath(value.Path)
+	if err != nil {
+		return protocol.Output{}, err
+	}
+	value.Path = canonical
 	s.effect.external = !adopt
 	s.effect.commit = func(ctx context.Context, db *sql.Conn, _ protocol.Output) (protocol.Output, []protocol.Event, error) {
 		// Adopting an existing checkout changes only metadata. Keep its

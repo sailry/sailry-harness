@@ -55,6 +55,17 @@ func (h nodeModuleHost) CreateImageWithInputs(ctx context.Context, ref, capabili
 		!(capability == "image.inpaint" && mask != "" && len(inputs) == 2 || (capability == "image.reference" || capability == "image.edit") && len(inputs) == 1) {
 		return nil, mediaFault(protocol.ErrorCodeInvalidRequest, "invalid image input roles")
 	}
+	if h.node != nil {
+		var err error
+		if inputs["source"], err = h.node.boundedProjectFile(inputs["source"]); err != nil {
+			return nil, err
+		}
+		if mask != "" {
+			if mask, err = h.node.boundedProjectFile(mask); err != nil {
+				return nil, err
+			}
+		}
+	}
 	r, err := h.moduleCapabilityRoute(ctx, capability, ref)
 	if err != nil {
 		return nil, err
@@ -72,6 +83,12 @@ func (h nodeModuleHost) SubmitVideoWithFrames(ctx context.Context, ref, prompt, 
 	}
 	if ref == "" || startPath == "" || endPath != "" {
 		return "", mediaFault(protocol.ErrorCodeInvalidRequest, "this video driver requires exactly one start frame")
+	}
+	if h.node != nil {
+		var err error
+		if startPath, err = h.node.boundedProjectFile(startPath); err != nil {
+			return "", err
+		}
 	}
 	r, err := h.moduleCapabilityRoute(ctx, "video.start_frame", ref)
 	if err != nil {
