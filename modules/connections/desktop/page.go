@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"github.com/ELY-Open-Source/CrychicUI/feedback"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -96,42 +95,46 @@ func devices(c *ui.Context, m *settings.Model, execution bool) {
 				}
 			})
 			row.Children(func() {
-				kit.MediaRecord(c, deviceName(c, d), func() {
+				// The Sailry release, and for a host serving both ways that it
+				// does, are tags after the name; the line under it is the
+				// system. The Node ID stays in the row's menu (Copy ID).
+				system, release := deviceFacts(d)
+				var tags []string
+				if release != "" {
+					tags = append(tags, release)
+				}
+				if d.Direction == "both" {
+					key := "connections_bidirectional"
+					if d.Legacy {
+						key = "connections_legacy_bidirectional"
+					}
+					tags = append(tags, i18n.T(c, key))
+				}
+				var badge func()
+				if len(tags) > 0 {
+					badge = func() { kit.Tags(c, tags...) }
+				}
+				kit.MediaRow(c, deviceName(c, d), system, func() {
 					ui.Icon(c, platformIcon(d)).FontSize(20).TextColor(p.Foreground)
-				}, nil, func() {
-					// One muted line: the system, the Sailry release and the
-					// start of the Node ID, whose tooltip is the whole ID.
-					ui.Row(c).MinWidth(0).Gap(4).Children(func() {
-						if d.Direction == "both" {
-							key := "connections_bidirectional"
-							if d.Legacy {
-								key = "connections_legacy_bidirectional"
-							}
-							ui.Text(c, i18n.T(c, key)+" ·").FontSize(14).LineHeight(1.3).SingleLine().Shrink(1).TextColor(p.Description())
-						}
-						if detail := deviceDetail(d); detail != "" {
-							ui.Text(c, detail+" ·").FontSize(14).LineHeight(1.3).SingleLine().Shrink(1).TextColor(p.Description())
-						}
-						short := ui.Text(c, deviceShortID(d.ID)).FontSize(14).LineHeight(1.3).SingleLine().Shrink(0).TextColor(p.Description())
-						if deviceShortID(d.ID) != d.ID {
-							kit.Tooltip(c, short, d.ID)
-						}
-					})
-				})
+				}, badge)
 				ui.Row(c).Shrink(0).Gap(12).Children(func() {
 					if d.Online && !d.Local && d.RTT > 0 {
-						// The size of the status beside it, which is the library's.
-						ui.Textf(c, "%d ms", d.RTT).FontSize(c.Theme().Rem(0.85)).TextColor(p.MutedForeground)
+						// The size of the status beside it.
+						ui.Textf(c, "%d ms", d.RTT).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 					}
-					// CrychicUI's status, as the host page's header: the dot
-					// in the success color for a device that is reachable
-					// and muted for one that is not, beside the label.
-					text, state := i18n.T(c, deviceStatus(d)), feedback.Offline
+					// CrychicUI's status look, its dot in the success color for
+					// a device that is reachable and muted for one that is
+					// not, with the label at the rows' 14 (CrychicUI's own
+					// text is fixed at 0.85rem).
+					text, tint := i18n.T(c, deviceStatus(d)), c.Theme().TextMuted
 					if d.Online {
-						state = feedback.Online
+						tint = c.Theme().Success
 					}
-					feedback.ConnectionStatus(c.Key("status"), state, feedback.ConnectionStatusOptions{Online: text, Reconnecting: text, Offline: text}).
-						Shrink(0).AlignSelf(ui.Center).AlignItems(ui.Center).TextColor(p.MutedForeground)
+					ui.Row(c.Key("status")).Shrink(0).AlignSelf(ui.Center).AlignItems(ui.Center).Gap(c.Theme().Space(2)).
+						Role(ui.RoleStatus).Label(text).TextColor(p.MutedForeground).Children(func() {
+						ui.Box(c).Size(c.Theme().Space(2), c.Theme().Space(2)).Radius(999).Background(tint)
+						ui.Text(c, text).FontSize(kit.RowFont)
+					})
 					ui.Row(c).Width(28).Justify(ui.End).Children(func() {
 						if d.Local && (!execution || m.ConnectionActions == nil || m.ConnectionActions.Inspect == nil) {
 							return
@@ -181,20 +184,17 @@ func deviceName(c *ui.Context, d viewmodel.Device) string {
 // deviceShortID is the start of a Node ID, enough to tell devices apart.
 func deviceShortID(id string) string { return id[:min(8, len(id))] }
 
-// deviceDetail is what a device reported of itself: its system with the
-// version when known, then its Sailry release.
-func deviceDetail(d viewmodel.Device) string {
+// deviceFacts is what a device reported of itself: its system with the
+// version when known, and its Sailry release; either may be "".
+func deviceFacts(d viewmodel.Device) (string, string) {
 	system := map[string]string{"macos": "macOS", "windows": "Windows", "linux": "Linux", "ios": "iOS", "android": "Android"}[d.Platform]
 	if system != "" && d.OS != "" {
 		system += " " + d.OS
 	}
 	if d.Version == "" {
-		return system
+		return system, ""
 	}
-	if system == "" {
-		return "Sailry " + d.Version
-	}
-	return system + " · Sailry " + d.Version
+	return system, "Sailry " + d.Version
 }
 
 // deviceStatus is the status label's key: the route of an online remote

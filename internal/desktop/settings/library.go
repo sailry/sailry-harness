@@ -227,8 +227,8 @@ func libraryRows(c *ui.Context, m *Model, shown []*preview.LibraryModel) {
 			kit.Entry(c, x.ID, func() {
 				// The page names the kind; a hub's result has no size or
 				// license until it is resolved.
-				title, detail := modelText(x.Name, x.Repo, x.Size, x.License)
-				kit.Record(c, title, detail)
+				title, tags := modelText(x.Name, x.Repo, x.Size, x.License)
+				kit.TagRecord(c, title, tags...)
 			}, func() {
 				switch x.Status {
 				case preview.ModelDownloading:
@@ -367,11 +367,11 @@ func libraryDialogs(c *ui.Context, m *Model) {
 	}
 }
 
-// modelText is a model row's title and its line of what the title does not
-// say. A model named by its repository shows the model's part over the
+// modelText is a model row's title and the tags of what the title does
+// not say. A model named by its repository shows the model's part over the
 // owner rather than the repository twice; the known facts (size, license)
 // follow.
-func modelText(name, repo string, facts ...string) (string, string) {
+func modelText(name, repo string, facts ...string) (string, []string) {
 	detail := repo
 	if name == "" || name == repo {
 		name, detail = repo, ""
@@ -385,5 +385,5 @@ func modelText(name, repo string, facts ...string) (string, string) {
 			parts = append(parts, part)
 		}
 	}
-	return name, strings.Join(parts, " · ")
+	return name, parts
 }

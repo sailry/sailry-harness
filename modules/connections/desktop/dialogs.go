@@ -83,7 +83,7 @@ func addHost(c *ui.Context, m *settings.Model) {
 			hint = "host_install_hint"
 		}
 		kit.DialogHeader(c, title, i18n.T(c, hint))
-		ui.Scroll(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
+		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
 			modes := []settings.Method{settings.ByPairing}
 			names := []string{i18n.T(c, "host_pairing_mode")}
 			if !pr.Status.SSHUnavailable {

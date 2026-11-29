@@ -29,9 +29,9 @@ func render(c *ui.Context, m *settings.State) {
 			return
 		}
 		kit.Card(c, func() {
-			kit.Row(c, "version", i18n.T(c, "runtime_python_version"), "", func() {
-				ui.Text(c, m.PythonVersion).FontSize(14)
-				kit.Badge(c, i18n.T(c, "runtime_python_bundled"), kit.Neutral)
+			// "Bundled" is a fact of the setting: a tag after its title.
+			kit.LeadTagRow(c, "version", nil, i18n.T(c, "runtime_python_version"), []string{i18n.T(c, "runtime_python_bundled")}, "", func() {
+				ui.Text(c, m.PythonVersion).FontSize(kit.RowFont)
 			})
 			options := append([]string(nil), m.Indexes...)
 			if len(options) == 0 {

@@ -159,7 +159,7 @@ func TestConnectionRows(t *testing.T) {
 	}, 900, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	tt.SetLocale("zh-CN")
 	tt.Frame()
-	for _, line := range []string{"macOS 27.2 · Sailry 0.1.6 ·", "Linux 24.04 · Sailry 0.1.6 ·", "Windows ·", "iOS · Sailry 0.1.6 ·", "325e9373", "c48e0d55", "5e6f7a8b"} {
+	for _, line := range []string{"macOS 27.2", "Sailry 0.1.6", "Linux 24.04", "Windows", "iOS"} {
 		if !tt.HasText(line) {
 			t.Fatalf("no %q: %q", line, tt.Texts())
 		}
@@ -195,17 +195,6 @@ func TestConnectionRows(t *testing.T) {
 		}
 	}
 	snapshot(t, "connections-rows-zh-CN", tt)
-	// The short ID's tooltip is the whole ID.
-	short, _ := tt.Find("325e9373")
-	tt.Move(short.X+short.W/2, short.Y+short.H/2)
-	tt.Advance(2 * time.Second)
-	tt.Frame()
-	tt.Advance(time.Second)
-	tt.Frame()
-	if !tt.HasText(local) {
-		t.Fatalf("hovering the short ID does not show the whole ID: %q", tt.Texts())
-	}
-	snapshot(t, "connections-rows-tooltip-zh-CN", tt)
 	// Every row's native menu copies the whole ID; a Host's keeps Edit.
 	for name, want := range map[string]struct {
 		id   string

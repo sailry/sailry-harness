@@ -178,17 +178,20 @@ func (ctrl *controller) renderTaskCard(c *ui.Context, item TaskItem, nowMs int64
 	)
 	card.Children(func() {
 		// Left summary: Name + schedule summary + project/host metadata.
-		ui.Column(c.Key("summary")).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-			ui.Text(c, item.Task.Name).FontSize(14).FontWeight(600).SingleLine().TextColor(p.SurfaceForeground)
-			ui.Row(c.Key("meta")).AlignItems(ui.Center).Gap(10).MinWidth(0).Children(func() {
-				ui.Row(c.Key("project")).AlignItems(ui.Center).Gap(4).Shrink(1).MinWidth(0).Children(func() {
-					ui.Icon(c, icons.Folder).FontSize(12).TextColor(p.MutedForeground).Shrink(0)
-					ui.Text(c, projName).FontSize(12).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
-				})
+		// The name with its schedule (and host, among several) as tags after
+		// it, over the project.
+		ui.Column(c.Key("summary")).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
+			ui.Row(c.Key("title")).AlignItems(ui.Center).Gap(8).MinWidth(0).Children(func() {
+				ui.Text(c, item.Task.Name).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.SurfaceForeground)
+				tags := []string{schedSummary}
 				if multiHost {
-					ui.Text(c, "· "+hostLabel).FontSize(12).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+					tags = append(tags, hostLabel)
 				}
-				ui.Text(c, "· "+schedSummary).FontSize(12).Font("monospace").SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+				kit.Tags(c, tags...).Shrink(0)
+			})
+			ui.Row(c.Key("project")).AlignItems(ui.Center).Gap(4).MinWidth(0).Children(func() {
+				ui.Icon(c, icons.Folder).FontSize(kit.RowFont).TextColor(p.MutedForeground).Shrink(0)
+				ui.Text(c, projName).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 			})
 		})
 

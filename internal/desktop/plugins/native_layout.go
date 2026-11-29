@@ -550,7 +550,7 @@ func (binding *NativeBinding) renderModal(view *ui.Context, element NativeElemen
 			} else {
 				panel.Padding(40, 20, 20, 20)
 			}
-			dialog = kit.Floating(view, panel).OnClick(func() {})
+			dialog = kit.FloatingWithTint(view, panel, kit.DialogTint).OnClick(func() {})
 			dialog.Children(func() {
 				if form {
 					kit.DialogHeader(view, nativeProp(props, "title", ""))

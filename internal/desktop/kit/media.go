@@ -12,14 +12,14 @@ import (
 const TileSize = 36
 
 // MediaRow is the settings lists' shared record: a 36 DIP leading tile, then
-// a title of 16 DIPs in regular weight, as the settings rows' titles, with an
-// optional badge, and a one-line description in muted text at 70%, 2 DIPs
-// below it. Either function may be nil.
+// a title at RowFont in regular weight, as the settings rows' titles, with an
+// optional badge, and a one-line description in muted text TitleGap below
+// it. Either function may be nil.
 func MediaRow(c *ui.Context, title, description string, tile, badge func()) ui.Element {
 	var line func()
 	if description != "" {
 		line = func() {
-			ui.Text(c, description).FontSize(14).LineHeight(1.3).SingleLine().TextColor(theme.Of(c).Description())
+			ui.Text(c, description).FontSize(RowFont).SingleLine().TextColor(theme.Of(c).Description())
 		}
 	}
 	return MediaRecord(c, title, tile, badge, line)
@@ -44,8 +44,8 @@ func MediaRecord(c *ui.Context, title string, tile, badge, description func()) u
 			ui.Row(c).Size(TileSize, TileSize).Shrink(0).Center().Children(tile)
 		}
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(TitleGap).Children(func() {
-			ui.Row(c).MinWidth(0).Gap(8).Children(func() {
-				ui.Text(c, title).FontSize(16).LineHeight(1.3).SingleLine().Shrink(1).MinWidth(0).TextColor(p.Foreground)
+			ui.Row(c).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, title).FontSize(RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.Foreground)
 				if badge != nil {
 					ui.Row(c).Shrink(0).MaxWidthPercent(50).Children(badge)
 				}

@@ -396,7 +396,7 @@ func TestExtensions(t *testing.T) {
 		}
 		m.LibraryMore = false
 		tt.Frame()
-		if !tt.HasText("Embedder") || !tt.HasText("org/a · 1.0 MiB · mit") {
+		if !tt.HasText("Embedder") || !tt.HasText("org/a") || !tt.HasText("1.0 MiB") || !tt.HasText("mit") {
 			t.Fatalf("Available shows no hub models: %q", tt.Texts())
 		}
 		var details ui.AccessInfo
@@ -949,8 +949,8 @@ func TestModelText(t *testing.T) {
 		{"Whisper Small", "openai/whisper-small", "967 MB", "Whisper Small", "openai/whisper-small · 967 MB"},
 		{"local", "local", "", "local", ""},
 	} {
-		if title, detail := modelText(c.name, c.repo, c.size); title != c.title || detail != c.detail {
-			t.Errorf("modelText(%q, %q) = %q, %q", c.name, c.repo, title, detail)
+		if title, tags := modelText(c.name, c.repo, c.size); title != c.title || strings.Join(tags, " · ") != c.detail {
+			t.Errorf("modelText(%q, %q) = %q, %q", c.name, c.repo, title, tags)
 		}
 	}
 }

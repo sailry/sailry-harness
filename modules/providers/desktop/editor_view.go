@@ -38,7 +38,7 @@ func providerEditorDialog(c *ui.Context, m *Controller) {
 			}
 			ui.Text(c, t(title)).FontSize(16).FontWeight(600).TextColor(p.PopoverForeground)
 		})
-		ui.Scroll(c.Key("body")).Grow(1).Shrink(1).Children(func() {
+		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Children(func() {
 			switch e.step {
 			case stepBrand:
 				brandPicker(c, m, e.owner, nil, nil)

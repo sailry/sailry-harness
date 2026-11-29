@@ -45,7 +45,7 @@ func Group(c *ui.Context, key any, title, description string, actions, body func
 			ui.Row(c).MinHeight(32).Gap(8).Children(func() {
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(TitleGap).Children(func() {
 					if title != "" {
-						ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(p.SurfaceTitle)
+						ui.Text(c, title).FontSize(RowFont).TextColor(p.SurfaceTitle)
 					}
 					if description != "" {
 						ui.Text(c, description).FontSize(14).TextColor(p.MutedForeground)
@@ -188,7 +188,7 @@ func Entry(c *ui.Context, key any, content, control, actions func()) ui.Element 
 func Record(c *ui.Context, title, detail string) {
 	p := theme.Of(c)
 	ui.Column(c).MinWidth(0).Gap(TitleGap).Children(func() {
-		ui.Text(c, title).FontSize(RowFont).FontWeight(500).SingleLine().TextColor(p.SurfaceForeground)
+		ui.Text(c, title).FontSize(RowFont).SingleLine().TextColor(p.SurfaceForeground)
 		if detail != "" {
 			ui.Text(c, detail).FontSize(RowFont).SingleLine().TextColor(p.MutedForeground)
 		}

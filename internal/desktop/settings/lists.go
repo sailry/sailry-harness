@@ -28,9 +28,9 @@ func ModalList(c *ui.Context, key any, heading, count, empty string, n int, rows
 	ui.Column(c.Key(key)).Gap(8).FillWidth().Children(func() {
 		if heading != "" || action != nil {
 			ui.Row(c.Key("heading")).Gap(8).MinHeight(24).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, heading).FontSize(12).Shrink(1).MinWidth(0).SingleLine().TextColor(p.MutedForeground)
+				ui.Text(c, heading).FontSize(c.Theme().FontSize).FontWeight(500).Shrink(1).MinWidth(0).SingleLine().TextColor(p.PopoverForeground)
 				if count != "" {
-					ui.Text(c, count).FontSize(12).Shrink(0).TextColor(p.MutedForeground)
+					ui.Text(c, count).FontSize(c.Theme().FontSize).Shrink(0).TextColor(p.MutedForeground)
 				}
 				ui.Spacer(c)
 				if action != nil {
@@ -52,6 +52,7 @@ func ModalList(c *ui.Context, key any, heading, count, empty string, n int, rows
 // ListRow holds a modal list row's options.
 type ListRow struct {
 	Subtitle, Meta string
+	Tags           []string // badges after the title
 	Leading        func()
 	Trailing       func() // independent controls; their clicks do not open the row
 	Chevron        bool   // the row navigates
@@ -97,7 +98,12 @@ func (r ListRow) Render(c *ui.Context, key any, title string) {
 				ui.Row(c).Shrink(0).Children(r.Leading)
 			}
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-				ui.Text(c, title).FontSize(14).SingleLine()
+				ui.Row(c).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, title).FontSize(14).SingleLine().Shrink(1).MinWidth(0)
+					if len(r.Tags) > 0 {
+						kit.Tags(c, r.Tags...).Shrink(0)
+					}
+				})
 				if r.Subtitle != "" {
 					ui.Text(c, r.Subtitle).FontSize(12).SingleLine().TextColor(p.MutedForeground)
 				}

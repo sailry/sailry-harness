@@ -31,8 +31,8 @@ func ResourceCard(c *ui.Context, key any, title, description string, tile func()
 			if tile != nil {
 				ui.Row(c).Shrink(0).Children(tile)
 			}
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-				ui.Text(c, title).FontSize(14).FontWeight(600).SingleLine().TextColor(p.SurfaceForeground)
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(TitleGap).Children(func() {
+				ui.Text(c, title).FontSize(RowFont).SingleLine().TextColor(p.SurfaceForeground)
 				ui.Text(c, description).FontSize(14).MaxLines(2).TextColor(p.MutedForeground.Alpha(0.75))
 			})
 		})

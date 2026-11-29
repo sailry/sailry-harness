@@ -151,8 +151,9 @@ func TallyRuns(runs []protocol.ScheduledTaskHistoryEntry) RunCounts {
 	return counts
 }
 
-// RecentSummaryText formats a short summary of run outcomes.
-func RecentSummaryText(runs []protocol.ScheduledTaskHistoryEntry, t Translate) string {
+// RecentSummaryTags are the run outcomes' counts, one tag each, or none
+// for no runs.
+func RecentSummaryTags(runs []protocol.ScheduledTaskHistoryEntry, t Translate) []string {
 	counts := TallyRuns(runs)
 	parts := make([]string, 0, 4)
 	if counts.Completed > 0 {
@@ -167,10 +168,7 @@ func RecentSummaryText(runs []protocol.ScheduledTaskHistoryEntry, t Translate) s
 	if counts.Running > 0 {
 		parts = append(parts, t("scheduled_tasks_count_running", "count", counts.Running))
 	}
-	if len(parts) == 0 {
-		return t("scheduled_tasks_no_runs")
-	}
-	return strings.Join(parts, " · ")
+	return parts
 }
 
 func isoWeekday(w time.Weekday) uint8 {

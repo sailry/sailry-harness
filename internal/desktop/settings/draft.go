@@ -27,7 +27,7 @@ func DraftDialog(c *ui.Context, key any, open *bool, title string, fields []Draf
 	t := i18n.T(c, title)
 	kit.Dialog(c.Key(key), open, func() {
 		kit.DialogHeader(c, t)
-		ui.Scroll(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
+		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
 			for _, f := range fields {
 				label := i18n.T(c, f.Label)
 				kit.Field(c, f.Label, label, "", func() {

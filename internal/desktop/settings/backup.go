@@ -334,7 +334,7 @@ func storageDialog(c *ui.Context, m *Model) {
 	}
 	kit.Dialog(c.Key("storage"), &d.editing, func() {
 		kit.DialogHeader(c, title)
-		ui.Scroll(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
+		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
 			kit.Segmented(c, "tabs", &x.Tab, []string{t("backup_webdav"), t("backup_s3"), t("backup_local")}, kit.SegmentedProps{Block: true, Disabled: retry}).Label(title)
 			input := func(key string, value *string, secret, kept bool) {
 				label := t(key)

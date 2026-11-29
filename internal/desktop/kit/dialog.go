@@ -202,7 +202,7 @@ func dialog(c *ui.Context, open *bool, closer bool, o DialogOptions, fn func()) 
 			back.Justify(ui.Start).Padding(h/10, 0, 0, 0)
 			panel.Padding(dialogPadding).Gap(dialogGap).MaxWidth(w - 40).MaxHeight(h*0.9 - 20)
 		}
-		Floating(c, panel).Scale(scale, scale).Opacity(shown)
+		FloatingWithTint(c, panel, DialogTint).Scale(scale, scale).Opacity(shown)
 		fn()
 		if !closer {
 			return

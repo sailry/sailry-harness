@@ -257,7 +257,7 @@ func (s *State) editorDialog(c *ui.Context) {
 			subtitle = i18n.T(c, "project_editor_preview")
 		}
 		kit.DialogHeader(c, title, subtitle)
-		ui.Scroll(c.Key("body")).Grow(1).Shrink(1).Gap(12).Children(func() {
+		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(12).Children(func() {
 			if canClone {
 				kit.Segmented(c, "source", &e.Clone, []string{i18n.T(c, "project_local"), i18n.T(c, "project_clone")},
 					kit.SegmentedProps{Block: true, Disabled: e.Pending})

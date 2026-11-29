@@ -169,8 +169,9 @@ func render(c *ui.Context, s *settings.State) {
 			}, func(driver settings.SearchDriver, handle func()) {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 					handle()
-					kit.LeadRow(c, driver.ID, func() { driverLeadIcon(c, driver.ID) },
-						t("search_driver_"+driver.ID), driverDetail(c, m, driver),
+					detail, tags := driverDetail(c, m, driver)
+					kit.LeadTagRow(c, driver.ID, func() { driverLeadIcon(c, driver.ID) },
+						t("search_driver_"+driver.ID), tags, detail,
 						func() {
 							enabled := driver.Enabled
 							if ui.Switch(c.Key("enabled"), &enabled).
@@ -434,7 +435,9 @@ func driverLeadIcon(c *ui.Context, driver string) {
 	}
 }
 
-func driverDetail(c *ui.Context, m *settings.SearchSettingsState, driver settings.SearchDriver) string {
+// driverDetail is a driver's description, what it needs or the model it
+// searches with, and its tags: its quota (free, paid).
+func driverDetail(c *ui.Context, m *settings.SearchSettingsState, driver settings.SearchDriver) (string, []string) {
 	var parts []string
 	switch {
 	case driver.KeyRequired && !driver.KeyConfigured:
@@ -456,11 +459,12 @@ func driverDetail(c *ui.Context, m *settings.SearchSettingsState, driver setting
 			}
 		}
 	}
+	var tags []string
 	if driver.Quota != "" {
 		key := "search_quota_" + driver.Quota
 		if label := i18n.T(c, key); label != key {
-			parts = append(parts, label)
+			tags = append(tags, label)
 		}
 	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, " "), tags
 }

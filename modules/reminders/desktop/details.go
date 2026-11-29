@@ -137,7 +137,7 @@ func (ctrl *controller) renderDetailsTab(c *ui.Context, item ReminderItem, nowMs
 				})
 				ui.Text(c, dayStr).FontSize(16).FontWeight(700).Font("monospace").Padding(4, 0).TextColor(p.Foreground)
 			})
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 				if item.Reminder.DueMs == nil {
 					ui.Text(c, t("reminders_no_due")).FontSize(14).FontWeight(500).TextColor(p.Foreground)
 					ui.Text(c, t("reminders_no_notice")).FontSize(12).TextColor(p.MutedForeground)

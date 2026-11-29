@@ -133,7 +133,7 @@ func (m *page) modelSummary(c *ui.Context, id, follow string) string {
 		return i18n.T(c, follow)
 	}
 	if name, model := m.roleChannelModel(id); model != nil {
-		return name + " · " + model.Name
+		return name + " / " + model.Name
 	}
 	return id
 }
@@ -331,7 +331,7 @@ func (m *page) team(id string) *viewmodel.Team {
 // marks; clicking opens the editor.
 func teamRows(c *ui.Context, m *page) {
 	p := theme.Of(c)
-	row := func(key, name, desc, meta, avatar string, builtin bool, members []string, open func()) {
+	row := func(key, name, desc, avatar string, builtin bool, members []string, open func()) {
 		kit.Bleed(c, "row:"+key, func() {
 			b := ui.ButtonBase(c.Key(key)).Label(name).Padding(12, 16).Margin(0, -16).Gap(12).Justify(ui.Start).Cursor(ui.CursorPointer).OnClick(open)
 			if b.Hovered() {
@@ -349,7 +349,6 @@ func teamRows(c *ui.Context, m *page) {
 						kit.Tag(c, i18n.T(c, "team_builtin"))
 					}
 				})
-				ui.Text(c, meta).FontSize(14).Shrink(0).TextColor(p.MutedForeground)
 			})
 
 		})
@@ -360,17 +359,13 @@ func teamRows(c *ui.Context, m *page) {
 			all[i] = r.ID
 		}
 		if len(all) != 0 {
-			row("default", i18n.T(c, "team_default"), i18n.T(c, "team_default_description"), roleCount(c, len(all)), "", true, all, func() {
+			row("default", i18n.T(c, "team_default"), i18n.T(c, "team_default_description"), "", true, all, func() {
 				m.teamEdit = teamEditor{open: true, def: true, team: viewmodel.Team{Name: i18n.T(c, "team_default"), Members: all}}
 			})
 		}
 		for i := range m.Teams {
 			tm := &m.Teams[i]
-			meta := roleCount(c, len(tm.Members)) + " · " + m.modelSummary(c, tm.Lead, "team_follow_conversation")
-			if tm.ConfigurationReadOnly {
-				meta += " · " + i18n.T(c, "configuration_follow_from_source")
-			}
-			row(tm.ID, tm.Name, tm.Description, meta, tm.Avatar, false, tm.Members, func() {
+			row(tm.ID, tm.Name, tm.Description, tm.Avatar, false, tm.Members, func() {
 				if tm.ConfigurationReadOnly {
 					return
 				}
@@ -387,15 +382,15 @@ func roleRows(c *ui.Context, m *page) {
 	kit.Card(c, func() {
 		for i := range m.Roles {
 			r := &m.Roles[i]
-			desc := m.modelSummary(c, r.Model, "role_inherit")
-			if r.ConfigurationReadOnly {
-				desc += " · " + i18n.T(c, "configuration_follow_from_source")
-			}
+			var tags []string
 			if r.ReadOnly {
-				desc += " · " + i18n.T(c, "teams_read_only")
+				tags = append(tags, i18n.T(c, "teams_read_only"))
+			}
+			if r.ConfigurationReadOnly {
+				tags = append(tags, i18n.T(c, "configuration_follow_from_source"))
 			}
 			kit.Entry(c, r.ID, func() {
-				kit.MediaRow(c, r.Name, desc, func() { kit.RoleAvatar(c, r.ID, r.Avatar, kit.TileSize) }, nil)
+				kit.MediaRow(c, r.Name, m.modelSummary(c, r.Model, "role_inherit"), func() { kit.RoleAvatar(c, r.ID, r.Avatar, kit.TileSize) }, func() { kit.Tags(c, tags...) })
 			}, nil, func() {
 				kit.Action(c.Key("edit"), icons.Pencil, i18n.T(c, "settings_edit"), false).Disabled(r.ConfigurationReadOnly).OnClick(func() { m.roleEdit = roleEditor{open: true, role: *r} })
 				kit.Action(c.Key("delete"), icons.Trash, i18n.T(c, "settings_delete"), false).Disabled(r.ConfigurationReadOnly).OnClick(func() { m.roleRemoving = r.ID })
@@ -477,7 +472,7 @@ func teamDialog(c *ui.Context, m *page) {
 	}
 	kit.Dialog(c.Key("team-editor"), &e.open, func() {
 		kit.DialogHeader(c, title)
-		ui.Scroll(c.Key("body")).Grow(1).Shrink(1).Gap(16).Disabled(e.pending || e.locked).Children(func() {
+		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(16).Disabled(e.pending || e.locked).Children(func() {
 			if e.def {
 				ui.Text(c, t("team_default_description")).FontSize(14).TextColor(theme.Of(c).MutedForeground)
 			} else {
@@ -493,17 +488,17 @@ func teamDialog(c *ui.Context, m *page) {
 				})
 			}
 			members := e.team.Members
-			settings.ModalList(c, "members", t("team_members"), roleCount(c, len(members)), t("team_members_empty"), len(members), func() {
+			settings.ModalList(c, "members", t("team_members"), "", t("team_members_empty"), len(members), func() {
 				for i, id := range members {
 					r := m.role(id)
 					if r == nil {
 						continue
 					}
 					sub := m.modelSummary(c, r.Model, "teams_follow_lead")
-					if r.ReadOnly {
-						sub += " · " + t("teams_read_only")
-					}
 					row := settings.ListRow{Subtitle: sub, Leading: func() { kit.RoleAvatar(c, r.ID, r.Avatar, 28) }}
+					if r.ReadOnly {
+						row.Tags = []string{t("teams_read_only")}
+					}
 					if !e.def {
 						row.Remove, row.RemoveLabel = func() { removeSquadMember(&e.team, i) }, t("team_member_remove")
 					}
@@ -516,7 +511,7 @@ func teamDialog(c *ui.Context, m *page) {
 				kit.MenuButton(c.Key("add-role"), "team-add-role", func(b ui.Element) {
 					kit.GhostLook(c, b.Label(t("team_add_role")), false).Height(24).PaddingX(6).Gap(4).Shrink(0).Children(func() {
 						ui.Icon(c, icons.Plus).FontSize(14)
-						ui.Text(c, t("team_add_role")).FontSize(13).SingleLine()
+						ui.Text(c, t("team_add_role")).FontSize(c.Theme().FontSize).SingleLine()
 					})
 				}, func(menu *kit.Menu) {
 					for _, r := range m.Roles {
@@ -641,7 +636,7 @@ func roleDialog(c *ui.Context, m *page) {
 	locked := e.pending || e.locked
 	kit.Dialog(c.Key("role-editor"), &e.open, func() {
 		kit.DialogHeader(c, title)
-		ui.Scroll(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
+		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
 			if e.role.ID == "" {
 				kit.Field(c, "presets", t("role_presets"), "", func() {
 					ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {

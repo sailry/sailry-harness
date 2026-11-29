@@ -142,7 +142,7 @@ func (ctrl *controller) renderDetailsTab(
 			ui.Row(c.Key("failure-streak")).FillWidth().AlignItems(ui.Start).Gap(10).Padding(12).Radius(p.Radius).
 				Border(1, p.Danger.Alpha(0.35)).Background(p.Danger.Alpha(0.08)).Children(func() {
 				ui.Icon(c, icons.CircleAlert).FontSize(16).TextColor(p.Danger).Shrink(0)
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
+				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 					ui.Text(c, t("scheduled_tasks_last_failed")).FontSize(14).FontWeight(600).TextColor(p.Foreground)
 					if failed.Job.Error != nil && failed.Job.Error.Message != "" {
 						ui.Text(c, failed.Job.Error.Message).FontSize(12).TextColor(p.Foreground)
@@ -180,7 +180,11 @@ func (ctrl *controller) renderDetailsTab(
 			recent[i] = runs[recentCount-1-i]
 		}
 		renderDetailSection(c, "recent", t("scheduled_tasks_recent", "count", recentStripLimit), func() {
-			ui.Text(c, RecentSummaryText(recent, t)).FontSize(12).TextColor(p.MutedForeground)
+			if tags := RecentSummaryTags(recent, t); len(tags) > 0 {
+				kit.Tags(c, tags...)
+			} else {
+				ui.Text(c, t("scheduled_tasks_no_runs")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+			}
 		}, func() {
 			if len(recent) == 0 {
 				return

@@ -272,7 +272,7 @@ func marketCard(c *ui.Context, key, title, desc string, tile func(), action stri
 		b := ui.ButtonBase(c.Key("open")).Label(title).Grow(1).Shrink(1).MinWidth(0).Gap(12).Justify(ui.Start).Cursor(ui.CursorPointer).OnClick(open)
 		b.Children(func() {
 			ui.Row(c).Shrink(0).Children(tile)
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 				ui.Text(c, title).FontSize(14).FontWeight(500).SingleLine()
 				ui.Text(c, desc).FontSize(14).SingleLine().TextColor(p.MutedForeground)
 			})
@@ -413,7 +413,7 @@ func marketSkillCard(c *ui.Context, m settings.MarketScope, x *viewmodel.Skill, 
 			ui.Column(c).FillWidth().MinWidth(0).Gap(10).Children(func() {
 				ui.Row(c).FillWidth().MinWidth(0).Gap(10).AlignItems(ui.Center).Children(func() {
 					skillPicture(c, m, x, card)
-					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 						publisher := x.Publisher
 						if publisher == "" {
 							publisher = x.Origin
@@ -563,7 +563,7 @@ func marketThemeCard(c *ui.Context, m settings.MarketScope, x *viewmodel.MarketT
 			}
 		})
 		ui.Row(c.Key("body")).FillWidth().MinWidth(0).Padding(10, 8, 12, 12).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 				ui.Text(c, x.Name).FontSize(14).FontWeight(600).SingleLine()
 				ui.Text(c, x.Description).FontSize(12).TextColor(p.MutedForeground).SingleLine()
 			})

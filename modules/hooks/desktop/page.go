@@ -238,7 +238,7 @@ func hookDialog(c *ui.Context, m *page, canSave bool) {
 	title := i18n.T(c, "hooks_configure")
 	kit.Dialog(c.Key("hook"), &e.open, func() {
 		kit.DialogHeader(c, title)
-		ui.Scroll(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
+		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
 			label := i18n.T(c, "hooks_name")
 			kit.Field(c, "name", label, "", func() {
 				ui.TextInput(c.Key("input"), &e.script.Name).Label(label).Placeholder(i18n.T(c, "form_name_hint")).FillWidth()

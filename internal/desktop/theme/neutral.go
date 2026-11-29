@@ -33,7 +33,9 @@ func neutral(dark bool) map[string]string {
 	if dark {
 		base, fg, mfg, muted = "#181818", "#ffffffd9", "#ffffff99", "#ffffff8c"
 		surface, inset, hover, active, border = "#ffffff0a", "#ffffff12", "#ffffff0f", "#ffffff1f", "#ffffff10"
-		box, button = surface, surface
+		// Settings cards sit a step above the page so they read as their own
+		// layer through the card frost; buttons keep the quieter surface.
+		box, button = "#ffffff14", surface
 		m = map[string]string{
 			"sidebar.background":               "#1d1d1d",
 			"border":                           "#ffffff0c",

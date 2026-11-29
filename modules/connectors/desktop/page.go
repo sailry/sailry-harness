@@ -393,21 +393,25 @@ func serviceDetails(c *ui.Context, m *page) {
 	kit.Dialog(c.Key("connector-details"), &open, func() {
 		kit.DialogHeader(c, s.Name)
 		st := settings.StatusOf(s)
-		summary := s.Description
+		var tags []string
 		switch {
 		case st.Tools >= 0:
-			summary = t("connector_connected") + " · " + t("connector_mcp_tools", "n", st.Tools)
+			tags = []string{t("connector_connected"), t("connector_mcp_tools", "n", st.Tools)}
 		case st.Connecting:
-			summary = t("connector_mcp_connecting")
+			tags = []string{t("connector_mcp_connecting")}
 		case st.Failed:
-			summary = t("connector_mcp_failed")
+			tags = []string{t("connector_mcp_failed")}
 		case st.Problem != "":
-			summary = t(st.Problem)
+			tags = []string{t(st.Problem)}
 		}
 		if st.Reason != "" {
-			summary += " · " + st.Reason
+			tags = append(tags, st.Reason)
 		}
-		kit.MediaRow(c, s.Name, summary, func() { serviceTile(c, s.Name, s.Icon) }, nil)
+		if tags == nil {
+			kit.MediaRow(c, s.Name, s.Description, func() { serviceTile(c, s.Name, s.Icon) }, nil)
+		} else {
+			kit.MediaTagRow(c, s.Name, tags, func() { serviceTile(c, s.Name, s.Icon) }, nil)
+		}
 		fact := func(key, label string, value func()) {
 			ui.Row(c.Key(key)).Gap(12).Padding(8, 12).Children(func() {
 				ui.Text(c, label).FontSize(14).Width(96).Shrink(0).TextColor(p.MutedForeground)

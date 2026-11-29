@@ -180,7 +180,7 @@ func mcpDialog(c *ui.Context, m *page) {
 				kit.Busy(c)
 			}
 		})
-		ui.Scroll(c.Key("body")).Grow(1).Shrink(1).Gap(16).Busy(e.loading).Children(func() {
+		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(16).Busy(e.loading).Children(func() {
 			kit.Field(c, "name", t("settings_name"), "", func() {
 				// A saved server keeps the name it was added under.
 				ui.TextInput(c.Key("input"), &e.name).Label(t("settings_name")).FillWidth().Disabled(locked || e.original != "")
