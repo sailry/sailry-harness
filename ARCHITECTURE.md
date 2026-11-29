@@ -1074,7 +1074,8 @@ quoted reference data to the outgoing model request. Shared conversation
 history and roster snapshots contain no notebook text. The admission ledger
 retains a digest for a notebook edit and only its role, revision and undo
 availability on successful save or undo. Reopening the notebook reads the
-canonical text under its owner's credentials. Installing a Squad
+canonical text under its owner's credentials. The role catalog carries the last
+edit time so an inspector can show it without reading the notebook. Installing a Squad
 template creates its missing Bots and the Squad in one Node transaction.
 Existing Bots are identified by catalog key and keep their configuration.
 
@@ -1557,6 +1558,31 @@ inputs reuse the previous result. Subscribers receive changes through a cursor.
 Closing the binding drops the retained payloads and wakes outstanding readers.
 
 ### Conversation layout
+
+Native pages contribute to a window's conversation sidebar through
+`WindowBinding.SidebarSections`. A section with `Top` set places headerless
+rows directly below New session. Ordinary sections follow pinned conversations.
+`Empty` supplies the body of an empty section and `AddMenu` supplies actions
+for its header. Each row owns its leading graphic, trailing status, selection
+and destination. A binding can decorate a shared project row through
+`ProjectRowLeading` and contribute native menu actions scoped to that row's
+Node and project. A page registered with `HideRail` opens from sidebar rows or
+direct links. It keeps the shared conversation sidebar while mounted.
+`WindowContext.SidebarVisible` lets a binding keep its navigation data current
+and release subscriptions for hidden content.
+
+The window's `Services.OpenRosterEditor` opens the installed roster editor,
+template chooser or notebook on the selected Node. The settings module owns
+the draft and the save. A mounted conversation can supply an identity
+description for its welcome view. Its tool observer can present a retained
+result on the originating turn. An `ActionCard.Body` reads current view state
+when that turn is drawn. Redrawing the card does not submit a turn.
+`PresentApproval` receives confirm and cancel callbacks bound to the pending
+approval in that session. An authorized read-only mount can opt into historical
+cards with `PresentReadOnly` and supply navigation actions. Native modules
+with a `ProjectTaskProposalReader` can list pending dispatch approvals for
+their own tool and accessible projects. The record identifies the session
+and the original approval so a view can reopen the decision.
 
 Conversations center the messages and composer in the whole main pane. The
 transcript's scroll viewport fills that pane, with its scrollbar at the right
