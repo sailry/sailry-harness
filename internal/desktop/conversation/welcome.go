@@ -57,7 +57,7 @@ var modes = []mode{
 // the page is compact: narrower padding, the cards stacked, and the wordmark
 // shrinks with the width, leaving room for the theme's brand beside it.
 func Welcome(c *ui.Context, s *State, composer func(), activate func(WelcomeCard)) {
-	welcome(c, s, composer, activate, "", nil, false)
+	WelcomeIdentity(c, s, composer, activate, "", "", nil, false)
 }
 
 // WelcomeFor is Welcome for a named agent such as a team or role: with a name,
@@ -66,21 +66,22 @@ func Welcome(c *ui.Context, s *State, composer func(), activate func(WelcomeCard
 // title and composer stay the same. activate gets a clicked card, as in
 // Welcome; a nil activate omits the shortcut cards.
 func WelcomeFor(c *ui.Context, s *State, composer func(), activate func(WelcomeCard), name string, avatar func(*ui.Context, float32)) {
-	welcome(c, s, composer, activate, name, avatar, false)
+	WelcomeIdentity(c, s, composer, activate, name, "", avatar, false)
 }
 
 // WelcomeNearInputFor is WelcomeFor with the title just over the composer's
 // field, as a group chat opens: the composer comes up over its activity
 // strip, which a chat not yet started leaves empty.
 func WelcomeNearInputFor(c *ui.Context, s *State, composer func(), activate func(WelcomeCard), name string, avatar func(*ui.Context, float32)) {
-	welcome(c, s, composer, activate, name, avatar, true)
+	WelcomeIdentity(c, s, composer, activate, name, "", avatar, true)
 }
 
 // nearInputPull is how far WelcomeNearInputFor raises the composer: the
 // minimum height of the composer's activity strip above its surface.
 const nearInputPull = 28
 
-func welcome(c *ui.Context, s *State, composer func(), activate func(WelcomeCard), name string, avatar func(*ui.Context, float32), nearInput bool) {
+// WelcomeIdentity draws a mounted conversation's named welcome and optional description.
+func WelcomeIdentity(c *ui.Context, s *State, composer func(), activate func(WelcomeCard), name, description string, avatar func(*ui.Context, float32), nearInput bool) {
 	name = strings.TrimSpace(name)
 	scroll := ui.Scroll(c.Key("welcome")).Grow(1)
 	// The wordmark's light follows the pointer across the page and stays where
@@ -132,6 +133,9 @@ func welcome(c *ui.Context, s *State, composer func(), activate func(WelcomeCard
 			ui.Column(c.Key("hero")).FillWidth().PaddingX(padding).Gap(16).AlignItems(ui.Center).Children(func() {
 				if name != "" {
 					agentHero(c, name, avatar, logo, compact, width-2*padding)
+					if description != "" {
+						ui.Text(c, description).FontSize(14).TextColor(theme.Of(c).MutedForeground).TextAlign(ui.Center)
+					}
 				} else {
 					kit.Banner(c, "hero.new_session")
 					ui.Row(c).Gap(12).Padding(4, 0).AlignItems(ui.Center).Children(func() {

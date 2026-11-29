@@ -583,13 +583,9 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 					r.App.ActivateWelcomeCard(c, card, func(prompt string) { comp.FillPrompt(prompt) })
 				}
 			}
-			welcome := conversation.WelcomeFor
-			if context.DiscussionOnly {
-				welcome = conversation.WelcomeNearInputFor
-			}
-			welcome(c, r.App.Messages, func() {
+			conversation.WelcomeIdentity(c, r.App.Messages, func() {
 				composer.View(c, comp, context, actions)
-			}, activateCard, identity.Name, identity.Avatar)
+			}, activateCard, identity.Name, identity.Description, identity.Avatar, context.DiscussionOnly)
 			return
 		}
 		display := target

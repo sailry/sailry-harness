@@ -59,8 +59,8 @@ type ConversationDraft struct {
 
 // ConversationIdentity gives the welcome surface a name and optional avatar.
 type ConversationIdentity struct {
-	Name   string
-	Avatar func(*ui.Context, float32)
+	Name, Description string
+	Avatar            func(*ui.Context, float32)
 }
 
 type ConversationSpec struct {
