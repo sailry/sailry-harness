@@ -40,6 +40,39 @@ func TestModulePutRolePublishesCommittedChanges(t *testing.T) {
 	}
 }
 
+func TestModulePutTeamPublishesCommittedChanges(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	n := serviceTestNode(t, moduleapi.Assembly{DisableManagementRoutes: true})
+	host := nodeModuleHost{node: n, moduleID: "mod/teams"}
+	role := protocol.ExploreRoleTemplate()
+	role.ID = protocol.NewRoleID()
+	savedRole, err := host.PutRole(ctx, role, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	team := protocol.DefaultTeamProfile()
+	team.ID, team.Key, team.Name = protocol.NewTeamID(), "eng", "Engineering"
+	team.Members = []protocol.RoleID{savedRole.ID}
+	team.Lead = &savedRole.ID
+	saved, err := host.PutTeam(ctx, team, 0)
+	if err != nil || saved.ID != team.ID || saved.Revision != 1 || saved.Lead == nil || *saved.Lead != savedRole.ID {
+		t.Fatalf("create team: %+v, %v", saved, err)
+	}
+	if _, err := host.PutTeam(ctx, team, 0); !isFaultCode(err, protocol.ErrorCodeRevisionConflict) {
+		t.Fatalf("repeated create: %v", err)
+	}
+	team.Name = "Platform"
+	updated, err := host.PutTeam(ctx, team, saved.Revision)
+	if err != nil || updated.Revision != 2 || updated.Name != team.Name {
+		t.Fatalf("update team: %+v, %v", updated, err)
+	}
+	teams, err := host.ListTeams(ctx)
+	if err != nil || len(teams) != 1 || teams[0].ID != team.ID || teams[0].Revision != updated.Revision {
+		t.Fatalf("listed teams after update: %+v, %v", teams, err)
+	}
+}
+
 func TestReadSession(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

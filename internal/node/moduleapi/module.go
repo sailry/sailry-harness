@@ -358,6 +358,7 @@ type Host interface {
 	SessionCreationWatermark(ctx context.Context) (uint64, error)
 	ReadProjectCatalog(ctx context.Context) (protocol.ProjectsCatalog, error)
 	ListTeams(ctx context.Context) ([]protocol.TeamProfile, error)
+	PutTeam(ctx context.Context, team protocol.TeamProfile, expectedRevision uint64) (protocol.TeamProfile, error)
 	ListRoles(ctx context.Context) ([]protocol.RoleProfile, error)
 	PutRole(ctx context.Context, role protocol.RoleProfile, expectedRevision uint64) (protocol.RoleProfile, error)
 	PublishNotification(ctx context.Context, draft protocol.NotificationDraft) (protocol.NotificationNotice, error)

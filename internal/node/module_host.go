@@ -1436,6 +1436,23 @@ func (h nodeModuleHost) PutRole(ctx context.Context, role protocol.RoleProfile, 
 	return saved, nil
 }
 
+func (h nodeModuleHost) PutTeam(ctx context.Context, team protocol.TeamProfile, expectedRevision uint64) (protocol.TeamProfile, error) {
+	var saved protocol.TeamProfile
+	err := h.node.publishWrite(ctx, func(db *sql.Conn) ([]protocol.Event, error) {
+		out, events, err := store.ExecuteTeamCommand(ctx, db, protocol.Command{
+			Kind: "put_team", Data: &protocol.CommandPutTeamPayload{Team: team, ExpectedRevision: expectedRevision},
+		})
+		if err == nil {
+			saved = out.Data.(protocol.TeamProfile)
+		}
+		return events, err
+	})
+	if err != nil {
+		return protocol.TeamProfile{}, err
+	}
+	return saved, nil
+}
+
 func (h nodeModuleHost) PublishNotification(ctx context.Context, draft protocol.NotificationDraft) (protocol.NotificationNotice, error) {
 	var notice protocol.NotificationNotice
 	err := h.node.publishWrite(ctx, func(db *sql.Conn) ([]protocol.Event, error) {
