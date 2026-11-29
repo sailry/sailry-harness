@@ -191,10 +191,10 @@ func TestRosterEditorDestinationsUseTheSettingsCatalog(t *testing.T) {
 	if !open(m, "bot", "") || page.roleEdit.role.ID != "" || !open(m, "squad", "") || page.teamEdit.team.ID != "" {
 		t.Fatal("new editor destinations")
 	}
-	if !open(m, "templates", "") || !page.openTemplates || !open(m, "memory", "r") || page.memory.bot.ID != "r" {
+	if !open(m, "templates", "") || !page.openTemplates {
 		t.Fatal("library editor destinations")
 	}
-	if open(m, "bot", "other") || open(m, "squad", "r") || open(m, "memory", "") {
+	if open(m, "bot", "other") || open(m, "squad", "r") || open(m, "memory", "") || open(m, "memory", "r") {
 		t.Fatal("unknown catalog identity opened")
 	}
 }

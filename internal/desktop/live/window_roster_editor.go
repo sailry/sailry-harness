@@ -41,12 +41,12 @@ func rosterEditorAvailable(snapshot protocol.Snapshot, kind, id string) bool {
 	switch kind {
 	case "templates":
 		return id == ""
-	case "bot", "memory":
+	case "bot":
 		if id == "" {
-			return kind == "bot"
+			return true
 		}
 		return slices.ContainsFunc(snapshot.Roles, func(role protocol.RoleProfile) bool {
-			return role.ID.String() == id && (kind == "memory" || role.Source == nil)
+			return role.ID.String() == id && role.Source == nil
 		})
 	case "squad":
 		return id == "" || slices.ContainsFunc(snapshot.Teams, func(team protocol.TeamProfile) bool {

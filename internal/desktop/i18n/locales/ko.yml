@@ -1691,9 +1691,6 @@ market_permission_agents_delegate: 봇에 위임
 market_permission_roles_read: 봇 읽기
 market_permission_teams_read: 스쿼드 읽기
 market_permission_work_sources: 연결된 작업 소스와 항목 주고받기
-bot_memory_saved: 메모리를 업데이트했습니다
-bot_memory_failed: 봇 메모리에 접근할 수 없습니다
-bot_memory_conflict: 노트가 변경되었습니다. 저장된 버전을 다시 불러와 편집을 계속하세요.
 market_permission_roles_write: 봇 변경
 market_permission_models_read: 모델 읽기
 market_permission_decisions_run: 로컬 결정 실행

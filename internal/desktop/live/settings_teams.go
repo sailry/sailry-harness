@@ -28,28 +28,6 @@ func (r *Runtime) BindTeamSettings() settings.WindowBinding {
 					}
 					owner.teamCommand("install-template/"+key, protocol.Command{Kind: "install_team_template", Data: protocol.InstallTeamTemplate{Key: key}}, true, "team_saved", done)
 				},
-				ReadBotMemory: func(id string, done func(protocol.BotMemory, kit.Outcome)) {
-					role, err := protocol.ParseRoleID(id)
-					if !target.Current() || err != nil {
-						done(protocol.BotMemory{}, kit.Failed)
-						return
-					}
-					owner.readBotMemory(target, role, nil, done)
-				},
-				SaveBotMemory: func(note protocol.BotMemory, text string, done func(protocol.BotMemory, kit.Outcome)) {
-					if !target.Current() {
-						done(note, kit.Failed)
-						return
-					}
-					owner.botMemoryCommand(target, note.Role, protocol.Command{Kind: "save_bot_memory", Data: protocol.SaveBotMemory{Role: note.Role, ExpectedRevision: note.Revision, Text: text}}, done)
-				},
-				UndoBotMemory: func(note protocol.BotMemory, done func(protocol.BotMemory, kit.Outcome)) {
-					if !target.Current() {
-						done(note, kit.Failed)
-						return
-					}
-					owner.botMemoryCommand(target, note.Role, protocol.Command{Kind: "undo_bot_memory", Data: protocol.UndoBotMemory{Role: note.Role, ExpectedRevision: note.Revision}}, done)
-				},
 				SaveConcurrency: func() {
 					if target.Current() {
 						owner.saveConcurrency()

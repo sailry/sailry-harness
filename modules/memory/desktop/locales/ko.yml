@@ -1,3 +1,8 @@
 memory_title_hint: "검색하기 쉬운 짧은 요약"
 memory_body_hint: "지속적으로 참고할 사실, 선호도 또는 규칙"
 memory_delete: "메모리 삭제"
+memory_bot: "봇"
+memory_all_bots: "모든 봇"
+memory_no_bot: "봇 없음"
+memory_deleted_bot: "삭제된 봇"
+memory_no_project: "프로젝트 없음"

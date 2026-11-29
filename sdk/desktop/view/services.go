@@ -40,6 +40,8 @@ type (
 	UsageInventory          = viewapi.UsageInventory
 	UsageSample             = viewapi.UsageSample
 	UsageServices           = viewapi.UsageServices
+	MemoryFilter            = viewapi.MemoryFilter
+	MemorySummary           = protocol.MemorySummary
 	Services                = viewapi.Services
 	NodeInfo                = viewapi.NodeInfo // one entry of Services.Nodes
 )

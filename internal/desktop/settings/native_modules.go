@@ -106,7 +106,8 @@ type MemoryConfig struct {
 // MemoryEntryItem is one memory summary row shown in Settings -> Memory.
 type MemoryEntryItem struct {
 	ID          string
-	Project     string // "" for global
+	Project     string
+	Bot         string
 	Title       string
 	Kind        string // "user", "feedback", "project", "reference"
 	Archived    bool
@@ -122,6 +123,9 @@ type MemoryProjectOption struct {
 	Name string
 }
 
+// MemoryBotOption identifies an available Bot on the selected Node.
+type MemoryBotOption struct{ ID, Name, Avatar string }
+
 // MemoryMergeSource identifies an active memory archived during merge.
 type MemoryMergeSource struct {
 	ID       string
@@ -134,6 +138,8 @@ type MemorySaveDraft struct {
 	ID               string
 	ExpectedRevision uint64
 	Project          string
+	Bot              string
+	ClearBot         bool
 	Title            string
 	Kind             string
 	Body             string
@@ -154,6 +160,8 @@ type MemorySettingsState struct {
 	View        string // "active", "archived", "review"
 	Scope       string // "all", "global", or project ID
 	Query       string
+	Bot         string
+	Bots        []MemoryBotOption
 	Projects    []MemoryProjectOption
 	Entries     []MemoryEntryItem
 	AllActive   []MemoryEntryItem

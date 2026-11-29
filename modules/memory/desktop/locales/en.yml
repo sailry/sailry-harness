@@ -1,3 +1,8 @@
 memory_title_hint: "Short, searchable summary"
 memory_body_hint: "Durable fact, preference or rule"
 memory_delete: "Delete memory"
+memory_bot: "Bot"
+memory_all_bots: "All Bots"
+memory_no_bot: "No Bot"
+memory_deleted_bot: "Bot deleted"
+memory_no_project: "No project"

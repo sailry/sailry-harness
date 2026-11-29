@@ -1711,9 +1711,6 @@ market_permission_agents_delegate
 market_permission_roles_read
 market_permission_teams_read
 market_permission_work_sources
-bot_memory_saved
-bot_memory_failed
-bot_memory_conflict
 market_permission_roles_write
 market_permission_models_read
 market_permission_decisions_run

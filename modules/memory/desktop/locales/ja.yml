@@ -1,3 +1,8 @@
 memory_title_hint: "検索しやすい短い要約"
 memory_body_hint: "継続的に参照する事実・好み・ルール"
 memory_delete: "メモリを削除"
+memory_bot: "Bot"
+memory_all_bots: "すべての Bot"
+memory_no_bot: "Bot なし"
+memory_deleted_bot: "削除済みの Bot"
+memory_no_project: "プロジェクトなし"

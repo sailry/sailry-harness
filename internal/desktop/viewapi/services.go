@@ -349,6 +349,16 @@ type ProviderAccount struct {
 	CredentialRevision uint64
 }
 
+// MemoryFilter selects active entries by exact ownership. A positive Limit
+// bounds a read. Entry identifies a saved entry to open directly.
+type MemoryFilter struct {
+	Bot, Project *string
+	Limit        int
+	Entry        string
+}
+
+type MemorySummary = protocol.MemorySummary
+
 // Services belong to one window and its local Node. They are for compiled
 // contributions, which expose only their scoped operations to a template.
 // Requests and local file paths must come from those native operations, not
@@ -386,13 +396,17 @@ type Services struct {
 	ProviderAccount func(protocol.NodeID, protocol.ProviderID) (ProviderAccount, bool)
 	Credentials     func(protocol.NodeID) map[protocol.CredentialID]protocol.Credential
 	OpenSession     func(protocol.NodeID, protocol.SessionID)
-	// OpenRosterEditor opens the selected Node's Bot, squad, templates or notebook
+	// OpenRosterEditor opens the selected Node's Bot, squad or templates
 	// editor on the UI thread. Use "bot" or "squad" with an empty ID to create.
 	OpenRosterEditor func(node protocol.NodeID, kind, id string) bool
-	RevealDetails    func()
-	Unread           func(string) int
-	OnChange         func(func()) func()
-	Usage            *UsageServices
+	// ReadMemories runs off the UI thread. OpenMemory and NewMemory navigate on it.
+	ReadMemories  func(context.Context, protocol.NodeID, MemoryFilter) ([]MemorySummary, error)
+	OpenMemory    func(protocol.NodeID, MemoryFilter) bool
+	NewMemory     func(protocol.NodeID, MemoryFilter) bool
+	RevealDetails func()
+	Unread        func(string) int
+	OnChange      func(func()) func()
+	Usage         *UsageServices
 	// ProjectActions opens the shared editor and confirmation on the UI thread.
 	ProjectActions ProjectActions
 

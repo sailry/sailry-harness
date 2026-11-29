@@ -1,3 +1,8 @@
 memory_title_hint: "Kurze, durchsuchbare Zusammenfassung"
 memory_body_hint: "Dauerhafte Tatsache, Präferenz oder Regel"
 memory_delete: "Erinnerung löschen"
+memory_bot: "Bot"
+memory_all_bots: "Alle Bots"
+memory_no_bot: "Kein Bot"
+memory_deleted_bot: "Bot gelöscht"
+memory_no_project: "Kein Projekt"

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -16,7 +17,7 @@ func TestMemoryEditorUsesLoadedRevisionAndIgnoresRetiredCallbacks(t *testing.T) 
 	s := settings.NewLive()
 	s.SetNativePages(assembly.SettingsPages)
 	s.Open(settings.Memory)
-	entry := settings.MemoryEntryItem{ID: "entry", Revision: 3, Title: "Initial", Kind: "user", Project: "p"}
+	entry := settings.MemoryEntryItem{ID: "entry", Revision: 3, Title: "Initial", Kind: "user", Project: "p", Bot: "reviewer"}
 	s.MemorySettings = settings.MemorySettingsState{Loaded: true, Connected: true, Entries: []settings.MemoryEntryItem{entry},
 		Projects: []settings.MemoryProjectOption{{ID: "p", Name: "Project"}}}
 	var loads []func(settings.MemoryEntryItem, string, string)
@@ -63,19 +64,119 @@ func TestMemoryEditorUsesLoadedRevisionAndIgnoresRetiredCallbacks(t *testing.T) 
 	loads[0](entry, "Outdated body", "")
 	view.Frame()
 	click("settings_save")
-	if len(drafts) != 1 || drafts[0].ID != loaded.ID || drafts[0].ExpectedRevision != loaded.Revision || drafts[0].Project != "p" ||
+	if len(drafts) != 1 || drafts[0].ID != loaded.ID || drafts[0].ExpectedRevision != loaded.Revision || drafts[0].Project != "p" || drafts[0].Bot != "reviewer" || drafts[0].ClearBot ||
 		drafts[0].Title != loaded.Title || drafts[0].Body != "Current body" {
 		t.Fatalf("the form saved a stale entry: %+v", drafts)
 	}
 	finish(false, false, "memory_failed")
 	view.Frame()
 	click("settings_save")
-	if len(drafts) != 2 || drafts[1].Title != drafts[0].Title || drafts[1].Body != drafts[0].Body || drafts[1].ExpectedRevision != drafts[0].ExpectedRevision {
+	if len(drafts) != 2 || drafts[1].Title != drafts[0].Title || drafts[1].Body != drafts[0].Body || drafts[1].Bot != "reviewer" || drafts[1].ExpectedRevision != drafts[0].ExpectedRevision {
 		t.Fatalf("a failed save discarded the draft: %+v", drafts)
+	}
+	finish(false, false, "memory_failed")
+	memoryPageFor(s.Model).editingBot = ""
+	view.Frame()
+	click("settings_save")
+	if len(drafts) != 3 || drafts[2].Bot != "" || !drafts[2].ClearBot || drafts[2].Body != "Current body" {
+		t.Fatalf("explicitly clearing the saved Bot lost intent or the draft: %+v", drafts)
 	}
 	finish(true, false, "")
 	view.Frame()
 	if _, open := view.AccessByRole(ui.RoleButton, en("settings_save")); open {
 		t.Fatal("successful save did not close the editor")
+	}
+}
+
+func TestMemoryBotFilterAndOwnershipLabels(t *testing.T) {
+	assembly := shell.Assemble(Register)
+	catalog := i18n.New(assembly.Locales...)
+	s := settings.NewLive()
+	m := &s.MemorySettings
+	m.Loaded, m.Connected, m.View, m.Scope = true, true, "active", "all"
+	m.Projects = []settings.MemoryProjectOption{{ID: "project", Name: "Atlas"}}
+	m.Bots = []settings.MemoryBotOption{{ID: "bot", Name: "Reviewer"}}
+	m.Entries = []settings.MemoryEntryItem{
+		{ID: "one", Title: "Shared convention", Kind: "user"},
+		{ID: "two", Title: "Checklist", Kind: "reference", Bot: "bot", Project: "project"},
+		{ID: "three", Title: "Archived owner", Kind: "feedback", Bot: "deleted"},
+	}
+	var refreshed string
+	s.MemoryActions = &settings.MemoryActions{Refresh: func() { refreshed = m.Bot }}
+	view := ui.NewTesterWith(func(c *ui.Context) {
+		i18n.Bind(c, catalog)
+		ui.Column(c).Fill().Children(func() {
+			st := memoryPageFor(s.Model)
+			renderToolbar(c, s, st, m, s.MemoryActions)
+			renderCatalog(c, s, st, m, s.MemoryActions)
+		})
+	}, 1350, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	view.SetLocale("en")
+	view.Frame()
+	for _, label := range []string{"Global", "Atlas", "Reviewer", "Bot deleted"} {
+		if _, ok := view.Find(label); !ok {
+			t.Fatalf("missing ownership %q among %q", label, view.Texts())
+		}
+	}
+	trigger, ok := view.AccessByRole(ui.RoleMenuButton, "Bot")
+	if !ok {
+		t.Fatal("missing Bot filter")
+	}
+	view.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	view.Advance(250 * time.Millisecond)
+	menuRow := func(label string) ui.AccessInfo {
+		t.Helper()
+		for _, item := range view.AccessAll() {
+			if item.Name == label && (item.Role == ui.RoleMenuItem || item.Role == ui.RoleMenuItemCheckBox) {
+				return item
+			}
+		}
+		t.Fatalf("missing filter %q: %q", label, view.Texts())
+		return ui.AccessInfo{}
+	}
+	menuRow("All Bots")
+	menuRow("Bot deleted (deleted)")
+	bot := menuRow("Reviewer")
+	view.ClickAt(bot.Bounds.X+bot.Bounds.W/2, bot.Bounds.Y+bot.Bounds.H/2)
+	view.Frame()
+	if m.Bot != "bot" || refreshed != "bot" {
+		t.Fatalf("filter selection %q sent %q", m.Bot, refreshed)
+	}
+}
+
+func TestMemoryDestinationsPrefillAndRetainTheRequestedEntry(t *testing.T) {
+	m := settings.NewLive().Model
+	m.MemorySettings.Scope, m.MemorySettings.Bot = "project", "reviewer"
+	m.MemorySettings.Bots = []settings.MemoryBotOption{{ID: "reviewer", Name: "Reviewer"}}
+	var reads []func(settings.MemoryEntryItem, string, string)
+	m.MemoryActions = &settings.MemoryActions{LoadEntry: func(id string, done func(settings.MemoryEntryItem, string, string)) {
+		if id != "entry" {
+			t.Fatal(id)
+		}
+		reads = append(reads, done)
+	}}
+	open := Page().OpenEditor
+	if !open(m, "new", "") {
+		t.Fatal("new draft did not open")
+	}
+	st := memoryPageFor(m)
+	if !st.editorOpen || st.editingID != "" || st.editingBot != "reviewer" || st.editingProject != "project" {
+		t.Fatalf("initial draft %+v", st)
+	}
+	if !open(m, "entry", "entry") || !st.editorLoading || len(reads) != 1 {
+		t.Fatal("direct entry did not start its own read")
+	}
+	reads[0](settings.MemoryEntryItem{ID: "entry", Bot: "other", Project: "project"}, "Foreign text", "")
+	if !st.loadFailed || st.body != "" {
+		t.Fatal("entry changed owners during the read")
+	}
+	open(m, "entry", "entry")
+	reads[1](settings.MemoryEntryItem{ID: "entry", Revision: 7, Bot: "reviewer", Project: "project", Kind: "reference", Title: "Updated"}, "Original body", "")
+	if !st.editorOpen || st.editingRev != 7 || st.editingBot != "reviewer" || st.editingProject != "project" || st.body != "Original body" {
+		t.Fatalf("loaded draft %+v", st)
+	}
+	open(m, "catalog", "")
+	if st.editorOpen || st.body != "" || st.title != "" || st.originalBot != "" {
+		t.Fatal("opening the catalog retained the previous entry")
 	}
 }
