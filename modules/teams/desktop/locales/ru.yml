@@ -34,7 +34,6 @@ role_prompt_docs: |-
 role_model_hint_docs: "Для ясного текста используйте сбалансированную модель (напр. Sonnet), например для раздела README или заметки об обновлении."
 team_role_one: "1 бот"
 team_role_count: "Ботов: %{count}"
-teams_concurrency_description: "Максимум одновременно работающих ботов на разговор"
 team_new: "Новый отряд"
 role_new: "Новый бот"
 team_delete: "Удалить отряд"

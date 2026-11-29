@@ -34,7 +34,6 @@ role_prompt_docs: |-
 role_model_hint_docs: "Nutze ein ausgewogenes Modell (z. B. Sonnet) für klare Texte, etwa einen README-Abschnitt oder Upgrade-Hinweise."
 team_role_one: "1 Bot"
 team_role_count: "%{count} Bots"
-teams_concurrency_description: "Maximal gleichzeitig laufende Bots pro Unterhaltung"
 team_new: "Neuer Trupp"
 role_new: "Neuer Bot"
 team_delete: "Trupp löschen"

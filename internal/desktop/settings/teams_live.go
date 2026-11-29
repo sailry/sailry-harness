@@ -13,7 +13,6 @@ type TeamPageState interface {
 
 // TeamActions connects existing catalog editors to revision-checked writes.
 type TeamActions struct {
-	SaveConcurrency     func()
 	InstallTeamTemplate func(string, func(kit.Outcome))
 	SaveTeam            func(viewmodel.Team, func(kit.Outcome))
 	SaveRole            func(viewmodel.Role, func(kit.Outcome))

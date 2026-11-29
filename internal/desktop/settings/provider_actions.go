@@ -72,7 +72,10 @@ type ProviderActions struct {
 	ReadKey        func(node, id string, done func(string))
 	RefreshCatalog func()
 	SaveCompaction func()
-	SignIn         func(node, id string)
+	// SaveConcurrency saves the selected Node's child concurrency, which
+	// the Models page shows beside the compaction threshold.
+	SaveConcurrency func()
+	SignIn          func(node, id string)
 	// Usage is what the provider slot holds for the channel, nil where no
 	// enabled package publishes a figure for it.
 	Usage func(c *ui.Context, node, channel string) *ChannelUsage

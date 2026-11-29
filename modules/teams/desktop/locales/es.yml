@@ -34,7 +34,6 @@ role_prompt_docs: |-
 role_model_hint_docs: "Usa un modelo equilibrado (p. ej. Sonnet) para redactar con claridad, como una sección del README o una nota de actualización."
 team_role_one: "1 bot"
 team_role_count: "%{count} bots"
-teams_concurrency_description: "Máximo de bots simultáneos por conversación"
 team_new: "Nuevo escuadrón"
 role_new: "Nuevo bot"
 team_delete: "Eliminar escuadrón"

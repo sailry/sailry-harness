@@ -188,3 +188,50 @@ func TestCatalogUpdateIsBusyUntilFinished(t *testing.T) {
 		t.Fatalf("finished refresh busy=%v, disabled=%v", b.Busy, b.Disabled)
 	}
 }
+
+// The catalog card shows the child concurrency under the compaction
+// threshold; a plugin source's value and a live page without its action are
+// read-only, and a live value not read yet is unavailable.
+func TestCatalogShowsConcurrencyBelowCompaction(t *testing.T) {
+	m := testController()
+	tester := ui.NewTester(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		catalog(c, m)
+	}, 1000, 600)
+	tester.SetLocale("en")
+	slider := func(key string) ui.AccessInfo {
+		t.Helper()
+		tester.Frame()
+		label := testCatalog.In("en", key)
+		x, ok := tester.AccessByRole(ui.RoleSlider, label)
+		if !ok {
+			t.Fatalf("no %q slider: %q", label, tester.Texts())
+		}
+		return x
+	}
+	concurrency, compaction := slider("teams_concurrency"), slider("provider_compaction_threshold")
+	if concurrency.Disabled || concurrency.Bounds.Y <= compaction.Bounds.Y {
+		t.Fatalf("concurrency slider %+v, compaction slider %+v", concurrency, compaction)
+	}
+	if !tester.HasText(testCatalog.In("en", "teams_concurrency_description")) {
+		t.Fatalf("no concurrency description: %q", tester.Texts())
+	}
+	m.ConcurrencyReadOnly = true
+	if !slider("teams_concurrency").Disabled {
+		t.Fatal("a plugin source's concurrency is editable")
+	}
+	m.ConcurrencyReadOnly = false
+	m.Live = true
+	if !slider("teams_concurrency").Disabled {
+		t.Fatal("a live page without its save action is editable")
+	}
+	m.ProviderActions.SaveConcurrency = func() {}
+	if slider("teams_concurrency").Disabled {
+		t.Fatal("a live page with its save action is read-only")
+	}
+	m.Concurrency = settings.Stored[float64]{}
+	tester.Frame()
+	if _, ok := tester.AccessByRole(ui.RoleSlider, testCatalog.In("en", "teams_concurrency")); ok {
+		t.Fatal("an unread live concurrency shows a slider")
+	}
+}

@@ -19,6 +19,7 @@ provider_catalog_status: 模型元数据
 provider_scores: 模型评分
 provider_catalog_last_update: 上次更新
 provider_compaction_threshold: "压缩阈值"
+teams_concurrency_description: "每个会话同时运行的子智能体上限"
 provider_window_5h: "5h"
 provider_window_7d: "7d"
 provider_models_empty: 尚未配置模型

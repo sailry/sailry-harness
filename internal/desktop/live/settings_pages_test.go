@@ -156,9 +156,11 @@ func TestSettingsPageContributions(t *testing.T) {
 		reads   []string
 		shown   func(*settings.State) bool
 	}{
-		{settings.Providers, []string{"list_channel_presets", "list_credentials", "read_compaction_settings"}, func(m *settings.State) bool { return len(m.Channels) == 1 && m.Compaction.Revision == 1 }},
-		{settings.Teams, []string{"read_team_settings"}, func(m *settings.State) bool {
-			return len(m.Roles) == 1 && len(m.Teams) == 1 && m.Concurrency.Revision == 1 &&
+		{settings.Providers, []string{"list_channel_presets", "list_credentials", "read_compaction_settings", "read_team_settings"}, func(m *settings.State) bool {
+			return len(m.Channels) == 1 && m.Compaction.Revision == 1 && m.Concurrency.Revision == 1 && m.Concurrency.Saved == 4
+		}},
+		{settings.Teams, nil, func(m *settings.State) bool {
+			return len(m.Roles) == 1 && len(m.Teams) == 1 &&
 				len(m.TeamChannels) == 1 && len(m.TeamChannels[0].Models) != 0
 		}},
 		{settings.Connectors, nil, func(m *settings.State) bool { return m.ConnectorActions != nil }},

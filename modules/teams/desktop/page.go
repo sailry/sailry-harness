@@ -57,10 +57,6 @@ func pageFor(m *settings.Model) *page {
 // CloseDialogs detaches the previous Node's drafts from pending callbacks.
 func (s *pageState) CloseDialogs() { s.editors = &editors{} }
 
-var concurrencyMessages = settings.Messages{
-	Failed: "teams_settings_failed", Conflict: "teams_settings_conflict", Uncertain: "teams_settings_unknown",
-}
-
 type rolePreset struct {
 	key, label, description, prompt, modelHint string
 	readOnly                                   bool
@@ -195,23 +191,6 @@ func (m *page) render(c *ui.Context) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	empty := len(m.Roles) == 0 && (m.tab == 1 || len(m.Teams) == 0)
 	ui.Column(c.Key("teams")).Gap(16).Children(func() {
-		kit.Card(c, func() {
-			kit.WideRow(c, "concurrency", t("teams_concurrency"), t("teams_concurrency_description"), func() {
-				shown := min(16, max(1, m.Concurrency.Draft))
-				if ui.StepSlider(c.Key("slider"), &shown, 1, 16, 1).Label(t("teams_concurrency")).Grow(1).Disabled(m.ConcurrencyReadOnly || m.Concurrency.Pending || m.Live && m.TeamActions == nil).Changed() {
-					m.Concurrency.Draft = shown
-					if m.Live && m.TeamActions != nil {
-						m.TeamActions.SaveConcurrency()
-					} else {
-						settings.Report(c, m.Concurrency.Commit(), concurrencyMessages)
-					}
-				}
-				if m.Live && m.Concurrency.Pending {
-					kit.Busy(c) // the limit is being saved
-				}
-				ui.Textf(c, "%.0f", m.Concurrency.Draft).FontSize(14).Width(24).TextAlign(ui.End)
-			})
-		})
 		ui.Row(c.Key("bar")).Gap(12).Children(func() {
 			kit.Segmented(c, "tabs", &m.tab, []string{t("settings_teams"), t("teams_roles")}, kit.SegmentedProps{}).Label(t("settings_teams"))
 			ui.Spacer(c)

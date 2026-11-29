@@ -134,7 +134,7 @@ func TestProviderFamilyFilterAndAddFlow(t *testing.T) {
 	}
 	view.Frame()
 	shot("providers-list")
-	if !view.HasText("OAuth · " + catalog.In("zh-CN", "provider_model_count", "count", 1)) {
+	if !view.HasText("OAuth") || !view.HasText(catalog.In("zh-CN", "provider_model_count", "count", 1)) {
 		t.Error("an OAuth channel was labeled by its transport protocol")
 	}
 

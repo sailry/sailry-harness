@@ -34,7 +34,6 @@ role_prompt_docs: |-
 role_model_hint_docs: "명확한 글쓰기에는 균형형 모델(예: Sonnet)을 사용하세요. README 섹션이나 업그레이드 안내 등."
 team_role_one: "봇 1개"
 team_role_count: "봇 %{count}개"
-teams_concurrency_description: "대화별 동시에 실행할 봇의 최대 수"
 team_new: "새 스쿼드"
 role_new: "새 봇"
 team_delete: "스쿼드 삭제"

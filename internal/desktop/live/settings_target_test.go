@@ -281,7 +281,6 @@ func TestSettingsTarget(t *testing.T) {
 		if m.Compaction.Revision != 1 || m.Compaction.Saved != 60 || m.Compaction.Draft != 60 {
 			t.Errorf("local compaction = %+v", m.Compaction)
 		}
-		openSection(settings.Teams)
 		if m.Concurrency.Revision != 1 || m.Concurrency.Saved != 4 || m.Concurrency.Draft != 4 {
 			t.Errorf("local child concurrency = %+v", m.Concurrency)
 		}
@@ -328,16 +327,17 @@ func TestSettingsTarget(t *testing.T) {
 		if m.Compaction.Revision != 2 || m.Compaction.Saved != 75 {
 			t.Errorf("compaction save = %+v", m.Compaction)
 		}
-		m.ProviderActions.RefreshCatalog()
-		settle()
-		openSection(settings.Teams)
 		m.Concurrency.Draft = 2
-		m.TeamActions.SaveConcurrency()
-		m.TeamActions.SaveRole(viewmodel.Role{Key: "review", Name: "Review"}, func(kit.Outcome) {})
+		m.ProviderActions.SaveConcurrency()
 		settle()
 		if m.Concurrency.Revision != 2 || m.Concurrency.Saved != 2 {
 			t.Errorf("concurrency save = %+v", m.Concurrency)
 		}
+		m.ProviderActions.RefreshCatalog()
+		settle()
+		openSection(settings.Teams)
+		m.TeamActions.SaveRole(viewmodel.Role{Key: "review", Name: "Review"}, func(kit.Outcome) {})
+		settle()
 		openSection(settings.Media)
 		m.SaveMedia()
 		settle()
@@ -461,30 +461,30 @@ func TestSettingsTarget(t *testing.T) {
 			t.Error("a revision already read was read again")
 		}
 	})
-	t.Run("an explicit teams target reads and saves only on that Node", func(t *testing.T) {
+	t.Run("an explicit target reads and saves child concurrency only on that Node", func(t *testing.T) {
 		root.App.Page = shell.SettingsPage
-		m.Open(settings.Teams)
+		m.Open(settings.Providers)
 		m.ManagedNode = nodes[1].String()
 		root.nodeSettingsFrame()
 		settle()
-		if remote.currentSettingsPage(settings.Teams) == nil || m.Concurrency.Revision != 2 || m.Concurrency.Saved != 5 {
+		if remote.currentSettingsPage(settings.Providers) == nil || m.Concurrency.Revision != 2 || m.Concurrency.Saved != 5 {
 			t.Fatalf("remote concurrency settings = %+v", m.Concurrency)
 		}
 		beforeLocal, beforeRemote := count(0, "save_team_settings"), count(1, "save_team_settings")
 		m.Concurrency.Draft = 8
-		m.TeamActions.SaveConcurrency()
+		m.ProviderActions.SaveConcurrency()
 		settle()
 		if count(0, "save_team_settings") != beforeLocal || count(1, "save_team_settings") != beforeRemote+1 {
 			t.Fatal("explicit host save went to another Node")
 		}
 
-		save := m.TeamActions.SaveConcurrency
+		save := m.ProviderActions.SaveConcurrency
 		m.ManagedNode = "offline-host"
 		root.nodeSettingsFrame()
 		settle()
 		save()
 		settle()
-		if root.settingsPage(settings.Teams) != nil || m.TeamActions != nil || count(0, "save_team_settings") != beforeLocal || count(1, "save_team_settings") != beforeRemote+1 {
+		if root.settingsPage(settings.Providers) != nil || count(0, "save_team_settings") != beforeLocal || count(1, "save_team_settings") != beforeRemote+1 {
 			t.Fatal("unavailable host save used another Node")
 		}
 	})
@@ -811,7 +811,7 @@ func TestPowerAndTeamSettingsFollowSaveBinding(t *testing.T) {
 		}
 
 		app.Page = shell.SettingsPage
-		m.Open(settings.Teams)
+		m.Open(settings.Providers)
 		r.syncSettingsPages()
 		m.Concurrency = settings.Stored[float64]{Revision: 3, Saved: 4, Draft: 5}
 		old := write("save_team_settings", r.saveConcurrency)
@@ -824,14 +824,14 @@ func TestPowerAndTeamSettingsFollowSaveBinding(t *testing.T) {
 		complete(newer, "team_settings", protocol.TeamSettings{Revision: 5, ChildConcurrency: 7})
 		complete(old, "team_settings", protocol.TeamSettings{Revision: 4, ChildConcurrency: 5})
 		if m.Concurrency.Pending || m.Concurrency.Saved != 7 || m.Concurrency.Draft != 7 || m.Concurrency.Revision != 5 {
-			t.Fatalf("an earlier binding rolled back Teams settings: %+v", m.Concurrency)
+			t.Fatalf("an earlier binding rolled back child concurrency: %+v", m.Concurrency)
 		}
 
 		m.ManagedNode = "offline"
 		r.syncSettingsPages()
 		r.acceptTeamRead(protocol.TeamSettings{Revision: 6, ChildConcurrency: 5, Source: &protocol.ConfigurationOrigin{}})
 		if m.ConcurrencyReadOnly {
-			t.Fatal("a previous host made the current Teams slider read-only")
+			t.Fatal("a previous host made the current concurrency slider read-only")
 		}
 	})
 }

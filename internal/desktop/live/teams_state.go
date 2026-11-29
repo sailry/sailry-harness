@@ -43,7 +43,7 @@ func newTeamState() *teamState {
 func profileKey(id string, revision uint64) string { return fmt.Sprintf("%s/%d", id, revision) }
 
 // teamsFrame shows the Node's roles and teams on the page that holds this
-// Node, and reads its team settings when the Node reports newer ones.
+// Node.
 func (r *Runtime) teamsFrame() {
 	if r.teams == nil || r.currentSettingsPage(settings.Teams) == nil {
 		return
@@ -59,7 +59,16 @@ func (r *Runtime) teamsFrame() {
 		r.teams.teams[profileKey(team.ID.String(), team.Revision)] = team
 		r.App.Settings.Teams = append(r.App.Settings.Teams, teamView(team))
 	}
-	if snapshot.TeamSettingsRevision > r.teams.observed && !r.teams.reading && !r.App.Settings.Concurrency.Pending && r.teams.settingsUnknown == nil {
+}
+
+// followTeamSettings reads the team settings again when the Node reports
+// newer ones, as another controller's save is. A save under way or in doubt
+// waits. The Models page holds the child concurrency these settings carry.
+func (r *Runtime) followTeamSettings() {
+	if r.teams == nil || r.currentSettingsPage(settings.Providers) == nil {
+		return
+	}
+	if r.snapshot().TeamSettingsRevision > r.teams.observed && !r.teams.reading && !r.App.Settings.Concurrency.Pending && r.teams.settingsUnknown == nil {
 		r.readTeamSettings()
 	}
 }
@@ -156,8 +165,8 @@ func roleModelView(model *protocol.RoleModel) (string, string) {
 }
 
 func (r *Runtime) readTeamSettings() {
-	page := r.currentSettingsPage(settings.Teams)
-	if page == nil || r.teams.reading {
+	page := r.currentSettingsPage(settings.Providers)
+	if page == nil || r.teams == nil || r.teams.reading {
 		return
 	}
 	r.teams.reading = true
@@ -188,7 +197,7 @@ func (r *Runtime) readTeamSettings() {
 // answered before a save whose result was accepted since.
 func (r *Runtime) acceptTeamRead(value protocol.TeamSettings) {
 	field := &r.App.Settings.Concurrency
-	if r.currentSettingsPage(settings.Teams) == nil || field.Pending || r.teams.settingsUnknown != nil || value.Revision < field.Revision {
+	if r.currentSettingsPage(settings.Providers) == nil || r.teams == nil || field.Pending || r.teams.settingsUnknown != nil || value.Revision < field.Revision {
 		return
 	}
 	r.App.Settings.ConcurrencyReadOnly = value.Source != nil
@@ -201,8 +210,8 @@ func (r *Runtime) acceptTeamRead(value protocol.TeamSettings) {
 
 func (r *Runtime) saveConcurrency() {
 	m := &r.App.Settings.Concurrency
-	page := r.currentSettingsPage(settings.Teams)
-	if page == nil || m.Pending {
+	page := r.currentSettingsPage(settings.Providers)
+	if page == nil || r.teams == nil || m.Pending {
 		return
 	}
 	value := protocol.TeamSettings{Revision: m.Revision, ChildConcurrency: uint64(m.Draft)}

@@ -10,16 +10,12 @@ import (
 func (r *Runtime) BindTeamSettings() settings.WindowBinding {
 	m := r.App.Settings
 	return settings.WindowBinding{
-		Blocked: func(string) {
-			m.SetTeamChannels(nil)
-			m.Concurrency = settings.Stored[float64]{Pending: true}
-		},
+		Blocked: func(string) { m.SetTeamChannels(nil) },
 		Mount: func(target settings.PageTarget) settings.PageBinding {
 			owner := r.runtimeFor(target.Node)
 			if owner.teams == nil {
 				owner.initTeams()
 			}
-			m.Concurrency = settings.Stored[float64]{}
 			m.TeamActions = &settings.TeamActions{
 				InstallTeamTemplate: func(key string, done func(kit.Outcome)) {
 					if !target.Current() {
@@ -27,11 +23,6 @@ func (r *Runtime) BindTeamSettings() settings.WindowBinding {
 						return
 					}
 					owner.teamCommand("install-template/"+key, protocol.Command{Kind: "install_team_template", Data: protocol.InstallTeamTemplate{Key: key}}, true, "team_saved", done)
-				},
-				SaveConcurrency: func() {
-					if target.Current() {
-						owner.saveConcurrency()
-					}
 				},
 				SaveTeam: func(team viewmodel.Team, done func(kit.Outcome)) {
 					if target.Current() {
@@ -62,7 +53,6 @@ func (r *Runtime) BindTeamSettings() settings.WindowBinding {
 					}
 				},
 			}
-			owner.readTeamSettings()
 			var projected bool
 			var delivered, providers, scores uint64
 			return settings.PageBinding{
@@ -77,15 +67,12 @@ func (r *Runtime) BindTeamSettings() settings.WindowBinding {
 						projected, delivered = true, r.delivered
 					}
 				},
-				Recover: owner.readTeamSettings,
 				Close: func() {
 					if page := m.TeamPageState; page != nil {
 						page.CloseDialogs()
 					}
-					owner.teams.settingsUnknown = nil
 					m.TeamActions, m.Roles, m.Teams = nil, nil, nil
 					m.SetTeamChannels(nil)
-					m.Concurrency, m.ConcurrencyReadOnly = settings.Stored[float64]{}, false
 				},
 			}
 		},

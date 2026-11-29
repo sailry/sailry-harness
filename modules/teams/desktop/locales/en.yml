@@ -34,7 +34,6 @@ role_prompt_docs: |-
 role_model_hint_docs: "Use a balanced model (e.g. Sonnet) for clear writing, such as a README section or an upgrade note."
 team_role_one: "1 Bot"
 team_role_count: "%{count} Bots"
-teams_concurrency_description: "Maximum running Bots per conversation"
 team_new: "New squad"
 role_new: "New Bot"
 team_delete: "Delete squad"
