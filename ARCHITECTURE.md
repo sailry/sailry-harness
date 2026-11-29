@@ -1075,8 +1075,8 @@ session. Session projections retain their original wire format. Opening that
 profile without its declaring module retains readable history and rejects new work from that association. An unrelated namespace can
 use the same kind for ordinary sessions. The first user message creates the
 discussion. Concurrent starts reuse it for the same user and catalog identity.
-Each user turn captures the live role or squad, its instructions and the
-speaker's private notebook. Only model requests include the notebook. An
+Each user turn captures the live role or squad and its instructions. The
+memory module supplies the executing speaker's scoped context. An
 admitted project task has a separate execution session and a frozen recipient.
 For dispatch and todo proposals the Node passes the current directory entry and
 requested recipient back to the declaring module during preparation and again
@@ -1094,16 +1094,31 @@ Code Review
 requires a tool-capable captured role for new assignments when the roster is populated.
 Team settings control child concurrency, with a default of eight per root session.
 
-Bot notebooks are revision-checked Node configuration scoped to an owner and
-role ID. The engine reads the notebook of the Bot taking the turn and attaches
-quoted reference data to the outgoing model request. Shared conversation
-history and roster snapshots contain no notebook text. The admission ledger
-retains a digest for a notebook edit and only its role, revision and undo
-availability on successful save or undo. Reopening the notebook reads the
-canonical text under its owner's credentials. The Go catalog exposes the last
-edit time in `sdk/native/protocol.RoleProfile.MemoryUpdatedAt`. JavaScript
-plugins receive the optional `memory_updated_at` timestamp from `listRoles()`
-in `sdk/node/api.d.ts`. Both use Unix milliseconds. Installing a Squad
+The native memory module stores entries in the owner's personal KV namespace.
+An entry has a kind and independent project and Bot ownership. Both restrictions
+apply to agent reads, writes, reviews and merges. A roleless actor can read
+shared entries within its project scope. `save_memory(bot=true)` uses the
+executing role captured by the Node. A delegated child takes its own role,
+including when its parent selected another Bot. Removing a Bot leaves its
+entries available to the owner in memory settings.
+
+The module attaches the executing Bot's newest active entries to each inference
+call within one quarter of the configured context byte budget. The quoted
+fields are reference data. An owner's message can also recall relevant entries
+within half the budget, omitting entries already included. Automatic runs,
+workflow steps and delegated children receive the fixed portion. The runtime
+keeps model-only context and private memory tool arguments and results on the
+execution. Canonical history, forks and compaction use the durable tool receipts.
+The shared knowledge index excludes Bot-owned entries and raw body pages.
+Knowledge queries and citations recheck their source before returning cached text.
+
+On startup the memory module imports each nonempty legacy notebook into its
+owner's catalog as a Bot-owned reference. The entry ID derives from the role
+ID. The catalog, indexes, bodies and completion marker commit in one
+transaction. Historical edit receipts still replay their original revision
+without disclosing the text. New notebook commands are retired.
+
+Installing a Squad
 template creates its missing Bots and the Squad in one Node transaction.
 Existing Bots are identified by catalog key and keep their configuration.
 
@@ -1603,8 +1618,10 @@ and release subscriptions for hidden content.
 
 A product obtains `sdk/desktop/view.Services` from `view.WindowServices`.
 `Services.OpenRosterEditor` opens the installed Bot or squad editor, template
-chooser or notebook on the selected Node. The settings module owns the draft
-and the save. The shared portrait and picker are available through
+chooser on the selected Node. The memory services `ReadMemories`, `OpenMemory`
+and `NewMemory` expose the selected Node's personal catalog and settings page
+through `MemoryFilter`. Callers can select a Bot, project or individual entry.
+The settings module owns the draft and the save. The shared portrait and picker are available through
 `sdk/desktop/controls.BotAvatar` and `BotAvatarPicker`.
 
 A mounted `view.ConversationSpec` can supply `ConversationIdentity.Description`
