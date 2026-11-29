@@ -233,11 +233,38 @@ func advanceTeamFlow(ctx context.Context, db *sql.Conn, node protocol.NodeID, fl
 		if flow.Current >= len(flow.Steps) {
 			flow.Status = protocol.TeamFlowCompleted
 		} else {
-			turn, err := queueTeamStep(ctx, db, node, flow, detail)
-			if err != nil {
+			// A legacy snapshot can name an unavailable actor. Retain the
+			// settled turn even if admission has to undo part of the next one.
+			if _, err := db.ExecContext(ctx, "SAVEPOINT squad_handoff"); err != nil {
 				return nil, err
 			}
-			active = turn.String()
+			turn, err := queueTeamStep(ctx, db, node, flow, detail)
+			if err != nil {
+				reason, ok := errors.AsType[*protocol.Fault](err)
+				if !ok {
+					return nil, err
+				}
+				switch reason.Code {
+				case protocol.ErrorCodeInvalidRequest, protocol.ErrorCodeNotConfigured, protocol.ErrorCodeNotFound, protocol.ErrorCodePermissionDenied, protocol.ErrorCodeConflict, protocol.ErrorCodeRevisionConflict:
+				default:
+					return nil, err
+				}
+				if _, err := db.ExecContext(ctx, "ROLLBACK TO squad_handoff"); err != nil {
+					return nil, err
+				}
+				role := flow.Lead
+				if flow.Current >= 0 {
+					role = flow.Steps[flow.Current].Role
+				}
+				detail = reason.Message
+				flow.Status = protocol.TeamFlowAwaitingDecision
+				flow.Attempts = append(flow.Attempts, protocol.TeamFlowAttempt{Step: flow.Current, Round: flow.Round, Role: role, Status: "failed", Result: detail})
+			} else {
+				active = turn.String()
+			}
+			if _, err := db.ExecContext(ctx, "RELEASE squad_handoff"); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return saveTeamFlow(ctx, db, flow, active, detail, now)

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"slices"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -87,16 +88,25 @@ func ExecuteTeamCommand(ctx context.Context, db *sql.Conn, command protocol.Comm
 		}
 		changed := []protocol.TeamProfile{}
 		for _, team := range teams {
-			members := team.Members[:0]
-			for _, id := range team.Members {
-				if id != v.Role {
-					members = append(members, id)
-				}
-			}
-			if len(members) == len(team.Members) {
+			if !slices.Contains(team.Members, v.Role) {
 				continue
 			}
-			team.Members = members
+			team.Members = slices.DeleteFunc(team.Members, func(id protocol.RoleID) bool { return id == v.Role })
+			if team.Lead == v.Role {
+				team.Lead = protocol.RoleID{}
+			}
+			if len(team.Members) == 0 {
+				team.Flow = nil
+			} else if team.Flow != nil {
+				for i, step := range team.Flow.Steps {
+					if step.Role == v.Role {
+						team.Flow.Steps[i].Role = team.EffectiveLead()
+					}
+				}
+			}
+			if err := ValidateTeam(team); err != nil {
+				return protocol.Output{}, nil, err
+			}
 			team.Revision, err = nextRevision(team.Revision)
 			if err != nil {
 				return protocol.Output{}, nil, err
