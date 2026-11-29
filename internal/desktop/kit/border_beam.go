@@ -225,3 +225,58 @@ func beamHue(c ui.Color, deg float32) ui.Color {
 	h, s, l := rgbToHSL(c)
 	return hslToRGB(h+deg/360, s, l, c.A)
 }
+
+func rgbToHSL(c ui.Color) (h, s, l float32) {
+	r, g, b := float32(c.R)/255, float32(c.G)/255, float32(c.B)/255
+	hi, lo := max(r, g, b), min(r, g, b)
+	l = (hi + lo) / 2
+	if hi == lo {
+		return 0, 0, l
+	}
+	d := hi - lo
+	if l > 0.5 {
+		s = d / (2 - hi - lo)
+	} else {
+		s = d / (hi + lo)
+	}
+	switch hi {
+	case r:
+		h = (g - b) / d
+		if g < b {
+			h += 6
+		}
+	case g:
+		h = (b-r)/d + 2
+	default:
+		h = (r-g)/d + 4
+	}
+	return h / 6, s, l
+}
+
+func hslToRGB(h, s, l float32, a uint8) ui.Color {
+	if s == 0 {
+		v := uint8(l*255 + 0.5)
+		return ui.Color{R: v, G: v, B: v, A: a}
+	}
+	q := l + s - l*s
+	if l < 0.5 {
+		q = l * (1 + s)
+	}
+	pp := 2*l - q
+	f := func(t float32) uint8 {
+		t -= float32(math.Floor(float64(t)))
+		var v float32
+		switch {
+		case t < 1.0/6:
+			v = pp + (q-pp)*6*t
+		case t < 0.5:
+			v = q
+		case t < 2.0/3:
+			v = pp + (q-pp)*(2.0/3-t)*6
+		default:
+			v = pp
+		}
+		return uint8(v*255 + 0.5)
+	}
+	return ui.Color{R: f(h + 1.0/3), G: f(h), B: f(h - 1.0/3), A: a}
+}
