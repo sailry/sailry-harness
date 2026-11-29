@@ -1527,6 +1527,8 @@ presentation needs them. Floating surfaces remain Kit's frost; right-click menus
 and confirmation-only dialogs use the operating system. Forms remain Kit surfaces.
 Toasts display outcomes. Interactive recovery belongs to the original surface.
 
+The Node and Desktop share the OneWorks portrait identifiers and seed catalog. The Desktop embeds static PNGs and sprite sheets from the offline exporter. Old Bot identifiers resolve to the same collection without rewriting stored roles. The immutable still cache is bounded by the shipped collection. An animated view retains its own decoded sheet until it changes portrait or unmounts. At sizes below 32 DIP and with reduced motion, views draw the static bitmap. [Portfolio and export measurements](tools/avatars/README.md).
+
 ### GUI resource ownership
 
 A mounted window, pane or route owns its subscriptions and presentation state.

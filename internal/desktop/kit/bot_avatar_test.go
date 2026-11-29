@@ -2,8 +2,10 @@ package kit
 
 import (
 	"bytes"
+	"github.com/sailry/sailry-harness/internal/portraits"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -31,30 +33,49 @@ func TestParseBotAvatarAcceptsOnlyKnownShapesAndColors(t *testing.T) {
 func TestBotAvatarForIsStableAndValid(t *testing.T) {
 	for _, seed := range []string{"", "x", "avatar-k2j3h4", "bot:ops"} {
 		a := BotAvatarFor(seed)
-		if _, _, ok := ParseBotAvatar(a); !ok || a != BotAvatarFor(seed) {
+		if _, ok := portraits.Lookup(a); !ok || a != BotAvatarFor(seed) {
 			t.Fatalf("BotAvatarFor(%q) = %q", seed, a)
 		}
 	}
 }
 
-func TestBotShapesParse(t *testing.T) {
-	for name, s := range botShapes {
-		if _, err := ui.ParsePath(s.Body); err != nil {
-			t.Errorf("%s body: %v", name, err)
+func TestOneWorksPortraitsRenderAndRespectMotionSettings(t *testing.T) {
+	frames, edge, _ := portraits.Animation()
+	if frames != 12 {
+		t.Fatalf("frame count %d", frames)
+	}
+	all := append(portraits.Choices(), resolvePortrait("ow-sailry"))
+	for _, preset := range all {
+		still := stillPortrait(preset.ID)
+		if w, h := still.Size(); w != 256 || h != 256 {
+			t.Fatalf("%s static %d by %d", preset.ID, w, h)
 		}
-		if s.Parts != "" {
-			if _, err := ui.ParsePath(s.Parts); err != nil {
-				t.Errorf("%s parts: %v", name, err)
-			}
+		if w, h := readPortrait(preset.ID + "-idle").Size(); w != 4*edge || h != 3*edge {
+			t.Fatalf("%s sprite %d by %d", preset.ID, w, h)
+		}
+		view := ui.NewTesterWith(func(c *ui.Context) { BotAvatar(c, preset.ID, 32) }, 32, 32, ui.TesterOptions{})
+		view.Frame()
+		if bytes.Equal(view.Image().Pix, make([]byte, 32*32*4)) {
+			t.Fatal("empty portrait", preset.ID)
 		}
 	}
-}
-
-func TestBotPoseStaysInRange(t *testing.T) {
-	for i := range 2000 {
-		p := botPoseAt(float64(i)*0.037, 12345)
-		if p.Open < 0 || p.Open > 1 || p.LookX < -3.7 || p.LookX > 3.7 || p.Y < -1.5 || p.Y > 1.5 {
-			t.Fatalf("pose at %d = %+v", i, p)
+	samples := func(size int, reduced bool, motion BotMotion) ([]byte, []byte) {
+		tt := ui.NewTesterWith(func(c *ui.Context) { BotAvatarMoving(c, "ow-fox-orange", float32(size), motion) }, size, size, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduced}})
+		tt.Frame()
+		first := bytes.Clone(tt.Image().Pix)
+		tt.Advance(1600 * time.Millisecond)
+		tt.Frame()
+		return first, tt.Image().Pix
+	}
+	for _, tc := range []struct {
+		size    int
+		reduced bool
+		motion  BotMotion
+		moves   bool
+	}{{16, false, BotIdle, false}, {31, false, BotIdle, false}, {32, false, BotIdle, true}, {64, true, BotIdle, false}, {64, false, BotStill, false}} {
+		a, b := samples(tc.size, tc.reduced, tc.motion)
+		if (!bytes.Equal(a, b)) != tc.moves {
+			t.Errorf("size=%d reduced=%t motion=%v", tc.size, tc.reduced, tc.motion)
 		}
 	}
 }
@@ -62,12 +83,15 @@ func TestBotPoseStaysInRange(t *testing.T) {
 func TestStoredBotAndLegacyRolePortraits(t *testing.T) {
 	for _, shape := range BotAvatarShapes() {
 		for _, color := range BotAvatarColors() {
-			if botShapes[shape] == nil || botColors[color] == "" {
-				t.Fatalf("missing portrait artwork: %s %s", shape, color)
+			id := BotAvatarID(shape, color)
+			if !protocol.ValidBotAvatar(id) || !protocol.ValidBotAvatar(resolvePortrait(id).ID) {
+				t.Fatalf("unrecognized legacy portrait %s", id)
 			}
-			if !protocol.ValidBotAvatar(BotAvatarID(shape, color)) {
-				t.Fatalf("the Node cannot store %s in %s", shape, color)
-			}
+		}
+	}
+	for id, want := range map[string]string{"bot-droid-blue": "ow-chinchilla-gray", "bot-cat-teal": "ow-fox-orange"} {
+		if got := resolvePortrait(id).ID; got != want {
+			t.Errorf("legacy %s maps to %s, want %s", id, got, want)
 		}
 	}
 	picture := func(draw func(c *ui.Context)) []byte {
