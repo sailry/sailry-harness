@@ -567,7 +567,7 @@ func mentionScope(s protocol.Session, exists bool, selected string, draft *viewa
 	return scope
 }
 
-func groupTeamReferences(teams []protocol.TeamProfile, members *protocol.GroupChatMembers) []composer.Reference {
+func groupTeamReferences(teams []protocol.TeamProfile, roles []protocol.RoleProfile, members *protocol.GroupChatMembers) []composer.Reference {
 	rows := make([]composer.Reference, 0, len(teams))
 	for _, team := range teams {
 		if !members.AllowsTeam(team.ID) {
@@ -575,7 +575,7 @@ func groupTeamReferences(teams []protocol.TeamProfile, members *protocol.GroupCh
 		}
 		ref := protocol.TeamReference{ID: team.ID, Revision: team.Revision}
 		encoded, _ := json.Marshal(ref)
-		rows = append(rows, composer.Reference{ID: team.ID.String(), Kind: composer.TeamReference, Label: team.Name, Description: team.Description, Alias: team.Key, Icon: icons.Users, Avatar: teamAvatar(team.Appearance), Insert: string(encoded)})
+		rows = append(rows, composer.Reference{ID: team.ID.String(), Kind: composer.TeamReference, Label: team.Name, Description: team.Description, Alias: team.Key, Icon: icons.Users, Members: memberAvatars(roles, team.Members), Insert: string(encoded)})
 	}
 	return rows
 }

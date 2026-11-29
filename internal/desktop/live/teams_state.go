@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -79,6 +80,18 @@ func roleAvatar(appearance *protocol.ProjectsAppearance) string {
 		return appearance.Icon
 	}
 	return teamAvatar(appearance)
+}
+
+// memberAvatars are the portraits of a squad's members that still exist,
+// in member order, for kit.SquadAvatar.
+func memberAvatars(roles []protocol.RoleProfile, members []protocol.RoleID) []string {
+	var out []string
+	for _, id := range members {
+		if i := slices.IndexFunc(roles, func(r protocol.RoleProfile) bool { return r.ID == id }); i >= 0 {
+			out = append(out, kit.MemberAvatar(id.String(), roleAvatar(roles[i].Appearance)))
+		}
+	}
+	return out
 }
 
 // Squads retain their seeded marks.
@@ -252,7 +265,7 @@ func (r *Runtime) speakerAvatar(c *ui.Context, speaker string, size float32) boo
 	snapshot := r.snapshot()
 	for _, team := range snapshot.Teams {
 		if team.Name == speaker {
-			kit.TeamAvatar(c, team.ID.String(), teamAvatar(team.Appearance), size)
+			kit.SquadAvatar(c, team.ID.String(), memberAvatars(snapshot.Roles, team.Members), size)
 			return true
 		}
 	}

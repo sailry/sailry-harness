@@ -75,12 +75,12 @@ func RoleIdenticon(c *ui.Context, id, avatar string, running bool, size float32)
 
 // SquadAvatar is how a squad shows everywhere: its members' portraits
 // (BotAvatar values) on overlapping circles inside one square of size, the
-// first three of them. A squad without members shows its own mark
-// (TeamAvatar).
-func SquadAvatar(c *ui.Context, id, avatar string, members []string, size float32) ui.Element {
+// first three of them. Squads have no picture of their own; one without
+// members shows the mark its ID generates.
+func SquadAvatar(c *ui.Context, id string, members []string, size float32) ui.Element {
 	switch len(members) {
 	case 0:
-		return TeamAvatar(c, id, avatar, size)
+		return TeamAvatar(c, id, "", size)
 	case 1:
 		return BotAvatar(c, members[0], size)
 	}

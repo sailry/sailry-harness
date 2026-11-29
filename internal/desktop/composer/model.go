@@ -335,6 +335,9 @@ type Reference struct {
 	// generated avatar); TeamReference and Agent rows draw their avatar instead
 	// of a generic icon.
 	Avatar string
+	// Members are a TeamReference's member portraits (BotAvatar values),
+	// which draw the squad's avatar (kit.SquadAvatar).
+	Members []string
 	// Alias is a word the filter matches besides the label, as "files".
 	Alias string
 	// Insert is what a command puts in the draft or chooses, or a recipient's

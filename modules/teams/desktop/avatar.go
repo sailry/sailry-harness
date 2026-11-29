@@ -30,14 +30,6 @@ type avatarKind struct {
 	known func(avatar string) bool
 }
 
-// teamAvatars chooses a team's picture (kit.TeamAvatar).
-func teamAvatars(id string) avatarKind {
-	return avatarKind{owner: id, known: func(avatar string) bool { return icons.TeamAvatar(avatar) != nil },
-		draw: func(c *ui.Context, avatar string, size float32) ui.Element {
-			return kit.TeamAvatar(c, id, avatar, size)
-		}}
-}
-
 // avatarPicker is an editor's avatar popover: whether it shows,
 // enter, which gives the chosen avatar the focus as it opens, and the
 // avatars it offers.

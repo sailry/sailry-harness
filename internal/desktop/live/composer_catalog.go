@@ -421,7 +421,7 @@ func (r *Runtime) scopedCatalogReferences(cv *viewmodel.Conversation, comp *comp
 		references, commands := r.references(cv, comp, catalog.models, catalog.modelCommands, recipients, projectMentions)
 		catalog.groupTeams = nil
 		if recipients.group && r.teams != nil {
-			catalog.groupTeams = groupTeamReferences(r.snapshot().Teams, recipients.members)
+			catalog.groupTeams = groupTeamReferences(r.snapshot().Teams, r.snapshot().Roles, recipients.members)
 		}
 		catalog.references, catalog.commands = slices.Clip(references), slices.Clip(commands)
 	}

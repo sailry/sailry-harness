@@ -788,7 +788,7 @@ func (s *State) referenceRow(c *ui.Context, ctx *Context, actions Actions, r Ref
 	b.Children(func() {
 		switch r.Kind {
 		case TeamReference:
-			kit.TeamAvatar(c, r.ID, r.Avatar, 20)
+			kit.SquadAvatar(c, r.ID, r.Members, 20)
 		case Agent:
 			kit.RoleAvatar(c, r.ID, r.Avatar, 20)
 		default:

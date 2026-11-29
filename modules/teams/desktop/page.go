@@ -373,7 +373,7 @@ func teamRows(c *ui.Context, m *page) {
 						faces = append(faces, kit.MemberAvatar(r.ID, r.Avatar))
 					}
 				}
-				kit.MediaRow(c, name, desc, func() { kit.SquadAvatar(c, key, avatar, faces, kit.TileSize) }, func() {
+				kit.MediaRow(c, name, desc, func() { kit.SquadAvatar(c, key, faces, kit.TileSize) }, func() {
 					if builtin {
 						kit.Tag(c, i18n.T(c, "team_builtin"))
 					}
@@ -514,7 +514,6 @@ func teamDialog(c *ui.Context, m *page) {
 				kit.Field(c, "name", t("settings_name"), "", func() {
 					ui.TextInput(c.Key("input"), &e.team.Name).Label(t("settings_name")).Placeholder(t("form_name_hint")).FillWidth()
 				})
-				avatarField(c, teamAvatars(e.team.ID), &e.team.Avatar, e.pending || e.locked)
 				kit.Field(c, "description", t("teams_description"), "", func() {
 					ui.TextInput(c.Key("input"), &e.team.Description).Label(t("teams_description")).Placeholder(t("teams_description")).FillWidth()
 				})

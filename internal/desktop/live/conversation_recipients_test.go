@@ -12,7 +12,7 @@ func TestNamedProjectMentionRoundTripDoesNotReplaceRecipient(t *testing.T) {
 	p := protocol.Project{ID: protocol.NewProjectID(), Name: "Example", Path: "/not-a-worktree-grant"}
 	page := projectMentionPage([]protocol.Project{p})
 	team := protocol.TeamProfile{ID: protocol.NewTeamID(), Revision: 1, Name: p.Name}
-	refs := append(groupTeamReferences([]protocol.TeamProfile{team}, nil), page.Children[0])
+	refs := append(groupTeamReferences([]protocol.TeamProfile{team}, nil, nil), page.Children[0])
 	input := conversationInput(composer.Message{References: refs})
 	if len(input.References) != 2 || input.References[0].Target.Kind != "team" {
 		t.Fatalf("lost recipient: %#v", input.References)
@@ -54,7 +54,7 @@ func TestGroupRecipientScopeAndTeamRoundTrip(t *testing.T) {
 		t.Fatal("project session offered group recipients")
 	}
 	team := protocol.TeamProfile{ID: protocol.NewTeamID(), Revision: 12, Name: "Research"}
-	offers := groupTeamReferences([]protocol.TeamProfile{team}, nil)
+	offers := groupTeamReferences([]protocol.TeamProfile{team}, nil, nil)
 	input := conversationInput(composer.Message{Text: "Discuss", References: offers})
 	if len(input.References) != 1 {
 		t.Fatal("selected team disappeared on send")

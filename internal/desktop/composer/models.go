@@ -663,7 +663,11 @@ func teamAvatar(c *ui.Context, team Team, size float32) ui.Element {
 	if role := team.AvatarRole; role != nil {
 		return kit.RoleAvatar(c, role.ID, role.Avatar, size)
 	}
-	return kit.TeamAvatar(c, team.ID, team.Avatar, size)
+	faces := make([]string, len(team.Members))
+	for i, m := range team.Members {
+		faces[i] = kit.MemberAvatar(m.ID, m.Avatar)
+	}
+	return kit.SquadAvatar(c, team.ID, faces, size)
 }
 
 // avatar is the identity's icon on its fill, faded unless selected, with a
