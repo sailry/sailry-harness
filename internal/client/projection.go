@@ -90,7 +90,7 @@ func (projection *Projection) Apply(generation uint64, update protocol.Update) (
 		} else {
 			projection.providerCursor = snapshot.Cursor
 		}
-		snapshot.Terminals = slices.DeleteFunc(snapshot.Terminals, terminalFinished)
+		snapshot.Terminals = cowDeleteFunc(snapshot.Terminals, terminalFinished)
 		retainQuotas(&snapshot)
 		if err := projection.changes.reset(snapshot); err != nil {
 			return Ignored, err
@@ -134,7 +134,9 @@ func (projection *Projection) Apply(generation uint64, update protocol.Update) (
 		switch envelope.Event.Kind {
 		case "provider_changed", "provider_removed", "provider_quota_changed":
 			if envelope.Cursor <= projection.providerCursor {
-				projection.snapshot.Cursor = envelope.Cursor
+				next := *projection.snapshot
+				next.Cursor = envelope.Cursor
+				projection.snapshot = &next
 				return Applied, nil
 			}
 		}
@@ -142,12 +144,13 @@ func (projection *Projection) Apply(generation uint64, update protocol.Update) (
 		if err != nil {
 			return Ignored, err
 		}
+		next := *projection.snapshot
 		event := envelope.Event
 		if event.Kind == "project_task_work_changed" {
-			projection.snapshot.ProjectTaskWorkCursor = envelope.Cursor
+			next.ProjectTaskWorkCursor = envelope.Cursor
 			event = protocol.Event{Kind: "cursor"}
 		}
-		recover, err := projection.reduce(copyValue(event))
+		recover, err := projection.reduce(&next, copyValue(event))
 		if err != nil {
 			return Ignored, err
 		}
@@ -165,7 +168,8 @@ func (projection *Projection) Apply(generation uint64, update protocol.Update) (
 			projection.recovery = true
 			return Ignored, err
 		}
-		projection.snapshot.Cursor = envelope.Cursor
+		next.Cursor = envelope.Cursor
+		projection.snapshot = &next
 		switch envelope.Event.Kind {
 		case "credential_changed":
 			projection.credential++
@@ -192,8 +196,10 @@ func terminalFinished(terminal protocol.TerminalInfo) bool {
 	}
 }
 
-func (projection *Projection) reduce(event protocol.Event) (bool, error) {
-	snapshot := projection.snapshot
+// reduce updates a copy-on-write Snapshot value without mutating any slice
+// reachable from previously published snapshots, so read-only callers can share
+// unchanged fields safely.
+func (projection *Projection) reduce(snapshot *protocol.Snapshot, event protocol.Event) (bool, error) {
 	switch event.Kind {
 	case "projection_invalidated":
 		return true, nil
@@ -216,8 +222,8 @@ func (projection *Projection) reduce(event protocol.Event) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		snapshot.Sessions = slices.DeleteFunc(snapshot.Sessions, func(session protocol.Session) bool { return slices.Contains(ids, session.ID) })
-		snapshot.Turns = slices.DeleteFunc(snapshot.Turns, func(turn protocol.TurnSummary) bool { return slices.Contains(ids, turn.Session) })
+		snapshot.Sessions = cowDeleteFunc(snapshot.Sessions, func(session protocol.Session) bool { return slices.Contains(ids, session.ID) })
+		snapshot.Turns = cowDeleteFunc(snapshot.Turns, func(turn protocol.TurnSummary) bool { return slices.Contains(ids, turn.Session) })
 		projection.removals += uint64(len(ids))
 		projection.removed = append(projection.removed, ids...)
 		if over := len(projection.removed) - removedLimit; over > 0 {
@@ -240,7 +246,9 @@ func (projection *Projection) reduce(event protocol.Event) (bool, error) {
 				return true, nil
 			}
 		}
-		slices.SortStableFunc(snapshot.Sessions, func(a, b protocol.Session) int { return cmp.Compare(positions[a.ID], positions[b.ID]) })
+		reordered := slices.Clone(snapshot.Sessions)
+		slices.SortStableFunc(reordered, func(a, b protocol.Session) int { return cmp.Compare(positions[a.ID], positions[b.ID]) })
+		snapshot.Sessions = reordered
 	case "session_rewound":
 		change, err := payload[protocol.EventSessionRewoundPayload](event.Data)
 		if err != nil {
@@ -264,15 +272,14 @@ func (projection *Projection) reduce(event protocol.Event) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		snapshot.Worktrees = slices.DeleteFunc(snapshot.Worktrees, func(item protocol.Worktree) bool { return item.ID == worktree.ID })
-		snapshot.Worktrees = append(snapshot.Worktrees, worktree)
+		snapshot.Worktrees = cowAppend(cowDeleteFunc(snapshot.Worktrees, func(item protocol.Worktree) bool { return item.ID == worktree.ID }), worktree)
 	case "worktree_removed":
 		change, err := payload[protocol.EventWorktreeRemovedPayload](event.Data)
 		if err != nil {
 			return false, err
 		}
-		snapshot.Worktrees = slices.DeleteFunc(snapshot.Worktrees, func(item protocol.Worktree) bool { return item.ID == change.ID })
-		snapshot.Terminals = slices.DeleteFunc(snapshot.Terminals, func(item protocol.TerminalInfo) bool { return item.Worktree != nil && *item.Worktree == change.ID })
+		snapshot.Worktrees = cowDeleteFunc(snapshot.Worktrees, func(item protocol.Worktree) bool { return item.ID == change.ID })
+		snapshot.Terminals = cowDeleteFunc(snapshot.Terminals, func(item protocol.TerminalInfo) bool { return item.Worktree != nil && *item.Worktree == change.ID })
 	case "conversation_changed":
 		change, err := payload[protocol.EventConversationChangedPayload](event.Data)
 		if err != nil {
@@ -283,7 +290,9 @@ func (projection *Projection) reduce(event protocol.Event) (bool, error) {
 		}
 		for index := range snapshot.Sessions {
 			if snapshot.Sessions[index].ID == change.Session {
-				snapshot.Sessions[index].Activity = *change.Activity
+				updated := snapshot.Sessions[index]
+				updated.Activity = *change.Activity
+				snapshot.Sessions = cowSet(snapshot.Sessions, index, updated)
 				break
 			}
 		}
@@ -311,10 +320,17 @@ func (projection *Projection) reduce(event protocol.Event) (bool, error) {
 			return false, fault(protocol.ErrorCodeInvalidRequest, "queued turn update is missing its activity")
 		}
 		projection.observeAdmission(turnSummary(change.Turn))
+		var sessions []protocol.Session
 		for index := range snapshot.Sessions {
 			if snapshot.Sessions[index].ID == change.Turn.Session {
-				snapshot.Sessions[index].Activity = *change.Activity
+				if sessions == nil {
+					sessions = slices.Clone(snapshot.Sessions)
+				}
+				sessions[index].Activity = *change.Activity
 			}
+		}
+		if sessions != nil {
+			snapshot.Sessions = sessions
 		}
 		updateTurn(snapshot, change.Turn)
 	case "plan_accepted":
@@ -330,28 +346,35 @@ func (projection *Projection) reduce(event protocol.Event) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		snapshot.Notifications = slices.DeleteFunc(snapshot.Notifications, func(item protocol.NotificationNotice) bool { return item.ID == notice.ID })
-		snapshot.Notifications = append(snapshot.Notifications, notice)
-		slices.SortStableFunc(snapshot.Notifications, func(a, b protocol.NotificationNotice) int { return cmp.Compare(b.Sequence, a.Sequence) })
-		if len(snapshot.Notifications) > protocol.NotificationLimit {
-			snapshot.Notifications = snapshot.Notifications[:protocol.NotificationLimit]
+		notifications := cowAppend(cowDeleteFunc(snapshot.Notifications, func(item protocol.NotificationNotice) bool { return item.ID == notice.ID }), notice)
+		slices.SortStableFunc(notifications, func(a, b protocol.NotificationNotice) int { return cmp.Compare(b.Sequence, a.Sequence) })
+		if len(notifications) > protocol.NotificationLimit {
+			notifications = notifications[:protocol.NotificationLimit]
 		}
+		snapshot.Notifications = notifications
 	case "notifications_read":
 		change, err := payload[protocol.EventNotificationsReadPayload](event.Data)
 		if err != nil {
 			return false, err
 		}
+		var notifications []protocol.NotificationNotice
 		for index := range snapshot.Notifications {
-			if slices.Contains(change.IDs, snapshot.Notifications[index].ID) {
-				snapshot.Notifications[index].Read = true
+			if !snapshot.Notifications[index].Read && slices.Contains(change.IDs, snapshot.Notifications[index].ID) {
+				if notifications == nil {
+					notifications = slices.Clone(snapshot.Notifications)
+				}
+				notifications[index].Read = true
 			}
+		}
+		if notifications != nil {
+			snapshot.Notifications = notifications
 		}
 	case "notifications_dismissed":
 		change, err := payload[protocol.EventNotificationsDismissedPayload](event.Data)
 		if err != nil {
 			return false, err
 		}
-		snapshot.Notifications = slices.DeleteFunc(snapshot.Notifications, func(item protocol.NotificationNotice) bool { return slices.Contains(change.IDs, item.ID) })
+		snapshot.Notifications = cowDeleteFunc(snapshot.Notifications, func(item protocol.NotificationNotice) bool { return slices.Contains(change.IDs, item.ID) })
 	case "power_settings_changed":
 		change, err := payload[protocol.EventPowerSettingsChangedPayload](event.Data)
 		if err != nil {
@@ -424,7 +447,7 @@ func (projection *Projection) reduce(event protocol.Event) (bool, error) {
 			return false, err
 		}
 		if terminalFinished(terminal) {
-			snapshot.Terminals = slices.DeleteFunc(snapshot.Terminals, func(current protocol.TerminalInfo) bool {
+			snapshot.Terminals = cowDeleteFunc(snapshot.Terminals, func(current protocol.TerminalInfo) bool {
 				return current.ID == terminal.ID
 			})
 			break
@@ -432,42 +455,44 @@ func (projection *Projection) reduce(event protocol.Event) (bool, error) {
 		found := false
 		for index := range snapshot.Terminals {
 			if snapshot.Terminals[index].ID == terminal.ID {
-				snapshot.Terminals[index], found = terminal, true
+				snapshot.Terminals = cowSet(snapshot.Terminals, index, terminal)
+				found = true
 				break
 			}
 		}
 		if !found {
-			snapshot.Terminals = append(snapshot.Terminals, terminal)
-			slices.SortFunc(snapshot.Terminals, func(a, b protocol.TerminalInfo) int { return bytes.Compare(a.ID[:], b.ID[:]) })
+			terminals := cowAppend(snapshot.Terminals, terminal)
+			slices.SortFunc(terminals, func(a, b protocol.TerminalInfo) int { return bytes.Compare(a.ID[:], b.ID[:]) })
+			snapshot.Terminals = terminals
 		}
 	case "plugin_changed":
 		plugin, err := payload[protocol.PluginSummary](event.Data)
 		if err != nil {
 			return false, err
 		}
-		snapshot.Plugins = slices.DeleteFunc(snapshot.Plugins, func(item protocol.PluginSummary) bool { return item.Name == plugin.Name })
-		snapshot.Plugins = append(snapshot.Plugins, plugin)
-		slices.SortFunc(snapshot.Plugins, func(a, b protocol.PluginSummary) int { return cmp.Compare(a.Name, b.Name) })
+		plugins := cowAppend(cowDeleteFunc(snapshot.Plugins, func(item protocol.PluginSummary) bool { return item.Name == plugin.Name }), plugin)
+		slices.SortFunc(plugins, func(a, b protocol.PluginSummary) int { return cmp.Compare(a.Name, b.Name) })
+		snapshot.Plugins = plugins
 	case "plugin_removed":
 		change, err := payload[protocol.EventPluginRemovedPayload](event.Data)
 		if err != nil {
 			return false, err
 		}
-		snapshot.Plugins = slices.DeleteFunc(snapshot.Plugins, func(item protocol.PluginSummary) bool { return item.Name == change.Name })
+		snapshot.Plugins = cowDeleteFunc(snapshot.Plugins, func(item protocol.PluginSummary) bool { return item.Name == change.Name })
 	case "role_changed":
 		role, err := payload[protocol.RoleProfile](event.Data)
 		if err != nil {
 			return false, err
 		}
-		snapshot.Roles = slices.DeleteFunc(snapshot.Roles, func(item protocol.RoleProfile) bool { return item.ID == role.ID })
-		snapshot.Roles = append(snapshot.Roles, role)
-		slices.SortFunc(snapshot.Roles, func(a, b protocol.RoleProfile) int { return cmp.Compare(a.Key, b.Key) })
+		roles := cowAppend(cowDeleteFunc(snapshot.Roles, func(item protocol.RoleProfile) bool { return item.ID == role.ID }), role)
+		slices.SortFunc(roles, func(a, b protocol.RoleProfile) int { return cmp.Compare(a.Key, b.Key) })
+		snapshot.Roles = roles
 	case "role_removed":
 		change, err := payload[protocol.EventRoleRemovedPayload](event.Data)
 		if err != nil {
 			return false, err
 		}
-		snapshot.Roles = slices.DeleteFunc(snapshot.Roles, func(item protocol.RoleProfile) bool { return item.ID == change.ID })
+		snapshot.Roles = cowDeleteFunc(snapshot.Roles, func(item protocol.RoleProfile) bool { return item.ID == change.ID })
 		for _, team := range change.Teams {
 			replaceTeam(snapshot, team)
 		}
@@ -482,44 +507,44 @@ func (projection *Projection) reduce(event protocol.Event) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		snapshot.Teams = slices.DeleteFunc(snapshot.Teams, func(item protocol.TeamProfile) bool { return item.ID == change.ID })
+		snapshot.Teams = cowDeleteFunc(snapshot.Teams, func(item protocol.TeamProfile) bool { return item.ID == change.ID })
 	case "ssh_changed":
 		profile, err := payload[protocol.SshProfile](event.Data)
 		if err != nil {
 			return false, err
 		}
-		snapshot.Ssh = slices.DeleteFunc(snapshot.Ssh, func(item protocol.SshProfile) bool { return item.ID == profile.ID })
-		snapshot.Ssh = append(snapshot.Ssh, profile)
-		slices.SortFunc(snapshot.Ssh, func(a, b protocol.SshProfile) int { return bytes.Compare(a.ID[:], b.ID[:]) })
+		profiles := cowAppend(cowDeleteFunc(snapshot.Ssh, func(item protocol.SshProfile) bool { return item.ID == profile.ID }), profile)
+		slices.SortFunc(profiles, func(a, b protocol.SshProfile) int { return bytes.Compare(a.ID[:], b.ID[:]) })
+		snapshot.Ssh = profiles
 	case "ssh_removed":
 		change, err := payload[protocol.EventSshRemovedPayload](event.Data)
 		if err != nil {
 			return false, err
 		}
-		snapshot.Ssh = slices.DeleteFunc(snapshot.Ssh, func(item protocol.SshProfile) bool { return item.ID == change.ID })
+		snapshot.Ssh = cowDeleteFunc(snapshot.Ssh, func(item protocol.SshProfile) bool { return item.ID == change.ID })
 	case "database_changed":
 		profile, err := payload[protocol.DatabaseProfile](event.Data)
 		if err != nil {
 			return false, err
 		}
-		snapshot.Databases = slices.DeleteFunc(snapshot.Databases, func(item protocol.DatabaseProfile) bool { return item.ID == profile.ID })
-		snapshot.Databases = append(snapshot.Databases, profile)
-		slices.SortFunc(snapshot.Databases, func(a, b protocol.DatabaseProfile) int { return bytes.Compare(a.ID[:], b.ID[:]) })
+		profiles := cowAppend(cowDeleteFunc(snapshot.Databases, func(item protocol.DatabaseProfile) bool { return item.ID == profile.ID }), profile)
+		slices.SortFunc(profiles, func(a, b protocol.DatabaseProfile) int { return bytes.Compare(a.ID[:], b.ID[:]) })
+		snapshot.Databases = profiles
 	case "database_removed":
 		change, err := payload[protocol.EventDatabaseRemovedPayload](event.Data)
 		if err != nil {
 			return false, err
 		}
-		snapshot.Databases = slices.DeleteFunc(snapshot.Databases, func(item protocol.DatabaseProfile) bool { return item.ID == change.ID })
+		snapshot.Databases = cowDeleteFunc(snapshot.Databases, func(item protocol.DatabaseProfile) bool { return item.ID == change.ID })
 	case "provider_changed":
 		provider, err := payload[protocol.ConversationProvider](event.Data)
 		if err != nil {
 			return false, err
 		}
 		if i := slices.IndexFunc(snapshot.Providers, func(item protocol.ConversationProvider) bool { return item.ID == provider.ID }); i >= 0 {
-			snapshot.Providers[i] = provider
+			snapshot.Providers = cowSet(snapshot.Providers, i, provider)
 		} else {
-			snapshot.Providers = append(snapshot.Providers, provider)
+			snapshot.Providers = cowAppend(snapshot.Providers, provider)
 		}
 		retainQuotas(snapshot)
 	case "provider_removed":
@@ -527,18 +552,19 @@ func (projection *Projection) reduce(event protocol.Event) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		snapshot.Providers = slices.DeleteFunc(snapshot.Providers, func(item protocol.ConversationProvider) bool { return item.ID == change.ID })
-		snapshot.ProviderQuotas = slices.DeleteFunc(snapshot.ProviderQuotas, func(item protocol.ConversationQuotaSnapshot) bool { return item.Provider == change.ID })
+		snapshot.Providers = cowDeleteFunc(snapshot.Providers, func(item protocol.ConversationProvider) bool { return item.ID == change.ID })
+		snapshot.ProviderQuotas = cowDeleteFunc(snapshot.ProviderQuotas, func(item protocol.ConversationQuotaSnapshot) bool { return item.Provider == change.ID })
 	case "provider_quota_changed":
 		change, err := payload[protocol.EventProviderQuotaChangedPayload](event.Data)
 		if err != nil {
 			return false, err
 		}
-		snapshot.ProviderQuotas = slices.DeleteFunc(snapshot.ProviderQuotas, func(item protocol.ConversationQuotaSnapshot) bool { return item.Provider == change.Provider })
+		quotas := cowDeleteFunc(snapshot.ProviderQuotas, func(item protocol.ConversationQuotaSnapshot) bool { return item.Provider == change.Provider })
 		if change.Quota != nil && change.Quota.Provider == change.Provider && selectedQuota(snapshot, *change.Quota) {
-			snapshot.ProviderQuotas = append(snapshot.ProviderQuotas, *change.Quota)
-			slices.SortFunc(snapshot.ProviderQuotas, func(a, b protocol.ConversationQuotaSnapshot) int { return bytes.Compare(a.Provider[:], b.Provider[:]) })
+			quotas = cowAppend(quotas, *change.Quota)
+			slices.SortFunc(quotas, func(a, b protocol.ConversationQuotaSnapshot) int { return bytes.Compare(a.Provider[:], b.Provider[:]) })
 		}
+		snapshot.ProviderQuotas = quotas
 	case "model_catalog_changed":
 		status, err := payload[protocol.ConversationCatalogStatus](event.Data)
 		if err != nil {
@@ -577,11 +603,11 @@ func (projection *Projection) reduce(event protocol.Event) (bool, error) {
 func updateSession(snapshot *protocol.Snapshot, session protocol.Session) {
 	for index := range snapshot.Sessions {
 		if snapshot.Sessions[index].ID == session.ID {
-			snapshot.Sessions[index] = session
+			snapshot.Sessions = cowSet(snapshot.Sessions, index, session)
 			return
 		}
 	}
-	snapshot.Sessions = append([]protocol.Session{session}, snapshot.Sessions...)
+	snapshot.Sessions = cowPrepend(session, snapshot.Sessions)
 }
 
 func (projection *Projection) observeAdmission(turn protocol.TurnSummary) {
@@ -598,8 +624,7 @@ func turnSummary(turn protocol.QueuedTurn) protocol.TurnSummary {
 }
 
 func updateTurn(snapshot *protocol.Snapshot, turn protocol.QueuedTurn) {
-	snapshot.Turns = slices.DeleteFunc(snapshot.Turns, func(item protocol.TurnSummary) bool { return item.ID == turn.ID })
-	snapshot.Turns = append(snapshot.Turns, turnSummary(turn))
+	snapshot.Turns = cowAppend(cowDeleteFunc(snapshot.Turns, func(item protocol.TurnSummary) bool { return item.ID == turn.ID }), turnSummary(turn))
 }
 
 func pruneSessionTurns(snapshot *protocol.Snapshot, session protocol.SessionID, activity protocol.ActivitySummary) {
@@ -615,7 +640,7 @@ func pruneSessionTurns(snapshot *protocol.Snapshot, session protocol.SessionID, 
 			keepActive = true
 		}
 	}
-	snapshot.Turns = slices.DeleteFunc(snapshot.Turns, func(item protocol.TurnSummary) bool {
+	snapshot.Turns = cowDeleteFunc(snapshot.Turns, func(item protocol.TurnSummary) bool {
 		if item.Session != session {
 			return false
 		}
@@ -624,9 +649,9 @@ func pruneSessionTurns(snapshot *protocol.Snapshot, session protocol.SessionID, 
 }
 
 func replaceTeam(snapshot *protocol.Snapshot, team protocol.TeamProfile) {
-	snapshot.Teams = slices.DeleteFunc(snapshot.Teams, func(item protocol.TeamProfile) bool { return item.ID == team.ID })
-	snapshot.Teams = append(snapshot.Teams, team)
-	slices.SortFunc(snapshot.Teams, func(a, b protocol.TeamProfile) int { return cmp.Compare(a.Key, b.Key) })
+	teams := cowAppend(cowDeleteFunc(snapshot.Teams, func(item protocol.TeamProfile) bool { return item.ID == team.ID }), team)
+	slices.SortFunc(teams, func(a, b protocol.TeamProfile) int { return cmp.Compare(a.Key, b.Key) })
+	snapshot.Teams = teams
 }
 
 func selectedQuota(snapshot *protocol.Snapshot, quota protocol.ConversationQuotaSnapshot) bool {
@@ -636,7 +661,27 @@ func selectedQuota(snapshot *protocol.Snapshot, quota protocol.ConversationQuota
 }
 
 func retainQuotas(snapshot *protocol.Snapshot) {
-	snapshot.ProviderQuotas = slices.DeleteFunc(snapshot.ProviderQuotas, func(quota protocol.ConversationQuotaSnapshot) bool { return !selectedQuota(snapshot, quota) })
+	snapshot.ProviderQuotas = cowDeleteFunc(snapshot.ProviderQuotas, func(quota protocol.ConversationQuotaSnapshot) bool { return !selectedQuota(snapshot, quota) })
+}
+
+func cowSet[T any](items []T, index int, value T) []T {
+	out := slices.Clone(items)
+	out[index] = value
+	return out
+}
+
+func cowAppend[T any](items []T, value T) []T {
+	out := make([]T, len(items)+1)
+	copy(out, items)
+	out[len(items)] = value
+	return out
+}
+
+func cowPrepend[T any](value T, items []T) []T {
+	out := make([]T, len(items)+1)
+	out[0] = value
+	copy(out[1:], items)
+	return out
 }
 
 func cowDeleteFunc[T any](items []T, drop func(T) bool) []T {

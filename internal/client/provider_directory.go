@@ -60,15 +60,19 @@ func (projection *Projection) applyProviderDirectory(generation uint64, director
 	}
 	providersChanged := !reflect.DeepEqual(snapshot.Providers, directory.Providers)
 	quotasChanged := !reflect.DeepEqual(snapshot.ProviderQuotas, directory.Quotas)
-	if providersChanged {
-		if err := projection.changes.observe(protocol.Event{Kind: "provider_changed"}, directory.Cursor, nil, false); err != nil {
-			return false, err
+	if providersChanged || quotasChanged {
+		next := *snapshot
+		if providersChanged {
+			if err := projection.changes.observe(protocol.Event{Kind: "provider_changed"}, directory.Cursor, nil, false); err != nil {
+				return false, err
+			}
+			next.Providers = copyValue(directory.Providers)
+			projection.providers++
 		}
-		snapshot.Providers = copyValue(directory.Providers)
-		projection.providers++
-	}
-	if quotasChanged {
-		snapshot.ProviderQuotas = copyValue(directory.Quotas)
+		if quotasChanged {
+			next.ProviderQuotas = copyValue(directory.Quotas)
+		}
+		projection.snapshot = &next
 	}
 	projection.providerCursor = directory.Cursor
 	return providersChanged || quotasChanged, nil

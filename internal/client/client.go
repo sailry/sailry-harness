@@ -211,6 +211,21 @@ func (client *Client) Snapshot() protocol.Snapshot {
 	return copyValue(*client.project.snapshot)
 }
 
+// ReadSnapshot returns a shared read-only view of the Node projection and its
+// revision without copying nested slices or maps. Projection updates publish
+// new slices via copy-on-write, so the returned value stays stable for readers.
+// Callers must not modify any slice, map or pointer reachable from the result.
+func (client *Client) ReadSnapshot() (protocol.Snapshot, uint64) {
+	client.mu.RLock()
+	defer client.mu.RUnlock()
+	if client.project.snapshot == nil {
+		state := protocol.DefaultSnapshot()
+		state.Node = client.Target()
+		return state, client.revision
+	}
+	return *client.project.snapshot, client.revision
+}
+
 // HostCapabilities copies only the fields used to project a host's project sources
 // and installed tools, together with the revision they were read from.
 func (client *Client) HostCapabilities() ([]string, []protocol.HostTool, uint64) {
