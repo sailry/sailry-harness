@@ -1575,7 +1575,8 @@ rows directly below New session. Ordinary sections follow pinned conversations.
 `Empty` supplies the body of an empty section and `AddMenu` supplies actions
 for its header. Each row owns its leading graphic, trailing status, selection
 and destination. A binding can decorate a shared project row through
-`ProjectRowLeading` and contribute native menu actions scoped to that row's
+`ProjectRowLeading`, return a description for its accessible row and
+contribute native menu actions scoped to that row's
 Node and project. A page registered with `HideRail` opens from sidebar rows or
 direct links. It keeps the shared conversation sidebar while mounted.
 `WindowContext.SidebarVisible` lets a binding keep its navigation data current

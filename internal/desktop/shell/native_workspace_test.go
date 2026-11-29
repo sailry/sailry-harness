@@ -295,7 +295,10 @@ func TestNativeProjectRowDecorationAndMenuShareWindowAndProject(t *testing.T) {
 	const route Page = "fixture/overview"
 	var selected string
 	page := NativePage{Page: route, HideRail: true, Feature: Feature{ID: string(route)}, BindWindow: func(WindowContext) WindowBinding {
-		return WindowBinding{Render: func(*ui.Context) {}, ProjectRowLeading: func(c *ui.Context, p *viewmodel.Project) { ui.Text(c, "Status of "+p.Name) },
+		return WindowBinding{Render: func(*ui.Context) {}, ProjectRowLeading: func(c *ui.Context, p *viewmodel.Project) string {
+			ui.Text(c, "Status of "+p.Name)
+			return "On track"
+		},
 			ProjectMenuEntry: func(_ *ui.Context, p *viewmodel.Project) SidebarMenuEntry {
 				return SidebarMenuEntry{Label: "Configure project", Run: func() { selected = p.Host + "/" + p.ID }}
 			}}
@@ -309,7 +312,11 @@ func TestNativeProjectRowDecorationAndMenuShareWindowAndProject(t *testing.T) {
 	if !tt.HasText("Status of Fixture project") {
 		t.Fatal("missing project decoration")
 	}
-	b := visibleSidebarRow(t, tt, project.Name).Bounds
+	row := visibleSidebarRow(t, tt, project.Name)
+	if row.Description != "On track" {
+		t.Fatalf("project row description = %q", row.Description)
+	}
+	b := row.Bounds
 	tt.RightClickAt(b.X+b.W/2, b.Y+b.H/2)
 	if err := tt.ChooseMenuItem("Configure project"); err != nil {
 		t.Fatal(err)

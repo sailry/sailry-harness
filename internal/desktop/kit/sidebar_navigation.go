@@ -63,7 +63,7 @@ type SidebarProjectRow struct {
 	Selected                bool
 	Select                  func()
 	Menu                    func(*ui.Menu)
-	Leading                 func()
+	Leading                 func() string // draws the decoration and returns its accessible description
 	Trailing                func(hovered bool)
 }
 
@@ -97,7 +97,9 @@ func (r SidebarProjectRow) Draw(c *ui.Context, children func()) {
 			}
 			ProjectGlyph(c, r.Icon, r.Color, 14).Label(i18n.T(c, "project_icon_"+icon))
 			if r.Leading != nil {
-				r.Leading()
+				if description := r.Leading(); description != "" {
+					b.Description(description)
+				}
 			}
 			Level(c, ui.Text(c, r.Title).FontSize(14).SingleLine().Grow(1).Shrink(1), 14, r.Title)
 			if r.Trailing != nil {
