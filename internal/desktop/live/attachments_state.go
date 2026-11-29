@@ -234,6 +234,8 @@ func (r *Runtime) chooseAttachments(x *conversationActions) {
 // the conversation's and open to attachments.
 func (r *Runtime) attachFolders(x *conversationActions, folders []string) {
 	id, comp := x.cv.ID, x.comp
+	project, tree := comp.Project, comp.Worktree
+	session, _ := r.session(id)
 	capacity := composer.MaxAttachments - len(comp.Attachments)
 	r.async(func() {
 		var cards []*composer.Attachment
@@ -251,7 +253,12 @@ func (r *Runtime) attachFolders(x *conversationActions, folders []string) {
 			cards = append(cards, batch.cards...)
 		}
 		r.enqueue(func(c *ui.Context) {
-			if r.ctx.Err() != nil || r.App.Composer(id) != comp || x.readonly() || x.attachmentsLocked() {
+			if r.ctx.Err() != nil || r.App.DraftComposer(id) != comp || x.readonly() || x.attachmentsLocked() ||
+				comp.Project != project || comp.Worktree != tree {
+				return
+			}
+			now, _ := r.session(id)
+			if now.ID != session.ID || now.Worktree != session.Worktree {
 				return
 			}
 			if err == nil && len(cards) > composer.MaxAttachments-len(comp.Attachments) {
@@ -261,7 +268,8 @@ func (r *Runtime) attachFolders(x *conversationActions, folders []string) {
 				r.attachmentOutcome(c, err)
 				return
 			}
-			comp.AttachPicked(c, cards, x)
+			actions := &conversationActions{r: r, c: c, cv: x.cv, comp: comp}
+			comp.AttachPicked(c, cards, actions)
 		})
 	})
 }

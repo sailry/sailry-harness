@@ -37,6 +37,7 @@ type windowDockedConversation struct {
 	resultReadOnly  bool
 	closed          bool
 	pickCancel      func()
+	pickToken       uint64
 }
 
 func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conversation {

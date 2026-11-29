@@ -79,10 +79,12 @@ func (m *windowDockedConversation) replaceProductAttachments(files []view.Produc
 	for i, file := range files {
 		card := previous[file.Key]
 		if card != nil && card.Name == file.Name && card.Mime == media[i] && bytes.Equal(card.Data, file.Data) {
-			if record := x.r.attachments.items[card]; record == nil || !record.removing {
-				ordered = append(ordered, card)
-				delete(previous, file.Key)
-				continue
+			if x.r.attachments != nil {
+				if record := x.r.attachments.items[card]; record != nil && !record.removing {
+					ordered = append(ordered, card)
+					delete(previous, file.Key)
+					continue
+				}
 			}
 		}
 		card = &composer.Attachment{ProductKey: file.Key, Name: file.Name, PickedName: file.Name, Mime: media[i], Size: int64(len(file.Data)), Data: bytes.Clone(file.Data)}
@@ -123,7 +125,9 @@ func (m *windowDockedConversation) pickAttachments(h *windowViewHost, mode view.
 	id, project, tree := x.cv.ID, x.comp.Project, x.comp.Worktree
 	session, _ := x.r.session(id)
 	capacity := composer.MaxAttachments - len(x.comp.Attachments)
-	ctx, cancel := context.WithCancel(m.runtime.ctx)
+	ctx, cancel := context.WithCancel(h.runtime.localRuntime().ctx)
+	m.pickToken++
+	token := m.pickToken
 	m.pickCancel = cancel
 	if h.runtime.async(func() {
 		var paths []string
@@ -150,11 +154,13 @@ func (m *windowDockedConversation) pickAttachments(h *windowViewHost, mode view.
 			batch, err = collectPicked(ctx, mode, paths, capacity)
 		}
 		h.post(func(c *ui.Context) {
+			if m.pickToken == token {
+				m.pickCancel = nil
+			}
+			cancel()
 			if ctx.Err() != nil {
 				return
 			}
-			m.pickCancel = nil
-			cancel()
 			current := m.attachmentTarget(c)
 			if current == nil || current.cv.ID != id || current.comp != x.comp || current.comp.Project != project || current.comp.Worktree != tree {
 				return
@@ -180,7 +186,9 @@ func (m *windowDockedConversation) pickAttachments(h *windowViewHost, mode view.
 		return true
 	}
 	cancel()
-	m.pickCancel = nil
+	if m.pickToken == token {
+		m.pickCancel = nil
+	}
 	return false
 }
 
