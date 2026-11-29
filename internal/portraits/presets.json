@@ -1,9 +1,6 @@
 {
   "upstream": "a06ba84c123cf82e2b1a59c36b403392e22f9d08",
   "sdk": "1.0.0-rc.9",
-  "frames": 12,
-  "frame_size": 128,
-  "duration_ms": 3200,
   "presets": [
     {
       "id": "ow-fox-orange",

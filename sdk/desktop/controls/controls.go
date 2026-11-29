@@ -154,7 +154,8 @@ func BeamAvatar(c *ui.Context, seed string, size float32) ui.Element {
 	return kit.BeamAvatar(c, seed, size)
 }
 
-// BotMotion is how a bot avatar moves: BotStill or BotIdle.
+// BotMotion is kept for callers of BotAvatarMoving: BotStill or BotIdle.
+// Portraits are OneWorks' still gallery cards, so both draw the same card.
 type BotMotion = kit.BotMotion
 
 const (
@@ -162,18 +163,21 @@ const (
 	BotIdle  = kit.BotIdle
 )
 
-// BotAvatar draws a Bot's avatar, "bot-<shape>-<color>", still; any other
-// value draws the avatar it seeds (BotAvatarFor).
+// BotAvatar draws a Bot's portrait as OneWorks' gallery card, a rounded
+// square with its own background; an unknown value draws the portrait it
+// seeds (BotAvatarFor).
 func BotAvatar(c *ui.Context, avatar string, size float32) ui.Element {
 	return kit.BotAvatar(c, avatar, size)
 }
 
-// BotAvatarMoving is BotAvatar in motion: it bobs, blinks and glances
-// about. It keeps still below 32 DIP and where the system asks for less
-// motion.
+// BotAvatarMoving is BotAvatar; portraits do not move.
 func BotAvatarMoving(c *ui.Context, avatar string, size float32, motion BotMotion) ui.Element {
 	return kit.BotAvatarMoving(c, avatar, size, motion)
 }
+
+// BotAvatarRadius is the corner radius of a portrait card drawn at size,
+// for a ring or frame that follows its outline.
+func BotAvatarRadius(size float32) float32 { return kit.BotAvatarRadius(size) }
 
 // BotAvatarID is the avatar identifier of a shape in a color.
 func BotAvatarID(shape, color string) string { return kit.BotAvatarID(shape, color) }

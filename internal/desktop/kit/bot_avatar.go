@@ -23,14 +23,14 @@ func ParseBotAvatar(avatar string) (shape, color string, ok bool) {
 }
 func BotAvatarFor(seed string) string { return protocol.BotAvatarFor(seed) }
 
+// BotMotion is kept for callers that ask for a moving avatar. OneWorks'
+// gallery cards are still, so every motion draws the same card.
 type BotMotion uint8
 
 const (
 	BotStill BotMotion = iota
 	BotIdle
 )
-
-const botAvatarMoves = 32
 
 func readPortrait(name string) *ui.Bitmap {
 	data, err := portraitFiles.ReadFile("avatars/" + name + ".png")
@@ -44,7 +44,7 @@ func readPortrait(name string) *ui.Bitmap {
 	return bitmap
 }
 
-var stillPictures = sync.Map{} // At most one immutable 256×256 bitmap per shipped portrait.
+var stillPictures = sync.Map{} // At most one immutable 512×512 bitmap per shipped portrait.
 
 func stillPortrait(id string) *ui.Bitmap {
 	if stored, ok := stillPictures.Load(id); ok {
@@ -61,44 +61,25 @@ func resolvePortrait(avatar string) portraits.Preset {
 	return portraits.Seeded(avatar)
 }
 
-type spritePicture struct {
-	id    string
-	image *ui.Bitmap
-}
-
+// BotAvatar draws a portrait as OneWorks' gallery shows it: the card's own
+// rounded square, background, framing and shadow, with nothing drawn behind.
 func BotAvatar(c *ui.Context, avatar string, size float32) ui.Element {
-	return BotAvatarMoving(c, avatar, size, BotStill)
-}
-
-func BotAvatarMoving(c *ui.Context, avatar string, size float32, motion BotMotion) ui.Element {
 	if !protocol.ValidBotAvatar(avatar) {
 		if old, ok := Avatar(c, avatar, size); ok {
 			return old
 		}
 	}
 	preset := resolvePortrait(avatar)
-	tile := ui.Box(c).Size(size, size).Shrink(0).Radius(size / 2).Clip().Background(ui.Hex(preset.Color).Alpha(avatarTint(c)))
-	if size < botAvatarMoves || motion != BotIdle || c.Preferences().ReduceMotion {
-		return tile.Children(func() { ui.Image(c, stillPortrait(preset.ID)).Fill().Fit(ui.Contain) })
-	}
-
-	// The sprite is retained by this visible widget and released on replacement
-	// or unmount. Other surfaces and all static gallery cells only need the still.
-	sprite := ui.Local(tile, "idle-sprite", func() spritePicture { return spritePicture{} })
-	if sprite.id != preset.ID {
-		*sprite = spritePicture{preset.ID, readPortrait(preset.ID + "-idle")}
-	}
-	frames, edge, duration := portraits.Animation()
-	return tile.Children(func() {
-		ui.Box(c.Key("frame")).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
-			ms := p.Now().UnixMilli() % duration
-			if ms < 0 {
-				ms += duration
-			}
-			frame := int(ms * int64(frames) / duration)
-			src := ui.Rect{X: float32(frame % 4 * edge), Y: float32(frame / 4 * edge), W: float32(edge), H: float32(edge)}
-			p.ImageRegion(sprite.image, src, r, ui.ImageOptions{})
-			p.AnimationFrameRate(float32(frames) * 1000 / float32(duration))
-		})
+	return ui.Box(c).Size(size, size).Shrink(0).Children(func() {
+		ui.Image(c, stillPortrait(preset.ID)).Fill().Fit(ui.Contain)
 	})
 }
+
+// BotAvatarMoving is BotAvatar; portraits do not move.
+func BotAvatarMoving(c *ui.Context, avatar string, size float32, _ BotMotion) ui.Element {
+	return BotAvatar(c, avatar, size)
+}
+
+// BotAvatarRadius is the corner radius of a portrait card drawn at size, for
+// a frame or ring that follows its outline (34 of the card's 420 units).
+func BotAvatarRadius(size float32) float32 { return size * 34 / 420 }

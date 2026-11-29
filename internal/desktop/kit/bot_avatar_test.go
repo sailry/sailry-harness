@@ -39,43 +39,33 @@ func TestBotAvatarForIsStableAndValid(t *testing.T) {
 	}
 }
 
-func TestOneWorksPortraitsRenderAndRespectMotionSettings(t *testing.T) {
-	frames, edge, _ := portraits.Animation()
-	if frames != 12 {
-		t.Fatalf("frame count %d", frames)
-	}
+func TestOneWorksPortraitsAreStillGalleryCards(t *testing.T) {
+	blank := ui.NewTesterWith(func(c *ui.Context) { ui.Box(c).Size(64, 64) }, 64, 64, ui.TesterOptions{})
+	blank.Frame()
+	ground := blank.Image().At(0, 0)
 	all := append(portraits.Choices(), resolvePortrait("ow-sailry"))
 	for _, preset := range all {
 		still := stillPortrait(preset.ID)
-		if w, h := still.Size(); w != 256 || h != 256 {
-			t.Fatalf("%s static %d by %d", preset.ID, w, h)
+		if w, h := still.Size(); w != 512 || h != 512 {
+			t.Fatalf("%s card %d by %d", preset.ID, w, h)
 		}
-		if w, h := readPortrait(preset.ID + "-idle").Size(); w != 4*edge || h != 3*edge {
-			t.Fatalf("%s sprite %d by %d", preset.ID, w, h)
-		}
-		view := ui.NewTesterWith(func(c *ui.Context) { BotAvatar(c, preset.ID, 32) }, 32, 32, ui.TesterOptions{})
+		view := ui.NewTesterWith(func(c *ui.Context) { BotAvatar(c, preset.ID, 64) }, 64, 64, ui.TesterOptions{})
 		view.Frame()
-		if bytes.Equal(view.Image().Pix, make([]byte, 32*32*4)) {
-			t.Fatal("empty portrait", preset.ID)
+		img := view.Image()
+		// The card's rounded corner shows the page, with no tint behind it,
+		// and the card covers its center.
+		if img.At(0, 0) != ground || img.At(32, 32) == ground {
+			t.Fatalf("%s corner %v center %v over %v", preset.ID, img.At(0, 0), img.At(32, 32), ground)
 		}
 	}
-	samples := func(size int, reduced bool, motion BotMotion) ([]byte, []byte) {
-		tt := ui.NewTesterWith(func(c *ui.Context) { BotAvatarMoving(c, "ow-fox-orange", float32(size), motion) }, size, size, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduced}})
+	for _, motion := range []BotMotion{BotStill, BotIdle} {
+		tt := ui.NewTesterWith(func(c *ui.Context) { BotAvatarMoving(c, "ow-fox-orange", 64, motion) }, 64, 64, ui.TesterOptions{})
 		tt.Frame()
 		first := bytes.Clone(tt.Image().Pix)
 		tt.Advance(1600 * time.Millisecond)
 		tt.Frame()
-		return first, tt.Image().Pix
-	}
-	for _, tc := range []struct {
-		size    int
-		reduced bool
-		motion  BotMotion
-		moves   bool
-	}{{16, false, BotIdle, false}, {31, false, BotIdle, false}, {32, false, BotIdle, true}, {64, true, BotIdle, false}, {64, false, BotStill, false}} {
-		a, b := samples(tc.size, tc.reduced, tc.motion)
-		if (!bytes.Equal(a, b)) != tc.moves {
-			t.Errorf("size=%d reduced=%t motion=%v", tc.size, tc.reduced, tc.motion)
+		if !bytes.Equal(first, tt.Image().Pix) {
+			t.Errorf("motion %v changes the portrait", motion)
 		}
 	}
 }

@@ -45,12 +45,12 @@ func BotAvatarPicker(c *ui.Context, key any, avatar *string, o BotAvatarPickerPr
 	}
 	holder.Children(func() {
 		b := ui.ButtonBase(c.Key("trigger")).Label(o.Label).Disabled(o.Disabled).HasPopup(ui.PopupDialog).Expanded(st.open)
-		b.Size(pickerTrigger, pickerTrigger).Radius(pickerTrigger / 2).Cursor(ui.CursorPointer)
+		b.Size(pickerTrigger, pickerTrigger).Radius(BotAvatarRadius(pickerTrigger)).Cursor(ui.CursorPointer)
 		if b.IsDisabled() {
 			b.Opacity(0.5)
 		}
 		b.Children(func() {
-			botPickerPortrait(c, shown(), pickerTrigger, BotStill)
+			botPickerPortrait(c, shown(), pickerTrigger)
 			ui.Box(c).Absolute().Right(-4).Bottom(-4).Size(18, 18).Radius(9).Center().
 				Background(p.Floating()).Border(1, p.Border).TextColor(p.MutedForeground).Children(func() {
 				ui.Icon(c, icons.Pencil).FontSize(10)
@@ -65,13 +65,13 @@ func BotAvatarPicker(c *ui.Context, key any, avatar *string, o BotAvatarPickerPr
 }
 
 // A saved legacy face remains visible until the user chooses a Bot portrait.
-func botPickerPortrait(c *ui.Context, avatar string, size float32, motion BotMotion) {
+func botPickerPortrait(c *ui.Context, avatar string, size float32) {
 	if !protocol.ValidBotAvatar(avatar) {
 		if _, drawn := Avatar(c, avatar, size); drawn {
 			return
 		}
 	}
-	BotAvatarMoving(c, avatar, size, motion)
+	BotAvatar(c, avatar, size)
 }
 
 func botPickerChoices(c *ui.Context, avatar *string, shown string, o BotAvatarPickerProps) {
@@ -81,7 +81,7 @@ func botPickerChoices(c *ui.Context, avatar *string, shown string, o BotAvatarPi
 		ui.Row(c.Key("head")).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Box(c.Key("preview")).Size(botPickerPreview+16, botPickerPreview+16).Radius(16).Center().
 				Background(p.Muted).Children(func() {
-				botPickerPortrait(c, shown, botPickerPreview, BotIdle)
+				botPickerPortrait(c, shown, botPickerPreview)
 			})
 			ui.Column(c.Key("actions")).Grow(1).Gap(8).Children(func() {
 				none := Ghost(c.Key("none"), o.None, false).FillWidth().Height(32).PaddingX(8).Gap(8).Justify(ui.Start).AccessSelected(*avatar == "")

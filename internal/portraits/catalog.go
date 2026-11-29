@@ -19,10 +19,7 @@ type Preset struct {
 }
 
 var collection struct {
-	Presets    []Preset `json:"presets"`
-	Frames     int      `json:"frames"`
-	FrameSize  int      `json:"frame_size"`
-	DurationMS int64    `json:"duration_ms"`
+	Presets []Preset `json:"presets"`
 }
 
 var byID = map[string]Preset{}
@@ -46,7 +43,4 @@ func Seeded(seed string) Preset {
 	h := fnv.New32a()
 	h.Write([]byte(seed))
 	return collection.Presets[h.Sum32()%initialCollection]
-}
-func Animation() (frames, size int, durationMS int64) {
-	return collection.Frames, collection.FrameSize, collection.DurationMS
 }
