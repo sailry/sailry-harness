@@ -81,8 +81,8 @@ func boringUnit(n, span int64, index int) float64 {
 }
 
 var (
-	boringDarkPalette  [len(theme.Identicon)]string
-	boringLightPalette [len(theme.Identicon)]string
+	boringDarkPalette   [len(theme.Identicon)]string
+	boringLightPalette  [len(theme.Identicon)]string
 	boringDarkLightYIQ  [len(theme.Identicon)]bool
 	boringLightLightYIQ [len(theme.Identicon)]bool
 )
