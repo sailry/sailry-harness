@@ -25,6 +25,7 @@ type mediaRaster struct {
 	data          []byte
 	format        string
 	width, height int
+	image         image.Image
 }
 
 func readMediaRaster(ctx context.Context, path string) (mediaRaster, error) {
@@ -49,10 +50,11 @@ func readMediaRaster(ctx context.Context, path string) (mediaRaster, error) {
 	if err != nil || c.Width < 1 || c.Height < 1 || c.Width > (1<<24)/c.Height || (format != "png" && format != "jpeg") {
 		return mediaRaster{}, invalid
 	}
-	if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
+	decoded, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
 		return mediaRaster{}, invalid
 	}
-	return mediaRaster{data: data, format: format, width: c.Width, height: c.Height}, nil
+	return mediaRaster{data: data, format: format, width: c.Width, height: c.Height, image: decoded}, nil
 }
 
 type mediaPart struct {
@@ -109,17 +111,13 @@ func EditReferenceImage(ctx context.Context, binding Binding, prompt, sourcePath
 		if mask.width != source.width || mask.height != source.height {
 			return nil, &Failure{Kind: InvalidRequest, Message: "mask dimensions must match the reference"}
 		}
-		decoded, _, err := image.Decode(bytes.NewReader(mask.data))
-		if err != nil {
-			return nil, err
-		}
 		alpha := image.NewNRGBA(image.Rect(0, 0, mask.width, mask.height))
 		for y := range mask.height {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
 			for x := range mask.width {
-				shade := color.GrayModel.Convert(decoded.At(x, y)).(color.Gray).Y
+				shade := color.GrayModel.Convert(mask.image.At(x, y)).(color.Gray).Y
 				alpha.Pix[y*alpha.Stride+x*4+3] = 255 - shade
 			}
 		}

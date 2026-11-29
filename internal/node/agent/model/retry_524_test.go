@@ -250,3 +250,35 @@ func TestStallAfterModelOutputKeepsNormalRetry(t *testing.T) {
 		})
 	}
 }
+
+func TestRetryPolicyExhaustedBudgetGuards(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		policy := retryPolicy{watchReplay: true, waited: retryWaitBudget + time.Second}
+		timer, idle := policy.firstOutputTimer(time.Now(), cancel)
+		if idle != 0 {
+			t.Fatalf("firstOutputTimer idle = %v, want 0", idle)
+		}
+		if timer != nil {
+			defer timer.Stop()
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+			t.Fatal("exhausted firstOutputTimer did not cancel promptly")
+		}
+
+		cooldowns := NewCooldowns()
+		release, ok, err := cooldowns.AcquireSlot(t.Context(), "shared", time.Now(), 0)
+		if err != nil || !ok {
+			t.Fatalf("seed slot = (%v, %v)", ok, err)
+		}
+		defer release()
+		cooldowns.ObserveThrottle("shared", &Failure{Kind: RateLimited, concurrencyLimited: true}, time.Now(), 0)
+		if _, ready, slotErr := policy.waitConcurrencySlot(t.Context(), clock.System{}, cooldowns, "shared"); slotErr != nil || ready {
+			t.Fatalf("waitConcurrencySlot with exhausted budget = (%v, %v), want (false, nil)", ready, slotErr)
+		}
+	})
+}

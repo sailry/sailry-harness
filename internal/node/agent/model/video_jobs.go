@@ -78,7 +78,7 @@ func (call *mediaCall) downloadVideo(ctx context.Context, id string) ([]byte, er
 // persist the ID before querying status or downloading content.
 func SubmitVideoJob(ctx context.Context, binding Binding, prompt, key string) (string, error) {
 	if key == "" || len(key) > 255 || strings.ContainsFunc(key, func(r rune) bool { return r < 33 || r > 126 }) {
-		return "", &Failure{Kind: InvalidResponse, Message: "invalid video request key"}
+		return "", &Failure{Kind: InvalidRequest, Message: "invalid video request key"}
 	}
 	call, err := newMediaCall(binding)
 	if err != nil {
