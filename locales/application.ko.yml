@@ -968,8 +968,6 @@ welcome_explore: "프로젝트 탐색"
 welcome_explore_detail: "구조 및 입장 지점 이해"
 welcome_explore_prompt: "이 프로젝트의 구조, 핵심 모듈 및 접근 지점을 이해하는 데 도움을 주십시오"
 welcome_build: "아이디어 만들기"
-appearance_welcome_cards: 시작 화면 바로가기
-appearance_welcome_card_invalid: 제목과 함께 프롬프트 또는 이동 대상 중 하나를 입력하세요.
 welcome_build_detail: "아이디어를 실현하세요"
 welcome_build_prompt: "이 프로젝트에 기능을 추가하고 싶습니다. 요구 사항을 확인하고 구현을 계획하십시오."
 welcome_review: "변경 사항 검토"

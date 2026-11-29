@@ -968,8 +968,6 @@ welcome_explore: "エクスプローラープロジェクト"
 welcome_explore_detail: "構造と入り口を理解"
 welcome_explore_prompt: "このプロジェクトの構造、キーモジュール、入り口を理解するのに役立ててください"
 welcome_build: "アイデアを構築"
-appearance_welcome_cards: ウェルカム画面のショートカット
-appearance_welcome_card_invalid: タイトルと、プロンプトまたは移動先のいずれかを入力してください。
 welcome_build_detail: "アイデアを実現させる"
 welcome_build_prompt: "このプロジェクトに機能を追加したいと思います。必要条件を確認して、まず実装を計画してください。"
 welcome_review: "変更を見直す"

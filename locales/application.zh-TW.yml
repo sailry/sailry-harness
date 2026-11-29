@@ -1183,8 +1183,6 @@ welcome_explore: "探索專案"
 welcome_explore_detail: "瞭解結構與關鍵入口"
 welcome_explore_prompt: "請幫我梳理這個專案的結構，說明關鍵模組和入口"
 welcome_build: "實現想法"
-appearance_welcome_cards: 歡迎頁捷徑
-appearance_welcome_card_invalid: 請輸入標題，並在提示詞和跳轉目標之間選擇一項。
 welcome_build_detail: "把想法做出來"
 welcome_build_prompt: "我想為這個專案新增一個功能，請先和我確認需求並制定實現方案"
 welcome_review: "審查變更"

@@ -121,7 +121,6 @@ func TestEqualDataMatchesDeepEqualAndAllocatesZero(t *testing.T) {
 		"SidebarMetrics":  func(d *Data) { d.SidebarMetrics = false },
 		"ViewZoom":        func(d *Data) { d.ViewZoom = u16Ptr(125) },
 		"WelcomeMark":     func(d *Data) { d.WelcomeMark = strPtr("OTHER") },
-		"WelcomeCards":    func(d *Data) { d.WelcomeCards = map[int]WelcomeCard{0: {Title: "Search", Navigate: "search"}} },
 		"DemoMode":        func(d *Data) { d.DemoMode = true },
 		"TestMode":        func(d *Data) { d.TestMode = true },
 	}

@@ -1113,8 +1113,6 @@ welcome_explore: 探索项目
 welcome_explore_detail: 了解结构与关键入口
 welcome_explore_prompt: 请帮我梳理这个项目的结构，说明关键模块和入口
 welcome_build: 实现想法
-appearance_welcome_cards: 欢迎页快捷入口
-appearance_welcome_card_invalid: 请输入标题，并在提示词和跳转目标之间选择一项。
 welcome_build_detail: 把想法做出来
 welcome_build_prompt: 我想为这个项目新增一个功能，请先和我确认需求并制定实现方案
 welcome_review: 审查变更

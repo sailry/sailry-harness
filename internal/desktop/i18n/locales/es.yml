@@ -2232,8 +2232,6 @@ computer_settings_failed: No se pudo guardar la configuración de control del eq
 computer_settings_conflict: La configuración de control del equipo cambió; recarga para continuar
 computer_settings_unknown: No se pudo confirmar si se guardó la configuración de control del equipo
 search_driver_auto: Automático
-appearance_welcome_cards: Accesos directos de bienvenida
-appearance_welcome_card_invalid: Introduce un título y elige entre una instrucción o un destino.
 standing_approvals_title: Aprobaciones permanentes
 standing_approvals_description: Permitir que las operaciones de módulo seleccionadas se ejecuten sin preguntar cada vez
 standing_approvals_add: Añadir

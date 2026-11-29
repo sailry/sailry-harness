@@ -977,8 +977,6 @@ welcome_explore: "Explore project"
 welcome_explore_detail: "Understand structure and entry points"
 welcome_explore_prompt: "Help me understand this project's structure, key modules and entry points"
 welcome_build: "Build an idea"
-appearance_welcome_cards: Welcome shortcuts
-appearance_welcome_card_invalid: Enter a title and exactly one prompt or destination.
 welcome_build_detail: "Bring an idea to life"
 welcome_build_prompt: "I'd like to add a feature to this project. Confirm the requirements with me and plan the implementation first."
 welcome_review: "Review changes"

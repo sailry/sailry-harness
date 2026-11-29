@@ -84,7 +84,6 @@ func (r *Runtime) applyPreferences() {
 	}
 	a.Surfaces = d.Materials()
 	a.Messages.Mark = ""
-	a.Messages.WelcomeCards = maps.Clone(d.WelcomeCards)
 	if d.WelcomeMark != nil {
 		a.Messages.Mark = preferences.CleanWelcomeMark(*d.WelcomeMark)
 	}
@@ -168,9 +167,6 @@ func (r *Runtime) savePreferences() {
 	} else if d.WelcomeMark == nil || *d.WelcomeMark != mark {
 		next := mark
 		d.WelcomeMark = &next
-	}
-	if !maps.Equal(a.Messages.WelcomeCards, d.WelcomeCards) {
-		d.WelcomeCards = maps.Clone(a.Messages.WelcomeCards)
 	}
 	// Every window of the profile shows the interface size last chosen in
 	// one of them.

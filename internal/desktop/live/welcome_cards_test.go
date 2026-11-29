@@ -15,44 +15,17 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func TestWelcomeCardProductOverrideAndRestart(t *testing.T) {
+func TestWelcomeCardProductDefaults(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "prefs.json")
-	product := []preferences.WelcomeCard{{Title: "Studio", Navigate: string(shell.SettingsPage)}}
-	custom := preferences.WelcomeCard{Title: "My shortcut", FillPrompt: "Sketch the chapter"}
 	r, window := welcomeMarkWindow(t, path)
-	r.App.Messages.DefaultCards = product
+	r.App.Messages.DefaultCards = []preferences.WelcomeCard{{Title: "Studio", Navigate: string(shell.SettingsPage)}}
 	window.Frame()
-	click(t, window, ui.RoleButton, "Studio")
-	if r.App.Page != shell.SettingsPage {
-		t.Fatal("navigation did not open settings")
-	}
-	r.App.Navigate(shell.ConversationPage)
-	r.App.Messages.WelcomeCards = map[int]preferences.WelcomeCard{0: custom}
-	window.Frame()
-	click(t, window, ui.RoleButton, custom.Title)
-	comp := r.App.Composer(r.App.Sidebar.Selected)
-	if comp.Draft != custom.FillPrompt || r.App.Page != shell.ConversationPage {
-		t.Fatalf("filled draft %q on %v", comp.Draft, r.App.Page)
-	}
 	if !window.HasText(i18n.In("en", "welcome_build")) {
 		t.Fatal("an unconfigured slot lost its default")
 	}
-	r.workers.Wait()
-	if got := preferences.Open(path).Data.WelcomeCards; len(got) != 1 || got[0] != custom {
-		t.Fatalf("persisted slots: %+v", got)
-	}
-	_ = r.Close()
-	r, window = welcomeMarkWindow(t, path)
-	r.App.Messages.DefaultCards = product
-	window.Frame()
-	if !window.HasText(custom.Title) {
-		t.Fatal("reopened window lost user override")
-	}
-	delete(r.App.Messages.WelcomeCards, 0)
-	window.Frame()
-	r.workers.Wait()
-	if !window.HasText("Studio") || len(preferences.Open(path).Data.WelcomeCards) != 0 {
-		t.Fatal("reset should reveal the product and remove the override from disk")
+	click(t, window, ui.RoleButton, "Studio")
+	if r.App.Page != shell.SettingsPage {
+		t.Fatal("navigation did not open settings")
 	}
 }
 

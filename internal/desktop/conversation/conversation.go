@@ -79,9 +79,10 @@ type State struct {
 	Mark string
 	// DefaultMark is the product's runtime default welcome lettering (never
 	// persisted to user preferences).
-	DefaultMark  string
+	DefaultMark string
+	// DefaultCards are the embedding app's welcome cards by slot (SDK
+	// config only); missing slots show the built-in modes.
 	DefaultCards []WelcomeCard
-	WelcomeCards map[int]WelcomeCard
 	// Aside is the room Docked keeps clear at the transcript's end for what
 	// floats there (the session overview card): the turns, the dock and the
 	// rail center in what is left, while the list still fills the pane, so
@@ -454,12 +455,14 @@ func (s *State) transcript(c *ui.Context, pane ui.Element, id string, turns []Tu
 	})
 }
 
-// dockFade is how far over the dock a turn fades out, within the room the
-// last turn keeps over the list's end, so nothing fades at the end.
+// dockFade is how far under the dock's top a turn fades out, behind its
+// padding and status strip, within the room the last turn keeps over the
+// list's end, so nothing fades at the end.
 const dockFade = 24
 
 // fadeUnder masks the list, laid out at area, so its turns fade out as they
-// reach what floats over its last reserve DIPs and do not show behind it.
+// pass under what floats over its last reserve DIPs, and do not show behind
+// the rest of it.
 // The strip at the trailing edge stays whole: the scroll bar runs the pane's
 // height, beside the dock.
 func fadeUnder(list ui.Element, area ui.Rect, reserve float32) {

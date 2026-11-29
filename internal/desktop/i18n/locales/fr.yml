@@ -2232,8 +2232,6 @@ computer_settings_failed: Impossible d’enregistrer les paramètres de contrôl
 computer_settings_conflict: Les paramètres de contrôle de l’ordinateur ont changé ; rechargez pour continuer
 computer_settings_unknown: Impossible de confirmer l’enregistrement des paramètres de contrôle de l’ordinateur
 search_driver_auto: Automatique
-appearance_welcome_cards: Raccourcis de bienvenue
-appearance_welcome_card_invalid: Saisissez un titre et choisissez entre une consigne et une destination.
 standing_approvals_title: Approbations permanentes
 standing_approvals_description: Autoriser certains modules à exécuter des opérations sans confirmation à chaque appel
 standing_approvals_add: Ajouter

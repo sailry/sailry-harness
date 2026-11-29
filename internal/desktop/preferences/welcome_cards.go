@@ -7,8 +7,7 @@ import (
 
 // WelcomeCard describes one of the four themed shortcuts. Set exactly one
 // action. Navigate names a registered Desktop page or its page#subview.
-// Product defaults may use assembly translation keys for copy and prompts.
-// User overrides contain literal text.
+// Cards come only from the active product preferences.
 type WelcomeCard struct {
 	Title      string `json:"title"`
 	Detail     string `json:"detail,omitempty"`

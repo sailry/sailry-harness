@@ -2232,8 +2232,6 @@ computer_settings_failed: 無法儲存電腦操作設定
 computer_settings_conflict: 電腦操作設定已變更，請重新載入以繼續
 computer_settings_unknown: 無法確認電腦操作設定是否已儲存
 search_driver_auto: 自動
-appearance_welcome_cards: 歡迎頁捷徑
-appearance_welcome_card_invalid: 請輸入標題，並在提示詞和跳轉目標之間選擇一項。
 standing_approvals_title: 常駐審批授權
 standing_approvals_description: 允許指定模組操作在授權範圍內自動執行，無需每次確認
 standing_approvals_add: 新增

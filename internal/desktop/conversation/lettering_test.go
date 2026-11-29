@@ -185,7 +185,7 @@ func TestWelcomeDefaultMarkPrecedenceAndLayout(t *testing.T) {
 }
 
 func TestNamedWelcomeActivatesNavigationCards(t *testing.T) {
-	state := &State{WelcomeCards: map[int]WelcomeCard{0: {Title: "Open tasks", Navigate: "tasks"}}}
+	state := &State{DefaultCards: []WelcomeCard{{Title: "Open tasks", Navigate: "tasks"}}}
 	var got []WelcomeCard
 	w := ui.NewTester(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)

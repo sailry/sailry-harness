@@ -21,11 +21,9 @@ const pairWidth = 320
 
 type WelcomeCard = preferences.WelcomeCard
 
-// WelcomeCardAt returns the copy and action currently visible in one slot.
+// WelcomeCardAt returns the copy and action visible in one slot: the app's
+// configured card, else the built-in mode.
 func (s *State) WelcomeCardAt(c *ui.Context, slot int) WelcomeCard {
-	if card, ok := s.WelcomeCards[slot]; ok {
-		return card
-	}
 	m := modes[slot]
 	card := WelcomeCard{Title: m.title, Detail: m.detail, FillPrompt: m.prompt}
 	if slot < len(s.DefaultCards) {

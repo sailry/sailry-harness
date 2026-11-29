@@ -968,8 +968,6 @@ welcome_explore: "Explorar el proyecto"
 welcome_explore_detail: "Comprender la estructura y los puntos de entrada"
 welcome_explore_prompt: "Ayúdame a entender la estructura de este proyecto, los módulos clave y los puntos de entrada"
 welcome_build: "Construye una idea"
-appearance_welcome_cards: Accesos directos de bienvenida
-appearance_welcome_card_invalid: Introduce un título y elige entre una instrucción o un destino.
 welcome_build_detail: "Dar vida a una idea"
 welcome_build_prompt: "Me gustaría agregar una función a este proyecto, confirme los requisitos conmigo y planifique la implementación primero."
 welcome_review: "Revisar los cambios"
