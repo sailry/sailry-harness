@@ -1068,7 +1068,8 @@ func (node *Node) execute(job commandJob, prepared store.PreparedPaths, prepareE
 				output, changes, operationErr = store.ExecuteBackgroundCommand(ctx, db, node.ID(), job.caller, job.request, time.Now())
 			case store.SupportsAgentCommand(job.request.Command.Kind):
 				agentCtx := ctx
-				if job.request.Command.Kind == protocol.ControlTeamFlow || job.request.Command.Kind == "start_project_task" {
+				switch job.request.Command.Kind {
+				case protocol.ControlTeamFlow, "start_project_task", "stop_turn", "remove_queued_turn":
 					agentCtx = flowReports.Capture(ctx)
 				}
 				output, changes, operationErr = store.ExecuteAgentCommand(agentCtx, db, node.ID(), node.profile.Ownership.Path, job.caller, job.request, time.Now())

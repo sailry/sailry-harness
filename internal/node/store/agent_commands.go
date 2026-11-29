@@ -194,7 +194,7 @@ func ExecuteAgentCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
-		events, err := activityEvent(ctx, db, run.Session)
+		events, err := stoppedTurnActivity(ctx, db, run, now)
 		return protocol.Output{Kind: "run", Data: run}, events, err
 	case "start_queued_turn":
 		run, err := startQueued(ctx, db, request.Command.Data.(*protocol.CommandStartQueuedTurnPayload).Turn)
@@ -483,7 +483,12 @@ func executeQueueCommand(ctx context.Context, db *sql.Conn, caller protocol.Node
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}
-	events, err := activityEvent(ctx, db, session)
+	var events []protocol.Event
+	if len(changed) == 1 && changed[0].Status == protocol.ConversationStatusCancelled {
+		events, err = stoppedTurnActivity(ctx, db, changed[0], now)
+	} else {
+		events, err = activityEvent(ctx, db, session)
+	}
 	return protocol.Output{Kind: "queue", Data: protocol.ConversationQueueUpdate{Session: session, Queue: queue, Runs: changed}}, events, err
 }
 func ReadAgentCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID, command protocol.Command) (protocol.Output, error) {
