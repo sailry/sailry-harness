@@ -10,11 +10,11 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// A still preview above the complete collection of animal portraits.
+// The complete collection of animal portraits, Default first, in round
+// cells botPickerShape across, botPickerColumns to a row.
 const (
-	botPickerShape   = 44
-	botPickerColumns = 8
-	botPickerPreview = 72
+	botPickerShape   = 40
+	botPickerColumns = 7
 )
 
 // BotAvatarPickerProps is what a BotAvatarPicker shows. Default is the
@@ -74,51 +74,56 @@ func botPickerPortrait(c *ui.Context, avatar string, size float32) {
 	BotAvatar(c, avatar, size)
 }
 
+// botPickerChoices is the popover: the field's name with Shuffle at its
+// end over one grid of round cells, Default first, then every portrait.
+// The chosen cell has a ring in the emphasis color with a check on its
+// corner, the one under the pointer a faint ring, and each names itself in
+// a tooltip.
 func botPickerChoices(c *ui.Context, avatar *string, shown string, o BotAvatarPickerProps) {
 	p := theme.Of(c)
 	width := float32(botPickerColumns*botPickerShape + (botPickerColumns-1)*pickerGap)
-	ui.Column(c.Key("bot-avatars")).Width(width).Gap(12).Children(func() {
-		ui.Row(c.Key("head")).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Box(c.Key("preview")).Size(botPickerPreview+16, botPickerPreview+16).Radius(16).Center().
-				Background(p.Muted).Children(func() {
-				botPickerPortrait(c, shown, botPickerPreview)
-			})
-			ui.Column(c.Key("actions")).Grow(1).Gap(8).Children(func() {
-				none := Ghost(c.Key("none"), o.None, false).FillWidth().Height(32).PaddingX(8).Gap(8).Justify(ui.Start).AccessSelected(*avatar == "")
-				if *avatar == "" {
-					none.Background(p.Selected())
-				}
-				none.Children(func() {
-					BotAvatar(c, o.Default, 20)
-					ui.Text(c, o.None).FontSize(14).SingleLine()
-				}).OnClick(func() { *avatar = "" })
-				shuffle := Ghost(c.Key("shuffle"), o.Shuffle, false).FillWidth().Height(32).PaddingX(8).Gap(8).Justify(ui.Start)
-				shuffle.Children(func() {
-					ui.Icon(c, icons.Shuffle).FontSize(16).TextColor(p.MutedForeground)
-					ui.Text(c, o.Shuffle).FontSize(14).SingleLine()
-				}).OnClick(func() {
-					*avatar = pickerPresets[rand.IntN(len(pickerPresets))].ID
+	selectedID := shown
+	if preset, ok := portraits.Lookup(shown); ok {
+		selectedID = preset.ID
+	}
+	cell := func(key, name string, selected bool, draw func(), choose func()) {
+		b := ui.ButtonBase(c.Key(key)).Label(name).Size(botPickerShape, botPickerShape).Radius(botPickerShape / 2).
+			Cursor(ui.CursorPointer).AccessSelected(selected).Center()
+		Tooltip(c, b, name)
+		ring := pickerRing(c, b, selected)
+		b.Children(func() {
+			draw()
+			if ring != (ui.Color{}) {
+				// 2 DIP wide, 1 DIP clear of the picture, in the gap.
+				ui.Box(c).Absolute().Top(-3).Left(-3).Size(botPickerShape+6, botPickerShape+6).Radius(botPickerShape/2+3).Border(2, ring)
+			}
+			if selected {
+				ui.Box(c).Absolute().Right(-3).Bottom(-3).Size(16, 16).Radius(8).Center().
+					Background(p.Primary).Border(2, p.Floating()).TextColor(p.PrimaryForeground).Children(func() {
+					ui.Icon(c, icons.Check).FontSize(9)
 				})
+			}
+		}).OnClick(choose)
+	}
+	ui.Column(c.Key("bot-avatars")).Width(width).Gap(10).Children(func() {
+		ui.Row(c.Key("head")).FillWidth().AlignItems(ui.Center).Children(func() {
+			ui.Text(c, o.Label).FontSize(14).SingleLine().Grow(1)
+			IconButton(c.Key("shuffle"), icons.Shuffle, o.Shuffle, 28, false).OnClick(func() {
+				*avatar = pickerPresets[rand.IntN(len(pickerPresets))].ID
 			})
 		})
-		selectedID := shown
-		if preset, ok := portraits.Lookup(shown); ok {
-			selectedID = preset.ID
-		}
 		ui.Grid(c.Key("presets")).Columns(botPickerColumns).Gap(pickerGap).FillWidth().FocusGroup(ui.Horizontal).Children(func() {
+			// Default: the generated face on a quiet well, a size smaller,
+			// so it reads apart from the portrait it may share.
+			cell("none", o.None, *avatar == "", func() {
+				ui.Box(c).Absolute().Top(0).Left(0).Size(botPickerShape, botPickerShape).Radius(botPickerShape/2).
+					Background(p.Muted).Border(1, p.Border)
+				BotAvatar(c, o.Default, botPickerShape-12)
+			}, func() { *avatar = "" })
 			for _, preset := range pickerPresets {
-				selected := preset.ID == selectedID
-				b := ui.ButtonBase(c.Key(preset.ID)).Label(preset.Name).Size(botPickerShape, botPickerShape).Radius(10).
-					Cursor(ui.CursorPointer).AccessSelected(selected).Center()
-				switch {
-				case selected:
-					b.Background(p.Selected()).Border(2, p.Primary)
-				case b.Hovered():
-					b.Background(p.Hover)
-				}
-				b.Children(func() {
-					BotAvatar(c, preset.ID, botPickerShape-10)
-				}).OnClick(func() { *avatar = preset.ID })
+				cell(preset.ID, preset.Name, *avatar != "" && preset.ID == selectedID, func() {
+					BotAvatar(c, preset.ID, botPickerShape)
+				}, func() { *avatar = preset.ID })
 			}
 		})
 	})
