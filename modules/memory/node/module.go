@@ -739,8 +739,10 @@ func (s *turnState) execSave(ctx context.Context, call canonical.ToolRequest) en
 		title := args["title"].(string)
 		bodyText := args["body"].(string)
 
+		// A Bot's own lessons follow it across projects; only a project fact
+		// stays in the current project.
 		project := s.project
-		if globalFlag {
+		if globalFlag || bot != nil && kind != "project" {
 			project = nil
 		}
 		idVal, hasID := args["id"]

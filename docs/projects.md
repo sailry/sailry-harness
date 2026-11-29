@@ -47,7 +47,8 @@ A Bot keeps its own memories in **Settings > Memory**. Filter the list by Bot,
 or choose an owning Bot when you add or edit an entry. A Bot-owned entry
 reaches only that Bot's own turns, as quoted reference data; other Squad
 members, forks and shared conversation history never see it. A Bot also saves
-memories of its own while it works. Earlier Bot notebooks move into memory
+your corrections and its own lessons while it works; these follow the Bot into
+every project, while project facts stay with their project. Earlier Bot notebooks move into memory
 automatically.
 
 **Templates** in the Bots and Squads settings installs individual Bots or a

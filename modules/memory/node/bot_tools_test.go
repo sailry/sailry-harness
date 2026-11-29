@@ -172,3 +172,30 @@ func TestSaveMemoryBotFlagBindsOnlyTheExecutingBot(t *testing.T) {
 		t.Fatalf("Bot ownership: %+v, %v", catalog, err)
 	}
 }
+
+func TestBotMemoryFollowsTheBotAcrossProjectsExceptProjectFacts(t *testing.T) {
+	h, owner := newMemoryTestHost(t)
+	ctx := store.WithUser(t.Context(), owner)
+	role := h.saveBot(t, ctx, "reviewer")
+	project := protocol.NewProjectID()
+	inv := &store.AgentInvocation{User: owner, StorageUser: owner.ID, Worktree: protocol.Worktree{Project: &project}}
+	inv.Turn.Roles.SelectedRole = role.ID
+	scope := project.String()
+	state := turnState{storage: turnMemoryClient(h, inv), project: &scope, settings: defaultMemorySettings(), remaining: 8192, mode: protocol.WorkModeCode}
+	for _, kind := range []string{"feedback", "project"} {
+		raw, _ := json.Marshal(map[string]any{"bot": true, "kind": kind, "title": "Review " + kind, "body": "Check tests first"})
+		if got := state.execSave(ctx, canonical.ToolRequest{Arguments: raw}); got.ReturnedError || got.Failure != nil {
+			t.Fatalf("save %s: %+v", kind, got)
+		}
+	}
+	id := role.ID.String()
+	catalog, err := (storageClient{host: h}).readCatalogCommand(ctx, protocol.CommandReadMemoryCatalogPayload{Bot: &id})
+	if err != nil || len(catalog.Entries) != 2 {
+		t.Fatalf("Bot entries: %+v, %v", catalog, err)
+	}
+	for _, entry := range catalog.Entries {
+		if wantProject := entry.Kind == "project"; (entry.Project != nil) != wantProject || wantProject && *entry.Project != scope {
+			t.Fatalf("%s entry has project %v", entry.Kind, entry.Project)
+		}
+	}
+}

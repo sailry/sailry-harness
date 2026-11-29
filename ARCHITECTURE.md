@@ -1080,7 +1080,10 @@ The native memory module stores entries in the owner's personal KV namespace.
 An entry has a kind and independent project and Bot ownership. Both restrictions
 apply to agent reads, writes, reviews and merges. A roleless actor can read
 shared entries within its project scope. `save_memory(bot=true)` uses the
-executing role captured by the Node. A delegated child takes its own role,
+executing role captured by the Node and saves across projects unless the entry
+is a project fact (`kind: project`). The tool description asks a Bot to save
+corrections and lessons before it finishes; it is static, so it does not
+disturb prompt caching. A delegated child takes its own role,
 including when its parent selected another Bot. A squad answers as itself and
 receives none of its members' private entries. Removing a Bot leaves its entries
 available to the owner in memory settings.
