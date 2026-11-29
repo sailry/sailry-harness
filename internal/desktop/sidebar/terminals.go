@@ -15,11 +15,14 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// Terminal is a running terminal in one of a project's worktrees.
+// Terminal is a running terminal in one of a project's worktrees. Status is
+// what its program reports about itself (progress and command marks): Running
+// while it works, Waiting while it asks for input, Idle otherwise.
 type Terminal struct {
 	ID, Title, Path string
 	Created         uint64
 	Updated         time.Time
+	Status          preview.Status
 }
 
 type projectRow struct {
@@ -69,7 +72,8 @@ func (s *State) projectRows(pr *preview.Project) []projectRow {
 	return rows
 }
 
-// terminal is a terminal's row, a session row's look: its title without the
+// terminal is a terminal's row, a session row's look: its status mark on the
+// elbow (the loader while its program reports work), its title without the
 // shell's user@host prefix, and the terminal's mark where a session shows its
 // age. It is selected while the workspace shows the terminal. Clicking it
 // opens the terminal's kept tab; its right-click menu is the system's.
@@ -94,6 +98,7 @@ func (s *State) terminal(c *ui.Context, t Terminal, title string) {
 	}
 	b.ContextMenu(func(m *ui.Menu) { s.terminalMenu(c, m, t, title) }).OnClick(func() { s.openTerminal(t.ID) })
 	b.TextColor(text).Children(func() {
+		status(c, t.Status)
 		kit.Level(c, ui.Text(c, title).FontSize(14).SingleLine().Grow(1).Shrink(1), 14, title)
 		ui.Icon(c, icons.Terminal).FontSize(12).TextColor(p.MutedForeground.Alpha(0.6)).PassThrough()
 	})

@@ -316,7 +316,8 @@ func (r *Runtime) projectTerminals(project *viewmodel.Project) []shell.ProjectTe
 		if info.Directory != nil {
 			path = *info.Directory
 		}
-		listed := shell.ProjectTerminal{ID: info.ID.String(), Title: workspaceString(info.Title), Path: path, Created: info.CreationOrder}
+		listed := shell.ProjectTerminal{ID: info.ID.String(), Title: workspaceString(info.Title), Path: path, Created: info.CreationOrder,
+			Status: terminalStatus(info.Activity)}
 		if info.UpdatedMs != 0 {
 			listed.Updated = time.UnixMilli(info.UpdatedMs)
 		} else {
@@ -326,6 +327,22 @@ func (r *Runtime) projectTerminals(project *viewmodel.Project) []shell.ProjectTe
 		terminals = append(terminals, listed)
 	}
 	return terminals
+}
+
+// terminalStatus is the sidebar mark for what a terminal's program reports:
+// the loader while it works, the waiting dot while it asks for input, and
+// the resting dot otherwise (idle, completed, failed, or nothing reported).
+func terminalStatus(activity *protocol.TerminalActivityReport) viewmodel.Status {
+	if activity == nil {
+		return viewmodel.Idle
+	}
+	switch activity.State {
+	case protocol.TerminalActivityWorking:
+		return viewmodel.Running
+	case protocol.TerminalActivityWaitingForInput:
+		return viewmodel.Waiting
+	}
+	return viewmodel.Idle
 }
 
 // dropTerminalTab removes every surface of a terminal and detaches the window.

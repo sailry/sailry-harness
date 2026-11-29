@@ -109,3 +109,24 @@ func TestTerminalTitleDropsShellPrompt(t *testing.T) {
 		}
 	}
 }
+
+// A terminal whose program reports work shows the running loader on its
+// row's elbow, as a running session does; one at rest shows none.
+func TestTerminalRowRunningMark(t *testing.T) {
+	project := &viewmodel.Project{ID: "project", Name: "Project"}
+	status := viewmodel.Running
+	s := New(&viewmodel.Data{Projects: []*viewmodel.Project{project}}, "")
+	s.Actions = &Actions{Terminals: func(*viewmodel.Project) []Terminal {
+		return []Terminal{{ID: "t", Title: "build", Created: 1, Status: status}}
+	}}
+	tt := selectionTester(s)
+	running := i18n.In("en", "activity_running")
+	if !slices.Contains(tt.Texts(), running) {
+		t.Fatalf("running terminal has no loader; texts=%v", tt.Texts())
+	}
+	status = viewmodel.Idle
+	tt.Frame()
+	if slices.Contains(tt.Texts(), running) {
+		t.Fatal("idle terminal still shows the loader")
+	}
+}
