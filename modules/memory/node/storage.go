@@ -2,6 +2,7 @@ package memorynode
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -33,12 +34,16 @@ type equivalentMemoryError struct{ id string }
 func (e equivalentMemoryError) Error() string { return "equivalent memory already exists" }
 
 type storageClient struct {
-	host moduleapi.Host
-	inv  *store.AgentInvocation
-	bot  *string
+	migration *sql.Conn // startup transaction, already scoped to the notebook owner
+	host      moduleapi.Host
+	inv       *store.AgentInvocation
+	bot       *string
 }
 
 func (s storageClient) get(ctx context.Context, key string) (protocol.PluginStorageEntry, error) {
+	if s.migration != nil {
+		return store.ReadPluginValue(ctx, s.migration, store.NativeMemoryReference(), key)
+	}
 	if s.inv == nil {
 		return s.host.StorageGet(ctx, storageNamespace, key)
 	}
@@ -47,6 +52,9 @@ func (s storageClient) get(ctx context.Context, key string) (protocol.PluginStor
 
 func (s storageClient) search(ctx context.Context, q protocol.PluginStorageSearch) (protocol.PluginStorageSearchPage, error) {
 	q.Scope = protocol.PluginStorageScopeNode
+	if s.migration != nil {
+		return store.SearchPluginValues(ctx, s.migration, store.NativeMemoryReference(), q)
+	}
 	if s.inv == nil {
 		return s.host.StorageSearch(ctx, storageNamespace, q)
 	}

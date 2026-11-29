@@ -433,6 +433,12 @@ type DispatchProvider interface {
 	NativeDispatchNamespace() string
 }
 
+// ProfileMigrator upgrades a compiled module's existing local data in the
+// startup write transaction, before recovery starts any turns.
+type ProfileMigrator interface {
+	MigrateProfile(context.Context, *sql.Conn) error
+}
+
 // ModelContextProvider supplies transient data for the executing actor on each
 // inference call, including turns where no tools are available. This data
 // never becomes a conversation record.

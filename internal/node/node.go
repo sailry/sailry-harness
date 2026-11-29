@@ -229,6 +229,13 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 				return err
 			}
 		}
+		for _, registered := range services.Modules {
+			if migrator, ok := registered.Module.(moduleapi.ProfileMigrator); ok {
+				if err := migrator.MigrateProfile(ctx, db); err != nil {
+					return fmt.Errorf("migrate %s: %w", registered.ID(), err)
+				}
+			}
+		}
 		if err := admission.Recover(ctx, db); err != nil {
 			return err
 		}
@@ -566,6 +573,11 @@ func (node *Node) admitCommand(ctx context.Context, caller protocol.NodeID, requ
 		if accepted, handled, err := node.replayAdmission(ctx, caller, request, encoded); handled || err != nil {
 			return accepted, err
 		}
+	}
+	// A retained notebook edit can still replay its original receipt above.
+	switch request.Command.Kind {
+	case "read_bot_memory", "save_bot_memory", "undo_bot_memory":
+		return link.Admission{}, &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "Bot notebook commands are no longer supported"}
 	}
 	if input, ok := request.Command.Data.(*protocol.CommandResumeControllerLoginPayload); ok {
 		if request.Plugin != nil {

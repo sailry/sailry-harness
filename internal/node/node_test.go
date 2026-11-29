@@ -256,9 +256,8 @@ func TestAdmissionSameRequestID(t *testing.T) {
 				t.Fatalf("%s with another secret = %v", kind, err)
 			}
 		}
-		// A restore names a backup that does not exist here and is refused
-		// before admission; it reaches the ledger through the same call.
-		if want := []string{protocol.CallNativeModule, protocol.CallPackageSource, "restore_backup", "restore_backup_file"}; !slices.Equal(refused, want) {
+		// Missing resources and retired notebook commands fail before admission.
+		if want := []string{protocol.CallNativeModule, protocol.CallPackageSource, "restore_backup", "restore_backup_file", "save_bot_memory"}; !slices.Equal(refused, want) {
 			t.Fatalf("refused before admission: %v, want %v", refused, want)
 		}
 		if text := ledger(); strings.Contains(text, "ledger-canary") || strings.Contains(text, "another-secret") {
