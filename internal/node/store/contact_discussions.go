@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -169,6 +170,23 @@ func archiveDeletedContacts(ctx context.Context, db *sql.Conn, kind, identity st
 		}
 		if !session.Association.IsCatalogContact() {
 			continue
+		}
+		// Only this discussion loses its speaker. Project work already handed
+		// off runs in independent sessions with its captured executor.
+		runs, err := readBodies[protocol.ConversationRun](ctx, db, `SELECT a.body FROM agent_runs a JOIN turns t ON t.id=a.turn WHERE t.session=?1 AND json_extract(a.body,'$.status') IN ('queued','running','stopping') ORDER BY t.rowid`, id.String())
+		if err != nil {
+			return nil, err
+		}
+		for _, run := range runs {
+			if _, err = interruptAgentTurn(ctx, db, run.Turn, time.Now()); err != nil {
+				return nil, err
+			}
+			if err = closeInteractions(ctx, db, run.Turn, "cancelled"); err != nil {
+				return nil, err
+			}
+		}
+		if session.Activity, err = readActivity(ctx, db, id); err != nil {
+			return nil, err
 		}
 		if _, err = db.ExecContext(ctx, "UPDATE sessions SET state='archived' WHERE id=?1", id.String()); err != nil {
 			return nil, err

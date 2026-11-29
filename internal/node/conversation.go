@@ -25,6 +25,9 @@ func (node *Node) conversationEvents(changes []protocol.Event) {
 			sessions[v.ID] = true
 		case *protocol.Session:
 			sessions[v.ID] = true
+			if v.Archived && v.Association.IsCatalogContact() && v.Activity.Run != nil {
+				node.agent.StopCommitted(*v.Activity.Run)
+			}
 		case protocol.EventConversationChangedPayload:
 			sessions[v.Session] = true
 		case protocol.EventTurnQueuedPayload:

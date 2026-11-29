@@ -51,6 +51,12 @@ func TestNativeContactAdmissionUsesItsCatalogAndOnlyOwnerInput(t *testing.T) {
 		if _, _, err = ExecuteTeamCommand(ctx, db, protocol.Command{Kind: "remove_role", Data: &protocol.CommandRemoveRolePayload{Role: role.ID, ExpectedRevision: role.Revision}}); err != nil {
 			return err
 		}
+		for _, turn := range []protocol.TurnID{started.ID, reused.ID} {
+			run, err := ReadAgentRun(ctx, db, turn)
+			if err != nil || run.Status != protocol.ConversationStatusCancelled {
+				return fmt.Errorf("deleted contact retained a queued message: %+v %v", run, err)
+			}
+		}
 		if _, err := contactApprovalOwner(ctx, db, started.Session, protocol.ProjectTaskOwnerSelection{}); !contactAdmissionDenied(err) {
 			return fmt.Errorf("removed contact retained approval authority: %v", err)
 		}
