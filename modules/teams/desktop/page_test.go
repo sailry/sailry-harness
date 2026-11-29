@@ -305,3 +305,45 @@ func TestGroupEditorLeadSelectionAndSeededModel(t *testing.T) {
 		t.Fatalf("expected auto-assigned coordinator %q, got %q", r1.ID, saved.GroupLead)
 	}
 }
+
+func TestGroupEditorRendersInlineMemberModelPickersWithoutExpandOrLabel(t *testing.T) {
+	m := pageFor(settings.New().Model)
+	if len(m.Roles) < 2 {
+		t.Fatal("expected at least two preview roles")
+	}
+	r1, r2 := m.Roles[0], m.Roles[1]
+	m.teamEdit = teamEditor{
+		open:  true,
+		group: true,
+		team: viewmodel.Team{
+			DraftID:   "01020304-0506-4708-890a-0b0c0d0e0f11",
+			Name:      "Inline Models",
+			GroupLead: r1.ID,
+			Members:   []string{r1.ID, r2.ID},
+		},
+	}
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		teamDialog(c, m)
+	}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tt.SetLocale("zh-CN")
+	tt.Frame()
+	tt.Advance(time.Second)
+
+	inheritLabel := testCatalog.In("zh-CN", "team_group_member_inherit")
+	modelLabel := testCatalog.In("zh-CN", "teams_model")
+	pickerButtons := 0
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleButton && strings.Contains(info.Name, modelLabel) {
+			pickerButtons++
+		}
+	}
+	if pickerButtons != 2 || !tt.HasText(inheritLabel) {
+		t.Fatalf("expected 2 inline member model pickers showing %q without expanding rows, got %d in %q", inheritLabel, pickerButtons, tt.Texts())
+	}
+	for _, text := range tt.Texts() {
+		if text == modelLabel {
+			t.Fatalf("did not expect standalone %q label inside member list: %q", modelLabel, tt.Texts())
+		}
+	}
+}

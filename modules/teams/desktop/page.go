@@ -85,7 +85,6 @@ type teamEditor struct {
 	group           bool
 	hadGroupLead    bool
 	seededLeadModel bool
-	expandedMembers map[string]bool
 	team            viewmodel.Team
 	pending, locked bool
 	request         *bool
@@ -489,41 +488,48 @@ func modelField(c *ui.Context, m *page, key, label, follow string, model, effort
 			if selected == nil {
 				return
 			}
-			for _, f := range selected.Features {
-				shown := []string{i18n.T(c, "role_effort_inherit"), i18n.T(c, "composer_feature_off")}
-				at := 0
-				if *features != nil {
-					at = 1
-				}
-				for i, o := range f.Options {
-					name := o.Name
-					if f.ID == "speed" && o.ID == "fast" {
-						name = i18n.T(c, "composer_feature_fast")
-					}
-					shown = append(shown, name)
-					if *features != nil && (*features)[f.ID] == o.ID {
-						at = i + 2
-					}
-				}
-				if settings.Pick(c, "feature-"+f.ID, f.Name, &at, shown, false).Width(140).Changed() {
-					switch at {
-					case 0:
-						*features = nil
-					default:
-						set := maps.Clone(*features)
-						if set == nil {
-							set = map[string]string{}
-						}
-						delete(set, f.ID)
-						if at > 1 {
-							set[f.ID] = f.Options[at-2].ID
-						}
-						*features = set
-					}
-				}
-			}
+			renderModelFeaturePickers(c, features, selected)
 		})
 	})
+}
+
+func renderModelFeaturePickers(c *ui.Context, features *map[string]string, selected *viewmodel.ChannelModel) {
+	if selected == nil || len(selected.Features) == 0 {
+		return
+	}
+	for _, f := range selected.Features {
+		shown := []string{i18n.T(c, "role_effort_inherit"), i18n.T(c, "composer_feature_off")}
+		at := 0
+		if *features != nil {
+			at = 1
+		}
+		for i, o := range f.Options {
+			name := o.Name
+			if f.ID == "speed" && o.ID == "fast" {
+				name = i18n.T(c, "composer_feature_fast")
+			}
+			shown = append(shown, name)
+			if *features != nil && (*features)[f.ID] == o.ID {
+				at = i + 2
+			}
+		}
+		if settings.Pick(c, "feature-"+f.ID, f.Name, &at, shown, false).Width(140).Changed() {
+			switch at {
+			case 0:
+				*features = nil
+			default:
+				set := maps.Clone(*features)
+				if set == nil {
+					set = map[string]string{}
+				}
+				delete(set, f.ID)
+				if at > 1 {
+					set[f.ID] = f.Options[at-2].ID
+				}
+				*features = set
+			}
+		}
+	}
 }
 
 // teamDialog is teams/editor: name, description, the squad's model and
@@ -573,10 +579,7 @@ func teamDialog(c *ui.Context, m *page) {
 					}
 					sub := m.modelSummary(c, r.Model, "teams_follow_lead")
 					if e.group {
-						sub = t("team_group_member_inherit")
-						if mm, ok := e.team.MemberModels[id]; ok && mm.Model != "" {
-							sub = m.modelSummary(c, mm.Model, "team_group_member_inherit")
-						}
+						sub = r.Description
 					}
 					row := settings.ListRow{Subtitle: sub, Leading: func() { kit.RoleAvatar(c, r.ID, r.Avatar, 28) }}
 					if id == e.team.GroupLead {
@@ -589,30 +592,46 @@ func teamDialog(c *ui.Context, m *page) {
 						row.Remove, row.RemoveLabel = func() { removeSquadMember(&e.team, i) }, t("team_member_remove")
 					}
 					if e.group && !e.def {
-						expanded := e.expandedMembers[id]
-						row.Expanded = &expanded
-						row.OnClick = func() {
-							if e.expandedMembers == nil {
-								e.expandedMembers = map[string]bool{}
-							}
-							e.expandedMembers[id] = !e.expandedMembers[id]
+						mm := e.team.MemberModels[id]
+						row.Trailing = func() {
+							kit.ModelSelect(c.Key("member-model-"+id), kit.ModelSelectProps{
+								Label:      r.Name + " " + t("teams_model"),
+								None:       t("team_group_member_inherit"),
+								Models:     m.TeamModelOptions,
+								Model:      mm.Model,
+								Effort:     mm.Effort,
+								AutoEffort: t("role_effort_inherit"),
+								OnChange: func(modelID, level string) {
+									next := e.team.MemberModels[id]
+									if modelID == "" {
+										if len(e.team.MemberModels) > 0 {
+											delete(e.team.MemberModels, id)
+										}
+										return
+									}
+									if modelID != next.Model {
+										level, next.Features = "", nil
+									}
+									next.Model, next.Effort = modelID, level
+									if e.team.MemberModels == nil {
+										e.team.MemberModels = map[string]viewmodel.TeamMemberModel{}
+									}
+									e.team.MemberModels[id] = next
+								},
+							}).Width(190).Shrink(0)
 						}
-						row.Content = func() {
-							mm := e.team.MemberModels[id]
-							modelField(c, m, "member-model-"+id, t("teams_model"), "team_group_member_inherit", &mm.Model, &mm.Effort, &mm.Features)
-							if mm.Model == "" {
-								if len(e.team.MemberModels) > 0 {
-									delete(e.team.MemberModels, id)
-								}
-							} else {
-								if e.team.MemberModels == nil {
-									e.team.MemberModels = map[string]viewmodel.TeamMemberModel{}
-								}
+					}
+					row.Render(c, id, r.Name)
+					if e.group && !e.def {
+						if mm := e.team.MemberModels[id]; mm.Model != "" {
+							if _, selected := m.roleChannelModel(mm.Model); selected != nil && len(selected.Features) > 0 {
+								ui.Row(c.Key("member-features-"+id)).Padding(0, 16, 12, 56).Gap(8).Wrap().Children(func() {
+									renderModelFeaturePickers(c, &mm.Features, selected)
+								})
 								e.team.MemberModels[id] = mm
 							}
 						}
 					}
-					row.Render(c, id, r.Name)
 				}
 			}, func() {
 				if e.def {

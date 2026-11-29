@@ -118,16 +118,14 @@ func (s *State) noticeTray(c *ui.Context, ctx *Context) {
 			}
 			tray := ui.Column(c.Key("notice")).Absolute().Left(inset).Right(inset).Bottom(0).Padding(4, 4, 4+tuck, 4).Radius(r, r, below, below)
 			if notice.Warning {
-				wash, ink := float32(0.14), float32(0.45)
+				wash, ink := float32(0.12), float32(0.45)
 				if p.Dark {
-					wash, ink = 0.18, 0.2
+					wash, ink = 0.16, 0.2
 				}
-				fill = p.Warning.Alpha(wash).Over(composerFill(p))
+				fill = p.Warning.Alpha(wash)
 				textColor = p.Warning.Mix(p.Foreground, ink)
-				tray = kit.Frost(c, tray, fill, kit.SurfaceTint).Border(1, p.Warning.Alpha(0.35))
-			} else {
-				tray = kit.Frost(c, tray, fill, kit.SurfaceTint)
 			}
+			tray = kit.Frost(c, tray, fill, kit.SurfaceTint)
 			tray.Bind(&s.noticeBox).Label(notice.Text).Transition(trayMotion).DrawOver(func(*ui.Painter, ui.Rect) {
 				if d := room() - held; d > 0.5 || d < -0.5 {
 					c.Invalidate()
@@ -151,7 +149,7 @@ func (s *State) noticeTray(c *ui.Context, ctx *Context) {
 							case btn.Hovered() || btn.FocusVisible():
 								alpha = 0.24
 							}
-							btn.Background(p.Warning.Alpha(alpha)).Border(1, p.Warning.Alpha(0.35))
+							btn.Background(p.Warning.Alpha(alpha))
 						} else if btn.Hovered() || btn.FocusVisible() {
 							btn.Background(p.Hover)
 						}
