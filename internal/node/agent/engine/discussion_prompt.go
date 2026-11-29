@@ -56,6 +56,14 @@ func (r *Runtime) discussionIdentity(x *execution) string {
 		return strings.Join(lines, "\n")
 	}
 
+	if inv.Session.Association.IsCatalogContact() && inv.Turn.Roles.Team != nil {
+		lines = append(lines, fmt.Sprintf("You speak for squad %q in its own conversation with the owner.", speaker))
+		if lead, ok := discussionRole(inv); ok && lead != nil {
+			lines = append(lines, fmt.Sprintf("Reply as its lead, %q, using the squad's instructions.", lead.Name))
+		}
+		return strings.Join(lines, "\n")
+	}
+
 	projectLead := inv.Session.Association != nil && inv.Session.Association.Kind == protocol.ProjectLeadAssociationKind
 	chatLabel := "direct Bot chat"
 	if projectLead {

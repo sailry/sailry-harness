@@ -326,6 +326,9 @@ func saveTurnSettings(ctx context.Context, db *sql.Conn, turn protocol.TurnID, s
 
 func insertAgentTurn(ctx context.Context, db *sql.Conn, caller protocol.NodeID, request protocol.Request, session protocol.Session, settings turnSettings, ready bool) (protocol.QueuedTurn, error) {
 	value := settings.turn
+	if session.Archived && session.Association.IsCatalogContact() {
+		return value, fault(protocol.ErrorCodePermissionDenied, "this conversation is read-only history")
+	}
 	if err := checkConversationWritable(ctx, session.Association); err != nil {
 		return value, err
 	}

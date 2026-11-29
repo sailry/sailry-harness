@@ -154,6 +154,9 @@ func rewindConversation(ctx context.Context, db *sql.Conn, input protocol.Comman
 	if err != nil {
 		return value, nil, err
 	}
+	if current.Archived && current.Association.IsCatalogContact() {
+		return value, nil, fault(protocol.ErrorCodePermissionDenied, "this conversation is read-only history")
+	}
 	if err := checkConversationWritable(ctx, current.Association); err != nil {
 		return value, nil, err
 	}

@@ -114,6 +114,26 @@ func BotRecipientRoster(association *protocol.ConversationAssociation, roles pro
 	if !association.IsSailryBotDiscussion() || association.IsGroupChat() || association.ID == "sailry" {
 		return nil, true
 	}
+	if association.IsCatalogContact() {
+		if roles.Execution != protocol.ConversationExecutionTeam {
+			return nil, false
+		}
+		if association.Kind == protocol.BotDeskAssociation {
+			if roles.Team == nil && len(roles.Profiles) == 1 && roles.Profiles[0].ID.String() == association.ID {
+				return &roles.Profiles[0], true
+			}
+		} else if roles.Team != nil && roles.Team.ID.String() == association.ID {
+			if len(roles.Profiles) == 0 && roles.Lead == (protocol.RoleID{}) {
+				return nil, true
+			}
+			for i := range roles.Profiles {
+				if roles.Profiles[i].ID == roles.Lead {
+					return &roles.Profiles[i], true
+				}
+			}
+		}
+		return nil, false
+	}
 	if association.Kind == protocol.BotAssociationKind {
 		// An owner-created Bot always answers on the model itself.
 		return nil, roles.Execution == protocol.ConversationExecutionModel && roles.Team == nil && len(roles.Profiles) == 0
@@ -174,7 +194,7 @@ func botTurnConfig(config protocol.SessionConfig, association *protocol.Conversa
 			}
 		}
 	}
-	if role != nil && role.ReadOnly {
+	if role != nil && role.ReadOnly && !association.IsCatalogContact() {
 		config.Mode = protocol.WorkModePlan
 	}
 	return config

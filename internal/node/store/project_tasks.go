@@ -65,6 +65,11 @@ func PrepareProjectTaskApproval(ctx context.Context, db *sql.Conn, approval prot
 	if err = protocol.DecodeObject(call.Arguments, &displayed, []string{"message"}, true); err != nil {
 		return invalid("invalid project task arguments")
 	}
+	owner, err := contactApprovalOwner(ctx, db, approval.Session, protocol.ProjectTaskOwnerSelection{Team: displayed.Team, Role: displayed.Role})
+	if err != nil {
+		return err
+	}
+	displayed.Team, displayed.Role = owner.Team, owner.Role
 	if !sameProjectTaskInput(input, displayed) {
 		return projectTaskDenied()
 	}
@@ -253,8 +258,15 @@ func CheckProjectTaskBoardApproval(ctx context.Context, db *sql.Conn, turn proto
 	switch *binding.Operation {
 	case protocol.ToolOperationCreateProjectTodo:
 		var original protocol.CreateProjectTodoInput
-		if create != nil && json.Unmarshal(call.Arguments, &original) == nil && reflect.DeepEqual(&original, create) {
-			return nil
+		if create != nil && json.Unmarshal(call.Arguments, &original) == nil {
+			owner, err := contactApprovalOwner(ctx, db, decision.Session, original.OwnerSelection())
+			if err != nil {
+				return err
+			}
+			original.Team, original.Role = owner.Team, owner.Role
+			if reflect.DeepEqual(&original, create) {
+				return nil
+			}
 		}
 	case protocol.ToolOperationAssignProjectTaskOwner:
 		var original protocol.AssignProjectTaskOwnerInput

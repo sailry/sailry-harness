@@ -168,6 +168,9 @@ func ActiveModuleDiscussion(ctx context.Context, db *sql.Conn, draft protocol.Co
 // local user's authority. Empty messages create the session without admitting
 // a turn; non-empty messages admit the first turn through the normal path.
 func StartModuleSession(ctx context.Context, db *sql.Conn, node protocol.NodeID, profile string, moduleID string, draft protocol.ConversationStart, idempotencyKey string, now time.Time) (protocol.SessionID, []protocol.Event, error) {
+	if draft.Association.IsCatalogContact() {
+		return protocol.SessionID{}, nil, fault(protocol.ErrorCodePermissionDenied, "only the owner can start a contact discussion")
+	}
 	if moduleID == "" {
 		return protocol.SessionID{}, nil, fault(protocol.ErrorCodePermissionDenied, "module identity is required")
 	}
@@ -356,6 +359,9 @@ func QueueModuleTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, mo
 	session, err := ReadSession(ctx, db, sessionID)
 	if err != nil {
 		return protocol.TurnID{}, nil, err
+	}
+	if session.Association.IsCatalogContact() {
+		return protocol.TurnID{}, nil, fault(protocol.ErrorCodePermissionDenied, "only the owner can wake a contact discussion")
 	}
 	if session.Delegation != nil {
 		return protocol.TurnID{}, nil, fault(protocol.ErrorCodePermissionDenied, "child conversation is read-only")

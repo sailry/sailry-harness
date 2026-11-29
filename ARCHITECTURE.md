@@ -1059,6 +1059,16 @@ a delivery for review. A later user message can authorize a revised delivery;
 the report retains that turn and its actual start time without changing the
 initial dispatch. An ordinary completed turn is not a delivery. A project
 mention does not start or assign work.
+A native product can bind a private, project-independent contact conversation
+to a personal role or squad. The first user message creates it and concurrent
+starts reuse the same active conversation for that user and catalog identity.
+Each user turn captures the live role or squad, its instructions and the
+speaker's private notebook. Only model requests include the notebook. An
+admitted project task has a separate execution session and a frozen recipient.
+Contact dispatch and todo proposals bind the contact's latest revision before
+the project policy and user decision apply. Removing a contact archives its
+discussions while existing execution sessions and task history remain available.
+
 Reply bylines use the captured team or role name, never the mention label or
 live catalog. Outside a group, a delegated role's completed response is shown
 separately from the main model's unsigned synthesis. The runtime retains the ordinary author kinds

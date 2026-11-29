@@ -36,6 +36,9 @@ func capturedReplySpeaker(inv *store.AgentInvocation) string {
 	if roles.ReplySpeaker == "" || inv.Run.Kind != protocol.ConversationRunKindTask {
 		return ""
 	}
+	if inv.Session.Association.IsCatalogContact() {
+		return roles.ReplySpeaker
+	}
 	if inv.Session.Delegation != nil {
 		// The admitting Node marks only the actual child of a structured @role.
 		return roles.ReplySpeaker

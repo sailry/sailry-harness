@@ -116,8 +116,12 @@ func ExecuteTeamCommand(ctx context.Context, db *sql.Conn, command protocol.Comm
 			}
 			changed = append(changed, team)
 		}
+		changes, err := archiveDeletedContacts(ctx, db, protocol.BotDeskAssociation, v.Role.String())
+		if err != nil {
+			return protocol.Output{}, nil, err
+		}
 		remaining, err := ReadRoles(ctx, db)
-		return protocol.Output{Kind: "roles", Data: remaining}, []protocol.Event{{Kind: "role_removed", Data: protocol.EventRoleRemovedPayload{ID: v.Role, Teams: changed}}}, err
+		return protocol.Output{Kind: "roles", Data: remaining}, append([]protocol.Event{{Kind: "role_removed", Data: protocol.EventRoleRemovedPayload{ID: v.Role, Teams: changed}}}, changes...), err
 	case *protocol.CommandRemoveTeamPayload:
 		current, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", v.Team.String())
 		if err != nil {
@@ -133,8 +137,12 @@ func ExecuteTeamCommand(ctx context.Context, db *sql.Conn, command protocol.Comm
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
+		changes, err := archiveDeletedContacts(ctx, db, protocol.SquadDeskAssociation, v.Team.String())
+		if err != nil {
+			return protocol.Output{}, nil, err
+		}
 		remaining, err := ReadTeams(ctx, db)
-		return protocol.Output{Kind: "teams", Data: remaining}, []protocol.Event{{Kind: "team_removed", Data: protocol.EventTeamRemovedPayload{ID: v.Team}}}, err
+		return protocol.Output{Kind: "teams", Data: remaining}, append([]protocol.Event{{Kind: "team_removed", Data: protocol.EventTeamRemovedPayload{ID: v.Team}}}, changes...), err
 	case *protocol.TeamSettings:
 		if v.ChildConcurrency == 0 {
 			return protocol.Output{}, nil, invalid("child concurrency must be a positive integer")

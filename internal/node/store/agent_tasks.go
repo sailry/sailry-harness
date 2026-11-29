@@ -32,6 +32,25 @@ func startSessionDraft(ctx context.Context, db *sql.Conn, node protocol.NodeID, 
 	if err := prepareStartAssociation(&draft); err != nil {
 		return protocol.Output{}, nil, err
 	}
+	if draft.Association.IsCatalogContact() {
+		if projectWork || request.Plugin != nil {
+			return protocol.Output{}, nil, invalid("a contact discussion requires a native owner")
+		}
+		existing, err := prepareContactStart(ctx, db, &draft)
+		if err != nil {
+			return protocol.Output{}, nil, err
+		}
+		if existing != (protocol.SessionID{}) {
+			s, err := ReadSession(ctx, db, existing)
+			if err != nil {
+				return protocol.Output{}, nil, err
+			}
+			if err = adoptDraftAttachments(ctx, db, caller, s.Worktree, draft.Message.Attachments); err != nil {
+				return protocol.Output{}, nil, err
+			}
+			return submitTaskMessage(ctx, db, node, caller, request, s, draft.Message)
+		}
+	}
 	if draft.Association != nil && draft.Association.Members != nil {
 		if err := validateGroupChatMembers(ctx, db, *draft.Association.Members); err != nil {
 			return protocol.Output{}, nil, err
@@ -128,7 +147,11 @@ func submitTask(ctx context.Context, db *sql.Conn, node, caller protocol.NodeID,
 	if err = validateAgentInput(input.Message); err != nil {
 		return protocol.Output{}, nil, err
 	}
-	settings, err := captureTaskSettings(ctx, db, node, request, session, input.Message)
+	return submitTaskMessage(ctx, db, node, caller, request, session, input.Message)
+}
+
+func submitTaskMessage(ctx context.Context, db *sql.Conn, node, caller protocol.NodeID, request protocol.Request, session protocol.Session, message protocol.ConversationInput) (protocol.Output, []protocol.Event, error) {
+	settings, err := captureTaskSettings(ctx, db, node, request, session, message)
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}
@@ -136,7 +159,7 @@ func submitTask(ctx context.Context, db *sql.Conn, node, caller protocol.NodeID,
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}
-	if err = bindAgentAttachments(ctx, db, turn.ID, session.Worktree, input.Message.Attachments); err != nil {
+	if err = bindAgentAttachments(ctx, db, turn.ID, session.Worktree, message.Attachments); err != nil {
 		return protocol.Output{}, nil, err
 	}
 	activity, err := readActivity(ctx, db, session.ID)

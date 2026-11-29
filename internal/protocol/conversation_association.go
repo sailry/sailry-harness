@@ -97,6 +97,8 @@ func (value *ConversationAssociation) IsSailryBotDiscussion() bool {
 		return false
 	}
 	switch value.Kind {
+	case BotDeskAssociation, SquadDeskAssociation:
+		return value.Members == nil && value.Channel == nil
 	case GroupChatAssociationKind:
 		return value.Members == nil && value.ID == "sailry"
 	case NamedGroupChatAssociationKind:

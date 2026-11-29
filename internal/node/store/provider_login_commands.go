@@ -12,6 +12,16 @@ func StartSessionProvider(ctx context.Context, db *sql.Conn, draft protocol.Conv
 	if err := prepareStartAssociation(&draft); err != nil {
 		return protocol.ProviderID{}, err
 	}
+	if draft.Association.IsCatalogContact() {
+		existing, err := prepareContactStart(ctx, db, &draft)
+		if err != nil {
+			return protocol.ProviderID{}, err
+		}
+		if existing != (protocol.SessionID{}) {
+			session, err := ReadSession(ctx, db, existing)
+			return session.Config.Provider, err
+		}
+	}
 	if draft.Association != nil && draft.Association.Members != nil {
 		if err := validateAgentInput(draft.Message); err != nil {
 			return protocol.ProviderID{}, err
@@ -34,7 +44,7 @@ func StartSessionProvider(ctx context.Context, db *sql.Conn, draft protocol.Conv
 // TaskInputProvider resolves the recipient's provider for native command login
 // preflight. Turn admission rechecks the recipient against the same catalogue.
 func TaskInputProvider(ctx context.Context, db *sql.Conn, session protocol.Session, input protocol.ConversationInput) (protocol.ProviderID, error) {
-	recipient, err := readInputRecipient(input)
+	recipient, err := readInputRecipient(contactMessage(session.Association, input))
 	if err != nil {
 		return protocol.ProviderID{}, err
 	}
