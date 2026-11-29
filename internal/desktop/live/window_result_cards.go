@@ -17,7 +17,7 @@ func (m *windowDockedConversation) projectResults(history view.ConversationToolH
 	if m.closed || history.Session == nil || *history.Session != m.session {
 		return
 	}
-	m.resultSession = m.session
+	m.resultSession, m.resultReadOnly = m.session, m.readOnlyHistory
 	for _, call := range history.Calls {
 		if call.Turn == "" {
 			continue
@@ -39,7 +39,7 @@ func (m *windowDockedConversation) projectResults(history view.ConversationToolH
 }
 
 func (m *windowDockedConversation) renderResults(c *ui.Context, turn string) {
-	if m.closed || m.resultSession != m.session {
+	if m.closed || m.resultSession != m.session || m.resultReadOnly != m.readOnlyHistory {
 		return
 	}
 	for _, result := range m.results[turn] {

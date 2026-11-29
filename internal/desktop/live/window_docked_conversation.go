@@ -34,6 +34,7 @@ type windowDockedConversation struct {
 	tools           *dockedToolObserver
 	results         map[string][]mountedResult
 	resultSession   protocol.SessionID
+	resultReadOnly  bool
 	closed          bool
 	pickCancel      func()
 }

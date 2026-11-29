@@ -28,6 +28,7 @@ type dockedToolObserver struct {
 	session   protocol.SessionID
 	source    assistantToolSource
 	connected bool
+	readOnly  bool
 	seen      bool
 	loads     map[string]bool
 }
@@ -48,6 +49,9 @@ func (mounted *windowDockedConversation) observeTools(available bool) {
 				prefix = nodeplugins.ToolAlias(observer.legacy, "")
 			}
 		}
+	}
+	if observer.readOnly != mounted.readOnlyHistory {
+		observer.readOnly, observer.seen = mounted.readOnlyHistory, false
 	}
 	observer.refresh(r, session, prefix)
 }

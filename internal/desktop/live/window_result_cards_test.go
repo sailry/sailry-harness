@@ -84,6 +84,11 @@ func TestOnlyCurrentWritableMountPresentsPendingApprovals(t *testing.T) {
 	}
 	m.readOnlyHistory = true
 	confirm()
+	window := ui.NewTester(func(c *ui.Context) { m.renderResults(c, "one") }, 300, 200)
+	window.Frame()
+	if window.HasText("Review the proposal") {
+		t.Fatal("a withdrawn approval remained actionable in history before refresh")
+	}
 	m.projectResults(history, nil)
 	if len(m.results) != 0 {
 		t.Fatal("read-only history retained a pending action")
