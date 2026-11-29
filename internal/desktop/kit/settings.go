@@ -105,13 +105,36 @@ func LeadRow(c *ui.Context, key any, lead func(), title, description string, con
 	})
 }
 
+// LeadTagRow is LeadRow with Tags after the title: short facts, such as a
+// price, that read apart from the description instead of joined to it.
+func LeadTagRow(c *ui.Context, key any, lead func(), title string, tags []string, description string, control func()) ui.Element {
+	return ui.Row(c.Key(key)).Padding(RowPad, 0).Gap(16).MinHeight(RowMinHeight).Children(func() {
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(RowIconGap).Children(func() {
+			if lead != nil {
+				ui.Row(c.Key("lead")).Size(RowIcon, RowIcon).Shrink(0).Center().Children(lead)
+			}
+			RowText(c, title, description, tags...).Grow(1).Shrink(1)
+		})
+		if control != nil {
+			ui.Row(c).Shrink(0).Gap(8).Children(control)
+		}
+	})
+}
+
 // RowText is a list row's text at the row metrics: the title in the body
-// size and regular weight over its description in the same size, muted,
-// TitleGap below. description may be "".
-func RowText(c *ui.Context, title, description string) ui.Element {
+// size and regular weight, with any tags after it, over its description in
+// the same size, muted, TitleGap below. description may be "".
+func RowText(c *ui.Context, title, description string, tags ...string) ui.Element {
 	p := theme.Of(c)
 	return ui.Column(c).MinWidth(0).Gap(TitleGap).Children(func() {
-		ui.Text(c, title).FontSize(RowFont).TextColor(p.SurfaceForeground)
+		if len(tags) > 0 {
+			ui.Row(c).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, title).FontSize(RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.SurfaceForeground)
+				Tags(c, tags...).Shrink(0)
+			})
+		} else {
+			ui.Text(c, title).FontSize(RowFont).TextColor(p.SurfaceForeground)
+		}
 		if description != "" {
 			ui.Text(c, description).FontSize(RowFont).TextColor(p.Description())
 		}
@@ -172,6 +195,18 @@ func Record(c *ui.Context, title, detail string) {
 	})
 }
 
+// TagRecord is Record with its facts as Tags under the title in place of
+// a detail line.
+func TagRecord(c *ui.Context, title string, tags ...string) {
+	p := theme.Of(c)
+	ui.Column(c).MinWidth(0).Gap(TitleGap).Children(func() {
+		ui.Text(c, title).FontSize(RowFont).SingleLine().TextColor(p.SurfaceForeground)
+		if len(tags) > 0 {
+			Tags(c, tags...)
+		}
+	})
+}
+
 // Action is an entry's small ghost icon button, named by label for its
 // tooltip and assistive technology.
 func Action(c *ui.Context, icon *ui.SVG, label string, disabled bool) ui.Element {
@@ -220,7 +255,7 @@ const (
 	RowFont = 14
 	// TitleGap is the space between a row's title and its description
 	// (settings rows, records, media rows).
-	TitleGap = 5
+	TitleGap = 3
 	// RowIcon is a row's leading icon slot; RowIconGap follows it.
 	RowIcon    = 24
 	RowIconGap = 12

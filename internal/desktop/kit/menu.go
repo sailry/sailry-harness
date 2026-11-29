@@ -46,9 +46,9 @@ import (
 // has no menu slot to set them once. The panel is a floating layer as the
 // app's popovers (Palette.Floating, MyGo's popover radius, border and
 // shadow); rows are Kit's: 30 high, 8 apart from the edges, the highlight in
-// accent.background with accent.foreground, a left slot holding the icon or,
-// without one, the check, then the label, a muted trailing text or action,
-// the check on the right where the menu asks, and the shortcut. An item with
+// accent.background with accent.foreground, a left slot holding the icon,
+// then the label, a muted trailing text or action, and the shortcut; the
+// checked item is drawn in the selected fill, never with a check mark. An item with
 // a description is a ChoiceRow. Keys, focus and roles are MenuBase's.
 // Right-click menus stay the system's (ContextMenu).
 //
@@ -69,6 +69,7 @@ type Item struct {
 	description               string
 	icon                      *ui.SVG
 	image                     bool
+	mark                      func()
 	tint                      [2]ui.Color
 	checked, danger, disabled bool
 	warning                   bool
@@ -80,14 +81,18 @@ type Item struct {
 
 // MenuOptions place a Menu and set its look. At and Self attach the menu's
 // point Self to the trigger's point At (below, lined up with its start,
-// when both are zero), 4 apart; MaxHeight scrolls longer menus; CheckRight
-// puts checks after the label (Kit's check_side(Side::Right)); Match
-// makes the menu as wide as its trigger, as a select's dropdown.
+// when both are zero), 4 apart; MaxHeight scrolls longer menus; Match
+// makes the menu as wide as its trigger, as a select's dropdown. Checked
+// items always show the selected fill (Palette.Selected), never a check.
 type MenuOptions struct {
-	At, Self   ui.Anchor
-	MaxHeight  float32
+	At, Self  ui.Anchor
+	MaxHeight float32
+	Match     bool
+	// CheckRight and Fill are kept for callers written before checked
+	// items lost their check mark; both are ignored now that every checked
+	// item shows the selected fill.
 	CheckRight bool
-	Match      bool
+	Fill       bool
 }
 
 // menuOpen keys the open state of the menus, by their id, on the root.
@@ -211,20 +216,27 @@ func (m *Menu) Separator() {
 // Icon shows icon in the item's left slot.
 func (it *Item) Icon(icon *ui.SVG) *Item { it.icon = icon; return it }
 
+// Mark draws the item's left slot itself, centered in MenuMark DIP: a
+// mark no single SVG holds, as a team's or role's avatar.
+func (it *Item) Mark(draw func()) *Item { it.mark = draw; return it }
+
+// MenuMark is the side of the left slot an item's Mark draws in.
+const MenuMark = 16
+
 // Image shows mark in the item's left slot in its own colors, as a brand
 // mark (icons.BrandColor); a nil mark leaves the slot empty.
 func (it *Item) Image(mark *ui.SVG) *Item { it.icon, it.image = mark, mark != nil; return it }
 
-// Checked marks the item with a check: in the left slot where it has no
-// icon, or after the label in a menu with CheckRight.
+// Checked marks the item chosen with the selected fill (Palette.Selected),
+// never a check mark: rows keep one width and the trailing slot stays for
+// the item's own text.
 func (it *Item) Checked(on bool) *Item { it.checked = on; return it }
 
 // Description shows a muted line under the label: the item is drawn as a
-// ChoiceRow, its icon in a tile and its check after the label, whichever
-// side the menu's checks are on.
+// ChoiceRow, its icon in a tile and, when checked, in the selected fill.
 func (it *Item) Description(text string) *Item { it.description = text; return it }
 
-// Tint colors the tile and the check of an item with a description, as
+// Tint colors the tile of an item with a description, as
 // Choice.Tint; without one they are neutral.
 func (it *Item) Tint(tint [2]ui.Color) *Item { it.tint = tint; return it }
 
@@ -291,7 +303,7 @@ func (m *Menu) rows(c *ui.Context, parts ui.MenuParts, o MenuOptions, ch *choice
 	p := theme.Of(c)
 	slot := false
 	for _, it := range m.items {
-		slot = slot || it.icon != nil || (it.checked && !o.CheckRight)
+		slot = slot || it.icon != nil || it.mark != nil
 	}
 	for i, it := range m.items {
 		if it.separator {
@@ -323,6 +335,8 @@ func (m *Menu) rows(c *ui.Context, parts ui.MenuParts, o MenuOptions, ch *choice
 		switch {
 		case it.disabled:
 			color = p.MutedForeground
+		case it.checked:
+			row.Background(p.Selected())
 		case row.Highlighted():
 			color = p.HoverForeground
 			row.Background(p.Hover)
@@ -339,12 +353,12 @@ func (m *Menu) rows(c *ui.Context, parts ui.MenuParts, o MenuOptions, ch *choice
 			if slot {
 				box := ui.Box(c).Size(12, 12).Shrink(0)
 				switch {
+				case it.mark != nil:
+					box.Size(MenuMark, MenuMark).Center().Children(it.mark)
 				case it.image:
 					box.Size(14, 14).Children(func() { ui.Image(c, it.icon).Size(14, 14) })
 				case it.icon != nil:
 					box.Children(func() { ui.Icon(c, it.icon).FontSize(12) })
-				case it.checked && !o.CheckRight:
-					box.Children(func() { ui.Icon(c, icons.Check).FontSize(12) })
 				}
 			}
 			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
@@ -359,9 +373,6 @@ func (m *Menu) rows(c *ui.Context, parts ui.MenuParts, o MenuOptions, ch *choice
 						Children(func() { ui.Text(c, it.action).FontSize(12) }).Clicked() {
 						ch.act = fn
 					}
-				}
-				if it.checked && o.CheckRight {
-					ui.Icon(c, icons.Check).FontSize(12).Shrink(0)
 				}
 				if it.shortcut != "" {
 					ui.Text(c, it.shortcut).FontSize(12).SingleLine().Shrink(0).TextColor(muted)
@@ -390,12 +401,11 @@ type Choice struct {
 	Label, Description string
 	// Icon shows in a tile before the texts; a row without one has no tile.
 	Icon *ui.SVG
-	// Tint is the tile's and the check's color, one of theme.Tints or
-	// Tint's; the zero value is the neutral gray tile with the check in the
-	// text color.
+	// Tint is the tile's color, one of theme.Tints or Tint's; the zero
+	// value is the neutral gray tile.
 	Tint [2]ui.Color
-	// Checked marks the choice taken: a check after the label and a
-	// stronger tile, never a fill.
+	// Checked marks the choice taken: the selected fill (Palette.Selected)
+	// and a stronger tile, never a check.
 	Checked bool
 	// Warning draws the description in the warning color.
 	Warning bool
@@ -419,8 +429,7 @@ const (
 // ChoiceRow gives row, a button without a look, the look of a choice with a
 // description, the one a Menu's described items have: the icon in a tinted
 // tile 28 across, the label 13 medium over the description 12 muted, 6 by 8
-// inside. The choice taken has a check after its label in the tint and a
-// stronger tile; the fill is only the highlight's. A panel that lists
+// inside. The choice taken has the selected fill and a stronger tile. A panel that lists
 // choices outside a Menu (the composer's settings popover) uses it for the
 // same rows.
 func ChoiceRow(c *ui.Context, row ui.Element, o Choice) ui.Element {
@@ -436,26 +445,29 @@ func ChoiceRow(c *ui.Context, row ui.Element, o Choice) ui.Element {
 // choiceLook is a ChoiceRow's box: its padding and the highlight's fill.
 func choiceLook(c *ui.Context, row ui.Element, o Choice) ui.Element {
 	row.Padding(6, 8).Gap(10).AlignItems(ui.Center)
-	if o.Highlighted && !o.Disabled {
+	switch {
+	case o.Checked:
+		// The choice taken is marked by the selected fill, never a check.
+		row.Background(theme.Of(c).Selected())
+	case o.Highlighted && !o.Disabled:
 		row.Background(theme.Of(c).Hover)
 	}
 	return row
 }
 
 // choiceContent draws a ChoiceRow's children in the row being built: the
-// tile, the label with the check, and the description. The label takes the
+// tile, the label, and the description. The label takes the
 // row's text color.
 func choiceContent(c *ui.Context, o Choice) {
 	p := theme.Of(c)
-	tint, check := o.Tint, o.Tint
+	tint := o.Tint
 	if tint == ([2]ui.Color{}) {
 		tint = theme.Tints[len(theme.Tints)-1]
-		check = [2]ui.Color{p.PopoverForeground, p.PopoverForeground}
 	}
 	// The lighter stop reads on the dark surface, the darker on the light.
-	accent, mark := tint[1], check[1]
+	accent := tint[1]
 	if p.Dark {
-		accent, mark = tint[0], check[0]
+		accent = tint[0]
 	}
 	if o.Icon != nil {
 		fill := accent.Alpha(choiceTint)
@@ -467,12 +479,7 @@ func choiceContent(c *ui.Context, o Choice) {
 		})
 	}
 	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, o.Label).FontSize(13).FontWeight(500).LineHeight(1.3).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-			if o.Checked {
-				ui.Icon(c, icons.Check).FontSize(14).Shrink(0).TextColor(mark)
-			}
-		})
+		ui.Text(c, o.Label).FontSize(14).LineHeight(1.3).SingleLine().FillWidth().MinWidth(0)
 		if o.Description != "" {
 			description := ui.Text(c, o.Description).FontSize(12).LineHeight(1.3).TextColor(p.MutedForeground)
 			if o.Warning && !o.Disabled {
@@ -516,7 +523,7 @@ func end(a ui.Anchor) bool {
 // Select is Kit's Select: a trigger showing *chosen with a chevron that
 // turns while it is open, the height and fill of a text input (MyGo's
 // TextInput: the input border on the surface, its padding), opening a Menu of options as wide as it, in
-// the popover color, with a check on the chosen one. It reports whether
+// the popover color, the chosen one in the selected fill. It reports whether
 // the user chose another option. id names it as MenuButton's; label
 // names the trigger for assistive technology.
 func Select(c *ui.Context, id, label string, chosen *string, options []string, disabled bool, values ...[]string) (ui.Element, bool) {
@@ -619,6 +626,6 @@ func SelectField(c *ui.Context, id string, chosen *string, o SelectProps) (ui.El
 				*chosen, changed = option.Value, true
 			}
 		}
-	}, MenuOptions{CheckRight: true, MaxHeight: 320, Match: true})
+	}, MenuOptions{MaxHeight: 320, Match: true})
 	return b, changed
 }

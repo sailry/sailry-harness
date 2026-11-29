@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 // face clips the artwork and its lightly tinted background to the same circle.
@@ -22,10 +23,14 @@ func avatarTint(c *ui.Context) float32 {
 	return 0.14
 }
 
-// Avatar draws the picture of a role avatar's identifier. It reports
-// false, and draws nothing, for an identifier without a picture: the
-// caller draws the role's default then.
+// Avatar draws the picture of a role avatar's identifier: the face its
+// seed generates (BeamAvatar), as the roles' defaults, or the named
+// picture a role saved before seeds. It reports false, and draws nothing,
+// for an identifier with neither: the caller draws the role's default then.
 func Avatar(c *ui.Context, avatar string, size float32) (ui.Element, bool) {
+	if seed, ok := protocol.RoleAvatarSeed(avatar); ok {
+		return BeamAvatar(c, seed, size), true
+	}
 	picture := icons.Avatar(avatar)
 	if picture == nil {
 		return ui.Element{}, false
@@ -33,11 +38,10 @@ func Avatar(c *ui.Context, avatar string, size float32) (ui.Element, bool) {
 	return face(c, picture.Face, picture.Body.Alpha(avatarTint(c)), size), true
 }
 
-// DefaultAvatar is a role without an avatar: the default face on the
-// color its ID picks.
+// DefaultAvatar is a role without an avatar: the face its ID generates
+// (BeamAvatar).
 func DefaultAvatar(c *ui.Context, id string, size float32) ui.Element {
-	ink := AgentColor(c, id)
-	return face(c, icons.DefaultFaceWithColor(ink), ink.Alpha(avatarTint(c)), size)
+	return BeamAvatar(c, id, size)
 }
 
 // LeadAvatar is a team's lead: its own face on the primary color.
@@ -56,14 +60,13 @@ func RoleAvatar(c *ui.Context, id, avatar string, size float32) ui.Element {
 	return DefaultAvatar(c, id, size)
 }
 
-// TeamAvatar is how a team shows: its avatar's Shape Grid, or the one its
-// ID picks for a team without one.
+// TeamAvatar is how a team shows: the mark its avatar's seed generates
+// (BauhausAvatar), or the one its ID generates for a team without one.
 func TeamAvatar(c *ui.Context, id, avatar string, size float32) ui.Element {
-	picture := icons.TeamAvatar(avatar)
-	if picture == nil {
-		picture = icons.DefaultTeamAvatar(id)
+	if seed, ok := protocol.RoleAvatarSeed(avatar); ok {
+		return BauhausAvatar(c, seed, size)
 	}
-	return face(c, picture.Face, picture.Body.Alpha(avatarTint(c)), size)
+	return BauhausAvatar(c, id, size)
 }
 
 // RoleIdenticon is a subagent's mark: its role's avatar when the role has

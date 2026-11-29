@@ -140,6 +140,13 @@ func SidebarEntry(c *ui.Context, key, title string, selected, nested bool, activ
 // in its own colors when it is an image, in every state. A nil leading is
 // SidebarEntry.
 func SidebarIconEntry(c *ui.Context, key, title string, selected, nested bool, leading func(), activate func()) {
+	SidebarIconEntryTrailing(c, key, title, selected, nested, leading, nil, activate)
+}
+
+// SidebarIconEntryTrailing is SidebarIconEntry with an optional trailing slot
+// after the title (for example a count badge or health indicator). A nil
+// trailing draws SidebarIconEntry.
+func SidebarIconEntryTrailing(c *ui.Context, key, title string, selected, nested bool, leading, trailing func(), activate func()) {
 	inset := float32(8)
 	if nested {
 		inset = 30
@@ -150,7 +157,10 @@ func SidebarIconEntry(c *ui.Context, key, title string, selected, nested bool, l
 		if leading != nil {
 			leading()
 		}
-		Level(c, ui.Text(c, title).FontSize(14).SingleLine().Grow(1).Shrink(1), 14, title)
+		Level(c, ui.Text(c, title).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0), 14, title)
+		if trailing != nil {
+			trailing()
+		}
 	}).OnClick(activate)
 }
 

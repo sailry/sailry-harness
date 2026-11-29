@@ -246,8 +246,8 @@ func TestMenuLooksAndChooses(t *testing.T) {
 		if alpha, beta := item("Alpha"), item("Beta"); !alpha.Checked || beta.Checked {
 			t.Errorf("checked: Alpha %v, Beta %v", alpha.Checked, beta.Checked)
 		}
-		if got, rest := edge("Alpha"), edge("Beta"); !near(got, rest) {
-			t.Errorf("the checked row is filled %v, a row at rest %v", got, rest)
+		if got, want := edge("Alpha"), blend(p.Selected(), edge("Beta")); !near(got, want) {
+			t.Errorf("the checked row is %v, want the selected fill %v", got, want)
 		}
 		if most, _ := chroma(tile("Alpha")); most < 60 {
 			t.Errorf("the tinted tile's color is %d apart, want its tint", most)
@@ -274,8 +274,8 @@ func TestMenuLooksAndChooses(t *testing.T) {
 		if got, want := edge("Gamma"), blend(p.Hover, rest); !near(got, want) {
 			t.Errorf("the highlighted row is %v, want accent.background %v", got, want)
 		}
-		if got := edge("Alpha"); !near(got, rest) {
-			t.Errorf("the checked row is filled %v beside the highlight", got)
+		if got, want := edge("Alpha"), blend(p.Selected(), rest); !near(got, want) {
+			t.Errorf("the checked row is %v beside the highlight, want the selected fill %v", got, want)
 		}
 		tt.Advance(time.Second)
 		if tt.FramePending() {
@@ -548,5 +548,70 @@ func TestTooltipShowsAndDescribes(t *testing.T) {
 	r, ok := tt.Find("Share the session")
 	if !ok || r.Y < b.Bounds.Y+b.Bounds.H || !tt.HasText("⌘S") {
 		t.Errorf("tip %v below %v, shows %v", r, b.Bounds, ok)
+	}
+}
+
+// A checked plain item is drawn in the selected fill, never with a check
+// mark, whichever side an older caller asks the check for: its label lines
+// up with the others' and the row is filled at rest.
+func TestMenuCheckedFill(t *testing.T) {
+	uitest.Parallel(t)
+	for name, o := range map[string]MenuOptions{"default": {}, "check right": {CheckRight: true}} {
+		t.Run(name, func(t *testing.T) {
+			uitest.Parallel(t)
+			var p *theme.Palette
+			tt := uitest.New(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Light)
+				p = theme.Of(c)
+				ui.Column(c).Fill().Padding(20).Children(func() {
+					MenuButton(c, "checked", func(b ui.Element) {
+						GhostLook(c, b.Label("Open"), false).Children(func() { ui.Text(c, "Open") })
+					}, func(m *Menu) {
+						m.Item("Alpha").Checked(true).Chosen()
+						m.Item("Beta").Chosen()
+					}, o)
+				})
+			}, 400, 300, 1, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+			if err := tt.Click("Open"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(200 * time.Millisecond)
+			var alpha, beta ui.AccessInfo
+			for _, e := range tt.AccessAll() {
+				switch e.Name {
+				case "Alpha":
+					alpha = e
+				case "Beta":
+					beta = e
+				}
+			}
+			if !alpha.Checked || beta.Checked {
+				t.Fatalf("checked: Alpha %v, Beta %v", alpha.Checked, beta.Checked)
+			}
+			a, _ := tt.Find("Alpha")
+			b, _ := tt.Find("Beta")
+			if a.X != b.X {
+				t.Errorf("Alpha's label starts at %v, Beta's at %v: a check slot shows", a.X, b.X)
+			}
+			at := func(x, y float32) ui.Color {
+				c := tt.Image().RGBAAt(int(x), int(y))
+				return ui.RGBA(c.R, c.G, c.B, 1)
+			}
+			rest := at(beta.Bounds.X+3, beta.Bounds.Y+beta.Bounds.H/2)
+			got := at(alpha.Bounds.X+3, alpha.Bounds.Y+alpha.Bounds.H/2)
+			want := p.Selected()
+			a2 := float32(want.A) / 255
+			mix := func(o, u uint8) uint8 { return uint8(float32(o)*a2 + float32(u)*(1-a2) + 0.5) }
+			want = ui.RGBA(mix(want.R, rest.R), mix(want.G, rest.G), mix(want.B, rest.B), 1)
+			d := func(x, y uint8) bool { return int(x)-int(y) <= 3 && int(y)-int(x) <= 3 }
+			if !d(got.R, want.R) || !d(got.G, want.G) || !d(got.B, want.B) {
+				t.Errorf("the checked row is %v, want the selected fill %v", got, want)
+			}
+			// Nothing drawn after the label: the row's end is the fill alone.
+			end := at(alpha.Bounds.X+alpha.Bounds.W-12, alpha.Bounds.Y+alpha.Bounds.H/2)
+			if !d(end.R, want.R) || !d(end.G, want.G) || !d(end.B, want.B) {
+				t.Errorf("the checked row's end is %v, want the fill %v alone (no check)", end, want)
+			}
+		})
 	}
 }

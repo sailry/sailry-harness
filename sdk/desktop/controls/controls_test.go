@@ -1,0 +1,34 @@
+package controls_test
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/sdk/desktop/controls"
+)
+
+func TestControlsSDKExports(t *testing.T) {
+	t.Parallel()
+
+	var _ func(*ui.Context, ...string) ui.Element = controls.Tags
+	var _ func(*ui.Context, string, []string, func(), func()) ui.Element = controls.MediaTagRow
+	var _ func(*ui.Context, string, ...string) = controls.TagRecord
+	var _ func(*ui.Context, any, func(), string, []string, string, func()) ui.Element = controls.LeadTagRow
+	var _ func(*ui.Context, string, string, bool, bool, func(), func(), func()) = controls.SidebarIconEntryTrailing
+	var _ func(*ui.Context, string, string, int, func()) ui.Element = controls.InspectorSection
+	var _ func(*ui.Context, func()) ui.Element = controls.InspectorSections
+	var _ func(*ui.Context, any, controls.ListRowProps) ui.Element = controls.ListRow
+	var _ func(*ui.Context, any, func()) ui.Element = controls.ListGroup
+	var _ func(*ui.Context, string) ui.Element = controls.ListHeading
+	var _ = controls.ListRowProps{Actions: []controls.ListRowAction{{Label: "Archive"}}}
+
+	if controls.TitleGap != 3 {
+		t.Fatalf("TitleGap = %d, want 3", controls.TitleGap)
+	}
+	if controls.InspectorSpace != 24 {
+		t.Fatalf("InspectorSpace = %d, want 24", controls.InspectorSpace)
+	}
+	if controls.RowFont != 14 {
+		t.Fatalf("RowFont = %d, want 14", controls.RowFont)
+	}
+}

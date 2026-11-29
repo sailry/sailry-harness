@@ -4,6 +4,7 @@ package controls
 import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 type SelectProps = kit.SelectProps
@@ -15,6 +16,55 @@ func Group(c *ui.Context, key any, title, description string, actions, body func
 }
 
 func Card(c *ui.Context, rows func()) ui.Element { return kit.Card(c, rows) }
+
+// Frost gives el the desktop's in-page glass: a backdrop blur toned by
+// base at tint, so a theme's window art shows through blurred. base is a
+// palette token, taken as it shows over the window background. It falls
+// back to the opaque base when the system asks for reduced transparency.
+func Frost(c *ui.Context, el ui.Element, base ui.Color, tint float32) ui.Element {
+	return kit.Frost(c, el, base, tint)
+}
+
+// Veil is base as a translucent fill at SurfaceTint without the frost's
+// blur: for surfaces that are many and scroll, over a frosted container.
+func Veil(c *ui.Context, base ui.Color) ui.Color { return kit.Veil(c, base) }
+
+const (
+	// CardTint is the surface cards' glass tint (settings, resource and
+	// panel cards): the backdrop shows through clearly.
+	CardTint = kit.CardTint
+	// SurfaceTint is the composer's tint and Veil's alpha.
+	SurfaceTint = kit.SurfaceTint
+)
+
+// Tone colors a badge.
+type Tone = kit.Tone
+
+const (
+	Neutral = kit.Neutral
+	Info    = kit.Info
+	Caution = kit.Caution
+)
+
+// Badge is Kit's small pill label in a tone.
+func Badge(c *ui.Context, text string, tone Tone) ui.Element { return kit.Badge(c, text, tone) }
+
+// Tags are short facts about a record rendered as neutral badges in a row.
+// Tag is one small rounded label in the emphasis color.
+func Tag(c *ui.Context, text string) ui.Element     { return kit.Tag(c, text) }
+func Tags(c *ui.Context, tags ...string) ui.Element { return kit.Tags(c, tags...) }
+
+// IconBadge is a Badge led by a glyph.
+func IconBadge(c *ui.Context, icon *ui.SVG, text string, tone Tone) ui.Element {
+	return kit.IconBadge(c, icon, text, tone)
+}
+
+const (
+	// RowFont is the font size of a list row's title and description.
+	RowFont = kit.RowFont
+	// TitleGap is the vertical space between a row's title and description or tags.
+	TitleGap = kit.TitleGap
+)
 
 // Floating applies the same frosted surface as the desktop's menus and popovers.
 func Floating(c *ui.Context, el ui.Element) ui.Element { return kit.Floating(c, el) }
@@ -43,6 +93,22 @@ func Entry(c *ui.Context, key any, content, control, actions func()) ui.Element 
 
 func Record(c *ui.Context, title, detail string) { kit.Record(c, title, detail) }
 
+// TagRecord is Record with its facts as Tags under the title in place of a
+// detail line.
+func TagRecord(c *ui.Context, title string, tags ...string) { kit.TagRecord(c, title, tags...) }
+
+// MediaTagRow is a media list record with Tags as its second line in place of a
+// description. tile and badge may be nil.
+func MediaTagRow(c *ui.Context, title string, tags []string, tile, badge func()) ui.Element {
+	return kit.MediaTagRow(c, title, tags, tile, badge)
+}
+
+// LeadTagRow is a settings row with an optional leading icon slot and Tags
+// after the title. lead and control may be nil.
+func LeadTagRow(c *ui.Context, key any, lead func(), title string, tags []string, description string, control func()) ui.Element {
+	return kit.LeadTagRow(c, key, lead, title, tags, description, control)
+}
+
 func Action(c *ui.Context, icon *ui.SVG, label string, disabled bool) ui.Element {
 	return kit.Action(c, icon, label, disabled)
 }
@@ -55,8 +121,114 @@ func RoleAvatar(c *ui.Context, id, avatar string, size float32) ui.Element {
 }
 
 // TeamAvatar renders a team's avatar using its actual team ID and saved avatar
-// ID. An empty or unrecognized avatar ID falls back to the default Shape Grid
-// selected by the team ID.
+// ID: the Bauhaus mark its seed generates, or for an empty or unrecognized
+// avatar ID the one the team ID generates.
 func TeamAvatar(c *ui.Context, id, avatar string, size float32) ui.Element {
 	return kit.TeamAvatar(c, id, avatar, size)
 }
+
+// BauhausAvatar is the generated round mark (Boring Avatars' bauhaus) a
+// seed draws in the theme's identicon colors, as teams show without a saved
+// avatar: for a record with no profile of its own, such as a group chat.
+func BauhausAvatar(c *ui.Context, seed string, size float32) ui.Element {
+	return kit.BauhausAvatar(c, seed, size)
+}
+
+// AvatarPickerProps is what an AvatarPicker shows; Draw draws an avatar
+// identifier, or the owner's default for "".
+type AvatarPickerProps = kit.AvatarPickerProps
+
+// AvatarPicker is an editor's avatar button: the avatar as it looks now,
+// opening a popover of generated pictures, Default and Shuffle, to choose
+// from. Choosing sets *avatar; the editor's Save stores it.
+func AvatarPicker(c *ui.Context, key any, avatar *string, props AvatarPickerProps) ui.Element {
+	return kit.AvatarPicker(c, key, avatar, props)
+}
+
+// AvatarSeed is the seed an avatar identifier names, false for "" or any
+// other value.
+func AvatarSeed(avatar string) (string, bool) { return protocol.RoleAvatarSeed(avatar) }
+
+// BeamAvatar is the generated face a seed draws, as roles show by default.
+func BeamAvatar(c *ui.Context, seed string, size float32) ui.Element {
+	return kit.BeamAvatar(c, seed, size)
+}
+
+// BotMotion is how a bot avatar moves: BotStill or BotIdle.
+type BotMotion = kit.BotMotion
+
+const (
+	BotStill = kit.BotStill
+	BotIdle  = kit.BotIdle
+)
+
+// BotAvatar draws a Bot's avatar, "bot-<shape>-<color>", still; any other
+// value draws the avatar it seeds (BotAvatarFor).
+func BotAvatar(c *ui.Context, avatar string, size float32) ui.Element {
+	return kit.BotAvatar(c, avatar, size)
+}
+
+// BotAvatarMoving is BotAvatar in motion: it bobs, blinks and glances
+// about. It keeps still below 32 DIP and where the system asks for less
+// motion.
+func BotAvatarMoving(c *ui.Context, avatar string, size float32, motion BotMotion) ui.Element {
+	return kit.BotAvatarMoving(c, avatar, size, motion)
+}
+
+// BotAvatarID is the avatar identifier of a shape in a color.
+func BotAvatarID(shape, color string) string { return kit.BotAvatarID(shape, color) }
+
+// ParseBotAvatar is the shape and color a bot avatar identifier names,
+// false for any other value.
+func ParseBotAvatar(avatar string) (shape, color string, ok bool) { return kit.ParseBotAvatar(avatar) }
+
+// BotAvatarFor is the bot avatar a seed picks, stable for the seed.
+func BotAvatarFor(seed string) string { return kit.BotAvatarFor(seed) }
+
+// BotAvatarPickerProps is what a BotAvatarPicker shows.
+type BotAvatarPickerProps = kit.BotAvatarPickerProps
+
+// BotAvatarPicker is a Bot editor's avatar button, opening a moving
+// preview, the shapes and the colors. Choosing sets *avatar.
+func BotAvatarPicker(c *ui.Context, key any, avatar *string, props BotAvatarPickerProps) ui.Element {
+	return kit.BotAvatarPicker(c, key, avatar, props)
+}
+
+// InspectorSpace is the space between an inspector pane's sections.
+const InspectorSpace = kit.InspectorSpace
+
+// InspectorSection is a section of an inspector pane: its title 14 muted
+// with the count as a Tag when count > 0, over body. Sections are apart by
+// InspectorSpace, never by rules; InspectorSections lays them out.
+func InspectorSection(c *ui.Context, key, title string, count int, body func()) ui.Element {
+	return kit.InspectorSection(c, key, title, count, body)
+}
+
+// InspectorSections lays an inspector pane's sections out InspectorSpace
+// apart.
+func InspectorSections(c *ui.Context, sections func()) ui.Element {
+	return kit.InspectorSections(c, sections)
+}
+
+// ListRowProps is what a ListRow shows; ListRowAction is one of its
+// trailing icon buttons.
+type (
+	ListRowProps  = kit.ListRowProps
+	ListRowAction = kit.ListRowAction
+)
+
+// ListRow is a list record: the whole row opens it, filled on hover or
+// keyboard focus, with Tags after the title, a right-aligned muted Meta, a
+// muted Description of up to two lines, Below for its own controls, and
+// trailing 28 DIP action buttons that show on hover or keyboard focus
+// without moving the row. Rows go in a ListGroup.
+func ListRow(c *ui.Context, key any, props ListRowProps) ui.Element {
+	return kit.ListRow(c, key, props)
+}
+
+// ListGroup is the bordered card a list's rows sit in, edge to edge with
+// separators between them.
+func ListGroup(c *ui.Context, key any, rows func()) ui.Element { return kit.ListGroup(c, key, rows) }
+
+// ListHeading is the muted heading over a ListGroup, as an inbox's day.
+func ListHeading(c *ui.Context, text string) ui.Element { return kit.ListHeading(c, text) }

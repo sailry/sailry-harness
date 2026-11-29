@@ -1,0 +1,158 @@
+package kit
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
+)
+
+func TestSidebarIconEntryTrailing(t *testing.T) {
+	uitest.Parallel(t)
+
+	activated := ""
+	const longTitle = "Very long project title that should truncate without clipping trailing"
+	tt := uitest.New(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		ui.Column(c).Width(240).Padding(8).Gap(4).Children(func() {
+			SidebarIconEntryTrailing(
+				c, "top", "Inbox", false, false,
+				func() { ui.Text(c, "L1").FontSize(12).Shrink(0) },
+				func() { Badge(c, "7", Info).Shrink(0) },
+				func() { activated = "top" },
+			)
+			SidebarIconEntryTrailing(
+				c, "nested", "Alpha", true, true,
+				func() { ui.Text(c, "L2").FontSize(12).Shrink(0) },
+				func() {
+					StatusDot(c, Caution, "Attention")
+					ui.Text(c, "3").FontSize(12).Shrink(0)
+				},
+				func() { activated = "nested" },
+			)
+			SidebarIconEntryTrailing(
+				c, "long", longTitle, false, false,
+				nil,
+				func() { Badge(c, "99", Neutral).Shrink(0) },
+				func() { activated = "long" },
+			)
+			SidebarIconEntryTrailing(
+				c, "plain", "Overview", false, false,
+				nil, nil,
+				func() { activated = "plain" },
+			)
+			SidebarIconEntry(
+				c, "legacy", "Board", false, false,
+				nil,
+				func() { activated = "legacy" },
+			)
+		})
+	}, 260, 220, 1, "", uitest.Quiet)
+	tt.Frame()
+
+	access := func(name string) ui.AccessInfo {
+		t.Helper()
+		a, ok := tt.Access(name)
+		if !ok {
+			t.Fatalf("missing accessible element %q in %q", name, tt.Texts())
+		}
+		return a
+	}
+
+	topRow := access("Inbox")
+	nestedRow := access("Alpha")
+	longRow := access(longTitle)
+	plainRow := access("Overview")
+	legacyRow := access("Board")
+
+	topLeading, ok := tt.Find("L1")
+	if !ok {
+		t.Fatalf("missing top leading slot in %q", tt.Texts())
+	}
+	topTrailing, ok := tt.Find("7")
+	if !ok {
+		t.Fatalf("missing top trailing slot in %q", tt.Texts())
+	}
+	if topLeading.X != topRow.Bounds.X+8 {
+		t.Errorf("top leading x=%v, want row.X+8 (%v)", topLeading.X, topRow.Bounds.X+8)
+	}
+	if topTrailing.X <= topLeading.X+topLeading.W {
+		t.Errorf("top trailing x=%v should be right of leading (%+v)", topTrailing.X, topLeading)
+	}
+	if topTrailing.X+topTrailing.W > topRow.Bounds.X+topRow.Bounds.W {
+		t.Errorf("top trailing (%+v) exceeds row bounds (%+v)", topTrailing, topRow.Bounds)
+	}
+
+	// Nested row uses inset 30 instead of 8 (22 DIPs further right).
+	nestedLeading, ok := tt.Find("L2")
+	if !ok {
+		t.Fatalf("missing nested leading slot in %q", tt.Texts())
+	}
+	nestedDot, ok := tt.Find("Attention")
+	if !ok {
+		t.Fatalf("missing nested trailing status dot in %q", tt.Texts())
+	}
+	nestedCount, ok := tt.Find("3")
+	if !ok {
+		t.Fatalf("missing nested trailing count in %q", tt.Texts())
+	}
+	if nestedLeading.X != nestedRow.Bounds.X+30 {
+		t.Errorf("nested leading x=%v, want row.X+30 (%v)", nestedLeading.X, nestedRow.Bounds.X+30)
+	}
+	if nestedLeading.X-topLeading.X != 22 {
+		t.Errorf("nested inset delta = %v, want 22", nestedLeading.X-topLeading.X)
+	}
+	if nestedDot.X <= nestedLeading.X+nestedLeading.W || nestedCount.X <= nestedDot.X+nestedDot.W {
+		t.Errorf("nested trailing order invalid: leading=%+v dot=%+v count=%+v", nestedLeading, nestedDot, nestedCount)
+	}
+
+	// Long title must keep the trailing badge inside the row's bounds.
+	longTrailing, ok := tt.Find("99")
+	if !ok {
+		t.Fatalf("missing long-row trailing badge in %q", tt.Texts())
+	}
+	if longTrailing.X+longTrailing.W > longRow.Bounds.X+longRow.Bounds.W {
+		t.Errorf("long-row trailing (%+v) overflowed row bounds (%+v)", longTrailing, longRow.Bounds)
+	}
+
+	// Nil trailing matches SidebarIconEntry geometry.
+	if plainRow.Bounds.X != legacyRow.Bounds.X || plainRow.Bounds.W != legacyRow.Bounds.W || plainRow.Bounds.H != legacyRow.Bounds.H {
+		t.Errorf("nil-trailing bounds %+v differ from SidebarIconEntry bounds %+v", plainRow.Bounds, legacyRow.Bounds)
+	}
+
+	// Selected state sets accessible selection and paints a distinct background fill.
+	if !(nestedRow.Selected || nestedRow.Checked) {
+		t.Errorf("selected nested row access state = %+v, want selected/checked", nestedRow)
+	}
+	if topRow.Selected || topRow.Checked {
+		t.Errorf("unselected top row access state = %+v, want unselected", topRow)
+	}
+	at := func(x, y float32) ui.Color {
+		px := tt.Image().RGBAAt(int(x), int(y))
+		return ui.RGBA(px.R, px.G, px.B, 1)
+	}
+	if at(nestedRow.Bounds.X+4, nestedRow.Bounds.Y+nestedRow.Bounds.H/2) == at(plainRow.Bounds.X+4, plainRow.Bounds.Y+plainRow.Bounds.H/2) {
+		t.Errorf("selected nested row did not paint distinct selection background from unselected row")
+	}
+
+	// Activation via click fires activate for each row.
+	if err := tt.Click("Inbox"); err != nil {
+		t.Fatalf("click top row: %v", err)
+	}
+	if activated != "top" {
+		t.Fatalf("top activation = %q, want %q", activated, "top")
+	}
+	if err := tt.Click("Alpha"); err != nil {
+		t.Fatalf("click nested row: %v", err)
+	}
+	if activated != "nested" {
+		t.Fatalf("nested activation = %q, want %q", activated, "nested")
+	}
+	if err := tt.Click("Overview"); err != nil {
+		t.Fatalf("click plain row: %v", err)
+	}
+	if activated != "plain" {
+		t.Fatalf("plain activation = %q, want %q", activated, "plain")
+	}
+}

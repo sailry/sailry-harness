@@ -1,0 +1,17 @@
+package controls
+
+import (
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
+)
+
+// ModelOption is one model a ModelSelect lists, as view.Services.ModelOptions
+// returns them for a Node.
+type ModelOption = kit.ModelOption
+
+// ModelSelectProps configures a ModelSelect.
+type ModelSelectProps = kit.ModelSelectProps
+
+// ModelSelect is the Desktop's model picker: models grouped by provider,
+// with their efforts beside them.
+func ModelSelect(c *ui.Context, props ModelSelectProps) ui.Element { return kit.ModelSelect(c, props) }

@@ -25,6 +25,16 @@ func MediaRow(c *ui.Context, title, description string, tile, badge func()) ui.E
 	return MediaRecord(c, title, tile, badge, line)
 }
 
+// MediaTagRow is MediaRow with Tags as its second line in place of a
+// description.
+func MediaTagRow(c *ui.Context, title string, tags []string, tile, badge func()) ui.Element {
+	var line func()
+	if len(tags) > 0 {
+		line = func() { Tags(c, tags...) }
+	}
+	return MediaRecord(c, title, tile, badge, line)
+}
+
 // MediaRecord is MediaRow with the description line built by the caller, for
 // a line with parts of its own, such as one that has a tooltip.
 func MediaRecord(c *ui.Context, title string, tile, badge, description func()) ui.Element {

@@ -148,8 +148,9 @@ func composerMenus(t *testing.T) {
 			if !chosen.Checked || rest.Checked || other.Checked {
 				t.Errorf("checked: full %v, ask %v, project %v", chosen.Checked, rest.Checked, other.Checked)
 			}
-			if got, want := p.edge(chosen), p.edge(rest); !same(got, want) {
-				t.Errorf("the chosen row is filled %v, a row at rest %v", got, want)
+			// The chosen row shows Kit's selected fill, not a check.
+			if got, want := p.edge(chosen), p.edge(rest); same(got, want) {
+				t.Errorf("the chosen row has no fill: %v, a row at rest %v", got, want)
 			}
 			description, ok := tt.Find(zh("composer_permission_full_description"))
 			if !ok {
@@ -171,8 +172,8 @@ func composerMenus(t *testing.T) {
 			if got, want := p.edge(other), p.edge(rest); same(got, want) {
 				t.Errorf("the row under the pointer has no fill: %v", got)
 			}
-			if got, want := p.edge(chosen), p.edge(rest); !same(got, want) {
-				t.Errorf("the chosen row is filled %v beside the highlight", got)
+			if got, want := p.edge(chosen), p.edge(rest); same(got, want) {
+				t.Errorf("the chosen row lost its fill beside the highlight: %v", got)
 			}
 			menuRow = rest.Bounds.H
 			if os.Getenv("SAILRY_SNAPSHOTS") == "" {
@@ -269,8 +270,8 @@ func composerMenus(t *testing.T) {
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
-		if got, want := p.edge(chosen), p.edge(rest); !same(got, want) {
-			t.Errorf("the chosen row is filled %v, a row at rest %v", got, want)
+		if got, want := p.edge(chosen), p.edge(rest); same(got, want) {
+			t.Errorf("the chosen row has no fill: %v, a row at rest %v", got, want)
 		}
 		if most, _, _ := p.color(tile(chosen)); most < 60 {
 			t.Errorf("the chosen row's tile is %d apart, want its amber tint", most)

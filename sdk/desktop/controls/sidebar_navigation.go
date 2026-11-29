@@ -23,6 +23,13 @@ func SidebarIconEntry(c *ui.Context, key, title string, selected, nested bool, l
 	kit.SidebarIconEntry(c, key, title, selected, nested, leading, activate)
 }
 
+// SidebarIconEntryTrailing is SidebarIconEntry with an optional trailing slot
+// after the title, such as a count badge or health indicator. A nil trailing
+// draws SidebarIconEntry.
+func SidebarIconEntryTrailing(c *ui.Context, key, title string, selected, nested bool, leading, trailing func(), activate func()) {
+	kit.SidebarIconEntryTrailing(c, key, title, selected, nested, leading, trailing, activate)
+}
+
 // SidebarDetailRowHeight is a SidebarDetailEntry's height.
 const SidebarDetailRowHeight = kit.SidebarDetailRowHeight
 

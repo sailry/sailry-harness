@@ -56,8 +56,13 @@ func IconLook(c *ui.Context, b ui.Element, icon *ui.SVG, label, hint string, siz
 // Primary is Kit's primary button in the button.primary colors: the
 // neutral foreground fill of the built-in theme.
 func Primary(c *ui.Context, label string, disabled bool) ui.Element {
+	return PrimaryLook(c, ui.ButtonBase(c).Label(label), disabled)
+}
+
+// PrimaryLook styles b, such as a menu trigger, as Primary.
+func PrimaryLook(c *ui.Context, b ui.Element, disabled bool) ui.Element {
 	p := theme.Of(c)
-	b := ui.ButtonBase(c).Label(label).Disabled(disabled).DimDisabled(false).Radius(p.Radius).Center().Gap(6).
+	b.Disabled(disabled).DimDisabled(false).Radius(p.Radius).Center().Gap(6).
 		PaddingX(12).Height(32).TextColor(p.OnPrimary).Background(p.ButtonPrimary)
 	switch {
 	case disabled && !p.Dark:
@@ -83,6 +88,15 @@ func Tag(c *ui.Context, text string) ui.Element {
 // button.secondary fill, 32 high, its label 14.
 func Secondary(c *ui.Context, label string) ui.Element {
 	return SecondaryLook(c, ui.ButtonBase(c).Label(label)).Children(func() { ui.Text(c, label).FontSize(14).SingleLine() })
+}
+
+// SecondaryIcon is Secondary with a leading 16 DIP icon before its 14 DIP
+// label, for a toolbar action that names itself in words.
+func SecondaryIcon(c *ui.Context, icon *ui.SVG, label string) ui.Element {
+	return SecondaryLook(c, ui.ButtonBase(c).Label(label)).Children(func() {
+		ui.Icon(c, icon).FontSize(16).PassThrough()
+		ui.Text(c, label).FontSize(14).SingleLine()
+	})
 }
 
 // PrimaryBusy is Primary with its label, and while the operation it started
@@ -187,6 +201,29 @@ func Badge(c *ui.Context, text string, tone Tone) ui.Element {
 	col := tone.color(theme.Of(c))
 	return ui.Text(c, text).FontSize(12).SingleLine().Padding(1, 6).Radius(999).
 		Background(col.Alpha(0.12)).TextColor(col)
+}
+
+// Tags are short facts about a record as neutral badges in a row, in place
+// of a line joined by separators: each reads apart from the others.
+func Tags(c *ui.Context, tags ...string) ui.Element {
+	return ui.Row(c).Shrink(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+		for i, tag := range tags {
+			if tag != "" {
+				Badge(c.Key(i), tag, Neutral).Shrink(0)
+			}
+		}
+	})
+}
+
+// IconBadge is a Badge led by a glyph: metadata such as a project or a
+// checklist marker in the same pill, the glyph a step below the text.
+func IconBadge(c *ui.Context, icon *ui.SVG, text string, tone Tone) ui.Element {
+	col := tone.color(theme.Of(c))
+	return ui.Row(c).Shrink(1).MinWidth(0).Gap(4).AlignItems(ui.Center).Padding(1, 7, 1, 6).Radius(999).
+		Background(col.Alpha(0.12)).TextColor(col).Children(func() {
+		ui.Icon(c, icon).FontSize(11).TextColor(col).Shrink(0)
+		ui.Text(c, text).FontSize(12).TextColor(col).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+	})
 }
 
 // StatusDot is an 8 DIP dot in a tone, named by label for assistive
