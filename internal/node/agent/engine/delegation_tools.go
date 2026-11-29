@@ -70,7 +70,7 @@ func (r *Runtime) delegationTools(x *execution) []Tool {
 	if !delegationAvailable(x) {
 		return nil
 	}
-	deferred := x.inv.Turn.Config.Mode != protocol.WorkModeFlagship && selectedRole(x.inv.Message) == nil
+	deferred := x.inv.Turn.Config.Mode != protocol.WorkModeFlagship && x.inv.AddressedRole() == nil
 	var values []Tool
 	for _, name := range []string{"spawn_agent", "guide_agent", "wait_agent"} {
 		description := delegationDescriptions[name]
@@ -209,24 +209,11 @@ func (r *Runtime) stopChild(x *execution, call canonical.ToolRequest) ToolResult
 	}
 }
 
-func selectedRole(input protocol.ConversationInput) *protocol.RoleReference {
-	for _, ref := range input.References {
-		if ref.Target.Kind == "agent" {
-			raw, _ := json.Marshal(ref.Target.Data)
-			var role protocol.RoleReference
-			if json.Unmarshal(raw, &role) == nil {
-				return &role
-			}
-		}
-	}
-	return nil
-}
-
 func (r *Runtime) selectedAgent(x *execution, state store.AgentState) (bool, error) {
 	if store.DiscussionOnly(x.inv.Session) {
 		return false, nil // Its recipient is the speaker of this turn, not a child.
 	}
-	selected := selectedRole(x.inv.Message)
+	selected := x.inv.AddressedRole()
 	if selected == nil {
 		return false, nil
 	}
@@ -378,7 +365,7 @@ func (r *Runtime) spawnChild(x *execution, call canonical.ToolRequest, arguments
 	if args.Background && explicitOverlap {
 		return invalidTool("overlap requires a foreground child")
 	}
-	selectedCall := call.Name == "spawn_agent" && call.ID == "sailry-selected-"+x.inv.Run.Turn.String() && selectedRole(x.inv.Message) != nil
+	selectedCall := call.Name == "spawn_agent" && call.ID == "sailry-selected-"+x.inv.Run.Turn.String() && x.inv.AddressedRole() != nil
 	defaultOverlap := args.Overlap == nil && call.Name == "spawn_agent" && !selectedCall && x.inv.Turn.Config.Mode == protocol.WorkModeFlagship
 	mode := childForeground
 	if args.Background {

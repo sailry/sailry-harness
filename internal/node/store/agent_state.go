@@ -20,6 +20,7 @@ type AgentInstruction struct {
 type AgentInvocation struct {
 	User                 protocol.User
 	StorageUser          protocol.UserID
+	ChildRole            *protocol.RoleProfile
 	Hooks                protocol.HooksSettings
 	Session              protocol.Session
 	Worktree             protocol.Worktree

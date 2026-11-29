@@ -43,6 +43,7 @@ type Options struct {
 	Cooldowns            *model.Cooldowns
 	AuthorizeProvider    func(context.Context, *store.AgentInvocation) error
 	Tools                []Tool
+	ModelContextForTurn  func(context.Context, *store.AgentInvocation) ([]string, error)
 	ToolsForTurn         func(context.Context, *store.AgentInvocation) ([]Tool, error)
 	HooksForTurn         func(context.Context, *store.AgentInvocation) *hooks.Binding
 	PluginAvailability   func(protocol.PluginReference) error
@@ -74,54 +75,55 @@ type Options struct {
 const defaultMaxMainModelSteps uint32 = 200
 
 type Runtime struct {
-	systemPrompt      string
-	python            *python.Manager
-	validateWorktree  func(context.Context, protocol.WorktreeID) error
-	attachment        func(context.Context, protocol.TurnID, protocol.AttachmentID) (protocol.Attachment, bool, error)
-	attachmentBytes   func(context.Context, protocol.Attachment) ([]byte, error)
-	toolsForTurn      func(context.Context, *store.AgentInvocation) ([]Tool, error)
-	hooksForTurn      func(context.Context, *store.AgentInvocation) *hooks.Binding
-	afterTurn         func(context.Context, *store.AgentInvocation, protocol.ConversationRun, TurnObservation)
-	turnCompletion    func(context.Context, *store.AgentInvocation) TurnCompletion
-	telemetry         *telemetry.Control
-	working           func() func()
-	stopCommands      func(protocol.SessionID)
-	stopTransient     func(protocol.SessionID)
-	maxModelSteps     uint32
-	nativeSkills      []operations.NativeSkillPackage
-	db                *store.Handle
-	node              protocol.NodeID
-	profile           string
-	feed              *feed.Hub
-	publish           func()
-	clock             clock.Clock
-	model             func(context.Context, model.Binding) (fantasy.LanguageModel, error)
-	cooldowns         *model.Cooldowns
-	authorizeProvider func(context.Context, *store.AgentInvocation) error
-	tools             []Tool
-	ctx               context.Context
-	cancel            context.CancelFunc
-	done              chan struct{}
-	wake              chan struct{}
-	mu                sync.Mutex
-	active            map[protocol.TurnID]*execution
-	children          map[protocol.TurnID]*delegatedChild
-	activity          chan struct{}
-	workers           sync.WaitGroup
-	decisions         sync.Mutex
-	publication       sync.Mutex
-	afterTurnSessions map[protocol.SessionID]struct{} // guarded by publication
-	responsesHistory  observation.ResponsesHistory
-	statisticsMu      sync.Mutex
-	statistics        map[protocol.SessionID]statisticsFlight
-	statisticsHistory []statisticsCompleted
-	statisticsChanges statisticsDependencies
-	statisticsOwners  sync.WaitGroup
-	statisticsStopped bool
-	stateMu           sync.Mutex
-	stateLRU          list.List
-	stateIndex        map[protocol.SessionID]*list.Element
-	stopMemory        func()
+	systemPrompt        string
+	python              *python.Manager
+	validateWorktree    func(context.Context, protocol.WorktreeID) error
+	attachment          func(context.Context, protocol.TurnID, protocol.AttachmentID) (protocol.Attachment, bool, error)
+	attachmentBytes     func(context.Context, protocol.Attachment) ([]byte, error)
+	modelContextForTurn func(context.Context, *store.AgentInvocation) ([]string, error)
+	toolsForTurn        func(context.Context, *store.AgentInvocation) ([]Tool, error)
+	hooksForTurn        func(context.Context, *store.AgentInvocation) *hooks.Binding
+	afterTurn           func(context.Context, *store.AgentInvocation, protocol.ConversationRun, TurnObservation)
+	turnCompletion      func(context.Context, *store.AgentInvocation) TurnCompletion
+	telemetry           *telemetry.Control
+	working             func() func()
+	stopCommands        func(protocol.SessionID)
+	stopTransient       func(protocol.SessionID)
+	maxModelSteps       uint32
+	nativeSkills        []operations.NativeSkillPackage
+	db                  *store.Handle
+	node                protocol.NodeID
+	profile             string
+	feed                *feed.Hub
+	publish             func()
+	clock               clock.Clock
+	model               func(context.Context, model.Binding) (fantasy.LanguageModel, error)
+	cooldowns           *model.Cooldowns
+	authorizeProvider   func(context.Context, *store.AgentInvocation) error
+	tools               []Tool
+	ctx                 context.Context
+	cancel              context.CancelFunc
+	done                chan struct{}
+	wake                chan struct{}
+	mu                  sync.Mutex
+	active              map[protocol.TurnID]*execution
+	children            map[protocol.TurnID]*delegatedChild
+	activity            chan struct{}
+	workers             sync.WaitGroup
+	decisions           sync.Mutex
+	publication         sync.Mutex
+	afterTurnSessions   map[protocol.SessionID]struct{} // guarded by publication
+	responsesHistory    observation.ResponsesHistory
+	statisticsMu        sync.Mutex
+	statistics          map[protocol.SessionID]statisticsFlight
+	statisticsHistory   []statisticsCompleted
+	statisticsChanges   statisticsDependencies
+	statisticsOwners    sync.WaitGroup
+	statisticsStopped   bool
+	stateMu             sync.Mutex
+	stateLRU            list.List
+	stateIndex          map[protocol.SessionID]*list.Element
+	stopMemory          func()
 
 	reportTeamFlowWork func(context.Context, store.TeamFlowWorkReports)
 }
@@ -149,16 +151,16 @@ type TurnObservation struct {
 }
 
 type execution struct {
-	observed          TurnObservation
-	observedMu        sync.Mutex
-	python            []python.Access
-	resources         *operations.Resources
-	skillContext      string
-	modeContext       string
-	assistantContext  string
-	childRole         *protocol.RoleProfile
+	observed         TurnObservation
+	observedMu       sync.Mutex
+	python           []python.Access
+	resources        *operations.Resources
+	skillContext     string
+	modeContext      string
+	assistantContext string
+
 	rolePolicy        string
-	botMemory         string
+	modelContext      []string
 	foreground        []*delegatedChild
 	foregroundSteered bool
 	callbackPending   bool
@@ -224,7 +226,7 @@ func New(db *store.Handle, node protocol.NodeID, profile string, frames *feed.Hu
 	base = store.WithToolPresentation(base, options.ToolPresentation)
 	base = model.WithRequestObserver(base, options.RequestObserver)
 	ctx, cancel := context.WithCancel(base)
-	r := &Runtime{systemPrompt: strings.TrimSpace(options.SystemPrompt), telemetry: options.Telemetry, working: options.Working, stopCommands: options.StopCommands, stopTransient: options.StopTransient, maxModelSteps: maxSteps, nativeSkills: options.NativeSkills, python: options.Python, validateWorktree: options.ValidateWorktree, attachment: options.Attachment, attachmentBytes: options.AttachmentBytes, db: db, node: node, profile: profile, feed: frames, publish: publish, clock: options.Clock, model: options.Model, cooldowns: options.Cooldowns, authorizeProvider: options.AuthorizeProvider, tools: options.Tools, toolsForTurn: options.ToolsForTurn, hooksForTurn: options.HooksForTurn, afterTurn: options.AfterTurn, turnCompletion: options.TurnCompletion, reportTeamFlowWork: options.ReportTeamFlowWork, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), active: map[protocol.TurnID]*execution{}, children: map[protocol.TurnID]*delegatedChild{}, activity: make(chan struct{}), statistics: map[protocol.SessionID]statisticsFlight{}, stateIndex: map[protocol.SessionID]*list.Element{}}
+	r := &Runtime{systemPrompt: strings.TrimSpace(options.SystemPrompt), telemetry: options.Telemetry, working: options.Working, stopCommands: options.StopCommands, stopTransient: options.StopTransient, maxModelSteps: maxSteps, nativeSkills: options.NativeSkills, python: options.Python, validateWorktree: options.ValidateWorktree, attachment: options.Attachment, attachmentBytes: options.AttachmentBytes, db: db, node: node, profile: profile, feed: frames, publish: publish, clock: options.Clock, model: options.Model, cooldowns: options.Cooldowns, authorizeProvider: options.AuthorizeProvider, tools: options.Tools, toolsForTurn: options.ToolsForTurn, modelContextForTurn: options.ModelContextForTurn, hooksForTurn: options.HooksForTurn, afterTurn: options.AfterTurn, turnCompletion: options.TurnCompletion, reportTeamFlowWork: options.ReportTeamFlowWork, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), active: map[protocol.TurnID]*execution{}, children: map[protocol.TurnID]*delegatedChild{}, activity: make(chan struct{}), statistics: map[protocol.SessionID]statisticsFlight{}, stateIndex: map[protocol.SessionID]*list.Element{}}
 	weakRuntime := weak.Make(r)
 	r.stopMemory = memory.Default().Register("engine.agent_states", func(level memory.Level) {
 		if owner := weakRuntime.Value(); owner != nil {

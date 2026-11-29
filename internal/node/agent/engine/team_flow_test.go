@@ -125,11 +125,7 @@ func startTestSquad(t *testing.T, f *engineFixture) (protocol.TeamProfile, proto
 			if err != nil {
 				return err
 			}
-			notes[r.ID] = "private-notebook-fixture/" + key
-			_, _, err = store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "save_bot_memory", Data: &protocol.SaveBotMemory{Role: r.ID, Text: notes[r.ID]}})
-			if err != nil {
-				return err
-			}
+			notes[r.ID] = "private-memory-fixture/" + key
 			team.Members = append(team.Members, r.ID)
 		}
 		team.Flow = &protocol.TeamFlow{Steps: []protocol.TeamFlowStep{
@@ -141,6 +137,12 @@ func startTestSquad(t *testing.T, f *engineFixture) (protocol.TeamProfile, proto
 		return err
 	}); err != nil {
 		t.Fatal(err)
+	}
+	f.r.modelContextForTurn = func(_ context.Context, inv *store.AgentInvocation) ([]string, error) {
+		if note := notes[inv.ExecutingBot()]; note != "" {
+			return []string{note}, nil
+		}
+		return nil, nil
 	}
 	f.start()
 	draft := protocol.DefaultConversationStart()

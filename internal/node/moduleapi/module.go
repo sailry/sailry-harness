@@ -433,6 +433,13 @@ type DispatchProvider interface {
 	NativeDispatchNamespace() string
 }
 
+// ModelContextProvider supplies transient data for the executing actor on each
+// inference call, including turns where no tools are available. This data
+// never becomes a conversation record.
+type ModelContextProvider interface {
+	ModelContextForTurn(context.Context, Host, *store.AgentInvocation) ([]string, error)
+}
+
 // DiscussionToolProvider identifies a native Node module whose tools should be
 // mounted for workspace discussions.
 type DiscussionToolProvider interface {

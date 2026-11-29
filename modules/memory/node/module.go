@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/engine"
@@ -69,12 +68,8 @@ func (module) ToolsForTurn(ctx context.Context, host moduleapi.Host, inv *store.
 	// If a legacy memory plugin is installed and explicitly disabled by the
 	// user, honor that toggle. Once the plugin is retired, memory runs natively
 	// using the built-in "memory" storage namespace and memory/settings toggle.
-	if installed, _, err := host.PluginInstalled(ctx, storageNamespace); err != nil {
+	if captured, err := memoryCaptured(ctx, host, inv); err != nil || !captured {
 		return nil, err
-	} else if installed {
-		if _, captured := host.PluginCaptured(inv, storageNamespace); !captured {
-			return nil, nil
-		}
 	}
 
 	catalog, err := loadCatalog()
@@ -91,7 +86,7 @@ func (module) ToolsForTurn(ctx context.Context, host moduleapi.Host, inv *store.
 		return nil, nil
 	}
 
-	client := storageClient{host: host, inv: inv}
+	client := turnMemoryClient(host, inv)
 	settings, err := client.readSettings(ctx)
 	if err != nil {
 		return nil, err
@@ -100,27 +95,8 @@ func (module) ToolsForTurn(ctx context.Context, host moduleapi.Host, inv *store.
 		return nil, nil
 	}
 
-	var projectID *string
-	if inv.Worktree.Project != nil {
-		s := inv.Worktree.Project.String()
-		projectID = &s
-	}
-
-	// Only a person's own message triggers recall and the save cue (same policy
-	// as pluginTurnInput in plugin_tools_script.go).
-	message := ""
-	automatic := inv.Run.Notice || inv.Run.Continuation != nil
-	if !automatic && inv.Session.Delegation == nil {
-		rawMsg := inv.Message.Text
-		if strings.TrimSpace(rawMsg) != "" {
-			end := min(len(rawMsg), 4096)
-			for end > 0 && end < len(rawMsg) && !utf8.RuneStart(rawMsg[end]) {
-				end--
-			}
-			message = rawMsg[:end]
-		}
-	}
-
+	projectID := turnProject(inv)
+	message := ownerMemoryMessage(inv)
 	state := &turnState{
 		settings:  settings,
 		project:   projectID,
@@ -130,7 +106,11 @@ func (module) ToolsForTurn(ctx context.Context, host moduleapi.Host, inv *store.
 	}
 
 	var parts []string
-	if settings.Enabled {
+	if client.bot != nil {
+		// The model-only packet has separate fixed and keyword budgets. Tool
+		// reads share the remaining quarter even on a turn with no keywords.
+		state.remaining -= settings.ContextBytes/4 + settings.ContextBytes/2
+	} else {
 		var relevant []memoryEntry
 		if strings.TrimSpace(message) != "" {
 			// Best-effort keyword recall; failures add no context rather than failing the turn.

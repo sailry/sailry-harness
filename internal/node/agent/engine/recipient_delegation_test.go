@@ -234,6 +234,17 @@ func TestAddressedRoleExecutesUnderCapturedPermissions(t *testing.T) {
 				}
 				return child, nil
 			}
+			const workerContext = "private reviewer memory fixture"
+			const parentContext = "private parent memory fixture"
+			f.r.modelContextForTurn = func(_ context.Context, inv *store.AgentInvocation) ([]string, error) {
+				if inv.ExecutingBot() == role.ID {
+					return []string{workerContext}, nil
+				}
+				if inv.Session.Delegation == nil && !group {
+					return []string{parentContext}, nil
+				}
+				return nil, nil
+			}
 			stream := observeAddressedReply(f, turn.Session)
 			f.start()
 			f.waitRun(turn.ID, protocol.ConversationStatusCompleted)
@@ -245,6 +256,21 @@ func TestAddressedRoleExecutesUnderCapturedPermissions(t *testing.T) {
 			if group {
 				want = map[string]replySignature{"Role result": {"assistant", "Reviewer"}}
 				wantMainCount = 0
+			}
+			for _, requests := range []struct {
+				model       *scriptedModel
+				want, other string
+			}{
+				{child, workerContext, parentContext}, {main, parentContext, workerContext},
+			} {
+				requests.model.mu.Lock()
+				for _, request := range requests.model.calls {
+					raw, err := json.Marshal(request.Prompt)
+					if err != nil || !strings.Contains(string(raw), requests.want) || strings.Contains(string(raw), requests.other) {
+						t.Errorf("wrong private context for %s in %s: %s, %v", requests.want, scope, raw, err)
+					}
+				}
+				requests.model.mu.Unlock()
 			}
 			checkAddressedReply(f, turn, stream, want, group)
 			select {

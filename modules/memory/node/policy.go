@@ -70,9 +70,13 @@ func relevantParts(relevant []memoryEntry, limit int) []string {
 		}
 		payload, _ := json.Marshal(map[string]any{
 			"id": item.Summary.ID, "title": item.Summary.Title, "kind": item.Summary.Kind,
-			"global": item.Summary.Project == nil, "body": item.Body,
+			"global": item.Summary.Project == nil && item.Summary.Bot == nil, "body": item.Body,
 		})
-		part := "Relevant memory: " + string(payload)
+		prefix := "Relevant memory: "
+		if item.Summary.Bot != nil {
+			prefix = botMemoryIntro
+		}
+		part := prefix + string(payload)
 		added := len(part)
 		if size+added > limit {
 			continue

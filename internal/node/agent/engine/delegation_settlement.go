@@ -148,13 +148,13 @@ const (
 )
 
 func effectiveChildMaxTurns(x *execution) (uint32, bool) {
-	if x.childRole != nil && x.childRole.MaxTurns != nil {
-		return *x.childRole.MaxTurns, true
+	if x.inv.ChildRole != nil && x.inv.ChildRole.MaxTurns != nil {
+		return *x.inv.ChildRole.MaxTurns, true
 	}
 	if x.inv.Session.Delegation == nil || *x.inv.Session.Delegation == nil {
 		return 0, false
 	}
-	if x.inv.Turn.Config.Mode == protocol.WorkModePlan || (x.childRole != nil && x.childRole.ReadOnly) {
+	if x.inv.Turn.Config.Mode == protocol.WorkModePlan || (x.inv.ChildRole != nil && x.inv.ChildRole.ReadOnly) {
 		return defaultReadOnlyChildMaxTurns, true
 	}
 	return defaultChildMaxTurns, true
@@ -163,9 +163,9 @@ func effectiveChildMaxTurns(x *execution) (uint32, bool) {
 type childBudget struct{ used, limit uint32 }
 
 func childBudgetFor(x *execution, state store.AgentState) childBudget {
-	role := selectedProjectTaskRole(x.inv)
+	role := x.inv.ProjectTaskRole()
 	if role == nil && store.DiscussionOnly(x.inv.Session) {
-		role, _ = discussionRole(x.inv)
+		role, _ = x.inv.DiscussionRole()
 	}
 	if role != nil && role.MaxTurns != nil {
 		return childBudget{used: usedChildTurns(x, state), limit: *role.MaxTurns}
