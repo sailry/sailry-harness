@@ -109,7 +109,7 @@ func (node *Node) catalogTools(inv *store.AgentInvocation) []agentTool {
 	}
 	team := func(identity bool) map[string]any {
 		step := object([]any{"kind", "role"}, map[string]any{
-			"kind": map[string]any{"type": "string", "enum": []protocol.TeamFlowStepKind{protocol.TeamFlowImplement, protocol.TeamFlowReview, protocol.TeamFlowTest}},
+			"kind": map[string]any{"type": "string", "enum": []any{string(protocol.TeamFlowImplement), string(protocol.TeamFlowReview), string(protocol.TeamFlowTest)}},
 			"role": text,
 		})
 		flow := object([]any{"steps"}, map[string]any{
