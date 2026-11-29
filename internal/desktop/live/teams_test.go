@@ -70,12 +70,17 @@ func TestTeamsProjection(t *testing.T) {
 		team.ID, team.Revision, team.Key, team.Name = protocol.TeamID{1}, 7, "stable-key", "Team"
 		team.Appearance = role.Appearance
 		team.Model = role.Model
-		team.Members = []protocol.RoleID{role.ID}
+		team.Members = []protocol.RoleID{role.ID, protocol.NewRoleID()}
+		team.Lead = team.Members[1]
+		team.Flow = &protocol.TeamFlow{MaxRounds: 7, Steps: []protocol.TeamFlowStep{
+			{Kind: protocol.TeamFlowImplement, Role: role.ID},
+			{Kind: protocol.TeamFlowReview, Role: team.Lead},
+		}}
 		r.teams.teams[profileKey(team.ID.String(), team.Revision)] = team
 		td := teamView(team)
 		td.Name = "Renamed team"
 		tg, err := r.teamDraft(td)
-		if err != nil || tg.Key != team.Key || tg.Revision != 7 || !reflect.DeepEqual(tg.Appearance, team.Appearance) || !reflect.DeepEqual(tg.Model.Features, team.Model.Features) {
+		if err != nil || tg.Key != team.Key || tg.Revision != 7 || tg.Lead != team.Lead || !reflect.DeepEqual(tg.Flow, team.Flow) || !reflect.DeepEqual(tg.Appearance, team.Appearance) || !reflect.DeepEqual(tg.Model.Features, team.Model.Features) {
 			t.Fatal("team rename discarded captured fields", tg, err)
 		}
 		if got := teamKey("123 Team", []protocol.TeamProfile{{Key: "team-123-team"}}); got != "team-123-team-2" {

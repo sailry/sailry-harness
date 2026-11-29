@@ -1102,6 +1102,45 @@ func TestAgentManagementTools(t *testing.T) {
 			t.Fatalf("plan mode changed the installed packages: %+v", installed)
 		}
 	})
+
+	t.Run("squad workflow catalog", func(t *testing.T) {
+		members := commandFixture(t, node, protocol.Command{Kind: "install_team_template", Data: protocol.InstallTeamTemplate{Key: "delivery-squad"}}).Data.(protocol.TeamProfile).Members
+		builder, lead := members[0].String(), members[1].String()
+		var results map[string]string
+		_, _, history := turn(t, protocol.WorkModeCode, protocol.PermissionFull, func(protocol.ConversationApproval) string {
+			t.Fatal("full permission must not ask")
+			return "deny"
+		}, func(step int, current map[string]string) [][3]string {
+			results = current
+			edit := func(previous, value string) string {
+				return `{"id":"` + field(t, current, previous, "id") + `","expected_revision":"` + field(t, current, previous, "revision") + `",` + value + `}`
+			}
+			switch step {
+			case 1:
+				return discover
+			case 2:
+				return [][3]string{{"created", "add_team", `{"key":"publish","name":"Publish","members":["` + builder + `","` + lead + `"],"lead":"` + lead + `","flow":{"steps":[{"kind":"implement","role":"` + builder + `"},{"kind":"review","role":"` + lead + `"}],"max_rounds":4}}`}}
+			case 3:
+				return [][3]string{{"renamed", "edit_team", edit("created", `"name":"Release"`)}, {"listed", "list_teams", `{}`}}
+			case 4:
+				return [][3]string{
+					{"missing-member", "edit_team", edit("renamed", `"members":["`+builder+`"]`)},
+					{"new-flow", "edit_team", edit("renamed", `"flow":{"steps":[{"kind":"implement","role":"`+lead+`"}]}`)},
+				}
+			case 5:
+				return [][3]string{{"cleared", "edit_team", edit("new-flow", `"lead":null,"flow":null`)}}
+			}
+			return nil
+		})
+		for _, call := range []string{"created", "renamed", "listed"} {
+			expect(t, results, map[string][]string{call: {`"lead":"` + lead + `"`, `"kind":"implement","role":"` + builder + `"`, `"kind":"review","role":"` + lead + `"`, `"max_rounds":4`}})
+		}
+		expectCodes(t, history, map[string]protocol.ErrorCode{"missing-member": protocol.ErrorCodeInvalidRequest})
+		expect(t, results, map[string][]string{"new-flow": {`"kind":"implement","role":"` + lead + `"`}, "cleared": {`"name":"Release"`, `"revision":"4"`}})
+		if strings.Contains(results["cleared"], `"lead"`) || strings.Contains(results["cleared"], `"flow"`) {
+			t.Fatalf("cleared workflow still in the catalog: %s", results["cleared"])
+		}
+	})
 }
 
 func TestWorkspaceRevisionsTrackPatchReceipts(t *testing.T) {

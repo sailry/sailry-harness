@@ -50,6 +50,29 @@ func scriptTestJSON(t *testing.T, actual json.RawMessage, expected string) {
 
 func TestScriptContracts(t *testing.T) {
 	t.Parallel()
+	t.Run("squad workflow catalog", func(t *testing.T) {
+		legacy := protocol.DefaultTeamProfile()
+		legacy.Members = []protocol.RoleID{{1}, {2}}
+		squad := legacy
+		squad.Revision, squad.Lead = 9_007_199_254_740_993, squad.Members[1]
+		squad.Flow = &protocol.TeamFlow{MaxRounds: 5, Steps: []protocol.TeamFlowStep{{Kind: protocol.TeamFlowImplement, Role: squad.Members[0]}}}
+		value, err := scriptTestRun(t, `import {listTeams} from 'sailry/sdk';
+export async function run() {
+  const [legacy, squad] = await listTeams();
+  const step = squad.flow.steps[0];
+  return [legacy.lead === undefined, legacy.flow === undefined, squad.revision,
+          squad.lead === squad.members[1], step.role === squad.members[0], step.kind, squad.flow.max_rounds];
+}`, func(_ context.Context, request protocol.Request) (protocol.Output, error) {
+			if request.Command.Kind != "list_teams" {
+				t.Fatalf("unexpected catalog command: %s", request.Command.Kind)
+			}
+			return protocol.Output{Kind: "teams", Data: []protocol.TeamProfile{legacy, squad}}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		scriptTestJSON(t, value, `[true,true,"9007199254740993",true,true,"implement",5]`)
+	})
 	t.Run("modules promises and fresh globals", func(t *testing.T) {
 		bundle := scriptTestBundle(`import {add} from './math.js'; export async function run(input) {globalThis.count=(globalThis.count??0)+1;return {value:await Promise.resolve(add(input.value)),count:globalThis.count};}`)
 		bundle.Files["dev.sailry.platform/host/math.js"] = "export const add=value=>value+1"

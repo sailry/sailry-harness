@@ -52,7 +52,12 @@ Desktop and headless callbacks share the same session admission and execution co
 `startSession({project, worktree, config, title, message, execution, team, models,
 association})` prepares one durable request: complete it with `completeRequest(id)`
 and retain that ID to recover an uncertain result. `sessions.start` permits creation;
-`teams.read` permits `listTeams()`. Null `config` uses the execution Node's defaults.
+`teams.read` permits `listTeams()` to read the squad catalog. A squad's optional
+`lead` identifies a member Bot and defaults to its first member. Its optional
+`flow.steps` assigns each ordered `implement`, `review`, or `test` step to a
+member by role ID. The first step must be `implement`. The flow accepts
+`max_rounds` from 1 to 10 and defaults to 3. Null `config` uses the execution
+Node's defaults.
 
 Ordinary turn and session surfaces cannot call `startSession` directly. A verified
 dispatch callback may create a session while retaining its originating worktree
