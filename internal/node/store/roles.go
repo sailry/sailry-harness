@@ -169,8 +169,10 @@ func putRole(ctx context.Context, db *sql.Conn, role protocol.RoleProfile, expec
 	if err != nil {
 		return role, err
 	}
+	role.MemoryUpdatedAt = 0
 	revision := uint64(0)
 	if current != nil {
+		role.MemoryUpdatedAt = current.MemoryUpdatedAt
 		revision = current.Revision
 	}
 	if err = checkRevision(revision, expected); err != nil {

@@ -6,23 +6,33 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 const botMemoryUndoLimit = 16
 
-func readBotMemory(ctx context.Context, db *sql.Conn, id protocol.RoleID) (protocol.BotMemory, []string, error) {
-	note := protocol.BotMemory{Role: id}
+func notebookRole(ctx context.Context, db *sql.Conn, id protocol.RoleID) (*protocol.RoleProfile, error) {
 	role, err := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", id.String())
+	if err == nil && role == nil {
+		err = fault(protocol.ErrorCodeNotFound, "Bot does not exist")
+	}
+	return role, err
+}
+
+func readBotMemory(ctx context.Context, db *sql.Conn, id protocol.RoleID) (protocol.BotMemory, []string, error) {
+	role, err := notebookRole(ctx, db, id)
 	if err != nil {
-		return note, nil, err
+		return protocol.BotMemory{}, nil, err
 	}
-	if role == nil {
-		return note, nil, fault(protocol.ErrorCodeNotFound, "Bot does not exist")
-	}
+	return roleNotebook(ctx, db, role)
+}
+
+func roleNotebook(ctx context.Context, db *sql.Conn, role *protocol.RoleProfile) (protocol.BotMemory, []string, error) {
+	note := protocol.BotMemory{Role: role.ID}
 	var undoJSON []byte
-	err = db.QueryRowContext(ctx, "SELECT revision, text, undo FROM bot_notes WHERE role=?1", id.String()).Scan(&note.Revision, &note.Text, &undoJSON)
+	err := db.QueryRowContext(ctx, "SELECT revision, text, undo FROM bot_notes WHERE role=?1", role.ID.String()).Scan(&note.Revision, &note.Text, &undoJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		return note, nil, nil
 	}
@@ -54,7 +64,11 @@ func BotMemoryText(ctx context.Context, db *sql.Conn, id protocol.RoleID) (strin
 }
 
 func updateBotMemory(ctx context.Context, db *sql.Conn, id protocol.RoleID, expected uint64, replacement *string) (protocol.Output, []protocol.Event, error) {
-	note, undo, err := readBotMemory(ctx, db, id)
+	role, err := notebookRole(ctx, db, id)
+	if err != nil {
+		return protocol.Output{}, nil, err
+	}
+	note, undo, err := roleNotebook(ctx, db, role)
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}
@@ -89,6 +103,17 @@ func updateBotMemory(ctx context.Context, db *sql.Conn, id protocol.RoleID, expe
 	}
 	_, err = db.ExecContext(ctx, `INSERT INTO bot_notes(role,revision,text,undo) VALUES(?1,?2,?3,?4)
 	ON CONFLICT(role) DO UPDATE SET revision=excluded.revision,text=excluded.text,undo=excluded.undo`, id.String(), note.Revision, note.Text, body)
+	if err != nil {
+		return protocol.Output{}, nil, err
+	}
+	role.MemoryUpdatedAt = time.Now().UnixMilli()
+	metadata, err := encode(role)
+	if err != nil {
+		return protocol.Output{}, nil, err
+	}
+	if _, err = db.ExecContext(ctx, "UPDATE roles SET body=?2 WHERE id=?1", role.ID.String(), metadata); err != nil {
+		return protocol.Output{}, nil, err
+	}
 	note.CanUndo = len(undo) > 0
-	return protocol.Output{Kind: "bot_memory_revision", Data: note.Receipt()}, nil, err
+	return protocol.Output{Kind: "bot_memory_revision", Data: note.Receipt()}, []protocol.Event{{Kind: "role_changed", Data: *role}}, nil
 }

@@ -1,7 +1,10 @@
 package store
 
 import (
+	"bytes"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -27,8 +30,25 @@ func TestBotMemoryReadIsScopedToProfile(t *testing.T) {
 			return err
 		}
 		text := "Owner’s notes"
-		if _, _, err = updateBotMemory(own, db, role.ID, 0, &text); err != nil {
+		_, events, err := updateBotMemory(own, db, role.ID, 0, &text)
+		if err != nil {
 			return err
+		}
+		roles, err := ReadRoles(own, db)
+		if err != nil {
+			return err
+		}
+		if len(events) != 1 || len(roles) != 1 || roles[0].MemoryUpdatedAt <= 0 || roles[0].Revision != 1 {
+			return errors.New("missing notebook metadata")
+		}
+		raw, err := json.Marshal(events)
+		if err != nil || bytes.Contains(raw, []byte(text)) {
+			return errors.New("notebook text appeared in the catalog event")
+		}
+		role.MemoryUpdatedAt = 1
+		saved, err := putRole(own, db, role, roles[0].Revision)
+		if err != nil || saved.MemoryUpdatedAt != roles[0].MemoryUpdatedAt {
+			return errors.New("configuration edit overwrote the notebook timestamp")
 		}
 		if got, err := BotMemoryText(own, db, role.ID); err != nil || got != text {
 			t.Fatalf("owner read %q, %v", got, err)

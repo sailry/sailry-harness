@@ -155,19 +155,22 @@ func (value RoleModel) MarshalJSON() ([]byte, error) {
 }
 
 type RoleProfile struct {
-	Source       *ConfigurationOrigin      `json:"source,omitempty"`
-	ID           RoleID                    `json:"id"`
-	Revision     uint64                    `json:"revision"`
-	Key          string                    `json:"key"`
-	Name         string                    `json:"name"`
-	Appearance   *ProjectsAppearance       `json:"appearance"`
-	Description  string                    `json:"description"`
-	ReadOnly     bool                      `json:"read_only"`
-	Model        *RoleModel                `json:"model"`
-	MaxTurns     *uint32                   `json:"max_turns"`
-	Skills       []string                  `json:"skills"`
-	Tools        *[]PluginConversationTool `json:"tools,omitempty"`
-	Instructions string                    `json:"instructions"`
+	// MemoryUpdatedAt is the time of the last notebook edit in Unix milliseconds.
+	// It is assigned by the Node and independent of configuration revisions.
+	MemoryUpdatedAt int64                     `json:"memory_updated_at,omitempty"`
+	Source          *ConfigurationOrigin      `json:"source,omitempty"`
+	ID              RoleID                    `json:"id"`
+	Revision        uint64                    `json:"revision"`
+	Key             string                    `json:"key"`
+	Name            string                    `json:"name"`
+	Appearance      *ProjectsAppearance       `json:"appearance"`
+	Description     string                    `json:"description"`
+	ReadOnly        bool                      `json:"read_only"`
+	Model           *RoleModel                `json:"model"`
+	MaxTurns        *uint32                   `json:"max_turns"`
+	Skills          []string                  `json:"skills"`
+	Tools           *[]PluginConversationTool `json:"tools,omitempty"`
+	Instructions    string                    `json:"instructions"`
 }
 
 func DefaultRoleProfile() RoleProfile {
