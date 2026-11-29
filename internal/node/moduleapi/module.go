@@ -613,3 +613,9 @@ func BuildCustomTool(spec ToolSpec, instruction string, execute func(context.Con
 	}
 	return tool, nil
 }
+
+// ProjectTaskProposalReader exposes a native module's pending requests to its
+// own views. A zero project selects every project visible to the caller.
+type ProjectTaskProposalReader interface {
+	ListProjectTaskProposals(context.Context, protocol.ProjectID) ([]protocol.ProjectTaskProposal, error)
+}

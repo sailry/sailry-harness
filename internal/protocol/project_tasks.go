@@ -282,3 +282,12 @@ func (value ProjectTaskPage) MarshalJSON() ([]byte, error) {
 	encoded.Tasks = normalizeCollections(encoded.Tasks)
 	return json.Marshal(encoded)
 }
+
+// ProjectTaskProposal is the owner-visible summary of one pending project task approval.
+type ProjectTaskProposal struct {
+	Project   ProjectID  `json:"project"`
+	Session   SessionID  `json:"session"`
+	Approval  ApprovalID `json:"approval"`
+	Title     string     `json:"title"`
+	CreatedAt int64      `json:"created_at"`
+}

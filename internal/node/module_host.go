@@ -2194,3 +2194,13 @@ func (node *Node) suppressReplacedInstructions(inv *store.AgentInvocation) {
 		return false
 	})
 }
+
+func (h nodeModuleHost) ListProjectTaskProposals(ctx context.Context, project protocol.ProjectID) ([]protocol.ProjectTaskProposal, error) {
+	var results []protocol.ProjectTaskProposal
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		var err error
+		results, err = store.ListProjectTaskProposals(ctx, db, h.moduleID, project)
+		return err
+	})
+	return results, err
+}

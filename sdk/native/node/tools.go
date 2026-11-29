@@ -59,6 +59,7 @@ func BuildCustomTool(spec ToolSpec, instruction string, execute func(context.Con
 // ProjectSession is one project conversation returned by
 // Host.ListProjectSessions.
 type ProjectSession = moduleapi.ProjectSession
+type ProjectTaskProposalReader = moduleapi.ProjectTaskProposalReader
 
 // MaxProjectSessions bounds one Host.ListProjectSessions call.
 const MaxProjectSessions = moduleapi.MaxProjectSessions
