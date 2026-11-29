@@ -7,11 +7,53 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 	"github.com/sailry/sailry-harness/internal/speech"
 	"github.com/sailry/sailry-harness/internal/speech/models"
 )
+
+type speechRecognizerCache struct {
+	mu         sync.Mutex
+	graph      string
+	tokens     string
+	lang       speech.Language
+	recognizer *speech.Recognizer
+}
+
+func (c *speechRecognizerCache) close() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.recognizer != nil {
+		c.recognizer.Close()
+		c.recognizer = nil
+		c.graph = ""
+		c.tokens = ""
+	}
+}
+
+func (c *speechRecognizerCache) recognize(graph, tokens string, lang speech.Language, samples []float32) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.recognizer == nil || c.graph != graph || c.tokens != tokens || c.lang != lang {
+		if c.recognizer != nil {
+			c.recognizer.Close()
+			c.recognizer = nil
+			c.graph = ""
+			c.tokens = ""
+		}
+		recognizer, err := speech.NewRecognizer(graph, tokens, lang)
+		if err != nil {
+			return "", err
+		}
+		c.recognizer = recognizer
+		c.graph = graph
+		c.tokens = tokens
+		c.lang = lang
+	}
+	return c.recognizer.Recognize(samples)
+}
 
 func (h nodeModuleHost) Speak(ctx context.Context, text, voice string) (string, string, []byte, error) {
 	input := protocol.CommandSynthesizeSpeechPayload{Text: text}
@@ -61,11 +103,6 @@ func (h nodeModuleHost) Transcribe(ctx context.Context, samples []float32) (stri
 	if err = speech.Initialize(); err != nil {
 		return "", "", mediaFault(protocol.ErrorCodeNotConfigured, "the local speech recognition runtime is unavailable")
 	}
-	recognizer, err := speech.NewRecognizer(graph, tokens, speech.ParseLanguage(selection.Dictation.Language))
-	if err != nil {
-		return "", "", err
-	}
-	defer recognizer.Close()
 	if err = ctx.Err(); err != nil {
 		return "", "", err
 	}
@@ -73,7 +110,7 @@ func (h nodeModuleHost) Transcribe(ctx context.Context, samples []float32) (stri
 	if selection.Dictation.Model != nil {
 		ref = "local/" + selection.Dictation.Model.String()
 	}
-	text, err := recognizer.Recognize(samples)
+	text, err := h.node.speech.recognize(graph, tokens, speech.ParseLanguage(selection.Dictation.Language), samples)
 	if ctx.Err() != nil {
 		return "", "", ctx.Err()
 	}

@@ -94,6 +94,7 @@ type Node struct {
 	keptWorktrees    keptWorktrees
 	stored           storedFiles
 	assetReads       store.ConversationAssetReads
+	speech           speechRecognizerCache
 	profile          *Profile
 	ctx              context.Context
 	// admitting orders durable admission writes and their lane enqueue, so
@@ -457,6 +458,7 @@ func (node *Node) shutdown(grace time.Duration) {
 		{"external browsers", quiet(node.externalBrowser.Shutdown)},
 		{"requests in flight", quiet(node.work.Wait)},
 		{"native module services", node.closeModuleServices},
+		{"speech recognizer", quiet(node.speech.close)},
 		{"plugins and MCP servers", node.closePlugins},
 		// No request holds a package version or a settings revision any more.
 		{"plugin collection", quiet(func() { node.collectPlugins(context.Background()) })},
