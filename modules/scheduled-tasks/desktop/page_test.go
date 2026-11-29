@@ -2,6 +2,7 @@ package scheduledtasksdesktop
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -740,5 +741,16 @@ func TestDirectoryCopiesAndFailedReadsFollowVisibilityChanges(t *testing.T) {
 	ctrl.handleChange()
 	if snapshots != 2 || loads != 2 {
 		t.Fatalf("state change did not refresh after failure: snapshots=%d reads=%d", snapshots, loads)
+	}
+}
+
+func TestScheduledTaskSquadTerminology(t *testing.T) {
+	catalog := i18n.New(Locales)
+	for lang, term := range map[string]string{"en": "squad", "zh-CN": "小队"} {
+		for _, key := range []string{"scheduled_tasks_team", "scheduled_tasks_default_team", "scheduled_tasks_team_placeholder", "scheduled_tasks_teams_failed"} {
+			if label := catalog.In(lang, key); !strings.Contains(strings.ToLower(label), term) {
+				t.Errorf("%s %s: %q", lang, key, label)
+			}
+		}
 	}
 }

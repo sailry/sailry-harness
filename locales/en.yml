@@ -56,11 +56,11 @@ tool_guide_agent: "Guide subagent"
 tool_wait_agent: "Wait for subagent"
 tool_stop_agent: "Stop subagent"
 tool_list_subagents: "List Bots"
-tool_list_teams: "List teams"
-tool_add_team: "Add team"
-tool_edit_team: "Edit team"
-tool_delete_team: "Delete team"
-tool_apply_team: "Apply team"
+tool_list_teams: "List squads"
+tool_add_team: "Add squad"
+tool_edit_team: "Edit squad"
+tool_delete_team: "Delete squad"
+tool_apply_team: "Apply squad"
 approval_command: Run command
 background_read: Read command output
 background_stop: Stop command

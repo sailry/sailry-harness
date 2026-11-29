@@ -171,11 +171,11 @@ tool_guide_agent: "引导子智能体"
 tool_wait_agent: "等待子智能体"
 tool_stop_agent: "停止子智能体"
 tool_list_subagents: "查看 Bot"
-tool_list_teams: "列出团队"
-tool_add_team: "添加团队"
-tool_edit_team: "编辑团队"
-tool_delete_team: "删除团队"
-tool_apply_team: "应用团队"
+tool_list_teams: "列出小队"
+tool_add_team: "添加小队"
+tool_edit_team: "编辑小队"
+tool_delete_team: "删除小队"
+tool_apply_team: "应用小队"
 tool_result: 结果
 command_result: 执行结果
 tool_copy: 复制
