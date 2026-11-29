@@ -288,11 +288,11 @@ func TestPanesRender(t *testing.T) {
 	}
 	// Another session chosen in the sidebar stands alone, the split
 	// coming back with one of its panes.
-	click(t, tt, "Weeknight dinner ideas")
+	clickSidebarRow(t, tt, "Weeknight dinner ideas")
 	if a.panes.Displayed() != nil || tt.HasText("Drag to split") {
 		t.Fatal("the split still shows")
 	}
-	click(t, tt, "Port the neutral theme tokens")
+	clickSidebarRow(t, tt, "Port the neutral theme tokens")
 	if a.panes.Displayed() == nil {
 		t.Fatal("the split does not come back")
 	}

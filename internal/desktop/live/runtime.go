@@ -97,6 +97,7 @@ type Runtime struct {
 	dictation           dictationState
 	usage               featureUsage
 	permissions         permissionState
+	standingApprovals   standingApprovalsState
 	knowledgeWanted     string // the citation the knowledge viewer was last asked for
 	pendingSession      string
 	pendingSelected     string // the selection pendingSession waits behind
@@ -516,6 +517,7 @@ func (r *Runtime) Close() error {
 		r.stopMemory()
 		r.stopMemory = nil
 	}
+	r.standingApprovals.end()
 	r.closeSettingsPages()
 	for _, bound := range r.bindings {
 		_ = bound.Close()
@@ -560,6 +562,11 @@ func (r *Runtime) wake() {
 	update, invalidate, closed := r.update, r.invalidate, r.closed
 	r.mu.Unlock()
 	if closed {
+		return
+	}
+	if r.parent != nil && update == nil && invalidate == nil {
+		// A peer's runtime draws in its window's frames: wake the window.
+		r.parent.wake()
 		return
 	}
 	if update != nil {
@@ -673,6 +680,7 @@ func (r *Runtime) drain(c *ui.Context) {
 	r.localModelsFrame()
 	r.dictationFrame(c)
 	r.permissionsFrame()
+	r.standingApprovalsFrame()
 	r.packagesFrame(c)
 	r.pluginViewsFrame(c)
 	r.terminalsFrame(c)
@@ -1651,13 +1659,29 @@ func (r *Runtime) markNotice(id string) {
 		return
 	}
 }
+func (r *Runtime) unreadNotices(page string) int {
+	r = r.localRuntime()
+	count := r.controller.Unread(page)
+	for _, bound := range r.bindings {
+		count += bound.controller.Unread(page)
+	}
+	return count
+}
+
 func (r *Runtime) OpenNotice(id string) {
 	r.markNotice(id)
 	for _, n := range r.App.Data.Notices {
-		if n.ID == id && n.Session != "" {
+		if n.ID != id {
+			continue
+		}
+		if n.Target != nil && r.App.OpenNoticeTarget(nil, n) {
+			return
+		}
+		if n.Session != "" {
 			r.OpenSession(n.Session)
 			return
 		}
+		return
 	}
 }
 

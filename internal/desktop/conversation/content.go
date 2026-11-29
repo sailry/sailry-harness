@@ -369,9 +369,9 @@ func (s *State) retry(c *ui.Context, key string, r *Retry, active bool) {
 	})
 }
 
-// marker is the row of a turn a package continued, in the window's language:
-// the package's label between two lines, as a compaction's marker and one
-// row high.
+// marker is the row of a turn a package continued or a native module
+// initiated, in the window's language: the label (with optional compact time)
+// between two lines, as a compaction's marker and one row high.
 func marker(c *ui.Context, m *Marker) {
 	p := theme.Of(c)
 	size := textSize(c)
@@ -380,7 +380,14 @@ func marker(c *ui.Context, m *Marker) {
 		label = s
 	}
 	if label == "" {
-		label = i18n.T(c, "turn_continued")
+		key := m.FallbackKey
+		if key == "" {
+			key = "turn_continued"
+		}
+		label = i18n.T(c, key)
+	}
+	if !m.Time.IsZero() {
+		label = label + " · " + m.Time.Format("15:04")
 	}
 	ui.Row(c.Key("marker")).FillWidth().Height(rowHeight(size)).Gap(8).AlignItems(ui.Center).TextColor(p.MutedForeground).Children(func() {
 		ui.Box(c).Height(1).Grow(1).Background(p.Border)

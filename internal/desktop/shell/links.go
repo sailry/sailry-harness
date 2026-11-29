@@ -1,12 +1,17 @@
 package shell
 
 import (
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -17,12 +22,13 @@ const (
 	LinkReference LinkKind = "reference"
 	LinkFile      LinkKind = "file"
 	LinkDirectory LinkKind = "directory"
+	LinkPage      LinkKind = "page"
 
 	LinkDefaultPriority = -1
 )
 
-// LinkRoute claims a URL scheme, a reference kind, or a validated workspace
-// file or directory. Name is empty for workspace paths.
+// LinkRoute claims a URL scheme, a reference kind, a registered page target,
+// or a validated workspace file or directory. Name is empty for workspace paths.
 type LinkRoute struct {
 	Kind LinkKind
 	Name string
@@ -38,6 +44,7 @@ type LinkTarget struct {
 	Turn      protocol.TurnID
 	URL       string
 	Reference protocol.ConversationReference
+	Payload   json.RawMessage
 	Path      string
 	Line      int
 	External  bool
@@ -77,6 +84,8 @@ func (registry *linkHandlers) register(route LinkRoute, candidate linkCandidate)
 	switch route.Kind {
 	case LinkScheme, LinkReference:
 		valid = route.Name != "" && route.Name == strings.ToLower(strings.TrimSpace(route.Name))
+	case LinkPage:
+		valid = route.Name != "" && strings.TrimSpace(route.Name) == route.Name
 	case LinkFile, LinkDirectory:
 		valid = route.Name == ""
 	}
@@ -159,6 +168,62 @@ func (a *App) DispatchLink(c *ui.Context, target LinkTarget, actions LinkActions
 func (a *App) WorkspacePageEnabled(page Page) bool {
 	definition := a.nativePage(page)
 	return definition != nil && definition.Resource != ""
+}
+
+// CanOpenNoticeTarget reports whether a notice's deep-link target has a
+// registered page link handler or registered shell page.
+func (a *App) CanOpenNoticeTarget(n *viewmodel.Notice) bool {
+	if n == nil || n.Target == nil || n.Target.Page == "" {
+		return false
+	}
+	if len(a.linkHandlers[LinkRoute{Kind: LinkPage, Name: n.Target.Page}]) > 0 {
+		return true
+	}
+	return a.hasPage(Page(n.Target.Page))
+}
+
+// OpenNoticeTarget routes a notification with a deep-link Target through the
+// registered LinkPage handler (passing Node and Payload) and navigates to the
+// target page when registered. Returns true if the target was handled.
+func (a *App) OpenNoticeTarget(c *ui.Context, n *viewmodel.Notice) bool {
+	if n == nil || n.Target == nil || n.Target.Page == "" {
+		return false
+	}
+	route := LinkRoute{Kind: LinkPage, Name: n.Target.Page}
+	target := LinkTarget{
+		Route:   route,
+		Session: n.Session,
+		Payload: slices.Clone(n.Target.Payload),
+	}
+	if id, err := hex.DecodeString(n.Node); err == nil && len(id) == len(target.Node) {
+		copy(target.Node[:], id)
+	}
+	var actions LinkActions
+	if n.Session != "" && a.Data != nil && a.Data.Find(n.Session) != nil {
+		actions.OpenSession = func() error {
+			a.OpenConversation(n.Session)
+			return nil
+		}
+	}
+	before := a.Page
+	handled, err := a.DispatchLink(c, target, actions)
+	if handled {
+		if err != nil {
+			if c != nil {
+				kit.Toast(c, kit.Failed, i18n.T(c, "unavailable"))
+			}
+			return true
+		}
+		if a.Page == before && a.hasPage(Page(n.Target.Page)) {
+			a.Navigate(Page(n.Target.Page))
+		}
+		return true
+	}
+	if a.hasPage(Page(n.Target.Page)) {
+		a.Navigate(Page(n.Target.Page))
+		return true
+	}
+	return false
 }
 
 func (a *App) installLinkHandlers(assembly Assembly) {

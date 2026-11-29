@@ -141,9 +141,6 @@ func (s *State) visibleSessionRows() []sessionRow {
 	if *s.opened("pinned") {
 		add("pinned", rowPinned, s.pinned())
 	}
-	if *s.opened("unassigned") {
-		add("unassigned", rowPlain, s.sessions(s.Data.Unassigned))
-	}
 	if *s.opened("projects") {
 		for _, project := range s.projects() {
 			if *s.opened("project/" + project.ID) {
@@ -156,6 +153,10 @@ func (s *State) visibleSessionRows() []sessionRow {
 				}
 			}
 		}
+	}
+	// The chats group follows the projects, as View draws them.
+	if *s.opened("unassigned") {
+		add("unassigned", rowPlain, s.sessions(s.Data.Unassigned))
 	}
 	return rows
 }

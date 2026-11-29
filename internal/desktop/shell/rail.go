@@ -162,7 +162,13 @@ func (a *App) rail(c *ui.Context, width float32) {
 				continue
 			}
 			label := i18n.T(c, f.Label)
-			railChosen(c, kit.IconButton(c.Key(f.ID), f.Icon, label, RailButton, a.feature() == f.ID), a.feature() == f.ID).OnClick(func() { a.openFeature(c, f.ID) })
+			btn := railChosen(c, kit.IconButton(c.Key(f.ID), f.Icon, label, RailButton, a.feature() == f.ID), a.feature() == f.ID).OnClick(func() { a.openFeature(c, f.ID) })
+			if page := a.pageForFeature(f.ID); page != nil && a.pageUnreadCount(page.Page) > 0 {
+				p := theme.Of(c)
+				btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+					pt.Fill(ui.Rect{X: r.X + r.W - 12, Y: r.Y + 6, W: 6, H: 6}, p.Danger, 3)
+				})
+			}
 		}
 		a.moreButton(c)
 		ui.Spacer(c)
@@ -302,4 +308,17 @@ func railChosen(c *ui.Context, b ui.Element, chosen bool) ui.Element {
 		b.Background(p.SidebarAccent).TextColor(p.SidebarAccentForeground)
 	}
 	return b
+}
+
+func (a *App) pageUnreadCount(page Page) int {
+	if a.Data == nil || page == "" {
+		return 0
+	}
+	count := 0
+	for _, n := range a.Data.Notices {
+		if !n.Read && n.Target != nil && Page(n.Target.Page) == page {
+			count++
+		}
+	}
+	return count
 }

@@ -307,11 +307,14 @@ const (
 	OutcomeStalled
 )
 
-// Marker is the label of a turn a package continued: its English and its
-// translations by locale. Without a label the row shows the generic one.
+// Marker is the label of a turn a package continued or a native module
+// initiated: its English label, localized variants, optional fallback i18n
+// key (defaulting to "turn_continued"), and optional compact timestamp.
 type Marker struct {
-	Label   string
-	Locales map[string]string
+	Label       string
+	Locales     map[string]string
+	FallbackKey string
+	Time        time.Time
 }
 
 // CompactionState is where a context compaction is.
@@ -637,6 +640,44 @@ type Session struct {
 	Connection Connection
 	Diagnostic *Diagnostic
 	Usage      *Usage
+	// DefaultSpeaker, when non-empty, names the default assistant participant
+	// (such as Sailry in a group chat, or the selected team/role in a Bot chat)
+	// so replies without an explicit captured speaker still show an avatar and
+	// name. Ordinary sessions leave it empty.
+	DefaultSpeaker       string                            `json:"-"`
+	DefaultSpeakerAvatar func(c *ui.Context, size float32) `json:"-"`
+	// Speakers decides when a reply is headed by its speaker's avatar and
+	// name. The zero value keeps a plain conversation plain even when it runs
+	// as a role; a session with a DefaultSpeaker and no mode uses
+	// SpeakersAlways.
+	Speakers SpeakerMode `json:"-"`
+}
+
+// SpeakerMode is when a reply shows who answered. Mounted products choose
+// it; the Chat page's own conversations keep SpeakersOff.
+type SpeakerMode string
+
+const (
+	// SpeakersOff heads every reply with its status, time and divider only.
+	// Replies where several members answer in turn still name each member.
+	SpeakersOff SpeakerMode = ""
+	// SpeakersAddressed heads a reply with its speaker when the reply names
+	// one, as a group chat member answering an @mention does.
+	SpeakersAddressed SpeakerMode = "addressed"
+	// SpeakersAlways is SpeakersAddressed that falls back to the session's
+	// DefaultSpeaker, so every reply of a Bot chat carries its identity.
+	SpeakersAlways SpeakerMode = "always"
+)
+
+// speakerMode is the mode a session renders with.
+func (s *Session) speakerMode() SpeakerMode {
+	if s == nil {
+		return SpeakersOff
+	}
+	if s.Speakers == SpeakersOff && s.DefaultSpeaker != "" {
+		return SpeakersAlways
+	}
+	return s.Speakers
 }
 
 // Connection is the session's link to its host.

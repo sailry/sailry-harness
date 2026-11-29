@@ -218,7 +218,7 @@ func (state *pluginNativeState) sessionControls(view *ui.Context, identity strin
 		state.releaseConversation(mounted)
 		state.conversations[identity] = next
 	}
-	dockedSessionControls(view, &mounted.history, blocked, mounted.draft != nil, like.ID, func() []protocol.Session {
+	dockedSessionControls(view, &mounted.history, blocked, mounted.draft != nil, false, like.ID, func() []protocol.Session {
 		return state.assistantSessions(like)
 	}, move)
 }
@@ -229,9 +229,14 @@ type dockedSessionHistory struct {
 	row   int
 }
 
-func dockedSessionControls(view *ui.Context, history *dockedSessionHistory, blocked, draft bool, current protocol.SessionID, list func() []protocol.Session, move func(*protocol.Session)) {
-	kit.IconButton(view.Key("session-new"), icons.Plus, i18n.T(view, "chat_new"), 28, false).
-		Disabled(blocked || draft).OnClick(func() { move(nil) })
+// dockedSessionControls is a docked conversation's header: New (unless
+// hideNew, for a continuous conversation) and the history picker. move gets
+// nil for New, or the session chosen.
+func dockedSessionControls(view *ui.Context, history *dockedSessionHistory, blocked, draft, hideNew bool, current protocol.SessionID, list func() []protocol.Session, move func(*protocol.Session)) {
+	if !hideNew {
+		kit.IconButton(view.Key("session-new"), icons.Plus, i18n.T(view, "chat_new"), 28, false).
+			Disabled(blocked || draft).OnClick(func() { move(nil) })
+	}
 	kit.IconButton(view.Key("session-history"), icons.BookOpen, i18n.T(view, "chat_connection_history"), 28, history.open).
 		Disabled(blocked).OnClick(func() { history.open, history.query, history.row = true, "", 0 })
 	if !history.open {
@@ -279,16 +284,6 @@ func (r *Runtime) drawDockedConversation(view *ui.Context, target *viewmodel.Con
 			composer.View(view, comp, context, actions)
 		})
 	}
-	conversation.Navigation(view, r.App.Messages)
-}
-
-// drawGroupConversation is drawDockedConversation for a verified group chat:
-// its short history rests on the composer. It has no empty-session nudge; a
-// group chat without turns shows its welcome instead.
-func (r *Runtime) drawGroupConversation(view *ui.Context, target *viewmodel.Conversation, comp *composer.State, context *composer.Context, actions shell.ConversationActions) {
-	conversation.DockedNearInput(view, r.App.Messages, target.ID, target.Turns, &target.Session, actions, func() {
-		composer.View(view, comp, context, actions)
-	})
 	conversation.Navigation(view, r.App.Messages)
 }
 

@@ -86,6 +86,18 @@ const (
 // content of a known width adds it on both sides.
 const DialogInset = dialogPadding + 1
 
+// dialogRingRoom is how far a focus ring reaches past its control: MyGo's
+// ring margin for the theme's default ring.
+const dialogRingRoom = 4
+
+// DialogBody is a Dialog's scrolling body. A scroll clips at its edge, so
+// it reaches dialogRingRoom into the Dialog's padding and pads its content
+// back by as much: the content sits where it did, and the focus ring of a
+// control at an edge draws whole instead of cut by the clip.
+func DialogBody(c *ui.Context) ui.Element {
+	return ui.Scroll(c).Margin(-dialogRingRoom).Padding(dialogRingRoom)
+}
+
 // DialogHeader renders a standard modal header with title and optional
 // non-empty subtitle lines, keeping clear of Dialog's top-right close button
 // and applying consistent bottom spacing before the modal body.

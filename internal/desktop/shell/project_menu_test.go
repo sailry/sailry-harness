@@ -57,6 +57,15 @@ func visibleSidebarRow(t *testing.T, tt *ui.Tester, label string) ui.AccessInfo 
 	return row
 }
 
+// clickSidebarRow scrolls the sidebar to the row named label and clicks it:
+// the Chats group sits under the projects, often below the fold.
+func clickSidebarRow(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	row := visibleSidebarRow(t, tt, label)
+	tt.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+	tt.Frame()
+}
+
 // TestProjectMenu covers the sidebar's right-click menus over the demo: every
 // item does what it says on the demo's data, in memory, and none of them
 // tells a preview's notice or is left dead.

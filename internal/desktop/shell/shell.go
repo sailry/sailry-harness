@@ -130,6 +130,10 @@ type App struct {
 	pluginDetailsMin     float32
 	pluginDetailsDefault float32
 	nativeWorkspacePage  Page
+	// sidebarPage is the native page a conversation sidebar row opened: it
+	// shows with the conversation sidebar in place of its own navigation,
+	// as part of the conversation page, until another page is shown.
+	sidebarPage         Page
 	nativeWorkspace      WorkspaceSlots
 	workspaceHeaderPane  ui.Handle
 	// DiffSplit is the window's diff layout, side by side when set: the
@@ -622,6 +626,8 @@ func (a *App) nav(c *ui.Context, f frame, panel ui.Color) {
 	if a.Page == HostPage {
 		a.Sidebar.SelectedHost = a.Host
 	}
+	a.Sidebar.Sections, a.Sidebar.NewSessionEntries = a.sidebarSections, a.newSessionEntries
+	a.Sidebar.SectionShown = a.sidebarShown()
 	a.Sidebar.Preview = a.Preview || a.Demo()
 	p := theme.Of(c)
 	ui.Row(c.Key("nav")).Width(f.navWidth * f.nav).Shrink(0).ClipX().AlignItems(ui.Stretch).Children(func() {
@@ -630,7 +636,7 @@ func (a *App) nav(c *ui.Context, f frame, panel ui.Color) {
 		kit.Draws(col, kit.Backdrop(c, "background.sidebar")).Children(func() {
 			if a.Page == SettingsPage {
 				settings.Nav(c, a.Settings)
-			} else if navigation := a.workspaceSlots().Navigation; navigation != nil {
+			} else if navigation := a.workspaceSlots().Navigation; navigation != nil && !a.Sidebar.SectionShown {
 				if a.Page == PluginPage {
 					navigation(c)
 				} else {
@@ -922,7 +928,7 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Han
 		a.demoControls(cv)
 	}
 	comp := a.Composer(cv.ID)
-	comp.Running = cv.Running()
+	comp.Running, comp.Thinking = cv.Running(), cv.Thinking()
 	comp.Searching = a.Messages.SearchOpenIn(cv.ID)
 	// A sample conversation's figures are its own usage. A live session's
 	// are its packages' (the statistics and footer slots), which the

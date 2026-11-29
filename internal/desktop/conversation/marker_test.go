@@ -3,6 +3,7 @@ package conversation_test
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
@@ -64,6 +65,56 @@ func TestContinuationMarker(t *testing.T) {
 			for _, text := range []string{"Ship the feature", "Also update the docs", "Step done", "Another step"} {
 				if !slices.Contains(texts, text) {
 					t.Fatalf("%q is not shown in %v", text, texts)
+				}
+			}
+		})
+	}
+}
+
+// A module-initiated turn renders a compact origin marker line (localized label
+// plus compact time, or the origin fallback key when no label is provided),
+// never as a plain user bubble.
+func TestOriginMarker(t *testing.T) {
+	at := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
+	reply := func(text string) conversation.Reply {
+		return conversation.Reply{Status: conversation.Completed, Blocks: []conversation.Block{{Kind: conversation.TextBlock, Text: text}}}
+	}
+	turns := []conversation.Turn{
+		{
+			ID:     "brief",
+			Marker: &conversation.Marker{Label: "Daily brief", Locales: map[string]string{"zh-CN": "每日简报"}, FallbackKey: "turn_origin_module", Time: at},
+			Reply:  reply("Summary ready"),
+		},
+		{
+			ID:     "fallback",
+			Marker: &conversation.Marker{FallbackKey: "turn_origin_module", Time: at},
+			Reply:  reply("Background triage finished"),
+		},
+	}
+	for _, row := range []struct {
+		locale   string
+		labeled  string
+		fallback string
+	}{
+		{"en", "Daily brief · 09:00", i18n.In("en", "turn_origin_module") + " · 09:00"},
+		{"zh-CN", "每日简报 · 09:00", i18n.In("zh-CN", "turn_origin_module") + " · 09:00"},
+		{"fr", "Daily brief · 09:00", i18n.In("fr", "turn_origin_module") + " · 09:00"},
+	} {
+		t.Run(row.locale, func(t *testing.T) {
+			s := conversation.New()
+			sess := &conversation.Session{}
+			r := &recorder{}
+			tt := ui.NewTester(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Dark)
+				ui.Column(c).Fill().Children(func() { conversation.View(c, s, "origin-session", turns, sess, r) })
+			}, 1024, 1200)
+			tt.SetLocale(row.locale)
+			tt.Frame()
+			tt.Frame()
+			texts := tt.Texts()
+			for _, want := range []string{row.labeled, row.fallback, "Summary ready", "Background triage finished"} {
+				if !slices.Contains(texts, want) {
+					t.Fatalf("expected %q in rendered texts %v", want, texts)
 				}
 			}
 		})

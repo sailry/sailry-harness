@@ -106,6 +106,7 @@ func (o *dockedToolObserver) refresh(r *Runtime, session protocol.SessionID, pre
 					}
 					o.loads[key] = false
 					o.seen = false
+					r.wake()
 				})
 			})
 			loads[key] = pending

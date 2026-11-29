@@ -106,6 +106,7 @@ func (h *windowViewHost) services() view.Services {
 		Credentials:     h.credentials,
 		OpenSession:     h.openSession,
 		RevealDetails:   h.revealDetails,
+		Unread:          h.unread,
 		OnChange:        h.onChange,
 		Usage:           h.usageServices(),
 		ProjectActions:  h.projectActions(),
@@ -118,6 +119,13 @@ func (h *windowViewHost) services() view.Services {
 		OpenSource: h.openSource, OpenDestination: h.openDestination,
 		Upload: h.upload, Download: h.download, ReleaseStream: h.releaseStream,
 	}
+}
+
+func (h *windowViewHost) unread(page string) int {
+	if !h.open() {
+		return 0
+	}
+	return h.runtime.localRuntime().unreadNotices(page)
 }
 
 func (h *windowViewHost) close() {

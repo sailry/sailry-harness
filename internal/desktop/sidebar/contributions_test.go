@@ -1,0 +1,83 @@
+package sidebar
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/icons"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+)
+
+// TestNativeSectionsAndNewSessionMenu checks a native page's additions: its
+// group sits after Pinned and before the projects with rows that open, and
+// New session gains a menu only while entries exist.
+func TestNativeSectionsAndNewSessionMenu(t *testing.T) {
+	pin := &viewmodel.Conversation{ID: "pin", Title: "Pinned session", Pinned: true}
+	s := New(&viewmodel.Data{Projects: []*viewmodel.Project{
+		{ID: "p", Name: "Project", Conversations: []*viewmodel.Conversation{pin}},
+	}}, "")
+	tt := selectionTester(s)
+	more := i18n.In("en", "conversation")
+	countNamed := func(name string) int {
+		n := 0
+		for _, info := range tt.AccessAll() {
+			if info.Name == name {
+				n++
+			}
+		}
+		return n
+	}
+	if countNamed(more) != 1 {
+		t.Fatalf("without entries New session is not a single button: %d", countNamed(more))
+	}
+
+	var opened, added, ran string
+	s.Sections = func(*ui.Context) []Section {
+		return []Section{{Key: "bots", Title: "Bots", AddLabel: "New Bot", Add: func() { added = "bot" }, Rows: []SectionRow{
+			{Key: "default", Title: "Assistant", Open: func() { opened = "default" }},
+			{Key: "frontend", Title: "Frontend lead", Open: func() { opened = "frontend" }},
+		}}}
+	}
+	s.NewSessionEntries = func(*ui.Context) []NewSessionEntry {
+		return []NewSessionEntry{{Key: "task", Icon: icons.Plus, Label: "New task", Run: func() { ran = "task" }}}
+	}
+	tt.Frame()
+
+	var order []string
+	for _, info := range tt.AccessAll() {
+		switch info.Name {
+		case i18n.In("en", "sidebar_pinned"), "Bots", i18n.In("en", "projects"), i18n.In("en", "sessions_unassigned"):
+			if !slices.Contains(order, info.Name) {
+				order = append(order, info.Name)
+			}
+		}
+	}
+	if want := []string{i18n.In("en", "sidebar_pinned"), "Bots", i18n.In("en", "projects"), i18n.In("en", "sessions_unassigned")}; !slices.Equal(order, want) {
+		t.Fatalf("groups are %q, want %q", order, want)
+	}
+	if err := tt.Click("Frontend lead"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("New Bot"); err != nil {
+		t.Fatal(err)
+	}
+	if opened != "frontend" || added != "bot" {
+		t.Fatalf("row opened %q, add ran %q", opened, added)
+	}
+
+	if countNamed(more) != 1 || countNamed(i18n.In("en", "more")) != 1 {
+		t.Fatalf("with entries New session is not split: %d, %d", countNamed(more), countNamed(i18n.In("en", "more")))
+	}
+	if err := tt.Click(i18n.In("en", "more")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("New task"); err != nil {
+		t.Fatalf("%v: %q", err, tt.Texts())
+	}
+	if ran != "task" {
+		t.Fatalf("the entry ran %q", ran)
+	}
+}

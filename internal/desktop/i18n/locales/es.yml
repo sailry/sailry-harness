@@ -151,6 +151,7 @@ turn_cancelled: Detenido
 turn_queued: En cola
 chat_stopping: Deteniendo
 turn_continued: Continuado
+turn_origin_module: Ejecución automática
 chat_interrupted: Interrumpido
 turn_failed: Fallido
 turn_generating: Respondiendo
@@ -2232,3 +2233,42 @@ computer_settings_unknown: No se pudo confirmar si se guardó la configuración 
 search_driver_auto: Automático
 appearance_welcome_cards: Accesos directos de bienvenida
 appearance_welcome_card_invalid: Introduce un título y elige entre una instrucción o un destino.
+standing_approvals_title: Aprobaciones permanentes
+standing_approvals_description: Permitir que las operaciones de módulo seleccionadas se ejecuten sin preguntar cada vez
+standing_approvals_add: Añadir
+standing_approvals_add_title: Añadir aprobación permanente
+standing_approvals_empty: No hay aprobaciones permanentes activas
+standing_approvals_loading: Cargando aprobaciones permanentes…
+standing_approvals_load_failed: No se pudieron cargar las aprobaciones permanentes
+standing_approvals_local_only: Las aprobaciones permanentes solo pueden gestionarse en este dispositivo
+standing_approvals_module: Módulo
+standing_approvals_module_hint: 'Por ejemplo: assistant'
+standing_approvals_operation: Operación
+standing_approvals_project: Ámbito del proyecto
+standing_approvals_all_projects: Todos los proyectos
+standing_approvals_expiry: Caducidad
+standing_approvals_expiry_24h: 24 horas
+standing_approvals_expiry_7d: 7 días
+standing_approvals_expiry_30d: 30 días
+standing_approvals_expiry_none: Nunca
+standing_approvals_max_uses: Usos máximos
+standing_approvals_uses_unlimited: Ilimitado
+standing_approvals_note: Nota
+standing_approvals_note_hint: Motivo opcional
+standing_approvals_create: Crear
+standing_approvals_revoke: Revocar
+standing_approvals_show_history: Historial
+standing_approvals_history_title: Revocadas y caducadas
+standing_approvals_uses_bounded: '%{used} / %{max} usos'
+standing_approvals_uses_unbounded: '%{used} usos'
+standing_approvals_expires_at: Caduca %{time}
+standing_approvals_no_expiry: Sin caducidad
+standing_approvals_status_revoked: Revocada
+standing_approvals_status_expired: Caducada
+standing_approvals_status_exhausted: Agotada
+standing_approvals_created: Aprobación permanente añadida
+standing_approvals_create_failed: No se pudo añadir la aprobación permanente
+standing_approvals_revoked: Aprobación permanente revocada
+standing_approvals_revoke_failed: No se pudo revocar la aprobación permanente
+standing_approvals_conflict: La aprobación permanente cambió. Reintentar
+standing_approvals_unknown: Resultado de la aprobación permanente sin confirmar

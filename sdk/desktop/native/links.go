@@ -17,5 +17,6 @@ const (
 	LinkReference       = shell.LinkReference
 	LinkFile            = shell.LinkFile
 	LinkDirectory       = shell.LinkDirectory
+	LinkPage            = shell.LinkPage
 	LinkDefaultPriority = shell.LinkDefaultPriority
 )

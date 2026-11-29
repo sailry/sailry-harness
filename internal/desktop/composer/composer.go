@@ -56,6 +56,9 @@ type State struct {
 	Model             string  // the chosen Model's ID
 	Effort            float64 // index into the chosen model's efforts
 	Running           bool    // a reply is running: Stop replaces Send
+	// Thinking: the running reply has shown nothing of its answer yet; the
+	// border beam shows meanwhile.
+	Thinking bool
 	// Stoppable: the reply ended but the conversation's subagents still run.
 	// While the draft is empty Stop replaces Send and stops them.
 	Stoppable bool
@@ -225,6 +228,10 @@ func (s *State) message(ctx *Context) Message {
 	if ctx.DiscussionOnly {
 		msg.Team = ""
 	}
+	if ctx.ExecutorMentions {
+		// The @name stays in Text; nobody but the assistant is addressed.
+		msg.References = slices.DeleteFunc(msg.References, Reference.isRecipient)
+	}
 	return msg
 }
 
@@ -337,24 +344,44 @@ func View(c *ui.Context, s *State, ctx *Context, actions Actions) {
 	})
 }
 
+// surfaceFill is the composer's and its queue tray's tone: the muted fill,
+// and in dark mode the hover tint over it, a step brighter than the page's
+// cards so the input reads as the surface to type on.
+func surfaceFill(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return p.Hover.Over(p.Muted)
+	}
+	return p.Muted
+}
+
+// composerFill is the surface's fill under the theme variant's composer
+// color, shared by the capsules above it so both read as one material.
+func composerFill(p *theme.Palette) ui.Color {
+	fill := surfaceFill(p)
+	if v := p.Variant; v != nil {
+		fill = v.Composer.Background.Or(fill)
+	}
+	return fill
+}
+
 // surface is padding 12, radius_2xl, muted, the package's border width in the
 // input border color and its corner art; files dropped on it attach, tinting
 // it while they are over it (drop_target).
 func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit func() bool) ui.Element {
 	p := theme.Of(c)
-	fill := p.Muted
-	if v := p.Variant; v != nil {
-		fill = v.Composer.Background.Or(fill)
-	}
+	fill := composerFill(p)
 	surface := ui.Column(c.Key(s)).OnUnmount(s.view.close).FillWidth().Padding(12).Gap(8).Radius(p.Radius2xl())
 	surface = kit.Frost(c, surface, fill, kit.SurfaceTint)
+	// What draws over the surface: a theme's edge art, then the border
+	// beam from sending until the reply's answer starts, fading out then.
+	var over []func(pt *ui.Painter, r ui.Rect)
 	if v := p.Variant; v != nil {
 		if w := v.Composer.BorderWidth; w > 0 {
 			edge, radius := v.Composer.Border.Or(p.Input), p.Radius2xl()
 			end := v.Composer.BorderGradient.Or(edge)
 			glow := v.Composer.InnerGlow
 			if v.Composer.BorderGradient.OK || glow > 0 {
-				surface.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+				over = append(over, func(pt *ui.Painter, r ui.Rect) {
 					kit.InnerGlow(pt, r, radius, glow, edge, end)
 					kit.GradientEdge(pt, r, radius, w, edge, end)
 				})
@@ -368,6 +395,17 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 		if v.Asset("composer.top_left") != nil || v.Asset("composer.bottom_right") != nil {
 			surface.Draw(func(pt *ui.Painter, r ui.Rect) { kit.Corners(pt, r, v, "composer") })
 		}
+	}
+	if beam := kit.BorderBeamLevel(surface, s.Running && s.Thinking && !ctx.Readonly); beam > 0 {
+		radius, dark := p.Radius2xl(), p.Dark
+		over = append(over, func(pt *ui.Painter, r ui.Rect) { kit.BorderBeam(pt, r, radius, beam, dark) })
+	}
+	if len(over) > 0 {
+		surface.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+			for _, draw := range over {
+				draw(pt, r)
+			}
+		})
 	}
 	if !ctx.Readonly && !s.attachmentsLocked() {
 		if surface.FileDragOver() {

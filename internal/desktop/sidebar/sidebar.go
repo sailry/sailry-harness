@@ -35,6 +35,13 @@ type State struct {
 	Metrics      *Metrics
 	Selected     string // conversation ID
 	SelectedHost string
+	// SectionShown is set while a Section row's page shows: no session row
+	// is drawn as the current one.
+	SectionShown bool
+	// Sections and NewSessionEntries are what native pages add: groups after
+	// Pinned, and items in New session's menu. The shell sets them.
+	Sections          func(*ui.Context) []Section
+	NewSessionEntries func(*ui.Context) []NewSessionEntry
 	// Terminal is the project terminal the workspace shows, whose row is
 	// selected instead of a conversation's; the shell sets it.
 	Terminal     string
@@ -211,10 +218,10 @@ func (s *State) Order() []string {
 		}
 	}
 	add(s.pinned())
-	add(s.sessions(s.Data.Unassigned))
 	for _, p := range s.projects() {
 		add(s.sessions(p.Conversations))
 	}
+	add(s.sessions(s.Data.Unassigned))
 	return ids
 }
 
@@ -227,7 +234,7 @@ func View(c *ui.Context, s *State) {
 	s.current = s.Current()
 	s.syncRows(s.rowCurrent())
 	ui.Column(c).Padding(16, 12, 8, 12).Children(func() {
-		kit.NewSessionButton(c, "new", i18n.T(c, "conversation")).OnClick(s.NewChat)
+		s.newSessionButton(c, i18n.T(c, "conversation"))
 	})
 	ui.Scroll(c.Key("sessions")).Grow(1).Padding(8, 12).Gap(4).Children(func() {
 		if s.Data.Workspace != nil && len(s.Data.Workspace.Hosts) > 0 {
@@ -248,18 +255,19 @@ func View(c *ui.Context, s *State) {
 				})
 			})
 		}
-		section(c, s, "unassigned", i18n.T(c, "sessions_unassigned"), &add{"workspace_new_session", s.NewChat}, func() {
-			ui.Column(c).Gap(rowGap).Children(func() {
-				limited(c, s, "unassigned", s.sessions(s.Data.Unassigned), func(cv *preview.Conversation) {
-					s.conversation(c, cv, rowPlain)
-				})
-			})
-		})
-		section(c, s, "projects", i18n.T(c, "projects"), &add{"project_add", func() { s.OpenEditor(nil) }}, func() {
+		s.sections(c)
+		section(c, s, "projects", i18n.T(c, "projects"), &add{label: "project_add", run: func() { s.OpenEditor(nil) }}, func() {
 			ui.Column(c).Gap(rowGap).Children(func() {
 				for _, pr := range s.projects() {
 					s.project(c, pr)
 				}
+			})
+		})
+		section(c, s, "unassigned", i18n.T(c, "sessions_unassigned"), &add{label: "workspace_new_session", run: s.NewChat}, func() {
+			ui.Column(c).Gap(rowGap).Children(func() {
+				limited(c, s, "unassigned", s.sessions(s.Data.Unassigned), func(cv *preview.Conversation) {
+					s.conversation(c, cv, rowPlain)
+				})
 			})
 		})
 	})
@@ -303,8 +311,9 @@ func (s *State) host(c *ui.Context, host viewmodel.Host) {
 
 // add is a group header's "+" button.
 type add struct {
-	label string // i18n key
-	run   func()
+	label     string // i18n key, or the label itself when localized
+	run       func()
+	localized bool
 }
 
 // groupIcons are the theme's icon.group.* slots of the groups; pinned
@@ -324,7 +333,11 @@ func section(c *ui.Context, s *State, key, title string, plus *add, body func())
 		group.AddProject = plus.run
 	} else if plus != nil {
 		group.Actions = func(muted ui.Color) {
-			kit.IconButton(c.Key("add"), icons.Plus, i18n.T(c, plus.label), 20, false).TextColor(muted).OnClick(plus.run)
+			label := plus.label
+			if !plus.localized {
+				label = i18n.T(c, label)
+			}
+			kit.IconButton(c.Key("add"), icons.Plus, label, 20, false).TextColor(muted).OnClick(plus.run)
 		}
 	}
 	group.Draw(c, body)
@@ -489,7 +502,7 @@ func (s *State) conversation(c *ui.Context, cv *preview.Conversation, kind rowKi
 		})
 	}
 	hovered := b.Hovered()
-	text := kit.SidebarRowLook(c, b, s.rows.Has(position.key), cv.Status == preview.Running, editing, indent)
+	text := kit.SidebarRowLook(c, b, s.rows.Has(position.key) && !s.SectionShown, cv.Status == preview.Running, editing, indent)
 	if !editing {
 		b.Drag(panes.Drag{Target: panes.Target{Kind: panes.Session, ID: cv.ID}, Node: cv.Node})
 		switch {

@@ -197,8 +197,15 @@ Usage statistics read each execution Node's accessible project and provider
 inventory, independently of recorded usage. Filter selections retain Node plus
 resource ID; project and provider queries go to that Node. Client combines
 all-project reports and their request pages, preserving partial source failures
-and the timestamp, Node and sequence pagination order. The native statistics module owns
-the filters and presentation, without a separate host selection.
+and the timestamp, Node and sequence pagination order. Project usage
+(`UsageDimensionProject`) attributes Sailry sessions bound to `sessions.project`
+as well as the current user's own `project_lead` discussion sessions
+(`session_associations.kind = 'project_lead'`), covering strictly Sailry
+sessions without leaking another user's private discussions. The native
+statistics module owns the filters and presentation, without a separate host
+selection. `sdk/native/protocol` and `sdk/desktop/view` export thin aliases for
+the shared usage report and `UsageServices` contracts so downstream products can
+observe Sailry project usage without importing `internal/*`.
 
 API-key channels can adjust model cost estimates by a percentage, defaulting to
 100%. Node uses the captured channel with the reported usage to record the
@@ -1082,9 +1089,10 @@ waiting only observes a specific execution.
 
 Native modules may register scoped project-task tools. Recording a todo does not
 start a conversation. Bot dispatch requires one-time user approval even in Full
-mode; a user's direct board start is a separate command bound to the project
-and execution target. The Node records a stable work ID and queues one initial
-turn atomically. The execution uses the project's selected worktree and effective
+mode unless matched by an active user-created standing approval grant; a user's
+direct board start is a separate command bound to the project and execution
+target. The Node records a stable work ID and queues one initial turn
+atomically. The execution uses the project's selected worktree and effective
 execution configuration; Full is capped at Project. Approving dispatch is not
 approval of tools called later in the execution session. Replaying an identical
 start does not allocate another session.
@@ -1213,7 +1221,88 @@ created, edits, pause, deletion, run, stop and history use the recorded executio
 Node. Queued jobs retain their admitted handler capture even after settings or
 the visible host selection change. An unavailable owner produces an unavailable
 operation, never a replacement local schedule. Session queues already belong to
-their session's Node and do not need another host selector.
+their session's Node and do not need another host selector. Native Node modules
+implementing `WakeProvider` share the same dispatch tables and runner under a
+module-owned wake namespace (implicit virtual handlers, `skip`/`coalesce`
+missed-run policy, `PublishWake` pending deduplication, per-`(namespace, topic)`
+queue serialization, bounded in-process workers with a 60-second deadline,
+at-least-once crash recovery and exponential retry backoff preserving the stable
+`WakeEvent.ID`); removing a `WakeProvider` from the assembly disables firing and
+claiming while preserving stored schedules and jobs.
+
+Native Node modules can also initiate sessions and agent turns through
+`Host.StartModuleSession` and `Host.QueueModuleTurn` (aliased in
+`sdk/native/node`). Both run under the local user's authority using the
+session's stored configuration, roles and approval gates—never bypassing
+approvals. `TurnOrigin.Module` is always derived from the calling module ID and
+persisted on `ConversationRun` and canonical `Input` metadata so Client and
+Desktop project module-initiated turns as compact system markers (label plus
+time) instead of plain user bubbles while keeping the prompt text as the
+model's user input. Same-session re-entrant `QueueModuleTurn` calls from inside
+a running turn's tool execution fail closed (`busy`); only `not_found` (missing
+or removed session) and `expired` (archived session) signal that a session can
+no longer take turns (`conflict` is never terminal). Session and turn
+idempotency keys are retained for 7 days (checked before daily budgets), and a
+per-module UTC daily turn limit (default 48, stored in
+`user_personal_settings`) rejects over-budget turns with `limit_exceeded`.
+Unattended module turns waiting on approvals or questions emit durable waiting
+notices through the same `waitingNotice` path as dispatch jobs.
+
+Native Node modules can also discover user-configured connector accounts via
+`Host.ListConnectorAccounts` and perform authenticated outbound HTTPS requests
+through `Host.ConnectorHTTP` (aliased in `sdk/native/node` and
+`sdk/native/protocol`). Both reuse Harness's existing per-user
+`plugin_connections` store and credential renewal/CLI access path without a
+separate vault; built-in native connector declarations provide GitHub
+(`api.github.com`, with an optional configured enterprise HTTPS host for token
+accounts, or local `gh` CLI pinned to `api.github.com`) and Sentry (`sentry.io`
+or an optional configured HTTPS instance host for token accounts) out of the
+box while yielding to any installed package of the same name; third-party
+plugin connectors remain strictly bound to their declared `origins`. `ListConnectorAccounts` returns secret-free
+`ConnectorAccountSummary` metadata (including effective `AllowedHosts`).
+`ConnectorHTTP` enforces strict HTTPS, per-connector host allowlists (checked
+before credential acquisition and revalidated on every redirect hop, blocking
+cross-origin or scheme-downgrading redirects and capping hops at five), an
+explicit HTTP method allowlist (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`,
+`HEAD`), rejection of caller-supplied authentication and hop-by-hop headers
+(`Authorization`, `Cookie`, `Proxy-Authorization`, `Host`, and any header
+injected by the connector), request/response size caps (1 MiB request, 2 MiB
+response), and bounded timeouts (default 15 s, max 30 s, bounded by `ctx`).
+Node injects credentials internally, strips sensitive response headers
+(`Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization`,
+`WWW-Authenticate`, token/secret headers), rejects responses that echo
+protected secret material, and returns sanitized protocol faults so credentials
+never reach the calling module, model, logs, or error strings.
+
+Local users can also create and revoke scoped standing approvals
+(`standing_approvals` table; `list_standing_approvals`,
+`create_standing_approval`, `revoke_standing_approval` commands;
+`standing_approvals_changed` event; `Snapshot.StandingApprovalsRevision`) from
+Desktop **Settings → Permissions**. Each grant binds `(user, module, operation,
+optional project scope)` with optional expiry, max-uses budget and note. Grant
+creation and revocation are strictly UI-only for the local user: Node rejects
+them for plugins (`request.Plugin != nil`), captured dispatch callbacks
+(`capturedDispatchKey`), non-local users (`!user.Local`), and
+`Host.ForwardModuleCommand`; no `ToolOperation` maps to them, and
+`moduleapi.Host` exposes only read-only `Host.ListStandingApprovals(ctx,
+project)` auto-scoped to the calling module (aliased in `sdk/native/node` and
+`sdk/native/protocol`). During tool approval in `engine.Runtime.approval`, after
+`store.BeginApproval` and `tool.ConfigureApproval` validate the target state
+inside the same SQLite write transaction under `LockPublication`,
+`store.TryConsumeStandingApproval` consumes a standing grant only when the tool
+explicitly opted in via `ScopedToolConfig.AllowStandingApproval` (propagated
+onto `ApprovalBinding.AllowStandingApproval`, default `false`); tools without
+that flag always keep their one-time user approval prompt even when a matching
+grant is active. For opted-in tools, `store.TryConsumeStandingApproval`
+atomically matches and increments the oldest
+active grant (preferring exact project match over all-project grants) using the
+prepared project ID—never raw model arguments—while rejecting `WorkModePlan`,
+non-local users, plugin tools and SSH trust prompts. Matched calls skip the
+interactive prompt while still persisting `agent_approvals` with
+`source = "standing_grant"` and immutable `standing_grant` ID, claiming
+`claimed = 1`, refreshing activity and emitting `standing_approvals_changed`;
+revoked, expired or exhausted grants immediately fall back to normal one-time
+user prompts.
 
 Terminal inventory contains live processes only. Exiting or explicitly stopping
 a terminal releases its PTY, mirrors and subscriptions and removes its inventory
@@ -1832,6 +1921,17 @@ The helper requires a graphical login; its absence does not prevent Node startup
 Shutdown rejects new work, closes subscriptions, joins admitted operations,
 closes storage and releases the profile lock. Recovery reads durable facts without
 silently rerunning uncertain effects. Notifications have one Node-owned store.
+`NotificationDraft` supports optional module-scoped stable `Key`s (republishing
+updates the existing notice in place, refreshing sequence, timestamp, content
+and unread state) and actionable deep-link `Target`s (`Page` plus bounded JSON
+`Payload`). Native modules resolve keyed notices via `Host.ResolveNotification`
+(emitting `notifications_dismissed`). Client maintains deduplicated durable
+notice updates across sequence refreshes and exposes `Client.Unread(page)` (and
+`viewapi.Services.Unread` in Desktop) so pages badge navigation entries from
+Harness state. Desktop routes clicks on targeted notices (from the bell
+popover, notification center and OS notifications) through `shell.LinkPage`
+link handlers with the notice's `Node` and `Payload`, falling back to
+registered page navigation or the notice's `Session`.
 Official products share Sentry and Telemetry.sh projects. Both transports include a
 build-owned `product` field; `application` identifies the reporting Desktop or Host
 independently of product. Automatic error reporting is inactive while its switch is off. Configuration

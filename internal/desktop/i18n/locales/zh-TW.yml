@@ -151,6 +151,7 @@ turn_cancelled: 已停止
 turn_queued: 等待處理
 chat_stopping: 正在停止
 turn_continued: 已接續
+turn_origin_module: 自動觸發
 chat_interrupted: 已中斷
 turn_failed: 處理失敗
 turn_generating: 正在回覆
@@ -2232,3 +2233,42 @@ computer_settings_unknown: 無法確認電腦操作設定是否已儲存
 search_driver_auto: 自動
 appearance_welcome_cards: 歡迎頁捷徑
 appearance_welcome_card_invalid: 請輸入標題，並在提示詞和跳轉目標之間選擇一項。
+standing_approvals_title: 常駐審批授權
+standing_approvals_description: 允許指定模組操作在授權範圍內自動執行，無需每次確認
+standing_approvals_add: 新增
+standing_approvals_add_title: 新增常駐審批授權
+standing_approvals_empty: 尚無生效中的常駐審批授權
+standing_approvals_loading: 正在載入常駐審批授權…
+standing_approvals_load_failed: 無法載入常駐審批授權
+standing_approvals_local_only: 常駐審批授權僅可在本機管理
+standing_approvals_module: 模組
+standing_approvals_module_hint: 例如：assistant
+standing_approvals_operation: 操作
+standing_approvals_project: 專案範圍
+standing_approvals_all_projects: 全部專案
+standing_approvals_expiry: 有效期限
+standing_approvals_expiry_24h: 24 小時
+standing_approvals_expiry_7d: 7 天
+standing_approvals_expiry_30d: 30 天
+standing_approvals_expiry_none: 永不過期
+standing_approvals_max_uses: 使用次數上限
+standing_approvals_uses_unlimited: 不限
+standing_approvals_note: 備註
+standing_approvals_note_hint: 選填說明
+standing_approvals_create: 建立
+standing_approvals_revoke: 撤銷
+standing_approvals_show_history: 歷史紀錄
+standing_approvals_history_title: 已撤銷與已過期
+standing_approvals_uses_bounded: 已用 %{used} / %{max} 次
+standing_approvals_uses_unbounded: 已用 %{used} 次
+standing_approvals_expires_at: 到期 %{time}
+standing_approvals_no_expiry: 永不過期
+standing_approvals_status_revoked: 已撤銷
+standing_approvals_status_expired: 已過期
+standing_approvals_status_exhausted: 已用盡
+standing_approvals_created: 已新增常駐審批授權
+standing_approvals_create_failed: 無法新增常駐審批授權
+standing_approvals_revoked: 已撤銷常駐審批授權
+standing_approvals_revoke_failed: 無法撤銷常駐審批授權
+standing_approvals_conflict: 常駐審批授權已變更，請重試
+standing_approvals_unknown: 常駐審批授權結果未確認

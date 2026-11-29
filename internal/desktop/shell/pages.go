@@ -105,6 +105,7 @@ func (a *App) Navigate(p Page) {
 	if p != a.Page {
 		a.Settings.CloseDetails()
 	}
+	a.sidebarPage = ""
 	if p == SettingsPage && a.Page != SettingsPage {
 		a.before = a.Page
 	}
@@ -263,8 +264,16 @@ func (a *App) feature() string {
 	if a.Page == PluginPage {
 		return a.pluginPage
 	}
+	if a.sidebarShown() {
+		return string(ConversationPage)
+	}
 	if page := a.nativePage(a.Page); page != nil {
 		return page.Feature.ID
 	}
 	return ""
 }
+
+// sidebarShown reports whether the page shown was opened from a
+// conversation sidebar row, and so keeps that sidebar and the rail's
+// conversation entry.
+func (a *App) sidebarShown() bool { return a.sidebarPage != "" && a.sidebarPage == a.Page }

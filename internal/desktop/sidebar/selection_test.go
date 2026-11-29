@@ -87,15 +87,16 @@ func TestSidebarSelectionFollowsVisibleOrder(t *testing.T) {
 	*s.Sort = int(SortName)
 	s.SetCollapsed([]string{"hidden"})
 	tt := selectionTester(s)
-	clickSelectionRow(t, tt, chat.Title, 0)
-	clickSelectionRow(t, tt, end.Title, ui.Shift)
-	assertSelectedRows(t, tt, chat.Title, "Alpha", "Bravo", "Charlie", "Delta", "Echo", end.Title)
+	// Projects come before the unassigned chats.
+	clickSelectionRow(t, tt, "Alpha", 0)
+	clickSelectionRow(t, tt, chat.Title, ui.Shift)
+	assertSelectedRows(t, tt, "Alpha", "Bravo", "Charlie", "Delta", "Echo", end.Title, chat.Title)
 	if targets := s.menuTargets(end); len(targets) != Initial+2 {
 		t.Fatalf("context menu has %d targets from the collapsed and limited order", len(targets))
 	}
 	clickSelectionRow(t, tt, i18n.In("en", "sidebar_sessions_more"), 0)
-	clickSelectionRow(t, tt, end.Title, ui.Shift)
-	assertSelectedRows(t, tt, chat.Title, "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", end.Title)
+	clickSelectionRow(t, tt, chat.Title, ui.Shift)
+	assertSelectedRows(t, tt, "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", end.Title, chat.Title)
 
 	s.Archived = true
 	tt.Frame()
@@ -104,7 +105,7 @@ func TestSidebarSelectionFollowsVisibleOrder(t *testing.T) {
 	}
 	s.Archived = false
 	tt.Frame()
-	assertSelectedRows(t, tt, chat.Title)
+	assertSelectedRows(t, tt, "Alpha")
 }
 
 func TestSidebarSelectionKeepsPinnedPositions(t *testing.T) {
@@ -139,8 +140,8 @@ func TestSidebarSelectionKeepsPinnedPositions(t *testing.T) {
 	// The copies can be distinct endpoints without duplicating menu targets.
 	tt.ClickAt(pinned.X+40, pinned.Y+pinned.H/2)
 	tt.ClickAtWith(ui.Shift, original.X+40, original.Y+original.H/2)
-	assertSelectedRows(t, tt, pin.Title, chat.Title, before.Title, pin.Title)
-	if targets := s.menuTargets(pin); !slices.Equal(targets, []*viewmodel.Conversation{pin, chat, before}) {
+	assertSelectedRows(t, tt, pin.Title, before.Title, pin.Title)
+	if targets := s.menuTargets(pin); !slices.Equal(targets, []*viewmodel.Conversation{pin, before}) {
 		t.Fatalf("range between pinned copies got wrong targets: %v", targets)
 	}
 }

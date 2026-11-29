@@ -15,6 +15,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -139,6 +140,83 @@ type WindowBinding struct {
 	Slots       func() WorkspaceSlots
 	Sync        func()
 	Close       func()
+	// SidebarSections adds groups to the conversation sidebar after Pinned,
+	// and NewSessionEntries adds items to New session's menu. Both are read
+	// every frame on the UI thread, whichever page is shown; the shell shows
+	// this page after a row's Open or an entry's Run. A row's page keeps the
+	// conversation sidebar in place of its Navigation slot.
+	SidebarSections   func(*ui.Context) []SidebarSection
+	NewSessionEntries func(*ui.Context) []NewSessionEntry
+}
+
+// SidebarSection, SidebarSectionRow and NewSessionEntry are a native page's
+// additions to the conversation sidebar.
+type (
+	SidebarSection    = sidebar.Section
+	SidebarSectionRow = sidebar.SectionRow
+	NewSessionEntry   = sidebar.NewSessionEntry
+)
+
+// sidebarSections collects the live pages' sidebar groups, each row opening
+// its page.
+func (a *App) sidebarSections(c *ui.Context) []SidebarSection {
+	var out []SidebarSection
+	for _, page := range a.nativePages {
+		binding, ok := a.nativeWindowBindings[page.Page]
+		if !ok || binding.SidebarSections == nil || a.DemoOn() && !page.SupportsDemo {
+			continue
+		}
+		target := page.Page
+		for _, sec := range binding.SidebarSections(c) {
+			rows := make([]SidebarSectionRow, len(sec.Rows))
+			for i, row := range sec.Rows {
+				open := row.Open
+				row.Open = func() {
+					if open != nil {
+						open()
+					}
+					a.Navigate(target)
+					a.sidebarPage = target
+				}
+				row.Selected = row.Selected && a.Page == target
+				rows[i] = row
+			}
+			sec.Rows = rows
+			if add := sec.Add; add != nil {
+				sec.Add = func() {
+					add()
+					a.Navigate(target)
+					a.sidebarPage = target
+				}
+			}
+			out = append(out, sec)
+		}
+	}
+	return out
+}
+
+// newSessionEntries collects the live pages' New session menu items, each
+// showing its page after it runs.
+func (a *App) newSessionEntries(c *ui.Context) []NewSessionEntry {
+	var out []NewSessionEntry
+	for _, page := range a.nativePages {
+		binding, ok := a.nativeWindowBindings[page.Page]
+		if !ok || binding.NewSessionEntries == nil || a.DemoOn() && !page.SupportsDemo {
+			continue
+		}
+		target := page.Page
+		for _, e := range binding.NewSessionEntries(c) {
+			run := e.Run
+			e.Run = func() {
+				if run != nil {
+					run()
+				}
+				a.Navigate(target)
+			}
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // WorkspaceSlots are a native page's current frame: the Shell places the

@@ -154,6 +154,7 @@ func (a *App) noticeRow(c *ui.Context, n *preview.Notice) {
 		a.readNotice(n)
 		a.activity = false
 		switch {
+		case n.Target != nil && a.OpenNoticeTarget(c, n):
 		case n.Link != "":
 			a.openKnowledge(c, n.Node, n.Link)
 		case n.Session != "" && a.Data.Find(n.Session) != nil:

@@ -290,38 +290,48 @@ func partitionReply(blocks []Block, expanded bool) replySections {
 }
 
 type replyPartitionCache struct {
-	valid     bool
-	blocksPtr *Block
-	blocksLen int
-	expanded  bool
-	sig       uint64
-	parts     replySections
+	valid        bool
+	blocksPtr    *Block
+	blocksLen    int
+	stripSpeaker string
+	expanded     bool
+	sig          uint64
+	parts        replySections
 }
 
 // cachedPartitionReply reuses a reply's compacted sections across unchanged
 // frames while the row stays mounted, falling back to partitionReply whenever
-// the slice, fold state, or any rendered block/call field changes.
-func cachedPartitionReply(owner ui.Element, blocks []Block, expanded bool) replySections {
+// the slice, stripped speaker, fold state, or any rendered block/call field changes.
+func cachedPartitionReply(owner ui.Element, blocks []Block, stripSpeaker string, expanded bool) replySections {
 	if len(blocks) == 0 {
 		return replySections{}
 	}
 	cache := ui.Local(owner, "reply-parts", func() replyPartitionCache { return replyPartitionCache{} })
 	if cache == nil {
-		return partitionReply(blocks, expanded)
+		workBlocks := blocks
+		if stripSpeaker != "" {
+			workBlocks = withoutSpeaker(blocks, stripSpeaker)
+		}
+		return partitionReply(workBlocks, expanded)
 	}
 	ptr := &blocks[0]
 	sig := blocksSignature(blocks)
-	if cache.valid && cache.blocksPtr == ptr && cache.blocksLen == len(blocks) && cache.expanded == expanded && cache.sig == sig {
+	if cache.valid && cache.blocksPtr == ptr && cache.blocksLen == len(blocks) && cache.stripSpeaker == stripSpeaker && cache.expanded == expanded && cache.sig == sig {
 		return cache.parts
 	}
-	parts := partitionReply(blocks, expanded)
+	workBlocks := blocks
+	if stripSpeaker != "" {
+		workBlocks = withoutSpeaker(blocks, stripSpeaker)
+	}
+	parts := partitionReply(workBlocks, expanded)
 	*cache = replyPartitionCache{
-		valid:     true,
-		blocksPtr: ptr,
-		blocksLen: len(blocks),
-		expanded:  expanded,
-		sig:       sig,
-		parts:     parts,
+		valid:        true,
+		blocksPtr:    ptr,
+		blocksLen:    len(blocks),
+		stripSpeaker: stripSpeaker,
+		expanded:     expanded,
+		sig:          sig,
+		parts:        parts,
 	}
 	return parts
 }

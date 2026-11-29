@@ -7,6 +7,7 @@ package conversation
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,37 +36,40 @@ const (
 // each keeps its place, the disclosures opened and view-only mention bindings.
 // Canonical conversation data remains in Client.
 type State struct {
-	toolCards     map[string]map[string]func(*ui.Context)
-	copyCancel    context.CancelFunc
-	renderSession string
-	lists         map[string]*transcriptList
-	boundLists    []*transcriptList
-	anchors       map[string]transcriptAnchor
-	anchorOrder   uint64
-	open          map[string]bool                // the disclosures open
-	openOwner     map[string]map[string]struct{} // open keys owned per session
-	revealOpen    string                         // disclosure opened on the last click, to scroll into view
-	revealWaiting bool                           // true while revealOpen awaits an async detail load
-	work          map[string]bool                // work regions the user opened or closed
-	workOwner     map[string]map[string]struct{} // work keys owned per session
-	built         map[string]bool                // lists built once, so laid out
-	presses       map[string]*press              // the pointer's button over each conversation's transcript
-	spans         []textSpan                     // the turn being built's text boxes, for its selection pill
-	area          map[string]ui.Rect             // each conversation's list above its dock: what shows of it
-	docks         map[string]*dock               // what floats over each conversation's end (Docked)
-	md            markdown.Options               // the replies' (kit.Markdown fills the rest)
-	mdBase        *markdown.Theme
-	mdSize        float32
-	light         float32            // the welcome wordmark's beam, in window DIPs
-	lit           bool               // the pointer has moved over the welcome page
-	letters       lettering          // the welcome page's custom lettering laid out last
-	views         map[string]*Viewer // the image viewer of each conversation
-	edits         map[string]*edit   // the open message editor of each conversation
-	rewind        string             // the turn whose rewind waits to be confirmed
-	rewindOf      string             // the conversation it is of
-	reading       string             // the turn read aloud
-	finds         map[string]*search // the search bar of each conversation
-	navigated     *transcriptList    // the transcript built last, when it has a rail not built yet
+	toolCards            map[string]map[string]func(*ui.Context)
+	copyCancel           context.CancelFunc
+	renderSession        string
+	defaultSpeaker       string
+	defaultSpeakerAvatar func(*ui.Context, float32)
+	speakers             SpeakerMode
+	lists                map[string]*transcriptList
+	boundLists           []*transcriptList
+	anchors              map[string]transcriptAnchor
+	anchorOrder          uint64
+	open                 map[string]bool                // the disclosures open
+	openOwner            map[string]map[string]struct{} // open keys owned per session
+	revealOpen           string                         // disclosure opened on the last click, to scroll into view
+	revealWaiting        bool                           // true while revealOpen awaits an async detail load
+	work                 map[string]bool                // work regions the user opened or closed
+	workOwner            map[string]map[string]struct{} // work keys owned per session
+	built                map[string]bool                // lists built once, so laid out
+	presses              map[string]*press              // the pointer's button over each conversation's transcript
+	spans                []textSpan                     // the turn being built's text boxes, for its selection pill
+	area                 map[string]ui.Rect             // each conversation's list above its dock: what shows of it
+	docks                map[string]*dock               // what floats over each conversation's end (Docked)
+	md                   markdown.Options               // the replies' (kit.Markdown fills the rest)
+	mdBase               *markdown.Theme
+	mdSize               float32
+	light                float32            // the welcome wordmark's beam, in window DIPs
+	lit                  bool               // the pointer has moved over the welcome page
+	letters              lettering          // the welcome page's custom lettering laid out last
+	views                map[string]*Viewer // the image viewer of each conversation
+	edits                map[string]*edit   // the open message editor of each conversation
+	rewind               string             // the turn whose rewind waits to be confirmed
+	rewindOf             string             // the conversation it is of
+	reading              string             // the turn read aloud
+	finds                map[string]*search // the search bar of each conversation
+	navigated            *transcriptList    // the transcript built last, when it has a rail not built yet
 	// Split is whether the transcripts show in the panes of a split, which have
 	// no navigation rail.
 	Split bool
@@ -103,9 +107,13 @@ type State struct {
 	// SessionLink reports a link that opens a session: it carries the
 	// agent's icon.
 	SessionLink func(link string) bool
-	result      *Block            // the search result open over the window
-	resultOf    string            // the conversation it is of
-	resultMD    *markdown.Options // its answer's Markdown
+	// SpeakerAvatar draws the avatar of an addressed reply's speaker, a
+	// team or role by its captured name, at size; nil, or false, leaves
+	// the face the name generates.
+	SpeakerAvatar func(c *ui.Context, speaker string, size float32) bool
+	result        *Block            // the search result open over the window
+	resultOf      string            // the conversation it is of
+	resultMD      *markdown.Options // its answer's Markdown
 }
 
 // External reports whether the click being handled opens its target with
@@ -308,22 +316,23 @@ func (d *dock) settle(*ui.Painter, ui.Rect) {
 // show behind it (fadeUnder), so the dock needs no sheet of its own. A
 // session still loading has below under its loader.
 func Docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, actions Actions, below func()) {
-	docked(c, s, id, turns, sess, actions, below, false)
+	docked(c, s, id, turns, sess, actions, below)
 }
 
-// DockedNearInput is Docked for a chat whose short history rests on the
-// dock rather than at the pane's top, as a group chat's does: while every
-// turn fits above the dock the list leads with the room they leave, so the
-// last reply sits just over the composer. A longer history scrolls and
-// follows its end as Docked's.
-func DockedNearInput(c *ui.Context, s *State, id string, turns []Turn, sess *Session, actions Actions, below func()) {
-	docked(c, s, id, turns, sess, actions, below, true)
-}
-
-func docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, actions Actions, below func(), nearInput bool) {
+func docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, actions Actions, below func()) {
 	previousSession := s.renderSession
+	previousSpeaker, previousAvatar, previousMode := s.defaultSpeaker, s.defaultSpeakerAvatar, s.speakers
 	s.renderSession = id
-	defer func() { s.renderSession = previousSession }()
+	s.speakers = sess.speakerMode()
+	if sess != nil {
+		s.defaultSpeaker, s.defaultSpeakerAvatar = sess.DefaultSpeaker, sess.DefaultSpeakerAvatar
+	} else {
+		s.defaultSpeaker, s.defaultSpeakerAvatar = "", nil
+	}
+	defer func() {
+		s.renderSession = previousSession
+		s.defaultSpeaker, s.defaultSpeakerAvatar, s.speakers = previousSpeaker, previousAvatar, previousMode
+	}()
 	s.messageTheme(c)
 	s.md.ShareSelection = true
 	s.md.CodeBlock = kit.CodeBlock
@@ -375,10 +384,10 @@ func docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, act
 	// press on it is one the transcript does not see.
 	pane := ui.Box(c.Key(id)).Grow(1)
 	if d == nil {
-		s.transcript(c, pane, id, turns, sess, actions, 0, false)
+		s.transcript(c, pane, id, turns, sess, actions, 0)
 	} else {
 		pane.DrawOver(d.check).Children(func() {
-			s.transcript(c, ui.Box(c.Key("transcript")).Fill(), id, turns, sess, actions, reserve, nearInput)
+			s.transcript(c, ui.Box(c.Key("transcript")).Fill(), id, turns, sess, actions, reserve)
 			ui.Column(c.Key("dock")).Absolute().Left(0).Right(s.Aside).Bottom(0).PassThrough().Bind(&d.box).Children(func() {
 				ui.Column(c.Key("sheet")).FillWidth().MaxWidth(theme.ContentWidth).Margin(0, ui.Auto).Children(below)
 			})
@@ -393,15 +402,11 @@ func docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, act
 // transcript fills pane with the list of turns, the jump button and the
 // search bar, over the theme's conversation effects. reserve is the room the
 // list leaves under its last turn: the height of what floats over its end.
-// nearInput rests a short list on that room (DockedNearInput).
-func (s *State) transcript(c *ui.Context, pane ui.Element, id string, turns []Turn, sess *Session, actions Actions, reserve float32, nearInput bool) {
+func (s *State) transcript(c *ui.Context, pane ui.Element, id string, turns []Turn, sess *Session, actions Actions, reserve float32) {
 	kit.Draws(pane, kit.Backdrop(c, "conversation"))
 	s.pressOf(id).watch(pane)
 	pane.Children(func() {
 		l, n := s.bindTranscript(c, id, turns, sess, actions), len(turns)
-		l.nearInput = nearInput && n > 0
-		// The room shown above the dock as the last frame laid the list out.
-		lead := l.leadFor(s.area[id].H)
 		wasVisible := l.olderVisible
 		l.olderVisible = false
 		if sess != nil && sess.Older > 0 && n > 0 && l.olderTurn == turns[0].ID {
@@ -418,7 +423,7 @@ func (s *State) transcript(c *ui.Context, pane ui.Element, id string, turns []Tu
 		}
 		l.olderRetry = false
 		// What shows of the transcript is the list above the dock.
-		list := ui.List(c, &l.layout, n, l.row).TrackScroll(&l.scroll).Fill().Padding(lead, s.Aside, reserve, 0).Role(ui.RoleLog).Draw(l.paint)
+		list := ui.List(c, &l.layout, n, l.row).TrackScroll(&l.scroll).Fill().Padding(0, s.Aside, reserve, 0).Role(ui.RoleLog).Draw(l.paint)
 		if l.latest != nil || l.jumping || l.olderVisible && sess.OlderFailed && !sess.LoadingOlder {
 			list.HandleInput(l.input)
 		}
@@ -478,10 +483,6 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 	}
 	if last {
 		bottom = 24
-		if list := s.lists[session]; list != nil && list.nearInput {
-			// The group dock already separates its input from the reply actions.
-			bottom = 4
-		}
 	}
 	q, current, marked := s.highlight(session, i, t)
 	col := ui.Column(c).FillWidth().MaxWidth(theme.ContentWidth).Margin(0, ui.Auto).Padding(top, padX, bottom, padX).Gap(turnGap).Selectable()
@@ -757,97 +758,138 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 		// without completing keeps them open to show where it stopped.
 		workOpen = r.Status != Completed
 	}
-	col := ui.Column(c.Key("reply"))
-	parts := cachedPartitionReply(col, blocks, workOpen)
-	active := r.Status.Active()
-	live := latest && active && r.Status != Unsynced
-	shimmerTools := r.Status == Running || r.Status == Stopping
-	gap := float32(8)
-	if parts.hasWork {
-		gap = workGap
+	// A reply one team or role gave reads as its message: its avatar in a
+	// gutter, its name leading the status line, no rule under it, and the
+	// answer's text without its own name. When a Bot or group conversation
+	// supplies a default speaker and no per-block speaker was captured, fall
+	// back to that default participant so every reply has an avatar and name.
+	// A plain conversation (SpeakersOff) drops the single speaker's name and
+	// keeps the status line and its divider.
+	speaker := replySpeaker(blocks)
+	stripSpeaker := ""
+	defaultSpeaker := false
+	if speaker != "" {
+		stripSpeaker = speaker
+		if s.speakers == SpeakersOff {
+			speaker = ""
+		}
+	} else if s.speakers == SpeakersAlways && !hasAnySpeaker(blocks) && s.defaultSpeaker != "" {
+		speaker = s.defaultSpeaker
+		defaultSpeaker = true
 	}
-	col.Gap(gap)
-	over := col.Hovered()
-	col.Children(func() {
-		// The header: the status, its time, and the work region's trigger.
-		// Every part keeps it, so a reply answered before consumed guidance
-		// still reads as its own reply and its work can be folded.
-		{
-			ui.Column(c).Gap(8).Children(func() {
-				label := i18n.T(c, StatusKey(partStatus))
-				status := func() {
-					row := ui.Row(c).Gap(8).Shrink(1).MinWidth(0)
-					if latest && (r.Status == Failed || r.Status == Interrupted) {
-						row.TextColor(p.Danger)
-					}
-					row.Children(func() {
-						if live && r.Phase == ExecutingTool && !parts.runningToolVisible() {
-							kit.Shimmer(c, label, size, p.MutedForeground)
-						} else {
-							ui.Text(c, label).FontSize(size).SingleLine()
-						}
-						if latest && r.Elapsed > 0 {
-							ui.Text(c, Elapsed(r.Elapsed)).FontSize(size).SingleLine()
-						}
-					})
-				}
-				// A quiet line: the status in a lighter tone than the answer,
-				// the work region's chevron right after it, brightening on
-				// hover.
-				if !parts.hasWork {
-					ui.Row(c).Height(rowHeight(size)).TextColor(p.Description()).Children(status)
-				} else {
-					b := ui.ButtonBase(c.Key("work")).Label(label).Height(rowHeight(size)).MaxWidthPercent(100).Gap(6).
-						Justify(ui.Start).Expanded(workOpen).Cursor(ui.CursorPointer).TextColor(p.Description())
-					if b.Hovered() || b.FocusVisible() {
-						b.TextColor(p.MutedForeground)
-					}
-					session := s.renderSession
-					b.Children(func() {
-						status()
-						chevron := icons.ChevronRight
-						if workOpen {
-							chevron = icons.ChevronDown
-						}
-						ui.Icon(c, chevron).FontSize(rowIcon(size) - 2).Shrink(0)
-					}).OnClick(func() { s.setWork(session, workKey, !workOpen) })
-				}
-				ui.Divider(c).Background(p.Border)
-				if parts.hasWork && workOpen {
-					ui.Column(c.Key("work-body")).Gap(workGap).Children(func() {
-						s.blocks(c, workKey, parts.work, live && len(parts.answer) == 0 && len(parts.failures) == 0, shimmerTools, r.Phase, actions)
-					})
-				}
-			})
+	render := func() {
+		col := ui.Column(c.Key("reply"))
+		parts := cachedPartitionReply(col, blocks, stripSpeaker, workOpen)
+		active := r.Status.Active()
+		live := latest && active && r.Status != Unsynced
+		shimmerTools := r.Status == Running || r.Status == Stopping
+		gap := float32(8)
+		if parts.hasWork {
+			gap = workGap
 		}
-		if len(parts.answer) > 0 {
-			answer := parts.answer
-			if mark != "" {
-				answer = markBlocks(answer, mark)
+		col.Gap(gap)
+		over := col.Hovered()
+		col.Children(func() {
+			// The header: the status, its time, and the work region's trigger.
+			// Every part keeps it, so a reply answered before consumed guidance
+			// still reads as its own reply and its work can be folded.
+			{
+				ui.Column(c).Gap(8).Children(func() {
+					label := i18n.T(c, StatusKey(partStatus))
+					status := func() {
+						row := ui.Row(c).Gap(8).Shrink(1).MinWidth(0)
+						if latest && (r.Status == Failed || r.Status == Interrupted) {
+							row.TextColor(p.Danger)
+						}
+						row.Children(func() {
+							if speaker != "" {
+								ui.Text(c, speaker).FontSize(size).SingleLine().Shrink(1).MinWidth(0).TextColor(p.Foreground)
+							}
+							if live && r.Phase == ExecutingTool && !parts.runningToolVisible() {
+								kit.Shimmer(c, label, size, p.MutedForeground)
+							} else {
+								ui.Text(c, label).FontSize(size).SingleLine()
+							}
+							if latest && r.Elapsed > 0 {
+								ui.Text(c, Elapsed(r.Elapsed)).FontSize(size).SingleLine()
+							}
+						})
+					}
+					// A quiet line: the status in a lighter tone than the answer,
+					// the work region's chevron right after it, brightening on
+					// hover.
+					if !parts.hasWork {
+						ui.Row(c).Height(rowHeight(size)).TextColor(p.Description()).Children(status)
+					} else {
+						b := ui.ButtonBase(c.Key("work")).Label(label).Height(rowHeight(size)).MaxWidthPercent(100).Gap(6).
+							Justify(ui.Start).Expanded(workOpen).Cursor(ui.CursorPointer).TextColor(p.Description())
+						if b.Hovered() || b.FocusVisible() {
+							b.TextColor(p.MutedForeground)
+						}
+						session := s.renderSession
+						b.Children(func() {
+							status()
+							chevron := icons.ChevronRight
+							if workOpen {
+								chevron = icons.ChevronDown
+							}
+							ui.Icon(c, chevron).FontSize(rowIcon(size) - 2).Shrink(0)
+						}).OnClick(func() { s.setWork(session, workKey, !workOpen) })
+					}
+					if speaker == "" {
+						ui.Divider(c).Background(p.Border)
+					}
+					if parts.hasWork && workOpen {
+						ui.Column(c.Key("work-body")).Gap(workGap).Children(func() {
+							s.blocks(c, workKey, parts.work, live && len(parts.answer) == 0 && len(parts.failures) == 0, shimmerTools, r.Phase, actions)
+						})
+					}
+				})
 			}
-			ui.Column(c.Key("answer")).Gap(workGap).Children(func() {
-				s.blocks(c, key, answer, live, shimmerTools, r.Phase, actions)
-			})
-		}
-		if latest && !active && r.Changes != nil {
-			s.changes(c, t.ID, r.Changes, actions)
-		}
-		if live && showPhase(r, parts) {
-			phaseRow(c, r, t.ID, actions)
-		} else if live {
-			// The phase row comes and goes with every call, question and
-			// streamed block; its place stays for the whole run so a
-			// transcript resting on its end moves only when content grows.
-			ui.Box(c.Key("phase")).Height(rowHeight(textSize(c)))
-		}
-		if len(parts.failures) > 0 {
-			ui.Column(c.Key("errors")).Gap(workGap).Children(func() {
-				s.blocks(c, key+"-errors", parts.failures, false, false, PhaseNone, actions)
-			})
-		}
-		if latest && !active {
-			s.footer(c, t, over, actions)
-		}
+			if len(parts.answer) > 0 {
+				answer := parts.answer
+				if mark != "" {
+					answer = markBlocks(answer, mark)
+				}
+				ui.Column(c.Key("answer")).Gap(workGap).Children(func() {
+					s.blocks(c, key, answer, live, shimmerTools, r.Phase, actions)
+				})
+			}
+			if latest && !active && r.Changes != nil {
+				s.changes(c, t.ID, r.Changes, actions)
+			}
+			if live && showPhase(r, parts) {
+				phaseRow(c, r, t.ID, actions)
+			} else if live {
+				// The phase row comes and goes with every call, question and
+				// streamed block; its place stays for the whole run so a
+				// transcript resting on its end moves only when content grows.
+				ui.Box(c.Key("phase")).Height(rowHeight(textSize(c)))
+			}
+			if len(parts.failures) > 0 {
+				ui.Column(c.Key("errors")).Gap(workGap).Children(func() {
+					s.blocks(c, key+"-errors", parts.failures, false, false, PhaseNone, actions)
+				})
+			}
+			if latest && !active {
+				s.footer(c, t, over, actions)
+			}
+		})
+	}
+	if speaker == "" {
+		render()
+		return
+	}
+	avatar := float32(28)
+	ui.Row(c.Key("speaker-reply")).FillWidth().Gap(12).AlignItems(ui.Start).Children(func() {
+		ui.Row(c.Key("speaker-avatar")).Size(avatar, avatar).Shrink(0).Center().Margin(max(0, (rowHeight(size)-avatar)/2), 0, 0, 0).Children(func() {
+			if defaultSpeaker && s.defaultSpeakerAvatar != nil {
+				s.defaultSpeakerAvatar(c, avatar)
+			} else if s.SpeakerAvatar == nil || !s.SpeakerAvatar(c, speaker, avatar) {
+				kit.BeamAvatar(c, speaker, avatar)
+			}
+		})
+		ui.Column(c.Key("speaker-body")).Grow(1).Shrink(1).MinWidth(0).Children(render)
 	})
 }
 
@@ -877,6 +919,60 @@ func streamSource(c *ui.Context, row ui.Element, src string, streaming bool) str
 	return src
 }
 
+// replySpeaker is the one speaker a reply's text all names, "" for a plain
+// reply or one where several members answer in turn (each text then keeps
+// its own header).
+func replySpeaker(blocks []Block) string {
+	speaker := ""
+	for _, b := range blocks {
+		if b.Kind != TextBlock {
+			continue
+		}
+		if b.Label == "" || speaker != "" && b.Label != speaker {
+			return ""
+		}
+		speaker = b.Label
+	}
+	return speaker
+}
+
+func hasAnySpeaker(blocks []Block) bool {
+	for _, b := range blocks {
+		if b.Kind == TextBlock && b.Label != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// withoutSpeaker copies blocks with speaker's name taken off its text: the
+// reply's header carries it.
+func withoutSpeaker(blocks []Block, speaker string) []Block {
+	out := slices.Clone(blocks)
+	for i := range out {
+		if out[i].Kind == TextBlock && out[i].Label == speaker {
+			out[i].Label = ""
+		}
+	}
+	return out
+}
+
+// speaker heads an addressed reply's text (a group's or a team's member):
+// its avatar and its name, so who answered reads at a glance. A plain
+// conversation's replies have no speaker and no header.
+func (s *State) speaker(c *ui.Context, name string, size float32) {
+	p := theme.Of(c)
+	avatar := rowHeight(size)
+	ui.Row(c.Key("speaker")).Gap(8).AlignItems(ui.Center).Margin(0, 0, 6, 0).Children(func() {
+		ui.Row(c.Key("avatar")).Size(avatar, avatar).Shrink(0).Center().Children(func() {
+			if s.SpeakerAvatar == nil || !s.SpeakerAvatar(c, name, avatar) {
+				kit.BeamAvatar(c, name, avatar)
+			}
+		})
+		ui.Text(c, name).FontSize(size).SingleLine().Shrink(1).MinWidth(0).TextColor(p.Foreground)
+	})
+}
+
 // blocks builds blocks in transcript order.
 func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, shimmerTools bool, phase Phase, actions Actions) {
 	p := theme.Of(c)
@@ -889,7 +985,7 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 			switch b.Kind {
 			case TextBlock:
 				if b.Label != "" {
-					ui.Text(c, b.Label).FontSize(size).FontWeight(500).SingleLine().TextColor(p.MutedForeground).Margin(0, 0, 4, 0)
+					s.speaker(c, b.Label, size)
 				}
 				streaming := continuing && last && phase == Generating
 				text := streamSource(c, row, b.Text, streaming)

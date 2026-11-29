@@ -176,10 +176,25 @@ func (a *App) notificationRow(c *ui.Context, n *viewmodel.Notice, expanded bool)
 			if !n.Read {
 				dot.Background(p.Primary)
 			}
-			if n.Session != "" && a.Data.Find(n.Session) != nil {
-				kit.IconButton(c.Key("open"), icons.ChevronRight, i18n.T(c, "notification_open_conversation"), 28, false).TextColor(p.MutedForeground).OnClick(func() {
+			canOpenTarget := a.CanOpenNoticeTarget(n)
+			canOpenSession := n.Session != "" && a.Data.Find(n.Session) != nil
+			if canOpenTarget || canOpenSession {
+				openLabel := i18n.T(c, "notification_open_conversation")
+				if canOpenTarget {
+					if def := a.nativePage(Page(n.Target.Page)); def != nil && def.Feature.Label != "" {
+						openLabel = i18n.T(c, def.Feature.Label)
+					} else {
+						openLabel = title
+					}
+				}
+				kit.IconButton(c.Key("open"), icons.ChevronRight, openLabel, 28, false).TextColor(p.MutedForeground).OnClick(func() {
 					a.readNotice(n)
-					a.selectConversation(n.Session)
+					if canOpenTarget && a.OpenNoticeTarget(c, n) {
+						return
+					}
+					if canOpenSession {
+						a.selectConversation(n.Session)
+					}
 				})
 			} else {
 				// Its room stays too, so the dots line up.

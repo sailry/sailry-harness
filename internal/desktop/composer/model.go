@@ -40,6 +40,10 @@ type Context struct {
 	// same places as DiscussionOnly, and sends as standard and asking first.
 	// Teams, recipients and the model picker stay as they are.
 	HideModeControls bool
+	// ExecutorMentions keeps team and role @mentions as text for the
+	// conversation's assistant: Send and Queue carry no recipient, and a
+	// draft may mention several.
+	ExecutorMentions bool
 	// Interactions are the approvals and question the run waits on.
 	Interactions Interactions
 	// Activity is what runs around the conversation: the activity strip.
@@ -327,6 +331,10 @@ type Reference struct {
 	Key         bool   // Label and Description are i18n keys
 	Description string
 	Icon        *ui.SVG
+	// Avatar is a team or role's saved avatar identifier (or "" for its default
+	// generated avatar); TeamReference and Agent rows draw their avatar instead
+	// of a generic icon.
+	Avatar string
 	// Alias is a word the filter matches besides the label, as "files".
 	Alias string
 	// Insert is what a command puts in the draft or chooses, or a recipient's

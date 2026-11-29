@@ -89,7 +89,7 @@ func validateConversationApproval(page protocol.ConversationPage, a protocol.Con
 func checkApprovalTransition(a, b protocol.ConversationApproval, stale bool) error {
 	terminal := a.State != "pending"
 	allow := stale && b.State == "pending"
-	if a.ID != b.ID || a.Session != b.Session || a.Turn != b.Turn || a.Entry != b.Entry || a.Index != b.Index || a.Source != b.Source || !reflect.DeepEqual(a.Access, b.Access) || !reflect.DeepEqual(a.Prefix, b.Prefix) || a.CanRemember != b.CanRemember || !reflect.DeepEqual(a.Startup, b.Startup) || !reflect.DeepEqual(a.Ssh, b.Ssh) || terminal && !allow && (a.State != b.State || !reflect.DeepEqual(a.Choice, b.Choice) || !reflect.DeepEqual(a.Reason, b.Reason)) {
+	if a.ID != b.ID || a.Session != b.Session || a.Turn != b.Turn || a.Entry != b.Entry || a.Index != b.Index || a.Source != b.Source || !reflect.DeepEqual(a.StandingGrant, b.StandingGrant) || !reflect.DeepEqual(a.Access, b.Access) || !reflect.DeepEqual(a.Prefix, b.Prefix) || a.CanRemember != b.CanRemember || !reflect.DeepEqual(a.Startup, b.Startup) || !reflect.DeepEqual(a.Ssh, b.Ssh) || terminal && !allow && (a.State != b.State || !reflect.DeepEqual(a.Choice, b.Choice) || !reflect.DeepEqual(a.Reason, b.Reason)) {
 		return fault(protocol.ErrorCodeInvalidRequest, "approval identity or terminal decision changed")
 	}
 	return nil

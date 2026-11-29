@@ -271,33 +271,66 @@ func (s *State) rows(c *ui.Context, ctx *Context) []Reference {
 // rootReferences searches the supplied roles and projects as well as the root.
 // It never opens a page or reads any of its dynamic rows.
 func rootReferences(c *ui.Context, ctx *Context, q string) []Reference {
-	if q == "" && len(ctx.GroupChatTeams) == 0 && !slices.ContainsFunc(ctx.References, Reference.isScoped) {
+	botMembers := ctx.DiscussionOnly || ctx.FixedRecipient.Team != ""
+	if q == "" && !botMembers && len(ctx.GroupChatTeams) == 0 && !slices.ContainsFunc(ctx.References, Reference.isScoped) {
 		return ctx.References
 	}
 	var rows []Reference
-	for _, r := range ctx.References {
-		if !r.isScoped() && matchesReference(c, r, q) {
-			rows = append(rows, r)
+	appendMembers := func() {
+		for _, r := range ctx.GroupChatTeams {
+			if r.Kind == TeamReference && matchesReference(c, r, q) {
+				r.Group = "settings_teams"
+				rows = append(rows, r)
+			}
 		}
-	}
-	for _, r := range ctx.References {
-		switch {
-		case r.Kind == Agent && matchesReference(c, r, q):
-			r.Group = "teams_roles"
-			rows = append(rows, r)
-		case q != "" && isRosterPage(r):
-			for _, child := range r.Children {
-				if child.Kind == Agent && matchesReference(c, child, q) {
-					child.Group = "teams_roles"
-					rows = append(rows, child)
+		for _, r := range ctx.References {
+			switch {
+			case r.Kind == Agent && matchesReference(c, r, q):
+				r.Group = "teams_roles"
+				rows = append(rows, r)
+			case (q != "" || botMembers) && isRosterPage(r):
+				for _, child := range r.Children {
+					if child.Kind == Agent && matchesReference(c, child, q) {
+						child.Group = "teams_roles"
+						rows = append(rows, child)
+					}
 				}
 			}
 		}
 	}
-	for _, r := range ctx.GroupChatTeams {
-		if r.Kind == TeamReference && matchesReference(c, r, q) {
-			r.Group = "settings_teams"
+	if botMembers {
+		// In group chats and team Bot chats, list every mentionable team and
+		// role at the top so typing @ immediately exposes all room members.
+		appendMembers()
+	}
+	for _, r := range ctx.References {
+		if botMembers && isRosterPage(r) {
+			continue
+		}
+		if !r.isScoped() && matchesReference(c, r, q) {
 			rows = append(rows, r)
+		}
+	}
+	if !botMembers {
+		for _, r := range ctx.References {
+			switch {
+			case r.Kind == Agent && matchesReference(c, r, q):
+				r.Group = "teams_roles"
+				rows = append(rows, r)
+			case q != "" && isRosterPage(r):
+				for _, child := range r.Children {
+					if child.Kind == Agent && matchesReference(c, child, q) {
+						child.Group = "teams_roles"
+						rows = append(rows, child)
+					}
+				}
+			}
+		}
+		for _, r := range ctx.GroupChatTeams {
+			if r.Kind == TeamReference && matchesReference(c, r, q) {
+				r.Group = "settings_teams"
+				rows = append(rows, r)
+			}
 		}
 	}
 	if q != "" {
@@ -426,7 +459,7 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 	}
 	trackChips := s.referenceDraft != "" || r.Kind == ProjectReference || slices.ContainsFunc(ctx.References, isProjectsPage)
 	if scoped {
-		s.chip(c, r, trackChips)
+		s.chip(c, r, trackChips, ctx.ExecutorMentions)
 		st.path = nil
 		return
 	}
@@ -441,7 +474,7 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 	case Page, Folder:
 		if r.Kind == Folder && r.Insert != "" {
 			// Select current: the folder itself.
-			s.chip(c, Reference{ID: r.ID, Kind: Folder, Label: r.Insert, Icon: icons.Folder}, trackChips)
+			s.chip(c, Reference{ID: r.ID, Kind: Folder, Label: r.Insert, Icon: icons.Folder}, trackChips, false)
 			break
 		}
 		// Enter the page: the query starts over after the marker.
@@ -492,7 +525,7 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 			// Select current: the database page itself.
 			r.Label, r.Description, r.Key = r.Insert, "", false
 		}
-		s.chip(c, r, trackChips)
+		s.chip(c, r, trackChips, ctx.ExecutorMentions)
 	}
 	st.path = nil
 }
@@ -528,8 +561,8 @@ func (s *State) compact(ctx *Context, actions Actions, focus string) {
 
 // chip puts a reference in the draft as "@label ", with at most one
 // recipient (a role or a team) per message.
-func (s *State) chip(c *ui.Context, r Reference, track bool) {
-	if r.isRecipient() {
+func (s *State) chip(c *ui.Context, r Reference, track, many bool) {
+	if r.isRecipient() && !many {
 		s.syncReferences()
 		for _, x := range s.References {
 			if x.isRecipient() && (x.Kind != r.Kind || x.ID != r.ID) {
@@ -553,6 +586,68 @@ func (s *State) chip(c *ui.Context, r Reference, track bool) {
 		current := &s.References[i]
 		current.chipStarts = append(slices.Clone(current.chipStarts), s.ref.at.start)
 	}
+}
+
+// InsertMention inserts or replaces a structured @mention chip (team or role)
+// at the start of the draft and focuses the editor without submitting a turn.
+func (s *State) InsertMention(r Reference) bool {
+	if s.pluginEdit.composing || !r.isRecipient() || strings.TrimSpace(r.Label) == "" {
+		return false
+	}
+	s.syncReferences()
+	for _, x := range s.References {
+		if x.isRecipient() && x.Kind == r.Kind && x.ID == r.ID {
+			s.ref = refState{}
+			s.Focus()
+			return true
+		}
+	}
+	// Replace any existing recipient chip while preserving the draft's text
+	// and non-recipient references (such as @project chips).
+	for i := len(s.References) - 1; i >= 0; i-- {
+		x := s.References[i]
+		if !x.isRecipient() {
+			continue
+		}
+		width := 1 + utf8.RuneCountInString(strings.TrimPrefix(x.Label, "@"))
+		var starts []int
+		if len(x.chipStarts) > 0 {
+			starts = slices.Clone(x.chipStarts)
+			slices.Sort(starts)
+		} else {
+			for at := s.untrackedTokenAt(x, 0); at >= 0; at = s.untrackedTokenAt(x, at+1) {
+				starts = append(starts, utf8.RuneCountInString(s.Draft[:at]))
+			}
+		}
+		rs := []rune(s.Draft)
+		for j := len(starts) - 1; j >= 0; j-- {
+			start := starts[j]
+			end := start + width
+			if start < 0 || end > len(rs) {
+				continue
+			}
+			if end < len(rs) && rs[end] == ' ' {
+				end++
+			}
+			rs = append(rs[:start], rs[end:]...)
+			s.Draft = string(rs)
+			s.editChipPositions(start, end, 0)
+		}
+		s.References = slices.Delete(s.References, i, i+1)
+	}
+	r.Key, r.Children, r.chipStarts = false, nil, nil
+	insert := token(r) + " "
+	size := utf8.RuneCountInString(insert)
+	s.Draft = insert + s.Draft
+	s.editChipPositions(0, 0, size)
+	r.chipStarts = []int{0}
+	s.References = append(s.References, r)
+	s.referenceDraft = s.Draft
+	s.ref = refState{}
+	s.pluginEdit.pending = nil
+	s.caret = utf8.RuneCountInString(s.Draft)
+	s.Focus()
+	return true
 }
 
 func modelOf(ctx *Context, id string) Model {
@@ -691,7 +786,14 @@ func (s *State) referenceRow(c *ui.Context, ctx *Context, actions Actions, r Ref
 		}
 	}
 	b.Children(func() {
-		ui.Icon(c, icon).FontSize(16).Shrink(0).TextColor(p.MutedForeground)
+		switch r.Kind {
+		case TeamReference:
+			kit.TeamAvatar(c, r.ID, r.Avatar, 20)
+		case Agent:
+			kit.RoleAvatar(c, r.ID, r.Avatar, 20)
+		default:
+			ui.Icon(c, icon).FontSize(16).Shrink(0).TextColor(p.MutedForeground)
+		}
 		ui.Text(c, name).FontSize(14).SingleLine().Shrink(0).MaxWidth(240)
 		if d := description(c, r); d != "" {
 			ui.Text(c, d).FontSize(13).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)

@@ -74,6 +74,7 @@ func permissions(c *ui.Context, m *Model) {
 			ghostIcon(c, icons.FolderOpen, label).OnClick(act(func(a *PermissionActions) { a.ShowApp() }))
 		})
 	}
+	standingApprovalsSection(c, m)
 }
 
 func permissionSettingsRows(c *ui.Context, rows []preview.Permission, request, openSettings func(string)) {

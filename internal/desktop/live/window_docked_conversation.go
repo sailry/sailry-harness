@@ -11,13 +11,18 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 type windowDockedConversation struct {
+	// runtime is the Runtime of the mount's Node: the window's, or a peer's
+	// bound runtime when spec.Node names one (node), which rebind replaces
+	// when the peer reconnects.
 	runtime         *Runtime
+	node            protocol.NodeID
 	spec            view.ConversationSpec
 	resource        *protocol.ConnectionResource
 	project         *protocol.ProjectID
@@ -34,6 +39,15 @@ type windowDockedConversation struct {
 
 func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conversation {
 	r := h.runtime
+	var node protocol.NodeID
+	if spec.Node != (protocol.NodeID{}) && spec.Node != r.controller.Target() {
+		// A peer's sessions are driven by its bound runtime, as the Chat page
+		// drives them; one not connected now cannot be mounted.
+		node = spec.Node
+		if r = r.localRuntime().runtimeFor(node.String()); r == nil || r == r.localRuntime() {
+			return view.Conversation{}
+		}
+	}
 	fixed := spec.Session != (protocol.SessionID{})
 	if !h.open() || r.App.DemoOn() || fixed && (spec.Config != nil || spec.Draft != nil) ||
 		!fixed && (spec.ReadOnly || spec.Association == nil && (spec.Match == nil || spec.Config == nil && spec.Draft == nil)) ||
@@ -77,7 +91,7 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 		resource = spec.Config(protocol.DefaultSessionConfig()).Resource
 	}
 	mounted := &windowDockedConversation{
-		runtime: r, spec: spec, project: project, resource: resource,
+		runtime: r, node: node, spec: spec, project: project, resource: resource,
 		session: spec.Session, readOnlyHistory: fixed && spec.ReadOnly,
 	}
 	if !mounted.resourceAvailable() {
@@ -89,20 +103,23 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 		observer.Publish = func(history view.ConversationToolHistory) {
 			if observer.Present != nil {
 				mounted.projectResults(history, observer.Present)
-				r.wake()
+				mounted.runtime.wake()
 			}
 			if publish != nil {
 				publish(history)
 			}
 		}
-		mounted.tools = newDockedToolObserver(r.ctx, observer)
+		mounted.tools = newDockedToolObserver(r.localRuntime().ctx, observer)
 	}
 	result := view.Conversation{
 		Render: mounted.render, Header: mounted.header, HasDraft: mounted.hasDraft, SelectedSession: mounted.selectedSession,
 		Close: h.trackMount(nativeWindowResource{
 			afterFrame: func() {
+				if !mounted.rebind() {
+					return // the peer is away: keep the draft for its return
+				}
 				available := mounted.resourceAvailable()
-				if r.controller.Connected() && !available {
+				if mounted.runtime.controller.Connected() && !available {
 					mounted.releaseDraft()
 				}
 				if mounted.tools != nil {
@@ -122,6 +139,7 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 		result.ReplaceProductAttachments = mounted.replaceProductAttachments
 		result.ReadyAttachments = mounted.readyAttachments
 		result.FillPrompt = mounted.fillPrompt
+		result.InsertMention = mounted.insertMention
 		result.RenderComposer = func(c *ui.Context) { mounted.renderSurface(c, true) }
 	}
 	return result
@@ -136,8 +154,33 @@ func (mounted *windowDockedConversation) resourceAvailable() bool {
 }
 
 func (mounted *windowDockedConversation) available() bool {
+	if mounted.closed || !mounted.rebind() {
+		return false
+	}
 	r := mounted.runtime
-	return !mounted.closed && r.ctx.Err() == nil && !r.App.DemoOn() && mounted.resourceAvailable()
+	return r.ctx.Err() == nil && !r.App.DemoOn() && mounted.resourceAvailable()
+}
+
+// rebind follows a peer mount to its Node's current runtime: a peer that
+// reconnects gets a new one. It reports false while the peer has none; the
+// mount then stays unavailable and never turns to another Node.
+func (mounted *windowDockedConversation) rebind() bool {
+	if mounted.node == (protocol.NodeID{}) {
+		return true
+	}
+	root := mounted.runtime.localRuntime()
+	current := root.runtimeFor(mounted.node.String())
+	if current == nil || current == root {
+		return false
+	}
+	previous := mounted.runtime
+	mounted.runtime = current
+	if current != previous && mounted.draft != nil {
+		if comp := current.App.DraftComposer(mounted.draftID); comp != nil {
+			mounted.scopeDraft(comp)
+		}
+	}
+	return true
 }
 
 func (mounted *windowDockedConversation) hasDraft() bool {
@@ -361,11 +404,17 @@ func (mounted *windowDockedConversation) header(c *ui.Context, heading string) {
 		return !readOnly && (target == nil || !r.controller.Connected() || target.Running() || r.draftSubmitted(target))
 	}
 	controls.OnUnmount(func() { state.retired = true }).Children(func() {
-		dockedSessionControls(c, &state.dockedSessionHistory, blocked(), selected == (protocol.SessionID{}), selected, mounted.sessions, func(session *protocol.Session) {
+		// Read-only history is not the continuous conversation: its new
+		// control returns to the draft.
+		hideNew := mounted.spec.HideNewSession && !readOnly
+		dockedSessionControls(c, &state.dockedSessionHistory, blocked(), selected == (protocol.SessionID{}), hideNew, selected, mounted.sessions, func(session *protocol.Session) {
 			if state.retired || mounted.closed || blocked() || mounted.target() != target || mounted.session != selected || mounted.readOnlyHistory != readOnly {
 				return
 			}
 			if session == nil {
+				if hideNew {
+					return // a continuous conversation never starts another
+				}
 				if readOnly {
 					mounted.newDraft(nil)
 				} else if selected != (protocol.SessionID{}) {
@@ -467,6 +516,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 		}
 		context.LocationLocked, context.Docked = true, true
 		context.HideModeControls = mounted.spec.HideModeControls
+		context.ExecutorMentions = mounted.spec.ExecutorMentions
 		context.TopSlot, context.ToolbarSlot = mounted.spec.ComposerTop, mounted.spec.ComposerToolbar
 		context.ToolbarCompactSlot = mounted.spec.ComposerToolbarCompact
 		if live, valid := actions.(*conversationActions); valid {
@@ -506,10 +556,11 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			context.WorkspaceProject = mounted.workspaceProjectPicker(target)
 			mounted.projectScope(target, comp, context)
 		}
+		context.AboveSlot = mounted.promptSlot(target, comp)
 		if composerOnly {
 			context.MaxWidth = max(mounted.spec.ComposerMaxWidth, 0)
 			context.EditorMinHeight = max(mounted.spec.ComposerEditorMinHeight, 0)
-			context.AboveSlot = mounted.spec.ComposerAbove
+			context.AboveSlot = joinSlots(mounted.spec.ComposerAbove, context.AboveSlot)
 			composer.View(c, comp, context, actions)
 			return
 		}
@@ -522,7 +573,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			var activateCard func(conversation.WelcomeCard)
 			if !mounted.spec.HideWelcomeShortcuts {
 				activateCard = func(card conversation.WelcomeCard) {
-					r.App.ActivateWelcomeCard(c, card, func(prompt string) { comp.Draft = prompt })
+					r.App.ActivateWelcomeCard(c, card, func(prompt string) { comp.FillPrompt(prompt) })
 				}
 			}
 			welcome := conversation.WelcomeFor
@@ -535,24 +586,93 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			return
 		}
 		display := target
-		if mounted.resultSession != (protocol.SessionID{}) && mounted.resultSession.String() == target.ID && len(mounted.results) != 0 {
-			local := *target
-			local.Session.RenderTurnResult = mounted.renderResults
-			display = &local
+		var local viewmodel.Conversation
+		cloned := false
+		ensureLocal := func() *viewmodel.Conversation {
+			if !cloned {
+				local = *target
+				display = &local
+				cloned = true
+			}
+			return &local
 		}
-		if mounted.spec.Draft != nil && context.DiscussionOnly {
-			r.drawGroupConversation(c, display, comp, context, actions)
-			return
+		if mounted.resultSession != (protocol.SessionID{}) && mounted.resultSession.String() == target.ID && len(mounted.results) != 0 {
+			ensureLocal().Session.RenderTurnResult = mounted.renderResults
+		}
+		if mounted.spec.DefaultSpeaker != nil {
+			if def := mounted.spec.DefaultSpeaker(); def.Name != "" {
+				s := &ensureLocal().Session
+				s.DefaultSpeaker, s.DefaultSpeakerAvatar = def.Name, def.Avatar
+			}
 		}
 		r.drawDockedConversation(c, display, comp, context, actions, mounted.spec.Draft == nil)
 	})
+}
+
+// promptSlot is the row of the spec's Prompts over the composer, while the
+// conversation has no turns and nothing is being sent; nil otherwise.
+func (mounted *windowDockedConversation) promptSlot(target *viewmodel.Conversation, comp *composer.State) func(*ui.Context) {
+	if mounted.spec.Prompts == nil || len(target.Turns) != 0 || target.Session.Loading || mounted.runtime.draftSubmitted(target) {
+		return nil
+	}
+	prompts := slices.DeleteFunc(slices.Clone(mounted.spec.Prompts()), func(p view.ConversationPrompt) bool { return p.Label == "" })
+	if len(prompts) == 0 {
+		return nil
+	}
+	return func(c *ui.Context) {
+		promptCapsules(c, prompts, func(text string) {
+			if comp.FillPrompt(text) {
+				mounted.runtime.wake()
+			}
+		})
+	}
+}
+
+// promptCapsules draws prompts as capsules, wrapping onto more lines as
+// needed; choosing one passes its text (its label when empty) to fill.
+func promptCapsules(c *ui.Context, prompts []view.ConversationPrompt, fill func(string)) {
+	p := theme.Of(c)
+	ui.Row(c.Key("native-prompts")).FillWidth().MinWidth(0).Wrap().Gap(8).Children(func() {
+		for i, prompt := range prompts {
+			text := prompt.Text
+			if text == "" {
+				text = prompt.Label
+			}
+			b := ui.ButtonBase(c.Key(i)).Label(prompt.Label).Shrink(1).MinWidth(0).Height(32).PaddingX(12).
+				Radius(999).Border(1, p.Border).Background(p.Surface).TextColor(p.Foreground).Cursor(ui.CursorPointer)
+			if b.Hovered() || b.Pressed() {
+				b.Background(p.Hover)
+			}
+			b.OnClick(func() { fill(text) }).Children(func() {
+				ui.Text(c, prompt.Label).FontSize(14).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			})
+		}
+	})
+}
+
+// joinSlots draws the slots given, skipping nil ones, one under the other.
+func joinSlots(slots ...func(*ui.Context)) func(*ui.Context) {
+	slots = slices.DeleteFunc(slots, func(slot func(*ui.Context)) bool { return slot == nil })
+	switch len(slots) {
+	case 0:
+		return nil
+	case 1:
+		return slots[0]
+	}
+	return func(c *ui.Context) {
+		ui.Column(c).FillWidth().MinWidth(0).Gap(8).Children(func() {
+			for i, slot := range slots {
+				slot(c.Key(i))
+			}
+		})
+	}
 }
 
 // History shares the observed transcript feed, not its writable presentation,
 // optimistic composer rows, editor state or plugin action cards.
 func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context) {
 	r, id := mounted.runtime, mounted.session
-	c = c.Key("native-read-only-history").Key(id.String())
+	c = c.Key("native-read-only-history").Key(id.String()).Key(r)
 	body := ui.Column(c).Fill().MinWidth(0).MinHeight(0)
 	type transcript struct {
 		viewmodel.Conversation
@@ -562,8 +682,10 @@ func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context) {
 	}
 	history := ui.Local(body, "transcript", func() transcript {
 		ctx, cancel := context.WithCancel(r.ctx)
+		messages := conversation.New()
+		messages.SpeakerAvatar = r.speakerAvatar
 		return transcript{Conversation: viewmodel.Conversation{ID: id.String(), Node: r.controller.Target().String(),
-			Session: conversation.Session{Loading: true, ReadOnly: true}}, messages: conversation.New(), ctx: ctx, cancel: cancel}
+			Session: conversation.Session{Loading: true, ReadOnly: true}}, messages: messages, ctx: ctx, cancel: cancel}
 	})
 	cv := &history.Conversation
 	body.OnUnmount(func() {
@@ -590,6 +712,11 @@ func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context) {
 				}
 				comp.Draft += text
 			},
+		}
+		if mounted.spec.DefaultSpeaker != nil {
+			if def := mounted.spec.DefaultSpeaker(); def.Name != "" {
+				cv.Session.DefaultSpeaker, cv.Session.DefaultSpeakerAvatar = def.Name, def.Avatar
+			}
 		}
 		conversation.View(c, history.messages, cv.ID, cv.Turns, &cv.Session, actions)
 		conversation.Navigation(c, history.messages)
@@ -831,8 +958,10 @@ func (mounted *windowDockedConversation) newDraft(previous *composer.State) {
 		r.wake()
 		return
 	}
-	r.drafts++
-	id := fmt.Sprintf("draft/native/%d", r.drafts)
+	// Draft IDs and plugin drafts are the window's, whichever Node runs them.
+	root := r.localRuntime()
+	root.drafts++
+	id := fmt.Sprintf("draft/native/%d", root.drafts)
 	target := &viewmodel.Conversation{Node: r.controller.Target().String(), ID: id}
 	comp := r.App.Composer(id)
 	if previous != nil {
@@ -850,7 +979,7 @@ func (mounted *windowDockedConversation) newDraft(previous *composer.State) {
 	}
 	mounted.scopeDraft(comp)
 	r.composerInitialized[id] = true
-	r.pluginViews.drafts[id] = target
+	root.pluginViews.drafts[id] = target
 	mounted.session, mounted.viewed = protocol.SessionID{}, protocol.SessionID{}
 	mounted.draft, mounted.draftID = target, id
 	r.wake()
@@ -960,7 +1089,7 @@ func (mounted *windowDockedConversation) releaseDraft() {
 			}
 		}
 		mounted.draft, mounted.draftID = nil, ""
-		delete(r.pluginViews.drafts, id)
+		delete(r.localRuntime().pluginViews.drafts, id)
 		r.releaseDraftComposer(id)
 	}
 }
@@ -984,6 +1113,55 @@ func (mounted *windowDockedConversation) fillPrompt(text string) bool {
 		return false
 	}
 	if !r.App.Composer(target.ID).FillPrompt(text) {
+		return false
+	}
+	r.wake()
+	return true
+}
+
+func (mounted *windowDockedConversation) insertMention(kind, id string) bool {
+	target := mounted.target()
+	r := mounted.runtime
+	if target == nil || mounted.readOnlyHistory || r.draftSubmitted(target) || mounted.draft == nil && !r.controller.Connected() || id == "" {
+		return false
+	}
+	comp := r.App.Composer(target.ID)
+	var draftScope *view.ConversationDraft
+	if target == mounted.draft {
+		draftScope = mounted.spec.Draft
+	}
+	refs, _ := r.scopedCatalogReferences(target, comp, draftScope, mounted.spec.ProjectMentions)
+	catalog := r.composerCatalog(target.ID)
+	var chosen composer.Reference
+	var found bool
+	switch kind {
+	case "team":
+		for _, ref := range catalog.groupTeams {
+			if ref.Kind == composer.TeamReference && ref.ID == id {
+				chosen, found = ref, true
+				break
+			}
+		}
+	case "role", "agent":
+		for _, ref := range refs {
+			if ref.Kind == composer.Agent && ref.ID == id {
+				chosen, found = ref, true
+				break
+			}
+			if ref.Kind == composer.Page && ref.ID == "agents" {
+				for _, child := range ref.Children {
+					if child.Kind == composer.Agent && child.ID == id {
+						chosen, found = child, true
+						break
+					}
+				}
+			}
+			if found {
+				break
+			}
+		}
+	}
+	if !found || !comp.InsertMention(chosen) {
 		return false
 	}
 	r.wake()

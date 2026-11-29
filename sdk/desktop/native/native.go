@@ -16,6 +16,14 @@ type NativePage = shell.NativePage
 type WorkspaceSlots = shell.WorkspaceSlots
 type WindowContext = shell.WindowContext
 type WindowBinding = shell.WindowBinding
+
+// SidebarSection, SidebarSectionRow and NewSessionEntry are what a page's
+// WindowBinding adds to the conversation sidebar and its New session menu.
+type (
+	SidebarSection    = shell.SidebarSection
+	SidebarSectionRow = shell.SidebarSectionRow
+	NewSessionEntry   = shell.NewSessionEntry
+)
 type Feature = shell.Feature
 type App = shell.App
 type Project = panel.Project

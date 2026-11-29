@@ -6,7 +6,6 @@ import (
 	"maps"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
@@ -73,7 +72,10 @@ func roleView(role protocol.RoleProfile) viewmodel.Role {
 // is an avatar this build has the picture of. Any other icon, one a newer
 // peer stored too, is "" and the role shows its mark.
 func roleAvatar(appearance *protocol.ProjectsAppearance) string {
-	if appearance == nil || icons.Avatar(appearance.Icon) == nil {
+	if appearance == nil {
+		return ""
+	}
+	if _, ok := protocol.RoleAvatarSeed(appearance.Icon); !ok {
 		return ""
 	}
 	return appearance.Icon
@@ -82,10 +84,7 @@ func roleAvatar(appearance *protocol.ProjectsAppearance) string {
 // teamAvatar is the avatar a team's appearance names, as roleAvatar is a
 // role's.
 func teamAvatar(appearance *protocol.ProjectsAppearance) string {
-	if appearance == nil || icons.TeamAvatar(appearance.Icon) == nil {
-		return ""
-	}
-	return appearance.Icon
+	return roleAvatar(appearance)
 }
 
 // childAvatar is the avatar of the role a child was delegated to, "" for
@@ -227,4 +226,24 @@ func (r *Runtime) saveConcurrency() {
 func draftKey(kind string, value any) string {
 	encoded, _ := json.Marshal(value)
 	return kind + "/" + string(encoded)
+}
+
+// speakerAvatar draws the avatar of the team or role an addressed reply
+// names, its saved one or the one its ID generates. It reports false for a
+// name no team or role has now: the transcript keeps the name's own face.
+func (r *Runtime) speakerAvatar(c *ui.Context, speaker string, size float32) bool {
+	snapshot := r.snapshot()
+	for _, team := range snapshot.Teams {
+		if team.Name == speaker {
+			kit.TeamAvatar(c, team.ID.String(), teamAvatar(team.Appearance), size)
+			return true
+		}
+	}
+	for _, role := range snapshot.Roles {
+		if role.Name == speaker {
+			kit.RoleAvatar(c, role.ID.String(), roleAvatar(role.Appearance), size)
+			return true
+		}
+	}
+	return false
 }

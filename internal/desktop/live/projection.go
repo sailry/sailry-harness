@@ -140,6 +140,11 @@ func Notices(list []client.Notice) []*viewmodel.Notice {
 		if n.Session != nil {
 			v.Session = n.Session.String()
 		}
+		if n.ActionTarget != nil {
+			target := *n.ActionTarget
+			target.Payload = slices.Clone(target.Payload)
+			v.Target = &target
+		}
 		if n.Details != nil {
 			v.Details = n.Details
 			if n.Details.Kind == "text" {

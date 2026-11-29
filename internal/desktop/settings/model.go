@@ -317,7 +317,9 @@ type Model struct {
 	Decision    LocalModels // decision models
 
 	// Permissions.
-	Permissions []preview.Permission
+	Permissions             []preview.Permission
+	StandingApprovals       StandingApprovalsState
+	StandingApprovalActions *StandingApprovalActions
 
 	// Native feature modules (browser, web-search, memory, computer).
 	Browser         BrowserSettings

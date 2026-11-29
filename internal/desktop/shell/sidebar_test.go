@@ -133,8 +133,8 @@ func testSidebarGroups(t *testing.T) {
 		if len(found) != 3 {
 			t.Fatalf("the header actions are %+v", found)
 		}
-		// The chats' header is above the projects'; in it, sort is left of add.
-		chat, sort, add = found[0], found[1], found[2]
+		// The projects' header is above the chats'; in it, sort is left of add.
+		sort, add, chat = found[0], found[1], found[2]
 		if sort.Bounds.X > add.Bounds.X {
 			sort, add = add, sort
 		}
@@ -155,7 +155,7 @@ func testSidebarGroups(t *testing.T) {
 	}
 	// The groups are named in full: a third group, as the Recent one that
 	// is gone, fails here whatever its title.
-	if got, want := sidebarGroups(tt, empty), []string{zh("sessions_unassigned"), zh("projects")}; !slices.Equal(got, want) {
+	if got, want := sidebarGroups(tt, empty), []string{zh("projects"), zh("sessions_unassigned")}; !slices.Equal(got, want) {
 		t.Fatalf("the empty sidebar's groups are %q, want %q", got, want)
 	}
 	chat, sort, add := actions(tt)
@@ -174,7 +174,7 @@ func testSidebarGroups(t *testing.T) {
 	withTwo := NewLive(two)
 	tt = open(withTwo)
 	snapshot(t, tt, "sidebar-projects")
-	if got, want := sidebarGroups(tt, withTwo), []string{zh("sidebar_pinned"), zh("sessions_unassigned"), zh("projects")}; !slices.Equal(got, want) {
+	if got, want := sidebarGroups(tt, withTwo), []string{zh("sidebar_pinned"), zh("projects"), zh("sessions_unassigned")}; !slices.Equal(got, want) {
 		t.Errorf("the groups are %q, want %q", got, want)
 	}
 	// The header actions end where a row's buttons do: 8 from its edge.
@@ -187,10 +187,10 @@ func testSidebarGroups(t *testing.T) {
 	}
 
 	// Each order, chosen in the menu: the pinned session stays first, then
-	// the chats, then each project with its sessions.
+	// each project with its sessions, then the chats.
 	a := NewLive(groupsData())
 	tt = open(a)
-	names := []string{"Keel survey", "mango notes", "Apple review", "banana split", "harbor", "Rigging", "Ballast", "deck plan", "Atlas", "Index maps", "contour lines", "cedar", "Grain"}
+	names := []string{"Keel survey", "harbor", "Rigging", "Ballast", "deck plan", "Atlas", "Index maps", "contour lines", "cedar", "Grain", "mango notes", "Apple review", "banana split"}
 	rows := func() []string {
 		var out []string
 		for _, info := range sidebarNamed(tt, names...) {
@@ -210,7 +210,7 @@ func testSidebarGroups(t *testing.T) {
 		clickItem(t, tt, zh(key))
 		settle(tt)
 	}
-	updated := []string{"Keel survey", "Apple review", "mango notes", "banana split", "cedar", "Grain", "harbor", "Rigging", "deck plan", "Ballast", "Keel survey", "Atlas", "Index maps", "contour lines"}
+	updated := []string{"Keel survey", "cedar", "Grain", "harbor", "Rigging", "deck plan", "Ballast", "Keel survey", "Atlas", "Index maps", "contour lines", "Apple review", "mango notes", "banana split"}
 	if got := rows(); !slices.Equal(got, updated) || a.Settings.Model.SessionOrder != int(sidebar.SortUpdated) {
 		t.Fatalf("the default order, recently updated, is %d: %q", a.Settings.Model.SessionOrder, got)
 	}
@@ -234,8 +234,8 @@ func testSidebarGroups(t *testing.T) {
 		sort sidebar.Sort
 		want []string
 	}{
-		{"session_order_created", sidebar.SortCreated, []string{"Keel survey", "mango notes", "Apple review", "banana split", "cedar", "Grain", "Atlas", "Index maps", "contour lines", "harbor", "Rigging", "Ballast", "deck plan", "Keel survey"}},
-		{"session_order_name", sidebar.SortName, []string{"Keel survey", "Apple review", "banana split", "mango notes", "Atlas", "contour lines", "Index maps", "cedar", "Grain", "harbor", "Ballast", "deck plan", "Keel survey", "Rigging"}},
+		{"session_order_created", sidebar.SortCreated, []string{"Keel survey", "cedar", "Grain", "Atlas", "Index maps", "contour lines", "harbor", "Rigging", "Ballast", "deck plan", "Keel survey", "mango notes", "Apple review", "banana split"}},
+		{"session_order_name", sidebar.SortName, []string{"Keel survey", "Atlas", "contour lines", "Index maps", "cedar", "Grain", "harbor", "Ballast", "deck plan", "Keel survey", "Rigging", "Apple review", "banana split", "mango notes"}},
 		{"session_order_recent", sidebar.SortUpdated, updated},
 	} {
 		choose(c.key)
@@ -244,9 +244,9 @@ func testSidebarGroups(t *testing.T) {
 		}
 		// Next and previous conversation follow the rows.
 		if got, want := a.Sidebar.Order(), map[sidebar.Sort][]string{
-			sidebar.SortCreated: {"keel", "mango", "apple", "banana", "grain", "index", "contour", "rigging", "ballast", "deck"},
-			sidebar.SortName:    {"keel", "apple", "banana", "mango", "contour", "index", "grain", "ballast", "deck", "rigging"},
-			sidebar.SortUpdated: {"keel", "apple", "mango", "banana", "grain", "rigging", "deck", "ballast", "index", "contour"},
+			sidebar.SortCreated: {"keel", "grain", "index", "contour", "rigging", "ballast", "deck", "mango", "apple", "banana"},
+			sidebar.SortName:    {"keel", "contour", "index", "grain", "ballast", "deck", "rigging", "apple", "banana", "mango"},
+			sidebar.SortUpdated: {"keel", "grain", "rigging", "deck", "ballast", "index", "contour", "apple", "mango", "banana"},
 		}[c.sort]; !slices.Equal(got, want) {
 			t.Errorf("%s: next and previous go %q, want %q", c.key, got, want)
 		}
@@ -294,7 +294,7 @@ func testSidebarGroups(t *testing.T) {
 	if got := b.Sidebar.Collapsed(); !slices.Equal(got, []string{"notes"}) {
 		t.Errorf("the old UI state collapsed %q", got)
 	}
-	if got, want := sidebarGroups(bt, b), []string{i18n.In("en", "hosts"), i18n.In("en", "sidebar_pinned"), i18n.In("en", "sessions_unassigned"), i18n.In("en", "projects")}; !slices.Equal(got, want) {
+	if got, want := sidebarGroups(bt, b), []string{i18n.In("en", "hosts"), i18n.In("en", "sidebar_pinned"), i18n.In("en", "projects"), i18n.In("en", "sessions_unassigned")}; !slices.Equal(got, want) {
 		t.Errorf("the old UI state shows the groups %q, want %q", got, want)
 	}
 }
@@ -363,9 +363,9 @@ func testSidebarNewSession(t *testing.T) {
 		if tt.Focused(editor) {
 			t.Fatalf("%s: the details toggle left the focus in the editor", again)
 		}
-		b, plus := newSession(t, tt)
+		b, _ := newSession(t, tt)
 		if again == "plus" {
-			b = plus
+			b = visibleSidebarRow(t, tt, i18n.In("en", "workspace_new_session"))
 		}
 		tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
 		settle(tt)
@@ -378,7 +378,7 @@ func testSidebarNewSession(t *testing.T) {
 	// Cmd+N with the focus outside a conversation pane is the same New
 	// session; from inside one it splits off a fresh conversation instead
 	// (testPaneKeysFreshFromDraft).
-	click(t, tt, "Port the neutral theme tokens")
+	clickSidebarRow(t, tt, "Port the neutral theme tokens")
 	settle(tt)
 	if b, plus := disabled(); b || plus || a.Sidebar.Selected == draft {
 		t.Fatalf("over another session New session is disabled %v %v", b, plus)
@@ -1063,9 +1063,8 @@ func testSidebarDeleteConfirms(t *testing.T) {
 	}
 	chat := a.Data.Unassigned[0]
 	name := chat.Title
-	if err := tt.RightClick(name); err != nil {
-		t.Fatal(err)
-	}
+	row := visibleSidebarRow(t, tt, name)
+	tt.RightClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
 	if err := tt.ChooseMenuItem(i18n.In("en", "session_delete")); err != nil {
 		t.Fatalf("%v: %q", err, tt.Menu())
 	}

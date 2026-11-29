@@ -570,7 +570,7 @@ func groupTeamReferences(teams []protocol.TeamProfile, members *protocol.GroupCh
 		}
 		ref := protocol.TeamReference{ID: team.ID, Revision: team.Revision}
 		encoded, _ := json.Marshal(ref)
-		rows = append(rows, composer.Reference{ID: team.ID.String(), Kind: composer.TeamReference, Label: team.Name, Description: team.Description, Alias: team.Key, Icon: icons.Users, Insert: string(encoded)})
+		rows = append(rows, composer.Reference{ID: team.ID.String(), Kind: composer.TeamReference, Label: team.Name, Description: team.Description, Alias: team.Key, Icon: icons.Users, Avatar: teamAvatar(team.Appearance), Insert: string(encoded)})
 	}
 	return rows
 }
@@ -610,7 +610,7 @@ func (r *Runtime) teamReferences(cv *viewmodel.Conversation, scope recipientScop
 			continue
 		}
 		encoded, _ := json.Marshal(protocol.RoleReference{ID: role.ID, Revision: role.Revision})
-		agents = append(agents, composer.Reference{ID: role.ID.String(), Kind: composer.Agent, Label: role.Name, Description: role.Description, Icon: icons.Bot, Insert: string(encoded)})
+		agents = append(agents, composer.Reference{ID: role.ID.String(), Kind: composer.Agent, Label: role.Name, Description: role.Description, Alias: role.Key, Icon: icons.Bot, Avatar: roleAvatar(role.Appearance), Insert: string(encoded)})
 	}
 	rows := []composer.Reference{}
 	if len(agents) > 0 {

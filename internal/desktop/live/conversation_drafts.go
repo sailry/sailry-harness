@@ -212,15 +212,23 @@ func (r *Runtime) ensureConversationSelection() {
 	}
 }
 
-// listSidebar excludes drafts and resource-owned assistants from ordinary
-// navigation. The shell keeps them for embedded views and explicit session links.
+// isOwnedConversation reports whether a session belongs to a dedicated surface
+// (plugin assistant, connection resource, or explicit association such as Bot
+// or group chat) and therefore stays out of ordinary sidebar navigation.
+func isOwnedConversation(session protocol.Session) bool {
+	return session.Config.Assistant != nil || session.Config.Resource != nil || session.Association != nil
+}
+
+// listSidebar excludes drafts, resource/plugin assistants, and independently
+// associated conversations from ordinary navigation. The shell keeps them in
+// App.Data for embedded views and explicit session links.
 func (r *Runtime) listSidebar() {
 	type key struct{ node, session string }
 	owned := map[key]bool{}
 	collect := func(owner *Runtime) {
 		node := owner.controller.Target().String()
 		add := func(session protocol.Session) {
-			if session.Config.Assistant != nil || session.Config.Resource != nil {
+			if isOwnedConversation(session) {
 				owned[key{node, session.ID.String()}] = true
 			}
 		}

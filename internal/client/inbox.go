@@ -27,7 +27,7 @@ func (inbox *Inbox) Merge(node protocol.NodeID, notices []Notice) []Notice {
 		inbox.cursors = map[inboxCursor]uint64{}
 	}
 	inbox.notices = slices.DeleteFunc(inbox.notices, func(current Notice) bool {
-		return current.ID.Node == node && current.ID.Target.Kind == "notification" && !slices.ContainsFunc(notices, func(notice Notice) bool { return notice.ID == current.ID })
+		return current.ID.Node == node && current.ID.Target.Kind == "notification" && !slices.ContainsFunc(notices, func(notice Notice) bool { return sameDurableNoticeID(notice.ID, current.ID) })
 	})
 	cursors := make(map[inboxCursor]uint64, len(inbox.cursors))
 	for key, cursor := range inbox.cursors {
@@ -43,10 +43,21 @@ func (inbox *Inbox) Merge(node protocol.NodeID, notices []Notice) []Notice {
 		key := inboxCursor{node: node, durable: durable}
 		cursor, exists := cursors[key]
 		newer := !exists || notice.ID.Cursor > cursor
-		current := slices.IndexFunc(inbox.notices, func(current Notice) bool { return current.ID == notice.ID })
+		current := slices.IndexFunc(inbox.notices, func(current Notice) bool {
+			if durable {
+				return sameDurableNoticeID(current.ID, notice.ID)
+			}
+			return current.ID == notice.ID
+		})
 		if current >= 0 {
 			if durable {
-				inbox.notices[current] = notice
+				cursorChanged := inbox.notices[current].ID.Cursor != notice.ID.Cursor
+				if cursorChanged && current > 0 {
+					copy(inbox.notices[1:current+1], inbox.notices[:current])
+					inbox.notices[0] = notice
+				} else {
+					inbox.notices[current] = notice
+				}
 			}
 		} else if durable || newer {
 			inbox.notices = append([]Notice{notice}, inbox.notices...)
@@ -88,9 +99,16 @@ func (inbox *Inbox) Notices() []Notice {
 	return copyValue(inbox.notices)
 }
 
-func (inbox *Inbox) Unread() int {
+// Unread counts unread notices in the inbox. With no page argument it counts
+// all unread notices (durable and transient attention). With a page argument it
+// counts unread durable notices targeting that page, or all unread durable
+// notices when page is empty.
+func (inbox *Inbox) Unread(page ...string) int {
 	inbox.mu.Lock()
 	defer inbox.mu.Unlock()
+	if len(page) > 0 {
+		return countUnreadDurable(inbox.notices, page[0])
+	}
 	count := 0
 	for _, notice := range inbox.notices {
 		if !notice.Read {
@@ -121,7 +139,7 @@ func (inbox *Inbox) MarkRead(ctx context.Context, id NoticeID, clients map[proto
 	}
 	inbox.mu.Lock()
 	for index := range inbox.notices {
-		if inbox.notices[index].ID == id {
+		if inbox.notices[index].ID == id || sameDurableNoticeID(inbox.notices[index].ID, id) {
 			inbox.notices[index].Read = true
 		}
 	}

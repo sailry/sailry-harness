@@ -71,20 +71,23 @@ type composerModelsKey struct {
 // composerReferencesKey tracks only the inputs catalogReferences reads, so
 // active turn streaming and unrelated callbacks keep the reference pages warm.
 type composerReferencesKey struct {
-	valid           bool
-	modelsGen       uint64
-	sessionExists   bool
-	model           string
-	project         string
-	worktree        string
-	packageLocale   string
-	teamLocale      string
-	snapshotHash    uint64
-	rolesHash       uint64
-	recipients      recipientScope
-	projectMentions bool
-	pluginsHash     uint64
-	skillsHash      uint64
+	valid                bool
+	modelsGen            uint64
+	sessionExists        bool
+	model                string
+	project              string
+	worktree             string
+	packageLocale        string
+	teamLocale           string
+	snapshotHash         uint64
+	rolesHash            uint64
+	recipientGroup       bool
+	recipientTeam        string
+	recipientRole        protocol.RoleID
+	recipientMembersHash uint64
+	projectMentions      bool
+	pluginsHash          uint64
+	skillsHash           uint64
 }
 
 func (r *Runtime) composerModelsKey(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State, models []composer.Model) composerModelsKey {
@@ -170,6 +173,23 @@ func catalogMixString(h uint64, s string) uint64 {
 	return h
 }
 
+func hashGroupChatMembers(members *protocol.GroupChatMembers) uint64 {
+	h := uint64(catalogHashOffset)
+	if members == nil {
+		return catalogMixBool(h, false)
+	}
+	h = catalogMixBool(h, true)
+	h = catalogMixU64(h, uint64(len(members.Teams)))
+	for i := range members.Teams {
+		h = catalogMixBytes(h, members.Teams[i][:])
+	}
+	h = catalogMixU64(h, uint64(len(members.Roles)))
+	for i := range members.Roles {
+		h = catalogMixBytes(h, members.Roles[i][:])
+	}
+	return h
+}
+
 func hashRoleProfiles(roles []protocol.RoleProfile) uint64 {
 	h := uint64(catalogHashOffset)
 	h = catalogMixU64(h, uint64(len(roles)))
@@ -179,6 +199,8 @@ func hashRoleProfiles(roles []protocol.RoleProfile) uint64 {
 		h = catalogMixU64(h, role.Revision)
 		h = catalogMixString(h, role.Name)
 		h = catalogMixString(h, role.Description)
+		h = catalogMixString(h, role.Key)
+		h = catalogMixString(h, roleAvatar(role.Appearance))
 	}
 	return h
 }
@@ -232,6 +254,7 @@ func (r *Runtime) referencesSnapshotHash(snapshot protocol.Snapshot, revision ui
 	for _, team := range snapshot.Teams {
 		h = catalogMixBytes(h, team.ID[:])
 		h = catalogMixU64(h, team.Revision)
+		h = catalogMixString(h, teamAvatar(team.Appearance))
 	}
 	h = catalogMixU64(h, uint64(len(snapshot.Plugins)))
 	for i := range snapshot.Plugins {
@@ -386,15 +409,19 @@ func (r *Runtime) scopedCatalogReferences(cv *viewmodel.Conversation, comp *comp
 	catalog := r.composerCatalog(cv.ID)
 	key := r.composerReferencesKey(cv, comp, catalog.modelsGen)
 	session, exists := r.session(cv.ID)
-	key.recipients = mentionScope(session, exists, comp.Team, draft)
+	recipients := mentionScope(session, exists, comp.Team, draft)
+	key.recipientGroup = recipients.group
+	key.recipientTeam = recipients.team
+	key.recipientRole = recipients.role
+	key.recipientMembersHash = hashGroupChatMembers(recipients.members)
 	key.projectMentions = projectMentions
 	if catalog.referencesKey != key {
 		catalog.referencesKey = key
 		catalog.referencesGen++
-		references, commands := r.references(cv, comp, catalog.models, catalog.modelCommands, key.recipients, projectMentions)
+		references, commands := r.references(cv, comp, catalog.models, catalog.modelCommands, recipients, projectMentions)
 		catalog.groupTeams = nil
-		if key.recipients.group && r.teams != nil {
-			catalog.groupTeams = groupTeamReferences(r.snapshot().Teams, key.recipients.members)
+		if recipients.group && r.teams != nil {
+			catalog.groupTeams = groupTeamReferences(r.snapshot().Teams, recipients.members)
 		}
 		catalog.references, catalog.commands = slices.Clip(references), slices.Clip(commands)
 	}

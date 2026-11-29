@@ -140,6 +140,8 @@ type Notice struct {
 
 	// Presentation is the publishing package's own heading and persistence.
 	Presentation *protocol.NotificationPresentation
+	// Target is an optional registered Desktop page and opaque payload to open on click.
+	Target *protocol.NotificationTarget
 }
 
 // FileNode is a file or a folder of the project tree in the right panel.
@@ -412,4 +414,18 @@ func (c *Conversation) Playing() bool { return c.Animating || c.Session.LoadingO
 func (c *Conversation) Running() bool {
 	n := len(c.Turns)
 	return n > 0 && c.Turns[n-1].Reply.Status.Active()
+}
+
+// Thinking reports whether the running reply has shown nothing yet but
+// its reasoning or a retry: the user waits for the first of its answer.
+func (c *Conversation) Thinking() bool {
+	if !c.Running() {
+		return false
+	}
+	for _, b := range c.Turns[len(c.Turns)-1].Reply.Blocks {
+		if b.Kind != conversation.ReasoningBlock && b.Kind != conversation.RetryBlock {
+			return false
+		}
+	}
+	return true
 }

@@ -52,3 +52,46 @@ func TestConversationRendersCapturedSpeakersOnlyOnTheirReplies(t *testing.T) {
 		bottom = bounds.Y + bounds.H
 	}
 }
+
+func TestConversationDefaultSpeakerAppliesOnlyToPlainReplies(t *testing.T) {
+	turn1 := protocol.TurnID{1}
+	turn2 := protocol.TurnID{2}
+	page := protocol.DefaultConversationPage()
+	page.Runs = []protocol.ConversationRun{
+		{Turn: turn1, Sequence: 1, Status: "completed"},
+		{Turn: turn2, Sequence: 2, Status: "completed"},
+	}
+	page.Entries = []protocol.ConversationEntry{
+		{ID: "u1", Sequence: 1, Turn: turn1, Author: "user", Parts: []protocol.ConversationPart{{Kind: "text", Data: "Hello"}}},
+		{ID: "a1", Sequence: 2, Turn: turn1, Author: "assistant", Parts: []protocol.ConversationPart{{Kind: "text", Data: "Default Sailry answer"}}},
+		{ID: "u2", Sequence: 3, Turn: turn2, Author: "user", Parts: []protocol.ConversationPart{{Kind: "text", Data: "@FastDev hi"}}},
+		{ID: "a2", Sequence: 4, Turn: turn2, Author: "assistant", Speaker: "FastDev", Parts: []protocol.ConversationPart{{Kind: "text", Data: "FastDev answer"}}},
+	}
+	state := client.ConversationState{Connected: true, Snapshot: protocol.ConversationSnapshot{Page: page}}
+	turns, session, _, _ := Conversation(state, "en")
+	customAvatarCalls := 0
+	session.DefaultSpeaker = "Sailry"
+	session.DefaultSpeakerAvatar = func(c *ui.Context, size float32) {
+		customAvatarCalls++
+		kit.BeamAvatar(c, "sailry-default", size)
+	}
+	view := conversation.New()
+	tester := ui.NewTesterWith(func(c *ui.Context) {
+		kit.SetPreferences(c, kit.Preferences{})
+		ui.Column(c).Fill().Children(func() { conversation.View(c, view, "session", turns, &session, referenceViewActions{}) })
+	}, 900, 1100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	tester.SetLocale("en")
+	tester.Frame()
+	tester.Frame()
+	if customAvatarCalls == 0 {
+		t.Fatal("default speaker avatar callback was not called for unaddressed reply")
+	}
+	var bottom float32
+	for _, content := range []string{"Sailry", "Default Sailry answer", "FastDev", "FastDev answer"} {
+		bounds, ok := tester.Find(content)
+		if !ok || bounds.Y < bottom {
+			t.Fatalf("%q was missing or out of order: %q", content, tester.Texts())
+		}
+		bottom = bounds.Y + bounds.H
+	}
+}

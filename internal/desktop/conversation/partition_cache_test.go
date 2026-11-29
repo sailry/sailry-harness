@@ -18,11 +18,12 @@ func TestCachedPartitionReplyReusesAndInvalidatesOnMutation(t *testing.T) {
 		t.Fatal("fixture must require Compact so the partition cache is exercised")
 	}
 	expanded := true
+	stripSpeaker := ""
 	var got replySections
 	tester := ui.NewTester(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		col := ui.Column(c.Key("reply"))
-		got = cachedPartitionReply(col, blocks, expanded)
+		got = cachedPartitionReply(col, blocks, stripSpeaker, expanded)
 	}, 320, 240)
 
 	tester.Frame()
@@ -39,6 +40,23 @@ func TestCachedPartitionReplyReusesAndInvalidatesOnMutation(t *testing.T) {
 			t.Fatal("unchanged frame rebuilt partitioned reply blocks")
 		}
 	}
+
+	// Changing stripSpeaker invalidates once, then repeated frames reuse cache without cloning.
+	blocks[3].Label = "Alice"
+	stripSpeaker = "Alice"
+	tester.Frame()
+	strippedWork := &got.work[0]
+	for range 3 {
+		tester.Frame()
+		if &got.work[0] != strippedWork {
+			t.Fatal("unchanged speaker-stripped frame rebuilt partitioned reply blocks")
+		}
+	}
+	stripSpeaker = ""
+	blocks[3].Label = ""
+	tester.Frame()
+	firstWork = &got.work[0]
+	firstCalls = &got.work[0].Calls[0]
 
 	// An in-place Call mutation invalidates the cache immediately.
 	blocks[2].Calls[0].Running = false

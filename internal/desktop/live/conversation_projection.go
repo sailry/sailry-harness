@@ -156,10 +156,16 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 		}
 	}
 	contRuns := map[protocol.TurnID]*protocol.ConversationContinuation{}
+	originRuns := map[protocol.TurnID]*protocol.TurnOrigin{}
 	for i := range page.Runs {
 		if page.Runs[i].Continuation != nil {
 			if _, exists := contRuns[page.Runs[i].Turn]; !exists {
 				contRuns[page.Runs[i].Turn] = page.Runs[i].Continuation
+			}
+		}
+		if page.Runs[i].TurnOrigin != nil {
+			if _, exists := originRuns[page.Runs[i].Turn]; !exists {
+				originRuns[page.Runs[i].Turn] = page.Runs[i].TurnOrigin
 			}
 		}
 	}
@@ -175,7 +181,7 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 		if owners[r.Turn] != r.Turn {
 			continue
 		}
-		message := r.Kind == protocol.ConversationRunKindTask && !r.Notice && r.Continuation == nil
+		message := r.Kind == protocol.ConversationRunKindTask && !r.Notice && r.Continuation == nil && r.TurnOrigin == nil
 		if r.Status == protocol.ConversationStatusQueued {
 			// The run precedes its queue publication. A guidance preview is
 			// already filled then, but TranscriptInputs excludes it until joined.
@@ -205,10 +211,12 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 				t.Reply.Status = conversation.Unsynced
 			}
 		}
-		// A turn a package continued shows the package's marker, never its
-		// prompt, which is input for the model.
+		// A turn a package continued or a module initiated shows a compact
+		// marker row, never its internal prompt as a user bubble.
 		if r.Continuation != nil {
 			t.Marker = continuationMarker(r.Continuation)
+		} else if r.TurnOrigin != nil {
+			t.Marker = originMarker(r.TurnOrigin, t.Sent)
 		}
 		if r.Kind == "compaction" {
 			t.Compaction = &conversation.Compaction{State: conversation.Compacted}
@@ -274,6 +282,32 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 		}
 		t := &turns[position]
 		t.User = ""
+		plainValues := make([]client.TranscriptInput, 0, len(values))
+		for _, value := range values {
+			if value.Origin != nil {
+				if value.Canonical {
+					delete(waiting, value.Turn)
+				}
+				sent := t.Sent
+				if value.TimestampMs != 0 {
+					sent = time.UnixMilli(value.TimestampMs)
+				}
+				if t.Sent.IsZero() && !sent.IsZero() {
+					t.Sent = sent
+				}
+				if t.Marker == nil {
+					t.Marker = originMarker(value.Origin, sent)
+				} else if t.Marker.Time.IsZero() && !sent.IsZero() {
+					t.Marker.Time = sent
+				}
+				continue
+			}
+			plainValues = append(plainValues, value)
+		}
+		values = plainValues
+		if len(values) == 0 {
+			continue
+		}
 		segmented := len(values) > 1 || len(values) == 1 && values[0].Turn != owner
 		if segmented {
 			t.Segments = []conversation.Segment{{}}
@@ -663,6 +697,14 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 		if continuation := contRuns[item.Turn]; continuation != nil {
 			marker := continuationMarker(continuation)
 			q.Text, q.Notice, q.Marker = "", true, &composer.Text{Label: marker.Label, Locales: marker.Locales}
+		} else if origin := originRuns[item.Turn]; origin != nil {
+			marker := originMarker(origin, time.Time{})
+			label := marker.Label
+			locales := marker.Locales
+			if label == "" && len(locales) == 0 {
+				label = i18n.In(i18n.Match(language), "turn_origin_module")
+			}
+			q.Text, q.Notice, q.Marker = "", true, &composer.Text{Label: label, Locales: locales}
 		}
 		for _, file := range item.Attachments {
 			q.Attachments = append(q.Attachments, &composer.Attachment{ID: file.ID.String(), Name: file.Spec.Name, Mime: file.Spec.MediaType, Size: int64(file.Spec.Size), Status: composer.Ready})
@@ -679,6 +721,16 @@ func continuationMarker(continuation *protocol.ConversationContinuation) *conver
 		return &conversation.Marker{}
 	}
 	return &conversation.Marker{Label: continuation.Marker.Label, Locales: continuation.Marker.Locales}
+}
+
+// originMarker is the compact system line for a module-initiated turn.
+func originMarker(origin *protocol.TurnOrigin, sent time.Time) *conversation.Marker {
+	return &conversation.Marker{
+		Label:       origin.Label,
+		Locales:     origin.Locales,
+		FallbackKey: "turn_origin_module",
+		Time:        sent,
+	}
 }
 
 func waitingConversationChildren(snapshot protocol.ConversationSnapshot, turn protocol.TurnID) int {

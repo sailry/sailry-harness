@@ -64,6 +64,15 @@ type ConversationIdentity struct {
 }
 
 type ConversationSpec struct {
+	// Node selects the execution Node whose sessions the mount opens and
+	// drives: its history and Match, draft and first send, sends, Header,
+	// FocusSession, SelectedSession and Identity's sessions. Zero keeps the
+	// window's target Node (Services.Node). A peer must be connected when
+	// the mount is made, or MountConversation returns the zero Conversation;
+	// while it is away afterwards the mount is unavailable (it draws nothing
+	// and refuses edits) and resumes on the same Node when the peer returns.
+	// It never falls back to another Node.
+	Node protocol.NodeID
 	// Session pins the mount to one existing session on this Node, including a
 	// listed delegated session. It has no draft or history picker. Match, if
 	// supplied, further limits the session; removal never opens a replacement.
@@ -104,13 +113,33 @@ type ConversationSpec struct {
 	ProjectMentions bool
 	// Identity, if given, is read on the UI thread when drawing the welcome surface.
 	Identity func() ConversationIdentity
+	// DefaultSpeaker, if given, supplies the default assistant name and avatar
+	// for replies in this mount that have no explicit addressed speaker.
+	DefaultSpeaker func() ConversationIdentity
 	// HideWelcomeShortcuts omits development prompt cards from this mount's
 	// empty conversation without replacing its identity or native composer.
 	HideWelcomeShortcuts bool
+	// Prompts, if given, are shown as capsules above the composer while the
+	// mounted conversation has no turns. Choosing one replaces the editor's
+	// text with its Text and focuses the editor; it never sends. Read on the
+	// UI thread while drawing.
+	Prompts func() []ConversationPrompt
+	// HideNewSession makes an unpinned mount one continuous conversation, as
+	// a Bot's or a lead's chat: Header shows only the history control, with
+	// no new-conversation button, and nothing in the mount starts a second
+	// session while one is selected. The first session still starts from
+	// the draft; history still switches between matching sessions. Read-only
+	// history keeps its new control, which returns to the draft.
+	HideNewSession bool
 	// HideModeControls removes the composer's mode and permission entries,
 	// including Shift+Tab and / mode commands; sends use the standard mode and
 	// ask first. Models, teams, attachments and references are unaffected.
 	HideModeControls bool
+	// ExecutorMentions makes team and role @mentions name executors for the
+	// conversation's own assistant to assign: they stay in the message text
+	// but are never sent as recipients, so the default speaker always
+	// replies, and a message may name several of them.
+	ExecutorMentions bool
 	// CanSend optionally gates composer submissions without hiding the editor.
 	// It is checked on the UI thread during rendering and again at submission.
 	CanSend func() bool
@@ -144,6 +173,13 @@ type ConversationSpec struct {
 	// tucked onto the surface. It takes no room of the activity strip or the
 	// queue, and leaves the surface's own content as it is. Render ignores it.
 	ComposerAbove func(*ui.Context)
+}
+
+// ConversationPrompt is a starter a mount offers over its empty
+// conversation: Label on the capsule, Text put in the editor (Label when
+// empty).
+type ConversationPrompt struct {
+	Label, Text string
 }
 
 // ComposerProfile limits the mount to single-model execution. MatchModel
@@ -184,6 +220,10 @@ type Conversation struct {
 	// FillPrompt replaces the current editor text and requests focus. UI thread
 	// only. False means the mounted target cannot currently accept this edit.
 	FillPrompt func(string) bool
+	// InsertMention inserts or replaces a structured @mention chip (kind is
+	// "team" or "role", id is the bare team/role ID) in the current editor and
+	// focuses it. UI thread only.
+	InsertMention func(kind, id string) bool
 	// RenderComposer lays out only the native editor at its intrinsic height.
 	// Render either RenderComposer or Render once per mount per frame.
 	RenderComposer func(*ui.Context)
@@ -342,6 +382,7 @@ type Services struct {
 	Credentials     func(protocol.NodeID) map[protocol.CredentialID]protocol.Credential
 	OpenSession     func(protocol.NodeID, protocol.SessionID)
 	RevealDetails   func()
+	Unread          func(string) int
 	OnChange        func(func()) func()
 	Usage           *UsageServices
 	// ProjectActions opens the shared editor and confirmation on the UI thread.

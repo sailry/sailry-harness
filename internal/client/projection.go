@@ -394,6 +394,12 @@ func (projection *Projection) reduce(event protocol.Event) (bool, error) {
 			return false, err
 		}
 		snapshot.MemoryRevision = max(snapshot.MemoryRevision+1, change.Revision)
+	case "standing_approvals_changed":
+		change, err := payload[protocol.EventStandingApprovalsChangedPayload](event.Data)
+		if err != nil {
+			return false, err
+		}
+		snapshot.StandingApprovalsRevision = max(snapshot.StandingApprovalsRevision+1, change.Revision)
 	case "compaction_settings_changed":
 		change, err := payload[protocol.EventCompactionSettingsChangedPayload](event.Data)
 		if err != nil {
@@ -631,4 +637,25 @@ func selectedQuota(snapshot *protocol.Snapshot, quota protocol.ConversationQuota
 
 func retainQuotas(snapshot *protocol.Snapshot) {
 	snapshot.ProviderQuotas = slices.DeleteFunc(snapshot.ProviderQuotas, func(quota protocol.ConversationQuotaSnapshot) bool { return !selectedQuota(snapshot, quota) })
+}
+
+func cowDeleteFunc[T any](items []T, drop func(T) bool) []T {
+	first := -1
+	for i := range items {
+		if drop(items[i]) {
+			first = i
+			break
+		}
+	}
+	if first < 0 {
+		return items
+	}
+	out := make([]T, first, len(items)-1)
+	copy(out, items[:first])
+	for i := first + 1; i < len(items); i++ {
+		if !drop(items[i]) {
+			out = append(out, items[i])
+		}
+	}
+	return out
 }

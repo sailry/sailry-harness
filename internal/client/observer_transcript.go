@@ -18,6 +18,9 @@ type TranscriptInput struct {
 	Canonical   bool                       `json:"canonical"`
 	Sequence    uint64                     `json:"sequence"`
 	TimestampMs int64                      `json:"timestamp_ms"`
+	// Origin marks an agent-initiated module turn so clients render a compact
+	// system line instead of a plain user message bubble.
+	Origin *protocol.TurnOrigin `json:"origin,omitempty"`
 	// ImageIDs preserves the canonical part kind for native attachment views.
 	ImageIDs []protocol.AttachmentID `json:"-"`
 }
@@ -200,34 +203,44 @@ func turnInputs(entries []protocol.ConversationEntry, run protocol.ConversationR
 		return value
 	}
 	for _, entry := range entries {
-		input := TranscriptInput{Turn: run.Turn, Message: protocol.DefaultConversationInput(), Attachments: []protocol.Attachment{}, Canonical: true, Sequence: entry.Sequence, TimestampMs: entry.TimestampMs}
-		for _, part := range entry.Parts {
-			switch part.Kind {
-			case "text":
-				if text, err := payload[string](part.Data); err == nil {
-					input.Message.Text += text
-				}
-			case "attachment":
-				if attachment, err := payload[protocol.Attachment](part.Data); err == nil {
-					input.Message.Attachments = append(input.Message.Attachments, attachment.ID)
-					input.Attachments = append(input.Attachments, attachment)
-				}
-			case "image":
-				if image, err := payload[protocol.ConversationImage](part.Data); err == nil {
-					input.Message.Attachments = append(input.Message.Attachments, image.Attachment.ID)
-					input.Attachments = append(input.Attachments, image.Attachment)
-					input.ImageIDs = append(input.ImageIDs, image.Attachment.ID)
-				}
-			case "reference":
-				if reference, err := payload[protocol.ConversationReference](part.Data); err == nil {
-					input.Message.References = append(input.Message.References, reference)
+		origin := entry.TurnOrigin
+		if origin == nil {
+			origin = run.TurnOrigin
+		}
+		input := TranscriptInput{Turn: run.Turn, Message: protocol.DefaultConversationInput(), Attachments: []protocol.Attachment{}, Canonical: true, Sequence: entry.Sequence, TimestampMs: entry.TimestampMs, Origin: origin}
+		if origin == nil {
+			for _, part := range entry.Parts {
+				switch part.Kind {
+				case "text":
+					if text, err := payload[string](part.Data); err == nil {
+						input.Message.Text += text
+					}
+				case "attachment":
+					if attachment, err := payload[protocol.Attachment](part.Data); err == nil {
+						input.Message.Attachments = append(input.Message.Attachments, attachment.ID)
+						input.Attachments = append(input.Attachments, attachment)
+					}
+				case "image":
+					if image, err := payload[protocol.ConversationImage](part.Data); err == nil {
+						input.Message.Attachments = append(input.Message.Attachments, image.Attachment.ID)
+						input.Attachments = append(input.Attachments, image.Attachment)
+						input.ImageIDs = append(input.ImageIDs, image.Attachment.ID)
+					}
+				case "reference":
+					if reference, err := payload[protocol.ConversationReference](part.Data); err == nil {
+						input.Message.References = append(input.Message.References, reference)
+					}
 				}
 			}
 		}
 		value = append(value, input)
 	}
-	if len(value) == 0 && run.Input != nil {
-		input := TranscriptInput{Turn: run.Turn, Message: run.Input.Message, Attachments: run.Input.Attachments, Sequence: run.Sequence}
+	if len(value) == 0 && (run.Input != nil || run.TurnOrigin != nil) {
+		input := TranscriptInput{Turn: run.Turn, Message: protocol.DefaultConversationInput(), Attachments: []protocol.Attachment{}, Sequence: run.Sequence, Origin: run.TurnOrigin}
+		if run.TurnOrigin == nil && run.Input != nil {
+			input.Message = run.Input.Message
+			input.Attachments = run.Input.Attachments
+		}
 		if run.StartedMs != nil {
 			input.TimestampMs = *run.StartedMs
 		}

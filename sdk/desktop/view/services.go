@@ -22,16 +22,33 @@ type (
 	ConversationAssociation = viewapi.ConversationAssociation
 	GroupChatMembers        = protocol.GroupChatMembers
 	ConversationIdentity    = viewapi.ConversationIdentity
+	ConversationPrompt      = viewapi.ConversationPrompt
 	ComposerProfile         = viewapi.ComposerProfile
 	ComposerModel           = viewapi.ComposerModel
 	Conversation            = viewapi.Conversation
 	ProviderAccount         = viewapi.ProviderAccount
+	NotificationTarget      = protocol.NotificationTarget
+	UsageSource             = viewapi.UsageSource
+	UsageNodeView           = viewapi.UsageNodeView
+	UsageNodeSource         = viewapi.UsageNodeSource
+	UsageScopedGroup        = viewapi.UsageScopedGroup
+	UsageScopedRequest      = viewapi.UsageScopedRequest
+	UsageScopedPage         = viewapi.UsageScopedPage
+	UsageSummary            = viewapi.UsageSummary
+	UsageOverview           = viewapi.UsageOverview
+	UsageWatch              = viewapi.UsageWatch
+	UsageInventory          = viewapi.UsageInventory
+	UsageSample             = viewapi.UsageSample
+	UsageServices           = viewapi.UsageServices
 	Services                = viewapi.Services
+	NodeInfo                = viewapi.NodeInfo // one entry of Services.Nodes
 )
 
 // GroupChatAssociationKind identifies a group chat in a ConversationAssociation.
 const GroupChatAssociationKind = protocol.GroupChatAssociationKind
 const NamedGroupChatAssociationKind = protocol.NamedGroupChatAssociationKind
+const ProjectLeadAssociationKind = protocol.ProjectLeadAssociationKind
+const BotAssociationKind = protocol.BotAssociationKind
 
 func WithServices(ctx context.Context, services Services) context.Context {
 	return viewapi.WithServices(ctx, services)

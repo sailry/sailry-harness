@@ -139,7 +139,22 @@ func testSidebarShowMore(t *testing.T) {
 	if tt.HasText(hidden) {
 		t.Fatal("rows past the limit show before Show more")
 	}
-	click(t, tt, "Show more") // the chats' toggle comes first
+	// The chats' toggle is the last: the Chats group follows the projects.
+	var more ui.AccessInfo
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleButton && info.Name == "Show more" && info.Bounds.X >= RailWidth && info.Bounds.X < RailWidth+NavWidth {
+			more = info
+		}
+	}
+	tt.Scroll(more.Bounds.X+more.Bounds.W/2, 300, 0, more.Bounds.Y-300)
+	tt.Frame()
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleButton && info.Name == "Show more" && info.Bounds.X >= RailWidth && info.Bounds.X < RailWidth+NavWidth {
+			more = info
+		}
+	}
+	tt.ClickAt(more.Bounds.X+more.Bounds.W/2, more.Bounds.Y+more.Bounds.H/2)
+	tt.Frame()
 	if !tt.HasText(hidden) || !tt.HasText("Show less") {
 		t.Errorf("Show more did not show the rest: %q", tt.Texts())
 	}

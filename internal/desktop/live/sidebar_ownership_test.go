@@ -60,7 +60,8 @@ func TestSidebarKeepsResourceSessionsInTheirSurface(t *testing.T) {
 	r.App = shell.NewLive(data)
 	r.listSidebar()
 
-	want := []string{snapshot.Sessions[0].ID.String(), remote.Sessions[1].ID.String(), snapshot.Sessions[5].ID.String()}
+	// The projects' sessions come before the chats, as the sidebar lists them.
+	want := []string{snapshot.Sessions[5].ID.String(), snapshot.Sessions[0].ID.String(), remote.Sessions[1].ID.String()}
 	if got := r.App.Sidebar.Order(); !slices.Equal(got, want) {
 		t.Fatalf("ordinary navigation contains resource sessions: %v, want %v", got, want)
 	}
@@ -155,5 +156,59 @@ func TestDefaultSessionSelectionExcludesAssistants(t *testing.T) {
 				t.Fatal("explicit navigation lost its transcript or leaked it into the sidebar")
 			}
 		})
+	}
+}
+
+func TestSidebarExcludesAssociatedBotAndGroupChats(t *testing.T) {
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node = protocol.NodeID{1}
+	project := protocol.Project{ID: protocol.NewProjectID(), Name: "Beacon", Path: "/beacon", Appearance: protocol.DefaultProjectsAppearance()}
+	snapshot.Projects = []protocol.Project{project}
+
+	groupChat := protocol.DefaultSession()
+	groupChat.ID = protocol.SessionID{1}
+	groupChat.Activity.Title = "Sailry group chat"
+	groupChat.Association = &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: protocol.GroupChatAssociationKind, ID: "sailry"}
+
+	namedGroup := protocol.DefaultSession()
+	namedGroup.ID = protocol.SessionID{2}
+	namedGroup.Activity.Title = "Release room"
+	namedGroup.Association = &protocol.ConversationAssociation{
+		Namespace: "sailry-code",
+		Kind:      protocol.NamedGroupChatAssociationKind,
+		ID:        "group:0123456789abcdef0123456789abcdef",
+		Members:   &protocol.GroupChatMembers{},
+	}
+
+	projectBot := protocol.DefaultSession()
+	projectBot.ID = protocol.SessionID{3}
+	projectBot.Project = &project.ID
+	projectBot.Activity.Title = "Legacy project bot"
+	projectBot.Association = &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: "assistant", ID: "sailry"}
+
+	ordinary := protocol.DefaultSession()
+	ordinary.ID = protocol.SessionID{4}
+	ordinary.Activity.Title = "Ordinary chat"
+
+	snapshot.Sessions = []protocol.Session{groupChat, namedGroup, projectBot, ordinary}
+	r, err := NewWithPreferences(t.Context(), ownershipClient(t, snapshot), preferences.Open(filepath.Join(t.TempDir(), "preferences.json")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+
+	if r.App.Sidebar.Selected != ordinary.ID.String() {
+		t.Fatalf("startup selected %q, want ordinary session %q", r.App.Sidebar.Selected, ordinary.ID.String())
+	}
+	for _, hidden := range []protocol.Session{groupChat, namedGroup, projectBot} {
+		if r.App.Sidebar.Data.Find(hidden.ID.String()) != nil {
+			t.Fatalf("associated session %s (%s) leaked into regular sidebar", hidden.ID, hidden.Activity.Title)
+		}
+		if r.App.Data.Find(hidden.ID.String()) == nil {
+			t.Fatalf("associated session %s disappeared from App.Data (breaks embedded views)", hidden.ID)
+		}
+	}
+	if r.App.Sidebar.Data.Find(ordinary.ID.String()) == nil {
+		t.Fatal("ordinary session missing from sidebar")
 	}
 }

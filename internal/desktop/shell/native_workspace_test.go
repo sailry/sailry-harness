@@ -216,3 +216,45 @@ func TestWelcomeNavigateSubview(t *testing.T) {
 		t.Fatal("registered shortcut did not open its subview")
 	}
 }
+
+// A page opened from a conversation sidebar row keeps that sidebar, in place
+// of its own navigation, and the rail's conversation entry, until another
+// page is shown.
+func TestSidebarSectionRowKeepsTheConversationSidebar(t *testing.T) {
+	const route Page = "example.com/bots"
+	opened := 0
+	page := NativePage{
+		Page: route, Feature: Feature{ID: string(route), Label: "Fixture work", Icon: icons.Terminal, DefaultPinned: true},
+		BindWindow: func(WindowContext) WindowBinding {
+			return WindowBinding{
+				Render: func(c *ui.Context) { ui.Text(c, "Fixture bot chat") },
+				Slots: func() WorkspaceSlots {
+					return WorkspaceSlots{PreferenceKey: "bots", Navigation: func(c *ui.Context) { ui.Text(c, "Fixture work nav") }}
+				},
+				SidebarSections: func(*ui.Context) []SidebarSection {
+					return []SidebarSection{{Key: "bots", Title: "Fixture bots", Rows: []SidebarSectionRow{
+						{Key: "bot", Title: "Fixture bot", Open: func() { opened++ }},
+					}}}
+				},
+			}
+		},
+	}
+	a := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, page)
+	a.BindWindow(t.Context())
+	tester := ui.NewTesterWith(func(c *ui.Context) { a.SyncNativePages(); a.View(c) }, 1280, 820, opaque)
+	tester.SetLocale("en")
+	still(tester)
+	clickButton(t, tester, "Fixture bot")
+	still(tester)
+	if opened != 1 || a.Page != route || !tester.HasText("Fixture bot chat") {
+		t.Fatal("the section row did not open its page")
+	}
+	if tester.HasText("Fixture work nav") || !tester.HasText("Fixture bots") || a.feature() != string(ConversationPage) {
+		t.Fatal("the row's page replaced the conversation sidebar or left the rail's conversation entry")
+	}
+	a.Navigate(route)
+	still(tester)
+	if !tester.HasText("Fixture work nav") || a.feature() != string(route) {
+		t.Fatal("opening the page itself did not show its own navigation")
+	}
+}

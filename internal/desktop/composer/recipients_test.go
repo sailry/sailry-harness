@@ -213,3 +213,116 @@ func TestRecipientReferenceSurvivesFailedDraftRetry(t *testing.T) {
 		t.Fatalf("retry changed the captured recipient: %+v", actions.sent)
 	}
 }
+
+func TestGroupAndTeamComposerListsRolesAndTeamsWithInsertMention(t *testing.T) {
+	uitest.Parallel(t)
+	roleA := composer.Reference{ID: "role-a", Kind: composer.Agent, Label: "Maya", Description: "UI", Insert: `{"id":"role-a","revision":1}`}
+	roleB := composer.Reference{ID: "role-b", Kind: composer.Agent, Label: "Liam", Description: "Backend", Insert: `{"id":"role-b","revision":2}`}
+	team := composer.Reference{ID: "team-1", Kind: composer.TeamReference, Label: "FastDev", Insert: `{"id":"team-1","revision":3}`}
+	project := composer.Reference{ID: "proj-1", Kind: composer.ProjectReference, Label: "Atlas"}
+
+	// Group chat: bare @ lists teams and roles immediately at the top.
+	groupCtx := &composer.Context{
+		DiscussionOnly: true,
+		References: []composer.Reference{
+			{ID: "context", Kind: composer.Page, Label: "reference_context", Key: true},
+			{ID: "projects", Kind: composer.Page, Label: "projects", Key: true, Children: []composer.Reference{project}},
+			recipientRoster(roleA, roleB),
+		},
+		GroupChatTeams: []composer.Reference{team},
+	}
+	tt, s, actions := recipientComposer(t, groupCtx)
+	tt.Type("@")
+	tt.Frame()
+	var options []string
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleOption {
+			options = append(options, info.Name)
+		}
+	}
+	if len(options) < 3 || options[0] != "FastDev" || options[1] != "Maya" || options[2] != "Liam" {
+		t.Fatalf("bare @ in group chat listed %q; want teams and roles first", options)
+	}
+	if slices.Contains(options, i18n.In("en", "reference_agents")) {
+		t.Fatalf("group chat bare @ duplicated the agents sub-page: %q", options)
+	}
+
+	// InsertMention inserts a structured chip, preserves user text, replaces
+	// a previous recipient cleanly, and sends the exact structured payload.
+	s.Draft = "Please check this"
+	s.References = nil
+	if !s.InsertMention(team) {
+		t.Fatal("InsertMention(team) failed")
+	}
+	if s.Draft != "@FastDev Please check this" || len(s.References) != 1 || s.References[0].Kind != composer.TeamReference || s.References[0].ID != team.ID {
+		t.Fatalf("after InsertMention(team): draft=%q refs=%+v", s.Draft, s.References)
+	}
+	if !s.InsertMention(roleA) {
+		t.Fatal("InsertMention(roleA) failed")
+	}
+	if s.Draft != "@Maya Please check this" || len(s.References) != 1 || s.References[0].Kind != composer.Agent || s.References[0].ID != roleA.ID {
+		t.Fatalf("after replacing with roleA: draft=%q refs=%+v", s.Draft, s.References)
+	}
+	if !s.InsertMention(roleA) || s.Draft != "@Maya Please check this" {
+		t.Fatalf("re-inserting same role mutated draft: %q", s.Draft)
+	}
+	tt.Frame()
+	recipientKey(tt, ui.KeyEnter)
+	if len(actions.sent) != 1 || actions.sent[0].Text != "@Maya Please check this" ||
+		len(actions.sent[0].References) != 1 || actions.sent[0].References[0].Insert != roleA.Insert {
+		t.Fatalf("send after InsertMention = %+v", actions.sent)
+	}
+
+	// Team Bot chat (FixedRecipient.Team): bare @ lists member roles at top.
+	teamCtx := &composer.Context{
+		FixedRecipient: composer.FixedRecipient{Team: "team-1"},
+		References: []composer.Reference{
+			{ID: "context", Kind: composer.Page, Label: "reference_context", Key: true},
+			recipientRoster(roleA, roleB),
+		},
+	}
+	ttTeam, _, _ := recipientComposer(t, teamCtx)
+	ttTeam.Type("@")
+	ttTeam.Frame()
+	var teamOpts []string
+	for _, info := range ttTeam.AccessAll() {
+		if info.Role == ui.RoleOption {
+			teamOpts = append(teamOpts, info.Name)
+		}
+	}
+	if len(teamOpts) < 2 || teamOpts[0] != "Maya" || teamOpts[1] != "Liam" {
+		t.Fatalf("bare @ in team chat listed %q; want member roles first", teamOpts)
+	}
+}
+
+func TestExecutorMentionsStayTextForTheAssistant(t *testing.T) {
+	uitest.Parallel(t)
+	role := composer.Reference{ID: "role", Kind: composer.Agent, Label: "Builder", Insert: "role selection"}
+	team := composer.Reference{ID: "team", Kind: composer.TeamReference, Label: "Frontend", Insert: "team selection"}
+	file := composer.Reference{ID: "notes", Kind: composer.File, Label: "notes.txt"}
+	tt, s, actions := recipientComposer(t, &composer.Context{
+		ExecutorMentions: true,
+		References:       []composer.Reference{file, recipientRoster(role)},
+		GroupChatTeams:   []composer.Reference{team},
+	})
+	tt.Type("Let @Build")
+	tt.Frame()
+	recipientKey(tt, ui.KeyEnter)
+	tt.Type("and @Front")
+	tt.Frame()
+	recipientKey(tt, ui.KeyEnter)
+	tt.Type("read @notes")
+	tt.Frame()
+	recipientKey(tt, ui.KeyEnter)
+	if len(s.References) != 3 {
+		t.Fatalf("executor mentions did not allow a role and a team together: %q, %+v", s.Draft, s.References)
+	}
+	recipientKey(tt, ui.KeyEnter)
+	if len(actions.sent) != 1 {
+		t.Fatalf("sent %d messages, want 1", len(actions.sent))
+	}
+	sent := actions.sent[0]
+	if sent.Text != "Let @Builder and @Frontend read @notes.txt" || len(sent.References) != 1 || sent.References[0].Kind != composer.File {
+		t.Fatalf("executor mentions were sent as recipients or lost their text: %+v", sent)
+	}
+}

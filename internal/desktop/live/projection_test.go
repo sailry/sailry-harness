@@ -186,9 +186,9 @@ func TestSidebarProjection(t *testing.T) {
 			if r.App.Settings.Model.SessionOrder != int(by) || *r.App.Sidebar.Sort != int(by) {
 				t.Fatalf("order %q came back as %d", by.Preference(), r.App.Settings.Model.SessionOrder)
 			}
-			// After the chat, atlas leads by name and as the newest project;
-			// by the default, Workspace would.
-			if got := r.App.Sidebar.Order(); got[1] != name(ids[7]) {
+			// Atlas leads by name and as the newest project, before the
+			// chats; by the default, Workspace would.
+			if got := r.App.Sidebar.Order(); got[0] != name(ids[7]) {
 				t.Fatalf("order %q after the restart lists %v", by.Preference(), got)
 			}
 		}

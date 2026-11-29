@@ -237,8 +237,8 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	ctx.References, ctx.Commands = r.scopedCatalogReferences(cv, comp, draft, projectMentions)
 	catalog := r.composerCatalog(cv.ID)
 	ctx.GroupChatTeams = catalog.groupTeams
-	ctx.DiscussionOnly = catalog.referencesKey.recipients.group
-	comp.Running = cv.Running()
+	ctx.DiscussionOnly = catalog.referencesKey.recipientGroup
+	comp.Running, comp.Thinking = cv.Running(), cv.Thinking()
 	// Keep model controls durable without treating UI-only location edits as config.
 	selectedEffort := ""
 	if chosen := comp.Chosen(ctx.Models); chosen.Reasoning {

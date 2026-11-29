@@ -1,0 +1,113 @@
+package sidebar
+
+import (
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/icons"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
+)
+
+// Section is a group a native page adds to the sidebar, after Pinned and
+// before the projects. Its rows open the page's own destinations; the shell
+// shows that page after a row's Open.
+type Section struct {
+	Key      string // unique among sections; also keys its folded state
+	Title    string // localized
+	AddLabel string // localized label of the header's "+"; with Add
+	Add      func()
+	Rows     []SectionRow
+}
+
+// SectionRow is one entry of a Section, drawn as a sidebar row.
+type SectionRow struct {
+	Key      string
+	Title    string
+	Leading  func(c *ui.Context) // a 16 DIP icon or avatar
+	Trailing func(c *ui.Context) // a count or status, optional
+	Selected bool
+	Open     func()
+}
+
+// NewSessionEntry is an item a native page adds to the New session button's
+// menu. Entries of one Group sit together, apart from other groups.
+type NewSessionEntry struct {
+	Key   string
+	Group string
+	Icon  *ui.SVG
+	Label string // localized
+	Run   func()
+}
+
+func (s *State) sections(c *ui.Context) {
+	if s.Sections == nil {
+		return
+	}
+	for _, sec := range s.Sections(c) {
+		var plus *add
+		if sec.Add != nil {
+			plus = &add{label: sec.AddLabel, run: sec.Add, localized: true}
+		}
+		key := "section/" + sec.Key
+		rows := sec.Rows
+		section(c, s, key, sec.Title, plus, func() {
+			ui.Column(c).Gap(rowGap).Children(func() {
+				for _, row := range rows {
+					var leading, trailing func()
+					if row.Leading != nil {
+						leading = func() { row.Leading(c) }
+					}
+					if row.Trailing != nil {
+						trailing = func() { row.Trailing(c) }
+					}
+					open := row.Open
+					kit.SidebarIconEntryTrailing(c, key+"/"+row.Key, row.Title, row.Selected, false, leading, trailing, func() {
+						if open != nil {
+							open()
+						}
+					})
+				}
+			})
+		})
+	}
+}
+
+// newSessionButton is New session, split by a menu chevron when native
+// pages contribute entries; without them it is the plain button.
+func (s *State) newSessionButton(c *ui.Context, label string) {
+	var entries []NewSessionEntry
+	if s.NewSessionEntries != nil {
+		entries = s.NewSessionEntries(c)
+	}
+	if len(entries) == 0 {
+		kit.NewSessionButton(c, "new", label).OnClick(s.NewChat)
+		return
+	}
+	p := theme.Of(c)
+	ui.Row(c.Key("new-split")).FillWidth().Gap(4).Children(func() {
+		kit.NewSessionButton(c, "new", label).Grow(1).Shrink(1).MinWidth(0).OnClick(s.NewChat)
+		kit.MenuButton(c.Key("new-more"), "sidebar-new-more", func(b ui.Element) {
+			kit.PrimaryLook(c, b, false)
+			if v := p.Variant; v != nil {
+				kit.Fill(c, b, v.NewSession, false)
+			}
+			b.Label(i18n.T(c, "more")).Width(36).PaddingX(0).Shrink(0).Children(func() {
+				ui.Icon(c, icons.ChevronDown).FontSize(16)
+			})
+		}, func(m *kit.Menu) {
+			for i, e := range entries {
+				if i > 0 && e.Group != entries[i-1].Group {
+					m.Separator()
+				}
+				run := e.Run
+				item := m.Item(e.Label)
+				if e.Icon != nil {
+					item.Icon(e.Icon)
+				}
+				if item.Chosen() && run != nil {
+					run()
+				}
+			}
+		}, kit.MenuOptions{At: ui.AnchorBottomRight, Self: ui.AnchorTopRight})
+	})
+}
