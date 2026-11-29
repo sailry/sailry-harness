@@ -1599,7 +1599,8 @@ Products register a `NativePage` through `sdk/desktop/native`. Its
 with `Top` set places headerless rows directly below New session. Ordinary
 sections follow pinned conversations. `SidebarSection.Empty` supplies an
 empty state and `AddMenu` supplies header actions as `SidebarMenuEntry`
-values. Each `SidebarSectionRow` owns its leading graphic, trailing status,
+values. A section can set `AddInPlace` to open its header action over the
+current page. Each `SidebarSectionRow` owns its leading graphic, trailing status,
 selection and destination. `WindowBinding.ProjectRowBadge` marks a
 shared project row and can describe it to assistive technology.
 `WindowBinding.ProjectMenuEntry` contributes a native action scoped to that
@@ -1609,8 +1610,12 @@ rows or direct links and keeps the shared sidebar while mounted.
 and release subscriptions for hidden content.
 
 A product obtains `sdk/desktop/view.Services` from `view.WindowServices`.
-`Services.OpenRosterEditor` opens the installed Bot or squad editor, template
-chooser on the selected Node. The memory services `ReadMemories`, `OpenMemory`
+`Services.OpenRosterEditor` opens the installed Bot or squad editor on the
+selected Node over the window's current page, or the template chooser in
+Settings. The floating editor uses the Teams contribution's dialog and a
+separate Node-bound model. The Settings page keeps its selected Node and
+drafts. Dismissing the dialog, leaving its page or losing access releases its
+binding. The memory services `ReadMemories`, `OpenMemory`
 and `NewMemory` expose the selected Node's personal catalog and settings page
 through `MemoryFilter`. Callers can select a Bot, project or individual entry.
 The settings module owns the draft and the save. The shared portrait and picker are available through

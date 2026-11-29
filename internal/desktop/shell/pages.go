@@ -107,6 +107,7 @@ func (a *App) Navigate(p Page) {
 		return
 	}
 	if p != a.Page {
+		a.Settings.CloseFloatingEditor()
 		a.Settings.CloseDetails()
 	}
 	a.sidebarPage = ""

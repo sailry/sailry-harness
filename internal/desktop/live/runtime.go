@@ -932,7 +932,7 @@ func (r *Runtime) pruneSessions(snapshot protocol.Snapshot) {
 		maps.DeleteFunc(r.teams.composers, func(id string, state *teamComposer) bool {
 			return !state.inFlight() && gone(id)
 		})
-		if r.currentSettingsPage(settings.Teams) == nil {
+		if r.currentSettingsPage(settings.Teams) == nil && r.activeRosterEditor() == nil {
 			knownRoles := make(map[protocol.RoleID]uint64, len(snapshot.Roles))
 			for _, role := range snapshot.Roles {
 				knownRoles[role.ID] = role.Revision

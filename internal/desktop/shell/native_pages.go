@@ -197,7 +197,7 @@ func (a *App) sidebarSections(c *ui.Context) []SidebarSection {
 				rows[i] = row
 			}
 			sec.Rows = rows
-			if add := sec.Add; add != nil {
+			if add := sec.Add; add != nil && !sec.AddInPlace {
 				sec.Add = func() {
 					add()
 					a.Navigate(target)

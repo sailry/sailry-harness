@@ -8,10 +8,10 @@ import (
 )
 
 func (r *Runtime) BindTeamSettings() settings.WindowBinding {
-	m := r.App.Settings
 	return settings.WindowBinding{
-		Blocked: func(string) { m.SetTeamChannels(nil) },
+		Blocked: func(string) { r.App.Settings.SetTeamChannels(nil) },
 		Mount: func(target settings.PageTarget) settings.PageBinding {
+			m := target.Model
 			owner := r.runtimeFor(target.Node)
 			if owner.teams == nil {
 				owner.initTeams()
@@ -54,7 +54,7 @@ func (r *Runtime) BindTeamSettings() settings.WindowBinding {
 				},
 			}
 			var projected bool
-			var delivered, providers, scores uint64
+			var roster, providers, scores uint64
 			return settings.PageBinding{
 				Follow: func() {
 					revision := owner.controller.ProviderRevision()
@@ -62,9 +62,9 @@ func (r *Runtime) BindTeamSettings() settings.WindowBinding {
 						m.SetTeamChannels(owner.modelChannels(owner.snapshot().Providers))
 						providers, scores = revision, owner.modelScores.revision
 					}
-					if !projected || delivered != r.delivered {
-						owner.teamsFrame()
-						projected, delivered = true, r.delivered
+					if revision := owner.controller.Revision(); !projected || roster != revision {
+						owner.projectRoster(m)
+						projected, roster = true, revision
 					}
 				},
 				Close: func() {

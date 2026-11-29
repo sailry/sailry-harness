@@ -74,6 +74,7 @@ type State struct {
 	// Details is the extension details page shown in the right column, nil for
 	// none.
 	Details     *Detail
+	Floating    *FloatingEditor
 	nativePages []NativePage
 	nativeState map[Section]any
 	pluginPages []PluginPage
@@ -120,6 +121,9 @@ func (s *State) Open(sec Section) {
 		s.Keys.Cancel()
 	}
 	s.Section, s.Details = sec, nil
+	if editor := s.Floating; editor != nil && !editor.Current() {
+		s.CloseFloatingEditor()
+	}
 }
 
 // Title is the header's title for the section.

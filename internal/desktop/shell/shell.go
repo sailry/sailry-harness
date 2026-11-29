@@ -504,6 +504,7 @@ func (a *App) View(c *ui.Context) {
 	if a.Hooks.PluginOverlays != nil {
 		a.Hooks.PluginOverlays(c)
 	}
+	a.Settings.FloatingDialogs(c)
 	// Last, over every dialog: a toast shown while one is open stays reachable.
 	kit.ToastHost(c)
 }

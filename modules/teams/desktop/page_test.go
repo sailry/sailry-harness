@@ -110,7 +110,7 @@ func TestTeams(t *testing.T) {
 		m.teamEdit, m.teamRemoving = teamEditor{open: true, team: removed}, removed.ID
 		tt := ui.NewTesterWith(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
-			m.render(c)
+			m.render(c, true)
 		}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 		tt.SetLocale("en")
 		tt.Frame()
@@ -206,5 +206,35 @@ func TestSquadConfigurationLabelsIdentifyTheSquad(t *testing.T) {
 				t.Errorf("%s %s: %q", lang, key, label)
 			}
 		}
+	}
+}
+
+func TestRosterEditorReusesTheRequestedDraftAndReplacesOtherDialogs(t *testing.T) {
+	m := pageFor(settings.NewLive().Model)
+	m.Roles = []viewmodel.Role{{ID: "bot", Name: "Bot"}}
+	m.Teams = []viewmodel.Team{{ID: "squad", Name: "Squad", Members: []string{"bot"}}}
+	if !m.openRosterEditor("bot", "bot") {
+		t.Fatal("the saved Bot did not open")
+	}
+	draft := m.editors
+	m.roleEdit.role.Name = "Unfinished name"
+	if !m.openRosterEditor("bot", "bot") || m.openRosterEditor("squad", "absent") ||
+		m.editors != draft || m.roleEdit.role.Name != "Unfinished name" {
+		t.Fatal("a duplicate or rejected open replaced the draft")
+	}
+	m.roleRemoving = "bot"
+	if !m.openRosterEditor("squad", "squad") || m.editors == draft || m.roleEdit.open || m.roleRemoving != "" || !m.teamEdit.open {
+		t.Fatal("opening the squad left the previous editor or confirmation attached")
+	}
+	m.teamEdit.team.Members[0] = "draft-member"
+	if m.Teams[0].Members[0] != "bot" {
+		t.Fatal("editing a squad member changed the underlying roster")
+	}
+	m.teamRemoving = "squad"
+	if !m.openRosterEditor("bot", "") || m.teamEdit.open || m.teamRemoving != "" || !m.roleEdit.open {
+		t.Fatal("creating a Bot retained the squad dialog")
+	}
+	if !m.openRosterEditor("templates", "") || m.roleEdit.open || !m.openTemplates {
+		t.Fatal("opening the template chooser retained the Bot draft")
 	}
 }

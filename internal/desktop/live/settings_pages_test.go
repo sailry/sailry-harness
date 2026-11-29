@@ -120,6 +120,31 @@ func settingsPageFixture(t *testing.T, node protocol.NodeID, admin bool) (*clien
 	return controller, transport, snapshot
 }
 
+// Publish a later Node snapshot on the Client's existing subscription. The
+// transport's initial state also supplies its connection identity and stays fixed.
+func publishSettingsPageSnapshot(t *testing.T, controller *client.Client, source *settingsPageTransport, snapshot protocol.Snapshot) {
+	t.Helper()
+	snapshot.Cursor++
+	changed := make(chan struct{}, 1)
+	unsubscribe := controller.OnChange(func() {
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
+	})
+	defer unsubscribe()
+	source.report(snapshot)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	for controller.Snapshot().Cursor < snapshot.Cursor {
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			t.Fatal("the Client did not receive the settings fixture's snapshot")
+		}
+	}
+}
+
 func mountSettingsPageFixture(t *testing.T, controller *client.Client, assembly shell.Assembly) (*Runtime, func()) {
 	t.Helper()
 	r, err := NewWithAssembly(t.Context(), controller, preferences.Open(t.TempDir()+"/preferences.json"), assembly)

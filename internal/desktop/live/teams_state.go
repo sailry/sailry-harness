@@ -42,22 +42,38 @@ func newTeamState() *teamState {
 
 func profileKey(id string, revision uint64) string { return fmt.Sprintf("%s/%d", id, revision) }
 
-// teamsFrame shows the Node's roles and teams on the page that holds this
-// Node.
-func (r *Runtime) teamsFrame() {
-	if r.teams == nil || r.currentSettingsPage(settings.Teams) == nil {
-		return
+// activeRosterEditor returns this Node's independently mounted dialog.
+func (r *Runtime) activeRosterEditor() *settings.FloatingEditor {
+	if r.App != nil && r.App.Settings != nil {
+		editor := r.App.Settings.Floating
+		if editor != nil && editor.Section == settings.Teams && editor.Node == r.controller.Target().String() && editor.Current() {
+			return editor
+		}
 	}
+	return nil
+}
+
+// teamsFrame refreshes both surfaces that can show the Node's roster after a write.
+func (r *Runtime) teamsFrame() {
+	if r.currentSettingsPage(settings.Teams) != nil {
+		r.projectRoster(r.App.Settings.Model)
+	}
+	if editor := r.activeRosterEditor(); editor != nil {
+		r.projectRoster(editor.Model)
+	}
+}
+
+func (r *Runtime) projectRoster(m *settings.Model) {
 	snapshot := r.snapshot()
-	r.App.Settings.Roles = nil
+	m.Roles = nil
 	for _, role := range snapshot.Roles {
 		r.teams.roles[profileKey(role.ID.String(), role.Revision)] = role
-		r.App.Settings.Roles = append(r.App.Settings.Roles, roleView(role))
+		m.Roles = append(m.Roles, roleView(role))
 	}
-	r.App.Settings.Teams = nil
+	m.Teams = nil
 	for _, team := range snapshot.Teams {
 		r.teams.teams[profileKey(team.ID.String(), team.Revision)] = team
-		r.App.Settings.Teams = append(r.App.Settings.Teams, teamView(team))
+		m.Teams = append(m.Teams, teamView(team))
 	}
 }
 

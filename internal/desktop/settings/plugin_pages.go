@@ -17,6 +17,8 @@ type NativePage struct {
 	Order      uint16
 	Render     func(*ui.Context, *State)
 	OpenEditor func(*Model, string, string) bool
+	// Dialogs renders the editors for this model and reports whether one is open.
+	Dialogs    func(*ui.Context, *Model) bool
 	BindWindow func(host any) WindowBinding
 }
 
@@ -90,6 +92,9 @@ func settingsGroupNavigation(view *ui.Context, group string, core []Item, pages 
 func (state *State) SetNativePages(pages []NativePage) {
 	previous := state.HasSection(state.Section)
 	state.nativePages = slices.Clone(pages)
+	if editor := state.Floating; editor != nil && !state.HasNativePage(editor.Section) {
+		state.CloseFloatingEditor()
+	}
 	if previous && !state.HasSection(state.Section) {
 		state.Open(General)
 	}
@@ -213,6 +218,46 @@ func settingsNavigation(view *ui.Context, state *State, page PluginPage, selecte
 			ui.Box(view.Key("update")).Size(6, 6).Radius(3).Background(palette.Danger).Shrink(0)
 		}
 	}).OnClick(func() { state.Open(page.Section) })
+}
+
+// FloatingEditor owns a single dialog's Node projection and its binding.
+type FloatingEditor struct {
+	Section Section
+	PageTarget
+	PageBinding
+}
+
+func (s *State) OpenFloatingEditor(editor *FloatingEditor, kind, id string) bool {
+	page, _, _ := s.lookupSection(editor.Section)
+	if page == nil || page.OpenEditor == nil || page.Dialogs == nil || !page.OpenEditor(editor.Model, kind, id) {
+		return false
+	}
+	if s.Floating != editor {
+		s.CloseFloatingEditor()
+		s.Floating = editor
+	}
+	return true
+}
+
+// CloseFloatingEditor retires the binding before disposing its draft.
+func (s *State) CloseFloatingEditor() {
+	editor := s.Floating
+	s.Floating = nil
+	if editor != nil && editor.Close != nil {
+		editor.Close()
+	}
+}
+
+// FloatingDialogs draws the editor over the current page, including Settings.
+func (s *State) FloatingDialogs(c *ui.Context) {
+	editor := s.Floating
+	if editor == nil {
+		return
+	}
+	page, _, _ := s.lookupSection(editor.Section)
+	if !editor.Current() || page == nil || page.Dialogs == nil || !page.Dialogs(c, editor.Model) {
+		s.CloseFloatingEditor()
+	}
 }
 
 // OpenNativeEditor opens the registered settings page's editor on its current model.

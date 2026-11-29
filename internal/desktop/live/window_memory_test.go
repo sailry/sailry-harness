@@ -1,12 +1,9 @@
 package live
 
 import (
-	"context"
 	"slices"
 	"testing"
-	"time"
 
-	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
@@ -14,31 +11,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 	memorydesktop "github.com/sailry/sailry-harness/modules/memory/desktop"
 )
-
-// Publish a later Node snapshot on the Client's existing subscription. The
-// transport's initial state also supplies its connection identity and stays fixed.
-func publishMemoryTestSnapshot(t *testing.T, controller *client.Client, source *settingsPageTransport, snapshot protocol.Snapshot) {
-	t.Helper()
-	snapshot.Cursor++
-	changed := make(chan struct{}, 1)
-	unsubscribe := controller.OnChange(func() {
-		select {
-		case changed <- struct{}{}:
-		default:
-		}
-	})
-	defer unsubscribe()
-	source.report(snapshot)
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-	defer cancel()
-	for controller.Snapshot().Cursor < snapshot.Cursor {
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			t.Fatal("the Client did not receive the memory fixture's snapshot")
-		}
-	}
-}
 
 func TestMemoryServicesReadAndOpenTheOwningNode(t *testing.T) {
 	local, localSource, _ := settingsPageFixture(t, protocol.NodeID{1}, true)
@@ -69,7 +41,7 @@ func TestMemoryServicesReadAndOpenTheOwningNode(t *testing.T) {
 		return previous(req)
 	}
 	source.mu.Unlock()
-	publishMemoryTestSnapshot(t, remote, source, snap)
+	publishSettingsPageSnapshot(t, remote, source, snap)
 	r, settle := mountSettingsPageFixture(t, local, shell.Assemble(memorydesktop.Register))
 	target := r.newBinding(remote)
 	r.bindings = map[string]*Runtime{remote.Target().String(): target}
@@ -141,7 +113,7 @@ func TestMemorySettingsDiscardThePreviousUsersCatalogAndReceipts(t *testing.T) {
 	st.pendingRequest = &protocol.Request{ID: protocol.NewRequestID()}
 	first := snap.User.ID
 	snap.User = &protocol.User{ID: protocol.UserID{99}}
-	publishMemoryTestSnapshot(t, local, source, snap)
+	publishSettingsPageSnapshot(t, local, source, snap)
 	r.syncSettingsPages()
 	got := r.memorySettings
 	if got == st || got.user == first || got.user != snap.User.ID || got.bot != "" || got.query != "" ||

@@ -19,7 +19,10 @@ type WindowBinding struct {
 // PageTarget's context ends when the page hides, changes Node or loses access.
 // Current also checks the live selection and access before the next frame.
 type PageTarget struct {
-	Node    string
+	Node string
+	// Model owns the presentation for this mount. A floating editor has
+	// its own model even when Settings shows the same contribution.
+	Model   *Model
 	Context context.Context
 	Current func() bool
 }

@@ -101,6 +101,13 @@ func (p *liveSettingsPage) transientOutage(owner *Runtime, status string) bool {
 }
 
 func (r *Runtime) syncSettingsPages() {
+	if editor := r.App.Settings.Floating; editor != nil {
+		if !editor.Current() {
+			r.App.Settings.CloseFloatingEditor()
+		} else if editor.Follow != nil {
+			editor.Follow()
+		}
+	}
 	for i := range r.settingsPages {
 		p := &r.settingsPages[i]
 		if !p.visible(r) {
@@ -155,7 +162,7 @@ func (r *Runtime) syncSettingsPages() {
 				status := p.status(owner)
 				return sameBinding() && (status == "" || p.transientOutage(owner, status))
 			}
-			active.target = settings.PageTarget{Node: owner.controller.Target().String(), Context: ctx, Current: func() bool {
+			active.target = settings.PageTarget{Node: owner.controller.Target().String(), Model: r.App.Settings.Model, Context: ctx, Current: func() bool {
 				return sameBinding() && p.status(owner) == ""
 			}}
 			p.active = active
@@ -215,6 +222,9 @@ func (r *Runtime) recoverSettingsPages(refresh bool) {
 }
 
 func (r *Runtime) closeSettingsPages() {
+	if r.parent == nil && r.App != nil && r.App.Settings != nil {
+		r.App.Settings.CloseFloatingEditor()
+	}
 	for i := range r.settingsPages {
 		p := &r.settingsPages[i]
 		p.hidePage()

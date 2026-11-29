@@ -18,6 +18,9 @@ type Section struct {
 	Title    string // localized
 	AddLabel string // localized label of the header's "+"; with Add
 	Add      func()
+	// AddInPlace keeps the current page when Add opens a dialog there.
+	// By default Add opens the contributing page.
+	AddInPlace bool
 	// AddMenu replaces the header action with a menu of window-local actions.
 	AddMenu []SessionMenuEntry
 	// Empty renders the section body when it has no rows.

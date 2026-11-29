@@ -23,7 +23,12 @@ func Page() settings.NativePage {
 		Group:      "settings_group_ai",
 		Icon:       icons.Users,
 		Order:      155,
-		Render:     func(c *ui.Context, s *settings.State) { pageFor(s.Model).render(c) },
+		Render:     func(c *ui.Context, s *settings.State) { pageFor(s.Model).render(c, s.Floating == nil) },
+		Dialogs: func(c *ui.Context, model *settings.Model) bool {
+			m := pageFor(model)
+			m.dialogs(c)
+			return m.teamEdit.open || m.roleEdit.open
+		},
 	}
 }
 
@@ -160,6 +165,7 @@ func (m *page) openRosterEditor(kind, id string) bool {
 		if id != "" {
 			return false
 		}
+		m.CloseDialogs()
 		m.tab, m.openTemplates = 1, true
 	case "bot":
 		bot := viewmodel.Role{}
@@ -170,6 +176,10 @@ func (m *page) openRosterEditor(kind, id string) bool {
 			}
 			bot = *r
 		}
+		if m.roleEdit.open && m.roleEdit.role.ID == id {
+			return true
+		}
+		m.CloseDialogs()
 		m.tab, m.roleEdit = 1, roleEditor{open: true, role: bot}
 	case "squad":
 		squad := viewmodel.Team{}
@@ -179,7 +189,12 @@ func (m *page) openRosterEditor(kind, id string) bool {
 				return false
 			}
 			squad = *t
+			squad.Members = slices.Clone(t.Members)
 		}
+		if m.teamEdit.open && m.teamEdit.team.ID == id && !m.teamEdit.def {
+			return true
+		}
+		m.CloseDialogs()
 		m.tab, m.teamEdit = 0, teamEditor{open: true, team: squad}
 	default:
 		return false
@@ -187,7 +202,7 @@ func (m *page) openRosterEditor(kind, id string) bool {
 	return true
 }
 
-func (m *page) render(c *ui.Context) {
+func (m *page) render(c *ui.Context, showDialogs bool) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	empty := len(m.Roles) == 0 && (m.tab == 1 || len(m.Teams) == 0)
 	ui.Column(c.Key("teams")).Gap(16).Children(func() {
@@ -223,6 +238,16 @@ func (m *page) render(c *ui.Context) {
 			roleRows(c, m)
 		}
 	})
+	if showDialogs {
+		m.dialogs(c)
+	}
+}
+
+// dialogs are the page's open editors and delete confirmations. The page
+// draws them over its list; opened from elsewhere (openRosterEditor), they
+// float over the window's current page alone.
+func (m *page) dialogs(c *ui.Context) {
+	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	teamDialog(c, m)
 	roleDialog(c, m)
 	drafts := m.editors
@@ -679,7 +704,7 @@ func roleDialog(c *ui.Context, m *page) {
 			ui.Column(c.Key("model-wrap")).Gap(8).Disabled(locked).Children(func() {
 				modelField(c, m, "model", t("teams_model"), "role_inherit", &e.role.Model, &e.role.Effort, &e.role.Features)
 				if hint := e.modelHint(); hint != "" {
-					ui.Text(c, t(hint)).FontSize(12).TextColor(theme.Of(c).MutedForeground)
+					ui.Text(c, t(hint)).FontSize(c.Theme().FontSize).TextColor(theme.Of(c).MutedForeground)
 				}
 			})
 			ui.Row(c.Key("read-only")).Gap(8).Children(func() {

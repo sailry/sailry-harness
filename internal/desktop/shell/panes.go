@@ -302,7 +302,9 @@ func (a *App) mainColumn(c *ui.Context, main ui.Element, f frame) {
 		return
 	}
 	dest := session(a.Sidebar.Selected)
-	a.dockPane(c, main, dest, func() {
+	// While the details pane closes, the wider transcript slides behind the
+	// sidebar. Keep its paint and pointer targets inside the main column.
+	a.dockPane(c, main.ClipX(), dest, func() {
 		// Layout once at the destination width. The surrounding columns
 		// slide, while the transcript moves without invalidating row heights.
 		ui.Column(c.Key("conversation-page")).Width(f.mainWidth).Shrink(0).Grow(1).MinHeight(0).

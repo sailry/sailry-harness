@@ -396,8 +396,9 @@ type Services struct {
 	ProviderAccount func(protocol.NodeID, protocol.ProviderID) (ProviderAccount, bool)
 	Credentials     func(protocol.NodeID) map[protocol.CredentialID]protocol.Credential
 	OpenSession     func(protocol.NodeID, protocol.SessionID)
-	// OpenRosterEditor opens the selected Node's Bot, squad or templates
-	// editor on the UI thread. Use "bot" or "squad" with an empty ID to create.
+	// OpenRosterEditor opens the selected Node's Bot or squad editor over
+	// the window's current page, or its templates in Settings, on the UI
+	// thread. Use "bot" or "squad" with an empty ID to create.
 	OpenRosterEditor func(node protocol.NodeID, kind, id string) bool
 	// ReadMemories runs off the UI thread. OpenMemory and NewMemory navigate on it.
 	ReadMemories  func(context.Context, protocol.NodeID, MemoryFilter) ([]MemorySummary, error)

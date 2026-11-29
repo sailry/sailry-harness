@@ -75,7 +75,7 @@ func TestRoleAvatars(t *testing.T) {
 	showPage := func(m *page) *ui.Tester {
 		tt := ui.NewTesterWith(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
-			m.render(c)
+			m.render(c, true)
 		}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 		tt.SetLocale("en")
 		tt.Frame()
@@ -230,7 +230,7 @@ func TestRoleAvatars(t *testing.T) {
 				tt := ui.NewTesterWith(func(c *ui.Context) {
 					i18n.Bind(c, testCatalog)
 					theme.Apply(c, "", mode)
-					ui.Column(c).Fill().Padding(24).Background(theme.Of(c).Background).Children(func() { m.render(c) })
+					ui.Column(c).Fill().Padding(24).Background(theme.Of(c).Background).Children(func() { m.render(c, true) })
 				}, 820, 760, ui.TesterOptions{Dark: mode == theme.Dark, Preferences: ui.Preferences{ReduceTransparency: true}})
 				tt.SetLocale("en")
 				tt.SetScale(2)
