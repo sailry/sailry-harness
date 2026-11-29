@@ -1056,6 +1056,14 @@ Selecting a recipient edits the draft; typing a bare name is ordinary text.
 Code Review
 requires a tool-capable captured role for new assignments when the roster is populated.
 Team settings control child concurrency, with a default of eight per root session.
+
+Bot notebooks are revision-checked Node configuration scoped to an owner and
+role ID. The engine reads the notebook of the Bot taking the turn and attaches
+quoted reference data to the outgoing model request. Shared conversation
+history and roster snapshots contain no notebook text. Installing a Squad
+template creates its missing Bots and the Squad in one Node transaction.
+Existing Bots are identified by catalog key and keep their configuration.
+
 In Collaborate, a model's `spawn_agent` call overlaps foreground work with the
 parent by default. A model's `guide_agent` call does the same when it starts a
 new task in an idle child; package tools bound to delegation keep the

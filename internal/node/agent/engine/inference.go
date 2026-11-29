@@ -197,6 +197,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 	if err != nil {
 		return err
 	}
+	attachBotMemory(&call, x.botMemory)
 	inventory := &observation.Inventory{System: system}
 	for _, part := range prompt.SystemParts(instruction, state.Context)[1:] {
 		inventory.Sources = append(inventory.Sources, observation.Source{Kind: protocol.ConversationObservationCategoryKindInjected, Text: part})

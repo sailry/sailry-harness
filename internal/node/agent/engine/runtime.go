@@ -153,6 +153,7 @@ type execution struct {
 	assistantContext  string
 	childRole         *protocol.RoleProfile
 	rolePolicy        string
+	botMemory         string
 	foreground        []*delegatedChild
 	foregroundSteered bool
 	callbackPending   bool

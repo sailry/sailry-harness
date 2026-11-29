@@ -140,6 +140,7 @@ func (command Command) Durable() bool {
 		"list_teams",
 		"read_compaction_settings",
 		"read_team_settings",
+		"read_bot_memory",
 		"list_providers",
 		"read_provider_directory",
 		"read_provider_key",

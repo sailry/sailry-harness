@@ -18,7 +18,7 @@ func (r *Runtime) captureResources(x *execution) error {
 		if role, _ := discussionRole(x.inv); role != nil {
 			x.rolePolicy = role.Instructions
 		}
-		return nil
+		return r.captureBotMemory(x)
 	}
 	var err error
 	x.resources, err = operations.CaptureResources(x.ctx, r.profile, x.inv.Turn.Plugins)
@@ -64,7 +64,7 @@ func (r *Runtime) captureResources(x *execution) error {
 			x.rolePolicy += "\n\nSelected skill " + key + "\nDirectory: " + text.Directory + "\n" + text.Content
 		}
 	}
-	return nil
+	return r.captureBotMemory(x)
 }
 
 func selectedProjectTaskRole(inv *store.AgentInvocation) *protocol.RoleProfile {
