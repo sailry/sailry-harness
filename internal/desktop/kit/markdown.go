@@ -114,6 +114,11 @@ func Markdown(c *ui.Context, src string, p MarkdownProps) ui.Element {
 	if p.Variant == Document && o.LoadImage != nil && o.Block == nil {
 		o.Block = documentImageBlock(o)
 	}
+	// A reply's tables span the message with rounded corners
+	// (markdown_table.go).
+	if p.Variant == Chat && o.Block == nil {
+		o.Block = chatTableBlock(o)
+	}
 	if p.Animated {
 		return markdown.Stream(c, src, o)
 	}
