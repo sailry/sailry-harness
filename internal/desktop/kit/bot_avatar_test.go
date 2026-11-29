@@ -95,7 +95,7 @@ func TestStoredBotAndLegacyRolePortraits(t *testing.T) {
 	}{
 		{"", func(c *ui.Context) { BotAvatar(c, protocol.BotAvatarFor("owner"), 64) }},
 		{"bot-cat-teal", func(c *ui.Context) { BotAvatar(c, "bot-cat-teal", 64) }},
-		{"avatar-fox", func(c *ui.Context) { BeamAvatar(c, "fox", 64) }},
+		{"avatar-fox", func(c *ui.Context) { BotAvatar(c, BotAvatarFor("fox"), 64) }},
 	} {
 		want := picture(tc.want)
 		got := picture(func(c *ui.Context) { RoleAvatar(c, "owner", tc.icon, 64) })

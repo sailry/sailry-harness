@@ -23,13 +23,15 @@ func avatarTint(c *ui.Context) float32 {
 	return 0.14
 }
 
-// Avatar draws a stored Bot portrait, a legacy seeded face, or a named picture.
+// Avatar draws a stored Bot portrait, the portrait a legacy seeded face
+// maps to, or a named picture.
 func Avatar(c *ui.Context, avatar string, size float32) (ui.Element, bool) {
 	if protocol.ValidBotAvatar(avatar) {
 		return BotAvatar(c, avatar, size), true
 	}
 	if seed, ok := protocol.RoleAvatarSeed(avatar); ok {
-		return BeamAvatar(c, seed, size), true
+		// Seeded faces predate the OneWorks portraits; every Bot now shows one.
+		return BotAvatar(c, BotAvatarFor(seed), size), true
 	}
 	picture := icons.Avatar(avatar)
 	if picture == nil {

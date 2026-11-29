@@ -132,17 +132,14 @@ func WelcomeIdentity(c *ui.Context, s *State, composer func(), activate func(Wel
 		page.Padding(32, 0).Gap(12).Justify(ui.Center).Children(func() {
 			ui.Column(c.Key("hero")).FillWidth().PaddingX(padding).Gap(16).AlignItems(ui.Center).Children(func() {
 				if name != "" {
-					agentHero(c, name, avatar, logo, compact, width-2*padding)
-					if description != "" {
-						ui.Text(c, description).FontSize(14).TextColor(theme.Of(c).MutedForeground).TextAlign(ui.Center)
-					}
-				} else {
-					kit.Banner(c, "hero.new_session")
-					ui.Row(c).Gap(12).Padding(4, 0).AlignItems(ui.Center).Children(func() {
-						kit.Brand(c, logo)
-						letters(c, s, mark, logo, available-logo)
-					})
+					agentHero(c, name, description, avatar, compact, width-2*padding)
+					return
 				}
+				kit.Banner(c, "hero.new_session")
+				ui.Row(c).Gap(12).Padding(4, 0).AlignItems(ui.Center).Children(func() {
+					kit.Brand(c, logo)
+					letters(c, s, mark, logo, available-logo)
+				})
 				ui.Text(c, i18n.T(c, "welcome_title")).FontSize(18).TextAlign(ui.Center).FillWidth()
 			})
 			if nearInput {
@@ -169,18 +166,22 @@ func WelcomeIdentity(c *ui.Context, s *State, composer func(), activate func(Wel
 	})
 }
 
-// agentHero is a named agent's hero row: its avatar at the brand's size and
-// its name in the wordmark's place, the name wrapping within room DIPs.
-func agentHero(c *ui.Context, name string, avatar func(*ui.Context, float32), logo float32, compact bool, room float32) {
-	size := float32(28)
+// agentHero is a named agent's hero: its avatar above its name and its
+// description beneath, centered within room DIPs. The name and description
+// say who the page talks to, so it has no greeting line.
+func agentHero(c *ui.Context, name, description string, avatar func(*ui.Context, float32), compact bool, room float32) {
+	size, picture := float32(24), float32(64)
 	if compact {
-		size = 20
+		size, picture = 18, 44
 	}
-	ui.Row(c.Key("agent")).MaxWidth(max(room, 0)).Gap(12).Padding(4, 0).AlignItems(ui.Center).Children(func() {
+	ui.Column(c.Key("agent")).MaxWidth(max(room, 0)).Gap(8).Padding(4, 0).AlignItems(ui.Center).Children(func() {
 		if avatar != nil {
-			avatar(c, logo)
+			ui.Box(c.Key("avatar")).Margin(0, 0, 4, 0).Children(func() { avatar(c, picture) })
 		}
-		ui.Text(c, name).FontSize(size).Shrink(1).MinWidth(0).TextAlign(ui.Center)
+		ui.Text(c, name).FontSize(size).FontWeight(600).MinWidth(0).TextAlign(ui.Center)
+		if description != "" {
+			ui.Text(c, description).FontSize(14).MaxWidth(520).MinWidth(0).TextColor(theme.Of(c).MutedForeground).TextAlign(ui.Center)
+		}
 	})
 }
 
