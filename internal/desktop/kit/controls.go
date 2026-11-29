@@ -203,13 +203,13 @@ func Badge(c *ui.Context, text string, tone Tone) ui.Element {
 		Background(col.Alpha(0.12)).TextColor(col)
 }
 
-// Tags are short facts about a record as neutral badges in a row, in place
+// Tags are short facts about a record as Tags in the emphasis color, in place
 // of a line joined by separators: each reads apart from the others.
 func Tags(c *ui.Context, tags ...string) ui.Element {
 	return ui.Row(c).Shrink(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
 		for i, tag := range tags {
 			if tag != "" {
-				Badge(c.Key(i), tag, Neutral).Shrink(0)
+				Tag(c.Key(i), tag).Shrink(0)
 			}
 		}
 	})
