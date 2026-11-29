@@ -74,8 +74,8 @@ type ModelSelectProps struct {
 }
 
 const (
-	// modelPanelWidth is the least width of the popover without efforts,
-	// its trigger's where that is wider; modelEffortWidth is the efforts'
+	// modelPanelWidth is the least width of the models' column, the
+	// popover taking its trigger's width where that is wider; modelEffortWidth is the efforts'
 	// column, a hairline in a gap of modelColumnGap on each side before it.
 	modelPanelWidth  = 320
 	modelEffortWidth = 132
@@ -176,15 +176,20 @@ func ModelSelect(c *ui.Context, o ModelSelectProps) ui.Element {
 	})
 	panel := Popover(c, b, &st.open, func() { o.panel(c, st, chosen, listed) })
 	if panel != (ui.Element{}) {
-		// The models keep their width as the efforts come and go beside
-		// them: the popover grows by the column, unless the trigger is wide
-		// enough to hold both, where the popover stays as wide as it.
+		// The popover is as wide as its trigger, the field it drops from,
+		// where that holds the models beside the rail and the efforts. A
+		// narrower trigger widens it by them, so the models keep their
+		// width as the efforts come and go.
 		width := max(modelPanelWidth, b.Bounds().W)
-		if column := float32(modelEffortWidth + 2*modelColumnGap + 1); st.column && width < modelPanelWidth+column {
-			width += column
+		var beside float32
+		if st.column {
+			beside += modelEffortWidth + 2*modelColumnGap + 1
 		}
 		if st.rail {
-			width += modelRailWidth + 2*modelColumnGap + 1
+			beside += modelRailWidth + modelColumnGap
+		}
+		if width < modelPanelWidth+beside {
+			width += beside
 		}
 		window, _ := c.Size()
 		Snapped(panel.Padding(6).Width(min(width, window-16)))
@@ -382,22 +387,31 @@ func (o ModelSelectProps) panel(c *ui.Context, st *modelSelectState, chosen Mode
 	ui.Column(c.Key("model-select")).FillWidth().Gap(6).Children(func() {
 		var field ui.Element
 		searched := len(o.Models) > modelSearchAt
-		if searched {
-			label := i18n.T(c, "search")
-			field = ui.SearchField(c.Key("query"), &st.query).Label(label).Placeholder(label).FillWidth().AutoFocus()
-			if field.Submitted() && len(shown) > 0 {
-				choose(shown[0])
-			}
-		}
 		ui.Row(c.Key("columns")).FillWidth().Gap(modelColumnGap).AlignItems(ui.Stretch).Children(func() {
 			if st.rail {
+				// The rail's own tiles set it apart from the models: no rule.
 				o.rail(c, st, brands)
-				ui.Box(c.Key("rail-line")).Width(1).Shrink(0).Background(p.Border)
 			}
 			rows := map[string]ui.Element{}
 			var first ui.Element
-			list := ui.Scroll(c.Key("models")).Grow(1).Basis(0).MinWidth(0).MaxHeight(modelListHeight).Gap(2).
-				Role(ui.RoleListBox).Label(o.Label).FocusGroup(ui.Vertical)
+			// The query heads the models it filters, not the whole popover:
+			// the rail and the efforts beside them take no part in it.
+			var list ui.Element
+			ui.Column(c.Key("model-column")).Grow(1).Basis(0).MinWidth(0).Gap(6).Children(func() {
+				if searched {
+					label := i18n.T(c, "search")
+					field = ui.SearchField(c.Key("query"), &st.query).Label(label).Placeholder(label).FillWidth().AutoFocus()
+					if field.Submitted() && len(shown) > 0 {
+						choose(shown[0])
+					}
+				}
+				height := float32(modelListHeight)
+				if searched {
+					height -= field.Bounds().H + 6
+				}
+				list = ui.Scroll(c.Key("models")).FillWidth().MinWidth(0).MaxHeight(height).Gap(2).
+					Role(ui.RoleListBox).Label(o.Label).FocusGroup(ui.Vertical)
+			})
 			list.Children(func() {
 				if o.None != "" && query == "" {
 					first = modelRow(c, "none", o.None, o.Model == "", nil).OnClick(func() {

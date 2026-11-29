@@ -131,7 +131,7 @@ func (s *State) queueTray(c *ui.Context, ctx *Context, actions Actions) {
 			if !shown {
 				return
 			}
-			fill := p.Muted
+			fill := surfaceFill(p)
 			if !p.Dark {
 				fill = fill.Alpha(0.5)
 			}

@@ -275,7 +275,8 @@ func toned(c *ui.Context, b ui.Element, open bool, tone ui.Color) ui.Element {
 	case b.Hovered():
 		wash *= 1.75
 	}
-	return b.Background(tone.Alpha(wash)).Border(1, tone.Alpha(0.4)).TextColor(tone.Mix(p.Foreground, ink))
+	b = kit.Frost(c, b, tone.Alpha(wash).Over(composerFill(p)), kit.SurfaceTint)
+	return b.Border(1, tone.Alpha(0.4)).TextColor(tone.Mix(p.Foreground, ink))
 }
 
 // chip is a small round outlined button, muted, named label, holding
@@ -284,11 +285,22 @@ func chip(c *ui.Context, label string, open bool, children func()) ui.Element {
 	return chipLook(c, ui.ButtonBase(c).Label(label), open, children).Expanded(open)
 }
 
-// chipLook gives b, a ghost button or a menu's trigger, a chip's look.
+// chipLook gives b, a ghost button or a menu's trigger, a chip's look: the
+// composer surface's material (composerFill frosted at SurfaceTint), so the
+// capsules above the input read as part of it, with Kit's ghost hover and
+// press tones over that fill.
 func chipLook(c *ui.Context, b ui.Element, open bool, children func()) ui.Element {
 	p := theme.Of(c)
-	return kit.GhostLook(c, b, open).Height(28).PaddingX(12).Gap(6).Radius(14).Border(1, p.Border).
-		TextColor(p.MutedForeground).Shrink(0).Children(children)
+	fill := composerFill(p)
+	switch {
+	case b.Pressed() || open:
+		fill = p.Active.Over(fill)
+	case b.Hovered():
+		fill = p.Hover.Over(fill)
+	}
+	b = kit.GhostLook(c, b, open).Height(28).PaddingX(12).Gap(6).Radius(14).Border(1, p.Border).
+		TextColor(p.MutedForeground).Shrink(0)
+	return kit.Frost(c, b, fill, kit.SurfaceTint).Children(children)
 }
 
 // chipText is a chip's text, 14 DIPs on one line, level with the chip's

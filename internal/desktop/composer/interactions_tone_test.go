@@ -12,7 +12,8 @@ import (
 
 // TestInteractionCapsuleTones checks that a pending approval washes its
 // capsule in Warning and a pending question in Info, on both themes, while
-// an approval capsule holding only receipts keeps the muted chip.
+// an approval capsule holding only receipts keeps the muted chip: the
+// composer's neutral material, untinted.
 func TestInteractionCapsuleTones(t *testing.T) {
 	uitest.Parallel(t)
 	const width, height = 480, 200
@@ -49,15 +50,18 @@ func TestInteractionCapsuleTones(t *testing.T) {
 				// Inside the round end, clear of the border, icon and text,
 				// against the page just left of the capsule.
 				got, ground := at(capsule.Bounds.X+5, mid), at(capsule.Bounds.X-10, mid)
-				washed := far(got, ground, 3)
-				if washed != (tc.lean != none) {
-					t.Fatalf("washed=%v, want %v: got %v over %v", washed, tc.lean != none, got, ground)
-				}
-				if tc.lean == none {
-					return
+				// Every chip has the composer's material, so it stands off the page.
+				if !far(got, ground, 3) {
+					t.Fatalf("chip has no fill: got %v over %v", got, ground)
 				}
 				// Amber is red over blue; Info blue the other way.
 				lean := int(got.R) - int(got.B) - (int(ground.R) - int(ground.B))
+				if tc.lean == none {
+					if max(lean, -lean) > 3 {
+						t.Fatalf("muted chip %v over %v is tinted", got, ground)
+					}
+					return
+				}
 				if (lean > 0) != (tc.lean == warm) {
 					t.Fatalf("wash %v over %v leans the wrong way", got, ground)
 				}
