@@ -224,7 +224,8 @@ func (r *Runtime) refreshMemoryCatalog() {
 		p := scope
 		payload.Project = &p
 	}
-	needAllActive := view != "active" || scope != "all" || strings.TrimSpace(query) != ""
+	// Merge candidates span every active entry, whatever the list shows.
+	needAllActive := view != "active" || scope != "all" || bot != "" || strings.TrimSpace(query) != ""
 	r.async(func() {
 		out, err := r.controller.Do(page.target.Context, protocol.Command{Kind: "read_memory_catalog", Data: payload})
 		var activeOut protocol.Output

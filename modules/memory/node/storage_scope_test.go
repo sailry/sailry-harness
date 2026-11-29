@@ -146,6 +146,10 @@ func TestOwnerManagesBotMemoriesAcrossProjectsAndAfterRemoval(t *testing.T) {
 			t.Fatalf("filtered %s: %+v, %v", view, catalog, err)
 		}
 	}
+	// The settings page may reassign the Bot, never the project.
+	if _, _, err := client.saveEntryCommand(ctx, protocol.CommandSaveMemoryEntryPayload{ID: &b.Summary.ID, ExpectedRevision: b.Summary.Revision, Bot: &id, Kind: "reference", Title: "Moved", Body: "Use short blocks"}); !memoryFault(err, protocol.ErrorCodeInvalidRequest) {
+		t.Fatalf("a settings save moved an entry out of its project: %v", err)
+	}
 	var other protocol.User
 	if err := h.db.Node.Write(ctx, func(conn *sql.Conn) error {
 		var err error

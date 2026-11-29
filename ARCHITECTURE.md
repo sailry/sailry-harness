@@ -1097,7 +1097,10 @@ Knowledge queries and citations recheck their source before returning cached tex
 On startup the memory module imports each nonempty legacy notebook into its
 owner's catalog as a Bot-owned reference. The entry ID derives from the role
 ID. The catalog, indexes, bodies and completion marker commit in one
-transaction. Historical edit receipts still replay their original revision
+transaction. A note that cannot be imported, for example because its owner's
+plugin storage is full, never blocks startup: its writes roll back, it stays in
+the old table and the marker is withheld, so the next start retries. An
+equivalent entry the Bot already has counts as imported. Historical edit receipts still replay their original revision
 without disclosing the text. New notebook commands are retired.
 
 Installing a Squad

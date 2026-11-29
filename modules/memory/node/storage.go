@@ -741,7 +741,9 @@ func (s storageClient) putOperations(ctx context.Context, input memoryEntry, exp
 				return nil, err
 			}
 			previous = &meta
-			if s.inv != nil && !sameOwnership(previous.Summary, input.Summary) {
+			// An entry never changes project. Only the owner's settings
+			// may reassign its Bot; agents keep both.
+			if !sameID(previous.Summary.Project, input.Summary.Project) || s.inv != nil && !sameOwnership(previous.Summary, input.Summary) {
 				return nil, failFault(protocol.ErrorCodeInvalidRequest, "memory scope cannot be changed")
 			}
 		}

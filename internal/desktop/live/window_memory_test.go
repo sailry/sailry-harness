@@ -149,3 +149,35 @@ func TestMemorySettingsDiscardThePreviousUsersCatalogAndReceipts(t *testing.T) {
 		t.Fatal("switching user retained another user's catalog, filter or retry receipt")
 	}
 }
+
+func TestMemoryBotFilterKeepsEveryMergeCandidate(t *testing.T) {
+	local, source, _ := settingsPageFixture(t, protocol.NodeID{1}, true)
+	mine, theirs := protocol.RoleID{1}.String(), protocol.RoleID{2}.String()
+	rows := []protocol.MemorySummary{{ID: "mine", Bot: &mine}, {ID: "theirs", Bot: &theirs}, {ID: "shared"}}
+	source.mu.Lock()
+	previous := source.handle
+	source.handle = func(req protocol.Request) (link.Response, bool) {
+		if req.Command.Kind != "read_memory_catalog" {
+			return previous(req)
+		}
+		// The Node filters by Bot as the request asks.
+		p, _ := protocol.DataAs[protocol.CommandReadMemoryCatalogPayload](req.Command.Data)
+		entries := slices.DeleteFunc(slices.Clone(rows), func(s protocol.MemorySummary) bool {
+			return p.Bot != nil && (s.Bot == nil || *s.Bot != *p.Bot)
+		})
+		return link.Response{Output: protocol.Output{Kind: "memory_catalog", Data: protocol.MemoryCatalog{Entries: entries}}}, true
+	}
+	source.mu.Unlock()
+	r, settle := mountSettingsPageFixture(t, local, shell.Assemble(memorydesktop.Register))
+	r.App.Navigate(shell.SettingsPage)
+	r.App.Settings.Open(settings.Memory)
+	r.syncSettingsPages()
+	settle()
+	st := r.memorySettings
+	st.bot = mine
+	r.refreshMemoryCatalog()
+	settle()
+	if len(st.entries) != 1 || st.entries[0].ID != "mine" || len(st.allActive) != len(rows) {
+		t.Fatalf("a Bot filter narrowed the merge candidates: list %+v, candidates %+v", st.entries, st.allActive)
+	}
+}

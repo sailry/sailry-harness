@@ -41,15 +41,14 @@ Worktree removal keeps the Git branch but deletes the checkout directory.
 Save and commit changes first, close its terminals, and resolve any sessions
 that still reference it, including archived sessions. The main worktree cannot be removed.
 
-## Bot notebooks and Squad templates
+## Bot memory and Squad templates
 
-In Settings, open **Bots** and use **Bot memory** on a saved Bot to keep a
-long-term note. Save edits independently of its instructions. Undo restores
-the previous saved text, including an empty note, for up to 16 edits. A
-concurrent edit keeps your draft available for comparison with the saved
-revision. Notes are scoped to the Bot and its owner. The Node attaches the
-note as quoted reference data to that Bot's model call. Other Squad members
-receive their own notes. Shared conversation history contains no notebook text.
+A Bot keeps its own memories in **Settings > Memory**. Filter the list by Bot,
+or choose an owning Bot when you add or edit an entry. A Bot-owned entry
+reaches only that Bot's own turns, as quoted reference data; other Squad
+members, forks and shared conversation history never see it. A Bot also saves
+memories of its own while it works. Earlier Bot notebooks move into memory
+automatically.
 
 **Templates** in the Bots and Squads settings installs individual Bots or a
 whole Squad in one action. The research Squad uses Explore and Research. The

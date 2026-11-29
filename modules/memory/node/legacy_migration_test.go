@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -183,6 +184,125 @@ func TestNotebookMigrationStartsWithModuleAndPreservesOwners(t *testing.T) {
 		}
 		if rec.Present || rec.Revision <= 1 {
 			t.Fatalf("owner deletion was lost: %+v", rec)
+		}
+		return nil
+	})
+}
+
+func TestNotebookMigrationSkipsNotesItCannotImport(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "profile")
+	profile, err := node.OpenProfile(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var local, remote protocol.User
+	roles := map[string]protocol.RoleID{}
+	if err := profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
+		if local, err = store.LocalUser(ctx, db); err != nil {
+			return err
+		}
+		if remote, err = store.CreateUser(ctx, db, "Remote"); err != nil {
+			return err
+		}
+		for key, owner := range map[string]protocol.User{"good": local, "known": local, "blocked": remote} {
+			role := protocol.DefaultRoleProfile()
+			role.ID, role.Key, role.Name = protocol.NewRoleID(), key, key
+			if _, _, err := store.ExecuteTeamCommand(store.WithUser(ctx, owner), db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: role}}); err != nil {
+				return err
+			}
+			roles[key] = role.ID
+			if _, err := db.ExecContext(ctx, `INSERT INTO bot_notes(role,revision,text,undo) VALUES(?1,1,?2,'[]')`, role.ID.String(), "Notes of "+key); err != nil {
+				return err
+			}
+		}
+		// The known Bot already remembers its note under another entry.
+		owned := store.WithCapturedUser(store.WithUser(ctx, local), local.ID)
+		known := roles["known"].String()
+		client := storageClient{migration: db}
+		ops, err := client.putOperations(owned, memoryEntry{Summary: memorySummary{ID: legacyNoteID("seed"), Bot: &known, Kind: "reference", Title: "Seed"}, Body: "Notes of known"}, 0, nil)
+		if err != nil {
+			return err
+		}
+		for _, op := range ops {
+			switch write := op.Data.(type) {
+			case protocol.PluginTransactionOperationWritePayload:
+				_, err = store.WritePluginValue(owned, db, store.NativeMemoryReference(), write.Key, write.Value, write.ExpectedRevision, nil)
+			case protocol.PluginTransactionOperationIndexPayload:
+				_, err = store.WritePluginValue(owned, db, store.NativeMemoryReference(), write.Key, write.Value, write.ExpectedRevision, &write.Index)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		// The remote owner's full plugin storage makes its note fail to import.
+		full := store.WithCapturedUser(store.WithUser(ctx, remote), remote.ID)
+		for i := range 4096 {
+			if _, err := store.WritePluginValue(full, db, store.NativeMemoryReference(), fmt.Sprintf("filler/%d", i), []byte("1"), 0, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := profile.Close(); err != nil {
+		t.Fatal(err)
+	}
+	assembly := moduleapi.Assembly{Modules: []moduleapi.Module{Module()}}
+	start := func() {
+		t.Helper()
+		n, err := node.StartWithOptions(ctx, path, node.Options{Assembly: assembly})
+		if err != nil {
+			t.Fatalf("a note that cannot be imported blocked startup: %v", err)
+		}
+		if err := n.Stop(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inspect := func(fn func(*sql.Conn) error) {
+		t.Helper()
+		p, err := node.OpenProfile(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := p.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		if err := p.Store.Node.Write(ctx, fn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	present := func(db *sql.Conn, owner protocol.User, key string) bool {
+		t.Helper()
+		rec, err := (storageClient{migration: db}).get(store.WithCapturedUser(store.WithUser(ctx, owner), owner.ID), entryPrefix+legacyNoteID(roles[key].String()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rec.Present
+	}
+	marked := func(db *sql.Conn) bool {
+		t.Helper()
+		var count int
+		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM agent_state WHERE key=?1", notebookMigration).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count == 1
+	}
+	start()
+	inspect(func(db *sql.Conn) error {
+		if marked(db) || !present(db, local, "good") || present(db, local, "known") {
+			t.Fatal("a skipped note completed the migration or lost its neighbours")
+		}
+		_, err := db.ExecContext(ctx, "DELETE FROM plugin_space_values WHERE key LIKE 'filler/%'")
+		return err
+	})
+	start()
+	inspect(func(db *sql.Conn) error {
+		if !marked(db) || !present(db, remote, "blocked") || !present(db, local, "good") || present(db, local, "known") {
+			t.Fatal("the retry did not finish the migration")
 		}
 		return nil
 	})
