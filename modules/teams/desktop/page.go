@@ -18,11 +18,12 @@ import (
 
 func Page() settings.NativePage {
 	return settings.NativePage{
-		Section: settings.Teams,
-		Group:   "settings_group_ai",
-		Icon:    icons.Users,
-		Order:   155,
-		Render:  func(c *ui.Context, s *settings.State) { pageFor(s.Model).render(c) },
+		Section:    settings.Teams,
+		OpenEditor: func(m *settings.Model, kind, id string) bool { return pageFor(m).openRosterEditor(kind, id) },
+		Group:      "settings_group_ai",
+		Icon:       icons.Users,
+		Order:      155,
+		Render:     func(c *ui.Context, s *settings.State) { pageFor(s.Model).render(c) },
 	}
 }
 
@@ -38,11 +39,12 @@ type pageState struct {
 }
 
 type editors struct {
-	memory       *memoryEditor
-	teamEdit     teamEditor
-	roleEdit     roleEditor
-	teamRemoving string
-	roleRemoving string
+	openTemplates bool
+	memory        *memoryEditor
+	teamEdit      teamEditor
+	roleEdit      roleEditor
+	teamRemoving  string
+	roleRemoving  string
 }
 
 func pageFor(m *settings.Model) *page {
@@ -156,6 +158,46 @@ func (m *page) role(id string) *viewmodel.Role {
 	return nil
 }
 
+func (m *page) openRosterEditor(kind, id string) bool {
+	switch kind {
+	case "templates":
+		if id != "" {
+			return false
+		}
+		m.tab, m.openTemplates = 1, true
+	case "bot":
+		bot := viewmodel.Role{}
+		if id != "" {
+			r := m.role(id)
+			if r == nil || r.ConfigurationReadOnly {
+				return false
+			}
+			bot = *r
+		}
+		m.tab, m.roleEdit = 1, roleEditor{open: true, role: bot}
+	case "squad":
+		squad := viewmodel.Team{}
+		if id != "" {
+			t := m.team(id)
+			if t == nil || t.ConfigurationReadOnly {
+				return false
+			}
+			squad = *t
+		}
+		m.tab, m.teamEdit = 0, teamEditor{open: true, team: squad}
+	case "memory":
+		bot := m.role(id)
+		if bot == nil {
+			return false
+		}
+		m.tab = 1
+		m.openMemory(*bot)
+	default:
+		return false
+	}
+	return true
+}
+
 func (m *page) render(c *ui.Context) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	empty := len(m.Roles) == 0 && (m.tab == 1 || len(m.Teams) == 0)
@@ -267,6 +309,10 @@ func (m *page) render(c *ui.Context) {
 
 // A template is installed with the same revision-checked save as a new Bot.
 func (m *page) templates(c *ui.Context) {
+	if m.openTemplates {
+		kit.OpenMenu(c, "bot-templates", true)
+		m.openTemplates = false
+	}
 	label := i18n.T(c, "role_templates")
 	kit.MenuButton(c.Key("templates"), "bot-templates", func(b ui.Element) {
 		kit.SecondaryLook(c, b.Label(label).Disabled(m.Live && m.TeamActions == nil)).Children(func() { ui.Text(c, label).FontSize(14) })

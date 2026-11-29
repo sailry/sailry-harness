@@ -386,10 +386,13 @@ type Services struct {
 	ProviderAccount func(protocol.NodeID, protocol.ProviderID) (ProviderAccount, bool)
 	Credentials     func(protocol.NodeID) map[protocol.CredentialID]protocol.Credential
 	OpenSession     func(protocol.NodeID, protocol.SessionID)
-	RevealDetails   func()
-	Unread          func(string) int
-	OnChange        func(func()) func()
-	Usage           *UsageServices
+	// OpenRosterEditor opens the selected Node's Bot, squad, templates or notebook
+	// editor on the UI thread. Use "bot" or "squad" with an empty ID to create.
+	OpenRosterEditor func(node protocol.NodeID, kind, id string) bool
+	RevealDetails    func()
+	Unread           func(string) int
+	OnChange         func(func()) func()
+	Usage            *UsageServices
 	// ProjectActions opens the shared editor and confirmation on the UI thread.
 	ProjectActions ProjectActions
 

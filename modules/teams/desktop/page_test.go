@@ -181,6 +181,24 @@ func TestDefaultMemberRowIsStatic(t *testing.T) {
 	}
 }
 
+func TestRosterEditorDestinationsUseTheSettingsCatalog(t *testing.T) {
+	m := &settings.Model{Roles: []viewmodel.Role{{ID: "r", Name: "Reviewer"}}, Teams: []viewmodel.Team{{ID: "s", Name: "Delivery"}}}
+	page := pageFor(m)
+	open := Page().OpenEditor
+	if !open(m, "bot", "r") || page.roleEdit.role.ID != "r" || !open(m, "squad", "s") || page.teamEdit.team.ID != "s" {
+		t.Fatal("saved editor destinations")
+	}
+	if !open(m, "bot", "") || page.roleEdit.role.ID != "" || !open(m, "squad", "") || page.teamEdit.team.ID != "" {
+		t.Fatal("new editor destinations")
+	}
+	if !open(m, "templates", "") || !page.openTemplates || !open(m, "memory", "r") || page.memory.bot.ID != "r" {
+		t.Fatal("library editor destinations")
+	}
+	if open(m, "bot", "other") || open(m, "squad", "r") || open(m, "memory", "") {
+		t.Fatal("unknown catalog identity opened")
+	}
+}
+
 func TestSquadConfigurationLabelsIdentifyTheSquad(t *testing.T) {
 	for lang, term := range map[string]string{"en": "squad", "zh-CN": "小队", "zh-TW": "小隊", "de": "trupp", "es": "escuadrón", "fr": "escouade", "ja": "スクワッド", "ko": "스쿼드", "ru": "отряда", "pt-BR": "esquadrão"} {
 		for _, key := range []string{"team_lead_model", "team_lead_instructions"} {

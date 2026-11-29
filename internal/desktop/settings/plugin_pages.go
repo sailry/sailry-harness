@@ -16,6 +16,7 @@ type NativePage struct {
 	Icon       *ui.SVG
 	Order      uint16
 	Render     func(*ui.Context, *State)
+	OpenEditor func(*Model, string, string) bool
 	BindWindow func(host any) WindowBinding
 }
 
@@ -212,4 +213,10 @@ func settingsNavigation(view *ui.Context, state *State, page PluginPage, selecte
 			ui.Box(view.Key("update")).Size(6, 6).Radius(3).Background(palette.Danger).Shrink(0)
 		}
 	}).OnClick(func() { state.Open(page.Section) })
+}
+
+// OpenNativeEditor opens the registered settings page's editor on its current model.
+func (s *State) OpenNativeEditor(section Section, kind, id string) bool {
+	page, _, _ := s.lookupSection(section)
+	return page != nil && s.Section == section && page.OpenEditor != nil && page.OpenEditor(s.Model, kind, id)
 }
