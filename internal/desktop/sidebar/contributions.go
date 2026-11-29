@@ -29,6 +29,17 @@ type SectionRow struct {
 	Open     func()
 }
 
+// SessionMenuTarget describes the row that opened the native context menu.
+type SessionMenuTarget struct {
+	Node, Project, Session string
+	Title, ProjectName     string
+}
+
+type SessionMenuEntry struct {
+	Label string
+	Run   func()
+}
+
 // NewSessionEntry is an item a native page adds to the New session button's
 // menu. Entries of one Group sit together, apart from other groups.
 type NewSessionEntry struct {

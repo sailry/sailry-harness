@@ -8,6 +8,9 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
+type SessionMenuTarget = sidebar.SessionMenuTarget
+type SessionMenuEntry = sidebar.SessionMenuEntry
+
 type ProjectWorkflow = shell.ProjectWorkflow
 type ProjectWorkflowHost = shell.ProjectWorkflowHost
 type ProjectMenuAction = sidebar.ProjectMenuAction

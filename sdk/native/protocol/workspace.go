@@ -35,6 +35,8 @@ type (
 	CommandInspectGitPayload            = protocol.CommandInspectGitPayload
 	CommandListWorktreesPayload         = protocol.CommandListWorktreesPayload
 	CommandMoveConversationPayload      = protocol.CommandMoveConversationPayload
+	ConversationEntry                   = protocol.ConversationEntry
+	ConversationPart                    = protocol.ConversationPart
 	CommandReadConversationPayload      = protocol.CommandReadConversationPayload
 	CommandRegisterWorktreePayload      = protocol.CommandRegisterWorktreePayload
 	CommandRemoveWorktreePayload        = protocol.CommandRemoveWorktreePayload

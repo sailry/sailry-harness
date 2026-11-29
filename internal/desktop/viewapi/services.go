@@ -223,6 +223,8 @@ type Conversation struct {
 	// FillPrompt replaces the current editor text and requests focus. UI thread
 	// only. False means the mounted target cannot currently accept this edit.
 	FillPrompt func(string) bool
+	// AppendPrompt stages more text without submitting or replacing unsent input.
+	AppendPrompt func(string) bool
 	// InsertMention inserts or replaces a structured @mention chip (kind is
 	// "team" or "role", id is the bare team/role ID) in the current editor and
 	// focuses it. UI thread only.

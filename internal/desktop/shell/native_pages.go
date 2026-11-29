@@ -147,6 +147,7 @@ type WindowBinding struct {
 	// conversation sidebar in place of its Navigation slot.
 	SidebarSections   func(*ui.Context) []SidebarSection
 	NewSessionEntries func(*ui.Context) []NewSessionEntry
+	SessionMenuEntry  func(*ui.Context, sidebar.SessionMenuTarget) sidebar.SessionMenuEntry
 }
 
 // SidebarSection, SidebarSectionRow and NewSessionEntry are a native page's
@@ -193,6 +194,21 @@ func (a *App) sidebarSections(c *ui.Context) []SidebarSection {
 		}
 	}
 	return out
+}
+
+// sessionMenuActions opens the contributing page in the window that owns this row.
+func (a *App) sessionMenuActions(c *ui.Context, menu *ui.Menu, target sidebar.SessionMenuTarget) {
+	for _, page := range a.nativePages {
+		binding := a.nativeWindowBindings[page.Page]
+		if binding.SessionMenuEntry == nil || a.DemoOn() && !page.SupportsDemo {
+			continue
+		}
+		entry := binding.SessionMenuEntry(c, target)
+		if entry.Run != nil && menu.Item(entry.Label).Chosen() {
+			entry.Run()
+			a.Navigate(page.Page)
+		}
+	}
 }
 
 // newSessionEntries collects the live pages' New session menu items, each

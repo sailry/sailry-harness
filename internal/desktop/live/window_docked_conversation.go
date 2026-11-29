@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -149,6 +150,7 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 		result.ReplaceProductAttachments = mounted.replaceProductAttachments
 		result.ReadyAttachments = mounted.readyAttachments
 		result.FillPrompt = mounted.fillPrompt
+		result.AppendPrompt = func(text string) bool { return mounted.stagePrompt(text, true) }
 		result.InsertMention = mounted.insertMention
 		result.RenderComposer = func(c *ui.Context) { mounted.renderSurface(c, true) }
 	}
@@ -1115,12 +1117,20 @@ func (mounted *windowDockedConversation) close() {
 }
 
 func (mounted *windowDockedConversation) fillPrompt(text string) bool {
+	return mounted.stagePrompt(text, false)
+}
+
+func (mounted *windowDockedConversation) stagePrompt(text string, appendText bool) bool {
 	target := mounted.target()
 	r := mounted.runtime
-	if target == nil || r.draftSubmitted(target) || mounted.draft == nil && !r.controller.Connected() {
+	if target == nil || mounted.readOnlyHistory || r.draftSubmitted(target) || mounted.draft == nil && !r.controller.Connected() || strings.TrimSpace(text) == "" {
 		return false
 	}
-	if !r.App.Composer(target.ID).FillPrompt(text) {
+	editor := r.App.Composer(target.ID)
+	if appendText && editor.Draft != "" {
+		text = editor.Draft + "\n\n" + text
+	}
+	if !editor.FillPrompt(text) {
 		return false
 	}
 	r.wake()

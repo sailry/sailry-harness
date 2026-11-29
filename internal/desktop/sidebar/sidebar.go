@@ -40,8 +40,9 @@ type State struct {
 	SectionShown bool
 	// Sections and NewSessionEntries are what native pages add: groups after
 	// Pinned, and items in New session's menu. The shell sets them.
-	Sections          func(*ui.Context) []Section
-	NewSessionEntries func(*ui.Context) []NewSessionEntry
+	SessionMenuActions func(*ui.Context, *ui.Menu, SessionMenuTarget)
+	Sections           func(*ui.Context) []Section
+	NewSessionEntries  func(*ui.Context) []NewSessionEntry
 	// Terminal is the project terminal the workspace shows, whose row is
 	// selected instead of a conversation's; the shell sets it.
 	Terminal     string

@@ -76,6 +76,9 @@ func (s *State) SessionMenu(c *ui.Context, m *ui.Menu, cv *preview.Conversation)
 	}
 	m.Separator()
 	pr := s.Data.ProjectHolding(cv)
+	if s.SessionMenuActions != nil && pr != nil && !cv.Offline {
+		s.SessionMenuActions(c, m, SessionMenuTarget{Node: cv.Node, Project: pr.ID, Session: cv.ID, Title: Title(c, cv), ProjectName: pr.Name})
+	}
 	m.Submenu(t("content_copy"), func(m *ui.Menu) {
 		if m.Item(t("workspace_copy_title")).Chosen() {
 			c.WriteClipboard(Title(c, cv))

@@ -134,8 +134,8 @@ type App struct {
 	// shows with the conversation sidebar in place of its own navigation,
 	// as part of the conversation page, until another page is shown.
 	sidebarPage         Page
-	nativeWorkspace      WorkspaceSlots
-	workspaceHeaderPane  ui.Handle
+	nativeWorkspace     WorkspaceSlots
+	workspaceHeaderPane ui.Handle
 	// DiffSplit is the window's diff layout, side by side when set: the
 	// button at the end of a diff's footer writes it (kit.DiffSplit), and
 	// it is saved with the window's other choices (prefs.go).
@@ -627,6 +627,7 @@ func (a *App) nav(c *ui.Context, f frame, panel ui.Color) {
 		a.Sidebar.SelectedHost = a.Host
 	}
 	a.Sidebar.Sections, a.Sidebar.NewSessionEntries = a.sidebarSections, a.newSessionEntries
+	a.Sidebar.SessionMenuActions = a.sessionMenuActions
 	a.Sidebar.SectionShown = a.sidebarShown()
 	a.Sidebar.Preview = a.Preview || a.Demo()
 	p := theme.Of(c)
