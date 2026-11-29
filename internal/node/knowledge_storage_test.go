@@ -466,6 +466,55 @@ func TestKnowledgeStorage(t *testing.T) {
 		return
 	}
 
+	if !t.Run("cached knowledge cannot publish Bot-owned memories", func(t *testing.T) {
+		role := protocol.DefaultRoleProfile()
+		role.ID, role.Key, role.Name = protocol.NewRoleID(), "brief-writer", "Brief writer"
+		must(t, "", "put_role", &protocol.CommandPutRolePayload{Role: role})
+		bot := role.ID.String()
+		save := func(input protocol.CommandSaveMemoryEntryPayload) protocol.MemoryEntry {
+			t.Helper()
+			out := must(t, "", "save_memory_entry", &input)
+			entry, ok := dispatchPayload[protocol.MemoryEntry](out.Data)
+			if !ok {
+				t.Fatal("expected saved memory")
+			}
+			return entry
+		}
+		hidden := save(protocol.CommandSaveMemoryEntryPayload{Title: "Opaque cobalt", Kind: "feedback", Body: "Opaque cobalt privacy evidence"})
+		removed := save(protocol.CommandSaveMemoryEntryPayload{Title: "Opaque violet", Kind: "feedback", Body: "Opaque violet deletion evidence"})
+		public := save(protocol.CommandSaveMemoryEntryPayload{Title: "Opaque green", Kind: "feedback", Body: "Opaque green shared evidence"})
+		automatic := ready(t, "memory storage", 4)
+		page, fault := query(t, "", "opaque", protocol.KnowledgeModeKeyword)
+		old, deleted := hit(page, "memory/entry/"+hidden.Summary.ID), hit(page, "memory/entry/"+removed.Summary.ID)
+		if fault != nil || old == nil || deleted == nil {
+			t.Fatalf("public memories before scope change: %+v, %v", page, fault)
+		}
+		must(t, "", "pause_knowledge_collection", &protocol.CommandPauseKnowledgeCollectionPayload{ID: automatic.ID, ExpectedRevision: automatic.Revision, Paused: true})
+		hidden = save(protocol.CommandSaveMemoryEntryPayload{ID: &hidden.Summary.ID, ExpectedRevision: hidden.Summary.Revision, Bot: &bot, Title: hidden.Summary.Title, Kind: "feedback", Body: hidden.Body})
+		must(t, "", "delete_memory_entry", &protocol.CommandDeleteMemoryEntryPayload{ID: removed.Summary.ID, ExpectedRevision: removed.Summary.Revision})
+		page, fault = query(t, "", "opaque", protocol.KnowledgeModeKeyword)
+		if fault != nil || hit(page, old.Citation.Path) != nil || hit(page, deleted.Citation.Path) != nil || hit(page, "memory/entry/"+public.Summary.ID) == nil {
+			t.Fatalf("paused index exposed a stale snippet or hid public memory: %+v, %v", page, fault)
+		}
+		for _, prior := range []*protocol.KnowledgeHit{old, deleted} {
+			if cited, fault := cite(t, "", prior.Citation); fault == nil || cited.Text != "" {
+				t.Fatalf("stale citation disclosed memory: %+v, %v", cited, fault)
+			}
+		}
+		current := collection(t, "memory storage")
+		must(t, "", "pause_knowledge_collection", &protocol.CommandPauseKnowledgeCollectionPayload{ID: current.ID, ExpectedRevision: current.Revision})
+		ready(t, "memory storage", 2)
+		page, fault = query(t, "", "opaque", protocol.KnowledgeModeHybrid)
+		if fault != nil || hit(page, old.Citation.Path) != nil || hit(page, "memory/entry/"+public.Summary.ID) == nil {
+			t.Fatalf("rebuilt semantic index exposed private memory: %+v, %v", page, fault)
+		}
+		for _, entry := range []protocol.MemoryEntry{hidden, public} {
+			must(t, "", "delete_memory_entry", &protocol.CommandDeleteMemoryEntryPayload{ID: entry.Summary.ID, ExpectedRevision: entry.Summary.Revision})
+		}
+		ready(t, "memory storage", 1)
+	}) {
+		return
+	}
 	if !t.Run("storage collections are scoped to their owner", func(t *testing.T) {
 		_, fault := call(t, "", "create_knowledge_collection", storage(protocol.PluginStorageScopeNode, "Ownerless", "note/"))
 		denied(t, fault, protocol.ErrorCodePermissionDenied, "real plugin owner")

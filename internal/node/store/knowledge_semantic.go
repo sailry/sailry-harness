@@ -429,7 +429,7 @@ func semanticRecord(ctx context.Context, db *sql.Conn, reference protocol.Plugin
 	if err := plugins.ValidateStorageIndex(index); err != nil {
 		return nil, err
 	}
-	if index.Source == nil {
+	if index.Source == nil || !publicMemorySource(reference, key, body, index.Source) {
 		return nil, nil
 	}
 	original, err := readPluginValue(ctx, db, reference.Name, index.Source.Key)

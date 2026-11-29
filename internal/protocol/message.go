@@ -8708,6 +8708,7 @@ var commandVariants = variantFactories{"write_artifact": func() any { return new
 	"read_memory_catalog":              func() any { return new(CommandReadMemoryCatalogPayload) },
 	"read_memory_entry":                func() any { return new(CommandReadMemoryEntryPayload) },
 	"save_memory_entry":                func() any { return new(CommandSaveMemoryEntryPayload) },
+	saveBotScopedMemoryKind:            func() any { return new(CommandSaveMemoryEntryPayload) },
 	"delete_memory_entry":              func() any { return new(CommandDeleteMemoryEntryPayload) },
 	"save_memory_settings":             func() any { return new(CommandSaveMemorySettingsPayload) },
 	"read_provider_account_usage":      func() any { return new(CommandReadProviderAccountUsagePayload) },
@@ -8792,6 +8793,7 @@ var commandVariants = variantFactories{"write_artifact": func() any { return new
 const (
 	startSessionWithRoleKind  = "start_session_with_role"
 	startDirectorySessionKind = "start_directory_session"
+	saveBotScopedMemoryKind   = "save_bot_scoped_memory_entry"
 )
 
 func startSessionWireKind(draft *ConversationStart) string {
@@ -8816,6 +8818,13 @@ func (value Command) MarshalJSON() ([]byte, error) {
 			kind = startSessionWireKind(draft)
 		}
 	}
+	if kind == "save_memory_entry" {
+		if draft, ok := DataAs[CommandSaveMemoryEntryPayload](value.Data); ok && (draft.Bot != nil || draft.ClearBot) {
+			// Older Nodes ignore unknown fields and would otherwise save private
+			// text as shared memory. An unknown command is rejected before admission.
+			kind = saveBotScopedMemoryKind
+		}
+	}
 	return MarshalUnion("kind", "data", kind, value.Data, commandVariants)
 }
 func (value *Command) UnmarshalJSON(data []byte) error { return Decode(data, value) }
@@ -8825,6 +8834,12 @@ func (value *Command) DecodeJSON(decoder *Decoder) error {
 		return err
 	}
 	switch kind {
+	case saveBotScopedMemoryKind:
+		draft := decoded.(*CommandSaveMemoryEntryPayload)
+		if (draft.Bot != nil) == draft.ClearBot {
+			return errors.New("memory requires one Bot ownership change")
+		}
+		kind = "save_memory_entry"
 	case startDirectorySessionKind:
 		a := decoded.(*ConversationStart).Association
 		if a == nil || a.RequestedDirectory == "" {

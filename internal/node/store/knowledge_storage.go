@@ -161,6 +161,43 @@ func pointedText(body []byte, pointer string) (string, bool) {
 	return text, found
 }
 
+// IsPersonalMemoryStorage identifies the built-in and retired official memory
+// collections, whose Bot-owned entries are private to their executing role.
+func (stored KnowledgeStored) IsPersonalMemoryStorage() bool {
+	ref := stored.Capture.Package
+	return ref != nil && personalMemoryReference(*ref) && ReadKnowledgeSource(stored.Collection.Definition.Source).Kind == "storage"
+}
+
+func personalMemoryReference(ref protocol.PluginReference) bool {
+	return ref.Name == NativeMemoryNamespace && (isNativeMemoryReference(ref) || plugins.IsLegacyNativeToolPackage(ref.Name, ref.Digest))
+}
+
+// A memory page contains several bodies, potentially with different owners.
+// Only a public entry's own pointer may expose one of those bodies to knowledge.
+func publicMemorySource(ref protocol.PluginReference, key string, raw []byte, source *protocol.PluginStorageSource) bool {
+	if !personalMemoryReference(ref) {
+		return true
+	}
+	const entries, pages = "memory/entry/", "memory/body/"
+	if strings.HasPrefix(key, pages) {
+		return false
+	}
+	if !strings.HasPrefix(key, entries) {
+		return source == nil || !strings.HasPrefix(source.Key, pages) && !strings.HasPrefix(source.Key, entries)
+	}
+	var entry struct {
+		Summary struct {
+			ID  string  `json:"id"`
+			Bot *string `json:"bot"`
+		} `json:"summary"`
+		BodyPage string `json:"body_page"`
+	}
+	if json.Unmarshal(raw, &entry) != nil || entry.Summary.Bot != nil || entry.Summary.ID == "" || key != entries+entry.Summary.ID {
+		return false
+	}
+	return source == nil || source.Key == pages+entry.BodyPage && source.Pointer == "/bodies/"+entry.Summary.ID+"/body"
+}
+
 func captureKnowledgeValue(ctx context.Context, db *sql.Conn, stored KnowledgeStored, key string) (*KnowledgeStorageRecord, error) {
 	raw, err := readKnowledgeRaw(ctx, db, stored, key)
 	if err != nil || raw == nil {
@@ -179,6 +216,13 @@ func captureKnowledgeValue(ctx context.Context, db *sql.Conn, stored KnowledgeSt
 		if err := plugins.ValidateStorageIndex(*index); err != nil {
 			return nil, err
 		}
+	}
+	var pointer *protocol.PluginStorageSource
+	if index != nil {
+		pointer = index.Source
+	}
+	if !publicMemorySource(*stored.Capture.Package, key, raw.body, pointer) {
+		return nil, nil
 	}
 	source := protocol.PluginStorageSource{Key: key}
 	pointed := index != nil && index.Source != nil
@@ -341,6 +385,10 @@ func KnowledgeStorageUnchanged(ctx context.Context, db *sql.Conn, stored Knowled
 	}
 	if !strings.HasPrefix(record.Key, source.Prefix) {
 		return false, nil
+	}
+	if stored.IsPersonalMemoryStorage() {
+		latest, err := captureKnowledgeValue(ctx, db, stored, record.Key)
+		return latest != nil && latest.Identity() == record.Identity(), err
 	}
 	metadata, err := readKnowledgeRaw(ctx, db, stored, record.Key)
 	if err != nil || metadata == nil {

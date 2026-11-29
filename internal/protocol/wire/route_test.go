@@ -157,3 +157,27 @@ func TestDirectoryStartLinkPreservesSessionScope(t *testing.T) {
 		}
 	}
 }
+
+func TestMemoryOwnershipSurvivesTheLink(t *testing.T) {
+	bot := protocol.NewRoleID().String()
+	entry := "existing"
+	for _, edit := range []protocol.CommandSaveMemoryEntryPayload{
+		{Bot: &bot, Kind: "reference", Body: "Private instructions"},
+		{ID: &entry, ExpectedRevision: 3, ClearBot: true},
+	} {
+		request := protocol.NewRequest(protocol.NodeID{2}, protocol.Command{Kind: "save_memory_entry", Data: &edit})
+		var stream bytes.Buffer
+		if err := Write(&stream, Envelope{Call: Call{Kind: CallCommand, Request: &request}}, true); err != nil {
+			t.Fatal(err)
+		}
+		var envelope Envelope
+		if err := NewReader(true).Read(&stream, &envelope); err != nil {
+			t.Fatal(err)
+		}
+		got := envelope.Call.Request
+		if got == nil || got.ID != request.ID || got.Command.Kind != "save_memory_entry" ||
+			!bytes.Contains(envelope.RawData, []byte(`"kind":"save_bot_scoped_memory_entry"`)) || !reflect.DeepEqual(got.Command.Data, &edit) {
+			t.Fatalf("link lost memory ownership: %s, %+v", envelope.RawData, got)
+		}
+	}
+}

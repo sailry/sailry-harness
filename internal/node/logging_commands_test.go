@@ -267,14 +267,17 @@ func secretCommandKinds(t *testing.T) map[string]bool {
 		}
 		commands[kind] = payload
 	}
-	// Narrower wire variants share start_session's admission and log policy.
-	start, isStart := commands["start_session"].(*ast.Ident)
-	for _, kind := range []string{"start_session_with_role", "start_directory_session"} {
-		alias, isAlias := commands[kind].(*ast.Ident)
-		if !isAlias || !isStart || alias.Name != start.Name {
-			t.Fatalf("%s must carry the start_session payload", kind)
+	// Wire-only variants share the canonical command's admission and log policy.
+	for alias, kind := range map[string]string{
+		"start_session_with_role": "start_session", "start_directory_session": "start_session",
+		"save_bot_scoped_memory_entry": "save_memory_entry",
+	} {
+		base, baseOK := commands[kind].(*ast.Ident)
+		narrow, narrowOK := commands[alias].(*ast.Ident)
+		if !narrowOK || !baseOK || narrow.Name != base.Name {
+			t.Fatalf("%s must carry the %s payload", alias, kind)
 		}
-		delete(commands, kind)
+		delete(commands, alias)
 	}
 	if len(commands) != len(protocol.CommandKinds()) {
 		for name := range commands {

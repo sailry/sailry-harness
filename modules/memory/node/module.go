@@ -406,6 +406,7 @@ type receiptSnapshot struct {
 	Action          string
 	Title           string
 	Project         *string
+	Bot             *string
 	Kind            string
 	Body            string
 	BodyTruncated   bool
@@ -452,6 +453,7 @@ func captureReceipt(ops []protocol.PluginTransactionOperation, entry memoryEntry
 		Action:          action,
 		Title:           entry.Summary.Title,
 		Project:         entry.Summary.Project,
+		Bot:             entry.Summary.Bot,
 		Kind:            entry.Summary.Kind,
 		Body:            bodyText,
 		BodyTruncated:   bodyTruncated,
@@ -523,7 +525,7 @@ func formatMutationResult(outputs []protocol.Output, snap *receiptSnapshot) (map
 			if e.Present {
 				meta, err := parseStoredEntry(e)
 				if err != nil || meta.Summary.ID != snap.ID || meta.Summary.Revision != snap.SummaryRevision ||
-					meta.Summary.Title != snap.Title || !sameProject(meta.Summary.Project, snap.Project) ||
+					meta.Summary.Title != snap.Title || !sameID(meta.Summary.Project, snap.Project) || !sameID(meta.Summary.Bot, snap.Bot) ||
 					meta.Summary.Kind != snap.Kind {
 					break
 				}
@@ -687,7 +689,7 @@ func (s *turnState) findSimilar(ctx context.Context, entry memoryEntry) ([]memor
 	}
 	var candidates []memoryEntry
 	for _, cur := range captured {
-		if sameProject(cur.Summary.Project, entry.Summary.Project) {
+		if sameOwnership(cur.Summary, entry.Summary) {
 			candidates = append(candidates, cur)
 		}
 	}
