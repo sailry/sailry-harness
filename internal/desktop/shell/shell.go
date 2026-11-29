@@ -1036,8 +1036,10 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Han
 		return
 	}
 	// The composer floats over the transcript's end, which fills the pane.
-	// The turns and composer stay centered in the full pane. The activity
-	// card fits in its right margin, or uses the header popover when narrow.
+	// The activity card is the header's popover in a narrow pane, sits
+	// beside the turns and composer (the two centered together) in a
+	// middling one, and has a wide pane's right margin while the turns stay
+	// centered in the whole pane (overviewPlace).
 	entry := a.overviewEntry(cv.ID)
 	entry.act = act
 	overview := a.conversationOverview(c, cv, act)
@@ -1045,15 +1047,23 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Han
 	bounds := row.Bounds()
 	entry.state.Docked = a.overviewDocked(overview)
 	docked := entry.state.Docked && !a.OverviewHidden
+	var aside, right float32
+	if docked {
+		aside, right = overviewPlace(a.mainLayoutWidth)
+	}
 	row.Children(func() {
 		ui.Column(c.Key("transcript-column")).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
+			// The transcript's Aside is per call: other transcripts share
+			// the state.
+			a.Messages.Aside = aside
 			conversation.Docked(c, a.Messages, cv.ID, cv.Turns, &cv.Session, act, func() {
 				composer.View(c, comp, ctx, act)
 			})
+			a.Messages.Aside = 0
 			conversation.Navigation(c, a.Messages)
 		})
 		if docked {
-			ui.Column(c.Key("overview-column")).Absolute().Top(overviewCardInset).Right(overviewCardInset+8).
+			ui.Column(c.Key("overview-column")).Absolute().Top(overviewCardInset).Right(right).
 				Translate(a.mainLayoutShift, 0).
 				Children(func() {
 					composer.OverviewCard(c, &entry.state, overview, min(bounds.H-2*overviewCardInset, overviewCardMax))

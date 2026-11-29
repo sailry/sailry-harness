@@ -64,7 +64,7 @@ func TestOverviewToggleKeepsConversationCentered(t *testing.T) {
 	if !restored.OverviewHidden {
 		t.Fatal("the activity button's visibility choice was not restored")
 	}
-	f.tester.SetSize(1100, 820)
+	f.tester.SetSize(1000, 820)
 	settleOverviewLayout(t, f.tester)
 	clickOverviewHeader(t, f.tester)
 	if !f.app.OverviewHidden || !f.app.overviews["overview-session"].state.Open() {
@@ -77,25 +77,43 @@ func TestOverviewToggleKeepsConversationCentered(t *testing.T) {
 	}
 }
 
-// Crossing the activity breakpoint must not move or rewrap the conversation.
-func TestOverviewBreakpointPreservesCenter(t *testing.T) {
-	boundary := int(RailWidth + 1 + overviewSideMin)
-	a, tt := overviewLayoutFixture(t, boundary)
+// The activity card's three tiers: a popover below overviewPairMin with the
+// conversation centered in the pane; beside the conversation, the two
+// centered together, up to overviewSideMin; in the pane's right margin with
+// the conversation centered past it. No crossing rewraps the content or
+// narrows the scrolling list, and none changes the visibility choice.
+func TestOverviewBreakpoints(t *testing.T) {
+	pair, side := int(RailWidth+1+overviewPairMin), int(RailWidth+1+overviewSideMin)
+	a, tt := overviewLayoutFixture(t, side)
 	var previousInput ui.Rect
-	for index, width := range []int{boundary - 1, boundary, boundary + 1, boundary - 1} {
+	previousWide := true
+	for index, width := range []int{pair - 1, pair, pair + 1, side - 1, side, side + 1, pair - 1} {
 		tt.SetSize(width, 820)
 		log, input := overviewLayout(t, tt)
-		if !layoutNear(input.X+input.W/2, log.X+log.W/2) || !layoutNear(log.X+log.W, float32(width)) {
-			t.Fatalf("crossing the activity breakpoint moved the content or narrowed scrolling: %v, %v", log, input)
+		var aside float32
+		if width >= pair && width < side {
+			aside = overviewSide
 		}
-		_, card := tt.AccessByRole(ui.RoleComplementary, i18n.In("en", "chat_assets_title"))
-		if card != (width >= boundary) || a.OverviewHidden {
+		if !layoutNear(input.X+input.W/2, log.X+(log.W-aside)/2) || !layoutNear(log.X+log.W, float32(width)) {
+			t.Fatalf("width %d placed the content or the scrolling list wrong: %v, %v", width, log, input)
+		}
+		cardInfo, card := tt.AccessByRole(ui.RoleComplementary, i18n.In("en", "chat_assets_title"))
+		if card != (width >= pair) || a.OverviewHidden {
 			t.Fatalf("width %d did not adapt activity without changing its visibility choice", width)
 		}
-		if index > 0 && !layoutNear(previousInput.W, input.W) {
-			t.Fatalf("crossing the activity breakpoint rewrapped content: composer width %.1f -> %.1f", previousInput.W, input.W)
+		if card && (cardInfo.Bounds.X < input.X+input.W || cardInfo.Bounds.X+cardInfo.Bounds.W > float32(width)) {
+			t.Fatalf("width %d: the activity card %v overlaps the composer %v or leaves the pane", width, cardInfo.Bounds, input)
 		}
-		previousInput = input
+		// Only a pair narrower than overviewPairFull narrows the content;
+		// every other crossing keeps its width.
+		narrowed := width >= pair && width < int(RailWidth+1+overviewPairFull)
+		if narrowed && input.W > previousInput.W+1 {
+			t.Fatalf("width %d: the content did not give up width for the card: %.1f", width, input.W)
+		}
+		if index > 0 && !narrowed && previousWide && !layoutNear(previousInput.W, input.W) {
+			t.Fatalf("width %d rewrapped content: composer width %.1f -> %.1f", width, previousInput.W, input.W)
+		}
+		previousInput, previousWide = input, !narrowed
 	}
 }
 
@@ -183,7 +201,7 @@ func TestOverviewDocksWhereItFits(t *testing.T) {
 }
 
 func TestOverviewPopoverAndDirectResize(t *testing.T) {
-	a, tt := overviewLayoutFixture(t, 1100)
+	a, tt := overviewLayoutFixture(t, 1000)
 	var notifications []bool
 	a.Hooks.Overview = func(*ui.Context, *viewmodel.Conversation) *composer.Overview {
 		return &composer.Overview{
@@ -224,7 +242,7 @@ func TestOverviewPopoverAndDirectResize(t *testing.T) {
 
 	// A window resize lays out at its destination immediately. Advancing past
 	// the former 200 ms aside animation must not move either column again.
-	for _, width := range []int{1700, 2100, 1700, 1100} {
+	for _, width := range []int{1700, 2100, 1700, 1000} {
 		tt.SetSize(width, 820)
 		tt.Frame()
 		immediate, immediateInput := overviewLayout(t, tt)

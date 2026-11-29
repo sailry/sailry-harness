@@ -56,7 +56,7 @@ func (f *overviewLifecycleFixture) settle() {
 
 func TestOverviewLifecycle(t *testing.T) {
 	t.Run("first click stays open while an empty inventory loads", func(t *testing.T) {
-		f := newOverviewLifecycleFixture(t, 1100)
+		f := newOverviewLifecycleFixture(t, 1000)
 		entry := f.app.overviews["overview-session"]
 		if entry == nil || entry.state.Docked || len(f.opened) != 0 {
 			t.Fatalf("initial overview state = %+v, visibility notifications %v", entry, f.opened)

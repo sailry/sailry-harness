@@ -8,15 +8,41 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// The overview fits in the centered transcript's right margin. A narrower
-// pane uses a popover without shifting the transcript or its composer.
+// The overview takes one of three places by the pane's width, as a chat
+// app's side card does:
+//   - below overviewPairMin it is the header's popover, and the transcript
+//     stays centered in the whole pane;
+//   - from overviewPairMin the transcript and the card sit side by side,
+//     centered together as one group; the transcript gives up width for
+//     the card, down to overviewContentMin, before the card folds away;
+//   - from overviewSideMin the transcript is centered in the pane and the
+//     card has the pane's right margin to itself.
 const (
-	overviewSide    = composer.OverviewWidth + 2*overviewCardInset + 8
-	overviewSideMin = theme.ContentWidth + 2*overviewSide
+	overviewSide       = composer.OverviewWidth + 2*overviewCardInset + 8
+	overviewContentMin = 640
+	overviewPairMin    = overviewContentMin + overviewSide
+	overviewPairFull   = theme.ContentWidth + overviewSide
+	overviewSideMin    = theme.ContentWidth + 2*overviewSide
 )
 
 func (a *App) overviewDocked(o *composer.Overview) bool {
-	return a.panes.Displayed() == nil && a.mainLayoutWidth >= overviewSideMin && composer.OverviewCardShown(o)
+	return a.panes.Displayed() == nil && a.mainLayoutWidth >= overviewPairMin && composer.OverviewCardShown(o)
+}
+
+// overviewPlace is where a docked card goes in a pane w wide: aside, the
+// room the transcript keeps clear at its end so it centers beside the card,
+// and right, the card's distance from the pane's end.
+func overviewPlace(w float32) (aside, right float32) {
+	right = overviewCardInset + 8
+	if w >= overviewSideMin {
+		return 0, right
+	}
+	// Side by side: the transcript's column and the card's band centered
+	// as a group, the transcript centering in what the band leaves. Below
+	// overviewPairFull the band sits at the pane's end and the transcript
+	// narrows to what is left.
+	margin := max(0, (w-overviewPairFull)/2)
+	return overviewSide, margin + right
 }
 
 // overviewCardInset is the floating card's distance from the pane's top and

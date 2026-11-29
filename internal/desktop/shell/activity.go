@@ -268,11 +268,15 @@ func (a *App) planStrip(c *ui.Context, room float32) stripPlan {
 			}
 		}
 	}
-	for _, pr := range a.Data.Projects {
+	source := a.Sidebar.Data
+	if source == nil {
+		source = a.Data
+	}
+	for _, pr := range source.Projects {
 		add(pr.Conversations)
 	}
 	// Chats without a project show too, their preview naming none.
-	add(a.Data.Unassigned)
+	add(source.Unassigned)
 	w, _ := c.Size()
 	slots := 3
 	if w < 480 {

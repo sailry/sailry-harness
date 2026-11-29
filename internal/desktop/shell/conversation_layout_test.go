@@ -121,7 +121,13 @@ func TestConversationWindowResizeIsImmediate(t *testing.T) {
 		tt.SetSize(width, 820)
 		list, input := conversationLayoutRects(t, tt)
 		mainWidth := float32(width - RailWidth - 1 - NavWidth)
-		wantCenter := float32(RailWidth+1+NavWidth) + mainWidth/2
+		// Beside the activity card (overviewPlace's middle tier) the
+		// content centers in what the card's band leaves.
+		var aside float32
+		if mainWidth >= overviewPairMin && mainWidth < overviewSideMin {
+			aside = overviewSide
+		}
+		wantCenter := float32(RailWidth+1+NavWidth) + (mainWidth-aside)/2
 		if !layoutNear(a.mainLayoutWidth, mainWidth) || !layoutNear(list.W, mainWidth) || !layoutNear(list.X+list.W, float32(width)) || !layoutNear(input.X+input.W/2, wantCenter) {
 			t.Fatalf("window width %d did not apply immediately: main %.1f, list %v, composer %v; want full viewport %.1f with content centered %.1f", width, a.mainLayoutWidth, list, input, mainWidth, wantCenter)
 		}
