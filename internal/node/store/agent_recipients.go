@@ -64,7 +64,7 @@ func rejectAddressedGuidance(message protocol.ConversationInput) error {
 // captureTaskSettings routes a group chat recipient on an independent turn.
 // Neither the selected lead nor the scoped roster changes the session defaults.
 func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID, request protocol.Request, session protocol.Session, input protocol.ConversationInput) (turnSettings, error) {
-	if session.Association.IsCatalogContact() {
+	if session.Association.IsDirectoryDiscussion() {
 		if session.Project != nil || session.Delegation != nil || request.Plugin != nil {
 			return turnSettings{}, fault(protocol.ErrorCodePermissionDenied, "a contact discussion requires its owner's private turn")
 		}
@@ -184,7 +184,7 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		return turnSettings{}, err
 	}
 	settings, err := captureTurnSettings(ctx, db, node, session, protocol.ConversationRunKindTask)
-	if err == nil && session.Association.IsCatalogContact() {
+	if err == nil && session.Association.IsDirectoryDiscussion() {
 		settings.turn.Roles.ReplySpeaker = session.Roles.ReplySpeaker
 	}
 	if err == nil && (group || teamBot) && addressed {

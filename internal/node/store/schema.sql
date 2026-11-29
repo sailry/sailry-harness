@@ -72,7 +72,8 @@ CREATE TABLE IF NOT EXISTS session_associations (
     kind TEXT NOT NULL,
     identity TEXT NOT NULL,
     group_members BLOB,
-    channel BLOB
+    channel BLOB,
+    directory TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS session_association_identity ON session_associations(namespace,kind,identity);
 CREATE TABLE IF NOT EXISTS artifacts (

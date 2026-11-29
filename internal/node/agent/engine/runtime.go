@@ -32,22 +32,23 @@ import (
 
 // Options exposes the actual model and clock boundaries to deterministic tests.
 type Options struct {
-	SystemPrompt       string
-	Python             *python.Manager
-	ValidateWorktree   func(context.Context, protocol.WorktreeID) error
-	Attachment         func(context.Context, protocol.TurnID, protocol.AttachmentID) (protocol.Attachment, bool, error)
-	AttachmentBytes    func(context.Context, protocol.Attachment) ([]byte, error)
-	Clock              clock.Clock
-	Model              func(context.Context, model.Binding) (fantasy.LanguageModel, error)
-	Cooldowns          *model.Cooldowns
-	AuthorizeProvider  func(context.Context, *store.AgentInvocation) error
-	Tools              []Tool
-	ToolsForTurn       func(context.Context, *store.AgentInvocation) ([]Tool, error)
-	HooksForTurn       func(context.Context, *store.AgentInvocation) *hooks.Binding
-	PluginAvailability func(protocol.PluginReference) error
-	PluginRuntime      plugins.Runtime
-	ToolPresentation   store.ToolPresentationLookup
-	NativeSkills       []operations.NativeSkillPackage
+	DirectoryDiscussions store.DirectoryDiscussions
+	SystemPrompt         string
+	Python               *python.Manager
+	ValidateWorktree     func(context.Context, protocol.WorktreeID) error
+	Attachment           func(context.Context, protocol.TurnID, protocol.AttachmentID) (protocol.Attachment, bool, error)
+	AttachmentBytes      func(context.Context, protocol.Attachment) ([]byte, error)
+	Clock                clock.Clock
+	Model                func(context.Context, model.Binding) (fantasy.LanguageModel, error)
+	Cooldowns            *model.Cooldowns
+	AuthorizeProvider    func(context.Context, *store.AgentInvocation) error
+	Tools                []Tool
+	ToolsForTurn         func(context.Context, *store.AgentInvocation) ([]Tool, error)
+	HooksForTurn         func(context.Context, *store.AgentInvocation) *hooks.Binding
+	PluginAvailability   func(protocol.PluginReference) error
+	PluginRuntime        plugins.Runtime
+	ToolPresentation     store.ToolPresentationLookup
+	NativeSkills         []operations.NativeSkillPackage
 	// AfterTurn observes a main task turn's end without holding its session.
 	AfterTurn       func(context.Context, *store.AgentInvocation, protocol.ConversationRun, TurnObservation)
 	TurnCompletion  func(context.Context, *store.AgentInvocation) TurnCompletion
@@ -219,6 +220,7 @@ func New(db *store.Handle, node protocol.NodeID, profile string, frames *feed.Hu
 		maxSteps = defaultMaxMainModelSteps
 	}
 	base := store.WithPluginAvailability(plugins.WithRuntime(context.Background(), options.PluginRuntime), options.PluginAvailability)
+	base = store.WithDirectoryDiscussions(base, options.DirectoryDiscussions)
 	base = store.WithToolPresentation(base, options.ToolPresentation)
 	base = model.WithRequestObserver(base, options.RequestObserver)
 	ctx, cancel := context.WithCancel(base)

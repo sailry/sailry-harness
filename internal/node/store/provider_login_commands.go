@@ -9,10 +9,13 @@ import (
 )
 
 func StartSessionProvider(ctx context.Context, db *sql.Conn, draft protocol.ConversationStart) (protocol.ProviderID, error) {
+	if err := bindDirectoryDraft(ctx, db, &draft); err != nil {
+		return protocol.ProviderID{}, err
+	}
 	if err := prepareStartAssociation(&draft); err != nil {
 		return protocol.ProviderID{}, err
 	}
-	if draft.Association.IsCatalogContact() {
+	if draft.Association.IsDirectoryDiscussion() {
 		existing, err := prepareContactStart(ctx, db, &draft)
 		if err != nil {
 			return protocol.ProviderID{}, err

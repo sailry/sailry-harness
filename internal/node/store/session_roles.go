@@ -231,7 +231,7 @@ func sessionTeamCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}
-	if session.Association.IsCatalogContact() {
+	if session.Association.IsDirectoryDiscussion() {
 		return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "the contact determines its own conversation roster")
 	}
 	if session.Association != nil && session.Association.Kind == protocol.NamedGroupChatAssociationKind {

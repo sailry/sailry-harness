@@ -35,7 +35,7 @@ func IsDiscussionDocumentBinding(binding *ApprovalBinding) bool {
 
 // The saved session revision determines whether the turn has a plugin
 // assistant. An old turn override or a mutable roster is not a scope change.
-const discussionScopeColumns = `coalesce(a.namespace,''),coalesce(a.kind,''),coalesce(a.identity,''),a.group_members IS NOT NULL,
+const discussionScopeColumns = `coalesce(a.namespace,''),coalesce(a.kind,''),coalesce(a.identity,''),coalesce(a.directory,''),a.group_members IS NOT NULL,
 	CASE WHEN a.namespace!='' AND a.namespace!='plugin' AND a.namespace NOT LIKE 'plugin:%' AND s.project IS NULL THEN
 		coalesce(json_type(r.config,'$.assistant')!='null',0)=0
 		AND NOT EXISTS(SELECT 1 FROM project_tasks pt WHERE pt.session=s.id)
@@ -52,7 +52,7 @@ type discussionScope struct {
 }
 
 func (scope *discussionScope) scanTargets() []any {
-	return []any{&scope.association.Namespace, &scope.association.Kind, &scope.association.ID, &scope.memberList, &scope.global}
+	return []any{&scope.association.Namespace, &scope.association.Kind, &scope.association.ID, &scope.association.Directory, &scope.memberList, &scope.global}
 }
 
 func (scope discussionScope) codeAssociation() bool {
@@ -114,11 +114,11 @@ func BotRecipientRoster(association *protocol.ConversationAssociation, roles pro
 	if !association.IsSailryBotDiscussion() || association.IsGroupChat() || association.ID == "sailry" {
 		return nil, true
 	}
-	if association.IsCatalogContact() {
+	if association.IsDirectoryDiscussion() {
 		if roles.Execution != protocol.ConversationExecutionTeam {
 			return nil, false
 		}
-		if association.Kind == protocol.BotDeskAssociation {
+		if association.Directory == DirectoryRole {
 			if roles.Team == nil && len(roles.Profiles) == 1 && roles.Profiles[0].ID.String() == association.ID {
 				return &roles.Profiles[0], true
 			}
@@ -194,7 +194,7 @@ func botTurnConfig(config protocol.SessionConfig, association *protocol.Conversa
 			}
 		}
 	}
-	if role != nil && role.ReadOnly && !association.IsCatalogContact() {
+	if role != nil && role.ReadOnly && !association.IsDirectoryDiscussion() {
 		config.Mode = protocol.WorkModePlan
 	}
 	return config

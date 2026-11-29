@@ -26,6 +26,9 @@ type ConversationAssociation struct {
 	Namespace string `json:"namespace"`
 	Kind      string `json:"kind"`
 	ID        string `json:"id"`
+	// Directory requests a registered native participant scope on admission.
+	// Sessions return the scope verified and persisted by the Node.
+	Directory string `json:"directory,omitempty"`
 	// Members is required to start a named group chat. Legacy group chats
 	// omit it, and an explicit empty list allows no recipients.
 	Members *GroupChatMembers `json:"members,omitempty"`
@@ -73,6 +76,12 @@ func IsNativeDiscussionNamespace(namespace string) bool {
 	return namespace != "" && namespace != "plugin" && !strings.HasPrefix(namespace, "plugin:")
 }
 
+// IsDirectoryDiscussion reports whether the Node bound a personal directory
+// participant to this native association.
+func (value *ConversationAssociation) IsDirectoryDiscussion() bool {
+	return value != nil && value.Directory != ""
+}
+
 // ProjectLeadID returns the target project ID when the association identifies a
 // valid native project lead discussion.
 func (value *ConversationAssociation) ProjectLeadID() (ProjectID, bool) {
@@ -96,9 +105,10 @@ func (value *ConversationAssociation) IsSailryBotDiscussion() bool {
 	if value == nil || !IsNativeDiscussionNamespace(value.Namespace) {
 		return false
 	}
-	switch value.Kind {
-	case BotDeskAssociation, SquadDeskAssociation:
+	if value.IsDirectoryDiscussion() {
 		return value.Members == nil && value.Channel == nil
+	}
+	switch value.Kind {
 	case GroupChatAssociationKind:
 		return value.Members == nil && value.ID == "sailry"
 	case NamedGroupChatAssociationKind:

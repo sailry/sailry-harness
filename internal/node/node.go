@@ -126,6 +126,7 @@ type Node struct {
 	workspaceRuntime      *moduleapi.WorkspaceRuntime
 	workspaceCapabilities moduleapi.ServiceCapabilities
 	registeredModules     []moduleapi.RegisteredModule
+	directoryDiscussions  store.DirectoryDiscussions
 	profileServices       profileModuleServices
 	stopMemory            func()
 }
@@ -206,6 +207,10 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	if options.CodeIndex != nil {
 		options.Assembly.CodeIndex = options.CodeIndex
 	}
+	discussions, err := options.Assembly.DirectoryDiscussions()
+	if err != nil {
+		return nil, err
+	}
 	services := options.Assembly.ResolveServices()
 	if options.ProjectRoot != "" {
 		root, err := store.WorkspaceDirectory(options.ProjectRoot)
@@ -237,6 +242,7 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	value := &Node{cancel: cancel, profile: profile, ctx: nodeContext, modules: options.Assembly, productID: options.ProductID, knowledgeAdjust: options.knowledge, closed: make(chan struct{}), stopDone: make(chan struct{}), subscribers: make(map[*events]struct{})}
 	value.projectRoot = options.ProjectRoot
 	value.registeredModules = services.Modules
+	value.directoryDiscussions = discussions
 	for index := range value.lanes {
 		value.lanes[index] = commandLane{wake: make(chan struct{}, 1), done: make(chan struct{})}
 	}
@@ -306,7 +312,7 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	value.mediaPoll = model.MediaVideoPoll
 	options.Telemetry.RetryDirectory = filepath.Join(profile.Ownership.Path, "tmp")
 	value.telemetry = newTelemetry(options.Telemetry)
-	value.agent = engine.New(profile.Store.Node, value.ID(), profile.Ownership.Path, value.feed, value.publish, engine.Options{SystemPrompt: value.modules.SystemPrompt, Cooldowns: value.cooldowns, StopCommands: func(session protocol.SessionID) { value.processes.StopAll(session) }, StopTransient: func(session protocol.SessionID) { value.processes.StopTransient(session) }, Telemetry: value.telemetry, RequestObserver: recordModelRequest, Working: value.power.Hold, Python: value.plugins.python, Model: value.newModel, AuthorizeProvider: value.authorizeTurnProvider, Attachment: value.capturedAttachment, AttachmentBytes: value.transfers.AttachmentBytes, ToolsForTurn: value.workspaceTools, HooksForTurn: value.turnHooks, TurnCompletion: value.turnCompletion, ReportTeamFlowWork: value.reportTeamFlowWork, PluginAvailability: value.checkPluginAvailability, PluginRuntime: value.pluginRuntime(), ToolPresentation: value.moduleToolPresentation, NativeSkills: value.modules.NativeSkillPackages()})
+	value.agent = engine.New(profile.Store.Node, value.ID(), profile.Ownership.Path, value.feed, value.publish, engine.Options{DirectoryDiscussions: discussions, SystemPrompt: value.modules.SystemPrompt, Cooldowns: value.cooldowns, StopCommands: func(session protocol.SessionID) { value.processes.StopAll(session) }, StopTransient: func(session protocol.SessionID) { value.processes.StopTransient(session) }, Telemetry: value.telemetry, RequestObserver: recordModelRequest, Working: value.power.Hold, Python: value.plugins.python, Model: value.newModel, AuthorizeProvider: value.authorizeTurnProvider, Attachment: value.capturedAttachment, AttachmentBytes: value.transfers.AttachmentBytes, ToolsForTurn: value.workspaceTools, HooksForTurn: value.turnHooks, TurnCompletion: value.turnCompletion, ReportTeamFlowWork: value.reportTeamFlowWork, PluginAvailability: value.checkPluginAvailability, PluginRuntime: value.pluginRuntime(), ToolPresentation: value.moduleToolPresentation, NativeSkills: value.modules.NativeSkillPackages()})
 	if err := value.agent.Recover(ctx); err != nil {
 		cancel()
 		value.closeAuth()

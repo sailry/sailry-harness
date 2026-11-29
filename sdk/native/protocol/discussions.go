@@ -19,8 +19,6 @@ type (
 
 const (
 	BotAssociationKind            = protocol.BotAssociationKind
-	BotDeskAssociation            = protocol.BotDeskAssociation
-	SquadDeskAssociation          = protocol.SquadDeskAssociation
 	ConversationExecutionModel    = protocol.ConversationExecutionModel
 	ConversationExecutionTeam     = protocol.ConversationExecutionTeam
 	GroupChatAssociationKind      = protocol.GroupChatAssociationKind

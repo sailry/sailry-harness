@@ -48,6 +48,7 @@ func (node *Node) nativeWakeNamespaces() []string {
 
 func (node *Node) pluginContext(ctx context.Context) context.Context {
 	ctx = plugins.WithRuntime(ctx, node.pluginRuntime())
+	ctx = store.WithDirectoryDiscussions(ctx, node.directoryDiscussions)
 	ctx = store.WithConversationHistory(ctx, node.modules.ReadOnlyConversation)
 	ctx = store.WithNativeDispatch(ctx, node.nativeDispatchNamespaces())
 	return store.WithNativeWakeNamespaces(ctx, node.nativeWakeNamespaces())

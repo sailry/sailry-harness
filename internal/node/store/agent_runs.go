@@ -326,8 +326,13 @@ func saveTurnSettings(ctx context.Context, db *sql.Conn, turn protocol.TurnID, s
 
 func insertAgentTurn(ctx context.Context, db *sql.Conn, caller protocol.NodeID, request protocol.Request, session protocol.Session, settings turnSettings, ready bool) (protocol.QueuedTurn, error) {
 	value := settings.turn
-	if session.Archived && session.Association.IsCatalogContact() {
-		return value, fault(protocol.ErrorCodePermissionDenied, "this conversation is read-only history")
+	if session.Association.IsDirectoryDiscussion() {
+		if session.Archived {
+			return value, fault(protocol.ErrorCodePermissionDenied, "this conversation is read-only history")
+		}
+		if _, err := directoryRule(ctx, session.Association); err != nil {
+			return value, err
+		}
 	}
 	if err := checkConversationWritable(ctx, session.Association); err != nil {
 		return value, err
@@ -478,6 +483,11 @@ func claimAgentInvocation(ctx context.Context, db *sql.Conn, turn protocol.TurnI
 	session, err := ReadSession(ctx, db, run.Session)
 	if err != nil {
 		return nil, nil, err
+	}
+	if session.Association.IsDirectoryDiscussion() {
+		if _, err := directoryRule(ctx, session.Association); err != nil {
+			return rejectInvocationCapture(ctx, db, turn, err, now)
+		}
 	}
 	if session.Association.IsGroupChat() && DiscussionOnly(session) && !run.Notice && run.Kind == protocol.ConversationRunKindTask {
 		if err = bindLegacyGroupRole(ctx, db, &queued); err != nil {

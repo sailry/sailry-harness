@@ -49,10 +49,6 @@ func PrepareProjectTaskApproval(ctx context.Context, db *sql.Conn, approval prot
 	if settings.Config.Mode == protocol.WorkModePlan {
 		return fault(protocol.ErrorCodePermissionDenied, "planning turns cannot start project tasks")
 	}
-	call, err := approvalRequest(ctx, db, approval)
-	if err != nil {
-		return err
-	}
 	binding, err := readApprovalBinding(ctx, db, approval.ID)
 	if err != nil {
 		return err
@@ -61,15 +57,10 @@ func PrepareProjectTaskApproval(ctx context.Context, db *sql.Conn, approval prot
 		return projectTaskDenied()
 	}
 	todo := *binding.Operation == protocol.ToolOperationCreateProjectTodo
-	var displayed protocol.StartProjectTaskInput
-	if err = protocol.DecodeObject(call.Arguments, &displayed, []string{"message"}, true); err != nil {
-		return invalid("invalid project task arguments")
-	}
-	owner, err := contactApprovalOwner(ctx, db, approval.Session, protocol.ProjectTaskOwnerSelection{Team: displayed.Team, Role: displayed.Role})
+	displayed, err := displayedProjectTask(ctx, db, approval)
 	if err != nil {
 		return err
 	}
-	displayed.Team, displayed.Role = owner.Team, owner.Role
 	if !sameProjectTaskInput(input, displayed) {
 		return projectTaskDenied()
 	}
@@ -97,6 +88,32 @@ func PrepareProjectTaskApproval(ctx context.Context, db *sql.Conn, approval prot
 	}
 	_, err = db.ExecContext(ctx, "UPDATE agent_approvals SET prepared=?2 WHERE id=?1", approval.ID.String(), body)
 	return err
+}
+
+// projectTaskSource supplies the stored association after verifying the
+// active authenticated source turn and its declaring module.
+type directoryTaskSourceKey struct{}
+
+func displayedProjectTask(ctx context.Context, db *sql.Conn, approval protocol.ConversationApproval) (protocol.StartProjectTaskInput, error) {
+	var input protocol.StartProjectTaskInput
+	call, err := approvalRequest(ctx, db, approval)
+	if err != nil {
+		return input, err
+	}
+	if err = protocol.DecodeObject(call.Arguments, &input, []string{"message"}, true); err != nil {
+		return input, invalid("invalid project task arguments")
+	}
+	if a, _ := ctx.Value(directoryTaskSourceKey{}).(*protocol.ConversationAssociation); a != nil {
+		owner, err := DiscussionTaskOwner(ctx, db, a, protocol.ProjectTaskOwnerSelection{Team: input.Team, Role: input.Role})
+		if err != nil {
+			return input, err
+		}
+		if owner.Human {
+			return input, projectTaskDenied()
+		}
+		input.Team, input.Role = owner.Team, owner.Role
+	}
+	return input, nil
 }
 
 func checkProjectLeadScope(ctx context.Context, db *sql.Conn, session protocol.SessionID, project protocol.ProjectID) error {
@@ -228,6 +245,15 @@ func approvedProjectTask(ctx context.Context, db *sql.Conn, parent protocol.Turn
 	if snapshot == nil || !sameProjectTaskInput(snapshot.Input, input) {
 		return nil, projectTaskDenied()
 	}
+	if a, _ := ctx.Value(directoryTaskSourceKey{}).(*protocol.ConversationAssociation); a != nil {
+		displayed, err := displayedProjectTask(ctx, db, decision)
+		if err != nil {
+			return nil, err
+		}
+		if !sameProjectTaskInput(snapshot.Input, displayed) {
+			return nil, projectTaskDenied()
+		}
+	}
 	return snapshot, nil
 }
 
@@ -263,7 +289,7 @@ func CheckProjectTaskBoardApproval(ctx context.Context, db *sql.Conn, turn proto
 			if err != nil {
 				return err
 			}
-			original.Team, original.Role = owner.Team, owner.Role
+			original.Team, original.Role, original.Human = owner.Team, owner.Role, owner.Human
 			if reflect.DeepEqual(&original, create) {
 				return nil
 			}
@@ -634,6 +660,16 @@ func projectTaskSource(ctx context.Context, db *sql.Conn, session protocol.Sessi
 	}
 	if !active {
 		return ctx, projectTaskDenied()
+	}
+	var a protocol.ConversationAssociation
+	err = db.QueryRowContext(ctx, `SELECT namespace,kind,identity,directory FROM session_associations WHERE session=?1 AND directory!=''`, session.String()).Scan(&a.Namespace, &a.Kind, &a.ID, &a.Directory)
+	if err == nil {
+		if _, err := directoryRule(ctx, &a); err != nil {
+			return ctx, err
+		}
+		ctx = context.WithValue(ctx, directoryTaskSourceKey{}, &a)
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return ctx, err
 	}
 	if err = CheckSessionAccess(ctx, db, session); err != nil {
 		return ctx, err

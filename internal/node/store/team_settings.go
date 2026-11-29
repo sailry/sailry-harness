@@ -133,7 +133,7 @@ func ExecuteTeamCommandAt(ctx context.Context, db *sql.Conn, command protocol.Co
 			}
 			changed = append(changed, team)
 		}
-		changes, err := archiveDeletedContacts(ctx, db, protocol.BotDeskAssociation, v.Role.String(), now)
+		changes, err := archiveDeletedContacts(ctx, db, DirectoryRole, v.Role.String(), now)
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
@@ -153,7 +153,7 @@ func ExecuteTeamCommandAt(ctx context.Context, db *sql.Conn, command protocol.Co
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
-		changes, err := archiveDeletedContacts(ctx, db, protocol.SquadDeskAssociation, v.Team.String(), now)
+		changes, err := archiveDeletedContacts(ctx, db, DirectoryTeam, v.Team.String(), now)
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}

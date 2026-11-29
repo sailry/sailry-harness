@@ -403,7 +403,7 @@ func controlTeamFlow(ctx context.Context, db *sql.Conn, node protocol.NodeID, in
 	if err != nil {
 		return nil, nil, err
 	}
-	if session.Archived && session.Association.IsCatalogContact() {
+	if session.Archived && session.Association.IsDirectoryDiscussion() {
 		return nil, nil, fault(protocol.ErrorCodePermissionDenied, "this conversation is read-only history")
 	}
 	if err = checkRevision(flow.Revision, input.ExpectedRevision); err != nil {

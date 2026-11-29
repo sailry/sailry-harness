@@ -11,13 +11,14 @@ import (
 
 func TestNativeContactAdmissionUsesItsCatalogAndOnlyOwnerInput(t *testing.T) {
 	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
-	ctx := t.Context()
+	rule := DirectoryDiscussionRegistration{DirectoryDiscussion: DirectoryDiscussion{Namespace: "native-product", Kind: "designer", Directory: DirectoryRole}, Module: "fixture"}
+	ctx := WithDirectoryDiscussions(t.Context(), DirectoryDiscussions{{rule.Namespace, rule.Kind}: rule})
 	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
 		team, role, err := putGroupRecipient(ctx, db, "design", base.Config)
 		if err != nil {
 			return err
 		}
-		a := protocol.ConversationAssociation{Namespace: "native-product", Kind: protocol.BotDeskAssociation, ID: role.ID.String()}
+		a := protocol.ConversationAssociation{Namespace: "native-product", Kind: rule.Kind, ID: role.ID.String()}
 		draft := protocol.DefaultConversationStart()
 		draft.Association = &a
 		draft.Message = groupRecipientInput("team", team.Name, &protocol.TeamReference{ID: team.ID, Revision: team.Revision})
@@ -79,4 +80,108 @@ func TestNativeContactAdmissionUsesItsCatalogAndOnlyOwnerInput(t *testing.T) {
 func contactAdmissionDenied(err error) bool {
 	fault, ok := errors.AsType[*protocol.Fault](err)
 	return ok && fault.Code == protocol.ErrorCodePermissionDenied
+}
+
+func TestDirectoryDiscussionsRequireTheirRegisteredModule(t *testing.T) {
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	rule := DirectoryDiscussionRegistration{
+		Module: "studio",
+		DirectoryDiscussion: DirectoryDiscussion{
+			Namespace: "studio", Kind: "member", Directory: DirectoryRole,
+			// A different product may select a different recipient.
+			ResolveTaskOwner: func(_, requested protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error) {
+				return requested, nil
+			},
+		},
+	}
+	active := WithDirectoryDiscussions(t.Context(), DirectoryDiscussions{{rule.Namespace, rule.Kind}: rule})
+	var draft protocol.ConversationStart
+	var admitted protocol.QueuedTurn
+	if err := storage.Node.Write(active, func(db *sql.Conn) error {
+		_, role, err := putGroupRecipient(active, db, "review", base.Config)
+		if err != nil {
+			return err
+		}
+		draft = protocol.DefaultConversationStart()
+		draft.Association = &protocol.ConversationAssociation{Namespace: rule.Namespace, Kind: rule.Kind, ID: role.ID.String()}
+		draft.Message.Text = "A message queued on the original host."
+		out, err := queueFixtureCommand(active, db, storage, node, "start_session", &draft, now)
+		if err != nil {
+			return err
+		}
+		admitted = out.Data.(protocol.QueuedTurn)
+		session, err := ReadSession(active, db, admitted.Session)
+		if err != nil {
+			return err
+		}
+		human := protocol.ProjectTaskOwnerSelection{Human: true}
+		selection, err := DiscussionTaskOwner(active, db, session.Association, human)
+		if err != nil || !selection.Human {
+			return fmt.Errorf("the declaring module did not control its policy: %+v, %v", selection, err)
+		}
+		wrong := draft
+		wrong.Association = &protocol.ConversationAssociation{Namespace: "different-product", Kind: rule.Kind, ID: role.ID.String(), Directory: DirectoryRole}
+		_, err = queueFixtureCommand(active, db, storage, node, "start_session", &wrong, now)
+		if !providerFixtureFault(err, protocol.ErrorCodeNotConfigured) {
+			return fmt.Errorf("foreign namespace acquired discussion: %v", err)
+		}
+		for _, a := range []protocol.ConversationAssociation{
+			{Namespace: "different-product", Kind: rule.Kind, ID: role.ID.String()},
+			{Namespace: rule.Namespace, Kind: "issue", ID: role.ID.String()},
+		} {
+			ordinary := draft
+			ordinary.Association = &a
+			ordinary.Config, ordinary.UseExplicitConfig = &base.Config, true
+			out, err := queueFixtureCommand(active, db, storage, node, "start_session", &ordinary, now)
+			if err != nil {
+				return fmt.Errorf("ordinary association %s/%s: %w", a.Namespace, a.Kind, err)
+			}
+			restricted, err := IsDiscussionTurn(active, db, out.Data.(protocol.QueuedTurn).ID)
+			if err != nil || restricted {
+				return fmt.Errorf("unrelated turn acquired private scope: %t, %v", restricted, err)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reopen a pre-extension profile using its original roster, without a
+	// declaring product in the new assembly.
+	schemaExecute(t, storage.Node, "ALTER TABLE session_associations DROP COLUMN directory")
+	if err := storage.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened := reopenSchemaFixture(t, storage.Profile, node)
+	ctx := t.Context()
+	if err := reopened.Node.Write(ctx, func(db *sql.Conn) error {
+		session, err := ReadSession(ctx, db, admitted.Session)
+		if err != nil || session.Association.Directory != DirectoryRole || !session.Association.SameIdentity(*draft.Association) || !DiscussionOnly(session) {
+			return fmt.Errorf("legacy private session lost scope after reopening: %+v, %v", session, err)
+		}
+		if restricted, err := IsDiscussionTurn(ctx, db, admitted.ID); err != nil || !restricted {
+			return fmt.Errorf("queued capture lost discussion restrictions: %v %v", restricted, err)
+		}
+		if _, err := queueFixtureCommand(ctx, db, reopened, node, "start_session", &draft, now); !providerFixtureFault(err, protocol.ErrorCodeNotConfigured) {
+			return fmt.Errorf("module-free first send: %v", err)
+		}
+		if _, err := queueFixtureCommand(ctx, db, reopened, node, "submit_task", &protocol.CommandSubmitTaskPayload{Session: session.ID, Message: draft.Message}, now); !providerFixtureFault(err, protocol.ErrorCodeNotConfigured) {
+			return fmt.Errorf("module-free resend: %v", err)
+		}
+		if _, err := contactApprovalOwner(ctx, db, session.ID, protocol.ProjectTaskOwnerSelection{}); !providerFixtureFault(err, protocol.ErrorCodeNotConfigured) {
+			return fmt.Errorf("module-free approval: %v", err)
+		}
+		inv, _, err := claimAgentInvocation(ctx, db, admitted.ID, now)
+		if err != nil || inv != nil {
+			return fmt.Errorf("module-free recovery admitted a turn: %+v %v", inv, err)
+		}
+		run, err := ReadAgentRun(ctx, db, admitted.ID)
+		if err != nil || run.Status != protocol.ConversationStatusFailed || run.Error == nil || run.Error.Code != protocol.ErrorCodeNotConfigured {
+			return fmt.Errorf("recovery did not record the unavailable provider: %+v %v", run, err)
+		}
+		_, err = queueFixtureCommand(active, db, reopened, node, "start_session", &draft, now)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 }

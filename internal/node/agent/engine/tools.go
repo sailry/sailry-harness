@@ -246,22 +246,9 @@ func (r *Runtime) captureGroupChatTools(x *execution) error {
 		}
 	}
 	bot := x.inv.Session.IsSailryBotDiscussion()
-	contact := x.inv.Session.Association.IsCatalogContact()
+	contact := x.inv.Session.Association.IsDirectoryDiscussion()
 	readOnly := role != nil && role.ReadOnly && !contact || !bot && x.inv.Turn.Config.Mode == protocol.WorkModePlan
-	tools = slices.DeleteFunc(tools, func(tool Tool) bool {
-		if !discussionToolAllowed(tool, bot, readOnly) {
-			return true
-		}
-		if contact && tool.Binding.Operation != nil {
-			switch *tool.Binding.Operation {
-			case protocol.ToolOperationStartProjectTask, protocol.ToolOperationCreateProjectTodo, protocol.ToolOperationReadProjectTask:
-				return false
-			default:
-				return true
-			}
-		}
-		return false
-	})
+	tools = slices.DeleteFunc(tools, func(tool Tool) bool { return !discussionToolAllowed(tool, bot, readOnly) })
 	legacy := legacyToolAliases(tools)
 	for _, tool := range tools {
 		if !contact && role != nil && role.Tools != nil && !slices.ContainsFunc(*role.Tools, func(selection protocol.PluginConversationTool) bool {

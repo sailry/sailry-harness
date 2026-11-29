@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"runtime"
 	"slices"
@@ -438,6 +439,12 @@ type DiscussionToolProvider interface {
 	ProvidesDiscussionTools() bool
 }
 
+// DirectoryDiscussionProvider declares the native association kinds whose
+// private conversations use a role or team from the owner's directory.
+type DirectoryDiscussionProvider interface {
+	DirectoryDiscussions() []store.DirectoryDiscussion
+}
+
 // ConversationHistoryProvider identifies a module's retired conversation kinds.
 // Their transcripts remain available, but new turns cannot be admitted.
 type ConversationHistoryProvider interface {
@@ -485,6 +492,29 @@ func (a Assembly) ReadOnlyConversation(association protocol.ConversationAssociat
 		}
 	}
 	return false
+}
+
+// DirectoryDiscussions resolves the immutable product contributions at startup.
+// Only one module may authorize a private association.
+func (a Assembly) DirectoryDiscussions() (store.DirectoryDiscussions, error) {
+	rules := store.DirectoryDiscussions{}
+	for _, mod := range a.Modules {
+		provider, ok := mod.(DirectoryDiscussionProvider)
+		if !ok {
+			continue
+		}
+		for _, rule := range provider.DirectoryDiscussions() {
+			if !protocol.IsNativeDiscussionNamespace(rule.Namespace) || rule.Kind == "" || (rule.Directory != store.DirectoryRole && rule.Directory != store.DirectoryTeam) {
+				return nil, fmt.Errorf("invalid directory discussion for module %q", mod.ID())
+			}
+			key := [2]string{rule.Namespace, rule.Kind}
+			if _, duplicate := rules[key]; duplicate {
+				return nil, fmt.Errorf("multiple modules declare directory discussion %q/%q", rule.Namespace, rule.Kind)
+			}
+			rules[key] = store.DirectoryDiscussionRegistration{DirectoryDiscussion: rule, Module: mod.ID()}
+		}
+	}
+	return rules, nil
 }
 
 // NativeSkillPackages returns the skill trees contributed by assembled modules.

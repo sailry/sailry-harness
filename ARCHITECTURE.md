@@ -1063,17 +1063,24 @@ a delivery for review. A later user message can authorize a revised delivery;
 the report retains that turn and its actual start time without changing the
 initial dispatch. An ordinary completed turn is not a delivery. A project
 mention does not start or assign work.
-A native product can bind a private, project-independent contact conversation
-to a personal role or squad. The first user message creates it and concurrent
-starts reuse the same active conversation for that user and catalog identity.
+A compiled native module may declare a namespace, association kind, role or
+team directory, and a task-recipient policy through `DirectoryDiscussionProvider`.
+Controllers can request the participant scope with the optional association field
+`directory` (`role` or `team`). The Node verifies the namespace and kind against
+the registered module and records the scope on the private, project-independent
+session. Opening that profile without its declaring module retains readable
+history and rejects new work from that association. An unrelated namespace can
+use the same kind for ordinary sessions. The first user message creates the
+discussion. Concurrent starts reuse it for the same user and catalog identity.
 Each user turn captures the live role or squad, its instructions and the
 speaker's private notebook. Only model requests include the notebook. An
 admitted project task has a separate execution session and a frozen recipient.
-Contact dispatch and todo proposals bind the contact's latest revision before
-the project policy and user decision apply. Removing a contact archives its
-discussions and settles their cancelled queued steps in the same transaction.
-Running steps settle when their engine stops. Archived procedures retain their
-history, and independent project executions continue with the captured squad.
+For dispatch and todo proposals the Node passes the current directory entry and
+requested recipient back to the declaring module during preparation and again
+when checking the approval. Removing a contact archives its discussions and
+settles their cancelled queued steps in the same transaction. Running steps
+settle when their engine stops. Archived procedures retain their history, and
+independent project executions continue with their captured recipients.
 
 Reply bylines use the captured team or role name, never the mention label or
 live catalog. Outside a group, a delegated role's completed response is shown

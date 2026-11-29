@@ -42,7 +42,7 @@ func TestRemovingSquadSettlesArchivedDiscussionFlowsAndPreservesProjectWork(t *t
 
 		// Existing discussions can contain a previously admitted procedure.
 		// Bind the historical session after its real turns have been queued.
-		association := protocol.ConversationAssociation{Namespace: "fixture-module", Kind: protocol.SquadDeskAssociation, ID: f.team.ID.String()}
+		association := protocol.ConversationAssociation{Namespace: "fixture-module", Kind: "delivery", Directory: DirectoryTeam, ID: f.team.ID.String()}
 		if err := insertSessionAssociation(f.ctx, f.db, first.Session, association); err != nil {
 			t.Fatal(err)
 		}

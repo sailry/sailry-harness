@@ -194,6 +194,20 @@ func (definition currentSchema) initialize(ctx context.Context, connection *sql.
 			return err
 		}
 	}
+	if definition.plan.added[schemaObject{"session_associations", "directory"}] {
+		// Older native discussions retained the participant in the session's
+		// original roster. Preserve that restriction before a product module is
+		// selected, including when another assembly opens the same profile.
+		if _, err := connection.ExecContext(ctx, `UPDATE session_associations AS a SET directory=coalesce((
+			SELECT CASE WHEN json_extract(r.roles,'$.team.id')=a.identity THEN 'team'
+			WHEN json_extract(r.roles,'$.selected_role')=a.identity THEN 'role' ELSE '' END
+			FROM session_revisions r WHERE r.session=a.session ORDER BY r.revision LIMIT 1),'')
+			WHERE a.namespace!='' AND a.namespace!='plugin' AND a.namespace NOT LIKE 'plugin:%'
+			AND a.group_members IS NULL AND a.channel IS NULL AND length(a.identity)=36
+			AND EXISTS (SELECT 1 FROM sessions s WHERE s.id=a.session AND s.project IS NULL)`); err != nil {
+			return err
+		}
+	}
 	if definition.plan.added[schemaObject{"agent_delegations", "stop_requested"}] {
 		// Older stores recorded explicit child stops only in the expiring request ledger.
 		if _, err := connection.ExecContext(ctx, `UPDATE agent_delegations SET stop_requested=1 WHERE turn IN (

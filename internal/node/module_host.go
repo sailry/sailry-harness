@@ -689,7 +689,7 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 	boardMutation := board != nil && (create || assign)
 	association := inv.Session.Association
 	projectPolicy := cfg.ProjectTaskAutonomy != nil && board != nil && association != nil &&
-		(association.IsCatalogContact() || association.Members == nil && association.ID == "sailry" &&
+		(association.IsDirectoryDiscussion() || association.Members == nil && association.ID == "sailry" &&
 			(association.Kind == protocol.GroupChatAssociationKind || association.Kind == "assistant")) &&
 		(boardMutation || op == protocol.ToolOperationStartProjectTask)
 	projectTask := report || create || assign || op == protocol.ToolOperationStartProjectTask || op == protocol.ToolOperationReadProjectTask
@@ -747,7 +747,7 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 			if err := prepared.projectTask(op, args, board != nil); err != nil {
 				return err
 			}
-			if association.IsCatalogContact() && (prepared.projectStart != nil || prepared.projectCreate != nil) {
+			if association.IsDirectoryDiscussion() && (prepared.projectStart != nil || prepared.projectCreate != nil) {
 				err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
 					var requested protocol.ProjectTaskOwnerSelection
 					if start := prepared.projectStart; start != nil {
@@ -755,14 +755,17 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 					} else {
 						requested = prepared.projectCreate.OwnerSelection()
 					}
-					target, err := store.ContactTaskOwner(ctx, db, association, requested)
+					target, err := store.DiscussionTaskOwner(ctx, db, association, requested)
 					if err != nil {
 						return err
 					}
 					if start := prepared.projectStart; start != nil {
+						if target.Human {
+							return permissionDenied()
+						}
 						start.Team, start.Role = target.Team, target.Role
 					} else {
-						prepared.projectCreate.Team, prepared.projectCreate.Role = target.Team, target.Role
+						prepared.projectCreate.Team, prepared.projectCreate.Role, prepared.projectCreate.Human = target.Team, target.Role, target.Human
 					}
 					return nil
 				})

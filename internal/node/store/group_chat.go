@@ -109,8 +109,8 @@ func insertSessionAssociation(ctx context.Context, db *sql.Conn, session protoco
 		}
 		channel = body
 	}
-	_, err := db.ExecContext(ctx, "INSERT INTO session_associations(session,namespace,kind,identity,group_members,channel) VALUES(?1,?2,?3,?4,?5,?6)",
-		session.String(), association.Namespace, association.Kind, association.ID, members, channel)
+	_, err := db.ExecContext(ctx, "INSERT INTO session_associations(session,namespace,kind,identity,group_members,channel,directory) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+		session.String(), association.Namespace, association.Kind, association.ID, members, channel, association.Directory)
 	return err
 }
 

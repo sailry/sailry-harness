@@ -14,14 +14,17 @@ import (
 // readable transcript, but cannot admit turns or start a new assignment.
 func contactSelection(ctx context.Context, db *sql.Conn, a *protocol.ConversationAssociation) (protocol.ProjectTaskOwnerSelection, string, *protocol.RoleModel, error) {
 	var target protocol.ProjectTaskOwnerSelection
-	if !a.IsCatalogContact() || a.Members != nil || a.Channel != nil {
+	if !a.IsDirectoryDiscussion() || a.Members != nil || a.Channel != nil {
 		return target, "", nil, invalid("invalid contact association")
+	}
+	if _, err := directoryRule(ctx, a); err != nil {
+		return target, "", nil, err
 	}
 	roleID, err := protocol.ParseRoleID(a.ID)
 	if err != nil || roleID == (protocol.RoleID{}) || roleID.String() != a.ID {
 		return target, "", nil, invalid("invalid contact identity")
 	}
-	if a.Kind == protocol.BotDeskAssociation {
+	if a.Directory == DirectoryRole {
 		role, err := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", a.ID)
 		if err != nil {
 			return target, "", nil, err
@@ -69,7 +72,7 @@ func prepareContactStart(ctx context.Context, db *sql.Conn, draft *protocol.Conv
 		return zero, err
 	}
 	if draft.Role != nil && (target.Role == nil || draft.Role.ID != target.Role.ID) || draft.Team != nil && (target.Team == nil || draft.Team.ID != target.Team.ID) || len(draft.Models) != 0 {
-		return zero, invalid("a contact discussion cannot select another executor")
+		return zero, invalid("the conversation participant must match its directory entry")
 	}
 	existing, err := activeContact(ctx, db, draft.Association)
 	if err != nil || existing != zero {
@@ -118,7 +121,7 @@ func activeContact(ctx context.Context, db *sql.Conn, a *protocol.ConversationAs
 // Contact mentions remain in the user's message text. They never switch its
 // speaker or its dispatch authority; structured project references still bind.
 func contactMessage(a *protocol.ConversationAssociation, input protocol.ConversationInput) protocol.ConversationInput {
-	if a.IsCatalogContact() {
+	if a.IsDirectoryDiscussion() {
 		input.References = slices.DeleteFunc(slices.Clone(input.References), func(r protocol.ConversationReference) bool {
 			return r.Target.Kind == "agent" || r.Target.Kind == "team"
 		})
@@ -126,20 +129,24 @@ func contactMessage(a *protocol.ConversationAssociation, input protocol.Conversa
 	return input
 }
 
-// ContactTaskOwner binds an assignment to its live directory entry and the
-// revision being approved. An omitted target means the contact itself.
-func ContactTaskOwner(ctx context.Context, db *sql.Conn, a *protocol.ConversationAssociation, selection protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error) {
-	if !a.IsCatalogContact() {
+// DiscussionTaskOwner applies the declaring product's policy to the same
+// live personal directory entry at preparation and approval validation.
+func DiscussionTaskOwner(ctx context.Context, db *sql.Conn, a *protocol.ConversationAssociation, selection protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error) {
+	if !a.IsDirectoryDiscussion() {
 		return selection, nil
 	}
 	target, _, _, err := contactSelection(ctx, db, a)
 	if err != nil {
 		return target, err
 	}
-	if selection.Human || selection.Role != nil && (target.Role == nil || target.Role.ID != selection.Role.ID) || selection.Team != nil && (target.Team == nil || target.Team.ID != selection.Team.ID) {
-		return target, fault(protocol.ErrorCodePermissionDenied, "this Bot can only assign work to itself")
+	rule, err := directoryRule(ctx, a)
+	if err != nil {
+		return target, err
 	}
-	return target, nil
+	if rule.ResolveTaskOwner == nil {
+		return target, fault(protocol.ErrorCodePermissionDenied, "this discussion has no task assignment policy")
+	}
+	return rule.ResolveTaskOwner(target, selection)
 }
 
 func contactApprovalOwner(ctx context.Context, db *sql.Conn, session protocol.SessionID, selection protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error) {
@@ -147,18 +154,18 @@ func contactApprovalOwner(ctx context.Context, db *sql.Conn, session protocol.Se
 	if err != nil {
 		return selection, err
 	}
-	if s.Archived && s.Association.IsCatalogContact() {
+	if s.Archived && s.Association.IsDirectoryDiscussion() {
 		return selection, fault(protocol.ErrorCodePermissionDenied, "this conversation is read-only history")
 	}
-	return ContactTaskOwner(ctx, db, s.Association, selection)
+	return DiscussionTaskOwner(ctx, db, s.Association, selection)
 }
 
-func archiveDeletedContacts(ctx context.Context, db *sql.Conn, kind, identity string, now time.Time) ([]protocol.Event, error) {
+func archiveDeletedContacts(ctx context.Context, db *sql.Conn, directory, identity string, now time.Time) ([]protocol.Event, error) {
 	user, err := CurrentUser(ctx, db)
 	if err != nil {
 		return nil, err
 	}
-	ids, err := readBodies[protocol.SessionID](ctx, db, `SELECT json_quote(s.id) FROM sessions s JOIN session_associations a ON a.session=s.id WHERE s.owner=?1 AND s.project IS NULL AND s.state='active' AND a.kind=?2 AND a.identity=?3`, user.ID.String(), kind, identity)
+	ids, err := readBodies[protocol.SessionID](ctx, db, `SELECT json_quote(s.id) FROM sessions s JOIN session_associations a ON a.session=s.id WHERE s.owner=?1 AND s.project IS NULL AND s.state='active' AND a.directory=?2 AND a.identity=?3`, user.ID.String(), directory, identity)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +175,7 @@ func archiveDeletedContacts(ctx context.Context, db *sql.Conn, kind, identity st
 		if err != nil {
 			return nil, err
 		}
-		if !session.Association.IsCatalogContact() {
+		if !session.Association.IsDirectoryDiscussion() {
 			continue
 		}
 		// Only this discussion loses its speaker. Project work already handed

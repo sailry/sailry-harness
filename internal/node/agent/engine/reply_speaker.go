@@ -36,7 +36,7 @@ func capturedReplySpeaker(inv *store.AgentInvocation) string {
 	if roles.ReplySpeaker == "" || inv.Run.Kind != protocol.ConversationRunKindTask {
 		return ""
 	}
-	if inv.Session.Association.IsCatalogContact() {
+	if inv.Session.Association.IsDirectoryDiscussion() {
 		return roles.ReplySpeaker
 	}
 	if inv.Session.Delegation != nil {

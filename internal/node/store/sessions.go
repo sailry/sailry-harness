@@ -54,7 +54,7 @@ func ReadSession(ctx context.Context, db *sql.Conn, id protocol.SessionID) (prot
 	}
 	association := protocol.ConversationAssociation{}
 	var members, channel []byte
-	err = db.QueryRowContext(ctx, "SELECT namespace,kind,identity,group_members,channel FROM session_associations WHERE session=?1", id.String()).Scan(&association.Namespace, &association.Kind, &association.ID, &members, &channel)
+	err = db.QueryRowContext(ctx, "SELECT namespace,kind,identity,directory,group_members,channel FROM session_associations WHERE session=?1", id.String()).Scan(&association.Namespace, &association.Kind, &association.ID, &association.Directory, &members, &channel)
 	if err == nil {
 		if err = decodeSessionAssociationBlobs(&association, members, channel); err != nil {
 			return value, err
@@ -245,7 +245,7 @@ func ReadSessions(ctx context.Context, db *sql.Conn) ([]protocol.Session, error)
 		}); err != nil {
 			return nil, err
 		}
-		assocRows, err := db.QueryContext(ctx, "SELECT session,namespace,kind,identity,group_members,channel FROM session_associations WHERE session IN (SELECT value FROM json_each(?1))", allowedArg)
+		assocRows, err := db.QueryContext(ctx, "SELECT session,namespace,kind,identity,directory,group_members,channel FROM session_associations WHERE session IN (SELECT value FROM json_each(?1))", allowedArg)
 		if err != nil {
 			return nil, err
 		}
@@ -253,7 +253,7 @@ func ReadSessions(ctx context.Context, db *sql.Conn) ([]protocol.Session, error)
 			var sessionText string
 			assoc := protocol.ConversationAssociation{}
 			var members, channel []byte
-			if err = assocRows.Scan(&sessionText, &assoc.Namespace, &assoc.Kind, &assoc.ID, &members, &channel); err != nil {
+			if err = assocRows.Scan(&sessionText, &assoc.Namespace, &assoc.Kind, &assoc.ID, &assoc.Directory, &members, &channel); err != nil {
 				_ = assocRows.Close()
 				return nil, err
 			}
@@ -579,7 +579,7 @@ func archiveSession(ctx context.Context, db *sql.Conn, input protocol.CommandSet
 		return protocol.Output{}, nil, err
 	}
 	state := "active"
-	if !input.Archived && value.Association.IsCatalogContact() {
+	if !input.Archived && value.Association.IsDirectoryDiscussion() {
 		if _, _, _, err := contactSelection(ctx, db, value.Association); err != nil {
 			return protocol.Output{}, nil, err
 		}

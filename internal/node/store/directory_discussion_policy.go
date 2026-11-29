@@ -1,0 +1,86 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+
+	"github.com/sailry/sailry-harness/internal/protocol"
+)
+
+const (
+	DirectoryRole = "role"
+	DirectoryTeam = "team"
+)
+
+// DirectoryDiscussion binds a product's private native association to one
+// personal directory. ResolveTaskOwner is a pure module policy, called on
+// both preparation and use of an approval with the live participant revision.
+type DirectoryDiscussion struct {
+	Namespace        string
+	Kind             string
+	Directory        string
+	ResolveTaskOwner func(participant, requested protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error)
+}
+
+type DirectoryDiscussionRegistration struct {
+	DirectoryDiscussion
+	Module string
+}
+
+type DirectoryDiscussions map[[2]string]DirectoryDiscussionRegistration
+type directoryDiscussionsKey struct{}
+
+func WithDirectoryDiscussions(ctx context.Context, rules DirectoryDiscussions) context.Context {
+	return context.WithValue(ctx, directoryDiscussionsKey{}, rules)
+}
+
+func (rules DirectoryDiscussions) Lookup(a *protocol.ConversationAssociation) (DirectoryDiscussionRegistration, bool) {
+	if a == nil || !protocol.IsNativeDiscussionNamespace(a.Namespace) {
+		return DirectoryDiscussionRegistration{}, false
+	}
+	rule, ok := rules[[2]string{a.Namespace, a.Kind}]
+	return rule, ok
+}
+
+func directoryRule(ctx context.Context, a *protocol.ConversationAssociation) (DirectoryDiscussionRegistration, error) {
+	rules, _ := ctx.Value(directoryDiscussionsKey{}).(DirectoryDiscussions)
+	if rule, ok := rules.Lookup(a); ok && rule.Directory == a.Directory {
+		return rule, nil
+	}
+	return DirectoryDiscussionRegistration{}, fault(protocol.ErrorCodeNotConfigured, "the native discussion provider is unavailable")
+}
+
+// A hint requires a matching declaration. Earlier clients may omit it: the
+// registered key or a previously persisted binding still protects that kind.
+// Other native associations remain opaque, even if they reuse a catalog ID.
+func bindDirectoryDraft(ctx context.Context, db *sql.Conn, draft *protocol.ConversationStart) error {
+	a := draft.Association
+	if a == nil {
+		return nil
+	}
+	rules, _ := ctx.Value(directoryDiscussionsKey{}).(DirectoryDiscussions)
+	if rule, ok := rules.Lookup(a); ok {
+		if a.Directory != "" && a.Directory != rule.Directory {
+			return invalid("the requested directory does not match this association")
+		}
+		captured := *a
+		captured.Directory = rule.Directory
+		draft.Association = &captured
+		return nil
+	}
+	if a.IsDirectoryDiscussion() {
+		_, err := directoryRule(ctx, a)
+		return err
+	}
+	if !protocol.IsNativeDiscussionNamespace(a.Namespace) {
+		return nil
+	}
+	var bound bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM session_associations WHERE namespace=?1 AND kind=?2 AND directory!='')`, a.Namespace, a.Kind).Scan(&bound); err != nil {
+		return err
+	}
+	if bound {
+		return fault(protocol.ErrorCodeNotConfigured, "the native discussion provider is unavailable")
+	}
+	return nil
+}

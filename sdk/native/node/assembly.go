@@ -6,6 +6,7 @@ import (
 	hostassembly "github.com/sailry/sailry-harness/internal/assembly/host"
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
+	"github.com/sailry/sailry-harness/internal/node/store"
 )
 
 type Assembly = moduleapi.Assembly
@@ -22,6 +23,13 @@ type ProfileModuleService = moduleapi.ProfileModuleService
 type EventModuleService = moduleapi.EventModuleService
 type DiscussionToolProvider = moduleapi.DiscussionToolProvider
 type ConversationHistoryProvider = moduleapi.ConversationHistoryProvider
+type DirectoryDiscussionProvider = moduleapi.DirectoryDiscussionProvider
+type DirectoryDiscussion = store.DirectoryDiscussion
+
+const (
+	DirectoryRole = store.DirectoryRole
+	DirectoryTeam = store.DirectoryTeam
+)
 
 func ServiceFor(host Host, module string) (ModuleService, bool) {
 	return moduleapi.ServiceFor(host, module)

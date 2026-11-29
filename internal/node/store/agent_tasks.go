@@ -26,13 +26,16 @@ func startSessionDraft(ctx context.Context, db *sql.Conn, node protocol.NodeID, 
 	if err := validateAgentInput(draft.Message); err != nil {
 		return protocol.Output{}, nil, err
 	}
+	if err := bindDirectoryDraft(ctx, db, &draft); err != nil {
+		return protocol.Output{}, nil, err
+	}
 	if request.Plugin != nil && (draft.Association.IsGroupChat() || draft.Project == nil && draft.Association.IsSailryBotDiscussion()) {
 		return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "discussion associations require a native controller")
 	}
 	if err := prepareStartAssociation(&draft); err != nil {
 		return protocol.Output{}, nil, err
 	}
-	if draft.Association.IsCatalogContact() {
+	if draft.Association.IsDirectoryDiscussion() {
 		if projectWork || request.Plugin != nil {
 			return protocol.Output{}, nil, invalid("a contact discussion requires a native owner")
 		}
