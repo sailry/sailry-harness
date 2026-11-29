@@ -169,19 +169,68 @@ func referenceCatalogKey(session string, profile protocol.DatabaseProfile, datab
 	return key
 }
 
-// projectConnectionReferences adds the Databases and SSH pages of the `@`
-// picker. Profiles come from the conversation's own execution Node.
+// connectionReferenceAvailability reports whether the Databases and SSH
+// categories should appear in this conversation's `@` picker. Each category
+// requires either a registered native Desktop module or an enabled, compatible
+// host-scoped plugin on the conversation's execution Node declaring the
+// corresponding connection capability.
+func (r *Runtime) connectionReferenceAvailability() (databases, ssh bool) {
+	if r.App != nil {
+		databases = r.App.HasComposerReference(shell.ComposerReferenceDatabases)
+		ssh = r.App.HasComposerReference(shell.ComposerReferenceSSH)
+	}
+	if databases && ssh || r.controller == nil || len(r.snapshot().Plugins) == 0 {
+		return databases, ssh
+	}
+	for info := range r.pluginViewInfos() {
+		if !pluginNativePackageAvailable(info) || info.Extension == nil || info.Extension.Scope == protocol.PluginScopeDesktop {
+			continue
+		}
+		for _, action := range info.Extension.Actions {
+			switch action {
+			case protocol.PluginActionReadDatabases, protocol.PluginActionControlDatabases, protocol.PluginActionManageDatabases:
+				databases = true
+			case protocol.PluginActionReadSsh, protocol.PluginActionControlSsh, protocol.PluginActionManageSsh:
+				ssh = true
+			}
+		}
+		if databases && ssh {
+			return true, true
+		}
+	}
+	return databases, ssh
+}
+
+// projectConnectionReferences adds the assembled or plugin-provided Databases
+// and SSH pages of the `@` picker. Profiles come from the conversation's own
+// execution Node.
 func (r *Runtime) projectConnectionReferences(cv *viewmodel.Conversation, comp *composer.State, ctx *composer.Context) {
-	scope := r.connectionScope(cv, comp)
-	if catalog := r.composerCatalogs[cv.ID]; catalog != nil && catalog.filesRefKey.valid && sameReferenceSlice(ctx.References, catalog.filesReferences) {
-		if catalog.connRefGen != catalog.filesRefGen || len(catalog.connReferences) == 0 {
-			catalog.connRefGen = catalog.filesRefGen
-			catalog.connReferences = insertConnectionReferences(ctx.References)
+	hasDatabases, hasSSH := r.connectionReferenceAvailability()
+	catalog := r.composerCatalogs[cv.ID]
+	if !hasDatabases && !hasSSH {
+		if catalog != nil && catalog.connRefKey.valid {
+			if catalog.connRefKey.hasDatabases {
+				r.resetConnectionReferences(cv.ID)
+			}
+			catalog.connRefKey = composerConnectionReferencesKey{}
+			catalog.connReferences = nil
+		}
+		return
+	}
+	if catalog != nil && catalog.connRefKey.hasDatabases && !hasDatabases {
+		r.resetConnectionReferences(cv.ID)
+	}
+	if catalog != nil && catalog.filesRefKey.valid && sameReferenceSlice(ctx.References, catalog.filesReferences) {
+		key := composerConnectionReferencesKey{valid: true, filesRefGen: catalog.filesRefGen, hasDatabases: hasDatabases, hasSSH: hasSSH}
+		if catalog.connRefKey != key {
+			catalog.connRefKey = key
+			catalog.connReferences = slices.Clip(insertConnectionReferences(ctx.References, hasDatabases, hasSSH))
 		}
 		ctx.References = catalog.connReferences
 	} else {
-		ctx.References = insertConnectionReferences(ctx.References)
+		ctx.References = insertConnectionReferences(ctx.References, hasDatabases, hasSSH)
 	}
+	scope := r.connectionScope(cv, comp)
 	session := cv.ID
 	comp.AddReferenceChildren(func(page composer.Reference) ([]composer.Reference, bool) {
 		if page.Source != connectionReferenceSource || page.Kind != composer.Page {
@@ -190,9 +239,18 @@ func (r *Runtime) projectConnectionReferences(cv *viewmodel.Conversation, comp *
 		snapshot := r.snapshot()
 		switch page.ID {
 		case "databases":
+			if !hasDatabases {
+				return nil, false
+			}
 			return databasePageRows(referenceDatabases(snapshot, scope)), true
 		case "ssh":
+			if !hasSSH {
+				return nil, false
+			}
 			return sshReferenceRows(referenceSsh(snapshot, scope)), true
+		}
+		if !hasDatabases {
+			return nil, false
 		}
 		id, database, ok := parseDatabasePage(page.ID)
 		if !ok {
@@ -207,10 +265,19 @@ func (r *Runtime) projectConnectionReferences(cv *viewmodel.Conversation, comp *
 	})
 }
 
-func insertConnectionReferences(base []composer.Reference) []composer.Reference {
-	rows := [2]composer.Reference{
-		{ID: "databases", Source: connectionReferenceSource, Kind: composer.Page, Label: "reference_databases", Key: true, Alias: "database", Group: "reference_group_connections", Icon: icons.HardDrive},
-		{ID: "ssh", Source: connectionReferenceSource, Kind: composer.Page, Label: "reference_ssh", Key: true, Alias: "ssh", Group: "reference_group_connections", Icon: icons.Network},
+func insertConnectionReferences(base []composer.Reference, hasDatabases, hasSSH bool) []composer.Reference {
+	if !hasDatabases && !hasSSH {
+		return base
+	}
+	var rows [2]composer.Reference
+	count := 0
+	if hasDatabases {
+		rows[count] = composer.Reference{ID: "databases", Source: connectionReferenceSource, Kind: composer.Page, Label: "reference_databases", Key: true, Alias: "database", Group: "reference_group_connections", Icon: icons.HardDrive}
+		count++
+	}
+	if hasSSH {
+		rows[count] = composer.Reference{ID: "ssh", Source: connectionReferenceSource, Kind: composer.Page, Label: "reference_ssh", Key: true, Alias: "ssh", Group: "reference_group_connections", Icon: icons.Network}
+		count++
 	}
 	at := len(base)
 	for index, reference := range base {
@@ -219,10 +286,10 @@ func insertConnectionReferences(base []composer.Reference) []composer.Reference 
 			break
 		}
 	}
-	refs := make([]composer.Reference, len(base)+len(rows))
+	refs := make([]composer.Reference, len(base)+count)
 	copy(refs, base[:at])
-	copy(refs[at:], rows[:])
-	copy(refs[at+len(rows):], base[at:])
+	copy(refs[at:], rows[:count])
+	copy(refs[at+count:], base[at:])
 	return refs
 }
 

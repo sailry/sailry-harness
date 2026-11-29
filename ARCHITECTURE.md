@@ -118,8 +118,9 @@ developer capabilities (`codeindex_service.go`, `database_service.go`,
 `ssh_service.go`, `terminal_service.go`, and Git/Worktree workspace services) and
 fails closed (`moduleUnavailable`) when no assembled module supplies them. Without
 those modules, Node exposes `Snapshot.ProjectSources = ["local"]` and Desktop
-hides the SSH remote-installation tab and developer workbenches. Downstream
-products register native implementations through `sdk/native/node`, `sdk/desktop` and
+hides the SSH remote-installation tab, developer workbenches and the
+Databases/SSH composer `@` mention categories. Downstream products register
+native implementations through `sdk/native/node`, `sdk/desktop` and
 `apps/mobile/lib/assembly/`.
 
 Behavior tests and their dedicated fixtures live with the implementation they
@@ -1474,7 +1475,15 @@ workbenches). The product assembly supplies fresh native workspace and settings
 contributions to each window. Settings navigation and search combine these
 pages with the selected Node's plugin pages. Each source updates its own
 entries. The composer reads model and team choices from the Node regardless of
-which management pages the product includes. When Files and Git panels are
+which management pages the product includes. Optional composer `@` mention
+categories (`ComposerReferenceDatabases` and `ComposerReferenceSSH`, aliased in
+`sdk/desktop/native`) are registered by the owning Desktop modules through
+`Assembly.RegisterComposerReference` (or enabled on a conversation's execution
+Node when an enabled, compatible host-scoped plugin declares the corresponding
+`databases.*` or `ssh.*` capability); without either, the live and sample `@`
+pickers omit those categories and their Connections group heading, while
+historical transcript references continue to decode safely and route clicks
+through the registered `LinkReference` handlers. When Files and Git panels are
 assembled, they share core panel editing state, per-window project/worktree
 selection and the shell's details column, while conversation tabs retain their
 compact adaptive layout. Replacement of a historical package contribution is

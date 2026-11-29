@@ -22,6 +22,8 @@ func Full() shell.Assembly {
 	RegisterWorktreeFixture(&assembly)
 	RegisterTerminalFixture(&assembly)
 	Register(&assembly)
+	assembly.RegisterComposerReference(native.ComposerReferenceDatabases)
+	assembly.RegisterComposerReference(native.ComposerReferenceSSH)
 	assembly.WorkspacePages = append(assembly.WorkspacePages, basePages...)
 	assembly.SettingsPages = append(assembly.SettingsPages, settings.NativePage{
 		Section: settings.Terminal, Group: "settings_group_tools", Icon: icons.Terminal, Order: 100, Render: terminal,

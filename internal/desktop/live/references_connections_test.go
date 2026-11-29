@@ -2,14 +2,22 @@ package live
 
 import (
 	"context"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	harness "github.com/sailry/sailry-harness/internal/assembly/desktop"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -254,4 +262,412 @@ func testConnectionReferences(t *testing.T) {
 			t.Fatal("a failed page retried without reopening the picker")
 		}
 	})
+}
+
+func connectionReferencesFixtureSnapshot(withProfiles bool) (protocol.Snapshot, protocol.SessionID, protocol.DatabaseProfile) {
+	node, project, worktree, provider := protocol.NodeID{1}, protocol.ProjectID{2}, protocol.WorktreeID{3}, protocol.ProviderID{4}
+	sessionID := protocol.SessionID{5}
+	other := protocol.ProjectID{6}
+	config := protocol.DefaultSessionConfig()
+	config.Provider, config.Model, config.Mode, config.Permission = provider, "fixture", "code", "ask"
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node = node
+	snapshot.Projects = []protocol.Project{{ID: project, Name: "Workspace", Path: "/fixture/project"}}
+	snapshot.Worktrees = []protocol.Worktree{{ID: worktree, Project: &project, Path: "/fixture/worktree", Main: true}}
+	snapshot.Providers = []protocol.ConversationProvider{{
+		ID: provider, Revision: 7, Enabled: true, Name: "Provider", Api: "responses", Authentication: "api_key",
+		Models: []protocol.ConversationModel{{ID: "fixture", DefaultEffort: protocol.Effort{Kind: "default"}}},
+	}}
+	snapshot.Sessions = []protocol.Session{
+		{ID: sessionID, Revision: 1, Worktree: worktree, Project: &project, Config: config, Roles: protocol.DefaultRoleSnapshot()},
+	}
+	var billing protocol.DatabaseProfile
+	if withProfiles {
+		global := &protocol.ConnectionSharing{Kind: "global"}
+		shared := &protocol.ConnectionSharing{Kind: "projects", Data: []protocol.ProjectID{project}}
+		foreign := &protocol.ConnectionSharing{Kind: "projects", Data: []protocol.ProjectID{other}}
+		file := protocol.DatabaseConnection{Kind: "sqlite", Data: protocol.DatabaseConnectionSqlitePayload{Path: "/fixture/data.db"}}
+		billing = protocol.DatabaseProfile{ID: protocol.DatabaseID{1}, Revision: 4, Name: "billing", Sharing: global, Connection: file}
+		snapshot.Databases = []protocol.DatabaseProfile{
+			billing,
+			{ID: protocol.DatabaseID{2}, Revision: 1, Name: "cache", Sharing: shared, Connection: file},
+			{ID: protocol.DatabaseID{3}, Revision: 1, Name: "foreign", Sharing: foreign, Connection: file},
+			{ID: protocol.DatabaseID{4}, Revision: 1, Name: "private", Connection: file},
+		}
+		snapshot.Ssh = []protocol.SshProfile{
+			{ID: protocol.SshID{1}, Revision: 2, Name: "build", Host: "build.example", Port: 2222, Username: "ci", Authentication: protocol.SshAuthenticationPassword, Sharing: shared},
+			{ID: protocol.SshID{2}, Revision: 1, Name: "foreign", Host: "other.example", Port: 22, Username: "root", Authentication: protocol.SshAuthenticationPassword, Sharing: foreign},
+		}
+	}
+	return snapshot, sessionID, billing
+}
+
+func TestConnectionReferencesFollowAssembly(t *testing.T) {
+	hasRef := func(refs []composer.Reference, id string) bool {
+		return slices.ContainsFunc(refs, func(ref composer.Reference) bool { return ref.ID == id })
+	}
+	hasConnGroup := func(refs []composer.Reference) bool {
+		return slices.ContainsFunc(refs, func(ref composer.Reference) bool { return ref.Group == "reference_group_connections" })
+	}
+
+	for _, variant := range []struct {
+		name               string
+		assembly           func() shell.Assembly
+		withProfiles       bool
+		wantDatabases, ssh bool
+	}{
+		{name: "empty assembly with profiles", assembly: func() shell.Assembly { return shell.Assembly{} }, withProfiles: true},
+		{name: "empty assembly with empty snapshot", assembly: func() shell.Assembly { return shell.Assembly{} }},
+		{name: "Harness assembly with profiles", assembly: harness.Harness, withProfiles: true},
+		{
+			name: "databases only",
+			assembly: func() shell.Assembly {
+				return shell.Assemble(func(a *shell.Assembly) { a.RegisterComposerReference(shell.ComposerReferenceDatabases) })
+			},
+			withProfiles:  true,
+			wantDatabases: true,
+		},
+		{
+			name: "ssh only",
+			assembly: func() shell.Assembly {
+				return shell.Assemble(func(a *shell.Assembly) { a.RegisterComposerReference(shell.ComposerReferenceSSH) })
+			},
+			withProfiles: true,
+			ssh:          true,
+		},
+		{
+			name: "both registered",
+			assembly: func() shell.Assembly {
+				return shell.Assemble(func(a *shell.Assembly) {
+					a.RegisterComposerReference(shell.ComposerReferenceDatabases)
+					a.RegisterComposerReference(shell.ComposerReferenceSSH)
+				})
+			},
+			withProfiles:  true,
+			wantDatabases: true,
+			ssh:           true,
+		},
+	} {
+		t.Run(variant.name, func(t *testing.T) {
+			snapshot, sessionID, billing := connectionReferencesFixtureSnapshot(variant.withProfiles)
+			browseCalls := 0
+			transport := &conversationTestTransport{snapshot: snapshot}
+			transport.handle = func(request protocol.Request) (link.Response, bool) {
+				switch request.Command.Kind {
+				case "browse_database":
+					browseCalls++
+					return link.Response{Output: protocol.Output{
+						Kind: "database_outcome",
+						Data: protocol.DatabaseOutcome{Kind: "catalog", Data: protocol.DatabaseCatalog{Kind: "databases", Data: []string{"main"}}},
+					}}, true
+				default:
+					return link.Response{}, false
+				}
+			}
+			transport.conversation = protocol.DefaultConversationSnapshot()
+			transport.conversation.Node = snapshot.Node
+			transport.conversation.Page.Session, transport.conversation.Page.Revision = sessionID, 1
+			controller := client.New(transport)
+			if err := controller.Start(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			defer controller.Close()
+
+			r, err := NewWithAssembly(t.Context(), controller, preferences.Open(filepath.Join(t.TempDir(), "preferences.json")), variant.assembly())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+
+			cv := &viewmodel.Conversation{Node: snapshot.Node.String(), ID: sessionID.String()}
+			comp := r.App.Composer(cv.ID)
+			var ctx *composer.Context
+			tester := ui.NewTesterWith(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Light)
+				r.drain(c)
+				var actions shell.ConversationActions
+				ctx, actions = r.conversation(c, cv, comp)
+				ui.Column(c).Fill().Justify(ui.End).Children(func() {
+					composer.View(c, comp, ctx, actions)
+				})
+				r.afterFrame()
+			}, 720, 520, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+			tester.SetLocale("en")
+			tester.SetScale(0.125)
+
+			settle := func() {
+				for range 4 {
+					r.workers.Wait()
+					tester.Frame()
+				}
+			}
+			settle()
+
+			if got := hasRef(ctx.References, "databases"); got != variant.wantDatabases {
+				t.Fatalf("databases ref = %v, want %v: %+v", got, variant.wantDatabases, ctx.References)
+			}
+			if got := hasRef(ctx.References, "ssh"); got != variant.ssh {
+				t.Fatalf("ssh ref = %v, want %v: %+v", got, variant.ssh, ctx.References)
+			}
+			if got := hasConnGroup(ctx.References); got != (variant.wantDatabases || variant.ssh) {
+				t.Fatalf("connections group = %v, want %v: %+v", got, variant.wantDatabases || variant.ssh, ctx.References)
+			}
+			if len(ctx.References) == 0 {
+				t.Fatal("composer references were empty")
+			}
+			firstPtr := &ctx.References[0]
+			for range 3 {
+				tester.Frame()
+				r.workers.Wait()
+				if &ctx.References[0] != firstPtr {
+					t.Fatal("unchanged frame rebuilt composer references slice")
+				}
+			}
+
+			// Open the @ picker and verify visible options and interactive browsing.
+			if err := tester.Click(i18n.In("en", "composer")); err != nil {
+				t.Fatal(err)
+			}
+			tester.Type("@")
+			settle()
+			_, hasDBOption := tester.AccessByRole(ui.RoleOption, i18n.In("en", "reference_databases"))
+			_, hasSSHOption := tester.AccessByRole(ui.RoleOption, i18n.In("en", "reference_ssh"))
+			hasGroupHeading := tester.HasText(i18n.In("en", "reference_group_connections"))
+			if hasDBOption != variant.wantDatabases || hasSSHOption != variant.ssh || hasGroupHeading != (variant.wantDatabases || variant.ssh) {
+				t.Fatalf("picker options db=%v ssh=%v group=%v, want db=%v ssh=%v (texts=%q)",
+					hasDBOption, hasSSHOption, hasGroupHeading, variant.wantDatabases, variant.ssh, tester.Texts())
+			}
+
+			if variant.wantDatabases && variant.withProfiles {
+				if err := tester.Click(i18n.In("en", "reference_databases")); err != nil {
+					t.Fatal(err)
+				}
+				settle()
+				if _, ok := tester.AccessByRole(ui.RoleOption, billing.Name); !ok {
+					t.Fatalf("global database %q not listed: %q", billing.Name, tester.Texts())
+				}
+				if _, ok := tester.AccessByRole(ui.RoleOption, "cache"); !ok {
+					t.Fatalf("project-shared database not listed: %q", tester.Texts())
+				}
+				if _, ok := tester.AccessByRole(ui.RoleOption, "foreign"); ok {
+					t.Fatalf("foreign database leaked into picker: %q", tester.Texts())
+				}
+				if _, ok := tester.AccessByRole(ui.RoleOption, "private"); ok {
+					t.Fatalf("private database leaked into picker: %q", tester.Texts())
+				}
+				if err := tester.Click(billing.Name); err != nil {
+					t.Fatal(err)
+				}
+				settle()
+				if browseCalls == 0 {
+					t.Fatal("browsing a database profile did not dispatch browse_database")
+				}
+				if _, ok := tester.AccessByRole(ui.RoleOption, "main"); !ok {
+					t.Fatalf("browsed database child %q not listed: %q", "main", tester.Texts())
+				}
+			} else if browseCalls != 0 {
+				t.Fatalf("browse_database ran %d times without databases enabled", browseCalls)
+			}
+
+			if variant.ssh && variant.withProfiles {
+				comp.Draft = ""
+				comp.References = nil
+				settle()
+				if err := tester.Click(i18n.In("en", "composer")); err != nil {
+					t.Fatal(err)
+				}
+				tester.Type("@")
+				settle()
+				if err := tester.Click(i18n.In("en", "reference_ssh")); err != nil {
+					t.Fatal(err)
+				}
+				settle()
+				if _, ok := tester.AccessByRole(ui.RoleOption, "build"); !ok {
+					t.Fatalf("project-shared SSH profile not listed: %q", tester.Texts())
+				}
+				if _, ok := tester.AccessByRole(ui.RoleOption, "foreign"); ok {
+					t.Fatalf("foreign SSH profile leaked into picker: %q", tester.Texts())
+				}
+				if err := tester.Click("build"); err != nil {
+					t.Fatal(err)
+				}
+				settle()
+				if len(comp.References) != 1 || comp.References[0].ID != sshReferencePrefix+(protocol.SshID{1}).String() {
+					t.Fatalf("SSH selection did not insert expected reference: %+v", comp.References)
+				}
+			}
+		})
+	}
+}
+
+func TestConnectionReferencesLegacyPluginFallback(t *testing.T) {
+	snapshot, sessionID, billing := connectionReferencesFixtureSnapshot(true)
+	dbPkg := protocol.DefaultPluginSummary()
+	dbPkg.Name, dbPkg.Revision, dbPkg.Digest, dbPkg.Enabled = "databases", 1, "db-digest", true
+	sshPkg := protocol.DefaultPluginSummary()
+	sshPkg.Name, sshPkg.Revision, sshPkg.Digest, sshPkg.Enabled = "ssh", 1, "ssh-digest", true
+	desktopPkg := protocol.DefaultPluginSummary()
+	desktopPkg.Name, desktopPkg.Revision, desktopPkg.Digest, desktopPkg.Enabled = "desktop-only", 1, "desk-digest", true
+	incompatPkg := protocol.DefaultPluginSummary()
+	incompatPkg.Name, incompatPkg.Revision, incompatPkg.Digest, incompatPkg.Enabled = "broken", 1, "broken-digest", true
+	incompatPkg.Compatibility.Kind = "incompatible"
+
+	transport := &conversationTestTransport{snapshot: snapshot}
+	transport.conversation = protocol.DefaultConversationSnapshot()
+	transport.conversation.Node = snapshot.Node
+	transport.conversation.Page.Session, transport.conversation.Page.Revision = sessionID, 1
+	controller := client.New(transport)
+	if err := controller.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+
+	// Bare Harness assembly: no native database or SSH modules registered.
+	r, err := NewWithAssembly(t.Context(), controller, preferences.Open(filepath.Join(t.TempDir(), "preferences.json")), shell.Assembly{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if r.packages == nil {
+		r.packages = newPackageState()
+	}
+
+	cv := &viewmodel.Conversation{Node: snapshot.Node.String(), ID: sessionID.String()}
+	comp := r.App.Composer(cv.ID)
+	var ctx *composer.Context
+	tester := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		r.drain(c)
+		ctx, _ = r.conversation(c, cv, comp)
+		r.afterFrame()
+	}, 640, 400)
+	tester.SetLocale("en")
+
+	hasRef := func(id string) bool {
+		return slices.ContainsFunc(ctx.References, func(ref composer.Reference) bool { return ref.ID == id })
+	}
+	refresh := func(plugins []protocol.PluginSummary) {
+		transport.mu.Lock()
+		transport.snapshot.Cursor++
+		transport.snapshot.Plugins = plugins
+		transport.mu.Unlock()
+		if err := controller.Refresh(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+		r.workers.Wait()
+		tester.Frame()
+	}
+
+	// Desktop-scoped or incompatible plugins must not enable connection mentions.
+	r.packages.infos[desktopPkg.Name] = protocol.PluginInfo{
+		Summary:   desktopPkg,
+		Extension: &protocol.PluginExtension{Scope: protocol.PluginScopeDesktop, Actions: []protocol.PluginAction{protocol.PluginActionReadDatabases, protocol.PluginActionReadSsh}},
+	}
+	r.packages.infos[incompatPkg.Name] = protocol.PluginInfo{
+		Summary:   incompatPkg,
+		Extension: &protocol.PluginExtension{Scope: protocol.PluginScopeHost, Actions: []protocol.PluginAction{protocol.PluginActionReadDatabases, protocol.PluginActionReadSsh}},
+	}
+	refresh([]protocol.PluginSummary{desktopPkg, incompatPkg})
+	if hasRef("databases") || hasRef("ssh") {
+		t.Fatalf("desktop-scoped or incompatible plugin leaked connection mentions: %+v", ctx.References)
+	}
+
+	// Enabled compatible host-scoped databases plugin exposes only Databases.
+	r.packages.infos[dbPkg.Name] = protocol.PluginInfo{
+		Summary:   dbPkg,
+		Extension: &protocol.PluginExtension{Scope: protocol.PluginScopeHost, Actions: []protocol.PluginAction{protocol.PluginActionReadDatabases}},
+	}
+	refresh([]protocol.PluginSummary{dbPkg})
+	if !hasRef("databases") || hasRef("ssh") {
+		t.Fatalf("databases plugin mentions: db=%v ssh=%v", hasRef("databases"), hasRef("ssh"))
+	}
+	// Seed a settled catalog entry to confirm disabling the plugin clears it.
+	r.connectionReferences = map[string]*referenceCatalog{
+		referenceCatalogKey(cv.ID, billing, nil): {loading: false, catalog: &protocol.DatabaseCatalog{Kind: "databases", Data: []string{"main"}}},
+	}
+
+	// Enabled compatible host-scoped SSH plugin exposes only SSH.
+	r.packages.infos[sshPkg.Name] = protocol.PluginInfo{
+		Summary:   sshPkg,
+		Extension: &protocol.PluginExtension{Scope: protocol.PluginScopeHost, Actions: []protocol.PluginAction{protocol.PluginActionReadSsh}},
+	}
+	disabledDB := dbPkg
+	disabledDB.Enabled = false
+	r.packages.infos[dbPkg.Name] = protocol.PluginInfo{
+		Summary:   disabledDB,
+		Extension: &protocol.PluginExtension{Scope: protocol.PluginScopeHost, Actions: []protocol.PluginAction{protocol.PluginActionReadDatabases}},
+	}
+	refresh([]protocol.PluginSummary{disabledDB, sshPkg})
+	if hasRef("databases") || !hasRef("ssh") {
+		t.Fatalf("ssh-only plugin mentions: db=%v ssh=%v", hasRef("databases"), hasRef("ssh"))
+	}
+	if len(r.connectionReferences) != 0 {
+		t.Fatalf("disabling databases plugin retained settled database catalogs: %+v", r.connectionReferences)
+	}
+
+	// Disabling all connection plugins removes both and clears cached connReferences.
+	disabledSSH := sshPkg
+	disabledSSH.Enabled = false
+	r.packages.infos[sshPkg.Name] = protocol.PluginInfo{
+		Summary:   disabledSSH,
+		Extension: &protocol.PluginExtension{Scope: protocol.PluginScopeHost, Actions: []protocol.PluginAction{protocol.PluginActionReadSsh}},
+	}
+	refresh([]protocol.PluginSummary{disabledDB, disabledSSH})
+	if hasRef("databases") || hasRef("ssh") {
+		t.Fatalf("disabled plugins kept connection mentions: %+v", ctx.References)
+	}
+	if catalog := r.composerCatalogs[cv.ID]; catalog != nil && (catalog.connRefKey.valid || catalog.connReferences != nil) {
+		t.Fatalf("disabling all connection plugins retained cached connReferences: %+v", catalog)
+	}
+}
+
+func TestHistoricalConnectionReferencesRemainDecodableWithoutModules(t *testing.T) {
+	snapshot, sessionID, billing := connectionReferencesFixtureSnapshot(true)
+	r := pluginViewFixture(t, &pluginViewTestNode{snapshot: snapshot})
+	r.App = shell.NewLiveWithAssembly(r.App.Data, shell.Assembly{})
+	r.App.Data.Unassigned = append(r.App.Data.Unassigned, &viewmodel.Conversation{ID: sessionID.String(), Node: snapshot.Node.String()})
+
+	turn := protocol.TurnID{9}
+	dbRef := protocol.ConversationReference{
+		Label: "billing/main",
+		Target: protocol.ConversationReferenceTarget{
+			Kind: "database",
+			Data: protocol.ConversationReferenceTargetDatabasePayload{Connection: billing.ID, Database: new("main")},
+		},
+	}
+	sshRef := protocol.ConversationReference{
+		Label:  "build",
+		Target: protocol.ConversationReferenceTarget{Kind: "ssh", Data: protocol.SshID{1}},
+	}
+	page := protocol.ConversationPage{
+		Session: sessionID,
+		Entries: []protocol.ConversationEntry{{
+			ID: "e1", Turn: turn, Author: "user",
+			Parts: []protocol.ConversationPart{
+				{Kind: "reference", Data: dbRef},
+				{Kind: "reference", Data: sshRef},
+			},
+		}},
+	}
+	refs := r.conversationReferences(sessionID.String(), page)[turn.String()]
+	if len(refs) != 2 || refs[0].Label != "billing/main" || refs[0].TypeKey != "reference_databases" ||
+		refs[1].Label != "build" || refs[1].TypeKey != "reference_ssh" {
+		t.Fatalf("historical references did not decode safely without modules: %+v", refs)
+	}
+	// Clicking a historical reference when the module is absent must fail closed cleanly.
+	refs[0].Open()
+	refs[1].Open()
+	tester := ui.NewTester(func(c *ui.Context) {
+		r.mu.Lock()
+		pending := r.queue
+		r.queue = nil
+		r.mu.Unlock()
+		for _, run := range pending {
+			run(c)
+		}
+		kit.ToastHost(c)
+	}, 400, 240)
+	tester.SetLocale("en")
+	tester.Frame()
 }

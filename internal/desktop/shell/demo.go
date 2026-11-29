@@ -2,6 +2,7 @@ package shell
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -242,12 +243,31 @@ func (a *App) Prefs() Prefs {
 }
 
 // sampleComposer is what the composer of a sample conversation is offered:
-// the preview's, or the demo's with its own models.
+// the preview's, or the demo's with its own models. Optional connection
+// categories appear only when this window's assembly registered them.
 func (a *App) sampleComposer(cv *viewmodel.Conversation, comp *composer.State) *composer.Context {
+	var ctx *composer.Context
 	if a.Demo() {
-		return preview.DemoComposer(a.Data, cv, comp.Worktree)
+		ctx = preview.DemoComposer(a.Data, cv, comp.Worktree)
+	} else {
+		ctx = preview.Composer(a.Data, cv, comp.Worktree)
 	}
-	return preview.Composer(a.Data, cv, comp.Worktree)
+	if !a.HasComposerReference(ComposerReferenceDatabases) || !a.HasComposerReference(ComposerReferenceSSH) {
+		ctx.References = slices.DeleteFunc(ctx.References, func(ref composer.Reference) bool {
+			if ref.Kind != composer.Page || ref.Group != "reference_group_connections" {
+				return false
+			}
+			switch ref.ID {
+			case "databases":
+				return !a.HasComposerReference(ComposerReferenceDatabases)
+			case "ssh":
+				return !a.HasComposerReference(ComposerReferenceSSH)
+			default:
+				return false
+			}
+		})
+	}
+	return ctx
 }
 
 // sampleAttach opens the window's file picker for a sample conversation's

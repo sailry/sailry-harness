@@ -33,6 +33,7 @@ type Assembly struct {
 	Locales                   []fs.FS
 	panelResources            []panelRegistration
 	workspacePanes            map[panes.Kind]*WorkspacePane
+	composerReferences        map[ComposerReference]bool
 	linkHandlers              linkHandlers
 	appActions                appActionRegistry
 }
@@ -336,6 +337,7 @@ func (a *App) syncNativeWorkspace() {
 
 func (a *App) installPages(assembly Assembly) {
 	a.workspacePanes = maps.Clone(assembly.workspacePanes)
+	a.installComposerReferences(assembly)
 	a.installAppActions(assembly)
 	a.installLinkHandlers(assembly)
 	a.metricContributions = slices.Clone(assembly.MetricContributions)

@@ -31,7 +31,7 @@ type composerCatalog struct {
 	filesRefKey          composerFilesReferencesKey
 	filesRefGen          uint64
 	filesReferences      []composer.Reference
-	connRefGen           uint64
+	connRefKey           composerConnectionReferencesKey
 	connReferences       []composer.Reference
 	meter                contextMeterCache
 }
@@ -40,6 +40,12 @@ type composerFilesReferencesKey struct {
 	valid               bool
 	referencesGen       uint64
 	hasFiles, hasAttach bool
+}
+
+type composerConnectionReferencesKey struct {
+	valid                bool
+	filesRefGen          uint64
+	hasDatabases, hasSSH bool
 }
 
 func sameReferenceSlice(a, b []composer.Reference) bool {
