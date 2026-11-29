@@ -1691,6 +1691,9 @@ market_permission_agents_delegate: 派發 Bot
 market_permission_roles_read: 讀取 Bot
 market_permission_teams_read: 讀取小隊
 market_permission_work_sources: 收發已連接工作來源的事項
+bot_memory_saved: 記憶已更新
+bot_memory_failed: 無法存取 Bot 記憶
+bot_memory_conflict: 筆記已更新。重新載入已儲存的版本即可繼續編輯。
 market_permission_roles_write: 修改 Bot
 market_permission_models_read: 讀取模型
 market_permission_decisions_run: 執行本機決策

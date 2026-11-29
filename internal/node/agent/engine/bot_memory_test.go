@@ -17,8 +17,21 @@ func TestOnlyExecutingBotReceivesNotebook(t *testing.T) {
 	if id := executingBot(x); id != (protocol.RoleID{}) {
 		t.Fatal("catalog-only Bot received a notebook", id)
 	}
+	inv.Turn.Roles.Profiles = inv.Turn.Roles.Profiles[:1]
+	if id := executingBot(x); id != (protocol.RoleID{}) {
+		t.Fatal("a one-Bot catalog disclosed its notebook", id)
+	}
+	inv.Turn.Roles.SelectedRole = lead
+	if id := executingBot(x); id != lead {
+		t.Fatal("missing explicitly selected Bot's notebook", id)
+	}
+	inv.Turn.Roles.SelectedRole = protocol.RoleID{}
 	inv.Turn.Roles.Team = &protocol.TeamReference{ID: protocol.NewTeamID(), Revision: 1}
 	inv.Turn.Roles.Lead = lead
+	if id := executingBot(x); id != (protocol.RoleID{}) {
+		t.Fatal("ordinary roster selection disclosed its captain's notebook", id)
+	}
+	inv.Turn.Roles.FlowStep = &protocol.TeamFlowStep{Role: lead}
 	if id := executingBot(x); id != lead {
 		t.Fatal("wrong squad captain", id)
 	}

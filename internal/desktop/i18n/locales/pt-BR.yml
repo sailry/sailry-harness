@@ -1691,6 +1691,9 @@ market_permission_agents_delegate: Delegar a bots
 market_permission_roles_read: Ler bots
 market_permission_teams_read: Ler esquadrões
 market_permission_work_sources: Trocar itens com fontes de trabalho conectadas
+bot_memory_saved: Memória atualizada
+bot_memory_failed: Não foi possível acessar a memória do bot
+bot_memory_conflict: A nota mudou. Recarregue a versão salva para continuar editando.
 market_permission_roles_write: Alterar bots
 market_permission_models_read: Ler modelos
 market_permission_decisions_run: Executar decisões locais

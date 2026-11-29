@@ -25,3 +25,6 @@ teams_settings_failed: "Не удалось сохранить параллел�
 teams_settings_unknown: "Результат сохранения неизвестен; повторите для проверки"
 teams_settings_retry: "Повторить"
 teams_settings_load_failed: "Не удалось загрузить параллелизм"
+bot_memory_saved: "Память обновлена"
+bot_memory_failed: "Не удалось получить доступ к памяти бота"
+bot_memory_conflict: "Заметка изменилась. Загрузите сохранённую версию, чтобы продолжить редактирование."

@@ -1691,6 +1691,9 @@ market_permission_agents_delegate: Bot への委任
 market_permission_roles_read: Bot の読み取り
 market_permission_teams_read: スクワッドの読み取り
 market_permission_work_sources: 接続した作業ソースと項目を送受信
+bot_memory_saved: 記憶を更新しました
+bot_memory_failed: Bot の記憶を開けません
+bot_memory_conflict: ノートが変更されました。保存済みの版を再読込して編集を続けてください。
 market_permission_roles_write: Bot の変更
 market_permission_models_read: モデルの読み取り
 market_permission_decisions_run: ローカル決定を実行

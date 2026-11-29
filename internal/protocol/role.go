@@ -33,15 +33,18 @@ func (value RoleReference) MarshalJSON() ([]byte, error) {
 }
 
 type RoleSnapshot struct {
-	Execution    ConversationExecution  `json:"execution"`
-	Profiles     []RoleProfile          `json:"profiles"`
-	Providers    []ConversationProvider `json:"providers"`
-	Lead         RoleID                 `json:"lead,omitzero"`
-	Flow         *TeamFlow              `json:"flow,omitempty"`
-	FlowStep     *TeamFlowStep          `json:"flow_step,omitempty"`
-	Team         *TeamReference         `json:"team,omitempty"`
-	Instructions string                 `json:"instructions,omitempty"`
-	Models       map[RoleID]RoleModel   `json:"models,omitempty"`
+	Execution ConversationExecution  `json:"execution"`
+	Profiles  []RoleProfile          `json:"profiles"`
+	Providers []ConversationProvider `json:"providers"`
+	// SelectedRole identifies an explicitly assigned Bot. A single available
+	// roster member does not by itself select that Bot.
+	SelectedRole RoleID               `json:"selected_role,omitzero"`
+	Lead         RoleID               `json:"lead,omitzero"`
+	Flow         *TeamFlow            `json:"flow,omitempty"`
+	FlowStep     *TeamFlowStep        `json:"flow_step,omitempty"`
+	Team         *TeamReference       `json:"team,omitempty"`
+	Instructions string               `json:"instructions,omitempty"`
+	Models       map[RoleID]RoleModel `json:"models,omitempty"`
 	// ReplySpeaker is set on a turn capture, never on the session roster.
 	ReplySpeaker string `json:"reply_speaker,omitempty"`
 	// BuiltinHelpers is frozen on a delegating turn without a configured

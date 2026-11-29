@@ -117,6 +117,7 @@ func completeRoleSnapshot(ctx context.Context, db *sql.Conn, node protocol.NodeI
 }
 func SelectSessionRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID, previous protocol.RoleSnapshot, references []protocol.RoleReference) (protocol.RoleSnapshot, error) {
 	previous.Execution = protocol.ConversationExecutionTeam
+	previous.SelectedRole = protocol.RoleID{}
 	previous.Lead, previous.Flow, previous.FlowStep = protocol.RoleID{}, nil, nil
 	previous.Profiles = []protocol.RoleProfile{}
 	ids := map[protocol.RoleID]bool{}

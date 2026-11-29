@@ -51,6 +51,7 @@ func startSessionDraft(ctx context.Context, db *sql.Conn, node protocol.NodeID, 
 		initial := protocol.DefaultRoleSnapshot()
 		initial.Models = draft.Models
 		roles, err = SelectSessionRoles(ctx, db, node, initial, []protocol.RoleReference{*draft.Role})
+		roles.SelectedRole = draft.Role.ID
 	} else {
 		roles, err = CaptureSessionRoles(ctx, db, node, draft.Execution, draft.Team, draft.Models)
 	}

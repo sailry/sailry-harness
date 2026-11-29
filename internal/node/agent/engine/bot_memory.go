@@ -3,7 +3,6 @@ package engine
 import (
 	"database/sql"
 	"encoding/json"
-	"slices"
 
 	"charm.land/fantasy"
 
@@ -31,13 +30,7 @@ func executingBot(x *execution) protocol.RoleID {
 		}
 		return protocol.RoleID{}
 	}
-	if roles.Team != nil {
-		return roles.Lead
-	}
-	if roles.Execution == protocol.ConversationExecutionTeam && len(roles.Profiles) == 1 {
-		return roles.Profiles[0].ID
-	}
-	return protocol.RoleID{}
+	return roles.SelectedRole
 }
 
 func (r *Runtime) captureBotMemory(x *execution) error {
@@ -65,7 +58,7 @@ func attachBotMemory(call *fantasy.Call, note string) {
 	}
 	for i := len(call.Prompt) - 1; i >= 0; i-- {
 		if call.Prompt[i].Role == fantasy.MessageRoleUser {
-			call.Prompt[i].Content = slices.Insert(call.Prompt[i].Content, 0, fantasy.TextPart{Text: note})
+			call.Prompt[i].Content = append([]fantasy.MessagePart{fantasy.TextPart{Text: note}}, call.Prompt[i].Content...)
 			return
 		}
 	}

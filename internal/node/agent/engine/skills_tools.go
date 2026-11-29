@@ -68,7 +68,7 @@ func (r *Runtime) captureResources(x *execution) error {
 }
 
 func selectedProjectTaskRole(inv *store.AgentInvocation) *protocol.RoleProfile {
-	if step := inv.Turn.Roles.FlowStep; step != nil || inv.Turn.Roles.Team != nil && inv.Turn.Roles.Lead != (protocol.RoleID{}) {
+	if step := inv.Turn.Roles.FlowStep; step != nil || inv.ProjectTask != nil && inv.ProjectTask.Team != nil && inv.Turn.Roles.Team != nil && inv.Turn.Roles.Lead != (protocol.RoleID{}) {
 		id := inv.Turn.Roles.Lead
 		if step != nil {
 			id = step.Role
