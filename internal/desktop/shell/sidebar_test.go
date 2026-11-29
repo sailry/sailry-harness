@@ -177,12 +177,13 @@ func testSidebarGroups(t *testing.T) {
 	if got, want := sidebarGroups(tt, withTwo), []string{zh("sidebar_pinned"), zh("projects"), zh("sessions_unassigned")}; !slices.Equal(got, want) {
 		t.Errorf("the groups are %q, want %q", got, want)
 	}
-	// The header actions end where a row's buttons do: 8 from its edge.
+	// The header actions' glyphs end where a row's marks do, 8 from its
+	// edge: the 20 DIP button 3 past its centered 14 DIP glyph.
 	chat, _, add = actions(tt)
 	row := sidebarNamed(tt, "Apple review")[0].Bounds
 	for _, b := range []ui.AccessInfo{chat, add} {
-		if b.Bounds.X+b.Bounds.W != row.X+row.W-8 || b.Bounds.W != 20 || b.Bounds.H != 20 || !drawn(tt, b) {
-			t.Errorf("%q %+v does not end 8 from the row's edge %+v", b.Name, b.Bounds, row)
+		if b.Bounds.X+b.Bounds.W != row.X+row.W-8+3 || b.Bounds.W != 20 || b.Bounds.H != 20 || !drawn(tt, b) {
+			t.Errorf("%q %+v does not end its glyph 8 from the row's edge %+v", b.Name, b.Bounds, row)
 		}
 	}
 

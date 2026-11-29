@@ -40,7 +40,10 @@ func (g SidebarGroup) Draw(c *ui.Context, children func()) {
 				}
 			})
 			if g.Actions != nil || g.AddProject != nil {
-				ui.Row(c).Gap(8).PaddingEnd(8).AlignItems(ui.Center).Children(func() {
+				// A 20 DIP action centers a 14 DIP glyph, 3 DIP in from its
+				// edge; the strip gives that back so the last glyph ends 8 DIP
+				// from the side, in line with the rows' trailing marks.
+				ui.Row(c).Gap(8).PaddingEnd(8 - 3).AlignItems(ui.Center).Children(func() {
 					if g.Actions != nil {
 						g.Actions(muted)
 					}
