@@ -25,12 +25,14 @@ func flowEditor(c *ui.Context, m *page, e *teamEditor) {
 			members = append(members, kit.SelectOption{Value: id, Label: r.Name})
 		}
 	}
-	kit.Field(c, "captain", t("team_captain"), "", func() {
+	leadOptions := append([]kit.SelectOption{{Label: t("team_implicit_lead")}}, members...)
+	hint := ""
+	if lead := m.role(d.LeadRole); d.LeadRole != "" && lead != nil && lead.ReadOnly {
+		hint = t("team_readonly_lead_hint")
+	}
+	kit.Field(c, "captain", t("team_captain"), hint, func() {
 		selected := d.LeadRole
-		if selected == "" && len(d.Members) > 0 {
-			selected = d.Members[0]
-		}
-		field, changed := kit.SelectField(c, "squad-captain", &selected, kit.SelectProps{Label: t("team_captain"), Options: members, Disabled: len(members) == 0})
+		field, changed := kit.SelectField(c, "squad-captain", &selected, kit.SelectProps{Label: t("team_captain"), Options: leadOptions, Disabled: len(members) == 0})
 		field.FillWidth()
 		if changed {
 			d.LeadRole = selected
