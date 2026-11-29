@@ -131,7 +131,7 @@ func (r *Runtime) teamDraft(d viewmodel.Team) (protocol.TeamProfile, error) {
 		}
 	} else {
 		profile.ID = protocol.NewTeamID()
-		profile.Key = teamKey(d.Name, r.controller.Snapshot().Teams)
+		profile.Key = teamKey(d.Name, r.snapshot().Teams)
 	}
 	model, err := modelDraft(d.Lead, d.Effort, profile.Model)
 	if err != nil {

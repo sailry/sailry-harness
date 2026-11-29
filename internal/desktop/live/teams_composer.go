@@ -491,7 +491,7 @@ func (r *Runtime) composerExecution(comp *composer.State) (protocol.CommandSetSe
 		value.Execution = protocol.ConversationExecutionModel
 		return value, nil
 	}
-	snapshot := r.controller.Snapshot()
+	snapshot := r.snapshot()
 	roles := protocol.DefaultRoleSnapshot()
 	roles.Profiles = snapshot.Roles
 	if comp.Team != defaultTeamID {

@@ -275,7 +275,7 @@ func (s *State) tools(c *ui.Context, calls []Call, shimmer bool) {
 			calls[index].Running, calls[index].AwaitingModel = false, false
 		}
 	}
-	ui.Column(c).Gap(railGap).Children(func() {
+	render := func() {
 		for first := 0; first < len(calls); {
 			end := first + 1
 			if groupable(calls[first]) {
@@ -299,7 +299,34 @@ func (s *State) tools(c *ui.Context, calls []Call, shimmer bool) {
 			}
 			first = end
 		}
-	})
+	}
+	// A single call or single merged group already sits inside the block's
+	// column, so avoid an extra wrapper node per tool block in long turns.
+	if len(calls) <= 1 || singleToolGroup(calls) {
+		render()
+		return
+	}
+	ui.Column(c).Gap(railGap).Children(render)
+}
+
+func singleToolGroup(calls []Call) bool {
+	if len(calls) <= 1 {
+		return true
+	}
+	if groupable(calls[0]) {
+		for i := 1; i < len(calls); i++ {
+			if !groupable(calls[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	for i := 1; i < len(calls); i++ {
+		if groupable(calls[i]) || !sameCallDetail(calls[0], calls[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // sameToolCall reports whether two adjacent calls belong to the same tool and

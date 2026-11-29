@@ -196,7 +196,8 @@ func (r *Runtime) readNotices(ids []string) {
 		selected[id] = true
 	}
 	var durable []protocol.NotificationID
-	for _, n := range r.controller.Notices() {
+	rawNotices, _ := r.controller.ReadNotices()
+	for _, n := range rawNotices {
 		if !selected[noticeID(n)] {
 			continue
 		}
@@ -224,7 +225,8 @@ func (r *Runtime) dismiss(ids []string, readOnly bool) {
 	}
 	var durable []protocol.NotificationID
 	var attention []client.NoticeID
-	for _, n := range r.controller.Notices() {
+	rawNotices, _ := r.controller.ReadNotices()
+	for _, n := range rawNotices {
 		if !selected[noticeID(n)] || readOnly && !n.Read {
 			continue
 		}

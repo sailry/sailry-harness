@@ -284,7 +284,7 @@ func (x *conversationActions) captureStartScope(input *protocol.ConversationStar
 			return fileActionFault(protocol.ErrorCodeConflict, "draft team changed")
 		}
 		if draft.Role != (protocol.RoleID{}) {
-			for _, role := range r.controller.Snapshot().Roles {
+			for _, role := range r.snapshot().Roles {
 				if role.ID == draft.Role {
 					models, err := selectedMemberModels(x.comp, r.models(), protocol.RoleSnapshot{Profiles: []protocol.RoleProfile{role}})
 					if err != nil {

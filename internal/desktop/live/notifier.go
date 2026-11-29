@@ -30,14 +30,16 @@ type Notifier struct {
 	pending            []client.Notice
 	// held are background notices the system channel did not take; sent are
 	// those it was given, by notification ID, until it refuses one.
-	held    []client.Notice
-	sent    map[string]client.Notice
-	seen    map[client.NoticeID]bool
-	update  func(func())
-	deliver func(id, title, body, session string)
-	present func(*viewmodel.Notice) bool
-	locale  func() string
-	closed  bool
+	held          []client.Notice
+	sent          map[string]client.Notice
+	seen          map[client.NoticeID]bool
+	localRev      uint64
+	localObserved bool
+	update        func(func())
+	deliver       func(id, title, body, session string)
+	present       func(*viewmodel.Notice) bool
+	locale        func() string
+	closed        bool
 }
 
 // notifierPeer is one remote host's controller. Its notices from before this
@@ -46,13 +48,17 @@ type notifierPeer struct {
 	controller  *client.Client
 	unsubscribe func()
 	primed      bool
+	rev         uint64
+	observed    bool
 }
 
 func NewNotifier(controller *client.Client, prefs *preferences.Store) *Notifier {
 	n := &Notifier{controller: controller, prefs: prefs, seen: map[client.NoticeID]bool{}}
-	for _, notice := range controller.Notices() {
+	initial, rev := controller.ReadNotices()
+	for _, notice := range initial {
 		n.seen[notice.ID] = true
 	}
+	n.localRev, n.localObserved = rev, true
 	n.unsubscribe = controller.OnChange(n.observe)
 	n.observe()
 	return n
@@ -156,6 +162,7 @@ func (n *Notifier) observe() {
 		n.mu.Unlock()
 		return
 	}
+	peersChanged := false
 	present := make(map[protocol.NodeID]bool, len(connected))
 	for _, peer := range connected {
 		if peer.controller == nil {
@@ -174,27 +181,47 @@ func (n *Notifier) observe() {
 			n.peers = map[protocol.NodeID]*notifierPeer{}
 		}
 		n.peers[id] = &notifierPeer{controller: peer.controller, unsubscribe: peer.controller.OnChange(n.observe)}
+		peersChanged = true
 	}
 	for id, peer := range n.peers {
 		if !present[id] {
 			peer.unsubscribe()
 			delete(n.peers, id)
+			peersChanged = true
 		}
+	}
+	// Skip scanning and map allocations when no controller's notice list or
+	// peer membership changed since the last observation.
+	noticesChanged := peersChanged || !n.localObserved || n.controller.NoticesRevision() != n.localRev
+	if !noticesChanged {
+		for _, peer := range n.peers {
+			if !peer.observed || peer.controller.NoticesRevision() != peer.rev || (!peer.primed && peer.controller.Connected()) {
+				noticesChanged = true
+				break
+			}
+		}
+	}
+	if !noticesChanged {
+		n.mu.Unlock()
+		return
 	}
 	seen := map[client.NoticeID]bool{}
 	unread := map[client.NoticeID]bool{}
-	collect := func(controller *client.Client, announce bool) {
-		for _, notice := range controller.Notices() {
+	collect := func(controller *client.Client, announce bool) uint64 {
+		list, rev := controller.ReadNotices()
+		for _, notice := range list {
 			if announce && !n.seen[notice.ID] && !notice.Read {
 				n.pending = append(n.pending, notice)
 			}
 			seen[notice.ID], unread[notice.ID] = true, !notice.Read
 		}
+		return rev
 	}
-	collect(n.controller, true)
+	n.localRev, n.localObserved = collect(n.controller, true), true
 	for _, peer := range n.peers {
 		ready := peer.controller.Connected()
-		collect(peer.controller, peer.primed)
+		peer.rev = collect(peer.controller, peer.primed)
+		peer.observed = true
 		peer.primed = peer.primed || ready
 	}
 	n.seen = seen
@@ -205,8 +232,11 @@ func (n *Notifier) observe() {
 			delete(n.sent, id)
 		}
 	}
+	shouldSchedule := len(n.pending) > 0 || len(n.held) > 0
 	n.mu.Unlock()
-	n.schedule()
+	if shouldSchedule {
+		n.schedule()
+	}
 }
 func (n *Notifier) schedule() {
 	n.mu.Lock()

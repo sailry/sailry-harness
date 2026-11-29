@@ -218,6 +218,9 @@ type Runtime struct {
 	snapshotCopy              protocol.Snapshot
 	snapshotRevision          uint64
 	snapshotRead              bool
+	noticesCache              []*viewmodel.Notice
+	noticesRevision           uint64
+	noticesCached             bool
 	conversationCopies        map[protocol.SessionID]conversationCopy
 	conversationCache         map[protocol.SessionID]conversationCopy
 	conversationFeeds         map[protocol.SessionID]*conversationFeed
@@ -266,16 +269,29 @@ func (r *Runtime) snapshot() protocol.Snapshot {
 	return snapshot
 }
 
-// snapshotAt also returns the Client revision the copy was taken for, which
-// identifies it to whatever is derived from it.
+// snapshotAt also returns the Client revision the read-only snapshot belongs
+// to, which identifies it to whatever is derived from it.
 func (r *Runtime) snapshotAt() (protocol.Snapshot, uint64) {
 	revision := r.controller.Revision()
 	r.snapshotMu.Lock()
 	defer r.snapshotMu.Unlock()
 	if !r.snapshotRead || revision != r.snapshotRevision {
-		r.snapshotCopy, r.snapshotRevision, r.snapshotRead = r.controller.Snapshot(), revision, true
+		r.snapshotCopy, r.snapshotRevision = r.controller.ReadSnapshot()
+		r.snapshotRead = true
+		revision = r.snapshotRevision
 	}
 	return r.snapshotCopy, revision
+}
+
+// projectedNotices returns the cached viewmodel notices for this controller,
+// recomputing them only when the Client's notice list actually changed.
+func (r *Runtime) projectedNotices() []*viewmodel.Notice {
+	rev := r.controller.NoticesRevision()
+	if !r.noticesCached || rev != r.noticesRevision {
+		raw, current := r.controller.ReadNotices()
+		r.noticesCache, r.noticesRevision, r.noticesCached = Notices(raw), current, true
+	}
+	return r.noticesCache
 }
 
 // conversationState shares a read-only copy until an observation changes.
@@ -347,9 +363,9 @@ func NewWithAssembly(ctx context.Context, controller *client.Client, prefs *pref
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	r := &Runtime{controller: controller, ctx: ctx, cancel: cancel, Preferences: prefs, busy: map[string]bool{}, uncertain: map[string]protocol.Request{}, readsConnected: controller.Connected()}
-	snapshot := controller.Snapshot()
+	snapshot := r.snapshot()
 	d := Sidebar(snapshot, prefs.Data)
-	d.Notices = Notices(controller.Notices())
+	d.Notices = r.projectedNotices()
 	r.App = shell.NewLiveWithAssembly(d, assembly)
 	bindErr := r.bindWorkspaceAppActions()
 	if bindErr == nil {
@@ -789,20 +805,26 @@ func (r *Runtime) project() {
 	listed := snapshot
 	listed.Sessions = r.filterRemovedSessions(snapshot.Sessions)
 	d := Sidebar(listed, r.Preferences.Data)
-	d.Notices = Notices(r.controller.Notices())
+	localNotices := r.projectedNotices()
 	var peerRemovals map[*Runtime][]protocol.SessionID
-	for _, bound := range r.bindings {
-		peerSnapshot := bound.snapshot()
-		if ids := bound.reconcileSessionRemovals(peerSnapshot.Sessions); len(ids) != 0 {
-			if peerRemovals == nil {
-				peerRemovals = make(map[*Runtime][]protocol.SessionID)
+	if len(r.bindings) == 0 {
+		d.Notices = localNotices
+	} else {
+		combined := slices.Clone(localNotices)
+		for _, bound := range r.bindings {
+			peerSnapshot := bound.snapshot()
+			if ids := bound.reconcileSessionRemovals(peerSnapshot.Sessions); len(ids) != 0 {
+				if peerRemovals == nil {
+					peerRemovals = make(map[*Runtime][]protocol.SessionID)
+				}
+				peerRemovals[bound] = ids
 			}
-			peerRemovals[bound] = ids
+			combined = append(combined, bound.projectedNotices()...)
+			bound.projectModels()
+			bound.prunePins(peerSnapshot)
+			bound.pruneSessions(peerSnapshot)
 		}
-		d.Notices = append(d.Notices, Notices(bound.controller.Notices())...)
-		bound.projectModels()
-		bound.prunePins(peerSnapshot)
-		bound.pruneSessions(peerSnapshot)
+		d.Notices = combined
 	}
 	r.appendResourceDirectory(d)
 	r.projectHosts(d)
@@ -1647,7 +1669,8 @@ func (r *Runtime) markNotice(id string) {
 			bound.markNotice(id)
 		}
 	}
-	for _, n := range r.controller.Notices() {
+	rawNotices, _ := r.controller.ReadNotices()
+	for _, n := range rawNotices {
 		if noticeID(n) != id {
 			continue
 		}

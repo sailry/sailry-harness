@@ -696,9 +696,9 @@ func channelModel(m protocol.ConversationModel) viewmodel.ChannelModel {
 	return v
 }
 func (r *Runtime) provider(id string) (protocol.ConversationProvider, bool) {
-	for _, p := range r.controller.Snapshot().Providers {
+	for _, p := range r.snapshot().Providers {
 		if p.ID.String() == id {
-			return p, true
+			return protocol.Clone(p), true
 		}
 	}
 	return protocol.ConversationProvider{}, false
