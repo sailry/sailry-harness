@@ -36,6 +36,9 @@ type RoleSnapshot struct {
 	Execution    ConversationExecution  `json:"execution"`
 	Profiles     []RoleProfile          `json:"profiles"`
 	Providers    []ConversationProvider `json:"providers"`
+	Lead         RoleID                 `json:"lead,omitzero"`
+	Flow         *TeamFlow              `json:"flow,omitempty"`
+	FlowStep     *TeamFlowStep          `json:"flow_step,omitempty"`
 	Team         *TeamReference         `json:"team,omitempty"`
 	Instructions string                 `json:"instructions,omitempty"`
 	Models       map[RoleID]RoleModel   `json:"models,omitempty"`

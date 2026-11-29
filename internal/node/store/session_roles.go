@@ -33,6 +33,7 @@ func CaptureSessionRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		}
 		value.Team = &protocol.TeamReference{ID: selected.ID, Revision: selected.Revision}
 		value.Instructions = selected.Instructions
+		value.Lead, value.Flow = selected.EffectiveLead(), selected.Flow
 		for _, id := range selected.Members {
 			role, e := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", id.String())
 			if e != nil {
@@ -116,6 +117,7 @@ func completeRoleSnapshot(ctx context.Context, db *sql.Conn, node protocol.NodeI
 }
 func SelectSessionRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID, previous protocol.RoleSnapshot, references []protocol.RoleReference) (protocol.RoleSnapshot, error) {
 	previous.Execution = protocol.ConversationExecutionTeam
+	previous.Lead, previous.Flow, previous.FlowStep = protocol.RoleID{}, nil, nil
 	previous.Profiles = []protocol.RoleProfile{}
 	ids := map[protocol.RoleID]bool{}
 	for _, reference := range references {
