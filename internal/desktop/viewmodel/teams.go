@@ -22,7 +22,10 @@ type Role struct {
 
 // Team keeps its stored revision with the editable presentation fields.
 type Team struct {
-	ID, Name, Description      string
+	ID, Key, Name, Description string
+	LeadRole                   string
+	Flow                       []TeamFlowStep
+	MaxRounds                  int
 	Revision                   uint64
 	ConfigurationReadOnly      bool
 	Members                    []string
@@ -33,4 +36,9 @@ type Team struct {
 	// Avatar is the identifier of the team's picture (icons.TeamAvatar);
 	// "" shows the one its ID picks.
 	Avatar string
+}
+
+type TeamFlowStep struct {
+	Kind string
+	Role string
 }

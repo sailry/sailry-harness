@@ -1,9 +1,11 @@
 package live
 
 import (
+	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 func (r *Runtime) BindTeamSettings() settings.WindowBinding {
@@ -20,6 +22,42 @@ func (r *Runtime) BindTeamSettings() settings.WindowBinding {
 			}
 			m.Concurrency = settings.Stored[float64]{}
 			m.TeamActions = &settings.TeamActions{
+				InstallTeamTemplate: func(key string, done func(kit.Outcome)) {
+					if !target.Current() {
+						done(kit.Failed)
+						return
+					}
+					owner.teamCommand("install-template/"+key, protocol.Command{Kind: "install_team_template", Data: protocol.InstallTeamTemplate{Key: key}}, true, "team_saved", done)
+				},
+				ReadBotMemory: func(id string, done func(protocol.BotMemory, kit.Outcome)) {
+					role, err := protocol.ParseRoleID(id)
+					if !target.Current() || err != nil {
+						done(protocol.BotMemory{}, kit.Failed)
+						return
+					}
+					owner.async(func() {
+						out, err := owner.controller.Do(target.Context, protocol.Command{Kind: "read_bot_memory", Data: protocol.ReadBotMemory{Role: role}})
+						owner.enqueue(func(c *ui.Context) {
+							if target.Current() {
+								owner.finishBotMemory(c, false, out, err, done)
+							}
+						})
+					})
+				},
+				SaveBotMemory: func(note protocol.BotMemory, text string, done func(protocol.BotMemory, kit.Outcome)) {
+					if !target.Current() {
+						done(note, kit.Failed)
+						return
+					}
+					owner.botMemoryCommand(protocol.Command{Kind: "save_bot_memory", Data: protocol.SaveBotMemory{Role: note.Role, ExpectedRevision: note.Revision, Text: text}}, done)
+				},
+				UndoBotMemory: func(note protocol.BotMemory, done func(protocol.BotMemory, kit.Outcome)) {
+					if !target.Current() {
+						done(note, kit.Failed)
+						return
+					}
+					owner.botMemoryCommand(protocol.Command{Kind: "undo_bot_memory", Data: protocol.UndoBotMemory{Role: note.Role, ExpectedRevision: note.Revision}}, done)
+				},
 				SaveConcurrency: func() {
 					if target.Current() {
 						owner.saveConcurrency()

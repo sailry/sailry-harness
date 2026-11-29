@@ -40,3 +40,24 @@ should use it; each worktree has its own files and terminals.
 Worktree removal keeps the Git branch but deletes the checkout directory.
 Save and commit changes first, close its terminals, and resolve any sessions
 that still reference it, including archived sessions. The main worktree cannot be removed.
+
+## Bot notebooks and Squad templates
+
+In Settings, open **Bots** and use **Bot memory** on a saved Bot to keep a
+long-term note. Save edits independently of its instructions. Undo restores
+the previous saved text, including an empty note, for up to 16 edits. A
+concurrent edit keeps your draft available for comparison with the saved
+revision. Notes are scoped to the Bot and its owner. The Node attaches the
+note as quoted reference data to that Bot's model call. Other Squad members
+receive their own notes. Shared conversation history contains no notebook text.
+
+**Templates** in the Bots and Squads settings installs individual Bots or a
+whole Squad in one action. The research Squad uses Explore and Research. The
+delivery Squad includes implementation, review and test steps. Installation
+reuses saved Bots with matching keys and keeps their models and instructions.
+
+In a Squad's editor, choose the captain from its members. An existing Squad
+without a saved captain uses its first member. Add, reorder or remove workflow
+steps and select the Bot for each. Start with implementation, and set the
+maximum number of rounds from 1 to 10. The default is 3 rounds. An empty
+workflow keeps ordinary Squad execution.

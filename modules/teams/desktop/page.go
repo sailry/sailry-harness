@@ -32,11 +32,13 @@ type page struct {
 }
 
 type pageState struct {
-	tab int
+	notes map[string]previewNote
+	tab   int
 	*editors
 }
 
 type editors struct {
+	memory       *memoryEditor
 	teamEdit     teamEditor
 	roleEdit     roleEditor
 	teamRemoving string
@@ -178,10 +180,10 @@ func (m *page) render(c *ui.Context) {
 		ui.Row(c.Key("bar")).Gap(12).Children(func() {
 			kit.Segmented(c, "tabs", &m.tab, []string{t("settings_teams"), t("teams_roles")}, kit.SegmentedProps{}).Label(t("settings_teams"))
 			ui.Spacer(c)
-			if m.tab == 1 {
-				if empty {
-					return
-				}
+			if empty && m.tab == 1 {
+				return
+			}
+			if !empty {
 				m.templates(c)
 			}
 			label := t("team_new")
@@ -209,6 +211,7 @@ func (m *page) render(c *ui.Context) {
 	})
 	teamDialog(c, m)
 	roleDialog(c, m)
+	m.memoryDialog(c)
 	drafts := m.editors
 	if tm := m.team(drafts.teamRemoving); tm != nil {
 		open := true
@@ -279,6 +282,22 @@ func (m *page) templates(c *ui.Context) {
 				m.submitRole(c)
 			}
 		}
+		for _, template := range protocol.TeamTemplates() {
+			installed := slices.ContainsFunc(m.Teams, func(tm viewmodel.Team) bool { return tm.Key == template.Key })
+			label := i18n.T(c, "team_template_"+strings.TrimSuffix(template.Key, "-squad"))
+			if menu.Item(label).Disabled(installed || m.Live && (m.TeamActions == nil || m.TeamActions.InstallTeamTemplate == nil)).Chosen() {
+				if m.Live {
+					m.TeamActions.InstallTeamTemplate(template.Key, func(out kit.Outcome) {
+						if out == kit.Done {
+							m.tab = 0
+						}
+					})
+				} else {
+					m.previewTeamTemplate(template)
+					m.tab = 0
+				}
+			}
+		}
 	})
 }
 
@@ -341,6 +360,7 @@ func teamRows(c *ui.Context, m *page) {
 				}
 				x := *tm
 				x.Members = slices.Clone(tm.Members)
+				x.Flow = slices.Clone(tm.Flow)
 				m.teamEdit = teamEditor{open: true, team: x}
 			})
 		}
@@ -362,6 +382,7 @@ func roleRows(c *ui.Context, m *page) {
 			kit.Entry(c, r.ID, func() {
 				kit.MediaRow(c, r.Name, desc, func() { kit.RoleAvatar(c, r.ID, r.Avatar, kit.TileSize) }, nil)
 			}, nil, func() {
+				kit.Action(c.Key("memory"), icons.BookOpen, i18n.T(c, "bot_memory"), false).Disabled(m.Live && m.TeamActions == nil).OnClick(func() { m.openMemory(*r) })
 				kit.Action(c.Key("edit"), icons.Pencil, i18n.T(c, "settings_edit"), false).Disabled(r.ConfigurationReadOnly).OnClick(func() { m.roleEdit = roleEditor{open: true, role: *r} })
 				kit.Action(c.Key("delete"), icons.Trash, i18n.T(c, "settings_delete"), false).Disabled(r.ConfigurationReadOnly).OnClick(func() { m.roleRemoving = r.ID })
 			})
@@ -470,7 +491,7 @@ func teamDialog(c *ui.Context, m *page) {
 					}
 					row := settings.ListRow{Subtitle: sub, Leading: func() { kit.RoleAvatar(c, r.ID, r.Avatar, 28) }}
 					if !e.def {
-						row.Remove, row.RemoveLabel = func() { e.team.Members = slices.Delete(e.team.Members, i, i+1) }, t("team_member_remove")
+						row.Remove, row.RemoveLabel = func() { removeSquadMember(&e.team, i) }, t("team_member_remove")
 					}
 					row.Render(c, id, r.Name)
 				}
@@ -494,12 +515,16 @@ func teamDialog(c *ui.Context, m *page) {
 					}
 				})
 			})
+			if !e.def {
+				flowEditor(c, m, e)
+			}
 		})
 		kit.DialogFooter(c, func() {
 			if !e.def && e.team.ID != "" {
 				kit.Secondary(c.Key("duplicate"), t("team_duplicate")).Disabled(e.pending || e.locked).OnClick(func() {
 					x := e.team
-					x.ID, x.Name, x.Members, x.Revision = "", t("team_copy_name", "name", x.Name), slices.Clone(x.Members), 0
+					x.ID, x.Key, x.Name, x.Members, x.Revision = "", "", t("team_copy_name", "name", x.Name), slices.Clone(x.Members), 0
+					x.Flow = slices.Clone(x.Flow)
 					e.team = x
 				})
 				kit.Danger(c.Key("delete"), t("team_delete")).Disabled(e.pending || e.locked).OnClick(func() { m.teamRemoving = e.team.ID })
@@ -514,7 +539,7 @@ func teamDialog(c *ui.Context, m *page) {
 			if e.team.ID == "" {
 				action = t("team_create")
 			}
-			kit.PrimaryBusy(c.Key("ok"), action, false, e.pending).OnClick(func() {
+			kit.PrimaryBusy(c.Key("ok"), action, !validSquadFlow(e.team), e.pending).OnClick(func() {
 				if m.Live && m.TeamActions != nil {
 					e.pending = true
 					token := new(bool)

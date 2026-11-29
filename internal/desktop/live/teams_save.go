@@ -149,6 +149,24 @@ func (r *Runtime) teamDraft(d viewmodel.Team) (protocol.TeamProfile, error) {
 		}
 		profile.Members = append(profile.Members, id)
 	}
+	profile.Lead = protocol.RoleID{}
+	if d.LeadRole != "" {
+		profile.Lead, err = protocol.ParseRoleID(d.LeadRole)
+		if err != nil {
+			return profile, err
+		}
+	}
+	profile.Flow = nil
+	if len(d.Flow) > 0 {
+		profile.Flow = &protocol.TeamFlow{MaxRounds: d.MaxRounds}
+		for _, step := range d.Flow {
+			id, err := protocol.ParseRoleID(step.Role)
+			if err != nil {
+				return profile, err
+			}
+			profile.Flow.Steps = append(profile.Flow.Steps, protocol.TeamFlowStep{Kind: protocol.TeamFlowStepKind(step.Kind), Role: id})
+		}
+	}
 	return profile, nil
 }
 
@@ -276,4 +294,37 @@ func (r *Runtime) teamCommand(scope string, command protocol.Command, team bool,
 		r.teamsFrame()
 		done(outcome)
 	})
+}
+
+func (r *Runtime) botMemoryCommand(cmd protocol.Command, done func(protocol.BotMemory, kit.Outcome)) {
+	r.executeScoped("teams/bot-memory", cmd, func(c *ui.Context, out protocol.Output, err error) { r.finishBotMemory(c, true, out, err, done) })
+}
+func (r *Runtime) finishBotMemory(c *ui.Context, mutated bool, out protocol.Output, err error, done func(protocol.BotMemory, kit.Outcome)) {
+	if err != nil {
+		outcome := teamOutcome(err)
+		key := "bot_memory_failed"
+		if outcome == kit.Conflict {
+			key = "bot_memory_conflict"
+		} else if outcome == kit.Uncertain {
+			key = "role_unknown"
+		}
+		kit.Toast(c, outcome, i18n.T(c, key))
+		done(protocol.BotMemory{}, outcome)
+		return
+	}
+	var note protocol.BotMemory
+	switch v := out.Data.(type) {
+	case *protocol.BotMemory:
+		note = *v
+	case protocol.BotMemory:
+		note = v
+	default:
+		kit.Toast(c, kit.Failed, i18n.T(c, "bot_memory_failed"))
+		done(note, kit.Failed)
+		return
+	}
+	if mutated {
+		kit.Toast(c, kit.Done, i18n.T(c, "bot_memory_saved"))
+	}
+	done(note, kit.Done)
 }
