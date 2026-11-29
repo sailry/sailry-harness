@@ -8,6 +8,9 @@ import (
 // ActionCard projects a tool's structured result. Products resolve and
 // authorize any preview and Open actions; the renderer never reads a path.
 type ActionCard struct {
+	// Body optionally renders the owning module's current projection in place
+	// of the static fields. It runs on the UI thread only while the turn is drawn.
+	Body          func(*ui.Context)
 	Title, Detail string
 	Open          func()
 	Chips         ChipStrip
@@ -23,6 +26,10 @@ type MediaTile struct {
 }
 
 func (card ActionCard) Render(c *ui.Context) {
+	if card.Body != nil {
+		card.Body(c)
+		return
+	}
 	ui.Column(c).FillWidth().MinWidth(0).Gap(6).Children(func() {
 		kit.ResourceCard(c, "result", card.Title, card.Detail, nil, card.Open, nil)
 		if len(card.Chips) > 0 {

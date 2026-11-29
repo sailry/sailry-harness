@@ -44,3 +44,23 @@ func TestMountedResultBlocksStayWithCompletedTurn(t *testing.T) {
 		t.Fatal("result crossed a session")
 	}
 }
+
+func TestResultBodyTracksPresentationWithoutReplayingTheTool(t *testing.T) {
+	m := &windowDockedConversation{session: protocol.SessionID{3}}
+	history := view.ConversationToolHistory{Session: &m.session, Calls: []view.ConversationToolCall{{Turn: "owner", Key: "work", Sequence: new("1")}}}
+	presentations, state := 0, "Pending"
+	m.projectResults(history, func(view.ConversationToolCall) *view.ActionCard {
+		presentations++
+		return &view.ActionCard{Body: func(c *ui.Context) { ui.Text(c, state) }}
+	})
+	window := ui.NewTester(func(c *ui.Context) { m.renderResults(c, "owner") }, 300, 200)
+	window.Frame()
+	if !window.HasText("Pending") {
+		t.Fatal("initial state is missing")
+	}
+	state = "Accepted"
+	window.Frame()
+	if !window.HasText("Accepted") || window.HasText("Pending") || presentations != 1 {
+		t.Fatal("update required another tool result")
+	}
+}
