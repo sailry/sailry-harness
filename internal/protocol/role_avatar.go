@@ -3,7 +3,7 @@
 package protocol
 
 import (
-	"hash/fnv"
+	"github.com/sailry/sailry-harness/internal/portraits"
 	"slices"
 	"strings"
 )
@@ -33,7 +33,7 @@ func RoleAvatarSeed(icon string) (string, bool) {
 // BotAvatarPrefix identifies a Bot portrait stored in Appearance.Icon.
 const BotAvatarPrefix = "bot-"
 
-// The order is part of the stable seed-to-portrait mapping.
+// Keep the original identifier vocabulary readable without changing saved roles.
 var botAvatarShapes = []string{"droid", "mech", "alien", "cat", "ghost", "cloud", "circle", "square", "hexagon", "triangle", "star", "flower", "drop", "pill", "planet", "spark"}
 var botAvatarColors = []string{"blue", "violet", "magenta", "pink", "red", "coral", "apricot", "yellow", "lime", "green", "teal", "silver"}
 
@@ -54,13 +54,13 @@ func ParseBotAvatar(icon string) (shape, color string, ok bool) {
 }
 
 func ValidBotAvatar(icon string) bool {
+	if _, ok := portraits.Lookup(icon); ok {
+		return true
+	}
 	_, _, ok := ParseBotAvatar(icon)
 	return ok
 }
 
 func BotAvatarFor(seed string) string {
-	hash := fnv.New32a()
-	hash.Write([]byte(seed))
-	n := hash.Sum32()
-	return BotAvatarPrefix + botAvatarShapes[n%uint32(len(botAvatarShapes))] + "-" + botAvatarColors[(n/97)%uint32(len(botAvatarColors))]
+	return portraits.Seeded(seed).ID
 }
