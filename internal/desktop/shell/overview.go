@@ -12,9 +12,9 @@ import (
 // app's side card does:
 //   - below overviewPairMin it is the header's popover, and the transcript
 //     stays centered in the whole pane;
-//   - from overviewPairMin the transcript and the card sit side by side,
-//     centered together as one group; the transcript gives up width for
-//     the card, down to overviewContentMin, before the card folds away;
+//   - from overviewPairMin the card sits at the pane's end and the
+//     transcript centers in the rest, giving up width for the card down to
+//     overviewContentMin before the card folds away;
 //   - from overviewSideMin the transcript is centered in the pane and the
 //     card has the pane's right margin to itself.
 const (
@@ -37,12 +37,10 @@ func overviewPlace(w float32) (aside, right float32) {
 	if w >= overviewSideMin {
 		return 0, right
 	}
-	// Side by side: the transcript's column and the card's band centered
-	// as a group, the transcript centering in what the band leaves. Below
-	// overviewPairFull the band sits at the pane's end and the transcript
-	// narrows to what is left.
-	margin := max(0, (w-overviewPairFull)/2)
-	return overviewSide, margin + right
+	// Side by side: the card keeps the pane's end at every width, and the
+	// transcript centers in what its band leaves, narrowing below
+	// overviewPairFull.
+	return overviewSide, right
 }
 
 // overviewCardInset is the floating card's distance from the pane's top and
