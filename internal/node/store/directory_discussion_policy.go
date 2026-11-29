@@ -60,15 +60,15 @@ func bindDirectoryDraft(ctx context.Context, db *sql.Conn, draft *protocol.Conve
 	}
 	rules, _ := ctx.Value(directoryDiscussionsKey{}).(DirectoryDiscussions)
 	if rule, ok := rules.Lookup(a); ok {
-		if a.Directory != "" && a.Directory != rule.Directory {
+		if a.RequestedDirectory != "" && a.RequestedDirectory != rule.Directory || a.Directory != "" && a.Directory != rule.Directory {
 			return invalid("the requested directory does not match this association")
 		}
 		captured := *a
-		captured.Directory = rule.Directory
+		captured.Directory, captured.RequestedDirectory = rule.Directory, ""
 		draft.Association = &captured
 		return nil
 	}
-	if a.IsDirectoryDiscussion() {
+	if a.RequestedDirectory != "" || a.IsDirectoryDiscussion() {
 		_, err := directoryRule(ctx, a)
 		return err
 	}

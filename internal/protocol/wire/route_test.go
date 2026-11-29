@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -112,5 +113,47 @@ func TestRawFramePreservesPagesAcrossCompression(t *testing.T) {
 				t.Fatal("raw reader combined or left frames behind")
 			}
 		})
+	}
+}
+
+func TestDirectoryStartLinkPreservesSessionScope(t *testing.T) {
+	role := protocol.RoleReference{ID: protocol.NewRoleID(), Revision: 7}
+	ordinary := protocol.DefaultConversationStart()
+	ordinary.Message.Text = "Talk"
+	roleStart := ordinary
+	roleStart.Role = &role
+	legacy := ordinary
+	legacy.Association = &protocol.ConversationAssociation{Namespace: "studio", Kind: "member", ID: role.ID.String()}
+	directory := roleStart
+	directory.Association = &protocol.ConversationAssociation{Namespace: "studio", Kind: "member", ID: role.ID.String(), RequestedDirectory: "role"}
+	squad := ordinary
+	squad.Association = &protocol.ConversationAssociation{Namespace: "studio", Kind: "group", ID: protocol.NewTeamID().String(), RequestedDirectory: "team"}
+	queue := protocol.DefaultCommandQueueTurnPayload()
+	queue.Session, queue.Message.Text, queue.AutoStart = protocol.NewSessionID(), "Later", true
+	for _, c := range []struct {
+		wireKind string
+		command  protocol.Command
+	}{
+		{"start_session", protocol.Command{Kind: "start_session", Data: &ordinary}},
+		{"start_session_with_role", protocol.Command{Kind: "start_session", Data: &roleStart}},
+		{"start_session", protocol.Command{Kind: "start_session", Data: &legacy}},
+		{"start_directory_session", protocol.Command{Kind: "start_session", Data: &directory}},
+		{"start_directory_session", protocol.Command{Kind: "start_session", Data: &squad}},
+		{"queue_turn", protocol.Command{Kind: "queue_turn", Data: &queue}},
+	} {
+		request := protocol.NewRequest(protocol.NodeID{2}, c.command)
+		var stream bytes.Buffer
+		if err := Write(&stream, Envelope{Call: Call{Kind: CallCommand, Request: &request}}, true); err != nil {
+			t.Fatal(err)
+		}
+		var received Envelope
+		if err := NewReader(true).Read(&stream, &received); err != nil {
+			t.Fatal(err)
+		}
+		wantKind := []byte(`"kind":"` + c.wireKind + `"`)
+		got := received.Call.Request
+		if got == nil || !bytes.Contains(received.RawData, wantKind) || got.ID != request.ID || got.Command.Kind != c.command.Kind || !reflect.DeepEqual(got.Command.Data, c.command.Data) {
+			t.Fatalf("link lost %s selection: %s, %+v", c.wireKind, received.RawData, got)
+		}
 	}
 }

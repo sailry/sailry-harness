@@ -1066,9 +1066,12 @@ mention does not start or assign work.
 A compiled native module may declare a namespace, association kind, role or
 team directory, and a task-recipient policy through `DirectoryDiscussionProvider`.
 Controllers can request the participant scope with the optional association field
-`directory` (`role` or `team`). The Node verifies the namespace and kind against
+`directory` (`role` or `team`). The controller encodes such a start with
+the wire discriminator `start_directory_session`; older Nodes reject it before
+admission. Legacy clients can still send the original association triple to a
+Node with the module. The Node verifies the namespace and kind against
 the registered module and records the scope on the private, project-independent
-session. Opening that profile without its declaring module retains readable
+session. Session projections retain their original wire format. Opening that profile without its declaring module retains readable
 history and rejects new work from that association. An unrelated namespace can
 use the same kind for ordinary sessions. The first user message creates the
 discussion. Concurrent starts reuse it for the same user and catalog identity.

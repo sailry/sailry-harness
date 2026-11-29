@@ -3,6 +3,7 @@ package protocol
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -117,5 +118,34 @@ func TestGroupChatAssociationMembersWireCompatibility(t *testing.T) {
 	var loadedSession Session
 	if err := json.Unmarshal(body, &loadedSession); err != nil || !reflect.DeepEqual(loadedSession.Association, &named) {
 		t.Fatalf("session lost the mixed member list: %s (%v)", body, err)
+	}
+}
+
+func TestDirectoryStartRequiresACapablePeer(t *testing.T) {
+	draft := DefaultConversationStart()
+	draft.Message.Text = "Talk"
+	draft.Association = &ConversationAssociation{Namespace: "studio", Kind: "member", ID: NewRoleID().String(), RequestedDirectory: "role"}
+	older := map[string]func() any{
+		"start_session":          commandVariants["start_session"],
+		startSessionWithRoleKind: commandVariants[startSessionWithRoleKind],
+	}
+	for _, role := range []*RoleReference{nil, {ID: NewRoleID(), Revision: 1}} {
+		draft.Role = role
+		for _, input := range []any{draft, &draft} {
+			body, err := json.Marshal(Command{Kind: "start_session", Data: input})
+			if err != nil {
+				t.Fatal(err)
+			}
+			decoder := newDecoder(body)
+			decoder.tolerance = PeerCommand
+			_, _, err = decoder.Union("kind", "data", older, false)
+			decoder.release()
+			if err == nil || !strings.Contains(err.Error(), `unknown variant "start_directory_session"`) {
+				t.Fatalf("legacy peer accepted a directory start: %s, %v", body, err)
+			}
+		}
+	}
+	if err := DecodeAs(PeerCommand, []byte(`{"kind":"start_directory_session","data":{"message":{"text":"Talk","attachments":[]}}}`), new(Command)); err == nil || !strings.Contains(err.Error(), "directory selection is required") {
+		t.Fatalf("a directory-aware command did not require its directory: %v", err)
 	}
 }

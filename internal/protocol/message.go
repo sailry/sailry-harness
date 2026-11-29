@@ -8767,6 +8767,7 @@ var commandVariants = variantFactories{"write_artifact": func() any { return new
 	"start_project_task":               func() any { return new(StartProjectTaskInput) },
 	"start_session":                    func() any { return new(ConversationStart) },
 	startSessionWithRoleKind:           func() any { return new(ConversationStart) },
+	startDirectorySessionKind:          func() any { return new(ConversationStart) },
 	"read_project_catalog":             nil,
 	"read_worktree_catalog":            func() any { return new(CommandReadWorktreeCatalogPayload) },
 	"create_session_at":                func() any { return new(CommandCreateSessionAtPayload) },
@@ -8786,22 +8787,33 @@ var commandVariants = variantFactories{"write_artifact": func() any { return new
 	"set_session_member_model":         func() any { return new(CommandSetSessionMemberModelPayload) },
 	"queue_turn":                       func() any { return new(CommandQueueTurnPayload) }}
 
-// Older peers ignore unknown command fields, but reject unknown kinds. Use a
-// wire discriminator for a selected role so they cannot start with a wider roster.
-const startSessionWithRoleKind = "start_session_with_role"
+// Peers ignore unknown fields but reject unknown commands. A request for a
+// narrower participant scope must never fall back to an ordinary session.
+const (
+	startSessionWithRoleKind  = "start_session_with_role"
+	startDirectorySessionKind = "start_directory_session"
+)
+
+func startSessionWireKind(draft *ConversationStart) string {
+	if draft != nil {
+		if draft.Association != nil && draft.Association.RequestedDirectory != "" {
+			return startDirectorySessionKind
+		}
+		if draft.Role != nil {
+			return startSessionWithRoleKind
+		}
+	}
+	return "start_session"
+}
 
 func (value Command) MarshalJSON() ([]byte, error) {
 	kind := value.Kind
 	if kind == "start_session" {
 		switch draft := value.Data.(type) {
 		case ConversationStart:
-			if draft.Role != nil {
-				kind = startSessionWithRoleKind
-			}
+			kind = startSessionWireKind(&draft)
 		case *ConversationStart:
-			if draft != nil && draft.Role != nil {
-				kind = startSessionWithRoleKind
-			}
+			kind = startSessionWireKind(draft)
 		}
 	}
 	return MarshalUnion("kind", "data", kind, value.Data, commandVariants)
@@ -8812,7 +8824,14 @@ func (value *Command) DecodeJSON(decoder *Decoder) error {
 	if err != nil {
 		return err
 	}
-	if kind == startSessionWithRoleKind {
+	switch kind {
+	case startDirectorySessionKind:
+		a := decoded.(*ConversationStart).Association
+		if a == nil || a.RequestedDirectory == "" {
+			return errors.New("directory selection is required")
+		}
+		kind = "start_session"
+	case startSessionWithRoleKind:
 		if decoded.(*ConversationStart).Role == nil {
 			return errors.New("role selection is required")
 		}

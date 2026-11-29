@@ -120,7 +120,7 @@ func TestDirectoryDiscussionsRequireTheirRegisteredModule(t *testing.T) {
 			return fmt.Errorf("the declaring module did not control its policy: %+v, %v", selection, err)
 		}
 		wrong := draft
-		wrong.Association = &protocol.ConversationAssociation{Namespace: "different-product", Kind: rule.Kind, ID: role.ID.String(), Directory: DirectoryRole}
+		wrong.Association = &protocol.ConversationAssociation{Namespace: "different-product", Kind: rule.Kind, ID: role.ID.String(), RequestedDirectory: DirectoryRole}
 		_, err = queueFixtureCommand(active, db, storage, node, "start_session", &wrong, now)
 		if !providerFixtureFault(err, protocol.ErrorCodeNotConfigured) {
 			return fmt.Errorf("foreign namespace acquired discussion: %v", err)

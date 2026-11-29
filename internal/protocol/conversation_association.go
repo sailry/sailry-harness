@@ -26,9 +26,11 @@ type ConversationAssociation struct {
 	Namespace string `json:"namespace"`
 	Kind      string `json:"kind"`
 	ID        string `json:"id"`
-	// Directory requests a registered native participant scope on admission.
-	// Sessions return the scope verified and persisted by the Node.
-	Directory string `json:"directory,omitempty"`
+	// RequestedDirectory is a draft hint for a compiled native module. The
+	// Node consumes it on admission, so transcripts keep their wire identity.
+	RequestedDirectory string `json:"directory,omitempty"`
+	// Directory is the verified Node-local scope restored from the session.
+	Directory string `json:"-"`
 	// Members is required to start a named group chat. Legacy group chats
 	// omit it, and an explicit empty list allows no recipients.
 	Members *GroupChatMembers `json:"members,omitempty"`
