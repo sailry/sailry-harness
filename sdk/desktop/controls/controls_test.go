@@ -11,6 +11,7 @@ func TestControlsSDKExports(t *testing.T) {
 	t.Parallel()
 
 	var _ func(*ui.Context, ...string) ui.Element = controls.Tags
+	var _ func(*ui.Context, controls.MetaProps) ui.Element = controls.Meta
 	var _ func(*ui.Context, string, []string, func(), func()) ui.Element = controls.MediaTagRow
 	var _ func(*ui.Context, string, ...string) = controls.TagRecord
 	var _ func(*ui.Context, any, func(), string, []string, string, func()) ui.Element = controls.LeadTagRow

@@ -148,21 +148,19 @@ func ListRow(c *ui.Context, key any, o ListRowProps) ui.Element {
 // listRowText is a ListRow's texts: the title, its tags and the meta over
 // the description, in the row's button.
 func listRowText(c *ui.Context, p *theme.Palette, o ListRowProps) {
-	ui.Column(c.Key("text")).PassThrough().FillWidth().MinWidth(0).Gap(TitleGap).Children(func() {
-		ui.Row(c).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, o.Title).FontSize(RowFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.SurfaceForeground)
+	label := MetaProps{Title: o.Title, Description: o.Description, DescriptionLines: 2}
+	if len(o.Tags) > 0 || o.Meta != "" {
+		label.AfterTitle = func() {
 			if len(o.Tags) > 0 {
-				Tags(c, o.Tags...).Shrink(0)
+				Tags(c, o.Tags...).Shrink(0).MaxWidthPercent(50).ClipX()
 			}
-			ui.Box(c).Grow(1)
 			if o.Meta != "" {
-				ui.Text(c, o.Meta).FontSize(RowFont).SingleLine().Shrink(0).TextColor(p.MutedForeground)
+				ui.Box(c).Grow(1)
+				ui.Text(c, o.Meta).FontSize(c.Theme().FontSize).SingleLine().Shrink(0).TextColor(p.MutedForeground)
 			}
-		})
-		if o.Description != "" {
-			ui.Text(c, o.Description).FontSize(RowFont).MaxLines(2).TextColor(p.MutedForeground)
 		}
-	})
+	}
+	Meta(c.Key("text"), label).PassThrough().FillWidth().TextColor(p.SurfaceForeground)
 }
 
 // ListGroup is the card a list's rows sit in: one bordered box in the

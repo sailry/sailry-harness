@@ -126,19 +126,11 @@ func LeadTagRow(c *ui.Context, key any, lead func(), title string, tags []string
 // the same size, muted, TitleGap below. description may be "".
 func RowText(c *ui.Context, title, description string, tags ...string) ui.Element {
 	p := theme.Of(c)
-	return ui.Column(c).MinWidth(0).Gap(TitleGap).Children(func() {
-		if len(tags) > 0 {
-			ui.Row(c).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, title).FontSize(RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.SurfaceForeground)
-				Tags(c, tags...).Shrink(0)
-			})
-		} else {
-			ui.Text(c, title).FontSize(RowFont).TextColor(p.SurfaceForeground)
-		}
-		if description != "" {
-			ui.Text(c, description).FontSize(RowFont).TextColor(p.Description())
-		}
-	})
+	o := MetaProps{Title: title, Description: description, WrapTitle: len(tags) == 0, DescriptionColor: p.Description()}
+	if len(tags) > 0 {
+		o.AfterTitle = func() { Tags(c, tags...).Shrink(0).MaxWidthPercent(50).ClipX() }
+	}
+	return Meta(c, o).TextColor(p.SurfaceForeground)
 }
 
 // SwitchRow is a setting turned on and off.
@@ -186,13 +178,7 @@ func Entry(c *ui.Context, key any, content, control, actions func()) ui.Element 
 // Record is an entry's content: a medium title over a muted detail,
 // TitleGap below, each on one line; detail may be "".
 func Record(c *ui.Context, title, detail string) {
-	p := theme.Of(c)
-	ui.Column(c).MinWidth(0).Gap(TitleGap).Children(func() {
-		ui.Text(c, title).FontSize(RowFont).SingleLine().TextColor(p.SurfaceForeground)
-		if detail != "" {
-			ui.Text(c, detail).FontSize(RowFont).SingleLine().TextColor(p.MutedForeground)
-		}
-	})
+	Meta(c, MetaProps{Title: title, Description: detail, DescriptionLines: 1}).TextColor(theme.Of(c).SurfaceForeground)
 }
 
 // TagRecord is Record with its facts as Tags under the title in place of

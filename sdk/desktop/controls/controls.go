@@ -91,6 +91,13 @@ func Entry(c *ui.Context, key any, content, control, actions func()) ui.Element 
 	return kit.Entry(c, key, content, control, actions)
 }
 
+// MetaProps describes a title, its optional leading visual, inline content
+// and description. DescriptionLines limits the description when positive.
+type MetaProps = kit.MetaProps
+
+// Meta draws a record's title and description at the theme's body size.
+func Meta(c *ui.Context, props MetaProps) ui.Element { return kit.Meta(c, props) }
+
 func Record(c *ui.Context, title, detail string) { kit.Record(c, title, detail) }
 
 // TagRecord is Record with its facts as Tags under the title in place of a

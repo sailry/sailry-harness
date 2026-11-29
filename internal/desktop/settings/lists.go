@@ -94,22 +94,15 @@ func (r ListRow) Render(c *ui.Context, key any, title string) {
 				}
 				ui.Icon(c, chev).FontSize(14).Shrink(0).TextColor(p.MutedForeground)
 			}
-			if r.Leading != nil {
-				ui.Row(c).Shrink(0).Children(r.Leading)
-			}
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-				ui.Row(c).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, title).FontSize(14).SingleLine().Shrink(1).MinWidth(0)
-					if len(r.Tags) > 0 {
-						kit.Tags(c, r.Tags...).Shrink(0)
-					}
-				})
-				if r.Subtitle != "" {
-					ui.Text(c, r.Subtitle).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+			label := kit.MetaProps{Leading: r.Leading, Title: title, Description: r.Subtitle, DescriptionLines: 1}
+			if len(r.Tags) > 0 {
+				label.AfterTitle = func() {
+					kit.Tags(c, r.Tags...).Shrink(0).MaxWidthPercent(50).ClipX()
 				}
-			})
+			}
+			kit.Meta(c.Key("label"), label).Grow(1)
 			if r.Meta != "" {
-				ui.Text(c, r.Meta).FontSize(12).Shrink(0).TextColor(p.MutedForeground)
+				ui.Text(c, r.Meta).FontSize(c.Theme().FontSize).SingleLine().Ellipsis("…").MaxWidthPercent(40).Shrink(0).TextColor(p.MutedForeground)
 			}
 			if r.Trailing != nil {
 				ui.Row(c.Key("trailing")).Shrink(0).Gap(4).Children(r.Trailing)

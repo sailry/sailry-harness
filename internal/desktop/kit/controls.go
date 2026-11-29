@@ -219,9 +219,15 @@ func Tags(c *ui.Context, tags ...string) ui.Element {
 // checklist marker in the same pill, the glyph a step below the text.
 func IconBadge(c *ui.Context, icon *ui.SVG, text string, tone Tone) ui.Element {
 	col := tone.color(theme.Of(c))
+	return badgeWithGlyph(c, text, col, func(size float32) {
+		ui.Icon(c, icon).FontSize(size).TextColor(col).Shrink(0)
+	})
+}
+
+func badgeWithGlyph(c *ui.Context, text string, col ui.Color, glyph func(float32)) ui.Element {
 	return ui.Row(c).Shrink(1).MinWidth(0).Gap(4).AlignItems(ui.Center).Padding(1, 7, 1, 6).Radius(999).
 		Background(col.Alpha(0.12)).TextColor(col).Children(func() {
-		ui.Icon(c, icon).FontSize(11).TextColor(col).Shrink(0)
+		glyph(11)
 		ui.Text(c, text).FontSize(12).TextColor(col).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 	})
 }

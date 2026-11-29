@@ -37,15 +37,15 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// Field is a dialog's labeled control: a 14 DIP label over it, a muted
-// hint under it ("" for none).
+// Field draws a label above its control and an optional hint below it.
 func Field(c *ui.Context, key any, label, hint string, control func()) {
 	p := theme.Of(c)
+	size := c.Theme().FontSize
 	ui.Column(c.Key(key)).Gap(8).Children(func() {
-		ui.Text(c, label).FontSize(14).FontWeight(500).TextColor(p.PopoverForeground)
+		ui.Text(c, label).FontSize(size).FontWeight(500).TextColor(p.PopoverForeground)
 		control()
 		if hint != "" {
-			ui.Text(c, hint).FontSize(12).TextColor(p.MutedForeground)
+			ui.Text(c, hint).FontSize(size).TextColor(p.MutedForeground)
 		}
 	})
 }
@@ -103,11 +103,12 @@ func DialogBody(c *ui.Context) ui.Element {
 // and applying consistent bottom spacing before the modal body.
 func DialogHeader(c *ui.Context, title string, subtitle ...string) ui.Element {
 	p := theme.Of(c)
+	size := c.Theme().FontSize
 	return ui.Column(c.Key("head")).FillWidth().Shrink(0).Gap(4).Padding(0, dialogHeaderInset, dialogHeaderBottom, 0).Children(func() {
-		ui.Text(c, title).FontSize(16).FontWeight(600).TextColor(p.PopoverForeground)
+		ui.Text(c, title).FontSize(size).FontWeight(600).TextColor(p.PopoverForeground)
 		for _, line := range subtitle {
 			if line != "" {
-				ui.Text(c, line).FontSize(14).TextColor(p.MutedForeground)
+				ui.Text(c, line).FontSize(size).TextColor(p.MutedForeground)
 			}
 		}
 	})
