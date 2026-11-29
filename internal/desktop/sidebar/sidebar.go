@@ -238,6 +238,11 @@ func View(c *ui.Context, s *State) {
 		s.newSessionButton(c, i18n.T(c, "conversation"))
 	})
 	ui.Scroll(c.Key("sessions")).Grow(1).Padding(8, 12).Gap(4).Children(func() {
+		var sections []Section
+		if s.Sections != nil {
+			sections = s.Sections(c)
+		}
+		s.sections(c, sections, true)
 		if s.Data.Workspace != nil && len(s.Data.Workspace.Hosts) > 0 {
 			section(c, s, "hosts", i18n.T(c, "hosts"), nil, func() {
 				ui.Column(c).Gap(rowGap).Children(func() {
@@ -256,7 +261,7 @@ func View(c *ui.Context, s *State) {
 				})
 			})
 		}
-		s.sections(c)
+		s.sections(c, sections, false)
 		section(c, s, "projects", i18n.T(c, "projects"), &add{label: "project_add", run: func() { s.OpenEditor(nil) }}, func() {
 			ui.Column(c).Gap(rowGap).Children(func() {
 				for _, pr := range s.projects() {

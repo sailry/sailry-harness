@@ -35,7 +35,7 @@ func TestNativeSectionsAndNewSessionMenu(t *testing.T) {
 
 	var opened, added, ran string
 	s.Sections = func(*ui.Context) []Section {
-		return []Section{{Key: "bots", Title: "Bots", AddLabel: "New Bot", Add: func() { added = "bot" }, Rows: []SectionRow{
+		return []Section{{Key: "top", Top: true, Title: "Suppressed title", Rows: []SectionRow{{Key: "summary", Title: "Summary"}}}, {Key: "bots", Title: "Bots", AddLabel: "New Bot", Add: func() { added = "bot" }, Rows: []SectionRow{
 			{Key: "default", Title: "Assistant", Open: func() { opened = "default" }},
 			{Key: "frontend", Title: "Frontend lead", Open: func() { opened = "frontend" }},
 		}}}
@@ -48,13 +48,13 @@ func TestNativeSectionsAndNewSessionMenu(t *testing.T) {
 	var order []string
 	for _, info := range tt.AccessAll() {
 		switch info.Name {
-		case i18n.In("en", "sidebar_pinned"), "Bots", i18n.In("en", "projects"), i18n.In("en", "sessions_unassigned"):
+		case "Suppressed title", "Summary", i18n.In("en", "sidebar_pinned"), "Bots", i18n.In("en", "projects"), i18n.In("en", "sessions_unassigned"):
 			if !slices.Contains(order, info.Name) {
 				order = append(order, info.Name)
 			}
 		}
 	}
-	if want := []string{i18n.In("en", "sidebar_pinned"), "Bots", i18n.In("en", "projects"), i18n.In("en", "sessions_unassigned")}; !slices.Equal(order, want) {
+	if want := []string{"Summary", i18n.In("en", "sidebar_pinned"), "Bots", i18n.In("en", "projects"), i18n.In("en", "sessions_unassigned")}; !slices.Equal(order, want) {
 		t.Fatalf("groups are %q, want %q", order, want)
 	}
 	if err := tt.Click("Frontend lead"); err != nil {

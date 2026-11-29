@@ -12,6 +12,8 @@ import (
 // before the projects. Its rows open the page's own destinations; the shell
 // shows that page after a row's Open.
 type Section struct {
+	// Top draws the rows without a header immediately below New session.
+	Top      bool
 	Key      string // unique among sections; also keys its folded state
 	Title    string // localized
 	AddLabel string // localized label of the header's "+"; with Add
@@ -50,20 +52,15 @@ type NewSessionEntry struct {
 	Run   func()
 }
 
-func (s *State) sections(c *ui.Context) {
-	if s.Sections == nil {
-		return
-	}
-	for _, sec := range s.Sections(c) {
-		var plus *add
-		if sec.Add != nil {
-			plus = &add{label: sec.AddLabel, run: sec.Add, localized: true}
+func (s *State) sections(c *ui.Context, sections []Section, top bool) {
+	for _, sec := range sections {
+		if sec.Top != top {
+			continue
 		}
 		key := "section/" + sec.Key
-		rows := sec.Rows
-		section(c, s, key, sec.Title, plus, func() {
-			ui.Column(c).Gap(rowGap).Children(func() {
-				for _, row := range rows {
+		rows := func() {
+			ui.Column(c.Key(key)).Gap(rowGap).Children(func() {
+				for _, row := range sec.Rows {
 					var leading, trailing func()
 					if row.Leading != nil {
 						leading = func() { row.Leading(c) }
@@ -71,15 +68,23 @@ func (s *State) sections(c *ui.Context) {
 					if row.Trailing != nil {
 						trailing = func() { row.Trailing(c) }
 					}
-					open := row.Open
 					kit.SidebarIconEntryTrailing(c, key+"/"+row.Key, row.Title, row.Selected, false, leading, trailing, func() {
-						if open != nil {
-							open()
+						if row.Open != nil {
+							row.Open()
 						}
 					})
 				}
 			})
-		})
+		}
+		if top {
+			rows()
+			continue
+		}
+		var plus *add
+		if sec.Add != nil {
+			plus = &add{label: sec.AddLabel, run: sec.Add, localized: true}
+		}
+		section(c, s, key, sec.Title, plus, rows)
 	}
 }
 
