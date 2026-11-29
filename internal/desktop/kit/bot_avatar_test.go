@@ -52,8 +52,8 @@ func TestOneWorksPortraitsAreStillGalleryCards(t *testing.T) {
 		view := ui.NewTesterWith(func(c *ui.Context) { BotAvatar(c, preset.ID, 64) }, 64, 64, ui.TesterOptions{})
 		view.Frame()
 		img := view.Image()
-		// The card's rounded corner shows the page, with no tint behind it,
-		// and the card covers its center.
+		// The circle leaves the corner to the page and the card covers its
+		// center.
 		if img.At(0, 0) != ground || img.At(32, 32) == ground {
 			t.Fatalf("%s corner %v center %v over %v", preset.ID, img.At(0, 0), img.At(32, 32), ground)
 		}

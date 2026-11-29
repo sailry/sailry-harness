@@ -61,8 +61,8 @@ func resolvePortrait(avatar string) portraits.Preset {
 	return portraits.Seeded(avatar)
 }
 
-// BotAvatar draws a portrait as OneWorks' gallery shows it: the card's own
-// rounded square, background, framing and shadow, with nothing drawn behind.
+// BotAvatar draws a portrait as OneWorks' gallery card, its background,
+// framing and shadow, cut to a circle like every other avatar.
 func BotAvatar(c *ui.Context, avatar string, size float32) ui.Element {
 	if !protocol.ValidBotAvatar(avatar) {
 		if old, ok := Avatar(c, avatar, size); ok {
@@ -70,7 +70,7 @@ func BotAvatar(c *ui.Context, avatar string, size float32) ui.Element {
 		}
 	}
 	preset := resolvePortrait(avatar)
-	return ui.Box(c).Size(size, size).Shrink(0).Children(func() {
+	return ui.Box(c).Size(size, size).Shrink(0).Radius(BotAvatarRadius(size)).Clip().Children(func() {
 		ui.Image(c, stillPortrait(preset.ID)).Fill().Fit(ui.Contain)
 	})
 }
@@ -80,6 +80,6 @@ func BotAvatarMoving(c *ui.Context, avatar string, size float32, _ BotMotion) ui
 	return BotAvatar(c, avatar, size)
 }
 
-// BotAvatarRadius is the corner radius of a portrait card drawn at size, for
-// a frame or ring that follows its outline (34 of the card's 420 units).
-func BotAvatarRadius(size float32) float32 { return size * 34 / 420 }
+// BotAvatarRadius is the corner radius of a portrait drawn at size, for a
+// frame or ring that follows its circle.
+func BotAvatarRadius(size float32) float32 { return size / 2 }

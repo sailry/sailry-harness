@@ -163,9 +163,8 @@ const (
 	BotIdle  = kit.BotIdle
 )
 
-// BotAvatar draws a Bot's portrait as OneWorks' gallery card, a rounded
-// square with its own background; an unknown value draws the portrait it
-// seeds (BotAvatarFor).
+// BotAvatar draws a Bot's portrait as OneWorks' gallery card cut to a
+// circle; an unknown value draws the portrait it seeds (BotAvatarFor).
 func BotAvatar(c *ui.Context, avatar string, size float32) ui.Element {
 	return kit.BotAvatar(c, avatar, size)
 }
@@ -175,8 +174,8 @@ func BotAvatarMoving(c *ui.Context, avatar string, size float32, motion BotMotio
 	return kit.BotAvatarMoving(c, avatar, size, motion)
 }
 
-// BotAvatarRadius is the corner radius of a portrait card drawn at size,
-// for a ring or frame that follows its outline.
+// BotAvatarRadius is the corner radius of a portrait drawn at size, for a
+// ring or frame that follows its circle.
 func BotAvatarRadius(size float32) float32 { return kit.BotAvatarRadius(size) }
 
 // BotAvatarID is the avatar identifier of a shape in a color.

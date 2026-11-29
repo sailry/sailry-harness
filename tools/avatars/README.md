@@ -1,6 +1,6 @@
 # OneWorks portraits
 
-Each Bot portrait is the card the [OneWorks avatar gallery](https://oneworks.cloud/avatar/) shows for a breed: upstream's own snapshot `src/avatarPresetSnapshots/breeds/<species>--<palette>.svg`, with its background, framing, outline and shadow. The presets and display names are in [presets.json](../../internal/portraits/presets.json). Portraits are still; nothing is animated.
+Each Bot portrait is the card the [OneWorks avatar gallery](https://oneworks.cloud/avatar/) shows for a breed: upstream's own snapshot `src/avatarPresetSnapshots/breeds/<species>--<palette>.svg`, with its background, framing, outline and shadow. The presets and display names are in [presets.json](../../internal/portraits/presets.json). Portraits are still; nothing is animated. Desktop cuts each card to a circle when it draws it.
 
 ## Reproduce the collection
 
