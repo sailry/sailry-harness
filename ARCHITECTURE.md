@@ -1569,31 +1569,37 @@ Closing the binding drops the retained payloads and wakes outstanding readers.
 
 ### Conversation layout
 
-Native pages contribute to a window's conversation sidebar through
-`WindowBinding.SidebarSections`. A section with `Top` set places headerless
-rows directly below New session. Ordinary sections follow pinned conversations.
-`Empty` supplies the body of an empty section and `AddMenu` supplies actions
-for its header. Each row owns its leading graphic, trailing status, selection
-and destination. A binding can decorate a shared project row through
-`ProjectRowLeading`, return a description for its accessible row and
-contribute native menu actions scoped to that row's
-Node and project. A page registered with `HideRail` opens from sidebar rows or
-direct links. It keeps the shared conversation sidebar while mounted.
+Products register a `NativePage` through `sdk/desktop/native`. Its
+`WindowBinding.SidebarSections` returns `SidebarSection` values. A section
+with `Top` set places headerless rows directly below New session. Ordinary
+sections follow pinned conversations. `SidebarSection.Empty` supplies an
+empty state and `AddMenu` supplies header actions as `SidebarMenuEntry`
+values. Each `SidebarSectionRow` owns its leading graphic, trailing status,
+selection and destination. `WindowBinding.ProjectRowLeading` decorates a
+shared project row and can describe it to assistive technology.
+`WindowBinding.ProjectMenuEntry` contributes a native action scoped to that
+row's Node and project. A `NativePage` with `HideRail` opens from sidebar
+rows or direct links and keeps the shared sidebar while mounted.
 `WindowContext.SidebarVisible` lets a binding keep its navigation data current
 and release subscriptions for hidden content.
 
-The window's `Services.OpenRosterEditor` opens the installed roster editor,
-template chooser or notebook on the selected Node. The settings module owns
-the draft and the save. A mounted conversation can supply an identity
-description for its welcome view. Its tool observer can present a retained
-result on the originating turn. An `ActionCard.Body` reads current view state
-when that turn is drawn. Redrawing the card does not submit a turn.
+A product obtains `sdk/desktop/view.Services` from `view.WindowServices`.
+`Services.OpenRosterEditor` opens the installed Bot or squad editor, template
+chooser or notebook on the selected Node. The settings module owns the draft
+and the save. The shared portrait and picker are available through
+`sdk/desktop/controls.BotAvatar` and `BotAvatarPicker`.
+
+A mounted `view.ConversationSpec` can supply `ConversationIdentity.Description`
+for its welcome view. Its `Tools` field accepts a `ConversationToolObserver`
+which can present a retained result on the originating turn. An
+`ActionCard.Body` reads current view state when that turn is drawn.
 `PresentApproval` receives confirm and cancel callbacks bound to the pending
-approval in that session. An authorized read-only mount can opt into historical
-cards with `PresentReadOnly` and supply navigation actions. Native modules
-with a `ProjectTaskProposalReader` can list pending dispatch approvals for
-their own tool and accessible projects. The record identifies the session
-and the original approval so a view can reopen the decision.
+approval in that session. An authorized read-only mount can opt into
+historical cards with `PresentReadOnly` and supply navigation actions.
+`sdk/native/node.ProjectTaskProposalReader` lists pending dispatch approvals
+for the module's own tool and accessible projects. Its
+`sdk/native/protocol.ProjectTaskProposal` records the originating session and
+approval so a view can reopen the decision.
 
 Conversations center the messages and composer in the whole main pane. The
 transcript's scroll viewport fills that pane, with its scrollbar at the right
