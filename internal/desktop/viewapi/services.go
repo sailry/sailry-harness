@@ -158,6 +158,10 @@ type ConversationSpec struct {
 	// ComposerToolbarCompact replaces it when the editor gets narrow.
 	ComposerTop, ComposerToolbar func(*ui.Context)
 	ComposerToolbarCompact       func(*ui.Context)
+	// ComposerNotice, when non-nil and returning a non-empty notice, renders a
+	// status tray stacked onto the top edge of the composer surface (sharing the
+	// queue tray's tucked layout).
+	ComposerNotice func(*ui.Context) *ComposerNotice
 	// ComposerMaxWidth, if positive, lets RenderComposer's input surface span
 	// up to this width with no side gutter of its own, so a page that already
 	// pads its content can align the surface with its other content. Zero
@@ -173,6 +177,15 @@ type ConversationSpec struct {
 	// tucked onto the surface. It takes no room of the activity strip or the
 	// queue, and leaves the surface's own content as it is. Render ignores it.
 	ComposerAbove func(*ui.Context)
+}
+
+// ComposerNotice describes a status strip stacked directly onto the top edge
+// of the composer surface, using the queue tray's tucked layout.
+type ComposerNotice struct {
+	Text        string
+	ActionLabel string
+	OnAction    func()
+	Warning     bool
 }
 
 // ConversationPrompt is a starter a mount offers over its empty

@@ -25,6 +25,8 @@ type Section struct {
 	AddMenu []SessionMenuEntry
 	// Empty renders the section body when it has no rows.
 	Empty func(*ui.Context)
+	// Limit caps visible rows before a Show more / Show less toggle; 0 shows all.
+	Limit int
 	Rows  []SectionRow
 }
 
@@ -71,7 +73,12 @@ func (s *State) sections(c *ui.Context, sections []Section, top bool) {
 				return
 			}
 			ui.Column(c.Key(key)).Gap(rowGap).Children(func() {
-				for _, row := range sec.Rows {
+				limit := len(sec.Rows)
+				more := !top && sec.Limit > 0 && len(sec.Rows) > sec.Limit
+				if more && !s.more[key] {
+					limit = sec.Limit
+				}
+				for _, row := range sec.Rows[:limit] {
 					var leading, trailing func()
 					if row.Leading != nil {
 						leading = func() { row.Leading(c) }
@@ -84,6 +91,17 @@ func (s *State) sections(c *ui.Context, sections []Section, top bool) {
 							row.Open()
 						}
 					})
+				}
+				if more {
+					p := theme.Of(c)
+					label := i18n.T(c, "sidebar_sessions_more")
+					if s.more[key] {
+						label = i18n.T(c, "sidebar_sessions_less")
+					}
+					kit.Ghost(c.Key(key+"/more"), label, false).FillWidth().Height(28).PaddingStart(10).Justify(ui.Start).
+						TextColor(p.MutedForeground.Alpha(0.7)).Children(func() {
+						ui.Text(c, label).FontSize(14).SingleLine()
+					}).OnClick(func() { s.more[key] = !s.more[key] })
 				}
 			})
 		}

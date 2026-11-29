@@ -532,6 +532,16 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 		context.ExecutorMentions = mounted.spec.ExecutorMentions
 		context.TopSlot, context.ToolbarSlot = mounted.spec.ComposerTop, mounted.spec.ComposerToolbar
 		context.ToolbarCompactSlot = mounted.spec.ComposerToolbarCompact
+		if mounted.spec.ComposerNotice != nil {
+			if notice := mounted.spec.ComposerNotice(c); notice != nil && strings.TrimSpace(notice.Text) != "" {
+				context.Notice = &composer.TrayNotice{
+					Text:        notice.Text,
+					ActionLabel: notice.ActionLabel,
+					OnAction:    notice.OnAction,
+					Warning:     notice.Warning,
+				}
+			}
+		}
 		if live, valid := actions.(*conversationActions); valid {
 			if mounted.spec.Draft != nil {
 				live.fixedRole = mounted.spec.Draft.Role

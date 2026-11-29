@@ -92,6 +92,9 @@ type Context struct {
 	// over it and under the activity strip; a queue tray shows between the
 	// two, still tucked onto the surface.
 	AboveSlot func(*ui.Context)
+	// Notice, when set with non-empty Text, renders a status tray stacked onto
+	// the top edge of the input surface using the queue tray's tucked layout.
+	Notice *TrayNotice
 	// PackageBranch says a package's context control chooses the branch and
 	// worktree of the conversation's Git project: the bar shows that one
 	// and not the native worktree menu, so there is one such control.
@@ -131,6 +134,15 @@ type Context struct {
 	// Outgoing is the message being sent to the queue, shown as a disabled
 	// row until the Node lists it; nil for none.
 	Outgoing *Queued
+}
+
+// TrayNotice describes a status strip stacked directly onto the top edge of
+// the composer surface, sharing the queue tray's tucked geometry.
+type TrayNotice struct {
+	Text        string
+	ActionLabel string
+	OnAction    func()
+	Warning     bool
 }
 
 type ProfileModelStatus uint8

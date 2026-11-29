@@ -25,6 +25,7 @@ type (
 	ConversationPrompt      = viewapi.ConversationPrompt
 	ComposerProfile         = viewapi.ComposerProfile
 	ComposerModel           = viewapi.ComposerModel
+	ComposerNotice          = viewapi.ComposerNotice
 	Conversation            = viewapi.Conversation
 	ProviderAccount         = viewapi.ProviderAccount
 	NotificationTarget      = protocol.NotificationTarget

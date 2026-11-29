@@ -83,6 +83,88 @@ func queueLabel(c *ui.Context, q Queued) string {
 	return q.Text
 }
 
+// noticeTray stacks a status strip onto the top edge of the composer surface
+// (or over the queue tray when both are visible) using the same tucked geometry
+// and motion as queueTray.
+func (s *State) noticeTray(c *ui.Context, ctx *Context) {
+	p := theme.Of(c)
+	r := p.Radius2xl()
+	below, tuck := float32(0), r
+	shown := ctx.Notice != nil && strings.TrimSpace(ctx.Notice.Text) != ""
+	queueShown := len(ctx.Queue) > 0 || s.queue.editing != "" || ctx.Outgoing != nil
+	inset := float32(8)
+	if queueShown {
+		inset = 16
+	}
+	room := func() float32 { return max(s.noticeBox.Bounds(c).H-tuck, 0) }
+	ui.Column(c.Key("notice-slot")).FillWidth().Children(func() {
+		reserve := ui.Box(c.Key("notice-room")).FillWidth()
+		var held float32
+		if shown {
+			held = reserve.Jump("room", room())
+		} else {
+			held = reserve.AnimateTo("room", 0, ui.Animation{Duration: trayMotion.Duration, Ease: trayMotion.Ease})
+		}
+		reserve.Height(held)
+		ui.Column(c.Key("notice-edge")).FillWidth().Height(tuck).Margin(0, 0, -tuck, 0).Children(func() {
+			if !shown {
+				return
+			}
+			notice := ctx.Notice
+			fill := surfaceFill(p)
+			textColor := p.MutedForeground
+			if !p.Dark {
+				fill = fill.Alpha(0.5)
+			}
+			tray := ui.Column(c.Key("notice")).Absolute().Left(inset).Right(inset).Bottom(0).Padding(4, 4, 4+tuck, 4).Radius(r, r, below, below)
+			if notice.Warning {
+				wash, ink := float32(0.14), float32(0.45)
+				if p.Dark {
+					wash, ink = 0.18, 0.2
+				}
+				fill = p.Warning.Alpha(wash).Over(composerFill(p))
+				textColor = p.Warning.Mix(p.Foreground, ink)
+				tray = kit.Frost(c, tray, fill, kit.SurfaceTint).Border(1, p.Warning.Alpha(0.35))
+			} else {
+				tray = kit.Frost(c, tray, fill, kit.SurfaceTint)
+			}
+			tray.Bind(&s.noticeBox).Label(notice.Text).Transition(trayMotion).DrawOver(func(*ui.Painter, ui.Rect) {
+				if d := room() - held; d > 0.5 || d < -0.5 {
+					c.Invalidate()
+				}
+			}).Children(func() {
+				ui.Row(c.Key("notice-row")).FillWidth().MinWidth(0).Height(32).PaddingX(8).Gap(8).AlignItems(ui.Center).Children(func() {
+					if notice.Warning {
+						ui.Box(c.Key("icon")).Size(20, 20).Center().Shrink(0).Children(func() {
+							ui.Icon(c, icons.TriangleAlert).FontSize(14).TextColor(textColor)
+						})
+					}
+					ui.Text(c.Key("msg"), notice.Text).FontSize(13).TextColor(textColor).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+					if notice.ActionLabel != "" && notice.OnAction != nil {
+						btn := ui.ButtonBase(c.Key("action")).Label(notice.ActionLabel).Height(24).PaddingX(10).Radius(p.RadiusLg).
+							Cursor(ui.CursorPointer).Center().Shrink(0).FocusRingColor(p.Ring)
+						if notice.Warning {
+							alpha := float32(0.14)
+							switch {
+							case btn.Pressed():
+								alpha = 0.32
+							case btn.Hovered() || btn.FocusVisible():
+								alpha = 0.24
+							}
+							btn.Background(p.Warning.Alpha(alpha)).Border(1, p.Warning.Alpha(0.35))
+						} else if btn.Hovered() || btn.FocusVisible() {
+							btn.Background(p.Hover)
+						}
+						btn.Children(func() {
+							ui.Text(c, notice.ActionLabel).FontSize(12).FontWeight(500).TextColor(textColor).SingleLine()
+						}).OnClick(notice.OnAction)
+					}
+				})
+			})
+		})
+	})
+}
+
 // queueTray is 8 in from the surface's sides, padding 4, the top corners
 // rounded 2xl, a step lighter than the surface in a light theme, its lower
 // edge tucked a corner's radius behind the surface so no gap shows beside

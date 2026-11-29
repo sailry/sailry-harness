@@ -1,0 +1,54 @@
+package composer_test
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/composer"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+)
+
+func TestWarningNoticeTrayStacksAboveSurfaceAndTriggersAction(t *testing.T) {
+	clicked := false
+	notice := &composer.TrayNotice{
+		Text:        "Choose a coordinator for this group chat first",
+		ActionLabel: "Choose coordinator",
+		OnAction:    func() { clicked = true },
+		Warning:     true,
+	}
+	tt := tray("en", func() *composer.Context {
+		return &composer.Context{
+			Activity: composer.Activity{Connected: true},
+			MaxWidth: 700,
+			Notice:   notice,
+		}
+	})
+	tt.SetScale(1)
+	settle(tt)
+
+	if _, ok := tt.Find(notice.Text); !ok {
+		t.Fatalf("notice text missing: %q", tt.Texts())
+	}
+	field, ok := tt.AccessByRole(ui.RoleTextField, i18n.In("en", "composer"))
+	if !ok {
+		t.Fatalf("composer text field missing: %+v", tt.AccessAll())
+	}
+	btn, ok := tt.AccessByRole(ui.RoleButton, "Choose coordinator")
+	if !ok {
+		t.Fatalf("action button missing in %q", tt.Texts())
+	}
+	if btn.Bounds.Y+btn.Bounds.H > field.Bounds.Y-12 {
+		t.Fatalf("notice tray action %+v overlaps composer surface (field %+v)", btn.Bounds, field.Bounds)
+	}
+	tt.ClickAt(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
+	settle(tt)
+	if !clicked {
+		t.Fatal("clicking notice tray action button did not invoke OnAction")
+	}
+
+	notice = nil
+	settle(tt)
+	if _, ok := tt.Find("Choose a coordinator for this group chat first"); ok {
+		t.Fatal("notice tray did not hide when ctx.Notice became nil")
+	}
+}
