@@ -235,19 +235,32 @@ func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.
 	viewIdx := max(slices.Index(memoryViews, m.View), 0)
 	labels := []string{t("memory_active"), t("memory_archived"), t("memory_review")}
 
-	ui.Row(c.Key("memory-toolbar")).FillWidth().Wrap().AlignItems(ui.Center).Gap(12).Children(func() {
-		if kit.Segmented(c, "memory-views", &viewIdx, labels, kit.SegmentedProps{}).Label(t("settings_memory")).Changed() {
-			m.View = memoryViews[viewIdx]
-			if act != nil && act.Refresh != nil {
-				act.Refresh()
+	// Two fixed rows: views and the create action, then the filters with
+	// the search taking the remaining width, so no control wraps alone.
+	ui.Column(c.Key("memory-toolbar")).FillWidth().Gap(12).Children(func() {
+		ui.Row(c.Key("head")).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
+			if kit.Segmented(c, "memory-views", &viewIdx, labels, kit.SegmentedProps{}).Label(t("settings_memory")).Changed() {
+				m.View = memoryViews[viewIdx]
+				if act != nil && act.Refresh != nil {
+					act.Refresh()
+				}
 			}
-		}
-		ui.Row(c.Key("filters")).Margin(0, 0, 0, ui.Auto).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
+			ui.Box(c.Key("gap")).Grow(1)
+			kit.Primary(c.Key("memory-create"), t("memory_create"), busy || st.editorSaving || st.deleteSaving).
+				Children(func() { ui.Text(c, t("memory_create")).FontSize(14).SingleLine() }).
+				OnClick(func() {
+					if act != nil && act.ForgetPending != nil {
+						act.ForgetPending()
+					}
+					startMemoryDraft(st, m)
+				})
+		})
+		ui.Row(c.Key("filters")).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			if st.syncQuery {
 				st.syncQuery = false
 				st.lastQuery = m.Query
 			}
-			ui.SearchField(c.Key("memory-search"), &m.Query).Label(t("memory_search")).Placeholder(t("memory_search")).Width(180)
+			ui.SearchField(c.Key("memory-search"), &m.Query).Label(t("memory_search")).Placeholder(t("memory_search")).Grow(1).Shrink(1).MinWidth(120)
 			if m.Query != st.lastQuery {
 				st.lastQuery = m.Query
 				if act != nil && act.Refresh != nil {
@@ -268,7 +281,7 @@ func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.
 				Placeholder: t("memory_all"),
 				Options:     scopeOpts,
 			})
-			el.Width(180)
+			el.Width(180).Shrink(0)
 			if changed {
 				m.Scope = scope
 				if act != nil && act.Refresh != nil {
@@ -279,21 +292,13 @@ func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.
 			botField, changed := kit.SelectField(c, "memory-bot-filter", &bot, kit.SelectProps{
 				Label: t("memory_bot"), Options: botOptions(c, m, bot, "memory_all_bots"),
 			})
-			botField.Width(160)
+			botField.Width(180).Shrink(0)
 			if changed {
 				m.Bot = bot
 				if act != nil && act.Refresh != nil {
 					act.Refresh()
 				}
 			}
-			kit.Primary(c.Key("memory-create"), t("memory_create"), busy || st.editorSaving || st.deleteSaving).
-				Children(func() { ui.Text(c, t("memory_create")).FontSize(14).SingleLine() }).
-				OnClick(func() {
-					if act != nil && act.ForgetPending != nil {
-						act.ForgetPending()
-					}
-					startMemoryDraft(st, m)
-				})
 		})
 	})
 }
@@ -371,7 +376,7 @@ func renderCatalog(c *ui.Context, s *settings.State, st *pageState, m *settings.
 			for _, entry := range m.Entries {
 				entry := entry
 				kit.Entry(c, entry.ID, func() {
-					ui.Column(c).MinWidth(0).Gap(4).Children(func() {
+					ui.Column(c).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 						ui.Text(c, entry.Title).FontSize(14).FontWeight(500).SingleLine().TextColor(p.SurfaceForeground)
 						if entry.NeedsReview {
 							reviewKey := "memory_needs_review"
