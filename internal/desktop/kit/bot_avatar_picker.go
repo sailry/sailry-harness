@@ -10,7 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// A moving preview above the complete collection of animal portraits.
+// A still preview above the complete collection of animal portraits.
 const (
 	botPickerShape   = 44
 	botPickerColumns = 8

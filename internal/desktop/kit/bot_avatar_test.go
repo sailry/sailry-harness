@@ -43,7 +43,7 @@ func TestOneWorksPortraitsAreStillGalleryCards(t *testing.T) {
 	blank := ui.NewTesterWith(func(c *ui.Context) { ui.Box(c).Size(64, 64) }, 64, 64, ui.TesterOptions{})
 	blank.Frame()
 	ground := blank.Image().At(0, 0)
-	all := append(portraits.Choices(), resolvePortrait("ow-sailry"))
+	all := portraits.Choices()
 	for _, preset := range all {
 		still := stillPortrait(preset.ID)
 		if w, h := still.Size(); w != 512 || h != 512 {

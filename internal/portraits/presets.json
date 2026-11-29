@@ -7,7 +7,6 @@
       "name": "Red Fox",
       "species": "fox",
       "palette": "red-fox",
-      "seed": "sailry.oneworks.v1.fox-orange",
       "color": "#dd7646"
     },
     {
@@ -15,7 +14,6 @@
       "name": "Siamese",
       "species": "cat",
       "palette": "siamese",
-      "seed": "sailry.oneworks.v1.cat-siamese",
       "color": "#ead7b8"
     },
     {
@@ -23,7 +21,6 @@
       "name": "Shiba Inu",
       "species": "dog",
       "palette": "shiba-inu",
-      "seed": "sailry.oneworks.v1.dog-shiba",
       "color": "#c96f32"
     },
     {
@@ -31,7 +28,6 @@
       "name": "Giant Panda",
       "species": "bear",
       "palette": "giant-panda",
-      "seed": "sailry.oneworks.v1.bear-panda",
       "color": "#dedbd1"
     },
     {
@@ -39,7 +35,6 @@
       "name": "Holland Lop",
       "species": "rabbit",
       "palette": "holland-lop",
-      "seed": "sailry.oneworks.v1.rabbit-lop",
       "color": "#c99055"
     },
     {
@@ -47,7 +42,6 @@
       "name": "Barn Owl",
       "species": "owl",
       "palette": "barn-owl",
-      "seed": "sailry.oneworks.v1.owl-barn",
       "color": "#b28a5e"
     },
     {
@@ -55,7 +49,6 @@
       "name": "Pink Pig",
       "species": "pig",
       "palette": "pink-pig",
-      "seed": "sailry.oneworks.v1.pig-pink",
       "color": "#efb0ac"
     },
     {
@@ -63,7 +56,6 @@
       "name": "Emperor Penguin",
       "species": "penguin",
       "palette": "emperor-penguin",
-      "seed": "sailry.oneworks.v1.penguin-emperor",
       "color": "#292d31"
     },
     {
@@ -71,7 +63,6 @@
       "name": "River Otter",
       "species": "otter",
       "palette": "river-otter",
-      "seed": "sailry.oneworks.v1.otter-river",
       "color": "#806149"
     },
     {
@@ -79,7 +70,6 @@
       "name": "Fawn",
       "species": "deer",
       "palette": "deer-fawn",
-      "seed": "sailry.oneworks.v1.deer-fawn",
       "color": "#c28a5a"
     },
     {
@@ -87,7 +77,6 @@
       "name": "Bengal Tiger",
       "species": "tiger",
       "palette": "bengal-tiger",
-      "seed": "sailry.oneworks.v1.tiger-bengal",
       "color": "#d38a41"
     },
     {
@@ -95,7 +84,6 @@
       "name": "Scarlet Macaw",
       "species": "parrot",
       "palette": "scarlet-macaw",
-      "seed": "sailry.oneworks.v1.parrot-macaw",
       "color": "#c84235"
     },
     {
@@ -103,7 +91,6 @@
       "name": "Yellow Chick",
       "species": "chick",
       "palette": "yellow-chick",
-      "seed": "sailry.oneworks.v1.chick-yellow",
       "color": "#efc84a"
     },
     {
@@ -111,7 +98,6 @@
       "name": "Dairy Cow",
       "species": "cow",
       "palette": "dairy-cow",
-      "seed": "sailry.oneworks.v1.cow-dairy",
       "color": "#e8e3d8"
     },
     {
@@ -119,7 +105,6 @@
       "name": "Sandy Capybara",
       "species": "capybara",
       "palette": "sandy-capybara",
-      "seed": "sailry.oneworks.v1.capybara-sandy",
       "color": "#c2a079"
     },
     {
@@ -127,7 +112,6 @@
       "name": "Cream Alpaca",
       "species": "alpaca",
       "palette": "cream-alpaca",
-      "seed": "sailry.oneworks.v1.alpaca-cream",
       "color": "#e6dccb"
     },
     {
@@ -135,7 +119,6 @@
       "name": "Sapphire Hamster",
       "species": "hamster",
       "palette": "sapphire-hamster",
-      "seed": "sailry.oneworks.v1.hamster-sapphire",
       "color": "#8b8997"
     },
     {
@@ -143,7 +126,6 @@
       "name": "Orange Tabby",
       "species": "cat",
       "palette": "orange-tabby",
-      "seed": "sailry.oneworks.v1.cat-tabby",
       "color": "#d98a35"
     },
     {
@@ -151,7 +133,6 @@
       "name": "Husky",
       "species": "dog",
       "palette": "husky",
-      "seed": "sailry.oneworks.v1.dog-husky",
       "color": "#64717c"
     },
     {
@@ -159,7 +140,6 @@
       "name": "Polar Bear",
       "species": "bear",
       "palette": "polar-bear",
-      "seed": "sailry.oneworks.v1.bear-polar",
       "color": "#e7e5dc"
     },
     {
@@ -167,7 +147,6 @@
       "name": "Harbor Seal",
       "species": "seal",
       "palette": "harbor-seal",
-      "seed": "sailry.oneworks.v1.seal-harbor",
       "color": "#87918e"
     },
     {
@@ -175,7 +154,6 @@
       "name": "Black-faced Sheep",
       "species": "sheep",
       "palette": "black-faced-sheep",
-      "seed": "sailry.oneworks.v1.sheep-blackface",
       "color": "#e9e4d8"
     },
     {
@@ -183,7 +161,6 @@
       "name": "African Lion",
       "species": "lion",
       "palette": "african-lion",
-      "seed": "sailry.oneworks.v1.lion-golden",
       "color": "#c79861"
     },
     {
@@ -191,7 +168,6 @@
       "name": "Mallard Duck",
       "species": "duck",
       "palette": "mallard-duck",
-      "seed": "sailry.oneworks.v1.duck-mallard",
       "color": "#315c4a"
     },
     {
@@ -199,7 +175,6 @@
       "name": "Cinnamon Hedgehog",
       "species": "hedgehog",
       "palette": "cinnamon-hedgehog",
-      "seed": "sailry.oneworks.v1.hedgehog-cinnamon",
       "color": "#bb9275"
     },
     {
@@ -207,7 +182,6 @@
       "name": "Red Squirrel",
       "species": "squirrel",
       "palette": "red-squirrel",
-      "seed": "sailry.oneworks.v1.squirrel-red",
       "color": "#bc7045"
     },
     {
@@ -215,7 +189,6 @@
       "name": "Capuchin Monkey",
       "species": "monkey",
       "palette": "capuchin-monkey",
-      "seed": "sailry.oneworks.v1.monkey-capuchin",
       "color": "#635146"
     },
     {
@@ -223,7 +196,6 @@
       "name": "North American Beaver",
       "species": "beaver",
       "palette": "north-american-beaver",
-      "seed": "sailry.oneworks.v1.beaver-american",
       "color": "#896343"
     },
     {
@@ -231,7 +203,6 @@
       "name": "Gray Chinchilla",
       "species": "chinchilla",
       "palette": "gray-chinchilla",
-      "seed": "sailry.oneworks.v1.chinchilla-gray",
       "color": "#929197"
     },
     {
@@ -239,7 +210,6 @@
       "name": "Sable Ferret",
       "species": "ferret",
       "palette": "sable-ferret",
-      "seed": "sailry.oneworks.v1.ferret-sable",
       "color": "#a48667"
     },
     {
@@ -247,7 +217,6 @@
       "name": "Dutch Rabbit",
       "species": "rabbit",
       "palette": "dutch-rabbit",
-      "seed": "sailry.oneworks.v1.rabbit-dutch",
       "color": "#302b2a"
     },
     {
@@ -255,15 +224,13 @@
       "name": "Arctic Fox",
       "species": "fox",
       "palette": "arctic-fox",
-      "seed": "sailry.oneworks.v1.fox-arctic",
       "color": "#e2e6e0"
     },
     {
-      "id": "ow-sailry",
-      "name": "Sailry",
+      "id": "ow-bear-red-panda",
+      "name": "Red Panda",
       "species": "bear",
       "palette": "red-panda",
-      "seed": "sailry.oneworks.v1.sailry",
       "color": "#a96343"
     }
   ]

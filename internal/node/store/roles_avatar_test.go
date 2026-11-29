@@ -16,7 +16,7 @@ func TestRoleAvatarAppearance(t *testing.T) {
 	t.Parallel()
 	role := protocol.DefaultRoleProfile()
 	role.ID, role.Key, role.Name = protocol.NewRoleID(), "review", "Review"
-	for icon, valid := range map[string]bool{"ow-fox-orange": true, "ow-sailry": true, "ow-invented": false, "bot-droid-blue": true, "bot-cat-black": false, "bot-unknown-blue": false, "avatar-fox": true, "avatar-k3f9x2a1": true, "avatar-" + strings.Repeat("a", 32): true, "code": true, "avatar-" + strings.Repeat("a", 33): false, "avatar-Fox": false, "avatar-fox-1": false, "avatar-": false, "fox": false} {
+	for icon, valid := range map[string]bool{"ow-fox-orange": true, "ow-bear-red-panda": true, "ow-invented": false, "bot-droid-blue": true, "bot-cat-black": false, "bot-unknown-blue": false, "avatar-fox": true, "avatar-k3f9x2a1": true, "avatar-" + strings.Repeat("a", 32): true, "code": true, "avatar-" + strings.Repeat("a", 33): false, "avatar-Fox": false, "avatar-fox-1": false, "avatar-": false, "fox": false} {
 		role.Appearance = &protocol.ProjectsAppearance{Icon: icon, Color: "teal"}
 		if err := ValidateRole(role); (err == nil) != valid {
 			t.Errorf("role icon %q: %v", icon, err)
@@ -46,7 +46,7 @@ func TestPutRoleRoundTripsOneWorksAndLegacyPortraits(t *testing.T) {
 	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
 		role := protocol.DefaultRoleProfile()
 		role.ID, role.Key, role.Name = protocol.NewRoleID(), "portrait-test", "Portrait"
-		for i, id := range []string{"ow-fox-orange", "bot-cat-teal", "avatar-fox", "ow-sailry"} {
+		for i, id := range []string{"ow-fox-orange", "bot-cat-teal", "avatar-fox", "ow-bear-red-panda"} {
 			role.Appearance = &protocol.ProjectsAppearance{Icon: id, Color: "none"}
 			if _, err := putRole(ctx, db, role, uint64(i)); err != nil {
 				return err

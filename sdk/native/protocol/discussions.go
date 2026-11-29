@@ -1,6 +1,9 @@
 package protocol
 
-import "github.com/sailry/sailry-harness/internal/protocol"
+import (
+	"github.com/sailry/sailry-harness/internal/portraits"
+	"github.com/sailry/sailry-harness/internal/protocol"
+)
 
 type (
 	CommandPutRolePayload   = protocol.CommandPutRolePayload
@@ -38,3 +41,9 @@ func ValidBotAvatar(icon string) bool { return protocol.ValidBotAvatar(icon) }
 
 // BotAvatarFor returns the stable default portrait for an identity.
 func BotAvatarFor(seed string) string { return protocol.BotAvatarFor(seed) }
+
+// RegisterLegacyBotAvatar binds a product's saved ID to a gallery portrait.
+// Call it when assembling a product; registering the same pair is idempotent.
+func RegisterLegacyBotAvatar(alias, preset string) error {
+	return portraits.RegisterLegacyAlias(alias, preset)
+}
