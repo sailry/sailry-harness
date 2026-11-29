@@ -163,7 +163,7 @@
   "aboutBody": "Mobile Interaktionsvorschau, nicht mit Diensten verbunden",
   "settingsSaved": "In dieser Vorschau aktualisierte Einstellungen",
   "providerNote": "Beispielkonfiguration · Anmeldeinformationen bleiben bei der Ausführung Node",
-  "roleNote": "· Gilt für neue Chats",
+  "roleNote": "Beispiel-Bot · Gilt für neue Chats",
   "notificationsNote": "Steuert nur Vorschaubenachrichtigungen",
   "memoryNote": "Beispiel Node Speicher",
   "reviewIntro": "Seiten folgen dem aktuellen Quelltext; diese Vorschau stellt keine Akzeptanz mobiler Dienste her",

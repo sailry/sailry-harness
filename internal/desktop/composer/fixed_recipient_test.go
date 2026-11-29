@@ -176,3 +176,17 @@ func clickModelControl(t *testing.T, tt *ui.Tester, role ui.Role, label string) 
 	tt.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
 	tt.Frame()
 }
+
+func TestEmptyExecutorCatalogKeepsModelControls(t *testing.T) {
+	uitest.Parallel(t)
+	state, ctx := fixedModelFixture()
+	state.Team = ""
+	ctx.Teams = nil
+	tt := openModelControls(state, ctx, 760, layerTeams)
+	if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "composer_execution_model")); ok || state.layer != layerMain {
+		t.Fatal("the empty catalog opened an executor choice")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Lead model"); !ok {
+		t.Fatalf("missing model picker: %q", tt.Texts())
+	}
+}

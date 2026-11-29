@@ -4,6 +4,7 @@ import '../../../l10n/strings.dart';
 import '../../../runtime/json.dart';
 import '../../../runtime/session.dart';
 import '../../../ui/identicon.dart';
+import '../../../ui/identity_avatar.dart';
 import '../../../ui/kit.dart';
 import 'background_data.dart';
 import 'connection_status.dart';
@@ -22,6 +23,28 @@ Map<String, dynamic>? childSession(
   ).where((session) => session['id'] == id).firstOrNull;
 }
 
+Widget childPortrait(
+  HostConnection host,
+  Map<String, dynamic> child, {
+  required bool running,
+}) {
+  final id = text(object(child['origin'])['role']);
+  if (id.isEmpty) {
+    return Identicon(
+      seed: text(object(child['run'])['session']),
+      running: running,
+    );
+  }
+  final profile = objects(
+    host.snapshot['roles'],
+  ).where((r) => r['id'] == id).firstOrNull;
+  return IdentityAvatar(
+    identity: profile ?? {'id': id},
+    fallback: 'bot',
+    size: 16,
+  );
+}
+
 bool failedRun(Map<String, dynamic> run) =>
     ['failed', 'interrupted'].contains(run['status']);
 
@@ -30,6 +53,7 @@ class ChildTask extends StatelessWidget {
   const ChildTask({
     super.key,
     required this.child,
+    required this.host,
     required this.title,
     required this.connected,
     this.continuing = false,
@@ -37,6 +61,7 @@ class ChildTask extends StatelessWidget {
   });
 
   final Map<String, dynamic> child;
+  final HostConnection host;
   final String title;
   final bool connected;
   final bool continuing;
@@ -62,8 +87,7 @@ class ChildTask extends StatelessWidget {
       children: [
         ToolRow(
           key: ValueKey('child-${run['session']}'),
-          leading: (_) =>
-              Identicon(seed: text(run['session']), running: running),
+          leading: (_) => childPortrait(host, child, running: running),
           label: context.tr('conversationChild'),
           detail: status == null ? title : '${context.tr(status)} · $title',
           tone: failedRun(run) ? RowTone.failed : RowTone.normal,

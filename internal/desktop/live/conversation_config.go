@@ -113,7 +113,7 @@ func (r *Runtime) initializeDraftComposer(comp *composer.State) {
 				config.Provider, config.Model, config.Effort, config.Features = model.Provider, model.Model, model.Effort, model.Features
 				config.Mode, config.Permission = saved.Mode, saved.Permission
 				r.applyComposer(comp, config)
-				if saved.Team == defaultTeamID || slices.ContainsFunc(snapshot.Teams, func(team protocol.TeamProfile) bool { return team.ID.String() == saved.Team }) {
+				if saved.Team == defaultTeamID && len(snapshot.Roles) != 0 || slices.ContainsFunc(snapshot.Teams, func(team protocol.TeamProfile) bool { return team.ID.String() == saved.Team }) {
 					comp.Team = saved.Team
 				}
 				return

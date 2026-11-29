@@ -154,6 +154,9 @@ func rewindConversation(ctx context.Context, db *sql.Conn, input protocol.Comman
 	if err != nil {
 		return value, nil, err
 	}
+	if err := checkConversationWritable(ctx, current.Association); err != nil {
+		return value, nil, err
+	}
 	if current.Delegation != nil {
 		return value, nil, fault(protocol.ErrorCodePermissionDenied, "child conversation is read-only")
 	}

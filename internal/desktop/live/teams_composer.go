@@ -99,7 +99,10 @@ func teamCatalog(snapshot protocol.Snapshot, roles protocol.RoleSnapshot) []comp
 		_, overridden := roles.Models[role.ID]
 		all.Members = append(all.Members, composer.Member{ID: role.ID.String(), Name: role.Name, Overridden: overridden, Avatar: roleAvatar(role.Appearance)})
 	}
-	result := []composer.Team{all}
+	var result []composer.Team
+	if len(all.Members) != 0 || roles.Execution == protocol.ConversationExecutionTeam && roles.Team == nil {
+		result = append(result, all)
+	}
 	for _, team := range snapshot.Teams {
 		view := composer.Team{ID: team.ID.String(), Name: team.Name, Avatar: teamAvatar(team.Appearance)}
 		for _, id := range team.Members {
@@ -174,7 +177,9 @@ func (r *Runtime) projectTeamComposer(cv *viewmodel.Conversation, comp *composer
 	session, exists := r.session(cv.ID)
 	ctx.Teams = teamCatalog(snapshot, session.Roles)
 	r.teams.locale = language
-	ctx.Teams[0].Name = i18n.In(language, "team_default")
+	if len(ctx.Teams) != 0 && ctx.Teams[0].ID == defaultTeamID {
+		ctx.Teams[0].Name = i18n.In(language, "team_default")
+	}
 	state := r.teams.composers[cv.ID]
 	if state == nil {
 		state = &teamComposer{composer: comp, members: map[string]*composer.MemberModel{}}

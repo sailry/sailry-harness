@@ -29,7 +29,7 @@ const frontend = {
 };
 
 class Fixture {
-  Fixture() {
+  Fixture({bool emptyRoster = false}) {
     host = HostConnection.test(
       id: 'host',
       label: 'Host',
@@ -51,8 +51,8 @@ class Fixture {
                   },
               ],
             )
-            ..['roles'] = [builder, reviewer]
-            ..['teams'] = [frontend],
+            ..['roles'] = emptyRoster ? [] : [builder, reviewer]
+            ..['teams'] = emptyRoster ? [] : [frontend],
       connection: recovery,
       command: (kind, data) async {
         commands.add((kind, data!));
@@ -102,6 +102,17 @@ class Fixture {
 }
 
 void main() {
+  test('an empty catalog admits a model-only conversation', () async {
+    final fixture = Fixture(emptyRoster: true);
+    addTearDown(fixture.dispose);
+    expect(fixture.draft.team.hasExecutors, isFalse);
+    expect(fixture.draft.team.execution, 'model');
+    await fixture.draft.send(message: 'Hello');
+    expect(fixture.start['execution'], 'model');
+    expect(fixture.start['team'], isNull);
+    expect(fixture.start['models'], isEmpty);
+  });
+
   test('default roster follows current catalog without creating a session', () {
     final fixture = Fixture();
     addTearDown(fixture.dispose);

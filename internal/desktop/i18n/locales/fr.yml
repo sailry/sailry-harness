@@ -50,7 +50,7 @@ settings_dictation: Entrée de voix
 settings_providers: Modèles
 settings_providers_description: Gérer les fournisseurs de session, l'authentification et les modèles
 settings_connectors: Connecteurs
-settings_teams: Équipes
+settings_teams: Escouades
 settings_plugins: Plugins
 settings_plugins_description: Gérer les plugins installés
 settings_skills: Compétences
@@ -156,17 +156,17 @@ chat_interrupted: Interrompu
 turn_failed: Échec
 turn_generating: Réponse
 turn_awaiting_response: Penser
-turn_waiting_child: En attente d'un sous-agent
-turn_waiting_children: En attente de %{count} sous-agents
+turn_waiting_child: En attente d'un bot
+turn_waiting_children: En attente de %{count} bots
 turn_waiting_controller: En attente de la connexion du contrôleur
 approval_rejected: Refusé
 approval_reject: Refuser
 approval_allow_once: Autoriser
 approval_allow_session: Autoriser pour cette session
 approval_live_count: '%{count} en attente d &apos; homologation'
-subagent_count: '%{completed}/%{total} sous-agents'
-tool_list_subagents: Lister les sous-agents
-chat_child: Sous-agent
+subagent_count: '%{completed}/%{total} bots'
+tool_list_subagents: Lister les bots
+chat_child: Bot
 question_reply: En attente de réponse
 question_other: Autre
 question_decline: Refuser
@@ -246,10 +246,10 @@ knowledge_cells: '%{sheet} · %{start}:%{end}'
 knowledge_slide: Diapositive %{slide}
 workspace_archive: Archiver la session
 session_delete: Supprimer la session
-session_delete_named: Supprimer définitivement la session « %{name} » et ses sous-agents
-session_delete_many_confirm: Permanently delete %{count} selected sessions, their subagents and any private workspace files?
+session_delete_named: Supprimer définitivement la session « %{name} » et ses bots
+session_delete_many_confirm: Permanently delete %{count} selected sessions, their Bots and any private workspace files?
 session_delete_private_files: Les fichiers de son espace de travail privé sont aussi supprimés
-session_delete_private_named: Supprimer définitivement « %{name} », ses sous-agents et les fichiers de son espace de travail privé
+session_delete_private_named: Supprimer définitivement « %{name} », ses bots et les fichiers de son espace de travail privé
 session_delete_running_one: It is running and will be stopped first.
 session_delete_running_many: '%{count} of them are running and will be stopped first.'
 workspace_rename: Renommer
@@ -670,7 +670,7 @@ composer_feature_fast: Rapide
 composer_feature_fast_unsupported: Non pris en charge par ce modèle
 composer_execution_model: Modèle seul
 composer_team_lead: Responsable
-composer_team_manage: Gérer les équipes
+composer_team_manage: Gérer les escouades
 model_score_overall: Score global
 model_score_tested: 'Évalué : %{effort}'
 model_score_preview: Aperçu des scores
@@ -703,7 +703,7 @@ files_upload_sending: Téléchargement
 files_upload_publishing: Sauvegarde du fichier
 reference_title: Ajouter une référence
 reference_files: Fichiers
-reference_agents: Sous-agents
+reference_agents: Bots
 reference_sessions: Sessions
 reference_context: Contexte de l'espace de travail
 reference_databases: Base de données
@@ -712,7 +712,7 @@ reference_empty: Aucune référence correspondante
 reference_host: Hôte
 reference_project: Projet
 reference_worktree: Arbre de travail
-reference_one_agent: Un seul sous-agent par message ; supprimer d'abord le sous-agent sélectionné
+reference_one_agent: Un seul bot par message ; supprimer d'abord le bot sélectionné
 reference_one_recipient: Un seul destinataire par message. Retirez d'abord le destinataire sélectionné.
 composer_commands: Instructions
 composer_command_review: Examen des changements
@@ -753,7 +753,7 @@ provider_anthropic: Anthropic
 provider_gemini: Gemini
 provider_other: Autre
 reference_files_description: Prévisualiser les fichiers de l’arbre de travail actuel
-reference_agents_description: Référence des sous-agents configurés
+reference_agents_description: Mentionner les bots configurés
 reference_sessions_description: Sessions disponibles
 reference_context_description: Hôte, projet et arbre de travail
 appearance_import: Importer le thème
@@ -979,7 +979,7 @@ settings_seconds: '%{count} secondes'
 settings_shortcuts_description: Afficher les commandes globales et les raccourcis clavier
 settings_sidebar_metrics: Indicateur de performance
 settings_skills_description: Gérer les compétences disponibles pour les sessions
-settings_teams_description: Rôles et équipes des sous-agents
+settings_teams_description: Gérer les bots et les escouades
 settings_terminal_description: Environnement et affichage du terminal
 settings_toast_description: Durée pendant laquelle les notifications intégrées restent visibles
 settings_toast_duration: Durée de la notification
@@ -1097,20 +1097,20 @@ mcp_slot_value: Valeur
 mcp_configuration_saved: MCP configuration enregistrée
 mcp_oauth_callback_failed: Impossible de recevoir le rappel d'autorisation; réessayez
 mcp_oauth_failed: L'autorisation a échoué; réessayez
-team_invalid: Saisissez un nom d’équipe
-team_name_taken: Une équipe porte déjà ce nom
-teams_role_invalid: Vérifiez l’identifiant et le nom du rôle
+team_invalid: Saisissez un nom d’escouade
+team_name_taken: Une escouade porte déjà ce nom
+teams_role_invalid: Vérifiez l’identifiant et le nom du bot
 role_duplicate: L'identifiant existe déjà
 teams_settings_failed: Impossible d’enregistrer la concurrence
 teams_settings_conflict: Réglages modifiés ; rechargez puis enregistrez à nouveau
 teams_settings_unknown: Résultat inconnu ; réessayez pour vérifier
-teams_concurrency: Sous-agents simultanés
-teams_roles: Rôles
-team_deleted: Équipe supprimée
-teams_role_deleted: Rôle supprimé
-team_default: Équipe par défaut
-team_saved: Équipe enregistrée
-teams_role_saved: Rôle enregistré
+teams_concurrency: Bots simultanés
+teams_roles: Bots
+team_deleted: Escouade supprimée
+teams_role_deleted: Bot supprimé
+team_default: Escouade par défaut
+team_saved: Escouade enregistrée
+teams_role_saved: Bot enregistré
 market_plugin_details: Détails du plugin
 market_skill_details: Détails du skill
 market_skill_document_failed: Impossible de charger le document du skill
@@ -1424,8 +1424,8 @@ reference_group_plugins: Plugins
 reference_group_attach: Pièces jointes
 appearance_blur: Flou
 composer_todo_count: '%{completed}/%{total} tâches'
-composer_subagent_one: 1 sous-agent
-composer_subagent_count: '%{count} sous-agents'
+composer_subagent_one: 1 bot
+composer_subagent_count: '%{count} bots'
 background_one: 1 terminal
 background_count: '%{count} terminaux'
 background_end: Arrêter
@@ -1504,9 +1504,9 @@ workspace_restore_confirm: Restaurer les versions des fichiers d’avant ce tour
 artifact_edit_prompt: 'Changements demandés :'
 background_stop_failed: Arrêt échoué; réessayer
 background_stop_unknown: Arrêt non confirmé; vérifier l'état de la commande
-subagent_stop: Arrêter le sous-agent
+subagent_stop: Arrêter le bot
 subagent_stop_failed: Échec de l’arrêt ; réessayez
-subagent_stop_unknown: Arrêt non confirmé ; vérifiez l’état du sous-agent
+subagent_stop_unknown: Arrêt non confirmé. Vérifiez l’état du bot
 background_unavailable: Impossible de lire le terminal en arrière-plan
 files_cancel_remaining: Annuler le reste
 files_check_result: Vérifiez le résultat
@@ -1594,10 +1594,10 @@ notebook_cell: Cellule %{number}
 notebook_empty: Aucune cellule
 git_diff_binary: Impossible d'afficher la différence binaire
 git_diff_partial: Diff partiel
-teams_role_conflict: Le rôle a changé ; rouvrez-le
-team_conflict: L’équipe a changé ; rouvrez-la
+teams_role_conflict: Le bot a changé ; rouvrez-le
+team_conflict: L’escouade a changé ; rouvrez-la
 role_model_unavailable: Le modèle ou le fournisseur sélectionné n'est pas disponible
-role_capacity: Limite de sous-agent atteinte
+role_capacity: Limite de bot atteinte
 role_unknown: Résultat non confirmé; réessayer la demande originale
 role_failed: Opération a échoué; réessayez
 chat_child_unavailable: Sous-session indisponible; réessayez
@@ -1687,10 +1687,10 @@ market_permission_databases_manage: Gérer les connexions aux bases de données
 market_permission_ssh_read: Lire les connexions SSH
 market_permission_ssh_control: Utiliser les sessions SSH
 market_permission_ssh_manage: Gérer les connexions SSH
-market_permission_agents_delegate: Déléguer aux sous-agents
-market_permission_roles_read: Lire les rôles
-market_permission_teams_read: Lire les équipes
-market_permission_roles_write: Modifier les rôles
+market_permission_agents_delegate: Déléguer aux bots
+market_permission_roles_read: Lire les bots
+market_permission_teams_read: Lire les escouades
+market_permission_roles_write: Modifier les bots
 market_permission_models_read: Lire les modèles
 market_permission_decisions_run: Exécuter des décisions locales
 market_permission_models_provide: Fournir des modèles
@@ -1940,7 +1940,7 @@ tool_read_skill_resource: Lire la ressource de compétence
 tool_session_title: Définir le titre de la session
 queue_read: Lire
 chat_assets_title: Activité
-chat_assets_activity: Sous-agents
+chat_assets_activity: Bots
 chat_assets_changes: Modifications
 chat_assets_waiting: Aucune progression ni modification pour l’instant
 chat_assets_fold: Réduire
@@ -1948,7 +1948,7 @@ chat_assets_unfold: Développer
 chat_assets_progress: Progression
 chat_assets_output: Résultats
 chat_assets_sources: Sources
-chat_assets_no_activity: Aucun sous-agent
+chat_assets_no_activity: Aucun bot
 chat_assets_no_progress: Aucune tâche
 chat_assets_no_output: Aucun résultat
 chat_assets_no_sources: Aucune source
@@ -2059,7 +2059,7 @@ meter_assistant: Historique de l’assistant
 meter_results: Résultats des outils
 meter_reply: Réponse
 meter_tool_calls: Appels d’outils
-meter_child_usage: Utilisation des sous-agents
+meter_child_usage: Utilisation des bots
 meter_wait: Attente
 meter_tools_time: Outils
 meter_other: Autre
@@ -2088,7 +2088,7 @@ meter_reasoning: Reasoning
 meter_speed_unit: tok/s
 meter_duration_ms: '%{value} ms'
 meter_duration_s: '%{value} s'
-meter_subagents: Sous-agents
+meter_subagents: Bots
 meter_compacting: Compacting context
 meter_state_plenty: Beaucoup d'espace
 meter_state_filling: Se remplit

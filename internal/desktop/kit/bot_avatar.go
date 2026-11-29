@@ -3,11 +3,11 @@ package kit
 import (
 	"hash/fnv"
 	"math"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 // Bot avatars follow Runeglow's flat bot avatars (third_party_licenses/
@@ -18,42 +18,22 @@ import (
 // motion.
 
 // BotAvatarPrefix starts a bot avatar identifier: "bot-<shape>-<color>".
-const BotAvatarPrefix = "bot-"
+const BotAvatarPrefix = protocol.BotAvatarPrefix
 
 type botShape struct {
-	Name, Body, Parts       string
+	Body, Parts             string
 	FaceX, FaceY, FaceScale float32
 }
 
-type botColor struct {
-	Name string
-	Hex  string
+// Rendering data is keyed by the identifiers accepted by the Node.
+var botColors = map[string]string{
+	"blue": "#35B8FF", "violet": "#9A62FF", "magenta": "#DC48FF", "pink": "#EE8BDB",
+	"red": "#EB7575", "coral": "#FF8E72", "apricot": "#EAA06F", "yellow": "#EFDB8E",
+	"lime": "#9CD66A", "green": "#2FCB7A", "teal": "#1ED3C6", "silver": "#D5DBEA",
 }
 
-// botColors are the bodies' colors, Runeglow's types' own.
-var botColors = []botColor{
-	{"blue", "#35B8FF"}, {"violet", "#9A62FF"}, {"magenta", "#DC48FF"}, {"pink", "#EE8BDB"},
-	{"red", "#EB7575"}, {"coral", "#FF8E72"}, {"apricot", "#EAA06F"}, {"yellow", "#EFDB8E"},
-	{"lime", "#9CD66A"}, {"green", "#2FCB7A"}, {"teal", "#1ED3C6"}, {"silver", "#D5DBEA"},
-}
-
-// BotAvatarShapes are the shapes' names, in the picker's order.
-func BotAvatarShapes() []string {
-	out := make([]string, len(botShapes))
-	for i, s := range botShapes {
-		out[i] = s.Name
-	}
-	return out
-}
-
-// BotAvatarColors are the colors' names, in the picker's order.
-func BotAvatarColors() []string {
-	out := make([]string, len(botColors))
-	for i, c := range botColors {
-		out[i] = c.Name
-	}
-	return out
-}
+func BotAvatarShapes() []string { return protocol.BotAvatarShapes() }
+func BotAvatarColors() []string { return protocol.BotAvatarColors() }
 
 // BotAvatarID is the identifier of a shape in a color.
 func BotAvatarID(shape, color string) string { return BotAvatarPrefix + shape + "-" + color }
@@ -61,49 +41,22 @@ func BotAvatarID(shape, color string) string { return BotAvatarPrefix + shape + 
 // ParseBotAvatar is the shape and color a bot avatar identifier names,
 // false for any other value or a shape or color this build has not.
 func ParseBotAvatar(avatar string) (shape, color string, ok bool) {
-	rest, found := strings.CutPrefix(avatar, BotAvatarPrefix)
-	if !found {
-		return "", "", false
-	}
-	shape, color, found = strings.Cut(rest, "-")
-	if !found || botShapeIndex(shape) < 0 || botColorIndex(color) < 0 {
-		return "", "", false
-	}
-	return shape, color, true
+	return protocol.ParseBotAvatar(avatar)
 }
 
 // BotAvatarFor is the bot avatar a seed picks, for a Bot without one or
 // with an avatar of another kind: the same seed, the same picture.
 func BotAvatarFor(seed string) string {
-	h := botHash(seed)
-	return BotAvatarID(botShapes[h%uint32(len(botShapes))].Name, botColors[(h/97)%uint32(len(botColors))].Name)
+	return protocol.BotAvatarFor(seed)
 }
 
 // botAvatarOf resolves any avatar value to a shape and a color.
-func botAvatarOf(avatar string) (*botShape, botColor) {
+func botAvatarOf(avatar string) (*botShape, string) {
 	shape, color, ok := ParseBotAvatar(avatar)
 	if !ok {
 		shape, color, _ = ParseBotAvatar(BotAvatarFor(avatar))
 	}
-	return &botShapes[botShapeIndex(shape)], botColors[botColorIndex(color)]
-}
-
-func botShapeIndex(name string) int {
-	for i, s := range botShapes {
-		if s.Name == name {
-			return i
-		}
-	}
-	return -1
-}
-
-func botColorIndex(name string) int {
-	for i, c := range botColors {
-		if c.Name == name {
-			return i
-		}
-	}
-	return -1
+	return botShapes[shape], botColors[color]
 }
 
 func botHash(s string) uint32 {
@@ -250,8 +203,8 @@ func botPath(d string) *ui.Path {
 
 // drawBot paints a bot in r: the 100-unit box with its depth fits r, the
 // body over its darker depth, the thin parts behind, the eyes on top.
-func drawBot(p *ui.Painter, r ui.Rect, s *botShape, color botColor, pose botPose) {
-	base := ui.Hex(color.Hex)
+func drawBot(p *ui.Painter, r ui.Rect, s *botShape, color string, pose botPose) {
+	base := ui.Hex(color)
 	depth := botShade(base, -0.2)
 	k := min(r.W, r.H) / (100 + botDepth + 4)
 	ox := r.X + (r.W-100*k)/2

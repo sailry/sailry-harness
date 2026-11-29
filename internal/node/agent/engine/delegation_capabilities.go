@@ -152,6 +152,7 @@ func sameToolBinding(parent, child *store.ApprovalBinding) bool {
 		parent.DiscussionDocument == child.DiscussionDocument &&
 		parent.DiscussionProject == child.DiscussionProject &&
 		parent.DiscussionAllowed == child.DiscussionAllowed &&
+		parent.ProjectTaskPolicy == child.ProjectTaskPolicy &&
 		parent.AllowStandingApproval == child.AllowStandingApproval &&
 		sameComparablePtr(parent.Operation, child.Operation) &&
 		sameComparablePtr(parent.StandingOperation, child.StandingOperation) &&

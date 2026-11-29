@@ -459,13 +459,13 @@ abstract class AppLocalizations {
   /// No description provided for @conversationWaitingChild.
   ///
   /// In en, this message translates to:
-  /// **'Waiting for 1 subagent'**
+  /// **'Waiting for 1 Bot'**
   String get conversationWaitingChild;
 
   /// No description provided for @conversationWaitingChildren.
   ///
   /// In en, this message translates to:
-  /// **'Waiting for {count} subagents'**
+  /// **'Waiting for {count} Bots'**
   String conversationWaitingChildren(String count);
 
   /// No description provided for @conversationCompacting.
@@ -1467,7 +1467,7 @@ abstract class AppLocalizations {
   /// No description provided for @tool_spawn_agent.
   ///
   /// In en, this message translates to:
-  /// **'Subagent'**
+  /// **'Bot'**
   String get tool_spawn_agent;
 
   /// No description provided for @tool_browser_tabs.
@@ -3009,7 +3009,7 @@ abstract class AppLocalizations {
   /// No description provided for @team.
   ///
   /// In en, this message translates to:
-  /// **'Team'**
+  /// **'Squad'**
   String get team;
 
   /// No description provided for @executionModel.
@@ -3021,7 +3021,7 @@ abstract class AppLocalizations {
   /// No description provided for @teamDefault.
   ///
   /// In en, this message translates to:
-  /// **'Default team'**
+  /// **'Default squad'**
   String get teamDefault;
 
   /// No description provided for @teamLead.

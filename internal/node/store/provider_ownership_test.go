@@ -214,7 +214,7 @@ func TestNodeOwnedRolesAndTeamsExcludeLegacyFollowedModels(t *testing.T) {
 			return err
 		}
 		roles := created.Data.(protocol.Session).Roles
-		if len(roles.Profiles) != 2 || roles.Profiles[0].Key != "explore" || roles.Profiles[1].Key != "research" || len(roles.Providers) != 0 {
+		if len(roles.Profiles) != 0 || len(roles.Providers) != 0 {
 			return errors.New("a new session did not use the Node's default roster")
 		}
 		model := &protocol.RoleModel{Provider: local.ID, Model: local.DefaultModel}

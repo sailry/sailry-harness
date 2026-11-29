@@ -244,13 +244,8 @@ func TestUserConfigurationPartitions(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if len(roles) != 2 || roles[0].Key != "explore" || roles[1].Key != "research" || len(localRoles) != 2 {
-			return fmt.Errorf("the other user did not receive built-in roles: %+v", roles)
-		}
-		for index, profile := range roles {
-			if profile.Key != localRoles[index].Key || profile.ID == localRoles[index].ID || profile.Revision != 1 {
-				return fmt.Errorf("the built-in role belongs to another user or revision: %+v", profile)
-			}
+		if len(localRoles) != 0 || len(roles) != 0 {
+			return fmt.Errorf("new users have configured Bots: local %v, other %v", localRoles, roles)
 		}
 		if teams, err := ReadTeams(otherCtx, db); err != nil || len(teams) != 0 {
 			return fmt.Errorf("team visibility: %v", err)

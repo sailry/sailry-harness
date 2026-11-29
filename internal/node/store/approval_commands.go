@@ -22,6 +22,7 @@ type ApprovalBinding struct {
 	DiscussionDocument    bool                      `json:"discussion_document,omitempty"`
 	DiscussionProject     bool                      `json:"discussion_project,omitempty"`
 	DiscussionAllowed     bool                      `json:"discussion_allowed,omitempty"`
+	ProjectTaskPolicy     bool                      `json:"project_task_policy,omitempty"`
 	AllowStandingApproval bool                      `json:"allow_standing_approval,omitempty"`
 	// StandingOperation and StandingProject let a module's custom write tool
 	// (no Operation of its own) match the module's standing grant for that
@@ -127,7 +128,10 @@ func BeginApproval(ctx context.Context, db *sql.Conn, turn protocol.TurnID, iden
 			return value, nil, fault(protocol.ErrorCodePermissionDenied, "approval owner is outside the admitted tool catalog")
 		}
 	}
-	explicitProjectTask := projectTaskApprovalBinding(binding)
+	boardPolicy := binding != nil && binding.ProjectTaskPolicy && binding.DiscussionProject &&
+		binding.Module != "" && binding.Owner == (protocol.PluginReference{}) && binding.Operation != nil &&
+		(*binding.Operation == protocol.ToolOperationCreateProjectTodo || *binding.Operation == protocol.ToolOperationAssignProjectTaskOwner || *binding.Operation == protocol.ToolOperationStartProjectTask)
+	explicitProjectTask := projectTaskApprovalBinding(binding) || boardPolicy
 	discussionDocument := IsDiscussionDocumentBinding(binding) && *binding.Operation == protocol.ToolOperationWriteArtifact
 	discussionAllowed := binding != nil && binding.DiscussionAllowed && binding.Owner == (protocol.PluginReference{}) && binding.Operation == nil
 	if scope, err := readDiscussionTurnScope(ctx, db, turn); err != nil {
@@ -136,7 +140,7 @@ func BeginApproval(ctx context.Context, db *sql.Conn, turn protocol.TurnID, iden
 		project := explicitProjectTask && binding.Owner == (protocol.PluginReference{})
 		allowed := project
 		if scope.bot() {
-			allowed = discussionDocument || discussionAllowed || project && binding.DiscussionProject && *binding.Operation == protocol.ToolOperationStartProjectTask
+			allowed = discussionDocument || discussionAllowed || project && binding.DiscussionProject && (*binding.Operation == protocol.ToolOperationStartProjectTask || boardPolicy)
 		}
 		if !allowed || capture.Config.Mode == protocol.WorkModePlan && scope.bot() {
 			return value, nil, fault(protocol.ErrorCodePermissionDenied, "a discussion cannot approve this operation")

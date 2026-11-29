@@ -394,6 +394,7 @@ class _LiveTimelineState extends State<LiveTimeline> {
                   children: [
                     for (final (position, reference) in childReferences.indexed)
                       ChildTask(
+                        host: host,
                         child: childRuns[position],
                         continuing: continuing,
                         title: text(

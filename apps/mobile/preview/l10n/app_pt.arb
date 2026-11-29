@@ -163,7 +163,7 @@
   "aboutBody": "Pré-visualização de interação móvel, não conectada a serviços",
   "settingsSaved": "Configurações atualizadas nesta visualização",
   "providerNote": "· As credenciais permanecem na execução Node",
-  "roleNote": "· Aplica-se a novos chats",
+  "roleNote": "Bot de exemplo · Aplica-se a novas conversas",
   "notificationsNote": "Controla apenas notificações de visualização",
   "memoryNote": "Amostra Node memória",
   "reviewIntro": "As páginas seguem a fonte atual; esta visualização não estabelece a aceitação do serviço móvel",

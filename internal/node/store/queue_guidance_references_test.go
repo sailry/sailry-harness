@@ -10,6 +10,44 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func TestQueuedInputCannotAddressBuiltinHelpers(t *testing.T) {
+	t.Parallel()
+	storage, node, session, _, now := agentHistoryFixture(t, protocol.WorkModeFlagship)
+	ctx := t.Context()
+	err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		out, err := queueFixtureCommand(ctx, db, storage, node, "queue_turn", &protocol.CommandQueueTurnPayload{
+			Session: session.ID, ExpectedRevision: session.Revision, Message: protocol.ConversationInput{Text: "Inspect later"},
+		}, now)
+		if err != nil {
+			return err
+		}
+		turn := out.Data.(protocol.QueuedTurn)
+		helpers := turn.Roles.BuiltinHelpers
+		if len(helpers) != 2 || len(turn.Roles.Profiles) != 0 {
+			return fmt.Errorf("unexpected empty-team capture: %+v", turn.Roles)
+		}
+		_, item, err := queueFixtureItem(ctx, db, session.ID, turn.ID)
+		if err != nil || item == nil {
+			return fmt.Errorf("queued input missing: %v", err)
+		}
+		for _, role := range helpers {
+			message := protocol.ConversationInput{Text: "Address this target", References: []protocol.ConversationReference{{
+				Label: role.Name, Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: role.ID, Revision: role.Revision}},
+			}}}
+			_, err := queueFixtureCommand(ctx, db, storage, node, "edit_queued_turn", &protocol.CommandEditQueuedTurnPayload{
+				Turn: turn.ID, ExpectedRevision: item.Revision, Message: message,
+			}, now)
+			if !providerFixtureFault(err, protocol.ErrorCodeInvalidRequest) {
+				return fmt.Errorf("addressed internal %s in queued input: %v", role.Name, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestGuideQueuedTurnRevalidatesReferences(t *testing.T) {
 	t.Parallel()
 	storage, node, session, running, now := agentHistoryFixture(t, protocol.WorkModeCode)

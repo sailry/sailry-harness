@@ -75,16 +75,20 @@ func roleAvatar(appearance *protocol.ProjectsAppearance) string {
 	if appearance == nil {
 		return ""
 	}
-	if _, ok := protocol.RoleAvatarSeed(appearance.Icon); !ok {
-		return ""
+	if protocol.ValidBotAvatar(appearance.Icon) {
+		return appearance.Icon
 	}
-	return appearance.Icon
+	return teamAvatar(appearance)
 }
 
-// teamAvatar is the avatar a team's appearance names, as roleAvatar is a
-// role's.
+// Squads retain their seeded marks.
 func teamAvatar(appearance *protocol.ProjectsAppearance) string {
-	return roleAvatar(appearance)
+	if appearance != nil {
+		if _, ok := protocol.RoleAvatarSeed(appearance.Icon); ok {
+			return appearance.Icon
+		}
+	}
+	return ""
 }
 
 // childAvatar is the avatar of the role a child was delegated to, "" for
@@ -95,10 +99,13 @@ func childAvatar(roles []protocol.RoleProfile, child protocol.ConversationChild)
 	}
 	for _, role := range roles {
 		if role.ID == *child.Origin.Role {
-			return roleAvatar(role.Appearance)
+			if avatar := roleAvatar(role.Appearance); avatar != "" {
+				return avatar
+			}
+			break
 		}
 	}
-	return ""
+	return protocol.BotAvatarFor(child.Origin.Role.String())
 }
 
 // roleFeatures are the feature options a profile's model sets; nil when it

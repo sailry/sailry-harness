@@ -253,15 +253,6 @@ func (definition currentSchema) initialize(ctx context.Context, connection *sql.
 		if err := initializeUsers(ctx, connection); err != nil {
 			return err
 		}
-		if definition.state == schemaFresh || definition.plan.created["roles"] {
-			owner, err := LocalUser(ctx, connection)
-			if err != nil {
-				return err
-			}
-			if err := initializeRoles(ctx, connection, owner); err != nil {
-				return err
-			}
-		}
 		if err := InitializeIdentity(ctx, connection); err != nil {
 			return err
 		}

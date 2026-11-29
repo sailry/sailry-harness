@@ -196,7 +196,7 @@ class CreationDraft extends ChangeNotifier {
       {
         'config': config,
         'roles': {
-          'execution': 'team',
+          'execution': _team != null || roles.isNotEmpty ? 'team' : 'model',
           'team': _team,
           'profiles': members,
           'models': _models,
@@ -382,7 +382,7 @@ class CreationDraft extends ChangeNotifier {
                       'text': message,
                       'attachments': List.of(attachments),
                     },
-                    'execution': 'team',
+                    'execution': team.execution,
                     'team': teamSelection(_team),
                     'models': Map.of(_models),
                     if (_leadChosen) 'use_explicit_config': true,

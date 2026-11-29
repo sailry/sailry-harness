@@ -37,6 +37,12 @@ class SessionTeam {
     return teams.where((team) => team['id'] == id).firstOrNull ?? {'id': id};
   }
 
+  bool get hasExecutors =>
+      teams.isNotEmpty ||
+      catalog.isNotEmpty ||
+      team != null ||
+      members.isNotEmpty;
+
   /// Captured roles in roster order.
   List<Map<String, dynamic>> get members =>
       execution == 'model' ? const [] : objects(_roles['profiles']);

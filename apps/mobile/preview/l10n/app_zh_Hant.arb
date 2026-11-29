@@ -163,7 +163,7 @@
   "aboutBody": "移動端互動預覽，未接入實際服務",
   "settingsSaved": "設定已在本次預覽中更新",
   "providerNote": "配置示例 · 憑據由執行節點儲存",
-  "roleNote": "示例角色 · 作用於新建會話",
+  "roleNote": "範例 Bot · 套用至新對話",
   "notificationsNote": "僅控制預覽中的通知顯示",
   "memoryNote": "節點記憶示例",
   "reviewIntro": "核對當前原始碼後組織頁面；以下為預覽範圍，不代表移動端服務驗收",

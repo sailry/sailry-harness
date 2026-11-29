@@ -50,7 +50,7 @@ settings_dictation: Voice input
 settings_providers: Models
 settings_providers_description: Manage session providers, authentication and models
 settings_connectors: Connectors
-settings_teams: Teams
+settings_teams: Squads
 settings_plugins: Plugins
 settings_plugins_description: Manage installed plugins
 settings_skills: Skills
@@ -156,17 +156,17 @@ chat_interrupted: Interrupted
 turn_failed: Failed
 turn_generating: Responding
 turn_awaiting_response: Thinking
-turn_waiting_child: Waiting for 1 subagent
-turn_waiting_children: Waiting for %{count} subagents
+turn_waiting_child: Waiting for 1 Bot
+turn_waiting_children: Waiting for %{count} Bots
 turn_waiting_controller: Waiting for controller sign-in
 approval_rejected: Denied
 approval_reject: Deny
 approval_allow_once: Allow
 approval_allow_session: Allow for this session
 approval_live_count: '%{count} awaiting approval'
-subagent_count: '%{completed}/%{total} subagents'
-tool_list_subagents: List subagents
-chat_child: Subagent
+subagent_count: '%{completed}/%{total} Bots'
+tool_list_subagents: List Bots
+chat_child: Bot
 question_reply: Waiting for answer
 question_other: Other
 question_decline: Decline
@@ -246,10 +246,10 @@ knowledge_cells: '%{sheet} · %{start}:%{end}'
 knowledge_slide: Slide %{slide}
 workspace_archive: Archive session
 session_delete: Delete session
-session_delete_named: Delete “%{name}” and its subagents permanently
-session_delete_many_confirm: Permanently delete %{count} selected sessions, their subagents and any private workspace files?
+session_delete_named: Delete “%{name}” and its Bots permanently
+session_delete_many_confirm: Permanently delete %{count} selected sessions, their Bots and any private workspace files?
 session_delete_private_files: Its private workspace files are deleted too
-session_delete_private_named: Delete “%{name}”, its subagents and private workspace files permanently
+session_delete_private_named: Delete “%{name}”, its Bots and private workspace files permanently
 session_delete_running_one: It is running and will be stopped first.
 session_delete_running_many: '%{count} of them are running and will be stopped first.'
 workspace_rename: Rename
@@ -670,7 +670,7 @@ composer_feature_fast: Fast
 composer_feature_fast_unsupported: Not supported by this model
 composer_execution_model: Model only
 composer_team_lead: Lead
-composer_team_manage: Manage teams
+composer_team_manage: Manage squads
 model_score_overall: Overall
 model_score_tested: 'Tested: %{effort}'
 model_score_preview: Preview scores
@@ -703,7 +703,7 @@ files_upload_sending: Uploading
 files_upload_publishing: Saving file
 reference_title: Add reference
 reference_files: Files
-reference_agents: Subagents
+reference_agents: Bots
 reference_sessions: Sessions
 reference_context: Workspace context
 reference_databases: Database
@@ -712,7 +712,7 @@ reference_empty: No matching references
 reference_host: Host
 reference_project: Project
 reference_worktree: Worktree
-reference_one_agent: Only one subagent per message; remove the selected subagent first
+reference_one_agent: Only one Bot per message; remove the selected Bot first
 reference_one_recipient: Only one recipient per message. Remove the selected recipient first.
 composer_commands: Instructions
 composer_command_review: Review changes
@@ -753,7 +753,7 @@ provider_anthropic: Anthropic
 provider_gemini: Gemini
 provider_other: Other
 reference_files_description: Preview files in the current worktree
-reference_agents_description: Reference configured subagents
+reference_agents_description: Mention configured Bots
 reference_sessions_description: Available sessions
 reference_context_description: Host, project and worktree
 appearance_import: Import theme
@@ -772,7 +772,7 @@ backup_conflict: Backup settings or destination changed; reload to review
 backup_delete: Delete
 backup_delete_all: Delete all sessions
 backup_delete_all_action: Delete all
-backup_delete_all_consequence: Permanently delete all sessions, including archives, subagents and private files; project files and settings stay
+backup_delete_all_consequence: Permanently delete all sessions, including archives, Bots and private files; project files and settings stay
 backup_destination: Backup storage
 backup_endpoint: Endpoint
 backup_export: Export
@@ -979,7 +979,7 @@ settings_seconds: '%{count} seconds'
 settings_shortcuts_description: View global commands and keyboard shortcuts
 settings_sidebar_metrics: Performance indicator
 settings_skills_description: Manage skills available to sessions
-settings_teams_description: Roles and teams for subagents
+settings_teams_description: Bots and squads
 settings_terminal_description: Terminal environment and display
 settings_toast_description: How long in-app notifications remain visible
 settings_toast_duration: Notification duration
@@ -1097,20 +1097,20 @@ mcp_slot_value: Value
 mcp_configuration_saved: MCP configuration saved
 mcp_oauth_callback_failed: Could not receive authorization callback; try again
 mcp_oauth_failed: Authorization failed; try again
-team_invalid: Enter a team name
-team_name_taken: A team with this name already exists
-teams_role_invalid: Check the role identifier and name
+team_invalid: Enter a squad name
+team_name_taken: A squad with this name already exists
+teams_role_invalid: Check the Bot identifier and name
 role_duplicate: Identifier already exists
 teams_settings_failed: Could not save concurrency
 teams_settings_conflict: Settings changed; reload and save again
 teams_settings_unknown: Save outcome unknown; retry to check
 teams_concurrency: Child concurrency
-teams_roles: Roles
-team_deleted: Team deleted
-teams_role_deleted: Role deleted
-team_default: Default team
-team_saved: Team saved
-teams_role_saved: Role saved
+teams_roles: Bots
+team_deleted: Squad deleted
+teams_role_deleted: Bot deleted
+team_default: Default squad
+team_saved: Squad saved
+teams_role_saved: Bot saved
 market_plugin_details: Plugin details
 market_skill_details: Skill details
 market_skill_document_failed: Could not load the skill document
@@ -1424,8 +1424,8 @@ reference_group_plugins: Plugins
 reference_group_attach: Attachments
 appearance_blur: Blur
 composer_todo_count: '%{completed}/%{total} tasks'
-composer_subagent_one: 1 subagent
-composer_subagent_count: '%{count} subagents'
+composer_subagent_one: 1 Bot
+composer_subagent_count: '%{count} Bots'
 background_one: 1 terminal
 background_count: '%{count} terminals'
 background_end: Stop
@@ -1504,9 +1504,9 @@ workspace_restore_confirm: Restore the previous file versions for this turn
 artifact_edit_prompt: 'Requested changes: '
 background_stop_failed: Stop failed; retry
 background_stop_unknown: Stop unconfirmed; check command status
-subagent_stop: Stop subagent
+subagent_stop: Stop Bot
 subagent_stop_failed: Stop failed; retry
-subagent_stop_unknown: Stop unconfirmed; check subagent status
+subagent_stop_unknown: Stop unconfirmed; check Bot status
 background_unavailable: Could not read background terminal
 files_cancel_remaining: Cancel remaining
 files_check_result: Check result
@@ -1594,10 +1594,10 @@ notebook_cell: Cell %{number}
 notebook_empty: No cells
 git_diff_binary: Cannot display binary diff
 git_diff_partial: Partial diff
-teams_role_conflict: Role changed; reopen it
-team_conflict: Team changed; reopen it
+teams_role_conflict: Bot changed; reopen it
+team_conflict: Squad changed; reopen it
 role_model_unavailable: Selected model or provider is unavailable
-role_capacity: Subagent limit reached
+role_capacity: Bot limit reached
 role_unknown: Result unconfirmed; retry the original request
 role_failed: Operation failed; retry
 chat_child_unavailable: Subsession unavailable; try again
@@ -1687,10 +1687,10 @@ market_permission_databases_manage: Manage database connections
 market_permission_ssh_read: Read SSH connections
 market_permission_ssh_control: Use SSH sessions
 market_permission_ssh_manage: Manage SSH connections
-market_permission_agents_delegate: Delegate to subagents
-market_permission_roles_read: Read roles
-market_permission_teams_read: Read teams
-market_permission_roles_write: Change roles
+market_permission_agents_delegate: Delegate to Bots
+market_permission_roles_read: Read Bots
+market_permission_teams_read: Read squads
+market_permission_roles_write: Change Bots
 market_permission_models_read: Read models
 market_permission_decisions_run: Run local decisions
 market_permission_models_provide: Provide models
@@ -1940,7 +1940,7 @@ tool_read_skill_resource: Read skill resource
 tool_session_title: Set session title
 queue_read: Read
 chat_assets_title: Activity
-chat_assets_activity: Subagents
+chat_assets_activity: Bots
 chat_assets_changes: Changes
 chat_assets_waiting: No progress or changes yet
 chat_assets_fold: Collapse
@@ -1948,7 +1948,7 @@ chat_assets_unfold: Expand
 chat_assets_progress: Progress
 chat_assets_output: Output
 chat_assets_sources: Sources
-chat_assets_no_activity: No subagents
+chat_assets_no_activity: No Bots
 chat_assets_no_progress: No tasks
 chat_assets_no_output: No output
 chat_assets_no_sources: No sources
@@ -2059,7 +2059,7 @@ meter_assistant: Assistant history
 meter_results: Tool results
 meter_reply: Reply
 meter_tool_calls: Tool calls
-meter_child_usage: Subagent usage
+meter_child_usage: Bot usage
 meter_wait: Wait
 meter_tools_time: Tools
 meter_other: Other
@@ -2088,7 +2088,7 @@ meter_reasoning: Reasoning
 meter_speed_unit: tok/s
 meter_duration_ms: '%{value} ms'
 meter_duration_s: '%{value} s'
-meter_subagents: Subagents
+meter_subagents: Bots
 meter_compacting: Compacting context
 meter_state_plenty: Plenty of room
 meter_state_filling: Filling up

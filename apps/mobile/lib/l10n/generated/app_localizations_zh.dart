@@ -186,11 +186,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get conversationWaiting => '等待确认';
 
   @override
-  String get conversationWaitingChild => '等待 1 个子智能体';
+  String get conversationWaitingChild => '等待 1 个 Bot';
 
   @override
   String conversationWaitingChildren(String count) {
-    return '等待 $count 个子智能体';
+    return '等待 $count 个 Bot';
   }
 
   @override
@@ -700,7 +700,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tool_update_goal => '更新目标';
 
   @override
-  String get tool_spawn_agent => '子智能体';
+  String get tool_spawn_agent => 'Bot';
 
   @override
   String get tool_browser_tabs => '浏览器标签页';
@@ -1491,16 +1491,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get modelPicker => '选择模型';
 
   @override
-  String get team => '团队';
+  String get team => '小队';
 
   @override
   String get executionModel => '单模型';
 
   @override
-  String get teamDefault => '默认团队';
+  String get teamDefault => '默认小队';
 
   @override
-  String get teamLead => '负责人';
+  String get teamLead => '队长';
 
   @override
   String get memberReset => '重置模型';
@@ -2498,11 +2498,11 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get conversationWaiting => '等待確認';
 
   @override
-  String get conversationWaitingChild => '等待 1 個子智能體';
+  String get conversationWaitingChild => '等待 1 個 Bot';
 
   @override
   String conversationWaitingChildren(String count) {
-    return '等待 $count 個子智能體';
+    return '等待 $count 個 Bot';
   }
 
   @override
@@ -3012,7 +3012,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get tool_update_goal => '更新目標';
 
   @override
-  String get tool_spawn_agent => '子智能體';
+  String get tool_spawn_agent => 'Bot';
 
   @override
   String get tool_browser_tabs => '瀏覽器標籤頁';
@@ -3803,16 +3803,16 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get modelPicker => '選擇模型';
 
   @override
-  String get team => '團隊';
+  String get team => '小隊';
 
   @override
   String get executionModel => '單一模型';
 
   @override
-  String get teamDefault => '預設團隊';
+  String get teamDefault => '預設小隊';
 
   @override
-  String get teamLead => '負責人';
+  String get teamLead => '隊長';
 
   @override
   String get memberReset => '重設模型';

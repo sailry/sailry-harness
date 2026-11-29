@@ -204,6 +204,7 @@ func captureTurnSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	if err = bindTurnAssistant(&value); err != nil {
 		return settings, err
 	}
+	captureBuiltinHelpers(session, &value)
 	settings.turn = value
 	if session.IsSailryBotDiscussion() {
 		settings.configOverride, err = encode(value.Config)
@@ -321,6 +322,9 @@ func saveTurnSettings(ctx context.Context, db *sql.Conn, turn protocol.TurnID, s
 
 func insertAgentTurn(ctx context.Context, db *sql.Conn, caller protocol.NodeID, request protocol.Request, session protocol.Session, settings turnSettings, ready bool) (protocol.QueuedTurn, error) {
 	value := settings.turn
+	if err := checkConversationWritable(ctx, session.Association); err != nil {
+		return value, err
+	}
 	value.ID = protocol.NewTurnID()
 	value.Session = session.ID
 	value.Request = request.ID

@@ -50,7 +50,7 @@ settings_dictation: 音声入力
 settings_providers: モデル
 settings_providers_description: セッションプロバイダ、認証、モデルの管理Name
 settings_connectors: コネクター
-settings_teams: チーム
+settings_teams: スクワッド
 settings_plugins: プラグイン
 settings_plugins_description: インストールされたプラグインの管理
 settings_skills: スキル
@@ -156,17 +156,17 @@ chat_interrupted: 中断済み
 turn_failed: 失敗
 turn_generating: 応答
 turn_awaiting_response: 思考
-turn_waiting_child: 1 件のサブエージェントを待機中
-turn_waiting_children: '%{count} 件のサブエージェントを待機中'
+turn_waiting_child: 1 件の Bot を待機中
+turn_waiting_children: '%{count} 件の Bot を待機中'
 turn_waiting_controller: コントローラーのログイン更新を待機中
 approval_rejected: 拒否済み
 approval_reject: 拒否
 approval_allow_once: 許可
 approval_allow_session: このセッションで許可
 approval_live_count: '%{count} 承認中'
-subagent_count: サブエージェント %{completed}/%{total}
-tool_list_subagents: サブエージェントを一覧表示
-chat_child: サブエージェント
+subagent_count: Bot %{completed}/%{total}
+tool_list_subagents: Bot を一覧表示
+chat_child: Bot
 question_reply: 応答を待っています
 question_other: その他
 question_decline: 拒否
@@ -246,10 +246,10 @@ knowledge_cells: '%{sheet} · %{start}:%{end}'
 knowledge_slide: スライド %{slide}
 workspace_archive: セッションをアーカイブ
 session_delete: セッションを削除
-session_delete_named: セッション “%{name}” とそのサブエージェントを永久に削除
-session_delete_many_confirm: Permanently delete %{count} selected sessions, their subagents and any private workspace files?
+session_delete_named: セッション “%{name}” とその Bot を永久に削除
+session_delete_many_confirm: Permanently delete %{count} selected sessions, their Bots and any private workspace files?
 session_delete_private_files: プライベートワークスペースのファイルも削除されます
-session_delete_private_named: 「%{name}」、そのサブエージェントとプライベートワークスペースのファイルを完全に削除
+session_delete_private_named: 「%{name}」、その Bot とプライベートワークスペースのファイルを完全に削除
 session_delete_running_one: It is running and will be stopped first.
 session_delete_running_many: '%{count} of them are running and will be stopped first.'
 workspace_rename: 名前を変更
@@ -670,7 +670,7 @@ composer_feature_fast: 高速
 composer_feature_fast_unsupported: このモデルは非対応
 composer_execution_model: 単一モデル
 composer_team_lead: リーダー
-composer_team_manage: チームを管理
+composer_team_manage: スクワッドを管理
 model_score_overall: 総合スコア
 model_score_tested: 測定時：%{effort}
 model_score_preview: 評価プレビュー
@@ -703,7 +703,7 @@ files_upload_sending: アップロード中
 files_upload_publishing: ファイルを保存
 reference_title: 参照を追加
 reference_files: ファイル
-reference_agents: サブエージェント
+reference_agents: Bot
 reference_sessions: セッション
 reference_context: ワークスペースコンテキスト
 reference_databases: データベース
@@ -712,7 +712,7 @@ reference_empty: マッチする参照はありません
 reference_host: ホスト
 reference_project: プロジェクト
 reference_worktree: ワークツリー
-reference_one_agent: メッセージごとにサブエージェントを一つだけ削除します。選択したサブエージェントを先に削除します
+reference_one_agent: メッセージごとに Bot を一つだけ削除します。選択した Bot を先に削除します
 reference_one_recipient: メッセージごとに宛先は1件までです。先に選択済みの宛先を削除してください。
 composer_commands: 指示
 composer_command_review: 変更を見直す
@@ -753,7 +753,7 @@ provider_anthropic: Anthropic
 provider_gemini: Gemini
 provider_other: その他
 reference_files_description: 現在のワークツリーのファイルのプレビュー
-reference_agents_description: 参照設定サブエージェント
+reference_agents_description: 設定済みの Bot をメンション
 reference_sessions_description: 利用可能なセッション
 reference_context_description: ホスト、プロジェクト、ワークツリー
 appearance_import: テーマをインポート
@@ -979,7 +979,7 @@ settings_seconds: '%{count}秒'
 settings_shortcuts_description: グローバルコマンドとキーボードショートカットを表示Name
 settings_sidebar_metrics: パフォーマンスインジケーター
 settings_skills_description: セッションに利用可能なスキルを管理
-settings_teams_description: サブエージェントのロールとチーム
+settings_teams_description: Bot とスクワッドを管理
 settings_terminal_description: ターミナル環境と表示
 settings_toast_description: アプリケーション内通知が表示される期間
 settings_toast_duration: 通知の持続時間
@@ -1097,20 +1097,20 @@ mcp_slot_value: 値
 mcp_configuration_saved: MCP 設定を保存
 mcp_oauth_callback_failed: 認証コールバックを受信できませんでした。もう一度試してください
 mcp_oauth_failed: 認証に失敗しました。もう一度試してください
-team_invalid: チーム名を入力してください
-team_name_taken: 同じ名前のチームがあります
-teams_role_invalid: ロールの識別子と名前を確認してください
+team_invalid: スクワッド名を入力してください
+team_name_taken: 同じ名前のスクワッドがあります
+teams_role_invalid: Bot の識別子と名前を確認してください
 role_duplicate: 識別子は既に存在します
 teams_settings_failed: 同時実行数を保存できませんでした
 teams_settings_conflict: 設定が変更されました。再読み込みして保存してください
 teams_settings_unknown: 保存結果が不明です。再試行して確認してください
-teams_concurrency: サブエージェントの同時実行数
-teams_roles: ロール
-team_deleted: チームを削除しました
-teams_role_deleted: ロールを削除しました
-team_default: デフォルトチーム
-team_saved: チームを保存しました
-teams_role_saved: ロールを保存しました
+teams_concurrency: Bot の同時実行数
+teams_roles: Bot
+team_deleted: スクワッドを削除しました
+teams_role_deleted: Bot を削除しました
+team_default: デフォルトのスクワッド
+team_saved: スクワッドを保存しました
+teams_role_saved: Bot を保存しました
 market_plugin_details: プラグイン詳細
 market_skill_details: スキル詳細
 market_skill_document_failed: スキルのドキュメントを読み込めませんでした
@@ -1424,8 +1424,8 @@ reference_group_plugins: プラグイン
 reference_group_attach: 添付ファイル
 appearance_blur: ぼかし
 composer_todo_count: タスク %{completed}/%{total}
-composer_subagent_one: 1 件のサブエージェント
-composer_subagent_count: '%{count} 件のサブエージェント'
+composer_subagent_one: 1 件の Bot
+composer_subagent_count: '%{count} 件の Bot'
 background_one: 1 個のターミナル
 background_count: '%{count} 個のターミナル'
 background_end: 停止
@@ -1504,9 +1504,9 @@ workspace_restore_confirm: このターンの前のファイルバージョン�
 artifact_edit_prompt: '要求された変更:'
 background_stop_failed: 停止に失敗しました。やり直します
 background_stop_unknown: 確認なしに停止;コマンドの状態を確認
-subagent_stop: サブエージェントを停止
+subagent_stop: Bot を停止
 subagent_stop_failed: 停止に失敗しました。再試行してください
-subagent_stop_unknown: 停止が確認できません。サブエージェントの状態を確認してください
+subagent_stop_unknown: 停止が確認できません。 Bot の状態を確認してください
 background_unavailable: バックグラウンドのターミナルを読み込めませんでした
 files_cancel_remaining: 残りをキャンセル
 files_check_result: チェック結果
@@ -1594,10 +1594,10 @@ notebook_cell: セル %{number}
 notebook_empty: セルがありません
 git_diff_binary: バイナリ diff を表示できません
 git_diff_partial: 部分差分
-teams_role_conflict: ロールが変更されました。開き直してください
-team_conflict: チームが変更されました。開き直してください
+teams_role_conflict: Bot が変更されました。開き直してください
+team_conflict: スクワッドが変更されました。開き直してください
 role_model_unavailable: 選択したモデルまたはプロバイダは利用できません
-role_capacity: サブエージェント限界に達しました
+role_capacity: Bot 限界に達しました
 role_unknown: 結果が確認されていません。元の要求をやり直します
 role_failed: 操作に失敗しました。やり直します
 chat_child_unavailable: サブセッションが利用できません。もう一度試してください
@@ -1687,10 +1687,10 @@ market_permission_databases_manage: データベース接続の管理
 market_permission_ssh_read: SSH 接続の読み取り
 market_permission_ssh_control: SSH セッションの使用
 market_permission_ssh_manage: SSH 接続の管理
-market_permission_agents_delegate: サブエージェントへの委任
-market_permission_roles_read: ロールの読み取り
-market_permission_teams_read: チームの読み取り
-market_permission_roles_write: ロールの変更
+market_permission_agents_delegate: Bot への委任
+market_permission_roles_read: Bot の読み取り
+market_permission_teams_read: スクワッドの読み取り
+market_permission_roles_write: Bot の変更
 market_permission_models_read: モデルの読み取り
 market_permission_decisions_run: ローカル決定を実行
 market_permission_models_provide: モデルの提供
@@ -1940,7 +1940,7 @@ tool_read_skill_resource: スキルリソースを読み込む
 tool_session_title: セッションのタイトルを設定
 queue_read: 表示
 chat_assets_title: アクティビティ
-chat_assets_activity: サブエージェント
+chat_assets_activity: Bot
 chat_assets_changes: 変更
 chat_assets_waiting: 進捗や変更はまだありません
 chat_assets_fold: 折りたたむ
@@ -1948,7 +1948,7 @@ chat_assets_unfold: 展開
 chat_assets_progress: 進捗
 chat_assets_output: 出力
 chat_assets_sources: ソース
-chat_assets_no_activity: サブエージェントなし
+chat_assets_no_activity: Bot なし
 chat_assets_no_progress: タスクなし
 chat_assets_no_output: 出力なし
 chat_assets_no_sources: ソースなし
@@ -2059,7 +2059,7 @@ meter_assistant: アシスタント履歴
 meter_results: ツール結果
 meter_reply: 応答
 meter_tool_calls: ツール呼び出し
-meter_child_usage: サブエージェント使用量
+meter_child_usage: Bot 使用量
 meter_wait: 待機
 meter_tools_time: ツール
 meter_other: その他
@@ -2088,7 +2088,7 @@ meter_reasoning: Reasoning
 meter_speed_unit: tok/s
 meter_duration_ms: '%{value} ms'
 meter_duration_s: '%{value} s'
-meter_subagents: Subagents
+meter_subagents: Bot
 meter_compacting: Compacting context
 meter_state_plenty: 余裕あり
 meter_state_filling: 増えています

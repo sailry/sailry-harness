@@ -9,6 +9,37 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func TestModulePutRolePublishesCommittedChanges(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	n := serviceTestNode(t, moduleapi.Assembly{DisableManagementRoutes: true})
+	host := nodeModuleHost{node: n, moduleID: "mod/roles"}
+	role := protocol.ExploreRoleTemplate()
+	role.ID = protocol.NewRoleID()
+	saved, err := host.PutRole(ctx, role, 0)
+	if err != nil || saved.ID != role.ID || saved.Revision != 1 {
+		t.Fatalf("create Bot: %+v, %v", saved, err)
+	}
+	if _, err := host.PutRole(ctx, role, 0); !isFaultCode(err, protocol.ErrorCodeRevisionConflict) {
+		t.Fatalf("repeated create: %v", err)
+	}
+	role.Name = "My explorer"
+	updated, err := host.PutRole(ctx, role, saved.Revision)
+	if err != nil || updated.Revision != 2 || updated.Name != role.Name {
+		t.Fatalf("update Bot: %+v, %v", updated, err)
+	}
+	bots, err := host.ListRoles(ctx)
+	if err != nil || len(bots) != 1 || bots[0].ID != role.ID || bots[0].Revision != updated.Revision {
+		t.Fatalf("listed Bots after update: %+v, %v", bots, err)
+	}
+	var events int
+	if err := n.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		return db.QueryRowContext(ctx, "SELECT count(*) FROM events WHERE json_extract(body,'$.kind')='role_changed' AND json_extract(body,'$.data.id')=?1", role.ID.String()).Scan(&events)
+	}); err != nil || events != 2 {
+		t.Fatalf("role_changed events: %d, %v", events, err)
+	}
+}
+
 func TestReadSession(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

@@ -50,7 +50,7 @@ settings_dictation: Голосовой ввод
 settings_providers: Модели
 settings_providers_description: Управление поставщиками сеансов, проверкой подлинности и моделями
 settings_connectors: Коннекторы
-settings_teams: Команды
+settings_teams: Отряды
 settings_plugins: Плагины
 settings_plugins_description: Управление установленными плагинами
 settings_skills: Навыки
@@ -156,17 +156,17 @@ chat_interrupted: Прервано
 turn_failed: Ошибка
 turn_generating: Реагирование
 turn_awaiting_response: Мысли
-turn_waiting_child: Ожидание субагента
-turn_waiting_children: 'Ожидание субагентов: %{count}'
+turn_waiting_child: Ожидание бота
+turn_waiting_children: 'Ожидание ботов: %{count}'
 turn_waiting_controller: Ожидание входа на контроллере
 approval_rejected: Отклонено
 approval_reject: Отклонить
 approval_allow_once: Разрешить
 approval_allow_session: Разрешить для этого сеанса
 approval_live_count: '%{count} ожидает утверждения'
-subagent_count: 'Субагенты: %{completed}/%{total}'
-tool_list_subagents: Список субагентов
-chat_child: Субагент
+subagent_count: 'Боты: %{completed}/%{total}'
+tool_list_subagents: Список ботов
+chat_child: Бот
 question_reply: Ожидание ответа
 question_other: Другое
 question_decline: Отклонить
@@ -246,10 +246,10 @@ knowledge_cells: '%{sheet} · %{start}:%{end}'
 knowledge_slide: Слайд %{slide}
 workspace_archive: Архивировать сеанс
 session_delete: Удалить сеанс
-session_delete_named: Навсегда удалить сеанс “%{name}” и его субагентов
-session_delete_many_confirm: Permanently delete %{count} selected sessions, their subagents and any private workspace files?
+session_delete_named: Навсегда удалить сеанс “%{name}” и его ботов
+session_delete_many_confirm: Permanently delete %{count} selected sessions, their Bots and any private workspace files?
 session_delete_private_files: Файлы его личной рабочей области также будут удалены
-session_delete_private_named: Безвозвратно удалить «%{name}», его субагентов и файлы личной рабочей области
+session_delete_private_named: Безвозвратно удалить «%{name}», его ботов и файлы личной рабочей области
 session_delete_running_one: It is running and will be stopped first.
 session_delete_running_many: '%{count} of them are running and will be stopped first.'
 workspace_rename: Переименовать
@@ -670,7 +670,7 @@ composer_feature_fast: Быстро
 composer_feature_fast_unsupported: Не поддерживается этой моделью
 composer_execution_model: Только модель
 composer_team_lead: Ведущий
-composer_team_manage: Управление командами
+composer_team_manage: Управление отрядами
 model_score_overall: Общий балл
 model_score_tested: 'Проверено: %{effort}'
 model_score_preview: Предпросмотр оценок
@@ -703,7 +703,7 @@ files_upload_sending: Загрузка
 files_upload_publishing: Сохранение файла
 reference_title: Добавить ссылку
 reference_files: Файлы
-reference_agents: Субагенты
+reference_agents: Боты
 reference_sessions: Сеансы
 reference_context: Контекст рабочей области
 reference_databases: База данных
@@ -712,7 +712,7 @@ reference_empty: Нет соответствующих ссылок
 reference_host: Хост
 reference_project: Проект
 reference_worktree: Рабочее дерево
-reference_one_agent: Только один субагент на сообщение; сначала удалить выбранного субагента
+reference_one_agent: Только один бот на сообщение; сначала удалить выбранного бота
 reference_one_recipient: В сообщении может быть только один получатель. Сначала уберите выбранного получателя.
 composer_commands: Инструкции
 composer_command_review: Обзор изменений
@@ -753,7 +753,7 @@ provider_anthropic: Anthropic
 provider_gemini: Gemini
 provider_other: Другое
 reference_files_description: Предварительный просмотр файлов в текущем рабочем дереве
-reference_agents_description: Справочные настроенные субагенты
+reference_agents_description: Упомянуть настроенных ботов
 reference_sessions_description: Доступные сеансы
 reference_context_description: Хост, проект и рабочее дерево
 appearance_import: Импорт темы
@@ -979,7 +979,7 @@ settings_seconds: '%{count} секунд'
 settings_shortcuts_description: Просмотр глобальных команд и сочетаний клавиш
 settings_sidebar_metrics: Индикатор производительности
 settings_skills_description: Управление навыками, доступными для сеансов
-settings_teams_description: Роли и команды субагентов
+settings_teams_description: Управление ботами и отрядами
 settings_terminal_description: Терминальная среда и дисплей
 settings_toast_description: Как долго уведомления в приложении остаются видимыми
 settings_toast_duration: Продолжительность уведомления
@@ -1097,20 +1097,20 @@ mcp_slot_value: Стоимость
 mcp_configuration_saved: MCP конфигурация сохранена
 mcp_oauth_callback_failed: Не удалось получить обратный вызов авторизации; попробуйте еще раз
 mcp_oauth_failed: Авторизация не удалась; попробуйте снова
-team_invalid: Введите название команды
-team_name_taken: Команда с таким названием уже есть
-teams_role_invalid: Проверьте идентификатор и название роли
+team_invalid: Введите название отряда
+team_name_taken: Отряд с таким названием уже есть
+teams_role_invalid: Проверьте идентификатор и имя бота
 role_duplicate: Идентификатор уже существует
 teams_settings_failed: Не удалось сохранить параллелизм
 teams_settings_conflict: Настройки изменились; загрузите и сохраните снова
 teams_settings_unknown: Результат сохранения неизвестен; повторите для проверки
-teams_concurrency: Параллельные субагенты
-teams_roles: Роли
-team_deleted: Команда удалена
-teams_role_deleted: Роль удалена
-team_default: Команда по умолчанию
-team_saved: Команда сохранена
-teams_role_saved: Роль сохранена
+teams_concurrency: Параллельные боты
+teams_roles: Боты
+team_deleted: Отряд удалён
+teams_role_deleted: Бот удалён
+team_default: Отряд по умолчанию
+team_saved: Отряд сохранён
+teams_role_saved: Бот сохранён
 market_plugin_details: Сведения о плагине
 market_skill_details: Сведения о навыке
 market_skill_document_failed: Не удалось загрузить документ навыка
@@ -1424,8 +1424,8 @@ reference_group_plugins: Плагины
 reference_group_attach: Вложения
 appearance_blur: Размытие
 composer_todo_count: 'Задачи: %{completed}/%{total}'
-composer_subagent_one: 1 субагент
-composer_subagent_count: 'Субагентов: %{count}'
+composer_subagent_one: 1 бот
+composer_subagent_count: 'Ботов: %{count}'
 background_one: 1 терминал
 background_count: 'Терминалов: %{count}'
 background_end: Остановить
@@ -1504,9 +1504,9 @@ workspace_restore_confirm: Восстановить версии файлов д
 artifact_edit_prompt: 'Испрашиваемые изменения:'
 background_stop_failed: Остановка не удалась; повторите попытку
 background_stop_unknown: Остановка не подтверждена; проверить статус команды
-subagent_stop: Остановить субагента
+subagent_stop: Остановить бота
 subagent_stop_failed: Не удалось остановить; повторите
-subagent_stop_unknown: Остановка не подтверждена; проверьте состояние субагента
+subagent_stop_unknown: Остановка не подтверждена; проверьте состояние бота
 background_unavailable: Не удалось прочитать фоновый терминал
 files_cancel_remaining: Отменить оставшиеся
 files_check_result: Результат проверки
@@ -1594,10 +1594,10 @@ notebook_cell: Ячейка %{number}
 notebook_empty: Нет ячеек
 git_diff_binary: Не удается отобразить двоичное отличие
 git_diff_partial: Частичное различие
-teams_role_conflict: Роль изменилась; откройте её снова
-team_conflict: Команда изменилась; откройте её снова
+teams_role_conflict: Бот изменён. Откройте его снова
+team_conflict: Отряд изменён. Откройте его снова
 role_model_unavailable: Выбранная модель или поставщик недоступен
-role_capacity: Выполнен предел субагента
+role_capacity: Достигнут лимит ботов
 role_unknown: Результат не подтвержден; повторите первоначальный запрос
 role_failed: Операция не удалась; повторите попытку
 chat_child_unavailable: Дочерний сеанс недоступен; попробуйте еще раз
@@ -1687,10 +1687,10 @@ market_permission_databases_manage: Управление подключения�
 market_permission_ssh_read: Чтение SSH-подключений
 market_permission_ssh_control: Использование SSH-сеансов
 market_permission_ssh_manage: Управление SSH-подключениями
-market_permission_agents_delegate: Делегирование субагентам
-market_permission_roles_read: Чтение ролей
-market_permission_teams_read: Чтение команд
-market_permission_roles_write: Изменение ролей
+market_permission_agents_delegate: Делегирование ботам
+market_permission_roles_read: Просмотр ботов
+market_permission_teams_read: Просмотр отрядов
+market_permission_roles_write: Изменение ботов
 market_permission_models_read: Чтение моделей
 market_permission_decisions_run: Выполнять локальные решения
 market_permission_models_provide: Предоставление моделей
@@ -1940,7 +1940,7 @@ tool_read_skill_resource: Навыки чтения
 tool_session_title: Задать название сеанса
 queue_read: Читать
 chat_assets_title: Активность
-chat_assets_activity: Субагенты
+chat_assets_activity: Боты
 chat_assets_changes: Изменения
 chat_assets_waiting: Пока нет прогресса и изменений
 chat_assets_fold: Свернуть
@@ -1948,7 +1948,7 @@ chat_assets_unfold: Развернуть
 chat_assets_progress: Прогресс
 chat_assets_output: Результаты
 chat_assets_sources: Источники
-chat_assets_no_activity: Нет субагентов
+chat_assets_no_activity: Нет ботов
 chat_assets_no_progress: Нет задач
 chat_assets_no_output: Нет результатов
 chat_assets_no_sources: Нет источников
@@ -2059,7 +2059,7 @@ meter_assistant: История ассистента
 meter_results: Результаты инструментов
 meter_reply: Ответ
 meter_tool_calls: Вызовы инструментов
-meter_child_usage: Использование субагентов
+meter_child_usage: Использование ботов
 meter_wait: Ожидание
 meter_tools_time: Инструменты
 meter_other: Прочее
@@ -2088,7 +2088,7 @@ meter_reasoning: Reasoning
 meter_speed_unit: tok/s
 meter_duration_ms: '%{value} ms'
 meter_duration_s: '%{value} s'
-meter_subagents: Subagents
+meter_subagents: Боты
 meter_compacting: Compacting context
 meter_state_plenty: Много места
 meter_state_filling: Заполняется

@@ -55,10 +55,10 @@ export default class StatisticsFixture extends View {
     const recent = stats.observations.recent, attempts = recent[recent.length-1]?.attempts ?? [];
     const last = attempts[attempts.length-1];
     publishContributions([
-      metric('tokens',count(own+delegated),[row('This session',count(own)),row('Subagents',count(delegated))]),
+      metric('tokens',count(own+delegated),[row('This session',count(own)),row('Bots',count(delegated))]),
       metric('speed',speed,[row('End-to-end TPS',speed),row('Average TTFT',duration(stats.first_token_us)),
         row('Latest end-to-end TPS',rate(last?.usage?.output,last?.elapsed_us)),row('Latest request TTFT',duration(last?.first_token_us))]),
-      metric('cost',price(cost+extra),[row('This session','$'+price(cost)),row('Subagents','$'+price(extra))]),
+      metric('cost',price(cost+extra),[row('This session','$'+price(cost)),row('Bots','$'+price(extra))]),
       metric('cache',(input > 0 ? (100*cached/input).toFixed(0) : '0')+'%',
         [row('Cached input',count(cached)),row('Uncached input',count(input-cached)),row('Input tokens',count(input))]),
       turnMetric

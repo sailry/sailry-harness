@@ -16,7 +16,7 @@ func TestRoleAvatarAppearance(t *testing.T) {
 	t.Parallel()
 	role := protocol.DefaultRoleProfile()
 	role.ID, role.Key, role.Name = protocol.NewRoleID(), "review", "Review"
-	for icon, valid := range map[string]bool{"avatar-fox": true, "avatar-k3f9x2a1": true, "avatar-" + strings.Repeat("a", 32): true, "code": true, "avatar-" + strings.Repeat("a", 33): false, "avatar-Fox": false, "avatar-fox-1": false, "avatar-": false, "fox": false} {
+	for icon, valid := range map[string]bool{"bot-droid-blue": true, "bot-cat-black": false, "bot-unknown-blue": false, "avatar-fox": true, "avatar-k3f9x2a1": true, "avatar-" + strings.Repeat("a", 32): true, "code": true, "avatar-" + strings.Repeat("a", 33): false, "avatar-Fox": false, "avatar-fox-1": false, "avatar-": false, "fox": false} {
 		role.Appearance = &protocol.ProjectsAppearance{Icon: icon, Color: "teal"}
 		if err := ValidateRole(role); (err == nil) != valid {
 			t.Errorf("role icon %q: %v", icon, err)
@@ -32,7 +32,7 @@ func TestRoleAvatarAppearance(t *testing.T) {
 	// A team takes the same avatars.
 	team := protocol.DefaultTeamProfile()
 	team.ID, team.Key, team.Name = protocol.NewTeamID(), "ship", "Ship"
-	for icon, valid := range map[string]bool{"avatar-k3f9x2a1": true, "code": true, "avatar-Fox": false} {
+	for icon, valid := range map[string]bool{"avatar-k3f9x2a1": true, "code": true, "avatar-Fox": false, "bot-droid-blue": false} {
 		team.Appearance = &protocol.ProjectsAppearance{Icon: icon, Color: "none"}
 		if err := ValidateTeam(team); (err == nil) != valid {
 			t.Errorf("team icon %q: %v", icon, err)
@@ -42,12 +42,12 @@ func TestRoleAvatarAppearance(t *testing.T) {
 
 func TestDefaultRolesAndUpgrade(t *testing.T) {
 	t.Parallel()
-	explore := initialExplore(protocol.NewRoleID())
-	research := initialResearch(protocol.NewRoleID())
-	if !explore.ReadOnly || explore.MaxTurns == nil || *explore.MaxTurns != exploreMaxTurns || len(explore.Skills) != 0 {
+	templates := protocol.RoleTemplates()
+	explore, research := templates[0], templates[1]
+	if !explore.ReadOnly || explore.MaxTurns == nil || *explore.MaxTurns != 8 || len(explore.Skills) != 0 {
 		t.Fatalf("unexpected initial explore role: %+v", explore)
 	}
-	if !research.ReadOnly || research.MaxTurns == nil || *research.MaxTurns != researchMaxTurns || !reflect.DeepEqual(research.Skills, []string{"web-search:research"}) {
+	if !research.ReadOnly || research.MaxTurns == nil || *research.MaxTurns != 8 || !reflect.DeepEqual(research.Skills, []string{"web-search:research"}) {
 		t.Fatalf("unexpected initial research role: %+v", research)
 	}
 	if _, changed := upgradeDefaultRole(explore); changed {
@@ -65,8 +65,8 @@ func TestDefaultRolesAndUpgrade(t *testing.T) {
 		Skills: []string{}, Instructions: exploreInstructionsV2,
 	}
 	upgradedExplore, changed := upgradeDefaultRole(legacyExplore)
-	if !changed || upgradedExplore.Instructions != exploreInstructions || upgradedExplore.Description != exploreDescription ||
-		upgradedExplore.MaxTurns == nil || *upgradedExplore.MaxTurns != exploreMaxTurns || !reflect.DeepEqual(upgradedExplore.Model, chosenModel) {
+	if !changed || upgradedExplore.Instructions != explore.Instructions || upgradedExplore.Description != explore.Description ||
+		upgradedExplore.MaxTurns == nil || *upgradedExplore.MaxTurns != 8 || !reflect.DeepEqual(upgradedExplore.Model, chosenModel) {
 		t.Fatalf("legacy explore upgrade = %+v (changed=%v)", upgradedExplore, changed)
 	}
 	if _, again := upgradeDefaultRole(upgradedExplore); again {
@@ -81,8 +81,8 @@ func TestDefaultRolesAndUpgrade(t *testing.T) {
 		Skills: []string{}, Instructions: exploreInstructionsV3,
 	}
 	upgradedExploreV3, changedV3 := upgradeDefaultRole(legacyExploreV3)
-	if !changedV3 || upgradedExploreV3.Instructions != exploreInstructions || upgradedExploreV3.Description != exploreDescription ||
-		upgradedExploreV3.MaxTurns == nil || *upgradedExploreV3.MaxTurns != exploreMaxTurns || !reflect.DeepEqual(upgradedExploreV3.Model, chosenModel) {
+	if !changedV3 || upgradedExploreV3.Instructions != explore.Instructions || upgradedExploreV3.Description != explore.Description ||
+		upgradedExploreV3.MaxTurns == nil || *upgradedExploreV3.MaxTurns != 8 || !reflect.DeepEqual(upgradedExploreV3.Model, chosenModel) {
 		t.Fatalf("legacy explore V3 upgrade = %+v (changed=%v)", upgradedExploreV3, changedV3)
 	}
 	if _, again := upgradeDefaultRole(upgradedExploreV3); again {
@@ -95,7 +95,7 @@ func TestDefaultRolesAndUpgrade(t *testing.T) {
 		t.Fatalf("customized explore role was overwritten: %+v (changed=%v)", got, changed)
 	}
 
-	limit := researchMaxTurns
+	limit := uint32(8)
 	legacyResearch := protocol.RoleProfile{
 		ID: protocol.NewRoleID(), Revision: 1, Key: "research", Name: "Research",
 		Appearance:  &protocol.ProjectsAppearance{Icon: "globe", Color: "violet"},
@@ -103,7 +103,7 @@ func TestDefaultRolesAndUpgrade(t *testing.T) {
 		Skills: []string{"web-search:research"}, Instructions: researchInstructionsV1,
 	}
 	upgradedResearch, changed := upgradeDefaultRole(legacyResearch)
-	if !changed || upgradedResearch.Instructions != researchInstructions || upgradedResearch.Description != researchDescription ||
+	if !changed || upgradedResearch.Instructions != research.Instructions || upgradedResearch.Description != research.Description ||
 		!reflect.DeepEqual(upgradedResearch.Model, chosenModel) {
 		t.Fatalf("legacy research upgrade = %+v (changed=%v)", upgradedResearch, changed)
 	}
@@ -114,23 +114,19 @@ func TestDefaultRolesAndUpgrade(t *testing.T) {
 	storage, _, _, _, _ := agentHistoryFixture(t, protocol.WorkModeCode)
 	ctx := t.Context()
 	err := storage.Node.Write(ctx, func(db *sql.Conn) error {
-		pending, err := defaultsPending(ctx, db)
-		if err != nil || pending {
-			return err
+		if pending, err := defaultsPending(ctx, db); err != nil || pending {
+			t.Fatalf("defaultsPending for fresh settings = %v, %v", pending, err)
 		}
-		var id string
-		if err := db.QueryRowContext(ctx, "SELECT id FROM roles WHERE key='explore'").Scan(&id); err != nil {
-			return err
-		}
-		legacyExplore.ID, err = protocol.ParseRoleID(id)
+		owner, err := LocalUser(ctx, db)
 		if err != nil {
 			return err
 		}
+		id := legacyExplore.ID.String()
 		body, err := json.Marshal(legacyExplore)
 		if err != nil {
 			return err
 		}
-		if _, err := db.ExecContext(ctx, "UPDATE roles SET body=?1 WHERE id=?2", body, id); err != nil {
+		if _, err := db.ExecContext(ctx, "INSERT INTO roles(id,user,key,body) VALUES(?1,?2,?3,?4)", id, owner.ID.String(), configurationKey(owner, legacyExplore.Key), body); err != nil {
 			return err
 		}
 		if pending, err := defaultsPending(ctx, db); err != nil || !pending {
@@ -150,7 +146,7 @@ func TestDefaultRolesAndUpgrade(t *testing.T) {
 		if err := json.Unmarshal(refreshed, &saved); err != nil {
 			return err
 		}
-		if saved.Instructions != exploreInstructions || saved.MaxTurns == nil || *saved.MaxTurns != exploreMaxTurns || saved.Revision != legacyExplore.Revision+1 {
+		if saved.Instructions != explore.Instructions || saved.MaxTurns == nil || *saved.MaxTurns != 8 || saved.Revision != legacyExplore.Revision+1 {
 			t.Fatalf("refreshed explore role = %+v", saved)
 		}
 		return nil

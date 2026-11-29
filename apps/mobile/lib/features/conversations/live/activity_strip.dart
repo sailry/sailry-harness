@@ -6,11 +6,11 @@ import 'package:flutter/material.dart';
 import '../../../l10n/strings.dart';
 import '../../../runtime/json.dart';
 import '../../../runtime/session.dart';
-import '../../../ui/identicon.dart';
 import '../../../ui/kit.dart';
 import '../../../ui/toast.dart';
 import '../../resources/session_services.dart';
 import 'background_data.dart';
+import 'children.dart';
 import 'presentation.dart';
 import 'progress.dart';
 import 'status_chips.dart';
@@ -338,10 +338,8 @@ class _ActivitySheet extends StatelessWidget {
           group('conversationChild'),
           for (final (child, reference) in activity.children)
             ToolRow(
-              leading: (_) => Identicon(
-                seed: text(object(child['run'])['session']),
-                running: host.connected,
-              ),
+              leading: (_) =>
+                  childPortrait(host, child, running: host.connected),
               label: text(child['name'], context.tr('conversationChild')),
               running: true,
               action: AppIcon(

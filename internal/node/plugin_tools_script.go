@@ -360,7 +360,7 @@ func pluginTurnInput(invocation *store.AgentInvocation, info protocol.PluginInfo
 	}
 	roles := []any{}
 	if slices.Contains(selected, protocol.ToolOperationDelegateAgent) {
-		for _, profile := range roster.Profiles {
+		for _, profile := range roster.DelegationProfiles() {
 			purpose := strings.TrimSpace(profile.Description)
 			if purpose == "" {
 				purpose = strings.TrimSpace(profile.Instructions)

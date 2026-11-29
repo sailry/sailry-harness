@@ -189,11 +189,11 @@ class AppLocalizationsKo extends AppLocalizations {
   String get conversationWaiting => '확인을 기다리는 중';
 
   @override
-  String get conversationWaitingChild => '하위 에이전트 1개 대기 중';
+  String get conversationWaitingChild => '봇 1개 대기 중';
 
   @override
   String conversationWaitingChildren(String count) {
-    return '하위 에이전트 $count개 대기 중';
+    return '봇 $count개 대기 중';
   }
 
   @override
@@ -704,7 +704,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get tool_update_goal => '업데이트 목표';
 
   @override
-  String get tool_spawn_agent => '하위 에이전트';
+  String get tool_spawn_agent => '봇';
 
   @override
   String get tool_browser_tabs => '브라우저 탭';
@@ -1497,13 +1497,13 @@ class AppLocalizationsKo extends AppLocalizations {
   String get modelPicker => '모델 선택';
 
   @override
-  String get team => '팀';
+  String get team => '스쿼드';
 
   @override
   String get executionModel => '단일 모델';
 
   @override
-  String get teamDefault => '기본 팀';
+  String get teamDefault => '기본 스쿼드';
 
   @override
   String get teamLead => '리더';

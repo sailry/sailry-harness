@@ -23,7 +23,7 @@ machine.
 
 Use the session menu to rename, pin or archive a conversation. Archived sessions
 remain on the project page and can be restored. **Delete session** permanently
-removes that session and its subagent sessions; stop active work before deleting.
+removes that session and the sessions of its delegated Bots; stop active work before deleting.
 
 Removing a project from the project list keeps its files and session history.
 Stop active project work first; this is different from deleting a session or

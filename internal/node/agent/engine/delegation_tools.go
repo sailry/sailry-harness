@@ -25,7 +25,7 @@ func delegationAvailable(x *execution) bool {
 
 func (r *Runtime) usableRoles(x *execution) []protocol.RoleProfile {
 	var usable []protocol.RoleProfile
-	for _, role := range x.inv.Turn.Roles.Profiles {
+	for _, role := range x.inv.Turn.Roles.DelegationProfiles() {
 		missing := r.missingRoleRequirements(x, role)
 		if len(missing.skills) == 0 && len(missing.tools) == 0 {
 			usable = append(usable, role)
@@ -57,7 +57,7 @@ func spawnDescriptionFor(x *execution, usable []protocol.RoleProfile) string {
 	roleSentence := "No team roles are configured for this turn; omit role so new children run with this turn's model."
 	if x.inv.Turn.Roles.Team != nil || strings.TrimSpace(x.inv.Turn.Roles.Instructions) != "" {
 		roleSentence = "No roles from the captured team are available for new children in this turn; omit role to use this turn's model only if the team instructions allow delegation without a role."
-	} else if len(x.inv.Turn.Roles.Profiles) > 0 {
+	} else if len(x.inv.Turn.Roles.DelegationProfiles()) > 0 {
 		roleSentence = "No roles from the captured team are available for new children in this turn; omit role to use this turn's model."
 	}
 	paragraph2 := "Give each child its goal, disjoint scope, known path:line facts, expected output, and stop condition. " +
@@ -272,7 +272,8 @@ func (r *Runtime) delegationRoster(x *execution, state store.AgentState) string 
 	}
 	var roster []string
 	var unavailableSkills, unavailableTools []string
-	for _, role := range x.inv.Turn.Roles.Profiles {
+	profiles := x.inv.Turn.Roles.DelegationProfiles()
+	for _, role := range profiles {
 		missing := r.missingRoleRequirements(x, role)
 		if len(missing.skills) == 0 && len(missing.tools) == 0 {
 			line := role.Key + " (" + role.Name + ")"
@@ -301,7 +302,7 @@ func (r *Runtime) delegationRoster(x *execution, state store.AgentState) string 
 		}
 	} else if hasTeam {
 		text = "The captured team has no available roles for new children. If the team instructions allow delegation without a role, omit role to use this turn's model."
-	} else if len(x.inv.Turn.Roles.Profiles) > 0 {
+	} else if len(profiles) > 0 {
 		text = "The captured team has no available roles for new children; omit role to use this turn's model."
 	}
 	if len(unavailableSkills) > 0 {
@@ -355,8 +356,9 @@ func (r *Runtime) spawnChild(x *execution, call canonical.ToolRequest, arguments
 		args.Role = nil
 	}
 	if args.Role != nil {
-		if index := slices.IndexFunc(x.inv.Turn.Roles.Profiles, func(role protocol.RoleProfile) bool { return role.Key == *args.Role }); index >= 0 {
-			role := x.inv.Turn.Roles.Profiles[index]
+		profiles := x.inv.Turn.Roles.DelegationProfiles()
+		if index := slices.IndexFunc(profiles, func(role protocol.RoleProfile) bool { return role.Key == *args.Role }); index >= 0 {
+			role := profiles[index]
 			if reason := r.missingRoleRequirements(x, role).reason(); reason != "" {
 				return invalidTool(fmt.Sprintf("role %q is unavailable in this turn because %s", role.Key, reason))
 			}

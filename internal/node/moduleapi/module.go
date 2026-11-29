@@ -189,6 +189,10 @@ type ScopedToolConfig struct {
 	// ProjectTaskBoard serves native card operations. It is not a replacement for
 	// the Node's approved project execution path.
 	ProjectTaskBoard ProjectTaskBoard
+	// ProjectTaskAutonomy reads the owner's saved policy for the exact project
+	// of a board mutation in the native manager conversation. A false result
+	// requires a one-time confirmation; errors refuse the operation.
+	ProjectTaskAutonomy func(protocol.ProjectID) (bool, error)
 	// AllowStandingApproval opts this tool invocation into matching active
 	// user-created standing approval grants. Defaults to false: unless explicitly
 	// set to true, matching standing grants are ignored and the tool call keeps
@@ -241,6 +245,13 @@ type ProjectTaskBoardStarter interface {
 	// BindCardStart attaches the confirmed Node execution work to the board card
 	// after StartProjectTask commits and reports whether card state changed.
 	BindCardStart(ctx context.Context, scope ProjectTaskBoardScope, item, revision uint64, work protocol.ProjectTaskWork) (bool, error)
+}
+
+// ProjectTaskBoardRecorder projects a newly dispatched task on a product's
+// board before the committed execution is published. The work ID is stable
+// across retries and implementations must accept already-recorded work.
+type ProjectTaskBoardRecorder interface {
+	RecordStartedWork(context.Context, ProjectTaskBoardScope, protocol.ProjectTaskWork) (bool, error)
 }
 
 // ProjectTaskBoardScope identifies the authorized local profile and project.
@@ -345,6 +356,7 @@ type Host interface {
 	ReadProjectCatalog(ctx context.Context) (protocol.ProjectsCatalog, error)
 	ListTeams(ctx context.Context) ([]protocol.TeamProfile, error)
 	ListRoles(ctx context.Context) ([]protocol.RoleProfile, error)
+	PutRole(ctx context.Context, role protocol.RoleProfile, expectedRevision uint64) (protocol.RoleProfile, error)
 	PublishNotification(ctx context.Context, draft protocol.NotificationDraft) (protocol.NotificationNotice, error)
 	ResolveNotification(ctx context.Context, key string) error
 	ResolveModel(ctx context.Context, model string, effort *protocol.Effort, config *protocol.SessionConfig) (protocol.SessionConfig, error)
@@ -424,6 +436,12 @@ type DiscussionToolProvider interface {
 	ProvidesDiscussionTools() bool
 }
 
+// ConversationHistoryProvider identifies a module's retired conversation kinds.
+// Their transcripts remain available, but new turns cannot be admitted.
+type ConversationHistoryProvider interface {
+	ReadOnlyConversation(protocol.ConversationAssociation) bool
+}
+
 // Module is one compile-time native Node feature module.
 type Module interface {
 	ID() string
@@ -455,6 +473,16 @@ type Assembly struct {
 	// administration commands from this product. Existing assemblies retain them.
 	DisableManagementRoutes bool
 	Modules                 []Module
+}
+
+// ReadOnlyConversation lets a module retain the history of a retired feature.
+func (a Assembly) ReadOnlyConversation(association protocol.ConversationAssociation) bool {
+	for _, m := range a.Modules {
+		if history, ok := m.(ConversationHistoryProvider); ok && history.ReadOnlyConversation(association) {
+			return true
+		}
+	}
+	return false
 }
 
 // NativeSkillPackages returns the skill trees contributed by assembled modules.

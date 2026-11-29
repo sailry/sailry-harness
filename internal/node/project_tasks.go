@@ -112,6 +112,27 @@ func (call scopedToolCall) matchesTaskBoardProject(association *protocol.Convers
 	return !mentioned
 }
 
+func (call scopedToolCall) projectPolicyTarget() (protocol.ProjectID, protocol.ProjectTaskOwnerSelection) {
+	if call.projectCreate != nil {
+		return call.projectCreate.Project, call.projectCreate.OwnerSelection()
+	}
+	if call.projectAssign != nil {
+		return call.projectAssign.Project, call.projectAssign.OwnerSelection()
+	}
+	return call.projectStart.Project, protocol.ProjectTaskOwnerSelection{Team: call.projectStart.Team, Role: call.projectStart.Role}
+}
+
+func explicitTaskProject(references []protocol.ConversationReference, project protocol.ProjectID) bool {
+	for _, reference := range references {
+		if reference.Target.Kind == "project_ref" {
+			if id, ok := protocol.DataAs[protocol.ProjectID](reference.Target.Data); ok && id == project {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func validProjectTaskRead(input protocol.ReadProjectTaskInput) bool {
 	paged := input.Before != nil || input.Limit != nil
 	if input.Project != nil {
@@ -233,26 +254,29 @@ func (h nodeModuleHost) executeProjectTask(ctx context.Context, source protocol.
 			node.agent.Committed()
 		}()
 	}
-	if call.projectStart.Item != nil && result.Work != nil {
-		if starter, ok := board.(moduleapi.ProjectTaskBoardStarter); ok {
-			bindCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-			defer cancel()
-			scope := moduleapi.ProjectTaskBoardScope{Node: h.node.ID(), ProfileDir: h.node.profile.Ownership.Path, Project: call.projectStart.Project}
-			boundChanged, bindErr := starter.BindCardStart(bindCtx, scope, *call.projectStart.Item, *call.projectStart.Revision, *result.Work)
-			if bindErr != nil {
-				if len(changes) != 0 {
-					return workspaceToolFault(&protocol.Fault{
-						Code:    protocol.ErrorCodeOutcomeUnknown,
-						Message: "task execution started (session " + result.Session.String() + ", work " + result.Work.ID.String() + ") but board card binding failed: " + bindErr.Error(),
-					})
-				}
-				return workspaceToolFault(bindErr)
+	if board != nil && result.Work != nil {
+		scope := moduleapi.ProjectTaskBoardScope{Node: node.ID(), ProfileDir: node.profile.Ownership.Path, Project: result.Project}
+		bindCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		var changed bool
+		var bindErr error
+		if item := call.projectStart.Item; item != nil {
+			if starter, ok := board.(moduleapi.ProjectTaskBoardStarter); ok {
+				changed, bindErr = starter.BindCardStart(bindCtx, scope, *item, *call.projectStart.Revision, *result.Work)
 			}
-			if len(changes) == 0 && boundChanged {
-				_ = node.publishWrite(bindCtx, func(*sql.Conn) ([]protocol.Event, error) {
-					return []protocol.Event{{Kind: "project_task_work_changed", Data: protocol.EventProjectTaskWorkChangedPayload{}}}, nil
-				})
+		} else if recorder, ok := board.(moduleapi.ProjectTaskBoardRecorder); ok {
+			changed, bindErr = recorder.RecordStartedWork(bindCtx, scope, *result.Work)
+		}
+		if bindErr != nil {
+			if len(changes) != 0 {
+				return workspaceToolFault(&protocol.Fault{Code: protocol.ErrorCodeOutcomeUnknown, Message: "task execution started (session " + result.Session.String() + ", work " + result.Work.ID.String() + ") but board card binding failed: " + bindErr.Error()})
 			}
+			return workspaceToolFault(bindErr)
+		}
+		if len(changes) == 0 && changed {
+			_ = node.publishWrite(bindCtx, func(*sql.Conn) ([]protocol.Event, error) {
+				return []protocol.Event{{Kind: "project_task_work_changed", Data: protocol.EventProjectTaskWorkChangedPayload{}}}, nil
+			})
 		}
 	}
 	return engine.ToolResult{Value: result}
@@ -315,6 +339,11 @@ func (h nodeModuleHost) executeProjectTaskBoard(ctx context.Context, source prot
 		}()
 	}
 	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		if call.projectPolicy {
+			if err := store.CheckProjectTaskBoardApproval(ctx, db, turn, call.approval, call.request, call.projectCreate, call.projectAssign); err != nil {
+				return err
+			}
+		}
 		ctx, err := store.AuthorizeProjectTaskBoard(ctx, db, source, turn, scope.Project, owner, call.projectAssign != nil)
 		if err != nil || owner != nil {
 			return err

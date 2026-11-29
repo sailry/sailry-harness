@@ -53,11 +53,10 @@ func validRolePackage(value string) bool {
 	return true
 }
 
-// validateAvatarAppearance checks a role's or a team's appearance: its icon
-// is a project icon or a generated avatar's seed (protocol.RoleAvatarSeed),
-// which the Desktop draws.
-func validateAvatarAppearance(appearance protocol.ProjectsAppearance) error {
-	if _, ok := protocol.RoleAvatarSeed(appearance.Icon); ok {
+// Bots and squads accept project icons and historical seeded avatars. Only
+// Bots accept the additional portrait identifiers.
+func validateAvatarAppearance(appearance protocol.ProjectsAppearance, bot bool) error {
+	if _, ok := protocol.RoleAvatarSeed(appearance.Icon); ok || bot && protocol.ValidBotAvatar(appearance.Icon) {
 		appearance.Icon = protocol.DefaultProjectsAppearance().Icon
 	}
 	return validateAppearance(appearance)
@@ -73,7 +72,7 @@ func ValidateRole(role protocol.RoleProfile) error {
 		return invalid("role model identifier is invalid")
 	}
 	if role.Appearance != nil {
-		if err := validateAvatarAppearance(*role.Appearance); err != nil {
+		if err := validateAvatarAppearance(*role.Appearance, true); err != nil {
 			return err
 		}
 	}
@@ -151,6 +150,10 @@ func listedRoleProvider(ctx context.Context, db *sql.Conn, id protocol.ProviderI
 	}
 	return *stored.Provider, nil
 }
+func defaultBotAppearance(id protocol.RoleID) *protocol.ProjectsAppearance {
+	return &protocol.ProjectsAppearance{Icon: protocol.BotAvatarFor(id.String()), Color: "none"}
+}
+
 func putRole(ctx context.Context, db *sql.Conn, role protocol.RoleProfile, expected uint64) (protocol.RoleProfile, error) {
 	if err := ValidateRole(role); err != nil {
 		return role, err
@@ -190,7 +193,7 @@ func putRole(ctx context.Context, db *sql.Conn, role protocol.RoleProfile, expec
 		}
 	}
 	if role.Appearance == nil {
-		role.Appearance = appearanceFor(role.Key)
+		role.Appearance = defaultBotAppearance(role.ID)
 	}
 	role.Revision, err = nextRevision(revision)
 	if err != nil {
@@ -211,7 +214,7 @@ func ValidateTeam(team protocol.TeamProfile) error {
 		return invalid("team key or name is invalid")
 	}
 	if team.Appearance != nil {
-		if err := validateAvatarAppearance(*team.Appearance); err != nil {
+		if err := validateAvatarAppearance(*team.Appearance, false); err != nil {
 			return err
 		}
 	}

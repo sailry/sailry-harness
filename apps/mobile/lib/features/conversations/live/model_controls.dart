@@ -63,6 +63,7 @@ class _ModelControlsState extends State<ModelControls> {
       listenable: team.listenable,
       builder: (context, _) {
         final state = team.read();
+        if (!state.hasExecutors) return _controls(context, null, null);
         final member = state.members
             .where((m) => m['id'] == _member)
             .firstOrNull;

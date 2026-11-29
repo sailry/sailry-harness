@@ -131,9 +131,6 @@ func CreateUser(ctx context.Context, db *sql.Conn, name string) (protocol.User, 
 	if _, err := db.ExecContext(ctx, "INSERT INTO users(id,name,administrator) VALUES(?1,?2,?3)", value.ID.String(), value.Name, value.Administrator); err != nil {
 		return protocol.User{}, err
 	}
-	if err := initializeRoles(ctx, db, value); err != nil {
-		return protocol.User{}, err
-	}
 	return value, nil
 }
 

@@ -131,6 +131,16 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 	}
 	if !fixed {
 		result.FocusSession = mounted.focusSession
+		if spec.HideNewSession {
+			result.ResumeConversation = func() {
+				if mounted.available() && mounted.readOnlyHistory {
+					mounted.session, mounted.viewed = protocol.SessionID{}, protocol.SessionID{}
+					mounted.readOnlyHistory = false
+					mounted.selectTarget()
+					mounted.runtime.wake()
+				}
+			}
+		}
 	}
 	if !spec.ReadOnly {
 		result.PickAttachments = func(mode view.AttachmentPickMode, done func(view.AttachmentSelection, error)) bool {
@@ -404,9 +414,7 @@ func (mounted *windowDockedConversation) header(c *ui.Context, heading string) {
 		return !readOnly && (target == nil || !r.controller.Connected() || target.Running() || r.draftSubmitted(target))
 	}
 	controls.OnUnmount(func() { state.retired = true }).Children(func() {
-		// Read-only history is not the continuous conversation: its new
-		// control returns to the draft.
-		hideNew := mounted.spec.HideNewSession && !readOnly
+		hideNew := mounted.spec.HideNewSession
 		dockedSessionControls(c, &state.dockedSessionHistory, blocked(), selected == (protocol.SessionID{}), hideNew, selected, mounted.sessions, func(session *protocol.Session) {
 			if state.retired || mounted.closed || blocked() || mounted.target() != target || mounted.session != selected || mounted.readOnlyHistory != readOnly {
 				return

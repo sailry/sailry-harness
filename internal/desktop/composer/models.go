@@ -349,7 +349,7 @@ func (s *State) controls(c *ui.Context, ctx *Context, actions Actions) {
 		// so none can be chosen to run subagents.
 		fixed, scoped, s.member = FixedRecipient{}, false, ""
 	}
-	if (scoped || ctx.DiscussionOnly) && s.layer == layerTeams {
+	if (scoped || ctx.DiscussionOnly || len(ctx.Teams) == 0) && s.layer == layerTeams {
 		s.layer = layerMain
 	}
 	if fixed.Team != "" && team != nil && s.member != "" && !slices.ContainsFunc(team.Members, func(m Member) bool { return m.ID == s.member }) {
@@ -405,7 +405,7 @@ func (s *State) controls(c *ui.Context, ctx *Context, actions Actions) {
 		case layerTeams:
 			s.teamList(c, ctx, manageTeams)
 		default:
-			if fixed.Role == "" && !ctx.DiscussionOnly {
+			if fixed.Role == "" && !ctx.DiscussionOnly && len(ctx.Teams) != 0 {
 				s.teamRow(c, team, fixed.Team != "")
 			}
 			if len(models) == 0 {

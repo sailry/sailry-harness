@@ -129,6 +129,9 @@ func pluginAssistantAcceptance(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	role := protocol.DefaultRoleProfile()
+	role.ID, role.Key, role.Name = protocol.NewRoleID(), "inspector", "Inspector"
+	commandFixture(t, node, protocol.Command{Kind: "put_role", Data: protocol.CommandPutRolePayload{Role: role}})
 	binding := protocol.PluginConversationBinding{Package: plugins.PackageReference(owner), ID: "notes"}
 	config := protocol.DefaultSessionConfig()
 	config.Provider, config.Model, config.Mode, config.Permission = provider.ID, "fixture", protocol.WorkModeCode, protocol.PermissionAsk

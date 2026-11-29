@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../runtime/json.dart';
+import 'bot_avatar.dart';
 import 'icons.dart';
 import 'project_icon.dart';
 
@@ -36,6 +37,18 @@ class IdentityAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final appearance = object(identity?['appearance']);
+    final icon = text(appearance['icon']);
+    final id = text(identity?['id']);
+    if (BotAvatar.supports(icon) ||
+        fallback == 'bot' && icon.isEmpty && id.isNotEmpty) {
+      return Opacity(
+        opacity: selected ? 1 : .6,
+        child: BotAvatar(
+          icon.isEmpty ? BotAvatar.forIdentity(id) : icon,
+          size: size,
+        ),
+      );
+    }
     final color = appearance['color'];
     final named = appearance.isNotEmpty && color != 'none';
     final theme = Theme.of(context).colorScheme;

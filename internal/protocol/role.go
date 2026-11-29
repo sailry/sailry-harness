@@ -41,6 +41,16 @@ type RoleSnapshot struct {
 	Models       map[RoleID]RoleModel   `json:"models,omitempty"`
 	// ReplySpeaker is set on a turn capture, never on the session roster.
 	ReplySpeaker string `json:"reply_speaker,omitempty"`
+	// BuiltinHelpers is frozen on a delegating turn without a configured
+	// roster. Only Profiles can be selected or addressed by a user.
+	BuiltinHelpers []RoleProfile `json:"builtin_helpers,omitempty"`
+}
+
+func (value RoleSnapshot) DelegationProfiles() []RoleProfile {
+	if len(value.Profiles) == 0 && value.Team == nil {
+		return value.BuiltinHelpers
+	}
+	return value.Profiles
 }
 
 func DefaultRoleSnapshot() RoleSnapshot {

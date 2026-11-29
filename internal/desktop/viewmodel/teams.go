@@ -1,6 +1,6 @@
 package viewmodel
 
-// Role is a subagent profile projected for the accepted settings editor.
+// Role is a Bot profile projected for the settings editor.
 type Role struct {
 	ID, Key, Name, Description string
 	Revision                   uint64
@@ -12,6 +12,9 @@ type Role struct {
 	ReadOnly              bool
 	ConfigurationReadOnly bool
 	Instructions          string
+	// Creation templates also capture the runtime limits and skills.
+	MaxTurns *uint32
+	Skills   []string
 	// Avatar is the identifier of the role's picture (icons.Avatar), as
 	// "avatar-fox"; "" shows the default face on the color its ID picks.
 	Avatar string

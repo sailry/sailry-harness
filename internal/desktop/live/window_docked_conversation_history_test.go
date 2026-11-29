@@ -69,6 +69,16 @@ func TestWindowConversationReadOnlyHistorySelection(t *testing.T) {
 	if !mounted.focusSession(legacy) || !mounted.readOnlyHistory {
 		t.Fatal("explicit focus did not re-check scope")
 	}
+	spec.HideNewSession = true
+	continuousHistory := services.MountConversation(spec)
+	if continuousHistory.ResumeConversation == nil || !continuousHistory.FocusSession(legacy) {
+		t.Fatal("continuous mount could not open history")
+	}
+	continuousHistory.ResumeConversation()
+	if continuousHistory.SelectedSession() != writable || other.Draft != "Owned by another view" {
+		t.Fatal("resuming history displaced the current conversation or an independent draft")
+	}
+	continuousHistory.Close()
 	r.recordSessionRemovals([]protocol.SessionID{legacy})
 	if mounted.selectedSession() != (protocol.SessionID{}) || mounted.focusSession(legacy) {
 		t.Fatal("removed history remained selected or focusable")
@@ -173,9 +183,15 @@ func TestWindowConversationReadOnlyHistoryTranscript(t *testing.T) {
 		initialized := r.composerInitialized[id.String()]
 		click(label("chat_connection_history"))
 		click(legacy.Activity.Title)
-		synctest.Wait()
-		tester.Frame()
-		tester.Frame()
+		// Reading the journal and preparing its projection can each wake a
+		// separate frame. Drive both stages before inspecting the transcript.
+		for range 8 {
+			synctest.Wait()
+			tester.Frame()
+			if tester.HasText("Accepted reply") {
+				break
+			}
+		}
 		if mounted.selectedSession() != id || !tester.HasText("Recorded legacy prompt") || !tester.HasText("Accepted reply") || tester.HasText("Unadmitted local text") {
 			t.Fatalf("history did not render only the Node's record: %v", tester.Texts())
 		}

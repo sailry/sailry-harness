@@ -84,8 +84,8 @@
   "conversationQueued": "Queued",
   "conversationGenerating": "Responding",
   "conversationWaiting": "Awaiting confirmation",
-  "conversationWaitingChild": "Waiting for 1 subagent",
-  "conversationWaitingChildren": "Waiting for {count} subagents",
+  "conversationWaitingChild": "Waiting for 1 Bot",
+  "conversationWaitingChildren": "Waiting for {count} Bots",
   "@conversationWaitingChildren": {
     "placeholders": {
       "count": {
@@ -287,7 +287,7 @@
   "tool_create_goal": "Create goal",
   "tool_get_goal": "View goal",
   "tool_update_goal": "Update goal",
-  "tool_spawn_agent": "Subagent",
+  "tool_spawn_agent": "Bot",
   "tool_browser_tabs": "Browser tabs",
   "tool_browser_read": "Read page",
   "tool_browser_navigate": "Open page",
@@ -617,9 +617,9 @@
   "providers": "Models and providers",
   "about": "About Sailry",
   "modelPicker": "Choose model",
-  "team": "Team",
+  "team": "Squad",
   "executionModel": "Model only",
-  "teamDefault": "Default team",
+  "teamDefault": "Default squad",
   "teamLead": "Lead",
   "memberReset": "Reset model",
   "auto": "Auto",

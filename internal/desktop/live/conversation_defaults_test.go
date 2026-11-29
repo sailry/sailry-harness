@@ -92,7 +92,7 @@ func TestNewConversationSelectionPersistsWithoutSend(t *testing.T) {
 }
 
 func TestDraftSelectionFallbackUsesExecutionNodeInventory(t *testing.T) {
-	for _, name := range []string{"available", "another node", "missing provider", "historical capture", "missing model", "disabled provider", "remote credential", "missing team", "default team", "legacy model only", "legacy team without model"} {
+	for _, name := range []string{"available", "another node", "missing provider", "historical capture", "missing model", "disabled provider", "remote credential", "missing team", "default team", "empty default team", "legacy model only", "legacy team without model"} {
 		t.Run(name, func(t *testing.T) {
 			snapshot := conversationDefaultsSnapshot()
 			chosen := snapshot.Providers[1]
@@ -117,13 +117,16 @@ func TestDraftSelectionFallbackUsesExecutionNodeInventory(t *testing.T) {
 				snapshot.Teams = nil
 				wantTeam = ""
 			case "default team":
+				snapshot.Roles = []protocol.RoleProfile{{ID: protocol.NewRoleID(), Key: "reader", Name: "Reader", Revision: 1}}
 				prefs.Data.Composer.Team, wantTeam = defaultTeamID, defaultTeamID
+			case "empty default team":
+				prefs.Data.Composer.Team, wantTeam = defaultTeamID, ""
 			case "legacy model only":
 				prefs.Data.Composer.Team, wantTeam = "", ""
 			case "legacy team without model":
 				prefs.Data.Composer.Model = nil
 			}
-			if name != "available" && name != "missing team" && name != "default team" && name != "legacy model only" {
+			if name != "available" && name != "missing team" && name != "default team" && name != "empty default team" && name != "legacy model only" {
 				wantProvider, wantTeam = snapshot.Providers[0].ID, ""
 			}
 			before := encoded(prefs.Data.Composer)

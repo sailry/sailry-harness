@@ -194,11 +194,11 @@ class AppLocalizationsRu extends AppLocalizations {
   String get conversationWaiting => 'Ожидается подтверждение';
 
   @override
-  String get conversationWaitingChild => 'Ожидание субагента';
+  String get conversationWaitingChild => 'Ожидание бота';
 
   @override
   String conversationWaitingChildren(String count) {
-    return 'Ожидание субагентов: $count';
+    return 'Ожидание ботов: $count';
   }
 
   @override
@@ -724,7 +724,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get tool_update_goal => 'Цель обновления';
 
   @override
-  String get tool_spawn_agent => 'Субагент';
+  String get tool_spawn_agent => 'Бот';
 
   @override
   String get tool_browser_tabs => 'Вкладки браузера';
@@ -1518,13 +1518,13 @@ class AppLocalizationsRu extends AppLocalizations {
   String get modelPicker => 'Выберите модель';
 
   @override
-  String get team => 'Команда';
+  String get team => 'Отряд';
 
   @override
   String get executionModel => 'Только модель';
 
   @override
-  String get teamDefault => 'Команда по умолчанию';
+  String get teamDefault => 'Отряд по умолчанию';
 
   @override
   String get teamLead => 'Ведущий';

@@ -10,8 +10,12 @@ type TurnOrigin = protocol.TurnOrigin
 // When IdempotencyKey is non-empty, repeating the call within 7 days returns
 // the existing session ID without creating a duplicate.
 type ModuleSessionStart struct {
-	Start          protocol.ConversationStart
-	IdempotencyKey string
+	Start protocol.ConversationStart
+	// ReuseActiveAssociations selects an existing standalone model discussion
+	// owned by the local user before creating an empty session. Entries are
+	// checked in order and must use the draft association's namespace.
+	ReuseActiveAssociations []protocol.ConversationAssociation
+	IdempotencyKey          string
 }
 
 // ModuleTurn queues an agent turn into an existing session on a native

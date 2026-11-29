@@ -158,7 +158,6 @@ func TestMountedConversationOnPeerNode(t *testing.T) {
 		t.Fatal("rebind did not adopt reconnected peer runtime")
 	}
 	cancelledPick := false
-	drafting.pickToken = 1
 	drafting.pickCancel = func() { cancelledPick = true }
 	drafting.close()
 	if !cancelledPick {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"reflect"
 	"strconv"
 	"time"
 
@@ -21,6 +22,14 @@ func projectTaskApprovalBinding(binding *ApprovalBinding) bool {
 type projectTaskApproval struct {
 	Input    protocol.StartProjectTaskInput `json:"input"`
 	Worktree protocol.WorktreeID            `json:"worktree,omitzero"`
+}
+
+// ApproveProjectTaskPolicy records the selected project's owner-configured
+// authority on the same single-use approval as an interactive decision.
+func ApproveProjectTaskPolicy(ctx context.Context, db *sql.Conn, value protocol.ConversationApproval) (protocol.ConversationApproval, error) {
+	value.State = protocol.ConversationApprovalStateApproved
+	value.Source = protocol.ConversationApprovalSourceProject
+	return value, putApproval(ctx, db, value)
 }
 
 // PrepareProjectTaskApproval freezes the displayed request and resolves the
@@ -199,7 +208,8 @@ func approvedProjectTask(ctx context.Context, db *sql.Conn, parent protocol.Turn
 	}
 	userOnce := decision.Source == protocol.ConversationApprovalSourceUser && !decision.CanRemember && decision.Choice != nil && decision.Choice.Kind == "once"
 	standingGrant := decision.Source == protocol.ConversationApprovalSourceStandingGrant && !decision.CanRemember && decision.StandingGrant != nil
-	if !userOnce && !standingGrant {
+	projectPolicy := binding.ProjectTaskPolicy && binding.DiscussionProject && decision.Source == protocol.ConversationApprovalSourceProject && !decision.CanRemember
+	if !userOnce && !standingGrant && !projectPolicy {
 		return nil, projectTaskDenied()
 	}
 	var prepared []byte
@@ -214,6 +224,45 @@ func approvedProjectTask(ctx context.Context, db *sql.Conn, parent protocol.Turn
 		return nil, projectTaskDenied()
 	}
 	return snapshot, nil
+}
+
+// CheckProjectTaskBoardApproval binds the product board mutation to the
+// exact tool arguments and request claimed by the engine.
+func CheckProjectTaskBoardApproval(ctx context.Context, db *sql.Conn, turn protocol.TurnID, approval protocol.ApprovalID, request protocol.Request, create *protocol.CreateProjectTodoInput, assign *protocol.AssignProjectTaskOwnerInput) error {
+	if err := admittedToolRequest(ctx, db, turn, approval, request); err != nil {
+		return err
+	}
+	binding, err := readApprovalBinding(ctx, db, approval)
+	if err != nil {
+		return err
+	}
+	if binding == nil || !binding.ProjectTaskPolicy || !binding.DiscussionProject || binding.Operation == nil || binding.Owner != (protocol.PluginReference{}) {
+		return projectTaskDenied()
+	}
+	decision, err := ReadApproval(ctx, db, approval)
+	if err != nil {
+		return err
+	}
+	if decision.CanRemember || !(decision.Source == protocol.ConversationApprovalSourceProject || decision.Source == protocol.ConversationApprovalSourceUser && decision.Choice != nil && decision.Choice.Kind == "once") {
+		return projectTaskDenied()
+	}
+	call, err := approvalRequest(ctx, db, decision)
+	if err != nil {
+		return err
+	}
+	switch *binding.Operation {
+	case protocol.ToolOperationCreateProjectTodo:
+		var original protocol.CreateProjectTodoInput
+		if create != nil && json.Unmarshal(call.Arguments, &original) == nil && reflect.DeepEqual(&original, create) {
+			return nil
+		}
+	case protocol.ToolOperationAssignProjectTaskOwner:
+		var original protocol.AssignProjectTaskOwnerInput
+		if assign != nil && json.Unmarshal(call.Arguments, &original) == nil && reflect.DeepEqual(&original, assign) {
+			return nil
+		}
+	}
+	return projectTaskDenied()
 }
 
 // CreateProjectTodo records the approved brief for generic native modules

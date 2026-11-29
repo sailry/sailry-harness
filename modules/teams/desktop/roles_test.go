@@ -1,17 +1,18 @@
 package desktop
 
 import (
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
-// The roles a new Node starts with are roles as any other: each can be
-// edited and deleted.
+// Installed Bots, including older defaults, remain editable and removable.
 func TestPresetRolesEditable(t *testing.T) {
 	en := func(key string) string { return testCatalog.In("en", key) }
 	state := settings.New()
@@ -138,5 +139,52 @@ func TestRolePresetSelection(t *testing.T) {
 	settle()
 	if got := m.role(existing.ID); got == nil || got.Key != existing.Key || got.Instructions != existing.Instructions || got.Name != "Project documentation" || m.roleEdit.open {
 		t.Fatal("legacy documentation role did not save its edits")
+	}
+}
+
+func TestEmptyRosterCanInstallTemplates(t *testing.T) {
+	m := pageFor(settings.New().Model)
+	m.Teams, m.Roles = nil, nil
+	m.Live = true
+	var saved []viewmodel.Role
+	m.TeamActions = &settings.TeamActions{SaveRole: func(role viewmodel.Role, done func(kit.Outcome)) {
+		saved = append(saved, role)
+		role.ID = role.Key
+		m.Roles = append(m.Roles, role)
+		done(kit.Done)
+	}}
+	tt := ui.NewTesterWith(func(c *ui.Context) { i18n.Bind(c, testCatalog); m.render(c) }, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tt.SetLocale("en")
+	settle := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
+	click := func(role ui.Role, label string) {
+		t.Helper()
+		b, ok := tt.AccessByRole(role, label)
+		if !ok {
+			t.Fatalf("missing %q: %q", label, tt.Texts())
+		}
+		tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+		settle()
+	}
+	for _, tab := range []int{0, 1} {
+		m.tab = tab
+		settle()
+		if !tt.HasText("Your AI teammates") || tt.HasText("Default squad") {
+			t.Fatalf("empty tab %d: %q", tab, tt.Texts())
+		}
+		for role, label := range map[ui.Role]string{ui.RoleMenuButton: "Templates", ui.RoleButton: "New Bot"} {
+			if _, ok := tt.AccessByRole(role, label); !ok {
+				t.Fatalf("missing %q on tab %d", label, tab)
+			}
+		}
+	}
+	for _, name := range []string{"Explore", "Research"} {
+		click(ui.RoleMenuButton, "Templates")
+		click(ui.RoleMenuItem, name)
+		if m.roleEdit.open {
+			t.Fatalf("%s still has an editor after a successful template install", name)
+		}
+	}
+	if len(saved) != 2 || saved[0].Name != "Explore" || !saved[0].ReadOnly || saved[1].MaxTurns == nil || *saved[1].MaxTurns != 8 || !slices.Contains(saved[1].Skills, "web-search:research") {
+		t.Fatalf("saved templates: %+v", saved)
 	}
 }

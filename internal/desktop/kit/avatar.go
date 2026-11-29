@@ -23,11 +23,11 @@ func avatarTint(c *ui.Context) float32 {
 	return 0.14
 }
 
-// Avatar draws the picture of a role avatar's identifier: the face its
-// seed generates (BeamAvatar), as the roles' defaults, or the named
-// picture a role saved before seeds. It reports false, and draws nothing,
-// for an identifier with neither: the caller draws the role's default then.
+// Avatar draws a stored Bot portrait, a legacy seeded face, or a named picture.
 func Avatar(c *ui.Context, avatar string, size float32) (ui.Element, bool) {
+	if protocol.ValidBotAvatar(avatar) {
+		return BotAvatar(c, avatar, size), true
+	}
 	if seed, ok := protocol.RoleAvatarSeed(avatar); ok {
 		return BeamAvatar(c, seed, size), true
 	}
@@ -38,10 +38,9 @@ func Avatar(c *ui.Context, avatar string, size float32) (ui.Element, bool) {
 	return face(c, picture.Face, picture.Body.Alpha(avatarTint(c)), size), true
 }
 
-// DefaultAvatar is a role without an avatar: the face its ID generates
-// (BeamAvatar).
+// DefaultAvatar draws the stable Bot portrait for an identity.
 func DefaultAvatar(c *ui.Context, id string, size float32) ui.Element {
-	return BeamAvatar(c, id, size)
+	return BotAvatar(c, BotAvatarFor(id), size)
 }
 
 // LeadAvatar is a team's lead: its own face on the primary color.
@@ -69,11 +68,7 @@ func TeamAvatar(c *ui.Context, id, avatar string, size float32) ui.Element {
 	return BauhausAvatar(c, id, size)
 }
 
-// RoleIdenticon is a subagent's mark: its role's avatar when the role has
-// one, else its Identicon.
+// RoleIdenticon draws the delegated Bot using the same portrait as its settings.
 func RoleIdenticon(c *ui.Context, id, avatar string, running bool, size float32) ui.Element {
-	if picture, ok := Avatar(c, avatar, size); ok {
-		return picture
-	}
-	return Identicon(c, id, running, size)
+	return RoleAvatar(c, id, avatar, size)
 }

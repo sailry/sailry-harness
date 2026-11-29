@@ -186,7 +186,7 @@ const _strings = <String, Map<String, String>>{
     "settingsSaved": "In dieser Vorschau aktualisierte Einstellungen",
     "providerNote":
         "Beispielkonfiguration · Anmeldeinformationen bleiben bei der Ausführung Node",
-    "roleNote": "· Gilt für neue Chats",
+    "roleNote": "Beispiel-Bot · Gilt für neue Chats",
     "notificationsNote": "Steuert nur Vorschaubenachrichtigungen",
     "memoryNote": "Beispiel Node Speicher",
     "reviewIntro":
@@ -375,7 +375,7 @@ const _strings = <String, Map<String, String>>{
     "settingsSaved": "Settings updated in this preview",
     "providerNote":
         "Sample configuration · Credentials stay on the execution Node",
-    "roleNote": "Sample role · Applies to new chats",
+    "roleNote": "Sample Bot · Applies to new chats",
     "notificationsNote": "Controls preview notifications only",
     "memoryNote": "Sample Node memory",
     "reviewIntro":
@@ -571,7 +571,7 @@ const _strings = <String, Map<String, String>>{
     "aboutBody": "Vista previa de interacción móvil, no conectada a servicios",
     "settingsSaved": "Configuración actualizada en esta vista previa",
     "providerNote": "· Las credenciales permanecen en la ejecución Node",
-    "roleNote": "Ejemplo de rol · Se aplica a los nuevos chats",
+    "roleNote": "Bot de ejemplo · Se aplica a los chats nuevos",
     "notificationsNote": "Controla solo las notificaciones de vista previa",
     "memoryNote": "Muestra Node memoria",
     "reviewIntro":
@@ -770,7 +770,7 @@ const _strings = <String, Map<String, String>>{
     "settingsSaved": "Paramètres mis à jour dans cet aperçu",
     "providerNote":
         "· Les informations d'identification restent sur l'exécution Node",
-    "roleNote": "Exemple de rôle · S'applique aux nouveaux chats",
+    "roleNote": "Bot d’exemple · S’applique aux nouvelles conversations",
     "notificationsNote": "Contrôle uniquement les notifications d'aperçu",
     "memoryNote": "Échantillon Node mémoire",
     "reviewIntro":
@@ -944,7 +944,7 @@ const _strings = <String, Map<String, String>>{
     "aboutBody": "モバイルインタラクションプレビュー、サービスに接続されていません",
     "settingsSaved": "このプレビューで更新された設定",
     "providerNote": "例の設定 · 実行時にクレジット情報が残る Node",
-    "roleNote": "新しいチャットに適用",
+    "roleNote": "サンプル Bot · 新しいチャットに適用",
     "notificationsNote": "プレビュー通知のみを制御",
     "memoryNote": "メモリのサンプルNode",
     "reviewIntro": "ページは現在のソースに従います。このプレビューはモバイルサービスの受容を確立しません",
@@ -1116,7 +1116,7 @@ const _strings = <String, Map<String, String>>{
     "aboutBody": "서비스에 연결되지 않은 모바일 상호 작용 미리보기",
     "settingsSaved": "이 미리보기에서 업데이트된 설정",
     "providerNote": "샘플 구성 · 자격 증명이 실행 중에 유지됨 Node",
-    "roleNote": "샘플 역할 · 새 채팅에 적용",
+    "roleNote": "예시 봇 · 새 채팅에 적용",
     "notificationsNote": "미리 보기 알림만 제어",
     "memoryNote": "샘플 Node 메모리",
     "reviewIntro": "페이지는 현재 소스를 따릅니다. 이 미리보기는 모바일 서비스 수락을 확립하지 않습니다",
@@ -1310,7 +1310,7 @@ const _strings = <String, Map<String, String>>{
         "Pré-visualização de interação móvel, não conectada a serviços",
     "settingsSaved": "Configurações atualizadas nesta visualização",
     "providerNote": "· As credenciais permanecem na execução Node",
-    "roleNote": "· Aplica-se a novos chats",
+    "roleNote": "Bot de exemplo · Aplica-se a novas conversas",
     "notificationsNote": "Controla apenas notificações de visualização",
     "memoryNote": "Amostra Node memória",
     "reviewIntro":
@@ -1506,7 +1506,7 @@ const _strings = <String, Map<String, String>>{
     "settingsSaved": "Настройки, обновленные в этом предварительном просмотре",
     "providerNote":
         "Пример конфигурации · Учетные данные остаются при выполнении Node",
-    "roleNote": "Пример роли · Применяется к новым чатам",
+    "roleNote": "Пример бота · Для новых чатов",
     "notificationsNote": "Только уведомления предварительного просмотра",
     "memoryNote": "Образец Node памяти",
     "reviewIntro":
@@ -1678,7 +1678,7 @@ const _strings = <String, Map<String, String>>{
     "aboutBody": "移动端交互预览，未接入实际服务",
     "settingsSaved": "设置已在本次预览中更新",
     "providerNote": "配置示例 · 凭据由执行节点保存",
-    "roleNote": "示例角色 · 作用于新建会话",
+    "roleNote": "示例 Bot · 作用于新建会话",
     "notificationsNote": "仅控制预览中的通知显示",
     "memoryNote": "节点记忆示例",
     "reviewIntro": "核对当前源码后组织页面；以下为预览范围，不代表移动端服务验收",
@@ -1849,7 +1849,7 @@ const _strings = <String, Map<String, String>>{
     "aboutBody": "移動端互動預覽，未接入實際服務",
     "settingsSaved": "設定已在本次預覽中更新",
     "providerNote": "配置示例 · 憑據由執行節點儲存",
-    "roleNote": "示例角色 · 作用於新建會話",
+    "roleNote": "範例 Bot · 套用至新對話",
     "notificationsNote": "僅控制預覽中的通知顯示",
     "memoryNote": "節點記憶示例",
     "reviewIntro": "核對當前原始碼後組織頁面；以下為預覽範圍，不代表移動端服務驗收",

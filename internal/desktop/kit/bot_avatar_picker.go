@@ -29,6 +29,9 @@ type BotAvatarPickerProps struct {
 	Disabled bool
 }
 
+var pickerShapes = BotAvatarShapes()
+var pickerColors = BotAvatarColors()
+
 type botPickerState struct{ open bool }
 
 // BotAvatarPicker is a Bot editor's avatar button: the avatar as it looks
@@ -52,7 +55,7 @@ func BotAvatarPicker(c *ui.Context, key any, avatar *string, o BotAvatarPickerPr
 			b.Opacity(0.5)
 		}
 		b.Children(func() {
-			BotAvatar(c, shown(), pickerTrigger)
+			botPickerPortrait(c, shown(), pickerTrigger, BotStill)
 			ui.Box(c).Absolute().Right(-4).Bottom(-4).Size(18, 18).Radius(9).Center().
 				Background(p.Floating()).Border(1, p.Border).TextColor(p.MutedForeground).Children(func() {
 				ui.Icon(c, icons.Pencil).FontSize(10)
@@ -66,19 +69,28 @@ func BotAvatarPicker(c *ui.Context, key any, avatar *string, o BotAvatarPickerPr
 	return holder
 }
 
+// A saved legacy face remains visible until the user chooses a Bot portrait.
+func botPickerPortrait(c *ui.Context, avatar string, size float32, motion BotMotion) {
+	if _, _, ok := ParseBotAvatar(avatar); !ok {
+		if _, drawn := Avatar(c, avatar, size); drawn {
+			return
+		}
+	}
+	BotAvatarMoving(c, avatar, size, motion)
+}
+
 func botPickerChoices(c *ui.Context, avatar *string, shown string, o BotAvatarPickerProps) {
 	p := theme.Of(c)
 	shape, color, _ := ParseBotAvatar(shown)
 	if shape == "" {
-		sh, co := botAvatarOf(shown)
-		shape, color = sh.Name, co.Name
+		shape, color, _ = ParseBotAvatar(BotAvatarFor(shown))
 	}
 	width := float32(botPickerColumns*botPickerShape + (botPickerColumns-1)*pickerGap)
 	ui.Column(c.Key("bot-avatars")).Width(width).Gap(12).Children(func() {
 		ui.Row(c.Key("head")).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Box(c.Key("preview")).Size(botPickerPreview+16, botPickerPreview+16).Radius(16).Center().
 				Background(p.Muted).Children(func() {
-				BotAvatarMoving(c, shown, botPickerPreview, BotIdle)
+				botPickerPortrait(c, shown, botPickerPreview, BotIdle)
 			})
 			ui.Column(c.Key("actions")).Grow(1).Gap(8).Children(func() {
 				none := Ghost(c.Key("none"), o.None, false).FillWidth().Height(32).PaddingX(8).Gap(8).Justify(ui.Start).AccessSelected(*avatar == "")
@@ -94,14 +106,14 @@ func botPickerChoices(c *ui.Context, avatar *string, shown string, o BotAvatarPi
 					ui.Icon(c, icons.Shuffle).FontSize(16).TextColor(p.MutedForeground)
 					ui.Text(c, o.Shuffle).FontSize(14).SingleLine()
 				}).OnClick(func() {
-					*avatar = BotAvatarID(botShapes[rand.IntN(len(botShapes))].Name, botColors[rand.IntN(len(botColors))].Name)
+					*avatar = BotAvatarID(pickerShapes[rand.IntN(len(pickerShapes))], pickerColors[rand.IntN(len(pickerColors))])
 				})
 			})
 		})
 		ui.Grid(c.Key("shapes")).Columns(botPickerColumns).Gap(pickerGap).FillWidth().FocusGroup(ui.Horizontal).Children(func() {
-			for _, s := range botShapes {
-				selected := s.Name == shape
-				b := ui.ButtonBase(c.Key(s.Name)).Label(botTitle(s.Name)).Size(botPickerShape, botPickerShape).Radius(10).
+			for _, name := range pickerShapes {
+				selected := name == shape
+				b := ui.ButtonBase(c.Key(name)).Label(botTitle(name)).Size(botPickerShape, botPickerShape).Radius(10).
 					Cursor(ui.CursorPointer).AccessSelected(selected).Center()
 				switch {
 				case selected:
@@ -110,14 +122,14 @@ func botPickerChoices(c *ui.Context, avatar *string, shown string, o BotAvatarPi
 					b.Background(p.Hover)
 				}
 				b.Children(func() {
-					BotAvatar(c, BotAvatarID(s.Name, color), botPickerShape-10)
-				}).OnClick(func() { *avatar = BotAvatarID(s.Name, color) })
+					BotAvatar(c, BotAvatarID(name, color), botPickerShape-10)
+				}).OnClick(func() { *avatar = BotAvatarID(name, color) })
 			}
 		})
 		ui.Row(c.Key("colors")).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).FocusGroup(ui.Horizontal).Children(func() {
-			for _, co := range botColors {
-				selected := co.Name == color
-				b := ui.ButtonBase(c.Key(co.Name)).Label(botTitle(co.Name)).Size(botPickerSwatch+6, botPickerSwatch+6).
+			for _, name := range pickerColors {
+				selected := name == color
+				b := ui.ButtonBase(c.Key(name)).Label(botTitle(name)).Size(botPickerSwatch+6, botPickerSwatch+6).
 					Radius((botPickerSwatch + 6) / 2).Cursor(ui.CursorPointer).AccessSelected(selected).Center()
 				if selected {
 					b.Border(2, p.Foreground)
@@ -125,8 +137,8 @@ func botPickerChoices(c *ui.Context, avatar *string, shown string, o BotAvatarPi
 					b.Border(2, p.Foreground.Alpha(0.3))
 				}
 				b.Children(func() {
-					ui.Box(c).Size(botPickerSwatch-4, botPickerSwatch-4).Radius((botPickerSwatch - 4) / 2).Background(ui.Hex(co.Hex))
-				}).OnClick(func() { *avatar = BotAvatarID(shape, co.Name) })
+					ui.Box(c).Size(botPickerSwatch-4, botPickerSwatch-4).Radius((botPickerSwatch - 4) / 2).Background(ui.Hex(botColors[name]))
+				}).OnClick(func() { *avatar = BotAvatarID(shape, name) })
 			}
 		})
 	})

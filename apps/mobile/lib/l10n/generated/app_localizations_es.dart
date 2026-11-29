@@ -194,11 +194,11 @@ class AppLocalizationsEs extends AppLocalizations {
   String get conversationWaiting => 'A la espera de confirmación';
 
   @override
-  String get conversationWaitingChild => 'Esperando a un subagente';
+  String get conversationWaitingChild => 'Esperando a un bot';
 
   @override
   String conversationWaitingChildren(String count) {
-    return 'Esperando a $count subagentes';
+    return 'Esperando a $count bots';
   }
 
   @override
@@ -727,7 +727,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get tool_update_goal => 'Objetivo de actualización';
 
   @override
-  String get tool_spawn_agent => 'Subagente';
+  String get tool_spawn_agent => 'Bot';
 
   @override
   String get tool_browser_tabs => 'Pestañas del navegador';
@@ -1523,13 +1523,13 @@ class AppLocalizationsEs extends AppLocalizations {
   String get modelPicker => 'Elige el modelo';
 
   @override
-  String get team => 'Equipo';
+  String get team => 'Escuadrón';
 
   @override
   String get executionModel => 'Solo modelo';
 
   @override
-  String get teamDefault => 'Equipo predeterminado';
+  String get teamDefault => 'Escuadrón predeterminado';
 
   @override
   String get teamLead => 'Líder';

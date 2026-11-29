@@ -1,9 +1,9 @@
 chat_assets_title: Activity
-chat_assets_activity: "Subagents"
+chat_assets_activity: "Bots"
 chat_assets_progress: Progress
 chat_assets_output: Output
 chat_assets_sources: Sources
-chat_assets_no_activity: No subagents
+chat_assets_no_activity: "No Bots"
 chat_assets_no_progress: No tasks
 chat_assets_no_output: No output
 chat_assets_no_sources: No sources

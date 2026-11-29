@@ -30,3 +30,9 @@ func DefaultTeamProfile() TeamProfile { return protocol.DefaultTeamProfile() }
 func NewRoleID() RoleID { return protocol.NewRoleID() }
 
 func NewTeamID() TeamID { return protocol.NewTeamID() }
+
+// ValidBotAvatar reports whether icon names a supported Bot portrait.
+func ValidBotAvatar(icon string) bool { return protocol.ValidBotAvatar(icon) }
+
+// BotAvatarFor returns the stable default portrait for an identity.
+func BotAvatarFor(seed string) string { return protocol.BotAvatarFor(seed) }

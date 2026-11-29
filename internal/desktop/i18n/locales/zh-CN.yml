@@ -50,7 +50,7 @@ settings_dictation: 语音输入
 settings_providers: 模型
 settings_providers_description: 管理会话使用的供应商、认证和模型
 settings_connectors: 连接器
-settings_teams: 团队
+settings_teams: 小队
 settings_plugins: 插件
 settings_plugins_description: 管理已安装插件
 settings_skills: 技能
@@ -156,17 +156,17 @@ chat_interrupted: 已中断
 turn_failed: 处理失败
 turn_generating: 正在回复
 turn_awaiting_response: 正在思考
-turn_waiting_child: 等待 1 个子智能体
-turn_waiting_children: 等待 %{count} 个子智能体
+turn_waiting_child: 等待 1 个 Bot
+turn_waiting_children: 等待 %{count} 个 Bot
 turn_waiting_controller: 等待控制端更新登录
 approval_rejected: 已拒绝
 approval_reject: 拒绝
 approval_allow_once: 允许
 approval_allow_session: 本会话允许
 approval_live_count: 待审批 %{count} 项
-subagent_count: '%{completed}/%{total} 子智能体'
-tool_list_subagents: 查看子智能体
-chat_child: 子智能体
+subagent_count: '%{completed}/%{total} Bot'
+tool_list_subagents: 查看 Bot
+chat_child: Bot
 question_reply: 等待回答
 question_other: 其他
 question_decline: 拒绝回答
@@ -246,10 +246,10 @@ knowledge_cells: '%{sheet} · %{start}:%{end}'
 knowledge_slide: 第 %{slide} 张
 workspace_archive: 归档会话
 session_delete: 删除会话
-session_delete_named: 删除“%{name}”及其子智能体，无法恢复
-session_delete_many_confirm: 永久删除选中的 %{count} 个会话及其子智能体和私有工作区文件？
+session_delete_named: 删除“%{name}”及其 Bot，无法恢复
+session_delete_many_confirm: 永久删除选中的 %{count} 个会话及其 Bot 和私有工作区文件？
 session_delete_private_files: 其私有工作区中的文件也会一并删除
-session_delete_private_named: 删除“%{name}”、其子智能体和私有工作区文件，无法恢复
+session_delete_private_named: 删除“%{name}”、其 Bot 和私有工作区文件，无法恢复
 session_delete_running_one: 它正在运行，会先停止。
 session_delete_running_many: 其中 %{count} 个正在运行，会先停止。
 workspace_rename: 重命名
@@ -669,8 +669,8 @@ composer_feature_off: 关闭
 composer_feature_fast: 快速
 composer_feature_fast_unsupported: 当前模型不支持
 composer_execution_model: 单模型
-composer_team_lead: 组长
-composer_team_manage: 管理团队
+composer_team_lead: 队长
+composer_team_manage: 管理小队
 model_score_overall: 综合分
 model_score_tested: 实测 %{effort} 档
 model_score_preview: 预览评分
@@ -703,7 +703,7 @@ files_upload_sending: 正在上传
 files_upload_publishing: 正在保存文件
 reference_title: 添加引用
 reference_files: 文件
-reference_agents: 子智能体
+reference_agents: Bot
 reference_sessions: 会话
 reference_context: 工作区上下文
 reference_databases: 数据库
@@ -712,7 +712,7 @@ reference_empty: 没有匹配的引用
 reference_host: 主机
 reference_project: 项目
 reference_worktree: 工作树
-reference_one_agent: 一条消息只能引用一个子智能体，请先移除已选子智能体
+reference_one_agent: 一条消息只能引用一个 Bot，请先移除已选 Bot
 reference_one_recipient: 一条消息只能有一个收件人，请先移除已选收件人。
 composer_commands: 指令
 composer_command_review: 审查变更
@@ -753,7 +753,7 @@ provider_anthropic: Anthropic
 provider_gemini: Gemini
 provider_other: 其他
 reference_files_description: 当前 worktree 的示例文件
-reference_agents_description: 引用已配置的子智能体
+reference_agents_description: 引用已配置的 Bot
 reference_sessions_description: 可用会话
 reference_context_description: 主机、项目和 worktree
 appearance_import: 导入主题
@@ -772,7 +772,7 @@ backup_conflict: 备份设置或目标已变化，请重新加载后检查
 backup_delete: 删除
 backup_delete_all: 删除所有会话
 backup_delete_all_action: 全部删除
-backup_delete_all_consequence: 删除所有会话（含归档）、子智能体及私有文件，无法恢复；项目文件和设置保留
+backup_delete_all_consequence: 删除所有会话（含归档）、Bot 及私有文件，无法恢复；项目文件和设置保留
 backup_destination: 备份存储
 backup_endpoint: 服务地址
 backup_export: 导出
@@ -979,7 +979,7 @@ settings_seconds: '%{count} 秒'
 settings_shortcuts_description: 查看应用全局命令与键盘快捷键
 settings_sidebar_metrics: 性能指示器
 settings_skills_description: 管理可供会话使用的技能
-settings_teams_description: 子智能体的角色和团队
+settings_teams_description: 管理 Bot 和小队
 settings_terminal_description: 终端环境与显示偏好
 settings_toast_description: 应用内提示消息保持显示的时间
 settings_toast_duration: 提示显示时长
@@ -1097,20 +1097,20 @@ mcp_slot_value: 值
 mcp_configuration_saved: 已保存 MCP 配置
 mcp_oauth_callback_failed: 无法接收授权回调，请重试
 mcp_oauth_failed: 授权失败，请重试
-team_invalid: 请输入团队名称
-team_name_taken: 已有同名团队
-teams_role_invalid: 请检查角色标识和名称
+team_invalid: 请输入小队名称
+team_name_taken: 已有同名小队
+teams_role_invalid: 请检查 Bot 标识和名称
 role_duplicate: 标识已存在
 teams_settings_failed: 无法保存并发数
 teams_settings_conflict: 设置已变更，请重新加载后保存
 teams_settings_unknown: 保存结果未知，请重试确认
-teams_concurrency: 子智能体并发数
-teams_roles: 角色
-team_deleted: 团队已删除
-teams_role_deleted: 角色已删除
-team_default: 默认团队
-team_saved: 团队已保存
-teams_role_saved: 角色已保存
+teams_concurrency: Bot 并发数
+teams_roles: Bots
+team_deleted: 小队已删除
+teams_role_deleted: Bot 已删除
+team_default: 默认小队
+team_saved: 小队已保存
+teams_role_saved: Bot 已保存
 market_plugin_details: 插件详情
 market_skill_details: 技能详情
 market_skill_document_failed: 无法加载技能文档
@@ -1424,8 +1424,8 @@ reference_group_plugins: 插件
 reference_group_attach: 附件
 appearance_blur: 模糊
 composer_todo_count: '%{completed}/%{total} 项任务'
-composer_subagent_one: 1 个子智能体
-composer_subagent_count: '%{count} 个子智能体'
+composer_subagent_one: 1 个 Bot
+composer_subagent_count: '%{count} 个 Bot'
 background_one: 1 个终端
 background_count: '%{count} 个终端'
 background_end: 结束
@@ -1504,9 +1504,9 @@ workspace_restore_confirm: 恢复此轮操作前的文件版本
 artifact_edit_prompt: 修改要求：
 background_stop_failed: 停止失败，请重试
 background_stop_unknown: 停止结果未确认，请查看命令状态
-subagent_stop: 停止子智能体
+subagent_stop: 停止 Bot
 subagent_stop_failed: 停止失败，请重试
-subagent_stop_unknown: 停止结果未确认，请查看子智能体状态
+subagent_stop_unknown: 停止结果未确认，请查看 Bot 状态
 background_unavailable: 暂时无法读取后台终端
 files_cancel_remaining: 取消剩余项目
 files_check_result: 检查结果
@@ -1594,10 +1594,10 @@ notebook_cell: 单元格 %{number}
 notebook_empty: 没有单元格
 git_diff_binary: 二进制无法显示差异
 git_diff_partial: 差异较大，仅显示部分内容
-teams_role_conflict: 角色已变更，请重新打开
-team_conflict: 团队已变更，请重新打开
+teams_role_conflict: Bot 已变更，请重新打开
+team_conflict: 小队已变更，请重新打开
 role_model_unavailable: 所选模型或供应商不可用
-role_capacity: 子智能体数量已达上限
+role_capacity: Bot 数量已达上限
 role_unknown: 结果未确认，请重试原请求
 role_failed: 操作失败，请重试
 chat_child_unavailable: 子会话尚不可用，请重试
@@ -1687,10 +1687,10 @@ market_permission_databases_manage: 管理数据库连接
 market_permission_ssh_read: 读取 SSH 连接
 market_permission_ssh_control: 使用 SSH 会话
 market_permission_ssh_manage: 管理 SSH 连接
-market_permission_agents_delegate: 派发子智能体
-market_permission_roles_read: 读取角色
-market_permission_teams_read: 读取团队
-market_permission_roles_write: 修改角色
+market_permission_agents_delegate: 派发 Bot
+market_permission_roles_read: 读取 Bot
+market_permission_teams_read: 读取小队
+market_permission_roles_write: 修改 Bot
 market_permission_models_read: 读取模型
 market_permission_decisions_run: 运行本地决策
 market_permission_models_provide: 提供模型
@@ -1940,7 +1940,7 @@ tool_read_skill_resource: 读取技能资源
 tool_session_title: 设置会话标题
 queue_read: 查看
 chat_assets_title: 活动
-chat_assets_activity: 子智能体
+chat_assets_activity: Bot
 chat_assets_changes: 改动
 chat_assets_waiting: 暂无进度或改动
 chat_assets_fold: 收起
@@ -1948,7 +1948,7 @@ chat_assets_unfold: 展开
 chat_assets_progress: 进度
 chat_assets_output: 输出
 chat_assets_sources: 来源
-chat_assets_no_activity: 无子智能体
+chat_assets_no_activity: 无 Bot
 chat_assets_no_progress: 无任务
 chat_assets_no_output: 无输出
 chat_assets_no_sources: 无来源
@@ -2059,7 +2059,7 @@ meter_assistant: 助手历史
 meter_results: 工具结果
 meter_reply: 回复
 meter_tool_calls: 工具调用
-meter_child_usage: 子智能体用量
+meter_child_usage: Bot 用量
 meter_wait: 等待
 meter_tools_time: 工具
 meter_other: 其他
@@ -2088,7 +2088,7 @@ meter_reasoning: 推理
 meter_speed_unit: tok/s
 meter_duration_ms: '%{value} ms'
 meter_duration_s: '%{value} s'
-meter_subagents: 子智能体
+meter_subagents: Bot
 meter_compacting: 正在压缩上下文
 meter_state_plenty: 空间充裕
 meter_state_filling: 逐渐占满

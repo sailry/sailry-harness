@@ -100,6 +100,11 @@ func TestConfigurationTransfer(t *testing.T) {
 		if _, err := putRole(ctx, db, role, 0); err != nil {
 			return fmt.Errorf("role: %w", err)
 		}
+		explore := protocol.ExploreRoleTemplate()
+		explore.ID = protocol.NewRoleID()
+		if _, err := putRole(ctx, db, explore, 0); err != nil {
+			return err
+		}
 		if _, err := putTeam(ctx, db, team, 0); err != nil {
 			return fmt.Errorf("team: %w", err)
 		}
@@ -197,6 +202,11 @@ func TestConfigurationTransfer(t *testing.T) {
 		kept := providerFixture()
 		kept.Name = "Kept"
 		if err := target.Node.Write(ctx, func(db *sql.Conn) error {
+			explore := protocol.ExploreRoleTemplate()
+			explore.ID = protocol.NewRoleID()
+			if _, err := putRole(ctx, db, explore, 0); err != nil {
+				return err
+			}
 			key := protocol.NewSecret("kept-key")
 			if _, _, err := ExecuteProviderCommand(ctx, db, node, protocol.Request{Command: protocol.Command{Kind: "save_provider", Data: &protocol.CommandSaveProviderPayload{Provider: kept, Secret: &key}}}, nil); err != nil {
 				return err
@@ -271,7 +281,7 @@ func TestConfigurationTransfer(t *testing.T) {
 				return fmt.Errorf("media: %+v %v", media, err)
 			}
 			roles, err := ReadRoles(ctx, db)
-			if err != nil || len(roles) != 3 {
+			if err != nil || len(roles) != 2 {
 				return fmt.Errorf("roles: %+v %v", roles, err)
 			}
 			for _, value := range roles {

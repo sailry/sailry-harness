@@ -129,6 +129,41 @@ func hasConversationInputContent(input protocol.ConversationInput) bool {
 	return strings.TrimSpace(input.Text) != "" || len(input.Attachments) > 0 || len(input.References) > 0
 }
 
+// ActiveModuleDiscussion finds the current user's ongoing model conversation
+// when a module delivers a scheduled message to a continuous discussion.
+func ActiveModuleDiscussion(ctx context.Context, db *sql.Conn, draft protocol.ConversationStart, associations []protocol.ConversationAssociation) (protocol.SessionID, error) {
+	if draft.Association == nil || draft.Project != nil || draft.Worktree != nil || draft.Team != nil || draft.Role != nil || draft.Execution != protocol.ConversationExecutionModel || hasConversationInputContent(draft.Message) {
+		return protocol.SessionID{}, invalid("association reuse requires an empty standalone model conversation")
+	}
+	for _, a := range associations {
+		if a.Namespace != draft.Association.Namespace || a.Members != nil || a.Channel != nil {
+			return protocol.SessionID{}, invalid("invalid reusable conversation association")
+		}
+		if err := checkConversationWritable(ctx, &a); err != nil {
+			return protocol.SessionID{}, err
+		}
+		query := protocol.CommandListAssociatedSessionsPayload{Association: a, Limit: 32}
+		for {
+			page, err := ListAssociatedSessions(ctx, db, protocol.Request{Command: protocol.Command{Kind: "list_associated_sessions", Data: &query}})
+			if err != nil {
+				return protocol.SessionID{}, err
+			}
+			for _, session := range page.Sessions {
+				if !session.Archived && session.Project == nil && session.ProjectTask == nil && session.Delegation == nil &&
+					session.Config.Resource == nil && session.Config.Assistant == nil && session.Roles.Execution == protocol.ConversationExecutionModel &&
+					session.Roles.Team == nil && len(session.Roles.Profiles) == 0 && session.Association != nil && session.Association.Members == nil {
+					return session.ID, nil
+				}
+			}
+			if page.NextBefore == nil {
+				break
+			}
+			query.Before = page.NextBefore
+		}
+	}
+	return protocol.SessionID{}, nil
+}
+
 // StartModuleSession creates a session on a native module's behalf under the
 // local user's authority. Empty messages create the session without admitting
 // a turn; non-empty messages admit the first turn through the normal path.
@@ -164,6 +199,9 @@ func StartModuleSession(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return protocol.SessionID{}, nil, err
 		}
+	}
+	if err := checkConversationWritable(ctx, draft.Association); err != nil {
+		return protocol.SessionID{}, nil, err
 	}
 	if draft.Execution == "" {
 		if draft.Model != nil && draft.Team == nil && draft.Role == nil {

@@ -64,6 +64,12 @@ func (r *Runtime) approval(x *execution, step context.Context, call canonical.To
 			}
 			changes = append(refreshed, standingEvents...)
 		}
+		if tool.Binding != nil && tool.Binding.ProjectTaskPolicy && value.Source == protocol.ConversationApprovalSourceProject {
+			changes, err = store.ApprovalActivityEvents(x.ctx, db, value.Session)
+			if err != nil {
+				return err
+			}
+		}
 		_, err = store.RecordEvents(x.ctx, db, r.node, changes)
 		return err
 	})

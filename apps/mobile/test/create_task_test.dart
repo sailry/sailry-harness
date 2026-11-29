@@ -202,7 +202,7 @@ void main() {
       'worktree': 'tree-a',
       'config': {...config, 'options': <String, dynamic>{}},
       'message': {'text': 'First message', 'attachments': <String>[]},
-      'execution': 'team',
+      'execution': 'model',
       'team': null,
       'models': <String, dynamic>{},
     });
@@ -304,7 +304,7 @@ void main() {
           'text': 'First message',
           'attachments': ['file'],
         },
-        'execution': 'team',
+        'execution': 'model',
         'team': null,
         'models': <String, dynamic>{},
       });

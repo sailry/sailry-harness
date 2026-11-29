@@ -163,7 +163,7 @@
   "aboutBody": "Vista previa de interacción móvil, no conectada a servicios",
   "settingsSaved": "Configuración actualizada en esta vista previa",
   "providerNote": "· Las credenciales permanecen en la ejecución Node",
-  "roleNote": "Ejemplo de rol · Se aplica a los nuevos chats",
+  "roleNote": "Bot de ejemplo · Se aplica a los chats nuevos",
   "notificationsNote": "Controla solo las notificaciones de vista previa",
   "memoryNote": "Muestra Node memoria",
   "reviewIntro": "Las páginas siguen la fuente actual; esta vista previa no establece la aceptación del servicio móvil",

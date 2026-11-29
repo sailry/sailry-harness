@@ -91,6 +91,9 @@ func ExecuteAgentCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
+		if err := checkConversationWritable(ctx, session.Association); err != nil {
+			return protocol.Output{}, nil, err
+		}
 		message, err := agentInput(request.Command)
 		if err != nil {
 			return protocol.Output{}, nil, err

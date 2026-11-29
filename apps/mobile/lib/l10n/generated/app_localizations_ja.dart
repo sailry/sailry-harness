@@ -188,11 +188,11 @@ class AppLocalizationsJa extends AppLocalizations {
   String get conversationWaiting => '確認待ち';
 
   @override
-  String get conversationWaitingChild => '1 件のサブエージェントを待機中';
+  String get conversationWaitingChild => '1 件の Bot を待機中';
 
   @override
   String conversationWaitingChildren(String count) {
-    return '$count 件のサブエージェントを待機中';
+    return '$count 件の Bot を待機中';
   }
 
   @override
@@ -703,7 +703,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get tool_update_goal => '更新目標';
 
   @override
-  String get tool_spawn_agent => 'サブエージェント';
+  String get tool_spawn_agent => 'Bot';
 
   @override
   String get tool_browser_tabs => 'ブラウザタブ';
@@ -1496,13 +1496,13 @@ class AppLocalizationsJa extends AppLocalizations {
   String get modelPicker => 'モデルを選択';
 
   @override
-  String get team => 'チーム';
+  String get team => 'スクワッド';
 
   @override
   String get executionModel => '単一モデル';
 
   @override
-  String get teamDefault => 'デフォルトチーム';
+  String get teamDefault => 'デフォルトのスクワッド';
 
   @override
   String get teamLead => 'リーダー';

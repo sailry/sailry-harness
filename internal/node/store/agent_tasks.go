@@ -14,6 +14,9 @@ func startSession(ctx context.Context, db *sql.Conn, node protocol.NodeID, profi
 }
 
 func startSessionDraft(ctx context.Context, db *sql.Conn, node protocol.NodeID, profile string, caller protocol.NodeID, request protocol.Request, draft protocol.ConversationStart, projectWork bool) (protocol.Output, []protocol.Event, error) {
+	if err := checkConversationWritable(ctx, draft.Association); err != nil {
+		return protocol.Output{}, nil, err
+	}
 	if draft.UseExplicitConfig && request.Plugin != nil {
 		return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "the selected configuration requires a native controller")
 	}

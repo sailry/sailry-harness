@@ -128,8 +128,8 @@ type ConversationSpec struct {
 	// a Bot's or a lead's chat: Header shows only the history control, with
 	// no new-conversation button, and nothing in the mount starts a second
 	// session while one is selected. The first session still starts from
-	// the draft; history still switches between matching sessions. Read-only
-	// history keeps its new control, which returns to the draft.
+	// the draft. History can be opened by ID and ResumeConversation returns
+	// to the current writable selection.
 	HideNewSession bool
 	// HideModeControls removes the composer's mode and permission entries,
 	// including Shift+Tab and / mode commands; sends use the standard mode and
@@ -203,6 +203,9 @@ type Conversation struct {
 	// FocusSession explicitly selects an existing session admitted by Match or
 	// ReadOnlyHistory. It is available only on unpinned mounts. Call on the UI thread.
 	FocusSession func(protocol.SessionID) bool
+	// ResumeConversation leaves read-only history for the continuous mount's
+	// current conversation or retained draft. Call on the UI thread.
+	ResumeConversation func()
 	// HasDraft reports whether the mount has unsent input or a submission
 	// that is still in flight or unconfirmed. Call on the UI thread.
 	HasDraft func() bool

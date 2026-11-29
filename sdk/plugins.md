@@ -75,16 +75,16 @@ even after the handler or the visible desktop selection changes. Session queue
 commands use the session's existing Node and need no second host selector.
 
 `execution: "model"` runs the selected model without a delegation roster and rejects
-team/member overrides. `execution: "team"` captures a team and its roles; omitted
-execution retains the Default team behavior. A `team` selection is `{id, revision?}`.
-An omitted or null revision resolves the latest team on fresh admission; a decimal
+squad and member overrides. `execution: "team"` captures a squad and its Bots. Omitted
+execution retains the default squad behavior. A `team` selection is `{id, revision?}`.
+An omitted or null revision resolves the latest squad on fresh admission; a decimal
 string pins an exact revision and rejects changes. Durable replay always returns
-the originally captured turn. `models` optionally maps role IDs to
+the originally captured turn. `models` optionally maps Bot IDs to
 `{provider, model, effort}` overrides. `setSessionExecution(selection, revision,
 session?)` changes future turns through the same session revision fence; sent turns
 retain their immutable selection. Its wire command is
 `set_session_team`, with `execution` and `models`; omitted fields use
-Team execution and an empty override map. Team revisions in catalogs, sessions and admitted
+squad execution and an empty override map. Squad revisions in catalogs, sessions and admitted
 turns cross JavaScript as decimal strings, including nested dispatch callbacks.
 
 An optional immutable `association: {kind, id}` records a plugin's business identity,
@@ -1767,7 +1767,7 @@ with decimal-string revisions and model identifiers, not session provider
 snapshots or credentials. Package-owned handlers prepare `roles.save`,
 `roles.remove` and `roles.apply` with `roles.write`; direct callback writes are
 not exposed. Mutations consume the original canonical tool approval and its exact
-prepared command through durable Node admission. Plan turns cannot mutate roles.
+prepared command through durable Node admission. Plan turns cannot modify Bot profiles.
 `roles.apply` accepts a complete bounded set of distinct `{id, revision}`
 references and `expected_revision`, all revisions as decimal strings. Its session
 comes only from the captured operation context. The turn initializer exposes

@@ -170,7 +170,7 @@ tool_apply_agents: "应用代理"
 tool_guide_agent: "引导子智能体"
 tool_wait_agent: "等待子智能体"
 tool_stop_agent: "停止子智能体"
-tool_list_subagents: "查看子智能体"
+tool_list_subagents: "查看 Bot"
 tool_list_teams: "列出团队"
 tool_add_team: "添加团队"
 tool_edit_team: "编辑团队"
@@ -713,7 +713,7 @@ role_retry: 重试
 role_disconnected: 未连接
 role_unknown: 结果未确认，请重试原请求
 role_failed: 操作失败，请重试
-role_capacity: 子智能体数量已达上限
+role_capacity: "Bot 数量已达上限"
 settings_record_preview: 只保留当前窗口中的示例，不修改主机配置，不安装或执行任何内容
 terminal_environment_description: 暂无环境变量
 terminal_shells_failed: Shell 列表加载失败
@@ -1079,9 +1079,9 @@ chat_sync_retry: 重新连接
 turn_tools_running: 正在执行
 turn_generating: 正在回复
 turn_compacting: 正在压缩
-turn_waiting_child: 等待 1 个子智能体
+turn_waiting_child: "等待 1 个 Bot"
 turn_waiting_controller: 等待控制端更新登录
-turn_waiting_children: "等待 %{count} 个子智能体"
+turn_waiting_children: "等待 %{count} 个 Bot"
 turn_reasoning: 思考过程
 chat_context_summary: 上下文摘要
 chat_compact: 压缩上下文
@@ -1198,8 +1198,8 @@ composer_metric_million: "%{value}M"
 composer_metric_billion: "%{value}B"
 composer_todo_title: 待办
 composer_todo_count: "%{completed}/%{total} 项任务"
-composer_subagent_one: "1 个子智能体"
-composer_subagent_count: "%{count} 个子智能体"
+composer_subagent_one: "1 个 Bot"
+composer_subagent_count: "%{count} 个 Bot"
 composer_todo_remaining: "剩余 %{count} 步"
 composer_todo_collapse: 收起待办
 composer_todo_empty: 暂无待办
@@ -1530,8 +1530,8 @@ task_skipped: 已跳过
 turn_subagents: 正在等待子智能体…
 subagent_preview_menu: 子智能体过程示例
 subagent_preview_prompt: 展示子智能体状态与只读过程
-subagent_count: "%{completed}/%{total} 子智能体"
-chat_child: 子智能体
+subagent_count: "%{completed}/%{total} Bot"
+chat_child: "Bot"
 chat_child_generic: 通用任务
 chat_child_summary: "%{complete} 已完成 · %{failed} 失败"
 chat_child_readonly: "%{role} · 只读"
@@ -1583,8 +1583,8 @@ composer_prompt_plan: 为接下来的任务制定计划
 composer_prompt_explain: 解释相关代码的工作方式
 reference_files: 文件
 reference_files_description: 当前 worktree 的示例文件
-reference_agents: 子智能体
-reference_agents_description: 引用已配置的子智能体
+reference_agents: "Bot"
+reference_agents_description: "引用已配置的 Bot"
 reference_sessions: 会话
 reference_sessions_description: "可用会话"
 reference_context: 工作区上下文
@@ -1600,7 +1600,7 @@ reference_back: 返回上一级
 reference_preview: 仅引用预览 · 输入筛选，↑↓ 选择，Enter 确认
 reference_stale: 引用的归属或配置已改变，请移除后重新选择
 reference_unavailable: 无法打开引用
-reference_one_agent: 一条消息只能引用一个子智能体，请先移除已选子智能体
+reference_one_agent: "一条消息只能引用一个 Bot，请先移除已选 Bot"
 reference_one_recipient: 一条消息只能有一个收件人，请先移除已选收件人。
 worktree_remove: 删除 worktree
 worktree_remove_preview: 移除示例记录
@@ -2055,7 +2055,7 @@ tool_browser_scroll: 滚动页面
 tool_browser_back: 返回上一页
 
 files_move: 移动
-session_delete_named: 删除“%{name}”及其子智能体，无法恢复
+session_delete_named: "删除“%{name}”及其 Bot，无法恢复"
 project_remove_named: "确认移除项目“%{name}”？将关闭其终端，文件和会话会保留"
 project_remove_sample: 确认移除示例项目“%{name}”
 worktree_remove_named: 确认删除 worktree“%{name}”？Git 分支会保留
@@ -2221,9 +2221,9 @@ background_recent_output: 仅显示近期输出
 background_unavailable: 暂时无法读取后台终端
 background_stop_failed: 停止失败，请重试
 background_stop_unknown: 停止结果未确认，请查看命令状态
-subagent_stop: 停止子智能体
+subagent_stop: "停止 Bot"
 subagent_stop_failed: 停止失败，请重试
-subagent_stop_unknown: 停止结果未确认，请查看子智能体状态
+subagent_stop_unknown: "停止结果未确认，请查看 Bot 状态"
 background_started: 已在后台运行
 background_read: 查看后台命令
 
@@ -2692,7 +2692,7 @@ git_diff_side_by_side: 并排
 git_diff_inline: 内联
 git_diff_needs_width: 宽度不足，无法并排
 session_delete_private_files: 其私有工作区中的文件也会一并删除
-session_delete_private_named: 删除“%{name}”、其子智能体和私有工作区文件，无法恢复
+session_delete_private_named: "删除“%{name}”、其 Bot 和私有工作区文件，无法恢复"
 port_count: "%{count} 个端口"
 queue_messages_one: 1 条消息排队
 queue_messages_count: "%{count} 条消息排队"

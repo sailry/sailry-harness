@@ -14,43 +14,17 @@ import (
 )
 
 const (
-	exploreDescription           = "Inspect a bounded codebase area quickly and return concise file:line findings"
 	previousExploreDescription   = "Read existing code and report findings with exact paths"
 	previousExploreDescriptionV2 = "Inspect the codebase and return concise findings with exact paths"
-	exploreInstructions          = "Answer only the assigned codebase question in the fewest read-only turns possible (usually 1-3 parallel batches). Search and read directly, stop as soon as the target files and facts are confirmed without expanding into unrelated areas, and return concise confirmed findings with exact file:line pointers."
 	exploreInstructionsV1        = "Explore the assigned scope using read-only tools. Read existing code and relevant project instructions, distinguish confirmed facts from inferences, and return concise findings with exact paths and unresolved questions. Do not modify resources or request user input."
 	exploreInstructionsV2        = "Explore the assigned scope using read-only tools. Read files the task names or needs, distinguish confirmed facts from inferences, and return concise findings with exact paths and unresolved questions. Do not modify resources or request user input."
 	exploreInstructionsV3        = "Inspect only the assigned codebase scope using read-only tools. Search and read in parallel, separate confirmed facts from inferences, and return concise findings with exact file:line pointers and open gaps."
 
-	researchDescription         = "Investigate public sources and return cited conclusions"
 	previousResearchDescription = "Investigate public sources and return supported conclusions"
-	researchInstructions        = "Investigate the assigned question using the web-search:research skill and available read-only tools. Lead with evidence-backed conclusions, inline source links, dates where relevant, and conflicting or missing evidence."
 	researchInstructionsV1      = "Research the assigned question using the selected web-search:research skill and available read-only tools. Return supported conclusions with source links, uncertainty and conflicting evidence to the parent. Keep the inherited permissions and the task's budget; do not modify resources or ask the user for input."
 
-	exploreMaxTurns         = uint32(8)
 	previousExploreMaxTurns = uint32(16)
-	researchMaxTurns        = uint32(8)
 )
-
-func initialExplore(id protocol.RoleID) protocol.RoleProfile {
-	limit := exploreMaxTurns
-	return protocol.RoleProfile{
-		ID: id, Revision: 1, Key: "explore", Name: "Explore",
-		Appearance:  &protocol.ProjectsAppearance{Icon: "code", Color: "teal"},
-		Description: exploreDescription,
-		ReadOnly:    true, MaxTurns: &limit, Skills: []string{}, Instructions: exploreInstructions,
-	}
-}
-
-func initialResearch(id protocol.RoleID) protocol.RoleProfile {
-	limit := researchMaxTurns
-	return protocol.RoleProfile{
-		ID: id, Revision: 1, Key: "research", Name: "Research",
-		Appearance:  &protocol.ProjectsAppearance{Icon: "globe", Color: "violet"},
-		Description: researchDescription,
-		ReadOnly:    true, MaxTurns: &limit, Skills: []string{"web-search:research"}, Instructions: researchInstructions,
-	}
-}
 
 func upgradeDefaultRole(role protocol.RoleProfile) (protocol.RoleProfile, bool) {
 	switch role.Key {
@@ -61,41 +35,25 @@ func upgradeDefaultRole(role protocol.RoleProfile) (protocol.RoleProfile, bool) 
 			legacyV3 := role.MaxTurns != nil && *role.MaxTurns == previousExploreMaxTurns &&
 				role.Description == previousExploreDescriptionV2 && role.Instructions == exploreInstructionsV3
 			if legacyV1V2 || legacyV3 {
-				limit := exploreMaxTurns
-				role.Description = exploreDescription
-				role.MaxTurns = &limit
-				role.Instructions = exploreInstructions
+				template := protocol.ExploreRoleTemplate()
+				role.Description = template.Description
+				role.MaxTurns = template.MaxTurns
+				role.Instructions = template.Instructions
 				return role, true
 			}
 		}
 	case "research":
 		if role.Name == "Research" && role.ReadOnly && role.Tools == nil &&
 			slices.Equal(role.Skills, []string{"web-search:research"}) &&
-			role.MaxTurns != nil && *role.MaxTurns == researchMaxTurns &&
+			role.MaxTurns != nil && *role.MaxTurns == 8 &&
 			role.Description == previousResearchDescription && role.Instructions == researchInstructionsV1 {
-			role.Description = researchDescription
-			role.Instructions = researchInstructions
+			template := protocol.ResearchRoleTemplate()
+			role.Description = template.Description
+			role.Instructions = template.Instructions
 			return role, true
 		}
 	}
 	return role, false
-}
-
-func initializeRoles(ctx context.Context, connection *sql.Conn, owner protocol.User) error {
-	roles := []protocol.RoleProfile{
-		initialExplore(protocol.NewRoleID()),
-		initialResearch(protocol.NewRoleID()),
-	}
-	for _, role := range roles {
-		body, err := json.Marshal(role)
-		if err != nil {
-			return err
-		}
-		if _, err := connection.ExecContext(ctx, "INSERT INTO roles(id,user,key,body) VALUES(?1,?2,?3,?4)", role.ID.String(), owner.ID.String(), configurationKey(owner, role.Key), body); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func initializeLocalModels(ctx context.Context, connection *sql.Conn) error {
@@ -174,7 +132,7 @@ func refreshAppearances(ctx context.Context, connection *sql.Conn) error {
 				}
 				role, changed = upgradeDefaultRole(role)
 				if role.Appearance == nil {
-					role.Appearance = appearanceFor(role.Key)
+					role.Appearance = defaultBotAppearance(role.ID)
 					changed = true
 				}
 				if changed {

@@ -86,6 +86,10 @@ func (r *Runtime) roleDraft(d viewmodel.Role) (protocol.RoleProfile, error) {
 		}
 	} else {
 		profile.ID = protocol.NewRoleID()
+		if d.Skills != nil {
+			profile.Skills = d.Skills
+		}
+		profile.MaxTurns = d.MaxTurns
 	}
 	model, err := modelDraft(d.Model, d.Effort, profile.Model)
 	if err != nil {

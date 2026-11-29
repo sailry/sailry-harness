@@ -642,14 +642,16 @@ func (h nodeModuleHost) ScopedTool(inv *store.AgentInvocation, cfg moduleapi.Sco
 }
 
 type scopedToolCall struct {
-	request       protocol.Request
-	approval      protocol.ApprovalID
-	projectStart  *protocol.StartProjectTaskInput
-	projectRead   *protocol.ReadProjectTaskInput
-	projectReport *protocol.ReportProjectTaskInput
-	projectCreate *protocol.CreateProjectTodoInput
-	projectAssign *protocol.AssignProjectTaskOwnerInput
-	legacyTodo    bool
+	request        protocol.Request
+	approval       protocol.ApprovalID
+	projectStart   *protocol.StartProjectTaskInput
+	projectRead    *protocol.ReadProjectTaskInput
+	projectReport  *protocol.ReportProjectTaskInput
+	projectCreate  *protocol.CreateProjectTodoInput
+	projectAssign  *protocol.AssignProjectTaskOwnerInput
+	legacyTodo     bool
+	projectPolicy  bool
+	policyApproved bool
 }
 
 func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protocol.PluginReference, cfg moduleapi.ScopedToolConfig) (engine.Tool, error) {
@@ -668,6 +670,11 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 		board = cfg.ProjectTaskBoard
 	}
 	boardMutation := board != nil && (create || assign)
+	association := inv.Session.Association
+	projectPolicy := cfg.ProjectTaskAutonomy != nil && board != nil && association != nil &&
+		association.Members == nil && association.ID == "sailry" &&
+		(association.Kind == protocol.GroupChatAssociationKind || association.Kind == "assistant") &&
+		(boardMutation || op == protocol.ToolOperationStartProjectTask)
 	projectTask := report || create || assign || op == protocol.ToolOperationStartProjectTask || op == protocol.ToolOperationReadProjectTask
 	if projectTask {
 		if owner != (protocol.PluginReference{}) || report && inv.ProjectTask == nil || assign && board == nil || create && h.discussionProject && board == nil {
@@ -692,14 +699,15 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 		ReadOnly:   readOnly,
 		Concurrent: concurrent,
 		Deferred:   !spec.Initial,
-		Approval:   !readOnly && !report && !boardMutation,
+		Approval:   !readOnly && !report && (!boardMutation || projectPolicy),
 		Binding: &store.ApprovalBinding{
 			Owner:                 owner,
 			Module:                h.moduleID,
 			Tool:                  spec.Name,
 			Operation:             &op,
 			DiscussionProject:     h.discussionProject,
-			AllowStandingApproval: owner == (protocol.PluginReference{}) && cfg.AllowStandingApproval,
+			ProjectTaskPolicy:     projectPolicy,
+			AllowStandingApproval: owner == (protocol.PluginReference{}) && cfg.AllowStandingApproval && !projectPolicy,
 		},
 		LegacyPackage:   spec.LegacyPackage,
 		LegacyName:      spec.LegacyName,
@@ -717,7 +725,7 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 				return err
 			}
 		}
-		prepared := &scopedToolCall{}
+		prepared := &scopedToolCall{projectPolicy: projectPolicy}
 		if projectTask {
 			if err := prepared.projectTask(op, args, board != nil); err != nil {
 				return err
@@ -751,8 +759,29 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 			if err := store.PrepareProjectTaskApproval(ctx, db, value, *prepared.projectStart); err != nil {
 				return value, err
 			}
-			_, err := h.checkProjectTaskBoardStart(ctx, db, source, parent, board, *prepared.projectStart)
-			return value, err
+			if _, err := h.checkProjectTaskBoardStart(ctx, db, source, parent, board, *prepared.projectStart); err != nil {
+				return value, err
+			}
+			if !projectPolicy {
+				return value, nil
+			}
+		}
+		if projectPolicy {
+			project, selection := prepared.projectPolicyTarget()
+			if _, err := store.AuthorizeProjectTaskBoard(ctx, db, source, parent, project, &selection, assign); err != nil {
+				return value, err
+			}
+			// Only a structured project chosen in the user's input can use its
+			// direct policy. A project inferred by the model still asks first.
+			if !explicitTaskProject(inv.Message.References, project) || inv.Run.TurnOrigin != nil {
+				return value, nil
+			}
+			direct, err := cfg.ProjectTaskAutonomy(project)
+			if err != nil || !direct {
+				return value, err
+			}
+			prepared.policyApproved = true
+			return store.ApproveProjectTaskPolicy(ctx, db, value)
 		}
 		return store.ConfigureWorkspaceApproval(ctx, db, parent, value, op, prepared.request.Command, nil)
 	}
@@ -774,6 +803,14 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 			return workspaceToolFault(errors.New("native tool was not prepared"))
 		}
 		if projectTask {
+			if prepared.policyApproved {
+				project, _ := prepared.projectPolicyTarget()
+				if direct, err := cfg.ProjectTaskAutonomy(project); err != nil {
+					return workspaceToolFault(err)
+				} else if !direct {
+					return workspaceToolFault(permissionDenied())
+				}
+			}
 			if prepared.projectStart != nil && cfg.ExecutorModel != nil {
 				ctx = store.WithProjectExecutorModel(ctx, cfg.ExecutorModel(prepared.projectStart.Project))
 			}
@@ -1329,6 +1366,23 @@ func (h nodeModuleHost) ListRoles(ctx context.Context) ([]protocol.RoleProfile, 
 	return roles, err
 }
 
+func (h nodeModuleHost) PutRole(ctx context.Context, role protocol.RoleProfile, expectedRevision uint64) (protocol.RoleProfile, error) {
+	var saved protocol.RoleProfile
+	err := h.node.publishWrite(ctx, func(db *sql.Conn) ([]protocol.Event, error) {
+		out, events, err := store.ExecuteTeamCommand(ctx, db, protocol.Command{
+			Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: role, ExpectedRevision: expectedRevision},
+		})
+		if err == nil {
+			saved = out.Data.(protocol.RoleProfile)
+		}
+		return events, err
+	})
+	if err != nil {
+		return protocol.RoleProfile{}, err
+	}
+	return saved, nil
+}
+
 func (h nodeModuleHost) PublishNotification(ctx context.Context, draft protocol.NotificationDraft) (protocol.NotificationNotice, error) {
 	var notice protocol.NotificationNotice
 	err := h.node.publishWrite(ctx, func(db *sql.Conn) ([]protocol.Event, error) {
@@ -1692,6 +1746,12 @@ func (h nodeModuleHost) StartModuleSession(ctx context.Context, req moduleapi.Mo
 			return err
 		}
 		localCtx := store.WithCapturedUser(store.WithUser(ctx, local), local.ID)
+		if len(req.ReuseActiveAssociations) > 0 {
+			sessionID, err = store.ActiveModuleDiscussion(localCtx, db, req.Start, req.ReuseActiveAssociations)
+			if err != nil || sessionID != (protocol.SessionID{}) {
+				return err
+			}
+		}
 		sessionID, changes, err = store.StartModuleSession(localCtx, db, h.node.ID(), h.node.profile.Ownership.Path, h.moduleID, req.Start, req.IdempotencyKey, h.Now())
 		if err != nil || len(changes) == 0 {
 			return err

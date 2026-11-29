@@ -862,9 +862,9 @@ func TestDemoMode(t *testing.T) {
 			tester.Advance(time.Second)
 			settle()
 		}
-		hover(figures[0], "Tokens", "This session", packageCount(usage.Tokens), "Subagents", packageCount(delegated))
+		hover(figures[0], "Tokens", "This session", packageCount(usage.Tokens), "Bots", packageCount(delegated))
 		hover(figures[1], "End-to-end TPS", "Average TTFT", "Latest end-to-end TPS", "Latest request TTFT", "600.0 ms")
-		hover(figures[2], "Cost", "This session", "$"+price(micros), "Subagents", "$"+price(share))
+		hover(figures[2], "Cost", "This session", "$"+price(micros), "Bots", "$"+price(share))
 		hover(figures[3], "Cache", "Cached input", packageCount(usage.Cached), "Uncached input", "Input tokens", packageCount(input))
 		// The turns, a bare number, are read where they are published.
 		published := r.demoPluginRegistry(cv).Entries(protocol.PluginUiSlotStatistics)
@@ -937,18 +937,18 @@ func TestDemoMode(t *testing.T) {
 		shows("in the expanded view", r.App.Composer(cv.ID).Model, count(occupied), "/ "+count(usage.Window),
 			"Until compaction "+count(usage.Window*4/5-occupied), "Output reserve "+count(usage.Window*4/25), "Details", "Show less",
 			"Session usage", fmt.Sprintf("%d turns", usage.Turns), "$"+price(micros),
-			"Input", count(input), "Cache hit", "Output", count(usage.Tokens/demoOutputShare), "Subagents",
+			"Input", count(input), "Cache hit", "Output", count(usage.Tokens/demoOutputShare), text("meter_subagents"),
 			"Active time", "Wait", "Reply", "Tools", "Other", "TPS "+demoTPS(cv),
 			"Connection averages", "API response", "240.0 ms", "TTFT", "600.0 ms", "Request time")
 		shot("demo-context-panel")
 		// Its folds: what the context divides into, the tool calls by name
 		// and the subagents' usage.
 		// Bottom up: an open fold pushes the rows under it down the scroll.
-		fold(t, "Subagents")
+		fold(t, text("meter_subagents"))
 		fold(t, "Tool calls")
 		fold(t, "Details")
 		shows("with its folds open", "System prompt", "Tool definitions", "User messages", "Skills", "Injected content", "Assistant history",
-			"Tool results", "Subagent usage", packageCount(delegated))
+			"Tool results", text("meter_child_usage"), packageCount(delegated))
 		shot("demo-context-panel-folds")
 		tester.Key(0, ui.KeyEscape)
 		settle()
@@ -979,8 +979,8 @@ func TestDemoMode(t *testing.T) {
 			t.Fatalf("the demo's review conversation has %d subagents", children)
 		}
 		open(t, review.ID)
-		fold(t, "Subagents")
-		shows("of a conversation with subagents", "Subagents", "Subagent usage", packageCount(subagentTokens(review)))
+		fold(t, text("meter_subagents"))
+		shows("of a conversation with subagents", text("meter_subagents"), text("meter_child_usage"), packageCount(subagentTokens(review)))
 		if !slices.Contains(tester.Texts(), strconv.Itoa(children)) {
 			t.Errorf("the context panel does not count %d subagents: %q", children, tester.Texts())
 		}

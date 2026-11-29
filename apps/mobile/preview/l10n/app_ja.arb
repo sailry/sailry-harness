@@ -163,7 +163,7 @@
   "aboutBody": "モバイルインタラクションプレビュー、サービスに接続されていません",
   "settingsSaved": "このプレビューで更新された設定",
   "providerNote": "例の設定 · 実行時にクレジット情報が残る Node",
-  "roleNote": "新しいチャットに適用",
+  "roleNote": "サンプル Bot · 新しいチャットに適用",
   "notificationsNote": "プレビュー通知のみを制御",
   "memoryNote": "メモリのサンプルNode",
   "reviewIntro": "ページは現在のソースに従います。このプレビューはモバイルサービスの受容を確立しません",

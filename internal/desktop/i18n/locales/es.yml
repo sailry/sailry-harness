@@ -50,7 +50,7 @@ settings_dictation: Entrada de voz
 settings_providers: Modelos
 settings_providers_description: Administrar proveedores de sesiones, autenticación y modelos
 settings_connectors: Conectores
-settings_teams: Equipos
+settings_teams: Escuadrones
 settings_plugins: Plugins
 settings_plugins_description: Gestionar plugins instalados
 settings_skills: Habilidades
@@ -156,17 +156,17 @@ chat_interrupted: Interrumpido
 turn_failed: Fallido
 turn_generating: Respondiendo
 turn_awaiting_response: Pensamiento
-turn_waiting_child: Esperando a un subagente
-turn_waiting_children: Esperando a %{count} subagentes
+turn_waiting_child: Esperando a un bot
+turn_waiting_children: Esperando a %{count} bots
 turn_waiting_controller: Esperando el inicio de sesión del controlador
 approval_rejected: Denegado
 approval_reject: Denegar
 approval_allow_once: Permitir
 approval_allow_session: Permitir en esta sesión
 approval_live_count: '%{count} pendiente de aprobación'
-subagent_count: '%{completed}/%{total} subagentes'
-tool_list_subagents: Listar subagentes
-chat_child: Subagente
+subagent_count: '%{completed}/%{total} bots'
+tool_list_subagents: Listar bots
+chat_child: Bot
 question_reply: A la espera de respuesta
 question_other: Otro
 question_decline: Rechazar
@@ -246,10 +246,10 @@ knowledge_cells: '%{sheet} · %{start}:%{end}'
 knowledge_slide: Diapositiva %{slide}
 workspace_archive: Sesión de archivo
 session_delete: Eliminar sesión
-session_delete_named: Eliminar sesión “%{name}” y sus sub-agentes permanentemente
-session_delete_many_confirm: Permanently delete %{count} selected sessions, their subagents and any private workspace files?
+session_delete_named: Eliminar sesión “%{name}” y sus bots permanentemente
+session_delete_many_confirm: Permanently delete %{count} selected sessions, their Bots and any private workspace files?
 session_delete_private_files: También se eliminan los archivos de su espacio de trabajo privado
-session_delete_private_named: Eliminar “%{name}”, sus subagentes y archivos del espacio de trabajo privado de forma permanente
+session_delete_private_named: Eliminar “%{name}”, sus bots y archivos del espacio de trabajo privado de forma permanente
 session_delete_running_one: It is running and will be stopped first.
 session_delete_running_many: '%{count} of them are running and will be stopped first.'
 workspace_rename: Renombrar
@@ -670,7 +670,7 @@ composer_feature_fast: Rápido
 composer_feature_fast_unsupported: No compatible con este modelo
 composer_execution_model: Solo modelo
 composer_team_lead: Líder
-composer_team_manage: Administrar equipos
+composer_team_manage: Administrar escuadrones
 model_score_overall: Puntuación global
 model_score_tested: 'Evaluado: %{effort}'
 model_score_preview: Vista previa de puntuaciones
@@ -703,7 +703,7 @@ files_upload_sending: Subiendo
 files_upload_publishing: Guardando el archivo
 reference_title: Añadir referencia
 reference_files: Archivos
-reference_agents: Subagentes
+reference_agents: Bots
 reference_sessions: Sesiones
 reference_context: Contexto del espacio de trabajo
 reference_databases: Base de datos
@@ -712,7 +712,7 @@ reference_empty: No hay referencias coincidentes
 reference_host: Host
 reference_project: Proyecto
 reference_worktree: Árbol de trabajo
-reference_one_agent: Solo un subagent por mensaje; eliminar primero el subagent seleccionado
+reference_one_agent: Solo un bot por mensaje; eliminar primero el bot seleccionado
 reference_one_recipient: Solo se permite un destinatario por mensaje. Quite primero el destinatario seleccionado.
 composer_commands: Instrucciones
 composer_command_review: Revisar los cambios
@@ -753,7 +753,7 @@ provider_anthropic: Anthropic
 provider_gemini: Gemini
 provider_other: Otro
 reference_files_description: Vista previa de archivos en el árbol de trabajo actual
-reference_agents_description: Referencia de subagentes configurados
+reference_agents_description: Mencionar bots configurados
 reference_sessions_description: Sesiones disponibles
 reference_context_description: Host, proyecto y árbol de trabajo
 appearance_import: Tema de importación
@@ -979,7 +979,7 @@ settings_seconds: '%{count} segundos'
 settings_shortcuts_description: Ver comandos globales y métodos abreviados de teclado
 settings_sidebar_metrics: Indicador de rendimiento
 settings_skills_description: Gestionar las habilidades disponibles para las sesiones
-settings_teams_description: Roles y equipos de subagentes
+settings_teams_description: Gestiona tus bots y escuadrones
 settings_terminal_description: Entorno y visualización del terminal
 settings_toast_description: Cuánto tiempo permanecen visibles las notificaciones en la aplicación
 settings_toast_duration: Duración de la notificación
@@ -1097,20 +1097,20 @@ mcp_slot_value: Valor
 mcp_configuration_saved: MCP configuración guardada
 mcp_oauth_callback_failed: No se pudo recibir la devolución de llamada de autorización; inténtelo de nuevo
 mcp_oauth_failed: La autorización falló; inténtelo de nuevo
-team_invalid: Introduce un nombre de equipo
-team_name_taken: Ya existe un equipo con este nombre
-teams_role_invalid: Revisa el identificador y el nombre del rol
+team_invalid: Introduce un nombre de escuadrón
+team_name_taken: Ya existe un escuadrón con este nombre
+teams_role_invalid: Revisa el identificador y el nombre del bot
 role_duplicate: El identificador ya existe
 teams_settings_failed: No se pudo guardar la concurrencia
 teams_settings_conflict: Los ajustes cambiaron; recarga y guarda de nuevo
 teams_settings_unknown: Resultado del guardado desconocido; reintenta para comprobar
-teams_concurrency: Concurrencia de subagentes
-teams_roles: Roles
-team_deleted: Equipo eliminado
-teams_role_deleted: Rol eliminado
-team_default: Equipo predeterminado
-team_saved: Equipo guardado
-teams_role_saved: Rol guardado
+teams_concurrency: Concurrencia de bots
+teams_roles: Bots
+team_deleted: Escuadrón eliminado
+teams_role_deleted: Bot eliminado
+team_default: Escuadrón predeterminado
+team_saved: Escuadrón guardado
+teams_role_saved: Bot guardado
 market_plugin_details: Detalles del plugin
 market_skill_details: Detalles del skill
 market_skill_document_failed: No se pudo cargar el documento del skill
@@ -1424,8 +1424,8 @@ reference_group_plugins: Plugins
 reference_group_attach: Adjuntos
 appearance_blur: Desenfoque
 composer_todo_count: '%{completed}/%{total} tareas'
-composer_subagent_one: 1 subagente
-composer_subagent_count: '%{count} subagentes'
+composer_subagent_one: 1 bot
+composer_subagent_count: '%{count} bots'
 background_one: 1 terminal
 background_count: '%{count} terminales'
 background_end: Detener
@@ -1504,9 +1504,9 @@ workspace_restore_confirm: Restaurar las versiones anteriores de los archivos de
 artifact_edit_prompt: 'Cambios solicitados:'
 background_stop_failed: Falló la detención; vuelva a intentarlo
 background_stop_unknown: Detener sin confirmar; comprobar el estado del comando
-subagent_stop: Detener subagente
+subagent_stop: Detener bot
 subagent_stop_failed: No se pudo detener; reintenta
-subagent_stop_unknown: Detención no confirmada; revisa el estado del subagente
+subagent_stop_unknown: Parada sin confirmar. Comprueba el estado del bot
 background_unavailable: No se pudo leer el terminal de fondo
 files_cancel_remaining: Cancelar restantes
 files_check_result: Compruebe el resultado
@@ -1594,10 +1594,10 @@ notebook_cell: Celda %{number}
 notebook_empty: Sin celdas
 git_diff_binary: No se puede mostrar el diff binario
 git_diff_partial: Diferencia parcial
-teams_role_conflict: El rol cambió; vuelve a abrirlo
-team_conflict: El equipo cambió; vuelve a abrirlo
+teams_role_conflict: El bot cambió; vuelve a abrirlo
+team_conflict: El escuadrón cambió; vuelve a abrirlo
 role_model_unavailable: El modelo o proveedor seleccionado no está disponible
-role_capacity: Límite de subagent alcanzado
+role_capacity: Límite de bot alcanzado
 role_unknown: Resultado no confirmado; reintentar la solicitud original
 role_failed: Operación fallida; vuelva a intentarlo
 chat_child_unavailable: Subsesión no disponible; inténtelo de nuevo
@@ -1687,10 +1687,10 @@ market_permission_databases_manage: Administrar conexiones de bases de datos
 market_permission_ssh_read: Leer conexiones SSH
 market_permission_ssh_control: Usar sesiones SSH
 market_permission_ssh_manage: Administrar conexiones SSH
-market_permission_agents_delegate: Delegar a subagentes
-market_permission_roles_read: Leer roles
-market_permission_teams_read: Leer equipos
-market_permission_roles_write: Cambiar roles
+market_permission_agents_delegate: Delegar a bots
+market_permission_roles_read: Leer bots
+market_permission_teams_read: Leer escuadrones
+market_permission_roles_write: Cambiar bots
 market_permission_models_read: Leer modelos
 market_permission_decisions_run: Ejecutar decisiones locales
 market_permission_models_provide: Proporcionar modelos
@@ -1940,7 +1940,7 @@ tool_read_skill_resource: Recurso de habilidad de lectura
 tool_session_title: Establecer título de sesión
 queue_read: Leer
 chat_assets_title: Actividad
-chat_assets_activity: Subagentes
+chat_assets_activity: Bots
 chat_assets_changes: Cambios
 chat_assets_waiting: Aún no hay progreso ni cambios
 chat_assets_fold: Contraer
@@ -1948,7 +1948,7 @@ chat_assets_unfold: Expandir
 chat_assets_progress: Progreso
 chat_assets_output: Resultados
 chat_assets_sources: Fuentes
-chat_assets_no_activity: Sin subagentes
+chat_assets_no_activity: Sin bots
 chat_assets_no_progress: Sin tareas
 chat_assets_no_output: Sin resultados
 chat_assets_no_sources: Sin fuentes
@@ -2059,7 +2059,7 @@ meter_assistant: Historial del asistente
 meter_results: Resultados de herramientas
 meter_reply: Respuesta
 meter_tool_calls: Llamadas a herramientas
-meter_child_usage: Uso de subagentes
+meter_child_usage: Uso de bots
 meter_wait: Espera
 meter_tools_time: Herramientas
 meter_other: Otros
@@ -2088,7 +2088,7 @@ meter_reasoning: Reasoning
 meter_speed_unit: tok/s
 meter_duration_ms: '%{value} ms'
 meter_duration_s: '%{value} s'
-meter_subagents: Subagents
+meter_subagents: Bots
 meter_compacting: Compacting context
 meter_state_plenty: Mucho espacio
 meter_state_filling: Llenándose

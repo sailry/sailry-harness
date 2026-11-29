@@ -30,14 +30,6 @@ type avatarKind struct {
 	known func(avatar string) bool
 }
 
-// roleAvatars chooses a role's face (kit.RoleAvatar).
-func roleAvatars(id string) avatarKind {
-	return avatarKind{owner: id, known: func(avatar string) bool { return icons.Avatar(avatar) != nil },
-		draw: func(c *ui.Context, avatar string, size float32) ui.Element {
-			return kit.RoleAvatar(c, id, avatar, size)
-		}}
-}
-
 // teamAvatars chooses a team's picture (kit.TeamAvatar).
 func teamAvatars(id string) avatarKind {
 	return avatarKind{owner: id, known: func(avatar string) bool { return icons.TeamAvatar(avatar) != nil },

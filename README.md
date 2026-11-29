@@ -51,7 +51,7 @@ Downstream products use the public [`sdk/`](sdk/) and [`apps/mobile/`](apps/mobi
 
 ## Built-in general capabilities
 
-The base app assembles reusable [modules](modules/) for agent work modes, parallel subagents, sandboxed commands, and workspace file search.
+The base app assembles reusable [modules](modules/) for agent work modes, Bots that work in parallel, sandboxed commands, and workspace file search. A new profile starts with an empty Bot and squad catalog. Create a Bot in Settings or install Explore or Research from Templates.
 
 It also includes browser and desktop automation, Office/PDF and local OCR, HTML previews, media generation, web search, knowledge collections, memory, scheduled tasks, and local dictation. New profiles have no preinstalled plugins or themes.
 

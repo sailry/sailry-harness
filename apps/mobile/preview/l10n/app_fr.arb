@@ -163,7 +163,7 @@
   "aboutBody": "Aperçu de l'interaction mobile, non connecté aux services",
   "settingsSaved": "Paramètres mis à jour dans cet aperçu",
   "providerNote": "· Les informations d'identification restent sur l'exécution Node",
-  "roleNote": "Exemple de rôle · S'applique aux nouveaux chats",
+  "roleNote": "Bot d’exemple · S’applique aux nouvelles conversations",
   "notificationsNote": "Contrôle uniquement les notifications d'aperçu",
   "memoryNote": "Échantillon Node mémoire",
   "reviewIntro": "Les pages suivent la source courante; cet aperçu n'établit pas l'acceptation du service mobile",

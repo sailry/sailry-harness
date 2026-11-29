@@ -1,4 +1,4 @@
 composer_execution_model: "Modèle seul"
 composer_team_lead: "Responsable"
-composer_team_manage: "Gérer les équipes"
-composer_team_unknown: "Équipe supprimée"
+composer_team_manage: "Gérer les escouades"
+composer_team_unknown: "Escouade supprimée"

@@ -991,6 +991,12 @@ without escalating access.
 `spawn_agent`, `guide_agent` and `wait_agent` use the same execution and history
 path. Collaborate can delegate with a single selected model. A child without
 a role inherits that model when team instructions allow roleless delegation.
+For a task that can delegate and has no selected team or configured members,
+the Node freezes Explore and Research as read-only helpers on the parent turn.
+They inherit its model, and Research requires the registered web-search skill.
+New users start with an empty Bot catalog. Installing either template creates
+a personal Bot with its own ID. Mentions and team membership use configured
+Bots, while an idle child resumes with the helper captured by its founding turn.
 The Node binds tools to the child's own turn and worktree within the same
 project. By default the child inherits the parent turn's captured tools,
 including deferred tools and package tools. Child scheduling tools, role/team

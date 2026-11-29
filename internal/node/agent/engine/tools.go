@@ -286,9 +286,9 @@ func discussionToolAllowed(tool Tool, bot, readOnly bool) bool {
 	case protocol.ToolOperationStartProjectTask:
 		return !readOnly && !tool.ReadOnly && tool.Approval
 	case protocol.ToolOperationCreateProjectTodo:
-		return !readOnly && !tool.ReadOnly && (bot && !tool.Approval || !bot && tool.Approval)
+		return !readOnly && !tool.ReadOnly && (bot && (!tool.Approval || binding.ProjectTaskPolicy) || !bot && tool.Approval)
 	case protocol.ToolOperationAssignProjectTaskOwner:
-		return bot && !readOnly && !tool.ReadOnly && !tool.Approval
+		return bot && !readOnly && !tool.ReadOnly && (!tool.Approval || binding.ProjectTaskPolicy)
 	default:
 		return false
 	}

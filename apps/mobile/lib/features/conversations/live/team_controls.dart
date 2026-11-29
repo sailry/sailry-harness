@@ -111,7 +111,10 @@ class TeamBar extends StatelessWidget {
                     context,
                     key: ValueKey('team-member-${role['id']}'),
                     name: text(role['name']),
-                    identity: {'appearance': state.appearance(role)},
+                    identity: {
+                      'id': role['id'],
+                      'appearance': state.appearance(role),
+                    },
                     fallback: 'bot',
                     selected: member == role['id'],
                     dot: state.overridden(text(role['id'])),
@@ -236,7 +239,7 @@ class TeamList extends StatelessWidget {
             const SizedBox(width: 48),
           ],
         ),
-        row(null),
+        if (state.catalog.isNotEmpty || state.members.isNotEmpty) row(null),
         for (final team in state.teams) row(team),
       ],
     );

@@ -501,7 +501,7 @@ func TestAgentManagementTools(t *testing.T) {
 			"mcp-install":     {`"name":"mcp-fixture"`, `"standalone":true`, `"credential_slots":["TOKEN"]`, `"transport":"stdio"`},
 			"skills":          {`{"skills":[]}`},
 			"skill-uninstall": {"only standalone skill packages can be managed by this tool"},
-			"agents":          {`{"agents":[`, `"key":"explore"`, `"revision":"1"`},
+			"agents":          {`{"agents":[]}`},
 			"agent":           {`"key":"reviewer"`, `"revision":"1"`},
 			"ocr-models":      {`"models"`},
 			"ocr-install":     {"local model is not registered"},
@@ -521,7 +521,7 @@ func TestAgentManagementTools(t *testing.T) {
 			"keep":            {`"kind":"role"`, `"name":"Lead reviewer"`, `"revision":"3"`},
 			"assign":          {`"kind":"session_roles"`, `"roles":[]`},
 			"delete-team":     {`[]`},
-			"drop":            {`"kind":"roles"`, `"key":"explore"`},
+			"drop":            {`"kind":"roles"`, `"data":[]`},
 			"delete-missing":  {"role does not exist"},
 		})
 		expectCodes(t, history, map[string]protocol.ErrorCode{

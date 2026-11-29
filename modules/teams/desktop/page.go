@@ -13,6 +13,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 func Page() settings.NativePage {
@@ -155,6 +156,7 @@ func (m *page) role(id string) *viewmodel.Role {
 
 func (m *page) render(c *ui.Context) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
+	empty := len(m.Roles) == 0 && (m.tab == 1 || len(m.Teams) == 0)
 	ui.Column(c.Key("teams")).Gap(16).Children(func() {
 		kit.Card(c, func() {
 			kit.WideRow(c, "concurrency", t("teams_concurrency"), t("teams_concurrency_description"), func() {
@@ -176,6 +178,12 @@ func (m *page) render(c *ui.Context) {
 		ui.Row(c.Key("bar")).Gap(12).Children(func() {
 			kit.Segmented(c, "tabs", &m.tab, []string{t("settings_teams"), t("teams_roles")}, kit.SegmentedProps{}).Label(t("settings_teams"))
 			ui.Spacer(c)
+			if m.tab == 1 {
+				if empty {
+					return
+				}
+				m.templates(c)
+			}
 			label := t("team_new")
 			if m.tab == 1 {
 				label = t("role_new")
@@ -188,7 +196,12 @@ func (m *page) render(c *ui.Context) {
 				}
 			})
 		})
-		if m.tab == 0 {
+		if empty {
+			kit.Result(c, kit.ResultProps{Icon: icons.Bot, Title: t("teams_roles_empty"), Card: true, Extra: func() {
+				kit.PrimaryBusy(c.Key("new-bot"), t("role_new"), false, false).OnClick(func() { m.roleEdit = roleEditor{open: true} })
+				m.templates(c)
+			}})
+		} else if m.tab == 0 {
 			teamRows(c, m)
 		} else {
 			roleRows(c, m)
@@ -249,6 +262,26 @@ func (m *page) render(c *ui.Context) {
 	}
 }
 
+// A template is installed with the same revision-checked save as a new Bot.
+func (m *page) templates(c *ui.Context) {
+	label := i18n.T(c, "role_templates")
+	kit.MenuButton(c.Key("templates"), "bot-templates", func(b ui.Element) {
+		kit.SecondaryLook(c, b.Label(label).Disabled(m.Live && m.TeamActions == nil)).Children(func() { ui.Text(c, label).FontSize(14) })
+	}, func(menu *kit.Menu) {
+		for _, template := range protocol.RoleTemplates() {
+			installed := slices.ContainsFunc(m.Roles, func(r viewmodel.Role) bool { return r.Key == template.Key })
+			if menu.Item(template.Name).Description(template.Description).Disabled(installed).Chosen() {
+				m.tab = 1
+				m.roleEdit = roleEditor{open: true, role: viewmodel.Role{
+					Key: template.Key, Name: template.Name, Description: template.Description, Instructions: template.Instructions,
+					ReadOnly: template.ReadOnly, Skills: template.Skills, MaxTurns: template.MaxTurns,
+				}}
+				m.submitRole(c)
+			}
+		}
+	})
+}
+
 func (m *page) team(id string) *viewmodel.Team {
 	for i := range m.Teams {
 		if id != "" && m.Teams[i].ID == id {
@@ -291,9 +324,11 @@ func teamRows(c *ui.Context, m *page) {
 		for i, r := range m.Roles {
 			all[i] = r.ID
 		}
-		row("default", i18n.T(c, "team_default"), i18n.T(c, "team_default_description"), roleCount(c, len(all)), "", true, all, func() {
-			m.teamEdit = teamEditor{open: true, def: true, team: viewmodel.Team{Name: i18n.T(c, "team_default"), Members: all}}
-		})
+		if len(all) != 0 {
+			row("default", i18n.T(c, "team_default"), i18n.T(c, "team_default_description"), roleCount(c, len(all)), "", true, all, func() {
+				m.teamEdit = teamEditor{open: true, def: true, team: viewmodel.Team{Name: i18n.T(c, "team_default"), Members: all}}
+			})
+		}
 		for i := range m.Teams {
 			tm := &m.Teams[i]
 			meta := roleCount(c, len(tm.Members)) + " · " + m.modelSummary(c, tm.Lead, "team_follow_conversation")
@@ -314,10 +349,6 @@ func teamRows(c *ui.Context, m *page) {
 
 // roleRows is each role with its model, and its edit and delete actions.
 func roleRows(c *ui.Context, m *page) {
-	if len(m.Roles) == 0 {
-		kit.Result(c, kit.ResultProps{Icon: icons.Bot, Title: i18n.T(c, "teams_roles_empty"), Card: true})
-		return
-	}
 	kit.Card(c, func() {
 		for i := range m.Roles {
 			r := &m.Roles[i]
@@ -606,7 +637,12 @@ func roleDialog(c *ui.Context, m *page) {
 					})
 				})
 			})
-			avatarField(c, roleAvatars(e.role.ID), &e.role.Avatar, e.pending || e.locked)
+			kit.Field(c, "avatar", t("role_avatar"), "", func() {
+				kit.BotAvatarPicker(c, "picker", &e.role.Avatar, kit.BotAvatarPickerProps{
+					Label: t("role_avatar"), None: t("role_avatar_none"), Shuffle: t("role_avatar_shuffle"),
+					Default: protocol.BotAvatarFor(e.role.ID), Disabled: locked,
+				})
+			})
 			kit.Field(c, "description", t("teams_description"), "", func() {
 				ui.TextInput(c.Key("input"), &e.role.Description).Label(t("teams_description")).FillWidth().Disabled(locked)
 			})
@@ -627,36 +663,41 @@ func roleDialog(c *ui.Context, m *page) {
 			})
 		})
 		teamFooter(c, t("role_save"), e.pending, e.locked, func() { e.open = false }, func() {
-			if e.pending {
-				return
-			}
-			if m.Live && m.TeamActions != nil {
-				e.pending = true
-				token := new(bool)
-				e.request = token
-				m.TeamActions.SaveRole(e.role, func(outcome kit.Outcome) {
-					if e.request != token {
-						return
-					}
-					e.pending = false
-					e.locked = outcome == kit.Uncertain
-					if outcome == kit.Done {
-						e.open = false
-					}
-				})
-				return
-			}
-			if problem := m.saveRole(e.role); problem != "" {
-				kit.Toast(c, kit.Failed, t(problem))
-				return
-			}
-			kit.Toast(c, kit.Done, t("teams_role_saved"))
-			e.open = false
+			m.submitRole(c)
 		})
 	}).Width(settings.DialogWidth(c, 600)).Label(title)
 	if !e.open && (e.pending || e.locked) {
 		e.open = true
 	}
+}
+
+func (m *page) submitRole(c *ui.Context) {
+	e := &m.roleEdit
+	if e.pending {
+		return
+	}
+	if m.Live && m.TeamActions != nil {
+		e.pending = true
+		token := new(bool)
+		e.request = token
+		m.TeamActions.SaveRole(e.role, func(outcome kit.Outcome) {
+			if e.request != token {
+				return
+			}
+			e.pending = false
+			e.locked = outcome == kit.Uncertain
+			if outcome == kit.Done {
+				e.open = false
+			}
+		})
+		return
+	}
+	if problem := m.saveRole(e.role); problem != "" {
+		kit.Toast(c, kit.Failed, i18n.T(c, problem))
+		return
+	}
+	kit.Toast(c, kit.Done, i18n.T(c, "teams_role_saved"))
+	e.open = false
 }
 
 // teamFooter keeps uncertain drafts available for an explicit retry.

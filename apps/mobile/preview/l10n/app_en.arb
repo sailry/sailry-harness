@@ -163,7 +163,7 @@
   "aboutBody": "Mobile interaction preview, not connected to services",
   "settingsSaved": "Settings updated in this preview",
   "providerNote": "Sample configuration · Credentials stay on the execution Node",
-  "roleNote": "Sample role · Applies to new chats",
+  "roleNote": "Sample Bot · Applies to new chats",
   "notificationsNote": "Controls preview notifications only",
   "memoryNote": "Sample Node memory",
   "reviewIntro": "Pages follow the current source; this preview does not establish mobile service acceptance",
