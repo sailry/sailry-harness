@@ -627,7 +627,7 @@ func (s *State) teamRow(c *ui.Context, team *Team, fixed bool) {
 				if team != nil {
 					teamAvatar(c, *team, member)
 				} else {
-					avatar(c, icons.Bot, p.Primary, member, true, false)
+					modelAvatar(c, member)
 				}
 				ui.Icon(c, icons.ChevronRight).FontSize(12)
 			}).OnClick(func() { s.layer = layerTeams })
@@ -670,23 +670,10 @@ func teamAvatar(c *ui.Context, team Team, size float32) ui.Element {
 	return kit.SquadAvatar(c, team.ID, faces, size)
 }
 
-// avatar is the identity's icon on its fill, faded unless selected, with a
-// dot where the model was set apart. Its circular fill matches Kit's avatars.
-func avatar(c *ui.Context, icon *ui.SVG, fill ui.Color, size float32, selected, overridden bool) {
-	p := theme.Of(c)
-	a := float32(1)
-	if !selected {
-		a = 0.35
-	}
-	ui.Box(c).Size(size, size).Shrink(0).Radius(size / 2).Background(fill.Alpha(a)).Center().Children(func() {
-		glyph := ui.Icon(c, icon).FontSize(size * 0.58).TextColor(p.PrimaryForeground)
-		if !selected {
-			glyph.Opacity(0.6)
-		}
-		if overridden {
-			ui.Box(c).Absolute().Top(-1).Right(-1).Size(8, 8).Radius(4).Background(p.Primary).Border(1, p.Floating())
-		}
-	})
+// modelAvatar is Model only's mark: Kit's generated face for a fixed seed,
+// in the same style as the roles' and teams' generated avatars.
+func modelAvatar(c *ui.Context, size float32) ui.Element {
+	return kit.BeamAvatar(c, "sailry:model", size)
 }
 
 // teamList shows Model only, the teams with their member counts and Manage
@@ -714,7 +701,7 @@ func (s *State) teamList(c *ui.Context, ctx *Context, manage func()) {
 				ui.Icon(c, icons.ArrowLeft).FontSize(14)
 				ui.Text(c, i18n.T(c, "composer_back")).FontSize(14)
 			}).OnClick(func() { s.layer = layerMain })
-		row("model-only", i18n.T(c, "composer_execution_model"), func() { avatar(c, icons.Bot, p.Primary, member, true, false) }, -1, s.Team == "", func() {
+		row("model-only", i18n.T(c, "composer_execution_model"), func() { modelAvatar(c, member) }, -1, s.Team == "", func() {
 			if s.SelectTeam != nil && !s.SelectTeam("") {
 				return
 			}

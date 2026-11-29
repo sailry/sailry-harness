@@ -77,7 +77,7 @@ func avatarField(c *ui.Context, kind avatarKind, avatar *string, disabled bool) 
 		st := ui.Local(holder, "picker", func() avatarPicker { return avatarPicker{} })
 		holder.Children(func() {
 			b := ui.ButtonBase(c.Key("trigger")).Label(label).Disabled(disabled).HasPopup(ui.PopupDialog).Expanded(st.open)
-			b.Size(avatarTrigger, avatarTrigger).Radius(avatarTrigger / 4).Cursor(ui.CursorPointer)
+			b.Size(avatarTrigger, avatarTrigger).Radius(avatarTrigger / 2).Cursor(ui.CursorPointer)
 			if b.IsDisabled() {
 				b.Opacity(0.5)
 			}
@@ -86,7 +86,7 @@ func avatarField(c *ui.Context, kind avatarKind, avatar *string, disabled bool) 
 				if ring := avatarRing(c, b, st.open); ring != (ui.Color{}) {
 					// Inside the picture's edge: the editor's scroll area
 					// clips anything past the field's start.
-					ui.Box(c).Absolute().Top(0).Left(0).Size(avatarTrigger, avatarTrigger).Radius(avatarTrigger/4).Border(2, ring)
+					ui.Box(c).Absolute().Top(0).Left(0).Size(avatarTrigger, avatarTrigger).Radius(avatarTrigger/2).Border(2, ring)
 				}
 				// The badge says the picture changes; it sits on the
 				// corner, ringed in the dialog's color.
@@ -158,14 +158,14 @@ func avatarChoices(c *ui.Context, st *avatarPicker, kind avatarKind, current *st
 					chosen = i + 1
 				}
 				b := ui.ButtonBase(c.Key(avatar)).Label(avatarName(c, avatar)).Size(avatarCell, avatarCell).
-					Radius(avatarCell / 4).Cursor(ui.CursorPointer).AccessSelected(selected)
+					Radius(avatarCell / 2).Cursor(ui.CursorPointer).AccessSelected(selected)
 				ring := avatarRing(c, b, selected)
 				b.Children(func() {
 					kind.draw(c, avatar, avatarCell)
 					if ring != (ui.Color{}) {
 						// 2 DIP wide, 1 DIP clear of the picture, in the
 						// gap between two.
-						ui.Box(c).Absolute().Top(-3).Left(-3).Size(avatarCell+6, avatarCell+6).Radius(avatarCell/4+3).Border(2, ring)
+						ui.Box(c).Absolute().Top(-3).Left(-3).Size(avatarCell+6, avatarCell+6).Radius(avatarCell/2+3).Border(2, ring)
 					}
 				}).OnClick(func() { choose(avatar) })
 				cells = append(cells, b)

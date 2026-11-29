@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -17,6 +19,57 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+// avatarBody is a point of an avatar's face, as fractions of its side,
+// where its body shows in its own color, and that color: the faces differ
+// in shape, so the point is found on the face drawn on its own.
+func avatarBody(t *testing.T, avatar string) (float32, float32, color.RGBA) {
+	t.Helper()
+	const side = 64
+	var face interface{ RGBAAt(x, y int) color.RGBA }
+	var body color.RGBA
+	if _, generated := protocol.RoleAvatarSeed(avatar); generated {
+		// A generated face is opaque: its body is the color at its middle,
+		// drawn as the page draws it.
+		tt := ui.NewTesterWith(func(c *ui.Context) {
+			ui.Box(c).Size(side, side).Children(func() { kit.Avatar(c, avatar, side) })
+		}, side, side, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		tt.Frame()
+		img := tt.Image()
+		face, body = img, img.RGBAAt(side/2, side/2)
+	} else {
+		picture := icons.Avatar(avatar)
+		if picture == nil {
+			t.Fatalf("no picture of %q", avatar)
+		}
+		face = picture.Face.Image(side, side, nil)
+		body = color.RGBA{picture.Body.R, picture.Body.G, picture.Body.B, 255}
+	}
+	// Out from the middle, clear of the edges a scaled picture blends.
+	for r := 0; r < side/3; r++ {
+		for _, at := range [][2]int{{side / 2, side/2 + r}, {side / 2, side/2 - r}, {side/2 + r, side / 2}, {side/2 - r, side / 2}} {
+			ok := true
+			for dy := -2; dy <= 2 && ok; dy++ {
+				for dx := -2; dx <= 2 && ok; dx++ {
+					ok = face.RGBAAt(at[0]+dx, at[1]+dy) == body
+				}
+			}
+			if ok {
+				return float32(at[0]) / side, float32(at[1]) / side, body
+			}
+		}
+	}
+	t.Fatalf("no body in the face of %q", avatar)
+	return 0, 0, body
+}
+
+// near reports whether two colors are the same within a scaled picture's
+// rounding.
+func near(a, b color.RGBA) bool {
+	d := func(x, y uint8) int { return max(int(x)-int(y), int(y)-int(x)) }
+	return d(a.R, b.R) < 24 && d(a.G, b.G) < 24 && d(a.B, b.B) < 24
+}
+
+// The role editor's avatar picker, and the avatar on the Roles list.
 func TestRoleAvatars(t *testing.T) {
 	en := func(key string) string { return testCatalog.In("en", key) }
 	showPage := func(m *page) *ui.Tester {
@@ -53,6 +106,27 @@ func TestRoleAvatars(t *testing.T) {
 		}
 		return found
 	}
+	// tile is whether the Roles list draws the avatar's picture in the
+	// row of the role named name: the face's body color is there in the
+	// row's tile, where the face has it.
+	tile := func(t *testing.T, tt *ui.Tester, name, avatar string) bool {
+		t.Helper()
+		title, ok := tt.Find(name)
+		if !ok {
+			t.Fatalf("no row %q: %q", name, tt.Texts())
+		}
+		// MediaRow: the tile's slot, a gap of 12, then the title, whose
+		// line starts within a few DIPs of the tile's top.
+		x := title.X - 12 - kit.TileSize
+		fx, fy, body := avatarBody(t, avatar)
+		for dy := float32(-6); dy <= 6; dy += 2 {
+			at := tt.Image().RGBAAt(int(x+fx*kit.TileSize), int(title.Y+dy+fy*kit.TileSize))
+			if near(at, body) {
+				return true
+			}
+		}
+		return false
+	}
 	closePicker := func(tt *ui.Tester) {
 		tt.Key(0, ui.KeyEscape)
 		settle(tt)
@@ -67,6 +141,18 @@ func TestRoleAvatars(t *testing.T) {
 		return m, tt
 	}
 
+	t.Run("list keeps stored portraits", func(t *testing.T) {
+		m := pageFor(settings.New().Model)
+		m.tab = 1
+		m.role("tester").Avatar = "avatar-0040"
+		tt := showPage(m)
+		for _, id := range []string{"tester", "reviewer"} {
+			r := m.role(id)
+			if !tile(t, tt, r.Name, r.Avatar) {
+				t.Errorf("%s did not show its stored portrait %s", r.Name, r.Avatar)
+			}
+		}
+	})
 	t.Run("animal presets", func(t *testing.T) {
 		m, tt := open(t, "tester")
 		if got := len(cells(tt)); got != len(portraits.Choices()) {
