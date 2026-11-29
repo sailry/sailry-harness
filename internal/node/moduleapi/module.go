@@ -324,6 +324,8 @@ type Host interface {
 
 	PluginCaptured(inv *store.AgentInvocation, name string) (protocol.PluginReference, bool)
 	PluginInstalled(ctx context.Context, name string) (installed bool, enabled bool, err error)
+	// EnabledPackageNamesForAction lists compatible installed packages for this user.
+	EnabledPackageNamesForAction(ctx context.Context, action string) ([]string, error)
 
 	PluginStorageGet(ctx context.Context, inv *store.AgentInvocation, namespace, key string) (protocol.PluginStorageEntry, error)
 	PluginStorageSearch(ctx context.Context, inv *store.AgentInvocation, namespace string, query protocol.PluginStorageSearch) (protocol.PluginStorageSearchPage, error)

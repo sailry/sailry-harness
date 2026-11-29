@@ -312,6 +312,23 @@ func (h nodeModuleHost) PluginInstalled(ctx context.Context, name string) (bool,
 	return installed, enabled, err
 }
 
+func (h nodeModuleHost) EnabledPackageNamesForAction(ctx context.Context, action string) ([]string, error) {
+	names := []string{}
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		infos, err := store.ReadPluginInfos(ctx, db)
+		if err != nil {
+			return err
+		}
+		for _, info := range infos {
+			if info.Summary.Enabled && info.Summary.Compatibility.Kind == "compatible" && info.Extension != nil && slices.Contains(info.Extension.Actions, protocol.PluginAction(action)) {
+				names = append(names, info.Summary.Name)
+			}
+		}
+		return nil
+	})
+	return names, err
+}
+
 func (h nodeModuleHost) pluginGateEnabled(ctx context.Context, name string) error {
 	if name == "" {
 		return nil
