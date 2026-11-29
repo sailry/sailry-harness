@@ -386,7 +386,7 @@ func insertAgentTurn(ctx context.Context, db *sql.Conn, caller protocol.NodeID, 
 		return value, err
 	}
 	// Automatic queue input is eligible on resume. Adding it keeps any existing pause.
-	if ready && request.Command.Kind != "queue_turn" {
+	if ready && !settings.flowContinuation && request.Command.Kind != "queue_turn" {
 		_, err = db.ExecContext(ctx, "UPDATE agent_queues SET paused=0,pause_reason=NULL WHERE session=?1", session.ID.String())
 	}
 	if err == nil && settings.flowBaseConfig != nil {
@@ -635,6 +635,13 @@ func claimAgentInvocation(ctx context.Context, db *sql.Conn, turn protocol.TurnI
 		}
 		events = append(events, projectTaskWorkChanged(work.ID))
 	}
+	if queued.Turn.Roles.FlowStep != nil {
+		changes, err := refreshSquadQueuePauses(ctx, db, &session.ID, now)
+		if err != nil {
+			return nil, nil, err
+		}
+		events = append(events, changes...)
+	}
 	return inv, events, nil
 }
 
@@ -859,5 +866,9 @@ func RecoverRuns(ctx context.Context, db *sql.Conn, now time.Time) ([]protocol.E
 		return nil, err
 	}
 	_, err = db.ExecContext(ctx, "UPDATE agent_queues SET paused=1,pause_reason='interrupted',revision=revision+1 WHERE paused=0 AND EXISTS(SELECT 1 FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE t.session=agent_queues.session)")
-	return events, err
+	if err != nil {
+		return nil, err
+	}
+	paused, err := refreshSquadQueuePauses(ctx, db, nil, now)
+	return append(events, paused...), err
 }

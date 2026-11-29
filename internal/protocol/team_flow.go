@@ -62,20 +62,21 @@ type TeamFlowControl struct {
 // TeamFlowRun is the frozen procedure and its durable execution history.
 // The root turn identifies one run even when the session runs more tasks.
 type TeamFlowRun struct {
-	Session   SessionID         `json:"session"`
-	Turn      TurnID            `json:"turn"`
-	Team      TeamReference     `json:"team"`
-	Lead      RoleID            `json:"lead"`
-	Members   []RoleReference   `json:"members"`
-	Steps     []TeamFlowStep    `json:"steps"`
-	MaxRounds int               `json:"max_rounds"`
-	Round     int               `json:"round"`
-	Current   int               `json:"current"`
-	Status    string            `json:"status"`
-	Revision  uint64            `json:"revision"`
-	Attempts  []TeamFlowAttempt `json:"attempts"`
-	Pending   *TeamFlowControl  `json:"pending,omitempty"`
-	SkipSteps []int             `json:"skip_steps,omitempty"`
+	Session     SessionID         `json:"session"`
+	Turn        TurnID            `json:"turn"`
+	Team        TeamReference     `json:"team"`
+	Lead        RoleID            `json:"lead"`
+	Members     []RoleReference   `json:"members"`
+	Steps       []TeamFlowStep    `json:"steps"`
+	MaxRounds   int               `json:"max_rounds"`
+	Round       int               `json:"round"`
+	Current     int               `json:"current"`
+	Status      string            `json:"status"`
+	Revision    uint64            `json:"revision"`
+	Attempts    []TeamFlowAttempt `json:"attempts"`
+	QueuePaused bool              `json:"queue_paused,omitempty"`
+	Pending     *TeamFlowControl  `json:"pending,omitempty"`
+	SkipSteps   []int             `json:"skip_steps,omitempty"`
 }
 
 // CanControlStep reports which actions can change this run at its present

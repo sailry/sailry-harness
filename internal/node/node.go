@@ -1069,7 +1069,7 @@ func (node *Node) execute(job commandJob, prepared store.PreparedPaths, prepareE
 			case store.SupportsAgentCommand(job.request.Command.Kind):
 				agentCtx := ctx
 				switch job.request.Command.Kind {
-				case protocol.ControlTeamFlow, "start_project_task", "stop_turn", "remove_queued_turn":
+				case protocol.ControlTeamFlow, "start_project_task", "stop_turn", "remove_queued_turn", "set_queue_paused", "send_queued_turn", "start_queued_turn":
 					agentCtx = flowReports.Capture(ctx)
 				}
 				output, changes, operationErr = store.ExecuteAgentCommand(agentCtx, db, node.ID(), node.profile.Ownership.Path, job.caller, job.request, time.Now())

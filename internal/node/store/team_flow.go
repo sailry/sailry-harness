@@ -273,6 +273,12 @@ func advanceTeamFlow(ctx context.Context, db *sql.Conn, node protocol.NodeID, fl
 }
 
 func saveTeamFlow(ctx context.Context, db *sql.Conn, flow *protocol.TeamFlowRun, active any, detail string, now time.Time) ([]protocol.Event, error) {
+	flow.QueuePaused = false
+	if active != nil {
+		if err := db.QueryRowContext(ctx, "SELECT paused FROM agent_queues WHERE session=?1", flow.Session.String()).Scan(&flow.QueuePaused); err != nil {
+			return nil, err
+		}
+	}
 	flow.Revision++
 	body, err := encode(flow)
 	if err != nil {
@@ -282,6 +288,46 @@ func saveTeamFlow(ctx context.Context, db *sql.Conn, flow *protocol.TeamFlowRun,
 		return nil, err
 	}
 	return projectTeamFlow(ctx, db, flow, detail, now)
+}
+
+// Refresh projections only when a queued squad step starts or its pause changes.
+func refreshSquadQueuePauses(ctx context.Context, db *sql.Conn, session *protocol.SessionID, now time.Time) ([]protocol.Event, error) {
+	var target any
+	if session != nil {
+		target = session.String()
+	}
+	flows, err := readBodies[protocol.TeamFlowRun](ctx, db, `SELECT f.body FROM team_flow_runs f JOIN agent_queues q ON q.session=f.session JOIN agent_runs a ON a.turn=f.active_turn
+		WHERE (?1 IS NULL OR f.session=?1) AND coalesce(json_extract(f.body,'$.queue_paused'),0) != (q.paused AND json_extract(a.body,'$.status')='queued')`, target)
+	if err != nil {
+		return nil, err
+	}
+	var events []protocol.Event
+	for i := range flows {
+		flow := &flows[i]
+		origin, err := OriginalTurnUser(ctx, db, flow.Turn)
+		if err != nil {
+			return nil, err
+		}
+		owner, err := ResolveUser(ctx, db, origin.ID)
+		if err != nil {
+			return nil, err
+		}
+		flow.QueuePaused = !flow.QueuePaused
+		flow.Revision++
+		body, err := encode(flow)
+		if err != nil {
+			return nil, err
+		}
+		if _, err = db.ExecContext(ctx, "UPDATE team_flow_runs SET body=?2 WHERE root=?1", flow.Turn.String(), body); err != nil {
+			return nil, err
+		}
+		changes, err := projectTeamFlow(WithCapturedUser(WithUser(ctx, owner), origin.ID), db, flow, "", now)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, changes...)
+	}
+	return events, nil
 }
 
 func projectTeamFlow(ctx context.Context, db *sql.Conn, flow *protocol.TeamFlowRun, detail string, now time.Time) ([]protocol.Event, error) {

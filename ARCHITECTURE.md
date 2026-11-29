@@ -1033,7 +1033,8 @@ suggestion until the owner confirms it or chooses another action. A future step 
 an outstanding decision remains open. Skips persist across rounds until the
 run finishes or the owner explicitly retries that step. An
 owner can retry the lead's handoff with step `-1` while it is current.
-Project work exposes the same history in
+A handoff preserves any queue pause. A queued member runs ahead of later
+messages once the owner resumes the queue. Project work exposes the same history in
 `list_project_task_work` and publishes changes on `project_task_work_changed`.
 
 Team selection supplies named roles and optional model overrides. A structured

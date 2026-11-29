@@ -201,7 +201,10 @@ func ExecuteAgentCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
-		events, err := activityEvent(ctx, db, run.Session)
+		events, err := refreshSquadQueuePauses(ctx, db, &run.Session, now)
+		if err == nil && len(events) == 0 {
+			events, err = activityEvent(ctx, db, run.Session)
+		}
 		return protocol.Output{Kind: "run", Data: run}, events, err
 	case "fork_conversation":
 		value, events, err := forkConversation(ctx, db, *request.Command.Data.(*protocol.CommandForkConversationPayload))
@@ -487,7 +490,13 @@ func executeQueueCommand(ctx context.Context, db *sql.Conn, caller protocol.Node
 	if len(changed) == 1 && changed[0].Status == protocol.ConversationStatusCancelled {
 		events, err = stoppedTurnActivity(ctx, db, changed[0], now)
 	} else {
-		events, err = activityEvent(ctx, db, session)
+		switch request.Command.Kind {
+		case "set_queue_paused", "send_queued_turn":
+			events, err = refreshSquadQueuePauses(ctx, db, &session, now)
+		}
+		if err == nil && len(events) == 0 {
+			events, err = activityEvent(ctx, db, session)
+		}
 	}
 	return protocol.Output{Kind: "queue", Data: protocol.ConversationQueueUpdate{Session: session, Queue: queue, Runs: changed}}, events, err
 }
