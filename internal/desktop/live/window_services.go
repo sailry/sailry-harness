@@ -110,6 +110,8 @@ func (h *windowViewHost) services() view.Services {
 		OpenMemory:       func(node protocol.NodeID, filter view.MemoryFilter) bool { return h.openMemory(node, filter, false) },
 		NewMemory:        func(node protocol.NodeID, filter view.MemoryFilter) bool { return h.openMemory(node, filter, true) },
 		RevealDetails:    h.revealDetails,
+		OpenPage:         h.openPage,
+		HTMLView:         h.htmlView,
 		Unread:           h.unread,
 		OnChange:         h.onChange,
 		Usage:            h.usageServices(),
@@ -118,7 +120,7 @@ func (h *windowViewHost) services() view.Services {
 			return protocol.SshTerminalLaunch{Viewport: terminalViewport, Appearance: pluginNativeAppearance(theme.Of(c))}
 		},
 		MountTerminal: h.mountTerminal, MountConversation: h.mountConversation,
-		PickFiles: h.pickFiles, PickFolder: h.pickFolder, PickDestination: h.pickDestination, PickSecret: h.pickSecret,
+		PickFiles: h.pickFiles, PickFilesOf: h.pickFilesOf, PickFolder: h.pickFolder, PickDestination: h.pickDestination, PickSecret: h.pickSecret,
 		WriteClipboard: h.writeClipboard, Preview: h.preview,
 		OpenSource: h.openSource, OpenDestination: h.openDestination,
 		Upload: h.upload, Download: h.download, ReleaseStream: h.releaseStream,
@@ -702,6 +704,24 @@ func (h *windowViewHost) openSession(node protocol.NodeID, id protocol.SessionID
 		owner.project()
 		if cv := root.App.Data.Find(id.String()); cv != nil && cv.Node == owner.controller.Target().String() {
 			root.OpenSession(id.String())
+		}
+	})
+}
+
+func (h *windowViewHost) htmlView(c *ui.Context, key, html string) bool {
+	if !h.open() {
+		return false
+	}
+	return h.runtime.localRuntime().documentView(c, documentSource{content: protocol.ArtifactContent{Html: html}, page: "html-view:" + key})
+}
+
+func (h *windowViewHost) openPage(target string) {
+	if !h.open() {
+		return
+	}
+	h.post(func(*ui.Context) {
+		if root := h.runtime.localRuntime(); root.App != nil {
+			root.App.OpenPage(target)
 		}
 	})
 }

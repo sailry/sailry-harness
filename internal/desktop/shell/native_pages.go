@@ -292,6 +292,11 @@ type WorkspaceSlots struct {
 	DetailsHeader       func(*ui.Context)
 	Title               func(*ui.Context)
 	Header              func(*ui.Context)
+	// WideDetails lets the details share the main area instead of keeping to
+	// a side column: they open at half of it and may be dragged past the
+	// usual maximum, as a preview beside a conversation. DefaultDetailsWidth
+	// is then ignored.
+	WideDetails bool
 	// HideDetailsToggle omits the Shell header's details toggle without
 	// affecting the details panel.
 	HideDetailsToggle bool
@@ -332,7 +337,7 @@ func (a *App) syncNativeWorkspace() {
 	if width == 0 {
 		width = 400
 	}
-	a.SetPluginWorkspace(key, slots.MinNavigationWidth, slots.MinDetailsWidth, width)
+	a.setPluginWorkspace(key, slots.MinNavigationWidth, slots.MinDetailsWidth, width, slots.WideDetails)
 }
 
 func (a *App) installPages(assembly Assembly) {

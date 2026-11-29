@@ -4,6 +4,7 @@ import "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 
 type (
 	ActionCard               = viewapi.ActionCard
+	CardAction               = viewapi.CardAction
 	ChipStrip                = viewapi.ChipStrip
 	MediaGrid                = viewapi.MediaGrid
 	MediaTile                = viewapi.MediaTile

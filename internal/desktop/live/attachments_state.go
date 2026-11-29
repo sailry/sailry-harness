@@ -21,8 +21,10 @@ import (
 )
 
 type NativeFileActions struct {
-	LocalNode      protocol.NodeID
-	PickFiles      func(func([]string))
+	LocalNode protocol.NodeID
+	PickFiles func(func([]string))
+	// PickFilesOf picks files of the given types only.
+	PickFilesOf    func(view.FileTypes, func([]string))
 	PickFile       func(func([]string))
 	SaveFile       func(string, func(string))
 	OpenLocal      func(string)

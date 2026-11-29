@@ -12,11 +12,11 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
-	controls "github.com/sailry/sailry-harness/sdk/desktop/controls"
 )
 
 // Exercise the production page directory service and the real conversation
@@ -51,7 +51,7 @@ func TestWindowDirectoryFolderPixels(t *testing.T) {
 						if id == birch {
 							name = "Birch document"
 						}
-						controls.SidebarEntry(c, "work", name, id == selected, true, func() { selected = id })
+						kit.SidebarEntry(c, "work", name, id == selected, true, func() { selected = id })
 					})
 				})
 			})

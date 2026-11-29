@@ -404,9 +404,20 @@ type Services struct {
 	OpenMemory    func(protocol.NodeID, MemoryFilter) bool
 	NewMemory     func(protocol.NodeID, MemoryFilter) bool
 	RevealDetails func()
-	Unread        func(string) int
-	OnChange      func(func()) func()
-	Usage         *UsageServices
+	// OpenPage shows another page of this window: a page's ID, or
+	// "page#subview" for one of its registered subviews (as a welcome card
+	// links them), the page choosing what the subview opens. It runs on
+	// the UI thread after the current frame; an unknown target is ignored.
+	OpenPage func(target string)
+	// HTMLView draws an HTML page in the element's place, in the same
+	// sandbox as a conversation's documents: no network, no navigation
+	// away, no new windows. key names the page, so one kept page reloads
+	// only when html changes. It reports false where no web view can show
+	// it, and the caller draws its fallback. UI thread only.
+	HTMLView func(c *ui.Context, key, html string) bool
+	Unread   func(string) int
+	OnChange func(func()) func()
+	Usage    *UsageServices
 	// ProjectActions opens the shared editor and confirmation on the UI thread.
 	ProjectActions ProjectActions
 
@@ -416,7 +427,9 @@ type Services struct {
 	MountConversation func(ConversationSpec) Conversation
 
 	// Native pickers wait for a choice; call them outside the UI thread.
-	PickFiles       func(context.Context) ([]string, error)
+	PickFiles func(context.Context) ([]string, error)
+	// PickFilesOf is PickFiles offering only files of the given types.
+	PickFilesOf     func(context.Context, FileTypes) ([]string, error)
 	PickFolder      func(context.Context) (string, error)
 	PickDestination func(context.Context, string) (string, error)
 	PickSecret      func(context.Context, string) ([]byte, string, error)
@@ -442,4 +455,11 @@ func WindowServices(ctx context.Context) (Services, bool) {
 	}
 	services, ok := ctx.Value(serviceKey{}).(Services)
 	return services, ok
+}
+
+// FileTypes are the files a picker offers: their kind's name, and their
+// extensions with or without the dot.
+type FileTypes struct {
+	Name       string
+	Extensions []string
 }

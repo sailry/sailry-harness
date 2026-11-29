@@ -130,5 +130,16 @@ func TestPluginWorkspace(t *testing.T) {
 		if b.pluginWorkspacePrefs().Width != 480 {
 			t.Fatal("updated minimum did not clamp the saved workspace width")
 		}
+		b.setPluginWorkspace("wide", 200, 300, 400, true)
+		if got := b.clampPluginDetails(b.pluginWorkspacePrefs().Width, 1400, 280); got != (1400-RailWidth-280)/2 {
+			t.Fatalf("wide details open at %v, want half the main area", got)
+		}
+		if got := b.clampPluginDetails(900, 1600, 280); got != 900 {
+			t.Fatalf("wide details held at %v, want 900", got)
+		}
+		b.SetPluginWorkspace("first", 280, 300, 400)
+		if got := b.clampPluginDetails(900, 1600, 280); got != 480 {
+			t.Fatalf("a side column grew to %v after wide details", got)
+		}
 	})
 }

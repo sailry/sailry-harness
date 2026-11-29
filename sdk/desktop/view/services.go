@@ -44,6 +44,8 @@ type (
 	MemorySummary           = protocol.MemorySummary
 	Services                = viewapi.Services
 	NodeInfo                = viewapi.NodeInfo // one entry of Services.Nodes
+	FileTypes               = viewapi.FileTypes
+	DirectoryOptions        = viewapi.DirectoryOptions
 )
 
 // GroupChatAssociationKind identifies a group chat in a ConversationAssociation.

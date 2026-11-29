@@ -13,12 +13,28 @@ type PluginWorkspacePrefs struct {
 // SetPluginWorkspace projects the mounted Workspace's constraints. A default
 // width initializes a Workspace once; subsequent projections preserve drags.
 func (a *App) SetPluginWorkspace(key string, minNavigation, minDetails, defaultDetails float32) {
+	a.setPluginWorkspace(key, minNavigation, minDetails, defaultDetails, false)
+}
+
+// pluginDetailsMax is the widest a side column of details grows.
+const pluginDetailsMax = 480
+
+// setPluginWorkspace is SetPluginWorkspace, with wide details (see
+// WorkspaceSlots.WideDetails) kept at 0 until dragged, meaning half of the
+// main area, and not held to the side column's maximum.
+func (a *App) setPluginWorkspace(key string, minNavigation, minDetails, defaultDetails float32, wide bool) {
 	a.pluginWorkspace = key
+	a.pluginDetailsWide = wide
 	a.pluginNavigationMin = min(max(minNavigation, 0), NavMax)
-	a.pluginDetailsMin = min(max(minDetails, 0), 480)
-	a.pluginDetailsDefault = min(max(defaultDetails, 260), 480)
+	a.pluginDetailsMin = min(max(minDetails, 0), pluginDetailsMax)
+	a.pluginDetailsDefault = min(max(defaultDetails, 260), pluginDetailsMax)
+	if wide {
+		a.pluginDetailsDefault = 0
+	}
 	state := a.pluginWorkspacePrefs()
-	state.Width = min(max(state.Width, a.pluginDetailsMin), 480)
+	if !wide {
+		state.Width = min(max(state.Width, a.pluginDetailsMin), pluginDetailsMax)
+	}
 }
 
 func (a *App) pluginWorkspacePrefs() *PluginWorkspacePrefs {
@@ -28,7 +44,7 @@ func (a *App) pluginWorkspacePrefs() *PluginWorkspacePrefs {
 	state := a.pluginWorkspaces[a.pluginWorkspace]
 	if state == nil {
 		width := a.pluginDetailsDefault
-		if width == 0 {
+		if width == 0 && !a.pluginDetailsWide {
 			width = 400
 		}
 		state = &PluginWorkspacePrefs{Width: width}
@@ -56,7 +72,14 @@ func (a *App) clampNavigation(width float32) float32 {
 }
 
 func (a *App) clampPluginDetails(width, window, navigation float32) float32 {
-	return max(min(width, 480, window-RailWidth-navigation-MainMin), a.pluginDetailsMin)
+	room := window - RailWidth - navigation
+	if a.pluginDetailsWide {
+		if width <= 0 {
+			width = room / 2
+		}
+		return max(min(width, room-MainMin), a.pluginDetailsMin)
+	}
+	return max(min(width, pluginDetailsMax, room-MainMin), a.pluginDetailsMin)
 }
 
 func (a *App) workspaceSlots() WorkspaceSlots {

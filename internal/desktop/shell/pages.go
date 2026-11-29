@@ -79,6 +79,10 @@ func (a *App) project() *panel.Project {
 	return a.Projects.Of(pr.ID)
 }
 
+// OpenPage shows a local page, or "page#subview" one of its registered
+// subviews, and reports whether it could.
+func (a *App) OpenPage(target string) bool { return a.navigateWelcome(target) }
+
 // navigateWelcome resolves only local pages and their registered subviews.
 func (a *App) navigateWelcome(target string) bool {
 	id, subview, nested := strings.Cut(target, "#")

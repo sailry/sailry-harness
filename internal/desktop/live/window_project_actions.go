@@ -53,6 +53,45 @@ func (h *windowViewHost) projectActions() view.ProjectActions {
 			directory(c, title, nil, children)
 		},
 		DrawDirectoryMenu: directory,
+		DrawDirectoryWith: func(c *ui.Context, o view.DirectoryOptions) {
+			if c == nil || o.Children == nil || !h.open() {
+				return
+			}
+			var actions func(ui.Color)
+			if o.Actions != nil {
+				actions = func(color ui.Color) { o.Actions(c, color) }
+			}
+			var extra func(string, *ui.Menu) bool
+			if o.Menu != nil {
+				extra = func(raw string, m *ui.Menu) bool {
+					id, err := protocol.ParseProjectID(raw)
+					if err != nil || !o.Menu(id, m) {
+						return false
+					}
+					r.wake()
+					return true
+				}
+			}
+			var before func()
+			if o.Before != nil {
+				before = func() { o.Before(c) }
+			}
+			var filter func(string) (bool, bool)
+			if o.Filter != nil {
+				filter = func(raw string) (bool, bool) {
+					id, err := protocol.ParseProjectID(raw)
+					if err != nil {
+						return false, false
+					}
+					return o.Filter(id)
+				}
+			}
+			r.App.Sidebar.ProjectDirectoryWith(c, o.Title, r.controller.Target().String(), actions, extra, func(raw string) {
+				if id, err := protocol.ParseProjectID(raw); err == nil {
+					o.Children(id)
+				}
+			}, before, filter)
+		},
 		DrawRow: func(c *ui.Context, id protocol.ProjectID, selected bool, selectProject, children func()) bool {
 			if c == nil || !h.open() || id == (protocol.ProjectID{}) {
 				return false

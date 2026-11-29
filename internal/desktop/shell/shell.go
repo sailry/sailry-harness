@@ -129,7 +129,9 @@ type App struct {
 	pluginNavigationMin  float32
 	pluginDetailsMin     float32
 	pluginDetailsDefault float32
-	nativeWorkspacePage  Page
+	// pluginDetailsWide is WorkspaceSlots.WideDetails of the mounted page.
+	pluginDetailsWide   bool
+	nativeWorkspacePage Page
 	// sidebarPage is the native page a conversation sidebar row opened: it
 	// shows with the conversation sidebar in place of its own navigation,
 	// as part of the conversation page, until another page is shown.

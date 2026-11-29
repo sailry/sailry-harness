@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/protocol"
-	controls "github.com/sailry/sailry-harness/sdk/desktop/controls"
 )
 
 func TestWindowProjectNavigationSharesSidebar(t *testing.T) {
@@ -29,13 +29,13 @@ func TestWindowProjectNavigationSharesSidebar(t *testing.T) {
 					sidebar.View(c, r.App.Sidebar)
 					return
 				}
-				controls.SidebarGroup{Key: "projects", Title: "Workbench projects"}.Draw(c, func() {
+				kit.SidebarGroup{Key: "projects", Title: "Workbench projects"}.Draw(c, func() {
 					if filtered {
 						return
 					}
 					if !services.ProjectActions.DrawRow(c, id, selected, func() { selected = true; activated++ }, func() {
 						if selected {
-							controls.SidebarEntry(c, "doc", "Studio document", true, true, func() {})
+							kit.SidebarEntry(c, "doc", "Studio document", true, true, func() {})
 						}
 					}) {
 						t.Fatal("project absent from local UI projection")

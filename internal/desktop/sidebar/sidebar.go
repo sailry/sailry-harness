@@ -458,6 +458,62 @@ func (s *State) ProjectDirectoryMenu(c *ui.Context, title, host string, create f
 	})
 }
 
+// ProjectDirectoryWith is ProjectDirectoryMenu with the page's own header
+// actions, and children for live entries only. before draws above the
+// projects; filter, when set, lists a project only where shown and holds it
+// open where open, leaving its saved disclosure as it was.
+func (s *State) ProjectDirectoryWith(c *ui.Context, title, host string, actions func(ui.Color), menu func(string, *ui.Menu) bool, children func(string), before func(), filter func(string) (bool, bool)) {
+	group := kit.SidebarGroup{Key: "projects", Title: title, Art: groupIcons["projects"], Open: s.opened("projects"), Actions: actions}
+	group.Draw(c, func() {
+		ui.Column(c).Gap(rowGap).Children(func() {
+			if before != nil {
+				before()
+			}
+			for _, pr := range s.projects() {
+				if pr.Host != host {
+					continue
+				}
+				forced := false
+				if filter != nil {
+					shown, open := filter(pr.ID)
+					if !shown {
+						continue
+					}
+					forced = open
+				}
+				var extra func(*ui.Menu)
+				if menu != nil {
+					extra = func(m *ui.Menu) {
+						if menu(pr.ID, m) {
+							*s.opened("project/" + pr.ID) = true
+						}
+					}
+				}
+				if forced {
+					s.directoryProjectOpen(c, pr, extra, func() { children(pr.ID) })
+					continue
+				}
+				s.directoryProject(c, pr, false, nil, extra, func() { children(pr.ID) })
+			}
+		})
+	})
+}
+
+// directoryProjectOpen is directoryProject held open: its chevron folds it
+// only for as long as it is held.
+func (s *State) directoryProjectOpen(c *ui.Context, pr *viewmodel.Project, extra func(*ui.Menu), children func()) {
+	key := "project/" + pr.ID
+	saved := s.open[key]
+	open := true
+	s.open[key] = &open
+	s.directoryProject(c, pr, false, nil, extra, children)
+	if saved != nil {
+		s.open[key] = saved
+	} else {
+		delete(s.open, key)
+	}
+}
+
 // DirectoryProject binds the common row to this window's persisted project
 // disclosure, native context menu, offline state and new-session action.
 func (s *State) DirectoryProject(c *ui.Context, pr *viewmodel.Project, selected bool, selectProject, children func()) {

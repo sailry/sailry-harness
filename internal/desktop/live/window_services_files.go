@@ -82,6 +82,28 @@ func (h *windowViewHost) pickFiles(ctx context.Context) ([]string, error) {
 	return paths, err
 }
 
+// pickFilesOf picks files offering only those of types; without a typed
+// picker it offers every file, as pickFiles.
+func (h *windowViewHost) pickFilesOf(ctx context.Context, types view.FileTypes) ([]string, error) {
+	paths, err := windowPick(h, ctx, func() func(func([]string)) {
+		state := h.runtime.attachments
+		switch {
+		case state == nil:
+			return nil
+		case state.native.PickFilesOf != nil:
+			pick := state.native.PickFilesOf
+			return func(reply func([]string)) { pick(types, reply) }
+		}
+		return state.native.PickFiles
+	})
+	for _, path := range paths {
+		if !filepath.IsAbs(path) {
+			return nil, fileActionFault(protocol.ErrorCodeInvalidRequest, "native file selection is not absolute")
+		}
+	}
+	return paths, err
+}
+
 func (h *windowViewHost) pickFolder(ctx context.Context) (string, error) {
 	path, err := windowPick(h, ctx, func() func(func(string)) { return h.runtime.pickDirectory })
 	return absoluteWindowSelection(path, err)
