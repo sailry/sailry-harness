@@ -84,5 +84,9 @@ func (h packageSourceHandler) ExecuteCommand(ctx context.Context, _ moduleapi.Ho
 	if err := result.Validate(); err != nil {
 		return protocol.Output{}, nil, err
 	}
-	return protocol.Output{Kind: protocol.NativeModuleResultKind, Data: &result}, nil, nil
+	var events []protocol.Event
+	if call.Operation == "report" {
+		events = []protocol.Event{{Kind: "project_task_work_changed", Data: protocol.EventProjectTaskWorkChangedPayload{}}}
+	}
+	return protocol.Output{Kind: protocol.NativeModuleResultKind, Data: &result}, events, nil
 }

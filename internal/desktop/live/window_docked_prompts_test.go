@@ -32,6 +32,27 @@ func newPromptsTestRuntime(t *testing.T) *Runtime {
 	return r
 }
 
+func TestMountedHandoffAppendsToUnsentDraft(t *testing.T) {
+	r := newPromptsTestRuntime(t)
+	mount := (&windowViewHost{runtime: r}).mountConversation(view.ConversationSpec{
+		Association: &view.ConversationAssociation{Namespace: "studio", Kind: "bot", ID: "handoff"},
+		Profile:     &view.ComposerProfile{RequireTools: true},
+	})
+	t.Cleanup(mount.Close)
+	window := ui.NewTester(func(c *ui.Context) { r.drain(c); mount.RenderComposer(c) }, 900, 400)
+	window.SetLocale("en")
+	window.Frame()
+	if !mount.FillPrompt("Earlier draft") || !mount.AppendPrompt("Project handoff") {
+		t.Fatal("composer refused the draft")
+	}
+	window.Frame()
+	window.Frame()
+	field, ok := window.AccessByRole(ui.RoleTextField, i18n.In("en", "composer"))
+	if !ok || field.Value != "Earlier draft\n\nProject handoff" || !mount.HasDraft() || mount.SelectedSession() != (protocol.SessionID{}) {
+		t.Fatalf("append should retain editable text before admission: %q", field.Value)
+	}
+}
+
 // A mount's Prompts show as capsules over the composer of its empty
 // conversation, beside the host's ComposerAbove row; choosing one fills
 // the editor and focuses it without sending.

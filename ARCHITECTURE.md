@@ -1064,6 +1064,13 @@ history and roster snapshots contain no notebook text. Installing a Squad
 template creates its missing Bots and the Squad in one Node transaction.
 Existing Bots are identified by catalog key and keep their configuration.
 
+A project-bound Node package callback with the `work.sources` capability can
+exchange external requests and delivery receipts with the product's registered
+source provider. The Node establishes the package and project from the admitted
+invocation. The product owns source bindings, triage, and result delivery.
+A source report invalidates the owner's Work projection on connected clients.
+[Package authoring](sdk/plugins.md).
+
 In Collaborate, a model's `spawn_agent` call overlaps foreground work with the
 parent by default. A model's `guide_agent` call does the same when it starts a
 new task in an idle child; package tools bound to delegation keep the
