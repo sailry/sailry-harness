@@ -229,11 +229,11 @@ func TestSavePreferencesAndPrunePinsSteadyState(t *testing.T) {
 	// prunePins keeps active sessions/terminals and removes archived/closed ones.
 	otherNode := protocol.NodeID{99}
 	pins := map[string]preferences.Pin{
-		preferences.PinKey(node, aliveSession.String()):                 {Pinned: true},
-		preferences.PinKey(node, archivedSession.String()):              {Pinned: true},
-		preferences.PinKey(node, "terminal/"+aliveTerm.String()):        {Pinned: true},
-		preferences.PinKey(node, "terminal/"+closedTerm.String()):       {Pinned: true},
-		preferences.PinKey(otherNode, archivedSession.String()):         {Pinned: true},
+		preferences.PinKey(node, aliveSession.String()):           {Pinned: true},
+		preferences.PinKey(node, archivedSession.String()):        {Pinned: true},
+		preferences.PinKey(node, "terminal/"+aliveTerm.String()):  {Pinned: true},
+		preferences.PinKey(node, "terminal/"+closedTerm.String()): {Pinned: true},
+		preferences.PinKey(otherNode, archivedSession.String()):   {Pinned: true},
 	}
 	r.Preferences.Data.Pins = &pins
 	r.prunePins(snapshot)

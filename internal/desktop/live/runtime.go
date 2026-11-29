@@ -165,20 +165,20 @@ type Runtime struct {
 	drafts                    uint64
 	openDrafts                map[string]bool // drafts New session opened, on the local Runtime
 	draftsShown               map[string]bool // those a pane showed this frame
-	lastPreferences       preferences.Data
-	lastMaterials         [3]float32
-	lastFeatureOrder      []string
-	lastFeaturePins       map[string]bool
-	lastFeatureVersion    uint64
-	featurePrefsSynced    bool
-	lastKeys              map[string]string
-	lastKeysVersion       uint64
-	keysSynced            bool
-	initialChannelVersion string
-	initialChannel        string
-	refSnapshotRev        uint64
-	refSnapshotHash       uint64
-	refSnapshotValid      bool
+	lastPreferences           preferences.Data
+	lastMaterials             [3]float32
+	lastFeatureOrder          []string
+	lastFeaturePins           map[string]bool
+	lastFeatureVersion        uint64
+	featurePrefsSynced        bool
+	lastKeys                  map[string]string
+	lastKeysVersion           uint64
+	keysSynced                bool
+	initialChannelVersion     string
+	initialChannel            string
+	refSnapshotRev            uint64
+	refSnapshotHash           uint64
+	refSnapshotValid          bool
 	powerObservedRevision     uint64
 	powerSaving               map[protocol.PowerSettings]func() bool
 	compactionObserved        uint64

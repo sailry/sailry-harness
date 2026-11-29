@@ -7,13 +7,13 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func strPtr(v string) *string    { return &v }
-func boolPtr(v bool) *bool       { return &v }
-func u8Ptr(v uint8) *uint8       { return &v }
-func u16Ptr(v uint16) *uint16    { return &v }
-func u64Ptr(v uint64) *uint64    { return &v }
-func f32Ptr(v float32) *float32  { return &v }
-func i32Ptr(v int32) *int32      { return &v }
+func strPtr(v string) *string   { return &v }
+func boolPtr(v bool) *bool      { return &v }
+func u8Ptr(v uint8) *uint8      { return &v }
+func u16Ptr(v uint16) *uint16   { return &v }
+func u64Ptr(v uint64) *uint64   { return &v }
+func f32Ptr(v float32) *float32 { return &v }
+func i32Ptr(v int32) *int32     { return &v }
 
 func populatedData() Data {
 	d := Default()
@@ -100,22 +100,30 @@ func TestEqualDataMatchesDeepEqualAndAllocatesZero(t *testing.T) {
 		"Shortcuts":         func(d *Data) { (*d.Shortcuts)["app.search"] = "secondary-p" },
 		"Dictation":         func(d *Data) { d.Dictation.Language = "english" },
 		"Pins":              func(d *Data) { pin := (*d.Pins)["abc/1"]; pin.Order = u64Ptr(2); (*d.Pins)["abc/1"] = pin },
-		"ArtifactDrafts":    func(d *Data) { draft := (*d.ArtifactDrafts)["a1"]; draft.Fields[0].Values[0] = "v2"; (*d.ArtifactDrafts)["a1"] = draft },
-		"PluginDirectories": func(d *Data) { dir := (*d.PluginDirectories)["pkg"]; dir.InstallRevision++; (*d.PluginDirectories)["pkg"] = dir },
-		"ProviderGroups":    func(d *Data) { d.ProviderGroups[0].Members[0].Provider = protocol.ProviderID{9} },
-		"MessageDisplay":    func(d *Data) { d.MessageDisplay = strPtr("detailed") },
-		"SessionOrder":      func(d *Data) { d.SessionOrder = strPtr("updated") },
-		"MessageTextSize":   func(d *Data) { d.MessageTextSize = u8Ptr(16) },
-		"FilePicker":        func(d *Data) { d.FilePicker.Hidden = true },
-		"Language":          func(d *Data) { d.Language = strPtr("en") },
-		"UpdateChannel":     func(d *Data) { d.UpdateChannel = strPtr("experience") },
-		"WelcomeSeen":       func(d *Data) { d.WelcomeSeen = boolPtr(false) },
-		"SidebarMetrics":    func(d *Data) { d.SidebarMetrics = false },
-		"ViewZoom":          func(d *Data) { d.ViewZoom = u16Ptr(125) },
-		"WelcomeMark":       func(d *Data) { d.WelcomeMark = strPtr("OTHER") },
-		"WelcomeCards":      func(d *Data) { d.WelcomeCards = map[int]WelcomeCard{0: {Title: "Search", Navigate: "search"}} },
-		"DemoMode":          func(d *Data) { d.DemoMode = true },
-		"TestMode":          func(d *Data) { d.TestMode = true },
+		"ArtifactDrafts": func(d *Data) {
+			draft := (*d.ArtifactDrafts)["a1"]
+			draft.Fields[0].Values[0] = "v2"
+			(*d.ArtifactDrafts)["a1"] = draft
+		},
+		"PluginDirectories": func(d *Data) {
+			dir := (*d.PluginDirectories)["pkg"]
+			dir.InstallRevision++
+			(*d.PluginDirectories)["pkg"] = dir
+		},
+		"ProviderGroups":  func(d *Data) { d.ProviderGroups[0].Members[0].Provider = protocol.ProviderID{9} },
+		"MessageDisplay":  func(d *Data) { d.MessageDisplay = strPtr("detailed") },
+		"SessionOrder":    func(d *Data) { d.SessionOrder = strPtr("updated") },
+		"MessageTextSize": func(d *Data) { d.MessageTextSize = u8Ptr(16) },
+		"FilePicker":      func(d *Data) { d.FilePicker.Hidden = true },
+		"Language":        func(d *Data) { d.Language = strPtr("en") },
+		"UpdateChannel":   func(d *Data) { d.UpdateChannel = strPtr("experience") },
+		"WelcomeSeen":     func(d *Data) { d.WelcomeSeen = boolPtr(false) },
+		"SidebarMetrics":  func(d *Data) { d.SidebarMetrics = false },
+		"ViewZoom":        func(d *Data) { d.ViewZoom = u16Ptr(125) },
+		"WelcomeMark":     func(d *Data) { d.WelcomeMark = strPtr("OTHER") },
+		"WelcomeCards":    func(d *Data) { d.WelcomeCards = map[int]WelcomeCard{0: {Title: "Search", Navigate: "search"}} },
+		"DemoMode":        func(d *Data) { d.DemoMode = true },
+		"TestMode":        func(d *Data) { d.TestMode = true },
 	}
 	typ := reflect.TypeOf(Data{})
 	if len(mutations) != typ.NumField() {
