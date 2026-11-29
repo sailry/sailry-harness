@@ -122,6 +122,7 @@ export function readSettings(): Promise<{ values: Record<string, Json>; ready: b
 /** Safe execution-Node catalog, not session snapshots or provider configuration. */
 export type RoleProfile = {
   id:string; revision:string; key:string; name:string; description:string; instructions:string;
+  memory_updated_at?:number;
   read_only:boolean; appearance:Json; model:{provider:string;model:string;effort:Json}|null;
   max_turns:number|null; skills:string[];
 };

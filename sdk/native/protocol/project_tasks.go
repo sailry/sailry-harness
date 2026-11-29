@@ -3,6 +3,7 @@ package protocol
 import "github.com/sailry/sailry-harness/internal/protocol"
 
 type (
+	ApprovalID                         = protocol.ApprovalID
 	ProjectTaskProposal                = protocol.ProjectTaskProposal
 	StartProjectTaskInput              = protocol.StartProjectTaskInput
 	CreateProjectTodoInput             = protocol.CreateProjectTodoInput
