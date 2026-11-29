@@ -56,8 +56,9 @@ func TestNativeSectionsAndNewSessionMenu(t *testing.T) {
 		}
 	}
 	if slices.Contains(order, "Example host") {
-		if slices.Index(order, "Example host") < slices.Index(order, i18n.In("en", "projects")) {
-			t.Fatalf("the host list splits primary conversation navigation: %v", order)
+		host := slices.Index(order, "Example host")
+		if host <= slices.Index(order, "Summary") || host >= slices.Index(order, i18n.In("en", "sidebar_pinned")) {
+			t.Fatalf("top rows should precede Hosts, followed by pinned sessions: %v", order)
 		}
 		order = slices.DeleteFunc(order, func(label string) bool { return label == "Example host" })
 	}

@@ -245,10 +245,7 @@ func View(c *ui.Context, s *State) {
 			sections = s.Sections(c)
 		}
 		s.sections(c, sections, true)
-		topRows := slices.ContainsFunc(sections, func(sec Section) bool { return sec.Top && len(sec.Rows) != 0 })
-		if !topRows {
-			s.hosts(c)
-		}
+		s.hosts(c)
 		if pinned := s.pinned(); len(pinned) > 0 {
 			section(c, s, "pinned", i18n.T(c, "sidebar_pinned"), nil, func() {
 				ui.Column(c).Gap(rowGap).Children(func() {
@@ -266,9 +263,6 @@ func View(c *ui.Context, s *State) {
 				}
 			})
 		})
-		if topRows {
-			s.hosts(c)
-		}
 		section(c, s, "unassigned", i18n.T(c, "sessions_unassigned"), &add{label: "workspace_new_session", run: s.NewChat}, func() {
 			ui.Column(c).Gap(rowGap).Children(func() {
 				limited(c, s, "unassigned", s.sessions(s.Data.Unassigned), func(cv *preview.Conversation) {
