@@ -528,6 +528,9 @@ type frame struct {
 // sections on Settings. Activity, Files, Git, Market, the notification
 // center have none. A package page can supply its own resource navigation.
 func (a *App) HasNavigation() bool {
+	if a.sidebarShown() {
+		return true
+	}
 	switch a.Page {
 	case ConversationPage, HostPage, ProjectPage, SettingsPage:
 		return true

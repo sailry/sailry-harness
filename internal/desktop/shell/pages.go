@@ -283,5 +283,5 @@ func (a *App) sidebarShown() bool { return a.sidebarPage != "" && a.sidebarPage 
 
 // showsConversationNavigation follows the same page slots the navigation column draws.
 func (a *App) showsConversationNavigation() bool {
-	return a.NavOpen && a.Page != SettingsPage && (a.sidebarShown() || a.workspaceSlots().Navigation == nil)
+	return a.NavShown() && a.Page != SettingsPage && (a.sidebarShown() || a.workspaceSlots().Navigation == nil)
 }

@@ -264,8 +264,8 @@ func TestSidebarOnlyRouteIgnoresFormerRailPin(t *testing.T) {
 	var window WindowContext
 	page := NativePage{Page: route, HideRail: true, Feature: Feature{ID: string(route), DefaultPinned: true}, BindWindow: func(ctx WindowContext) WindowBinding {
 		window = ctx
-		return WindowBinding{Render: func(*ui.Context) {}, Slots: func() WorkspaceSlots {
-			return WorkspaceSlots{Navigation: func(*ui.Context) {}}
+		return WindowBinding{Render: func(c *ui.Context) { ui.Text(c, "Main destination") }, SidebarSections: func(*ui.Context) []SidebarSection {
+			return []SidebarSection{{Key: "destinations", Top: true, Rows: []SidebarSectionRow{{Key: "destination", Title: "Open destination"}}}}
 		}}
 	}}
 	a := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, page)
@@ -273,6 +273,13 @@ func TestSidebarOnlyRouteIgnoresFormerRailPin(t *testing.T) {
 	a.BindWindow(t.Context())
 	if _, listed := a.lookupFeature(string(route)); listed || !window.SidebarVisible() || window.Visible() {
 		t.Fatal("initial sidebar-only route availability")
+	}
+	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
+	still(tt)
+	clickButton(t, tt, "Open destination")
+	still(tt)
+	if !a.NavShown() || !tt.HasText("Open destination") || !tt.HasText("Main destination") {
+		t.Fatal("opening a native destination removed its shared sidebar")
 	}
 	a.Navigate(route)
 	if !window.Visible() || !window.SidebarVisible() || !a.sidebarShown() || a.feature() != string(ConversationPage) {
