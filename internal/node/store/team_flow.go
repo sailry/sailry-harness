@@ -159,7 +159,7 @@ func settleTeamFlow(ctx context.Context, db *sql.Conn, node protocol.NodeID, run
 	default:
 		flow.Status = protocol.TeamFlowAwaitingDecision
 	}
-	return advanceTeamFlow(ctx, db, node, &flow, detail, now)
+	return advanceTeamFlow(ctx, db, node, &flow, detail, nil, now)
 }
 
 // A new step inherits the root's admitted user, workspace, provider, plugins
@@ -225,7 +225,7 @@ func queueTeamStep(ctx context.Context, db *sql.Conn, node protocol.NodeID, flow
 	return turn.ID, nil
 }
 
-func advanceTeamFlow(ctx context.Context, db *sql.Conn, node protocol.NodeID, flow *protocol.TeamFlowRun, detail string, now time.Time) ([]protocol.Event, error) {
+func advanceTeamFlow(ctx context.Context, db *sql.Conn, node protocol.NodeID, flow *protocol.TeamFlowRun, detail string, replaced *protocol.TurnID, now time.Time) ([]protocol.Event, error) {
 	var active any
 	if flow.Status == protocol.TeamFlowRunning {
 		for slices.Contains(flow.SkipSteps, flow.Current) {
@@ -263,6 +263,16 @@ func advanceTeamFlow(ctx context.Context, db *sql.Conn, node protocol.NodeID, fl
 				flow.Attempts = append(flow.Attempts, protocol.TeamFlowAttempt{Step: flow.Current, Round: flow.Round, Role: role, Status: "failed", Result: detail})
 			} else {
 				active = turn.String()
+				if replaced != nil {
+					// An owner restarted a stopped step. The new queue entry already
+					// advances its revision; release only the automatic hold.
+					if _, err := db.ExecContext(ctx, `UPDATE agent_queues SET paused=0,pause_reason=NULL
+						WHERE session=?1 AND paused=1 AND pause_reason IN ('stopped','interrupted')
+						AND EXISTS (SELECT 1 FROM agent_runs WHERE turn=?2 AND json_extract(body,'$.status') IN ('cancelled','interrupted'))`,
+						flow.Session.String(), replaced.String()); err != nil {
+						return nil, err
+					}
+				}
 			}
 			if _, err := db.ExecContext(ctx, "RELEASE squad_handoff"); err != nil {
 				return nil, err
@@ -430,11 +440,21 @@ func controlTeamFlow(ctx context.Context, db *sql.Conn, node protocol.NodeID, in
 		flow.Pending = &control
 	default:
 		detail := ""
+		var replaced *protocol.TurnID
 		if n := len(flow.Attempts); n > 0 {
-			detail = flow.Attempts[n-1].Result
+			last := flow.Attempts[n-1]
+			detail = last.Result
+			if flow.Status == protocol.TeamFlowAwaitingDecision && last.Status == "failed" && last.Turn != (protocol.TurnID{}) {
+				replaced = &last.Turn
+			}
 		}
 		detail = applyTeamFlowControl(flow, control, detail)
-		events, err := advanceTeamFlow(ctx, db, node, flow, detail, now)
+		events, err := advanceTeamFlow(ctx, db, node, flow, detail, replaced, now)
+		if err == nil && replaced != nil && flow.Status == protocol.TeamFlowRunning && !flow.QueuePaused {
+			var changes []protocol.Event
+			changes, err = refreshSquadQueuePauses(ctx, db, &flow.Session, now)
+			events = append(events, changes...)
+		}
 		return flow, events, err
 	}
 	// A queued control or a change to a later step must preserve the active

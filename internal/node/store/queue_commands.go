@@ -101,7 +101,10 @@ func pauseQueue(ctx context.Context, db *sql.Conn, session protocol.SessionID, r
 	if err := bumpQueue(ctx, db, session); err != nil {
 		return err
 	}
-	_, err := db.ExecContext(ctx, "UPDATE agent_queues SET paused=1,pause_reason=?2 WHERE session=?1", session.String(), string(reason))
+	// An automatic stop or interruption must not replace an owner's pause.
+	// Legacy rows without a reason also require an explicit resume.
+	_, err := db.ExecContext(ctx, `UPDATE agent_queues SET paused=1,pause_reason=?2
+		WHERE session=?1 AND (?2='user' OR paused=0 OR pause_reason<>'user')`, session.String(), string(reason))
 	return err
 }
 func readQueuedMessage(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (protocol.ConversationQueuedMessage, error) {
