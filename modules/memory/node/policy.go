@@ -3,8 +3,8 @@ package memorynode
 import (
 	"encoding/json"
 	"regexp"
-	"strings"
 
+	"github.com/sailry/sailry-harness/internal/node/agent/operations"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -144,11 +144,20 @@ func retrieveEntries(entries []memoryEntry, remaining *int) []contentBlock {
 }
 
 type readAuthority struct {
-	id       string
-	revision int64
+	ID       string `json:"id"`
+	Revision int64  `json:"revision"`
 }
 
 func extractReads(name string, raw json.RawMessage) []readAuthority {
+	if name != "search_memory" && name != "save_memory" && name != "consolidate_memories" {
+		return nil
+	}
+	var receipt struct {
+		Reads []readAuthority `json:"memory_reads"`
+	}
+	if json.Unmarshal(raw, &receipt) == nil && receipt.Reads != nil {
+		return receipt.Reads
+	}
 	var top map[string]any
 	if json.Unmarshal(raw, &top) != nil || top == nil {
 		return nil
@@ -193,7 +202,7 @@ func extractReads(name string, raw json.RawMessage) []readAuthority {
 			}
 			var decoded retrievedPayload
 			if json.Unmarshal([]byte(text), &decoded) == nil && !decoded.BodyTruncated && decoded.Body != "" && decoded.Summary.ID != "" && decoded.Summary.Revision >= 0 {
-				out = append(out, readAuthority{id: decoded.Summary.ID, revision: decoded.Summary.Revision})
+				out = append(out, readAuthority{ID: decoded.Summary.ID, Revision: decoded.Summary.Revision})
 			}
 		}
 	}
@@ -202,7 +211,7 @@ func extractReads(name string, raw json.RawMessage) []readAuthority {
 
 func hasReadAuthority(reads []readAuthority, id string, revision int64) error {
 	for _, r := range reads {
-		if r.id == id && r.revision == revision {
+		if r.ID == id && r.Revision == revision {
 			return nil
 		}
 	}
@@ -210,17 +219,9 @@ func hasReadAuthority(reads []readAuthority, id string, revision int64) error {
 }
 
 func isMemoryToolName(name string) (string, bool) {
-	switch name {
-	case "search_memory", "review_memories", "save_memory", "forget_memory", "consolidate_memories":
-		return name, true
-	}
-	if strings.HasPrefix(name, "plugin_") {
-		if idx := strings.IndexByte(name[len("plugin_"):], '_'); idx >= 0 {
-			bare := name[len("plugin_")+idx+1:]
-			switch bare {
-			case "search_memory", "review_memories", "save_memory", "forget_memory", "consolidate_memories":
-				return bare, true
-			}
+	for _, bare := range []string{"search_memory", "review_memories", "save_memory", "forget_memory", "consolidate_memories"} {
+		if name == bare || name == operations.Alias(storageNamespace, bare) {
+			return bare, true
 		}
 	}
 	return "", false

@@ -5,6 +5,7 @@ import (
 	"container/list"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"runtime"
@@ -15,6 +16,7 @@ import (
 
 	"charm.land/fantasy"
 	"github.com/sailry/sailry-harness/internal/memory"
+	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/clock"
 	"github.com/sailry/sailry-harness/internal/node/agent/feed"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
@@ -161,6 +163,8 @@ type execution struct {
 
 	rolePolicy        string
 	modelContext      []string
+	privateArguments  map[string]json.RawMessage
+	privateResults    map[string]*canonical.ToolResponse
 	foreground        []*delegatedChild
 	foregroundSteered bool
 	callbackPending   bool

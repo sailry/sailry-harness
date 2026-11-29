@@ -151,10 +151,19 @@ func (module) ToolsForTurn(ctx context.Context, host moduleapi.Host, inv *store.
 		default:
 			continue
 		}
+		if client.bot != nil {
+			execute := exec
+			exec = func(ctx context.Context, call canonical.ToolRequest) engine.ToolResult {
+				result := execute(ctx, call)
+				result.HistoryValue = memoryHistoryReceipt(spec.Name, result)
+				return result
+			}
+		}
 		tool, err := moduleapi.BuildCustomTool(spec, catalog.Instructions, exec)
 		if err != nil {
 			return nil, err
 		}
+		tool.PrivateArguments = client.bot != nil
 		tool.Binding = &store.ApprovalBinding{Tool: spec.Name}
 		tool.ContextParts = parts
 		tool.BeforeModel = beforeModel
@@ -273,7 +282,7 @@ func decodeArgs(raw json.RawMessage, allowed, required []string) (map[string]any
 			}
 		}
 	}
-	for _, k := range []string{"global", "archived"} {
+	for _, k := range []string{"global", "archived", "bot"} {
 		if v, exists := obj[k]; exists {
 			if _, ok := v.(bool); !ok {
 				return nil, failFault(protocol.ErrorCodeInvalidRequest, "invalid memory arguments")
@@ -511,7 +520,7 @@ func formatMutationResult(outputs []protocol.Output, snap *receiptSnapshot) (map
 				}
 			}
 			result["receipt"] = map[string]any{
-				"action": snap.Action, "title": snap.Title, "project": snap.Project,
+				"action": snap.Action, "title": snap.Title, "project": snap.Project, "bot": snap.Bot,
 				"kind": snap.Kind, "body": snap.Body, "body_truncated": snap.BodyTruncated,
 			}
 			break
@@ -713,11 +722,18 @@ func newUUIDv4() string {
 func (s *turnState) execSave(ctx context.Context, call canonical.ToolRequest) engine.ToolResult {
 	generatedID := ""
 	return s.runWriter(ctx, func(attempt int) ([]protocol.PluginTransactionOperation, *receiptSnapshot, map[string]any, error) {
-		args, err := decodeArgs(call.Arguments, []string{"id", "expected_revision", "global", "archived", "kind", "title", "body"}, []string{"kind", "title", "body"})
+		args, err := decodeArgs(call.Arguments, []string{"id", "expected_revision", "global", "bot", "archived", "kind", "title", "body"}, []string{"kind", "title", "body"})
 		if err != nil {
 			return nil, nil, nil, err
 		}
 		globalFlag, _ := args["global"].(bool)
+		var bot *string
+		if own, _ := args["bot"].(bool); own {
+			bot = s.storage.bot
+			if bot == nil {
+				return nil, nil, nil, failFault(protocol.ErrorCodeInvalidRequest, "Bot memory requires an executing Bot")
+			}
+		}
 		archivedFlag, _ := args["archived"].(bool)
 		kind := args["kind"].(string)
 		title := args["title"].(string)
@@ -756,11 +772,11 @@ func (s *turnState) execSave(ctx context.Context, call canonical.ToolRequest) en
 			if cur.Summary.Revision != expRev {
 				return nil, nil, nil, recordChangedError{ids: []string{id}}
 			}
-			project = cur.Summary.Project
+			project, bot = cur.Summary.Project, cur.Summary.Bot
 		} else if expRev != 0 {
 			return nil, nil, nil, failFault(protocol.ErrorCodeInvalidRequest, "omit expected_revision to create a memory, or pass id to update one")
 		}
-		if project == nil && ((!globalFlag && id == "") || (kind != "user" && kind != "feedback")) {
+		if project == nil && bot == nil && ((!globalFlag && id == "") || (kind != "user" && kind != "feedback")) {
 			return nil, nil, nil, failFault(protocol.ErrorCodeInvalidRequest, "global memory is only for cross-project user preferences or feedback; save project facts without global, inside a project")
 		}
 		if id == "" {
@@ -771,7 +787,7 @@ func (s *turnState) execSave(ctx context.Context, call canonical.ToolRequest) en
 		}
 		entry := memoryEntry{
 			Summary: memorySummary{
-				ID: id, Project: project, Title: title, Kind: kind,
+				ID: id, Project: project, Bot: bot, Title: title, Kind: kind,
 				Revision: expRev, UpdatedAtMs: 0, Archived: archivedFlag,
 			},
 			Body: bodyText,

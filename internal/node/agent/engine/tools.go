@@ -61,9 +61,11 @@ type Tool struct {
 	Close             func() error
 	Instruction       string
 	TurnInstruction   prompt.Part
-	ContextParts      []string
-	BeforeModel       func(context.Context, []canonical.Record, ToolResultReader) (bool, error)
-	BindDelegation    func(Tool) Tool
+	// PrivateArguments keeps the model input in the current execution only.
+	PrivateArguments bool
+	ContextParts     []string
+	BeforeModel      func(context.Context, []canonical.Record, ToolResultReader) (bool, error)
+	BindDelegation   func(Tool) Tool
 	// Guidance makes BindDelegation receive guide_agent instead of spawn_agent.
 	Guidance bool
 	// Flow lists the operations a package flow may run.
@@ -119,6 +121,9 @@ func (t Tool) LegacyAlias() string {
 type ToolResultReader func(*canonical.ToolResponse) (json.RawMessage, error)
 
 type ToolResult struct {
+	// HistoryValue replaces Value in canonical history when provided. The
+	// executing model still sees Value, including in later steps of this turn.
+	HistoryValue    any
 	Collect         *collectedChild
 	Meta            *map[string]json.RawMessage
 	ReturnedFailure *protocol.ToolFailure
@@ -937,6 +942,15 @@ func (r *Runtime) runToolBatch(x *execution, step context.Context, state store.A
 		doomAborted = trackDoomLoop(x, calls, results)
 	}
 	for i, call := range calls {
+		if results[i].HistoryValue != nil {
+			private := results[i]
+			private.HistoryValue = nil
+			full := responseBlock(uint64(i), call, private)
+			if x.privateResults == nil {
+				x.privateResults = make(map[string]*canonical.ToolResponse)
+			}
+			x.privateResults[call.ID] = full.Data.(*canonical.ToolResponse)
+		}
 		blocks = append(blocks, responseBlock(uint64(i), call, results[i]))
 		if delta := results[i].Context; delta != nil {
 			if delta.Title != nil {
@@ -1159,6 +1173,9 @@ func responseBlock(index uint64, call canonical.ToolRequest, result ToolResult) 
 		status = canonical.ToolErrorStatus
 		format = canonical.MCPError
 		value = map[string]any{"code": -32000, "message": result.Failure.Message, "data": result.Failure}
+	}
+	if result.HistoryValue != nil {
+		value, format = result.HistoryValue, canonical.JSON
 	}
 	if value == nil {
 		value = map[string]any{}

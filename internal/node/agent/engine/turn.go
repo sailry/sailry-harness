@@ -505,6 +505,7 @@ func (r *Runtime) turn(x *execution) error {
 		}
 		// Each applicable operation commits before the next state reload.
 		if calls := pending(state.Records); len(calls) > 0 {
+			x.restorePrivateArguments(calls)
 			if err = r.runTools(x, state, calls); err != nil {
 				return err
 			}

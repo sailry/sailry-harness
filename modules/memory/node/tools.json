@@ -82,7 +82,7 @@
     {
       "name": "save_memory",
       "legacy_package": "memory",
-      "description": "Save what the user explicitly asks to remember or what should guide future sessions, not one-off requests, approvals or local choices. Never save secrets. Default to project scope; use global only for cross-project user preferences or feedback. Omit id to create; similar memories are returned, not duplicated. To update or archive, pass id and expected_revision from a complete current body.",
+      "description": "Save what the user explicitly asks to remember or what should guide future sessions, not one-off requests, approvals or local choices. Never save secrets. Use bot=true for lessons or preferences specific to the Bot doing this work. Keep shared project facts in the default project scope. Use global for cross-project user preferences or feedback. Combine global and bot for this Bot across projects. Omit id to create; similar memories are returned, not duplicated. To update or archive, pass id and expected_revision from a complete current body.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -98,6 +98,10 @@
           },
           "global": {
             "type": "boolean"
+          },
+          "bot": {
+            "type": "boolean",
+            "description": "Save for the executing Bot. Existing entries keep their Bot and project."
           },
           "archived": {
             "type": "boolean"
