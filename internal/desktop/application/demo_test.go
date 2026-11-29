@@ -37,6 +37,129 @@ func TestDesktopDemoRejectsConflictingOptions(t *testing.T) {
 			t.Errorf("conflicting arguments %v: %v", extra, err)
 		}
 	}
+	for _, bad := range [][]string{
+		{"--demo-lang", "en"},
+		{"--demo-reset"},
+		{"--demo", "--demo-lang", "klingon"},
+	} {
+		if _, err := parseOptions(bad); err == nil {
+			t.Errorf("invalid demo arguments %v should have failed", bad)
+		}
+	}
+}
+
+func TestDesktopDemoLangResetAndSeedHelpers(t *testing.T) {
+	isolateDesktopDemoConfig(t)
+	var seenLocales []string
+	var seededSession protocol.SessionID
+	config := Options{
+		Identity: identity.Desktop{ID: "example-bilingual", DefaultProfile: filepath.Join(t.TempDir(), "regular")},
+		DemoSeed: func(ctx context.Context, w DemoWorkspace) error {
+			seenLocales = append(seenLocales, w.Locale)
+			dir := filepath.Join(w.ProjectRoot, "demo-repo")
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return err
+			}
+			out, err := w.DoJSON(ctx, "create_project", map[string]any{
+				"name":       "Demo " + w.Locale,
+				"path":       dir,
+				"source":     map[string]any{"kind": "local"},
+				"appearance": protocol.DefaultProjectsAppearance(),
+			})
+			if err != nil {
+				return err
+			}
+			proj := out.Data.(protocol.Project)
+			sess, lastTurn, err := w.SeedSession(ctx, DemoSession{
+				Project: &proj.ID,
+				Title:   "Seeded " + w.Locale,
+				Turns:   []DemoTurn{{User: "Hello", Assistant: "World (" + w.Locale + ")"}},
+			})
+			if err != nil {
+				return err
+			}
+			if _, err := w.SeedProjectTaskWork(ctx, DemoTaskWork{
+				Project: proj.ID,
+				Session: &sess.ID,
+				Turn:    &lastTurn,
+				Title:   "Task " + w.Locale,
+				Message: "Seeded task work",
+				State:   protocol.ProjectTaskWorkNeedsInput,
+				Detail:  "Confirm focus order?",
+			}); err != nil {
+				return err
+			}
+			if _, err := w.PublishNotification(ctx, protocol.NotificationDraft{
+				Title:   "Notice " + w.Locale,
+				Message: "Waiting for reply",
+				Kind:    protocol.NotificationKindInfo,
+				Session: &sess.ID,
+			}); err != nil {
+				return err
+			}
+			seededSession = sess.ID
+			return nil
+		},
+	}
+
+	zh, zhProfile := startDemoTestDesktop(t, []string{"--demo", "--demo-lang", "zh"}, config)
+	if zh.Preferences.Data.Language == nil || *zh.Preferences.Data.Language != "chinese" {
+		t.Fatalf("zh demo language preference = %v", zh.Preferences.Data.Language)
+	}
+	if !strings.HasSuffix(zhProfile.root, "product-example-bilingual-zh-CN") {
+		t.Fatalf("zh demo root = %s", zhProfile.root)
+	}
+	if len(zh.Client.Snapshot().Projects) != 1 || zh.Client.Snapshot().Projects[0].Name != "Demo zh-CN" {
+		t.Fatalf("zh demo projects = %+v", zh.Client.Snapshot().Projects)
+	}
+	if len(zh.Client.Snapshot().Sessions) != 1 || zh.Client.Snapshot().Sessions[0].ID != seededSession || zh.Client.Snapshot().Sessions[0].Activity.Title != "Seeded zh-CN" {
+		t.Fatalf("zh demo sessions = %+v", zh.Client.Snapshot().Sessions)
+	}
+	convOut, err := zh.Client.Do(t.Context(), protocol.Command{
+		Kind: "read_conversation",
+		Data: protocol.CommandReadConversationPayload{Session: seededSession, Limit: 20},
+	})
+	if err != nil {
+		t.Fatalf("read seeded conversation: %v", err)
+	}
+	history := convOut.Data.(protocol.ConversationHistory)
+	if len(history.Page.Entries) < 2 {
+		t.Fatalf("seeded conversation entries = %d, want >= 2", len(history.Page.Entries))
+	}
+	workOut, err := zh.Client.Do(t.Context(), protocol.Command{
+		Kind: "list_project_task_work",
+		Data: protocol.ListProjectTaskWorkInput{Limit: new(uint16(10))},
+	})
+	if err != nil {
+		t.Fatalf("list seeded project task work: %v", err)
+	}
+	workPage := workOut.Data.(protocol.ProjectTaskWorkPage)
+	if len(workPage.Tasks) != 1 || workPage.Tasks[0].Title != "Task zh-CN" {
+		t.Fatalf("seeded project task work = %+v", workPage.Tasks)
+	}
+	if err := zh.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	en, enProfile := startDemoTestDesktop(t, []string{"--demo", "--demo-lang", "en"}, config)
+	if en.Preferences.Data.Language == nil || *en.Preferences.Data.Language != "english" {
+		t.Fatalf("en demo language preference = %v", en.Preferences.Data.Language)
+	}
+	if enProfile.root == zhProfile.root || len(en.Client.Snapshot().Projects) != 1 || en.Client.Snapshot().Projects[0].Name != "Demo en" {
+		t.Fatalf("en demo did not isolate from zh: root=%s projects=%+v", enProfile.root, en.Client.Snapshot().Projects)
+	}
+	if err := en.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// --demo-reset re-seeds the zh-CN workspace cleanly without affecting en.
+	zhReset, _ := startDemoTestDesktop(t, []string{"--demo", "--demo-lang", "zh-CN", "--demo-reset"}, config)
+	if err := zhReset.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(seenLocales, []string{"zh-CN", "en", "zh-CN"}) {
+		t.Fatalf("seen demo locales = %v", seenLocales)
+	}
 }
 
 func TestDesktopDemoLifecycle(t *testing.T) {

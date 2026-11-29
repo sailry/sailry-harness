@@ -39,7 +39,11 @@ type Options struct {
 	WelcomeCards []preferences.WelcomeCard
 	Identity     identity.Desktop
 	Assembly     shell.Assembly
-	Host         moduleapi.Assembly
+	// AssemblyForProfile optionally builds the live Desktop assembly from the
+	// actual opened profile directory (including isolated --demo profiles).
+	// When omitted or outside a live Node profile, Assembly is used instead.
+	AssemblyForProfile func(profileDir string) shell.Assembly
+	Host               moduleapi.Assembly
 	// DemoSeed is optional and is never called outside an explicit demo launch.
 	DemoSeed DemoSeed
 	// MyGo uses NativeName for preferences and its instance lock. An empty
@@ -228,13 +232,17 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 		}
 		refreshCommands()
 	}
+	liveAssembly := config.Assembly
+	if !options.Preview && config.AssemblyForProfile != nil && backend.Path != "" {
+		liveAssembly = config.AssemblyForProfile(backend.Path)
+	}
 	var openWindow func(string) error
 	openWindow = func(sessionID string) error {
 		entry := &desktopWindow{}
 		if options.Preview {
 			entry.app = shell.NewWithAssembly(preview.Load(), config.Assembly)
 		} else {
-			runtime, err := live.NewWithAssembly(ctx, backend.Client, backend.Preferences, config.Assembly)
+			runtime, err := live.NewWithAssembly(ctx, backend.Client, backend.Preferences, liveAssembly)
 			if err != nil {
 				return err
 			}

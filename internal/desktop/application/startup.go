@@ -30,6 +30,8 @@ import (
 type startupOptions struct {
 	Preview             bool
 	Demo                bool
+	DemoLang            string
+	DemoReset           bool
 	DataDir             string
 	AcceptanceUI        bool
 	AcceptanceDirectory string
@@ -46,6 +48,8 @@ func parseOptions(args []string) (startupOptions, error) {
 	flags.SetOutput(io.Discard)
 	flags.BoolVar(&options.Preview, "preview", false, "Show the isolated preview without starting a Node")
 	flags.BoolVar(&options.Demo, "demo", false, "Start the product's isolated demonstration workspace")
+	flags.StringVar(&options.DemoLang, "demo-lang", "", "Select the language for an isolated --demo workspace (for example en or zh-CN)")
+	flags.BoolVar(&options.DemoReset, "demo-reset", false, "Reset the isolated --demo workspace before seeding")
 	flags.Func("data-dir", "Use this Node profile directory", func(value string) error {
 		if value == "" {
 			return errors.New("--data-dir requires a directory")
@@ -67,6 +71,16 @@ func parseOptions(args []string) (startupOptions, error) {
 	}
 	if flags.NArg() != 0 {
 		return options, errors.New("unexpected desktop argument")
+	}
+	if !options.Demo && (options.DemoLang != "" || options.DemoReset) {
+		return options, errors.New("--demo-lang and --demo-reset require --demo")
+	}
+	if options.DemoLang != "" {
+		normalized, ok := normalizeDemoLocale(options.DemoLang)
+		if !ok {
+			return options, fmt.Errorf("unsupported --demo-lang %q", options.DemoLang)
+		}
+		options.DemoLang = normalized
 	}
 	if options.Demo && (options.Preview || options.DataDir != "" || len(options.Relays) != 0 ||
 		options.AcceptanceUI || options.AcceptanceDirectory != "" || options.AcceptanceSocket != "" ||
