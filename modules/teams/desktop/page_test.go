@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 	"time"
 
@@ -177,5 +178,15 @@ func TestDefaultMemberRowIsStatic(t *testing.T) {
 	tt.Advance(time.Second)
 	if !bytes.Equal(idle, tt.Image().Pix) {
 		t.Error("a member row with no action changed under the pointer")
+	}
+}
+
+func TestSquadConfigurationLabelsIdentifyTheSquad(t *testing.T) {
+	for lang, term := range map[string]string{"en": "squad", "zh-CN": "小队", "zh-TW": "小隊", "de": "trupp", "es": "escuadrón", "fr": "escouade", "ja": "スクワッド", "ko": "스쿼드", "ru": "отряда", "pt-BR": "esquadrão"} {
+		for _, key := range []string{"team_lead_model", "team_lead_instructions"} {
+			if label := testCatalog.In(lang, key); !strings.Contains(strings.ToLower(label), term) {
+				t.Errorf("%s %s: %q", lang, key, label)
+			}
+		}
 	}
 }
