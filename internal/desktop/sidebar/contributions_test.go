@@ -81,3 +81,21 @@ func TestNativeSectionsAndNewSessionMenu(t *testing.T) {
 		t.Fatalf("the entry ran %q", ran)
 	}
 }
+
+func TestNativeSectionEmptyContentFollowsItsRows(t *testing.T) {
+	s := New(&viewmodel.Data{}, "")
+	var rows []SectionRow
+	s.Sections = func(*ui.Context) []Section {
+		return []Section{{Key: "catalog", Title: "Catalog", Rows: rows, Empty: func(c *ui.Context) { ui.Text(c, "Add an entry") }}}
+	}
+	tt := selectionTester(s)
+	tt.Frame()
+	if !tt.HasText("Add an entry") {
+		t.Fatal("empty section missing its content")
+	}
+	rows = []SectionRow{{Key: "one", Title: "Entry one"}}
+	tt.Frame()
+	if tt.HasText("Add an entry") || !tt.HasText("Entry one") {
+		t.Fatal("populated section retained its empty state")
+	}
+}

@@ -18,7 +18,9 @@ type Section struct {
 	Title    string // localized
 	AddLabel string // localized label of the header's "+"; with Add
 	Add      func()
-	Rows     []SectionRow
+	// Empty renders the section body when it has no rows.
+	Empty func(*ui.Context)
+	Rows  []SectionRow
 }
 
 // SectionRow is one entry of a Section, drawn as a sidebar row.
@@ -59,6 +61,10 @@ func (s *State) sections(c *ui.Context, sections []Section, top bool) {
 		}
 		key := "section/" + sec.Key
 		rows := func() {
+			if len(sec.Rows) == 0 && sec.Empty != nil {
+				sec.Empty(c.Key(key))
+				return
+			}
 			ui.Column(c.Key(key)).Gap(rowGap).Children(func() {
 				for _, row := range sec.Rows {
 					var leading, trailing func()
