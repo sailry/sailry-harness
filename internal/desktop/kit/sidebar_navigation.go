@@ -99,16 +99,17 @@ func (r SidebarProjectRow) Draw(c *ui.Context, children func()) {
 				icon = "folder"
 			}
 			ProjectGlyph(c, r.Icon, r.Color, 14).Label(i18n.T(c, "project_icon_"+icon))
-			title := Level(c, ui.Text(c, r.Title).FontSize(14).SingleLine().Grow(1).Shrink(1), 14, r.Title)
-			if r.Badge != nil {
-				// The title gives up the row's free width to a spacer so the
-				// badge sits just past the name's end.
-				title.Grow(0)
-				if description := r.Badge(); description != "" {
-					b.Description(description)
+			// The name and its badge share the row's free width: the name at
+			// its own width, shortened only when the two do not fit, and the
+			// badge just past its end.
+			ui.Row(c.Key("name")).Grow(1).Shrink(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+				Level(c, ui.Text(c, r.Title).FontSize(14).SingleLine().Shrink(1).MinWidth(0), 14, r.Title)
+				if r.Badge != nil {
+					if description := r.Badge(); description != "" {
+						b.Description(description)
+					}
 				}
-				ui.Box(c.Key("badge-spacer")).Grow(1)
-			}
+			})
 			if r.Trailing != nil {
 				r.Trailing(hovered)
 			}
