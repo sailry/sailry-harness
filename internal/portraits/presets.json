@@ -1,0 +1,273 @@
+{
+  "upstream": "a06ba84c123cf82e2b1a59c36b403392e22f9d08",
+  "sdk": "1.0.0-rc.9",
+  "frames": 12,
+  "frame_size": 128,
+  "duration_ms": 3200,
+  "presets": [
+    {
+      "id": "ow-fox-orange",
+      "name": "Red Fox",
+      "species": "fox",
+      "palette": "red-fox",
+      "seed": "sailry.oneworks.v1.fox-orange",
+      "color": "#dd7646"
+    },
+    {
+      "id": "ow-cat-siamese",
+      "name": "Siamese",
+      "species": "cat",
+      "palette": "siamese",
+      "seed": "sailry.oneworks.v1.cat-siamese",
+      "color": "#ead7b8"
+    },
+    {
+      "id": "ow-dog-shiba",
+      "name": "Shiba Inu",
+      "species": "dog",
+      "palette": "shiba-inu",
+      "seed": "sailry.oneworks.v1.dog-shiba",
+      "color": "#c96f32"
+    },
+    {
+      "id": "ow-bear-panda",
+      "name": "Giant Panda",
+      "species": "bear",
+      "palette": "giant-panda",
+      "seed": "sailry.oneworks.v1.bear-panda",
+      "color": "#dedbd1"
+    },
+    {
+      "id": "ow-rabbit-lop",
+      "name": "Holland Lop",
+      "species": "rabbit",
+      "palette": "holland-lop",
+      "seed": "sailry.oneworks.v1.rabbit-lop",
+      "color": "#c99055"
+    },
+    {
+      "id": "ow-owl-barn",
+      "name": "Barn Owl",
+      "species": "owl",
+      "palette": "barn-owl",
+      "seed": "sailry.oneworks.v1.owl-barn",
+      "color": "#b28a5e"
+    },
+    {
+      "id": "ow-pig-pink",
+      "name": "Pink Pig",
+      "species": "pig",
+      "palette": "pink-pig",
+      "seed": "sailry.oneworks.v1.pig-pink",
+      "color": "#efb0ac"
+    },
+    {
+      "id": "ow-penguin-emperor",
+      "name": "Emperor Penguin",
+      "species": "penguin",
+      "palette": "emperor-penguin",
+      "seed": "sailry.oneworks.v1.penguin-emperor",
+      "color": "#292d31"
+    },
+    {
+      "id": "ow-otter-river",
+      "name": "River Otter",
+      "species": "otter",
+      "palette": "river-otter",
+      "seed": "sailry.oneworks.v1.otter-river",
+      "color": "#806149"
+    },
+    {
+      "id": "ow-deer-fawn",
+      "name": "Fawn",
+      "species": "deer",
+      "palette": "deer-fawn",
+      "seed": "sailry.oneworks.v1.deer-fawn",
+      "color": "#c28a5a"
+    },
+    {
+      "id": "ow-tiger-bengal",
+      "name": "Bengal Tiger",
+      "species": "tiger",
+      "palette": "bengal-tiger",
+      "seed": "sailry.oneworks.v1.tiger-bengal",
+      "color": "#d38a41"
+    },
+    {
+      "id": "ow-parrot-macaw",
+      "name": "Scarlet Macaw",
+      "species": "parrot",
+      "palette": "scarlet-macaw",
+      "seed": "sailry.oneworks.v1.parrot-macaw",
+      "color": "#c84235"
+    },
+    {
+      "id": "ow-chick-yellow",
+      "name": "Yellow Chick",
+      "species": "chick",
+      "palette": "yellow-chick",
+      "seed": "sailry.oneworks.v1.chick-yellow",
+      "color": "#efc84a"
+    },
+    {
+      "id": "ow-cow-dairy",
+      "name": "Dairy Cow",
+      "species": "cow",
+      "palette": "dairy-cow",
+      "seed": "sailry.oneworks.v1.cow-dairy",
+      "color": "#e8e3d8"
+    },
+    {
+      "id": "ow-capybara-sandy",
+      "name": "Sandy Capybara",
+      "species": "capybara",
+      "palette": "sandy-capybara",
+      "seed": "sailry.oneworks.v1.capybara-sandy",
+      "color": "#c2a079"
+    },
+    {
+      "id": "ow-alpaca-cream",
+      "name": "Cream Alpaca",
+      "species": "alpaca",
+      "palette": "cream-alpaca",
+      "seed": "sailry.oneworks.v1.alpaca-cream",
+      "color": "#e6dccb"
+    },
+    {
+      "id": "ow-hamster-sapphire",
+      "name": "Sapphire Hamster",
+      "species": "hamster",
+      "palette": "sapphire-hamster",
+      "seed": "sailry.oneworks.v1.hamster-sapphire",
+      "color": "#8b8997"
+    },
+    {
+      "id": "ow-cat-tabby",
+      "name": "Orange Tabby",
+      "species": "cat",
+      "palette": "orange-tabby",
+      "seed": "sailry.oneworks.v1.cat-tabby",
+      "color": "#d98a35"
+    },
+    {
+      "id": "ow-dog-husky",
+      "name": "Husky",
+      "species": "dog",
+      "palette": "husky",
+      "seed": "sailry.oneworks.v1.dog-husky",
+      "color": "#64717c"
+    },
+    {
+      "id": "ow-bear-polar",
+      "name": "Polar Bear",
+      "species": "bear",
+      "palette": "polar-bear",
+      "seed": "sailry.oneworks.v1.bear-polar",
+      "color": "#e7e5dc"
+    },
+    {
+      "id": "ow-seal-harbor",
+      "name": "Harbor Seal",
+      "species": "seal",
+      "palette": "harbor-seal",
+      "seed": "sailry.oneworks.v1.seal-harbor",
+      "color": "#87918e"
+    },
+    {
+      "id": "ow-sheep-blackface",
+      "name": "Black-faced Sheep",
+      "species": "sheep",
+      "palette": "black-faced-sheep",
+      "seed": "sailry.oneworks.v1.sheep-blackface",
+      "color": "#e9e4d8"
+    },
+    {
+      "id": "ow-lion-golden",
+      "name": "African Lion",
+      "species": "lion",
+      "palette": "african-lion",
+      "seed": "sailry.oneworks.v1.lion-golden",
+      "color": "#c79861"
+    },
+    {
+      "id": "ow-duck-mallard",
+      "name": "Mallard Duck",
+      "species": "duck",
+      "palette": "mallard-duck",
+      "seed": "sailry.oneworks.v1.duck-mallard",
+      "color": "#315c4a"
+    },
+    {
+      "id": "ow-hedgehog-cinnamon",
+      "name": "Cinnamon Hedgehog",
+      "species": "hedgehog",
+      "palette": "cinnamon-hedgehog",
+      "seed": "sailry.oneworks.v1.hedgehog-cinnamon",
+      "color": "#bb9275"
+    },
+    {
+      "id": "ow-squirrel-red",
+      "name": "Red Squirrel",
+      "species": "squirrel",
+      "palette": "red-squirrel",
+      "seed": "sailry.oneworks.v1.squirrel-red",
+      "color": "#bc7045"
+    },
+    {
+      "id": "ow-monkey-capuchin",
+      "name": "Capuchin Monkey",
+      "species": "monkey",
+      "palette": "capuchin-monkey",
+      "seed": "sailry.oneworks.v1.monkey-capuchin",
+      "color": "#635146"
+    },
+    {
+      "id": "ow-beaver-american",
+      "name": "North American Beaver",
+      "species": "beaver",
+      "palette": "north-american-beaver",
+      "seed": "sailry.oneworks.v1.beaver-american",
+      "color": "#896343"
+    },
+    {
+      "id": "ow-chinchilla-gray",
+      "name": "Gray Chinchilla",
+      "species": "chinchilla",
+      "palette": "gray-chinchilla",
+      "seed": "sailry.oneworks.v1.chinchilla-gray",
+      "color": "#929197"
+    },
+    {
+      "id": "ow-ferret-sable",
+      "name": "Sable Ferret",
+      "species": "ferret",
+      "palette": "sable-ferret",
+      "seed": "sailry.oneworks.v1.ferret-sable",
+      "color": "#a48667"
+    },
+    {
+      "id": "ow-rabbit-dutch",
+      "name": "Dutch Rabbit",
+      "species": "rabbit",
+      "palette": "dutch-rabbit",
+      "seed": "sailry.oneworks.v1.rabbit-dutch",
+      "color": "#302b2a"
+    },
+    {
+      "id": "ow-fox-arctic",
+      "name": "Arctic Fox",
+      "species": "fox",
+      "palette": "arctic-fox",
+      "seed": "sailry.oneworks.v1.fox-arctic",
+      "color": "#e2e6e0"
+    },
+    {
+      "id": "ow-sailry",
+      "name": "Sailry",
+      "species": "bear",
+      "palette": "red-panda",
+      "seed": "sailry.oneworks.v1.sailry",
+      "color": "#a96343"
+    }
+  ]
+}
