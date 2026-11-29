@@ -155,6 +155,7 @@ func (command Command) Durable() bool {
 		"read_session",
 		"list_associated_sessions",
 		"list_project_task_work",
+		ReadTeamFlow,
 		"read_usage",
 		"read_activity",
 		"read_turn_capture",

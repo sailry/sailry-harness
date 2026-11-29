@@ -171,6 +171,20 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		}
 		settings.configOverride, err = encode(settings.turn.Config)
 	}
+	if err == nil && !group && !bot && !addressed && session.Delegation == nil && settings.turn.Roles.Team != nil {
+		lead := settings.turn.Roles.Lead
+		if lead != (protocol.RoleID{}) {
+			if settings.turn.Roles.Flow != nil {
+				settings.flowBaseConfig, err = encode(settings.turn.Config)
+				if err != nil {
+					return settings, err
+				}
+				settings.flowBaseProvider = settings.provider
+				settings.turn.Roles.FlowStep = &protocol.TeamFlowStep{Role: lead}
+			}
+			err = applyTeamRole(&settings, lead)
+		}
+	}
 	return settings, err
 }
 

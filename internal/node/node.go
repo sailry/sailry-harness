@@ -852,6 +852,11 @@ func (node *Node) read(ctx context.Context, caller protocol.NodeID, request prot
 			value, err := store.ListAssociatedSessions(ctx, db, request)
 			output = protocol.Output{Kind: "associated_sessions", Data: value}
 			return err
+		case protocol.ReadTeamFlow:
+			input := request.Command.Data.(*protocol.CommandReadTeamFlowPayload)
+			value, err := store.ReadTeamFlow(ctx, db, input.Session, input.Turn)
+			output = protocol.Output{Kind: "team_flow", Data: value}
+			return err
 		case "list_project_task_work":
 			value, err := store.ListProjectTaskWork(ctx, db, *request.Command.Data.(*protocol.ListProjectTaskWorkInput), nil)
 			output = protocol.Output{Kind: "project_task_work_page", Data: value}

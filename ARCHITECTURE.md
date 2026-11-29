@@ -1014,6 +1014,18 @@ and remaining work; tools are neither offered nor executed on that step. A child
 that finishes earlier returns a normal result.
 Guidance for an active child uses that task's capture. A new task for an idle
 child uses the admitting parent's capture and keeps the child's original role.
+A named squad can freeze a lead and a sequence of member-owned implementation,
+review and test steps. The first member leads when an older profile has no
+explicit lead. A configured flow starts with the lead's handoff and runs one
+member turn at a time in the originating session and worktree. Each turn
+reports its verdict and evidence before the Node admits the next step. A
+rejected review or test returns to its preceding implementation step. After
+the configured limit (three rounds by default), a failure waits for the owner.
+An interrupted step with an uncertain outcome also waits for a decision.
+The owner can inspect attempts and use revision-checked `control_team_flow`
+to retry, skip or reassign a step. Project work exposes the same history in
+`list_project_task_work` and publishes changes on `project_task_work_changed`.
+
 Team selection supplies named roles and optional model overrides. A structured
 `@role` addresses one role from the conversation's captured roster. An explicitly
 marked, project-independent native group chat can also address a local role or

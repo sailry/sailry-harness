@@ -372,6 +372,13 @@ func (r *Runtime) turn(x *execution) error {
 			policy += "\n\nTeam instructions\n" + lead
 		}
 	}
+	if step := inv.Turn.Roles.FlowStep; step != nil {
+		if step.Kind == "" {
+			policy += "\n\nYou are the squad lead. Break this request into instructions for the configured implementation, review and test members, within this workspace. Record the plan using report_team_step."
+		} else {
+			policy += "\n\nYou are running the squad's " + string(step.Kind) + " step. Review the preceding handoff and perform this step in the current workspace. Call report_team_step with the result and concrete evidence. Reject a review or test when corrections are needed, explaining them for the implementer."
+		}
+	}
 	if capturedModel(binding).Tools {
 		if addition := capabilityInstructions(x, policy); addition != "" {
 			policy += "\n\n" + addition

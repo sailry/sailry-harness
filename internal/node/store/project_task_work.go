@@ -221,6 +221,12 @@ func queueProjectTaskWork(ctx context.Context, db *sql.Conn, node protocol.NodeI
 	queued := output.Data.(protocol.QueuedTurn)
 	work.Session, work.Turn, work.State = &queued.Session, &queued.ID, protocol.ProjectTaskWorkQueued
 	recordProjectTaskExecutor(work, queued.Roles)
+	if queued.Roles.FlowStep != nil {
+		work.Flow, err = ReadTeamFlow(ctx, db, queued.Session, &queued.ID)
+		if err != nil {
+			return protocol.QueuedTurn{}, nil, err
+		}
+	}
 	return queued, append(events, projectTaskWorkChanged(work.ID)), nil
 }
 
@@ -380,6 +386,9 @@ func ReportProjectTaskWork(ctx context.Context, db *sql.Conn, session protocol.S
 	}
 	if work == nil || run.Worktree != work.Worktree || work.State == protocol.ProjectTaskWorkTodo || work.State == protocol.ProjectTaskWorkQueued {
 		return nil, nil, projectTaskDenied()
+	}
+	if work.Flow != nil && work.Flow.Status != protocol.TeamFlowCompleted {
+		return nil, nil, fault(protocol.ErrorCodeConflict, "the active squad workflow owns this task's delivery")
 	}
 	detail := strings.TrimSpace(input.Detail)
 	if detail == "" || len(detail) > 64*1024 {

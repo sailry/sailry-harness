@@ -26,7 +26,7 @@ type delegationArguments struct {
 // DelegationAvailable uses the captured turn. A team supplies a roster, while
 // Collaborate also supports children that inherit the parent's model.
 func DelegationAvailable(session protocol.Session, turn protocol.QueuedTurn) bool {
-	return session.Delegation == nil &&
+	return session.Delegation == nil && turn.Roles.FlowStep == nil &&
 		!DiscussionOnly(session) &&
 		(turn.Config.Resource == nil || turn.Config.Assistant != nil) &&
 		(turn.Roles.Execution == protocol.ConversationExecutionTeam ||

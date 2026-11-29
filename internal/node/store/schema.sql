@@ -156,6 +156,17 @@ CREATE TABLE IF NOT EXISTS turns (
     FOREIGN KEY(caller,request) REFERENCES requests(caller,id)
 );
 CREATE INDEX IF NOT EXISTS turns_session ON turns(session);
+CREATE TABLE IF NOT EXISTS team_flow_runs (
+    root TEXT PRIMARY KEY REFERENCES turns(id) ON DELETE CASCADE,
+    session TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    active_turn TEXT UNIQUE,
+    base_config BLOB NOT NULL,
+    base_provider BLOB NOT NULL,
+    passed INTEGER,
+    result TEXT,
+    body BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS team_flow_runs_session ON team_flow_runs(session);
 CREATE TABLE IF NOT EXISTS project_tasks (
     session TEXT PRIMARY KEY REFERENCES sessions(id),
     turn TEXT NOT NULL UNIQUE REFERENCES turns(id),

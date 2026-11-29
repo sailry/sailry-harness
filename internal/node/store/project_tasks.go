@@ -616,7 +616,7 @@ func projectTaskSource(ctx context.Context, db *sql.Conn, session protocol.Sessi
 	}
 	var active bool
 	if err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sessions s JOIN conversation_turns h ON h.session=s.id
-	WHERE s.id=?1 AND h.turn=?2 AND s.owner=?3 AND s.state='active' AND NOT EXISTS(SELECT 1 FROM agent_delegations WHERE turn=h.turn))`,
+	WHERE s.id=?1 AND h.turn=?2 AND s.owner=?3 AND s.state='active' AND NOT EXISTS(SELECT 1 FROM agent_delegations WHERE turn=h.turn) AND NOT EXISTS(SELECT 1 FROM team_flow_runs f WHERE f.active_turn=h.turn))`,
 		session.String(), turn.String(), user.ID.String()).Scan(&active); err != nil {
 		return ctx, err
 	}
