@@ -18,6 +18,7 @@ func TestNativeSectionsAndNewSessionMenu(t *testing.T) {
 	s := New(&viewmodel.Data{Projects: []*viewmodel.Project{
 		{ID: "p", Name: "Project", Conversations: []*viewmodel.Conversation{pin}},
 	}}, "")
+	s.Data.Workspace = &viewmodel.Workspace{Hosts: []viewmodel.Host{{ID: "node", Name: "Example host"}}}
 	tt := selectionTester(s)
 	more := i18n.In("en", "conversation")
 	countNamed := func(name string) int {
@@ -48,11 +49,17 @@ func TestNativeSectionsAndNewSessionMenu(t *testing.T) {
 	var order []string
 	for _, info := range tt.AccessAll() {
 		switch info.Name {
-		case "Suppressed title", "Summary", i18n.In("en", "sidebar_pinned"), "Bots", i18n.In("en", "projects"), i18n.In("en", "sessions_unassigned"):
+		case "Suppressed title", "Summary", "Example host", i18n.In("en", "sidebar_pinned"), "Bots", i18n.In("en", "projects"), i18n.In("en", "sessions_unassigned"):
 			if !slices.Contains(order, info.Name) {
 				order = append(order, info.Name)
 			}
 		}
+	}
+	if slices.Contains(order, "Example host") {
+		if slices.Index(order, "Example host") < slices.Index(order, i18n.In("en", "projects")) {
+			t.Fatalf("the host list splits primary conversation navigation: %v", order)
+		}
+		order = slices.DeleteFunc(order, func(label string) bool { return label == "Example host" })
 	}
 	if want := []string{"Summary", i18n.In("en", "sidebar_pinned"), "Bots", i18n.In("en", "projects"), i18n.In("en", "sessions_unassigned")}; !slices.Equal(order, want) {
 		t.Fatalf("groups are %q, want %q", order, want)
