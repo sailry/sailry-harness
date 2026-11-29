@@ -29,6 +29,30 @@ func cloneOptionalRoleID(id *protocol.RoleID) *protocol.RoleID {
 	return &copied
 }
 
+// LatestDirectorySession returns the newest active owner session bound to
+// (namespace, kind, identity), or zero if no active discussion exists yet.
+func LatestDirectorySession(ctx context.Context, db *sql.Conn, namespace, kind, identity string) (protocol.SessionID, error) {
+	if namespace == "" || kind == "" || identity == "" {
+		return protocol.SessionID{}, nil
+	}
+	local, err := LocalUser(ctx, db)
+	if err != nil {
+		return protocol.SessionID{}, err
+	}
+	var raw string
+	err = db.QueryRowContext(ctx, `SELECT s.id FROM sessions s
+		JOIN session_associations a ON a.session=s.id
+		WHERE s.owner=?1 AND s.state='active' AND s.project IS NULL AND a.namespace=?2 AND a.kind=?3 AND a.identity=?4
+		ORDER BY s.rowid DESC LIMIT 1`, local.ID.String(), namespace, kind, identity).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return protocol.SessionID{}, nil
+	}
+	if err != nil {
+		return protocol.SessionID{}, err
+	}
+	return protocol.ParseSessionID(raw)
+}
+
 // PostTaskDelivery persists a signed assistant delivery message into an
 // existing conversation and deduplicates durably by (session, DedupKey).
 // It never queues a turn or calls any model.

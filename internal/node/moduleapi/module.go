@@ -361,6 +361,7 @@ type Host interface {
 	ReadProjectCatalog(ctx context.Context) (protocol.ProjectsCatalog, error)
 	ListTeams(ctx context.Context) ([]protocol.TeamProfile, error)
 	PutTeam(ctx context.Context, team protocol.TeamProfile, expectedRevision uint64) (protocol.TeamProfile, error)
+	LatestDirectorySession(ctx context.Context, namespace, kind, identity string) (protocol.SessionID, error)
 	PostTaskDelivery(ctx context.Context, post TaskDeliveryPost) (bool, error)
 	ListRoles(ctx context.Context) ([]protocol.RoleProfile, error)
 	PutRole(ctx context.Context, role protocol.RoleProfile, expectedRevision uint64) (protocol.RoleProfile, error)

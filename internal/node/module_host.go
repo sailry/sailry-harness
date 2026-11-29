@@ -1453,6 +1453,22 @@ func (h nodeModuleHost) PutTeam(ctx context.Context, team protocol.TeamProfile, 
 	return saved, nil
 }
 
+func (h nodeModuleHost) LatestDirectorySession(ctx context.Context, namespace, kind, identity string) (protocol.SessionID, error) {
+	if h.node == nil || h.moduleID == "" {
+		return protocol.SessionID{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "module identity is required"}
+	}
+	if err := requireLocalOrInternalCaller(ctx); err != nil {
+		return protocol.SessionID{}, err
+	}
+	var id protocol.SessionID
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		var err error
+		id, err = store.LatestDirectorySession(ctx, db, namespace, kind, identity)
+		return err
+	})
+	return id, err
+}
+
 func (h nodeModuleHost) PostTaskDelivery(ctx context.Context, post moduleapi.TaskDeliveryPost) (bool, error) {
 	if h.node == nil || h.moduleID == "" {
 		return false, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "module identity is required"}
