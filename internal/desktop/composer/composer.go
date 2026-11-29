@@ -80,9 +80,11 @@ type State struct {
 	Mode         Mode
 	Permission   Permission
 	Features     map[string]string // feature ID → option ID
-	Team         string            // "" runs the model alone
+	Team         string            // "" runs the model or Role alone
+	Role         string            // "" runs the model or Team alone
 	MemberModels map[string]*MemberModel
 	SelectTeam   func(string) bool
+	SelectRole   func(string) bool
 	TeamLocked   bool
 	// Host, Project and Worktree locate the draft (IDs; Worktree a branch).
 	Host, Project, Worktree string
@@ -96,10 +98,11 @@ type State struct {
 	Dictation               Dictation
 	recovery                draftRecovery
 
-	view   attachmentViewer // the image viewer over the draft's pictures
-	picker bool             // the model controls are open
-	layer  layer
-	member string // the team member whose model the controls set
+	view               attachmentViewer // the image viewer over the draft's pictures
+	picker             bool             // the model controls are open
+	layer              layer
+	switchingExecution bool   // true when layerModels switches execution mode (model / Bot / group)
+	member             string // the team member whose model the controls set
 	family string // the picker's rail choice, "" for all
 	// open is the picker's groups by provider: true for one that shows its
 	// models, false for one the user folded, no entry for one not yet

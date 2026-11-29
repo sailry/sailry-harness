@@ -2363,11 +2363,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get groupChatMembers => 'Members';
 
   @override
-  String get groupChatCoordinator => 'Coordinator';
+  String get groupChatCoordinator => 'Group lead';
 
   @override
   String get groupChatCoordinatorRequired =>
-      'Choose a coordinator before saving';
+      'Choose a group lead before saving';
 
   @override
   String get groupChatInheritBotModel => 'Inherit Bot setting';

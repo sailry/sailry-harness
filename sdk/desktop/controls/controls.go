@@ -46,6 +46,11 @@ const (
 	Caution = kit.Caution
 )
 
+// Alert is Kit's inline tonal message with an optional trailing action.
+func Alert(c *ui.Context, key any, tone Tone, text string, action func()) ui.Element {
+	return kit.Alert(c, key, tone, text, action)
+}
+
 // Badge is Kit's small pill label in a tone.
 func Badge(c *ui.Context, text string, tone Tone) ui.Element { return kit.Badge(c, text, tone) }
 

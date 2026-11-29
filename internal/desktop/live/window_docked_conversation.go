@@ -579,7 +579,9 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			context.WorkspaceProject = mounted.workspaceProjectPicker(target)
 			mounted.projectScope(target, comp, context)
 		}
-		context.AboveSlot = mounted.promptSlot(target, comp)
+		if context.Notice == nil {
+			context.AboveSlot = mounted.promptSlot(target, comp)
+		}
 		if composerOnly {
 			context.MaxWidth = max(mounted.spec.ComposerMaxWidth, 0)
 			context.EditorMinHeight = max(mounted.spec.ComposerEditorMinHeight, 0)
@@ -955,6 +957,7 @@ func (mounted *windowDockedConversation) projectScope(target *viewmodel.Conversa
 		ctx.FixedRecipient = composer.FixedRecipient{Team: draft.Team.String()}
 	}
 	comp.SelectTeam = func(string) bool { return false }
+	comp.SelectRole = func(string) bool { return false }
 	index := slices.IndexFunc(ctx.Teams, func(team composer.Team) bool { return team.ID == comp.Team })
 	if index < 0 {
 		ctx.Teams = nil

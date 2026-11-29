@@ -35,7 +35,7 @@ func TestModelFeatureTooltips(t *testing.T) {
 			model := Model{Features: []Feature{test.feature}}
 			tester := uitest.Fast(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Dark)
-				ui.Row(c.Key("features")).Padding(80).Gap(8).Children(func() { state.features(c, model, nil, true) })
+				ui.Row(c.Key("features")).Padding(80).Gap(8).Children(func() { state.features(c, model, nil, true, nil) })
 			}, 400, 240, "en")
 			button, found := tester.Access(test.label)
 			if !found || button.Description != test.tip {

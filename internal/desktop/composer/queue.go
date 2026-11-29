@@ -89,7 +89,7 @@ func queueLabel(c *ui.Context, q Queued) string {
 func (s *State) noticeTray(c *ui.Context, ctx *Context) {
 	p := theme.Of(c)
 	r := p.Radius2xl()
-	below, tuck := float32(0), r
+	below, tuck := float32(0), min(r, float32(6))
 	shown := ctx.Notice != nil && strings.TrimSpace(ctx.Notice.Text) != ""
 	queueShown := len(ctx.Queue) > 0 || s.queue.editing != "" || ctx.Outgoing != nil
 	inset := float32(8)

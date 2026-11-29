@@ -2334,10 +2334,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get groupChatMembers => '群成员';
 
   @override
-  String get groupChatCoordinator => '统筹';
+  String get groupChatCoordinator => '组长';
 
   @override
-  String get groupChatCoordinatorRequired => '保存前请选择统筹';
+  String get groupChatCoordinatorRequired => '保存前请选择组长';
 
   @override
   String get groupChatInheritBotModel => '继承 Bot 设置';

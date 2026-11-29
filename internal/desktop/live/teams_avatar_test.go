@@ -108,11 +108,11 @@ func TestBotAvatarReachesSettingsAndComposer(t *testing.T) {
 	if roleView(role).Avatar != role.Appearance.Icon || teamAvatar(role.Appearance) != "" {
 		t.Fatal("Bot portrait did not retain its scope")
 	}
-	catalog := teamCatalog(protocol.Snapshot{Roles: []protocol.RoleProfile{role}}, protocol.RoleSnapshot{})
+	catalog := teamCatalog(protocol.Snapshot{Roles: []protocol.RoleProfile{role}}, protocol.RoleSnapshot{}, nil)
 	if got := catalog[0].Members[0].Avatar; got != role.Appearance.Icon {
 		t.Fatalf("composer portrait = %q", got)
 	}
-	if teams := teamCatalog(protocol.Snapshot{}, protocol.RoleSnapshot{}); len(teams) != 0 {
+	if teams := teamCatalog(protocol.Snapshot{}, protocol.RoleSnapshot{}, nil); len(teams) != 0 {
 		t.Fatalf("fresh composer has teams: %+v", teams)
 	}
 }

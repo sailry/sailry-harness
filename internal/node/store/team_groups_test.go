@@ -434,3 +434,98 @@ func TestCoordinatorGroupRoutingModelsAndTaskPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestEnsureDefaultRosterAndTemplateDefaultLead(t *testing.T) {
+	t.Parallel()
+	storage, _, _, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		// Fresh profile seeds 1 default Bot and 1 default Group with Lead set.
+		if err := EnsureDefaultRoster(ctx, db); err != nil {
+			return err
+		}
+		roles, err := ReadRoles(ctx, db)
+		if err != nil {
+			return err
+		}
+		teams, err := ReadTeams(ctx, db)
+		if err != nil {
+			return err
+		}
+		if len(roles) != 1 || len(teams) != 1 {
+			return fmt.Errorf("expected 1 starter bot and 1 starter group, got %d roles %d teams", len(roles), len(teams))
+		}
+		if teams[0].Lead == nil || *teams[0].Lead != roles[0].ID {
+			return fmt.Errorf("starter group missing default lead: %+v", teams[0])
+		}
+		// Re-running is idempotent.
+		if err := EnsureDefaultRoster(ctx, db); err != nil {
+			return err
+		}
+		if teams2, err := ReadTeams(ctx, db); err != nil || len(teams2) != 1 {
+			return fmt.Errorf("re-seeding duplicated teams: %d err=%v", len(teams2), err)
+		}
+		// Saving team_settings preserves DefaultRosterSeeded so deleted starters never respawn.
+		settings, err := ReadTeamSettings(ctx, db)
+		if err != nil {
+			return err
+		}
+		if _, _, err := ExecuteTeamCommandAt(ctx, db, protocol.Command{Kind: "save_team_settings", Data: &protocol.TeamSettings{Revision: settings.Revision, ChildConcurrency: 4}}, now); err != nil {
+			return err
+		}
+		if _, _, err := ExecuteTeamCommandAt(ctx, db, protocol.Command{Kind: "remove_team", Data: &protocol.CommandRemoveTeamPayload{Team: teams[0].ID, ExpectedRevision: teams[0].Revision}}, now); err != nil {
+			return err
+		}
+		if _, _, err := ExecuteTeamCommandAt(ctx, db, protocol.Command{Kind: "remove_role", Data: &protocol.CommandRemoveRolePayload{Role: roles[0].ID, ExpectedRevision: roles[0].Revision}}, now); err != nil {
+			return err
+		}
+		if err := EnsureDefaultRoster(ctx, db); err != nil {
+			return err
+		}
+		if rAfter, err := ReadRoles(ctx, db); err != nil || len(rAfter) != 0 {
+			return fmt.Errorf("deleted starter bot respawned: %d err=%v", len(rAfter), err)
+		}
+		// Installing a team template sets Lead to its first member.
+		out, _, err := installTeamTemplate(ctx, db, "delivery-squad")
+		if err != nil {
+			return err
+		}
+		installed := out.Data.(protocol.TeamProfile)
+		if len(installed.Members) == 0 || installed.Lead == nil || *installed.Lead != installed.Members[0] {
+			return fmt.Errorf("installed template missing default lead: %+v", installed)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSetSessionExecutionSingleRole(t *testing.T) {
+	t.Parallel()
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		bot := protocol.DefaultRoleProfile()
+		bot.ID, bot.Key, bot.Name = protocol.NewRoleID(), "helper", "Helper"
+		bot, err := putRole(ctx, db, bot, 0)
+		if err != nil {
+			return err
+		}
+		out, err := queueFixtureCommand(ctx, db, storage, node, "set_session_team", &protocol.CommandSetSessionExecutionPayload{
+			Session:          base.ID,
+			ExpectedRevision: base.Revision,
+			Execution:        protocol.ConversationExecutionTeam,
+			Role:             &protocol.RoleReference{ID: bot.ID, Revision: bot.Revision},
+		}, now)
+		if err != nil {
+			return err
+		}
+		updated := out.Data.(protocol.Session)
+		if updated.Roles.Execution != protocol.ConversationExecutionTeam || updated.Roles.Team != nil || updated.Roles.SelectedRole != bot.ID {
+			return fmt.Errorf("unexpected single-role execution: %+v", updated.Roles)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

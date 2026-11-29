@@ -50,7 +50,7 @@ settings_dictation: Entrada de voz
 settings_providers: Modelos
 settings_providers_description: Gerenciar provedores de sessão, autenticação e modelos
 settings_connectors: Conectores
-settings_teams: Esquadrões
+settings_teams: Bots
 settings_plugins: Plugins
 settings_plugins_description: Gerenciar plugins instalados
 settings_skills: Habilidades
@@ -664,14 +664,14 @@ git_no_matches: Não há correspondências
 composer_model_settings: Modelo e esforço
 composer_model_empty: Nenhum modelo correspondente disponível
 composer_effort_reset: Redefinir
-composer_model_inherit: Padrão do Bot
+composer_model_inherit: Usar padrão do Bot
 composer_feature_description: Pode custar mais
 composer_feature_off: Desativado
 composer_feature_fast: Rápido
 composer_feature_fast_unsupported: Não compatível com este modelo
 composer_execution_model: Apenas modelo
 composer_team_lead: Líder
-composer_team_manage: Gerenciar esquadrões
+composer_team_manage: Gerenciar grupos
 model_score_overall: Pontuação geral
 model_score_tested: 'Avaliado: %{effort}'
 model_score_preview: Prévia das pontuações
@@ -980,7 +980,7 @@ settings_seconds: '%{count} segundos'
 settings_shortcuts_description: Ver comandos globais e atalhos de teclado
 settings_sidebar_metrics: Indicador de desempenho
 settings_skills_description: Gerir competências disponíveis para sessões
-settings_teams_description: Gerencie bots e esquadrões
+settings_teams_description: Gerencie bots e grupos
 settings_terminal_description: Ambiente e exibição do terminal
 settings_toast_description: Por quanto tempo as notificações no aplicativo permanecem visíveis
 settings_toast_duration: Duração da notificação
@@ -1098,8 +1098,8 @@ mcp_slot_value: Valor
 mcp_configuration_saved: MCP configuração salva
 mcp_oauth_callback_failed: Não foi possível receber o retorno de autorização; tente novamente
 mcp_oauth_failed: A autorização falhou; tente novamente
-team_invalid: Digite um nome para o esquadrão
-team_name_taken: Já existe um esquadrão com esse nome
+team_invalid: Digite um nome para o grupo
+team_name_taken: Já existe um grupo com esse nome
 teams_role_invalid: Verifique o identificador e o nome do bot
 role_duplicate: O identificador já existe
 teams_settings_failed: Não foi possível salvar a concorrência
@@ -1107,10 +1107,10 @@ teams_settings_conflict: As configurações mudaram; recarregue e salve novament
 teams_settings_unknown: Resultado desconhecido; tente novamente para verificar
 teams_concurrency: Concorrência de bots
 teams_roles: Bots
-team_deleted: Esquadrão excluído
+team_deleted: Grupo excluído
 teams_role_deleted: Bot excluído
-team_default: Esquadrão padrão
-team_saved: Esquadrão salvo
+team_default: Grupo padrão
+team_saved: Grupo salvo
 teams_role_saved: Bot salvo
 market_plugin_details: Detalhes do plugin
 market_skill_details: Detalhes do skill
@@ -1597,7 +1597,7 @@ notebook_empty: Nenhuma célula
 git_diff_binary: Não é possível exibir diff binário
 git_diff_partial: Diferença parcial
 teams_role_conflict: O bot mudou. Abra-o novamente
-team_conflict: O esquadrão mudou. Abra-o novamente
+team_conflict: O grupo mudou. Abra-o novamente
 role_model_unavailable: O modelo ou provedor selecionado não está disponível
 role_capacity: Limite de bot atingido
 role_unknown: Resultado não confirmado; tente novamente a solicitação original
@@ -2273,3 +2273,9 @@ standing_approvals_revoked: Aprovação permanente revogada
 standing_approvals_revoke_failed: Não foi possível revogar a aprovação permanente
 standing_approvals_conflict: A aprovação permanente foi alterada. Tente novamente
 standing_approvals_unknown: Resultado da aprovação permanente não confirmado
+composer_switch_execution: Trocar modelo, Bot ou grupo
+composer_rail_bots: Bots
+composer_rail_groups: Grupos
+composer_edit_bot: Editar Bot
+composer_edit_group: Editar grupo
+teams_groups: Grupos

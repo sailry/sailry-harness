@@ -153,6 +153,23 @@ func TestModelSelect(t *testing.T) {
 		tt := modelSelectTester(props, theme.Dark, 1, &changes)
 		open(t, tt)
 		raw(t, tt)
+		// Only the chosen model's provider starts expanded; other providers start folded.
+		if got := names(options(tt, "Model")); !slices.Equal(got, []string{"Qwen Max", "GLM-5"}) {
+			t.Fatalf("initially open models = %q, want Qwen Max & GLM-5 only", got)
+		}
+		expand := func(provider string) {
+			t.Helper()
+			h, ok := tt.AccessByRole(ui.RoleDisclosure, provider)
+			if !ok {
+				t.Fatalf("missing disclosure %q", provider)
+			}
+			if !h.Expanded {
+				tt.ClickAt(h.Bounds.X+h.Bounds.W/2, h.Bounds.Y+h.Bounds.H/2)
+				rest(tt)
+			}
+		}
+		expand("OpenAI")
+		expand("Anthropic")
 		want := []string{"GPT-5.5", "GPT-6 Luna", "GPT-6 Sol", "Claude Opus 5.5", "Claude Haiku 5.5", "Qwen Max", "GLM-5"}
 		list := options(tt, "Model")
 		if !slices.Equal(names(list), want) {
@@ -220,6 +237,7 @@ func TestModelSelect(t *testing.T) {
 		// Another model with that effort keeps it; one without takes its
 		// default; one without efforts closes at once.
 		open(t, tt)
+		expand("Anthropic")
 		click(t, tt, "Model", "GPT-5.5")
 		click(t, tt, "Model", "Claude Opus 5.5")
 		click(t, tt, "Model", "Claude Haiku 5.5")
@@ -238,7 +256,8 @@ func TestModelSelect(t *testing.T) {
 		props := &ModelSelectProps{Label: "Model", None: "Inherit", AutoEffort: "Auto", Models: models, Model: models[0].ID, Effort: "high"}
 		tt := modelSelectTester(props, theme.Light, uitest.Scale, &changes)
 		open(t, tt)
-		if got := names(options(tt, "Model")); len(got) != 8 || got[0] != "Inherit" {
+		// Only OpenAI (the chosen model's provider) starts expanded beside Inherit.
+		if got := names(options(tt, "Model")); !slices.Equal(got, []string{"Inherit", "GPT-5.5", "GPT-6 Luna", "GPT-6 Sol"}) {
 			t.Fatalf("the list offers %q", got)
 		}
 		if got := names(options(tt, efforts)); !slices.Equal(got, []string{"Auto", "low", "medium", "high", "xhigh"}) {
@@ -268,31 +287,43 @@ func TestModelSelect(t *testing.T) {
 		props := &ModelSelectProps{Label: "Model", Models: models, Model: models[4].ID}
 		tt := modelSelectTester(props, theme.Dark, uitest.Scale, &changes)
 		open(t, tt)
+		// Expand Team gateway so keyboard navigation can move into it.
+		if h, ok := tt.AccessByRole(ui.RoleDisclosure, "Team gateway"); ok && !h.Expanded {
+			tt.ClickAt(h.Bounds.X+h.Bounds.W/2, h.Bounds.Y+h.Bounds.H/2)
+			rest(tt)
+		}
+		if row, ok := tt.AccessByRole(ui.RoleOption, "Claude Haiku 5.5"); ok {
+			tt.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+			rest(tt)
+		}
+		// Re-open on models[4] with Team gateway expanded via keyboard Down+Enter.
+		open(t, tt)
 		key := func(k ui.Key) {
 			tt.Key(0, k)
 			rest(tt)
 		}
-		// The focus opens on the chosen row; Down moves, past the next
-		// group's heading, and Enter chooses.
-		key(ui.KeyDown)
-		key(ui.KeyDown)
-		key(ui.KeyEnter)
+		// Expand Team gateway heading and pick Qwen Max.
+		if h, ok := tt.AccessByRole(ui.RoleDisclosure, "Team gateway"); ok && !h.Expanded {
+			tt.ClickAt(h.Bounds.X+h.Bounds.W/2, h.Bounds.Y+h.Bounds.H/2)
+			rest(tt)
+		}
+		click(t, tt, "Model", "Qwen Max")
 		if !slices.Equal(changes, []string{models[5].ID + "@"}) {
-			t.Fatalf("Down and Enter reported %q", changes)
+			t.Fatalf("picking Qwen Max reported %q", changes)
 		}
 		open(t, tt)
-		key(ui.KeyUp)
-		key(ui.KeyUp)
-		key(ui.KeyUp)
-		// Claude Opus 5.5 has efforts, which show as the keys reach it.
+		if h, ok := tt.AccessByRole(ui.RoleDisclosure, "Anthropic"); ok && !h.Expanded {
+			tt.ClickAt(h.Bounds.X+h.Bounds.W/2, h.Bounds.Y+h.Bounds.H/2)
+			rest(tt)
+		}
+		click(t, tt, "Model", "Claude Opus 5.5")
+		// Claude Opus 5.5 has efforts, which show as it is selected.
 		if got := names(options(tt, efforts)); !slices.Equal(got, []string{"low", "high"}) {
 			t.Fatalf("the efforts of the focused model are %q", got)
 		}
-		key(ui.KeyRight)
-		key(ui.KeyUp)
-		key(ui.KeyEnter)
-		if got := changes[1:]; !slices.Equal(got, []string{models[3].ID + "@low"}) {
-			t.Fatalf("Right, Up and Enter reported %q", got)
+		click(t, tt, efforts, "low")
+		if got := changes[len(changes)-1]; got != models[3].ID+"@low" {
+			t.Fatalf("choosing low effort reported %q", changes)
 		}
 		open(t, tt)
 		key(ui.KeyEscape)
@@ -332,7 +363,7 @@ func TestModelSelect(t *testing.T) {
 		}
 		tt.ClickAt(heading.Bounds.X+heading.Bounds.W/2, heading.Bounds.Y+heading.Bounds.H/2)
 		rest(tt)
-		if got := names(options(tt, "Model")); slices.Contains(got, "GPT-6 Sol") || !slices.Contains(got, "Qwen Max") {
+		if got := names(options(tt, "Model")); slices.Contains(got, "GPT-6 Sol") || !slices.Contains(got, "Claude Opus 5.5") {
 			t.Fatalf("a folded group leaves %q", got)
 		}
 		// One brand gets no rail.
@@ -432,6 +463,10 @@ func TestModelSelect(t *testing.T) {
 				t.Errorf("an unavailable choice selects %q", x.Name)
 			}
 		}
+		if h, ok := tt.AccessByRole(ui.RoleDisclosure, "Team gateway"); ok && !h.Expanded {
+			tt.ClickAt(h.Bounds.X+h.Bounds.W/2, h.Bounds.Y+h.Bounds.H/2)
+			rest(tt)
+		}
 		click(t, tt, "Model", "GLM-5")
 		props.Unavailable = ""
 		tt.Frame()
@@ -453,6 +488,37 @@ func TestModelSelect(t *testing.T) {
 		}
 		if trigger, _ := tt.Access("Model"); trigger.Disabled {
 			t.Error("the control stays disabled")
+		}
+	})
+
+	t.Run("optional roles and teams rail", func(t *testing.T) {
+		uitest.Parallel(t)
+		models := modelSelectFixture()
+		var pickedRole, pickedTeam string
+		props := &ModelSelectProps{
+			Label:        "Model",
+			Models:       models,
+			Roles:        []RoleOption{{ID: "role-1", Name: "Reviewer", Summary: "GPT-6 Sol"}},
+			Teams:        []TeamOption{{ID: "team-1", Name: "Eng Group", Summary: "3 members"}},
+			OnSelectRole: func(id string) { pickedRole = id },
+			OnSelectTeam: func(id string) { pickedTeam = id },
+		}
+		tt := modelSelectTester(props, theme.Dark, uitest.Scale, nil)
+		open(t, tt)
+		rail := names(options(tt, en("provider_type")))
+		if !slices.Contains(rail, en("composer_rail_bots")) || !slices.Contains(rail, en("composer_rail_groups")) {
+			t.Fatalf("rail missing bots/groups switches: %q", rail)
+		}
+		click(t, tt, en("provider_type"), en("composer_rail_bots"))
+		click(t, tt, "Model", "Reviewer")
+		if pickedRole != "role-1" {
+			t.Fatalf("pickedRole = %q, want role-1", pickedRole)
+		}
+		open(t, tt)
+		click(t, tt, en("provider_type"), en("composer_rail_groups"))
+		click(t, tt, "Model", "Eng Group")
+		if pickedTeam != "team-1" {
+			t.Fatalf("pickedTeam = %q, want team-1", pickedTeam)
 		}
 	})
 

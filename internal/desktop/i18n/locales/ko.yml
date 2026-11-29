@@ -50,7 +50,7 @@ settings_dictation: 음성 입력
 settings_providers: 모델
 settings_providers_description: 세션 공급자, 인증 및 모델 관리
 settings_connectors: 커넥터
-settings_teams: 스쿼드
+settings_teams: Bots
 settings_plugins: 플러그인
 settings_plugins_description: 설치된 플러그인 관리
 settings_skills: 스킬
@@ -664,14 +664,14 @@ git_no_matches: 일치하지 않음
 composer_model_settings: 모델과 노력
 composer_model_empty: 일치하는 사용 가능한 모델이 없습니다
 composer_effort_reset: 기본값으로 초기화
-composer_model_inherit: Bot 설정 상속
+composer_model_inherit: Bot 기본값 사용
 composer_feature_description: 추가 요금 발생 가능
 composer_feature_off: 끄기
 composer_feature_fast: 빠름
 composer_feature_fast_unsupported: 이 모델은 지원하지 않음
 composer_execution_model: 단일 모델
 composer_team_lead: 리더
-composer_team_manage: 스쿼드 관리
+composer_team_manage: 그룹 관리
 model_score_overall: 종합 점수
 model_score_tested: '측정 강도: %{effort}'
 model_score_preview: 미리보기 점수
@@ -980,7 +980,7 @@ settings_seconds: '%{count}초'
 settings_shortcuts_description: 전역 명령 및 키보드 단축키 보기
 settings_sidebar_metrics: 성능 표시기
 settings_skills_description: 세션에 사용 가능한 스킬 관리
-settings_teams_description: 봇과 스쿼드 관리
+settings_teams_description: 봇과 그룹 관리
 settings_terminal_description: 터미널 환경 및 디스플레이
 settings_toast_description: 앱 내 알림이 표시되는 기간
 settings_toast_duration: 알림 기간
@@ -1098,8 +1098,8 @@ mcp_slot_value: 값
 mcp_configuration_saved: MCP 구성 저장됨
 mcp_oauth_callback_failed: 인증 콜백을 받을 수 없습니다. 다시 시도하십시오
 mcp_oauth_failed: 인증 실패; 다시 시도하십시오
-team_invalid: 스쿼드 이름을 입력하세요
-team_name_taken: 같은 이름의 스쿼드가 있습니다
+team_invalid: 그룹 이름을 입력하세요
+team_name_taken: 같은 이름의 그룹이 있습니다
 teams_role_invalid: 봇 식별자와 이름을 확인하세요
 role_duplicate: 식별자가 이미 존재함
 teams_settings_failed: 동시 실행 수를 저장하지 못했습니다
@@ -1107,10 +1107,10 @@ teams_settings_conflict: 설정이 변경되었습니다. 다시 불러와 저�
 teams_settings_unknown: 저장 결과를 알 수 없습니다. 다시 시도해 확인하세요
 teams_concurrency: 봇 동시 실행 수
 teams_roles: 봇
-team_deleted: 스쿼드를 삭제했습니다
+team_deleted: 그룹을 삭제했습니다
 teams_role_deleted: 봇을 삭제했습니다
-team_default: 기본 스쿼드
-team_saved: 스쿼드를 저장했습니다
+team_default: 기본 그룹
+team_saved: 그룹을 저장했습니다
 teams_role_saved: 봇을 저장했습니다
 market_plugin_details: 플러그인 세부 정보
 market_skill_details: 스킬 세부 정보
@@ -1597,7 +1597,7 @@ notebook_empty: 셀 없음
 git_diff_binary: 바이너리 diff를 표시할 수 없음
 git_diff_partial: 부분 차이
 teams_role_conflict: 봇이 변경되었습니다. 다시 여세요
-team_conflict: 스쿼드가 변경되었습니다. 다시 여세요
+team_conflict: 그룹이 변경되었습니다. 다시 여세요
 role_model_unavailable: 선택한 모델 또는 공급자를 사용할 수 없습니다
 role_capacity: 봇 제한에 도달함
 role_unknown: 결과 확인되지 않음; 원래 요청을 다시 시도하십시오
@@ -2273,3 +2273,9 @@ standing_approvals_revoked: 상시 승인이 취소되었습니다
 standing_approvals_revoke_failed: 상시 승인을 취소할 수 없습니다
 standing_approvals_conflict: 상시 승인이 변경되었습니다. 다시 시도하세요
 standing_approvals_unknown: 상시 승인 결과를 확인할 수 없습니다
+composer_switch_execution: 모델, Bot 또는 그룹 전환
+composer_rail_bots: Bots
+composer_rail_groups: 그룹
+composer_edit_bot: Bot 편집
+composer_edit_group: 그룹 편집
+teams_groups: 그룹

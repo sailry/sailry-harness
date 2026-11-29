@@ -204,9 +204,9 @@ func TestDiscussionOnlyModelPopoverHasNoTeams(t *testing.T) {
 		ctx.DiscussionOnly = true
 		ctx.FixedRecipient = FixedRecipient{Role: "reviewer"}
 		state.member = "partner"
-		tt := openModelControls(state, ctx, width, layerTeams)
-		if state.layer == layerTeams || state.member != "" {
-			t.Fatalf("width %d: the team list or a member stayed open", width)
+		tt := openModelControls(state, ctx, width, layerMain)
+		if state.member != "" {
+			t.Fatalf("width %d: a member stayed open", width)
 		}
 		for _, label := range []string{"Current team", "Other team", "Reviewer", "Partner", i18n.In("en", "composer_execution_model")} {
 			if hasButton(tt, label) {

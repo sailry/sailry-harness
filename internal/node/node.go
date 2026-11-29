@@ -168,9 +168,10 @@ var _ link.Handler = (*Node)(nil)
 type Options struct {
 	// ProjectRoot, when set, restricts project registration to existing local
 	// directories in this tree. Empty keeps normal project admission unchanged.
-	ProjectRoot     string
-	ProductID       string
-	Headless        bool
+	ProjectRoot       string
+	ProductID         string
+	Headless          bool
+	SeedDefaultRoster bool
 	MCP             *mcp.Options
 	Python          *python.Options
 	DispatchClock   clockwork.Clock
@@ -227,6 +228,11 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	if err := profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
 		if options.Headless {
 			if err := store.MigrateHeadlessPeers(ctx, db); err != nil {
+				return err
+			}
+		}
+		if options.SeedDefaultRoster {
+			if err := store.EnsureDefaultRoster(ctx, db); err != nil {
 				return err
 			}
 		}

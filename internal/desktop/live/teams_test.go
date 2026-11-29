@@ -152,7 +152,7 @@ func TestTeamsProjection(t *testing.T) {
 		if err != nil || len(selected) != 1 {
 			t.Fatal("an absent member blocked the captured roster", selected, err)
 		}
-		catalog := teamCatalog(protocol.Snapshot{Roles: []protocol.RoleProfile{profile}}, protocol.RoleSnapshot{})
+		catalog := teamCatalog(protocol.Snapshot{Roles: []protocol.RoleProfile{profile}}, protocol.RoleSnapshot{}, nil)
 		if len(catalog) != 1 || catalog[0].ID != defaultTeamID || len(catalog[0].Members) != 1 {
 			t.Fatal(catalog)
 		}
@@ -230,12 +230,31 @@ func TestTeamsProjection(t *testing.T) {
 				if changed := teamCatalogChanged(row.selected, snapshot, row.captured); changed != row.wantChanged {
 					t.Fatal("incorrect explicit recapture decision", changed)
 				}
-				for _, shown := range teamCatalog(snapshot, row.captured) {
+				for _, shown := range teamCatalog(snapshot, row.captured, nil) {
 					if shown.ID == row.selected && len(shown.Members) != row.wantMembers {
 						t.Fatal("selected menu replaced the frozen roster", shown.Members)
 					}
 				}
 			})
+		}
+		// Single-role selection excludes defaultTeamID and keeps member overrides.
+		single := protocol.RoleSnapshot{
+			Execution:    protocol.ConversationExecutionTeam,
+			SelectedRole: role.ID,
+			Profiles:     []protocol.RoleProfile{role},
+		}
+		if selectedTeam(single) != "" || selectedRole(single) != role.ID.String() {
+			t.Fatalf("unexpected single-role selection: team=%q role=%q", selectedTeam(single), selectedRole(single))
+		}
+		provider := protocol.NewProviderID()
+		comp := composer.New(provider.String() + "/base")
+		comp.Role = role.ID.String()
+		comp.MemberModels = map[string]*composer.MemberModel{
+			role.ID.String(): {Model: provider.String() + "/custom", Overridden: true},
+		}
+		got, err := selectedMemberModels(comp, []composer.Model{{ID: provider.String() + "/custom", Name: "Custom"}}, single)
+		if err != nil || got[role.ID].Model != "custom" {
+			t.Fatalf("single-role member override lost: got=%+v err=%v", got, err)
 		}
 	})
 	t.Run("skills use enabled exact package versions", func(t *testing.T) {

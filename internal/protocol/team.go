@@ -7,9 +7,10 @@ import (
 )
 
 type TeamSettings struct {
-	Source           *ConfigurationOrigin `json:"source,omitempty"`
-	Revision         uint64               `json:"revision"`
-	ChildConcurrency uint64               `json:"child_concurrency"`
+	Source              *ConfigurationOrigin `json:"source,omitempty"`
+	Revision            uint64               `json:"revision"`
+	ChildConcurrency    uint64               `json:"child_concurrency"`
+	DefaultRosterSeeded bool                 `json:"default_roster_seeded,omitempty"`
 }
 
 func DefaultTeamSettings() TeamSettings {

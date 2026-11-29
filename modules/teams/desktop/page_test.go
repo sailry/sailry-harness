@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -185,10 +186,10 @@ func TestRosterEditorDestinationsUseTheSettingsCatalog(t *testing.T) {
 	m := &settings.Model{Roles: []viewmodel.Role{{ID: "r", Name: "Reviewer"}}, Teams: []viewmodel.Team{{ID: "s", Name: "Delivery"}}}
 	page := pageFor(m)
 	open := Page().OpenEditor
-	if !open(m, "bot", "r") || page.roleEdit.role.ID != "r" || !open(m, "squad", "s") || page.teamEdit.team.ID != "s" || !open(m, "group", "s") || page.teamEdit.team.ID != "s" || !page.teamEdit.group {
+	if !open(m, "bot", "r") || page.roleEdit.role.ID != "r" || !open(m, "squad", "s") || page.teamEdit.team.ID != "s" || !open(m, "group", "s") || page.teamEdit.team.ID != "s" {
 		t.Fatal("saved editor destinations")
 	}
-	if !open(m, "bot", "") || page.roleEdit.role.ID != "" || !open(m, "squad", "") || page.teamEdit.team.ID != "" || !open(m, "group", "") || page.teamEdit.team.ID != "" || !page.teamEdit.group || page.teamEdit.team.DraftID == "" {
+	if !open(m, "bot", "") || page.roleEdit.role.ID != "" || !open(m, "squad", "") || page.teamEdit.team.ID != "" || !open(m, "group", "") || page.teamEdit.team.ID != "" || page.teamEdit.team.DraftID == "" {
 		t.Fatal("new editor destinations")
 	}
 	if !open(m, "templates", "") || !page.openTemplates {
@@ -200,7 +201,7 @@ func TestRosterEditorDestinationsUseTheSettingsCatalog(t *testing.T) {
 }
 
 func TestSquadConfigurationLabelsIdentifyTheSquad(t *testing.T) {
-	for lang, term := range map[string]string{"en": "squad", "zh-CN": "小队", "zh-TW": "小隊", "de": "trupp", "es": "escuadrón", "fr": "escouade", "ja": "スクワッド", "ko": "스쿼드", "ru": "отряда", "pt-BR": "esquadrão"} {
+	for lang, term := range map[string]string{"en": "group", "zh-CN": "群组", "zh-TW": "群組", "de": "gruppen", "es": "grupo", "fr": "groupe", "ja": "グループ", "ko": "그룹", "ru": "группы", "pt-BR": "grupo"} {
 		for _, key := range []string{"team_lead_model"} {
 			if label := testCatalog.In(lang, key); !strings.Contains(strings.ToLower(label), term) {
 				t.Errorf("%s %s: %q", lang, key, label)
@@ -253,7 +254,7 @@ func TestGroupEditorLeadSelectionAndSeededModel(t *testing.T) {
 		Members:      []string{r1.ID, r2.ID},
 		MemberModels: map[string]viewmodel.TeamMemberModel{},
 	})
-	if !m.openRosterEditor("group", "legacy-group") || !m.teamEdit.group {
+	if !m.openRosterEditor("group", "legacy-group") || !m.teamEdit.open {
 		t.Fatal("failed to open group editor")
 	}
 	m.teamEdit.team.GroupLead = r1.ID
@@ -268,8 +269,7 @@ func TestGroupEditorLeadSelectionAndSeededModel(t *testing.T) {
 	}
 	// Group mode requires a coordinator when 2+ members exist, and auto-assigns when 1 member remains.
 	m.teamEdit = teamEditor{
-		open:  true,
-		group: true,
+		open: true,
 		team: viewmodel.Team{
 			DraftID: "01020304-0506-4708-890a-0b0c0d0e0f10",
 			Name:    "Duplicate Allowed",
@@ -313,8 +313,7 @@ func TestGroupEditorRendersInlineMemberModelPickersWithoutExpandOrLabel(t *testi
 	}
 	r1, r2 := m.Roles[0], m.Roles[1]
 	m.teamEdit = teamEditor{
-		open:  true,
-		group: true,
+		open: true,
 		team: viewmodel.Team{
 			DraftID:   "01020304-0506-4708-890a-0b0c0d0e0f11",
 			Name:      "Inline Models",
@@ -345,5 +344,10 @@ func TestGroupEditorRendersInlineMemberModelPickersWithoutExpandOrLabel(t *testi
 		if text == modelLabel {
 			t.Fatalf("did not expect standalone %q label inside member list: %q", modelLabel, tt.Texts())
 		}
+	}
+	leadIdx := slices.Index(tt.Texts(), testCatalog.In("zh-CN", "team_group_lead"))
+	membersIdx := slices.Index(tt.Texts(), testCatalog.In("zh-CN", "team_members"))
+	if leadIdx < 0 || membersIdx < 0 || leadIdx >= membersIdx {
+		t.Fatalf("expected group lead field (%d) above members (%d) in %q", leadIdx, membersIdx, tt.Texts())
 	}
 }

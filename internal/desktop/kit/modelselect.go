@@ -44,6 +44,17 @@ type ModelOption struct {
 	Score float64
 }
 
+// RoleOption is a Bot selectable in ModelSelect when Roles is populated.
+type RoleOption struct {
+	ID, Name, Summary, Avatar string
+}
+
+// TeamOption is a group chat selectable in ModelSelect when Teams is populated.
+type TeamOption struct {
+	ID, Name, Summary, Avatar string
+	Members                   []string
+}
+
 // ModelSelectProps is what a ModelSelect shows and reports.
 type ModelSelectProps struct {
 	// Label names the control for assistive technology; Placeholder shows,
@@ -53,6 +64,15 @@ type ModelSelectProps struct {
 	// as a role inheriting the conversation's model; "" offers none.
 	None   string
 	Models []ModelOption
+	// Roles and Teams optionally add Bots and Group chats tabs to the left
+	// rail so callers such as schedules can pick a Bot or group in the same
+	// picker while pure model fields leave them nil.
+	Roles        []RoleOption
+	Teams        []TeamOption
+	SelectedRole string
+	SelectedTeam string
+	OnSelectRole func(id string)
+	OnSelectTeam func(id string)
 	// Model and Effort are the chosen ones. AutoEffort labels the effort
 	// "" as the first of a model's efforts; "" offers none.
 	Model, Effort string
@@ -104,13 +124,19 @@ type modelSelectState struct {
 	// enter gives the chosen row the focus as the popover opens, and
 	// efforts gives it to the effort a model was just chosen at.
 	enter, efforts bool
-	// brand is the rail's filter, "" for all; folded are the provider
-	// groups folded, kept from one opening to the next.
-	brand  string
-	folded map[string]bool
+	// brand is the rail's filter, "" for all, "__roles__" for Bots, "__teams__"
+	// for groups; expanded tracks provider groups explicitly opened (default
+	// folded except the chosen model's provider).
+	brand    string
+	expanded map[string]bool
 	// rail tells that the brands' rail shows, which widens the popover.
 	rail bool
 }
+
+const (
+	modelRailRoles = "__roles__"
+	modelRailTeams = "__teams__"
+)
 
 type modelSelectKey struct{}
 
@@ -121,8 +147,30 @@ func ModelSelect(c *ui.Context, o ModelSelectProps) ui.Element {
 	b := ui.ButtonBase(c)
 	st := ui.Local(b, modelSelectKey{}, func() modelSelectState { return modelSelectState{} })
 	chosen, listed := o.find(o.Model)
+	var chosenRole *RoleOption
+	if o.SelectedRole != "" {
+		for i := range o.Roles {
+			if o.Roles[i].ID == o.SelectedRole {
+				chosenRole = &o.Roles[i]
+				break
+			}
+		}
+	}
+	var chosenTeam *TeamOption
+	if o.SelectedTeam != "" {
+		for i := range o.Teams {
+			if o.Teams[i].ID == o.SelectedTeam {
+				chosenTeam = &o.Teams[i]
+				break
+			}
+		}
+	}
 	name, effort := chosen.Name, ""
 	switch {
+	case chosenRole != nil:
+		name = chosenRole.Name
+	case chosenTeam != nil:
+		name = chosenTeam.Name
 	case o.Model == "":
 		name = o.None
 	case !listed:
@@ -136,7 +184,7 @@ func ModelSelect(c *ui.Context, o ModelSelectProps) ui.Element {
 	if effort != "" {
 		value += " · " + effort
 	}
-	warned := o.Model != "" && (!listed || o.Unavailable != "")
+	warned := chosenRole == nil && chosenTeam == nil && o.Model != "" && (!listed || o.Unavailable != "")
 	selectFrame(c, b.Label(o.Label).Value(value).Disabled(o.Disabled).HasPopup(ui.PopupListBox).Expanded(st.open))
 	if o.ReadOnly {
 		b.Cursor(ui.CursorDefault)
@@ -150,6 +198,12 @@ func ModelSelect(c *ui.Context, o ModelSelectProps) ui.Element {
 				return ui.Text(c, s).FontSize(14).SingleLine().Shrink(1).MinWidth(0)
 			}
 			switch {
+			case chosenRole != nil:
+				RoleAvatar(c, chosenRole.ID, chosenRole.Avatar, 16)
+				text(name)
+			case chosenTeam != nil:
+				SquadAvatar(c, chosenTeam.ID, chosenTeam.Members, 16)
+				text(name)
 			case name == "":
 				text(o.Placeholder).TextColor(p.MutedForeground)
 			case o.Model == "":
@@ -172,7 +226,17 @@ func ModelSelect(c *ui.Context, o ModelSelectProps) ui.Element {
 		if o.ReadOnly {
 			return
 		}
-		*st = modelSelectState{open: !st.open, enter: true, folded: st.folded}
+		expanded := map[string]bool{}
+		if o.Model != "" && listed && chosen.Provider != "" {
+			expanded[chosen.Provider] = true
+		}
+		brand := ""
+		if chosenRole != nil {
+			brand = modelRailRoles
+		} else if chosenTeam != nil {
+			brand = modelRailTeams
+		}
+		*st = modelSelectState{open: !st.open, enter: true, brand: brand, expanded: expanded}
 	})
 	panel := Popover(c, b, &st.open, func() { o.panel(c, st, chosen, listed) })
 	if panel != (ui.Element{}) {
@@ -309,7 +373,19 @@ func (o ModelSelectProps) rail(c *ui.Context, st *modelSelectState, brands []Mod
 			case b.Hovered():
 				b.Background(p.Hover)
 			}
-			b.Children(func() { ui.Icon(c, mark).FontSize(18) }).OnClick(func() { st.brand, st.cursor = id, "" })
+			b.Children(func() { ui.Icon(c, mark).FontSize(18) }).OnClick(func() {
+				st.brand, st.cursor = id, ""
+				if id != "" && id != modelRailRoles && id != modelRailTeams {
+					if st.expanded == nil {
+						st.expanded = map[string]bool{}
+					}
+					for _, m := range o.Models {
+						if m.Brand == id && m.Provider != "" {
+							st.expanded[m.Provider] = true
+						}
+					}
+				}
+			})
 		}
 		tile("", i18n.T(c, "provider_all"), icons.Settings2)
 		for _, m := range brands {
@@ -324,6 +400,15 @@ func (o ModelSelectProps) rail(c *ui.Context, st *modelSelectState, brands []Mod
 				mark = icons.Settings2
 			}
 			tile(m.Brand, label, mark)
+		}
+		if len(o.Roles) > 0 || len(o.Teams) > 0 {
+			ui.Box(c.Key("rail-sep")).FillWidth().Height(1).Margin(2, 0).Background(p.Border).Shrink(0)
+			if len(o.Roles) > 0 {
+				tile(modelRailRoles, i18n.T(c, "composer_rail_bots"), icons.Bot)
+			}
+			if len(o.Teams) > 0 {
+				tile(modelRailTeams, i18n.T(c, "composer_rail_groups"), icons.Users)
+			}
 		}
 	})
 }
@@ -358,21 +443,26 @@ func (o ModelSelectProps) panel(c *ui.Context, st *modelSelectState, chosen Mode
 			brands = append(brands, m)
 		}
 	}
-	if st.rail = len(brands) > 1; !st.rail {
+	if st.rail = len(brands) > 1 || len(o.Roles) > 0 || len(o.Teams) > 0; !st.rail {
 		st.brand = ""
 	}
-	if st.folded == nil {
-		st.folded = map[string]bool{}
+	if st.expanded == nil {
+		st.expanded = map[string]bool{}
+		if o.Model != "" && listed && chosen.Provider != "" {
+			st.expanded[chosen.Provider] = true
+		}
 	}
 	var shown []ModelOption
 	var providers []string
-	for _, m := range o.Models {
-		if query != "" && !strings.Contains(strings.ToLower(m.Name+" "+m.Provider), query) || st.brand != "" && m.Brand != st.brand {
-			continue
-		}
-		shown = append(shown, m)
-		if !slices.Contains(providers, m.Provider) {
-			providers = append(providers, m.Provider)
+	if st.brand != modelRailRoles && st.brand != modelRailTeams {
+		for _, m := range o.Models {
+			if query != "" && !strings.Contains(strings.ToLower(m.Name+" "+m.Provider), query) || st.brand != "" && m.Brand != st.brand {
+				continue
+			}
+			shown = append(shown, m)
+			if !slices.Contains(providers, m.Provider) {
+				providers = append(providers, m.Provider)
+			}
 		}
 	}
 	// The models without a provider come first, under no heading.
@@ -386,7 +476,7 @@ func (o ModelSelectProps) panel(c *ui.Context, st *modelSelectState, chosen Mode
 	})
 	ui.Column(c.Key("model-select")).FillWidth().Gap(6).Children(func() {
 		var field ui.Element
-		searched := len(o.Models) > modelSearchAt
+		searched := len(o.Models) > modelSearchAt || len(o.Roles) > modelSearchAt || len(o.Teams) > modelSearchAt
 		ui.Row(c.Key("columns")).FillWidth().Gap(modelColumnGap).AlignItems(ui.Stretch).Children(func() {
 			if st.rail {
 				// The rail's own tiles set it apart from the models: no rule.
@@ -400,7 +490,7 @@ func (o ModelSelectProps) panel(c *ui.Context, st *modelSelectState, chosen Mode
 			ui.Column(c.Key("model-column")).Grow(1).Basis(0).MinWidth(0).Gap(6).Children(func() {
 				if searched {
 					label := i18n.T(c, "search")
-					field = ui.SearchField(c.Key("query"), &st.query).Label(label).Placeholder(label).FillWidth().AutoFocus()
+					field = ui.SearchField(c.Key("query"), &st.query).Label(label).Placeholder(label).Radius(999).FillWidth().AutoFocus()
 					if field.Submitted() && len(shown) > 0 {
 						choose(shown[0])
 					}
@@ -413,8 +503,88 @@ func (o ModelSelectProps) panel(c *ui.Context, st *modelSelectState, chosen Mode
 					Role(ui.RoleListBox).Label(o.Label).FocusGroup(ui.Vertical)
 			})
 			list.Children(func() {
+				if st.brand == modelRailRoles {
+					matched := 0
+					for _, role := range o.Roles {
+						if query != "" && !strings.Contains(strings.ToLower(role.Name+" "+role.Summary), query) {
+							continue
+						}
+						matched++
+						r := role
+						row := ui.ButtonBase(c.Key("role-"+r.ID)).Label(r.Name).Role(ui.RoleOption).AccessSelected(r.ID == o.SelectedRole).
+							FillWidth().MinWidth(0).Height(modelRowHeight).Shrink(0).PaddingX(8).Gap(8).Radius(p.RadiusLg).
+							AlignItems(ui.Center).Cursor(ui.CursorPointer).TextColor(p.Foreground)
+						switch {
+						case r.ID == o.SelectedRole:
+							row.Background(p.Selected())
+						case row.Pressed():
+							row.Background(p.Active)
+						case row.Hovered():
+							row.Background(p.Hover)
+						}
+						row.Children(func() {
+							RoleAvatar(c, r.ID, r.Avatar, 18)
+							ui.Text(c, r.Name).FontSize(14).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+							if r.Summary != "" {
+								ui.Text(c, r.Summary).FontSize(12).SingleLine().Ellipsis("…").MaxWidth(110).Shrink(0).TextColor(p.MutedForeground)
+							}
+						}).OnClick(func() {
+							if o.OnSelectRole != nil {
+								o.OnSelectRole(r.ID)
+							}
+							st.open = false
+						})
+						if first == (ui.Element{}) {
+							first = row
+						}
+					}
+					if matched == 0 {
+						ui.Text(c, i18n.T(c, "composer_model_empty")).FontSize(14).LineHeight(20.0/14).Padding(6, 8).TextColor(p.MutedForeground)
+					}
+					return
+				}
+				if st.brand == modelRailTeams {
+					matched := 0
+					for _, team := range o.Teams {
+						if query != "" && !strings.Contains(strings.ToLower(team.Name+" "+team.Summary), query) {
+							continue
+						}
+						matched++
+						tm := team
+						row := ui.ButtonBase(c.Key("team-"+tm.ID)).Label(tm.Name).Role(ui.RoleOption).AccessSelected(tm.ID == o.SelectedTeam).
+							FillWidth().MinWidth(0).Height(modelRowHeight).Shrink(0).PaddingX(8).Gap(8).Radius(p.RadiusLg).
+							AlignItems(ui.Center).Cursor(ui.CursorPointer).TextColor(p.Foreground)
+						switch {
+						case tm.ID == o.SelectedTeam:
+							row.Background(p.Selected())
+						case row.Pressed():
+							row.Background(p.Active)
+						case row.Hovered():
+							row.Background(p.Hover)
+						}
+						row.Children(func() {
+							SquadAvatar(c, tm.ID, tm.Members, 18)
+							ui.Text(c, tm.Name).FontSize(14).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+							if tm.Summary != "" {
+								ui.Text(c, tm.Summary).FontSize(12).SingleLine().Ellipsis("…").MaxWidth(110).Shrink(0).TextColor(p.MutedForeground)
+							}
+						}).OnClick(func() {
+							if o.OnSelectTeam != nil {
+								o.OnSelectTeam(tm.ID)
+							}
+							st.open = false
+						})
+						if first == (ui.Element{}) {
+							first = row
+						}
+					}
+					if matched == 0 {
+						ui.Text(c, i18n.T(c, "composer_model_empty")).FontSize(14).LineHeight(20.0/14).Padding(6, 8).TextColor(p.MutedForeground)
+					}
+					return
+				}
 				if o.None != "" && query == "" {
-					first = modelRow(c, "none", o.None, o.Model == "", nil).OnClick(func() {
+					first = modelRow(c, "none", o.None, o.Model == "" && o.SelectedRole == "" && o.SelectedTeam == "", nil).OnClick(func() {
 						change("", "")
 						st.open = false
 					})
@@ -426,9 +596,9 @@ func (o ModelSelectProps) panel(c *ui.Context, st *modelSelectState, chosen Mode
 				for i, provider := range providers {
 					// A provider's name heads its models at the rows' size,
 					// and folds and unfolds them, by a click, Enter or Space:
-					// a disclosure, its chevron down while they show. A query
-					// shows every match, folded or not.
-					open := provider == "" || query != "" || !st.folded[provider]
+					// providers start folded except the chosen model's provider,
+					// and a query shows every match.
+					open := provider == "" || query != "" || st.expanded[provider]
 					if provider != "" {
 						if i > 0 || first != (ui.Element{}) {
 							ui.Box(c.Key("gap-" + provider)).Height(4).Shrink(0)
@@ -451,7 +621,7 @@ func (o ModelSelectProps) panel(c *ui.Context, st *modelSelectState, chosen Mode
 							ui.Icon(c, chevron).FontSize(14).Shrink(0)
 						})
 						if query == "" {
-							group.OnClick(func() { st.folded[provider] = open })
+							group.OnClick(func() { st.expanded[provider] = !open })
 						}
 					}
 					if !open {

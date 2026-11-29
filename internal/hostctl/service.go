@@ -43,7 +43,8 @@ func runHostService(ctx context.Context, args []string, config Options, restoreS
 		defer closeLogs()
 	}
 	execution, err := node.StartWithOptions(ctx, options.Profile, node.Options{
-		Headless:        true,
+		Headless:          true,
+		SeedDefaultRoster: true,
 		MCP:             &mcp.Options{Warm: true},
 		Network:         &options.Network,
 		LocalModels:     localmodels.Options{Capabilities: node.LocalModelCapabilities()},

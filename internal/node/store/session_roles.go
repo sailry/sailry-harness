@@ -245,9 +245,21 @@ func sessionTeamCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 	case *protocol.CommandSetSessionMemberModelPayload:
 		session.Roles, err = AssignSessionMemberModel(ctx, db, node, session.Roles, v.Role, v.Model)
 	case *protocol.CommandSetSessionExecutionPayload:
-		session.Roles, err = CaptureSessionRoles(ctx, db, node, v.Execution, v.Team, v.Models)
-		if err == nil && v.Execution == protocol.ConversationExecutionTeam {
-			session.Config, err = configureSessionTeam(ctx, db, session.Config, v.Team)
+		if v.Role != nil {
+			if v.Execution != protocol.ConversationExecutionTeam || v.Team != nil {
+				return protocol.Output{}, nil, invalid("role selection requires team execution without a selected team")
+			}
+			initial := protocol.DefaultRoleSnapshot()
+			initial.Models = v.Models
+			session.Roles, err = SelectSessionRoles(ctx, db, node, initial, []protocol.RoleReference{*v.Role})
+			if err == nil {
+				session.Roles.SelectedRole = v.Role.ID
+			}
+		} else {
+			session.Roles, err = CaptureSessionRoles(ctx, db, node, v.Execution, v.Team, v.Models)
+			if err == nil && v.Execution == protocol.ConversationExecutionTeam {
+				session.Config, err = configureSessionTeam(ctx, db, session.Config, v.Team)
+			}
 		}
 	}
 	if err != nil {

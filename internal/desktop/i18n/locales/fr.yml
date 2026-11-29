@@ -50,7 +50,7 @@ settings_dictation: Entrée de voix
 settings_providers: Modèles
 settings_providers_description: Gérer les fournisseurs de session, l'authentification et les modèles
 settings_connectors: Connecteurs
-settings_teams: Escouades
+settings_teams: Bots
 settings_plugins: Plugins
 settings_plugins_description: Gérer les plugins installés
 settings_skills: Compétences
@@ -664,14 +664,14 @@ git_no_matches: Pas de matchs
 composer_model_settings: Modèle et effort
 composer_model_empty: Aucun modèle correspondant disponible
 composer_effort_reset: Réinitialiser
-composer_model_inherit: Par défaut du Bot
+composer_model_inherit: Utiliser le modèle du Bot
 composer_feature_description: Peut coûter plus
 composer_feature_off: Désactivé
 composer_feature_fast: Rapide
 composer_feature_fast_unsupported: Non pris en charge par ce modèle
 composer_execution_model: Modèle seul
 composer_team_lead: Responsable
-composer_team_manage: Gérer les escouades
+composer_team_manage: Gérer les groupes
 model_score_overall: Score global
 model_score_tested: 'Évalué : %{effort}'
 model_score_preview: Aperçu des scores
@@ -980,7 +980,7 @@ settings_seconds: '%{count} secondes'
 settings_shortcuts_description: Afficher les commandes globales et les raccourcis clavier
 settings_sidebar_metrics: Indicateur de performance
 settings_skills_description: Gérer les compétences disponibles pour les sessions
-settings_teams_description: Gérer les bots et les escouades
+settings_teams_description: Gérer les bots et les groupes
 settings_terminal_description: Environnement et affichage du terminal
 settings_toast_description: Durée pendant laquelle les notifications intégrées restent visibles
 settings_toast_duration: Durée de la notification
@@ -1098,8 +1098,8 @@ mcp_slot_value: Valeur
 mcp_configuration_saved: MCP configuration enregistrée
 mcp_oauth_callback_failed: Impossible de recevoir le rappel d'autorisation; réessayez
 mcp_oauth_failed: L'autorisation a échoué; réessayez
-team_invalid: Saisissez un nom d’escouade
-team_name_taken: Une escouade porte déjà ce nom
+team_invalid: Saisissez un nom de groupe
+team_name_taken: Un groupe porte déjà ce nom
 teams_role_invalid: Vérifiez l’identifiant et le nom du bot
 role_duplicate: L'identifiant existe déjà
 teams_settings_failed: Impossible d’enregistrer la concurrence
@@ -1107,10 +1107,10 @@ teams_settings_conflict: Réglages modifiés ; rechargez puis enregistrez à nou
 teams_settings_unknown: Résultat inconnu ; réessayez pour vérifier
 teams_concurrency: Bots simultanés
 teams_roles: Bots
-team_deleted: Escouade supprimée
+team_deleted: Groupe supprimé
 teams_role_deleted: Bot supprimé
-team_default: Escouade par défaut
-team_saved: Escouade enregistrée
+team_default: Groupe par défaut
+team_saved: Groupe enregistré
 teams_role_saved: Bot enregistré
 market_plugin_details: Détails du plugin
 market_skill_details: Détails du skill
@@ -1597,7 +1597,7 @@ notebook_empty: Aucune cellule
 git_diff_binary: Impossible d'afficher la différence binaire
 git_diff_partial: Diff partiel
 teams_role_conflict: Le bot a changé ; rouvrez-le
-team_conflict: L’escouade a changé ; rouvrez-la
+team_conflict: Le groupe a changé ; rouvrez-le
 role_model_unavailable: Le modèle ou le fournisseur sélectionné n'est pas disponible
 role_capacity: Limite de bot atteinte
 role_unknown: Résultat non confirmé; réessayer la demande originale
@@ -2273,3 +2273,9 @@ standing_approvals_revoked: Approbation permanente révoquée
 standing_approvals_revoke_failed: Impossible de révoquer l'approbation permanente
 standing_approvals_conflict: L'approbation permanente a changé. Réessayez
 standing_approvals_unknown: Résultat de l'approbation permanente non confirmé
+composer_switch_execution: Changer de modèle, Bot ou groupe
+composer_rail_bots: Bots
+composer_rail_groups: Groupes
+composer_edit_bot: Modifier le Bot
+composer_edit_group: Modifier le groupe
+teams_groups: Groupes

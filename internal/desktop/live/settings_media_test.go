@@ -167,6 +167,22 @@ func TestMediaSettings(t *testing.T) {
 				return
 			}
 		}
+		// ModelSelect folds provider groups by default when no model is chosen;
+		// expand folded provider disclosures before selecting the option.
+		for _, x := range tester.AccessAll() {
+			if x.Role == ui.RoleDisclosure {
+				tester.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+				tester.Frame()
+			}
+		}
+		for _, item := range items() {
+			if item.Name == label {
+				tester.ClickAt(item.Bounds.X+item.Bounds.W/2, item.Bounds.Y+item.Bounds.H/2)
+				tester.Frame()
+				tester.Advance(time.Second)
+				return
+			}
+		}
 		t.Fatalf("%s has no option %q", row, label)
 	}
 	key := func(id string) string { return modelKey(provider, id) }

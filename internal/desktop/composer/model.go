@@ -26,7 +26,17 @@ type Context struct {
 	// forwarded with the local Node's provider as the lead's is.
 	MemberModels []Model
 	Families     []Family // the model picker's rail, in order
+	Roles        []Role
 	Teams        []Team
+	// EditRole / EditTeam open the persistent Bot or group editor when triggered
+	// from the Bot/group popover header's settings gear.
+	EditRole func(id string)
+	EditTeam func(id string)
+	// SaveRoleModel / SaveTeamMemberModel persist model, effort and feature
+	// edits made inside the composer popover directly to the Bot or group
+	// profile so composer and settings stay synchronized.
+	SaveRoleModel       func(roleID string, choice *MemberModel)
+	SaveTeamMemberModel func(teamID, roleID string, choice *MemberModel)
 	// FixedRecipient scopes the model popover. Its zero value offers the
 	// full execution and model picker.
 	FixedRecipient FixedRecipient
@@ -220,9 +230,19 @@ type FixedRecipient struct {
 	Role, Team string
 }
 
-// Team is a team the conversation can run as: its lead model and members.
+// Role is a Bot the conversation can run as directly from the unified picker.
+type Role struct {
+	ID, Name     string
+	Description  string
+	ModelSummary string
+	Avatar       string
+}
+
+// Team is a team/group chat the conversation can run as.
 type Team struct {
 	ID, Name string
+	LeadID   string
+	LeadName string
 	Members  []Member
 	// Avatar is the team's picture (icons.TeamAvatar), "" for the one its
 	// ID picks.
@@ -231,9 +251,10 @@ type Team struct {
 	AvatarRole *Member
 }
 
-// Member is a team's role, whose model the controls set apart.
+// Member is a team's role, whose effective model is shown read-only in the group popover.
 type Member struct {
-	ID, Name string
+	ID, Name     string
+	ModelSummary string
 	// Overridden marks a member whose model differs from the team's.
 	Overridden bool
 	// Avatar is the role's avatar (icons.Avatar), "" for the bot on its

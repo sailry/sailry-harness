@@ -6,6 +6,16 @@ func RoleTemplates() []RoleProfile {
 	return []RoleProfile{ExploreRoleTemplate(), ResearchRoleTemplate()}
 }
 
+func DefaultBotTemplate() RoleProfile {
+	return RoleProfile{
+		Key:          "assistant",
+		Name:         "Assistant",
+		Skills:       []string{},
+		Description:  "General-purpose assistant that helps plan, answer questions, and execute everyday tasks",
+		Instructions: "Help the user clearly and directly within the session's permissions. Keep answers concise, verify facts before claiming completion, and ask when a key preference is unspecified.",
+	}
+}
+
 func ExploreRoleTemplate() RoleProfile {
 	limit := uint32(8)
 	return RoleProfile{

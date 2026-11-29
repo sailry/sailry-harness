@@ -22,7 +22,7 @@ func (r *Runtime) conversationReferences(session string, page protocol.Conversat
 	}
 	typeKeys := map[string]string{
 		"file": "directory_file_kind", "directory": "directory_folder_kind",
-		"session": "reference_sessions", "agent": "teams_roles", "team": "settings_teams",
+		"session": "reference_sessions", "agent": "teams_roles", "team": "teams_groups",
 		"host": "reference_host", "project": "reference_project", "project_ref": "reference_project", "worktree": "reference_worktree",
 		"ssh": "reference_ssh", "database": "reference_databases", "plugin": "settings_plugins", "skill": "settings_skills",
 	}
@@ -139,7 +139,7 @@ func (r *Runtime) bindReferenceLinks() error {
 	}
 	// Inspect the recipient captured on this message, not a possibly renamed
 	// or removed entry in today's role/team catalog. Opening it never sends.
-	for _, spec := range []struct{ kind, key string }{{"agent", "teams_roles"}, {"team", "settings_teams"}} {
+	for _, spec := range []struct{ kind, key string }{{"agent", "teams_roles"}, {"team", "teams_groups"}} {
 		if err := register(spec.kind, func(c *ui.Context, target shell.LinkTarget, actions shell.LinkActions) error {
 			if actions.ShowReference == nil {
 				return unavailableLink()

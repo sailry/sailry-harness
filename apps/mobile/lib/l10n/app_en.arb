@@ -1078,8 +1078,8 @@
   "groupChatDescription": "Description",
   "groupChatInstructions": "Group instructions",
   "groupChatMembers": "Members",
-  "groupChatCoordinator": "Coordinator",
-  "groupChatCoordinatorRequired": "Choose a coordinator before saving",
+  "groupChatCoordinator": "Group lead",
+  "groupChatCoordinatorRequired": "Choose a group lead before saving",
   "groupChatInheritBotModel": "Inherit Bot setting",
   "groupChatSave": "Save group"
 }

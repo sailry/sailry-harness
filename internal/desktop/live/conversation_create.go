@@ -306,7 +306,7 @@ func (x *conversationActions) captureStartScope(input *protocol.ConversationStar
 		}
 	}
 	execution, err := r.composerExecution(x.comp)
-	input.Execution, input.Team, input.Models = execution.Execution, execution.Team, execution.Models
+	input.Execution, input.Team, input.Role, input.Models = execution.Execution, execution.Team, execution.Role, execution.Models
 	return err
 }
 

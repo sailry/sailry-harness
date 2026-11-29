@@ -37,6 +37,16 @@ func (team *teamComposer) inFlight() bool {
 
 const defaultTeamID = "default"
 
+func selectedRole(roles protocol.RoleSnapshot) string {
+	if roles.Execution != protocol.ConversationExecutionTeam || roles.Team != nil {
+		return ""
+	}
+	if roles.SelectedRole != (protocol.RoleID{}) {
+		return roles.SelectedRole.String()
+	}
+	return ""
+}
+
 func selectedTeam(roles protocol.RoleSnapshot) string {
 	if roles.Execution == protocol.ConversationExecutionModel {
 		return ""
@@ -44,19 +54,31 @@ func selectedTeam(roles protocol.RoleSnapshot) string {
 	if roles.Team != nil {
 		return roles.Team.ID.String()
 	}
+	if roles.SelectedRole != (protocol.RoleID{}) {
+		return ""
+	}
 	return defaultTeamID
 }
 
 func memberChoice(comp *composer.State, role protocol.RoleProfile, roles protocol.RoleSnapshot, models []composer.Model) *composer.MemberModel {
+	return memberChoiceWithTeam(comp, role, nil, roles, models)
+}
+
+func memberChoiceWithTeam(comp *composer.State, role protocol.RoleProfile, teamModels map[protocol.RoleID]protocol.RoleModel, roles protocol.RoleSnapshot, models []composer.Model) *composer.MemberModel {
 	model := role.Model
+	overridden := false
+	if teamOverride, ok := teamModels[role.ID]; ok {
+		model = &teamOverride
+		overridden = true
+	}
 	if override, ok := roles.Models[role.ID]; ok {
 		model = &override
+		overridden = true
 	}
 	id, effort := roleModelView(model)
 	if id == "" {
 		return &composer.MemberModel{Model: comp.Model, Effort: comp.Effort, Features: maps.Clone(comp.Features), InheritFeatures: true}
 	}
-	_, overridden := roles.Models[role.ID]
 	choice := &composer.MemberModel{Model: id, Features: maps.Clone(comp.Features), Overridden: overridden, InheritFeatures: model.Features == nil}
 	if model.Features != nil {
 		choice.Features = maps.Clone(*model.Features)
@@ -88,35 +110,101 @@ func retainedMemberFeatures(selected map[string]string, model composer.Model) ma
 func composerTeamKey(comp *composer.State) string {
 	encoded, _ := json.Marshal(struct {
 		Team   string
+		Role   string
 		Models map[string]*composer.MemberModel
-	}{comp.Team, comp.MemberModels})
+	}{comp.Team, comp.Role, comp.MemberModels})
 	return string(encoded)
 }
 
-func teamCatalog(snapshot protocol.Snapshot, roles protocol.RoleSnapshot) []composer.Team {
+func roleModelSummary(role protocol.RoleProfile, override *protocol.RoleModel, models []composer.Model) string {
+	effective := role.Model
+	if override != nil {
+		effective = override
+	}
+	id, effort := roleModelView(effective)
+	if id == "" {
+		return ""
+	}
+	name := id
+	for _, m := range models {
+		if m.ID == id {
+			name = m.Name
+			break
+		}
+	}
+	if effort != "" {
+		return name + " · " + effort
+	}
+	return name
+}
+
+func roleCatalog(snapshot protocol.Snapshot, models []composer.Model) []composer.Role {
+	out := make([]composer.Role, 0, len(snapshot.Roles))
+	for _, role := range snapshot.Roles {
+		out = append(out, composer.Role{
+			ID:           role.ID.String(),
+			Name:         role.Name,
+			Description:  role.Description,
+			ModelSummary: roleModelSummary(role, nil, models),
+			Avatar:       roleAvatar(role.Appearance),
+		})
+	}
+	return out
+}
+
+func teamCatalog(snapshot protocol.Snapshot, roles protocol.RoleSnapshot, models []composer.Model) []composer.Team {
 	all := composer.Team{ID: defaultTeamID, Name: i18n.In("en", "team_default")}
 	for _, role := range snapshot.Roles {
-		_, overridden := roles.Models[role.ID]
-		all.Members = append(all.Members, composer.Member{ID: role.ID.String(), Name: role.Name, Overridden: overridden, Avatar: roleAvatar(role.Appearance)})
+		override, overridden := roles.Models[role.ID]
+		var ov *protocol.RoleModel
+		if overridden {
+			ov = &override
+		}
+		all.Members = append(all.Members, composer.Member{
+			ID:           role.ID.String(),
+			Name:         role.Name,
+			ModelSummary: roleModelSummary(role, ov, models),
+			Overridden:   overridden,
+			Avatar:       roleAvatar(role.Appearance),
+		})
 	}
 	var result []composer.Team
-	if len(all.Members) != 0 || roles.Execution == protocol.ConversationExecutionTeam && roles.Team == nil {
+	if len(all.Members) != 0 || roles.Execution == protocol.ConversationExecutionTeam && roles.Team == nil && roles.SelectedRole == (protocol.RoleID{}) {
 		result = append(result, all)
 	}
 	for _, team := range snapshot.Teams {
 		view := composer.Team{ID: team.ID.String(), Name: team.Name, Avatar: teamAvatar(team.Appearance)}
+		if team.Lead != nil {
+			view.LeadID = team.Lead.String()
+		}
 		for _, id := range team.Members {
 			for _, role := range snapshot.Roles {
 				if role.ID == id {
-					_, overridden := roles.Models[id]
-					view.Members = append(view.Members, composer.Member{ID: id.String(), Name: role.Name, Overridden: overridden, Avatar: roleAvatar(role.Appearance)})
+					if team.Lead != nil && *team.Lead == id {
+						view.LeadName = role.Name
+					}
+					override, overridden := team.MemberModels[id]
+					var ov *protocol.RoleModel
+					if overridden {
+						ov = &override
+					}
+					if sessionOv, ok := roles.Models[id]; ok {
+						ov, overridden = &sessionOv, true
+					}
+					view.Members = append(view.Members, composer.Member{
+						ID:           id.String(),
+						Name:         role.Name,
+						ModelSummary: roleModelSummary(role, ov, models),
+						Overridden:   overridden,
+						Avatar:       roleAvatar(role.Appearance),
+					})
 					break
 				}
 			}
 		}
 		result = append(result, view)
 	}
-	if roles.Execution == protocol.ConversationExecutionTeam {
+	if roles.Execution == protocol.ConversationExecutionTeam && roles.SelectedRole == (protocol.RoleID{}) {
 		id := selectedTeam(roles)
 		index := slices.IndexFunc(result, func(team composer.Team) bool { return team.ID == id })
 		if index < 0 {
@@ -125,8 +213,18 @@ func teamCatalog(snapshot protocol.Snapshot, roles protocol.RoleSnapshot) []comp
 		}
 		result[index].Members = nil
 		for _, role := range roles.Profiles {
-			_, overridden := roles.Models[role.ID]
-			result[index].Members = append(result[index].Members, composer.Member{ID: role.ID.String(), Name: role.Name, Overridden: overridden, Avatar: roleAvatar(role.Appearance)})
+			override, overridden := roles.Models[role.ID]
+			var ov *protocol.RoleModel
+			if overridden {
+				ov = &override
+			}
+			result[index].Members = append(result[index].Members, composer.Member{
+				ID:           role.ID.String(),
+				Name:         role.Name,
+				ModelSummary: roleModelSummary(role, ov, models),
+				Overridden:   overridden,
+				Avatar:       roleAvatar(role.Appearance),
+			})
 		}
 	}
 	return result
@@ -175,7 +273,19 @@ func (r *Runtime) projectTeamComposer(cv *viewmodel.Conversation, comp *composer
 	}
 	snapshot := r.snapshot()
 	session, exists := r.session(cv.ID)
-	ctx.Teams = teamCatalog(snapshot, session.Roles)
+	ctx.Roles = roleCatalog(snapshot, ctx.Models)
+	ctx.Teams = teamCatalog(snapshot, session.Roles, ctx.Models)
+	if root := r.localRuntime(); root != nil {
+		nodeID := r.controller.Target()
+		ctx.EditRole = func(id string) { (&windowViewHost{runtime: root}).openRosterEditor(nodeID, "bot", id) }
+		ctx.EditTeam = func(id string) { (&windowViewHost{runtime: root}).openRosterEditor(nodeID, "group", id) }
+	}
+	ctx.SaveRoleModel = func(roleID string, choice *composer.MemberModel) {
+		r.saveRoleModel(roleID, choice)
+	}
+	ctx.SaveTeamMemberModel = func(teamID, roleID string, choice *composer.MemberModel) {
+		r.saveTeamMemberModel(teamID, roleID, choice)
+	}
 	r.teams.locale = language
 	if len(ctx.Teams) != 0 && ctx.Teams[0].ID == defaultTeamID {
 		ctx.Teams[0].Name = i18n.In(language, "team_default")
@@ -222,7 +332,7 @@ func (r *Runtime) projectTeamComposer(cv *viewmodel.Conversation, comp *composer
 			return true
 		}
 		state.selecting, state.selection, state.autoAttempt = exists, nil, ""
-		comp.Team, comp.MemberModels = id, nil
+		comp.Team, comp.Role, comp.MemberModels = id, "", nil
 		for _, team := range snapshot.Teams {
 			if team.ID.String() != id {
 				continue
@@ -243,6 +353,22 @@ func (r *Runtime) projectTeamComposer(cv *viewmodel.Conversation, comp *composer
 		}
 		return true
 	}
+	comp.SelectRole = func(id string) bool {
+		if r.teams == nil {
+			return false
+		}
+		state := r.teams.composers[sessionID]
+		if readonly || state == nil || state.saving || state.pending != nil || r.composerSaving[sessionID] {
+			return false
+		}
+		_, exists := r.session(sessionID)
+		if id == comp.Role && comp.Team == "" {
+			return true
+		}
+		state.selecting, state.selection, state.autoAttempt = exists, nil, ""
+		comp.Role, comp.Team, comp.MemberModels = id, "", nil
+		return true
+	}
 	// A changed execution starts with that catalog's inherited member choices.
 	if comp.MemberModels == nil {
 		comp.MemberModels = map[string]*composer.MemberModel{}
@@ -251,6 +377,15 @@ func (r *Runtime) projectTeamComposer(cv *viewmodel.Conversation, comp *composer
 		state.members = map[string]*composer.MemberModel{}
 	}
 	members := map[string]bool{}
+	var teamModels map[protocol.RoleID]protocol.RoleModel
+	if comp.Team != "" && comp.Team != defaultTeamID {
+		for _, tm := range snapshot.Teams {
+			if tm.ID.String() == comp.Team {
+				teamModels = tm.MemberModels
+				break
+			}
+		}
+	}
 	for _, team := range ctx.Teams {
 		if team.ID == comp.Team {
 			for _, member := range team.Members {
@@ -264,9 +399,12 @@ func (r *Runtime) projectTeamComposer(cv *viewmodel.Conversation, comp *composer
 					if role.ID.String() != member.ID {
 						continue
 					}
-					base := memberChoice(comp, role, roles, ctx.Models)
+					base := memberChoiceWithTeam(comp, role, teamModels, roles, ctx.Models)
 					choice := comp.MemberModels[member.ID]
 					_, wasOverridden := roles.Models[role.ID]
+					if _, hasTeamOverride := teamModels[role.ID]; hasTeamOverride {
+						wasOverridden = true
+					}
 					if choice == nil || (!choice.Overridden && !wasOverridden) || reflect.DeepEqual(choice, state.members[member.ID]) {
 						comp.MemberModels[member.ID] = base
 					} else if !choice.Overridden && wasOverridden {
@@ -279,6 +417,24 @@ func (r *Runtime) projectTeamComposer(cv *viewmodel.Conversation, comp *composer
 					break
 				}
 			}
+		}
+	}
+	if targetRole := comp.Role; targetRole != "" && comp.Team == "" {
+		members[targetRole] = true
+		for _, role := range snapshot.Roles {
+			if role.ID.String() != targetRole {
+				continue
+			}
+			base := memberChoice(comp, role, protocol.DefaultRoleSnapshot(), ctx.Models)
+			base.Overridden = role.Model != nil
+			choice := comp.MemberModels[targetRole]
+			if choice == nil || reflect.DeepEqual(choice, state.members[targetRole]) {
+				comp.MemberModels[targetRole] = base
+			}
+			copy := *base
+			copy.Features = maps.Clone(base.Features)
+			state.members[targetRole] = &copy
+			break
 		}
 	}
 	for id := range comp.MemberModels {
@@ -298,6 +454,7 @@ func (r *Runtime) projectTeamComposer(cv *viewmodel.Conversation, comp *composer
 
 func (r *Runtime) applyTeamComposer(comp *composer.State, session protocol.Session, models []composer.Model) {
 	comp.Team = selectedTeam(session.Roles)
+	comp.Role = selectedRole(session.Roles)
 	comp.MemberModels = map[string]*composer.MemberModel{}
 	for _, role := range session.Roles.Profiles {
 		comp.MemberModels[role.ID.String()] = memberChoice(comp, role, session.Roles, models)
@@ -306,7 +463,7 @@ func (r *Runtime) applyTeamComposer(comp *composer.State, session protocol.Sessi
 
 func selectedMemberModels(comp *composer.State, models []composer.Model, roles protocol.RoleSnapshot) (map[protocol.RoleID]protocol.RoleModel, error) {
 	result := map[protocol.RoleID]protocol.RoleModel{}
-	if comp.Team == "" {
+	if comp.Team == "" && comp.Role == "" {
 		return result, nil
 	}
 	for _, role := range roles.Profiles {
@@ -372,7 +529,7 @@ func (r *Runtime) withComposerTeam(session protocol.Session, comp *composer.Stat
 	var err error
 	if state.pending != nil {
 		command = *state.pending
-	} else if state.selecting || selectedTeam(session.Roles) != comp.Team {
+	} else if state.selecting || selectedTeam(session.Roles) != comp.Team || selectedRole(session.Roles) != comp.Role {
 		command, err = r.teamSelectionCommand(session, comp)
 	} else {
 		models, modelErr := selectedMemberModels(comp, r.models(), session.Roles)
@@ -489,8 +646,100 @@ func composerMemberModel(choice *composer.MemberModel, models []composer.Model) 
 	return model, err
 }
 
+func (r *Runtime) saveRoleModel(roleID string, choice *composer.MemberModel) {
+	if r.teams == nil || choice == nil || roleID == "" {
+		return
+	}
+	snapshot := r.snapshot()
+	var target *protocol.RoleProfile
+	for i := range snapshot.Roles {
+		if snapshot.Roles[i].ID.String() == roleID {
+			copy := snapshot.Roles[i]
+			target = &copy
+			break
+		}
+	}
+	if target == nil || target.Source != nil {
+		return
+	}
+	if !choice.Overridden {
+		target.Model = nil
+	} else {
+		model, err := composerMemberModel(choice, r.models())
+		if err != nil {
+			r.enqueue(func(c *ui.Context) { r.report(c, err, "teams_role_invalid") })
+			return
+		}
+		target.Model = model
+	}
+	command := protocol.Command{Kind: "put_role", Data: protocol.CommandPutRolePayload{Role: *target, ExpectedRevision: target.Revision}}
+	r.executeScoped("composer-role-model/"+roleID, command, func(c *ui.Context, _ protocol.Output, err error) {
+		if err != nil {
+			r.report(c, err, "teams_role_conflict")
+		}
+	})
+}
+
+func (r *Runtime) saveTeamMemberModel(teamID, roleID string, choice *composer.MemberModel) {
+	if r.teams == nil || choice == nil || teamID == "" || teamID == defaultTeamID || roleID == "" {
+		return
+	}
+	rid, err := protocol.ParseRoleID(roleID)
+	if err != nil {
+		return
+	}
+	snapshot := r.snapshot()
+	var target *protocol.TeamProfile
+	for i := range snapshot.Teams {
+		if snapshot.Teams[i].ID.String() == teamID {
+			copy := snapshot.Teams[i]
+			target = &copy
+			break
+		}
+	}
+	if target == nil || target.Source != nil {
+		return
+	}
+	updated := maps.Clone(target.MemberModels)
+	if !choice.Overridden {
+		delete(updated, rid)
+		if len(updated) == 0 {
+			updated = nil
+		}
+	} else {
+		model, err := composerMemberModel(choice, r.models())
+		if err != nil {
+			r.enqueue(func(c *ui.Context) { r.report(c, err, "team_invalid") })
+			return
+		}
+		if model != nil {
+			if updated == nil {
+				updated = map[protocol.RoleID]protocol.RoleModel{}
+			}
+			updated[rid] = *model
+		}
+	}
+	target.MemberModels = updated
+	command := protocol.Command{Kind: "put_team", Data: protocol.CommandPutTeamPayload{Team: *target, ExpectedRevision: target.Revision}}
+	r.executeScoped("composer-team-model/"+teamID+"/"+roleID, command, func(c *ui.Context, _ protocol.Output, err error) {
+		if err != nil {
+			r.report(c, err, "team_conflict")
+		}
+	})
+}
+
 func (r *Runtime) composerExecution(comp *composer.State) (protocol.CommandSetSessionExecutionPayload, error) {
 	value := protocol.CommandSetSessionExecutionPayload{Execution: protocol.ConversationExecutionTeam, Models: map[protocol.RoleID]protocol.RoleModel{}}
+	if comp.Role != "" && comp.Team == "" {
+		snapshot := r.snapshot()
+		for _, role := range snapshot.Roles {
+			if role.ID.String() == comp.Role {
+				value.Role = &protocol.RoleReference{ID: role.ID, Revision: role.Revision}
+				return value, nil
+			}
+		}
+		return value, fileActionFault(protocol.ErrorCodeNotFound, "selected role is unavailable")
+	}
 	if comp.Team == "" {
 		value.Execution = protocol.ConversationExecutionModel
 		return value, nil

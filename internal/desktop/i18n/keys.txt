@@ -2300,3 +2300,9 @@ standing_approvals_revoked
 standing_approvals_revoke_failed
 standing_approvals_conflict
 standing_approvals_unknown
+composer_switch_execution
+composer_rail_bots
+composer_rail_groups
+composer_edit_bot
+composer_edit_group
+teams_groups

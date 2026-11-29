@@ -76,18 +76,21 @@ func TestFixedModelRecipientPopovers(t *testing.T) {
 			ctx.FixedRecipient = FixedRecipient{Team: "current"}
 			state.member = "outsider"
 			state.SelectTeam = func(id string) bool { t.Fatalf("fixed composer tried to select team %q", id); return false }
+			var savedTeam, savedRole, savedModel string
+			ctx.SaveTeamMemberModel = func(teamID, roleID string, ch *MemberModel) {
+				savedTeam, savedRole, savedModel = teamID, roleID, ch.Model
+			}
 			for i := 0; i < 8; i++ {
 				ctx.Teams[0].Members = append(ctx.Teams[0].Members, Member{ID: fmt.Sprint(i), Name: fmt.Sprintf("Member %d", i)})
 			}
-			tt := openModelControls(state, ctx, viewport.width, layerTeams)
-			for _, label := range []string{"Current team", "Other team", "Outsider", i18n.In("en", "composer_execution_model")} {
+			tt := openModelControls(state, ctx, viewport.width, layerMain)
+			for _, label := range []string{"Current team", "Other team", "Outsider", i18n.In("en", "composer_execution_model"), i18n.In("en", "composer_switch_execution"), i18n.In("en", "composer_team_lead")} {
 				if _, ok := tt.AccessByRole(ui.RoleButton, label); ok {
 					t.Fatalf("the fixed team offered %q", label)
 				}
 			}
-			lead := i18n.In("en", "composer_team_lead")
-			if selected, ok := tt.AccessByRole(ui.RoleButton, lead); !ok || !selected.Checked || state.member != "" {
-				t.Fatalf("the foreign member was not replaced by the lead: %+v", selected)
+			if state.member != "reviewer" {
+				t.Fatalf("the foreign member was not replaced by the first group member: %q", state.member)
 			}
 			clickModelControl(t, tt, ui.RoleButton, "Member 7")
 			if state.member != "7" {
@@ -99,11 +102,8 @@ func TestFixedModelRecipientPopovers(t *testing.T) {
 			if choice := state.MemberModels["reviewer"]; choice.Model != "plain" || !choice.Overridden || state.Model != "lead" {
 				t.Fatalf("editing a member also edited the lead: choice %+v, lead %q", choice, state.Model)
 			}
-			clickModelControl(t, tt, ui.RoleButton, lead)
-			clickModelControl(t, tt, ui.RoleButton, "Lead model")
-			clickModelControl(t, tt, ui.RoleButton, "Other lead model")
-			if state.Model != "other-lead" || state.Team != "current" || state.MemberModels["reviewer"].Model != "plain" || state.MemberModels["outsider"].Model != "role" {
-				t.Fatal("editing the lead changed the team or its member preferences")
+			if savedTeam != "current" || savedRole != "reviewer" || savedModel != "plain" {
+				t.Fatalf("expected persistent team member save, got team=%q role=%q model=%q", savedTeam, savedRole, savedModel)
 			}
 		})
 	}
@@ -112,16 +112,21 @@ func TestFixedModelRecipientPopovers(t *testing.T) {
 func TestUnscopedModelPopoverKeepsTeamSwitching(t *testing.T) {
 	uitest.Parallel(t)
 	state, ctx := fixedModelFixture()
+	ctx.Families = []Family{{ID: "", Label: "all"}}
 	selected := ""
 	state.SelectTeam = func(id string) bool { selected = id; return true }
 	tt := openModelControls(state, ctx, 760, layerMain)
-	clickModelControl(t, tt, ui.RoleButton, "Current team")
-	if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "composer_execution_model")); !ok {
-		t.Fatal("the unscoped composer lost the standalone model option")
-	}
+	clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_switch_execution"))
 	clickModelControl(t, tt, ui.RoleButton, "Other team")
 	if selected != "other" || state.Team != "other" {
 		t.Fatalf("team switching no longer uses SelectTeam: %q, %q", selected, state.Team)
+	}
+	// Switching back to a standalone model clears the team selection.
+	clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_switch_execution"))
+	clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "all"))
+	clickModelControl(t, tt, ui.RoleButton, "Other lead model")
+	if selected != "" || state.Team != "" || state.Model != "other-lead" {
+		t.Fatalf("switching back to standalone model failed: selected=%q team=%q model=%q", selected, state.Team, state.Model)
 	}
 }
 
@@ -182,7 +187,7 @@ func TestEmptyExecutorCatalogKeepsModelControls(t *testing.T) {
 	state, ctx := fixedModelFixture()
 	state.Team = ""
 	ctx.Teams = nil
-	tt := openModelControls(state, ctx, 760, layerTeams)
+	tt := openModelControls(state, ctx, 760, layerMain)
 	if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "composer_execution_model")); ok || state.layer != layerMain {
 		t.Fatal("the empty catalog opened an executor choice")
 	}

@@ -82,7 +82,6 @@ var rolePresets = []rolePreset{
 type teamEditor struct {
 	open            bool
 	def             bool
-	group           bool
 	hadGroupLead    bool
 	seededLeadModel bool
 	team            viewmodel.Team
@@ -221,7 +220,6 @@ func (m *page) openRosterEditor(kind, id string) bool {
 		m.CloseDialogs()
 		m.tab, m.roleEdit = 1, roleEditor{open: true, role: bot}
 	case "squad", "group":
-		group := kind == "group"
 		squad := viewmodel.Team{}
 		if id != "" {
 			t := m.team(id)
@@ -232,11 +230,11 @@ func (m *page) openRosterEditor(kind, id string) bool {
 		} else {
 			squad.DraftID = protocol.NewTeamID().String()
 		}
-		if m.teamEdit.open && m.teamEdit.team.ID == id && !m.teamEdit.def && m.teamEdit.group == group {
+		if m.teamEdit.open && m.teamEdit.team.ID == id && !m.teamEdit.def {
 			return true
 		}
 		m.CloseDialogs()
-		m.tab, m.teamEdit = 0, teamEditor{open: true, group: group, hadGroupLead: squad.GroupLead != "", team: squad}
+		m.tab, m.teamEdit = 0, teamEditor{open: true, hadGroupLead: squad.GroupLead != "", team: squad}
 	default:
 		return false
 	}
@@ -248,7 +246,7 @@ func (m *page) render(c *ui.Context, showDialogs bool) {
 	empty := len(m.Roles) == 0 && (m.tab == 1 || len(m.Teams) == 0)
 	ui.Column(c.Key("teams")).Gap(16).Children(func() {
 		ui.Row(c.Key("bar")).Gap(12).Children(func() {
-			kit.Segmented(c, "tabs", &m.tab, []string{t("settings_teams"), t("teams_roles")}, kit.SegmentedProps{}).Label(t("settings_teams"))
+			kit.Segmented(c, "tabs", &m.tab, []string{t("teams_groups"), t("teams_roles")}, kit.SegmentedProps{}).Label(t("settings_teams"))
 			ui.Spacer(c)
 			if empty && m.tab == 1 {
 				return
@@ -543,12 +541,7 @@ func teamDialog(c *ui.Context, m *page) {
 	}
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	title := t("team_edit")
-	if e.group {
-		title = t("team_group_edit")
-		if e.team.ID == "" {
-			title = t("team_group_new")
-		}
-	} else if e.team.ID == "" && !e.def {
+	if e.team.ID == "" && !e.def {
 		title = t("team_new")
 	}
 	kit.Dialog(c.Key("team-editor"), &e.open, func() {
@@ -563,11 +556,35 @@ func teamDialog(c *ui.Context, m *page) {
 				kit.Field(c, "description", t("teams_description"), "", func() {
 					ui.TextInput(c.Key("input"), &e.team.Description).Label(t("teams_description")).Placeholder(t("teams_description")).FillWidth()
 				})
-				if !e.group {
-					modelField(c, m, "lead", t("team_lead_model"), "team_follow_conversation", &e.team.Lead, &e.team.Effort, &e.team.Features)
-				}
 				kit.Field(c, "instructions", t("team_lead_instructions"), t("team_instructions_hint"), func() {
 					ui.TextArea(c.Key("input"), &e.team.Instructions).Label(t("team_lead_instructions")).FillWidth().MinHeight(80)
+				})
+				options := []string{t("team_group_lead_none")}
+				optionIDs := []string{""}
+				chosen := 0
+				candidates := e.team.Members
+				if len(candidates) == 0 {
+					for _, r := range m.Roles {
+						candidates = append(candidates, r.ID)
+					}
+				}
+				for _, id := range candidates {
+					if r := m.role(id); r != nil {
+						if id == e.team.GroupLead {
+							chosen = len(options)
+						}
+						options = append(options, r.Name)
+						optionIDs = append(optionIDs, id)
+					}
+				}
+				kit.Field(c, "coordinator", t("team_group_lead"), "", func() {
+					if settings.Pick(c, "coordinator-pick", t("team_group_lead"), &chosen, options, len(optionIDs) <= 1).Changed() {
+						e.team.GroupLead = optionIDs[chosen]
+						if e.team.GroupLead != "" && !slices.Contains(e.team.Members, e.team.GroupLead) {
+							e.team.Members = append(e.team.Members, e.team.GroupLead)
+						}
+						seedGroupLeadModel(e)
+					}
 				})
 			}
 			members := e.team.Members
@@ -577,9 +594,9 @@ func teamDialog(c *ui.Context, m *page) {
 					if r == nil {
 						continue
 					}
-					sub := m.modelSummary(c, r.Model, "teams_follow_lead")
-					if e.group {
-						sub = r.Description
+					sub := r.Description
+					if e.def {
+						sub = m.modelSummary(c, r.Model, "teams_follow_lead")
 					}
 					row := settings.ListRow{Subtitle: sub, Leading: func() { kit.RoleAvatar(c, r.ID, r.Avatar, 28) }}
 					if id == e.team.GroupLead {
@@ -590,8 +607,6 @@ func teamDialog(c *ui.Context, m *page) {
 					}
 					if !e.def {
 						row.Remove, row.RemoveLabel = func() { removeSquadMember(&e.team, i) }, t("team_member_remove")
-					}
-					if e.group && !e.def {
 						mm := e.team.MemberModels[id]
 						row.Trailing = func() {
 							kit.ModelSelect(c.Key("member-model-"+id), kit.ModelSelectProps{
@@ -622,7 +637,7 @@ func teamDialog(c *ui.Context, m *page) {
 						}
 					}
 					row.Render(c, id, r.Name)
-					if e.group && !e.def {
+					if !e.def {
 						if mm := e.team.MemberModels[id]; mm.Model != "" {
 							if _, selected := m.roleChannelModel(mm.Model); selected != nil && len(selected.Features) > 0 {
 								ui.Row(c.Key("member-features-"+id)).Padding(0, 16, 12, 56).Gap(8).Wrap().Children(func() {
@@ -649,34 +664,14 @@ func teamDialog(c *ui.Context, m *page) {
 						}
 						if menu.Item(r.Name).Mark(func() { kit.RoleAvatar(c, r.ID, r.Avatar, kit.MenuMark) }).Chosen() {
 							e.team.Members = append(e.team.Members, r.ID)
+							if e.team.GroupLead == "" {
+								e.team.GroupLead = r.ID
+								seedGroupLeadModel(e)
+							}
 						}
 					}
 				})
 			})
-			if !e.def {
-				noneLabel := t("team_group_lead_optional_none")
-				if e.group {
-					noneLabel = t("team_group_lead_none")
-				}
-				options := []string{noneLabel}
-				optionIDs := []string{""}
-				chosen := 0
-				for _, id := range e.team.Members {
-					if r := m.role(id); r != nil {
-						if id == e.team.GroupLead {
-							chosen = len(options)
-						}
-						options = append(options, r.Name)
-						optionIDs = append(optionIDs, id)
-					}
-				}
-				kit.Field(c, "coordinator", t("team_group_lead"), "", func() {
-					if settings.Pick(c, "coordinator-pick", t("team_group_lead"), &chosen, options, len(optionIDs) <= 1).Changed() {
-						e.team.GroupLead = optionIDs[chosen]
-						seedGroupLeadModel(e)
-					}
-				})
-			}
 		})
 		kit.DialogFooter(c, func() {
 			if !e.def && e.team.ID != "" {
@@ -700,17 +695,15 @@ func teamDialog(c *ui.Context, m *page) {
 				action = t("team_create")
 			}
 			kit.PrimaryBusy(c.Key("ok"), action, false, e.pending).OnClick(func() {
-				if e.group {
-					if e.team.GroupLead == "" {
-						if len(e.team.Members) == 1 {
-							e.team.GroupLead = e.team.Members[0]
-						} else {
-							kit.Toast(c, kit.Failed, t("team_group_lead_required"))
-							return
-						}
+				if e.team.GroupLead == "" {
+					if len(e.team.Members) == 1 {
+						e.team.GroupLead = e.team.Members[0]
+					} else {
+						kit.Toast(c, kit.Failed, t("team_group_lead_required"))
+						return
 					}
-					seedGroupLeadModel(e)
 				}
+				seedGroupLeadModel(e)
 				if m.Live && m.TeamActions != nil {
 					e.pending = true
 					token := new(bool)
@@ -727,7 +720,7 @@ func teamDialog(c *ui.Context, m *page) {
 					})
 					return
 				}
-				if problem := m.saveTeamDraft(e.team, e.group); problem != "" {
+				if problem := m.saveTeamDraft(e.team, true); problem != "" {
 					kit.Toast(c, kit.Failed, t(problem))
 					return
 				}

@@ -22,16 +22,22 @@ func (s *State) controlMember(ctx *Context) *MemberModel {
 	if role := ctx.FixedRecipient.Role; role != "" {
 		return s.MemberModels[role]
 	}
-	if s.member == "" || s.Team == "" {
+	target := ""
+	switch {
+	case s.Team != "" && s.member != "":
+		target = s.member
+	case s.Team == "" && s.Role != "":
+		target = s.Role
+	default:
 		return nil
 	}
 	if s.MemberModels == nil {
 		s.MemberModels = map[string]*MemberModel{}
 	}
-	if s.MemberModels[s.member] == nil {
-		s.MemberModels[s.member] = &MemberModel{Model: s.Model, Effort: s.Effort, Features: maps.Clone(s.Features), InheritFeatures: true}
+	if s.MemberModels[target] == nil {
+		s.MemberModels[target] = &MemberModel{Model: s.Model, Effort: s.Effort, Features: maps.Clone(s.Features), InheritFeatures: true}
 	}
-	return s.MemberModels[s.member]
+	return s.MemberModels[target]
 }
 
 // controlModels are the models the controls choose among: a member's own

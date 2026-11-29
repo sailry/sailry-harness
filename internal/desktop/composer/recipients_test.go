@@ -134,7 +134,7 @@ func TestRecipientChipMutualExclusionAndRemoval(t *testing.T) {
 	recipientKey(tt, ui.KeyEnter)
 	tt.Type("@Res")
 	tt.Frame()
-	for _, key := range []string{"teams_roles", "settings_teams"} {
+	for _, key := range []string{"teams_roles", "teams_groups"} {
 		if !slices.Contains(tt.Texts(), i18n.In("en", key)) {
 			t.Fatalf("candidate group %q is missing from %q", key, tt.Texts())
 		}

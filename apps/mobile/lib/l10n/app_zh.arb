@@ -903,8 +903,8 @@
   "groupChatDescription": "简介",
   "groupChatInstructions": "群说明",
   "groupChatMembers": "群成员",
-  "groupChatCoordinator": "统筹",
-  "groupChatCoordinatorRequired": "保存前请选择统筹",
+  "groupChatCoordinator": "组长",
+  "groupChatCoordinatorRequired": "保存前请选择组长",
   "groupChatInheritBotModel": "继承 Bot 设置",
   "groupChatSave": "保存群聊"
 }

@@ -74,6 +74,8 @@ func TestRoleModelField(t *testing.T) {
 	if w.HasText(id) || w.HasText(ch.ID) || !w.HasText(ch.Name) {
 		t.Errorf("the popover names ids or no channel: %q", w.Texts())
 	}
+	// Expand the folded provider group before choosing a model.
+	click(w, ui.RoleDisclosure, ch.Name)
 	// Another model starts from Auto and without the old one's features.
 	click(w, ui.RoleOption, x.Name)
 	if model != id || effort != "" || features != nil {

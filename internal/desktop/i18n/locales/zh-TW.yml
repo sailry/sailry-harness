@@ -50,7 +50,7 @@ settings_dictation: 語音輸入
 settings_providers: 模型
 settings_providers_description: 管理會話使用的供應商、認證和模型
 settings_connectors: 連接器
-settings_teams: 小隊
+settings_teams: Bots
 settings_plugins: 外掛
 settings_plugins_description: 管理已安裝外掛
 settings_skills: 技能
@@ -670,8 +670,8 @@ composer_feature_off: 關閉
 composer_feature_fast: 快速
 composer_feature_fast_unsupported: 目前模型不支援
 composer_execution_model: 單一模型
-composer_team_lead: 隊長
-composer_team_manage: 管理小隊
+composer_team_lead: 組長
+composer_team_manage: 管理群組
 model_score_overall: 綜合分
 model_score_tested: 實測 %{effort} 檔
 model_score_preview: 預覽評分
@@ -980,7 +980,7 @@ settings_seconds: '%{count} 秒'
 settings_shortcuts_description: 檢視應用全域性命令與鍵盤快捷鍵
 settings_sidebar_metrics: 效能指示器
 settings_skills_description: 管理可供會話使用的技能
-settings_teams_description: 管理 Bot 和小隊
+settings_teams_description: 管理 Bot 和群組
 settings_terminal_description: 終端環境與顯示偏好
 settings_toast_description: 應用內提示訊息保持顯示的時間
 settings_toast_duration: 提示顯示時長
@@ -1098,8 +1098,8 @@ mcp_slot_value: 值
 mcp_configuration_saved: 已儲存 MCP 配置
 mcp_oauth_callback_failed: 無法接收授權回撥，請重試
 mcp_oauth_failed: 授權失敗，請重試
-team_invalid: 請輸入小隊名稱
-team_name_taken: 已有同名小隊
+team_invalid: 請輸入群組名稱
+team_name_taken: 已有同名群組
 teams_role_invalid: 請檢查 Bot 識別碼和名稱
 role_duplicate: 標識已存在
 teams_settings_failed: 無法儲存並行數
@@ -1107,10 +1107,10 @@ teams_settings_conflict: 設定已變更，請重新載入後儲存
 teams_settings_unknown: 儲存結果未知，請重試確認
 teams_concurrency: Bot 並行數
 teams_roles: Bots
-team_deleted: 已刪除小隊
+team_deleted: 已刪除群組
 teams_role_deleted: 已刪除 Bot
-team_default: 預設小隊
-team_saved: 已儲存小隊
+team_default: 預設群組
+team_saved: 已儲存群組
 teams_role_saved: 已儲存 Bot
 market_plugin_details: 外掛詳情
 market_skill_details: 技能詳情
@@ -1597,7 +1597,7 @@ notebook_empty: 沒有儲存格
 git_diff_binary: 二進位制無法顯示差異
 git_diff_partial: 差異較大，僅顯示部分內容
 teams_role_conflict: Bot 已變更，請重新開啟
-team_conflict: 小隊已變更，請重新開啟
+team_conflict: 群組已變更，請重新開啟
 role_model_unavailable: 所選模型或供應商不可用
 role_capacity: Bot 數量已達上限
 role_unknown: 結果未確認，請重試原請求
@@ -1691,7 +1691,7 @@ market_permission_ssh_control: 使用 SSH 會話
 market_permission_ssh_manage: 管理 SSH 連線
 market_permission_agents_delegate: 派發 Bot
 market_permission_roles_read: 讀取 Bot
-market_permission_teams_read: 讀取小隊
+market_permission_teams_read: 讀取群組
 market_permission_work_sources: 收發已連接工作來源的事項
 market_permission_roles_write: 修改 Bot
 market_permission_models_read: 讀取模型
@@ -2273,3 +2273,9 @@ standing_approvals_revoked: 已撤銷常駐審批授權
 standing_approvals_revoke_failed: 無法撤銷常駐審批授權
 standing_approvals_conflict: 常駐審批授權已變更，請重試
 standing_approvals_unknown: 常駐審批授權結果未確認
+composer_switch_execution: 切換模型 / Bot / 群組
+composer_rail_bots: Bots
+composer_rail_groups: 群組
+composer_edit_bot: 編輯 Bot
+composer_edit_group: 編輯群組
+teams_groups: 群組

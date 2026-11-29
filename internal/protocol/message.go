@@ -8289,6 +8289,7 @@ type CommandSetSessionExecutionPayload struct {
 	ExpectedRevision uint64                `json:"expected_revision"`
 	Execution        ConversationExecution `json:"execution"`
 	Team             *TeamSelection        `json:"team"`
+	Role             *RoleReference        `json:"role,omitempty"`
 	Models           map[RoleID]RoleModel  `json:"models,omitempty"`
 }
 

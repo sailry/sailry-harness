@@ -50,7 +50,7 @@ settings_dictation: 音声入力
 settings_providers: モデル
 settings_providers_description: セッションプロバイダ、認証、モデルの管理Name
 settings_connectors: コネクター
-settings_teams: スクワッド
+settings_teams: Bots
 settings_plugins: プラグイン
 settings_plugins_description: インストールされたプラグインの管理
 settings_skills: スキル
@@ -664,14 +664,14 @@ git_no_matches: マッチしません
 composer_model_settings: モデルと努力
 composer_model_empty: 適合するモデルがありません
 composer_effort_reset: デフォルトに戻す
-composer_model_inherit: Bot設定を継承
+composer_model_inherit: Bot のデフォルトを使用
 composer_feature_description: 追加料金の可能性あり
 composer_feature_off: オフ
 composer_feature_fast: 高速
 composer_feature_fast_unsupported: このモデルは非対応
 composer_execution_model: 単一モデル
 composer_team_lead: リーダー
-composer_team_manage: スクワッドを管理
+composer_team_manage: グループを管理
 model_score_overall: 総合スコア
 model_score_tested: 測定時：%{effort}
 model_score_preview: 評価プレビュー
@@ -980,7 +980,7 @@ settings_seconds: '%{count}秒'
 settings_shortcuts_description: グローバルコマンドとキーボードショートカットを表示Name
 settings_sidebar_metrics: パフォーマンスインジケーター
 settings_skills_description: セッションに利用可能なスキルを管理
-settings_teams_description: Bot とスクワッドを管理
+settings_teams_description: Bot とグループを管理
 settings_terminal_description: ターミナル環境と表示
 settings_toast_description: アプリケーション内通知が表示される期間
 settings_toast_duration: 通知の持続時間
@@ -1098,8 +1098,8 @@ mcp_slot_value: 値
 mcp_configuration_saved: MCP 設定を保存
 mcp_oauth_callback_failed: 認証コールバックを受信できませんでした。もう一度試してください
 mcp_oauth_failed: 認証に失敗しました。もう一度試してください
-team_invalid: スクワッド名を入力してください
-team_name_taken: 同じ名前のスクワッドがあります
+team_invalid: グループ名を入力してください
+team_name_taken: 同じ名前のグループがあります
 teams_role_invalid: Bot の識別子と名前を確認してください
 role_duplicate: 識別子は既に存在します
 teams_settings_failed: 同時実行数を保存できませんでした
@@ -1107,10 +1107,10 @@ teams_settings_conflict: 設定が変更されました。再読み込みして�
 teams_settings_unknown: 保存結果が不明です。再試行して確認してください
 teams_concurrency: Bot の同時実行数
 teams_roles: Bot
-team_deleted: スクワッドを削除しました
+team_deleted: グループを削除しました
 teams_role_deleted: Bot を削除しました
-team_default: デフォルトのスクワッド
-team_saved: スクワッドを保存しました
+team_default: デフォルトのグループ
+team_saved: グループを保存しました
 teams_role_saved: Bot を保存しました
 market_plugin_details: プラグイン詳細
 market_skill_details: スキル詳細
@@ -1597,7 +1597,7 @@ notebook_empty: セルがありません
 git_diff_binary: バイナリ diff を表示できません
 git_diff_partial: 部分差分
 teams_role_conflict: Bot が変更されました。開き直してください
-team_conflict: スクワッドが変更されました。開き直してください
+team_conflict: グループが変更されました。開き直してください
 role_model_unavailable: 選択したモデルまたはプロバイダは利用できません
 role_capacity: Bot 限界に達しました
 role_unknown: 結果が確認されていません。元の要求をやり直します
@@ -2273,3 +2273,9 @@ standing_approvals_revoked: 常設承認を取り消しました
 standing_approvals_revoke_failed: 常設承認を取り消せませんでした
 standing_approvals_conflict: 常設承認が変更されました。再試行してください
 standing_approvals_unknown: 常設承認の結果を確認できませんでした
+composer_switch_execution: モデル・Bot・グループを切り替え
+composer_rail_bots: Bots
+composer_rail_groups: グループ
+composer_edit_bot: Bot を編集
+composer_edit_group: グループを編集
+teams_groups: グループ

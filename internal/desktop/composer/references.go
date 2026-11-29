@@ -279,7 +279,7 @@ func rootReferences(c *ui.Context, ctx *Context, q string) []Reference {
 	appendMembers := func() {
 		for _, r := range ctx.GroupChatTeams {
 			if r.Kind == TeamReference && matchesReference(c, r, q) {
-				r.Group = "settings_teams"
+				r.Group = "teams_groups"
 				rows = append(rows, r)
 			}
 		}
@@ -328,7 +328,7 @@ func rootReferences(c *ui.Context, ctx *Context, q string) []Reference {
 		}
 		for _, r := range ctx.GroupChatTeams {
 			if r.Kind == TeamReference && matchesReference(c, r, q) {
-				r.Group = "settings_teams"
+				r.Group = "teams_groups"
 				rows = append(rows, r)
 			}
 		}

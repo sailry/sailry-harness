@@ -712,7 +712,7 @@ func firstRunChinese(t *testing.T, r *Runtime, tester *ui.Tester, catalog *i18n.
 		t.Fatalf("the fixture page did not load its Node data: %q", tester.Texts())
 	}
 	fixture := r.pluginViews.settings[section].info
-	translated("the fixture page", "Sailry", "SSH", "Git", zh("settings_group_ai"), zh("settings_ocr"), stringValue(fixture.Summary.Description))
+	translated("the fixture page", "Sailry", "SSH", "Git", "Bots", zh("settings_group_ai"), zh("settings_ocr"), stringValue(fixture.Summary.Description))
 	shots("desktop-fixture")
 
 	// The providers' settings of a profile without one.
@@ -723,7 +723,7 @@ func firstRunChinese(t *testing.T, r *Runtime, tester *ui.Tester, catalog *i18n.
 	if !tester.HasText(zh("provider_empty_live")) {
 		t.Errorf("the providers' settings do not say %q: %q", zh("provider_empty_live"), tester.Texts())
 	}
-	translated("the providers' settings")
+	translated("the providers' settings", "Sailry", "SSH", "Git", "Bots", zh("settings_group_ai"), zh("settings_ocr"))
 	// Tall enough for the empty list under the model data.
 	tester.SetSize(1280, 1100)
 	shots("settings-providers-empty")

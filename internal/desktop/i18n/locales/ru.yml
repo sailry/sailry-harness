@@ -50,7 +50,7 @@ settings_dictation: Голосовой ввод
 settings_providers: Модели
 settings_providers_description: Управление поставщиками сеансов, проверкой подлинности и моделями
 settings_connectors: Коннекторы
-settings_teams: Отряды
+settings_teams: Bots
 settings_plugins: Плагины
 settings_plugins_description: Управление установленными плагинами
 settings_skills: Навыки
@@ -664,14 +664,14 @@ git_no_matches: Нет соответствий
 composer_model_settings: Модель и усилия
 composer_model_empty: Нет соответствующих доступных моделей
 composer_effort_reset: Сбросить
-composer_model_inherit: По умолчанию бота
+composer_model_inherit: Использовать модель бота
 composer_feature_description: Может стоить дороже
 composer_feature_off: Выкл.
 composer_feature_fast: Быстро
 composer_feature_fast_unsupported: Не поддерживается этой моделью
 composer_execution_model: Только модель
 composer_team_lead: Ведущий
-composer_team_manage: Управление отрядами
+composer_team_manage: Управление группами
 model_score_overall: Общий балл
 model_score_tested: 'Проверено: %{effort}'
 model_score_preview: Предпросмотр оценок
@@ -980,7 +980,7 @@ settings_seconds: '%{count} секунд'
 settings_shortcuts_description: Просмотр глобальных команд и сочетаний клавиш
 settings_sidebar_metrics: Индикатор производительности
 settings_skills_description: Управление навыками, доступными для сеансов
-settings_teams_description: Управление ботами и отрядами
+settings_teams_description: Управление ботами и группами
 settings_terminal_description: Терминальная среда и дисплей
 settings_toast_description: Как долго уведомления в приложении остаются видимыми
 settings_toast_duration: Продолжительность уведомления
@@ -1098,8 +1098,8 @@ mcp_slot_value: Стоимость
 mcp_configuration_saved: MCP конфигурация сохранена
 mcp_oauth_callback_failed: Не удалось получить обратный вызов авторизации; попробуйте еще раз
 mcp_oauth_failed: Авторизация не удалась; попробуйте снова
-team_invalid: Введите название отряда
-team_name_taken: Отряд с таким названием уже есть
+team_invalid: Введите название группы
+team_name_taken: Группа с таким названием уже есть
 teams_role_invalid: Проверьте идентификатор и имя бота
 role_duplicate: Идентификатор уже существует
 teams_settings_failed: Не удалось сохранить параллелизм
@@ -1107,10 +1107,10 @@ teams_settings_conflict: Настройки изменились; загрузи
 teams_settings_unknown: Результат сохранения неизвестен; повторите для проверки
 teams_concurrency: Параллельные боты
 teams_roles: Боты
-team_deleted: Отряд удалён
+team_deleted: Группа удалена
 teams_role_deleted: Бот удалён
-team_default: Отряд по умолчанию
-team_saved: Отряд сохранён
+team_default: Группа по умолчанию
+team_saved: Группа сохранена
 teams_role_saved: Бот сохранён
 market_plugin_details: Сведения о плагине
 market_skill_details: Сведения о навыке
@@ -1597,7 +1597,7 @@ notebook_empty: Нет ячеек
 git_diff_binary: Не удается отобразить двоичное отличие
 git_diff_partial: Частичное различие
 teams_role_conflict: Бот изменён. Откройте его снова
-team_conflict: Отряд изменён. Откройте его снова
+team_conflict: Группа изменена. Откройте её снова
 role_model_unavailable: Выбранная модель или поставщик недоступен
 role_capacity: Достигнут лимит ботов
 role_unknown: Результат не подтвержден; повторите первоначальный запрос
@@ -2273,3 +2273,9 @@ standing_approvals_revoked: Постоянное разрешение отозв
 standing_approvals_revoke_failed: Не удалось отозвать постоянное разрешение
 standing_approvals_conflict: Постоянное разрешение изменилось. Повторите попытку
 standing_approvals_unknown: Результат постоянного разрешения не подтверждён
+composer_switch_execution: Сменить модель, Bot или группу
+composer_rail_bots: Bots
+composer_rail_groups: Группы
+composer_edit_bot: Редактировать Bot
+composer_edit_group: Редактировать группу
+teams_groups: Группы

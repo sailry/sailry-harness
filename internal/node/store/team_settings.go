@@ -158,6 +158,7 @@ func ExecuteTeamCommandAt(ctx context.Context, db *sql.Conn, command protocol.Co
 			return protocol.Output{}, nil, err
 		}
 		value := *v
+		value.DefaultRosterSeeded = value.DefaultRosterSeeded || current.DefaultRosterSeeded
 		value.Revision, err = nextRevision(current.Revision)
 		if err != nil {
 			return protocol.Output{}, nil, err

@@ -50,7 +50,7 @@ settings_dictation: Spracheingabe
 settings_providers: Modelle
 settings_providers_description: Verwalten von Sitzungsanbietern, Authentifizierung und Modellen
 settings_connectors: Konnektoren
-settings_teams: Trupps
+settings_teams: Bots
 settings_plugins: Plugins
 settings_plugins_description: Installierte Plugins verwalten
 settings_skills: Skills
@@ -671,7 +671,7 @@ composer_feature_fast: Schnell
 composer_feature_fast_unsupported: Von diesem Modell nicht unterstützt
 composer_execution_model: Nur Modell
 composer_team_lead: Leitung
-composer_team_manage: Trupps verwalten
+composer_team_manage: Gruppen verwalten
 model_score_overall: Gesamt
 model_score_tested: 'Getestet: %{effort}'
 model_score_preview: Bewertungsvorschau
@@ -980,7 +980,7 @@ settings_seconds: '%{count} Sekunden'
 settings_shortcuts_description: Globale Befehle und Tastenkombinationen anzeigen
 settings_sidebar_metrics: Leistungsanzeige
 settings_skills_description: Verwalten von Skills, die für Sitzungen verfügbar sind
-settings_teams_description: Bots und Trupps verwalten
+settings_teams_description: Bots und Gruppen verwalten
 settings_terminal_description: Terminalumgebung und -anzeige
 settings_toast_description: Wie lange In-App-Benachrichtigungen sichtbar bleiben
 settings_toast_duration: Dauer der Benachrichtigung
@@ -1098,8 +1098,8 @@ mcp_slot_value: Wert
 mcp_configuration_saved: MCP Konfiguration gespeichert
 mcp_oauth_callback_failed: Der Autorisierungsrückruf konnte nicht empfangen werden; versuchen Sie es erneut
 mcp_oauth_failed: Autorisierung fehlgeschlagen; versuchen Sie es erneut
-team_invalid: Namen für den Trupp eingeben
-team_name_taken: Ein Trupp mit diesem Namen existiert bereits
+team_invalid: Namen für die Gruppe eingeben
+team_name_taken: Eine Gruppe mit diesem Namen existiert bereits
 teams_role_invalid: Kennung und Namen des Bots prüfen
 role_duplicate: Identifier existiert bereits
 teams_settings_failed: Parallelität konnte nicht gespeichert werden
@@ -1107,10 +1107,10 @@ teams_settings_conflict: Einstellungen geändert; neu laden und erneut speichern
 teams_settings_unknown: Speicherergebnis unklar; zum Prüfen erneut versuchen
 teams_concurrency: Parallele Bots
 teams_roles: Bots
-team_deleted: Trupp gelöscht
+team_deleted: Gruppe gelöscht
 teams_role_deleted: Bot gelöscht
-team_default: Standardtrupp
-team_saved: Trupp gespeichert
+team_default: Standardgruppe
+team_saved: Gruppe gespeichert
 teams_role_saved: Bot gespeichert
 market_plugin_details: Plugin-Details
 market_skill_details: Skill-Details
@@ -1597,7 +1597,7 @@ notebook_empty: Keine Zellen
 git_diff_binary: Kann binäres diff nicht anzeigen
 git_diff_partial: Partieller Unterschied
 teams_role_conflict: Bot wurde geändert; erneut öffnen
-team_conflict: Trupp wurde geändert; erneut öffnen
+team_conflict: Gruppe wurde geändert; erneut öffnen
 role_model_unavailable: Ausgewähltes Modell oder Anbieter ist nicht verfügbar
 role_capacity: Bot-Limit erreicht
 role_unknown: Ergebnis nicht bestätigt; versuchen Sie die ursprüngliche Anfrage erneut
@@ -2273,3 +2273,9 @@ standing_approvals_revoked: Dauerhafte Freigabe widerrufen
 standing_approvals_revoke_failed: Dauerhafte Freigabe konnte nicht widerrufen werden
 standing_approvals_conflict: Dauerhafte Freigabe wurde geändert. Erneut versuchen
 standing_approvals_unknown: Ergebnis der dauerhaften Freigabe unbestätigt
+composer_switch_execution: Modell, Bot oder Gruppe wechseln
+composer_rail_bots: Bots
+composer_rail_groups: Gruppen
+composer_edit_bot: Bot bearbeiten
+composer_edit_group: Gruppe bearbeiten
+teams_groups: Gruppen

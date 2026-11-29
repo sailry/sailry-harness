@@ -50,7 +50,7 @@ settings_dictation: Voice input
 settings_providers: Models
 settings_providers_description: Manage session providers, authentication and models
 settings_connectors: Connectors
-settings_teams: Squads
+settings_teams: Bots
 settings_plugins: Plugins
 settings_plugins_description: Manage installed plugins
 settings_skills: Skills
@@ -671,7 +671,7 @@ composer_feature_fast: Fast
 composer_feature_fast_unsupported: Not supported by this model
 composer_execution_model: Model only
 composer_team_lead: Lead
-composer_team_manage: Manage squads
+composer_team_manage: Manage groups
 model_score_overall: Overall
 model_score_tested: 'Tested: %{effort}'
 model_score_preview: Preview scores
@@ -980,7 +980,7 @@ settings_seconds: '%{count} seconds'
 settings_shortcuts_description: View global commands and keyboard shortcuts
 settings_sidebar_metrics: Performance indicator
 settings_skills_description: Manage skills available to sessions
-settings_teams_description: Bots and squads
+settings_teams_description: Bots and groups
 settings_terminal_description: Terminal environment and display
 settings_toast_description: How long in-app notifications remain visible
 settings_toast_duration: Notification duration
@@ -1098,8 +1098,8 @@ mcp_slot_value: Value
 mcp_configuration_saved: MCP configuration saved
 mcp_oauth_callback_failed: Could not receive authorization callback; try again
 mcp_oauth_failed: Authorization failed; try again
-team_invalid: Enter a squad name
-team_name_taken: A squad with this name already exists
+team_invalid: Enter a group name
+team_name_taken: A group with this name already exists
 teams_role_invalid: Check the Bot identifier and name
 role_duplicate: Identifier already exists
 teams_settings_failed: Could not save concurrency
@@ -1107,10 +1107,10 @@ teams_settings_conflict: Settings changed; reload and save again
 teams_settings_unknown: Save outcome unknown; retry to check
 teams_concurrency: Child concurrency
 teams_roles: Bots
-team_deleted: Squad deleted
+team_deleted: Group deleted
 teams_role_deleted: Bot deleted
-team_default: Default squad
-team_saved: Squad saved
+team_default: Default group
+team_saved: Group saved
 teams_role_saved: Bot saved
 market_plugin_details: Plugin details
 market_skill_details: Skill details
@@ -1597,7 +1597,7 @@ notebook_empty: No cells
 git_diff_binary: Cannot display binary diff
 git_diff_partial: Partial diff
 teams_role_conflict: Bot changed; reopen it
-team_conflict: Squad changed; reopen it
+team_conflict: Group changed; reopen it
 role_model_unavailable: Selected model or provider is unavailable
 role_capacity: Bot limit reached
 role_unknown: Result unconfirmed; retry the original request
@@ -1691,7 +1691,7 @@ market_permission_ssh_control: Use SSH sessions
 market_permission_ssh_manage: Manage SSH connections
 market_permission_agents_delegate: Delegate to Bots
 market_permission_roles_read: Read Bots
-market_permission_teams_read: Read squads
+market_permission_teams_read: Read groups
 market_permission_work_sources: Exchange items with connected Work sources
 market_permission_roles_write: Change Bots
 market_permission_models_read: Read models
@@ -2273,3 +2273,9 @@ standing_approvals_revoked: Standing approval revoked
 standing_approvals_revoke_failed: Could not revoke standing approval
 standing_approvals_conflict: Standing approval changed. Retry
 standing_approvals_unknown: Standing approval result unconfirmed
+composer_switch_execution: Switch model, Bot, or group
+composer_rail_bots: Bots
+composer_rail_groups: Groups
+composer_edit_bot: Edit Bot
+composer_edit_group: Edit group
+teams_groups: Groups
