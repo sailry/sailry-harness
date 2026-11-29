@@ -1,7 +1,6 @@
 package live
 
 import (
-	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
@@ -35,28 +34,21 @@ func (r *Runtime) BindTeamSettings() settings.WindowBinding {
 						done(protocol.BotMemory{}, kit.Failed)
 						return
 					}
-					owner.async(func() {
-						out, err := owner.controller.Do(target.Context, protocol.Command{Kind: "read_bot_memory", Data: protocol.ReadBotMemory{Role: role}})
-						owner.enqueue(func(c *ui.Context) {
-							if target.Current() {
-								owner.finishBotMemory(c, false, out, err, done)
-							}
-						})
-					})
+					owner.readBotMemory(target, role, nil, done)
 				},
 				SaveBotMemory: func(note protocol.BotMemory, text string, done func(protocol.BotMemory, kit.Outcome)) {
 					if !target.Current() {
 						done(note, kit.Failed)
 						return
 					}
-					owner.botMemoryCommand(protocol.Command{Kind: "save_bot_memory", Data: protocol.SaveBotMemory{Role: note.Role, ExpectedRevision: note.Revision, Text: text}}, done)
+					owner.botMemoryCommand(target, note.Role, protocol.Command{Kind: "save_bot_memory", Data: protocol.SaveBotMemory{Role: note.Role, ExpectedRevision: note.Revision, Text: text}}, done)
 				},
 				UndoBotMemory: func(note protocol.BotMemory, done func(protocol.BotMemory, kit.Outcome)) {
 					if !target.Current() {
 						done(note, kit.Failed)
 						return
 					}
-					owner.botMemoryCommand(protocol.Command{Kind: "undo_bot_memory", Data: protocol.UndoBotMemory{Role: note.Role, ExpectedRevision: note.Revision}}, done)
+					owner.botMemoryCommand(target, note.Role, protocol.Command{Kind: "undo_bot_memory", Data: protocol.UndoBotMemory{Role: note.Role, ExpectedRevision: note.Revision}}, done)
 				},
 				SaveConcurrency: func() {
 					if target.Current() {

@@ -59,6 +59,7 @@ func (m *page) changeMemory(e *memoryEditor, undo bool) {
 	if e.pending || !e.loaded || e.conflict {
 		return
 	}
+	submitted := e.draft
 	e.pending = true
 	done := func(note protocol.BotMemory, out kit.Outcome) {
 		if m.memory != e || !e.open {
@@ -66,7 +67,10 @@ func (m *page) changeMemory(e *memoryEditor, undo bool) {
 		}
 		e.pending = false
 		if out == kit.Done {
-			e.note, e.draft, e.showSaved = note, note.Text, false
+			e.note, e.showSaved = note, false
+			if e.draft == submitted {
+				e.draft = note.Text
+			}
 		}
 		if out == kit.Conflict || out == kit.Uncertain {
 			e.conflict = true
