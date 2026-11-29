@@ -1538,7 +1538,7 @@ presentation needs them. Floating surfaces remain Kit's frost; right-click menus
 and confirmation-only dialogs use the operating system. Forms remain Kit surfaces.
 Toasts display outcomes. Interactive recovery belongs to the original surface.
 
-The Node and Desktop share the OneWorks portrait identifiers and seed catalog. The Desktop embeds each portrait as OneWorks' gallery card, a still 512 × 512 PNG from the offline exporter, and draws it cut to a circle, with no tint behind it. Old Bot identifiers resolve to the same collection without rewriting stored roles. The immutable still cache is bounded by the shipped collection. [Portfolio and export measurements](tools/avatars/README.md).
+The Node and Desktop share the OneWorks portrait identifiers and seed catalog. The Desktop embeds each portrait as OneWorks' gallery card, a still 512 × 512 PNG from the offline exporter, and draws it cut to a circle, with no tint behind it. A squad shows the same way everywhere (`SquadAvatar`): up to three member portraits on overlapping circles, or its own mark while it has no members. Old Bot identifiers resolve to the same collection without rewriting stored roles. The immutable still cache is bounded by the shipped collection. [Portfolio and export measurements](tools/avatars/README.md).
 
 ### GUI resource ownership
 

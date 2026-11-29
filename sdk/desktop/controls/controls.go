@@ -127,6 +127,13 @@ func TeamAvatar(c *ui.Context, id, avatar string, size float32) ui.Element {
 	return kit.TeamAvatar(c, id, avatar, size)
 }
 
+// SquadAvatar is how a squad shows everywhere: its members' portraits
+// (BotAvatar values) on overlapping circles, the first three of them, or
+// its own mark (TeamAvatar) while it has no members.
+func SquadAvatar(c *ui.Context, id, avatar string, members []string, size float32) ui.Element {
+	return kit.SquadAvatar(c, id, avatar, members, size)
+}
+
 // BauhausAvatar is the generated round mark (Boring Avatars' bauhaus) a
 // seed draws in the theme's identicon colors, as teams show without a saved
 // avatar: for a record with no profile of its own, such as a group chat.

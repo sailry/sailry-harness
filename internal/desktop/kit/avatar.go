@@ -72,3 +72,40 @@ func TeamAvatar(c *ui.Context, id, avatar string, size float32) ui.Element {
 func RoleIdenticon(c *ui.Context, id, avatar string, running bool, size float32) ui.Element {
 	return RoleAvatar(c, id, avatar, size)
 }
+
+// SquadAvatar is how a squad shows everywhere: its members' portraits
+// (BotAvatar values) on overlapping circles inside one square of size, the
+// first three of them. A squad without members shows its own mark
+// (TeamAvatar).
+func SquadAvatar(c *ui.Context, id, avatar string, members []string, size float32) ui.Element {
+	switch len(members) {
+	case 0:
+		return TeamAvatar(c, id, avatar, size)
+	case 1:
+		return BotAvatar(c, members[0], size)
+	}
+	member := size * .66
+	offset := size - member
+	at := [3]ui.Point{{X: 0, Y: 0}, {X: offset, Y: offset}}
+	if len(members) > 2 {
+		at = [3]ui.Point{{X: offset / 2, Y: 0}, {X: 0, Y: offset}, {X: offset, Y: offset}}
+	}
+	ring := max(1, member/16)
+	return ui.Box(c).Size(size, size).Shrink(0).Children(func() {
+		for i, a := range members[:min(len(members), 3)] {
+			// A ring in the page's color keeps each circle apart from the one
+			// it overlaps.
+			ui.Box(c.Key(i)).Absolute().Left(at[i].X).Top(at[i].Y).Size(member, member).Radius(member / 2).
+				Clip().Background(theme.Of(c).Background).Padding(ring).Children(func() { BotAvatar(c, a, member-2*ring) })
+		}
+	})
+}
+
+// MemberAvatar is the BotAvatar value of a role with a saved avatar, or the
+// portrait its ID seeds without one.
+func MemberAvatar(id, avatar string) string {
+	if avatar == "" {
+		return BotAvatarFor(id)
+	}
+	return avatar
+}

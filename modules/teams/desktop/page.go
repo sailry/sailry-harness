@@ -367,16 +367,15 @@ func teamRows(c *ui.Context, m *page) {
 				b.Background(p.Hover)
 			}
 			b.Children(func() {
-				kit.MediaRow(c, name, desc, func() { kit.TeamAvatar(c, key, avatar, kit.TileSize) }, func() {
+				var faces []string
+				for _, id := range members {
+					if r := m.role(id); r != nil {
+						faces = append(faces, kit.MemberAvatar(r.ID, r.Avatar))
+					}
+				}
+				kit.MediaRow(c, name, desc, func() { kit.SquadAvatar(c, key, avatar, faces, kit.TileSize) }, func() {
 					if builtin {
 						kit.Tag(c, i18n.T(c, "team_builtin"))
-					}
-				})
-				ui.Row(c).Shrink(0).Gap(4).Children(func() {
-					for i, id := range members[:min(5, len(members))] {
-						if r := m.role(id); r != nil {
-							kit.RoleAvatar(c.Key(i), r.ID, r.Avatar, 20)
-						}
 					}
 				})
 				ui.Text(c, meta).FontSize(14).Shrink(0).TextColor(p.MutedForeground)
