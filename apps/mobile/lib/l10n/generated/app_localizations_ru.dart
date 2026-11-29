@@ -2357,4 +2357,35 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get sessionAlerts => 'Уведомления чатов';
+
+  @override
+  String get groupChatNew => 'Новый групповой чат';
+
+  @override
+  String get groupChatEdit => 'Редактировать групповой чат';
+
+  @override
+  String get groupChatName => 'Название группы';
+
+  @override
+  String get groupChatDescription => 'Описание';
+
+  @override
+  String get groupChatInstructions => 'Инструкции группы';
+
+  @override
+  String get groupChatMembers => 'Участники';
+
+  @override
+  String get groupChatCoordinator => 'Координатор';
+
+  @override
+  String get groupChatCoordinatorRequired =>
+      'Выберите координатора перед сохранением';
+
+  @override
+  String get groupChatInheritBotModel => 'Наследовать настройку Bot';
+
+  @override
+  String get groupChatSave => 'Сохранить группу';
 }

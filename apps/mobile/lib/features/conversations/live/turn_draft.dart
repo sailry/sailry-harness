@@ -57,6 +57,7 @@ class TurnDraft extends ChangeNotifier {
   final String session;
   final TextEditingController input;
   final List<PickedAttachment> attachments;
+  final List<Map<String, dynamic>> references = [];
   PendingMessage? _pending;
   GuidancePreview? _guidance;
   bool _sending = false;
@@ -66,6 +67,21 @@ class TurnDraft extends ChangeNotifier {
   PendingMessage? get pending => _pending;
   bool get sending => _sending;
   GuidancePreview? get guidance => _guidance;
+
+  void addReference(Map<String, dynamic> reference) {
+    final targetId = object(object(reference['target'])['data'])['id'];
+    references.removeWhere(
+      (existing) =>
+          object(object(existing['target'])['data'])['id'] == targetId,
+    );
+    references.add(reference);
+    notifyListeners();
+  }
+
+  void removeReference(Map<String, dynamic> reference) {
+    references.remove(reference);
+    notifyListeners();
+  }
 
   Future<void> send(
     int revision, {
@@ -77,6 +93,9 @@ class TurnDraft extends ChangeNotifier {
     final composer = message == null;
     final text = message ?? input.text;
     final files = composer ? List.of(attachments) : <PickedAttachment>[];
+    final refs = composer
+        ? List<Map<String, dynamic>>.of(references)
+        : const <Map<String, dynamic>>[];
     if (sending || pending != null || !host.connected) return;
     if (composer && text.trim().isEmpty && files.isEmpty) return;
     _sending = true;
@@ -97,12 +116,13 @@ class TurnDraft extends ChangeNotifier {
           'message': {
             'text': text,
             'attachments': files.map((item) => item.attachment['id']).toList(),
+            if (refs.isNotEmpty) 'references': refs,
           },
         },
       );
       if (!_disposed) {
         _admitted(output);
-        if (composer) _clear(text, files);
+        if (composer) _clear(text, files, refs);
       }
     } catch (error) {
       if (!_disposed && error is CommandFailure && error.retained) {
@@ -174,10 +194,15 @@ class TurnDraft extends ChangeNotifier {
     );
   }
 
-  void _clear(String text, List<PickedAttachment> files) {
+  void _clear(
+    String text,
+    List<PickedAttachment> files, [
+    List<Map<String, dynamic>> refs = const [],
+  ]) {
     // Preserve typing and files added while admission was pending.
     if (input.text == text) input.clear();
     attachments.removeWhere(files.contains);
+    references.removeWhere(refs.contains);
   }
 
   void release() {

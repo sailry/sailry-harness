@@ -896,5 +896,15 @@
   "hostOriginDirect": "直接ペアリング",
   "hostOriginSource": "{name} 経由",
   "personalKvConflict": "個人データが競合しました。コントローラーの値を保持しました",
-  "sessionAlerts": "チャットの通知"
+  "sessionAlerts": "チャットの通知",
+  "groupChatNew": "新しいグループチャット",
+  "groupChatEdit": "グループチャットを編集",
+  "groupChatName": "グループ名",
+  "groupChatDescription": "説明",
+  "groupChatInstructions": "グループ指示",
+  "groupChatMembers": "メンバー",
+  "groupChatCoordinator": "コーディネーター",
+  "groupChatCoordinatorRequired": "保存前にコーディネーターを選択してください",
+  "groupChatInheritBotModel": "Bot設定を継承",
+  "groupChatSave": "グループを保存"
 }

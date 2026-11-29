@@ -2358,6 +2358,37 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get sessionAlerts => 'Alertas de conversas';
+
+  @override
+  String get groupChatNew => 'Novo chat em grupo';
+
+  @override
+  String get groupChatEdit => 'Editar chat em grupo';
+
+  @override
+  String get groupChatName => 'Nome do grupo';
+
+  @override
+  String get groupChatDescription => 'Descrição';
+
+  @override
+  String get groupChatInstructions => 'Instruções do grupo';
+
+  @override
+  String get groupChatMembers => 'Membros';
+
+  @override
+  String get groupChatCoordinator => 'Coordenador';
+
+  @override
+  String get groupChatCoordinatorRequired =>
+      'Escolha um coordenador antes de salvar';
+
+  @override
+  String get groupChatInheritBotModel => 'Herdar configuração do Bot';
+
+  @override
+  String get groupChatSave => 'Salvar grupo';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).

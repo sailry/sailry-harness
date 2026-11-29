@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../l10n/strings.dart';
 import '../../../runtime/session.dart';
 import '../../../shell/assembly.dart';
+import 'group_editor_sheet.dart';
 import 'model_controls.dart';
 import '../../../ui/kit.dart';
 import '../../../ui/list_group.dart';
@@ -43,6 +44,28 @@ class _ConfigurationFieldsState extends State<ConfigurationFields> {
     widget.onCommitted?.call(value);
   }
 
+  Future<void> _openGroupEditor(
+    BuildContext context,
+    SessionTeam state, [
+    Map<String, dynamic>? existing,
+  ]) async {
+    await showAppSheet<bool>(
+      context,
+      context.tr(existing == null ? 'groupChatNew' : 'groupChatEdit'),
+      child: GroupEditorSheet(
+        roles: state.catalog,
+        providers: widget.providers,
+        initial: existing,
+        onSave: (payload, expectedRevision) async {
+          await widget.host.command(
+            'put_team',
+            putTeamCommand(payload, expectedRevision),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final config = widget.config;
@@ -53,14 +76,23 @@ class _ConfigurationFieldsState extends State<ConfigurationFields> {
     if (team != null && _choosingTeam) {
       return ListenableBuilder(
         listenable: team.listenable,
-        builder: (context, _) => TeamList(
-          state: team.read(),
-          onBack: () => setState(() => _choosingTeam = false),
-          onSelected: (selected) async {
-            await team.onTeam(selected);
-            if (mounted) setState(() => _choosingTeam = false);
-          },
-        ),
+        builder: (context, _) {
+          final state = team.read();
+          return TeamList(
+            state: state,
+            onBack: () => setState(() => _choosingTeam = false),
+            onSelected: (selected) async {
+              await team.onTeam(selected);
+              if (mounted) setState(() => _choosingTeam = false);
+            },
+            onCreateGroup: widget.enabled && !widget.host.isDemo
+                ? () => _openGroupEditor(context, state)
+                : null,
+            onEditGroup: widget.enabled && !widget.host.isDemo
+                ? (group) => _openGroupEditor(context, state, group)
+                : null,
+          );
+        },
       );
     }
     return FormBody(

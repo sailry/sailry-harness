@@ -4541,6 +4541,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Chat alerts'**
   String get sessionAlerts;
+
+  /// No description provided for @groupChatNew.
+  ///
+  /// In en, this message translates to:
+  /// **'New group chat'**
+  String get groupChatNew;
+
+  /// No description provided for @groupChatEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit group chat'**
+  String get groupChatEdit;
+
+  /// No description provided for @groupChatName.
+  ///
+  /// In en, this message translates to:
+  /// **'Group name'**
+  String get groupChatName;
+
+  /// No description provided for @groupChatDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Description'**
+  String get groupChatDescription;
+
+  /// No description provided for @groupChatInstructions.
+  ///
+  /// In en, this message translates to:
+  /// **'Group instructions'**
+  String get groupChatInstructions;
+
+  /// No description provided for @groupChatMembers.
+  ///
+  /// In en, this message translates to:
+  /// **'Members'**
+  String get groupChatMembers;
+
+  /// No description provided for @groupChatCoordinator.
+  ///
+  /// In en, this message translates to:
+  /// **'Coordinator'**
+  String get groupChatCoordinator;
+
+  /// No description provided for @groupChatCoordinatorRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a coordinator before saving'**
+  String get groupChatCoordinatorRequired;
+
+  /// No description provided for @groupChatInheritBotModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Inherit Bot setting'**
+  String get groupChatInheritBotModel;
+
+  /// No description provided for @groupChatSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save group'**
+  String get groupChatSave;
 }
 
 class _AppLocalizationsDelegate

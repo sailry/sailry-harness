@@ -24,6 +24,7 @@ import 'configuration.dart';
 import 'connection_status.dart';
 import 'draft_attachments.dart';
 import 'glass_chip.dart' show ComposerChipRow;
+import 'team.dart';
 import 'turn_draft.dart';
 import 'queue.dart';
 import 'guidance.dart';
@@ -143,6 +144,89 @@ class _LiveConversationPageState extends State<LiveConversationPage>
 
   /// The newest observed payload, persisted when the page leaves.
   String? _payload;
+
+  List<Map<String, dynamic>> get _groupMembers {
+    final sessionTeam = SessionTeam(
+      _session,
+      objects(widget.host.snapshot['teams']),
+      catalog: objects(widget.host.snapshot['roles']),
+    );
+    if (sessionTeam.team == null) return const [];
+    return sessionTeam.liveMembers;
+  }
+
+  void _insertMemberMention(Map<String, dynamic> role) {
+    final name = text(role['name']);
+    if (name.isEmpty) return;
+    final current = _draft.text;
+    final at = current.lastIndexOf('@');
+    final prefix = at >= 0 && !current.substring(at).contains(' ')
+        ? current.substring(0, at)
+        : current.isEmpty || current.endsWith(' ')
+        ? current
+        : '$current ';
+    final next = '$prefix@$name ';
+    _draft.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+    _submission.addReference(agentMentionReference(role));
+  }
+
+  Widget? _composerReferencesBar(BuildContext context, bool enabled) {
+    final members = _groupMembers;
+    final chosen = _submission.references;
+    if (members.isEmpty && chosen.isEmpty) return null;
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _draft,
+      builder: (context, value, _) {
+        final raw = value.text;
+        final at = raw.lastIndexOf('@');
+        final query = at >= 0 && !raw.substring(at + 1).contains(' ')
+            ? raw.substring(at + 1).toLowerCase()
+            : null;
+        final suggestions = query == null
+            ? const <Map<String, dynamic>>[]
+            : members
+                  .where(
+                    (role) =>
+                        text(role['name']).toLowerCase().contains(query) ||
+                        text(role['key']).toLowerCase().contains(query),
+                  )
+                  .toList();
+        if (suggestions.isEmpty && chosen.isEmpty) {
+          return const SizedBox.shrink();
+        }
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              spacing: 6,
+              children: [
+                for (final role in suggestions)
+                  ActionChip(
+                    key: ValueKey('mention-member-${role['id']}'),
+                    label: Text('@${text(role['name'])}'),
+                    onPressed: enabled ? () => _insertMemberMention(role) : null,
+                  ),
+                for (final ref in chosen)
+                  InputChip(
+                    key: ValueKey(
+                      'selected-mention-${object(object(ref['target'])['data'])['id']}',
+                    ),
+                    label: Text('@${text(ref['label'])}'),
+                    onDeleted: enabled
+                        ? () => _submission.removeReference(ref)
+                        : null,
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   String get _cacheKey =>
       '${widget.host.cacheScope}conversation/${widget.sessionId}';
@@ -1214,7 +1298,21 @@ class _LiveConversationPageState extends State<LiveConversationPage>
                   )
                 else if (queue != null)
                   ComposerChipRow(children: [queue]),
-                if (!delegated)
+                if (!delegated) ...[
+                  if (_composerReferencesBar(
+                        context,
+                        connected &&
+                            !_historyBusy &&
+                            _historyPending == null &&
+                            !_sending &&
+                            _pendingSend == null &&
+                            _session['archived'] != true,
+                      )
+                      case final mentionsBar?)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: mentionsBar,
+                    ),
                   MessageComposer(
                     controller: _draft,
                     attachments: _attachments.isEmpty
@@ -1238,6 +1336,7 @@ class _LiveConversationPageState extends State<LiveConversationPage>
                     onStop: _stop,
                     onSend: _send,
                   ),
+                ],
               ],
             ),
           ),

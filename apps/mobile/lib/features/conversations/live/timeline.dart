@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart' show RenderSliverList;
 import '../../../l10n/strings.dart';
 import '../../../runtime/json.dart';
 import '../../../runtime/session.dart';
+import '../../../ui/identity_avatar.dart';
 import '../user_message.dart';
 import '../../../content/markdown.dart';
 import '../../../content/attachment.dart';
@@ -128,6 +129,25 @@ class _LiveTimelineState extends State<LiveTimeline> {
       documents: _documents,
       openSession: (link) => widget.onOpenSession?.call(link) ?? false,
     );
+    Map<String, dynamic>? resolveSpeakerIdentity(
+      String speaker,
+      String speakerRole,
+    ) {
+      final roles = objects(host.snapshot['roles']);
+      if (speakerRole.isNotEmpty) {
+        for (final role in roles) {
+          if (text(role['id']) == speakerRole) return role;
+        }
+      }
+      if (speaker.isNotEmpty) {
+        for (final role in roles) {
+          if (text(role['name']) == speaker) return role;
+        }
+      }
+      if (speakerRole.isNotEmpty) return {'id': speakerRole};
+      return null;
+    }
+
     Widget part(
       Map<String, dynamic> entry,
       Map<String, dynamic> part,
@@ -137,6 +157,7 @@ class _LiveTimelineState extends State<LiveTimeline> {
       bool interactive = true,
       bool selectable = true,
       String speaker = '',
+      String speakerRole = '',
     }) {
       final data = part['data'];
       switch (part['kind']) {
@@ -168,6 +189,9 @@ class _LiveTimelineState extends State<LiveTimeline> {
               );
             },
           );
+          final speakerIdentity = speaker.isEmpty
+              ? null
+              : resolveSpeakerIdentity(speaker, speakerRole);
           return Padding(
             padding: const EdgeInsets.only(bottom: 16),
             child: speaker.isEmpty
@@ -175,15 +199,29 @@ class _LiveTimelineState extends State<LiveTimeline> {
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        speaker,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
+                      Row(
+                        children: [
+                          IdentityAvatar(
+                            key: ValueKey(
+                              'speaker-avatar-${speakerRole.isNotEmpty ? speakerRole : speaker}',
+                            ),
+                            identity: speakerIdentity,
+                            fallback: 'bot',
+                            size: 20,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              speaker,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelLarge
+                                  ?.copyWith(color: colors.onSurfaceVariant),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 6),
                       answer,
                     ],
                   ),
@@ -375,6 +413,9 @@ class _LiveTimelineState extends State<LiveTimeline> {
           if (call?['progress'] != null && progressShown) continue;
           final continuing = continuingTools && row == last;
           final speaker = value['kind'] == 'text' ? text(entry['speaker']) : '';
+          final speakerRole = value['kind'] == 'text'
+              ? text(entry['speaker_role'])
+              : '';
           final work =
               position < split && value['kind'] != 'image' && speaker.isEmpty;
           final pending = work && call != null && pendingTool(call);
@@ -426,6 +467,7 @@ class _LiveTimelineState extends State<LiveTimeline> {
                           (signedEntries ??= <Object?>{}).add(entry['id'])
                       ? speaker
                       : '',
+                  speakerRole: speakerRole,
                 );
           if (call?['progress'] != null) progressShown = true;
           if (rendered is SizedBox) continue;

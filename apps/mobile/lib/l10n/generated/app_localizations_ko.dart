@@ -2321,4 +2321,34 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get sessionAlerts => '채팅 알림';
+
+  @override
+  String get groupChatNew => '새 그룹 채팅';
+
+  @override
+  String get groupChatEdit => '그룹 채팅 편집';
+
+  @override
+  String get groupChatName => '그룹 이름';
+
+  @override
+  String get groupChatDescription => '설명';
+
+  @override
+  String get groupChatInstructions => '그룹 지침';
+
+  @override
+  String get groupChatMembers => '멤버';
+
+  @override
+  String get groupChatCoordinator => '코디네이터';
+
+  @override
+  String get groupChatCoordinatorRequired => '저장하기 전에 코디네이터를 선택하세요';
+
+  @override
+  String get groupChatInheritBotModel => 'Bot 설정 상속';
+
+  @override
+  String get groupChatSave => '그룹 저장';
 }

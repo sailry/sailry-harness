@@ -896,5 +896,15 @@
   "hostOriginDirect": "Pareamento direto",
   "hostOriginSource": "Via {name}",
   "personalKvConflict": "Conflito de dados pessoais: valores do controlador mantidos",
-  "sessionAlerts": "Alertas de conversas"
+  "sessionAlerts": "Alertas de conversas",
+  "groupChatNew": "Novo chat em grupo",
+  "groupChatEdit": "Editar chat em grupo",
+  "groupChatName": "Nome do grupo",
+  "groupChatDescription": "Descrição",
+  "groupChatInstructions": "Instruções do grupo",
+  "groupChatMembers": "Membros",
+  "groupChatCoordinator": "Coordenador",
+  "groupChatCoordinatorRequired": "Escolha um coordenador antes de salvar",
+  "groupChatInheritBotModel": "Herdar configuração do Bot",
+  "groupChatSave": "Salvar grupo"
 }

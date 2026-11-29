@@ -896,5 +896,15 @@
   "demoSimulatedReply": "我会围绕登录页面继续完善，并保留现有布局。\n\n1. 检查字段间距与键盘焦点。\n2. 保持点击区域至少为 44 px。\n3. 对照检查 `src/pages/Login.tsx` 与 `src/styles/login.css`。\n\n发布评审清单位于 `docs/review.md`。",
   "demoTerminalWelcome": "Last login: Sun Nov 15 09:00:00 on ttys001",
   "personalKvConflict": "个人数据冲突，已保留控制端当前值",
-  "sessionAlerts": "会话提醒"
+  "sessionAlerts": "会话提醒",
+  "groupChatNew": "新建群聊",
+  "groupChatEdit": "编辑群聊",
+  "groupChatName": "群名称",
+  "groupChatDescription": "简介",
+  "groupChatInstructions": "群说明",
+  "groupChatMembers": "群成员",
+  "groupChatCoordinator": "统筹",
+  "groupChatCoordinatorRequired": "保存前请选择统筹",
+  "groupChatInheritBotModel": "继承 Bot 设置",
+  "groupChatSave": "保存群聊"
 }

@@ -2366,4 +2366,35 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get sessionAlerts => 'Avisos de chats';
+
+  @override
+  String get groupChatNew => 'Nuevo chat grupal';
+
+  @override
+  String get groupChatEdit => 'Editar chat grupal';
+
+  @override
+  String get groupChatName => 'Nombre del grupo';
+
+  @override
+  String get groupChatDescription => 'Descripción';
+
+  @override
+  String get groupChatInstructions => 'Instrucciones del grupo';
+
+  @override
+  String get groupChatMembers => 'Miembros';
+
+  @override
+  String get groupChatCoordinator => 'Coordinador';
+
+  @override
+  String get groupChatCoordinatorRequired =>
+      'Elige un coordinador antes de guardar';
+
+  @override
+  String get groupChatInheritBotModel => 'Heredar configuración del Bot';
+
+  @override
+  String get groupChatSave => 'Guardar grupo';
 }

@@ -896,5 +896,15 @@
   "hostOriginDirect": "Прямое сопряжение",
   "hostOriginSource": "Через {name}",
   "personalKvConflict": "Конфликт личных данных: сохранены значения контроллера",
-  "sessionAlerts": "Уведомления чатов"
+  "sessionAlerts": "Уведомления чатов",
+  "groupChatNew": "Новый групповой чат",
+  "groupChatEdit": "Редактировать групповой чат",
+  "groupChatName": "Название группы",
+  "groupChatDescription": "Описание",
+  "groupChatInstructions": "Инструкции группы",
+  "groupChatMembers": "Участники",
+  "groupChatCoordinator": "Координатор",
+  "groupChatCoordinatorRequired": "Выберите координатора перед сохранением",
+  "groupChatInheritBotModel": "Наследовать настройку Bot",
+  "groupChatSave": "Сохранить группу"
 }

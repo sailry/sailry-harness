@@ -2314,6 +2314,36 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sessionAlerts => '会话提醒';
+
+  @override
+  String get groupChatNew => '新建群聊';
+
+  @override
+  String get groupChatEdit => '编辑群聊';
+
+  @override
+  String get groupChatName => '群名称';
+
+  @override
+  String get groupChatDescription => '简介';
+
+  @override
+  String get groupChatInstructions => '群说明';
+
+  @override
+  String get groupChatMembers => '群成员';
+
+  @override
+  String get groupChatCoordinator => '统筹';
+
+  @override
+  String get groupChatCoordinatorRequired => '保存前请选择统筹';
+
+  @override
+  String get groupChatInheritBotModel => '继承 Bot 设置';
+
+  @override
+  String get groupChatSave => '保存群聊';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -4626,4 +4656,34 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get sessionAlerts => '對話提醒';
+
+  @override
+  String get groupChatNew => '新增群聊';
+
+  @override
+  String get groupChatEdit => '編輯群聊';
+
+  @override
+  String get groupChatName => '群聊名稱';
+
+  @override
+  String get groupChatDescription => '描述';
+
+  @override
+  String get groupChatInstructions => '群聊指令';
+
+  @override
+  String get groupChatMembers => '成員';
+
+  @override
+  String get groupChatCoordinator => '協調者';
+
+  @override
+  String get groupChatCoordinatorRequired => '儲存前請先選擇協調者';
+
+  @override
+  String get groupChatInheritBotModel => '繼承 Bot 設定';
+
+  @override
+  String get groupChatSave => '儲存群聊';
 }

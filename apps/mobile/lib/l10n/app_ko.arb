@@ -896,5 +896,15 @@
   "hostOriginDirect": "직접 페어링",
   "hostOriginSource": "{name} 경유",
   "personalKvConflict": "개인 데이터 충돌: 컨트롤러의 값을 유지했습니다",
-  "sessionAlerts": "채팅 알림"
+  "sessionAlerts": "채팅 알림",
+  "groupChatNew": "새 그룹 채팅",
+  "groupChatEdit": "그룹 채팅 편집",
+  "groupChatName": "그룹 이름",
+  "groupChatDescription": "설명",
+  "groupChatInstructions": "그룹 지침",
+  "groupChatMembers": "멤버",
+  "groupChatCoordinator": "코디네이터",
+  "groupChatCoordinatorRequired": "저장하기 전에 코디네이터를 선택하세요",
+  "groupChatInheritBotModel": "Bot 설정 상속",
+  "groupChatSave": "그룹 저장"
 }

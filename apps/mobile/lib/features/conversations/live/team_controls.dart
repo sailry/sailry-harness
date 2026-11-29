@@ -200,6 +200,8 @@ class TeamList extends StatelessWidget {
     required this.state,
     required this.onBack,
     required this.onSelected,
+    this.onCreateGroup,
+    this.onEditGroup,
   });
 
   final SessionTeam state;
@@ -207,16 +209,31 @@ class TeamList extends StatelessWidget {
 
   /// Receives the stored team, or null for the Default team.
   final ValueChanged<Map<String, dynamic>?> onSelected;
+  final VoidCallback? onCreateGroup;
+  final ValueChanged<Map<String, dynamic>>? onEditGroup;
 
   @override
   Widget build(BuildContext context) {
     final current = state.team?['id'];
-    Widget row(Map<String, dynamic>? team) => ChoiceRow(
-      key: ValueKey('team-${team?['id'] ?? 'default'}'),
-      leading: TeamIcon(team: team, size: 28),
-      label: teamName('team', team, context.tr),
-      selected: state.execution == 'team' && team?['id'] == current,
-      onTap: () => onSelected(team),
+    Widget row(Map<String, dynamic>? team) => Row(
+      children: [
+        Expanded(
+          child: ChoiceRow(
+            key: ValueKey('team-${team?['id'] ?? 'default'}'),
+            leading: TeamIcon(team: team, size: 28),
+            label: teamName('team', team, context.tr),
+            selected: state.execution == 'team' && team?['id'] == current,
+            onTap: () => onSelected(team),
+          ),
+        ),
+        if (team != null && onEditGroup != null)
+          IconButton(
+            key: ValueKey('team-edit-${team['id']}'),
+            tooltip: context.tr('groupChatEdit'),
+            onPressed: () => onEditGroup!(team),
+            icon: const AppIcon('settings', size: 18),
+          ),
+      ],
     );
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -236,7 +253,15 @@ class TeamList extends StatelessWidget {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
-            const SizedBox(width: 48),
+            if (onCreateGroup != null)
+              IconButton(
+                key: const ValueKey('team-create-group'),
+                tooltip: context.tr('groupChatNew'),
+                onPressed: onCreateGroup,
+                icon: const AppIcon('plus', size: 18),
+              )
+            else
+              const SizedBox(width: 48),
           ],
         ),
         if (state.catalog.isNotEmpty || state.members.isNotEmpty) row(null),

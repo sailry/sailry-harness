@@ -47,6 +47,29 @@ class SessionTeam {
   List<Map<String, dynamic>> get members =>
       execution == 'model' ? const [] : objects(_roles['profiles']);
 
+  /// Current coordinator role ID for a coordinator-led group, if set.
+  String? get lead {
+    final value = text(team?['lead']);
+    return value.isEmpty ? null : value;
+  }
+
+  /// Per-member model overrides saved on the group profile.
+  Map<String, dynamic> get groupMemberModels => object(team?['member_models']);
+
+  /// Live group members resolved against the current catalog.
+  List<Map<String, dynamic>> get liveMembers {
+    final activeTeam = team;
+    if (activeTeam == null) return const [];
+    final ids = (activeTeam['members'] as List? ?? const [])
+        .whereType<String>()
+        .toList();
+    if (ids.isEmpty) return members;
+    final byId = <String, Map<String, dynamic>>{
+      for (final role in catalog) text(role['id']): role,
+    };
+    return [for (final id in ids) ?byId[id]];
+  }
+
   /// Match the current role by identity; removed roles retain their capture.
   Map<String, dynamic> appearance(Map<String, dynamic> member) => object(
     (catalog.where((role) => role['id'] == member['id']).firstOrNull ??
@@ -57,10 +80,13 @@ class SessionTeam {
 
   bool overridden(String role) => _overrides[role] is Map;
 
-  /// The override, else the captured role model; null follows the lead.
+  /// The session override, else group member override, else captured role model;
+  /// null follows the lead.
   Map<String, dynamic>? model(Map<String, dynamic> member) {
     final override = _overrides[member['id']];
     if (override is Map) return object(override);
+    final groupOverride = groupMemberModels[member['id']];
+    if (groupOverride is Map) return object(groupOverride);
     final own = member['model'];
     return own is Map ? object(own) : null;
   }
@@ -211,6 +237,21 @@ Map<String, dynamic> memberCommand(
           'effort': model['effort'],
           if (model.containsKey('features')) 'features': model['features'],
         },
+};
+
+/// `put_team` payload for creating or updating a coordinator-led group chat.
+Map<String, dynamic> putTeamCommand(
+  Map<String, dynamic> team,
+  int expectedRevision,
+) => {'team': team, 'expected_revision': expectedRevision};
+
+/// Structured `@member` mention reference sent in `message.references`.
+Map<String, dynamic> agentMentionReference(Map<String, dynamic> role) => {
+  'label': text(role['name']),
+  'target': {
+    'kind': 'agent',
+    'data': {'id': role['id'], 'revision': role['revision'] ?? 1},
+  },
 };
 
 /// The model chip shows a non-default team's name instead of the lead model.

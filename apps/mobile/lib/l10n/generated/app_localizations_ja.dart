@@ -2320,4 +2320,34 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get sessionAlerts => 'チャットの通知';
+
+  @override
+  String get groupChatNew => '新しいグループチャット';
+
+  @override
+  String get groupChatEdit => 'グループチャットを編集';
+
+  @override
+  String get groupChatName => 'グループ名';
+
+  @override
+  String get groupChatDescription => '説明';
+
+  @override
+  String get groupChatInstructions => 'グループ指示';
+
+  @override
+  String get groupChatMembers => 'メンバー';
+
+  @override
+  String get groupChatCoordinator => 'コーディネーター';
+
+  @override
+  String get groupChatCoordinatorRequired => '保存前にコーディネーターを選択してください';
+
+  @override
+  String get groupChatInheritBotModel => 'Bot設定を継承';
+
+  @override
+  String get groupChatSave => 'グループを保存';
 }
