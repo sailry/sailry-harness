@@ -5,3 +5,4 @@ plugins_updates_require_sailry: "%{count} actualizaciones requieren un Sailry m�
 plugins_review_updates: "Ver actualizaciones"
 plugins_version_history: "Historial de versiones"
 plugins_version_compatible: "Compatible"
+plugins_switch_version_prompt: "¿Cambiar %{name} a la versión %{version}?"

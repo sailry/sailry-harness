@@ -253,7 +253,7 @@ func plugins(c *ui.Context, s *State) {
 }
 
 // pluginCard is the plugin's card opening its details, its update, switch and
-// menu (information, configure, uninstall).
+// menu (information, configure, update, uninstall).
 func pluginCard(c *ui.Context, s *State, p *preview.Package) {
 	m := s.Model
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
@@ -287,17 +287,20 @@ func pluginCard(c *ui.Context, s *State, p *preview.Package) {
 			if len(p.Settings) > 0 && menu.Item(t("plugins_configure")).Icon(icons.Settings2).Chosen() {
 				m.openConfig(p)
 			}
-			if p.Official && p.Installed {
-				label := "plugins_pin_version"
-				if p.Pinned {
-					label = "plugins_resume_following"
+			if menu.Item(t("market_update")).Icon(icons.Download).Disabled(busy || !Update(p)).Chosen() {
+				if m.PackageActions != nil && m.PackageActions.Update != nil {
+					m.PackageActions.Update([]string{p.ID})
+				} else {
+					notice(c)
 				}
-				if menu.Item(t(label)).Disabled(busy).Chosen() {
-					if m.PackageActions != nil && m.PackageActions.PinPlugin != nil {
-						m.PackageActions.PinPlugin(p.ID, !p.Pinned)
-					} else {
-						p.Pinned = !p.Pinned
-					}
+			}
+			// The menu no longer pins a version; a plugin pinned before keeps
+			// its way back to following updates.
+			if p.Official && p.Installed && p.Pinned && menu.Item(t("plugins_resume_following")).Disabled(busy).Chosen() {
+				if m.PackageActions != nil && m.PackageActions.PinPlugin != nil {
+					m.PackageActions.PinPlugin(p.ID, false)
+				} else {
+					p.Pinned = false
 				}
 			}
 			menu.Separator()
@@ -363,7 +366,7 @@ func PackageConfigurationDialog(c *ui.Context, m *Model) {
 			e.tab = min(max(e.tab, 0), len(e.tabs)-1)
 			kit.Segmented(c, "tabs", &e.tab, titles, kit.SegmentedProps{Block: true}).Disabled(e.pending)
 		}
-		ui.Scroll(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
+		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
 			if len(e.fields) == 0 {
 				ui.Text(c, t("plugins_settings_none")).FontSize(14).TextColor(pal.MutedForeground)
 			}
@@ -610,7 +613,7 @@ func pluginUpdatesDialog(c *ui.Context, m *Model) {
 	title := t("plugins_updates_title")
 	kit.Dialog(c.Key("plugin-updates"), &e.open, func() {
 		kit.DialogHeader(c, title)
-		ui.Scroll(c.Key("body")).Grow(1).Shrink(1).Gap(12).Children(func() {
+		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(12).Children(func() {
 			for i := range m.Packages {
 				p := &m.Packages[i]
 				if !p.Installed || !Update(p) {
@@ -623,7 +626,7 @@ func pluginUpdatesDialog(c *ui.Context, m *Model) {
 							e.chosen[p.ID] = on
 						}
 						IconTile(c, p.Name, p.Icon, p.Tint, icons.Puzzle, 28)
-						ui.Column(c).Grow(1).Gap(2).Children(func() {
+						ui.Column(c).Grow(1).Gap(kit.TitleGap).Children(func() {
 							ui.Text(c, p.Name).FontSize(14).FontWeight(500)
 							ui.Text(c, t("plugins_update_version", "version", p.Latest)).FontSize(12).TextColor(pal.MutedForeground)
 						})

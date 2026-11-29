@@ -1177,6 +1177,7 @@ plugins_version_pinned: Pinned
 plugins_version_withdrawn: Withdrawn
 plugins_version_unsupported: 'Unsupported: %{reason}'
 plugins_switch_version: Switch
+plugins_switch_version_prompt: 是否將 %{name} 切換至 %{version} 版本？
 plugins_pin_version: Pin current version
 plugins_resume_following: Resume following updates
 plugins_version_updates: Updates

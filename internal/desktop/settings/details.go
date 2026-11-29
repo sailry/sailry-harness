@@ -324,7 +324,11 @@ func pluginVersions(c *ui.Context, s *State, pk *preview.Package) {
 	p := theme.Of(c)
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	busy := s.Busy[BusyPackage+pk.ID]
-	ui.Column(c.Key("versions")).Border(1, p.Border).Radius(p.RadiusLg).Dividers(1, p.Border).Children(func() {
+	list := ui.Column(c.Key("versions"))
+	// target is the version a press asks to install or switch to, until
+	// its confirmation closes.
+	target := ui.Local(list, "target", func() string { return "" })
+	list.Border(1, p.Border).Radius(p.RadiusLg).Dividers(1, p.Border).Children(func() {
 		for i, version := range pk.Versions {
 			ui.Column(c.Key(version.Version)).Children(func() {
 				current := pk.Installed && version.Version == pk.Version
@@ -344,13 +348,13 @@ func pluginVersions(c *ui.Context, s *State, pk *preview.Package) {
 						if pk.Installed {
 							label = "plugins_switch_version"
 						}
-						kit.SecondaryBusy(c.Key("install"), t(label), busy).Label(t(label) + " " + version.Version).Height(28).Disabled(busy || !version.Compatible || version.Withdrawn).OnClick(func() {
-							if s.PackageActions != nil && s.PackageActions.PluginVersion != nil {
-								s.PackageActions.PluginVersion(pk.ID, version.Version)
-								return
-							}
-							notice(c)
-						})
+						if busy {
+							kit.BusyAction(c.Key("install"), t(label)+" "+version.Version)
+						} else {
+							kit.Action(c.Key("install"), icons.Download, t(label)+" "+version.Version, !version.Compatible || version.Withdrawn).OnClick(func() {
+								*target = version.Version
+							})
+						}
 					}
 				})
 				if pk.Official {
@@ -381,6 +385,23 @@ func pluginVersions(c *ui.Context, s *State, pk *preview.Package) {
 			})
 		}
 	})
+	if *target != "" {
+		open := true
+		action := t("market_install")
+		if pk.Installed {
+			action = t("plugins_switch_version")
+		}
+		if Confirm(c, "confirm-version", &open, action+" "+*target, t("plugins_switch_version_prompt", "name", pk.Name, "version", *target), action) {
+			if s.PackageActions != nil && s.PackageActions.PluginVersion != nil {
+				s.PackageActions.PluginVersion(pk.ID, *target)
+			} else {
+				notice(c)
+			}
+			*target = ""
+		} else if !open {
+			*target = ""
+		}
+	}
 }
 
 // MarketAction is a card's action: install, installed or update.

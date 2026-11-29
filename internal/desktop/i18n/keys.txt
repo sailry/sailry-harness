@@ -1196,6 +1196,7 @@ plugins_version_pinned
 plugins_version_withdrawn
 plugins_version_unsupported
 plugins_switch_version
+plugins_switch_version_prompt
 plugins_pin_version
 plugins_resume_following
 plugins_version_updates

@@ -44,6 +44,12 @@ func TestOfficialPluginVersionHistory(t *testing.T) {
 		t.Fatal("pinning prevents an explicit historical switch")
 	}
 	clickButton(t, tt, action+" 1.1.0")
+	tt.Frame()
+	if selectedVersion != "" {
+		t.Fatal("a press switched without its confirmation")
+	}
+	clickButton(t, tt, action)
+	tt.Frame()
 	if selectedID != "notes" || selectedVersion != "1.1.0" {
 		t.Fatalf("historical switch selected %q at %q", selectedID, selectedVersion)
 	}
