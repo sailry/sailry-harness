@@ -1023,7 +1023,14 @@ rejected review or test returns to its preceding implementation step. After
 the configured limit (three rounds by default), a failure waits for the owner.
 An interrupted step with an uncertain outcome also waits for a decision.
 The owner can inspect attempts and use revision-checked `control_team_flow`
-to retry, skip or reassign a step. Project work exposes the same history in
+to retry, skip or reassign a step. While a turn is running, one action on
+the active or an earlier step can wait for that turn to settle. The Node
+records the active Bot's verdict before applying the requested change. A
+cancelled turn or an unconfirmed result clears the queued action and waits
+for the owner. A future step can be reassigned or marked for skipping while
+an outstanding decision remains open. A new round clears unused skips. An
+owner can retry the lead's handoff with step `-1` while it is current.
+Project work exposes the same history in
 `list_project_task_work` and publishes changes on `project_task_work_changed`.
 
 Team selection supplies named roles and optional model overrides. A structured

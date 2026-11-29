@@ -134,22 +134,30 @@ func settleTeamFlow(ctx context.Context, db *sql.Conn, node protocol.NodeID, run
 		} else if last.Result == "" {
 			last.Result = "The step ended without a confirmed result."
 		}
-		flow.Status = protocol.TeamFlowAwaitingDecision
 	case !passed.Bool:
 		last.Status = "rejected"
-		if flow.Current >= 0 && flow.Steps[flow.Current].Kind != protocol.TeamFlowImplement && flow.Round < flow.MaxRounds {
-			flow.Round++
-			for flow.Current > 0 && flow.Steps[flow.Current].Kind != protocol.TeamFlowImplement {
-				flow.Current--
-			}
-		} else {
-			flow.Status = protocol.TeamFlowAwaitingDecision
-		}
 	default:
 		last.Status = "passed"
-		flow.Current++
 	}
-	return advanceTeamFlow(ctx, db, node, &flow, last.Result, now)
+	detail := last.Result
+	switch {
+	case last.Status == "failed":
+		flow.Pending = nil
+		flow.Status = protocol.TeamFlowAwaitingDecision
+	case flow.Pending != nil:
+		detail = applyTeamFlowControl(&flow, *flow.Pending, detail)
+	case last.Status == "passed":
+		flow.Current++
+	case last.Status == "rejected" && flow.Current >= 0 && flow.Steps[flow.Current].Kind != protocol.TeamFlowImplement && flow.Round < flow.MaxRounds:
+		flow.Round++
+		flow.SkipSteps = nil
+		for flow.Current > 0 && flow.Steps[flow.Current].Kind != protocol.TeamFlowImplement {
+			flow.Current--
+		}
+	default:
+		flow.Status = protocol.TeamFlowAwaitingDecision
+	}
+	return advanceTeamFlow(ctx, db, node, &flow, detail, now)
 }
 
 // A new step inherits the root's admitted user, workspace, provider, plugins
@@ -218,6 +226,10 @@ func queueTeamStep(ctx context.Context, db *sql.Conn, node protocol.NodeID, flow
 func advanceTeamFlow(ctx context.Context, db *sql.Conn, node protocol.NodeID, flow *protocol.TeamFlowRun, detail string, now time.Time) ([]protocol.Event, error) {
 	var active any
 	if flow.Status == protocol.TeamFlowRunning {
+		for len(flow.SkipSteps) > 0 && flow.SkipSteps[0] == flow.Current {
+			flow.SkipSteps = flow.SkipSteps[1:]
+			skipTeamFlowStep(flow)
+		}
 		if flow.Current >= len(flow.Steps) {
 			flow.Status = protocol.TeamFlowCompleted
 		} else {
@@ -307,56 +319,81 @@ func controlTeamFlow(ctx context.Context, db *sql.Conn, node protocol.NodeID, in
 		return nil, nil, fault(protocol.ErrorCodePermissionDenied, "only the owner may control this squad flow")
 	}
 	ctx = WithCapturedUser(WithUser(ctx, owner), rootOwner.ID)
-	if input.Step < 0 || input.Step >= len(flow.Steps) {
+	if input.Step < -1 || input.Step >= len(flow.Steps) {
 		return nil, nil, invalid("squad step is outside this flow")
+	}
+	switch input.Action {
+	case "retry", "skip", "reassign":
+	default:
+		return nil, nil, invalid("unknown squad step action")
+	}
+	if !flow.CanControlStep(input.Step, input.Action) {
+		if flow.Pending != nil && input.Step <= flow.Current {
+			return nil, nil, fault(protocol.ErrorCodeBusy, "a squad control already awaits the active turn")
+		}
+		return nil, nil, fault(protocol.ErrorCodeConflict, "this action cannot change the selected step in its current state")
 	}
 	if (input.Role != nil) != (input.Action == "reassign") {
 		return nil, nil, invalid("a replacement member is required only for reassignment")
 	}
-	if input.Action == "reassign" {
+	control := protocol.TeamFlowControl{Action: input.Action, Step: input.Step}
+	if input.Role != nil {
 		if !slices.ContainsFunc(flow.Members, func(m protocol.RoleReference) bool { return m.ID == *input.Role }) {
 			return nil, nil, invalid("replacement must belong to the frozen squad")
 		}
-		flow.Steps[input.Step].Role = *input.Role
+		control.Role = *input.Role
 	}
-	if flow.Status == protocol.TeamFlowRunning {
-		if input.Action != "reassign" || input.Step <= flow.Current {
-			return nil, nil, fault(protocol.ErrorCodeBusy, "an executing squad step must settle before it can be changed")
+	switch {
+	case input.Step > flow.Current:
+		if input.Action == "skip" {
+			index, _ := slices.BinarySearch(flow.SkipSteps, input.Step)
+			flow.SkipSteps = slices.Insert(flow.SkipSteps, index, input.Step)
+		} else {
+			flow.Steps[input.Step].Role = control.Role
 		}
-		// Changing a future member preserves both the active turn and any
-		// verdict it has already reported while wrapping up.
-		flow.Revision++
-		body, err := encode(flow)
-		if err != nil {
-			return nil, nil, err
+	case flow.Status == protocol.TeamFlowRunning:
+		flow.Pending = &control
+	default:
+		detail := ""
+		if n := len(flow.Attempts); n > 0 {
+			detail = flow.Attempts[n-1].Result
 		}
-		if _, err = db.ExecContext(ctx, "UPDATE team_flow_runs SET body=?2 WHERE root=?1", flow.Turn.String(), body); err != nil {
-			return nil, nil, err
-		}
-		events, err := projectTeamFlow(ctx, db, flow, "", now)
+		detail = applyTeamFlowControl(flow, control, detail)
+		events, err := advanceTeamFlow(ctx, db, node, flow, detail, now)
 		return flow, events, err
 	}
-	if flow.Status == protocol.TeamFlowCompleted && input.Action != "retry" {
-		return nil, nil, fault(protocol.ErrorCodeConflict, "retry a completed step to reopen this workflow")
+	// A queued control or a change to a later step must preserve the active
+	// turn, its verdict, and any decision the owner has not yet resolved.
+	flow.Revision++
+	body, err := encode(flow)
+	if err != nil {
+		return nil, nil, err
 	}
-	lastResult := ""
-	if len(flow.Attempts) > 0 {
-		lastResult = flow.Attempts[len(flow.Attempts)-1].Result
+	if _, err = db.ExecContext(ctx, "UPDATE team_flow_runs SET body=?2 WHERE root=?1", flow.Turn.String(), body); err != nil {
+		return nil, nil, err
 	}
-	next := input.Step
-	switch input.Action {
-	case "retry", "reassign":
-	case "skip":
-		if flow.Current >= 0 && input.Step != flow.Current {
-			return nil, nil, invalid("only the waiting step can be skipped")
-		}
-		lastResult = "Step skipped by the owner."
-		flow.Attempts = append(flow.Attempts, protocol.TeamFlowAttempt{Step: input.Step, Round: flow.Round, Role: flow.Steps[input.Step].Role, Status: "skipped", Result: lastResult})
-		next++
-	default:
-		return nil, nil, invalid("unknown squad step action")
-	}
-	flow.Current, flow.Status = next, protocol.TeamFlowRunning
-	events, err := advanceTeamFlow(ctx, db, node, flow, lastResult, now)
+	events, err := projectTeamFlow(ctx, db, flow, "", now)
 	return flow, events, err
+}
+
+const ownerSkippedStep = "Step skipped by the owner."
+
+func skipTeamFlowStep(flow *protocol.TeamFlowRun) {
+	flow.Attempts = append(flow.Attempts, protocol.TeamFlowAttempt{
+		Step: flow.Current, Round: flow.Round, Role: flow.Steps[flow.Current].Role,
+		Status: "skipped", Result: ownerSkippedStep,
+	})
+	flow.Current++
+}
+
+func applyTeamFlowControl(flow *protocol.TeamFlowRun, control protocol.TeamFlowControl, detail string) string {
+	flow.Current, flow.Status, flow.Pending = control.Step, protocol.TeamFlowRunning, nil
+	switch control.Action {
+	case "reassign":
+		flow.Steps[control.Step].Role = control.Role
+	case "skip":
+		skipTeamFlowStep(flow)
+		return ownerSkippedStep
+	}
+	return detail
 }

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -159,5 +160,74 @@ func TestSquadFlowCapsProjectWorkAndRecoversStepControls(t *testing.T) {
 	settle(true, "Tests passed on retry.")
 	if flow := read(); flow.Status != protocol.TeamFlowCompleted || flow.Attempts[len(flow.Attempts)-1].Result != "Tests passed on retry." {
 		t.Fatalf("retry: %+v", flow)
+	}
+	// A control selected before settlement takes precedence over automatic
+	// failure routing. A second conflicting command cannot admit another turn.
+	if err := control(read(), "retry", 1, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := control(read(), "retry", 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := control(read(), "skip", 1, nil); err == nil {
+		t.Fatal("two controls claimed the same active review")
+	}
+	settle(false, "Retry the earlier implementation.")
+	build := read()
+	if build.Pending != nil || build.Current != 0 || build.Status != protocol.TeamFlowRunning || build.Round != 1 {
+		t.Fatalf("queued retry did not resume the selected implementation: %+v", build)
+	}
+	if err := control(build, "skip", 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	settle(false, "The implementer reported before the owner skipped.")
+	review := read()
+	if review.Current != 1 || review.Attempts[len(review.Attempts)-2].Status != "skipped" {
+		t.Fatalf("queued skip did not advance to review: %+v", review)
+	}
+	settle(false, "Waiting for authorization.")
+	if err := control(read(), "reassign", 2, &team.Members[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := control(read(), "skip", 2, nil); err != nil {
+		t.Fatal(err)
+	}
+	paused := read()
+	if paused.Current != 1 || paused.Status != protocol.TeamFlowAwaitingDecision || paused.Steps[2].Role != team.Members[0] ||
+		!slices.Equal(paused.SkipSteps, []int{2}) || !slices.Equal(task.Flow.SkipSteps, paused.SkipSteps) || task.Detail != "Waiting for authorization." {
+		t.Fatalf("a future edit abandoned the review decision: %+v, %+v", paused, task)
+	}
+	if err := control(paused, "retry", 1, nil); err != nil {
+		t.Fatal(err)
+	}
+	settle(true, "Review accepted by the owner.")
+	final := read()
+	last := final.Attempts[len(final.Attempts)-1]
+	if final.Status != protocol.TeamFlowCompleted || len(final.SkipSteps) != 0 || last.Step != 2 || last.Status != "skipped" ||
+		last.Role != team.Members[0] || last.Turn != (protocol.TurnID{}) || task.Detail != "Review accepted by the owner." {
+		t.Fatalf("the preselected skip did not retain the last actual delivery: %+v, %+v", final, task)
+	}
+
+	if err := control(final, "retry", 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	active := read()
+	if err := control(active, "retry", 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	turn := active.Attempts[len(active.Attempts)-1].Turn
+	now = now.Add(time.Second)
+	if err := storage.Node.Write(owned, func(db *sql.Conn) error {
+		if _, _, err := claimAgentInvocation(owned, db, turn, now); err != nil {
+			return err
+		}
+		_, _, err := FinishTurn(owned, db, turn, protocol.ConversationStatusCancelled, nil, now.Add(time.Millisecond))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stopped := read()
+	if stopped.Status != protocol.TeamFlowAwaitingDecision || stopped.Pending != nil || len(stopped.Attempts) != len(active.Attempts) || stopped.Attempts[len(stopped.Attempts)-1].Status != "failed" {
+		t.Fatalf("the cancelled turn restarted work: %+v", stopped)
 	}
 }

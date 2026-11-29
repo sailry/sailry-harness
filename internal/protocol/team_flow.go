@@ -1,5 +1,7 @@
 package protocol
 
+import "slices"
+
 const (
 	ReadTeamFlow    = "read_team_flow"
 	ControlTeamFlow = "control_team_flow"
@@ -50,6 +52,13 @@ type TeamFlowAttempt struct {
 	Result string `json:"result,omitempty"`
 }
 
+// TeamFlowControl records an owner action to apply after the active turn settles.
+type TeamFlowControl struct {
+	Step   int    `json:"step"`
+	Action string `json:"action"`
+	Role   RoleID `json:"role,omitzero"`
+}
+
 // TeamFlowRun is the frozen procedure and its durable execution history.
 // The root turn identifies one run even when the session runs more tasks.
 type TeamFlowRun struct {
@@ -65,6 +74,34 @@ type TeamFlowRun struct {
 	Status    string            `json:"status"`
 	Revision  uint64            `json:"revision"`
 	Attempts  []TeamFlowAttempt `json:"attempts"`
+	Pending   *TeamFlowControl  `json:"pending,omitempty"`
+	SkipSteps []int             `json:"skip_steps,omitempty"`
+}
+
+// CanControlStep reports which actions can change this run at its present
+// revision. Step -1 is the initial lead handoff. Ownership and membership are
+// checked by the executing Node.
+func (run *TeamFlowRun) CanControlStep(step int, action string) bool {
+	if run == nil || step < -1 || step >= len(run.Steps) {
+		return false
+	}
+	if step == -1 && (run.Current != -1 || action != "retry") {
+		return false
+	}
+	switch run.Status {
+	case TeamFlowCompleted:
+		return step >= 0 && action == "retry"
+	case TeamFlowRunning, TeamFlowAwaitingDecision:
+	default:
+		return false
+	}
+	if step > run.Current {
+		return action == "reassign" || action == "skip" && !slices.Contains(run.SkipSteps, step)
+	}
+	if run.Pending != nil {
+		return false
+	}
+	return action == "retry" || action == "reassign" || action == "skip" && step == run.Current
 }
 
 type CommandReadTeamFlowPayload struct {

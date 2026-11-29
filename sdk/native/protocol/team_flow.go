@@ -8,6 +8,7 @@ type (
 	TeamFlowStepKind              = protocol.TeamFlowStepKind
 	TeamFlowRun                   = protocol.TeamFlowRun
 	TeamFlowAttempt               = protocol.TeamFlowAttempt
+	TeamFlowControl               = protocol.TeamFlowControl
 	CommandReadTeamFlowPayload    = protocol.CommandReadTeamFlowPayload
 	CommandControlTeamFlowPayload = protocol.CommandControlTeamFlowPayload
 )
