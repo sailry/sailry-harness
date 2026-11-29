@@ -267,7 +267,26 @@ func secretCommandKinds(t *testing.T) map[string]bool {
 		}
 		commands[kind] = payload
 	}
+	// The role-aware wire discriminator decodes to the same start_session
+	// command for admission, logging and secret classification.
+	const roleWire = "start_session_with_role"
+	alias, isAlias := commands[roleWire].(*ast.Ident)
+	start, isStart := commands["start_session"].(*ast.Ident)
+	if !isAlias || !isStart || alias.Name != start.Name {
+		t.Fatal("role-aware session wire variant must carry the start_session payload")
+	}
+	delete(commands, roleWire)
 	if len(commands) != len(protocol.CommandKinds()) {
+		for name := range commands {
+			if !slices.Contains(protocol.CommandKinds(), name) {
+				t.Errorf("payload for unlisted command %q", name)
+			}
+		}
+		for _, name := range protocol.CommandKinds() {
+			if _, ok := commands[name]; !ok {
+				t.Errorf("registered command %q has no payload declaration", name)
+			}
+		}
 		t.Fatalf("read %d command payload types for %d registered commands", len(commands), len(protocol.CommandKinds()))
 	}
 	known := map[string]bool{}
