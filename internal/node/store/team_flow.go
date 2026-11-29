@@ -152,10 +152,16 @@ func settleTeamFlow(ctx context.Context, db *sql.Conn, node protocol.NodeID, run
 	case last.Status == "passed":
 		flow.Current++
 	case last.Status == "rejected" && flow.Current >= 0 && flow.Steps[flow.Current].Kind != protocol.TeamFlowImplement && flow.Round < flow.MaxRounds:
-		flow.Round++
-		for flow.Current > 0 && flow.Steps[flow.Current].Kind != protocol.TeamFlowImplement {
-			flow.Current--
+		implementation := flow.Current - 1
+		for implementation >= 0 && flow.Steps[implementation].Kind != protocol.TeamFlowImplement {
+			implementation--
 		}
+		if implementation < 0 || slices.Contains(flow.SkipSteps, implementation) {
+			flow.Status = protocol.TeamFlowAwaitingDecision
+			break
+		}
+		flow.Current = implementation
+		flow.Round++
 	default:
 		flow.Status = protocol.TeamFlowAwaitingDecision
 	}

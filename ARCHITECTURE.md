@@ -1021,8 +1021,10 @@ model. Selecting a lead explicitly applies that Bot's settings to its turns.
 A configured flow starts with the lead's handoff and runs one
 member turn at a time in the originating session and worktree. Each turn
 reports its verdict and evidence before the Node admits the next step. A
-rejected review or test returns to its preceding implementation step. After
-the configured limit (three rounds by default), a failure waits for the owner.
+rejected review or test returns to its preceding implementation step. If the
+owner marked that implementation for skipping, the rejection waits for their
+decision in the current round. A failure at the configured limit (three rounds
+by default) also waits for the owner.
 An interrupted step with an uncertain outcome also waits for a decision.
 The owner can inspect attempts and use revision-checked `control_team_flow`
 to retry, skip or reassign a step. While a turn is running, one action on

@@ -57,3 +57,34 @@ func TestSquadControlsSurviveReviewAndStoppedTurns(t *testing.T) {
 		})
 	})
 }
+
+func TestRejectedSquadReviewWaitsForSkippedRework(t *testing.T) {
+	t.Parallel()
+	withSquadWork(t, nil, func(f *squadWorkFixture) {
+		f.control(0, "skip", nil)
+		f.finish(f.claim(), true)
+		review := f.flow()
+		if review.Current != 1 || !slices.Equal(review.SkipSteps, []int{0}) {
+			t.Fatalf("expected review after skipped implementation: %+v", review)
+		}
+		f.finish(f.claim(), false)
+		held := f.flow()
+		last := held.Attempts[len(held.Attempts)-1]
+		if held.Status != protocol.TeamFlowAwaitingDecision || held.Current != review.Current || held.Round != review.Round ||
+			len(held.Attempts) != len(review.Attempts) || last.Status != "rejected" || last.Result != "Step evidence." {
+			t.Fatalf("review started a round without implementation: %+v", held)
+		}
+		if inv, _, err := ClaimNext(f.ctx, f.db, f.now); err != nil || inv != nil {
+			t.Fatalf("work ran while waiting for the owner's decision: %+v, %v", inv, err)
+		}
+		f.control(0, "retry", nil)
+		impl := f.flow()
+		if impl.Status != protocol.TeamFlowRunning || impl.Current != 0 || len(impl.SkipSteps) != 0 {
+			t.Fatalf("explicit retry did not restore implementation: %+v", impl)
+		}
+		inv, _, err := ClaimNext(f.ctx, f.db, f.now)
+		if err != nil || inv == nil || inv.Turn.ID != impl.Attempts[len(impl.Attempts)-1].Turn {
+			t.Fatalf("implementation did not run: %+v, %v", inv, err)
+		}
+	})
+}
