@@ -40,6 +40,7 @@ type RoleSnapshot struct {
 	// roster member does not by itself select that Bot.
 	SelectedRole RoleID               `json:"selected_role,omitzero"`
 	Lead         RoleID               `json:"lead,omitzero"`
+	ExplicitLead bool                 `json:"explicit_lead,omitempty"`
 	Flow         *TeamFlow            `json:"flow,omitempty"`
 	FlowStep     *TeamFlowStep        `json:"flow_step,omitempty"`
 	Team         *TeamReference       `json:"team,omitempty"`

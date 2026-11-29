@@ -1016,7 +1016,9 @@ Guidance for an active child uses that task's capture. A new task for an idle
 child uses the admitting parent's capture and keeps the child's original role.
 A named squad can freeze a lead and a sequence of member-owned implementation,
 review and test steps. The first member leads when an older profile has no
-explicit lead. A configured flow starts with the lead's handoff and runs one
+explicit lead. This fallback coordinates with the squad's permissions and
+model. Selecting a lead explicitly applies that Bot's settings to its turns.
+A configured flow starts with the lead's handoff and runs one
 member turn at a time in the originating session and worktree. Each turn
 reports its verdict and evidence before the Node admits the next step. A
 rejected review or test returns to its preceding implementation step. After

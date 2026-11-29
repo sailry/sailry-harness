@@ -18,6 +18,11 @@ func applyTeamRole(settings *turnSettings, id protocol.RoleID) error {
 		if role.ID != id {
 			continue
 		}
+		settings.turn.Roles.ReplySpeaker = role.Name
+		if step := settings.turn.Roles.FlowStep; step != nil && step.Kind == "" && !settings.turn.Roles.ExplicitLead {
+			// An implicit lead coordinates with the squad's model and permissions.
+			return nil
+		}
 		cfg, provider, err := groupRoleConfig(settings.turn.Config, settings.turn.Roles, role)
 		if err != nil {
 			return err
@@ -28,7 +33,6 @@ func applyTeamRole(settings *turnSettings, id protocol.RoleID) error {
 				return err
 			}
 		}
-		settings.turn.Roles.ReplySpeaker = role.Name
 		settings.turn.Config = cfg
 		settings.configOverride, err = encode(cfg)
 		return err

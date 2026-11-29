@@ -34,6 +34,7 @@ func CaptureSessionRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		value.Team = &protocol.TeamReference{ID: selected.ID, Revision: selected.Revision}
 		value.Instructions = selected.Instructions
 		value.Lead, value.Flow = selected.EffectiveLead(), selected.Flow
+		value.ExplicitLead = selected.Lead != (protocol.RoleID{})
 		for _, id := range selected.Members {
 			role, e := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", id.String())
 			if e != nil {
