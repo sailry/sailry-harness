@@ -151,7 +151,7 @@ func (a *App) mergeFeatureOrder(order []string) []string {
 	var fixed, middle, last []string
 	seen := map[string]bool{}
 	add := func(id string) {
-		if id == "" || seen[id] {
+		if page := a.pageForFeature(id); id == "" || seen[id] || page != nil && page.HideRail {
 			return
 		}
 		seen[id] = true

@@ -106,6 +106,9 @@ func (a *App) Navigate(p Page) {
 		a.Settings.CloseDetails()
 	}
 	a.sidebarPage = ""
+	if page := a.nativePage(p); page != nil && page.HideRail {
+		a.sidebarPage = p
+	}
 	if p == SettingsPage && a.Page != SettingsPage {
 		a.before = a.Page
 	}
@@ -277,3 +280,8 @@ func (a *App) feature() string {
 // conversation sidebar row, and so keeps that sidebar and the rail's
 // conversation entry.
 func (a *App) sidebarShown() bool { return a.sidebarPage != "" && a.sidebarPage == a.Page }
+
+// showsConversationNavigation follows the same page slots the navigation column draws.
+func (a *App) showsConversationNavigation() bool {
+	return a.NavOpen && a.Page != SettingsPage && (a.sidebarShown() || a.workspaceSlots().Navigation == nil)
+}

@@ -45,7 +45,7 @@ func (a *App) InheritPackagePreferences(node, packageName string) {
 
 func (a *App) lookupFeature(id string) (Feature, bool) {
 	if page := a.pageForFeature(id); page != nil {
-		return page.Feature, true
+		return page.Feature, !page.HideRail
 	}
 	feature, exists := a.pluginFeatures[id]
 	return feature, exists

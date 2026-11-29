@@ -90,10 +90,12 @@ func Assemble(modules ...Module) Assembly {
 
 // NativePage contributes a window-local rail destination and its content.
 type NativePage struct {
-	Page    Page
-	Feature Feature
-	Render  func(*ui.Context, *App)
-	Usage   protocol.FeatureUse
+	Page Page
+	// HideRail exposes this route only through the shared sidebar and direct navigation.
+	HideRail bool
+	Feature  Feature
+	Render   func(*ui.Context, *App)
+	Usage    protocol.FeatureUse
 	// ReplacesLegacyViews also replaces the official LegacyPackage's non-navigation
 	// workspace views and contributions. Package settings and history remain available.
 	ReplacesLegacyViews bool
@@ -128,6 +130,9 @@ type NativePage struct {
 type WindowContext struct {
 	Context context.Context
 	Visible func() bool
+	// SidebarVisible reports whether this window displays the shared conversation
+	// navigation; a contributor may keep its row projections current independently.
+	SidebarVisible func() bool
 }
 
 // WindowBinding belongs to one registered page in one window. Sync runs
@@ -331,7 +336,9 @@ func (a *App) installPages(assembly Assembly) {
 	}
 	a.features = a.mergeFeatureOrder(nil)
 	for _, p := range a.nativePages {
-		a.unpinned[p.Feature.ID] = !p.Feature.DefaultPinned && !p.Feature.Fixed
+		if !p.HideRail {
+			a.unpinned[p.Feature.ID] = !p.Feature.DefaultPinned && !p.Feature.Fixed
+		}
 	}
 	a.featurePrefsVersion++
 }
@@ -394,6 +401,9 @@ func (a *App) BindWindow(ctx context.Context) {
 			Context: ctx,
 			Visible: func() bool {
 				return ctx.Err() == nil && a.windowBound && a.Page == targetPage && (supportsDemo || !a.DemoOn())
+			},
+			SidebarVisible: func() bool {
+				return ctx.Err() == nil && a.windowBound && (supportsDemo || !a.DemoOn()) && a.showsConversationNavigation()
 			},
 		})
 	}

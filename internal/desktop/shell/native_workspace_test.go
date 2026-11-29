@@ -258,3 +258,28 @@ func TestSidebarSectionRowKeepsTheConversationSidebar(t *testing.T) {
 		t.Fatal("opening the page itself did not show its own navigation")
 	}
 }
+
+func TestSidebarOnlyRouteIgnoresFormerRailPin(t *testing.T) {
+	const route Page = "fixture/contacts"
+	var window WindowContext
+	page := NativePage{Page: route, HideRail: true, Feature: Feature{ID: string(route), DefaultPinned: true}, BindWindow: func(ctx WindowContext) WindowBinding {
+		window = ctx
+		return WindowBinding{Render: func(*ui.Context) {}, Slots: func() WorkspaceSlots {
+			return WorkspaceSlots{Navigation: func(*ui.Context) {}}
+		}}
+	}}
+	a := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, page)
+	a.SetFeaturePreferences([]string{string(route)}, map[string]bool{string(route): true})
+	a.BindWindow(t.Context())
+	if _, listed := a.lookupFeature(string(route)); listed || !window.SidebarVisible() || window.Visible() {
+		t.Fatal("initial sidebar-only route availability")
+	}
+	a.Navigate(route)
+	if !window.Visible() || !window.SidebarVisible() || !a.sidebarShown() || a.feature() != string(ConversationPage) {
+		t.Fatal("direct route did not retain the conversation sidebar")
+	}
+	a.Navigate(SettingsPage)
+	if window.SidebarVisible() || window.Visible() {
+		t.Fatal("hidden sidebar retained its subscriptions")
+	}
+}
