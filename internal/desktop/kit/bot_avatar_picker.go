@@ -101,9 +101,13 @@ func botPickerChoices(c *ui.Context, avatar *string, shown string, o BotAvatarPi
 				})
 			})
 		})
+		selectedID := shown
+		if preset, ok := portraits.Lookup(shown); ok {
+			selectedID = preset.ID
+		}
 		ui.Grid(c.Key("presets")).Columns(botPickerColumns).Gap(pickerGap).FillWidth().FocusGroup(ui.Horizontal).Children(func() {
 			for _, preset := range pickerPresets {
-				selected := preset.ID == shown
+				selected := preset.ID == selectedID
 				b := ui.ButtonBase(c.Key(preset.ID)).Label(preset.Name).Size(botPickerShape, botPickerShape).Radius(10).
 					Cursor(ui.CursorPointer).AccessSelected(selected).Center()
 				switch {

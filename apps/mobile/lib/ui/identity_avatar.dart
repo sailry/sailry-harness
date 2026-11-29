@@ -39,14 +39,12 @@ class IdentityAvatar extends StatelessWidget {
     final appearance = object(identity?['appearance']);
     final icon = text(appearance['icon']);
     final id = text(identity?['id']);
-    if (BotAvatar.supports(icon) ||
-        fallback == 'bot' && icon.isEmpty && id.isNotEmpty) {
+    if (fallback == 'bot' &&
+        (icon.isNotEmpty || id.isNotEmpty) &&
+        !ProjectIcon.assets.contains(icon)) {
       return Opacity(
         opacity: selected ? 1 : .6,
-        child: BotAvatar(
-          icon.isEmpty ? BotAvatar.forIdentity(id) : icon,
-          size: size,
-        ),
+        child: BotAvatar(icon, size: size, identity: id),
       );
     }
     final color = appearance['color'];

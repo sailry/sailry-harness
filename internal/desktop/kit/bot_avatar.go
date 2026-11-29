@@ -1,16 +1,13 @@
 package kit
 
 import (
-	"embed"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/apps/mobile/assets"
 	"github.com/sailry/sailry-harness/internal/portraits"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
-
-//go:embed avatars/*.png
-var portraitFiles embed.FS
 
 // These helpers retain the vocabulary of stored Runeglow identifiers.
 const BotAvatarPrefix = protocol.BotAvatarPrefix
@@ -33,7 +30,7 @@ const (
 )
 
 func readPortrait(name string) *ui.Bitmap {
-	data, err := portraitFiles.ReadFile("avatars/" + name + ".png")
+	data, err := assets.ReadPortrait(name)
 	if err != nil {
 		panic(err)
 	}

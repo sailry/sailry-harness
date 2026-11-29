@@ -1,5 +1,5 @@
-// Package portraits describes the OneWorks collection shared by Node and Desktop.
-// The image files belong to Desktop and are not embedded in the Node.
+// Package portraits describes the OneWorks collection used by Node, Desktop and Mobile.
+// Only the presentation packages embed the image files.
 package portraits
 
 import (
@@ -22,7 +22,8 @@ type Preset struct {
 }
 
 var collection struct {
-	Presets []Preset `json:"presets"`
+	SeedCount uint32   `json:"seed_count"`
+	Presets   []Preset `json:"presets"`
 }
 
 var byID = map[string]Preset{}
@@ -31,13 +32,13 @@ func init() {
 	if err := json.Unmarshal(manifest, &collection); err != nil {
 		panic(err)
 	}
+	if collection.SeedCount == 0 || int(collection.SeedCount) > len(collection.Presets) {
+		panic("invalid portrait seed range")
+	}
 	for _, p := range collection.Presets {
 		byID[p.ID] = p
 	}
 }
-
-// Preserve the previously assigned defaults as the gallery grows.
-const initialCollection = 32
 
 var aliases sync.Map
 var portraitID = regexp.MustCompile(`^ow-[a-z0-9]+(-[a-z0-9]+)*$`)
@@ -72,5 +73,5 @@ func RegisterLegacyAlias(alias, canonical string) error {
 func Seeded(seed string) Preset {
 	h := fnv.New32a()
 	h.Write([]byte(seed))
-	return collection.Presets[h.Sum32()%initialCollection]
+	return collection.Presets[h.Sum32()%collection.SeedCount]
 }

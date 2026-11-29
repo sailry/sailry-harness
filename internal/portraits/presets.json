@@ -1,6 +1,7 @@
 {
   "upstream": "a06ba84c123cf82e2b1a59c36b403392e22f9d08",
   "sdk": "1.0.0-rc.9",
+  "seed_count": 32,
   "presets": [
     {
       "id": "ow-fox-orange",

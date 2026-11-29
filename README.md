@@ -164,7 +164,7 @@ Anonymous error reports and feature counts are enabled by default. They do not i
 
 ### License
 
-Desktop animal portraits come from [OneWorks Avatar](third_party_licenses/oneworks-avatar.md).
+Desktop and Mobile animal portraits come from [OneWorks Avatar](third_party_licenses/oneworks-avatar.md).
 
 [Apache-2.0](LICENSE) · [Trademarks](TRADEMARKS.md) · [Third-party notices](NOTICE) · [Third-party licenses](third_party_licenses/)
 

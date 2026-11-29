@@ -1544,7 +1544,7 @@ presentation needs them. Floating surfaces remain Kit's frost; right-click menus
 and confirmation-only dialogs use the operating system. Forms remain Kit surfaces.
 Toasts display outcomes. Interactive recovery belongs to the original surface.
 
-The Node and Desktop share the OneWorks portrait identifiers and seed catalog. The Desktop embeds each portrait as OneWorks' gallery card, a still 512 × 512 PNG from the offline exporter, and draws it cut to a circle, with no tint behind it. A squad shows the same way everywhere (`SquadAvatar`): up to three member portraits on overlapping circles, or its own mark while it has no members. Old Bot identifiers resolve to the same collection without rewriting stored roles. The immutable still cache is bounded by the shipped collection. [Portfolio and export measurements](tools/avatars/README.md).
+The Node, Desktop and Mobile use the OneWorks portrait catalog. Desktop embeds the same still 512 × 512 gallery PNGs that Flutter packages from `apps/mobile/assets/icons/`. Both clients clip each portrait to a circle with its original background. Desktop's `SquadAvatar` shows up to three member portraits on overlapping circles, or the squad's mark when it has no members. UTF-8 identity seeds and stored `bot-*` IDs map into the original 32 entries as the catalog grows. Products can register aliases for their historical IDs. The Node validates identifiers without loading image data. The Desktop image cache is bounded by the shipped collection. [Portrait sources and export procedure](tools/avatars/README.md).
 
 ### GUI resource ownership
 

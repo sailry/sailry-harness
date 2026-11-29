@@ -15,6 +15,14 @@ void registerIconLicense({AssetBundle? assets}) {
       'third_party_licenses/kenney-monsters.md',
     );
     yield LicenseEntryWithLineBreaks(['Kenney Monster Builder'], monsters);
+    final portraits = await bundle.loadString(
+      'assets/visuals/licenses/oneworks-avatar-MIT.txt',
+    );
+    yield LicenseEntryWithLineBreaks(['OneWorks Avatar'], portraits);
+    final beam = await bundle.loadString(
+      'assets/visuals/licenses/boring-avatars-MIT.txt',
+    );
+    yield LicenseEntryWithLineBreaks(['Boring Avatars'], beam);
     final modelCatalog = await bundle.loadString(
       'third_party_licenses/models.dev.md',
     );

@@ -11,10 +11,12 @@ class MobileAssembly {
     required this.defaultRoute,
     this.displayName = 'Sailry',
     Iterable<ProjectResourceFeature> resources = const [],
+    Map<String, String> legacyBotPortraits = const {},
     this.draftWorkspace,
     this.conversationConfiguration,
     this.createUpdates,
   }) : pages = List.unmodifiable(pages),
+       legacyBotPortraits = Map.unmodifiable(legacyBotPortraits),
        projectResources = ProjectResources(resources) {
     final ids = this.pages.map((page) => page.id).toSet();
     if (ids.length != this.pages.length || ids.contains('')) {
@@ -28,6 +30,9 @@ class MobileAssembly {
   final List<MobilePage> pages;
   final String defaultRoute;
   final String displayName;
+
+  /// Stored product-specific portrait IDs and their replacements in the gallery.
+  final Map<String, String> legacyBotPortraits;
   final ProjectResources projectResources;
   List<ProjectResourceFeature> get resources => projectResources.features;
   final Widget Function(DraftWorkspaceContext)? draftWorkspace;
