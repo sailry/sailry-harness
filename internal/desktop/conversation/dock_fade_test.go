@@ -25,9 +25,10 @@ func TestDockFade(t *testing.T) {
 			x, y  float32
 			green int
 		}{
-			{20, end - dockFade - 4, 0},
-			{20, end - dockFade/2, 128},
-			{20, end + 4, 255},
+			// Whole above the dock, fading under its top, gone below that.
+			{20, end - 4, 0},
+			{20, end + dockFade/2, 128},
+			{20, end + dockFade + 4, 255},
 			{width - scrollStrip - 2, height - 4, 255},
 			{width - scrollStrip + 2, height - 4, 0},
 		} {
