@@ -27,19 +27,9 @@ func TestOnlyExecutingBotReceivesNotebook(t *testing.T) {
 	}
 	inv.Turn.Roles.SelectedRole = protocol.RoleID{}
 	inv.Turn.Roles.Team = &protocol.TeamReference{ID: protocol.NewTeamID(), Revision: 1}
-	inv.Turn.Roles.Lead = lead
 	if id := executingBot(x); id != (protocol.RoleID{}) {
-		t.Fatal("ordinary roster selection disclosed its captain's notebook", id)
+		t.Fatal("a squad's own turn disclosed a member's notebook", id)
 	}
-	inv.Turn.Roles.FlowStep = &protocol.TeamFlowStep{Role: lead}
-	if id := executingBot(x); id != lead {
-		t.Fatal("wrong squad captain", id)
-	}
-	inv.Turn.Roles.FlowStep = &protocol.TeamFlowStep{Kind: protocol.TeamFlowReview, Role: worker}
-	if id := executingBot(x); id != worker {
-		t.Fatal("wrong step notebook", id)
-	}
-	inv.Turn.Roles.FlowStep = nil
 	x.childRole = &protocol.RoleProfile{ID: worker}
 	if id := executingBot(x); id != worker {
 		t.Fatal("delegated Bot received its parent's notebook", id)

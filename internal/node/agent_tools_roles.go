@@ -16,7 +16,7 @@ const catalogLost = "catalog response is unavailable"
 
 var (
 	agentFields = []string{"key", "name", "instructions", "description", "read_only", "model", "max_turns", "skills", "appearance"}
-	teamFields  = []string{"key", "name", "description", "instructions", "model", "members", "lead", "flow", "appearance"}
+	teamFields  = []string{"key", "name", "description", "instructions", "model", "members", "appearance"}
 )
 
 // catalogRevision reads an exact positive decimal-string revision.
@@ -108,21 +108,7 @@ func (node *Node) catalogTools(inv *store.AgentInvocation) []agentTool {
 		return properties
 	}
 	team := func(identity bool) map[string]any {
-		step := object([]any{"kind", "role"}, map[string]any{
-			"kind": map[string]any{"type": "string", "enum": []any{string(protocol.TeamFlowImplement), string(protocol.TeamFlowReview), string(protocol.TeamFlowTest)}},
-			"role": text,
-		})
-		flow := object([]any{"steps"}, map[string]any{
-			"steps":      map[string]any{"type": "array", "minItems": 1, "items": step},
-			"max_rounds": map[string]any{"type": "integer", "minimum": 1, "maximum": 10, "default": 3},
-		})
-		flow["type"] = []any{"object", "null"}
-		properties := map[string]any{
-			"key": text, "name": text, "description": text, "instructions": text,
-			"model": nullable, "appearance": nullable, "flow": flow,
-			"members": map[string]any{"type": "array", "items": text},
-			"lead":    map[string]any{"type": []any{"string", "null"}},
-		}
+		properties := map[string]any{"key": text, "name": text, "description": text, "instructions": text, "model": nullable, "members": map[string]any{"type": "array", "items": text}, "appearance": nullable}
 		if identity {
 			properties["id"], properties["expected_revision"] = text, revision
 		}
@@ -359,12 +345,12 @@ func (node *Node) catalogTools(inv *store.AgentInvocation) []agentTool {
 		},
 		{
 			name:        "list_teams",
-			description: "List teams and exact revisions in this execution Node's catalog. A squad lists its member Bot IDs, optional lead and optional ordered workflow. The first member leads when lead is absent. The virtual Default team (key default) is not listed and always selects the whole agent catalog. No provider configuration or credentials are returned.",
+			description: "List teams and exact revisions in this execution Node's catalog. A squad lists its member Bot IDs; it coordinates itself and assigns work by each member's description. The virtual Default team (key default) is not listed and always selects the whole agent catalog. No provider configuration or credentials are returned.",
 			parameters:  empty(), readOnly: true, prepare: list("list_teams"), project: listedTeams(true),
 		},
 		{
 			name:        "add_team",
-			description: "Add a team to this execution Node's catalog. Use a unique lowercase key other than default, a display name and member Bot IDs from list_agents. The lead defaults to the first member. A flow starts with implement and assigns each step to a member. Optional instructions and model configure the lead. This does not change this conversation's team; use apply_team only when explicitly requested.",
+			description: "Add a team to this execution Node's catalog. Use a unique lowercase key other than default, a display name and member Bot IDs from list_agents. Optional instructions add to how the squad coordinates; optional model identifies an existing provider/model, never credentials. This does not change this conversation's team; use apply_team only when explicitly requested.",
 			parameters:  object([]any{"key", "name"}, team(false)),
 			prepare: func(_ context.Context, arguments json.RawMessage) (protocol.Command, error) {
 				input, valid := catalogInput(arguments, teamFields, "key", "name")
@@ -386,7 +372,7 @@ func (node *Node) catalogTools(inv *store.AgentInvocation) []agentTool {
 		},
 		{
 			name:        "edit_team",
-			description: "Edit one catalog team using its exact ID and decimal-string revision from list_teams. Omitted fields are preserved. Null lead selects the first member and null flow clears the workflow. Replacements for members and flow must include their complete lists and keep the lead and step owners in the roster. Inspect conflicts instead of silently rebasing. Existing conversations, queued turns and children keep their captures until explicit application for future admission.",
+			description: "Edit one catalog team using its exact ID and decimal-string revision from list_teams. Omitted fields are preserved; explicit null clears optional fields; members replaces the complete member list. Inspect conflicts instead of silently rebasing. Existing conversations, queued turns and children keep their captures until explicit application for future admission.",
 			parameters:  object(identity, team(true)),
 			prepare: func(ctx context.Context, arguments json.RawMessage) (protocol.Command, error) {
 				output, err := node.agentCommand(ctx, inv, protocol.Command{Kind: "list_teams"}, catalogLost)

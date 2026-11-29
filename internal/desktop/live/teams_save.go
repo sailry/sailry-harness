@@ -150,24 +150,6 @@ func (r *Runtime) teamDraft(d viewmodel.Team) (protocol.TeamProfile, error) {
 		}
 		profile.Members = append(profile.Members, id)
 	}
-	profile.Lead = protocol.RoleID{}
-	if d.LeadRole != "" {
-		profile.Lead, err = protocol.ParseRoleID(d.LeadRole)
-		if err != nil {
-			return profile, err
-		}
-	}
-	profile.Flow = nil
-	if len(d.Flow) > 0 {
-		profile.Flow = &protocol.TeamFlow{MaxRounds: d.MaxRounds}
-		for _, step := range d.Flow {
-			id, err := protocol.ParseRoleID(step.Role)
-			if err != nil {
-				return profile, err
-			}
-			profile.Flow.Steps = append(profile.Flow.Steps, protocol.TeamFlowStep{Kind: protocol.TeamFlowStepKind(step.Kind), Role: id})
-		}
-	}
 	return profile, nil
 }
 

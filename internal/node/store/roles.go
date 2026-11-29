@@ -230,27 +230,6 @@ func ValidateTeam(team protocol.TeamProfile) error {
 		}
 		seen[id] = true
 	}
-	if team.Lead != (protocol.RoleID{}) && !seen[team.Lead] {
-		return invalid("squad lead must be a member")
-	}
-	if flow := team.Flow; flow != nil {
-		if flow.RoundLimit() < 1 || flow.RoundLimit() > 10 {
-			return invalid("squad flow requires 1 to 10 rounds")
-		}
-		if len(flow.Steps) == 0 || flow.Steps[0].Kind != protocol.TeamFlowImplement {
-			return invalid("squad flow must start with an implement step")
-		}
-		for _, step := range flow.Steps {
-			switch step.Kind {
-			case protocol.TeamFlowImplement, protocol.TeamFlowReview, protocol.TeamFlowTest:
-			default:
-				return invalid("unknown squad flow step")
-			}
-			if step.Role == (protocol.RoleID{}) || !seen[step.Role] {
-				return invalid("each squad step requires a member")
-			}
-		}
-	}
 	return nil
 }
 func putTeam(ctx context.Context, db *sql.Conn, team protocol.TeamProfile, expected uint64) (protocol.TeamProfile, error) {

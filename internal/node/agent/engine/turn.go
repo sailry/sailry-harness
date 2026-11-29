@@ -102,7 +102,6 @@ func (r *Runtime) execute(x *execution) {
 	child := r.children[x.inv.Run.Turn]
 	r.mu.Unlock()
 	var run protocol.ConversationRun
-	var flowReports store.TeamFlowWorkReports
 	var successor *protocol.ConversationRun
 	var reviewEntry *protocol.ConversationEntry
 	var reviewQuestion *protocol.ConversationQuestion
@@ -134,7 +133,7 @@ func (r *Runtime) execute(x *execution) {
 		} else if status == protocol.ConversationStatusCompleted && x.ctx.Err() != nil {
 			finishStatus = r.stoppedStatus()
 		}
-		run, changes, err = store.FinishTurn(flowReports.Capture(ctx), db, x.inv.Run.Turn, finishStatus, failure, r.clock.Now())
+		run, changes, err = store.FinishTurn(ctx, db, x.inv.Run.Turn, finishStatus, failure, r.clock.Now())
 		if err != nil {
 			return err
 		}
@@ -245,7 +244,6 @@ func (r *Runtime) execute(x *execution) {
 	// its end is stored and published. A stopping Node calls none.
 	unlock()
 	unlock = nil
-	r.deliverTeamFlowWork(flowReports)
 	if mainTask && r.ctx.Err() == nil && (completion.Settle != nil || completion.Observe != nil || r.afterTurn != nil) {
 		x.observedMu.Lock()
 		observed := x.observed
@@ -370,15 +368,11 @@ func (r *Runtime) turn(x *execution) error {
 		policy += "\n\n" + x.modeContext
 	}
 	if inv.Session.Delegation == nil {
+		if inv.Turn.Roles.Team != nil && !discussion {
+			policy += "\n\n" + squadCoordinatorPolicy
+		}
 		if lead := strings.TrimSpace(inv.Turn.Roles.Instructions); lead != "" {
 			policy += "\n\nTeam instructions\n" + lead
-		}
-	}
-	if step := inv.Turn.Roles.FlowStep; step != nil {
-		if step.Kind == "" {
-			policy += "\n\nYou are the squad lead. Break this request into instructions for the configured implementation, review and test members, within this workspace. Record the plan using report_team_step."
-		} else {
-			policy += "\n\nYou are running the squad's " + string(step.Kind) + " step. Review the preceding handoff and perform this step in the current workspace. Call report_team_step with the result and concrete evidence. Reject a review or test when corrections are needed, explaining them for the implementer."
 		}
 	}
 	if capturedModel(binding).Tools {

@@ -15,9 +15,6 @@ import (
 func executingBot(x *execution) protocol.RoleID {
 	inv := x.inv
 	roles := inv.Turn.Roles
-	if roles.FlowStep != nil {
-		return roles.FlowStep.Role
-	}
 	if x.childRole != nil {
 		return x.childRole.ID
 	}

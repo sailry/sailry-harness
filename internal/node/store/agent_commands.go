@@ -10,7 +10,7 @@ import (
 
 func SupportsAgentCommand(kind string) bool {
 	switch kind {
-	case protocol.ReadTeamFlow, protocol.ControlTeamFlow, "resume_controller_login", "retry_child_turn", "start_project_task", "list_project_task_work", "list_standing_approvals", "create_standing_approval", "revoke_standing_approval":
+	case "resume_controller_login", "retry_child_turn", "start_project_task", "list_project_task_work", "list_standing_approvals", "create_standing_approval", "revoke_standing_approval":
 		return true
 	case "start_session", "submit_task", "set_session_roles", "set_session_team", "set_session_member_model", "create_session_at", "set_session_config", "submit_turn", "queue_turn", "guide_turn", "stop_turn", "start_queued_turn", "compact_context", "read_conversation", "read_conversation_runs", "read_conversation_run", "read_turn", "read_turn_capture", "read_tool_detail", "read_tool_output", "list_conversation_assets", "read_usage", "search_conversation", "fork_conversation", "fork_conversation_at", "move_conversation", "rewind_conversation", "replace_turn", "resolve_approval", "resolve_question", "read_queued_turn", "edit_queued_turn", "remove_queued_turn", "send_queued_turn", "guide_queued_turn", "withdraw_guidance", "move_queued_turn", "set_queue_paused", "read_compaction_settings", "save_compaction_settings":
 		return true
@@ -21,9 +21,6 @@ func ExecuteAgentCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	switch request.Command.Kind {
 	case "resume_controller_login":
 		return resumeControllerLogin(ctx, db, node, caller, request, now)
-	case protocol.ControlTeamFlow:
-		flow, events, err := controlTeamFlow(ctx, db, node, *request.Command.Data.(*protocol.CommandControlTeamFlowPayload), now)
-		return protocol.Output{Kind: "team_flow", Data: flow}, events, err
 	case "retry_child_turn":
 		return RetryChildTurn(ctx, db, node, caller, request, request.Command.Data.(*protocol.CommandRetryChildTurnPayload).Turn, now)
 	case "start_session":
@@ -201,10 +198,7 @@ func ExecuteAgentCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
-		events, err := refreshSquadQueuePauses(ctx, db, &run.Session, now)
-		if err == nil && len(events) == 0 {
-			events, err = activityEvent(ctx, db, run.Session)
-		}
+		events, err := activityEvent(ctx, db, run.Session)
 		return protocol.Output{Kind: "run", Data: run}, events, err
 	case "fork_conversation":
 		value, events, err := forkConversation(ctx, db, *request.Command.Data.(*protocol.CommandForkConversationPayload))
@@ -490,13 +484,7 @@ func executeQueueCommand(ctx context.Context, db *sql.Conn, caller protocol.Node
 	if len(changed) == 1 && changed[0].Status == protocol.ConversationStatusCancelled {
 		events, err = stoppedTurnActivity(ctx, db, changed[0], now)
 	} else {
-		switch request.Command.Kind {
-		case "set_queue_paused", "send_queued_turn":
-			events, err = refreshSquadQueuePauses(ctx, db, &session, now)
-		}
-		if err == nil && len(events) == 0 {
-			events, err = activityEvent(ctx, db, session)
-		}
+		events, err = activityEvent(ctx, db, session)
 	}
 	return protocol.Output{Kind: "queue", Data: protocol.ConversationQueueUpdate{Session: session, Queue: queue, Runs: changed}}, events, err
 }

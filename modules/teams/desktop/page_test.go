@@ -201,7 +201,7 @@ func TestRosterEditorDestinationsUseTheSettingsCatalog(t *testing.T) {
 
 func TestSquadConfigurationLabelsIdentifyTheSquad(t *testing.T) {
 	for lang, term := range map[string]string{"en": "squad", "zh-CN": "小队", "zh-TW": "小隊", "de": "trupp", "es": "escuadrón", "fr": "escouade", "ja": "スクワッド", "ko": "스쿼드", "ru": "отряда", "pt-BR": "esquadrão"} {
-		for _, key := range []string{"team_lead_model", "team_lead_instructions"} {
+		for _, key := range []string{"team_lead_model"} {
 			if label := testCatalog.In(lang, key); !strings.Contains(strings.ToLower(label), term) {
 				t.Errorf("%s %s: %q", lang, key, label)
 			}

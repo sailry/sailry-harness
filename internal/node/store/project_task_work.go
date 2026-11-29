@@ -144,9 +144,6 @@ func saveProjectTaskWork(ctx context.Context, db *sql.Conn, owner protocol.UserI
 	if err == nil && work.Session != nil && work.SourceTurn != nil {
 		_, err = db.ExecContext(ctx, `INSERT INTO project_tasks(session,turn,source_turn) VALUES(?1,?2,?3)`, work.Session.String(), work.Turn.String(), work.SourceTurn.String())
 	}
-	if err == nil {
-		captureTeamFlowWork(ctx, work)
-	}
 	return err
 }
 
@@ -224,12 +221,6 @@ func queueProjectTaskWork(ctx context.Context, db *sql.Conn, node protocol.NodeI
 	queued := output.Data.(protocol.QueuedTurn)
 	work.Session, work.Turn, work.State = &queued.Session, &queued.ID, protocol.ProjectTaskWorkQueued
 	recordProjectTaskExecutor(work, queued.Roles)
-	if queued.Roles.FlowStep != nil {
-		work.Flow, err = ReadTeamFlow(ctx, db, queued.Session, &queued.ID)
-		if err != nil {
-			return protocol.QueuedTurn{}, nil, err
-		}
-	}
 	return queued, append(events, projectTaskWorkChanged(work.ID)), nil
 }
 
@@ -336,11 +327,7 @@ func readProjectTaskWorkForSession(ctx context.Context, db *sql.Conn, owner prot
 
 func beginProjectTaskWork(ctx context.Context, db *sql.Conn, work *protocol.ProjectTaskWork, now time.Time) error {
 	work.State = protocol.ProjectTaskWorkInProgress
-	if err := updateProjectTaskWork(ctx, db, work, now); err != nil {
-		return err
-	}
-	captureTeamFlowWork(ctx, *work)
-	return nil
+	return updateProjectTaskWork(ctx, db, work, now)
 }
 
 func updateProjectTaskWork(ctx context.Context, db *sql.Conn, work *protocol.ProjectTaskWork, now time.Time) error {
@@ -393,9 +380,6 @@ func ReportProjectTaskWork(ctx context.Context, db *sql.Conn, session protocol.S
 	}
 	if work == nil || run.Worktree != work.Worktree || work.State == protocol.ProjectTaskWorkTodo || work.State == protocol.ProjectTaskWorkQueued {
 		return nil, nil, projectTaskDenied()
-	}
-	if work.Flow != nil && work.Flow.Status != protocol.TeamFlowCompleted {
-		return nil, nil, fault(protocol.ErrorCodeConflict, "the active squad workflow owns this task's delivery")
 	}
 	detail := strings.TrimSpace(input.Detail)
 	if detail == "" || len(detail) > 64*1024 {

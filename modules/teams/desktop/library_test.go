@@ -17,18 +17,14 @@ func TestSquadTemplateAndBotMemoryEditor(t *testing.T) {
 	template := protocol.TeamTemplates()[1]
 	m.previewTeamTemplate(template)
 	squad := m.Teams[0]
-	if len(squad.Flow) != 3 || squad.LeadRole != squad.Members[0] || !validSquadFlow(squad) {
+	if len(squad.Members) != 3 {
 		t.Fatal(squad)
 	}
 	member := squad.Members[1]
-	squad.Members, squad.Flow = slices.Clone(squad.Members), slices.Clone(squad.Flow)
+	squad.Members = slices.Clone(squad.Members)
 	removeSquadMember(&squad, 1)
-	if validSquadFlow(squad) || squad.Flow[1].Role != "" {
-		t.Fatal("removing a member silently selected another Bot")
-	}
-	squad.Flow[1].Role = squad.Members[0]
-	if !validSquadFlow(squad) {
-		t.Fatal("reassigning the step did not restore the workflow")
+	if len(squad.Members) != 2 || slices.Contains(squad.Members, member) {
+		t.Fatal(squad.Members)
 	}
 	m.openMemory(*m.role(member))
 	e := m.memory

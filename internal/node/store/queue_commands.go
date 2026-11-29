@@ -301,15 +301,9 @@ func stopAgentTurn(ctx context.Context, db *sql.Conn, turn protocol.TurnID, now 
 	return run, putAgentRun(ctx, db, run)
 }
 
-// A queued turn stops without an engine settlement. Release any squad step it
-// owns in the same transaction as the queue removal and the work projection.
+// A queued turn stops without an engine settlement; its activity changes in
+// the same transaction as the queue removal.
 func stoppedTurnActivity(ctx context.Context, db *sql.Conn, run protocol.ConversationRun, now time.Time) ([]protocol.Event, error) {
-	if run.Status == protocol.ConversationStatusCancelled {
-		changes, err := settleStoppedTeamFlow(ctx, db, run, now)
-		if err != nil || len(changes) > 0 {
-			return changes, err
-		}
-	}
 	return activityEvent(ctx, db, run.Session)
 }
 

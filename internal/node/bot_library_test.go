@@ -26,7 +26,7 @@ func TestBotLibraryNotesAndSquadInstallation(t *testing.T) {
 	reviewer = cmd("put_role", protocol.CommandPutRolePayload{Role: reviewer}).Data.(protocol.RoleProfile)
 	team := cmd("install_team_template", protocol.InstallTeamTemplate{Key: "delivery-squad"}).Data.(protocol.TeamProfile)
 	again := cmd("install_team_template", protocol.InstallTeamTemplate{Key: "delivery-squad"}).Data.(protocol.TeamProfile)
-	if team.ID != again.ID || team.Revision != again.Revision || len(team.Members) != 3 || team.Lead != team.Members[0] || team.Flow == nil || len(team.Flow.Steps) != 3 || team.Flow.Steps[1].Role != reviewer.ID || team.Flow.Steps[1].Kind != protocol.TeamFlowReview {
+	if team.ID != again.ID || team.Revision != again.Revision || len(team.Members) != 3 || team.Members[1] != reviewer.ID {
 		t.Fatalf("template installed an unexpected squad %+v, repeated %+v", team, again)
 	}
 	roles := cmd("list_roles", nil).Data.([]protocol.RoleProfile)

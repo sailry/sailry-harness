@@ -74,6 +74,8 @@ var rolePresets = []rolePreset{
 	{"implement", "role_preset_implement", "role_implement_description", "role_prompt_implement", "role_model_hint_implement", false},
 	{"test", "role_preset_test", "role_test_description", "role_prompt_test", "role_model_hint_test", false},
 	{"review", "role_preset_review", "role_review_description", "role_prompt_review", "role_model_hint_review", true},
+	{"debug", "role_preset_debug", "role_debug_description", "role_prompt_debug", "role_model_hint_debug", true},
+	{"docs", "role_preset_docs", "role_docs_description", "role_prompt_docs", "role_model_hint_docs", false},
 }
 
 // teamEditor edits a team: the Default team (default), a new one
@@ -405,7 +407,6 @@ func teamRows(c *ui.Context, m *page) {
 				}
 				x := *tm
 				x.Members = slices.Clone(tm.Members)
-				x.Flow = slices.Clone(tm.Flow)
 				m.teamEdit = teamEditor{open: true, team: x}
 			})
 		}
@@ -492,8 +493,9 @@ func modelField(c *ui.Context, m *page, key, label, follow string, model, effort
 	})
 }
 
-// teamDialog is teams/editor: name, description, lead model, lead prompt
-// and the members; the Default team only shows its members. Its footer
+// teamDialog is teams/editor: name, description, the squad's model and
+// optional instructions, and the members, whom the squad assigns by their
+// descriptions; the Default team only shows its members. Its footer
 // duplicates, deletes, cancels and saves.
 func teamDialog(c *ui.Context, m *page) {
 	e := &m.teamEdit
@@ -518,7 +520,7 @@ func teamDialog(c *ui.Context, m *page) {
 					ui.TextInput(c.Key("input"), &e.team.Description).Label(t("teams_description")).Placeholder(t("teams_description")).FillWidth()
 				})
 				modelField(c, m, "lead", t("team_lead_model"), "team_follow_conversation", &e.team.Lead, &e.team.Effort, &e.team.Features)
-				kit.Field(c, "instructions", t("team_lead_instructions"), "", func() {
+				kit.Field(c, "instructions", t("team_lead_instructions"), t("team_instructions_hint"), func() {
 					ui.TextArea(c.Key("input"), &e.team.Instructions).Label(t("team_lead_instructions")).FillWidth().MinHeight(80)
 				})
 			}
@@ -553,22 +555,18 @@ func teamDialog(c *ui.Context, m *page) {
 						if slices.Contains(e.team.Members, r.ID) {
 							continue
 						}
-						if menu.Item(r.Name).Description(r.Description).Chosen() {
+						if menu.Item(r.Name).Mark(func() { kit.RoleAvatar(c, r.ID, r.Avatar, kit.MenuMark) }).Chosen() {
 							e.team.Members = append(e.team.Members, r.ID)
 						}
 					}
 				})
 			})
-			if !e.def {
-				flowEditor(c, m, e)
-			}
 		})
 		kit.DialogFooter(c, func() {
 			if !e.def && e.team.ID != "" {
 				kit.Secondary(c.Key("duplicate"), t("team_duplicate")).Disabled(e.pending || e.locked).OnClick(func() {
 					x := e.team
 					x.ID, x.Key, x.Name, x.Members, x.Revision = "", "", t("team_copy_name", "name", x.Name), slices.Clone(x.Members), 0
-					x.Flow = slices.Clone(x.Flow)
 					e.team = x
 				})
 				kit.Danger(c.Key("delete"), t("team_delete")).Disabled(e.pending || e.locked).OnClick(func() { m.teamRemoving = e.team.ID })
@@ -583,7 +581,7 @@ func teamDialog(c *ui.Context, m *page) {
 			if e.team.ID == "" {
 				action = t("team_create")
 			}
-			kit.PrimaryBusy(c.Key("ok"), action, !validSquadFlow(e.team), e.pending).OnClick(func() {
+			kit.PrimaryBusy(c.Key("ok"), action, false, e.pending).OnClick(func() {
 				if m.Live && m.TeamActions != nil {
 					e.pending = true
 					token := new(bool)
@@ -712,8 +710,8 @@ func roleDialog(c *ui.Context, m *page) {
 					Default: protocol.BotAvatarFor(e.role.ID), Disabled: locked,
 				})
 			})
-			kit.Field(c, "description", t("teams_description"), "", func() {
-				ui.TextInput(c.Key("input"), &e.role.Description).Label(t("teams_description")).FillWidth().Disabled(locked)
+			kit.Field(c, "description", t("teams_description"), t("role_description_hint"), func() {
+				ui.TextInput(c.Key("input"), &e.role.Description).Label(t("teams_description")).Placeholder(t("role_description_placeholder")).FillWidth().Disabled(locked)
 			})
 			ui.Column(c.Key("model-wrap")).Gap(8).Disabled(locked).Children(func() {
 				modelField(c, m, "model", t("teams_model"), "role_inherit", &e.role.Model, &e.role.Effort, &e.role.Features)

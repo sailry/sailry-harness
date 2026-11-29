@@ -124,7 +124,6 @@ func (value *ProjectTaskWorkState) UnmarshalText(data []byte) error {
 // ProjectTaskWork is the Node-owned execution record. Its work state is not the
 // outcome of a conversation turn. Submitted work still needs acceptance.
 type ProjectTaskWork struct {
-	Flow     *TeamFlowRun   `json:"flow,omitempty"`
 	ID       RequestID      `json:"id"`
 	Project  ProjectID      `json:"project,omitzero"`
 	Worktree WorktreeID     `json:"worktree,omitzero"`

@@ -106,21 +106,8 @@ func ExecuteTeamCommandAt(ctx context.Context, db *sql.Conn, command protocol.Co
 			if !referencesTeamRole(team, v.Role) {
 				continue
 			}
-			// Old deletions could leave a role only in the procedure, or a
-			// missing member or lead alongside the role being removed now.
+			// Drop every member already gone along with the one removed now.
 			team.Members = slices.DeleteFunc(team.Members, func(id protocol.RoleID) bool { return !installed[id] })
-			if !slices.Contains(team.Members, team.Lead) {
-				team.Lead = protocol.RoleID{}
-			}
-			if len(team.Members) == 0 {
-				team.Flow = nil
-			} else if team.Flow != nil {
-				for i, step := range team.Flow.Steps {
-					if !slices.Contains(team.Members, step.Role) {
-						team.Flow.Steps[i].Role = team.EffectiveLead()
-					}
-				}
-			}
 			if err := ValidateTeam(team); err != nil {
 				return protocol.Output{}, nil, err
 			}
@@ -194,8 +181,5 @@ func ExecuteTeamCommandAt(ctx context.Context, db *sql.Conn, command protocol.Co
 }
 
 func referencesTeamRole(team protocol.TeamProfile, id protocol.RoleID) bool {
-	if team.Lead == id || slices.Contains(team.Members, id) {
-		return true
-	}
-	return team.Flow != nil && slices.ContainsFunc(team.Flow.Steps, func(step protocol.TeamFlowStep) bool { return step.Role == id })
+	return slices.Contains(team.Members, id)
 }

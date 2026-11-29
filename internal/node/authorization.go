@@ -38,7 +38,6 @@ var commandPolicies = func() map[string]accessPolicy {
 	}
 	add(accessResource, protocol.CallNativeModule)
 	add(accessResource, protocol.CallPackageSource)
-	add(accessResource, protocol.ControlTeamFlow+" "+protocol.ReadTeamFlow)
 	add(accessCreateProject, `create_project register_project`)
 	add(accessManageProject, `update_project remove_project`)
 	// A configuration transfer is personal; its machine settings are included
@@ -115,7 +114,7 @@ func (node *Node) authorizeCommandDB(ctx context.Context, db *sql.Conn, caller p
 	if user.State != "active" {
 		return permissionDenied()
 	}
-	if request.Plugin != nil && (request.Command.Kind == "start_project_task" || request.Command.Kind == "list_project_task_work" || request.Command.Kind == protocol.ControlTeamFlow || request.Command.Kind == protocol.ReadTeamFlow) {
+	if request.Plugin != nil && (request.Command.Kind == "start_project_task" || request.Command.Kind == "list_project_task_work") {
 		return permissionDenied()
 	}
 	if request.Command.Kind == "create_standing_approval" || request.Command.Kind == "revoke_standing_approval" {

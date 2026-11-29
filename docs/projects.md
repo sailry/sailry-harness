@@ -53,11 +53,10 @@ receive their own notes. Shared conversation history contains no notebook text.
 
 **Templates** in the Bots and Squads settings installs individual Bots or a
 whole Squad in one action. The research Squad uses Explore and Research. The
-delivery Squad includes implementation, review and test steps. Installation
+delivery Squad has implementation, review and verification Bots, and the bug
+fix Squad has debugging, implementation and verification Bots. Installation
 reuses saved Bots with matching keys and keeps their models and instructions.
 
-In a Squad's editor, choose the captain from its members. An existing Squad
-without a saved captain uses its first member. Add, reorder or remove workflow
-steps and select the Bot for each. Start with implementation, and set the
-maximum number of rounds from 1 to 10. The default is 3 rounds. An empty
-workflow keeps ordinary Squad execution.
+A Squad has no captain or workflow. It coordinates itself and assigns work to
+its members by their descriptions, so describe what each Bot is good at.
+Optional additional instructions add rules of your own.

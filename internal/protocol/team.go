@@ -97,8 +97,6 @@ type TeamProfile struct {
 	Description  string               `json:"description"`
 	Model        *RoleModel           `json:"model"`
 	Instructions string               `json:"instructions"`
-	Lead         RoleID               `json:"lead,omitzero"`
-	Flow         *TeamFlow            `json:"flow,omitempty"`
 	Members      []RoleID             `json:"members"`
 }
 

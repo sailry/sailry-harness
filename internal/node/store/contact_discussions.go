@@ -40,21 +40,8 @@ func contactSelection(ctx context.Context, db *sql.Conn, a *protocol.Conversatio
 		}
 		if team != nil {
 			target.Team = &protocol.TeamSelection{ID: team.ID, Revision: &team.Revision}
-			if len(team.Members) == 0 {
-				return target, team.Name, team.Model, nil
-			}
-			model := team.Model
-			lead, err := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", team.EffectiveLead().String())
-			if err != nil {
-				return target, "", nil, err
-			}
-			if lead == nil {
-				return target, "", nil, invalid("the squad lead is unavailable")
-			}
-			if lead.Model != nil {
-				model = lead.Model
-			}
-			return target, team.Name, model, nil
+			// The squad speaks for itself on its own model.
+			return target, team.Name, team.Model, nil
 		}
 	}
 	return target, "", nil, fault(protocol.ErrorCodePermissionDenied, "this contact was removed; its conversation is read-only")
@@ -191,15 +178,6 @@ func archiveDeletedContacts(ctx context.Context, db *sql.Conn, directory, identi
 			}
 			if err = closeInteractions(ctx, db, run.Turn, "cancelled"); err != nil {
 				return nil, err
-			}
-			// Queued turns have no engine to publish their final outcome.
-			// Running turns settle normally once their stop has completed.
-			if run.Status == protocol.ConversationStatusCancelled {
-				changes, err := settleStoppedTeamFlow(ctx, db, run, now)
-				if err != nil {
-					return nil, err
-				}
-				events = append(events, changes...)
 			}
 		}
 		if session.Activity, err = readActivity(ctx, db, id); err != nil {

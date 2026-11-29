@@ -1014,31 +1014,12 @@ and remaining work; tools are neither offered nor executed on that step. A child
 that finishes earlier returns a normal result.
 Guidance for an active child uses that task's capture. A new task for an idle
 child uses the admitting parent's capture and keeps the child's original role.
-A named squad can freeze a lead and a sequence of member-owned implementation,
-review and test steps. The first member leads when an older profile has no
-explicit lead. This fallback coordinates with the squad's permissions and
-model. Selecting a lead explicitly applies that Bot's settings to its turns.
-A configured flow starts with the lead's handoff and runs one
-member turn at a time in the originating session and worktree. Each turn
-reports its verdict and evidence before the Node admits the next step. A
-rejected review or test returns to its preceding implementation step. If the
-owner marked that implementation for skipping, the rejection waits for their
-decision in the current round. A failure at the configured limit (three rounds
-by default) also waits for the owner.
-An interrupted step with an uncertain outcome also waits for a decision.
-The owner can inspect attempts and use revision-checked `control_team_flow`
-to retry, skip or reassign a step. While a turn is running, one action on
-the active or an earlier step can wait for that turn to settle. The Node
-records the active Bot's verdict before applying the requested change. A
-cancelled turn or an unconfirmed result preserves the queued action as a
-suggestion until the owner confirms it or chooses another action. A future step can be reassigned or marked for skipping while
-an outstanding decision remains open. Skips persist across rounds until the
-run finishes or the owner explicitly retries that step. An
-owner can retry the lead's handoff with step `-1` while it is current.
-An automatic handoff preserves the queue pause. An owner's decision to
-restart a stopped step releases its stop or interruption hold. An explicit
-queue pause stays in place until the owner resumes it. The newly admitted
-member runs ahead of later messages. Project work exposes the same history in
+A named squad has no captain or workflow. In its own conversation the squad's
+model answers as the squad and coordinates the work: it reads each member's
+description in the delegation roster, handles small requests itself, and
+delegates scoped tasks to the members that fit, in parallel when they are
+independent. A built-in coordinator policy states this; the squad's optional
+instructions add to it. Project work exposes its execution in
 `list_project_task_work` and publishes changes on `project_task_work_changed`.
 
 Team selection supplies named roles and optional model overrides. A structured

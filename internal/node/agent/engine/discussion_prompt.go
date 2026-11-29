@@ -57,9 +57,9 @@ func (r *Runtime) discussionIdentity(x *execution) string {
 	}
 
 	if inv.Session.Association.IsDirectoryDiscussion() && inv.Turn.Roles.Team != nil {
-		lines = append(lines, fmt.Sprintf("You speak for squad %q in its own conversation with the owner.", speaker))
-		if lead, ok := discussionRole(inv); ok && lead != nil {
-			lines = append(lines, fmt.Sprintf("Reply as its lead, %q, using the squad's instructions.", lead.Name))
+		lines = append(lines, fmt.Sprintf("You speak for squad %q in its own conversation with the owner, as the squad itself rather than any one member.", speaker))
+		if roster := formatDiscussionTeamMembers(inv.Turn.Roles.Profiles); roster != "" {
+			lines = append(lines, "Squad members: "+roster)
 		}
 		return strings.Join(lines, "\n")
 	}

@@ -31,20 +31,13 @@ func (r *Runtime) executeOwned(x *execution) {
 		if x.inv.Session.Delegation != nil {
 			failure.Message = "child " + failure.Message
 		}
-		var reports store.TeamFlowWorkReports
-		var committed bool
 		unlock := r.LockPublication()
-		defer func() {
-			unlock()
-			if committed {
-				r.deliverTeamFlowWork(reports)
-			}
-		}()
+		defer unlock()
 		var run protocol.ConversationRun
 		err := r.db.Write(ctx, func(db *sql.Conn) error {
 			var events []protocol.Event
 			var err error
-			run, events, err = store.FinishTurn(reports.Capture(ctx), db, x.inv.Run.Turn, protocol.ConversationStatusFailed, failure, r.clock.Now())
+			run, events, err = store.FinishTurn(ctx, db, x.inv.Run.Turn, protocol.ConversationStatusFailed, failure, r.clock.Now())
 			if err != nil {
 				return err
 			}
@@ -54,7 +47,6 @@ func (r *Runtime) executeOwned(x *execution) {
 		if err != nil {
 			return
 		}
-		committed = true
 		if run.Status == protocol.ConversationStatusCancelled && x.inv.Session.Delegation == nil {
 			r.stopTurnCommands(run.Session, x)
 		}

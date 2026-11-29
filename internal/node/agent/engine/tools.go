@@ -34,11 +34,10 @@ import (
 // Tool is one captured declaration and executor. Concurrency and authority are
 // properties of the captured registration, never arguments supplied by a model.
 type Tool struct {
-	teamStepReport bool
-	Definition     fantasy.FunctionTool
-	SchemaJSON     json.RawMessage
-	ReadOnly       bool
-	Concurrent     bool
+	Definition fantasy.FunctionTool
+	SchemaJSON json.RawMessage
+	ReadOnly   bool
+	Concurrent bool
 	// StreamRead permits a native read to start before its model response is committed.
 	StreamRead bool
 	// FilePaths identifies the exact files a native file tool reads or changes.
@@ -205,9 +204,6 @@ func (r *Runtime) captureTools(x *execution) error {
 	}
 	if err := r.applyAssistant(x); err != nil {
 		return err
-	}
-	if x.inv.Turn.Roles.FlowStep != nil {
-		x.tools = append(x.tools, r.teamStepReport(x))
 	}
 	if search := r.builtinSearch(x); search != nil {
 		x.tools = append(x.tools, *search, callTool())
@@ -692,7 +688,7 @@ func (r *Runtime) runToolBatch(x *execution, step context.Context, state store.A
 		planException := !child && (tool.Delegation || call.Name == "ask_user" ||
 			tool.Binding != nil && tool.Binding.Operation != nil && *tool.Binding.Operation == protocol.ToolOperationWriteArtifact)
 		planCommand := planning && isPlanRunCommand(tool)
-		if !tool.ReadOnly && !projectTaskReport(x.inv, tool) && !tool.teamStepReport && (readOnlyChild || readOnlyTask || planning && !planException) && !planCommand {
+		if !tool.ReadOnly && !projectTaskReport(x.inv, tool) && (readOnlyChild || readOnlyTask || planning && !planException) && !planCommand {
 			results[i] = ToolResult{Failure: &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: readOnlyMessage}}
 			continue
 		}

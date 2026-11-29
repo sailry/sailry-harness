@@ -2130,7 +2130,7 @@ func (node *Node) moduleToolPresentation(name string) (protocol.ToolPresentation
 func (node *Node) moduleTools(ctx context.Context, inv *store.AgentInvocation) ([]engine.Tool, error) {
 	host := nodeModuleHost{node: node}
 	var tools []engine.Tool
-	if inv.ProjectTask != nil && inv.Turn.Roles.FlowStep == nil {
+	if inv.ProjectTask != nil {
 		tool, err := host.ScopedTool(inv, moduleapi.ScopedToolConfig{Spec: moduleapi.ToolSpec{
 			Name: "report_project_task", Operation: protocol.ToolOperationReportProjectTask, Initial: true,
 			Description: "Update the linked project task. Use in_progress for confirmed progress (no invented percentages or ETAs), needs_input for a specific blocking question with options, or submitted for an explicit formal delivery stating what was done, where to inspect it, and what was verified versus unverified. A normal reply does not submit work.",

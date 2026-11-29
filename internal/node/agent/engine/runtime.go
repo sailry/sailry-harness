@@ -67,8 +67,6 @@ type Options struct {
 	// turn may execute before halting cleanly with a turn-limit note. Zero uses
 	// defaultMaxMainModelSteps; a negative value disables the limit.
 	MaxModelSteps int
-
-	ReportTeamFlowWork func(context.Context, store.TeamFlowWorkReports)
 }
 
 const defaultMaxMainModelSteps uint32 = 200
@@ -122,8 +120,6 @@ type Runtime struct {
 	stateLRU          list.List
 	stateIndex        map[protocol.SessionID]*list.Element
 	stopMemory        func()
-
-	reportTeamFlowWork func(context.Context, store.TeamFlowWorkReports)
 }
 
 const maxCachedAgentStates = 8
@@ -224,7 +220,7 @@ func New(db *store.Handle, node protocol.NodeID, profile string, frames *feed.Hu
 	base = store.WithToolPresentation(base, options.ToolPresentation)
 	base = model.WithRequestObserver(base, options.RequestObserver)
 	ctx, cancel := context.WithCancel(base)
-	r := &Runtime{systemPrompt: strings.TrimSpace(options.SystemPrompt), telemetry: options.Telemetry, working: options.Working, stopCommands: options.StopCommands, stopTransient: options.StopTransient, maxModelSteps: maxSteps, nativeSkills: options.NativeSkills, python: options.Python, validateWorktree: options.ValidateWorktree, attachment: options.Attachment, attachmentBytes: options.AttachmentBytes, db: db, node: node, profile: profile, feed: frames, publish: publish, clock: options.Clock, model: options.Model, cooldowns: options.Cooldowns, authorizeProvider: options.AuthorizeProvider, tools: options.Tools, toolsForTurn: options.ToolsForTurn, hooksForTurn: options.HooksForTurn, afterTurn: options.AfterTurn, turnCompletion: options.TurnCompletion, reportTeamFlowWork: options.ReportTeamFlowWork, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), active: map[protocol.TurnID]*execution{}, children: map[protocol.TurnID]*delegatedChild{}, activity: make(chan struct{}), statistics: map[protocol.SessionID]statisticsFlight{}, stateIndex: map[protocol.SessionID]*list.Element{}}
+	r := &Runtime{systemPrompt: strings.TrimSpace(options.SystemPrompt), telemetry: options.Telemetry, working: options.Working, stopCommands: options.StopCommands, stopTransient: options.StopTransient, maxModelSteps: maxSteps, nativeSkills: options.NativeSkills, python: options.Python, validateWorktree: options.ValidateWorktree, attachment: options.Attachment, attachmentBytes: options.AttachmentBytes, db: db, node: node, profile: profile, feed: frames, publish: publish, clock: options.Clock, model: options.Model, cooldowns: options.Cooldowns, authorizeProvider: options.AuthorizeProvider, tools: options.Tools, toolsForTurn: options.ToolsForTurn, hooksForTurn: options.HooksForTurn, afterTurn: options.AfterTurn, turnCompletion: options.TurnCompletion, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), active: map[protocol.TurnID]*execution{}, children: map[protocol.TurnID]*delegatedChild{}, activity: make(chan struct{}), statistics: map[protocol.SessionID]statisticsFlight{}, stateIndex: map[protocol.SessionID]*list.Element{}}
 	weakRuntime := weak.Make(r)
 	r.stopMemory = memory.Default().Register("engine.agent_states", func(level memory.Level) {
 		if owner := weakRuntime.Value(); owner != nil {
@@ -310,10 +306,9 @@ func (r *Runtime) run() {
 			var inv *store.AgentInvocation
 			var ended []*delegatedChild
 			var changes []protocol.Event
-			var flowReports store.TeamFlowWorkReports
 			err := r.db.Write(r.ctx, func(db *sql.Conn) error {
 				var err error
-				inv, changes, ended, err = r.claimInvocation(flowReports.Capture(r.ctx), db)
+				inv, changes, ended, err = r.claimInvocation(r.ctx, db)
 				if err != nil {
 					return err
 				}
@@ -363,7 +358,6 @@ func (r *Runtime) run() {
 					r.Wake()
 				}
 				unlock()
-				r.deliverTeamFlowWork(flowReports)
 				break
 			}
 			parent, parentTools := r.startClaimedChild(inv)
@@ -399,7 +393,6 @@ func (r *Runtime) run() {
 				}
 			}
 			unlock()
-			r.deliverTeamFlowWork(flowReports)
 			r.workers.Add(1)
 			go func() {
 				defer r.workers.Done()
@@ -419,12 +412,6 @@ func (r *Runtime) run() {
 				r.Wake()
 			}()
 		}
-	}
-}
-
-func (r *Runtime) deliverTeamFlowWork(reports store.TeamFlowWorkReports) {
-	if len(reports) != 0 && r.reportTeamFlowWork != nil && r.ctx.Err() == nil {
-		r.reportTeamFlowWork(r.ctx, reports)
 	}
 }
 

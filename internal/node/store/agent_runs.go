@@ -155,15 +155,12 @@ func readTurnCapture(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (p
 
 // turnSettings is everything a turn freezes when it is admitted.
 type turnSettings struct {
-	flowContinuation bool
-	flowBaseConfig   []byte
-	flowBaseProvider []byte
-	turn             protocol.QueuedTurn
-	configOverride   []byte // nil uses the configuration of the captured session revision
-	provider         []byte
-	hooks            []byte
-	compaction       CompactionPolicy
-	media            []byte
+	turn           protocol.QueuedTurn
+	configOverride []byte // nil uses the configuration of the captured session revision
+	provider       []byte
+	hooks          []byte
+	compaction     CompactionPolicy
+	media          []byte
 }
 
 func admitAgentTurn(ctx context.Context, db *sql.Conn, node, caller protocol.NodeID, request protocol.Request, session protocol.Session, kind protocol.ConversationRunKind, ready bool) (protocol.QueuedTurn, error) {
@@ -182,7 +179,6 @@ func captureTurnSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	value.Config = session.Config
 	value.Roles = session.Roles
 	value.Roles.ReplySpeaker = ""
-	value.Roles.FlowStep = nil
 	settings := turnSettings{turn: value}
 	// A forwarded session keeps the roles its source Node captured.
 	if session.Profile == nil {
@@ -344,7 +340,7 @@ func insertAgentTurn(ctx context.Context, db *sql.Conn, caller protocol.NodeID, 
 	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE t.session=?1", session.ID.String()).Scan(&count); err != nil {
 		return value, err
 	}
-	if count >= 256 && !settings.flowContinuation {
+	if count >= 256 {
 		return value, fault(protocol.ErrorCodeBusy, "session queue is full")
 	}
 	seq, err := NextCounter(ctx, db, CounterTurns)
@@ -394,11 +390,8 @@ func insertAgentTurn(ctx context.Context, db *sql.Conn, caller protocol.NodeID, 
 		return value, err
 	}
 	// Automatic queue input is eligible on resume. Adding it keeps any existing pause.
-	if ready && !settings.flowContinuation && request.Command.Kind != "queue_turn" {
+	if ready && request.Command.Kind != "queue_turn" {
 		_, err = db.ExecContext(ctx, "UPDATE agent_queues SET paused=0,pause_reason=NULL WHERE session=?1", session.ID.String())
-	}
-	if err == nil && settings.flowBaseConfig != nil {
-		err = beginTeamFlow(ctx, db, value, settings)
 	}
 	return value, err
 }
@@ -648,13 +641,6 @@ func claimAgentInvocation(ctx context.Context, db *sql.Conn, turn protocol.TurnI
 		}
 		events = append(events, projectTaskWorkChanged(work.ID))
 	}
-	if queued.Turn.Roles.FlowStep != nil {
-		changes, err := refreshSquadQueuePauses(ctx, db, &session.ID, now)
-		if err != nil {
-			return nil, nil, err
-		}
-		events = append(events, changes...)
-	}
 	return inv, events, nil
 }
 
@@ -808,11 +794,6 @@ func FinishTurn(ctx context.Context, db *sql.Conn, turn protocol.TurnID, status 
 	if err != nil {
 		return run, nil, err
 	}
-	changed, err = settleTeamFlow(ctx, db, node, run, now)
-	if err != nil {
-		return run, nil, err
-	}
-	events = append(events, changed...)
 	_, changed, err = ScheduleBackground(ctx, db, node, owner, now)
 	events = append(events, changed...)
 	return run, events, err
@@ -882,6 +863,5 @@ func RecoverRuns(ctx context.Context, db *sql.Conn, now time.Time) ([]protocol.E
 	if err != nil {
 		return nil, err
 	}
-	paused, err := refreshSquadQueuePauses(ctx, db, nil, now)
-	return append(events, paused...), err
+	return events, nil
 }

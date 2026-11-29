@@ -9,15 +9,9 @@ export type ExecutionSelection = {
 };
 export type SessionAssociation = {kind: string; id: string; namespace?: string};
 export type Session = {id: string; revision: string; config: Json} & Record<string, Json>;
-export type TeamFlowStep = {kind: "implement" | "review" | "test"; role: string};
-export type TeamFlow = {steps: TeamFlowStep[]; max_rounds?: number};
 export type TeamProfile = {
   id: string; revision: string; key: string; name: string; description: string;
   appearance: Json; model: MemberModel | null; instructions: string; members: string[];
-  /** Member ID. The first member leads when this field is absent. */
-  lead?: string;
-  /** Steps run in order. An omitted max_rounds defaults to three. */
-  flow?: TeamFlow;
 };
 /** External work sources are available in project-bound Node callbacks of packages
  * declaring work.sources. Project settings bind each source to one package. */

@@ -141,15 +141,6 @@ func teamView(team protocol.TeamProfile) viewmodel.Team {
 		view.Members = append(view.Members, member.String())
 	}
 	view.Key = team.Key
-	if team.Lead != (protocol.RoleID{}) {
-		view.LeadRole = team.Lead.String()
-	}
-	if team.Flow != nil {
-		view.MaxRounds = team.Flow.MaxRounds
-		for _, step := range team.Flow.Steps {
-			view.Flow = append(view.Flow, viewmodel.TeamFlowStep{Role: step.Role.String(), Kind: string(step.Kind)})
-		}
-	}
 	return view
 }
 

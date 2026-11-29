@@ -123,14 +123,8 @@ func BotRecipientRoster(association *protocol.ConversationAssociation, roles pro
 				return &roles.Profiles[0], true
 			}
 		} else if roles.Team != nil && roles.Team.ID.String() == association.ID {
-			if len(roles.Profiles) == 0 && roles.Lead == (protocol.RoleID{}) {
-				return nil, true
-			}
-			for i := range roles.Profiles {
-				if roles.Profiles[i].ID == roles.Lead {
-					return &roles.Profiles[i], true
-				}
-			}
+			// A squad answers as itself, never as one of its members.
+			return nil, true
 		}
 		return nil, false
 	}

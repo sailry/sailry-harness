@@ -81,19 +81,6 @@ func importTeams(importer *configurationImporter, document ConfigurationDocument
 					team.Members[index] = local
 				}
 			}
-			if local, matched := importer.roles[team.Lead]; matched {
-				team.Lead = local
-			}
-			if team.Flow != nil {
-				flow := *team.Flow
-				flow.Steps = slices.Clone(flow.Steps)
-				for i := range flow.Steps {
-					if local, matched := importer.roles[flow.Steps[i].Role]; matched {
-						flow.Steps[i].Role = local
-					}
-				}
-				team.Flow = &flow
-			}
 			team.Source, team.Revision = nil, 0
 			_, events, err := ExecuteTeamCommand(ctx, db, protocol.Command{Kind: "put_team", Data: &protocol.CommandPutTeamPayload{Team: team, ExpectedRevision: expected}})
 			return changedAction(current != nil), nil, events, err
