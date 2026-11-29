@@ -146,6 +146,9 @@ type TaskFeedbackEvent struct {
 	WorkRevision  uint64           `json:"work_revision,omitempty"`
 	Session       SessionID        `json:"session,omitzero"`
 	SourceSession SessionID        `json:"source_session,omitzero"`
+	SourceTurn    TurnID           `json:"source_turn,omitzero"`
+	SourceGroup   string           `json:"source_group,omitempty"`
+	ParentTask    RequestID        `json:"parent_task,omitzero"`
 	Owner         string           `json:"owner,omitempty"`
 	Executor      string           `json:"executor,omitempty"`
 	Actor         string           `json:"actor,omitempty"`
@@ -176,6 +179,7 @@ func (e TaskFeedbackEvent) validate(tolerance Tolerance) error {
 	}
 	if len(e.Summary) > 512 || len(e.Detail) > 8192 || !validBoundedToken(e.Owner, 256, false) ||
 		!validBoundedToken(e.Executor, 256, false) || !validBoundedToken(e.Actor, 256, false) ||
+		!validBoundedToken(e.SourceGroup, 256, false) ||
 		e.At < 0 || len(e.ExternalRefs) > 32 {
 		return fmt.Errorf("task feedback event carries invalid metadata bounds")
 	}

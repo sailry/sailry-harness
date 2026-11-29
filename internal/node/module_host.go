@@ -1453,6 +1453,48 @@ func (h nodeModuleHost) PutTeam(ctx context.Context, team protocol.TeamProfile, 
 	return saved, nil
 }
 
+func (h nodeModuleHost) PostTaskDelivery(ctx context.Context, post moduleapi.TaskDeliveryPost) (bool, error) {
+	if h.node == nil || h.moduleID == "" {
+		return false, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "module identity is required"}
+	}
+	if err := requireLocalOrInternalCaller(ctx); err != nil {
+		return false, err
+	}
+	publication := h.node.agent.LockPublication()
+	var inserted bool
+	var run protocol.ConversationRun
+	var entry protocol.ConversationEntry
+	var changes []protocol.Event
+	err := h.node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
+		local, err := store.LocalUser(ctx, db)
+		if err != nil {
+			return err
+		}
+		localCtx := store.WithCapturedUser(store.WithUser(ctx, local), local.ID)
+		inserted, run, entry, changes, err = store.PostTaskDelivery(localCtx, db, h.node.ID(), post, h.Now())
+		if err != nil || len(changes) == 0 {
+			return err
+		}
+		_, err = store.RecordEvents(localCtx, db, h.node.ID(), changes)
+		return err
+	})
+	if err == nil && inserted {
+		h.node.feed.Publish(post.Session, protocol.ConversationChange{Kind: "run", Data: run})
+		h.node.feed.Publish(post.Session, protocol.ConversationChange{Kind: "entry", Data: entry})
+		if len(changes) != 0 {
+			h.node.conversationEvents(changes)
+		}
+	}
+	publication()
+	if err != nil {
+		return false, err
+	}
+	if inserted && len(changes) != 0 {
+		h.node.publish()
+	}
+	return inserted, nil
+}
+
 func (h nodeModuleHost) PublishNotification(ctx context.Context, draft protocol.NotificationDraft) (protocol.NotificationNotice, error) {
 	var notice protocol.NotificationNotice
 	err := h.node.publishWrite(ctx, func(db *sql.Conn) ([]protocol.Event, error) {

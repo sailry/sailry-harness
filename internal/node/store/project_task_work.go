@@ -63,6 +63,25 @@ func projectTaskWorkRecord(ctx context.Context, db *sql.Conn, id protocol.Reques
 		}
 	}
 	work.Team, work.Role, work.Message = input.Team, input.Role, input.Message
+	if input.ParentTask != nil {
+		parentTask := *input.ParentTask
+		work.ParentTask = &parentTask
+	}
+	if input.SourceGroup != nil && *input.SourceGroup != (protocol.TeamID{}) {
+		group := *input.SourceGroup
+		work.SourceGroup = &group
+	} else if work.SourceGroup == nil && source != nil {
+		if sourceSession, readErr := ReadSession(ctx, db, *source); readErr == nil && sourceSession.Association != nil {
+			if sourceSession.Roles.Team != nil && sourceSession.Association.IsDirectoryDiscussion() && sourceSession.Association.Directory == DirectoryTeam {
+				group := sourceSession.Roles.Team.ID
+				work.SourceGroup = &group
+			} else if sourceSession.Association.Kind == "squad_desk" {
+				if group, parseErr := protocol.ParseTeamID(sourceSession.Association.ID); parseErr == nil && group != (protocol.TeamID{}) {
+					work.SourceGroup = &group
+				}
+			}
+		}
+	}
 	work.Title = strings.TrimSpace(input.Title)
 	if work.Title == "" {
 		work.Title = shortTitle(input.Message)

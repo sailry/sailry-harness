@@ -301,6 +301,8 @@ type ExternalBrowserToolConfig struct {
 }
 
 // Host exposes narrowly scoped Node execution services to native modules.
+type TaskDeliveryPost = store.TaskDeliveryPost
+
 type Host interface {
 	WorkspaceTool(inv *store.AgentInvocation, cfg WorkspaceToolConfig) (engine.Tool, error)
 	ScopedTool(inv *store.AgentInvocation, cfg ScopedToolConfig) (engine.Tool, error)
@@ -359,6 +361,7 @@ type Host interface {
 	ReadProjectCatalog(ctx context.Context) (protocol.ProjectsCatalog, error)
 	ListTeams(ctx context.Context) ([]protocol.TeamProfile, error)
 	PutTeam(ctx context.Context, team protocol.TeamProfile, expectedRevision uint64) (protocol.TeamProfile, error)
+	PostTaskDelivery(ctx context.Context, post TaskDeliveryPost) (bool, error)
 	ListRoles(ctx context.Context) ([]protocol.RoleProfile, error)
 	PutRole(ctx context.Context, role protocol.RoleProfile, expectedRevision uint64) (protocol.RoleProfile, error)
 	PublishNotification(ctx context.Context, draft protocol.NotificationDraft) (protocol.NotificationNotice, error)

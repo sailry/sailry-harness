@@ -7,15 +7,17 @@ import "encoding/json"
 // the Node then uses the ID of the approved request. A Node todo created by a
 // generic native module may also use this input without a project.
 type StartProjectTaskInput struct {
-	Task     *RequestID     `json:"task,omitempty"`
-	Item     *uint64        `json:"item,omitempty"`
-	Revision *uint64        `json:"revision,omitempty"`
-	Project  ProjectID      `json:"project,omitzero"`
-	Worktree *WorktreeID    `json:"worktree,omitempty"`
-	Team     *TeamSelection `json:"team,omitempty"`
-	Role     *RoleReference `json:"role,omitempty"`
-	Message  string         `json:"message"`
-	Title    string         `json:"title,omitempty"`
+	Task        *RequestID     `json:"task,omitempty"`
+	Item        *uint64        `json:"item,omitempty"`
+	Revision    *uint64        `json:"revision,omitempty"`
+	Project     ProjectID      `json:"project,omitzero"`
+	Worktree    *WorktreeID    `json:"worktree,omitempty"`
+	Team        *TeamSelection `json:"team,omitempty"`
+	Role        *RoleReference `json:"role,omitempty"`
+	ParentTask  *RequestID     `json:"parent_task,omitempty"`
+	SourceGroup *TeamID        `json:"source_group,omitempty"`
+	Message     string         `json:"message"`
+	Title       string         `json:"title,omitempty"`
 }
 
 func (value *StartProjectTaskInput) UnmarshalJSON(data []byte) error { return Decode(data, value) }
@@ -136,6 +138,8 @@ type ProjectTaskWork struct {
 	Message       string               `json:"message"`
 	Source        *SessionID           `json:"source_session,omitempty"`
 	SourceTurn    *TurnID              `json:"source_turn,omitempty"`
+	SourceGroup   *TeamID              `json:"source_group,omitempty"`
+	ParentTask    *RequestID           `json:"parent_task,omitempty"`
 	Session       *SessionID           `json:"session,omitempty"`
 	Turn          *TurnID              `json:"turn,omitempty"`
 	State         ProjectTaskWorkState `json:"state"`

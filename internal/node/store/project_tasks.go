@@ -140,6 +140,7 @@ func sameProjectTaskInput(a, b protocol.StartProjectTaskInput) bool {
 	return a.Project == b.Project && a.Title == b.Title && a.Message == b.Message && sameTaskPointer(a.Task, b.Task) &&
 		sameTaskPointer(a.Item, b.Item) && sameTaskPointer(a.Revision, b.Revision) &&
 		sameTaskPointer(a.Worktree, b.Worktree) && sameTaskPointer(a.Role, b.Role) &&
+		sameTaskPointer(a.ParentTask, b.ParentTask) && sameTaskPointer(a.SourceGroup, b.SourceGroup) &&
 		(a.Team == nil && b.Team == nil || a.Team != nil && b.Team != nil && a.Team.ID == b.Team.ID && sameTaskPointer(a.Team.Revision, b.Team.Revision))
 }
 

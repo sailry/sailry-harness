@@ -291,3 +291,53 @@ func TestSessionCreationWatermark(t *testing.T) {
 		t.Fatalf("nil-node SessionCreationWatermark error = %v, want unavailable", err)
 	}
 }
+
+func TestModulePostTaskDeliveryIsSignedAndIdempotent(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	n := serviceTestNode(t, moduleapi.Assembly{DisableManagementRoutes: true})
+	host := nodeModuleHost{node: n, moduleID: "mod/delivery"}
+
+	cfg := sessionConfigFixture(t, n)
+	session := commandFixture(t, n, protocol.Command{
+		Kind: "create_session",
+		Data: protocol.CommandCreateSessionPayload{Config: &cfg},
+	}).Data.(protocol.Session)
+
+	roleID := protocol.NewRoleID()
+	post := moduleapi.TaskDeliveryPost{
+		Session:     session.ID,
+		DedupKey:    "item:42:delivery:w1:r1",
+		Speaker:     "Alice",
+		SpeakerRole: &roleID,
+		Text:        "Implementation finished and verified.",
+	}
+	inserted, err := host.PostTaskDelivery(ctx, post)
+	if err != nil || !inserted {
+		t.Fatalf("first PostTaskDelivery = (%v, %v), want (true, nil)", inserted, err)
+	}
+	insertedAgain, err := host.PostTaskDelivery(ctx, post)
+	if err != nil || insertedAgain {
+		t.Fatalf("duplicate PostTaskDelivery = (%v, %v), want (false, nil)", insertedAgain, err)
+	}
+
+	var entries, runs int
+	var speaker, speakerRole string
+	if err := n.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM agent_events WHERE session=?1 AND json_extract(body,'$.kind')='message'", session.ID.String()).Scan(&entries); err != nil {
+			return err
+		}
+		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM turns WHERE session=?1", session.ID.String()).Scan(&runs); err != nil {
+			return err
+		}
+		return db.QueryRowContext(ctx,
+			"SELECT coalesce(json_extract(body,'$.metadata.presentation.speaker'),''),coalesce(json_extract(body,'$.metadata.presentation.speaker_role'),'') FROM agent_events WHERE session=?1 LIMIT 1",
+			session.ID.String(),
+		).Scan(&speaker, &speakerRole)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if entries != 1 || runs != 1 || speaker != "Alice" || speakerRole != roleID.String() {
+		t.Fatalf("unexpected delivery state: entries=%d runs=%d speaker=%q speakerRole=%q", entries, runs, speaker, speakerRole)
+	}
+}
