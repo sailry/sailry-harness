@@ -155,9 +155,9 @@ type WindowBinding struct {
 	SidebarSections   func(*ui.Context) []SidebarSection
 	NewSessionEntries func(*ui.Context) []NewSessionEntry
 	SessionMenuEntry  func(*ui.Context, sidebar.SessionMenuTarget) sidebar.SessionMenuEntry
-	// ProjectRowLeading draws before the project name and may describe its
+	// ProjectRowBadge draws right after the project name and may describe its
 	// decoration to assistive technology on the enclosing project row.
-	ProjectRowLeading func(*ui.Context, *viewmodel.Project) string
+	ProjectRowBadge func(*ui.Context, *viewmodel.Project) string
 	// ProjectMenuEntry contributes an action to the row's native context menu.
 	ProjectMenuEntry func(*ui.Context, *viewmodel.Project) SidebarMenuEntry
 }
@@ -209,12 +209,12 @@ func (a *App) sidebarSections(c *ui.Context) []SidebarSection {
 	return out
 }
 
-func (a *App) projectRowLeading(c *ui.Context, project *viewmodel.Project) string {
+func (a *App) projectRowBadge(c *ui.Context, project *viewmodel.Project) string {
 	var description string
 	for _, page := range a.nativePages {
 		binding := a.nativeWindowBindings[page.Page]
-		if binding.ProjectRowLeading != nil && (!a.DemoOn() || page.SupportsDemo) {
-			if label := binding.ProjectRowLeading(c.Key(page.Page), project); label != "" {
+		if binding.ProjectRowBadge != nil && (!a.DemoOn() || page.SupportsDemo) {
+			if label := binding.ProjectRowBadge(c.Key(page.Page), project); label != "" {
 				if description != "" {
 					description += ", "
 				}

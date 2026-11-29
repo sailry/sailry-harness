@@ -295,7 +295,7 @@ func TestNativeProjectRowDecorationAndMenuShareWindowAndProject(t *testing.T) {
 	const route Page = "fixture/overview"
 	var selected string
 	page := NativePage{Page: route, HideRail: true, Feature: Feature{ID: string(route)}, BindWindow: func(WindowContext) WindowBinding {
-		return WindowBinding{Render: func(*ui.Context) {}, ProjectRowLeading: func(c *ui.Context, p *viewmodel.Project) string {
+		return WindowBinding{Render: func(*ui.Context) {}, ProjectRowBadge: func(c *ui.Context, p *viewmodel.Project) string {
 			ui.Text(c, "Status of "+p.Name)
 			return "On track"
 		},

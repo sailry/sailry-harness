@@ -1600,7 +1600,7 @@ with `Top` set places headerless rows directly below New session. Ordinary
 sections follow pinned conversations. `SidebarSection.Empty` supplies an
 empty state and `AddMenu` supplies header actions as `SidebarMenuEntry`
 values. Each `SidebarSectionRow` owns its leading graphic, trailing status,
-selection and destination. `WindowBinding.ProjectRowLeading` decorates a
+selection and destination. `WindowBinding.ProjectRowBadge` marks a
 shared project row and can describe it to assistive technology.
 `WindowBinding.ProjectMenuEntry` contributes a native action scoped to that
 row's Node and project. A `NativePage` with `HideRail` opens from sidebar

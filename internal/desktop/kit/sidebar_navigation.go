@@ -63,7 +63,7 @@ type SidebarProjectRow struct {
 	Selected                bool
 	Select                  func()
 	Menu                    func(*ui.Menu)
-	Leading                 func() string // draws the decoration and returns its accessible description
+	Badge                   func() string // draws a mark right after the title and returns its accessible description
 	Trailing                func(hovered bool)
 }
 
@@ -96,12 +96,16 @@ func (r SidebarProjectRow) Draw(c *ui.Context, children func()) {
 				icon = "folder"
 			}
 			ProjectGlyph(c, r.Icon, r.Color, 14).Label(i18n.T(c, "project_icon_"+icon))
-			if r.Leading != nil {
-				if description := r.Leading(); description != "" {
+			title := Level(c, ui.Text(c, r.Title).FontSize(14).SingleLine().Grow(1).Shrink(1), 14, r.Title)
+			if r.Badge != nil {
+				// The title gives up the row's free width to a spacer so the
+				// badge sits just past the name's end.
+				title.Grow(0)
+				if description := r.Badge(); description != "" {
 					b.Description(description)
 				}
+				ui.Box(c.Key("badge-spacer")).Grow(1)
 			}
-			Level(c, ui.Text(c, r.Title).FontSize(14).SingleLine().Grow(1).Shrink(1), 14, r.Title)
 			if r.Trailing != nil {
 				r.Trailing(hovered)
 			}

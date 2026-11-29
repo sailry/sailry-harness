@@ -48,7 +48,7 @@ type State struct {
 	// Sections and NewSessionEntries are what native pages add: groups after
 	// Pinned, and items in New session's menu. The shell sets them.
 	SessionMenuActions func(*ui.Context, *ui.Menu, SessionMenuTarget)
-	ProjectRowLeading  func(*ui.Context, *viewmodel.Project) string
+	ProjectRowBadge    func(*ui.Context, *viewmodel.Project) string
 	ProjectMenuActions func(*ui.Context, *ui.Menu, *viewmodel.Project)
 	Sections           func(*ui.Context) []Section
 	NewSessionEntries  func(*ui.Context) []NewSessionEntry
@@ -583,8 +583,8 @@ func (s *State) directoryProject(c *ui.Context, pr *viewmodel.Project, selected 
 			}
 		},
 	}
-	if s.ProjectRowLeading != nil {
-		row.Leading = func() string { return s.ProjectRowLeading(c, pr) }
+	if s.ProjectRowBadge != nil {
+		row.Badge = func() string { return s.ProjectRowBadge(c, pr) }
 	}
 	row.Draw(c, children)
 }
