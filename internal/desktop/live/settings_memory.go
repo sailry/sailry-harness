@@ -13,6 +13,10 @@ import (
 )
 
 type memorySettingsState struct {
+	user             protocol.UserID
+	bot              string
+	observedRoles    []protocol.RoleProfile
+	bots             []settings.MemoryBotOption
 	loaded           bool
 	loading          bool
 	loadFailed       bool
@@ -34,6 +38,16 @@ type memorySettingsState struct {
 	pendingRequest   *protocol.Request
 	pendingOp        string
 	pendingBusy      bool
+}
+
+// Personal catalogs, drafts and retry receipts belong to the authenticated
+// user as well as the Node. Retired callbacks keep their own state pointer.
+func (r *Runtime) memoryForOwner() *memorySettingsState {
+	user := settingsTargetUser(r)
+	if r.memorySettings == nil || r.memorySettings.user != user {
+		r.memorySettings = &memorySettingsState{user: user}
+	}
+	return r.memorySettings
 }
 
 func memoryErrorKey(code protocol.ErrorCode) string {
@@ -63,7 +77,7 @@ func (r *Runtime) BindMemorySettings() settings.WindowBinding {
 		Blocked: func(status string) { m.MemorySettings = settings.MemorySettingsState{Status: status} },
 		Mount: func(target settings.PageTarget) settings.PageBinding {
 			owner := r.runtimeFor(target.Node)
-			st := &owner.memorySettings
+			st := owner.memoryForOwner()
 			st.loadFailed = false
 			if st.view == "" {
 				st.view = "active"
@@ -74,7 +88,7 @@ func (r *Runtime) BindMemorySettings() settings.WindowBinding {
 			m.MemoryActions = &settings.MemoryActions{
 				Refresh: func() {
 					if target.Current() {
-						st.view, st.scope, st.query = m.MemorySettings.View, m.MemorySettings.Scope, m.MemorySettings.Query
+						st.view, st.scope, st.bot, st.query = m.MemorySettings.View, m.MemorySettings.Scope, m.MemorySettings.Bot, m.MemorySettings.Query
 						owner.refreshMemoryCatalog()
 					}
 				},
@@ -131,7 +145,7 @@ func (r *Runtime) BindMemorySettings() settings.WindowBinding {
 }
 
 func (r *Runtime) followMemorySettings() {
-	m, st := r.App.Settings, &r.memorySettings
+	m, st := r.App.Settings, r.memorySettings
 	snap := r.snapshot()
 	projectsChanged := !slices.EqualFunc(st.observedProjects, snap.Projects, func(a, b protocol.Project) bool { return a.ID == b.ID && a.Name == b.Name })
 	if projectsChanged {
@@ -139,6 +153,15 @@ func (r *Runtime) followMemorySettings() {
 		st.projects = make([]settings.MemoryProjectOption, 0, len(snap.Projects))
 		for _, p := range snap.Projects {
 			st.projects = append(st.projects, settings.MemoryProjectOption{ID: p.ID.String(), Name: p.Name})
+		}
+	}
+	if !slices.EqualFunc(st.observedRoles, snap.Roles, func(a, b protocol.RoleProfile) bool {
+		return a.ID == b.ID && a.Revision == b.Revision && a.Name == b.Name && roleAvatar(a.Appearance) == roleAvatar(b.Appearance)
+	}) {
+		st.observedRoles = snap.Roles
+		st.bots = make([]settings.MemoryBotOption, 0, len(snap.Roles))
+		for _, role := range snap.Roles {
+			st.bots = append(st.bots, settings.MemoryBotOption{ID: role.ID.String(), Name: role.Name, Avatar: roleAvatar(role.Appearance)})
 		}
 	}
 	if ((!st.loaded && !st.loadFailed) || snap.MemoryRevision != st.observedRev || projectsChanged) && !st.loading {
@@ -157,13 +180,15 @@ func (r *Runtime) followMemorySettings() {
 		Scope:       st.scope,
 		Query:       st.query,
 		Projects:    st.projects,
+		Bots:        st.bots,
+		Bot:         st.bot,
 		Entries:     st.entries,
 		AllActive:   st.allActive,
 	}
 }
 
 func (r *Runtime) refreshMemoryCatalog() {
-	st := &r.memorySettings
+	st := r.memorySettings
 	page := r.currentSettingsPage(settings.Memory)
 	if page == nil {
 		return
@@ -186,8 +211,11 @@ func (r *Runtime) refreshMemoryCatalog() {
 	if scope == "" {
 		scope = "all"
 	}
-	query := st.query
+	bot, query := st.bot, st.query
 	payload := protocol.CommandReadMemoryCatalogPayload{View: view, Query: query}
+	if bot != "" {
+		payload.Bot = &bot
+	}
 	switch scope {
 	case "all":
 	case "global":
@@ -219,6 +247,9 @@ func (r *Runtime) refreshMemoryCatalog() {
 					r.refreshMemoryCatalog()
 				}
 			}()
+			if bot != st.bot || query != st.query || scope != st.scope || view != st.view {
+				return
+			}
 			if err != nil {
 				st.loadFailed = true
 				key := "memory_failed"
@@ -250,6 +281,11 @@ func (r *Runtime) refreshMemoryCatalog() {
 			st.loaded = true
 			st.loadFailed = false
 			st.entries = convertMemorySummaries(cat.Entries)
+			st.entries = slices.DeleteFunc(st.entries, func(entry settings.MemoryEntryItem) bool {
+				return bot != "" && entry.Bot != bot || scope == "global" && entry.Project != "" ||
+					scope != "all" && scope != "global" && entry.Project != scope ||
+					view == "active" && entry.Archived || view == "archived" && !entry.Archived
+			})
 			if !needAllActive {
 				st.allActive = slices.Clone(st.entries)
 			} else if activeErr == nil {
@@ -274,6 +310,10 @@ func convertMemorySummary(item protocol.MemorySummary) settings.MemoryEntryItem 
 	if item.Project != nil {
 		project = *item.Project
 	}
+	bot := ""
+	if item.Bot != nil {
+		bot = *item.Bot
+	}
 	dup := ""
 	if item.DuplicateOf != nil {
 		dup = *item.DuplicateOf
@@ -281,6 +321,7 @@ func convertMemorySummary(item protocol.MemorySummary) settings.MemoryEntryItem 
 	return settings.MemoryEntryItem{
 		ID:          item.ID,
 		Project:     project,
+		Bot:         bot,
 		Title:       item.Title,
 		Kind:        item.Kind,
 		Archived:    item.Archived,
@@ -292,7 +333,7 @@ func convertMemorySummary(item protocol.MemorySummary) settings.MemoryEntryItem 
 }
 
 func (r *Runtime) saveMemoryConfig() {
-	st := &r.memorySettings
+	st := r.memorySettings
 	if st.config.Pending || !r.controller.Connected() {
 		return
 	}
@@ -319,6 +360,9 @@ func (r *Runtime) saveMemoryConfig() {
 		out, err := r.controller.Settle(r.ctx, req)
 		r.enqueue(func(c *ui.Context) {
 			st.config.Pending = false
+			if r.memorySettings != st || settingsTargetUser(r) != st.user {
+				return
+			}
 			if err != nil {
 				code := faultCode(err)
 				key := memoryErrorKey(code)
@@ -375,7 +419,7 @@ func (r *Runtime) loadMemoryEntry(target settings.PageTarget, id string, done fu
 }
 
 func (r *Runtime) saveMemoryEntry(draft settings.MemorySaveDraft, done func(ok bool, retry bool, errKey string)) {
-	st := &r.memorySettings
+	st := r.memorySettings
 	if st.pendingBusy || !r.controller.Connected() {
 		done(false, false, "memory_failed")
 		return
@@ -387,6 +431,7 @@ func (r *Runtime) saveMemoryEntry(draft settings.MemorySaveDraft, done func(ok b
 	} else {
 		payload := protocol.CommandSaveMemoryEntryPayload{
 			ExpectedRevision: draft.ExpectedRevision,
+			ClearBot:         draft.ClearBot,
 			Title:            draft.Title,
 			Kind:             draft.Kind,
 			Body:             draft.Body,
@@ -395,6 +440,9 @@ func (r *Runtime) saveMemoryEntry(draft settings.MemorySaveDraft, done func(ok b
 		if draft.ID != "" {
 			id := draft.ID
 			payload.ID = &id
+		}
+		if draft.Bot != "" {
+			payload.Bot = &draft.Bot
 		}
 		if draft.Project != "" {
 			proj := draft.Project
@@ -416,6 +464,9 @@ func (r *Runtime) saveMemoryEntry(draft settings.MemorySaveDraft, done func(ok b
 		_, err := r.controller.Settle(r.ctx, req)
 		r.enqueue(func(c *ui.Context) {
 			st.pendingBusy = false
+			if r.memorySettings != st || settingsTargetUser(r) != st.user {
+				return
+			}
 			if err != nil {
 				code := faultCode(err)
 				key := memoryErrorKey(code)
@@ -440,7 +491,7 @@ func (r *Runtime) saveMemoryEntry(draft settings.MemorySaveDraft, done func(ok b
 }
 
 func (r *Runtime) deleteMemoryEntry(id string, revision uint64, done func(ok bool, retry bool, errKey string)) {
-	st := &r.memorySettings
+	st := r.memorySettings
 	if st.pendingBusy || !r.controller.Connected() {
 		done(false, false, "memory_failed")
 		return
@@ -463,6 +514,9 @@ func (r *Runtime) deleteMemoryEntry(id string, revision uint64, done func(ok boo
 		_, err := r.controller.Settle(r.ctx, req)
 		r.enqueue(func(c *ui.Context) {
 			st.pendingBusy = false
+			if r.memorySettings != st || settingsTargetUser(r) != st.user {
+				return
+			}
 			if err != nil {
 				code := faultCode(err)
 				key := memoryErrorKey(code)

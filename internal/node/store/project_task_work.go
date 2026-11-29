@@ -27,7 +27,7 @@ func projectTaskWorkRecord(ctx context.Context, db *sql.Conn, id protocol.Reques
 	}
 	var owner string
 	var frozen, body []byte
-	err = db.QueryRowContext(ctx, `SELECT owner,input,body FROM project_task_work WHERE id=?1`, id.String()).Scan(&owner, &frozen, &body)
+	err = db.QueryRowContext(ctx, `SELECT w.owner,w.input,`+projectTaskWorkBody+` FROM project_task_work w WHERE w.id=?1`, id.String()).Scan(&owner, &frozen, &body)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return user.ID, work, false, err
 	}
@@ -231,12 +231,16 @@ func recordProjectTaskExecutor(work *protocol.ProjectTaskWork, roles protocol.Ro
 	switch {
 	case roles.Team != nil:
 		work.Team = &protocol.TeamSelection{ID: roles.Team.ID, Revision: &roles.Team.Revision}
-	case roles.Execution == protocol.ConversationExecutionTeam && len(roles.Profiles) == 1:
-		role := roles.Profiles[0]
-		work.Role = &protocol.RoleReference{ID: role.ID, Revision: role.Revision}
-	default:
-		work.ModelExecutor = true
+		return
+	case roles.Execution == protocol.ConversationExecutionTeam && roles.SelectedRole != (protocol.RoleID{}):
+		for _, role := range roles.Profiles {
+			if role.ID == roles.SelectedRole {
+				work.Role = &protocol.RoleReference{ID: role.ID, Revision: role.Revision}
+				return
+			}
+		}
 	}
+	work.ModelExecutor = true
 }
 
 func startBoardProjectTask(ctx context.Context, db *sql.Conn, node protocol.NodeID, profile string, caller protocol.NodeID, request protocol.Request, now time.Time) (protocol.Output, []protocol.Event, error) {
@@ -260,6 +264,13 @@ func startBoardProjectTask(ctx context.Context, db *sql.Conn, node protocol.Node
 	}
 	return protocol.Output{Kind: "project_task_work", Data: work}, events, err
 }
+
+// Older Nodes recorded a lone available role as the executor. The original
+// dispatch or the founding turn's explicit selection identifies a real Bot.
+const projectTaskWorkBody = `CASE WHEN w.turn IS NOT NULL AND json_extract(w.body,'$.role.id') IS NOT NULL
+	AND json_extract(w.body,'$.role.id') IS NOT json_extract(w.input,'$.role.id')
+	AND NOT EXISTS(SELECT 1 FROM turns t WHERE t.id=w.turn AND json_extract(t.roles,'$.selected_role')=json_extract(w.body,'$.role.id'))
+	THEN json_set(json_remove(w.body,'$.role'),'$.model_executor',json('true')) ELSE w.body END`
 
 const projectTaskWorkAccess = ` FROM project_task_work w LEFT JOIN projects p ON p.id=w.project
 	WHERE w.owner=?1 AND (w.project IS NULL OR ((p.visibility='shared' OR p.owner=?1)
@@ -287,7 +298,7 @@ func ListProjectTaskWork(ctx context.Context, db *sql.Conn, input protocol.ListP
 	if source != nil {
 		origin = source.String()
 	}
-	rows, err := db.QueryContext(ctx, `SELECT w.rowid,w.body`+projectTaskWorkAccess+`
+	rows, err := db.QueryContext(ctx, `SELECT w.rowid,`+projectTaskWorkBody+projectTaskWorkAccess+`
 	AND (?2 IS NULL OR w.project=?2) AND (?3 IS NULL OR w.id=?3) AND (?4 IS NULL OR w.source=?4)
 	AND w.rowid<=?5 ORDER BY w.rowid DESC LIMIT ?6`, user.ID.String(), project, id, origin, upper, int(limit)+1)
 	if err != nil {
@@ -321,7 +332,7 @@ func ListProjectTaskWork(ctx context.Context, db *sql.Conn, input protocol.ListP
 }
 
 func readProjectTaskWorkForSession(ctx context.Context, db *sql.Conn, owner protocol.UserID, session protocol.SessionID) (*protocol.ProjectTaskWork, error) {
-	return readBody[protocol.ProjectTaskWork](ctx, db, `SELECT w.body`+projectTaskWorkAccess+` AND w.session=?2
+	return readBody[protocol.ProjectTaskWork](ctx, db, `SELECT `+projectTaskWorkBody+projectTaskWorkAccess+` AND w.session=?2
 	AND EXISTS(SELECT 1 FROM sessions s WHERE s.id=w.session AND s.owner=w.owner AND s.project=w.project AND s.state!='removed')`, owner.String(), session.String())
 }
 

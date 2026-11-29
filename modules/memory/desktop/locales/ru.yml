@@ -1,3 +1,8 @@
 memory_title_hint: "Краткое название для поиска"
 memory_body_hint: "Постоянный факт, предпочтение или правило"
 memory_delete: "Удалить память"
+memory_bot: "Бот"
+memory_all_bots: "Все боты"
+memory_no_bot: "Без бота"
+memory_deleted_bot: "Бот удалён"
+memory_no_project: "Без проекта"

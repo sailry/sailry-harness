@@ -162,7 +162,7 @@ func compactNow(t *testing.T, f *engineFixture, x *execution, binding model.Bind
 // sendMain sends the next main request for binding and returns its body.
 func sendMain(t *testing.T, f *engineFixture, x *execution, binding model.Binding, provider *fakeProvider) wireRequest {
 	t.Helper()
-	request, err := f.r.mainRequest(x, binding, f.state(), prompt.Instruction(false, f.r.systemPrompt))
+	request, err := f.r.mainRequest(x, binding, f.state(), prompt.Instruction(false, f.r.systemPrompt), false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1691,9 +1691,6 @@ market_permission_agents_delegate: 派发 Bot
 market_permission_roles_read: 读取 Bot
 market_permission_teams_read: 读取小队
 market_permission_work_sources: 收发已连接工作来源的事项
-bot_memory_saved: 记忆已更新
-bot_memory_failed: 无法访问 Bot 记忆
-bot_memory_conflict: 笔记已更新。重新加载已保存的版本即可继续编辑。
 market_permission_roles_write: 修改 Bot
 market_permission_models_read: 读取模型
 market_permission_decisions_run: 运行本地决策

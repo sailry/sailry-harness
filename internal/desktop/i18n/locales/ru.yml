@@ -1691,9 +1691,6 @@ market_permission_agents_delegate: Делегирование ботам
 market_permission_roles_read: Просмотр ботов
 market_permission_teams_read: Просмотр отрядов
 market_permission_work_sources: Обмен элементами с подключёнными рабочими источниками
-bot_memory_saved: Память обновлена
-bot_memory_failed: Не удалось получить доступ к памяти бота
-bot_memory_conflict: Заметка изменилась. Загрузите сохранённую версию, чтобы продолжить редактирование.
 market_permission_roles_write: Изменение ботов
 market_permission_models_read: Чтение моделей
 market_permission_decisions_run: Выполнять локальные решения

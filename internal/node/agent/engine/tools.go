@@ -60,9 +60,11 @@ type Tool struct {
 	Close             func() error
 	Instruction       string
 	TurnInstruction   prompt.Part
-	ContextParts      []string
-	BeforeModel       func(context.Context, []canonical.Record, ToolResultReader) (bool, error)
-	BindDelegation    func(Tool) Tool
+	// PrivateArguments keeps the model input in the current execution only.
+	PrivateArguments bool
+	ContextParts     []string
+	BeforeModel      func(context.Context, []canonical.Record, ToolResultReader) (bool, error)
+	BindDelegation   func(Tool) Tool
 	// Guidance makes BindDelegation receive guide_agent instead of spawn_agent.
 	Guidance bool
 	// Flow lists the operations a package flow may run.
@@ -118,6 +120,9 @@ func (t Tool) LegacyAlias() string {
 type ToolResultReader func(*canonical.ToolResponse) (json.RawMessage, error)
 
 type ToolResult struct {
+	// HistoryValue replaces Value in canonical history when provided. The
+	// executing model still sees Value, including in later steps of this turn.
+	HistoryValue    any
 	Collect         *collectedChild
 	Meta            *map[string]json.RawMessage
 	ReturnedFailure *protocol.ToolFailure
@@ -177,10 +182,10 @@ func (r *Runtime) captureTools(x *execution) error {
 			x.toolCleanup = append(x.toolCleanup, tool.Close)
 		}
 	}
-	role := selectedProjectTaskRole(x.inv)
+	role := x.inv.ProjectTaskRole()
 	if child {
 		x.tools = x.parentTools.restrict(x.tools)
-		role = x.childRole
+		role = x.inv.ChildRole
 	}
 	if role != nil && role.Tools != nil {
 		legacy := legacyToolAliases(x.tools)
@@ -228,7 +233,7 @@ func (r *Runtime) captureTools(x *execution) error {
 // Discussions have no general catalog or discovery workflow. The native
 // operation binding, not a tool's name or a model argument, supplies authority.
 func (r *Runtime) captureGroupChatTools(x *execution) error {
-	role, rosterOK := discussionRole(x.inv)
+	role, rosterOK := x.inv.DiscussionRole()
 	if r.toolsForTurn == nil || x.inv.Run.Kind != protocol.ConversationRunKindTask || !rosterOK || x.inv.Session.Archived {
 		return nil
 	}
@@ -399,7 +404,7 @@ func (r *Runtime) closeTools(x *execution) error {
 // same places as the parent's. A role with an explicit list defers nothing.
 func (r *Runtime) deferTools(x *execution) error {
 	if x.parentTools != nil {
-		explicit := x.childRole != nil && x.childRole.Tools != nil
+		explicit := x.inv.ChildRole != nil && x.inv.ChildRole.Tools != nil
 		for index := range x.tools {
 			tool := &x.tools[index]
 			tool.Deferred = !explicit && x.parentTools[tool.Definition.Name].deferred
@@ -416,7 +421,7 @@ func (r *Runtime) deferTools(x *execution) error {
 			selected = mode.Package.Name
 		}
 	}
-	role := selectedRole(x.inv.Message) != nil
+	role := x.inv.AddressedRole() != nil
 	for index := range x.tools {
 		tool := &x.tools[index]
 		switch {
@@ -632,10 +637,10 @@ func (r *Runtime) runToolBatch(x *execution, step context.Context, state store.A
 	// Mark every allowed call before requesting the first approval.
 	planning := x.inv.Turn.Config.Mode == protocol.WorkModePlan
 	child := x.inv.Session.Delegation != nil
-	readOnlyRole := child && x.childRole != nil && x.childRole.ReadOnly
+	readOnlyRole := child && x.inv.ChildRole != nil && x.inv.ChildRole.ReadOnly
 	readOnlyChild := child && (planning || readOnlyRole)
 	readOnlyTask := false
-	if role := selectedProjectTaskRole(x.inv); role != nil {
+	if role := x.inv.ProjectTaskRole(); role != nil {
 		readOnlyTask = role.ReadOnly
 	}
 	readOnlyMessage := "planning mode permits read-only tools"
@@ -933,6 +938,15 @@ func (r *Runtime) runToolBatch(x *execution, step context.Context, state store.A
 		doomAborted = trackDoomLoop(x, calls, results)
 	}
 	for i, call := range calls {
+		if results[i].HistoryValue != nil {
+			private := results[i]
+			private.HistoryValue = nil
+			full := responseBlock(uint64(i), call, private)
+			if x.privateResults == nil {
+				x.privateResults = make(map[string]*canonical.ToolResponse)
+			}
+			x.privateResults[call.ID] = full.Data.(*canonical.ToolResponse)
+		}
 		blocks = append(blocks, responseBlock(uint64(i), call, results[i]))
 		if delta := results[i].Context; delta != nil {
 			if delta.Title != nil {
@@ -1155,6 +1169,9 @@ func responseBlock(index uint64, call canonical.ToolRequest, result ToolResult) 
 		status = canonical.ToolErrorStatus
 		format = canonical.MCPError
 		value = map[string]any{"code": -32000, "message": result.Failure.Message, "data": result.Failure}
+	}
+	if result.HistoryValue != nil {
+		value, format = result.HistoryValue, canonical.JSON
 	}
 	if value == nil {
 		value = map[string]any{}

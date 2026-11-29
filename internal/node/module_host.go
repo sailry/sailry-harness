@@ -2230,3 +2230,22 @@ func (h nodeModuleHost) ListProjectTaskProposals(ctx context.Context, project pr
 	})
 	return results, err
 }
+
+func (node *Node) moduleModelContext(ctx context.Context, inv *store.AgentInvocation) ([]string, error) {
+	var parts []string
+	running := node.runningModuleServices()
+	for _, registered := range node.registeredModules {
+		provider, ok := registered.Module.(moduleapi.ModelContextProvider)
+		if !ok || !registered.RuntimeAvailable(running) {
+			continue
+		}
+		host := node.moduleHostFor(registered.Module)
+		host.turnSession = inv.Session.ID
+		contextParts, err := provider.ModelContextForTurn(ctx, host, inv)
+		if err != nil {
+			return nil, err
+		}
+		parts = append(parts, contextParts...)
+	}
+	return parts, nil
+}

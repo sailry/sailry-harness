@@ -33,14 +33,12 @@ type page struct {
 }
 
 type pageState struct {
-	notes map[string]previewNote
-	tab   int
+	tab int
 	*editors
 }
 
 type editors struct {
 	openTemplates bool
-	memory        *memoryEditor
 	teamEdit      teamEditor
 	roleEdit      roleEditor
 	teamRemoving  string
@@ -187,13 +185,6 @@ func (m *page) openRosterEditor(kind, id string) bool {
 			squad = *t
 		}
 		m.tab, m.teamEdit = 0, teamEditor{open: true, team: squad}
-	case "memory":
-		bot := m.role(id)
-		if bot == nil {
-			return false
-		}
-		m.tab = 1
-		m.openMemory(*bot)
 	default:
 		return false
 	}
@@ -255,7 +246,6 @@ func (m *page) render(c *ui.Context) {
 	})
 	teamDialog(c, m)
 	roleDialog(c, m)
-	m.memoryDialog(c)
 	drafts := m.editors
 	if tm := m.team(drafts.teamRemoving); tm != nil {
 		open := true
@@ -428,7 +418,6 @@ func roleRows(c *ui.Context, m *page) {
 			kit.Entry(c, r.ID, func() {
 				kit.MediaRow(c, r.Name, desc, func() { kit.RoleAvatar(c, r.ID, r.Avatar, kit.TileSize) }, nil)
 			}, nil, func() {
-				kit.Action(c.Key("memory"), icons.BookOpen, i18n.T(c, "bot_memory"), false).Disabled(m.Live && m.TeamActions == nil).OnClick(func() { m.openMemory(*r) })
 				kit.Action(c.Key("edit"), icons.Pencil, i18n.T(c, "settings_edit"), false).Disabled(r.ConfigurationReadOnly).OnClick(func() { m.roleEdit = roleEditor{open: true, role: *r} })
 				kit.Action(c.Key("delete"), icons.Trash, i18n.T(c, "settings_delete"), false).Disabled(r.ConfigurationReadOnly).OnClick(func() { m.roleRemoving = r.ID })
 			})

@@ -1153,22 +1153,22 @@ func TestDefaultChildTurnBudgetsAndWrapUpCue(t *testing.T) {
 	x.inv.Session.Delegation = &delegation
 
 	for _, role := range []*protocol.RoleProfile{nil, {Key: "writer"}} {
-		x.childRole = role
+		x.inv.ChildRole = role
 		if limit, bounded := effectiveChildMaxTurns(x); !bounded || limit != defaultMaxMainModelSteps {
 			t.Fatalf("write child with role %+v: limit = %d (%t), want %d", role, limit, bounded, defaultMaxMainModelSteps)
 		}
 	}
-	x.childRole = &protocol.RoleProfile{Key: "reader", ReadOnly: true}
+	x.inv.ChildRole = &protocol.RoleProfile{Key: "reader", ReadOnly: true}
 	if limit, bounded := effectiveChildMaxTurns(x); !bounded || limit != defaultReadOnlyChildMaxTurns {
 		t.Fatalf("read-only role limit = %d (%t), want %d", limit, bounded, defaultReadOnlyChildMaxTurns)
 	}
-	x.childRole = nil
+	x.inv.ChildRole = nil
 	x.inv.Turn.Config.Mode = protocol.WorkModePlan
 	if limit, bounded := effectiveChildMaxTurns(x); !bounded || limit != defaultReadOnlyChildMaxTurns {
 		t.Fatalf("read-only child limit = %d (%t), want %d", limit, bounded, defaultReadOnlyChildMaxTurns)
 	}
 	explicit := uint32(6)
-	x.childRole = &protocol.RoleProfile{Key: "custom", MaxTurns: &explicit}
+	x.inv.ChildRole = &protocol.RoleProfile{Key: "custom", MaxTurns: &explicit}
 	if limit, bounded := effectiveChildMaxTurns(x); !bounded || limit != 6 {
 		t.Fatalf("explicit role limit = %d (%t), want 6", limit, bounded)
 	}
@@ -1201,7 +1201,7 @@ func TestReadOnlyChildRoleRefusesMutatingToolWithRoleMessage(t *testing.T) {
 	}
 	x.inv.Session.Delegation = &delegation
 	x.inv.Turn.Config.Mode = protocol.WorkModePlan
-	x.childRole = &protocol.RoleProfile{Key: "review", Name: "Code review", ReadOnly: true}
+	x.inv.ChildRole = &protocol.RoleProfile{Key: "review", Name: "Code review", ReadOnly: true}
 	x.tools = append(x.tools, Tool{
 		Definition: fantasy.FunctionTool{Name: "mutate_file", Description: "Mutate"},
 		ReadOnly:   false,
@@ -1259,7 +1259,7 @@ func TestReadOnlyChildRefusesRunCommandWithoutSandboxApproval(t *testing.T) {
 	}
 	x.inv.Session.Delegation = &delegation
 	x.inv.Turn.Config.Mode = protocol.WorkModePlan
-	x.childRole = &protocol.RoleProfile{Key: "review", Name: "Code review", ReadOnly: true}
+	x.inv.ChildRole = &protocol.RoleProfile{Key: "review", Name: "Code review", ReadOnly: true}
 	calls := []canonical.ToolRequest{
 		{ID: "ro-git", Name: "run_command", Arguments: json.RawMessage(`{"command":"git --no-pager diff --stat"}`)},
 		{ID: "mut-cmd", Name: "run_command", Arguments: json.RawMessage(`{"command":"git commit -m nope"}`)},

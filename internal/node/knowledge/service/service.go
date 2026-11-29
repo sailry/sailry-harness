@@ -238,6 +238,40 @@ func (service *Service) Query(ctx context.Context, request protocol.Request, que
 	if err != nil {
 		return page, err
 	}
+	// Cached keywords remain searchable during a rebuild and while a collection
+	// is paused. A private, moved or deleted memory must stop supplying its
+	// cached snippet as soon as the owner's change commits.
+	hits := page.Hits[:0]
+	batch := page
+	for {
+		for _, hit := range batch.Hits {
+			collection, ok := prepared.collections[hit.Citation.Collection]
+			if !ok {
+				return protocol.DefaultKnowledgePage(), newFault(protocol.ErrorCodePermissionDenied, "knowledge collection is not accessible")
+			}
+			if collection.IsPersonalMemoryStorage() {
+				if _, err := service.value(ctx, collection, hit.Citation); err != nil {
+					if code(err) == protocol.ErrorCodeRevisionConflict || code(err) == protocol.ErrorCodeNotFound {
+						continue
+					}
+					return protocol.DefaultKnowledgePage(), err
+				}
+			}
+			hits = append(hits, hit)
+		}
+		page.NextOffset = batch.NextOffset
+		left := int(min(query.Limit, knowledge.PageLimit)) - len(hits)
+		if left <= 0 || batch.NextOffset == nil {
+			break
+		}
+		next := query
+		next.Limit, next.Offset = uint16(left), *batch.NextOffset
+		batch, err = service.index.Search(ctx, next, prepared.bindings, prepared.embeddings, prepared.indexing)
+		if err != nil {
+			return protocol.DefaultKnowledgePage(), err
+		}
+	}
+	page.Hits = hits
 	current, err := service.options.Allowed(ctx, request)
 	if err != nil {
 		return protocol.DefaultKnowledgePage(), err

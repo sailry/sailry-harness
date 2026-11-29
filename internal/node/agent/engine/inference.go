@@ -185,7 +185,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		state.Records = append(state.Records, *contextRecord)
 	}
 	instruction := prompt.Instruction(x.inv.Session.Delegation != nil, r.systemPrompt)
-	request, err := r.mainRequest(x, binding, state, instruction)
+	request, err := r.mainRequest(x, binding, state, instruction, true)
 	if err != nil {
 		return err
 	}
@@ -197,7 +197,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 	if err != nil {
 		return err
 	}
-	attachBotMemory(&call, x.botMemory)
+	attachModelContext(&call, x.modelContext)
 	inventory := &observation.Inventory{System: system}
 	for _, part := range prompt.SystemParts(instruction, state.Context)[1:] {
 		inventory.Sources = append(inventory.Sources, observation.Source{Kind: protocol.ConversationObservationCategoryKindInjected, Text: part})
@@ -357,7 +357,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 				// requested its tools: the source reader emits calls only after
 				// a completed stream.
 				if block.Data != nil && (err == nil && !steered || block.Kind != "tool_request") {
-					message.Content = append(message.Content, block)
+					message.Content = append(message.Content, x.historyBlock(block))
 				}
 			}
 			message.Model = &binding.Config.Model
@@ -731,7 +731,7 @@ func (out *streamOutput) order() {
 // mainRequest assembles the system prompt, declared tools and projected
 // history of a main model step. Compaction reuses it unchanged so a summary
 // request shares the provider prompt cache of the conversation it replaces.
-func (r *Runtime) mainRequest(x *execution, binding model.Binding, state store.AgentState, instruction string) (model.Request, error) {
+func (r *Runtime) mainRequest(x *execution, binding model.Binding, state store.AgentState, instruction string, includePrivate bool) (model.Request, error) {
 	if store.DiscussionOnly(x.inv.Session) {
 		state.Context.Guides = nil
 	}
@@ -763,6 +763,9 @@ func (r *Runtime) mainRequest(x *execution, binding model.Binding, state store.A
 	assets, err := r.modelAssetsWith(x.ctx, projected, attachmentAssets)
 	if err != nil {
 		return model.Request{}, err
+	}
+	if includePrivate {
+		projected = x.projectPrivateTools(projected)
 	}
 	projected, tools, schemas = x.names.request(projected, tools, schemas)
 	if err = r.toolMediaAssets(x.ctx, binding, projected, assets); err != nil {

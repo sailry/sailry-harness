@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
-	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -277,83 +276,4 @@ func (r *Runtime) teamCommand(scope string, command protocol.Command, team bool,
 		r.teamsFrame()
 		done(outcome)
 	})
-}
-
-func (r *Runtime) botMemoryCommand(target settings.PageTarget, role protocol.RoleID, cmd protocol.Command, done func(protocol.BotMemory, kit.Outcome)) {
-	handled := false
-	request := r.executeScoped("teams/bot-memory", cmd, func(c *ui.Context, out protocol.Output, err error) {
-		handled = true
-		if !target.Current() {
-			return
-		}
-		if err != nil {
-			botMemoryFailure(c, teamOutcome(err), done)
-			return
-		}
-		receipt, ok := protocol.DataAs[protocol.BotMemoryRevision](out.Data)
-		if !ok {
-			// Older Nodes returned the full note. Fetch the current revision
-			// through the same user-scoped read as a metadata-only receipt.
-			if previous, found := protocol.DataAs[protocol.BotMemory](out.Data); found {
-				receipt = previous.Receipt()
-			}
-		}
-		if receipt.Role != role {
-			botMemoryFailure(c, kit.Uncertain, done)
-			return
-		}
-		r.readBotMemory(target, role, &receipt, done)
-	})
-	if request == (protocol.RequestID{}) {
-		// Reopening the editor while the identical edit is in flight can
-		// coalesce this submission into the original owner's callback.
-		r.enqueue(func(c *ui.Context) {
-			if !handled && target.Current() {
-				botMemoryFailure(c, kit.Uncertain, done)
-			}
-		})
-	}
-}
-
-func (r *Runtime) readBotMemory(target settings.PageTarget, role protocol.RoleID, receipt *protocol.BotMemoryRevision, done func(protocol.BotMemory, kit.Outcome)) {
-	r.async(func() {
-		out, err := r.controller.Do(target.Context, protocol.Command{Kind: "read_bot_memory", Data: protocol.ReadBotMemory{Role: role}})
-		r.enqueue(func(c *ui.Context) {
-			if !target.Current() {
-				return
-			}
-			note, valid := protocol.DataAs[protocol.BotMemory](out.Data)
-			if err != nil || !valid || note.Role != role {
-				outcome := kit.Failed
-				if receipt != nil {
-					// The mutation committed. Reload to discover the latest
-					// revision before allowing another write.
-					outcome = kit.Conflict
-				} else if err != nil {
-					outcome = teamOutcome(err)
-				}
-				botMemoryFailure(c, outcome, done)
-				return
-			}
-			if receipt != nil {
-				if note.Revision != receipt.Revision {
-					botMemoryFailure(c, kit.Conflict, done)
-					return
-				}
-				kit.Toast(c, kit.Done, i18n.T(c, "bot_memory_saved"))
-			}
-			done(note, kit.Done)
-		})
-	})
-}
-
-func botMemoryFailure(c *ui.Context, outcome kit.Outcome, done func(protocol.BotMemory, kit.Outcome)) {
-	key := "bot_memory_failed"
-	if outcome == kit.Conflict {
-		key = "bot_memory_conflict"
-	} else if outcome == kit.Uncertain {
-		key = "role_unknown"
-	}
-	kit.Toast(c, outcome, i18n.T(c, key))
-	done(protocol.BotMemory{}, outcome)
 }

@@ -34,7 +34,7 @@ func (r *Runtime) discussionIdentity(x *execution) string {
 	lines = append(lines, "Current discussion participant")
 	if group {
 		lines = append(lines, "Conversation: Sailry group chat (multi-participant).")
-		if role := groupChatReplyRole(inv); role != nil {
+		if role := inv.GroupChatReplyRole(); role != nil {
 			lines = append(lines, fmt.Sprintf("You are replying in this turn as role %q (key: %s).", role.Name, role.Key))
 			if desc := strings.TrimSpace(role.Description); desc != "" {
 				lines = append(lines, "Role description: "+desc)
@@ -70,7 +70,7 @@ func (r *Runtime) discussionIdentity(x *execution) string {
 		chatLabel = "project lead discussion"
 	}
 
-	if role := groupChatReplyRole(inv); role != nil && store.IsTeamBotDiscussion(inv.Session) {
+	if role := inv.GroupChatReplyRole(); role != nil && store.IsTeamBotDiscussion(inv.Session) {
 		teamName := ""
 		if inv.Turn.Roles.Team != nil && r.db != nil {
 			teamName, _ = r.readDiscussionTeamSummary(x.ctx, inv.Turn.Roles.Team.ID)
@@ -88,7 +88,7 @@ func (r *Runtime) discussionIdentity(x *execution) string {
 		return strings.Join(lines, "\n")
 	}
 
-	if role, ok := discussionRole(inv); ok && role != nil {
+	if role, ok := inv.DiscussionRole(); ok && role != nil {
 		lines = append(lines, fmt.Sprintf("Conversation: %s with role %q (key: %s).", chatLabel, role.Name, role.Key))
 		if desc := strings.TrimSpace(role.Description); desc != "" {
 			lines = append(lines, "Role description: "+desc)

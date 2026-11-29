@@ -112,14 +112,10 @@ func toProtocolSettings(s memorySettings) protocol.MemorySettings {
 }
 
 func toProtocolSummary(s memorySummary) protocol.MemorySummary {
-	var project *string
-	if s.Project != nil {
-		p := *s.Project
-		project = &p
-	}
 	return protocol.MemorySummary{
 		ID:          s.ID,
-		Project:     project,
+		Project:     s.Project,
+		Bot:         s.Bot,
 		Title:       s.Title,
 		Kind:        s.Kind,
 		Archived:    s.Archived,
@@ -135,13 +131,19 @@ func toProtocolEntry(e memoryEntry) protocol.MemoryEntry {
 	}
 }
 
-func (s storageClient) browseMemories(ctx context.Context, project *string, allProjects, archived bool, query string) ([]memorySummary, error) {
+func catalogScope(sum memorySummary, project, bot *string, allProjects bool) bool {
+	return (allProjects || sameID(sum.Project, project)) && (bot == nil || sameID(sum.Bot, bot))
+}
+
+func (s storageClient) browseMemories(ctx context.Context, project, bot *string, allProjects bool, view, query string) ([]memorySummary, error) {
 	trimmed := strings.TrimSpace(query)
-	stateTag := "state:active"
-	if archived {
-		stateTag = "state:archived"
+	var all []string
+	if view != "all" {
+		all = append(all, "state:"+view)
 	}
-	all := []string{stateTag}
+	if bot != nil {
+		all = append(all, "bot:"+*bot)
+	}
 	var anyTags []string
 	if !allProjects {
 		anyTags = []string{scopeTag(project)}
@@ -158,7 +160,7 @@ func (s storageClient) browseMemories(ctx context.Context, project *string, allP
 		if err != nil {
 			return nil, err
 		}
-		if meta.Summary.Archived == archived && (allProjects || sameProject(meta.Summary.Project, project)) {
+		if (view == "all" || meta.Summary.Archived == (view == "archived")) && catalogScope(meta.Summary, project, bot, allProjects) {
 			return []memorySummary{meta.Summary}, nil
 		}
 		return nil, nil
@@ -178,7 +180,7 @@ func (s storageClient) browseMemories(ctx context.Context, project *string, allP
 		q.Query = &query
 		q.Mode = protocol.KnowledgeModeHybrid
 	}
-	recs, err := s.indexed(ctx, q, 0)
+	recs, err := s.indexed(ctx, q, 0, func(sum memorySummary) bool { return catalogScope(sum, project, bot, allProjects) })
 	if err != nil {
 		return nil, err
 	}
@@ -193,22 +195,18 @@ func (s storageClient) browseMemories(ctx context.Context, project *string, allP
 	return out, nil
 }
 
-func (s storageClient) reviewCatalog(ctx context.Context, cfg memorySettings, project *string, allProjects bool) ([]reviewCandidate, error) {
-	return s.reviewMemoriesScope(ctx, cfg, project, allProjects, true)
-}
-
 func (s storageClient) readCatalogCommand(ctx context.Context, input protocol.CommandReadMemoryCatalogPayload) (protocol.MemoryCatalog, error) {
 	cfg, err := s.readSettings(ctx)
 	if err != nil {
 		return protocol.MemoryCatalog{}, err
 	}
-	var project *string
-	if input.Project != nil && *input.Project != "" {
-		norm, err := normalizeID(*input.Project)
-		if err != nil {
-			return protocol.MemoryCatalog{}, err
-		}
-		project = &norm
+	project, err := normalizeScopeID(input.Project)
+	if err != nil {
+		return protocol.MemoryCatalog{}, err
+	}
+	bot, err := normalizeScopeID(input.Bot)
+	if err != nil {
+		return protocol.MemoryCatalog{}, err
 	}
 	allProjects := project == nil && !input.GlobalOnly
 	view := input.View
@@ -221,38 +219,18 @@ func (s storageClient) readCatalogCommand(ctx context.Context, input protocol.Co
 		return protocol.MemoryCatalog{}, failFault(protocol.ErrorCodeInvalidRequest, "invalid memory catalog view")
 	}
 
-	if view == "all" {
-		var anyTags []string
-		if !allProjects {
-			anyTags = []string{scopeTag(project)}
-		}
-		recs, err := s.indexed(ctx, protocol.PluginStorageSearch{
-			Terms: []string{}, All: []string{}, Any: anyTags, Mode: protocol.KnowledgeModeKeyword, Weights: [2]uint16{3, 1},
-		}, 0)
-		if err != nil {
-			return protocol.MemoryCatalog{}, err
-		}
-		summaries := make([]memorySummary, 0, len(recs))
-		for _, rec := range recs {
-			meta, err := parseStoredEntry(rec)
-			if err != nil {
-				return protocol.MemoryCatalog{}, err
-			}
-			summaries = append(summaries, meta.Summary)
-		}
-		slices.SortFunc(summaries, compareSummaryOrder)
-		entries := make([]protocol.MemorySummary, 0, len(summaries))
-		for _, item := range summaries {
-			entries = append(entries, toProtocolSummary(item))
-		}
-		return protocol.MemoryCatalog{Settings: toProtocolSettings(cfg), Entries: entries}, nil
+	state := view
+	if state == "review" {
+		state = "active"
 	}
-
-	results, err := s.browseMemories(ctx, project, allProjects, view == "archived", input.Query)
+	results, err := s.browseMemories(ctx, project, bot, allProjects, state, input.Query)
 	if err != nil {
 		return protocol.MemoryCatalog{}, err
 	}
 	if view != "review" {
+		if view == "all" || input.Query == "" {
+			slices.SortFunc(results, compareSummaryOrder)
+		}
 		entries := make([]protocol.MemorySummary, 0, len(results))
 		for _, item := range results {
 			entries = append(entries, toProtocolSummary(item))
@@ -260,7 +238,7 @@ func (s storageClient) readCatalogCommand(ctx context.Context, input protocol.Co
 		return protocol.MemoryCatalog{Settings: toProtocolSettings(cfg), Entries: entries}, nil
 	}
 
-	reviews, err := s.reviewCatalog(ctx, cfg, project, allProjects)
+	reviews, err := s.reviewMemoriesScope(ctx, cfg, project, bot, allProjects, true)
 	if err != nil {
 		return protocol.MemoryCatalog{}, mapMemoryError(err)
 	}
@@ -327,13 +305,13 @@ func (s storageClient) saveEntryCommand(ctx context.Context, input protocol.Comm
 	if err := validateControllerMemoryText(title, input.Body); err != nil {
 		return protocol.MemoryEntry{}, 0, err
 	}
-	var project *string
-	if input.Project != nil && *input.Project != "" {
-		norm, err := normalizeID(*input.Project)
-		if err != nil {
-			return protocol.MemoryEntry{}, 0, err
-		}
-		project = &norm
+	project, err := normalizeScopeID(input.Project)
+	if err != nil {
+		return protocol.MemoryEntry{}, 0, err
+	}
+	bot, err := normalizeScopeID(input.Bot)
+	if err != nil {
+		return protocol.MemoryEntry{}, 0, err
 	}
 	id := ""
 	if input.ID != nil && *input.ID != "" {
@@ -371,12 +349,45 @@ func (s storageClient) saveEntryCommand(ctx context.Context, input protocol.Comm
 		Summary: memorySummary{
 			ID:       id,
 			Project:  project,
+			Bot:      bot,
 			Title:    title,
 			Kind:     input.Kind,
 			Archived: input.Archived,
 			Revision: int64(input.ExpectedRevision),
 		},
 		Body: input.Body,
+	}
+
+	if bot != nil && input.ClearBot {
+		return protocol.MemoryEntry{}, 0, failFault(protocol.ErrorCodeInvalidRequest, "choose a Bot or clear its ownership")
+	}
+	var former *string
+	if input.ExpectedRevision != 0 {
+		rec, err := s.record(ctx, id, nil)
+		if err != nil {
+			return protocol.MemoryEntry{}, 0, err
+		}
+		if rec.Present {
+			meta, err := parseStoredEntry(rec)
+			if err != nil {
+				return protocol.MemoryEntry{}, 0, err
+			}
+			former = meta.Summary.Bot
+		}
+	}
+	if bot == nil && !input.ClearBot {
+		// Older controllers omit Bot ownership on every save.
+		entry.Summary.Bot = former
+	} else if bot != nil && !sameID(former, bot) {
+		// An owner can edit an orphaned entry after removing its Bot.
+		// New assignments must name a Bot in the caller's own directory.
+		roles, err := s.host.ListRoles(ctx)
+		if err != nil {
+			return protocol.MemoryEntry{}, 0, err
+		}
+		if !slices.ContainsFunc(roles, func(role protocol.RoleProfile) bool { return role.ID.String() == *bot }) {
+			return protocol.MemoryEntry{}, 0, failFault(protocol.ErrorCodeNotFound, "memory Bot is unavailable")
+		}
 	}
 
 	for attempt := 0; attempt < 8; attempt++ {

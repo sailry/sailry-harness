@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/engine"
@@ -69,12 +68,8 @@ func (module) ToolsForTurn(ctx context.Context, host moduleapi.Host, inv *store.
 	// If a legacy memory plugin is installed and explicitly disabled by the
 	// user, honor that toggle. Once the plugin is retired, memory runs natively
 	// using the built-in "memory" storage namespace and memory/settings toggle.
-	if installed, _, err := host.PluginInstalled(ctx, storageNamespace); err != nil {
+	if captured, err := memoryCaptured(ctx, host, inv); err != nil || !captured {
 		return nil, err
-	} else if installed {
-		if _, captured := host.PluginCaptured(inv, storageNamespace); !captured {
-			return nil, nil
-		}
 	}
 
 	catalog, err := loadCatalog()
@@ -91,7 +86,7 @@ func (module) ToolsForTurn(ctx context.Context, host moduleapi.Host, inv *store.
 		return nil, nil
 	}
 
-	client := storageClient{host: host, inv: inv}
+	client := turnMemoryClient(host, inv)
 	settings, err := client.readSettings(ctx)
 	if err != nil {
 		return nil, err
@@ -100,27 +95,8 @@ func (module) ToolsForTurn(ctx context.Context, host moduleapi.Host, inv *store.
 		return nil, nil
 	}
 
-	var projectID *string
-	if inv.Worktree.Project != nil {
-		s := inv.Worktree.Project.String()
-		projectID = &s
-	}
-
-	// Only a person's own message triggers recall and the save cue (same policy
-	// as pluginTurnInput in plugin_tools_script.go).
-	message := ""
-	automatic := inv.Run.Notice || inv.Run.Continuation != nil
-	if !automatic && inv.Session.Delegation == nil {
-		rawMsg := inv.Message.Text
-		if strings.TrimSpace(rawMsg) != "" {
-			end := min(len(rawMsg), 4096)
-			for end > 0 && end < len(rawMsg) && !utf8.RuneStart(rawMsg[end]) {
-				end--
-			}
-			message = rawMsg[:end]
-		}
-	}
-
+	projectID := turnProject(inv)
+	message := ownerMemoryMessage(inv)
 	state := &turnState{
 		settings:  settings,
 		project:   projectID,
@@ -130,7 +106,11 @@ func (module) ToolsForTurn(ctx context.Context, host moduleapi.Host, inv *store.
 	}
 
 	var parts []string
-	if settings.Enabled {
+	if client.bot != nil {
+		// The model-only packet has separate fixed and keyword budgets. Tool
+		// reads share the remaining quarter even on a turn with no keywords.
+		state.remaining -= settings.ContextBytes/4 + settings.ContextBytes/2
+	} else {
 		var relevant []memoryEntry
 		if strings.TrimSpace(message) != "" {
 			// Best-effort keyword recall; failures add no context rather than failing the turn.
@@ -171,10 +151,19 @@ func (module) ToolsForTurn(ctx context.Context, host moduleapi.Host, inv *store.
 		default:
 			continue
 		}
+		if client.bot != nil {
+			execute := exec
+			exec = func(ctx context.Context, call canonical.ToolRequest) engine.ToolResult {
+				result := execute(ctx, call)
+				result.HistoryValue = memoryHistoryReceipt(spec.Name, result)
+				return result
+			}
+		}
 		tool, err := moduleapi.BuildCustomTool(spec, catalog.Instructions, exec)
 		if err != nil {
 			return nil, err
 		}
+		tool.PrivateArguments = client.bot != nil
 		tool.Binding = &store.ApprovalBinding{Tool: spec.Name}
 		tool.ContextParts = parts
 		tool.BeforeModel = beforeModel
@@ -293,7 +282,7 @@ func decodeArgs(raw json.RawMessage, allowed, required []string) (map[string]any
 			}
 		}
 	}
-	for _, k := range []string{"global", "archived"} {
+	for _, k := range []string{"global", "archived", "bot"} {
 		if v, exists := obj[k]; exists {
 			if _, ok := v.(bool); !ok {
 				return nil, failFault(protocol.ErrorCodeInvalidRequest, "invalid memory arguments")
@@ -406,6 +395,7 @@ type receiptSnapshot struct {
 	Action          string
 	Title           string
 	Project         *string
+	Bot             *string
 	Kind            string
 	Body            string
 	BodyTruncated   bool
@@ -452,6 +442,7 @@ func captureReceipt(ops []protocol.PluginTransactionOperation, entry memoryEntry
 		Action:          action,
 		Title:           entry.Summary.Title,
 		Project:         entry.Summary.Project,
+		Bot:             entry.Summary.Bot,
 		Kind:            entry.Summary.Kind,
 		Body:            bodyText,
 		BodyTruncated:   bodyTruncated,
@@ -523,13 +514,13 @@ func formatMutationResult(outputs []protocol.Output, snap *receiptSnapshot) (map
 			if e.Present {
 				meta, err := parseStoredEntry(e)
 				if err != nil || meta.Summary.ID != snap.ID || meta.Summary.Revision != snap.SummaryRevision ||
-					meta.Summary.Title != snap.Title || !sameProject(meta.Summary.Project, snap.Project) ||
+					meta.Summary.Title != snap.Title || !sameID(meta.Summary.Project, snap.Project) || !sameID(meta.Summary.Bot, snap.Bot) ||
 					meta.Summary.Kind != snap.Kind {
 					break
 				}
 			}
 			result["receipt"] = map[string]any{
-				"action": snap.Action, "title": snap.Title, "project": snap.Project,
+				"action": snap.Action, "title": snap.Title, "project": snap.Project, "bot": snap.Bot,
 				"kind": snap.Kind, "body": snap.Body, "body_truncated": snap.BodyTruncated,
 			}
 			break
@@ -687,7 +678,7 @@ func (s *turnState) findSimilar(ctx context.Context, entry memoryEntry) ([]memor
 	}
 	var candidates []memoryEntry
 	for _, cur := range captured {
-		if sameProject(cur.Summary.Project, entry.Summary.Project) {
+		if sameOwnership(cur.Summary, entry.Summary) {
 			candidates = append(candidates, cur)
 		}
 	}
@@ -731,11 +722,18 @@ func newUUIDv4() string {
 func (s *turnState) execSave(ctx context.Context, call canonical.ToolRequest) engine.ToolResult {
 	generatedID := ""
 	return s.runWriter(ctx, func(attempt int) ([]protocol.PluginTransactionOperation, *receiptSnapshot, map[string]any, error) {
-		args, err := decodeArgs(call.Arguments, []string{"id", "expected_revision", "global", "archived", "kind", "title", "body"}, []string{"kind", "title", "body"})
+		args, err := decodeArgs(call.Arguments, []string{"id", "expected_revision", "global", "bot", "archived", "kind", "title", "body"}, []string{"kind", "title", "body"})
 		if err != nil {
 			return nil, nil, nil, err
 		}
 		globalFlag, _ := args["global"].(bool)
+		var bot *string
+		if own, _ := args["bot"].(bool); own {
+			bot = s.storage.bot
+			if bot == nil {
+				return nil, nil, nil, failFault(protocol.ErrorCodeInvalidRequest, "Bot memory requires an executing Bot")
+			}
+		}
 		archivedFlag, _ := args["archived"].(bool)
 		kind := args["kind"].(string)
 		title := args["title"].(string)
@@ -774,11 +772,11 @@ func (s *turnState) execSave(ctx context.Context, call canonical.ToolRequest) en
 			if cur.Summary.Revision != expRev {
 				return nil, nil, nil, recordChangedError{ids: []string{id}}
 			}
-			project = cur.Summary.Project
+			project, bot = cur.Summary.Project, cur.Summary.Bot
 		} else if expRev != 0 {
 			return nil, nil, nil, failFault(protocol.ErrorCodeInvalidRequest, "omit expected_revision to create a memory, or pass id to update one")
 		}
-		if project == nil && ((!globalFlag && id == "") || (kind != "user" && kind != "feedback")) {
+		if project == nil && bot == nil && ((!globalFlag && id == "") || (kind != "user" && kind != "feedback")) {
 			return nil, nil, nil, failFault(protocol.ErrorCodeInvalidRequest, "global memory is only for cross-project user preferences or feedback; save project facts without global, inside a project")
 		}
 		if id == "" {
@@ -789,7 +787,7 @@ func (s *turnState) execSave(ctx context.Context, call canonical.ToolRequest) en
 		}
 		entry := memoryEntry{
 			Summary: memorySummary{
-				ID: id, Project: project, Title: title, Kind: kind,
+				ID: id, Project: project, Bot: bot, Title: title, Kind: kind,
 				Revision: expRev, UpdatedAtMs: 0, Archived: archivedFlag,
 			},
 			Body: bodyText,

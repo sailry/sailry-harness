@@ -54,7 +54,7 @@ type Runtime struct {
 	browserSources       *browserSources // a test's Chrome profile, key and cookie store
 	browserConfig        browserSettingsState
 	searchSettings       searchSettingsState
-	memorySettings       memorySettingsState
+	memorySettings       *memorySettingsState
 	computerSettings     computerSettingsState
 	authorizations       *authorizationState
 	packages             *packageState

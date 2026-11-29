@@ -35,7 +35,7 @@ func TestRosterEditorValidatesTheTargetBeforeNavigating(t *testing.T) {
 	app.Settings.ManagedNode = local.Target().String()
 	for _, target := range []struct{ kind, id string }{
 		{"bot", "deleted"}, {"bot", (protocol.RoleID{}).String()}, {"bot", managed.String()},
-		{"squad", squad.String()}, {"memory", ""}, {"templates", "unexpected"}, {"unknown", ""},
+		{"squad", squad.String()}, {"memory", ""}, {"memory", mutable.String()}, {"templates", "unexpected"}, {"unknown", ""},
 	} {
 		if h.openRosterEditor(remote.Target(), target.kind, target.id) ||
 			app.Page != shell.ConversationPage || app.Settings.Section != settings.General ||
@@ -50,7 +50,7 @@ func TestRosterEditorValidatesTheTargetBeforeNavigating(t *testing.T) {
 	settle()
 	target := r.bindings[remote.Target().String()].currentSettingsPage(settings.Teams)
 	draft := app.Settings.TeamPageState
-	if target == nil || draft == nil || h.openRosterEditor(local.Target(), "memory", mutable.String()) ||
+	if target == nil || draft == nil || h.openRosterEditor(local.Target(), "bot", mutable.String()) ||
 		app.Settings.TeamPageState != draft || !target.target.Current() {
 		t.Fatal("a missing Bot on another Node displaced the open editor")
 	}

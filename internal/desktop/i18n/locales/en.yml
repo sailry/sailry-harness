@@ -1691,9 +1691,6 @@ market_permission_agents_delegate: Delegate to Bots
 market_permission_roles_read: Read Bots
 market_permission_teams_read: Read squads
 market_permission_work_sources: Exchange items with connected Work sources
-bot_memory_saved: Memory updated
-bot_memory_failed: Could not access the Bot’s memory
-bot_memory_conflict: The note changed. Reload the saved revision to keep editing.
 market_permission_roles_write: Change Bots
 market_permission_models_read: Read models
 market_permission_decisions_run: Run local decisions

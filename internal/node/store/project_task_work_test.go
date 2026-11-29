@@ -170,3 +170,106 @@ func TestProjectTaskTodoPromotionAndWorkScope(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestProjectTaskMemoryRequiresRecordedRoleSelection(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name             string
+		selectedInSource bool
+		assignedAtStart  bool
+	}{
+		{name: "sole available Bot"},
+		{name: "Bot selected in the source", selectedInSource: true},
+		{name: "explicit legacy dispatch", assignedAtStart: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			storage, node, source, parent, now := agentHistoryFixture(t, protocol.WorkModeCode)
+			ctx := t.Context()
+			if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+				owner, err := LocalUser(ctx, db)
+				if err != nil {
+					return err
+				}
+				owned := WithUser(ctx, owner)
+				project, err := projectTaskFixtureProject(t, owned, db, owner, protocol.ProjectVisibilityPrivate)
+				if err != nil {
+					return err
+				}
+				_, role, err := putGroupRecipient(owned, db, "review", source.Config)
+				if err != nil {
+					return err
+				}
+				ref := protocol.RoleReference{ID: role.ID, Revision: role.Revision}
+				frozen, err := readTurnSettings(owned, db, parent)
+				if err != nil {
+					return err
+				}
+				frozen.turn.Roles, err = SelectSessionRoles(owned, db, node, protocol.DefaultRoleSnapshot(), []protocol.RoleReference{ref})
+				if err != nil {
+					return err
+				}
+				if test.selectedInSource {
+					frozen.turn.Roles.SelectedRole = role.ID
+				}
+				if err = saveTurnSettings(owned, db, parent, frozen); err != nil {
+					return err
+				}
+
+				input := protocol.StartProjectTaskInput{Project: project.ID, Message: "Review the project."}
+				if test.assignedAtStart {
+					input.Role = &ref
+				}
+				approval, id, err := projectTaskFixtureApproval(owned, db, source.ID, parent, input, "review", now)
+				if err != nil {
+					return err
+				}
+				start, _, err := StartProjectTask(owned, db, node, storage.Profile, source.ID, parent, approval, id, input)
+				if err != nil {
+					return err
+				}
+				var wantRole *protocol.RoleReference
+				var wantBot protocol.RoleID
+				if test.selectedInSource || test.assignedAtStart {
+					wantRole, wantBot = &ref, role.ID
+				}
+				if start.Work == nil || !sameTaskPointer(start.Work.Role, wantRole) || start.Work.ModelExecutor != (wantRole == nil) {
+					return fmt.Errorf("wrong executor at dispatch: %+v", start.Work)
+				}
+
+				// Restore the historical projection that named the only available
+				// Bot. Early explicit dispatches also predate selected_role.
+				legacy := *start.Work
+				legacy.Role, legacy.ModelExecutor = &ref, false
+				body, err := encode(legacy)
+				if err != nil {
+					return err
+				}
+				if _, err = db.ExecContext(owned, "UPDATE project_task_work SET body=?2 WHERE id=?1", legacy.ID.String(), body); err != nil {
+					return err
+				}
+				if test.assignedAtStart {
+					if _, err = db.ExecContext(owned, "UPDATE turns SET roles=json_remove(roles,'$.selected_role') WHERE id=?1", start.Turn.String()); err != nil {
+						return err
+					}
+				}
+				page, err := ListProjectTaskWork(owned, db, protocol.ListProjectTaskWorkInput{Task: &legacy.ID}, nil)
+				if err != nil {
+					return err
+				}
+				if len(page.Tasks) != 1 || !sameTaskPointer(page.Tasks[0].Role, wantRole) || page.Tasks[0].ModelExecutor != (wantRole == nil) {
+					return fmt.Errorf("wrong executor on recovered card: %+v", page.Tasks)
+				}
+				inv, _, err := ClaimNext(owned, db, now)
+				if err != nil {
+					return err
+				}
+				if inv == nil || inv.Run.Turn != start.Turn || inv.ExecutingBot() != wantBot {
+					return fmt.Errorf("recovered task did not execute as %v", wantBot)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

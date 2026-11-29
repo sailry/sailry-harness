@@ -199,7 +199,7 @@ func TestToolSelectionAndNames(t *testing.T) {
 		x.inv.Session.Delegation = &delegation
 		fixture.r.tools = append(fixture.r.tools, packageTool("fixture", "child_only", protocol.ToolOperationReadFile, true, done))
 		capture := func(role *protocol.RoleProfile) (visible, deferred []string, err error) {
-			x.childRole = role
+			x.inv.ChildRole = role
 			if err = fixture.r.captureTools(x); err != nil {
 				return nil, nil, err
 			}

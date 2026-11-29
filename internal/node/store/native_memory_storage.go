@@ -67,8 +67,8 @@ ON CONFLICT(space,name,key) DO UPDATE SET revision=revision+1,value=excluded.val
 }
 
 // NativeMemoryStorageInfo returns the built-in storage declaration for the
-// native memory module, preserving the exact 4 schemas and semantic index opt-in
-// previously declared by plugins/memory/plugin.json.
+// native memory module, preserving the storage collections and semantic index of the
+// original memory plugin.
 var NativeMemoryStorageInfo = sync.OnceValue(func() protocol.PluginInfo {
 	keySettings := "memory/settings"
 	keyCatalog := "memory/catalog"
@@ -148,6 +148,7 @@ var NativeMemoryStorageInfo = sync.OnceValue(func() protocol.PluginInfo {
 								"properties": {
 									"id": {"type": "string", "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"},
 									"project": {"type": ["string", "null"]},
+									"bot": {"type": ["string", "null"], "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"},
 									"title": {"type": "string", "minLength": 1},
 									"kind": {"enum": ["user", "feedback", "project", "reference"]},
 									"archived": {"type": "boolean"},

@@ -341,6 +341,12 @@ func (r *Runtime) turn(x *execution) error {
 		return err
 	}
 	binding.Discussion = inv.Session.IsSailryBotDiscussion()
+	if r.modelContextForTurn != nil {
+		x.modelContext, err = r.modelContextForTurn(x.ctx, inv)
+		if err != nil {
+			return err
+		}
+	}
 	languageModel, err := r.model(x.ctx, binding)
 	if err != nil {
 		return err
@@ -493,6 +499,7 @@ func (r *Runtime) turn(x *execution) error {
 		}
 		// Each applicable operation commits before the next state reload.
 		if calls := pending(state.Records); len(calls) > 0 {
+			x.restorePrivateArguments(calls)
 			if err = r.runTools(x, state, calls); err != nil {
 				return err
 			}

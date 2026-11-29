@@ -119,6 +119,7 @@ func (value *MemorySettings) UnmarshalJSON(data []byte) error {
 type MemorySummary struct {
 	ID          string  `json:"id"`
 	Project     *string `json:"project,omitempty"`
+	Bot         *string `json:"bot,omitempty"`
 	Title       string  `json:"title"`
 	Kind        string  `json:"kind"`
 	Archived    bool    `json:"archived"`
@@ -154,6 +155,7 @@ type CommandReadMemoryCatalogPayload struct {
 	View       string  `json:"view"`
 	Query      string  `json:"query,omitempty"`
 	Project    *string `json:"project,omitempty"`
+	Bot        *string `json:"bot,omitempty"`
 	GlobalOnly bool    `json:"global_only,omitempty"`
 }
 
@@ -165,11 +167,14 @@ type CommandSaveMemoryEntryPayload struct {
 	ID               *string             `json:"id,omitempty"`
 	ExpectedRevision uint64              `json:"expected_revision"`
 	Project          *string             `json:"project,omitempty"`
+	Bot              *string             `json:"bot,omitempty"`
 	Title            string              `json:"title"`
 	Kind             string              `json:"kind"`
 	Body             string              `json:"body"`
 	Archived         bool                `json:"archived"`
 	MergeSources     []MemoryMergeSource `json:"merge_sources,omitempty"`
+	// An older controller omits Bot. Preserve its current owner unless explicitly cleared.
+	ClearBot bool `json:"clear_bot,omitempty"`
 }
 
 type CommandDeleteMemoryEntryPayload struct {

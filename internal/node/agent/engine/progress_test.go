@@ -112,7 +112,7 @@ func TestChildRestoresCompactedPlanOnlyWithItsPlanTool(t *testing.T) {
 			if selected {
 				tools = append(tools, protocol.PluginConversationTool{Kind: "builtin", Data: &protocol.PluginConversationToolBuiltinPayload{Name: operations.UpdatePlanTool}})
 			}
-			x.childRole = &protocol.RoleProfile{Tools: &tools}
+			x.inv.ChildRole = &protocol.RoleProfile{Tools: &tools}
 			if err := f.r.captureTools(x); err != nil {
 				t.Fatal(err)
 			}

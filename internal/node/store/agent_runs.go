@@ -493,6 +493,12 @@ func claimAgentInvocation(ctx context.Context, db *sql.Conn, turn protocol.TurnI
 	session.Roles = queued.Turn.Roles
 	inv := &AgentInvocation{Session: session, Run: run, Turn: queued.Turn, Message: queued.Message, Instructions: []AgentInstruction{}}
 	inv.User, inv.StorageUser = user, origin.ID
+	if session.Delegation != nil {
+		inv.ChildRole, err = ReadChildRole(ctx, db, turn)
+		if err != nil {
+			return rejectInvocationCapture(ctx, db, turn, err, now)
+		}
+	}
 	if run.Kind == protocol.ConversationRunKindTask && !run.Notice && session.Delegation == nil && session.Project != nil {
 		inv.ProjectTask, err = readProjectTaskWorkForSession(ctx, db, user.ID, session.ID)
 		if err != nil {

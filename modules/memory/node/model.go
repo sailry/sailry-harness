@@ -49,6 +49,7 @@ func defaultMemorySettings() memorySettings {
 type memorySummary struct {
 	ID          string  `json:"id"`
 	Project     *string `json:"project"`
+	Bot         *string `json:"bot,omitempty"`
 	Title       string  `json:"title"`
 	Kind        string  `json:"kind"`
 	Archived    bool    `json:"archived"`
@@ -126,9 +127,11 @@ func validateSummary(s memorySummary) error {
 	if _, err := normalizeID(s.ID); err != nil {
 		return err
 	}
-	if s.Project != nil {
-		if _, err := normalizeID(*s.Project); err != nil {
-			return err
+	for _, id := range []*string{s.Project, s.Bot} {
+		if id != nil {
+			if _, err := normalizeID(*id); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -157,13 +160,8 @@ func nextEntry(e memoryEntry, nowMs int64) (memoryEntry, error) {
 	}
 	saved := e
 	saved.Summary.ID = id
-	if saved.Summary.Project != nil {
-		p, err := normalizeID(*saved.Summary.Project)
-		if err != nil {
-			return memoryEntry{}, err
-		}
-		saved.Summary.Project = &p
-	}
+	saved.Summary.Project, _ = normalizeScopeID(saved.Summary.Project)
+	saved.Summary.Bot, _ = normalizeScopeID(saved.Summary.Bot)
 	saved.Summary.Revision++
 	saved.Summary.UpdatedAtMs = nowMs
 	return saved, nil
@@ -192,18 +190,37 @@ func compareSummaryOrder(a, b memorySummary) int {
 	return strings.Compare(a.ID, b.ID)
 }
 
-func sameProject(a, b *string) bool {
-	if a == nil && b == nil {
-		return true
+func normalizeScopeID(id *string) (*string, error) {
+	if id == nil || *id == "" {
+		return nil, nil
 	}
-	if a == nil || b == nil {
-		return false
+	normalized, err := normalizeID(*id)
+	if err != nil {
+		return nil, err
 	}
-	return *a == *b
+	return &normalized, nil
 }
 
-func visibleInProject(s memorySummary, project *string) bool {
-	return s.Project == nil || sameProject(s.Project, project)
+func sameID(a, b *string) bool {
+	return a == b || a != nil && b != nil && *a == *b
+}
+
+func sameOwnership(a, b memorySummary) bool {
+	return sameID(a.Project, b.Project) && sameID(a.Bot, b.Bot)
+}
+
+func visibleTo(s memorySummary, project, bot *string) bool {
+	return (s.Project == nil || sameID(s.Project, project)) && (s.Bot == nil || sameID(s.Bot, bot))
+}
+
+func checkVisible(s memorySummary, project, bot *string) error {
+	if visibleTo(s, project, bot) {
+		return nil
+	}
+	if s.Project != nil && !sameID(s.Project, project) {
+		return failFault(protocol.ErrorCodePermissionDenied, "memory belongs to another project")
+	}
+	return failFault(protocol.ErrorCodePermissionDenied, "memory belongs to another Bot")
 }
 
 func scopeTag(project *string) string {

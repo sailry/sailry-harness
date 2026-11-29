@@ -1,7 +1,6 @@
 package protocol
 
-// BotMemory is the owner's notebook for one saved Bot. It has a separate
-// revision from the role and is never included in a roster or catalog.
+// BotMemory decodes notebook results from historical request receipts.
 type BotMemory struct {
 	Role     RoleID `json:"role"`
 	Revision uint64 `json:"revision"`

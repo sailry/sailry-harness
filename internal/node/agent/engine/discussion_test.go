@@ -298,8 +298,15 @@ func TestTeamBotAllowsAddressingMemberRoleDirectly(t *testing.T) {
 	m := &scriptedModel{scripts: []script{
 		response(text("Team reply here."), finish()),
 		response(text("Maya directly replying."), finish()),
+		response(text("The squad is replying."), finish()),
 	}}
 	f := newFixture(t, m)
+	rule := store.DirectoryDiscussionRegistration{
+		Module: "studio", DirectoryDiscussion: store.DirectoryDiscussion{Namespace: "studio", Kind: "squad", Directory: store.DirectoryTeam},
+	}
+	rules := store.DirectoryDiscussions{{rule.Namespace, rule.Kind}: rule}
+	f.ctx = store.WithDirectoryDiscussions(f.ctx, rules)
+	f.r.ctx = store.WithDirectoryDiscussions(f.r.ctx, rules)
 
 	maya := protocol.DefaultRoleProfile()
 	maya.ID, maya.Key, maya.Name = protocol.NewRoleID(), "ux_designer", "Maya"
@@ -333,6 +340,13 @@ func TestTeamBotAllowsAddressingMemberRoleDirectly(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	const memberMemory = "Private layout preference for Maya."
+	f.r.modelContextForTurn = func(_ context.Context, inv *store.AgentInvocation) ([]string, error) {
+		if inv.ExecutingBot() == maya.ID {
+			return []string{memberMemory}, nil
+		}
+		return nil, nil
+	}
 	// Start a direct Team Bot chat with 快速开发.
 	draft := protocol.DefaultConversationStart()
 	draft.Association = &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: "assistant", ID: "team:" + team.ID.String()}
@@ -359,8 +373,12 @@ func TestTeamBotAllowsAddressingMemberRoleDirectly(t *testing.T) {
 	if m.count() != 2 {
 		t.Fatalf("model calls = %d, want 2", m.count())
 	}
+	if strings.Contains(promptText(m.calls[0]), memberMemory) {
+		t.Fatal("the team's own reply received a member's memory")
+	}
 	req2 := promptText(m.calls[1])
 	for _, want := range []string{
+		memberMemory,
 		`Conversation: direct Bot chat with team "快速开发".`,
 		`You are replying in this turn as role "Maya" (key: ux_designer), a member of team "快速开发".`,
 		`The user's @mention of "Maya" in this message addresses YOU directly.`,
@@ -406,6 +424,24 @@ func TestTeamBotAllowsAddressingMemberRoleDirectly(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("Team Bot chat accepted an @mention of a role outside the team roster")
+	}
+
+	// A personal directory squad answers as itself, even if its member is
+	// mentioned. Admission preserves the text but does not switch the actor.
+	contact := protocol.DefaultConversationStart()
+	contact.Config, contact.UseExplicitConfig = &f.session.Config, true
+	contact.Association = &protocol.ConversationAssociation{Namespace: rule.Namespace, Kind: rule.Kind, ID: team.ID.String()}
+	contact.Message = protocol.ConversationInput{Text: "@Maya review the spacing", References: []protocol.ConversationReference{{
+		Label: "@Maya", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: maya.ID, Revision: maya.Revision}},
+	}}}
+	squadTurn := f.command("start_session", &contact).Data.(protocol.QueuedTurn)
+	f.waitRun(squadTurn.ID, protocol.ConversationStatusCompleted)
+	if m.count() != 3 {
+		t.Fatalf("model calls = %d, want 3", m.count())
+	}
+	squadPrompt := promptText(m.calls[2])
+	if !strings.Contains(squadPrompt, "You speak for squad") || !strings.Contains(squadPrompt, contact.Message.Text) || strings.Contains(squadPrompt, memberMemory) {
+		t.Fatalf("directory squad reply used the wrong actor: %s", squadPrompt)
 	}
 }
 

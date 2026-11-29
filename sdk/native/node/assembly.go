@@ -13,6 +13,9 @@ type Assembly = moduleapi.Assembly
 type DefaultPlugin = plugins.DefaultPackage
 
 type Module = moduleapi.Module
+
+// ModelContextProvider supplies data exclusively to the executing model.
+type ModelContextProvider = moduleapi.ModelContextProvider
 type PackageSourceProvider = moduleapi.PackageSourceProvider
 
 type Host = moduleapi.Host

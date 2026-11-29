@@ -15,10 +15,10 @@ import (
 
 func (r *Runtime) captureResources(x *execution) error {
 	if store.DiscussionOnly(x.inv.Session) {
-		if role, _ := discussionRole(x.inv); role != nil {
+		if role, _ := x.inv.DiscussionRole(); role != nil {
 			x.rolePolicy = role.Instructions
 		}
-		return r.captureBotMemory(x)
+		return nil
 	}
 	var err error
 	x.resources, err = operations.CaptureResources(x.ctx, r.profile, x.inv.Turn.Plugins)
@@ -38,11 +38,6 @@ func (r *Runtime) captureResources(x *execution) error {
 		x.modeContext = mode.Declaration.Instructions
 	}
 	err = r.db.Read(x.ctx, func(db *sql.Conn) error {
-		var err error
-		x.childRole, err = store.ReadChildRole(x.ctx, db, x.inv.Run.Turn)
-		if err != nil {
-			return err
-		}
 		settings, err := store.ReadTeamSettings(x.ctx, db)
 		x.childBudget = settings.ChildConcurrency
 		return err
@@ -50,9 +45,9 @@ func (r *Runtime) captureResources(x *execution) error {
 	if err != nil {
 		return err
 	}
-	role := x.childRole
+	role := x.inv.ChildRole
 	if role == nil {
-		role = selectedProjectTaskRole(x.inv)
+		role = x.inv.ProjectTaskRole()
 	}
 	if role != nil {
 		x.rolePolicy = role.Instructions
@@ -62,19 +57,6 @@ func (r *Runtime) captureResources(x *execution) error {
 				return err
 			}
 			x.rolePolicy += "\n\nSelected skill " + key + "\nDirectory: " + text.Directory + "\n" + text.Content
-		}
-	}
-	return r.captureBotMemory(x)
-}
-
-func selectedProjectTaskRole(inv *store.AgentInvocation) *protocol.RoleProfile {
-	if inv.ProjectTask == nil || inv.ProjectTask.Role == nil {
-		return nil
-	}
-	for i := range inv.Turn.Roles.Profiles {
-		role := &inv.Turn.Roles.Profiles[i]
-		if role.ID == inv.ProjectTask.Role.ID && role.Revision == inv.ProjectTask.Role.Revision {
-			return role
 		}
 	}
 	return nil

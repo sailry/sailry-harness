@@ -1,3 +1,8 @@
 memory_title_hint: "Resumen breve y fácil de buscar"
 memory_body_hint: "Dato, preferencia o regla duradera"
 memory_delete: "Eliminar memoria"
+memory_bot: "Bot"
+memory_all_bots: "Todos los bots"
+memory_no_bot: "Ningún bot"
+memory_deleted_bot: "Bot eliminado"
+memory_no_project: "Sin proyecto"

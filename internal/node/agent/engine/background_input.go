@@ -63,7 +63,7 @@ func (r *Runtime) deliverForeground(x *execution, state store.ChildState) error 
 		record := canonical.NewRecord(turn, "background", &canonical.Background{CompactSummary: true, Results: []canonical.BackgroundResult{result}}, r.clock.Now())
 		record.Provenance.Author = "system"
 		runtimeMeta := &canonical.Runtime{AgentVisible: true}
-		if result.Response != nil && state.Speaker != "" && selectedRole(x.inv.Message) != nil {
+		if result.Response != nil && state.Speaker != "" && x.inv.AddressedRole() != nil {
 			// Keep the callback's proven child text visible without changing the
 			// model-facing result, its author kind, or the lead's later reply.
 			record.Metadata.Presentation = &canonical.Presentation{Speaker: state.Speaker}

@@ -29,20 +29,13 @@ func ReadTeamSettings(ctx context.Context, db *sql.Conn) (protocol.TeamSettings,
 	return *stored, nil
 }
 func SupportsTeamRead(kind string) bool {
-	return kind == "read_bot_memory" || kind == "list_roles" || kind == "list_teams" || kind == "read_team_settings"
+	return kind == "list_roles" || kind == "list_teams" || kind == "read_team_settings"
 }
 func SupportsTeamCommand(kind string) bool {
-	return kind == "save_bot_memory" || kind == "undo_bot_memory" || kind == "install_team_template" || kind == "put_role" || kind == "remove_role" || kind == "put_team" || kind == "remove_team" || kind == "save_team_settings"
+	return kind == "install_team_template" || kind == "put_role" || kind == "remove_role" || kind == "put_team" || kind == "remove_team" || kind == "save_team_settings"
 }
 func ReadTeamCommand(ctx context.Context, db *sql.Conn, command protocol.Command) (protocol.Output, error) {
 	switch command.Kind {
-	case "read_bot_memory":
-		request, ok := filePayload[protocol.ReadBotMemory](command.Data)
-		if !ok {
-			return protocol.Output{}, invalid("invalid Bot memory read")
-		}
-		note, _, err := readBotMemory(ctx, db, request.Role)
-		return protocol.Output{Kind: "bot_memory", Data: note}, err
 	case "list_roles":
 		value, err := ReadRoles(ctx, db)
 		return protocol.Output{Kind: "roles", Data: value}, err
@@ -63,10 +56,6 @@ func ExecuteTeamCommand(ctx context.Context, db *sql.Conn, command protocol.Comm
 // the same Node time.
 func ExecuteTeamCommandAt(ctx context.Context, db *sql.Conn, command protocol.Command, now time.Time) (protocol.Output, []protocol.Event, error) {
 	switch v := command.Data.(type) {
-	case *protocol.SaveBotMemory:
-		return updateBotMemory(ctx, db, v.Role, v.ExpectedRevision, &v.Text)
-	case *protocol.UndoBotMemory:
-		return updateBotMemory(ctx, db, v.Role, v.ExpectedRevision, nil)
 	case *protocol.InstallTeamTemplate:
 		return installTeamTemplate(ctx, db, v.Key)
 	case *protocol.CommandPutRolePayload:

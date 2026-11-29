@@ -2,6 +2,7 @@ package memorynode
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -33,11 +34,16 @@ type equivalentMemoryError struct{ id string }
 func (e equivalentMemoryError) Error() string { return "equivalent memory already exists" }
 
 type storageClient struct {
-	host moduleapi.Host
-	inv  *store.AgentInvocation
+	migration *sql.Conn // startup transaction, already scoped to the notebook owner
+	host      moduleapi.Host
+	inv       *store.AgentInvocation
+	bot       *string
 }
 
 func (s storageClient) get(ctx context.Context, key string) (protocol.PluginStorageEntry, error) {
+	if s.migration != nil {
+		return store.ReadPluginValue(ctx, s.migration, store.NativeMemoryReference(), key)
+	}
 	if s.inv == nil {
 		return s.host.StorageGet(ctx, storageNamespace, key)
 	}
@@ -46,6 +52,9 @@ func (s storageClient) get(ctx context.Context, key string) (protocol.PluginStor
 
 func (s storageClient) search(ctx context.Context, q protocol.PluginStorageSearch) (protocol.PluginStorageSearchPage, error) {
 	q.Scope = protocol.PluginStorageScopeNode
+	if s.migration != nil {
+		return store.SearchPluginValues(ctx, s.migration, store.NativeMemoryReference(), q)
+	}
 	if s.inv == nil {
 		return s.host.StorageSearch(ctx, storageNamespace, q)
 	}
@@ -180,8 +189,10 @@ func (s storageClient) record(ctx context.Context, id string, project *string) (
 		if err != nil {
 			return protocol.PluginStorageEntry{}, err
 		}
-		if s.inv != nil && !visibleInProject(meta.Summary, project) {
-			return protocol.PluginStorageEntry{}, failFault(protocol.ErrorCodePermissionDenied, "memory belongs to another project")
+		if s.inv != nil {
+			if err := checkVisible(meta.Summary, project, s.bot); err != nil {
+				return protocol.PluginStorageEntry{}, err
+			}
 		}
 	}
 	return rec, nil
@@ -269,7 +280,7 @@ func (s storageClient) clock(ctx context.Context) (int64, error) {
 	return int64(res.NowMs), nil
 }
 
-func (s storageClient) indexed(ctx context.Context, filter protocol.PluginStorageSearch, limit int) ([]protocol.PluginStorageEntry, error) {
+func (s storageClient) indexed(ctx context.Context, filter protocol.PluginStorageSearch, limit int, accept func(memorySummary) bool) ([]protocol.PluginStorageEntry, error) {
 	var values []protocol.PluginStorageEntry
 	offset := uint16(0)
 	for {
@@ -291,10 +302,13 @@ func (s storageClient) indexed(ctx context.Context, filter protocol.PluginStorag
 			return nil, err
 		}
 		for _, entry := range res.Entries {
-			if _, err := parseStoredEntry(entry); err != nil {
+			meta, err := parseStoredEntry(entry)
+			if err != nil {
 				return nil, err
 			}
-			values = append(values, entry)
+			if accept == nil || accept(meta.Summary) {
+				values = append(values, entry)
+			}
 		}
 		if (limit > 0 && len(values) >= limit) || res.Next == nil {
 			break
@@ -326,7 +340,7 @@ func (s storageClient) findEntries(ctx context.Context, project *string, query s
 		if err != nil {
 			return nil, err
 		}
-		if !meta.Summary.Archived && visibleInProject(meta.Summary, project) {
+		if !meta.Summary.Archived && visibleTo(meta.Summary, project, s.bot) {
 			return []protocol.PluginStorageEntry{rec}, nil
 		}
 		return nil, nil
@@ -346,7 +360,7 @@ func (s storageClient) findEntries(ctx context.Context, project *string, query s
 		q.Query = &query
 		q.Mode = protocol.KnowledgeModeHybrid
 	}
-	return s.indexed(ctx, q, 20)
+	return s.indexed(ctx, q, 20, func(sum memorySummary) bool { return visibleTo(sum, project, s.bot) })
 }
 
 func (s storageClient) searchMemories(ctx context.Context, project *string, query string, keywordOnly bool) ([]memoryEntry, error) {
@@ -397,10 +411,10 @@ type reviewCandidate struct {
 }
 
 func (s storageClient) reviewMemories(ctx context.Context, cfg memorySettings, project *string) ([]reviewCandidate, error) {
-	return s.reviewMemoriesScope(ctx, cfg, project, false, false)
+	return s.reviewMemoriesScope(ctx, cfg, project, s.bot, false, false)
 }
 
-func (s storageClient) reviewMemoriesScope(ctx context.Context, cfg memorySettings, project *string, allProjects, exactScope bool) ([]reviewCandidate, error) {
+func (s storageClient) reviewMemoriesScope(ctx context.Context, cfg memorySettings, project, bot *string, allProjects, exactScope bool) ([]reviewCandidate, error) {
 	return stableRead(func() ([]reviewCandidate, error) {
 		before, err := s.head(ctx)
 		if err != nil {
@@ -417,9 +431,18 @@ func (s storageClient) reviewMemoriesScope(ctx context.Context, cfg memorySettin
 				}
 			}
 		}
+		var all []string
+		if exactScope && bot != nil {
+			all = []string{"bot:" + *bot}
+		}
 		recs, err := s.indexed(ctx, protocol.PluginStorageSearch{
-			Terms: []string{}, All: []string{}, Any: anyTags, Mode: protocol.KnowledgeModeKeyword, Weights: [2]uint16{3, 1},
-		}, 0)
+			Terms: []string{}, All: all, Any: anyTags, Mode: protocol.KnowledgeModeKeyword, Weights: [2]uint16{3, 1},
+		}, 0, func(sum memorySummary) bool {
+			if exactScope {
+				return catalogScope(sum, project, bot, allProjects)
+			}
+			return visibleTo(sum, project, bot)
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -441,9 +464,7 @@ func (s storageClient) reviewMemoriesScope(ctx context.Context, cfg memorySettin
 			if meta.Summary.Archived {
 				continue
 			}
-			if allProjects || (exactScope && sameProject(meta.Summary.Project, project)) || (!exactScope && visibleInProject(meta.Summary, project)) {
-				selected = append(selected, meta.Summary)
-			}
+			selected = append(selected, meta.Summary)
 		}
 		slices.SortFunc(selected, compareSummaryOrder)
 		nowMs, err := s.clock(ctx)
@@ -469,7 +490,7 @@ func (s storageClient) reviewMemoriesScope(ctx context.Context, cfg memorySettin
 			if err != nil {
 				return nil, err
 			}
-			if full.Summary.ID != sum.ID || full.Summary.Revision != sum.Revision || !sameProject(full.Summary.Project, sum.Project) || full.Summary.Archived != sum.Archived {
+			if full.Summary.ID != sum.ID || full.Summary.Revision != sum.Revision || !sameOwnership(full.Summary, sum) || full.Summary.Archived != sum.Archived {
 				return nil, failFault(protocol.ErrorCodeRevisionConflict, "memory revision changed during review")
 			}
 			fingerprints[i] = uniqueSortedTerms(full.Body)
@@ -482,7 +503,7 @@ func (s storageClient) reviewMemoriesScope(ctx context.Context, cfg memorySettin
 		for i, sum := range selected {
 			var dupOf *string
 			for j := 0; j < i; j++ {
-				if sameProject(selected[j].Project, sum.Project) && nearSets(fingerprints[j], fingerprints[i]) {
+				if sameOwnership(selected[j], sum) && nearSets(fingerprints[j], fingerprints[i]) {
 					id := selected[j].ID
 					dupOf = &id
 					break
@@ -534,6 +555,10 @@ func makeIndexOp(rec protocol.PluginStorageEntry, entry memoryEntry, pageID stri
 	if entry.Summary.Archived {
 		stateTag = "state:archived"
 	}
+	tags := []string{stateTag, scopeTag(entry.Summary.Project), "equivalent:" + hash}
+	if entry.Summary.Bot != nil {
+		tags = append(tags, "bot:"+*entry.Summary.Bot)
+	}
 	escapedID := strings.ReplaceAll(strings.ReplaceAll(entry.Summary.ID, "~", "~0"), "/", "~1")
 	return protocol.PluginTransactionOperation{
 		Kind: "index",
@@ -542,7 +567,7 @@ func makeIndexOp(rec protocol.PluginStorageEntry, entry memoryEntry, pageID stri
 			Value: raw,
 			Index: protocol.PluginStorageIndex{
 				Fields: [2]string{entry.Summary.Title, strings.Join(terms(entry.Body), " ")},
-				Tags:   []string{stateTag, scopeTag(entry.Summary.Project), "equivalent:" + hash},
+				Tags:   tags,
 				Order:  entry.Summary.UpdatedAtMs,
 				Source: &protocol.PluginStorageSource{
 					Key:     bodyKey(pageID),
@@ -581,7 +606,7 @@ func (s storageClient) checkEquivalent(ctx context.Context, entry memoryEntry, e
 		Any:     []string{},
 		Mode:    protocol.KnowledgeModeKeyword,
 		Weights: [2]uint16{3, 1},
-	}, 0)
+	}, 0, func(sum memorySummary) bool { return sameOwnership(sum, entry.Summary) })
 	if err != nil {
 		return err
 	}
@@ -665,6 +690,18 @@ func (s storageClient) allocatePage(ctx context.Context, h *headRecord, id strin
 	return stored, nil
 }
 
+// Older controllers could create global references. Preserve those entries
+// when edited in place while enforcing the current rule for new scopes.
+func checkMemoryKindScope(summary memorySummary, previous *storedEntry) error {
+	if summary.Project != nil || summary.Bot != nil || summary.Kind == "user" || summary.Kind == "feedback" {
+		return nil
+	}
+	if previous != nil && sameOwnership(previous.Summary, summary) && previous.Summary.Kind == summary.Kind {
+		return nil
+	}
+	return failFault(protocol.ErrorCodeInvalidRequest, "global memory requires a user preference or feedback")
+}
+
 func (s storageClient) putOperations(ctx context.Context, input memoryEntry, expectedRev int64, project *string) ([]protocol.PluginTransactionOperation, error) {
 	return stableRead(func() ([]protocol.PluginTransactionOperation, error) {
 		if err := validateEntry(input); err != nil {
@@ -704,13 +741,16 @@ func (s storageClient) putOperations(ctx context.Context, input memoryEntry, exp
 				return nil, err
 			}
 			previous = &meta
-			if !sameProject(previous.Summary.Project, input.Summary.Project) {
+			if s.inv != nil && !sameOwnership(previous.Summary, input.Summary) {
 				return nil, failFault(protocol.ErrorCodeInvalidRequest, "memory scope cannot be changed")
 			}
 		}
+		if err := checkMemoryKindScope(input.Summary, previous); err != nil {
+			return nil, err
+		}
 		if s.inv != nil {
-			if !visibleInProject(input.Summary, project) {
-				return nil, failFault(protocol.ErrorCodePermissionDenied, "memory belongs to another project")
+			if err := checkVisible(input.Summary, project, s.bot); err != nil {
+				return nil, err
 			}
 		} else if input.Summary.Project != nil {
 			exists, err := s.host.ProjectExists(ctx, *input.Summary.Project)
@@ -863,8 +903,11 @@ func (s storageClient) mergeOperations(ctx context.Context, input memoryEntry, s
 		if previous.Summary.Archived {
 			return nil, recordChangedError{ids: []string{previous.Summary.ID}}
 		}
-		if !sameProject(previous.Summary.Project, input.Summary.Project) {
+		if !sameOwnership(previous.Summary, input.Summary) {
 			return nil, failFault(protocol.ErrorCodeInvalidRequest, "memory scope cannot be changed")
+		}
+		if err := checkMemoryKindScope(input.Summary, &previous); err != nil {
+			return nil, err
 		}
 		excluded := map[string]bool{input.Summary.ID: true}
 		type archivedSource struct {
@@ -893,7 +936,7 @@ func (s storageClient) mergeOperations(ctx context.Context, input memoryEntry, s
 			if err != nil {
 				return nil, err
 			}
-			if !sameProject(meta.Summary.Project, input.Summary.Project) {
+			if !sameOwnership(meta.Summary, input.Summary) {
 				return nil, failFault(protocol.ErrorCodeInvalidRequest, "consolidation requires distinct memories in the same scope")
 			}
 			if meta.Summary.Archived {
