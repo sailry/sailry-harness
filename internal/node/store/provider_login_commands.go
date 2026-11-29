@@ -22,7 +22,10 @@ func StartSessionProvider(ctx context.Context, db *sql.Conn, draft protocol.Conv
 		}
 		if existing != (protocol.SessionID{}) {
 			session, err := ReadSession(ctx, db, existing)
-			return session.Config.Provider, err
+			if err != nil {
+				return protocol.ProviderID{}, err
+			}
+			return TaskInputProvider(ctx, db, session, draft.Message)
 		}
 	}
 	if draft.Association != nil && draft.Association.Members != nil {
@@ -47,7 +50,11 @@ func StartSessionProvider(ctx context.Context, db *sql.Conn, draft protocol.Conv
 // TaskInputProvider resolves the recipient's provider for native command login
 // preflight. Turn admission rechecks the recipient against the same catalogue.
 func TaskInputProvider(ctx context.Context, db *sql.Conn, session protocol.Session, input protocol.ConversationInput) (protocol.ProviderID, error) {
-	recipient, err := readInputRecipient(contactMessage(session.Association, input))
+	filtered, err := contactMessage(ctx, db, session.Association, input)
+	if err != nil {
+		return protocol.ProviderID{}, err
+	}
+	recipient, err := readInputRecipient(filtered)
 	if err != nil {
 		return protocol.ProviderID{}, err
 	}
@@ -56,6 +63,46 @@ func TaskInputProvider(ctx context.Context, db *sql.Conn, session protocol.Sessi
 	}
 	selection := recipient.teamSelection()
 	if selection == nil {
+		if session.Association.IsDirectoryDiscussion() {
+			if session.Association.Directory == DirectoryRole {
+				if roleID, err := protocol.ParseRoleID(session.Association.ID); err == nil {
+					if override, ok := session.Roles.Models[roleID]; ok {
+						return override.Provider, nil
+					}
+					role, err := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", roleID.String())
+					if err != nil {
+						return protocol.ProviderID{}, err
+					}
+					if role != nil && role.Model != nil {
+						return role.Model.Provider, nil
+					}
+				}
+				return session.Config.Provider, nil
+			}
+			if session.Association.Directory == DirectoryTeam {
+				team, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", session.Association.ID)
+				if err != nil {
+					return protocol.ProviderID{}, err
+				}
+				if team != nil && team.Lead != nil {
+					speakerID := *team.Lead
+					if recipient.role.Revision != 0 {
+						speakerID = recipient.role.ID
+					}
+					if override, ok := team.MemberModels[speakerID]; ok {
+						return override.Provider, nil
+					}
+					role, err := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", speakerID.String())
+					if err != nil {
+						return protocol.ProviderID{}, err
+					}
+					if role != nil && role.Model != nil {
+						return role.Model.Provider, nil
+					}
+				}
+				return session.Config.Provider, nil
+			}
+		}
 		teamBot := session.Project == nil && session.Association.IsSailryBotDiscussion() &&
 			!session.Association.IsGroupChat() &&
 			(strings.HasPrefix(session.Association.ID, "team:") || session.Association.Kind == protocol.ProjectLeadAssociationKind && session.Roles.Team != nil)

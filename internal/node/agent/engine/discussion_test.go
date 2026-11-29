@@ -576,3 +576,121 @@ func TestProjectLeadDiscussionIdentity(t *testing.T) {
 		t.Fatalf("unexpected team project lead prompt:\n%s", teamPrompt)
 	}
 }
+
+func TestCoordinatorGroupDiscussionPrompts(t *testing.T) {
+	m := &scriptedModel{scripts: []script{
+		response(text("Coordinator direct reply."), finish()),
+		response(text("Alice replying directly."), finish()),
+		response(text("Coordinator delegating both."), finish()),
+	}}
+	f := newFixture(t, m)
+	rule := store.DirectoryDiscussionRegistration{
+		Module: "code", DirectoryDiscussion: store.DirectoryDiscussion{Namespace: "sailry-code", Kind: "squad_desk", Directory: store.DirectoryTeam},
+	}
+	rules := store.DirectoryDiscussions{{rule.Namespace, rule.Kind}: rule}
+	f.ctx = store.WithDirectoryDiscussions(f.ctx, rules)
+	f.r.ctx = store.WithDirectoryDiscussions(f.r.ctx, rules)
+
+	lead := protocol.DefaultRoleProfile()
+	lead.ID, lead.Key, lead.Name = protocol.NewRoleID(), "coord", "Coord"
+	lead.Description = "Plans and coordinates"
+	lead.Instructions = "COORD_ROLE_INSTRUCTION"
+	alice := protocol.DefaultRoleProfile()
+	alice.ID, alice.Key, alice.Name = protocol.NewRoleID(), "alice", "Alice"
+	alice.Description = "Frontend specialist"
+	alice.Instructions = "ALICE_ROLE_INSTRUCTION"
+
+	team := protocol.DefaultTeamProfile()
+	team.ID, team.Key, team.Name = protocol.NewTeamID(), "web_group", "Web Group"
+	team.Description = "Web product group"
+	team.Instructions = "GROUP_EXTRA_INSTRUCTION"
+
+	if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+		out, _, err := store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: lead}})
+		if err != nil {
+			return err
+		}
+		lead = out.Data.(protocol.RoleProfile)
+		out, _, err = store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: alice}})
+		if err != nil {
+			return err
+		}
+		alice = out.Data.(protocol.RoleProfile)
+		team.Members = []protocol.RoleID{lead.ID, alice.ID}
+		team.Lead = &lead.ID
+		out, _, err = store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_team", Data: &protocol.CommandPutTeamPayload{Team: team}})
+		if err != nil {
+			return err
+		}
+		team = out.Data.(protocol.TeamProfile)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	draft := protocol.DefaultConversationStart()
+	draft.Association = &protocol.ConversationAssociation{Namespace: rule.Namespace, Kind: rule.Kind, ID: team.ID.String()}
+	draft.Config = &f.session.Config
+	draft.Message.Text = "What is our plan?"
+	turn1 := f.command("start_session", &draft).Data.(protocol.QueuedTurn)
+	f.start()
+	f.waitRun(turn1.ID, protocol.ConversationStatusCompleted)
+
+	turn2 := f.command("submit_turn", &protocol.CommandSubmitTurnPayload{
+		Session: turn1.Session, ExpectedRevision: turn1.Revision,
+		Message: protocol.ConversationInput{
+			Text: "@Alice check button alignment",
+			References: []protocol.ConversationReference{{
+				Label:  "@Alice",
+				Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: alice.ID, Revision: alice.Revision}},
+			}},
+		},
+	}).Data.(protocol.QueuedTurn)
+	f.waitRun(turn2.ID, protocol.ConversationStatusCompleted)
+
+	turn3 := f.command("submit_turn", &protocol.CommandSubmitTurnPayload{
+		Session: turn1.Session, ExpectedRevision: turn2.Revision,
+		Message: protocol.ConversationInput{
+			Text: "@Coord @Alice coordinate release",
+			References: []protocol.ConversationReference{
+				{Label: "@Coord", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: lead.ID, Revision: lead.Revision}}},
+				{Label: "@Alice", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: alice.ID, Revision: alice.Revision}}},
+			},
+		},
+	}).Data.(protocol.QueuedTurn)
+	f.waitRun(turn3.ID, protocol.ConversationStatusCompleted)
+
+	req1 := promptText(m.calls[0])
+	for _, want := range []string{
+		`Conversation: group chat "Web Group".`,
+		`You are replying in this turn as "Coord", the coordinator of group chat "Web Group".`,
+		`Group description: Web product group`,
+		`Group instructions: GROUP_EXTRA_INSTRUCTION`,
+		`COORD_ROLE_INSTRUCTION`,
+		`Alice (alice): Frontend specialist`,
+	} {
+		if !strings.Contains(req1, want) {
+			t.Errorf("turn 1 prompt missing %q:\n%s", want, req1)
+		}
+	}
+	req2 := promptText(m.calls[1])
+	for _, want := range []string{
+		`Conversation: group chat "Web Group".`,
+		`You are replying in this turn as "Alice" (key: alice), a member of group chat "Web Group".`,
+		`ALICE_ROLE_INSTRUCTION`,
+		`[Speaker: Coord]`,
+	} {
+		if !strings.Contains(req2, want) {
+			t.Errorf("turn 2 prompt missing %q:\n%s", want, req2)
+		}
+	}
+	req3 := promptText(m.calls[2])
+	for _, want := range []string{
+		`Addressed members: Coord, Alice`,
+		`[Speaker: Alice]`,
+	} {
+		if !strings.Contains(req3, want) {
+			t.Errorf("turn 3 prompt missing %q:\n%s", want, req3)
+		}
+	}
+}

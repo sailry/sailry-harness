@@ -276,7 +276,8 @@ func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol
 			}) {
 				return invalid(frozenRoleRecipientMessage)
 			}
-			if !session.Association.IsGroupChat() && !IsTeamBotDiscussion(session) && !DelegationAvailable(session, protocol.QueuedTurn{Roles: session.Roles, Config: session.Config}) {
+			directoryGroup := session.Association.IsDirectoryDiscussion() && session.Association.Directory == DirectoryTeam && session.Roles.SelectedRole != (protocol.RoleID{})
+			if !session.Association.IsGroupChat() && !IsTeamBotDiscussion(session) && !directoryGroup && !DelegationAvailable(session, protocol.QueuedTurn{Roles: session.Roles, Config: session.Config}) {
 				return fault(protocol.ErrorCodePermissionDenied, "selected agent cannot delegate in this conversation")
 			}
 		case "session":

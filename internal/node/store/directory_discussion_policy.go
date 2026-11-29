@@ -12,14 +12,26 @@ const (
 	DirectoryTeam = "team"
 )
 
+// GroupTaskAssignment describes the live group team, coordinator, members,
+// and optional turn speaker when preparing or approving a task assignment.
+type GroupTaskAssignment struct {
+	Team      protocol.TeamSelection
+	Lead      protocol.RoleID
+	Members   []protocol.RoleReference
+	Speaker   *protocol.RoleReference
+	Requested protocol.ProjectTaskOwnerSelection
+}
+
 // DirectoryDiscussion binds a product's private native association to one
 // personal directory. ResolveTaskOwner is a pure module policy, called on
 // both preparation and use of an approval with the live participant revision.
+// ResolveGroupTaskOwner handles coordinator-led team directories when set.
 type DirectoryDiscussion struct {
-	Namespace        string
-	Kind             string
-	Directory        string
-	ResolveTaskOwner func(participant, requested protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error)
+	Namespace             string
+	Kind                  string
+	Directory             string
+	ResolveTaskOwner      func(participant, requested protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error)
+	ResolveGroupTaskOwner func(GroupTaskAssignment) (protocol.ProjectTaskOwnerSelection, error)
 }
 
 type DirectoryDiscussionRegistration struct {

@@ -40,7 +40,23 @@ func contactSelection(ctx context.Context, db *sql.Conn, a *protocol.Conversatio
 		}
 		if team != nil {
 			target.Team = &protocol.TeamSelection{ID: team.ID, Revision: &team.Revision}
-			// The squad speaks for itself on its own model.
+			if team.Lead != nil {
+				leadRole, err := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", team.Lead.String())
+				if err != nil {
+					return target, "", nil, err
+				}
+				if leadRole == nil {
+					return target, "", nil, fault(protocol.ErrorCodePermissionDenied, "the group coordinator was removed")
+				}
+				var model *protocol.RoleModel
+				if mm, ok := team.MemberModels[*team.Lead]; ok {
+					model = &mm
+				} else if leadRole.Model != nil {
+					model = leadRole.Model
+				}
+				return target, leadRole.Name, model, nil
+			}
+			// A squad without a coordinator speaks for itself on its own model.
 			return target, team.Name, team.Model, nil
 		}
 	}
@@ -58,8 +74,29 @@ func prepareContactStart(ctx context.Context, db *sql.Conn, draft *protocol.Conv
 	if err != nil {
 		return zero, err
 	}
-	if draft.Role != nil && (target.Role == nil || draft.Role.ID != target.Role.ID) || draft.Team != nil && (target.Team == nil || draft.Team.ID != target.Team.ID) || len(draft.Models) != 0 {
+	if draft.Role != nil && (target.Role == nil || draft.Role.ID != target.Role.ID) || draft.Team != nil && (target.Team == nil || draft.Team.ID != target.Team.ID) {
 		return zero, invalid("the conversation participant must match its directory entry")
+	}
+	if len(draft.Models) > 0 {
+		if target.Role == nil || len(draft.Models) > 1 {
+			return zero, invalid("the conversation participant must match its directory entry")
+		}
+		override, ok := draft.Models[target.Role.ID]
+		if !ok {
+			return zero, invalid("the conversation participant must match its directory entry")
+		}
+		// Keep draft.Config as the inherited base when defaults exist so clearing
+		// the override later restores inheritance; fall back to the override only
+		// when no defaults or role model exist for preflight.
+		if model == nil && draft.Config == nil {
+			defaults, err := ReadDefaults(ctx, db)
+			if err != nil {
+				return zero, err
+			}
+			if defaults.Config == nil {
+				model = &override
+			}
+		}
 	}
 	existing, err := activeContact(ctx, db, draft.Association)
 	if err != nil || existing != zero {
@@ -67,7 +104,19 @@ func prepareContactStart(ctx context.Context, db *sql.Conn, draft *protocol.Conv
 	}
 	draft.Execution, draft.Role, draft.Team = protocol.ConversationExecutionTeam, target.Role, target.Team
 	if draft.Title == "" {
-		draft.Title = name
+		if target.Team != nil {
+			team, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", draft.Association.ID)
+			if err != nil {
+				return zero, err
+			}
+			if team != nil && team.Name != "" {
+				draft.Title = team.Name
+			} else {
+				draft.Title = name
+			}
+		} else {
+			draft.Title = name
+		}
 	}
 	if draft.Model != nil {
 		model = draft.Model
@@ -105,20 +154,61 @@ func activeContact(ctx context.Context, db *sql.Conn, a *protocol.ConversationAs
 	return protocol.ParseSessionID(id)
 }
 
-// Contact mentions remain in the user's message text. They never switch its
-// speaker or its dispatch authority; structured project references still bind.
-func contactMessage(a *protocol.ConversationAssociation, input protocol.ConversationInput) protocol.ConversationInput {
-	if a.IsDirectoryDiscussion() {
-		input.References = slices.DeleteFunc(slices.Clone(input.References), func(r protocol.ConversationReference) bool {
-			return r.Target.Kind == "agent" || r.Target.Kind == "team"
-		})
+// Contact mentions remain in the user's message text for single chats and
+// legacy squads. Coordinator-led groups route a single in-group @member directly,
+// while multi-member or outsider mentions fall back to the coordinator.
+func contactMessage(ctx context.Context, db *sql.Conn, a *protocol.ConversationAssociation, input protocol.ConversationInput) (protocol.ConversationInput, error) {
+	if !a.IsDirectoryDiscussion() {
+		return input, nil
 	}
-	return input
+	if a.Directory == DirectoryTeam {
+		team, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", a.ID)
+		if err != nil {
+			return input, err
+		}
+		if team != nil && team.Lead != nil {
+			filtered := make([]protocol.ConversationReference, 0, len(input.References))
+			var validMembers []protocol.ConversationReference
+			seen := map[protocol.RoleID]bool{}
+			for _, ref := range input.References {
+				switch ref.Target.Kind {
+				case "team":
+					continue
+				case "agent":
+					roleRef, ok := dispatchValue[protocol.RoleReference](ref.Target.Data)
+					if !ok || !slices.Contains(team.Members, roleRef.ID) {
+						continue
+					}
+					if !seen[roleRef.ID] {
+						seen[roleRef.ID] = true
+						validMembers = append(validMembers, ref)
+					}
+				default:
+					filtered = append(filtered, ref)
+				}
+			}
+			if len(validMembers) == 1 {
+				filtered = append(filtered, validMembers[0])
+			}
+			input.References = filtered
+			return input, nil
+		}
+	}
+	input.References = slices.DeleteFunc(slices.Clone(input.References), func(r protocol.ConversationReference) bool {
+		return r.Target.Kind == "agent" || r.Target.Kind == "team"
+	})
+	return input, nil
 }
 
 // DiscussionTaskOwner applies the declaring product's policy to the same
 // live personal directory entry at preparation and approval validation.
 func DiscussionTaskOwner(ctx context.Context, db *sql.Conn, a *protocol.ConversationAssociation, selection protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error) {
+	return DiscussionTurnTaskOwner(ctx, db, a, nil, selection)
+}
+
+// DiscussionTurnTaskOwner applies the declaring product's policy with an
+// optional turn speaker when preparing a tool call in a coordinator-led group.
+func DiscussionTurnTaskOwner(ctx context.Context, db *sql.Conn, a *protocol.ConversationAssociation, speaker *protocol.RoleReference, selection protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error) {
 	if !a.IsDirectoryDiscussion() {
 		return selection, nil
 	}
@@ -129,6 +219,39 @@ func DiscussionTaskOwner(ctx context.Context, db *sql.Conn, a *protocol.Conversa
 	rule, err := directoryRule(ctx, a)
 	if err != nil {
 		return target, err
+	}
+	if a.Directory == DirectoryTeam && rule.ResolveGroupTaskOwner != nil {
+		team, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", a.ID)
+		if err != nil {
+			return target, err
+		}
+		if team != nil && team.Lead != nil && target.Team != nil {
+			members := make([]protocol.RoleReference, 0, len(team.Members))
+			hasLead := false
+			for _, id := range team.Members {
+				role, err := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", id.String())
+				if err != nil {
+					return target, err
+				}
+				if role == nil {
+					continue
+				}
+				if role.ID == *team.Lead {
+					hasLead = true
+				}
+				members = append(members, protocol.RoleReference{ID: role.ID, Revision: role.Revision})
+			}
+			if !hasLead {
+				return target, fault(protocol.ErrorCodePermissionDenied, "the group coordinator was removed")
+			}
+			return rule.ResolveGroupTaskOwner(GroupTaskAssignment{
+				Team:      *target.Team,
+				Lead:      *team.Lead,
+				Members:   members,
+				Speaker:   speaker,
+				Requested: selection,
+			})
+		}
 	}
 	if rule.ResolveTaskOwner == nil {
 		return target, fault(protocol.ErrorCodePermissionDenied, "this discussion has no task assignment policy")

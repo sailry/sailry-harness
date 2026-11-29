@@ -57,6 +57,40 @@ func (r *Runtime) discussionIdentity(x *execution) string {
 	}
 
 	if inv.Session.Association.IsDirectoryDiscussion() && inv.Turn.Roles.Team != nil {
+		if inv.Turn.Roles.SelectedRole != (protocol.RoleID{}) {
+			name, desc, instructions, leadID := r.readDiscussionTeamDetails(x.ctx, inv.Turn.Roles.Team.ID)
+			if name == "" {
+				name = inv.Turn.Roles.Team.ID.String()
+			}
+			if inv.Turn.Roles.SelectedRole == leadID {
+				lines = append(lines, fmt.Sprintf("Conversation: group chat %q.", name))
+				lines = append(lines, fmt.Sprintf("You are replying in this turn as %q, the coordinator of group chat %q.", speaker, name))
+				if desc != "" {
+					lines = append(lines, "Group description: "+desc)
+				}
+				if instructions != "" {
+					lines = append(lines, "Group instructions: "+instructions)
+				}
+				if roster := formatDiscussionTeamMembers(inv.Turn.Roles.Profiles); roster != "" {
+					lines = append(lines, "Group members: "+roster)
+				}
+				if addressed := addressedGroupMemberNames(inv); len(addressed) >= 2 {
+					lines = append(lines, "Addressed members: "+strings.Join(addressed, ", "))
+				}
+				lines = append(lines, "As coordinator, identify the user's goal, answer directly when you can, hand off or assign project work to suitable group members when needed, coordinate dependencies and collect results, and do not paraphrase or repeat a member's own delivery.")
+				lines = append(lines, "Do not prefix your reply with your name.")
+				return strings.Join(lines, "\n")
+			}
+			if role := inv.GroupChatReplyRole(); role != nil {
+				lines = append(lines, fmt.Sprintf("Conversation: group chat %q.", name))
+				lines = append(lines, fmt.Sprintf("You are replying in this turn as %q (key: %s), a member of group chat %q.", role.Name, role.Key, name))
+				if roleDesc := strings.TrimSpace(role.Description); roleDesc != "" {
+					lines = append(lines, "Role description: "+roleDesc)
+				}
+				lines = append(lines, fmt.Sprintf("The user's @mention of %q in this message addresses YOU directly. Reply in first person as %q, and do not prefix your reply with your name.", role.Name, role.Name))
+				return strings.Join(lines, "\n")
+			}
+		}
 		lines = append(lines, fmt.Sprintf("You speak for squad %q in its own conversation with the owner, as the squad itself rather than any one member.", speaker))
 		if roster := formatDiscussionTeamMembers(inv.Turn.Roles.Profiles); roster != "" {
 			lines = append(lines, "Squad members: "+roster)
@@ -130,7 +164,16 @@ func (r *Runtime) discussionIdentity(x *execution) string {
 }
 
 func (r *Runtime) readDiscussionTeamSummary(ctx context.Context, id protocol.TeamID) (string, string) {
-	var name, desc string
+	name, desc, _, _ := r.readDiscussionTeamDetails(ctx, id)
+	return name, desc
+}
+
+func (r *Runtime) readDiscussionTeamDetails(ctx context.Context, id protocol.TeamID) (string, string, string, protocol.RoleID) {
+	var name, desc, instructions string
+	var lead protocol.RoleID
+	if r.db == nil {
+		return name, desc, instructions, lead
+	}
 	_ = r.db.Read(ctx, func(db *sql.Conn) error {
 		team, err := store.ReadTeam(ctx, db, id)
 		if err != nil || team == nil {
@@ -138,9 +181,45 @@ func (r *Runtime) readDiscussionTeamSummary(ctx context.Context, id protocol.Tea
 		}
 		name = strings.TrimSpace(team.Name)
 		desc = strings.TrimSpace(team.Description)
+		instructions = strings.TrimSpace(team.Instructions)
+		if team.Lead != nil {
+			lead = *team.Lead
+		}
 		return nil
 	})
-	return name, desc
+	return name, desc, instructions, lead
+}
+
+func addressedGroupMemberNames(inv *store.AgentInvocation) []string {
+	var names []string
+	seen := map[protocol.RoleID]bool{}
+	for _, ref := range inv.Message.References {
+		if ref.Target.Kind != "agent" {
+			continue
+		}
+		var roleRef protocol.RoleReference
+		switch v := ref.Target.Data.(type) {
+		case protocol.RoleReference:
+			roleRef = v
+		case *protocol.RoleReference:
+			if v != nil {
+				roleRef = *v
+			}
+		default:
+			continue
+		}
+		if seen[roleRef.ID] {
+			continue
+		}
+		for _, member := range inv.Turn.Roles.Profiles {
+			if member.ID == roleRef.ID {
+				seen[roleRef.ID] = true
+				names = append(names, member.Name)
+				break
+			}
+		}
+	}
+	return names
 }
 
 func formatDiscussionTeamMembers(profiles []protocol.RoleProfile) string {
@@ -165,7 +244,8 @@ func formatDiscussionTeamMembers(profiles []protocol.RoleProfile) string {
 // with their recorded speaker name for model context only, without mutating
 // canonical history or affecting single-speaker conversations.
 func projectGroupChatSpeakers(inv *store.AgentInvocation, records []canonical.Record) []canonical.Record {
-	if (!inv.Session.Association.IsGroupChat() && !store.IsTeamBotDiscussion(inv.Session)) || len(records) == 0 {
+	isDirectoryGroup := inv.Session.Association.IsDirectoryDiscussion() && inv.Session.Association.Directory == store.DirectoryTeam
+	if (!inv.Session.Association.IsGroupChat() && !store.IsTeamBotDiscussion(inv.Session) && !isDirectoryGroup) || len(records) == 0 {
 		return records
 	}
 	hasNamedSpeaker := false

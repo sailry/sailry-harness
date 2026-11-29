@@ -231,7 +231,10 @@ func sessionTeamCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 		return protocol.Output{}, nil, err
 	}
 	if session.Association.IsDirectoryDiscussion() {
-		return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "the contact determines its own conversation roster")
+		_, isMemberModel := command.Data.(*protocol.CommandSetSessionMemberModelPayload)
+		if !isMemberModel || session.Association.Directory != DirectoryRole {
+			return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "the contact determines its own conversation roster")
+		}
 	}
 	if session.Association != nil && session.Association.Kind == protocol.NamedGroupChatAssociationKind {
 		return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "named group chats select recipients per turn")

@@ -755,7 +755,17 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 					} else {
 						requested = prepared.projectCreate.OwnerSelection()
 					}
-					target, err := store.DiscussionTaskOwner(ctx, db, association, requested)
+					var speaker *protocol.RoleReference
+					if inv.Turn.Roles.SelectedRole != (protocol.RoleID{}) {
+						for i := range inv.Turn.Roles.Profiles {
+							role := &inv.Turn.Roles.Profiles[i]
+							if role.ID == inv.Turn.Roles.SelectedRole {
+								speaker = &protocol.RoleReference{ID: role.ID, Revision: role.Revision}
+								break
+							}
+						}
+					}
+					target, err := store.DiscussionTurnTaskOwner(ctx, db, association, speaker, requested)
 					if err != nil {
 						return err
 					}

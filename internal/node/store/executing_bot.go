@@ -42,8 +42,25 @@ func (inv *AgentInvocation) ProjectTaskRole() *protocol.RoleProfile {
 	return nil
 }
 
+// GroupChatReplyRole returns the addressed or selected member role replying in
+// a group chat, team Bot discussion, or coordinator-led group directory.
 func (inv *AgentInvocation) GroupChatReplyRole() *protocol.RoleProfile {
-	if (!inv.Session.Association.IsGroupChat() && !IsTeamBotDiscussion(inv.Session)) || inv.Run.Kind != protocol.ConversationRunKindTask {
+	if inv.Run.Kind != protocol.ConversationRunKindTask {
+		return nil
+	}
+	if inv.Session.Association.IsDirectoryDiscussion() && inv.Session.Association.Directory == DirectoryTeam {
+		if inv.Turn.Roles.SelectedRole == (protocol.RoleID{}) {
+			return nil
+		}
+		for i := range inv.Turn.Roles.Profiles {
+			role := &inv.Turn.Roles.Profiles[i]
+			if role.ID == inv.Turn.Roles.SelectedRole {
+				return role
+			}
+		}
+		return nil
+	}
+	if !inv.Session.Association.IsGroupChat() && !IsTeamBotDiscussion(inv.Session) {
 		return nil
 	}
 	selected := inv.AddressedRole()
@@ -60,6 +77,9 @@ func (inv *AgentInvocation) GroupChatReplyRole() *protocol.RoleProfile {
 
 func (inv *AgentInvocation) DiscussionRole() (*protocol.RoleProfile, bool) {
 	if inv.Session.Association.IsGroupChat() {
+		return inv.GroupChatReplyRole(), true
+	}
+	if inv.Session.Association.IsDirectoryDiscussion() && inv.Session.Association.Directory == DirectoryTeam && inv.Turn.Roles.SelectedRole != (protocol.RoleID{}) {
 		return inv.GroupChatReplyRole(), true
 	}
 	if role := inv.GroupChatReplyRole(); role != nil {

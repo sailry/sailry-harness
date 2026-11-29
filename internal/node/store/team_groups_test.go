@@ -1,8 +1,10 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -80,6 +82,352 @@ func TestPutTeamGroupLeadAndMemberModels(t *testing.T) {
 		}
 		if afterDelete == nil || afterDelete.Lead != nil || len(afterDelete.MemberModels) != 0 || len(afterDelete.Members) != 0 {
 			t.Fatalf("role removal left dangling lead/models: %+v", afterDelete)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func addFixtureProviderModel(ctx context.Context, db *sql.Conn, base protocol.SessionConfig, name string) (protocol.ProviderID, string, error) {
+	provider, err := readProviderConfiguration(ctx, db, base.Provider)
+	if err != nil {
+		return protocol.ProviderID{}, "", err
+	}
+	copyProvider := *provider.Provider
+	copyProvider.ID, copyProvider.Name, copyProvider.DefaultModel = protocol.NewProviderID(), name, name+"-model"
+	model := copyProvider.Models[0]
+	model.ID = copyProvider.DefaultModel
+	copyProvider.Models = []protocol.ConversationModel{model}
+	saved := providerConfiguration{ID: copyProvider.ID, Provider: &copyProvider, Listed: true, Authorizations: map[protocol.CredentialID]providerAuthorization{}}
+	body, err := encode(saved)
+	if err != nil {
+		return protocol.ProviderID{}, "", err
+	}
+	if _, err = db.ExecContext(ctx, "INSERT INTO providers(id,body) VALUES(?1,?2)", copyProvider.ID.String(), body); err != nil {
+		return protocol.ProviderID{}, "", err
+	}
+	return copyProvider.ID, model.ID, nil
+}
+
+func TestBotSingleChatSessionMemberModelOverrideAndClear(t *testing.T) {
+	t.Parallel()
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	rule := DirectoryDiscussionRegistration{
+		Module: "code",
+		DirectoryDiscussion: DirectoryDiscussion{
+			Namespace: "sailry-code", Kind: "bot_desk", Directory: DirectoryRole,
+			ResolveTaskOwner: func(participant, requested protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error) {
+				return participant, nil
+			},
+		},
+	}
+	ctx := WithDirectoryDiscussions(t.Context(), DirectoryDiscussions{{rule.Namespace, rule.Kind}: rule})
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		overrideProv, overrideModel, err := addFixtureProviderModel(ctx, db, base.Config, "override")
+		if err != nil {
+			return err
+		}
+		roleProv, roleModelName, err := addFixtureProviderModel(ctx, db, base.Config, "profile")
+		if err != nil {
+			return err
+		}
+		role := protocol.DefaultRoleProfile()
+		role.ID, role.Key, role.Name = protocol.NewRoleID(), "coder", "Coder"
+		role.Model = &protocol.RoleModel{Provider: roleProv, Model: roleModelName}
+		role, err = putRole(ctx, db, role, 0)
+		if err != nil {
+			return err
+		}
+
+		// Blank Bot single chat starts with an override in draft.Models.
+		draft := protocol.DefaultConversationStart()
+		draft.Association = &protocol.ConversationAssociation{Namespace: rule.Namespace, Kind: rule.Kind, ID: role.ID.String()}
+		draft.Config = &base.Config
+		draft.Models = map[protocol.RoleID]protocol.RoleModel{role.ID: {Provider: overrideProv, Model: overrideModel}}
+		draft.Message.Text = "First turn with override"
+		prov, err := StartSessionProvider(ctx, db, draft)
+		if err != nil || prov != overrideProv {
+			return fmt.Errorf("blank start provider = %v (%v), want %v", prov, err, overrideProv)
+		}
+		out, err := queueFixtureCommand(ctx, db, storage, node, "start_session", &draft, now)
+		if err != nil {
+			return err
+		}
+		turn1 := out.Data.(protocol.QueuedTurn)
+		if turn1.Config.Provider != overrideProv || turn1.Config.Model != overrideModel {
+			return fmt.Errorf("turn 1 config = %s/%s, want %s/%s", turn1.Config.Provider, turn1.Config.Model, overrideProv, overrideModel)
+		}
+
+		// Clearing the override while turn 1 is queued keeps turn 1 frozen, and turn 2 restores role.Model.
+		sess, err := ReadSession(ctx, db, turn1.Session)
+		if err != nil {
+			return err
+		}
+		if _, _, err := sessionTeamCommand(ctx, db, node, protocol.Command{
+			Kind: "set_session_member_model",
+			Data: &protocol.CommandSetSessionMemberModelPayload{Session: sess.ID, ExpectedRevision: sess.Revision, Role: role.ID, Model: nil},
+		}); err != nil {
+			return err
+		}
+		queued1, err := readTurnCapture(ctx, db, turn1.ID)
+		if err != nil {
+			return err
+		}
+		if queued1.Config.Provider != overrideProv {
+			return fmt.Errorf("clearing override mutated queued turn 1: %+v", queued1.Config)
+		}
+		sess, err = ReadSession(ctx, db, turn1.Session)
+		if err != nil {
+			return err
+		}
+		out2, err := queueFixtureCommand(ctx, db, storage, node, "submit_turn", &protocol.CommandSubmitTurnPayload{
+			Session: sess.ID, ExpectedRevision: sess.Revision, Message: protocol.ConversationInput{Text: "Second turn inherited"},
+		}, now)
+		if err != nil {
+			return err
+		}
+		turn2 := out2.Data.(protocol.QueuedTurn)
+		if turn2.Config.Provider != roleProv || turn2.Config.Model != roleModelName {
+			return fmt.Errorf("turn 2 after clear = %s/%s, want %s/%s", turn2.Config.Provider, turn2.Config.Model, roleProv, roleModelName)
+		}
+
+		// Setting override again takes effect on turn 3.
+		if _, _, err := sessionTeamCommand(ctx, db, node, protocol.Command{
+			Kind: "set_session_member_model",
+			Data: &protocol.CommandSetSessionMemberModelPayload{
+				Session: sess.ID, ExpectedRevision: turn2.Revision, Role: role.ID,
+				Model: &protocol.RoleModel{Provider: overrideProv, Model: overrideModel},
+			},
+		}); err != nil {
+			return err
+		}
+		sess, err = ReadSession(ctx, db, turn1.Session)
+		if err != nil {
+			return err
+		}
+		out3, err := queueFixtureCommand(ctx, db, storage, node, "submit_turn", &protocol.CommandSubmitTurnPayload{
+			Session: sess.ID, ExpectedRevision: sess.Revision, Message: protocol.ConversationInput{Text: "Third turn overridden"},
+		}, now)
+		if err != nil {
+			return err
+		}
+		turn3 := out3.Data.(protocol.QueuedTurn)
+		if turn3.Config.Provider != overrideProv || turn3.Config.Model != overrideModel {
+			return fmt.Errorf("turn 3 after re-override = %s/%s, want %s/%s", turn3.Config.Provider, turn3.Config.Model, overrideProv, overrideModel)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCoordinatorGroupRoutingModelsAndTaskPolicy(t *testing.T) {
+	t.Parallel()
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	rule := DirectoryDiscussionRegistration{
+		Module: "code",
+		DirectoryDiscussion: DirectoryDiscussion{
+			Namespace: "sailry-code", Kind: "squad_desk", Directory: DirectoryTeam,
+			ResolveTaskOwner: func(participant, requested protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error) {
+				return participant, nil
+			},
+			ResolveGroupTaskOwner: func(a GroupTaskAssignment) (protocol.ProjectTaskOwnerSelection, error) {
+				if a.Requested.Human || a.Requested.Team != nil {
+					return protocol.ProjectTaskOwnerSelection{}, fault(protocol.ErrorCodePermissionDenied, "group must assign a member")
+				}
+				if a.Requested.Role == nil {
+					target := a.Lead
+					if a.Speaker != nil {
+						target = a.Speaker.ID
+					}
+					for _, m := range a.Members {
+						if m.ID == target {
+							return protocol.ProjectTaskOwnerSelection{Role: &m}, nil
+						}
+					}
+					return protocol.ProjectTaskOwnerSelection{}, fault(protocol.ErrorCodePermissionDenied, "speaker removed")
+				}
+				if a.Speaker != nil && a.Speaker.ID != a.Lead && a.Requested.Role.ID != a.Speaker.ID {
+					return protocol.ProjectTaskOwnerSelection{}, fault(protocol.ErrorCodePermissionDenied, "member can only assign to self")
+				}
+				for _, m := range a.Members {
+					if m.ID == a.Requested.Role.ID {
+						return protocol.ProjectTaskOwnerSelection{Role: &m}, nil
+					}
+				}
+				return protocol.ProjectTaskOwnerSelection{}, fault(protocol.ErrorCodePermissionDenied, "target is not a group member")
+			},
+		},
+	}
+	ctx := WithDirectoryDiscussions(t.Context(), DirectoryDiscussions{{rule.Namespace, rule.Kind}: rule})
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		leadProv, leadModelName, err := addFixtureProviderModel(ctx, db, base.Config, "lead-override")
+		if err != nil {
+			return err
+		}
+		memberProv, memberModelName, err := addFixtureProviderModel(ctx, db, base.Config, "member-profile")
+		if err != nil {
+			return err
+		}
+		legacyProv, legacyModelName, err := addFixtureProviderModel(ctx, db, base.Config, "legacy-team")
+		if err != nil {
+			return err
+		}
+		lead := protocol.DefaultRoleProfile()
+		lead.ID, lead.Key, lead.Name = protocol.NewRoleID(), "coord", "Coordinator"
+		lead.Model = &protocol.RoleModel{Provider: base.Config.Provider, Model: base.Config.Model}
+		lead, err = putRole(ctx, db, lead, 0)
+		if err != nil {
+			return err
+		}
+		member := protocol.DefaultRoleProfile()
+		member.ID, member.Key, member.Name = protocol.NewRoleID(), "dev", "Dev"
+		member.Model = &protocol.RoleModel{Provider: memberProv, Model: memberModelName}
+		member, err = putRole(ctx, db, member, 0)
+		if err != nil {
+			return err
+		}
+		outsider := protocol.DefaultRoleProfile()
+		outsider.ID, outsider.Key, outsider.Name = protocol.NewRoleID(), "outsider", "Outsider"
+		outsider, err = putRole(ctx, db, outsider, 0)
+		if err != nil {
+			return err
+		}
+
+		group := protocol.DefaultTeamProfile()
+		group.ID, group.Key, group.Name = protocol.NewTeamID(), "eng-group", "Eng Group"
+		group.Members = []protocol.RoleID{lead.ID, member.ID}
+		group.Lead = &lead.ID
+		group.MemberModels = map[protocol.RoleID]protocol.RoleModel{
+			lead.ID: {Provider: leadProv, Model: leadModelName},
+		}
+		group, err = putTeam(ctx, db, group, 0)
+		if err != nil {
+			return err
+		}
+
+		assoc := &protocol.ConversationAssociation{Namespace: rule.Namespace, Kind: rule.Kind, ID: group.ID.String()}
+		// 1. Unmentioned turn routes to coordinator with group MemberModels[lead].
+		draft := protocol.DefaultConversationStart()
+		draft.Association = assoc
+		draft.Config = &base.Config
+		draft.Message.Text = "Plan the sprint"
+		if p, err := StartSessionProvider(ctx, db, draft); err != nil || p != leadProv {
+			return fmt.Errorf("StartSessionProvider = %v (%v), want %v", p, err, leadProv)
+		}
+		out1, err := queueFixtureCommand(ctx, db, storage, node, "start_session", &draft, now)
+		if err != nil {
+			return err
+		}
+		t1 := out1.Data.(protocol.QueuedTurn)
+		if t1.Roles.SelectedRole != lead.ID || t1.Roles.ReplySpeaker != lead.Name || t1.Config.Provider != leadProv {
+			return fmt.Errorf("unmentioned turn: roles=%+v provider=%v", t1.Roles, t1.Config.Provider)
+		}
+
+		// 2. Single in-group @member routes directly to that member with member's effective model.
+		sess, err := ReadSession(ctx, db, t1.Session)
+		if err != nil {
+			return err
+		}
+		singleMsg := groupRecipientInput("agent", member.Name, protocol.RoleReference{ID: member.ID, Revision: member.Revision})
+		if p, err := TaskInputProvider(ctx, db, sess, singleMsg); err != nil || p != memberProv {
+			return fmt.Errorf("single mention TaskInputProvider = %v (%v), want %v", p, err, memberProv)
+		}
+		out2, err := queueFixtureCommand(ctx, db, storage, node, "submit_turn", &protocol.CommandSubmitTurnPayload{
+			Session: sess.ID, ExpectedRevision: sess.Revision, Message: singleMsg,
+		}, now)
+		if err != nil {
+			return err
+		}
+		t2 := out2.Data.(protocol.QueuedTurn)
+		if t2.Roles.SelectedRole != member.ID || t2.Roles.ReplySpeaker != member.Name || t2.Config.Provider != memberProv {
+			return fmt.Errorf("single mention turn: roles=%+v provider=%v", t2.Roles, t2.Config.Provider)
+		}
+
+		// 3. Multi-member @mention routes to coordinator.
+		multiMsg := protocol.ConversationInput{
+			Text: "@Coordinator @Dev split this work",
+			References: []protocol.ConversationReference{
+				{Label: "@Coordinator", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: lead.ID, Revision: lead.Revision}}},
+				{Label: "@Dev", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: member.ID, Revision: member.Revision}}},
+			},
+		}
+		if p, err := TaskInputProvider(ctx, db, sess, multiMsg); err != nil || p != leadProv {
+			return fmt.Errorf("multi mention TaskInputProvider = %v (%v), want %v", p, err, leadProv)
+		}
+		out3, err := queueFixtureCommand(ctx, db, storage, node, "submit_turn", &protocol.CommandSubmitTurnPayload{
+			Session: sess.ID, ExpectedRevision: t2.Revision, Message: multiMsg,
+		}, now)
+		if err != nil {
+			return err
+		}
+		t3 := out3.Data.(protocol.QueuedTurn)
+		if t3.Roles.SelectedRole != lead.ID || t3.Roles.ReplySpeaker != lead.Name || t3.Config.Provider != leadProv {
+			return fmt.Errorf("multi mention turn: roles=%+v provider=%v", t3.Roles, t3.Config.Provider)
+		}
+
+		// 4. Outsider @mention is stripped and routes to coordinator.
+		outsiderMsg := groupRecipientInput("agent", outsider.Name, protocol.RoleReference{ID: outsider.ID, Revision: outsider.Revision})
+		out4, err := queueFixtureCommand(ctx, db, storage, node, "submit_turn", &protocol.CommandSubmitTurnPayload{
+			Session: sess.ID, ExpectedRevision: t3.Revision, Message: outsiderMsg,
+		}, now)
+		if err != nil {
+			return err
+		}
+		t4 := out4.Data.(protocol.QueuedTurn)
+		if t4.Roles.SelectedRole != lead.ID || t4.Roles.ReplySpeaker != lead.Name {
+			return fmt.Errorf("outsider mention turn: roles=%+v", t4.Roles)
+		}
+
+		// 5. Task assignment policy: coordinator -> member ok; member -> other denied; outsider denied; approval phase re-checks membership.
+		sess, err = ReadSession(ctx, db, t1.Session)
+		if err != nil {
+			return err
+		}
+		leadRef := &protocol.RoleReference{ID: lead.ID, Revision: lead.Revision}
+		memberRef := &protocol.RoleReference{ID: member.ID, Revision: member.Revision}
+		if owner, err := DiscussionTurnTaskOwner(ctx, db, sess.Association, leadRef, protocol.ProjectTaskOwnerSelection{Role: memberRef}); err != nil || owner.Role == nil || owner.Role.ID != member.ID {
+			return fmt.Errorf("coordinator assigning member failed: %+v, %v", owner, err)
+		}
+		if _, err := DiscussionTurnTaskOwner(ctx, db, sess.Association, memberRef, protocol.ProjectTaskOwnerSelection{Role: leadRef}); !contactAdmissionDenied(err) {
+			return fmt.Errorf("member assigning coordinator should fail: %v", err)
+		}
+		if _, err := DiscussionTurnTaskOwner(ctx, db, sess.Association, leadRef, protocol.ProjectTaskOwnerSelection{Role: &protocol.RoleReference{ID: outsider.ID, Revision: outsider.Revision}}); !contactAdmissionDenied(err) {
+			return fmt.Errorf("assigning outsider should fail: %v", err)
+		}
+		if owner, err := contactApprovalOwner(ctx, db, sess.ID, protocol.ProjectTaskOwnerSelection{Role: memberRef}); err != nil || owner.Role == nil || owner.Role.ID != member.ID {
+			return fmt.Errorf("approval re-check for member failed: %+v, %v", owner, err)
+		}
+
+		// 6. Legacy squad (Lead == nil) retains SelectedRole == zero and team.Name speaker.
+		legacy := protocol.DefaultTeamProfile()
+		legacy.ID, legacy.Key, legacy.Name = protocol.NewTeamID(), "legacy-sq", "Legacy Squad"
+		legacy.Members = []protocol.RoleID{member.ID}
+		legacy.Model = &protocol.RoleModel{Provider: legacyProv, Model: legacyModelName}
+		legacy, err = putTeam(ctx, db, legacy, 0)
+		if err != nil {
+			return err
+		}
+		legDraft := protocol.DefaultConversationStart()
+		legDraft.Association = &protocol.ConversationAssociation{Namespace: rule.Namespace, Kind: rule.Kind, ID: legacy.ID.String()}
+		legDraft.Config = &base.Config
+		legDraft.Message.Text = "Legacy question"
+		legOut, err := queueFixtureCommand(ctx, db, storage, node, "start_session", &legDraft, now)
+		if err != nil {
+			return err
+		}
+		legTurn := legOut.Data.(protocol.QueuedTurn)
+		if legTurn.Roles.SelectedRole != (protocol.RoleID{}) || legTurn.Roles.ReplySpeaker != legacy.Name || legTurn.Config.Provider != legacyProv {
+			return fmt.Errorf("legacy squad changed: roles=%+v provider=%v", legTurn.Roles, legTurn.Config.Provider)
+		}
+
+		// 7. Deleting the group marks its session read-only and blocks approval.
+		if _, _, err := ExecuteTeamCommandAt(ctx, db, protocol.Command{Kind: "remove_team", Data: &protocol.CommandRemoveTeamPayload{Team: group.ID, ExpectedRevision: group.Revision}}, now); err != nil {
+			return err
+		}
+		if _, err := contactApprovalOwner(ctx, db, sess.ID, protocol.ProjectTaskOwnerSelection{Role: memberRef}); !contactAdmissionDenied(err) {
+			return fmt.Errorf("deleted group retained approval authority: %v", err)
 		}
 		return nil
 	}); err != nil {

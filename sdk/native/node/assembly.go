@@ -28,6 +28,7 @@ type DiscussionToolProvider = moduleapi.DiscussionToolProvider
 type ConversationHistoryProvider = moduleapi.ConversationHistoryProvider
 type DirectoryDiscussionProvider = moduleapi.DirectoryDiscussionProvider
 type DirectoryDiscussion = store.DirectoryDiscussion
+type GroupTaskAssignment = store.GroupTaskAssignment
 
 const (
 	DirectoryRole = store.DirectoryRole
