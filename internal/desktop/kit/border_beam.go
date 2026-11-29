@@ -198,11 +198,10 @@ func buildBeamTemplate(r ui.Rect, turn, hue float32, dark bool) beamTemplate {
 
 func (tmpl *beamTemplate) gradient(stops []ui.GradientStop, alpha float32) ui.ConicGradient {
 	for i, s := range tmpl.stops {
-		col := s.col
-		if s.alpha != 0 {
-			col = col.Alpha(s.alpha * alpha)
-		}
-		stops[i] = ui.GradientStop{Color: col, At: s.at}
+		// Every stop takes its alpha, zero included: a stop where the window
+		// closes keeps its hue but must not show, or the gradient paints
+		// the closed part of the turn solid.
+		stops[i] = ui.GradientStop{Color: s.col.Alpha(s.alpha * alpha), At: s.at}
 	}
 	return ui.ConicGradient{Stops: stops, Angle: tmpl.angle}
 }

@@ -33,3 +33,35 @@ func TestBorderBeamWindowShowsItsMiddleOnly(t *testing.T) {
 		t.Fatal("the highlight does not peak at the head")
 	}
 }
+
+// The glow inside the edge stays faint wherever the turn is: the part of
+// the turn the window has closed shows nothing, not a solid band.
+func TestBorderBeamGlowStaysFaintInsideTheEdge(t *testing.T) {
+	for _, turn := range []float32{0, 0.1, 0.25, 0.5, 0.6, 0.75} {
+		img := ui.Render(func(c *ui.Context) {
+			ui.Box(c).Size(400, 104).Background(ui.RGB(0, 0, 0)).Draw(func(p *ui.Painter, r ui.Rect) {
+				drawBeam(p, r, 16, 1, true, turn, 0)
+			})
+		}, 400, 104, 1)
+		var inside uint8
+		for x := 40; x < 360; x++ {
+			for _, y := range []int{6, 97} {
+				in := img.RGBAAt(x, y)
+				inside = max(inside, in.R, in.G, in.B)
+			}
+		}
+		if inside > 60 {
+			t.Fatalf("turn %v: 6 DIP inside the edge is %d bright, a solid band", turn, inside)
+		}
+	}
+}
+
+// Stops where the window is closed are transparent, whatever their hue.
+func TestBorderBeamClosedWindowStopsAreTransparent(t *testing.T) {
+	g := beamGradient(ui.Rect{W: 400, H: 104}, 0.3, 0, true, 1)
+	for _, s := range g.Stops {
+		if beamWindow(s.At)+beamHead(s.At) == 0 && s.Color.A != 0 {
+			t.Fatalf("stop at %v shows (alpha %d) though the window is closed", s.At, s.Color.A)
+		}
+	}
+}
