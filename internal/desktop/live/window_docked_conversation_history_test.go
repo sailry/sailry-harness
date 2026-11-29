@@ -43,14 +43,14 @@ func TestWindowConversationReadOnlyHistorySelection(t *testing.T) {
 		t.Fatal("history-only record displaced the writable automatic selection")
 	}
 	listed := mounted.sessions()
-	if len(listed) != 2 || listed[0].ID != legacy || listed[1].ID != writable {
-		t.Fatalf("history picker listed %v, want the writable and legacy sessions once each", listed)
+	if len(listed) != 3 || listed[0].ID != archived || listed[1].ID != legacy || listed[2].ID != writable {
+		t.Fatalf("history picker listed %v, want the writable, legacy and archived sessions once each", listed)
 	}
 	pending := protocol.DefaultSession()
 	pending.ID = unlisted
 	r.admittedSessions[unlisted.String()] = pending
-	if mounted.focusSession(archived) || mounted.focusSession(unlisted) || mounted.selectedSession() != writable {
-		t.Fatal("archived or admission-only record was focusable")
+	if !mounted.focusSession(archived) || !mounted.readOnlyHistory || mounted.selectedSession() != archived || mounted.focusSession(unlisted) {
+		t.Fatal("explicit archived history must open read-only and admission-only records stay unavailable")
 	}
 	other := r.App.Composer(legacy.String())
 	other.Draft = "Owned by another view"

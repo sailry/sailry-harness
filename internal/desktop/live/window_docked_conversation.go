@@ -220,13 +220,10 @@ func (mounted *windowDockedConversation) hasComposerDraft(id string) bool {
 }
 
 func (mounted *windowDockedConversation) match(session protocol.Session) bool {
-	return mounted.matchableHistory(session) && (mounted.spec.Match == nil || mounted.spec.Match(session))
+	return (!session.Archived || mounted.spec.ReadOnly) && mounted.matchableHistory(session) && (mounted.spec.Match == nil || mounted.spec.Match(session))
 }
 
 func (mounted *windowDockedConversation) matchableHistory(session protocol.Session) bool {
-	if session.Archived {
-		return false
-	}
 	if fixed := mounted.spec.Session; fixed != (protocol.SessionID{}) {
 		if session.ID != fixed {
 			return false
