@@ -153,7 +153,7 @@ func contactApprovalOwner(ctx context.Context, db *sql.Conn, session protocol.Se
 	return ContactTaskOwner(ctx, db, s.Association, selection)
 }
 
-func archiveDeletedContacts(ctx context.Context, db *sql.Conn, kind, identity string) ([]protocol.Event, error) {
+func archiveDeletedContacts(ctx context.Context, db *sql.Conn, kind, identity string, now time.Time) ([]protocol.Event, error) {
 	user, err := CurrentUser(ctx, db)
 	if err != nil {
 		return nil, err
@@ -178,11 +178,21 @@ func archiveDeletedContacts(ctx context.Context, db *sql.Conn, kind, identity st
 			return nil, err
 		}
 		for _, run := range runs {
-			if _, err = interruptAgentTurn(ctx, db, run.Turn, time.Now()); err != nil {
+			run, err = interruptAgentTurn(ctx, db, run.Turn, now)
+			if err != nil {
 				return nil, err
 			}
 			if err = closeInteractions(ctx, db, run.Turn, "cancelled"); err != nil {
 				return nil, err
+			}
+			// Queued turns have no engine to publish their final outcome.
+			// Running turns settle normally once their stop has completed.
+			if run.Status == protocol.ConversationStatusCancelled {
+				changes, err := settleStoppedTeamFlow(ctx, db, run, now)
+				if err != nil {
+					return nil, err
+				}
+				events = append(events, changes...)
 			}
 		}
 		if session.Activity, err = readActivity(ctx, db, id); err != nil {

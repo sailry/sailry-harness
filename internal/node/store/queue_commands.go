@@ -305,11 +305,7 @@ func stopAgentTurn(ctx context.Context, db *sql.Conn, turn protocol.TurnID, now 
 // owns in the same transaction as the queue removal and the work projection.
 func stoppedTurnActivity(ctx context.Context, db *sql.Conn, run protocol.ConversationRun, now time.Time) ([]protocol.Event, error) {
 	if run.Status == protocol.ConversationStatusCancelled {
-		node, err := nodeIdentity(ctx, db)
-		if err != nil {
-			return nil, err
-		}
-		changes, err := settleTeamFlow(ctx, db, node, run, now)
+		changes, err := settleStoppedTeamFlow(ctx, db, run, now)
 		if err != nil || len(changes) > 0 {
 			return changes, err
 		}

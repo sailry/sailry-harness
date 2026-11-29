@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"slices"
+	"time"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -55,6 +56,12 @@ func ReadTeamCommand(ctx context.Context, db *sql.Conn, command protocol.Command
 	return protocol.Output{}, invalid("unsupported team read")
 }
 func ExecuteTeamCommand(ctx context.Context, db *sql.Conn, command protocol.Command) (protocol.Output, []protocol.Event, error) {
+	return ExecuteTeamCommandAt(ctx, db, command, time.Now())
+}
+
+// ExecuteTeamCommandAt applies a command and its discussion cancellations at
+// the same Node time.
+func ExecuteTeamCommandAt(ctx context.Context, db *sql.Conn, command protocol.Command, now time.Time) (protocol.Output, []protocol.Event, error) {
 	switch v := command.Data.(type) {
 	case *protocol.SaveBotMemory:
 		return updateBotMemory(ctx, db, v.Role, v.ExpectedRevision, &v.Text)
@@ -126,7 +133,7 @@ func ExecuteTeamCommand(ctx context.Context, db *sql.Conn, command protocol.Comm
 			}
 			changed = append(changed, team)
 		}
-		changes, err := archiveDeletedContacts(ctx, db, protocol.BotDeskAssociation, v.Role.String())
+		changes, err := archiveDeletedContacts(ctx, db, protocol.BotDeskAssociation, v.Role.String(), now)
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
@@ -146,7 +153,7 @@ func ExecuteTeamCommand(ctx context.Context, db *sql.Conn, command protocol.Comm
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
-		changes, err := archiveDeletedContacts(ctx, db, protocol.SquadDeskAssociation, v.Team.String())
+		changes, err := archiveDeletedContacts(ctx, db, protocol.SquadDeskAssociation, v.Team.String(), now)
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}

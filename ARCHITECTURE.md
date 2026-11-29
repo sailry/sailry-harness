@@ -1071,7 +1071,9 @@ speaker's private notebook. Only model requests include the notebook. An
 admitted project task has a separate execution session and a frozen recipient.
 Contact dispatch and todo proposals bind the contact's latest revision before
 the project policy and user decision apply. Removing a contact archives its
-discussions while existing execution sessions and task history remain available.
+discussions and settles their cancelled queued steps in the same transaction.
+Running steps settle when their engine stops. Archived procedures retain their
+history, and independent project executions continue with the captured squad.
 
 Reply bylines use the captured team or role name, never the mention label or
 live catalog. Outside a group, a delegated role's completed response is shown

@@ -1063,7 +1063,7 @@ func (node *Node) execute(job commandJob, prepared store.PreparedPaths, prepareE
 			case SupportsConfigurationFollow(job.request.Command.Kind):
 				output, changes, operationErr = ExecuteConfigurationFollow(job.request.Command)
 			case store.SupportsTeamCommand(job.request.Command.Kind):
-				output, changes, operationErr = store.ExecuteTeamCommand(ctx, db, job.request.Command)
+				output, changes, operationErr = store.ExecuteTeamCommandAt(ctx, db, job.request.Command, node.dispatch.clock.Now())
 			case job.request.Command.Kind == "deliver_background" || job.request.Command.Kind == "continue_turn":
 				output, changes, operationErr = store.ExecuteBackgroundCommand(ctx, db, node.ID(), job.caller, job.request, time.Now())
 			case store.SupportsAgentCommand(job.request.Command.Kind):

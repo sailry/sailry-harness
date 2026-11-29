@@ -104,6 +104,14 @@ func ReportTeamStep(ctx context.Context, db *sql.Conn, turn protocol.TurnID, pas
 	return err
 }
 
+func settleStoppedTeamFlow(ctx context.Context, db *sql.Conn, run protocol.ConversationRun, now time.Time) ([]protocol.Event, error) {
+	node, err := nodeIdentity(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	return settleTeamFlow(ctx, db, node, run, now)
+}
+
 func settleTeamFlow(ctx context.Context, db *sql.Conn, node protocol.NodeID, run protocol.ConversationRun, now time.Time) ([]protocol.Event, error) {
 	var body []byte
 	var passed sql.NullBool
@@ -390,6 +398,13 @@ func controlTeamFlow(ctx context.Context, db *sql.Conn, node protocol.NodeID, in
 	flow, err := ReadTeamFlow(ctx, db, input.Session, &input.Turn)
 	if err != nil {
 		return nil, nil, err
+	}
+	session, err := ReadSession(ctx, db, input.Session)
+	if err != nil {
+		return nil, nil, err
+	}
+	if session.Archived && session.Association.IsCatalogContact() {
+		return nil, nil, fault(protocol.ErrorCodePermissionDenied, "this conversation is read-only history")
 	}
 	if err = checkRevision(flow.Revision, input.ExpectedRevision); err != nil {
 		return nil, nil, err
