@@ -194,7 +194,7 @@ func (card ActionCard) renderDataCard(c *ui.Context) {
 					renderToneDot(c, p, card.StatusTone)
 				}
 				if card.Code != "" {
-					ui.Text(c.Key("code"), card.Code).FontSize(12).TextColor(p.MutedForeground).SingleLine().Shrink(0)
+					ui.Text(c.Key("code"), card.Code).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine().Shrink(0)
 				}
 				if card.Badge != "" {
 					kit.Badge(c.Key("badge"), card.Badge, kit.Neutral)
@@ -204,17 +204,17 @@ func (card ActionCard) renderDataCard(c *ui.Context) {
 						titleBtn := ui.ButtonBase(c.Key("title")).Label(card.Title).Grow(1).MinWidth(0).
 							Cursor(ui.CursorPointer).OnClick(card.Open)
 						titleBtn.Children(func() {
-							ui.Text(c, card.Title).FontSize(13).FontWeight(600).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+							ui.Text(c, card.Title).FontSize(kit.RowFont).FontWeight(600).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 						})
 					} else {
-						ui.Text(c.Key("title"), card.Title).FontSize(13).FontWeight(600).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+						ui.Text(c.Key("title"), card.Title).FontSize(kit.RowFont).FontWeight(600).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 					}
 				} else {
 					ui.Spacer(c)
 				}
 				if card.Status != "" {
 					statusColor := cardToneColor(p, card.StatusTone)
-					ui.Text(c.Key("status"), card.Status).FontSize(12).TextColor(statusColor).SingleLine().Shrink(0)
+					ui.Text(c.Key("status"), card.Status).FontSize(kit.RowFont).TextColor(statusColor).SingleLine().Shrink(0)
 				}
 				if len(card.Actions) > 0 {
 					kit.MenuButton(c.Key("menu"), "action-card-"+card.ID, func(b ui.Element) {
@@ -230,7 +230,7 @@ func (card ActionCard) renderDataCard(c *ui.Context) {
 			})
 		}
 		if card.Detail != "" {
-			ui.Text(c.Key("detail"), card.Detail).FontSize(13).TextColor(p.Description())
+			ui.Text(c.Key("detail"), card.Detail).FontSize(kit.RowFont).TextColor(p.Description())
 		}
 		if len(card.Meta) > 0 {
 			var parts []string
@@ -240,7 +240,7 @@ func (card ActionCard) renderDataCard(c *ui.Context) {
 				}
 			}
 			if len(parts) > 0 {
-				ui.Text(c.Key("meta"), strings.Join(parts, " · ")).FontSize(12).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
+				ui.Text(c.Key("meta"), strings.Join(parts, " · ")).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
 			}
 		}
 		if len(card.Rows) > 0 {
@@ -309,9 +309,9 @@ func (card ActionCard) renderRows(c *ui.Context, p *theme.Palette, standalone bo
 					renderToneDot(rowCtx, p, row.StatusTone)
 				}
 				if row.Code != "" {
-					ui.Text(rowCtx.Key("code"), row.Code).FontSize(12).TextColor(p.MutedForeground).SingleLine().Shrink(0)
+					ui.Text(rowCtx.Key("code"), row.Code).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine().Shrink(0)
 				}
-				ui.Text(rowCtx.Key("title"), row.Title).FontSize(13).FontWeight(500).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+				ui.Text(rowCtx.Key("title"), row.Title).FontSize(kit.RowFont).FontWeight(500).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 				if row.Badge != "" {
 					kit.Badge(rowCtx.Key("badge"), row.Badge, kit.Neutral)
 				}
@@ -319,7 +319,7 @@ func (card ActionCard) renderRows(c *ui.Context, p *theme.Palette, standalone bo
 					row.Avatar(rowCtx.Key("avatar"), 16)
 				}
 				if row.Status != "" {
-					ui.Text(rowCtx.Key("status"), row.Status).FontSize(12).TextColor(cardToneColor(p, row.StatusTone)).SingleLine().Shrink(0)
+					ui.Text(rowCtx.Key("status"), row.Status).FontSize(kit.RowFont).TextColor(cardToneColor(p, row.StatusTone)).SingleLine().Shrink(0)
 				}
 				if row.Open != nil {
 					ui.Icon(rowCtx.Key("chevron"), icons.ChevronRight).FontSize(12).Shrink(0).TextColor(p.MutedForeground)
@@ -327,14 +327,14 @@ func (card ActionCard) renderRows(c *ui.Context, p *theme.Palette, standalone bo
 			}
 			if row.Open != nil {
 				label := strings.TrimSpace(row.Code + " " + row.Title)
-				b := ui.ButtonBase(rowCtx).Label(label).FillWidth().MinWidth(0).Height(36).PaddingX(10).Gap(8).
+				b := ui.ButtonBase(rowCtx).Label(label).FillWidth().MinWidth(0).Height(40).PaddingX(10).Gap(8).
 					AlignItems(ui.Center).Cursor(ui.CursorPointer).OnClick(row.Open)
 				if b.Hovered() || b.Pressed() {
 					b.Background(p.Hover)
 				}
 				b.Children(drawContent)
 			} else {
-				ui.Row(rowCtx).FillWidth().MinWidth(0).Height(36).PaddingX(10).Gap(8).AlignItems(ui.Center).Children(drawContent)
+				ui.Row(rowCtx).FillWidth().MinWidth(0).Height(40).PaddingX(10).Gap(8).AlignItems(ui.Center).Children(drawContent)
 			}
 		}
 	})

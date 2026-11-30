@@ -559,9 +559,7 @@ func teamDialog(c *ui.Context, m *page) {
 				kit.Field(c, "instructions", t("team_lead_instructions"), t("team_instructions_hint"), func() {
 					ui.TextArea(c.Key("input"), &e.team.Instructions).Label(t("team_lead_instructions")).FillWidth().MinHeight(80)
 				})
-				options := []string{t("team_group_lead_none")}
-				optionIDs := []string{""}
-				chosen := 0
+				var candidateRoles []*viewmodel.Role
 				candidates := e.team.Members
 				if len(candidates) == 0 {
 					for _, r := range m.Roles {
@@ -570,21 +568,46 @@ func teamDialog(c *ui.Context, m *page) {
 				}
 				for _, id := range candidates {
 					if r := m.role(id); r != nil {
-						if id == e.team.GroupLead {
-							chosen = len(options)
-						}
-						options = append(options, r.Name)
-						optionIDs = append(optionIDs, id)
+						candidateRoles = append(candidateRoles, r)
 					}
 				}
+				leadRole := m.role(e.team.GroupLead)
 				kit.Field(c, "coordinator", t("team_group_lead"), "", func() {
-					if settings.Pick(c, "coordinator-pick", t("team_group_lead"), &chosen, options, len(optionIDs) <= 1).Changed() {
-						e.team.GroupLead = optionIDs[chosen]
-						if e.team.GroupLead != "" && !slices.Contains(e.team.Members, e.team.GroupLead) {
-							e.team.Members = append(e.team.Members, e.team.GroupLead)
+					kit.MenuButton(c.Key("coordinator-pick"), "teams-group-lead-pick", func(b ui.Element) {
+						p := theme.Of(c)
+						disabled := len(candidateRoles) == 0
+						b.Label(t("team_group_lead")).FillWidth().Height(36).PaddingX(12).Gap(8).Radius(p.Radius).
+							Border(1, p.Border).Background(p.Surface).AlignItems(ui.Center).Disabled(disabled)
+						if !disabled && (b.Hovered() || b.Pressed()) {
+							b.Background(p.Hover)
 						}
-						seedGroupLeadModel(e)
-					}
+						b.Children(func() {
+							if leadRole != nil {
+								kit.RoleAvatar(c, leadRole.ID, leadRole.Avatar, 20)
+								ui.Text(c, leadRole.Name).FontSize(14).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+							} else {
+								ui.Text(c, t("team_group_lead_none")).FontSize(14).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+							}
+							ui.Icon(c, icons.ChevronDown).FontSize(14).Shrink(0).TextColor(p.MutedForeground)
+						})
+					}, func(menu *kit.Menu) {
+						if menu.Item(t("team_group_lead_none")).Checked(e.team.GroupLead == "").Chosen() {
+							e.team.GroupLead = ""
+						}
+						if len(candidateRoles) > 0 {
+							menu.Separator()
+						}
+						for _, role := range candidateRoles {
+							r := role
+							if menu.Item(r.Name).Mark(func() { kit.RoleAvatar(c, r.ID, r.Avatar, 18) }).Checked(e.team.GroupLead == r.ID).Chosen() {
+								e.team.GroupLead = r.ID
+								if !slices.Contains(e.team.Members, r.ID) {
+									e.team.Members = append(e.team.Members, r.ID)
+								}
+								seedGroupLeadModel(e)
+							}
+						}
+					})
 				})
 			}
 			members := e.team.Members
