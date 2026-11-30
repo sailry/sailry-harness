@@ -1858,14 +1858,14 @@ through `Host.ListConnectorAccounts` and `Host.ConnectorHTTP`:
 
 - `Host.ListConnectorAccounts(ctx)` returns secret-free `ConnectorAccountSummary`
   records (`ID`, `Kind`, `Package`, `Connector`, `Label`, `AccountName`,
-  `AccountID`, `Method`, `Enabled`, `State`, `AllowedHosts`, `Revision`).
+  `AccountID`, `Method`, `Enabled`, `State`, `BaseURL`, `AllowedHosts`, `Revision`).
 - `Host.ConnectorHTTP(ctx, account, req)` accepts `HTTPRequest` (`Method`,
   `URL`, `Headers`, `Body`, `Timeout`) and returns a sanitized `HTTPResponse`
   (`StatusCode`, `Headers`, `Body`).
-- Built-in native connectors cover `github` (`api.github.com` or configured
-  enterprise HTTPS host) and `sentry` (`sentry.io` or configured instance HTTPS
-  host) without requiring an installed plugin; installed plugins with declared
-  connectors remain fully supported.
+- Built-in native connectors cover `github`, `gitlab`, `gitee`, `gitea` (including
+  Forgejo), `bitbucket`, `sentry`, `linear` and `jira`. The public base URL
+  retains the configured API path for self-hosted instances. Installed
+  packages can also declare their own connectors.
 - Security boundaries enforced by Node: strict HTTPS, per-connector host
   allowlists checked on initial request and every redirect hop (max 5
   same-origin hops), allowed methods (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`,
@@ -2028,11 +2028,21 @@ is the current queue control revision.
 
 ### Work source adapters
 
-A Node callback in a captured project can import `workSources` from
-`sailry/sdk` when its extension declares the `work.sources` action. The
-installed product must provide a source service. The project owner binds the
-package to an external target in project settings. The Node supplies the
-package identity and the project. The callback cannot choose either in input.
+A Node callback can import `workSources` from `sailry/sdk` when the package
+declares the `work.sources` action and the installed product provides a source
+service. The Node supplies the package identity and any captured project. In
+Sailry Code the user can bind a group channel independently of a project.
+Project-scoped callbacks see bindings for that project.
+
+For a channel binding, match the incoming target and sender against
+`bindings()` and pass the provider's stable event, message and sender IDs to
+`reportOwnerMessage()`. Supply `sender_name`, an optional HTTPS `sender_avatar`,
+and `channel_name` for the conversation. Preserve `thread_id` and `reply_to`
+when available. The binding's owner-command switch, the extra
+`work.sources.owner_command` grant and a mention or direct message authorize
+an owner turn. Members can submit messages for review. Observers can post
+display-only messages. On delivery of a `turn_reply`, use the retained thread
+and reply target to route the response.
 
 Use `bindings()` to find enabled targets. Pass a stable provider event ID and
 external item ID to `report()`. To send results back, persist a claim ID

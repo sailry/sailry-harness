@@ -1476,6 +1476,7 @@ func (h nodeModuleHost) PostTaskDelivery(ctx context.Context, post moduleapi.Tas
 	if err := requireLocalOrInternalCaller(ctx); err != nil {
 		return false, err
 	}
+	ctx = h.node.pluginContext(ctx)
 	publication := h.node.agent.LockPublication()
 	var inserted bool
 	var run protocol.ConversationRun
@@ -1487,6 +1488,19 @@ func (h nodeModuleHost) PostTaskDelivery(ctx context.Context, post moduleapi.Tas
 			return err
 		}
 		localCtx := store.WithCapturedUser(store.WithUser(ctx, local), local.ID)
+		if post.ExternalSender != nil {
+			session, err := store.ReadSession(localCtx, db, post.Session)
+			if err != nil {
+				return err
+			}
+			rule, ok := h.node.directoryDiscussions.Lookup(session.Association)
+			if !ok || rule.Module != h.moduleID || session.Archived {
+				return permissionDenied()
+			}
+			if err := store.CheckSessionAccess(localCtx, db, post.Session); err != nil {
+				return err
+			}
+		}
 		inserted, run, entry, changes, err = store.PostTaskDelivery(localCtx, db, h.node.ID(), post, h.Now())
 		if err != nil || len(changes) == 0 {
 			return err

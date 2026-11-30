@@ -14,11 +14,12 @@ import (
 // TaskDeliveryPost describes a signed, idempotent canonical assistant message
 // posted to an existing conversation without queueing or invoking a model.
 type TaskDeliveryPost struct {
-	Session     protocol.SessionID
-	DedupKey    string
-	Speaker     string
-	SpeakerRole *protocol.RoleID
-	Text        string
+	ExternalSender *protocol.ConversationExternalSender
+	Session        protocol.SessionID
+	DedupKey       string
+	Speaker        string
+	SpeakerRole    *protocol.RoleID
+	Text           string
 }
 
 func cloneOptionalRoleID(id *protocol.RoleID) *protocol.RoleID {
@@ -73,6 +74,15 @@ func PostTaskDelivery(ctx context.Context, db *sql.Conn, node protocol.NodeID, p
 		return false, protocol.ConversationRun{}, protocol.ConversationEntry{}, nil, nil
 	}
 	eventID := "task-delivery:" + dedupKey
+	if post.ExternalSender != nil {
+		if err := post.ExternalSender.Validate(); err != nil {
+			return false, protocol.ConversationRun{}, protocol.ConversationEntry{}, nil, invalid(err.Error())
+		}
+		if !session.Association.IsDirectoryDiscussion() || session.Association.Directory != DirectoryTeam || post.ExternalSender.ExternalID == "" {
+			return false, protocol.ConversationRun{}, protocol.ConversationEntry{}, nil, invalid("external messages require a group and sender")
+		}
+		eventID = "external-message:" + dedupKey
+	}
 	var exists bool
 	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agent_events WHERE session=?1 AND id=?2)", session.ID.String(), eventID).Scan(&exists); err != nil {
 		return false, protocol.ConversationRun{}, protocol.ConversationEntry{}, nil, err
@@ -161,6 +171,13 @@ func PostTaskDelivery(ctx context.Context, db *sql.Conn, node protocol.NodeID, p
 			PartCount: 1,
 			Content:   []canonical.Block{{Index: 0, Kind: "text", Data: &canonical.TextContent{Text: post.Text}}},
 		},
+	}
+	if post.ExternalSender != nil {
+		record.Provenance.Author = "user"
+		record.MutableMessage().Role = canonical.User
+		record.Metadata.Presentation = nil
+		record.Metadata.Input = &canonical.Input{ExternalSender: post.ExternalSender}
+		record.Metadata.Runtime.AgentVisible = false
 	}
 	entry, events, err := AppendCanonicalWithProvider(ctx, db, session.ID, record, nil)
 	if err != nil {

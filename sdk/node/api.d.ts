@@ -13,12 +13,12 @@ export type TeamProfile = {
   id: string; revision: string; key: string; name: string; description: string;
   appearance: Json; model: MemberModel | null; instructions: string; members: string[];
 };
-/** External work sources are available in project-bound Node callbacks of packages
- * declaring work.sources. Project settings bind each source to one package. */
+/** The Node scopes each external work source to its installed package and configured binding. */
 export const workSources: {
-  bindings(): Promise<{bindings: {source_id: string; target: string}[]}>;
-  report(input: {source_id: string; event_id: string; external_id: string; title: string; body?: string; url?: string; revision?: string}): Promise<{triage_id: number; inbox_id: number}>;
-  claim(input: {source_id: string; claim_id: string}): Promise<{delivery: null | {id: string; external_id: string; event: string; title: string; summary?: string; detail?: string; state: string; receipt?: string}; can_send: boolean}>;
+  bindings(): Promise<{bindings: {source_id: string; target: string; project?: string; target_recipient?: string; allow_owner_commands?: boolean; owner_external_id?: string; external_members?: {external_id: string; name?: string; avatar_url?: string; role: "owner" | "member" | "observer"}[]; config?: Record<string, string>}[]}>;
+  report(input: {source_id: string; event_id: string; external_id: string; title: string; body?: string; url?: string; revision?: string; thread_id?: string; reply_to?: string}): Promise<{triage_id: number; inbox_id: number}>;
+  reportOwnerMessage(input: {source_id: string; event_id: string; external_id: string; sender_id: string; sender_name?: string; sender_avatar?: string; channel_name?: string; thread_id?: string; reply_to?: string; mentioned_bot?: boolean; direct?: boolean; text: string}): Promise<{session?: string; turn?: string; target_recipient?: string; triage_id?: number; inbox_id?: number}>;
+  claim(input: {source_id: string; claim_id: string}): Promise<{delivery: null | {id: string; external_id: string; thread_id?: string; reply_to?: string; event: string; title: string; summary?: string; detail?: string; state: string; receipt?: string}; can_send: boolean}>;
   ack(input: {source_id: string; claim_id: string; delivery_id: string; outcome: "succeeded" | "failed" | "unknown"; receipt?: string}): Promise<{id: string; outcome: string}>;
 };
 /** Requires teams.read. Catalog revisions remain exact decimal strings. */

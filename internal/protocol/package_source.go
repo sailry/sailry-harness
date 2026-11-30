@@ -18,7 +18,7 @@ func (c *PackageSourceCall) UnmarshalJSON(raw []byte) error {
 		return err
 	}
 	switch v.Operation {
-	case "bindings", "report", "claim", "ack":
+	case "bindings", "report", "report_owner_message", "claim", "ack":
 	default:
 		return &Fault{Code: ErrorCodeInvalidRequest, Message: "unknown source operation"}
 	}

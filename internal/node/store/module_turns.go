@@ -171,9 +171,7 @@ func StartModuleSession(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 	if err := bindDirectoryDraft(ctx, db, &draft); err != nil {
 		return protocol.SessionID{}, nil, err
 	}
-	if draft.Association.IsDirectoryDiscussion() {
-		return protocol.SessionID{}, nil, fault(protocol.ErrorCodePermissionDenied, "only the owner can start a contact discussion")
-	}
+
 	if moduleID == "" {
 		return protocol.SessionID{}, nil, fault(protocol.ErrorCodePermissionDenied, "module identity is required")
 	}
@@ -188,6 +186,19 @@ func StartModuleSession(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 		return protocol.SessionID{}, nil, err
 	}
 	ctx = WithCapturedUser(WithUser(ctx, local), local.ID)
+	if draft.Association.IsDirectoryDiscussion() {
+		rule, err := directoryRule(ctx, draft.Association)
+		if err != nil || rule.Module != moduleID || hasConversationInputContent(draft.Message) {
+			return protocol.SessionID{}, nil, fault(protocol.ErrorCodePermissionDenied, "contact discussions require their registered module and an empty start")
+		}
+		existing, err := prepareContactStart(ctx, db, &draft)
+		if err != nil || existing != (protocol.SessionID{}) {
+			return existing, nil, err
+		}
+		// The active directory association itself is the deduplication key. An
+		// archived session must never be returned by a previous creation receipt.
+		idempotencyKey = ""
+	}
 	nowMs := now.UnixMilli()
 	if _, err := db.ExecContext(ctx, "DELETE FROM module_session_idempotency WHERE expires_ms<=?1", nowMs); err != nil {
 		return protocol.SessionID{}, nil, err
@@ -364,7 +375,13 @@ func QueueModuleTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, mo
 		return protocol.TurnID{}, nil, err
 	}
 	if session.Association.IsDirectoryDiscussion() {
-		return protocol.TurnID{}, nil, fault(protocol.ErrorCodePermissionDenied, "only the owner can wake a contact discussion")
+		rule, err := directoryRule(ctx, session.Association)
+		if err != nil || rule.Module != moduleID || message.ExternalSender == nil || message.ExternalSender.ExternalID == "" {
+			return protocol.TurnID{}, nil, fault(protocol.ErrorCodePermissionDenied, "contact turns require an authenticated channel sender from their registered module")
+		}
+		if err := message.ExternalSender.Validate(); err != nil {
+			return protocol.TurnID{}, nil, invalid(err.Error())
+		}
 	}
 	if session.Delegation != nil {
 		return protocol.TurnID{}, nil, fault(protocol.ErrorCodePermissionDenied, "child conversation is read-only")

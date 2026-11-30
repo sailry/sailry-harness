@@ -188,3 +188,50 @@ func TestDirectoryDiscussionsRequireTheirRegisteredModule(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestChannelCanRecordGroupMessagesWithoutStartingWork(t *testing.T) {
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	rule := DirectoryDiscussionRegistration{DirectoryDiscussion: DirectoryDiscussion{Namespace: "sailry-code", Kind: "squad_desk", Directory: DirectoryTeam}, Module: "assistant"}
+	ctx := WithDirectoryDiscussions(t.Context(), DirectoryDiscussions{{rule.Namespace, rule.Kind}: rule})
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		team, _, err := putGroupRecipient(ctx, db, "external", base.Config)
+		if err != nil {
+			return err
+		}
+		draft := protocol.DefaultConversationStart()
+		draft.Association = &protocol.ConversationAssociation{Namespace: rule.Namespace, Kind: rule.Kind, ID: team.ID.String()}
+		draft.Config = &base.Config
+		session, _, err := StartModuleSession(ctx, db, node, storage.Profile, rule.Module, draft, "channel", now)
+		if err != nil {
+			return err
+		}
+		sender := &protocol.ConversationExternalSender{Channel: "Channel", ExternalID: "member", Name: "Maya"}
+		post := TaskDeliveryPost{Session: session, DedupKey: "event", Text: "Please review", ExternalSender: sender}
+		added, run, _, _, err := PostTaskDelivery(ctx, db, node, post, now)
+		if err != nil || !added || run.Status != protocol.ConversationStatusCompleted {
+			return fmt.Errorf("post status %v, %v: %w", added, run.Status, err)
+		}
+		var pending int
+		if err = db.QueryRowContext(ctx, "SELECT count(*) FROM agent_pending WHERE turn=?1", run.Turn.String()).Scan(&pending); err != nil || pending != 0 {
+			return fmt.Errorf("unexpected pending work %d: %v", pending, err)
+		}
+		var visible bool
+		if err = db.QueryRowContext(ctx, "SELECT json_extract(body,'$.metadata.runtime.agent_visible') FROM agent_events WHERE turn=?1", run.Turn.String()).Scan(&visible); err != nil || visible {
+			return fmt.Errorf("unexpected agent visibility %t: %v", visible, err)
+		}
+		again, _, _, _, err := PostTaskDelivery(ctx, db, node, post, now)
+		if err != nil || again {
+			return fmt.Errorf("replayed post: %v, %v", again, err)
+		}
+		message := protocol.DefaultConversationInput()
+		message.Text = "Check status"
+		message.ExternalSender = sender
+		if _, _, err = QueueModuleTurn(ctx, db, node, "another-module", session, message, protocol.TurnOrigin{Label: "Channel"}, "foreign", true, now); !contactAdmissionDenied(err) {
+			return fmt.Errorf("foreign module queued a turn: %v", err)
+		}
+		_, _, err = QueueModuleTurn(ctx, db, node, rule.Module, session, message, protocol.TurnOrigin{Label: "Channel"}, "owner-event", true, now)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
