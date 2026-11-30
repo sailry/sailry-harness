@@ -58,7 +58,7 @@ func TestNativeContactAdmissionUsesItsCatalogAndOnlyOwnerInput(t *testing.T) {
 				return fmt.Errorf("deleted contact retained a queued message: %+v %v", run, err)
 			}
 		}
-		if _, err := contactApprovalOwner(ctx, db, started.Session, protocol.ProjectTaskOwnerSelection{}); !contactAdmissionDenied(err) {
+		if _, err := contactApprovalOwner(ctx, db, started.Session, protocol.TurnID{}, protocol.ProjectTaskOwnerSelection{}); !contactAdmissionDenied(err) {
 			return fmt.Errorf("removed contact retained approval authority: %v", err)
 		}
 		if _, err := queueFixtureCommand(ctx, db, storage, node, "start_session", &draft, now); !contactAdmissionDenied(err) {
@@ -171,7 +171,7 @@ func TestDirectoryDiscussionsRequireTheirRegisteredModule(t *testing.T) {
 		if _, err := queueFixtureCommand(ctx, db, reopened, node, "queue_turn", &protocol.CommandQueueTurnPayload{Session: session.ID, ExpectedRevision: session.Revision, Message: draft.Message}, now); !providerFixtureFault(err, protocol.ErrorCodeNotConfigured) {
 			return fmt.Errorf("module-free queue admission: %v", err)
 		}
-		if _, err := contactApprovalOwner(ctx, db, session.ID, protocol.ProjectTaskOwnerSelection{}); !providerFixtureFault(err, protocol.ErrorCodeNotConfigured) {
+		if _, err := contactApprovalOwner(ctx, db, session.ID, protocol.TurnID{}, protocol.ProjectTaskOwnerSelection{}); !providerFixtureFault(err, protocol.ErrorCodeNotConfigured) {
 			return fmt.Errorf("module-free approval: %v", err)
 		}
 		inv, _, err := claimAgentInvocation(ctx, db, admitted.ID, now)

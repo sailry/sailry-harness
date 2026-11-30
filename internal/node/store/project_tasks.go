@@ -104,7 +104,15 @@ func displayedProjectTask(ctx context.Context, db *sql.Conn, approval protocol.C
 		return input, invalid("invalid project task arguments")
 	}
 	if a, _ := ctx.Value(directoryTaskSourceKey{}).(*protocol.ConversationAssociation); a != nil {
-		owner, err := DiscussionTaskOwner(ctx, db, a, protocol.ProjectTaskOwnerSelection{Team: input.Team, Role: input.Role})
+		var speaker *protocol.RoleReference
+		if approval.Turn != (protocol.TurnID{}) {
+			captured, err := readTurnCapture(ctx, db, approval.Turn)
+			if err != nil {
+				return input, err
+			}
+			speaker = turnSpeakerReference(captured.Roles)
+		}
+		owner, err := DiscussionTurnTaskOwner(ctx, db, a, speaker, protocol.ProjectTaskOwnerSelection{Team: input.Team, Role: input.Role})
 		if err != nil {
 			return input, err
 		}
@@ -286,7 +294,7 @@ func CheckProjectTaskBoardApproval(ctx context.Context, db *sql.Conn, turn proto
 	case protocol.ToolOperationCreateProjectTodo:
 		var original protocol.CreateProjectTodoInput
 		if create != nil && json.Unmarshal(call.Arguments, &original) == nil {
-			owner, err := contactApprovalOwner(ctx, db, decision.Session, original.OwnerSelection())
+			owner, err := contactApprovalOwner(ctx, db, decision.Session, decision.Turn, original.OwnerSelection())
 			if err != nil {
 				return err
 			}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"math"
+	"slices"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -105,10 +106,6 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 			}
 			if teamProfile != nil && teamProfile.Lead != nil {
 				directoryGroupLead = true
-				session.Roles, err = CaptureSessionRoles(ctx, db, node, protocol.ConversationExecutionTeam, target.Team, teamProfile.MemberModels)
-				if err != nil {
-					return turnSettings{}, err
-				}
 				speakerID := *teamProfile.Lead
 				recipient, err := readInputRecipient(input)
 				if err != nil {
@@ -116,6 +113,13 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 				}
 				if recipient.role.Revision != 0 {
 					speakerID = recipient.role.ID
+				}
+				if !slices.Contains(teamProfile.Members, speakerID) {
+					return turnSettings{}, fault(protocol.ErrorCodePermissionDenied, "the selected group member is not available")
+				}
+				session.Roles, err = CaptureGroupSpeakerRoles(ctx, db, node, target.Team, teamProfile.MemberModels, speakerID)
+				if err != nil {
+					return turnSettings{}, err
 				}
 				var matched *protocol.RoleProfile
 				for i := range session.Roles.Profiles {

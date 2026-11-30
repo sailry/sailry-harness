@@ -14,6 +14,7 @@ class MobileAssembly {
     Map<String, String> legacyBotPortraits = const {},
     this.draftWorkspace,
     this.conversationConfiguration,
+    this.groupChatAssociation,
     this.createUpdates,
   }) : pages = List.unmodifiable(pages),
        legacyBotPortraits = Map.unmodifiable(legacyBotPortraits),
@@ -38,6 +39,8 @@ class MobileAssembly {
   final Widget Function(DraftWorkspaceContext)? draftWorkspace;
   final Widget Function(ConversationConfigurationContext)?
   conversationConfiguration;
+  final Map<String, dynamic>? Function(Map<String, dynamic> team)?
+  groupChatAssociation;
   final AppUpdates Function()? createUpdates;
 
   MobilePage? page(String? id) =>

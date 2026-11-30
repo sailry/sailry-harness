@@ -259,7 +259,19 @@ func DiscussionTurnTaskOwner(ctx context.Context, db *sql.Conn, a *protocol.Conv
 	return rule.ResolveTaskOwner(target, selection)
 }
 
-func contactApprovalOwner(ctx context.Context, db *sql.Conn, session protocol.SessionID, selection protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error) {
+func turnSpeakerReference(roles protocol.RoleSnapshot) *protocol.RoleReference {
+	if roles.SelectedRole == (protocol.RoleID{}) {
+		return nil
+	}
+	for _, profile := range roles.Profiles {
+		if profile.ID == roles.SelectedRole {
+			return &protocol.RoleReference{ID: profile.ID, Revision: profile.Revision}
+		}
+	}
+	return &protocol.RoleReference{ID: roles.SelectedRole}
+}
+
+func contactApprovalOwner(ctx context.Context, db *sql.Conn, session protocol.SessionID, turn protocol.TurnID, selection protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error) {
 	s, err := ReadSession(ctx, db, session)
 	if err != nil {
 		return selection, err
@@ -267,7 +279,15 @@ func contactApprovalOwner(ctx context.Context, db *sql.Conn, session protocol.Se
 	if s.Archived && s.Association.IsDirectoryDiscussion() {
 		return selection, fault(protocol.ErrorCodePermissionDenied, "this conversation is read-only history")
 	}
-	return DiscussionTaskOwner(ctx, db, s.Association, selection)
+	var speaker *protocol.RoleReference
+	if turn != (protocol.TurnID{}) {
+		captured, err := readTurnCapture(ctx, db, turn)
+		if err != nil {
+			return selection, err
+		}
+		speaker = turnSpeakerReference(captured.Roles)
+	}
+	return DiscussionTurnTaskOwner(ctx, db, s.Association, speaker, selection)
 }
 
 func archiveDeletedContacts(ctx context.Context, db *sql.Conn, directory, identity string, now time.Time) ([]protocol.Event, error) {

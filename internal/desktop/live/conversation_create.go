@@ -307,6 +307,9 @@ func (x *conversationActions) captureStartScope(input *protocol.ConversationStar
 	}
 	execution, err := r.composerExecution(x.comp)
 	input.Execution, input.Team, input.Role, input.Models = execution.Execution, execution.Team, execution.Role, execution.Models
+	if input.Association != nil && input.Association.RequestedDirectory == "team" && input.Team != nil {
+		input.Models = nil
+	}
 	return err
 }
 

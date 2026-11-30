@@ -384,3 +384,69 @@ func exportConfigurationFixture(ctx context.Context, db *sql.Conn, node protocol
 	}
 	return json.Marshal(document)
 }
+
+func TestImportTeamsRemapsLeadAndMemberModels(t *testing.T) {
+	t.Parallel()
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		validModel := protocol.RoleModel{Provider: base.Config.Provider, Model: base.Config.Model}
+
+		localRole := protocol.DefaultRoleProfile()
+		localRole.ID, localRole.Key, localRole.Name = protocol.NewRoleID(), "shared-bot", "Shared Bot"
+		localRole, err := putRole(ctx, db, localRole, 0)
+		if err != nil {
+			return err
+		}
+
+		remoteRoleID := protocol.NewRoleID()
+		remoteRole := protocol.DefaultRoleProfile()
+		remoteRole.ID, remoteRole.Key, remoteRole.Name = remoteRoleID, "shared-bot", "Shared Bot Imported"
+		remoteTeam := protocol.DefaultTeamProfile()
+		remoteTeam.ID, remoteTeam.Key, remoteTeam.Name = protocol.NewTeamID(), "imported-group", "Imported Group"
+		remoteTeam.Members = []protocol.RoleID{remoteRoleID}
+		remoteTeam.Lead = &remoteRoleID
+		remoteTeam.MemberModels = map[protocol.RoleID]protocol.RoleModel{remoteRoleID: validModel}
+
+		doc, err := ExportConfiguration(ctx, db, node, now, nil)
+		if err != nil {
+			return err
+		}
+		doc.Roles = []protocol.RoleProfile{remoteRole}
+		doc.Teams = []protocol.TeamProfile{remoteTeam}
+		raw, err := json.Marshal(doc)
+		if err != nil {
+			return err
+		}
+		parsed, err := ParseConfiguration(raw)
+		if err != nil {
+			return err
+		}
+		if _, err := ImportConfiguration(ctx, db, node, parsed, ConfigurationTargets{}); err != nil {
+			return fmt.Errorf("import failed: %v", err)
+		}
+		teams, err := ReadTeams(ctx, db)
+		if err != nil {
+			return err
+		}
+		var imported *protocol.TeamProfile
+		for i := range teams {
+			if teams[i].Key == "imported-group" {
+				imported = &teams[i]
+				break
+			}
+		}
+		if imported == nil {
+			return fmt.Errorf("imported team not found")
+		}
+		if imported.Lead == nil || *imported.Lead != localRole.ID {
+			return fmt.Errorf("team lead was not remapped to %s: %+v", localRole.ID, imported.Lead)
+		}
+		if got, ok := imported.MemberModels[localRole.ID]; !ok || got.Model != validModel.Model {
+			return fmt.Errorf("team member_models key was not remapped to %s: %+v", localRole.ID, imported.MemberModels)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

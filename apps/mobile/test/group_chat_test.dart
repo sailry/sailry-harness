@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sailry_mobile/features/conversations/live/creation_draft.dart';
 import 'package:sailry_mobile/features/conversations/live/group_editor_sheet.dart';
 import 'package:sailry_mobile/features/conversations/live/team.dart';
 import 'package:sailry_mobile/features/conversations/live/timeline.dart';
@@ -7,6 +8,8 @@ import 'package:sailry_mobile/features/conversations/live/transcript_index.dart'
 import 'package:sailry_mobile/features/conversations/live/turn_draft.dart';
 import 'package:sailry_mobile/l10n/generated/app_localizations.dart';
 import 'package:sailry_mobile/runtime/session.dart';
+
+import 'support/drafts.dart';
 import 'package:sailry_mobile/ui/identity_avatar.dart';
 
 Widget _wrap(Widget child, {Locale locale = const Locale('en')}) => MaterialApp(
@@ -128,6 +131,50 @@ void main() {
       expect(saved.first.team['name'], 'Platform Group');
       expect(saved.first.team['lead'], 'role-alice');
       expect(saved.first.team['members'], ['role-alice', 'role-bob']);
+      expect(
+        (saved.first.team['appearance'] as Map<String, dynamic>)['icon'],
+        'profile',
+      );
+    },
+  );
+
+  testWidgets(
+    'GroupEditorSheet preserves existing group-level model on rename',
+    (tester) async {
+      final saved = <({Map<String, dynamic> team, int revision})>[];
+      await tester.pumpWidget(
+        _wrap(
+          GroupEditorSheet(
+            roles: const [alice, bob],
+            providers: providers,
+            initial: const {
+              'id': 'team-legacy',
+              'revision': 4,
+              'key': 'legacy',
+              'name': 'Old Name',
+              'members': ['role-alice'],
+              'lead': 'role-alice',
+              'model': {'provider': 'p1', 'model': 'm1'},
+            },
+            onSave: (team, revision) async {
+              saved.add((team: team, revision: revision));
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('group-name-field')),
+        'Renamed Group',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('group-save-button')));
+      await tester.pumpAndSettle();
+
+      expect(saved, hasLength(1));
+      expect(saved.first.team['name'], 'Renamed Group');
+      expect(saved.first.team['model'], {'provider': 'p1', 'model': 'm1'});
     },
   );
 
@@ -210,6 +257,98 @@ void main() {
     final message = sent.first.data['message'] as Map<String, dynamic>;
     expect(message['references'], [agentMentionReference(bob)]);
     expect(draft.references, isEmpty);
+    draft.dispose();
+  });
+
+  test('TurnDraft.check clears Bot mention reference after disconnect recovery', () async {
+    final connection = RecoveryConnection()
+      ..result = {
+        'data': {'id': 'turn-recovered'},
+      };
+    final host = HostConnection.test(
+      id: 'node-1',
+      label: 'Local',
+      connection: connection,
+      snapshot: {
+        'roles': [alice, bob],
+      },
+      command: (kind, data) async {
+        throw const CommandFailure('outcome_unknown', request: '{"id":"req-1"}');
+      },
+    );
+    addTearDown(host.dispose);
+
+    final draft = TurnDraft(host: host, session: 'sess-1');
+    draft.input.text = '@Bob check API';
+    draft.addReference(agentMentionReference(bob));
+
+    await expectLater(draft.send(3), throwsA(isA<CommandFailure>()));
+    expect(draft.references, hasLength(1));
+
+    final recovered = await draft.check();
+    expect(recovered, isTrue);
+    expect(draft.input.text, isEmpty);
+    expect(draft.references, isEmpty);
+    draft.dispose();
+  });
+
+  test('CreationDraft sends group association and omits session models', () async {
+    final sent = <({String kind, Map<String, dynamic> data})>[];
+    final group = {
+      'id': 'team-1',
+      'revision': 2,
+      'key': 'ops',
+      'name': 'Ops',
+      'members': ['role-alice', 'role-bob'],
+      'lead': 'role-alice',
+    };
+    final host = HostConnection.test(
+      id: 'node-1',
+      label: 'Local',
+      snapshot: {
+        'providers': [
+          {
+            'id': 'p1',
+            'name': 'OpenAI',
+            'enabled': true,
+            'models': [
+              {'id': 'm1', 'default_effort': 'default'},
+            ],
+          },
+        ],
+        'roles': [alice, bob],
+        'teams': [group],
+      },
+      command: (kind, data) async {
+        sent.add((kind: kind, data: data ?? const {}));
+        if (kind == 'start_session') {
+          return {
+            'kind': 'queued_turn',
+            'data': {'id': 'turn-1', 'session': 'sess-group', 'revision': 1},
+          };
+        }
+        return {
+          'kind': 'session',
+          'data': {'id': 'sess-group', 'revision': 1},
+        };
+      },
+    );
+    addTearDown(host.dispose);
+
+    final draft = CreationDraft(host);
+    draft.selectTeam(group);
+    final assoc = {
+      'namespace': 'sailry-code',
+      'kind': 'squad_desk',
+      'id': 'team-1',
+      'directory': 'team',
+    };
+    await draft.send(message: 'Hello group', association: assoc);
+
+    expect(sent.where((item) => item.kind == 'start_session'), hasLength(1));
+    final start = sent.firstWhere((item) => item.kind == 'start_session');
+    expect(start.data['association'], assoc);
+    expect(start.data.containsKey('models'), isFalse);
     draft.dispose();
   });
 

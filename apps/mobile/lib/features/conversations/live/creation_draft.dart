@@ -183,6 +183,8 @@ class CreationDraft extends ChangeNotifier {
     }
   }
 
+  Map<String, dynamic>? get selectedTeam => _team;
+
   SessionTeam get team {
     final teams = objects(host.snapshot['teams']);
     final roles = objects(host.snapshot['roles']);
@@ -337,13 +339,19 @@ class CreationDraft extends ChangeNotifier {
   Future<void> send({
     required String message,
     List<String> attachments = const [],
-  }) => _settle(message: message, attachments: attachments);
+    Map<String, dynamic>? association,
+  }) => _settle(
+    message: message,
+    attachments: attachments,
+    association: association,
+  );
 
   Future<void> check() => _settle(checkOnly: true);
 
   Future<void> _settle({
     String message = '',
     List<String> attachments = const [],
+    Map<String, dynamic>? association,
     bool checkOnly = false,
   }) async {
     if (_disposed ||
@@ -384,7 +392,8 @@ class CreationDraft extends ChangeNotifier {
                     },
                     'execution': team.execution,
                     'team': teamSelection(_team),
-                    'models': Map.of(_models),
+                    'association': ?association,
+                    if (association == null) 'models': Map.of(_models),
                     if (_leadChosen) 'use_explicit_config': true,
                   },
                   (prepared) {

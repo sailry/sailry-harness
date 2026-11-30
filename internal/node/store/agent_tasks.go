@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -74,6 +75,22 @@ func startSessionDraft(ctx context.Context, db *sql.Conn, node protocol.NodeID, 
 		initial.Models = draft.Models
 		roles, err = SelectSessionRoles(ctx, db, node, initial, []protocol.RoleReference{*draft.Role})
 		roles.SelectedRole = draft.Role.ID
+	} else if draft.Association.IsDirectoryDiscussion() && draft.Association.Directory == DirectoryTeam && draft.Team != nil {
+		teamProfile, teamErr := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", draft.Team.ID.String())
+		if teamErr != nil {
+			return protocol.Output{}, nil, teamErr
+		}
+		if teamProfile != nil && teamProfile.Lead != nil {
+			speakerID := *teamProfile.Lead
+			if filtered, filterErr := contactMessage(ctx, db, draft.Association, draft.Message); filterErr == nil {
+				if recipient, recErr := readInputRecipient(filtered); recErr == nil && recipient.role.Revision != 0 && slices.Contains(teamProfile.Members, recipient.role.ID) {
+					speakerID = recipient.role.ID
+				}
+			}
+			roles, err = CaptureGroupSpeakerRoles(ctx, db, node, draft.Team, teamProfile.MemberModels, speakerID)
+		} else {
+			roles, err = CaptureSessionRoles(ctx, db, node, draft.Execution, draft.Team, draft.Models)
+		}
 	} else {
 		roles, err = CaptureSessionRoles(ctx, db, node, draft.Execution, draft.Team, draft.Models)
 	}

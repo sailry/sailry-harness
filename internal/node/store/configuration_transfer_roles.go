@@ -81,6 +81,23 @@ func importTeams(importer *configurationImporter, document ConfigurationDocument
 					team.Members[index] = local
 				}
 			}
+			if team.Lead != nil {
+				lead := *team.Lead
+				if local, matched := importer.roles[lead]; matched {
+					lead = local
+				}
+				team.Lead = &lead
+			}
+			if len(team.MemberModels) > 0 {
+				remapped := make(map[protocol.RoleID]protocol.RoleModel, len(team.MemberModels))
+				for id, model := range team.MemberModels {
+					if local, matched := importer.roles[id]; matched {
+						id = local
+					}
+					remapped[id] = model
+				}
+				team.MemberModels = remapped
+			}
 			team.Source, team.Revision = nil, 0
 			_, events, err := ExecuteTeamCommand(ctx, db, protocol.Command{Kind: "put_team", Data: &protocol.CommandPutTeamPayload{Team: team, ExpectedRevision: expected}})
 			return changedAction(current != nil), nil, events, err

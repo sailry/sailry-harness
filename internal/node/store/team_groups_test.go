@@ -396,7 +396,7 @@ func TestCoordinatorGroupRoutingModelsAndTaskPolicy(t *testing.T) {
 		if _, err := DiscussionTurnTaskOwner(ctx, db, sess.Association, leadRef, protocol.ProjectTaskOwnerSelection{Role: &protocol.RoleReference{ID: outsider.ID, Revision: outsider.Revision}}); !contactAdmissionDenied(err) {
 			return fmt.Errorf("assigning outsider should fail: %v", err)
 		}
-		if owner, err := contactApprovalOwner(ctx, db, sess.ID, protocol.ProjectTaskOwnerSelection{Role: memberRef}); err != nil || owner.Role == nil || owner.Role.ID != member.ID {
+		if owner, err := contactApprovalOwner(ctx, db, sess.ID, protocol.TurnID{}, protocol.ProjectTaskOwnerSelection{Role: memberRef}); err != nil || owner.Role == nil || owner.Role.ID != member.ID {
 			return fmt.Errorf("approval re-check for member failed: %+v, %v", owner, err)
 		}
 
@@ -426,7 +426,7 @@ func TestCoordinatorGroupRoutingModelsAndTaskPolicy(t *testing.T) {
 		if _, _, err := ExecuteTeamCommandAt(ctx, db, protocol.Command{Kind: "remove_team", Data: &protocol.CommandRemoveTeamPayload{Team: group.ID, ExpectedRevision: group.Revision}}, now); err != nil {
 			return err
 		}
-		if _, err := contactApprovalOwner(ctx, db, sess.ID, protocol.ProjectTaskOwnerSelection{Role: memberRef}); !contactAdmissionDenied(err) {
+		if _, err := contactApprovalOwner(ctx, db, sess.ID, protocol.TurnID{}, protocol.ProjectTaskOwnerSelection{Role: memberRef}); !contactAdmissionDenied(err) {
 			return fmt.Errorf("deleted group retained approval authority: %v", err)
 		}
 		return nil
@@ -523,6 +523,173 @@ func TestSetSessionExecutionSingleRole(t *testing.T) {
 		updated := out.Data.(protocol.Session)
 		if updated.Roles.Execution != protocol.ConversationExecutionTeam || updated.Roles.Team != nil || updated.Roles.SelectedRole != bot.ID {
 			return fmt.Errorf("unexpected single-role execution: %+v", updated.Roles)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGroupMemberApprovalReviewPreservesSpeakerIdentity(t *testing.T) {
+	t.Parallel()
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	rule := DirectoryDiscussionRegistration{
+		DirectoryDiscussion: DirectoryDiscussion{
+			Namespace: "native-product",
+			Kind:      "group",
+			Directory: DirectoryTeam,
+			ResolveGroupTaskOwner: func(a GroupTaskAssignment) (protocol.ProjectTaskOwnerSelection, error) {
+				if a.Requested.Role != nil {
+					for _, m := range a.Members {
+						if m.ID == a.Requested.Role.ID {
+							return protocol.ProjectTaskOwnerSelection{Role: &m}, nil
+						}
+					}
+					return protocol.ProjectTaskOwnerSelection{}, fault(protocol.ErrorCodePermissionDenied, "outsider")
+				}
+				target := a.Lead
+				if a.Speaker != nil {
+					target = a.Speaker.ID
+				}
+				for _, m := range a.Members {
+					if m.ID == target {
+						return protocol.ProjectTaskOwnerSelection{Role: &m}, nil
+					}
+				}
+				return protocol.ProjectTaskOwnerSelection{}, fault(protocol.ErrorCodePermissionDenied, "missing")
+			},
+		},
+		Module: "fixture",
+	}
+	ctx := WithDirectoryDiscussions(t.Context(), DirectoryDiscussions{{rule.Namespace, rule.Kind}: rule})
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		validModel := protocol.RoleModel{Provider: base.Config.Provider, Model: base.Config.Model}
+		lead := protocol.DefaultRoleProfile()
+		lead.ID, lead.Key, lead.Name, lead.Model = protocol.NewRoleID(), "coord", "Coordinator", &validModel
+		lead, err := putRole(ctx, db, lead, 0)
+		if err != nil {
+			return err
+		}
+		member := protocol.DefaultRoleProfile()
+		member.ID, member.Key, member.Name, member.Model = protocol.NewRoleID(), "tester", "Tester", &validModel
+		member, err = putRole(ctx, db, member, 0)
+		if err != nil {
+			return err
+		}
+		group := protocol.DefaultTeamProfile()
+		group.ID, group.Key, group.Name = protocol.NewTeamID(), "qa-group", "QA Group"
+		group.Members = []protocol.RoleID{lead.ID, member.ID}
+		group.Lead = &lead.ID
+		group, err = putTeam(ctx, db, group, 0)
+		if err != nil {
+			return err
+		}
+		assoc := &protocol.ConversationAssociation{
+			Namespace:          rule.Namespace,
+			Kind:               rule.Kind,
+			ID:                 group.ID.String(),
+			RequestedDirectory: DirectoryTeam,
+		}
+		memberRef := protocol.RoleReference{ID: member.ID, Revision: member.Revision}
+		msg := protocol.DefaultConversationInput()
+		msg.Text = "@Tester run checks"
+		msg.References = []protocol.ConversationReference{{
+			Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: memberRef},
+			Label:  member.Name,
+		}}
+		draft := protocol.DefaultConversationStart()
+		draft.Association = assoc
+		draft.Message = msg
+		out, err := queueFixtureCommand(ctx, db, storage, node, "start_session", &draft, now)
+		if err != nil {
+			return err
+		}
+		queued := out.Data.(protocol.QueuedTurn)
+		owner, err := contactApprovalOwner(ctx, db, queued.Session, queued.ID, protocol.ProjectTaskOwnerSelection{})
+		if err != nil {
+			return err
+		}
+		if owner.Role == nil || owner.Role.ID != member.ID {
+			return fmt.Errorf("expected member %s as approval owner, got %+v", member.ID, owner.Role)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGroupCoordinatorTurnIgnoresUnaddressedMemberBrokenProvider(t *testing.T) {
+	t.Parallel()
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	rule := DirectoryDiscussionRegistration{
+		DirectoryDiscussion: DirectoryDiscussion{
+			Namespace: "native-product",
+			Kind:      "group",
+			Directory: DirectoryTeam,
+		},
+		Module: "fixture",
+	}
+	ctx := WithDirectoryDiscussions(t.Context(), DirectoryDiscussions{{rule.Namespace, rule.Kind}: rule})
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		validModel := protocol.RoleModel{Provider: base.Config.Provider, Model: base.Config.Model}
+		brokenModel := protocol.RoleModel{Provider: protocol.NewProviderID(), Model: "deleted-model"}
+
+		lead := protocol.DefaultRoleProfile()
+		lead.ID, lead.Key, lead.Name, lead.Model = protocol.NewRoleID(), "coord", "Coordinator", &validModel
+		lead, err := putRole(ctx, db, lead, 0)
+		if err != nil {
+			return err
+		}
+		member := protocol.DefaultRoleProfile()
+		member.ID, member.Key, member.Name = protocol.NewRoleID(), "broken-bot", "Broken Bot"
+		member, err = putRole(ctx, db, member, 0)
+		if err != nil {
+			return err
+		}
+		group := protocol.DefaultTeamProfile()
+		group.ID, group.Key, group.Name = protocol.NewTeamID(), "resilient-group", "Resilient Group"
+		group.Members = []protocol.RoleID{lead.ID, member.ID}
+		group.Lead = &lead.ID
+		group, err = putTeam(ctx, db, group, 0)
+		if err != nil {
+			return err
+		}
+		// Simulate a previously saved member override whose provider was later removed.
+		group.MemberModels = map[protocol.RoleID]protocol.RoleModel{member.ID: brokenModel}
+		if err := writeTeam(ctx, db, group); err != nil {
+			return err
+		}
+		assoc := &protocol.ConversationAssociation{
+			Namespace:          rule.Namespace,
+			Kind:               rule.Kind,
+			ID:                 group.ID.String(),
+			RequestedDirectory: DirectoryTeam,
+		}
+		draft := protocol.DefaultConversationStart()
+		draft.Association = assoc
+		draft.Message.Text = "Coordinator please answer"
+		out, err := queueFixtureCommand(ctx, db, storage, node, "start_session", &draft, now)
+		if err != nil {
+			return fmt.Errorf("coordinator start_session blocked by broken member: %v", err)
+		}
+		queued := out.Data.(protocol.QueuedTurn)
+		// Addressing the broken member itself must still fail cleanly.
+		sess, err := ReadSession(ctx, db, queued.Session)
+		if err != nil {
+			return err
+		}
+		msg := protocol.DefaultConversationInput()
+		msg.Text = "@Broken Bot answer"
+		msg.References = []protocol.ConversationReference{{
+			Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: member.ID, Revision: member.Revision}},
+			Label:  member.Name,
+		}}
+		if _, err := queueFixtureCommand(ctx, db, storage, node, "submit_turn", &protocol.CommandSubmitTurnPayload{
+			Session:          sess.ID,
+			ExpectedRevision: sess.Revision,
+			Message:          msg,
+		}, now); err == nil {
+			return fmt.Errorf("expected broken member turn to fail")
 		}
 		return nil
 	}); err != nil {

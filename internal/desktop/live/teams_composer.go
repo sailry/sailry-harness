@@ -207,24 +207,35 @@ func teamCatalog(snapshot protocol.Snapshot, roles protocol.RoleSnapshot, models
 	if roles.Execution == protocol.ConversationExecutionTeam && roles.SelectedRole == (protocol.RoleID{}) {
 		id := selectedTeam(roles)
 		index := slices.IndexFunc(result, func(team composer.Team) bool { return team.ID == id })
-		if index < 0 {
-			result = append(result, composer.Team{ID: id, Name: id})
-			index = len(result) - 1
-		}
-		result[index].Members = nil
-		for _, role := range roles.Profiles {
-			override, overridden := roles.Models[role.ID]
-			var ov *protocol.RoleModel
-			if overridden {
-				ov = &override
+		liveGroup := false
+		if id != defaultTeamID {
+			for _, team := range snapshot.Teams {
+				if team.ID.String() == id && team.Lead != nil {
+					liveGroup = true
+					break
+				}
 			}
-			result[index].Members = append(result[index].Members, composer.Member{
-				ID:           role.ID.String(),
-				Name:         role.Name,
-				ModelSummary: roleModelSummary(role, ov, models),
-				Overridden:   overridden,
-				Avatar:       roleAvatar(role.Appearance),
-			})
+		}
+		if !liveGroup {
+			if index < 0 {
+				result = append(result, composer.Team{ID: id, Name: id})
+				index = len(result) - 1
+			}
+			result[index].Members = nil
+			for _, role := range roles.Profiles {
+				override, overridden := roles.Models[role.ID]
+				var ov *protocol.RoleModel
+				if overridden {
+					ov = &override
+				}
+				result[index].Members = append(result[index].Members, composer.Member{
+					ID:           role.ID.String(),
+					Name:         role.Name,
+					ModelSummary: roleModelSummary(role, ov, models),
+					Overridden:   overridden,
+					Avatar:       roleAvatar(role.Appearance),
+				})
+			}
 		}
 	}
 	return result
@@ -529,6 +540,12 @@ func (r *Runtime) withComposerTeam(session protocol.Session, comp *composer.Stat
 		}, failed))
 		return
 	}
+	if isDirectoryTeamSession(session) {
+		state.observed = composerTeamKey(comp)
+		state.revision = session.Revision
+		done(session)
+		return
+	}
 	var command protocol.Command
 	var err error
 	if state.pending != nil {
@@ -730,6 +747,15 @@ func (r *Runtime) saveTeamMemberModel(teamID, roleID string, choice *composer.Me
 			r.report(c, err, "team_conflict")
 		}
 	})
+}
+
+func isDirectoryTeamSession(session protocol.Session) bool {
+	return session.Project == nil &&
+		session.Association != nil &&
+		session.Association.Members == nil &&
+		session.Association.Channel == nil &&
+		session.Roles.Team != nil &&
+		session.Association.ID == session.Roles.Team.ID.String()
 }
 
 func (r *Runtime) composerExecution(comp *composer.State) (protocol.CommandSetSessionExecutionPayload, error) {

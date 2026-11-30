@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../l10n/strings.dart';
 import '../../../runtime/json.dart';
 import '../../../runtime/session.dart';
+import '../../../shell/assembly.dart';
 import '../../../ui/kit.dart';
 import '../../../ui/toast.dart';
 import '../conversation_frame.dart';
@@ -71,12 +72,21 @@ class _NewConversationPageState extends State<NewConversationPage> {
     _inputFocus.requestFocus();
   }
 
-  Future<void> _send() => _settle(
-    () => _creation.send(
-      message: _draft.text,
-      attachments: [for (final file in _files) text(file.attachment['id'])],
-    ),
-  );
+  Future<void> _send() {
+    Map<String, dynamic>? association;
+    if (_creation.project == null && _creation.selectedTeam != null) {
+      association = MobileAssemblyScope.maybeOf(
+        context,
+      )?.groupChatAssociation?.call(_creation.selectedTeam!);
+    }
+    return _settle(
+      () => _creation.send(
+        message: _draft.text,
+        attachments: [for (final file in _files) text(file.attachment['id'])],
+        association: association,
+      ),
+    );
+  }
 
   Future<void> _check() => _settle(_creation.check);
 

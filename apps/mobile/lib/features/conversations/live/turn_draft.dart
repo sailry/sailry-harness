@@ -8,6 +8,7 @@ typedef PendingMessage = ({
   String request,
   String text,
   List<PickedAttachment> attachments,
+  List<Map<String, dynamic>> references,
   bool composer,
   // Identifies a completed review using this page-owned send for feedback.
   String? question,
@@ -130,6 +131,7 @@ class TurnDraft extends ChangeNotifier {
           request: error.request!,
           text: text,
           attachments: files,
+          references: refs,
           composer: composer,
           question: question,
         );
@@ -156,7 +158,9 @@ class TurnDraft extends ChangeNotifier {
       final output = await host.check(captured.request);
       if (_disposed) return false;
       _admitted(output);
-      if (captured.composer) _clear(captured.text, captured.attachments);
+      if (captured.composer) {
+        _clear(captured.text, captured.attachments, captured.references);
+      }
       _pending = null;
       return true;
     } catch (error) {

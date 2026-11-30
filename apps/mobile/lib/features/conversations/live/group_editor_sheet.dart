@@ -170,7 +170,9 @@ class _GroupEditorSheetState extends State<GroupEditorSheet> {
       'instructions': _instructions.text.trim(),
       'appearance': object(widget.initial?['appearance']).isNotEmpty
           ? object(widget.initial?['appearance'])
-          : {'icon': 'users', 'color': 'blue'},
+          : {'icon': 'profile', 'color': 'blue'},
+      if (object(widget.initial?['model']).isNotEmpty)
+        'model': Map<String, dynamic>.from(object(widget.initial?['model'])),
       'members': List<String>.from(_members),
       'lead': lead,
       if (_memberModels.isNotEmpty)
