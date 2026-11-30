@@ -51,6 +51,11 @@ func Alert(c *ui.Context, key any, tone Tone, text string, action func()) ui.Ele
 	return kit.Alert(c, key, tone, text, action)
 }
 
+// QRCode renders a scannable QR code for payload inside a white frame.
+func QRCode(c *ui.Context, key any, payload string, size float32) ui.Element {
+	return kit.QRCode(c, key, payload, size)
+}
+
 // Badge is Kit's small pill label in a tone.
 func Badge(c *ui.Context, text string, tone Tone) ui.Element { return kit.Badge(c, text, tone) }
 
