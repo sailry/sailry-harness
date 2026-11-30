@@ -242,6 +242,20 @@ func TestChannelCanRecordGroupMessagesWithoutStartingWork(t *testing.T) {
 		if _, _, err = QueueModuleTurn(ctx, db, node, "another-module", session, message, protocol.TurnOrigin{Label: "Channel"}, "foreign", true, now); !contactAdmissionDenied(err) {
 			return fmt.Errorf("foreign module queued a turn: %v", err)
 		}
+		emptySender := protocol.DefaultConversationInput()
+		emptySender.Text = "Check status"
+		emptySender.ExternalSender = &protocol.ConversationExternalSender{Channel: "Channel"}
+		if _, _, err = QueueModuleTurn(ctx, db, node, rule.Module, session, emptySender, protocol.TurnOrigin{Label: "Channel"}, "empty-sender", true, now); !contactAdmissionDenied(err) {
+			return fmt.Errorf("empty external sender queued a turn: %v", err)
+		}
+		localHandoff := protocol.DefaultConversationInput()
+		localHandoff.Text = "Triage feedback from Inbox"
+		if _, _, err = QueueModuleTurn(ctx, db, node, "another-module", session, localHandoff, protocol.TurnOrigin{Label: "Inbox"}, "foreign-handoff", true, now); !contactAdmissionDenied(err) {
+			return fmt.Errorf("foreign module queued a local handoff turn: %v", err)
+		}
+		if _, _, err = QueueModuleTurn(ctx, db, node, rule.Module, session, localHandoff, protocol.TurnOrigin{Label: "Inbox"}, "owner-handoff", true, now); err != nil {
+			return fmt.Errorf("registered module local handoff failed: %w", err)
+		}
 		_, _, err = QueueModuleTurn(ctx, db, node, rule.Module, session, message, protocol.TurnOrigin{Label: "Channel"}, "owner-event", true, now)
 		return err
 	}); err != nil {

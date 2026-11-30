@@ -376,11 +376,16 @@ func QueueModuleTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, mo
 	}
 	if session.Association.IsDirectoryDiscussion() {
 		rule, err := directoryRule(ctx, session.Association)
-		if err != nil || rule.Module != moduleID || message.ExternalSender == nil || message.ExternalSender.ExternalID == "" {
+		if err != nil || rule.Module != moduleID {
 			return protocol.TurnID{}, nil, fault(protocol.ErrorCodePermissionDenied, "contact turns require an authenticated channel sender from their registered module")
 		}
-		if err := message.ExternalSender.Validate(); err != nil {
-			return protocol.TurnID{}, nil, invalid(err.Error())
+		if message.ExternalSender != nil {
+			if message.ExternalSender.ExternalID == "" {
+				return protocol.TurnID{}, nil, fault(protocol.ErrorCodePermissionDenied, "contact turns require an authenticated channel sender from their registered module")
+			}
+			if err := message.ExternalSender.Validate(); err != nil {
+				return protocol.TurnID{}, nil, invalid(err.Error())
+			}
 		}
 	}
 	if session.Delegation != nil {
