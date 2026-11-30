@@ -223,6 +223,19 @@ func TestChannelCanRecordGroupMessagesWithoutStartingWork(t *testing.T) {
 		if err != nil || again {
 			return fmt.Errorf("replayed post: %v, %v", again, err)
 		}
+		_, original, _, _, err := PostTaskDelivery(ctx, db, node, TaskDeliveryPost{Session: session, DedupKey: "task-result", Text: "Original reply"}, now)
+		if err != nil {
+			return err
+		}
+		for i := range 12 {
+			post.DedupKey = fmt.Sprintf("later-%d", i)
+			if _, _, _, _, err := PostTaskDelivery(ctx, db, node, post, now); err != nil {
+				return err
+			}
+		}
+		if reply, err := ReadTurnReply(ctx, db, session, original.Turn); err != nil || reply != "Original reply" {
+			return fmt.Errorf("reply was displaced by newer group messages: %q, %v", reply, err)
+		}
 		message := protocol.DefaultConversationInput()
 		message.Text = "Check status"
 		message.ExternalSender = sender

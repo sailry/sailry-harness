@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -49,6 +50,37 @@ const (
 	historyTurnRows       = " FROM agent_events e CROSS JOIN conversation_events h ON h.sequence=e.sequence AND h.session=?1 WHERE e.turn=?2 AND e.sequence<?3 AND " + visibleCanonical + " ORDER BY e.sequence DESC LIMIT ?4"
 	historyHeadRows       = " FROM conversation_events h JOIN agent_events e ON e.sequence=h.sequence WHERE h.session=?1 AND e.turn IN (SELECT value FROM json_each(?2)) AND h.sequence<?3 AND " + visibleCanonical + " ORDER BY h.sequence DESC LIMIT ?4"
 )
+
+// ReadTurnReply returns the last visible assistant text from the originating
+// turn, even when newer group messages have moved it off the live history page.
+func ReadTurnReply(ctx context.Context, db *sql.Conn, session protocol.SessionID, turn protocol.TurnID) (string, error) {
+	var before *uint64
+	for {
+		entries, more, err := historyEntries(ctx, db, session, []protocol.TurnID{turn}, before, 16, true)
+		if err != nil {
+			return "", err
+		}
+		for i := len(entries) - 1; i >= 0; i-- {
+			entry := entries[i]
+			if entry.Author != "assistant" {
+				continue
+			}
+			var parts []string
+			for _, part := range entry.Parts {
+				if text, ok := part.Data.(string); ok && part.Kind == "text" && strings.TrimSpace(text) != "" {
+					parts = append(parts, text)
+				}
+			}
+			if len(parts) > 0 {
+				return strings.Join(parts, "\n"), nil
+			}
+		}
+		if !more || len(entries) == 0 {
+			return "", nil
+		}
+		before = &entries[0].Sequence
+	}
+}
 
 func historyRevision(ctx context.Context, db *sql.Conn, session protocol.SessionID) (uint64, error) {
 	var revision uint64

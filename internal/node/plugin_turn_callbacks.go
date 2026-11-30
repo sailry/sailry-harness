@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/engine"
 	"github.com/sailry/sailry-harness/internal/node/logging"
@@ -108,31 +107,9 @@ func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation
 func (node *Node) readTurnFinalReply(ctx context.Context, session protocol.SessionID, turn protocol.TurnID) string {
 	var reply string
 	_ = node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
-		page, err := store.ReadConversation(ctx, db, session, nil, 10)
-		if err != nil {
-			return err
-		}
-		for i := len(page.Page.Entries) - 1; i >= 0; i-- {
-			entry := page.Page.Entries[i]
-			if entry.Turn != turn || entry.Author != "assistant" {
-				continue
-			}
-			var parts []string
-			for _, part := range entry.Parts {
-				if part.Kind == "text" {
-					if text, ok := part.Data.(string); ok && strings.TrimSpace(text) != "" {
-						parts = append(parts, text)
-					} else if ptr, ok := part.Data.(*string); ok && ptr != nil && strings.TrimSpace(*ptr) != "" {
-						parts = append(parts, *ptr)
-					}
-				}
-			}
-			if len(parts) > 0 {
-				reply = strings.Join(parts, "\n")
-				return nil
-			}
-		}
-		return nil
+		var err error
+		reply, err = store.ReadTurnReply(ctx, db, session, turn)
+		return err
 	})
 	return reply
 }
