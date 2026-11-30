@@ -435,5 +435,12 @@ func (r *Runtime) scopedCatalogReferences(cv *viewmodel.Conversation, comp *comp
 		}
 		catalog.references, catalog.commands = slices.Clip(references), slices.Clip(commands)
 	}
-	return catalog.references, catalog.commands
+	entities := r.entityMentionPages()
+	if len(entities) == 0 {
+		return catalog.references, catalog.commands
+	}
+	refs := make([]composer.Reference, 0, len(catalog.references)+len(entities))
+	refs = append(refs, catalog.references...)
+	refs = append(refs, entities...)
+	return refs, catalog.commands
 }

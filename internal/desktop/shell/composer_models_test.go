@@ -834,48 +834,47 @@ func composerModels(t *testing.T) {
 		tt, comp, _ := composerWith(t, 960, func(_ *composer.State, ctx *composer.Context) { team = ctx.Teams[0] })
 		comp.Team, comp.Model, comp.Effort, comp.Features = "", "claude-opus-5-5", 2, nil
 		tt.SetScale(2)
+		tt.SetSize(960, 680)
 		tt.Frame()
 		tt.Frame()
 		openControls(t, tt, zh("composer_model_settings")+": ", zh("composer_settings"))
-		pressButton(t, tt, zh("composer_execution_model")) // the execution's avatar, which opens the team list
+		pressButton(t, tt, "Claude Opus 5.5")
+		tt.Frame()
+		pressButton(t, tt, zh("composer_rail_groups"))
+		tt.Frame()
 		tt.Move(2, 2)
 		rest(tt)
 		if tt.HasText(zh("composer_team_manage")) {
 			t.Error("the team list offers management without a settings action")
 		}
+		pressButton(t, tt, team.Name)
+		tt.Frame()
+		if comp.Team != team.ID {
+			t.Errorf("team selection = %q, want %q", comp.Team, team.ID)
+		}
+		// Reopen the unified picker on Groups via the switch footer and verify the chosen group row uses the picker's selected fill.
+		pressButton(t, tt, zh("composer_switch_execution"))
+		tt.Frame()
+		tt.Move(2, 2)
+		rest(tt)
 		p := probe{t, tt}
 		var chosen, others []ui.AccessInfo
 		for _, e := range tt.AccessAll() {
-			if e.Role != ui.RoleButton || e.Bounds.H != 32 {
+			if e.Role != ui.RoleButton || e.Bounds.H != 32 || e.Bounds.W <= 32 {
 				continue
 			}
-			if e.Checked { // a selected button is reported as checked
+			if e.Checked {
 				chosen = append(chosen, e)
 			} else {
 				others = append(others, e)
 			}
 		}
-		if len(chosen) != 1 || chosen[0].Name != zh("composer_execution_model") || len(others) == 0 {
-			t.Fatalf("the team list has %d selected rows %+v and %d others: %q", len(chosen), chosen, len(others), tt.Texts())
+		if len(chosen) != 1 || chosen[0].Name != team.Name {
+			t.Fatalf("the group list has %d selected rows %+v and %d others: %q", len(chosen), chosen, len(others), tt.Texts())
 		}
-		row, ground := chosen[0], p.edge(others[0])
-		fill := p.edge(row)
-		if same(fill, ground) || !same(fill, want) {
-			t.Errorf("the chosen execution's row is filled %v over %v, want the picker's chosen fill %v", fill, ground, want)
-		}
-		b := row.Bounds
-	scan:
-		for x := b.X + b.W - 28; x <= b.X+b.W-4; x += 0.5 {
-			for y := b.Y + 8; y <= b.Y+24; y += 0.5 {
-				if got := p.at(x, y); !same(got, fill) {
-					t.Errorf("the chosen execution's row draws %v at its end, %v from its start, over its fill %v: want no check", got, x-b.X, fill)
-					break scan
-				}
-			}
-		}
-		pressButton(t, tt, team.Name)
-		if comp.Team != team.ID {
-			t.Errorf("team selection = %q, want %q", comp.Team, team.ID)
+		fill := p.edge(chosen[0])
+		if !same(fill, want) {
+			t.Errorf("the chosen group's row is filled %v, want the picker's chosen fill %v", fill, want)
 		}
 	})
 

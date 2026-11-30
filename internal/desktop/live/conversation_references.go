@@ -189,6 +189,20 @@ func (r *Runtime) bindReferenceLinks() error {
 			return err
 		}
 	}
+	if err := register("entity", func(_ *ui.Context, target shell.LinkTarget, actions shell.LinkActions) error {
+		payload, ok := detail[protocol.ConversationReferenceTargetEntityPayload](target.Reference.Target.Data)
+		if !ok || actions.ShowReference == nil {
+			return unavailableLink()
+		}
+		detailText := payload.Summary
+		if detailText == "" {
+			detailText = payload.ID
+		}
+		actions.ShowReference(target.Reference.Label, payload.Type, detailText)
+		return nil
+	}); err != nil {
+		return err
+	}
 	return register("attachment", func(_ *ui.Context, target shell.LinkTarget, _ shell.LinkActions) error {
 		owner := r.runtimeFor(target.Node.String())
 		id, ok := detail[protocol.AttachmentID](target.Reference.Target.Data)

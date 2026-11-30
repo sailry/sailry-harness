@@ -117,7 +117,7 @@ type State struct {
 	SpeakerRoleAvatar func(c *ui.Context, speaker, speakerRole string, size float32) bool
 	// MarkdownBlocks renders product-registered fenced Markdown blocks (e.g.
 	// "tasks"). Returning false falls back to the standard code block.
-	MarkdownBlocks map[string]func(c *ui.Context, code string) bool
+	MarkdownBlocks map[string]func(c *ui.Context, session, code string) bool
 	result         *Block // the search result open over the window
 	resultOf      string            // the conversation it is of
 	resultMD      *markdown.Options // its answer's Markdown

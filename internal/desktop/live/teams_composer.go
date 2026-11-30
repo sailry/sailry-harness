@@ -421,12 +421,16 @@ func (r *Runtime) projectTeamComposer(cv *viewmodel.Conversation, comp *composer
 	}
 	if targetRole := comp.Role; targetRole != "" && comp.Team == "" {
 		members[targetRole] = true
+		roleBase := protocol.DefaultRoleSnapshot()
+		if exists && !state.selecting && selectedRole(session.Roles) == targetRole {
+			roleBase = session.Roles
+		}
 		for _, role := range snapshot.Roles {
 			if role.ID.String() != targetRole {
 				continue
 			}
-			base := memberChoice(comp, role, protocol.DefaultRoleSnapshot(), ctx.Models)
-			base.Overridden = role.Model != nil
+			base := memberChoice(comp, role, roleBase, ctx.Models)
+			base.Overridden = role.Model != nil || roleBase.Models[role.ID] != (protocol.RoleModel{})
 			choice := comp.MemberModels[targetRole]
 			if choice == nil || reflect.DeepEqual(choice, state.members[targetRole]) {
 				comp.MemberModels[targetRole] = base
@@ -735,6 +739,13 @@ func (r *Runtime) composerExecution(comp *composer.State) (protocol.CommandSetSe
 		for _, role := range snapshot.Roles {
 			if role.ID.String() == comp.Role {
 				value.Role = &protocol.RoleReference{ID: role.ID, Revision: role.Revision}
+				roles := protocol.DefaultRoleSnapshot()
+				roles.Profiles = []protocol.RoleProfile{role}
+				models, err := selectedMemberModels(comp, r.models(), roles)
+				if err != nil {
+					return value, err
+				}
+				value.Models = models
 				return value, nil
 			}
 		}

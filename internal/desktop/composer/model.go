@@ -378,9 +378,10 @@ type Reference struct {
 	// captured payload.
 	Insert   string
 	Children []Reference
-	// Group is the i18n key of the heading the picker shows over the
-	// first row of a run of rows sharing it; "" for none.
-	Group string
+	// Group is the i18n key (or literal text when GroupLiteral is true) of the
+	// heading the picker shows over the first row of a run of rows sharing it; "" for none.
+	Group        string
+	GroupLiteral bool
 	// Badge is an optional trailing tag shown on picker rows (e.g. project name).
 	Badge string
 	// DotColor, when non-transparent, draws a status dot on picker rows and chips.

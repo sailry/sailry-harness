@@ -543,7 +543,7 @@ func headerParity(t *testing.T) {
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyM)
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText(zh("composer_select_model")) && !tt.HasText(zh("composer_execution_model")) {
+	if !tt.HasText(zh("composer_select_model")) && !tt.HasText(zh("composer_effort_reset")) && !tt.HasText(zh("composer_effort")) {
 		t.Errorf("⇧⌘M did not open the model controls: %q", tt.Texts())
 	}
 	settled(t, tt, "parity-model-shortcut")

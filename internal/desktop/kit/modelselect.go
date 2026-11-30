@@ -453,8 +453,26 @@ func (o ModelSelectProps) panel(c *ui.Context, st *modelSelectState, chosen Mode
 		}
 	}
 	var shown []ModelOption
+	var firstRoleID, firstTeamID string
 	var providers []string
-	if st.brand != modelRailRoles && st.brand != modelRailTeams {
+	switch st.brand {
+	case modelRailRoles:
+		for _, role := range o.Roles {
+			if query != "" && !strings.Contains(strings.ToLower(role.Name+" "+role.Summary), query) {
+				continue
+			}
+			firstRoleID = role.ID
+			break
+		}
+	case modelRailTeams:
+		for _, team := range o.Teams {
+			if query != "" && !strings.Contains(strings.ToLower(team.Name+" "+team.Summary), query) {
+				continue
+			}
+			firstTeamID = team.ID
+			break
+		}
+	default:
 		for _, m := range o.Models {
 			if query != "" && !strings.Contains(strings.ToLower(m.Name+" "+m.Provider), query) || st.brand != "" && m.Brand != st.brand {
 				continue
@@ -491,8 +509,21 @@ func (o ModelSelectProps) panel(c *ui.Context, st *modelSelectState, chosen Mode
 				if searched {
 					label := i18n.T(c, "search")
 					field = ui.SearchField(c.Key("query"), &st.query).Label(label).Placeholder(label).Radius(999).FillWidth().AutoFocus()
-					if field.Submitted() && len(shown) > 0 {
-						choose(shown[0])
+					if field.Submitted() {
+						switch {
+						case st.brand == modelRailRoles && firstRoleID != "":
+							if o.OnSelectRole != nil {
+								o.OnSelectRole(firstRoleID)
+							}
+							st.open = false
+						case st.brand == modelRailTeams && firstTeamID != "":
+							if o.OnSelectTeam != nil {
+								o.OnSelectTeam(firstTeamID)
+							}
+							st.open = false
+						case len(shown) > 0:
+							choose(shown[0])
+						}
 					}
 				}
 				height := float32(modelListHeight)

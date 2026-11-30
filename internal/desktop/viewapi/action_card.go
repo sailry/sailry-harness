@@ -91,8 +91,16 @@ type MediaTile struct {
 }
 
 func (card ActionCard) structured() bool {
-	return card.Code != "" || card.Badge != "" || card.Status != "" || len(card.Meta) > 0 ||
-		card.Image != nil || len(card.Rows) > 0 || len(card.Buttons) > 0
+	if card.Code != "" || card.Badge != "" || card.Status != "" || len(card.Meta) > 0 ||
+		card.Image != nil || len(card.Rows) > 0 || len(card.Buttons) > 0 {
+		return true
+	}
+	for _, chip := range card.Chips {
+		if strings.TrimSpace(chip) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func cardToneColor(p *theme.Palette, tone CardTone) ui.Color {
@@ -144,11 +152,19 @@ func (card ActionCard) Render(c *ui.Context) {
 		}
 		kit.ResourceCard(c, "result", card.Title, card.Detail, tile, card.Open, actions)
 		if len(card.Chips) > 0 {
-			ui.Row(c.Key("chips")).Wrap().Gap(4).Children(func() {
-				for i, chip := range card.Chips {
-					kit.Tag(c.Key(i), chip)
+			var chips []string
+			for _, chip := range card.Chips {
+				if trimmed := strings.TrimSpace(chip); trimmed != "" {
+					chips = append(chips, trimmed)
 				}
-			})
+			}
+			if len(chips) > 0 {
+				ui.Row(c.Key("chips")).Wrap().Gap(4).Children(func() {
+					for i, chip := range chips {
+						kit.Tag(c.Key(i), chip)
+					}
+				})
+			}
 		}
 		if len(card.Media) > 0 {
 			kit.Grid(c.Key("media"), func() {
@@ -247,11 +263,19 @@ func (card ActionCard) renderDataCard(c *ui.Context) {
 			card.renderRows(c.Key("rows"), p, false)
 		}
 		if len(card.Chips) > 0 {
-			ui.Row(c.Key("chips")).Wrap().Gap(4).Children(func() {
-				for i, chip := range card.Chips {
-					kit.Tag(c.Key(i), chip)
+			var chips []string
+			for _, chip := range card.Chips {
+				if trimmed := strings.TrimSpace(chip); trimmed != "" {
+					chips = append(chips, trimmed)
 				}
-			})
+			}
+			if len(chips) > 0 {
+				ui.Row(c.Key("chips")).Wrap().Gap(4).Children(func() {
+					for i, chip := range chips {
+						kit.Tag(c.Key(i), chip)
+					}
+				})
+			}
 		}
 		if len(card.Media) > 0 {
 			kit.Grid(c.Key("media"), func() {

@@ -397,7 +397,6 @@ func (r *Runtime) references(cv *viewmodel.Conversation, comp *composer.State, o
 	if projectMentions && len(snapshot.Projects) != 0 {
 		refs = append(refs, projectMentionPage(snapshot.Projects))
 	}
-	refs = append(refs, r.entityMentionPages()...)
 	var sessions []composer.Reference
 	current, _ := protocol.ParseSessionID(cv.ID)
 	project, projectErr := protocol.ParseProjectID(comp.Project)

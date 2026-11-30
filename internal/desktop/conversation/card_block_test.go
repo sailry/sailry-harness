@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -30,7 +31,22 @@ func TestDecodeMarkdownCard(t *testing.T) {
 	if safeCardURL("javascript:alert(1)") != "" {
 		t.Fatal("javascript URL must be rejected")
 	}
+	for _, bad := range []string{
+		"file:///etc/passwd",
+		"/etc/passwd",
+		`C:\Windows\System32`,
+		"https://user:pass@example.com/secret",
+		"https://example.com/\nfoo",
+	} {
+		if safeCardURL(bad) != "" {
+			t.Fatalf("unsafe card URL %q must be rejected", bad)
+		}
+	}
 	if safeCardURL("sailry-task://5") != "sailry-task://5" {
 		t.Fatal("custom sailry-task scheme should be allowed")
+	}
+	oversized := `{"title":"` + strings.Repeat("a", maxMarkdownCardBytes) + `"}`
+	if _, ok := decodeMarkdownCard(oversized); ok {
+		t.Fatal("oversized card JSON must be rejected")
 	}
 }

@@ -1145,11 +1145,11 @@ func (s *State) pick(ctx *Context, m Model, effort int, choice *MemberModel, onS
 		}
 	} else {
 		if !ctx.DiscussionOnly && ctx.FixedRecipient == (FixedRecipient{}) {
-			if s.Team != "" && s.SelectTeam != nil {
-				s.SelectTeam("")
+			if s.Team != "" && s.SelectTeam != nil && !s.SelectTeam("") {
+				return
 			}
-			if s.Role != "" && s.SelectRole != nil {
-				s.SelectRole("")
+			if s.Role != "" && s.SelectRole != nil && !s.SelectRole("") {
+				return
 			}
 			s.Team, s.Role, s.member = "", "", ""
 		}

@@ -502,6 +502,7 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 			return false
 		}
 		// The key may come before the frame that takes what was typed.
+		prevDraft := s.Draft
 		s.Draft = k.Text()
 		if s.ref.shown && s.pickerKey(c, ctx, actions, k) {
 			return true
@@ -533,6 +534,7 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 			k.SetText(s.Draft)
 			return true
 		case k.Key == ui.KeyUp && k.Mods == 0:
+			s.arrowMoved = true
 			// recall_message: an empty draft takes the last message.
 			if k.Text() != "" || ctx.Last == "" || ctx.Readonly {
 				return false
@@ -547,12 +549,18 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 			}
 			return true
 		case k.Key == ui.KeyBackspace && k.Mods == 0:
+			if k.Text() != prevDraft {
+				return false
+			}
 			return s.deleteChip(selStart, selEnd, k)
 		case k.Key == ui.KeyDelete && k.Mods == 0:
+			if k.Text() != prevDraft {
+				return false
+			}
 			return s.deleteChipForward(selStart, selEnd, k)
-		case (k.Key == ui.KeyLeft || k.Key == ui.KeyRight) && k.Mods == 0:
+		case k.Key == ui.KeyLeft || k.Key == ui.KeyRight || k.Key == ui.KeyUp || k.Key == ui.KeyDown || k.Key == ui.KeyHome || k.Key == ui.KeyEnd:
 			s.arrowMoved = true
-			if selStart < selEnd && s.hasExactChipSpan(selStart, selEnd) {
+			if k.Mods == 0 && (k.Key == ui.KeyLeft || k.Key == ui.KeyRight) && selStart < selEnd && s.hasExactChipSpan(selStart, selEnd) {
 				if k.Key == ui.KeyLeft {
 					s.caret = selStart
 				} else {

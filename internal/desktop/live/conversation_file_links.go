@@ -35,19 +35,25 @@ func (r *Runtime) bindConversationLinks() error {
 	return nil
 }
 
-func (r *Runtime) markdownBlocks() map[string]func(*ui.Context, string) bool {
+func (r *Runtime) markdownBlocks() map[string]func(*ui.Context, string, string) bool {
 	names := r.App.MarkdownBlockNames()
 	if len(names) == 0 {
 		return nil
 	}
-	blocks := make(map[string]func(*ui.Context, string) bool, len(names))
+	blocks := make(map[string]func(*ui.Context, string, string) bool, len(names))
 	for _, name := range names {
 		render := r.App.MarkdownBlock(name)
 		if render == nil {
 			continue
 		}
-		blocks[name] = func(c *ui.Context, code string) bool {
-			return render(c, r.controller.Target(), code)
+		blocks[name] = func(c *ui.Context, session, code string) bool {
+			node := r.controller.Target()
+			if session != "" {
+				if owner, _ := r.localRuntime().conversationLinkOwner(session); owner != nil {
+					node = owner.controller.Target()
+				}
+			}
+			return render(c, node, code)
 		}
 	}
 	return blocks

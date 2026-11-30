@@ -50,12 +50,49 @@ func (s *State) replyMarkdown(c *ui.Context, row ui.Element, turn, text string, 
 	})
 	binding.list, binding.turn = s.lists[s.renderSession], turn
 	bindReplyOptions(&binding.options, &s.md)
+	binding.bindCodeBlocks(s)
 	binding.options.OnLink = binding.open
 	binding.options.Block = nil
 	if binding.list != nil && (s.Embed != nil || binding.list.frame.session != nil && binding.list.frame.session.Embed != nil) {
 		binding.options.Block = binding.block
 	}
 	return kit.Markdown(c, text, kit.MarkdownProps{Variant: kit.Chat, Animated: streaming, Options: &binding.options})
+}
+
+func (m *replyMarkup) bindCodeBlocks(s *State) {
+	code := make(map[string]func(*ui.Context, *markdown.CodeBlockView), len(s.md.Code)+len(s.MarkdownBlocks)+1)
+	for lang, fn := range s.md.Code {
+		code[lang] = fn
+	}
+	fallback := s.md.CodeBlock
+	if fallback == nil {
+		fallback = kit.CodeBlock
+	}
+	code["card"] = func(c *ui.Context, b *markdown.CodeBlockView) {
+		session := s.renderSession
+		var resolve func(dest, label string, image bool) (Embed, bool)
+		if m.list != nil && (s.Embed != nil || (m.list.frame.session != nil && m.list.frame.session.Embed != nil)) {
+			session = m.list.frame.id
+			resolve = m.resolve
+		}
+		s.renderMarkdownCard(c, b, fallback, session, m.open, resolve)
+	}
+	for lang, render := range s.MarkdownBlocks {
+		if lang == "" || lang == "mermaid" || lang == "card" || render == nil {
+			continue
+		}
+		r := render
+		code[lang] = func(c *ui.Context, b *markdown.CodeBlockView) {
+			session := s.renderSession
+			if m.list != nil && m.list.frame.id != "" {
+				session = m.list.frame.id
+			}
+			if !r(c, session, b.Code()) {
+				fallback(c, b)
+			}
+		}
+	}
+	m.options.Code = code
 }
 
 // A mounted reply owns its Markdown options and their internal synchronized

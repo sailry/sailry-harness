@@ -324,13 +324,19 @@ func (s *State) drawInlineChipPills(c *ui.Context, area ui.Element, selStart, se
 				for _, sp := range local {
 					ls := max(sp.start-paraStart, 0)
 					le := min(sp.end-paraStart, paraRunes)
+					if le <= cursor {
+						continue
+					}
+					if ls < cursor {
+						ls = cursor
+					}
 					if ls > cursor {
 						rich = append(rich, ui.Span{Text: string(rs[cursor:ls])})
 					}
 					if le > ls {
 						rich = append(rich, ui.Span{Text: string(rs[ls:le]), Weight: 500})
 					}
-					cursor = max(cursor, le)
+					cursor = le
 				}
 				if cursor < paraRunes {
 					rich = append(rich, ui.Span{Text: string(rs[cursor:])})
@@ -572,6 +578,7 @@ func rootReferences(c *ui.Context, ctx *Context, q string) []Reference {
 				for _, child := range r.Children {
 					if matchesReference(c, child, q) {
 						child.Group = group
+						child.GroupLiteral = !r.Key
 						rows = append(rows, child)
 					}
 				}
@@ -988,7 +995,11 @@ func (s *State) referencePicker(c *ui.Context, ctx *Context, actions Actions, su
 				}
 				for i, r := range rows {
 					if r.Group != "" && (i == 0 || rows[i-1].Group != r.Group) {
-						ui.Text(c.Key("group-"+r.Group), i18n.T(c, r.Group)).FontSize(12).Height(28).Padding(10, 8, 0, 8).
+						heading := r.Group
+						if !r.GroupLiteral {
+							heading = i18n.T(c, r.Group)
+						}
+						ui.Text(c.Key("group-"+r.Group), heading).FontSize(12).Height(28).Padding(10, 8, 0, 8).
 							SingleLine().TextColor(p.MutedForeground)
 					}
 					s.referenceRow(c, ctx, actions, r, i)
