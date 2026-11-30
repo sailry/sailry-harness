@@ -537,12 +537,8 @@ func (s *State) groupMemberRow(c *ui.Context, ctx *Context, team Team, scoped bo
 	ui.Row(c.Key("group-members-row")).FillWidth().MinWidth(0).MinHeight(32).Shrink(0).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Row(c.Key("members")).Grow(1).MinWidth(0).Wrap().Gap(8).Justify(ui.Start).AlignItems(ui.Center).Children(func() {
 			for _, m := range members {
-				overridden := m.Overridden
-				if ch := s.MemberModels[m.ID]; ch != nil {
-					overridden = ch.Overridden
-				}
 				id := m.ID
-				memberButton(c, id, m.Name, func() ui.Element { return kit.RoleAvatar(c, id, m.Avatar, member) }, overridden, s.member == id,
+				memberButton(c, id, m.Name, func() ui.Element { return kit.RoleAvatar(c, id, m.Avatar, member) }, s.member == id,
 					func() { s.member = id })
 			}
 		})
@@ -621,18 +617,6 @@ func (s *State) mainPanel(c *ui.Context, m Model, choice *MemberModel, scoped, s
 			s.open = map[string]bool{m.Provider: true}
 			s.efforts = effortState{enter: true}
 		})
-		if showInherit && choice != nil && choice.Overridden {
-			label := i18n.T(c, "composer_model_inherit")
-			kit.Ghost(c.Key("inherit-default"), label, false).Height(24).PaddingX(8).Radius(12).Children(func() {
-				ui.Text(c, label).FontSize(12).SingleLine().TextColor(p.MutedForeground)
-			}).OnClick(func() {
-				choice.Overridden = false
-				choice.InheritFeatures = true
-				if onSave != nil {
-					onSave(choice)
-				}
-			})
-		}
 	})
 	if len(list) > 1 {
 		slider := track(c, effortIndex, len(list), highest)
@@ -775,10 +759,8 @@ func (s *State) features(c *ui.Context, m Model, choice *MemberModel, showUnsupp
 	}
 }
 
-// memberButton is a member of the row: its avatar (face), faded unless
-// selected, with a dot where its model was set apart.
-func memberButton(c *ui.Context, key, name string, face func() ui.Element, overridden, selected bool, pick func()) {
-	p := theme.Of(c)
+// memberButton is a member of the row: its avatar (face), faded unless selected.
+func memberButton(c *ui.Context, key, name string, face func() ui.Element, selected bool, pick func()) {
 	b := ui.ButtonBase(c.Key("member-" + key)).Label(name)
 	kit.Tooltip(c, b, name)
 	b.Size(member, member).Shrink(0).Radius(member / 2).Cursor(ui.CursorPointer).AccessSelected(selected)
@@ -786,9 +768,6 @@ func memberButton(c *ui.Context, key, name string, face func() ui.Element, overr
 		ui.Box(c).Size(member, member).Shrink(0).Children(func() {
 			if drawn := face(); !selected {
 				drawn.Opacity(0.35)
-			}
-			if overridden {
-				ui.Box(c).Absolute().Top(-1).Right(-1).Size(8, 8).Radius(4).Background(p.Primary).Border(1, p.Floating())
 			}
 		})
 	}).OnClick(pick)

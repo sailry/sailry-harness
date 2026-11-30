@@ -31,12 +31,25 @@ var Efforts = []string{"minimal", "low", "medium", "high", "xhigh"}
 const Width = theme.ContentWidth
 
 // Widths under which the toolbar folds: below compactWidth mode, permission
-// and the model go into the settings popover; below iconWidth the context
-// bar's project and worktree go there too.
+// and the model go into the settings popover; discussions (with mode and
+// permission hidden) stay expanded down to discussionCompactWidth; below
+// iconWidth the context bar's project and worktree go there too.
 const (
-	compactWidth = 680
-	iconWidth    = 440
+	compactWidth           = 480
+	discussionCompactWidth = 320
+	iconWidth              = 380
 )
+
+func (s *State) compactThreshold(ctx *Context) float32 {
+	if ctx != nil && ctx.modeHidden() {
+		return discussionCompactWidth
+	}
+	return compactWidth
+}
+
+func (s *State) isCompact(ctx *Context) bool {
+	return s.width > 0 && s.width < s.compactThreshold(ctx)
+}
 
 // aboveGap is the space between a host's AboveSlot row and the input surface.
 const aboveGap = 8
@@ -166,7 +179,7 @@ func (s *State) OpenModels(ctx *Context) {
 		if ctx.SelectModel != nil {
 			ctx.SelectModel()
 		}
-	case s.width > 0 && s.width < compactWidth:
+	case s.isCompact(ctx):
 		s.settings, s.page, s.layer = true, settingsMain, layerMain
 	default:
 		s.picker, s.layer = true, layerMain
@@ -580,7 +593,7 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 // (hidden while dictating, unless a reply runs). Compact, the packages'
 // controls are rows of the settings popover. Everything is 4 apart.
 func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit func() bool) {
-	compact := s.width > 0 && s.width < compactWidth
+	compact := s.isCompact(ctx)
 	slot := ctx.ToolbarSlot
 	if s.inlineToolbarCompact() && ctx.ToolbarCompactSlot != nil {
 		slot = ctx.ToolbarCompactSlot
@@ -680,7 +693,7 @@ func (s *State) sendButton(c *ui.Context, ctx *Context, submit func() bool, stop
 // settings. A docked workspace picker stays here at every width.
 func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 	p := theme.Of(c)
-	compact := s.width > 0 && s.width < compactWidth
+	compact := s.isCompact(ctx)
 	narrow := s.width > 0 && s.width < iconWidth
 	bar := ui.Row(c.Key("context")).MinHeight(32).MinWidth(0).MarginX(12).Padding(4, 8).Gap(4).TextColor(p.MutedForeground).
 		AlignItems(ui.Center)

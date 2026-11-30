@@ -162,7 +162,7 @@ func openModelControls(state *State, ctx *Context, width int, page layer) *ui.Te
 	state.layer = page
 	return uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		compact := width < compactWidth
+		compact := state.isCompact(ctx)
 		root := ui.Column(c).Fill().Justify(ui.End).Padding(12)
 		if compact {
 			root.AlignItems(ui.Start).Children(func() { state.settingsButton(c, ctx, nil) })
@@ -203,18 +203,14 @@ func TestFixedRoleModelResetToInherit(t *testing.T) {
 	choice := state.MemberModels["reviewer"]
 	tt := openModelControls(state, ctx, 760, layerMain)
 	if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "composer_model_inherit")); ok {
-		t.Fatal("inherit reset button appeared when role was not overridden")
+		t.Fatal("inherit reset button should not appear")
 	}
 	clickModelControl(t, tt, ui.RoleButton, "Role model")
 	clickModelControl(t, tt, ui.RoleButton, "Plain role model")
-	if !choice.Overridden {
-		t.Fatal("picking a model did not mark role overridden")
-	}
-	clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_model_inherit"))
-	if choice.Overridden {
-		t.Fatal("inherit reset button did not clear role override")
+	if choice.Model != "plain" {
+		t.Fatalf("picking a model did not update role model: %+v", choice)
 	}
 	if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "composer_model_inherit")); ok {
-		t.Fatal("inherit reset button remained visible after clearing override")
+		t.Fatal("inherit reset button should not appear after picking a model")
 	}
 }

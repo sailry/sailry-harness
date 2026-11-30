@@ -63,7 +63,7 @@ func TestDiscussionOnlyComposerLocksExecution(t *testing.T) {
 	for _, viewport := range []struct {
 		name  string
 		width int
-	}{{"wide", 760}, {"compact", 420}} {
+	}{{"wide", 760}, {"compact", 300}} {
 		t.Run(viewport.name+"/control", func(t *testing.T) {
 			uitest.Parallel(t)
 			tt, _, _, _ := discussionComposer(t, false, viewport.width)
@@ -87,7 +87,7 @@ func TestDiscussionOnlyComposerLocksExecution(t *testing.T) {
 			if !hasButton(tt, i18n.In("en", "composer_attachment")) {
 				t.Fatal("a discussion lost its attachment button")
 			}
-			if viewport.width < compactWidth {
+			if viewport.width < discussionCompactWidth {
 				clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_settings"))
 			} else {
 				clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_model_settings")+": Lead model")
@@ -151,7 +151,7 @@ func TestDiscussionOnlyComposerLocksExecution(t *testing.T) {
 
 func TestHideModeControlsKeepsOtherComposerControls(t *testing.T) {
 	mode, permission := i18n.In("en", "composer_mode_plan"), i18n.In("en", "composer_permission_full")
-	for _, width := range []int{760, 420} {
+	for _, width := range []int{760, 300} {
 		tt, state, ctx, actions := discussionComposer(t, false, width)
 		ctx.HideModeControls = true
 		tt.Frame()
@@ -161,7 +161,7 @@ func TestHideModeControlsKeepsOtherComposerControls(t *testing.T) {
 		if !hasButton(tt, i18n.In("en", "composer_attachment")) {
 			t.Fatalf("width %d: the attachment button was removed", width)
 		}
-		if width < compactWidth {
+		if width < discussionCompactWidth {
 			clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_settings"))
 			if tt.HasText(mode) || tt.HasText(permission) {
 				t.Fatalf("width %d: compact settings show mode or permission: %q", width, tt.Texts())
@@ -218,5 +218,16 @@ func TestDiscussionOnlyModelPopoverHasNoTeams(t *testing.T) {
 		if state.Model != "other-lead" || state.MemberModels["reviewer"].Model != "role" {
 			t.Fatalf("width %d: the discussion model edited a member", width)
 		}
+	}
+}
+
+func TestDiscussionComposerStaysExpandedAtMediumWidth(t *testing.T) {
+	uitest.Parallel(t)
+	tt, _, _, _ := discussionComposer(t, true, 500)
+	if hasButton(tt, i18n.In("en", "composer_settings")) {
+		t.Fatal("discussion composer collapsed to settings icon despite having 500px width")
+	}
+	if !hasButton(tt, i18n.In("en", "composer_model_settings")+": Lead model") {
+		t.Fatalf("discussion composer hid model chip at 500px width: %q", tt.Texts())
 	}
 }
