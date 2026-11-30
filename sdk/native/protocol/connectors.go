@@ -12,8 +12,14 @@ type (
 )
 
 const (
-	ConnectorKindGitHub = protocol.ConnectorKindGitHub
-	ConnectorKindSentry = protocol.ConnectorKindSentry
+	ConnectorKindGitHub    = protocol.ConnectorKindGitHub
+	ConnectorKindGitLab    = protocol.ConnectorKindGitLab
+	ConnectorKindGitee     = protocol.ConnectorKindGitee
+	ConnectorKindGitea     = protocol.ConnectorKindGitea
+	ConnectorKindBitbucket = protocol.ConnectorKindBitbucket
+	ConnectorKindLinear    = protocol.ConnectorKindLinear
+	ConnectorKindJira      = protocol.ConnectorKindJira
+	ConnectorKindSentry    = protocol.ConnectorKindSentry
 
 	PluginConnectorKindOauth2      = protocol.PluginConnectorKindOauth2
 	PluginConnectorKindApplication = protocol.PluginConnectorKindApplication

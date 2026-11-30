@@ -60,3 +60,6 @@ connector_changed_flow: Способ входа
 connector_changed_targets: Получатели учётных данных
 connector_changed_mcp: Серверы MCP
 connector_changed_source: Источник пакета
+connector_access_token: "Токен доступа"
+connector_base_url: "Базовый URL"
+connector_basic_username: "Имя пользователя или почта (аутентификация Basic)"

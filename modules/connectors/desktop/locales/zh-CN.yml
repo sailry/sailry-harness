@@ -60,3 +60,6 @@ connector_changed_flow: 登录流程
 connector_changed_targets: 凭据目标
 connector_changed_mcp: MCP 服务
 connector_changed_source: 插件来源
+connector_access_token: "访问令牌"
+connector_base_url: "基础 URL"
+connector_basic_username: "用户名或邮箱（Basic 认证）"

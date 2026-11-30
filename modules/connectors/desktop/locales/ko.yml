@@ -60,3 +60,6 @@ connector_changed_flow: 로그인 방식
 connector_changed_targets: 인증 정보 대상
 connector_changed_mcp: MCP 서버
 connector_changed_source: 패키지 출처
+connector_access_token: "액세스 토큰"
+connector_base_url: "기본 URL"
+connector_basic_username: "사용자 이름 또는 이메일(Basic 인증)"

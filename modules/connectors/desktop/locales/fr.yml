@@ -60,3 +60,6 @@ connector_changed_flow: Connexion
 connector_changed_targets: Destinations des identifiants
 connector_changed_mcp: Serveurs MCP
 connector_changed_source: Source du paquet
+connector_access_token: "Jeton d’accès"
+connector_base_url: "URL de base"
+connector_basic_username: "Nom d’utilisateur ou e-mail (authentification Basic)"

@@ -216,11 +216,11 @@ func serviceRow(c *ui.Context, m *page, s *preview.Service) {
 				}
 			}
 			if len(items) == 0 || busy {
-				kit.Action(c.Key("menu"), icons.Ellipsis, t("more"), true)
+				kit.Action(c.Key("menu"), icons.EllipsisVertical, t("more"), true)
 				return
 			}
 			kit.MenuButton(c.Key("menu"), "connector-menu-"+s.ID, func(b ui.Element) {
-				kit.IconLook(c, b, icons.Ellipsis, t("more"), "", 28, false)
+				kit.IconLook(c, b, icons.EllipsisVertical, t("more"), "", 28, false)
 			}, func(menu *kit.Menu) {
 				for _, k := range items {
 					it := menu.Item(t(k))
@@ -231,7 +231,7 @@ func serviceRow(c *ui.Context, m *page, s *preview.Service) {
 						m.serviceAction(c, s, k)
 					}
 				}
-			}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+			}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Match: true})
 		})
 	}, nil).ContextMenu(func(menu *ui.Menu) {
 		// The row's own menu, as the system draws it.

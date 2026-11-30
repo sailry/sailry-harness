@@ -347,6 +347,17 @@ func connectorFields(pkg protocol.PluginReference, record *ConnectorRecord, inpu
 			record.Fields[field.Name] = *field.Default
 		}
 	}
+	if IsNativeConnectorReference(pkg) && (record.Connector == "bitbucket" || record.Connector == "jira") {
+		username := strings.TrimSpace(record.Fields["username"])
+		if strings.Contains(username, ":") {
+			return invalid("connector user name cannot contain a colon")
+		}
+		if username != "" {
+			record.Fields["username"] = username
+		} else {
+			delete(record.Fields, "username")
+		}
+	}
 	if IsNativeConnectorReference(pkg) && isBuiltInConnectorHostField(record.Plugin, declaration.ID) {
 		if raw := strings.TrimSpace(record.Fields["host"]); raw != "" {
 			if record.Method != protocol.PluginConnectorKindSecret {
@@ -356,6 +367,8 @@ func connectorFields(pkg protocol.PluginReference, record *ConnectorRecord, inpu
 				return err
 			}
 			record.Fields["host"] = raw
+		} else if record.Connector == "gitea" || record.Connector == "jira" {
+			return invalid("connector base URL is required")
 		} else if _, exists := record.Fields["host"]; exists {
 			delete(record.Fields, "host")
 		}

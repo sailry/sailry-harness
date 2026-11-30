@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/sailry/sailry-harness/internal/node/authorization"
@@ -357,5 +358,55 @@ func TestBuiltInConnectorsListAccountsAndUserIsolation(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTrackerConnectorAccountFields(t *testing.T) {
+	for _, tc := range []struct {
+		provider, host, want string
+		valid                bool
+	}{
+		{"gitlab", "", "https://gitlab.com", true},
+		{"gitlab", "https://code.example:8443/gitlab/", "https://code.example:8443/gitlab", true},
+		{"gitea", "", "", false},
+		{"gitea", "git.example", "https://git.example", true},
+		{"jira", "", "", false},
+		{"jira", "https://jira.example/site/", "https://jira.example/site", true},
+		{"jira", "https://user@jira.example", "", false},
+		{"gitee", "", "https://gitee.com/api/v5", true},
+		{"bitbucket", "", "https://api.bitbucket.org/2.0", true},
+		{"linear", "", "https://api.linear.app/graphql", true},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			info, ok := NativeConnectorInfo(tc.provider)
+			if !ok {
+				t.Fatal("missing native connector")
+			}
+			ref := protocol.PluginReference{Name: info.Summary.Name, Digest: info.Summary.Digest}
+			declaration := info.Extension.Connectors[0]
+			record := ConnectorRecord{Plugin: tc.provider, Connector: tc.provider, Method: protocol.PluginConnectorKindSecret, Fields: map[string]string{}, Secrets: map[string]protocol.Secret{}}
+			input := protocol.PluginConnectorInput{Fields: map[string]string{}, Secrets: map[string]protocol.Secret{"token": protocol.NewSecret("secret-token")}}
+			if tc.host != "" {
+				input.Fields["host"] = tc.host
+			}
+			err := connectorFields(ref, &record, input, declaration)
+			if (err == nil) != tc.valid {
+				t.Fatalf("fields %v: %v", input.Fields, err)
+			}
+			if err != nil {
+				return
+			}
+			if got := NativeConnectorBaseURL(ref, record); got != tc.want {
+				t.Fatalf("base URL %q, want %q", got, tc.want)
+			}
+			hosts := ConnectorAllowedHosts(ref, record, declaration)
+			if len(hosts) != 1 || !strings.HasPrefix(tc.want, "https://"+hosts[0]) {
+				t.Fatalf("unexpected host allowlist %v for %q", hosts, tc.want)
+			}
+			ref.Digest = strings.Repeat("f", 64)
+			if NativeConnectorBaseURL(ref, record) != "" || ConnectorHasCustomHost(ref, record, declaration) {
+				t.Fatal("third-party connector inherited native host override")
+			}
+		})
 	}
 }

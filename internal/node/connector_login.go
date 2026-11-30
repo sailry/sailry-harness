@@ -335,7 +335,20 @@ func (node *Node) probeConnector(ctx context.Context, id protocol.PluginConnecto
 	err = node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
 		var err error
 		record, err = store.ReadConnectorRecord(ctx, db, record.ID)
-		return err
+		if err != nil {
+			return err
+		}
+		if _, nativeTracker := trackerIdentityPaths[record.Connector]; !nativeTracker || !store.IsNativeConnectorReference(plugins.PackageReference(info)) {
+			return nil
+		}
+		state, err := store.ConnectionProjection(ctx, db, record)
+		if err != nil {
+			return err
+		}
+		if !state.Enabled || record.Login != nil || state.State == protocol.PluginConnectorStateNeedsConfirmation || state.Package != plugins.PackageReference(info) {
+			return &protocol.Fault{Code: protocol.ErrorCodeConflict, Message: "connector account is unavailable for checking"}
+		}
+		return nil
 	})
 	if err != nil {
 		return protocol.PluginConnectorConnection{}, err
@@ -345,6 +358,12 @@ func (node *Node) probeConnector(ctx context.Context, id protocol.PluginConnecto
 	if record.Method == protocol.PluginConnectorKindLocalCli {
 		value, operationErr := node.connectorCLIIdentity(ctx, declaration)
 		identity, err = &value, operationErr
+	} else if path, ok := trackerIdentityPaths[record.Connector]; ok && store.IsNativeConnectorReference(capture.Attempt.Package) {
+		identity, err = node.probeTrackerAccount(ctx, capture, path)
+		if err == errTrackerProfileScope {
+			// A repository-scoped token can still read its repository.
+			return protocol.PluginConnectorConnection{}, err
+		}
 	} else {
 		identity, err = node.connectorIdentity(ctx, capture, record.Grant)
 	}

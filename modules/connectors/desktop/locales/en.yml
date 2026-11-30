@@ -60,3 +60,6 @@ connector_changed_flow: Sign-in flow
 connector_changed_targets: Credential targets
 connector_changed_mcp: MCP servers
 connector_changed_source: Package source
+connector_access_token: "Access token"
+connector_base_url: "Base URL"
+connector_basic_username: "Username or email (Basic authentication)"

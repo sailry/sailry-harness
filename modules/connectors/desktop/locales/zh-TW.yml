@@ -60,3 +60,6 @@ connector_changed_flow: 登入流程
 connector_changed_targets: 憑證目標
 connector_changed_mcp: MCP 服務
 connector_changed_source: 外掛來源
+connector_access_token: "存取權杖"
+connector_base_url: "基底 URL"
+connector_basic_username: "使用者名稱或電子郵件（Basic 驗證）"

@@ -52,7 +52,11 @@ func NativeSentryConnectorReference() protocol.PluginReference {
 // IsNativeConnectorReference reports whether ref identifies a built-in Harness
 // connector declaration.
 func IsNativeConnectorReference(ref protocol.PluginReference) bool {
-	return ref == NativeGitHubConnectorReference() || ref == NativeSentryConnectorReference()
+	if ref == NativeGitHubConnectorReference() || ref == NativeSentryConnectorReference() {
+		return true
+	}
+	info, ok := trackerInfos()[ref.Name]
+	return ok && info.Summary.Digest == ref.Digest
 }
 
 // NativeGitHubConnectorInfo returns the built-in GitHub connector declaration,
@@ -151,10 +155,11 @@ var NativeSentryConnectorInfo = sync.OnceValue(func() protocol.PluginInfo {
 // NativeConnectorInfos returns all built-in Harness connector definitions in
 // deterministic order.
 func NativeConnectorInfos() []protocol.PluginInfo {
-	return []protocol.PluginInfo{
-		NativeGitHubConnectorInfo(),
-		NativeSentryConnectorInfo(),
+	infos := []protocol.PluginInfo{NativeGitHubConnectorInfo(), NativeSentryConnectorInfo()}
+	for _, spec := range trackerConnectors {
+		infos = append(infos, trackerInfos()[spec.id])
 	}
+	return infos
 }
 
 // NativeConnectorInfo returns the built-in connector definition for name, if
@@ -166,7 +171,8 @@ func NativeConnectorInfo(name string) (protocol.PluginInfo, bool) {
 	case NativeSentryConnectorName:
 		return NativeSentryConnectorInfo(), true
 	default:
-		return protocol.PluginInfo{}, false
+		info, ok := trackerInfos()[name]
+		return info, ok
 	}
 }
 
@@ -187,8 +193,14 @@ func ReadConnectorPlugin(ctx context.Context, db *sql.Conn, name string) (*proto
 }
 
 func isBuiltInConnectorHostField(pluginName, connectorID string) bool {
-	return (pluginName == NativeGitHubConnectorName && connectorID == NativeGitHubConnectorName) ||
-		(pluginName == NativeSentryConnectorName && connectorID == NativeSentryConnectorName)
+	if pluginName != connectorID {
+		return false
+	}
+	switch connectorID {
+	case "github", "sentry", "gitlab", "gitea", "jira":
+		return true
+	}
+	return false
 }
 
 // ConnectorKindFor classifies a connector record into a canonical ConnectorKind.
@@ -300,7 +312,7 @@ func CanonicalHTTPSOrigin(u *url.URL) (string, error) {
 // origins permitted for outbound HTTP calls on this connector account.
 //
 // Precedence:
-//  1. For built-in Harness GitHub/Sentry declarations (identified by
+//  1. For configurable built-in Harness declarations (identified by
 //     IsNativeConnectorReference(pkg)) with an explicit non-empty "host"
 //     field: only token-authenticated ("secret") connections may use a custom
 //     host (local_cli is bound to github.com and fails closed if a custom host
@@ -419,6 +431,7 @@ func ListConnectorAccounts(ctx context.Context, db *sql.Conn) ([]protocol.Connec
 			Enabled:      record.Enabled,
 			State:        projection.State,
 			AllowedHosts: ConnectorAllowedHosts(projection.Package, record, declaration),
+			BaseURL:      NativeConnectorBaseURL(projection.Package, record),
 			Revision:     record.Revision,
 		}
 		if projection.Identity != nil {

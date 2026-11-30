@@ -112,6 +112,9 @@ func connectorAuthorizationChanged(pkg protocol.PluginReference, previous, curre
 	if previous.Method != current.Method || !reflect.DeepEqual(previous.Secrets, current.Secrets) {
 		return true
 	}
+	if IsNativeConnectorReference(pkg) && previous.Fields["username"] != current.Fields["username"] {
+		return true
+	}
 	if IsNativeConnectorReference(pkg) && isBuiltInConnectorHostField(current.Plugin, declaration.ID) &&
 		strings.TrimSpace(previous.Fields["host"]) != strings.TrimSpace(current.Fields["host"]) {
 		return true

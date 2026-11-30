@@ -60,3 +60,6 @@ connector_changed_flow: ログイン方式
 connector_changed_targets: 認証情報の送信先
 connector_changed_mcp: MCP サーバー
 connector_changed_source: パッケージの取得元
+connector_access_token: "アクセストークン"
+connector_base_url: "ベース URL"
+connector_basic_username: "ユーザー名またはメールアドレス（Basic 認証）"

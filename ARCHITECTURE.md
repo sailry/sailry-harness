@@ -1318,7 +1318,14 @@ approvals. `TurnOrigin.Module` is always derived from the calling module ID and
 persisted on `ConversationRun` and canonical `Input` metadata so Client and
 Desktop project module-initiated turns as compact system markers (label plus
 time) instead of plain user bubbles while keeping the prompt text as the
-model's user input. Same-session re-entrant `QueueModuleTurn` calls from inside
+model's user input. External channel messages also persist a sender on canonical
+input. Desktop displays their original text, sender name, channel and avatar
+through the session's existing remote image cache. The module registered for
+a directory discussion can queue sender-attributed channel turns there. It
+can post a display-only member message to a group using `PostTaskDelivery`.
+The Node deduplicates these messages, stores a user-authored canonical entry
+with agent visibility disabled and marks the run complete without starting
+the model. Same-session re-entrant `QueueModuleTurn` calls from inside
 a running turn's tool execution fail closed (`busy`); only `not_found` (missing
 or removed session) and `expired` (archived session) signal that a session can
 no longer take turns (`conflict` is never terminal). Session and turn
@@ -1333,13 +1340,14 @@ Native Node modules can also discover user-configured connector accounts via
 through `Host.ConnectorHTTP` (aliased in `sdk/native/node` and
 `sdk/native/protocol`). Both reuse Harness's existing per-user
 `plugin_connections` store and credential renewal/CLI access path without a
-separate vault; built-in native connector declarations provide GitHub
+separate vault. Built-in connector declarations provide GitHub
 (`api.github.com`, with an optional configured enterprise HTTPS host for token
-accounts, or local `gh` CLI pinned to `api.github.com`) and Sentry (`sentry.io`
-or an optional configured HTTPS instance host for token accounts) out of the
-box while yielding to any installed package of the same name; third-party
-plugin connectors remain strictly bound to their declared `origins`. `ListConnectorAccounts` returns secret-free
-`ConnectorAccountSummary` metadata (including effective `AllowedHosts`).
+accounts, or local `gh` CLI pinned to `api.github.com`), Sentry, GitLab, Gitee,
+Gitea/Forgejo, Bitbucket Cloud, Linear and Jira. Token accounts for Sentry,
+GitLab, Gitea and Jira support configured HTTPS instances. An installed
+package of the same name takes precedence and uses its declared `origins`.
+`ListConnectorAccounts` returns secret-free `ConnectorAccountSummary` metadata,
+including effective `AllowedHosts` and the built-in account's `BaseURL`.
 `ConnectorHTTP` enforces strict HTTPS, per-connector host allowlists (checked
 before credential acquisition and revalidated on every redirect hop, blocking
 cross-origin or scheme-downgrading redirects and capping hops at five), an

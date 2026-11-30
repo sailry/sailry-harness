@@ -25,8 +25,14 @@ func ParseConnectorAccountID(value string) (ConnectorAccountID, error) {
 type ConnectorKind string
 
 const (
-	ConnectorKindGitHub ConnectorKind = "github"
-	ConnectorKindSentry ConnectorKind = "sentry"
+	ConnectorKindGitHub    ConnectorKind = "github"
+	ConnectorKindGitLab    ConnectorKind = "gitlab"
+	ConnectorKindGitee     ConnectorKind = "gitee"
+	ConnectorKindGitea     ConnectorKind = "gitea"
+	ConnectorKindBitbucket ConnectorKind = "bitbucket"
+	ConnectorKindLinear    ConnectorKind = "linear"
+	ConnectorKindJira      ConnectorKind = "jira"
+	ConnectorKindSentry    ConnectorKind = "sentry"
 )
 
 func (k ConnectorKind) Valid() bool {
@@ -76,6 +82,7 @@ func (k *ConnectorKind) UnmarshalText(data []byte) error {
 // connector account exposed to native modules via Host.ListConnectorAccounts.
 // It never carries tokens, secrets, refresh material, or raw grant payloads.
 type ConnectorAccountSummary struct {
+	BaseURL      string               `json:"base_url,omitempty"`
 	ID           ConnectorAccountID   `json:"id"`
 	Kind         ConnectorKind        `json:"kind"`
 	Package      string               `json:"package"`

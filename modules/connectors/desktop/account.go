@@ -196,9 +196,18 @@ func connectorDialog(c *ui.Context, m *page) {
 			}
 			for _, f := range fields {
 				v := e.fields[f.Name]
-				kit.Field(c, f.Name, f.Title, "", func() {
+				title := f.Title
+				switch title {
+				case "Access token":
+					title = t("connector_access_token")
+				case "Base URL":
+					title = t("connector_base_url")
+				case "Username or email (Basic authentication)":
+					title = t("connector_basic_username")
+				}
+				kit.Field(c, f.Name, title, "", func() {
 					ui.Row(c).Gap(4).Children(func() {
-						in := ui.TextInput(c.Key("input"), &v).Label(f.Title).Grow(1).Disabled(e.pending)
+						in := ui.TextInput(c.Key("input"), &v).Label(title).Grow(1).Disabled(e.pending)
 						if f.Secret {
 							in.Password().Placeholder(t("form_secret_hint"))
 						}

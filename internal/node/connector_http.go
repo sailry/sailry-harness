@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -138,6 +139,22 @@ func (node *Node) connectorHTTP(ctx context.Context, account protocol.ConnectorA
 	if account == (protocol.ConnectorAccountID{}) {
 		return moduleapi.HTTPResponse{}, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "connector account ID is required"}
 	}
+	var record store.ConnectorRecord
+	var declaration protocol.PluginConnectorDeclaration
+	var projection protocol.PluginConnectorConnection
+	err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		var err error
+		record, declaration, projection, err = store.ResolveConnectorAccount(ctx, db, account)
+		return err
+	})
+	if err != nil {
+		return moduleapi.HTTPResponse{}, err
+	}
+
+	return node.connectorAccountHTTP(ctx, projection.Package, record, declaration, req)
+}
+
+func (node *Node) connectorAccountHTTP(ctx context.Context, pkg protocol.PluginReference, record store.ConnectorRecord, declaration protocol.PluginConnectorDeclaration, req moduleapi.HTTPRequest) (moduleapi.HTTPResponse, error) {
 	if !allowedConnectorHTTPMethod(req.Method) {
 		return moduleapi.HTTPResponse{}, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "HTTP method is not allowed for connector requests"}
 	}
@@ -164,29 +181,17 @@ func (node *Node) connectorHTTP(ctx context.Context, account protocol.ConnectorA
 		return moduleapi.HTTPResponse{}, err
 	}
 
-	var record store.ConnectorRecord
-	var declaration protocol.PluginConnectorDeclaration
-	var projection protocol.PluginConnectorConnection
-	err = node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
-		var err error
-		record, declaration, projection, err = store.ResolveConnectorAccount(ctx, db, account)
-		return err
-	})
-	if err != nil {
-		return moduleapi.HTTPResponse{}, err
-	}
-
 	// Enforce the per-connector host allowlist, HTTP injection authorization,
 	// and caller header-collision checks BEFORE acquiring or refreshing
 	// credentials so disallowed calls never trigger OAuth renewals or CLI runs.
-	allowedOrigins, err := store.ConnectorAllowedOrigins(projection.Package, record, declaration)
+	allowedOrigins, err := store.ConnectorAllowedOrigins(pkg, record, declaration)
 	if err != nil {
 		return moduleapi.HTTPResponse{}, err
 	}
 	if !slices.Contains(allowedOrigins, targetOrigin) {
 		return moduleapi.HTTPResponse{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "connector request host is not in the account allowlist"}
 	}
-	plan, err := planConnectorHTTPInjections(callerHeaders, projection.Package, record, declaration, targetOrigin)
+	plan, err := planConnectorHTTPInjections(callerHeaders, pkg, record, declaration, targetOrigin)
 	if err != nil {
 		return moduleapi.HTTPResponse{}, err
 	}
@@ -372,8 +377,9 @@ func isForbiddenCallerConnectorHeader(name string) bool {
 }
 
 type connectorHTTPInjectionPlan struct {
-	auth    protocol.PluginConnectorAuth
-	entries []plannedConnectorInjection
+	basicUser string
+	auth      protocol.PluginConnectorAuth
+	entries   []plannedConnectorInjection
 }
 
 type plannedConnectorInjection struct {
@@ -456,7 +462,11 @@ func planConnectorHTTPInjections(
 		}
 		entries = append(entries, plannedConnectorInjection{headerName: headerName, injection: injection})
 	}
-	return connectorHTTPInjectionPlan{auth: *authentication, entries: entries}, nil
+	plan := connectorHTTPInjectionPlan{auth: *authentication, entries: entries}
+	if store.IsNativeConnectorReference(pkg) && (pkg.Name == "bitbucket" || pkg.Name == "jira") {
+		plan.basicUser = record.Fields["username"]
+	}
+	return plan, nil
 }
 
 func applyConnectorHTTPInjections(
@@ -483,6 +493,11 @@ func applyConnectorHTTPInjections(
 			continue
 		}
 		headerValue := entry.injection.Prefix + token.Expose()
+		if plan.basicUser != "" {
+			encoded := base64.StdEncoding.EncodeToString([]byte(plan.basicUser + ":" + token.Expose()))
+			injectedValues = append(injectedValues, encoded)
+			headerValue = "Basic " + encoded
+		}
 		if !httpguts.ValidHeaderFieldValue(headerValue) {
 			return nil, protected, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "connector credential is not a valid header value"}
 		}

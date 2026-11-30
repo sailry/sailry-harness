@@ -60,3 +60,6 @@ connector_changed_flow: Fluxo de login
 connector_changed_targets: Destinos de credenciais
 connector_changed_mcp: Servidores MCP
 connector_changed_source: Origem do pacote
+connector_access_token: "Token de acesso"
+connector_base_url: "URL base"
+connector_basic_username: "Usuário ou e-mail (autenticação básica)"

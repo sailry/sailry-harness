@@ -60,3 +60,6 @@ connector_changed_flow: Anmeldeablauf
 connector_changed_targets: Anmeldedatenziele
 connector_changed_mcp: MCP-Server
 connector_changed_source: Paketquelle
+connector_access_token: "Zugriffstoken"
+connector_base_url: "Basis-URL"
+connector_basic_username: "Benutzername oder E-Mail (Basic-Authentifizierung)"
