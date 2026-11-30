@@ -50,6 +50,12 @@ type WorkSourcePluginHost interface {
 	Events() *EventBus
 }
 
+// ProjectTaskWorkPublisher lets a module invalidate the work projection after
+// an out-of-band change, such as a message received from a channel.
+type ProjectTaskWorkPublisher interface {
+	NotifyProjectTaskWorkChanged(context.Context) error
+}
+
 // TurnCompletionEvent carries the outcome and final assistant reply of an ended turn.
 type TurnCompletionEvent struct {
 	Session   protocol.SessionID

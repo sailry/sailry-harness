@@ -90,9 +90,7 @@ func (node *Node) initPlugins(configured *mcp.Options) {
 			})
 			// Bindings share the client's work projection. Invalidate its owner-only
 			// cursor when the displayed connection state changes.
-			if err := node.publishWrite(node.ctx, func(*sql.Conn) ([]protocol.Event, error) {
-				return []protocol.Event{{Kind: "project_task_work_changed", Data: protocol.EventProjectTaskWorkChangedPayload{}}}, nil
-			}); err != nil && node.ctx.Err() == nil {
+			if err := node.notifyProjectTaskWorkChanged(node.ctx); err != nil && node.ctx.Err() == nil {
 				slog.Warn("could not publish channel connection change", "error", err)
 			}
 		},

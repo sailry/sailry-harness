@@ -3,16 +3,17 @@ package node
 import "github.com/sailry/sailry-harness/internal/node/moduleapi"
 
 type (
-	WorkSourcePlugin       = moduleapi.WorkSourcePlugin
-	PluginWebSocketSpec    = moduleapi.PluginWebSocketSpec
-	PluginWebSocketStatus  = moduleapi.PluginWebSocketStatus
-	WorkSourcePluginHost   = moduleapi.WorkSourcePluginHost
-	TurnCompletionEvent    = moduleapi.TurnCompletionEvent
-	TurnCompletionObserver = moduleapi.TurnCompletionObserver
-	WorkDeliveryEvent      = moduleapi.WorkDeliveryEvent
-	RawEvent               = moduleapi.RawEvent
-	EventOption            = moduleapi.EventOption
-	EventBus               = moduleapi.EventBus
+	ProjectTaskWorkPublisher = moduleapi.ProjectTaskWorkPublisher
+	WorkSourcePlugin         = moduleapi.WorkSourcePlugin
+	PluginWebSocketSpec      = moduleapi.PluginWebSocketSpec
+	PluginWebSocketStatus    = moduleapi.PluginWebSocketStatus
+	WorkSourcePluginHost     = moduleapi.WorkSourcePluginHost
+	TurnCompletionEvent      = moduleapi.TurnCompletionEvent
+	TurnCompletionObserver   = moduleapi.TurnCompletionObserver
+	WorkDeliveryEvent        = moduleapi.WorkDeliveryEvent
+	RawEvent                 = moduleapi.RawEvent
+	EventOption              = moduleapi.EventOption
+	EventBus                 = moduleapi.EventBus
 )
 
 const (

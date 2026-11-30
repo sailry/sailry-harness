@@ -247,3 +247,13 @@ func (node *Node) notifyPluginWorkSourceDelivery(ctx context.Context, pkg, sourc
 	}()
 	return nil
 }
+
+func (h nodeModuleHost) NotifyProjectTaskWorkChanged(ctx context.Context) error {
+	return h.node.notifyProjectTaskWorkChanged(ctx)
+}
+
+func (node *Node) notifyProjectTaskWorkChanged(ctx context.Context) error {
+	return node.publishWrite(ctx, func(*sql.Conn) ([]protocol.Event, error) {
+		return []protocol.Event{{Kind: "project_task_work_changed", Data: protocol.EventProjectTaskWorkChangedPayload{}}}, nil
+	})
+}
