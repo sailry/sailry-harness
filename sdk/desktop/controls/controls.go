@@ -56,6 +56,22 @@ func QRCode(c *ui.Context, key any, payload string, size float32) ui.Element {
 	return kit.QRCode(c, key, payload, size)
 }
 
+// MarkdownVariant selects the visual typography scale for Markdown rendering.
+type MarkdownVariant = kit.MarkdownVariant
+
+// MarkdownProps configures read-only Markdown rendering.
+type MarkdownProps = kit.MarkdownProps
+
+const (
+	MarkdownDocument = kit.Document
+	MarkdownChat     = kit.Chat
+)
+
+// Markdown renders read-only CommonMark with Kit's themed code blocks, tables, and links.
+func Markdown(c *ui.Context, src string, props MarkdownProps) ui.Element {
+	return kit.Markdown(c, src, props)
+}
+
 // Badge is Kit's small pill label in a tone.
 func Badge(c *ui.Context, text string, tone Tone) ui.Element { return kit.Badge(c, text, tone) }
 
