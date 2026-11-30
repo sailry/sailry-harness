@@ -573,13 +573,19 @@ func teamDialog(c *ui.Context, m *page) {
 				}
 				leadRole := m.role(e.team.GroupLead)
 				kit.Field(c, "coordinator", t("team_group_lead"), "", func() {
-					kit.MenuButton(c.Key("coordinator-pick"), "teams-group-lead-pick", func(b ui.Element) {
+					const menuID = "teams-group-lead-pick"
+					kit.MenuButton(c.Key("coordinator-pick"), menuID, func(b ui.Element) {
 						p := theme.Of(c)
 						disabled := len(candidateRoles) == 0
+						open := kit.MenuOpen(c, menuID)
 						b.Label(t("team_group_lead")).FillWidth().Height(36).PaddingX(12).Gap(8).Radius(p.Radius).
 							Border(1, p.Border).Background(p.Surface).AlignItems(ui.Center).Disabled(disabled)
-						if !disabled && (b.Hovered() || b.Pressed()) {
+						if !disabled && (open || b.Hovered() || b.Pressed()) {
 							b.Background(p.Hover)
+						}
+						chevron := icons.ChevronDown
+						if open {
+							chevron = icons.ChevronUp
 						}
 						b.Children(func() {
 							if leadRole != nil {
@@ -588,7 +594,7 @@ func teamDialog(c *ui.Context, m *page) {
 							} else {
 								ui.Text(c, t("team_group_lead_none")).FontSize(14).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 							}
-							ui.Icon(c, icons.ChevronDown).FontSize(14).Shrink(0).TextColor(p.MutedForeground)
+							ui.Icon(c, chevron).FontSize(14).Shrink(0).TextColor(p.MutedForeground)
 						})
 					}, func(menu *kit.Menu) {
 						if menu.Item(t("team_group_lead_none")).Checked(e.team.GroupLead == "").Chosen() {
@@ -599,7 +605,7 @@ func teamDialog(c *ui.Context, m *page) {
 						}
 						for _, role := range candidateRoles {
 							r := role
-							if menu.Item(r.Name).Mark(func() { kit.RoleAvatar(c, r.ID, r.Avatar, 18) }).Checked(e.team.GroupLead == r.ID).Chosen() {
+							if menu.Item(r.Name).Mark(func() { kit.RoleAvatar(c, r.ID, r.Avatar, kit.MenuMark) }).Checked(e.team.GroupLead == r.ID).Chosen() {
 								e.team.GroupLead = r.ID
 								if !slices.Contains(e.team.Members, r.ID) {
 									e.team.Members = append(e.team.Members, r.ID)
@@ -607,7 +613,7 @@ func teamDialog(c *ui.Context, m *page) {
 								seedGroupLeadModel(e)
 							}
 						}
-					})
+					}, kit.MenuOptions{MaxHeight: 320, Match: true})
 				})
 			}
 			members := e.team.Members
