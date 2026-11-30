@@ -622,14 +622,16 @@ func (s *State) mainPanel(c *ui.Context, m Model, choice *MemberModel, scoped, s
 			s.efforts = effortState{enter: true}
 		})
 		if showInherit && choice != nil && choice.Overridden {
-			kit.Ghost(c.Key("inherit-default"), i18n.T(c, "composer_model_inherit"), false).Height(24).PaddingX(8).Radius(12).
-				OnClick(func() {
-					choice.Overridden = false
-					choice.InheritFeatures = true
-					if onSave != nil {
-						onSave(choice)
-					}
-				})
+			label := i18n.T(c, "composer_model_inherit")
+			kit.Ghost(c.Key("inherit-default"), label, false).Height(24).PaddingX(8).Radius(12).Children(func() {
+				ui.Text(c, label).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+			}).OnClick(func() {
+				choice.Overridden = false
+				choice.InheritFeatures = true
+				if onSave != nil {
+					onSave(choice)
+				}
+			})
 		}
 	})
 	if len(list) > 1 {
