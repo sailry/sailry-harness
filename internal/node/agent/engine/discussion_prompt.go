@@ -291,3 +291,121 @@ func projectGroupChatSpeakers(inv *store.AgentInvocation, records []canonical.Re
 	}
 	return projected
 }
+
+const speakerTagPrefix = "[Speaker:"
+
+// stripLeadingSpeakerTag removes a model-mimicked "[Speaker: ...]" prefix
+// from the beginning of a group-chat assistant reply.
+func stripLeadingSpeakerTag(text string) string {
+	if !strings.HasPrefix(text, speakerTagPrefix) {
+		return text
+	}
+	closeIdx := strings.IndexByte(text[len(speakerTagPrefix):], ']')
+	if closeIdx <= 0 || closeIdx > 120 {
+		return text
+	}
+	closeIdx += len(speakerTagPrefix)
+	if strings.ContainsAny(text[len(speakerTagPrefix):closeIdx], "\r\n") {
+		return text
+	}
+	rest := strings.TrimLeft(text[closeIdx+1:], " \t")
+	if strings.HasPrefix(rest, "\r\n") {
+		return rest[2:]
+	}
+	if strings.HasPrefix(rest, "\n") {
+		return rest[1:]
+	}
+	return rest
+}
+
+// speakerPrefixFilter strips a leading "[Speaker: ...]" prefix from streamed
+// text deltas on the first assistant text block with zero latency for normal
+// text that does not start with '['.
+type speakerPrefixFilter struct {
+	active       bool
+	done         bool
+	afterBracket bool
+	buf          strings.Builder
+}
+
+func newSpeakerPrefixFilter(speaker string) *speakerPrefixFilter {
+	return &speakerPrefixFilter{active: speaker != ""}
+}
+
+func (f *speakerPrefixFilter) push(delta string) string {
+	if !f.active || f.done || delta == "" {
+		return delta
+	}
+	f.buf.WriteString(delta)
+	s := f.buf.String()
+	if !f.afterBracket {
+		if len(s) < len(speakerTagPrefix) {
+			if strings.HasPrefix(speakerTagPrefix, s) {
+				return ""
+			}
+			f.done = true
+			f.buf.Reset()
+			return s
+		}
+		if !strings.HasPrefix(s, speakerTagPrefix) {
+			f.done = true
+			f.buf.Reset()
+			return s
+		}
+		closeIdx := strings.IndexByte(s[len(speakerTagPrefix):], ']')
+		if closeIdx < 0 {
+			if strings.ContainsAny(s[len(speakerTagPrefix):], "\r\n") || len(s) > len(speakerTagPrefix)+120 {
+				f.done = true
+				f.buf.Reset()
+				return s
+			}
+			return ""
+		}
+		if closeIdx == 0 || closeIdx > 120 || strings.ContainsAny(s[len(speakerTagPrefix):len(speakerTagPrefix)+closeIdx], "\r\n") {
+			f.done = true
+			f.buf.Reset()
+			return s
+		}
+		f.afterBracket = true
+		rest := s[len(speakerTagPrefix)+closeIdx+1:]
+		f.buf.Reset()
+		f.buf.WriteString(rest)
+		s = rest
+	}
+	rest := strings.TrimLeft(s, " \t")
+	if rest == "" {
+		f.buf.Reset()
+		return ""
+	}
+	if strings.HasPrefix(rest, "\r\n") {
+		f.done = true
+		f.buf.Reset()
+		return rest[2:]
+	}
+	if rest == "\r" {
+		f.buf.Reset()
+		f.buf.WriteString("\r")
+		return ""
+	}
+	if strings.HasPrefix(rest, "\n") {
+		f.done = true
+		f.buf.Reset()
+		return rest[1:]
+	}
+	f.done = true
+	f.buf.Reset()
+	return rest
+}
+
+func (f *speakerPrefixFilter) flush() string {
+	if !f.active || f.done {
+		return ""
+	}
+	f.done = true
+	s := f.buf.String()
+	f.buf.Reset()
+	if f.afterBracket {
+		return strings.TrimLeft(s, " \t\r\n")
+	}
+	return s
+}

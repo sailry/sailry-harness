@@ -613,11 +613,18 @@ func (s *State) user(c *ui.Context, session string, sess *Session, t *Turn, q st
 	})
 }
 
+func isOpaqueExternalID(s string) bool {
+	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(s)), "@im.wechat")
+}
+
 func externalSender(c *ui.Context, session string, sess *Session, turn *Turn) {
 	sender := turn.ExternalSender
-	name := sender.Name
-	if name == "" {
-		name = sender.ExternalID
+	name := strings.TrimSpace(sender.Name)
+	if isOpaqueExternalID(name) {
+		name = ""
+	}
+	if name == "" && !isOpaqueExternalID(sender.ExternalID) {
+		name = strings.TrimSpace(sender.ExternalID)
 	}
 	var face ui.ImageSource
 	if len(sender.AvatarURL) >= 8 && strings.EqualFold(sender.AvatarURL[:8], "https://") && sess != nil && sess.Embed != nil && sess.ResolveImage != nil {
@@ -627,16 +634,18 @@ func externalSender(c *ui.Context, session string, sess *Session, turn *Turn) {
 		}
 	}
 	ui.Row(c.Key("external-sender")).FillWidth().Justify(ui.End).AlignItems(ui.Center).Gap(6).Children(func() {
-		ui.Row(c).Size(24, 24).Radius(12).Clip().Center().Background(theme.Of(c).Muted).Children(func() {
-			if face != nil {
-				ui.Image(c, face).Fill().Fit(ui.Cover)
-				return
-			}
-			r, _ := utf8.DecodeRuneInString(name)
-			if name != "" {
-				ui.Text(c, string(r)).FontSize(kit.CaptionFont)
-			}
-		})
+		if face != nil || name != "" {
+			ui.Row(c).Size(24, 24).Radius(12).Clip().Center().Background(theme.Of(c).Muted).Children(func() {
+				if face != nil {
+					ui.Image(c, face).Fill().Fit(ui.Cover)
+					return
+				}
+				r, _ := utf8.DecodeRuneInString(name)
+				if name != "" {
+					ui.Text(c, string(r)).FontSize(kit.CaptionFont)
+				}
+			})
+		}
 		if name != "" {
 			ui.Text(c, name).FontSize(kit.RowFont)
 		}

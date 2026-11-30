@@ -1,8 +1,6 @@
 package live
 
 import (
-	"fmt"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
@@ -31,10 +29,18 @@ func (r *Runtime) conversationReferences(session string, page protocol.Conversat
 		if !ok {
 			return
 		}
-		bound[turn.String()] = append(bound[turn.String()], conversation.Reference{
-			ID: value.ID, Label: ref.Label, TypeKey: typeKeys[ref.Target.Kind], Open: func() {
+		var open func()
+		switch ref.Target.Kind {
+		case "agent", "team", "project_ref":
+			// Mentions for bots, groups, and projects render as non-clickable
+			// inline pills rather than opening a raw ID/revision modal.
+		default:
+			open = func() {
 				r.openReference(session, turn, ref, r)
-			},
+			}
+		}
+		bound[turn.String()] = append(bound[turn.String()], conversation.Reference{
+			ID: value.ID, Label: ref.Label, TypeKey: typeKeys[ref.Target.Kind], Open: open,
 		})
 	}
 	for _, entry := range page.Entries {
@@ -116,17 +122,6 @@ func (r *Runtime) bindReferenceLinks() error {
 	}); err != nil {
 		return err
 	}
-	if err := register("project_ref", func(c *ui.Context, target shell.LinkTarget, actions shell.LinkActions) error {
-		id, ok := detail[protocol.ProjectID](target.Reference.Target.Data)
-		if !ok || actions.ShowReference == nil {
-			return unavailableLink()
-		}
-		// Inspect the saved mention without navigating or changing execution scope.
-		actions.ShowReference(target.Reference.Label, i18n.T(c, "reference_project"), id.String())
-		return nil
-	}); err != nil {
-		return err
-	}
 	if err := register("host", func(_ *ui.Context, target shell.LinkTarget, _ shell.LinkActions) error {
 		if r.runtimeFor(target.Node.String()) == nil {
 			return unavailableLink()
@@ -136,34 +131,6 @@ func (r *Runtime) bindReferenceLinks() error {
 		return nil
 	}); err != nil {
 		return err
-	}
-	// Inspect the recipient captured on this message, not a possibly renamed
-	// or removed entry in today's role/team catalog. Opening it never sends.
-	for _, spec := range []struct{ kind, key string }{{"agent", "teams_roles"}, {"team", "teams_groups"}} {
-		if err := register(spec.kind, func(c *ui.Context, target shell.LinkTarget, actions shell.LinkActions) error {
-			if actions.ShowReference == nil {
-				return unavailableLink()
-			}
-			var id string
-			var rev uint64
-			if spec.kind == "team" {
-				v, ok := detail[protocol.TeamReference](target.Reference.Target.Data)
-				if !ok {
-					return unavailableLink()
-				}
-				id, rev = v.ID.String(), v.Revision
-			} else {
-				v, ok := detail[protocol.RoleReference](target.Reference.Target.Data)
-				if !ok {
-					return unavailableLink()
-				}
-				id, rev = v.ID.String(), v.Revision
-			}
-			actions.ShowReference(target.Reference.Label, i18n.T(c, spec.key), fmt.Sprintf("%s · r%d", id, rev))
-			return nil
-		}); err != nil {
-			return err
-		}
 	}
 	for _, spec := range []struct{ kind, key string }{{"project", "reference_project"}, {"worktree", "reference_worktree"}} {
 		if err := register(spec.kind, func(c *ui.Context, target shell.LinkTarget, actions shell.LinkActions) error {

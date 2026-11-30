@@ -78,3 +78,40 @@ func TestPluginConversationReferenceNeedsMarket(t *testing.T) {
 		t.Fatal("an unregistered plugin reference opened a destination")
 	}
 }
+
+func TestAgentAndTeamReferencesAreNonClickablePills(t *testing.T) {
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node = protocol.NodeID{1}
+	sessionID := protocol.SessionID{1}
+	turn := protocol.TurnID{1}
+	r := pluginViewFixture(t, &pluginViewTestNode{snapshot: snapshot})
+	page := protocol.ConversationPage{
+		Session: sessionID,
+		Entries: []protocol.ConversationEntry{{
+			ID: "e1", Turn: turn, Author: "user",
+			Parts: []protocol.ConversationPart{
+				{Kind: "reference", Data: protocol.ConversationReference{
+					Label:  "全栈工程师",
+					Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: protocol.NewRoleID(), Revision: 1}},
+				}},
+				{Kind: "reference", Data: protocol.ConversationReference{
+					Label:  "开发小队",
+					Target: protocol.ConversationReferenceTarget{Kind: "team", Data: protocol.TeamReference{ID: protocol.NewTeamID(), Revision: 1}},
+				}},
+				{Kind: "reference", Data: protocol.ConversationReference{
+					Label:  "sailry-go",
+					Target: protocol.ConversationReferenceTarget{Kind: "project_ref", Data: protocol.NewProjectID()},
+				}},
+			},
+		}},
+	}
+	refs := r.conversationReferences(sessionID.String(), page)[turn.String()]
+	if len(refs) != 3 {
+		t.Fatalf("got %d references, want 3", len(refs))
+	}
+	for _, ref := range refs {
+		if ref.Open != nil {
+			t.Fatalf("reference %q (%s) should be non-clickable", ref.Label, ref.TypeKey)
+		}
+	}
+}

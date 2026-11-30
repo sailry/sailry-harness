@@ -694,3 +694,34 @@ func TestCoordinatorGroupDiscussionPrompts(t *testing.T) {
 		}
 	}
 }
+
+func TestGroupChatStripsLeakedSpeakerPrefix(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		chunks []string
+		want   string
+	}{
+		{name: "space after bracket", chunks: []string{"[Spe", "aker: 通用助手] ", "在的，你说。"}, want: "在的，你说。"},
+		{name: "newline after bracket", chunks: []string{"[Speaker: 通用助手]\n", "在的，你说。"}, want: "在的，你说。"},
+		{name: "markdown link preserved", chunks: []string{"[docs](https://example.com)", " ok"}, want: "[docs](https://example.com) ok"},
+		{name: "normal text zero delay", chunks: []string{"你好", "世界"}, want: "你好世界"},
+		{name: "incomplete bracket flushed", chunks: []string{"[Spe"}, want: "[Spe"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			filter := newSpeakerPrefixFilter("通用助手")
+			var streamed strings.Builder
+			for _, c := range tc.chunks {
+				streamed.WriteString(filter.push(c))
+			}
+			streamed.WriteString(filter.flush())
+			if streamed.String() != tc.want {
+				t.Fatalf("streamed = %q, want %q", streamed.String(), tc.want)
+			}
+			if got := stripLeadingSpeakerTag(strings.Join(tc.chunks, "")); got != tc.want {
+				t.Fatalf("stripLeadingSpeakerTag = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

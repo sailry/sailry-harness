@@ -241,6 +241,8 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 	var requestAttempts uint64
 	for emptyAttempt := 0; emptyAttempt <= 3; emptyAttempt++ {
 		out := newOutput()
+		speakerFilter := newSpeakerPrefixFilter(speaker)
+		firstTextID := ""
 		var streamErr error
 		var attempts []model.Attempt
 		metric := r.telemetry.Capture()
@@ -303,16 +305,38 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 			}
 			if (part.Type == fantasy.StreamPartTypeTextDelta || part.Type == fantasy.StreamPartTypeReasoningDelta) && part.Delta != "" {
 				kind := "text"
+				delta := part.Delta
 				if part.Type == fantasy.StreamPartTypeReasoningDelta {
 					kind = "thinking"
+				} else {
+					if firstTextID == "" {
+						firstTextID = part.ID
+					}
+					if part.ID == firstTextID && speakerFilter != nil {
+						delta = speakerFilter.push(delta)
+					}
 				}
-				streamErr = r.feed.Delta(x.inv.Session.ID, protocol.ConversationDraft{ID: out.record.ID, Turn: x.inv.Run.Turn, Author: "assistant", Speaker: speaker, SpeakerRole: speakerRole, Parts: []protocol.ConversationPart{{Kind: kind, Data: part.Delta}}})
+				if delta != "" {
+					streamErr = r.feed.Delta(x.inv.Session.ID, protocol.ConversationDraft{ID: out.record.ID, Turn: x.inv.Run.Turn, Author: "assistant", Speaker: speaker, SpeakerRole: speakerRole, Parts: []protocol.ConversationPart{{Kind: kind, Data: delta}}})
+				}
+			}
+			if (part.Type == fantasy.StreamPartTypeTextEnd && part.ID == firstTextID || part.Type == fantasy.StreamPartTypeFinish) && speakerFilter != nil && streamErr == nil {
+				if tail := speakerFilter.flush(); tail != "" {
+					streamErr = r.feed.Delta(x.inv.Session.ID, protocol.ConversationDraft{ID: out.record.ID, Turn: x.inv.Run.Turn, Author: "assistant", Speaker: speaker, SpeakerRole: speakerRole, Parts: []protocol.ConversationPart{{Kind: "text", Data: tail}}})
+				}
 			}
 			return streamErr == nil
 		}, func() {
 			out = newOutput()
+			speakerFilter = newSpeakerPrefixFilter(speaker)
+			firstTextID = ""
 			reads = &streamedReads{priorIDs: priorIDs}
 		})
+		if streamErr == nil && err == nil && speakerFilter != nil {
+			if tail := speakerFilter.flush(); tail != "" {
+				streamErr = r.feed.Delta(x.inv.Session.ID, protocol.ConversationDraft{ID: out.record.ID, Turn: x.inv.Run.Turn, Author: "assistant", Speaker: speaker, SpeakerRole: speakerRole, Parts: []protocol.ConversationPart{{Kind: "text", Data: tail}}})
+			}
+		}
 		steered := Steered(streamCtx) && x.ctx.Err() == nil && (err == nil || model.Classify(err).Kind == model.Cancelled)
 		endModelStep()
 		if steered {
@@ -322,6 +346,17 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 			err = streamErr
 		}
 		out.order()
+		if speaker != "" {
+			for i := range out.blocks {
+				if out.blocks[i].Kind != "text" {
+					continue
+				}
+				if tc, ok := out.blocks[i].Data.(*canonical.TextContent); ok && tc != nil {
+					tc.Text = stripLeadingSpeakerTag(tc.Text)
+					break
+				}
+			}
+		}
 		x.names.restore(out.blocks)
 		if err == nil {
 			out.separateRepeatedCalls(state.Records)
