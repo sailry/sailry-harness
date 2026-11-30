@@ -4,7 +4,11 @@ package protocol
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/url"
 	"slices"
+	"strings"
+	"unicode"
 )
 
 type ConversationExecution string
@@ -43,10 +47,33 @@ func (value *ConversationExecution) UnmarshalText(data []byte) error {
 	return value.UnmarshalJSON(encoded)
 }
 
+// ConversationExternalSender identifies the sender presented by an external channel.
+type ConversationExternalSender struct {
+	Channel    string `json:"channel,omitempty"`
+	ExternalID string `json:"external_id,omitempty"`
+	Name       string `json:"name,omitempty"`
+	AvatarURL  string `json:"avatar_url,omitempty"`
+}
+
+func (sender ConversationExternalSender) Validate() error {
+	if !validBoundedToken(sender.Channel, 128, false) || !validBoundedToken(sender.ExternalID, 128, false) ||
+		!validBoundedToken(sender.Name, 128, false) || !validBoundedToken(sender.AvatarURL, 1024, false) {
+		return fmt.Errorf("invalid external sender metadata")
+	}
+	if sender.AvatarURL != "" {
+		u, err := url.Parse(sender.AvatarURL)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.ContainsFunc(sender.AvatarURL, unicode.IsSpace) {
+			return fmt.Errorf("external sender avatar requires an HTTPS URL")
+		}
+	}
+	return nil
+}
+
 type ConversationInput struct {
-	Text        string                  `json:"text"`
-	Attachments []AttachmentID          `json:"attachments"`
-	References  []ConversationReference `json:"references,omitempty"`
+	ExternalSender *ConversationExternalSender `json:"external_sender,omitempty"`
+	Text           string                      `json:"text"`
+	Attachments    []AttachmentID              `json:"attachments"`
+	References     []ConversationReference     `json:"references,omitempty"`
 	// ThreadID and ReplyTo reserve topic/reply routing metadata for group
 	// discussions and external channel bridges (such as Feishu threads).
 	ThreadID string `json:"thread_id,omitempty"`
@@ -66,6 +93,11 @@ func (value *ConversationInput) UnmarshalJSON(data []byte) error {
 	decoded.References = []ConversationReference{}
 	if err := DecodeObject(data, &decoded, []string{"text", "attachments"}, false); err != nil {
 		return err
+	}
+	if decoded.ExternalSender != nil {
+		if err := decoded.ExternalSender.Validate(); err != nil {
+			return err
+		}
 	}
 	*value = ConversationInput(decoded)
 	return nil
@@ -1350,16 +1382,17 @@ func (value ConversationCitation) MarshalJSON() ([]byte, error) {
 }
 
 type ConversationEntry struct {
-	Sequence          uint64                 `json:"sequence"`
-	ID                string                 `json:"id"`
-	Turn              TurnID                 `json:"turn"`
-	Author            string                 `json:"author"`
-	Branch            string                 `json:"branch"`
-	TimestampMs       int64                  `json:"timestamp_ms"`
-	Parts             []ConversationPart     `json:"parts"`
-	Citations         []ConversationCitation `json:"citations"`
-	SearchSuggestions *string                `json:"search_suggestions"`
-	Usage             *ConversationUsage     `json:"usage"`
+	ExternalSender    *ConversationExternalSender `json:"external_sender,omitempty"`
+	Sequence          uint64                      `json:"sequence"`
+	ID                string                      `json:"id"`
+	Turn              TurnID                      `json:"turn"`
+	Author            string                      `json:"author"`
+	Branch            string                      `json:"branch"`
+	TimestampMs       int64                       `json:"timestamp_ms"`
+	Parts             []ConversationPart          `json:"parts"`
+	Citations         []ConversationCitation      `json:"citations"`
+	SearchSuggestions *string                     `json:"search_suggestions"`
+	Usage             *ConversationUsage          `json:"usage"`
 	// Speaker is the captured display name for an addressed reply, not its author kind.
 	Speaker     string      `json:"speaker,omitempty"`
 	SpeakerRole *RoleID     `json:"speaker_role,omitempty"`

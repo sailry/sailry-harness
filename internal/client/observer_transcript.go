@@ -199,16 +199,18 @@ func visibleTranscriptRun(sources transcriptSources, run protocol.ConversationRu
 
 func turnInputs(entries []protocol.ConversationEntry, run protocol.ConversationRun) []TranscriptInput {
 	value := []TranscriptInput{}
-	if run.Notice {
-		return value
-	}
+
 	for _, entry := range entries {
+		if run.Notice && entry.ExternalSender == nil {
+			continue
+		}
 		origin := entry.TurnOrigin
 		if origin == nil {
 			origin = run.TurnOrigin
 		}
 		input := TranscriptInput{Turn: run.Turn, Message: protocol.DefaultConversationInput(), Attachments: []protocol.Attachment{}, Canonical: true, Sequence: entry.Sequence, TimestampMs: entry.TimestampMs, Origin: origin}
-		if origin == nil {
+		input.Message.ExternalSender = entry.ExternalSender
+		if origin == nil || entry.ExternalSender != nil {
 			for _, part := range entry.Parts {
 				switch part.Kind {
 				case "text":
@@ -235,9 +237,9 @@ func turnInputs(entries []protocol.ConversationEntry, run protocol.ConversationR
 		}
 		value = append(value, input)
 	}
-	if len(value) == 0 && (run.Input != nil || run.TurnOrigin != nil) {
+	if len(value) == 0 && !run.Notice && (run.Input != nil || run.TurnOrigin != nil) {
 		input := TranscriptInput{Turn: run.Turn, Message: protocol.DefaultConversationInput(), Attachments: []protocol.Attachment{}, Sequence: run.Sequence, Origin: run.TurnOrigin}
-		if run.TurnOrigin == nil && run.Input != nil {
+		if run.Input != nil && (run.TurnOrigin == nil || run.Input.Message.ExternalSender != nil) {
 			input.Message = run.Input.Message
 			input.Attachments = run.Input.Attachments
 		}
@@ -266,14 +268,16 @@ func TranscriptInputs(page protocol.ConversationPage) map[protocol.TurnID][]Tran
 	}
 	inputs := map[protocol.TurnID][]TranscriptInput{}
 	for _, run := range page.Runs {
-		if run.Continuation != nil || run.Notice || guidance[run.Turn.String()] == "pending" {
+		if run.Continuation != nil || guidance[run.Turn.String()] == "pending" {
 			continue
 		}
 		owner := run.Turn
 		if run.Joined != nil && known[*run.Joined] {
 			owner = *run.Joined
 		}
-		inputs[owner] = append(inputs[owner], turnInputs(entries[run.Turn], run)...)
+		if source := turnInputs(entries[run.Turn], run); !run.Notice || len(source) > 0 {
+			inputs[owner] = append(inputs[owner], source...)
+		}
 	}
 	for owner, group := range inputs {
 		position := func(input TranscriptInput) int {

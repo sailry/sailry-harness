@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -118,9 +119,9 @@ type State struct {
 	// MarkdownBlocks renders product-registered fenced Markdown blocks (e.g.
 	// "tasks"). Returning false falls back to the standard code block.
 	MarkdownBlocks map[string]func(c *ui.Context, session, code string) bool
-	result         *Block // the search result open over the window
-	resultOf      string            // the conversation it is of
-	resultMD      *markdown.Options // its answer's Markdown
+	result         *Block            // the search result open over the window
+	resultOf       string            // the conversation it is of
+	resultMD       *markdown.Options // its answer's Markdown
 }
 
 // External reports whether the click being handled opens its target with
@@ -527,7 +528,7 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 			mark = q
 		}
 		if len(t.Segments) == 0 {
-			s.user(c, session, t, q, current, marked, actions)
+			s.user(c, session, sess, t, q, current, marked, actions)
 			if !t.InputOnly {
 				s.reply(c, t, mark, actions)
 			}
@@ -538,7 +539,7 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 			key := fmt.Sprintf("%s-segment-%d", t.ID, index)
 			ui.Column(c.Key(key)).FillWidth().Gap(turnGap).Children(func() {
 				for inputIndex, input := range segment.Inputs {
-					message := Turn{ID: input.ID, User: input.User, Sent: input.Sent, Controls: t.Controls}
+					message := Turn{ID: input.ID, User: input.User, ExternalSender: input.ExternalSender, Sent: input.Sent, Controls: t.Controls}
 					if message.ID == t.ID {
 						message.Editing = t.Editing
 					} else {
@@ -551,7 +552,7 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 						message.Files = append(message.Files, t.Files[file])
 					}
 					ui.Column(c.Key(inputIndex)).FillWidth().Children(func() {
-						s.user(c, session, &message, q, current, marked, actions)
+						s.user(c, session, sess, &message, q, current, marked, actions)
 					})
 					if marked {
 						current -= strings.Count(strings.ToLower(input.User), strings.ToLower(q))
@@ -572,13 +573,16 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 }
 
 // user renders one original or consumed input with its own identity.
-func (s *State) user(c *ui.Context, session string, t *Turn, q string, current int, marked bool, actions Actions) {
+func (s *State) user(c *ui.Context, session string, sess *Session, t *Turn, q string, current int, marked bool, actions Actions) {
 	if t.User == "" && len(t.Images) == 0 && len(t.Files) == 0 {
 		return
 	}
 	col := ui.Column(c.Key("user")).Gap(8)
 	over := col.Hovered()
 	col.Children(func() {
+		if t.ExternalSender != nil {
+			externalSender(c, session, sess, t)
+		}
 		var fold userFold
 		if t.Editing != nil {
 			s.editor(c, session, t, actions)
@@ -606,6 +610,39 @@ func (s *State) user(c *ui.Context, session string, t *Turn, q string, current i
 			})
 		}
 		s.userFooter(c, t, over, fold, actions)
+	})
+}
+
+func externalSender(c *ui.Context, session string, sess *Session, turn *Turn) {
+	sender := turn.ExternalSender
+	name := sender.Name
+	if name == "" {
+		name = sender.ExternalID
+	}
+	var face ui.ImageSource
+	if strings.HasPrefix(sender.AvatarURL, "https://") && sess != nil && sess.Embed != nil && sess.ResolveImage != nil {
+		embed, ok := sess.Embed(session, turn.ID, sender.AvatarURL, name, true)
+		if ok && embed.Image != nil {
+			face = sess.ResolveImage(session, *embed.Image).Source
+		}
+	}
+	ui.Row(c.Key("external-sender")).FillWidth().Justify(ui.End).AlignItems(ui.Center).Gap(6).Children(func() {
+		ui.Row(c).Size(24, 24).Radius(12).Clip().Center().Background(theme.Of(c).Muted).Children(func() {
+			if face != nil {
+				ui.Image(c, face).Fill().Fit(ui.Cover)
+				return
+			}
+			r, _ := utf8.DecodeRuneInString(name)
+			if name != "" {
+				ui.Text(c, string(r)).FontSize(kit.CaptionFont)
+			}
+		})
+		if name != "" {
+			ui.Text(c, name).FontSize(kit.RowFont)
+		}
+		if sender.Channel != "" {
+			kit.Tag(c, sender.Channel)
+		}
 	})
 }
 

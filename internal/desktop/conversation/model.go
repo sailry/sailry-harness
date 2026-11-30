@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 // This file is the transcript's contract: the view models a backend fills
@@ -51,8 +52,9 @@ const (
 
 // Turn is a conversation exchange, with input and reply when present.
 type Turn struct {
-	ID   string
-	User string
+	ExternalSender *protocol.ConversationExternalSender
+	ID             string
+	User           string
 	// Sent is when the user message was sent; the footer shows it on hover.
 	Sent time.Time
 	// Images and Files are the message's attachments: thumbnails and file cards
@@ -88,11 +90,12 @@ type Segment struct {
 // Input retains the identity and attachments of one user message. Attachment
 // indices refer to the turn's enriched Images and Files, avoiding stale copies.
 type Input struct {
-	ID     string
-	User   string
-	Sent   time.Time
-	Images []int
-	Files  []int
+	ExternalSender *protocol.ConversationExternalSender
+	ID             string
+	User           string
+	Sent           time.Time
+	Images         []int
+	Files          []int
 }
 
 // Editing is a sent message being edited in its bubble: the text the editor

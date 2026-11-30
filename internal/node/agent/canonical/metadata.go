@@ -20,14 +20,15 @@ type StateChanges struct {
 	User        map[string]json.RawMessage `json:"user,omitempty"`
 }
 type Input struct {
-	Turn           *protocol.TurnID                 `json:"turn,omitempty"`
-	Source         *InputSource                     `json:"source,omitempty"`
-	TextPart       *uint64                          `json:"text_part,omitempty"`
-	CapabilityPart *uint64                          `json:"capability_part,omitempty"`
-	NoticePart     *uint64                          `json:"notice_part,omitempty"`
-	NoticeIDs      []string                         `json:"notice_ids,omitempty"`
-	References     []protocol.ConversationReference `json:"references,omitempty"`
-	TurnOrigin     *protocol.TurnOrigin             `json:"turn_origin,omitempty"`
+	ExternalSender *protocol.ConversationExternalSender `json:"external_sender,omitempty"`
+	Turn           *protocol.TurnID                     `json:"turn,omitempty"`
+	Source         *InputSource                         `json:"source,omitempty"`
+	TextPart       *uint64                              `json:"text_part,omitempty"`
+	CapabilityPart *uint64                              `json:"capability_part,omitempty"`
+	NoticePart     *uint64                              `json:"notice_part,omitempty"`
+	NoticeIDs      []string                             `json:"notice_ids,omitempty"`
+	References     []protocol.ConversationReference     `json:"references,omitempty"`
+	TurnOrigin     *protocol.TurnOrigin                 `json:"turn_origin,omitempty"`
 }
 type InputSource string
 

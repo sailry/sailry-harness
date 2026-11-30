@@ -315,7 +315,7 @@ func inputRecord(turn protocol.TurnID, input protocol.ConversationInput, nowCloc
 	record := canonical.NewRecord(turn, "message", canonical.NewMessage(canonical.User, blocks...), nowClock.clock.Now())
 	record.Provenance.Author = "user"
 	source := canonical.InputUser
-	record.Metadata.Input = &canonical.Input{Turn: &turn, Source: &source, TextPart: &index, References: input.References}
+	record.Metadata.Input = &canonical.Input{Turn: &turn, Source: &source, TextPart: &index, References: input.References, ExternalSender: input.ExternalSender}
 	return record
 }
 

@@ -284,7 +284,7 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 		t.User = ""
 		plainValues := make([]client.TranscriptInput, 0, len(values))
 		for _, value := range values {
-			if value.Origin != nil {
+			if value.Origin != nil && value.Message.ExternalSender == nil {
 				if value.Canonical {
 					delete(waiting, value.Turn)
 				}
@@ -318,7 +318,12 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 				// input here on the first frame that can actually display it.
 				delete(waiting, value.Turn)
 			}
-			input := conversation.Input{ID: value.Turn.String(), User: value.Message.Text}
+			input := conversation.Input{ID: value.Turn.String(), User: value.Message.Text, ExternalSender: value.Message.ExternalSender}
+			if input.ExternalSender != nil && value.Turn == owner {
+				t.Marker = nil
+				t.ExternalSender = input.ExternalSender
+				t.InputOnly = t.Reply.Notice
+			}
 			if value.TimestampMs != 0 {
 				input.Sent = time.UnixMilli(value.TimestampMs)
 			} else {

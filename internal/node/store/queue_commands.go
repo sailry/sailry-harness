@@ -67,6 +67,11 @@ func agentInput(command protocol.Command) (protocol.ConversationInput, error) {
 	return protocol.ConversationInput{}, invalid("pending input is not a message")
 }
 func validateAgentInput(message protocol.ConversationInput) error {
+	if message.ExternalSender != nil {
+		if err := message.ExternalSender.Validate(); err != nil {
+			return invalid(err.Error())
+		}
+	}
 	seen := map[protocol.AttachmentID]bool{}
 	for _, id := range message.Attachments {
 		if seen[id] {

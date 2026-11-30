@@ -3,11 +3,12 @@ package protocol
 import "github.com/sailry/sailry-harness/internal/protocol"
 
 type (
-	ConversationStart = protocol.ConversationStart
-	ConversationInput = protocol.ConversationInput
-	SessionConfig     = protocol.SessionConfig
-	WorkMode          = protocol.WorkMode
-	Permission        = protocol.Permission
+	ConversationStart          = protocol.ConversationStart
+	ConversationInput          = protocol.ConversationInput
+	ConversationExternalSender = protocol.ConversationExternalSender
+	SessionConfig              = protocol.SessionConfig
+	WorkMode                   = protocol.WorkMode
+	Permission                 = protocol.Permission
 )
 
 const (

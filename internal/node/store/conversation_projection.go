@@ -236,6 +236,7 @@ func canonicalEntry(record canonical.Record, sequence uint64, resolve func(canon
 		}
 	}
 	if record.Metadata.Input != nil {
+		value.ExternalSender = record.Metadata.Input.ExternalSender
 		if record.Metadata.Input.TurnOrigin != nil {
 			origin := *record.Metadata.Input.TurnOrigin
 			origin.Locales = maps.Clone(origin.Locales)
