@@ -247,6 +247,10 @@ func (r *Runtime) execute(x *execution) {
 	// its end is stored and published. A stopping Node calls none.
 	unlock()
 	unlock = nil
+	if mainTask && r.followUps && r.ctx.Err() == nil && followUpTurn(x.inv, run) {
+		inv := *x.inv
+		r.workers.Go(func() { r.suggestFollowUps(&inv, run) })
+	}
 	if mainTask && r.ctx.Err() == nil && (completion.Settle != nil || completion.Observe != nil || r.afterTurn != nil) {
 		x.observedMu.Lock()
 		observed := x.observed

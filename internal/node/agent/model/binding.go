@@ -236,6 +236,28 @@ func Summary(binding Binding) Binding {
 	}
 	return result
 }
+
+// Lightweight binds a short auxiliary request at the model's lowest offered
+// effort, or its default when it offers none. output is the room the
+// request wants for its answer; the returned limit adds a thinking budget,
+// which the output limit must exceed.
+func Lightweight(binding Binding, output int64) (Binding, int64) {
+	result := binding
+	result.Config.Effort = protocol.Effort{Kind: "default"}
+	if model := metadata(binding); model != nil && model.Reasoning {
+		rank := int64(1 << 62)
+		for _, effort := range model.Efforts {
+			if value, ok := effortRank(effort); ok && value < rank {
+				rank, result.Config.Effort = value, effort
+			}
+		}
+	}
+	if result.Config.Effort.Kind == "budget" {
+		output += effortBudget(result.Config.Effort)
+	}
+	return result, output
+}
+
 func effortBudget(e protocol.Effort) int64 {
 	switch v := e.Data.(type) {
 	case int32:

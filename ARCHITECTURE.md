@@ -760,6 +760,28 @@ instructions are never truncated or summarized: when their offline token estimat
 already fills the captured model's context window, the turn reports that capacity
 problem before inference instead of attempting an ineffective history compaction.
 
+Follow-up suggestions are a per-user Node setting (personal setting
+`suggestions`, `read_suggestion_settings` and `save_suggestion_settings`,
+revision `suggestion_settings_revision` in the snapshot), on by default with
+no suggestion model. While it is on, a completed main task turn the user
+started makes one more model request beside the queue: neither the turn nor
+its successor waits for it, and a failure is only logged. Notices, package
+continuations, turns a module, wake or external channel admitted, delegated
+children, archived sessions and turns without a visible reply request none,
+nor does a Node whose model transports a test replaced. The request reads
+only the turn's user message and final reply, about 4 KiB, asks for a JSON
+array of up to three short prompts the user might send next in the user's
+language, and has 20 seconds including retries. It uses the chosen suggestion
+model, or else the turn's captured provider, model and resolved credential,
+at the model's lowest offered effort; an agent program answers in an agent
+session of its own. The Node keeps at most three distinct single-line
+prompts of up to 60 characters and stores them as the turn's
+`ConversationRun.suggestions` only while that turn is still the session's
+latest run, guidance it joined aside, and the session is active. It then
+publishes the run on the conversation feed. Model context, canonical history,
+`read_session`, transcripts, exports and channel deliveries never read them,
+and the request records no usage.
+
 Compaction merges the previous summary and older messages into one bounded text
 handoff, retaining recent complete exchanges and tool-call/result groups in their
 original records. The retained tail targets at most 20,000 estimated tokens or

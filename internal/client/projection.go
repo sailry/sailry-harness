@@ -411,6 +411,12 @@ func (projection *Projection) reduce(snapshot *protocol.Snapshot, event protocol
 			return false, err
 		}
 		snapshot.ExternalBrowserSettingsRevision = change.Revision
+	case "suggestion_settings_changed":
+		change, err := payload[protocol.EventSuggestionSettingsChangedPayload](event.Data)
+		if err != nil {
+			return false, err
+		}
+		snapshot.SuggestionSettingsRevision = change.Revision
 	case "memory_changed":
 		change, err := payload[protocol.EventMemoryChangedPayload](event.Data)
 		if err != nil {

@@ -172,25 +172,27 @@ type Options struct {
 	ProductID         string
 	Headless          bool
 	SeedDefaultRoster bool
-	MCP             *mcp.Options
-	Python          *python.Options
-	DispatchClock   clockwork.Clock
-	Network         *link.NetworkScope
-	HostDeployment  *host.DeploymentOptions
-	HostRelease     identity.HostRelease
-	SoftwareVersion string
-	Model           func(context.Context, model.Binding) (fantasy.LanguageModel, error)
-	Fetch           web.FetchOptions
-	Search          web.SearchOptions
-	Environment     *process.Environment
-	Git             moduleapi.GitOptions
-	Process         process.Options
-	LocalModels     localmodels.Options
-	Power           power.Backend
-	Telemetry       telemetry.Options
-	CodeIndex       codeindexapi.Factory
-	Assembly        moduleapi.Assembly
-	knowledge       func(*knowledgeservice.Options)
+	MCP               *mcp.Options
+	Python            *python.Options
+	DispatchClock     clockwork.Clock
+	Network           *link.NetworkScope
+	HostDeployment    *host.DeploymentOptions
+	HostRelease       identity.HostRelease
+	SoftwareVersion   string
+	// Model replaces the model transports for scripted turns. Such a Node
+	// requests no follow-up suggestions, which are no part of a turn.
+	Model       func(context.Context, model.Binding) (fantasy.LanguageModel, error)
+	Fetch       web.FetchOptions
+	Search      web.SearchOptions
+	Environment *process.Environment
+	Git         moduleapi.GitOptions
+	Process     process.Options
+	LocalModels localmodels.Options
+	Power       power.Backend
+	Telemetry   telemetry.Options
+	CodeIndex   codeindexapi.Factory
+	Assembly    moduleapi.Assembly
+	knowledge   func(*knowledgeservice.Options)
 }
 
 func Start(ctx context.Context, path string) (*Node, error) {
@@ -326,7 +328,7 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	value.mediaPoll = model.MediaVideoPoll
 	options.Telemetry.RetryDirectory = filepath.Join(profile.Ownership.Path, "tmp")
 	value.telemetry = newTelemetry(options.Telemetry)
-	value.agent = engine.New(profile.Store.Node, value.ID(), profile.Ownership.Path, value.feed, value.publish, engine.Options{DirectoryDiscussions: discussions, SystemPrompt: value.modules.SystemPrompt, Cooldowns: value.cooldowns, StopCommands: func(session protocol.SessionID) { value.processes.StopAll(session) }, StopTransient: func(session protocol.SessionID) { value.processes.StopTransient(session) }, Telemetry: value.telemetry, RequestObserver: recordModelRequest, Working: value.power.Hold, Python: value.plugins.python, Model: value.newModel, AuthorizeProvider: value.authorizeTurnProvider, Attachment: value.capturedAttachment, AttachmentBytes: value.transfers.AttachmentBytes, ToolsForTurn: value.workspaceTools, ModelContextForTurn: value.moduleModelContext, HooksForTurn: value.turnHooks, TurnCompletion: value.turnCompletion, PluginAvailability: value.checkPluginAvailability, PluginRuntime: value.pluginRuntime(), ToolPresentation: value.moduleToolPresentation, NativeSkills: value.modules.NativeSkillPackages()})
+	value.agent = engine.New(profile.Store.Node, value.ID(), profile.Ownership.Path, value.feed, value.publish, engine.Options{DirectoryDiscussions: discussions, SystemPrompt: value.modules.SystemPrompt, Cooldowns: value.cooldowns, StopCommands: func(session protocol.SessionID) { value.processes.StopAll(session) }, StopTransient: func(session protocol.SessionID) { value.processes.StopTransient(session) }, Telemetry: value.telemetry, RequestObserver: recordModelRequest, Working: value.power.Hold, Python: value.plugins.python, Model: value.newModel, AuthorizeProvider: value.authorizeTurnProvider, Attachment: value.capturedAttachment, AttachmentBytes: value.transfers.AttachmentBytes, ToolsForTurn: value.workspaceTools, ModelContextForTurn: value.moduleModelContext, HooksForTurn: value.turnHooks, TurnCompletion: value.turnCompletion, PluginAvailability: value.checkPluginAvailability, PluginRuntime: value.pluginRuntime(), ToolPresentation: value.moduleToolPresentation, NativeSkills: value.modules.NativeSkillPackages(), FollowUps: options.Model == nil})
 	if err := value.agent.Recover(ctx); err != nil {
 		cancel()
 		value.closeAuth()
@@ -788,9 +790,9 @@ func supportedCommand(kind string) bool {
 	}
 	switch kind {
 	case "snapshot", "inspect_request", "read_session", "list_associated_sessions", "read_power_settings", "read_telemetry_settings", "read_plugin_version", "read_activity_catalog", "read_activity",
-		"read_media_settings", "list_media_models", "read_computer_settings", "read_external_browser_settings":
+		"read_media_settings", "list_media_models", "read_computer_settings", "read_external_browser_settings", "read_suggestion_settings":
 		return true
-	case "register_project", "report_diagnostic", "save_media_settings", "save_computer_settings", "save_external_browser_settings":
+	case "register_project", "report_diagnostic", "save_media_settings", "save_computer_settings", "save_external_browser_settings", "save_suggestion_settings":
 		return true
 	case "deliver_background", "continue_turn":
 		return true
@@ -916,6 +918,10 @@ func (node *Node) read(ctx context.Context, caller protocol.NodeID, request prot
 				value.Available = browserErr == nil
 			}
 			output = protocol.Output{Kind: "external_browser_settings", Data: value}
+			return err
+		case "read_suggestion_settings":
+			value, err := store.ReadSuggestionSettings(ctx, db)
+			output = protocol.Output{Kind: "suggestion_settings", Data: value}
 			return err
 		case "list_media_models":
 			value, err := store.MediaModels(ctx, db)
