@@ -239,6 +239,8 @@ const (
 	RowMinHeight = 56
 	// RowFont is the size of a row's title and of its description.
 	RowFont = 14
+	// CaptionFont is the size of quiet metadata such as timestamps and tags.
+	CaptionFont = 12
 	// TitleGap is the space between a row's title and its description
 	// (settings rows, records, media rows).
 	TitleGap = 3

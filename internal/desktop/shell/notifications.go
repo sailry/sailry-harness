@@ -146,17 +146,12 @@ func (a *App) notificationRow(c *ui.Context, n *viewmodel.Notice, expanded bool)
 				ui.Icon(c, glyph).FontSize(16).TextColor(color)
 			})
 			ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-				ui.Row(c.Key("title")).Gap(12).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, title).FontSize(kit.RowFont).TextColor(p.Foreground).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
-					if !expanded && !n.Time.IsZero() {
-						ui.Text(c, a.noticeAge(c, n)).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.MutedForeground)
-					}
-				})
+				ui.Text(c.Key("title"), title).FontSize(kit.RowFont).TextColor(p.Foreground).SingleLine().Ellipsis("…").FillWidth()
 				if metaLine {
 					ui.Row(c.Key("meta")).Gap(8).AlignItems(ui.Center).Children(func() {
 						kit.Tags(c.Key("tags"), i18n.T(c, kind), a.noticeSource(c, n))
 						if expanded && !n.Time.IsZero() {
-							ui.Text(c.Key("age"), a.noticeAge(c, n)).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.MutedForeground)
+							ui.Text(c.Key("age"), a.noticeAge(c, n)).FontSize(kit.CaptionFont).FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.MutedForeground)
 						}
 					})
 				} else {
@@ -171,7 +166,10 @@ func (a *App) notificationRow(c *ui.Context, n *viewmodel.Notice, expanded bool)
 			a.noticeDetail = n.ID
 			a.readNotice(n)
 		})
-		ui.Row(c.Key("actions")).Shrink(0).Gap(2).AlignItems(ui.Center).Children(func() {
+		ui.Row(c.Key("actions")).Shrink(0).Gap(4).AlignItems(ui.Center).Children(func() {
+			if !expanded && !n.Time.IsZero() {
+				ui.Text(c.Key("age"), a.noticeAge(c, n)).FontSize(kit.CaptionFont).FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.MutedForeground).Margin(0, 4, 0, 0)
+			}
 			// The dot's room stays when read, so the actions line up.
 			dot := ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Margin(0, 4)
 			if !n.Read {

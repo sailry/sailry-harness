@@ -67,6 +67,8 @@ func IconBadge(c *ui.Context, icon *ui.SVG, text string, tone Tone) ui.Element {
 const (
 	// RowFont is the font size of a list row's title and description.
 	RowFont = kit.RowFont
+	// CaptionFont is the font size of quiet metadata such as timestamps and tags.
+	CaptionFont = kit.CaptionFont
 	// TitleGap is the vertical space between a row's title and description or tags.
 	TitleGap = kit.TitleGap
 )
