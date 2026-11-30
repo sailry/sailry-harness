@@ -135,9 +135,6 @@ func (a *App) notificationRow(c *ui.Context, n *viewmodel.Notice, expanded bool)
 	glyph, color, kind := noticeLook(p, n.Kind)
 	line := strings.Join(strings.Fields(n.Message), " ")
 	metaLine := line == "" || expanded
-	if metaLine {
-		line = i18n.T(c, kind) + " · " + a.noticeSource(c, n)
-	}
 	row := ui.Row(c.Key("row")).PaddingEnd(12).Gap(8).AlignItems(ui.Center).TextColor(p.SurfaceForeground)
 	if row.Hovered() && !expanded {
 		row.Background(p.Hover)
@@ -150,20 +147,20 @@ func (a *App) notificationRow(c *ui.Context, n *viewmodel.Notice, expanded bool)
 			})
 			ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 				ui.Row(c.Key("title")).Gap(12).AlignItems(ui.Center).Children(func() {
-					weight := 500
-					if !n.Read || expanded {
-						weight = 600
-					}
-					ui.Text(c, title).FontSize(kit.RowFont).FontWeight(weight).TextColor(p.Foreground).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
-					if !n.Time.IsZero() {
-						ui.Text(c, a.noticeAge(c, n)).FontSize(12).FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.MutedForeground)
+					ui.Text(c, title).FontSize(kit.RowFont).TextColor(p.Foreground).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+					if !expanded && !n.Time.IsZero() {
+						ui.Text(c, a.noticeAge(c, n)).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.MutedForeground)
 					}
 				})
-				sub := ui.Text(c, line).SingleLine().Ellipsis("…")
 				if metaLine {
-					sub.FontSize(12).TextColor(p.MutedForeground)
+					ui.Row(c.Key("meta")).Gap(8).AlignItems(ui.Center).Children(func() {
+						kit.Tags(c.Key("tags"), i18n.T(c, kind), a.noticeSource(c, n))
+						if expanded && !n.Time.IsZero() {
+							ui.Text(c.Key("age"), a.noticeAge(c, n)).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.MutedForeground)
+						}
+					})
 				} else {
-					sub.FontSize(13).TextColor(p.Description())
+					ui.Text(c, line).FontSize(kit.RowFont).SingleLine().Ellipsis("…").TextColor(p.Description())
 				}
 			})
 		}).OnClick(func() {
@@ -261,13 +258,13 @@ func (a *App) notificationDetails(c *ui.Context, n *viewmodel.Notice) {
 				if hasText {
 					ui.Column(c.Key("messages")).FillWidth().Gap(6).Children(func() {
 						if n.Message != "" {
-							ui.Text(c, n.Message).FillWidth().FontSize(13).LineHeight(1.6).TextColor(p.Foreground).Selectable()
+							ui.Text(c, n.Message).FillWidth().FontSize(kit.RowFont).LineHeight(1.6).TextColor(p.Foreground).Selectable()
 						}
 						if n.DetailText != "" {
-							ui.Text(c, n.DetailText).FillWidth().FontSize(13).LineHeight(1.55).TextColor(p.Description()).Selectable()
+							ui.Text(c, n.DetailText).FillWidth().FontSize(kit.RowFont).LineHeight(1.55).TextColor(p.Description()).Selectable()
 						}
 						if conflictNote != "" {
-							ui.Text(c, conflictNote).FillWidth().FontSize(13).LineHeight(1.55).TextColor(p.Description()).Selectable()
+							ui.Text(c, conflictNote).FillWidth().FontSize(kit.RowFont).LineHeight(1.55).TextColor(p.Description()).Selectable()
 						}
 					})
 				}
@@ -278,8 +275,8 @@ func (a *App) notificationDetails(c *ui.Context, n *viewmodel.Notice) {
 					ui.Column(c.Key("facts")).FillWidth().Gap(6).Children(func() {
 						for i, fact := range facts {
 							ui.Row(c.Key(i)).FillWidth().Gap(12).AlignItems(ui.Start).Children(func() {
-								ui.Text(c, fact[0]).MinWidth(52).FontSize(12).FontWeight(500).SingleLine().Shrink(0).TextColor(p.MutedForeground)
-								ui.Text(c, fact[1]).FontSize(12.5).FontFeatures("tnum").LineHeight(1.4).Grow(1).Shrink(1).MinWidth(0).Selectable().TextColor(p.SurfaceForeground)
+								ui.Text(c, fact[0]).MinWidth(56).FontSize(kit.RowFont).SingleLine().Shrink(0).TextColor(p.MutedForeground)
+								ui.Text(c, fact[1]).FontSize(kit.RowFont).FontFeatures("tnum").LineHeight(1.45).Grow(1).Shrink(1).MinWidth(0).Selectable().TextColor(p.SurfaceForeground)
 							})
 						}
 					})
@@ -318,8 +315,8 @@ func noticeReport(c *ui.Context, report string, open *bool) {
 				toggle.TextColor(p.SurfaceForeground)
 			}
 			toggle.Children(func() {
-				ui.Icon(c, chevron).FontSize(12)
-				ui.Text(c, label).FontSize(12).SingleLine()
+				ui.Icon(c, chevron).FontSize(14)
+				ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
 			}).OnClick(func() { *open = !*open })
 			kit.IconButton(c.Key("copy"), icons.Copy, i18n.T(c, "notification_copy_report"), 24, false).TextColor(p.MutedForeground).
 				OnClick(func() {
