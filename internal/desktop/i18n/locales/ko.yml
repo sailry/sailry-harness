@@ -921,6 +921,13 @@ sandbox_settings_conflict: 명령 샌드박스 설정이 변경되었습니다. 
 sandbox_settings_failed: 명령 샌드박스 설정을 불러오거나 저장할 수 없습니다
 sandbox_settings_saved: 저장됨
 sandbox_settings_unknown: 명령 샌드박스 설정의 저장 여부를 확인할 수 없습니다. 새로고침하세요
+settings_prompt_suggestions: 답변 후 추천 표시
+settings_prompt_suggestions_description: 답변이 끝나면 최근 대화를 바탕으로 다음 질문을 추천합니다
+settings_suggestion_model: 추천 모델
+settings_suggestion_model_follow: 대화 모델 따르기
+suggestion_settings_failed: 추천 설정을 불러오거나 저장할 수 없습니다
+suggestion_settings_conflict: 추천 설정이 변경되었습니다. 새로고침하세요
+suggestion_settings_unknown: 추천 설정의 저장 여부를 확인할 수 없습니다. 새로고침하세요
 session_order_created: 생성 시간
 session_order_updated: 업데이트 시간
 session_order_recent: 최근 업데이트

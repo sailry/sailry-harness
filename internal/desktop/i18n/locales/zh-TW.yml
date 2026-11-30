@@ -921,6 +921,13 @@ sandbox_settings_conflict: 命令沙箱設定已變更，請重新載入
 sandbox_settings_failed: 無法讀取或儲存命令沙箱設定
 sandbox_settings_saved: 已儲存
 sandbox_settings_unknown: 無法確認是否已儲存命令沙箱設定，請重新載入查看
+settings_prompt_suggestions: 回覆後顯示建議
+settings_prompt_suggestions_description: 回覆完成後依最近一輪對話推薦下一步提問
+settings_suggestion_model: 建議模型
+settings_suggestion_model_follow: 跟隨會話模型
+suggestion_settings_failed: 無法讀取或儲存建議設定
+suggestion_settings_conflict: 建議設定已變更，請重新載入
+suggestion_settings_unknown: 無法確認是否已儲存建議設定，請重新載入查看
 session_order_created: 建立時間
 session_order_updated: 更新時間
 session_order_recent: 最近更新

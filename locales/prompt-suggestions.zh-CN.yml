@@ -1,0 +1,7 @@
+settings_prompt_suggestions: "回复后显示建议"
+settings_prompt_suggestions_description: "回复完成后按最近一轮对话推荐下一步提问"
+settings_suggestion_model: "建议模型"
+settings_suggestion_model_follow: "跟随会话模型"
+suggestion_settings_failed: "无法读取或保存建议设置"
+suggestion_settings_conflict: "建议设置已更改，请重新加载"
+suggestion_settings_unknown: "无法确认是否已保存建议设置，请重新加载查看"

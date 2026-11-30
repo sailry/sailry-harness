@@ -1,0 +1,7 @@
+settings_prompt_suggestions: "Prompt suggestions"
+settings_prompt_suggestions_description: "Suggest what to ask next after each reply"
+settings_suggestion_model: "Suggestion model"
+settings_suggestion_model_follow: "Follow conversation model"
+suggestion_settings_failed: "Could not load or save suggestion settings"
+suggestion_settings_conflict: "Suggestion settings changed; reload to continue"
+suggestion_settings_unknown: "Saving suggestion settings could not be confirmed; reload to check"

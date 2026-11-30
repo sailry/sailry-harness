@@ -80,6 +80,7 @@ type Runtime struct {
 	workspace            *workspaceState
 	resourcePage         resourcePageState
 	workspaceSettings    workspaceSettingsState
+	suggestionSettings   suggestionSettingsState
 	hookSettings         hookSettingsState
 	personalInstructions personalInstructionsState
 	// instructionsOwner is the Runtime whose custom prompt the settings page
@@ -690,6 +691,7 @@ func (r *Runtime) drain(c *ui.Context) {
 	r.App.Panel.Worktree = panelTerminalWorktree(owner) != (protocol.WorktreeID{})
 	r.nodeSettingsFrame()
 	r.workspaceSettingsFrame()
+	r.suggestionSettingsFrame()
 	r.terminalSettingsFrame()
 	r.backupSettingsFrame(c)
 	r.memoryMapFrame(c)

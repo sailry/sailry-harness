@@ -65,6 +65,13 @@ func notice(c *ui.Context) { kit.Message(c, i18n.T(c, "preview_notice")) }
 // Telemetry is what diagnostics send.
 type Telemetry struct{ Errors, Metrics bool }
 
+// Suggestions is the follow-up suggestions setting. Model is a ModelSelect
+// ID, "provider/model", or "" for each conversation's own model.
+type Suggestions struct {
+	Enabled bool
+	Model   string
+}
+
 // TerminalHost is a host's terminal settings: its environment and the shell,
 // an index of Shells.
 type TerminalHost struct {
@@ -194,6 +201,11 @@ type Model struct {
 	// ViewZoom is the interface size, an index of preferences.ViewZoomLevels:
 	// 0 for 100%.
 	ViewZoom int
+	// Suggestions are the settings host's follow-up suggestions, saved by
+	// SaveSuggestions at their revision; SuggestionModels are its models.
+	Suggestions      Stored[Suggestions]
+	SuggestionModels []kit.ModelOption
+	SaveSuggestions  func()
 
 	// Shortcuts.
 	Keys Keys
@@ -384,7 +396,7 @@ func NewModel(d *preview.Settings) *Model {
 		Power:                stored(d.PreventSleep),
 		Telemetry:            stored(Telemetry{Errors: d.Errors, Metrics: d.Metrics}),
 		PersonalInstructions: &PersonalInstructions{Known: true},
-		Sandbox:              stored(d.Sandbox), TextSize: DefaultTextSize, SessionOrder: 1,
+		Sandbox:              stored(d.Sandbox), TextSize: DefaultTextSize, SessionOrder: 1, Suggestions: stored(Suggestions{Enabled: true}),
 		Keys:        NewKeys(),
 		Microphones: d.Microphones, Speech: d.Speech,
 		Host:   stored(TerminalHost{Env: d.Env}),

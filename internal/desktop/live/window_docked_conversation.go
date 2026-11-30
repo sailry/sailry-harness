@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"slices"
 	"strings"
 
@@ -38,6 +39,10 @@ type windowDockedConversation struct {
 	closed          bool
 	pickCancel      func()
 	pickToken       uint64
+	// starterSeed chooses the starters shown over starterFor, the empty
+	// conversation they were chosen for.
+	starterFor  string
+	starterSeed uint64
 }
 
 func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conversation {
@@ -579,8 +584,10 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			context.WorkspaceProject = mounted.workspaceProjectPicker(target)
 			mounted.projectScope(target, comp, context)
 		}
-		if context.Notice == nil {
-			context.AboveSlot = mounted.promptSlot(target, comp)
+		if context.Notice != nil {
+			context.AboveSlot = nil
+		} else if starters := mounted.promptSlot(target, comp); starters != nil {
+			context.AboveSlot = starters
 		}
 		if composerOnly {
 			context.MaxWidth = max(mounted.spec.ComposerMaxWidth, 0)
@@ -631,7 +638,8 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 }
 
 // promptSlot is the row of the spec's Prompts over the composer, while the
-// conversation has no turns and nothing is being sent; nil otherwise.
+// conversation has no turns and nothing is being sent; nil otherwise. The
+// starters chosen from a longer list stay until another conversation shows.
 func (mounted *windowDockedConversation) promptSlot(target *viewmodel.Conversation, comp *composer.State) func(*ui.Context) {
 	if mounted.spec.Prompts == nil || len(target.Turns) != 0 || target.Session.Loading || mounted.runtime.draftSubmitted(target) {
 		return nil
@@ -640,6 +648,7 @@ func (mounted *windowDockedConversation) promptSlot(target *viewmodel.Conversati
 	if len(prompts) == 0 {
 		return nil
 	}
+	prompts = mounted.starters(target.ID, prompts)
 	return func(c *ui.Context) {
 		promptCapsules(c, prompts, func(text string) {
 			if comp.FillPrompt(text) {
@@ -647,6 +656,15 @@ func (mounted *windowDockedConversation) promptSlot(target *viewmodel.Conversati
 			}
 		})
 	}
+}
+
+// starters picks the prompts shown over the conversation target, choosing
+// again only when another conversation or draft shows.
+func (mounted *windowDockedConversation) starters(target string, prompts []view.ConversationPrompt) []view.ConversationPrompt {
+	if mounted.starterFor != target {
+		mounted.starterFor, mounted.starterSeed = target, rand.Uint64()
+	}
+	return pickStarters(prompts, mounted.starterSeed)
 }
 
 // promptCapsules draws prompts as capsules, wrapping onto more lines as

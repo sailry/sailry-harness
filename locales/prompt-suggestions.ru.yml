@@ -1,0 +1,7 @@
+settings_prompt_suggestions: "Подсказки после ответа"
+settings_prompt_suggestions_description: "Предлагает, что спросить дальше, после каждого ответа"
+settings_suggestion_model: "Модель подсказок"
+settings_suggestion_model_follow: "Модель беседы"
+suggestion_settings_failed: "Не удалось загрузить или сохранить настройки подсказок"
+suggestion_settings_conflict: "Настройки подсказок изменились; перезагрузите их"
+suggestion_settings_unknown: "Не удалось подтвердить сохранение; перезагрузите для проверки"

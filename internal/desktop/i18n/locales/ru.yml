@@ -921,6 +921,13 @@ sandbox_settings_conflict: Настройки песочницы изменил�
 sandbox_settings_failed: Не удалось загрузить или сохранить настройки песочницы
 sandbox_settings_saved: Сохранено
 sandbox_settings_unknown: Не удалось подтвердить сохранение; перезагрузите для проверки
+settings_prompt_suggestions: Подсказки после ответа
+settings_prompt_suggestions_description: Предлагает, что спросить дальше, после каждого ответа
+settings_suggestion_model: Модель подсказок
+settings_suggestion_model_follow: Модель беседы
+suggestion_settings_failed: Не удалось загрузить или сохранить настройки подсказок
+suggestion_settings_conflict: Настройки подсказок изменились; перезагрузите их
+suggestion_settings_unknown: Не удалось подтвердить сохранение; перезагрузите для проверки
 session_order_created: Создание
 session_order_updated: Обновление
 session_order_recent: Недавно обновлённые

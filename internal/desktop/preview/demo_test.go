@@ -31,6 +31,8 @@ var unshown = map[string]string{
 	"viewmodel.Conversation.AttentionRevision":  "the live controller's revision of a session",
 	"viewmodel.Conversation.Archived":           "an archived session is not listed",
 	"viewmodel.Conversation.Animating":          "set while a sent reply plays",
+	"viewmodel.Conversation.FollowUps":          "a live Node's suggestions, drawn by the live composer",
+	"viewmodel.Conversation.FollowUpTurn":       "the live run the Node's suggestions belong to",
 	"conversation.Session.Loading":              "a moment before any content, not content",
 	"conversation.Session.LoadingOlder":         "a moment, which would keep the window redrawing",
 	"conversation.Session.ResolveImage":         "the owning Node's image loader; the demo supplies its pictures directly",

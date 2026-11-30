@@ -921,6 +921,13 @@ sandbox_settings_conflict: Les réglages du bac à sable ont changé ; rechargez
 sandbox_settings_failed: Impossible de charger ou d’enregistrer les réglages du bac à sable
 sandbox_settings_saved: Enregistré
 sandbox_settings_unknown: L’enregistrement n’a pas pu être confirmé ; rechargez pour vérifier
+settings_prompt_suggestions: Suggestions de messages
+settings_prompt_suggestions_description: Suggère quoi demander ensuite après chaque réponse
+settings_suggestion_model: Modèle des suggestions
+settings_suggestion_model_follow: Modèle de la conversation
+suggestion_settings_failed: Impossible de charger ou d’enregistrer les réglages des suggestions
+suggestion_settings_conflict: Les réglages des suggestions ont changé ; rechargez-les
+suggestion_settings_unknown: L’enregistrement n’a pas pu être confirmé ; rechargez pour vérifier
 session_order_created: Création
 session_order_updated: Mise à jour
 session_order_recent: Mises à jour récentes

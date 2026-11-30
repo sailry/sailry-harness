@@ -1658,6 +1658,17 @@ which can present a retained result on the originating turn. An
 `PresentApproval` receives confirm and cancel callbacks bound to the pending
 approval in that session. An authorized read-only mount can opt into
 historical cards with `PresentReadOnly` and supply navigation actions.
+Its `Prompts` are starters drawn as capsules over the composer while the
+conversation has no turns. Up to three show as given. From a longer list
+every `ConversationPrompt.Pinned` prompt shows first, in order, and a random
+choice of the others fills up to three, kept until another conversation or
+draft shows. After a reply, every live conversation, docked mounts and
+project conversations alike, draws the latest run's follow-up suggestions in
+the same capsules while that completed turn ends the transcript, nothing
+runs, is queued or is being sent, and the editor is empty. Choosing a capsule
+fills and focuses the editor and never sends. Settings › Conversation shows
+the settings host's suggestion switch and, while it is on, its optional
+suggestion model.
 `sdk/native/node.ProjectTaskProposalReader` lists pending dispatch approvals
 for the module's own tool and accessible projects. Its
 `sdk/native/protocol.ProjectTaskProposal` records the originating session and

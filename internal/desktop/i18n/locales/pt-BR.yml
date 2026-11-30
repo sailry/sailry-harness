@@ -921,6 +921,13 @@ sandbox_settings_conflict: As configurações da sandbox mudaram; recarregue par
 sandbox_settings_failed: Não foi possível carregar ou salvar as configurações da sandbox
 sandbox_settings_saved: Salvo
 sandbox_settings_unknown: Não foi possível confirmar o salvamento; recarregue para verificar
+settings_prompt_suggestions: Sugestões de mensagens
+settings_prompt_suggestions_description: Sugere o que perguntar depois de cada resposta
+settings_suggestion_model: Modelo das sugestões
+settings_suggestion_model_follow: Modelo da conversa
+suggestion_settings_failed: Não foi possível carregar ou salvar as configurações de sugestões
+suggestion_settings_conflict: As configurações de sugestões mudaram; recarregue para continuar
+suggestion_settings_unknown: Não foi possível confirmar o salvamento; recarregue para verificar
 session_order_created: Criação
 session_order_updated: Atualização
 session_order_recent: Atualizadas recentemente

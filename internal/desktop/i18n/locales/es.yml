@@ -921,6 +921,13 @@ sandbox_settings_conflict: La configuración del entorno aislado cambió; vuelve
 sandbox_settings_failed: No se pudo cargar o guardar la configuración del entorno aislado
 sandbox_settings_saved: Guardado
 sandbox_settings_unknown: No se pudo confirmar el guardado; vuelve a cargar para comprobarlo
+settings_prompt_suggestions: Sugerencias de mensajes
+settings_prompt_suggestions_description: Sugiere qué preguntar después de cada respuesta
+settings_suggestion_model: Modelo de sugerencias
+settings_suggestion_model_follow: Modelo de la conversación
+suggestion_settings_failed: No se pudo cargar o guardar la configuración de sugerencias
+suggestion_settings_conflict: La configuración de sugerencias cambió; vuelve a cargarla
+suggestion_settings_unknown: No se pudo confirmar el guardado; vuelve a cargar para comprobarlo
 session_order_created: Creación
 session_order_updated: Actualización
 session_order_recent: Actualizadas recientemente

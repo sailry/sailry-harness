@@ -288,6 +288,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	ctx.Compact = actions.compact
 	ctx.Stale = func(reference composer.Reference) bool { return staleReference(ctx, reference) }
 	r.bindComposerAttachments(actions)
+	ctx.AboveSlot = r.followUpSlot(cv, comp, ctx)
 	return ctx, actions
 }
 

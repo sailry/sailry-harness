@@ -123,7 +123,11 @@ type ConversationSpec struct {
 	// Prompts, if given, are shown as capsules above the composer while the
 	// mounted conversation has no turns. Choosing one replaces the editor's
 	// text with its Text and focuses the editor; it never sends. Read on the
-	// UI thread while drawing.
+	// UI thread while drawing. Up to three show as given. From a longer list
+	// every Pinned prompt shows first, in order, and a random choice of the
+	// others fills up to three; the choice stays while that empty
+	// conversation or draft shows. After a reply the capsules show the
+	// Node's follow-up suggestions instead, as in every live conversation.
 	Prompts func() []ConversationPrompt
 	// HideNewSession makes an unpinned mount one continuous conversation, as
 	// a Bot's or a lead's chat: Header shows only the history control, with
@@ -191,9 +195,11 @@ type ComposerNotice struct {
 
 // ConversationPrompt is a starter a mount offers over its empty
 // conversation: Label on the capsule, Text put in the editor (Label when
-// empty).
+// empty). Pinned keeps it among the starters when the mount offers more
+// than three; all pinned prompts show even beyond three.
 type ConversationPrompt struct {
 	Label, Text string
+	Pinned      bool
 }
 
 // ComposerProfile limits the mount to single-model execution. MatchModel

@@ -9,6 +9,8 @@ import (
 
 var sandboxMessages = Messages{"sandbox_settings_saved", "sandbox_settings_failed", "sandbox_settings_conflict", "sandbox_settings_unknown"}
 
+var suggestionMessages = Messages{Failed: "suggestion_settings_failed", Conflict: "suggestion_settings_conflict", Uncertain: "suggestion_settings_unknown"}
+
 var PersonalInstructionsMessages = Messages{Failed: "settings_custom_prompt_failed", Conflict: "settings_custom_prompt_conflict", Uncertain: "settings_custom_prompt_unknown"}
 
 // PersonalInstructions holds the editor draft for one settings host.
@@ -44,7 +46,38 @@ func conversation(c *ui.Context, m *Model) {
 		kit.Card(c, func() {
 			kit.SegmentedRow(c, "display", i18n.T(c, "settings_message_display"), i18n.T(c, "settings_message_display_description"),
 				&m.MessageDisplay, i18n.T(c, "message_display_detailed"), i18n.T(c, "message_display_compact"))
+			suggestions(c, m)
 		})
+	})
+}
+
+// suggestions are the settings host's follow-up suggestion rows: the switch
+// and, while it is on, the model they use.
+func suggestions(c *ui.Context, m *Model) {
+	s := &m.Suggestions
+	locked := s.Pending || m.Live && m.SaveSuggestions == nil
+	save := func() {
+		if m.Live {
+			m.SaveSuggestions()
+		} else {
+			report(c, s.Commit(), suggestionMessages)
+		}
+	}
+	if settingSwitch(c, "suggestions", i18n.T(c, "settings_prompt_suggestions"), i18n.T(c, "settings_prompt_suggestions_description"), &s.Draft.Enabled, locked) {
+		save()
+	}
+	if !s.Draft.Enabled {
+		return
+	}
+	label := i18n.T(c, "settings_suggestion_model")
+	kit.WideRow(c, "suggestion-model", label, "", func() {
+		kit.ModelSelect(c.Key("select"), kit.ModelSelectProps{Label: label, None: i18n.T(c, "settings_suggestion_model_follow"), Models: m.SuggestionModels,
+			Model: s.Draft.Model, Disabled: locked, OnChange: func(id, _ string) {
+				if id != s.Draft.Model {
+					s.Draft.Model = id
+					save()
+				}
+			}}).FillWidth().MinWidth(0)
 	})
 }
 
