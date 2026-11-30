@@ -922,7 +922,7 @@ sandbox_settings_failed: Could not load or save command sandbox settings
 sandbox_settings_saved: Saved
 sandbox_settings_unknown: Saving command sandbox settings could not be confirmed; reload to check
 settings_prompt_suggestions: Prompt suggestions
-settings_prompt_suggestions_description: Suggest what to ask next after each reply
+settings_prompt_suggestions_description: Show random starter prompts and suggest what to ask next after each reply
 settings_suggestion_model: Suggestion model
 settings_suggestion_model_follow: Follow conversation model
 suggestion_settings_failed: Could not load or save suggestion settings

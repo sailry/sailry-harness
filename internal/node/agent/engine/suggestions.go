@@ -23,7 +23,7 @@ import (
 const (
 	// followUpTimeout bounds the whole request, its retries included.
 	followUpTimeout = 20 * time.Second
-	followUpCount   = 3
+	followUpCount   = 4
 	followUpRunes   = 60
 	followUpOutput  = 1024
 	// The request reads about 4 KiB of the turn: the user's message and the
@@ -34,7 +34,7 @@ const (
 )
 
 const followUpInstruction = `You suggest what the user is likely to say next to an AI assistant.
-Reply with only a JSON array of at most 3 strings, or [] when nothing fits.
+Reply with only a JSON array of 2 to 4 strings, or [] when nothing fits.
 Each string is one message the user would send next, written from the user's point of view in the language of the user's last message.
 Keep each to at most 20 CJK characters or 10 words, on one line, without numbering, quotes or trailing punctuation.
 Do not answer for the assistant or repeat what was already settled.`
@@ -179,7 +179,7 @@ func clipFollowUpText(text string, limit int) string {
 }
 
 // parseFollowUps reads the model's JSON array, inside a code fence or among
-// prose, and keeps at most three distinct single-line prompts.
+// prose, and keeps at most four distinct single-line prompts.
 func parseFollowUps(raw string) []string {
 	if open := strings.Index(raw, "```"); open >= 0 {
 		body := raw[open+3:]

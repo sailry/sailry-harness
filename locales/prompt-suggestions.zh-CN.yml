@@ -1,5 +1,5 @@
-settings_prompt_suggestions: "回复后显示建议"
-settings_prompt_suggestions_description: "回复完成后按最近一轮对话推荐下一步提问"
+settings_prompt_suggestions: "提示词建议"
+settings_prompt_suggestions_description: "新会话随机展示预设提示词，并在每次回复后轻量预测下一步提问"
 settings_suggestion_model: "建议模型"
 settings_suggestion_model_follow: "跟随会话模型"
 suggestion_settings_failed: "无法读取或保存建议设置"

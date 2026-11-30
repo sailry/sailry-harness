@@ -121,6 +121,21 @@ func (r *Runtime) publishSuggestionSettings() {
 	}
 }
 
+func (r *Runtime) suggestionsEnabled() bool {
+	if r == nil {
+		return true
+	}
+	state := &r.suggestionSettings
+	if r.controller != nil && r.controller.Connected() &&
+		(!state.known || r.snapshot().SuggestionSettingsRevision > state.revision) && !state.model.Pending {
+		r.readSuggestionSettings()
+	}
+	if !state.known {
+		return true
+	}
+	return state.model.Saved.Enabled
+}
+
 func suggestionChoice(value protocol.ConversationSuggestionSettings) settings.Suggestions {
 	choice := settings.Suggestions{Enabled: value.Enabled}
 	if value.Model != nil {

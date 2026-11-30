@@ -644,6 +644,9 @@ func (mounted *windowDockedConversation) promptSlot(target *viewmodel.Conversati
 	if mounted.spec.Prompts == nil || len(target.Turns) != 0 || target.Session.Loading || mounted.runtime.draftSubmitted(target) {
 		return nil
 	}
+	if mounted.runtime != nil && !mounted.runtime.suggestionsEnabled() {
+		return nil
+	}
 	prompts := slices.DeleteFunc(slices.Clone(mounted.spec.Prompts()), func(p view.ConversationPrompt) bool { return p.Label == "" })
 	if len(prompts) == 0 {
 		return nil

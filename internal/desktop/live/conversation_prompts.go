@@ -77,6 +77,9 @@ func followUpsShown(cv *viewmodel.Conversation, comp *composer.State, ctx *compo
 // followUpSlot draws the follow-ups over the composer as the starters'
 // capsules; choosing one fills the editor and never sends.
 func (r *Runtime) followUpSlot(cv *viewmodel.Conversation, comp *composer.State, ctx *composer.Context) func(*ui.Context) {
+	if !r.suggestionsEnabled() {
+		return nil
+	}
 	sending := r.composerOutgoing[cv.ID] != nil || r.composerTrayOutgoing[cv.ID] != nil || r.draftSubmitted(cv)
 	if !followUpsShown(cv, comp, ctx, sending) {
 		return nil

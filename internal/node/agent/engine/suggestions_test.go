@@ -27,7 +27,7 @@ func TestParseFollowUps(t *testing.T) {
 		{"prose around", `Here you go: ["One", "Two"] hope it helps`, []string{"One", "Two"}},
 		{"numbering, quotes and lines", `["1. \"First\"", "- Second\nline", "• Third…"]`, []string{"First", "Second line", "Third"}},
 		{"empties and duplicates", `["", "  ", "Again", "again!", 7, null, "Next"]`, []string{"Again", "Next"}},
-		{"at most three", `["A", "B", "C", "D"]`, []string{"A", "B", "C"}},
+		{"at most four", `["A", "B", "C", "D", "E"]`, []string{"A", "B", "C", "D"}},
 		{"long text is cut by runes", `["` + long + `"]`, []string{strings.Repeat("长", followUpRunes)}},
 		{"empty array", `[]`, nil},
 		{"not JSON", `Roll back, or show the script`, nil},

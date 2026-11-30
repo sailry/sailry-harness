@@ -138,4 +138,15 @@ func TestFollowUpsShown(t *testing.T) {
 			t.Errorf("follow-ups show with %s", row.name)
 		}
 	}
+
+	r := &Runtime{}
+	r.suggestionSettings.known = true
+	r.suggestionSettings.model.Saved.Enabled = false
+	cv, comp, ctx := conversationWith()
+	if r.suggestionsEnabled() {
+		t.Fatal("suggestionsEnabled() returned true when saved setting is disabled")
+	}
+	if slot := r.followUpSlot(cv, comp, ctx); slot != nil {
+		t.Fatal("followUpSlot returned a slot while suggestions are disabled")
+	}
 }
