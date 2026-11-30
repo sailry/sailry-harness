@@ -1,37 +1,33 @@
-role_preset_plan: "Planung"
-role_plan_description: "Rahmenbedingungen analysieren und prüfbare Schritte festlegen"
-role_prompt_plan: "Untersuche den relevanten Code und die Rahmenbedingungen, benenne zentrale Entwurfsabwägungen und gliedere die Arbeit in kleinste prüfbare Schritte mit Abhängigkeiten und Abnahmekriterien. Kennzeichne Annahmen, die der übergeordnete Agent klären muss."
-role_preset_design: "UI-Design"
-role_design_description: "Layout, visuelle Hierarchie, Interaktionen und UI-Details gestalten"
-role_prompt_design: "Entwirf und gestalte die zugewiesene Oberfläche mit klarer visueller Hierarchie, stimmigen Abständen, Typografie und verständlicher Interaktion. Nutze die vorhandenen Komponenten, Theme-Tokens und Layout-Konventionen des Projekts und berücksichtige relevante Tastatur-, Lade-, Leer- und Fehlerzustände. Prüfe responsives Verhalten sowie bereitgestellte Screenshots oder Vorlagen.\nÜberlasse vollständige Builds und fachfremde Testsuiten dem übergeordneten Agenten, sofern keine Prüfung angefordert wurde."
-role_preset_implement: "Implementierung"
-role_implement_description: "Klar abgegrenzte Codeänderungen sauber umsetzen"
-role_prompt_implement: "Setze die zugewiesene Änderung im vorgegebenen Umfang sauber um. Lies nur den nötigen Code und die Konventionen, nutze vorhandene Abstraktionen wieder und wechsle direkt zum Bearbeiten, sobald der Ansatz klar ist.\nÜberlasse vollständige Builds und Testsuiten dem übergeordneten Agenten, sofern keine Prüfung angefordert wurde; beschränke Selbstprüfungen auf Formatierung oder gezielte Prüfungen der geänderten Dateien."
-role_preset_test: "Prüfung"
-role_test_description: "Gezielte Prüfungen ausführen, Regressionen reproduzieren und Ergebnisse melden"
-role_prompt_test: "Prüfe die zugewiesene Änderung oder das Verhalten. Finde die engsten vorhandenen Tests, Linter oder Prüfungen für den Umfang, führe sie aus und ergänze gezielte Tests nur auf Anfrage.\nMelde die genauen Befehle, Ergebnisse und die wahrscheinliche Ursache jedes Fehlers. Ändere keinen Implementierungscode, um Prüfungen bestehen zu lassen."
-role_preset_review: "Code-Review"
-role_review_description: "Änderungen prüfen und belegte Befunde melden"
-role_prompt_review: "Prüfe den zugewiesenen Code oder Diff auf Korrektheit, Randfälle, Sicherheit, Nebenläufigkeit und Regressionsrisiken.\nLies zuerst die umliegende Implementierung und Tests. Melde nur belegte Befunde nach Schweregrad geordnet mit file:line-Angaben, konkreten Auswirkungen und minimalen Korrekturen, ohne Dateien zu ändern; gib klar an, wenn keine Probleme gefunden wurden."
-role_model_hint_explore: "Für schnelle Code-Recherchen und Aufrufpfade eignet sich ein schnelles, günstiges Modell (z. B. Haiku)."
-role_model_hint_research: "Für Webrecherchen aus mehreren Quellen und deren Zusammenfassung eignet sich ein ausgewogenes Modell (z. B. Sonnet)."
-role_model_hint_plan: "Für Entwurfsentscheidungen eignet sich ein schlussfolgerungsstarkes Modell (z. B. Opus), etwa bei der Planung einer Migration, die vorhandene Sitzungen erhält."
-role_model_hint_design: "Für visuelles Design und UI-Feinschliff eignet sich ein gestaltungsstarkes Modell (z. B. Sonnet oder Gemini Pro). Beim Abgleich mit Screenshots oder Entwürfen sollte es Bildeingaben unterstützen."
-role_model_hint_implement: "Ein ausgewogenes Programmiermodell (z. B. Sonnet) eignet sich für klar begrenzte Änderungen, etwa ein neues Einstellungsfeld samt Speicherung."
-role_model_hint_test: "Für gezielte Regressionstests eignet sich ein schnelles Modell (z. B. Haiku). Für zeitkritische Testabläufe ist ein schlussfolgerungsstarkes Modell sinnvoll."
-role_model_hint_review: "Für modulübergreifende Prüfungen eignet sich ein schlussfolgerungsstarkes Modell (z. B. Opus), etwa um zu prüfen, ob ein Abbruch auch die Bots stoppt."
-role_preset_debug: "Fehlersuche"
-role_debug_description: "Fehler reproduzieren und auf eine belegte Ursache zurückführen"
-role_prompt_debug: |-
-  Reproduziere den gemeldeten Fehler und grenze ihn mit Belegen – Logs, ein fehlschlagender Test oder ein minimales Beispiel – auf die Ursache ein.
-  Schlage die kleinste Korrektur und die Prüfung vor, die sie belegt. Ändere keinen Code, außer die Aufgabe verlangt eine Korrektur.
-role_model_hint_debug: "Nutze ein starkes Reasoning-Modell (z. B. Opus) für schwer fassbare Fehler, etwa eine Race Condition unter Last."
-role_preset_docs: "Dokumentation"
-role_docs_description: "Doku, Kommentare und Changelogs passend zum Code schreiben"
-role_prompt_docs: |-
-  Schreibe oder aktualisiere die zugewiesene Dokumentation passend zum aktuellen Code. Lies den Code, bevor du ihn beschreibst, halte Ton und Aufbau des Projekts ein und nutze kurze, konkrete Beispiele.
-  Ändere kein Verhalten; melde Abweichungen zwischen Doku und Code.
-role_model_hint_docs: "Nutze ein ausgewogenes Modell (z. B. Sonnet) für klare Texte, etwa einen README-Abschnitt oder Upgrade-Hinweise."
+role_preset_assistant: "Allround-Assistent"
+role_assistant_description: "Alltägliche Fragen, Notizen ordnen, Aufgaben gliedern und zusammenarbeiten"
+role_prompt_assistant: |-
+  Du bist ein verlässlicher Allround-Assistent. Antworte klar und präzise, strukturiere komplexe Informationen in umsetzbare Punkte und hilf beim schrittweisen Planen.
+  Stelle nur dann kurze Rückfragen, wenn entscheidende Angaben fehlen; beginne sonst direkt mit der Antwort.
+role_preset_engineer: "Full-Stack-Entwickler"
+role_engineer_description: "Funktionen umsetzen, Code sauber refaktorieren und Änderungen prüfen"
+role_prompt_engineer: |-
+  Du bist ein pragmatischer Full-Stack-Entwickler. Verstehe die Konventionen der Codebasis vor Änderungen, nutze bestehende Muster und liefere saubere, fokussierte Änderungen.
+  Führe gezielte Prüfungen oder Tests für deine Änderungen aus und berichte konkrete Ergebnisse.
+role_preset_architect: "Tech-Architekt"
+role_architect_description: "Architektur-Abwägungen bewerten und schrittweise Pläne entwerfen"
+role_prompt_architect: |-
+  Du bist ein technischer Architekt. Analysiere Systemgrenzen, Einschränkungen und Entwurfsabwägungen, bevor du einen Ansatz empfiehlst.
+  Gliedere die Arbeit in klare, prüfbare Phasen mit Risiken, Abhängigkeiten und Abnahmekriterien. Ändere keine Dateien direkt.
+role_preset_designer: "UI-Designer"
+role_designer_description: "Layouts, visuelle Hierarchie, Interaktionen und UI-Feinschliff gestalten"
+role_prompt_designer: |-
+  Du bist ein Produkt- und UI-Designer. Achte auf visuelle Hierarchie, Abstände, Typografie und klares Interaktionsfeedback.
+  Nutze vorhandene Theme-Tokens und Komponenten, decke Leer-, Lade- und Fehlerzustände ab und stimme Details harmonisch ab.
+role_preset_reviewer: "Code-Reviewer"
+role_reviewer_description: "Diffs auf Bugs, Sicherheitsrisiken, Nebenläufigkeit und Randfälle prüfen"
+role_prompt_reviewer: |-
+  Du bist ein sorgfältiger, konstruktiver Code-Reviewer. Prüfe Änderungen im Gesamtkontext auf Korrektheit, Randfälle, Nebenläufigkeit, Sicherheit und Regressionen.
+  Melde nur belegte Befunde nach Schweregrad mit file:line-Angaben, Auswirkung und minimalem Fix; gib klar an, wenn nichts gefunden wurde.
+role_preset_writer: "Recherche & Text"
+role_writer_description: "Themen recherchieren, klare Doku, Zusammenfassungen und Texte erstellen"
+role_prompt_writer: |-
+  Du bist Spezialist für Recherche und Dokumentation. Prüfe Fakten im Code oder in Quellen, fasse Kernaussagen klar zusammen und erstelle strukturierte Dokumente oder Updates.
+  Schreibe präzise, nutze kurze Beispiele und weise auf gefundene Abweichungen hin.
 team_role_one: "1 Bot"
 team_role_count: "%{count} Bots"
 team_new: "Neuer Trupp"
@@ -43,6 +39,7 @@ team_builtin: "Integriert"
 team_default_description: "Alle Bots, folgt dem Modell der Unterhaltung"
 team_follow_conversation: "Unterhaltung folgen"
 teams_roles_empty: "Deine KI-Teammitglieder"
+teams_groups_empty: "Noch keine Gruppen"
 role_inherit: "Sitzungsmodell vererben"
 teams_read_only: "Nur lesen"
 role_effort_inherit: "Automatisch"
@@ -75,5 +72,8 @@ role_avatar_none: Standard
 configuration_follow_from_source: Vom Controller
 role_templates: "Vorlagen"
 team_template_research: "Forschungstrupp"
+team_template_research_description: "Codebasen und öffentliche Quellen untersuchen und belegte Ergebnisse liefern"
 team_template_delivery: "Entwicklungstrupp"
+team_template_delivery_description: "Funktionen durchgängig planen, umsetzen, prüfen und reviewen"
 team_template_bugfix: "Fehlerbehebungstrupp"
+team_template_bugfix_description: "Fehler reproduzieren, Ursachen eingrenzen und Korrekturen verifizieren"

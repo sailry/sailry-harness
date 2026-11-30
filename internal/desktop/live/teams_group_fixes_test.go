@@ -4,7 +4,11 @@ import (
 	"testing"
 
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
+	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
+	teamsdesktop "github.com/sailry/sailry-harness/modules/teams/desktop"
 )
 
 func TestTeamCatalogPreservesLiveGroupRoster(t *testing.T) {
@@ -66,5 +70,29 @@ func TestIsDirectoryTeamSessionMatchesOnlyGroupChats(t *testing.T) {
 	projSession.Project = &projectID
 	if isDirectoryTeamSession(projSession) {
 		t.Fatal("project-scoped session must not match directory team session")
+	}
+}
+
+func TestApplyTeamOutputRemovesTeamImmediately(t *testing.T) {
+	local, _, _ := settingsPageFixture(t, protocol.NodeID{1}, true)
+	r, settle := mountSettingsPageFixture(t, local, shell.Assemble(teamsdesktop.Register))
+	r.App.Navigate(shell.SettingsPage)
+	r.App.Settings.Open(settings.Teams)
+	settle()
+
+	keepID := protocol.NewTeamID()
+	dropID := protocol.NewTeamID()
+	r.App.Settings.Model.Teams = []viewmodel.Team{
+		{ID: keepID.String(), Key: "keep", Name: "Keep"},
+		{ID: dropID.String(), Key: "drop", Name: "Drop"},
+	}
+
+	// Apply remove_team output before any event stream update arrives.
+	r.applyTeamOutput(protocol.Output{
+		Kind: "teams",
+		Data: []protocol.TeamProfile{{ID: keepID, Key: "keep", Name: "Keep", Revision: 2}},
+	})
+	if len(r.App.Settings.Model.Teams) != 1 || r.App.Settings.Model.Teams[0].ID != keepID.String() {
+		t.Fatalf("expected removed team to disappear immediately, got %+v", r.App.Settings.Model.Teams)
 	}
 }

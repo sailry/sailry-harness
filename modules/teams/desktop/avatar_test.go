@@ -134,7 +134,7 @@ func TestRoleAvatars(t *testing.T) {
 	open := func(t *testing.T, id string) (*page, *ui.Tester) {
 		t.Helper()
 		m := pageFor(settings.New().Model)
-		m.tab = 1
+		m.tab = tabBots
 		m.roleEdit = roleEditor{open: true, role: *m.role(id)}
 		tt := showPage(m)
 		click(t, tt, en("role_avatar"))
@@ -143,7 +143,7 @@ func TestRoleAvatars(t *testing.T) {
 
 	t.Run("list keeps stored portraits", func(t *testing.T) {
 		m := pageFor(settings.New().Model)
-		m.tab = 1
+		m.tab = tabBots
 		m.role("tester").Avatar = "avatar-0040"
 		tt := showPage(m)
 		for _, id := range []string{"tester", "reviewer"} {
@@ -221,7 +221,7 @@ func TestRoleAvatars(t *testing.T) {
 			name := map[theme.Mode]string{theme.Light: "light", theme.Dark: "dark"}[mode]
 			for _, shot := range []string{"list", "picker"} {
 				m := pageFor(settings.New().Model)
-				m.tab = 1
+				m.tab = tabBots
 				m.role("tester").Avatar = "ow-fox-orange"
 				m.Roles = append(m.Roles, viewmodel.Role{ID: "writer", Key: "writer", Name: "Writer", Description: "Write the docs"})
 				if shot == "picker" {

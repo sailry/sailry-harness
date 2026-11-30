@@ -131,24 +131,63 @@ func TestTeams(t *testing.T) {
 		if done == nil {
 			t.Fatal("the confirmation removed nothing")
 		}
+		if m.teamDeleting != removed.ID || !m.teamEdit.pending {
+			t.Fatalf("in-flight deletion did not mark busy state: deleting=%q pending=%v", m.teamDeleting, m.teamEdit.pending)
+		}
 		m.teamEdit, m.teamRemoving = teamEditor{open: true, team: other}, other.ID
 		if done(kit.Done); !m.teamEdit.open || m.teamRemoving != other.ID {
 			t.Errorf("another team's editor %v, confirmation %q", m.teamEdit.open, m.teamRemoving)
+		}
+		if m.team(removed.ID) != nil {
+			t.Errorf("deleted team %q remained in list after kit.Done", removed.ID)
 		}
 		m.teamEdit = teamEditor{open: true, team: removed}
 		if done(kit.Done); m.teamEdit.open {
 			t.Error("the deleted team's editor stayed open")
 		}
-		m.tab = 1
+		m.tab = tabGroups
 		m.CloseDialogs()
-		if m.tab != 1 || m.teamRemoving != "" {
+		if m.tab != tabGroups || m.teamRemoving != "" {
 			t.Errorf("switching Nodes changed the tab to %d or left %q open", m.tab, m.teamRemoving)
 		}
+		m.Teams = append(m.Teams, removed)
 		m.teamEdit, m.teamRemoving = teamEditor{open: true, team: removed}, removed.ID
-		if done(kit.Done); !m.teamEdit.open || m.teamRemoving != removed.ID {
+		if done(kit.Done); !m.teamEdit.open || m.teamRemoving != removed.ID || m.team(removed.ID) == nil {
 			t.Errorf("old Node's removal affected the new Node's editor %v, confirmation %q", m.teamEdit.open, m.teamRemoving)
 		}
 	})
+}
+
+func TestTabsOrderNoDefaultGroupAndOverflowMenu(t *testing.T) {
+	en := func(key string) string { return testCatalog.In("en", key) }
+	m := pageFor(settings.New().Model)
+	m.tab = tabGroups
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		m.render(c, true)
+	}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tt.SetLocale("en")
+	settle := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
+	settle()
+	if tt.HasText(en("team_builtin")) || tt.HasText(en("team_default_description")) {
+		t.Fatalf("built-in default group should not be shown: %q", tt.Texts())
+	}
+	var menus []ui.Rect
+	for _, a := range tt.AccessAll() {
+		if a.Role == ui.RoleMenuButton && a.Name == en("more") {
+			menus = append(menus, a.Bounds)
+		}
+	}
+	if len(menus) != len(m.Teams) {
+		t.Fatalf("%d overflow menus for %d groups", len(menus), len(m.Teams))
+	}
+	tt.ClickAt(menus[0].X+menus[0].W/2, menus[0].Y+menus[0].H/2)
+	settle()
+	for _, key := range []string{"settings_edit", "team_duplicate", "team_delete"} {
+		if _, ok := tt.AccessByRole(ui.RoleMenuItem, en(key)); !ok {
+			t.Fatalf("missing group overflow menu item %q", key)
+		}
+	}
 }
 
 func TestDefaultMemberRowIsStatic(t *testing.T) {

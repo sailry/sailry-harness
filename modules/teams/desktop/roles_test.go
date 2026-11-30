@@ -19,7 +19,7 @@ func TestPresetRolesEditable(t *testing.T) {
 	state.SetNativePages([]settings.NativePage{Page()})
 	state.Open(settings.Teams)
 	m := pageFor(state.Model)
-	m.tab = 1
+	m.tab = tabBots
 	tt := ui.NewTesterWith(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		settings.Page(c, state, nil, settings.Look{})
@@ -27,18 +27,26 @@ func TestPresetRolesEditable(t *testing.T) {
 	tt.SetLocale("en")
 	settle := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
 	settle()
-	deletes := 0
+	var menus []ui.Rect
 	for _, a := range tt.AccessAll() {
-		if a.Role == ui.RoleButton && a.Name == en("settings_delete") {
-			deletes++
+		if a.Role == ui.RoleMenuButton && a.Name == en("more") {
+			menus = append(menus, a.Bounds)
 			if a.Disabled {
-				t.Errorf("a delete button at %v is disabled", a.Bounds)
+				t.Errorf("a row menu at %v is disabled", a.Bounds)
 			}
 		}
 	}
-	if deletes != len(m.Roles) {
-		t.Fatalf("%d delete buttons for %d roles", deletes, len(m.Roles))
+	if len(menus) != len(m.Roles) {
+		t.Fatalf("%d overflow menus for %d roles", len(menus), len(m.Roles))
 	}
+	tt.ClickAt(menus[0].X+menus[0].W/2, menus[0].Y+menus[0].H/2)
+	settle()
+	del, ok := tt.AccessByRole(ui.RoleMenuItem, en("settings_delete"))
+	if !ok || del.Disabled {
+		t.Fatalf("missing or disabled delete menu item: ok=%v disabled=%v", ok, del.Disabled)
+	}
+	tt.Key(0, ui.KeyEscape)
+	settle()
 	m.roleEdit = roleEditor{open: true, role: *m.role("explore")}
 	settle()
 	for _, a := range tt.AccessAll() {
@@ -54,7 +62,7 @@ func TestRolePresetSelection(t *testing.T) {
 	tt := ui.NewTesterWith(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		roleDialog(c, m)
-	}, 490, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	}, 640, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	tt.SetLocale("en")
 	settle := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
 	settle()
@@ -77,58 +85,44 @@ func TestRolePresetSelection(t *testing.T) {
 		if role.Name != label || role.Description != testCatalog.In("en", pr.description) || role.Instructions != testCatalog.In("en", pr.prompt) || role.Model != "chosen/model" || role.Effort != "high" {
 			t.Fatalf("preset %s did not populate its role or changed its model", pr.key)
 		}
-		if _, ok := tt.Find(testCatalog.In("en", pr.modelHint)); !ok {
-			t.Fatalf("missing model guidance for %s", pr.key)
-		}
 	}
-	for i, key := range []string{"plan", "design", "implement", "test", "review"} {
+	for i, key := range []string{"assistant", "engineer", "architect", "designer", "reviewer", "writer"} {
 		selectPreset(i)
-		wantReadOnly := key == "plan" || key == "review"
+		wantReadOnly := key == "architect" || key == "reviewer"
 		if m.roleEdit.role.ReadOnly != wantReadOnly {
 			t.Fatalf("unexpected default permissions for %s: got %v, want %v", key, m.roleEdit.role.ReadOnly, wantReadOnly)
 		}
 		if m.roleEdit.role.Key != key {
 			t.Fatalf("preset key = %s, want %s", m.roleEdit.role.Key, key)
 		}
+		if m.roleEdit.role.Avatar != rolePresets[i].avatar {
+			t.Fatalf("preset avatar = %s, want %s", m.roleEdit.role.Avatar, rolePresets[i].avatar)
+		}
 	}
 	if firstY >= lastY {
-		t.Fatal("preset buttons did not wrap in a narrow dialog")
+		t.Fatal("preset cards did not lay out across multiple rows")
 	}
 	toggle, ok := tt.AccessByRole(ui.RoleSwitch, testCatalog.In("en", "teams_read_only"))
 	if !ok {
 		t.Fatal("missing read-only switch")
 	}
-	// Last preset ("review") starts read-only; toggling makes it writable, and
-	// picking another read-only preset must not overwrite manual edits.
+	// Last preset ("writer") is writable; toggling makes it read-only, and
+	// picking another preset must not overwrite manual key, avatar or permission edits.
 	tt.ClickAt(toggle.Bounds.X+toggle.Bounds.W/2, toggle.Bounds.Y+toggle.Bounds.H/2)
 	settle()
 	m.roleEdit.role.Key = "custom"
+	m.roleEdit.role.Avatar = "ow-fox-orange"
 	selectPreset(0)
-	if m.roleEdit.role.Key != "custom" || m.roleEdit.role.ReadOnly {
-		t.Fatal("selecting another preset replaced the custom key or permissions")
-	}
-
-	for _, saved := range []struct {
-		key, hint string
-		readOnly  bool
-	}{
-		{"explore", "role_model_hint_explore", true},
-		{"research", "role_model_hint_research", true},
-		{"review", "role_model_hint_review", true},
-	} {
-		m.roleEdit = roleEditor{open: true, role: viewmodel.Role{ID: "saved-" + saved.key, Key: saved.key, ReadOnly: saved.readOnly}}
-		settle()
-		if _, ok := tt.Find(testCatalog.In("en", saved.hint)); !ok || m.roleEdit.role.ReadOnly != saved.readOnly {
-			t.Fatalf("saved %s role lost its model guidance or permissions", saved.key)
-		}
+	if m.roleEdit.role.Key != "custom" || !m.roleEdit.role.ReadOnly || m.roleEdit.role.Avatar != "ow-fox-orange" {
+		t.Fatal("selecting another preset replaced the custom key, avatar or permissions")
 	}
 
 	existing := viewmodel.Role{ID: "legacy-docs", Key: "docs", Name: "Documentation", Instructions: "Keep project docs current"}
 	m.Roles = append(m.Roles, existing)
 	m.roleEdit = roleEditor{open: true, role: existing}
 	settle()
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Documentation"); ok {
-		t.Fatal("saved role showed a documentation preset")
+	if _, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "role_preset_assistant")); ok {
+		t.Fatal("saved role showed preset cards")
 	}
 	m.roleEdit.role.Name = "Project documentation"
 	save, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "role_save"))
@@ -146,11 +140,10 @@ func TestEmptyRosterCanInstallTemplates(t *testing.T) {
 	m := pageFor(settings.New().Model)
 	m.Teams, m.Roles = nil, nil
 	m.Live = true
-	var saved []viewmodel.Role
-	m.TeamActions = &settings.TeamActions{SaveRole: func(role viewmodel.Role, done func(kit.Outcome)) {
-		saved = append(saved, role)
-		role.ID = role.Key
-		m.Roles = append(m.Roles, role)
+	var installed []string
+	m.TeamActions = &settings.TeamActions{InstallTeamTemplate: func(key string, done func(kit.Outcome)) {
+		installed = append(installed, key)
+		m.Teams = append(m.Teams, viewmodel.Team{ID: key, Key: key, Name: key})
 		done(kit.Done)
 	}}
 	tt := ui.NewTesterWith(func(c *ui.Context) { i18n.Bind(c, testCatalog); m.render(c, true) }, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
@@ -165,26 +158,28 @@ func TestEmptyRosterCanInstallTemplates(t *testing.T) {
 		tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
 		settle()
 	}
-	for _, tab := range []int{0, 1} {
-		m.tab = tab
-		settle()
-		if !tt.HasText("Your AI teammates") || tt.HasText("Default squad") {
-			t.Fatalf("empty tab %d: %q", tab, tt.Texts())
-		}
-		for role, label := range map[ui.Role]string{ui.RoleMenuButton: "Templates", ui.RoleButton: "New Bot"} {
-			if _, ok := tt.AccessByRole(role, label); !ok {
-				t.Fatalf("missing %q on tab %d", label, tab)
-			}
-		}
+	m.tab = tabBots
+	settle()
+	if !tt.HasText("Your AI teammates") || tt.HasText("Default group") {
+		t.Fatalf("empty Bots tab: %q", tt.Texts())
 	}
-	for _, name := range []string{"Explore", "Research"} {
-		click(ui.RoleMenuButton, "Templates")
-		click(ui.RoleMenuItem, name)
-		if m.roleEdit.open {
-			t.Fatalf("%s still has an editor after a successful template install", name)
-		}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "New Bot"); !ok {
+		t.Fatalf("missing New Bot on empty Bots tab")
 	}
-	if len(saved) != 2 || saved[0].Name != "Explore" || !saved[0].ReadOnly || saved[1].MaxTurns == nil || *saved[1].MaxTurns != 8 || !slices.Contains(saved[1].Skills, "web-search:research") {
-		t.Fatalf("saved templates: %+v", saved)
+	m.tab = tabGroups
+	settle()
+	if !tt.HasText("No groups yet") || tt.HasText("Default group") {
+		t.Fatalf("empty Groups tab: %q", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "New group"); !ok {
+		t.Fatalf("missing New group on empty Groups tab")
+	}
+	click(ui.RoleMenuButton, "Templates")
+	if _, ok := tt.AccessByRole(ui.RoleMenuItem, "Explore"); ok {
+		t.Fatal("legacy Explore bot template still appears in Groups templates menu")
+	}
+	click(ui.RoleMenuItem, "Research group")
+	if !slices.Equal(installed, []string{"research-squad"}) {
+		t.Fatalf("installed templates: %+v", installed)
 	}
 }

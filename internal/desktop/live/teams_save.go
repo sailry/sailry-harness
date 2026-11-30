@@ -313,13 +313,18 @@ func teamErrorKey(team bool, code protocol.ErrorCode) string {
 }
 
 func (r *Runtime) teamCommand(scope string, command protocol.Command, team bool, success string, done func(kit.Outcome)) {
-	r.executeScoped("teams/"+scope, command, func(c *ui.Context, _ protocol.Output, err error) {
+	r.executeScoped("teams/"+scope, command, func(c *ui.Context, output protocol.Output, err error) {
 		outcome, key := teamOutcome(err), success
 		if err != nil {
 			key = teamErrorKey(team, faultCode(err))
 		}
 		kit.Toast(c, outcome, i18n.T(c, key))
-		r.teamsFrame()
+		if err == nil {
+			r.applyTeamOutput(output)
+		} else {
+			r.teamsFrame()
+		}
 		done(outcome)
+		c.Invalidate()
 	})
 }

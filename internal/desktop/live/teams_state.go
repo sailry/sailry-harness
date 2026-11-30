@@ -53,13 +53,122 @@ func (r *Runtime) activeRosterEditor() *settings.FloatingEditor {
 	return nil
 }
 
-// teamsFrame refreshes both surfaces that can show the Node's roster after a write.
-func (r *Runtime) teamsFrame() {
+// eachTeamModel runs fn on each mounted settings surface showing this Node's roster.
+func (r *Runtime) eachTeamModel(fn func(*settings.Model)) {
 	if r.currentSettingsPage(settings.Teams) != nil {
-		r.projectRoster(r.App.Settings.Model)
+		fn(r.App.Settings.Model)
 	}
 	if editor := r.activeRosterEditor(); editor != nil {
-		r.projectRoster(editor.Model)
+		fn(editor.Model)
+	}
+}
+
+// teamsFrame refreshes both surfaces that can show the Node's roster after a write.
+func (r *Runtime) teamsFrame() {
+	r.eachTeamModel(r.projectRoster)
+}
+
+func decodeTeamOutput[T any](data any) (T, bool) {
+	if v, ok := data.(T); ok {
+		return v, true
+	}
+	if p, ok := data.(*T); ok && p != nil {
+		return *p, true
+	}
+	var zero T
+	if data == nil {
+		return zero, false
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return zero, false
+	}
+	var out T
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return zero, false
+	}
+	return out, true
+}
+
+// applyTeamOutput updates mounted roster models from the command's own output
+// so mutations (especially deletions) reflect immediately without waiting for
+// the asynchronous event stream.
+func (r *Runtime) applyTeamOutput(output protocol.Output) {
+	switch output.Kind {
+	case "teams":
+		teams, ok := decodeTeamOutput[[]protocol.TeamProfile](output.Data)
+		if !ok {
+			r.teamsFrame()
+			return
+		}
+		views := make([]viewmodel.Team, 0, len(teams))
+		for _, team := range teams {
+			r.teams.teams[profileKey(team.ID.String(), team.Revision)] = team
+			views = append(views, teamView(team))
+		}
+		r.eachTeamModel(func(m *settings.Model) {
+			m.Teams = slices.Clone(views)
+		})
+	case "roles":
+		roles, ok := decodeTeamOutput[[]protocol.RoleProfile](output.Data)
+		if !ok {
+			r.teamsFrame()
+			return
+		}
+		views := make([]viewmodel.Role, 0, len(roles))
+		installed := make(map[string]bool, len(roles))
+		for _, role := range roles {
+			r.teams.roles[profileKey(role.ID.String(), role.Revision)] = role
+			id := role.ID.String()
+			installed[id] = true
+			views = append(views, roleView(role))
+		}
+		r.eachTeamModel(func(m *settings.Model) {
+			m.Roles = slices.Clone(views)
+			for i := range m.Teams {
+				m.Teams[i].Members = slices.DeleteFunc(m.Teams[i].Members, func(id string) bool { return !installed[id] })
+				if m.Teams[i].GroupLead != "" && !installed[m.Teams[i].GroupLead] {
+					m.Teams[i].GroupLead = ""
+				}
+				for id := range m.Teams[i].MemberModels {
+					if !installed[id] {
+						delete(m.Teams[i].MemberModels, id)
+					}
+				}
+			}
+		})
+	case "team":
+		team, ok := decodeTeamOutput[protocol.TeamProfile](output.Data)
+		if !ok {
+			r.teamsFrame()
+			return
+		}
+		r.teams.teams[profileKey(team.ID.String(), team.Revision)] = team
+		view := teamView(team)
+		r.eachTeamModel(func(m *settings.Model) {
+			if idx := slices.IndexFunc(m.Teams, func(x viewmodel.Team) bool { return x.ID == view.ID }); idx >= 0 {
+				m.Teams[idx] = view
+			} else {
+				m.Teams = append(m.Teams, view)
+			}
+		})
+	case "role":
+		role, ok := decodeTeamOutput[protocol.RoleProfile](output.Data)
+		if !ok {
+			r.teamsFrame()
+			return
+		}
+		r.teams.roles[profileKey(role.ID.String(), role.Revision)] = role
+		view := roleView(role)
+		r.eachTeamModel(func(m *settings.Model) {
+			if idx := slices.IndexFunc(m.Roles, func(x viewmodel.Role) bool { return x.ID == view.ID }); idx >= 0 {
+				m.Roles[idx] = view
+			} else {
+				m.Roles = append(m.Roles, view)
+			}
+		})
+	default:
+		r.teamsFrame()
 	}
 }
 
