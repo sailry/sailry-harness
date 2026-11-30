@@ -1,13 +1,11 @@
 package desktop
 
 import (
-	"slices"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
-	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
@@ -136,28 +134,14 @@ func TestRolePresetSelection(t *testing.T) {
 	}
 }
 
-func TestEmptyRosterCanInstallTemplates(t *testing.T) {
+func TestEmptyRosterShowsCleanActionsWithoutGroupTemplates(t *testing.T) {
 	m := pageFor(settings.New().Model)
 	m.Teams, m.Roles = nil, nil
 	m.Live = true
-	var installed []string
-	m.TeamActions = &settings.TeamActions{InstallTeamTemplate: func(key string, done func(kit.Outcome)) {
-		installed = append(installed, key)
-		m.Teams = append(m.Teams, viewmodel.Team{ID: key, Key: key, Name: key})
-		done(kit.Done)
-	}}
 	tt := ui.NewTesterWith(func(c *ui.Context) { i18n.Bind(c, testCatalog); m.render(c, true) }, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	tt.SetLocale("en")
 	settle := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
-	click := func(role ui.Role, label string) {
-		t.Helper()
-		b, ok := tt.AccessByRole(role, label)
-		if !ok {
-			t.Fatalf("missing %q: %q", label, tt.Texts())
-		}
-		tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
-		settle()
-	}
+
 	m.tab = tabBots
 	settle()
 	if !tt.HasText("Your AI teammates") || tt.HasText("Default group") {
@@ -166,6 +150,10 @@ func TestEmptyRosterCanInstallTemplates(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleButton, "New Bot"); !ok {
 		t.Fatalf("missing New Bot on empty Bots tab")
 	}
+	if _, ok := tt.AccessByRole(ui.RoleMenuButton, "Templates"); ok {
+		t.Fatal("Bots tab should not render a Templates menu button")
+	}
+
 	m.tab = tabGroups
 	settle()
 	if !tt.HasText("No groups yet") || tt.HasText("Default group") {
@@ -174,12 +162,7 @@ func TestEmptyRosterCanInstallTemplates(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleButton, "New group"); !ok {
 		t.Fatalf("missing New group on empty Groups tab")
 	}
-	click(ui.RoleMenuButton, "Templates")
-	if _, ok := tt.AccessByRole(ui.RoleMenuItem, "Explore"); ok {
-		t.Fatal("legacy Explore bot template still appears in Groups templates menu")
-	}
-	click(ui.RoleMenuItem, "Research group")
-	if !slices.Equal(installed, []string{"research-squad"}) {
-		t.Fatalf("installed templates: %+v", installed)
+	if _, ok := tt.AccessByRole(ui.RoleMenuButton, "Templates"); ok {
+		t.Fatal("Groups tab should not render a Templates menu button")
 	}
 }

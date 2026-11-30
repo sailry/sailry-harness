@@ -103,6 +103,14 @@ func rosterEditorAvailable(snapshot protocol.Snapshot, kind, id string) bool {
 		return id == "" || slices.ContainsFunc(snapshot.Teams, func(team protocol.TeamProfile) bool {
 			return team.ID.String() == id && team.Source == nil
 		})
+	case "delete-bot":
+		return id != "" && slices.ContainsFunc(snapshot.Roles, func(role protocol.RoleProfile) bool {
+			return role.ID.String() == id && role.Source == nil
+		})
+	case "delete-squad", "delete-group":
+		return id != "" && slices.ContainsFunc(snapshot.Teams, func(team protocol.TeamProfile) bool {
+			return team.ID.String() == id && team.Source == nil
+		})
 	default:
 		return false
 	}

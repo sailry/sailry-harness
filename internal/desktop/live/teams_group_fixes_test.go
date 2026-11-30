@@ -3,6 +3,7 @@ package live
 import (
 	"testing"
 
+	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
@@ -94,5 +95,132 @@ func TestApplyTeamOutputRemovesTeamImmediately(t *testing.T) {
 	})
 	if len(r.App.Settings.Model.Teams) != 1 || r.App.Settings.Model.Teams[0].ID != keepID.String() {
 		t.Fatalf("expected removed team to disappear immediately, got %+v", r.App.Settings.Model.Teams)
+	}
+}
+
+func TestGroupDraftComposerLoadsSettingsMemberModels(t *testing.T) {
+	provider := protocol.NewProviderID()
+	roleID := protocol.NewRoleID()
+	teamID := protocol.NewTeamID()
+	defaultModelID := modelKey(provider, "default-model")
+	teamModelID := modelKey(provider, "team-model")
+
+	snap := protocol.DefaultSnapshot()
+	snap.Node = protocol.NodeID{1}
+	snap.Roles = []protocol.RoleProfile{{ID: roleID, Key: "assistant", Name: "Assistant", Revision: 1}}
+	snap.Teams = []protocol.TeamProfile{{
+		ID:       teamID,
+		Key:      "dev-squad",
+		Name:     "Dev Squad",
+		Lead:     &roleID,
+		Members:  []protocol.RoleID{roleID},
+		Revision: 1,
+		MemberModels: map[protocol.RoleID]protocol.RoleModel{
+			roleID: {Provider: provider, Model: "team-model"},
+		},
+	}}
+	local := client.New(&conversationTestTransport{snapshot: snap})
+	if err := local.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = local.Close() })
+	r, _ := mountSettingsPageFixture(t, local, shell.Assemble(teamsdesktop.Register))
+	r.initTeams()
+
+	cv := &viewmodel.Conversation{ID: "draft-group"}
+	comp := composer.New(defaultModelID)
+	comp.Team = teamID.String()
+	ctx := &composer.Context{
+		Models: []composer.Model{
+			{ID: defaultModelID, Name: "Default Model"},
+			{ID: teamModelID, Name: "Team Model"},
+		},
+	}
+
+	r.projectTeamComposer(cv, comp, ctx, "en")
+	choice := comp.MemberModels[roleID.String()]
+	if choice == nil || choice.Model != teamModelID || !choice.Overridden {
+		t.Fatalf("expected group draft member model %q (overridden=true), got %+v", teamModelID, choice)
+	}
+}
+
+func TestDirectoryGroupComposerSyncsSettingsModelEdits(t *testing.T) {
+	provider := protocol.NewProviderID()
+	roleID := protocol.NewRoleID()
+	teamID := protocol.NewTeamID()
+	sessionID := protocol.NewSessionID()
+	defaultModelID := modelKey(provider, "default-model")
+	firstModelID := modelKey(provider, "first-model")
+	updatedModelID := modelKey(provider, "updated-model")
+
+	makeSnap := func(modelName string, teamRev uint64) protocol.Snapshot {
+		snap := protocol.DefaultSnapshot()
+		snap.Node = protocol.NodeID{1}
+		snap.Roles = []protocol.RoleProfile{{ID: roleID, Key: "assistant", Name: "Assistant", Revision: 1}}
+		snap.Teams = []protocol.TeamProfile{{
+			ID:       teamID,
+			Key:      "dev-squad",
+			Name:     "Dev Squad",
+			Lead:     &roleID,
+			Members:  []protocol.RoleID{roleID},
+			Revision: teamRev,
+			MemberModels: map[protocol.RoleID]protocol.RoleModel{
+				roleID: {Provider: provider, Model: modelName},
+			},
+		}}
+		snap.Sessions = []protocol.Session{{
+			ID:       sessionID,
+			Revision: 1,
+			Association: &protocol.ConversationAssociation{
+				Namespace: "sailry-code",
+				Kind:      "squad_desk",
+				ID:        teamID.String(),
+			},
+			Roles: protocol.RoleSnapshot{
+				Execution: protocol.ConversationExecutionTeam,
+				Team:      &protocol.TeamReference{ID: teamID, Revision: 1},
+				Profiles:  []protocol.RoleProfile{{ID: roleID, Key: "assistant", Name: "Assistant", Revision: 1}},
+				Models: map[protocol.RoleID]protocol.RoleModel{
+					roleID: {Provider: provider, Model: "first-model"},
+				},
+			},
+		}}
+		return snap
+	}
+
+	local1 := client.New(&conversationTestTransport{snapshot: makeSnap("first-model", 1)})
+	if err := local1.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = local1.Close() })
+	r, _ := mountSettingsPageFixture(t, local1, shell.Assemble(teamsdesktop.Register))
+	r.initTeams()
+
+	cv := &viewmodel.Conversation{ID: sessionID.String()}
+	comp := composer.New(defaultModelID)
+	ctx := &composer.Context{
+		Models: []composer.Model{
+			{ID: defaultModelID, Name: "Default Model"},
+			{ID: firstModelID, Name: "First Model"},
+			{ID: updatedModelID, Name: "Updated Model"},
+		},
+	}
+
+	r.projectTeamComposer(cv, comp, ctx, "en")
+	if got := comp.MemberModels[roleID.String()]; got == nil || got.Model != firstModelID {
+		t.Fatalf("expected initial directory group model %q, got %+v", firstModelID, got)
+	}
+
+	// Simulate editing the group's member model in Settings -> Groups.
+	local2 := client.New(&conversationTestTransport{snapshot: makeSnap("updated-model", 2)})
+	if err := local2.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = local2.Close() })
+	r.controller = local2
+	r.snapshotRead = false
+	r.projectTeamComposer(cv, comp, ctx, "en")
+	if got := comp.MemberModels[roleID.String()]; got == nil || got.Model != updatedModelID {
+		t.Fatalf("expected updated directory group model %q after Settings edit, got %+v", updatedModelID, got)
 	}
 }

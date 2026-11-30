@@ -285,7 +285,11 @@ func (r *Runtime) projectTeamComposer(cv *viewmodel.Conversation, comp *composer
 	snapshot := r.snapshot()
 	session, exists := r.session(cv.ID)
 	ctx.Roles = roleCatalog(snapshot, ctx.Models)
-	ctx.Teams = teamCatalog(snapshot, session.Roles, ctx.Models)
+	catalogRoles := session.Roles
+	if exists && isDirectoryTeamSession(session) {
+		catalogRoles = protocol.RoleSnapshot{Execution: session.Roles.Execution, Team: session.Roles.Team}
+	}
+	ctx.Teams = teamCatalog(snapshot, catalogRoles, ctx.Models)
 	if root := r.localRuntime(); root != nil {
 		nodeID := r.controller.Target()
 		ctx.EditRole = func(id string) { (&windowViewHost{runtime: root}).openRosterEditor(nodeID, "bot", id) }
@@ -309,9 +313,6 @@ func (r *Runtime) projectTeamComposer(cv *viewmodel.Conversation, comp *composer
 			r.applyTeamComposer(comp, session, ctx.Models)
 		} else {
 			comp.MemberModels = map[string]*composer.MemberModel{}
-			for _, role := range snapshot.Roles {
-				comp.MemberModels[role.ID.String()] = memberChoice(comp, role, protocol.DefaultRoleSnapshot(), ctx.Models)
-			}
 		}
 		state.revision = session.Revision
 		state.observed = composerTeamKey(comp)
@@ -403,7 +404,7 @@ func (r *Runtime) projectTeamComposer(cv *viewmodel.Conversation, comp *composer
 				members[member.ID] = true
 				profiles := snapshot.Roles
 				roles := protocol.DefaultRoleSnapshot()
-				if exists && !state.selecting && selectedTeam(session.Roles) == comp.Team {
+				if exists && !state.selecting && selectedTeam(session.Roles) == comp.Team && !isDirectoryTeamSession(session) {
 					profiles, roles = session.Roles.Profiles, session.Roles
 				}
 				for _, role := range profiles {
@@ -471,8 +472,22 @@ func (r *Runtime) applyTeamComposer(comp *composer.State, session protocol.Sessi
 	comp.Team = selectedTeam(session.Roles)
 	comp.Role = selectedRole(session.Roles)
 	comp.MemberModels = map[string]*composer.MemberModel{}
-	for _, role := range session.Roles.Profiles {
-		comp.MemberModels[role.ID.String()] = memberChoice(comp, role, session.Roles, models)
+	snapshot := r.snapshot()
+	var teamModels map[protocol.RoleID]protocol.RoleModel
+	if comp.Team != "" && comp.Team != defaultTeamID {
+		for _, tm := range snapshot.Teams {
+			if tm.ID.String() == comp.Team {
+				teamModels = tm.MemberModels
+				break
+			}
+		}
+	}
+	profiles, roles := session.Roles.Profiles, session.Roles
+	if isDirectoryTeamSession(session) {
+		profiles, roles = snapshot.Roles, protocol.DefaultRoleSnapshot()
+	}
+	for _, role := range profiles {
+		comp.MemberModels[role.ID.String()] = memberChoiceWithTeam(comp, role, teamModels, roles, models)
 	}
 }
 
@@ -694,10 +709,13 @@ func (r *Runtime) saveRoleModel(roleID string, choice *composer.MemberModel) {
 		target.Model = model
 	}
 	command := protocol.Command{Kind: "put_role", Data: protocol.CommandPutRolePayload{Role: *target, ExpectedRevision: target.Revision}}
-	r.executeScoped("composer-role-model/"+roleID, command, func(c *ui.Context, _ protocol.Output, err error) {
+	r.executeScoped("composer-role-model/"+roleID, command, func(c *ui.Context, output protocol.Output, err error) {
 		if err != nil {
 			r.report(c, err, "teams_role_conflict")
+			return
 		}
+		r.applyTeamOutput(output)
+		c.Invalidate()
 	})
 }
 
@@ -742,10 +760,13 @@ func (r *Runtime) saveTeamMemberModel(teamID, roleID string, choice *composer.Me
 	}
 	target.MemberModels = updated
 	command := protocol.Command{Kind: "put_team", Data: protocol.CommandPutTeamPayload{Team: *target, ExpectedRevision: target.Revision}}
-	r.executeScoped("composer-team-model/"+teamID+"/"+roleID, command, func(c *ui.Context, _ protocol.Output, err error) {
+	r.executeScoped("composer-team-model/"+teamID+"/"+roleID, command, func(c *ui.Context, output protocol.Output, err error) {
 		if err != nil {
 			r.report(c, err, "team_conflict")
+			return
 		}
+		r.applyTeamOutput(output)
+		c.Invalidate()
 	})
 }
 

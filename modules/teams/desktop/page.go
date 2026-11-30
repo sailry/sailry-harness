@@ -27,7 +27,7 @@ func Page() settings.NativePage {
 		Dialogs: func(c *ui.Context, model *settings.Model) bool {
 			m := pageFor(model)
 			m.dialogs(c)
-			return m.teamEdit.open || m.roleEdit.open
+			return m.teamEdit.open || m.roleEdit.open || m.teamRemoving != "" || m.roleRemoving != "" || m.teamDeleting != "" || m.roleDeleting != ""
 		},
 	}
 }
@@ -223,6 +223,26 @@ func (m *page) openRosterEditor(kind, id string) bool {
 		}
 		m.CloseDialogs()
 		m.tab, m.teamEdit = tabGroups, teamEditor{open: true, hadGroupLead: squad.GroupLead != "", team: squad}
+	case "delete-bot":
+		if id == "" {
+			return false
+		}
+		r := m.role(id)
+		if r == nil || r.ConfigurationReadOnly {
+			return false
+		}
+		m.CloseDialogs()
+		m.tab, m.roleRemoving = tabBots, id
+	case "delete-squad", "delete-group":
+		if id == "" {
+			return false
+		}
+		t := m.team(id)
+		if t == nil || t.ConfigurationReadOnly {
+			return false
+		}
+		m.CloseDialogs()
+		m.tab, m.teamRemoving = tabGroups, id
 	default:
 		return false
 	}
@@ -249,7 +269,6 @@ func (m *page) render(c *ui.Context, showDialogs bool) {
 			if groupsEmpty {
 				return
 			}
-			m.templates(c)
 			settings.IconButton(c, "new", icons.Plus, t("team_new"), true, false).OnClick(func() {
 				m.teamEdit = teamEditor{open: true, team: viewmodel.Team{DraftID: protocol.NewTeamID().String()}}
 			})
@@ -267,7 +286,6 @@ func (m *page) render(c *ui.Context, showDialogs bool) {
 				kit.PrimaryBusy(c.Key("new-group"), t("team_new"), false, false).OnClick(func() {
 					m.teamEdit = teamEditor{open: true, team: viewmodel.Team{DraftID: protocol.NewTeamID().String()}}
 				})
-				m.templates(c)
 			}})
 		} else {
 			teamRows(c, m)
@@ -388,37 +406,6 @@ func (m *page) dialogs(c *ui.Context) {
 			drafts.roleRemoving = ""
 		}
 	}
-}
-
-// templates installs starter groups from the Groups tab.
-func (m *page) templates(c *ui.Context) {
-	if m.openTemplates {
-		kit.OpenMenu(c, "bot-templates", true)
-		m.openTemplates = false
-	}
-	label := i18n.T(c, "role_templates")
-	kit.MenuButton(c.Key("templates"), "bot-templates", func(b ui.Element) {
-		kit.SecondaryLook(c, b.Label(label).Disabled(m.Live && m.TeamActions == nil)).Children(func() { ui.Text(c, label).FontSize(14) })
-	}, func(menu *kit.Menu) {
-		for _, template := range protocol.TeamTemplates() {
-			installed := slices.ContainsFunc(m.Teams, func(tm viewmodel.Team) bool { return tm.Key == template.Key })
-			suffix := strings.TrimSuffix(template.Key, "-squad")
-			name := i18n.T(c, "team_template_"+suffix)
-			desc := i18n.T(c, "team_template_"+suffix+"_description")
-			if menu.Item(name).Description(desc).Disabled(installed || m.Live && (m.TeamActions == nil || m.TeamActions.InstallTeamTemplate == nil)).Chosen() {
-				if m.Live {
-					m.TeamActions.InstallTeamTemplate(template.Key, func(out kit.Outcome) {
-						if out == kit.Done {
-							m.tab = tabGroups
-						}
-					})
-				} else {
-					m.previewTeamTemplate(template)
-					m.tab = tabGroups
-				}
-			}
-		}
-	}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
 }
 
 func (m *page) team(id string) *viewmodel.Team {

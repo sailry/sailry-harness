@@ -637,6 +637,9 @@ func (o ModelSelectProps) panel(c *ui.Context, st *modelSelectState, chosen Mode
 						group := ui.ButtonBase(c.Key("provider-" + provider)).Role(ui.RoleDisclosure).Label(provider).Expanded(open).
 							FillWidth().MinWidth(0).Height(modelRowHeight).Shrink(0).PaddingX(8).Gap(8).Radius(p.RadiusLg).
 							AlignItems(ui.Center).Cursor(ui.CursorPointer).TextColor(p.MutedForeground)
+						if group.Hovered() {
+							group.Background(p.Hover)
+						}
 						group.Children(func() {
 							for _, m := range shown {
 								if m.Provider == provider {
@@ -668,6 +671,9 @@ func (o ModelSelectProps) panel(c *ui.Context, st *modelSelectState, chosen Mode
 									TextColor(p.MutedForeground)
 							}
 						}).OnClick(func() { choose(m) })
+						if provider != "" {
+							row.Padding(0, 8, 0, 32)
+						}
 						rows[m.ID] = row
 						if first == (ui.Element{}) {
 							first = row

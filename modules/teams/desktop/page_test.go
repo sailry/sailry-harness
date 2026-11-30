@@ -234,6 +234,15 @@ func TestRosterEditorDestinationsUseTheSettingsCatalog(t *testing.T) {
 	if !open(m, "templates", "") || !page.openTemplates {
 		t.Fatal("library editor destinations")
 	}
+	if !open(m, "delete-bot", "r") || page.roleRemoving != "r" {
+		t.Fatal("delete-bot destination did not open confirmation")
+	}
+	if !open(m, "delete-group", "s") || page.teamRemoving != "s" || page.roleRemoving != "" {
+		t.Fatal("delete-group destination did not open confirmation")
+	}
+	if open(m, "delete-bot", "") || open(m, "delete-group", "") {
+		t.Fatal("delete destination opened without an ID")
+	}
 	if open(m, "bot", "other") || open(m, "squad", "r") || open(m, "memory", "") || open(m, "memory", "r") {
 		t.Fatal("unknown catalog identity opened")
 	}

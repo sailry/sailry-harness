@@ -603,7 +603,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			}
 			conversation.WelcomeIdentity(c, r.App.Messages, func() {
 				composer.View(c, comp, context, actions)
-			}, activateCard, identity.Name, identity.Avatar, context.DiscussionOnly)
+			}, activateCard, identity.Name, identity.Avatar, context.DiscussionOnly, identity.Description)
 			return
 		}
 		display := target

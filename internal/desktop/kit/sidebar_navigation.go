@@ -165,14 +165,14 @@ func SidebarIconEntry(c *ui.Context, key, title string, selected, nested bool, l
 // SidebarIconEntryTrailing is SidebarIconEntry with an optional trailing slot
 // after the title (for example a count badge or health indicator). A nil
 // trailing draws SidebarIconEntry.
-func SidebarIconEntryTrailing(c *ui.Context, key, title string, selected, nested bool, leading, trailing func(), activate func()) {
+func SidebarIconEntryTrailing(c *ui.Context, key, title string, selected, nested bool, leading, trailing func(), activate func()) ui.Element {
 	inset := float32(8)
 	if nested {
 		inset = 30
 	}
 	row := ui.ButtonBase(c.Key(key)).Label(title)
 	color := SidebarRowLook(c, row, selected, false, false, inset)
-	row.TextColor(color).Children(func() {
+	return row.TextColor(color).Children(func() {
 		if leading != nil {
 			leading()
 		}

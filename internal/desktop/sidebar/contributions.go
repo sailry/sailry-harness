@@ -38,6 +38,7 @@ type SectionRow struct {
 	Trailing func(c *ui.Context) // a count or status, optional
 	Selected bool
 	Open     func()
+	Menu     []SessionMenuEntry // optional right-click context menu
 }
 
 // SessionMenuTarget describes the row that opened the native context menu.
@@ -47,8 +48,9 @@ type SessionMenuTarget struct {
 }
 
 type SessionMenuEntry struct {
-	Label string
-	Run   func()
+	Label  string
+	Danger bool
+	Run    func()
 }
 
 // NewSessionEntry is an item a native page adds to the New session button's
@@ -86,11 +88,24 @@ func (s *State) sections(c *ui.Context, sections []Section, top bool) {
 					if row.Trailing != nil {
 						trailing = func() { row.Trailing(c) }
 					}
-					kit.SidebarIconEntryTrailing(c, key+"/"+row.Key, row.Title, row.Selected, false, leading, trailing, func() {
+					el := kit.SidebarIconEntryTrailing(c, key+"/"+row.Key, row.Title, row.Selected, false, leading, trailing, func() {
 						if row.Open != nil {
 							row.Open()
 						}
 					})
+					if len(row.Menu) > 0 {
+						entries := row.Menu
+						el.ContextMenu(func(m *ui.Menu) {
+							for i, entry := range entries {
+								if entry.Danger && i > 0 && !entries[i-1].Danger {
+									m.Separator()
+								}
+								if m.Item(entry.Label).Chosen() && entry.Run != nil {
+									entry.Run()
+								}
+							}
+						})
+					}
 				}
 				if more {
 					p := theme.Of(c)

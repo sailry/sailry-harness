@@ -946,8 +946,12 @@ func (s *State) modelPicker(c *ui.Context, ctx *Context, models []Model, choice 
 				// Enter or Space: a disclosure, expanded while they show,
 				// its chevron down then and to the right while folded. The
 				// fold is kept in s.open, false for a folded group.
-				group := ui.ButtonBase(c.Key("group-"+pr)).Role(ui.RoleDisclosure).Label(pr).FillWidth().Height(32).Shrink(0).Padding(0, 14, 0, 8).Gap(4).AlignItems(ui.Center).
-					Justify(ui.SpaceBetween).Expanded(open).Cursor(ui.CursorPointer).TextColor(p.MutedForeground).Children(func() {
+				group := ui.ButtonBase(c.Key("group-"+pr)).Role(ui.RoleDisclosure).Label(pr).FillWidth().Height(32).Shrink(0).Padding(0, 14, 0, 8).Gap(4).Radius(p.RadiusLg).AlignItems(ui.Center).
+					Justify(ui.SpaceBetween).Expanded(open).Cursor(ui.CursorPointer).TextColor(p.MutedForeground)
+				if group.Hovered() {
+					group.Background(p.Hover)
+				}
+				group.Children(func() {
 					ui.Text(c, pr).FontSize(14).LineHeight(20.0 / 14).SingleLine()
 					chevron := icons.ChevronRight
 					if open {
@@ -963,7 +967,7 @@ func (s *State) modelPicker(c *ui.Context, ctx *Context, models []Model, choice 
 				}
 				for _, m := range models {
 					if m.Provider == pr && shown(m) {
-						rows[m.ID] = s.modelRow(c, ctx, m, chosen, choice, onSave)
+						rows[m.ID] = s.modelRow(c, ctx, m, chosen, choice, onSave).Padding(0, rowPad, 0, 20)
 					}
 				}
 			}

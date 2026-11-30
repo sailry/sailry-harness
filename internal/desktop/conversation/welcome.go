@@ -79,8 +79,12 @@ func WelcomeNearInputFor(c *ui.Context, s *State, composer func(), activate func
 const nearInputPull = 28
 
 // WelcomeIdentity draws a mounted conversation's named welcome.
-func WelcomeIdentity(c *ui.Context, s *State, composer func(), activate func(WelcomeCard), name string, avatar func(*ui.Context, float32), nearInput bool) {
+func WelcomeIdentity(c *ui.Context, s *State, composer func(), activate func(WelcomeCard), name string, avatar func(*ui.Context, float32), nearInput bool, description ...string) {
 	name = strings.TrimSpace(name)
+	desc := ""
+	if len(description) > 0 {
+		desc = strings.TrimSpace(description[0])
+	}
 	scroll := ui.Scroll(c.Key("welcome")).Grow(1)
 	// The wordmark's light follows the pointer across the page and stays where
 	// it left.
@@ -130,7 +134,7 @@ func WelcomeIdentity(c *ui.Context, s *State, composer func(), activate func(Wel
 		page.Padding(32, 0).Gap(12).Justify(ui.Center).Children(func() {
 			ui.Column(c.Key("hero")).FillWidth().PaddingX(padding).Gap(16).AlignItems(ui.Center).Children(func() {
 				if name != "" {
-					agentHero(c, name, avatar, compact, width-2*padding)
+					agentHero(c, name, desc, avatar, compact, width-2*padding)
 					return
 				}
 				kit.Banner(c, "hero.new_session")
@@ -164,19 +168,34 @@ func WelcomeIdentity(c *ui.Context, s *State, composer func(), activate func(Wel
 	})
 }
 
-// agentHero is a named agent's hero: its avatar above its name, centered
-// within room DIPs. The name says who the page talks to, so it has no
-// greeting line; the agent's description belongs to its details.
-func agentHero(c *ui.Context, name string, avatar func(*ui.Context, float32), compact bool, room float32) {
-	size, picture := float32(24), float32(64)
+// agentHero is a named agent's hero: an elevated avatar above its name and
+// optional description, centered within room DIPs.
+func agentHero(c *ui.Context, name, description string, avatar func(*ui.Context, float32), compact bool, room float32) {
+	p := theme.Of(c)
+	size, picture := float32(24), float32(88)
 	if compact {
-		size, picture = 18, 44
+		size, picture = 18, 60
 	}
 	ui.Column(c.Key("agent")).MaxWidth(max(room, 0)).Gap(8).Padding(4, 0).AlignItems(ui.Center).Children(func() {
 		if avatar != nil {
-			ui.Box(c.Key("avatar")).Margin(0, 0, 4, 0).Children(func() { avatar(c, picture) })
+			ui.Box(c.Key("avatar")).
+				Padding(4).
+				Radius((picture + 8) / 2).
+				Background(p.Surface).
+				Border(1, p.Border).
+				Shadow(0, 8, 24, 0, p.Foreground.Alpha(0.08)).
+				Margin(0, 0, 6, 0).
+				Children(func() { avatar(c, picture) })
 		}
 		ui.Text(c, name).FontSize(size).FontWeight(600).MinWidth(0).TextAlign(ui.Center)
+		if description != "" {
+			ui.Text(c, description).
+				FontSize(kit.RowFont).
+				LineHeight(21.0 / 14).
+				TextColor(p.MutedForeground).
+				TextAlign(ui.Center).
+				MaxWidth(min(max(room, 0), 460))
+		}
 	})
 }
 
