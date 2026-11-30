@@ -1,7 +1,14 @@
 // Package icons exposes shared artwork used by native page contributions.
 package icons
 
-import "github.com/sailry/sailry-harness/internal/desktop/icons"
+import (
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/icons"
+)
+
+// Brand is the mark of a brand such as "github" or "sentry" for ui.Icon,
+// drawn in the text color; nil when the collection has none.
+func Brand(id string) *ui.SVG { return icons.Brand(id) }
 
 var (
 	Database  = icons.ByName("reicon:ui/database")
