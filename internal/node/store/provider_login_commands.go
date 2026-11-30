@@ -140,6 +140,19 @@ func startSessionConfig(ctx context.Context, db *sql.Conn, draft protocol.Conver
 		config = defaults.Config
 	}
 	if config == nil {
+		fallback, err := fallbackStartModel(ctx, db, draft)
+		if err != nil {
+			return protocol.SessionConfig{}, err
+		}
+		if fallback != nil {
+			resolved, err := startModelConfig(ctx, db, protocol.DefaultSessionConfig(), *fallback)
+			if err != nil {
+				return protocol.SessionConfig{}, err
+			}
+			config = &resolved
+		}
+	}
+	if config == nil {
 		return protocol.SessionConfig{}, protocol.NewConfigurationFault(protocol.ConfigurationDefaultsMissing, "Node model defaults are not configured")
 	}
 	if draft.Association != nil && draft.Association.Members != nil && !draft.Association.IsSailryBotDiscussion() && (config.Resource != nil || config.Assistant != nil) {
@@ -176,6 +189,53 @@ func startModelConfig(ctx context.Context, db *sql.Conn, base protocol.SessionCo
 		return protocol.SessionConfig{}, err
 	}
 	return roleModelConfig(base, provider, selection)
+}
+
+func fallbackStartModel(ctx context.Context, db *sql.Conn, draft protocol.ConversationStart) (*protocol.RoleModel, error) {
+	if draft.Model != nil && draft.Model.Provider != (protocol.ProviderID{}) && draft.Model.Model != "" {
+		return draft.Model, nil
+	}
+	if draft.Execution != protocol.ConversationExecutionTeam || draft.UseExplicitConfig {
+		return nil, nil
+	}
+	if draft.Team != nil {
+		team, err := readSelectedTeam(ctx, db, *draft.Team)
+		if err != nil {
+			return nil, err
+		}
+		if team.Model != nil && team.Model.Provider != (protocol.ProviderID{}) && team.Model.Model != "" {
+			return team.Model, nil
+		}
+		candidates := make([]protocol.RoleID, 0, len(team.Members)+1)
+		if team.Lead != nil {
+			candidates = append(candidates, *team.Lead)
+		}
+		candidates = append(candidates, team.Members...)
+		for _, roleID := range candidates {
+			if override, ok := team.MemberModels[roleID]; ok && override.Provider != (protocol.ProviderID{}) && override.Model != "" {
+				cp := override
+				return &cp, nil
+			}
+			role, err := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", roleID.String())
+			if err != nil || role == nil {
+				continue
+			}
+			if role.Model != nil && role.Model.Provider != (protocol.ProviderID{}) && role.Model.Model != "" {
+				return role.Model, nil
+			}
+		}
+		return nil, nil
+	}
+	if draft.Role != nil {
+		role, err := readSelectedRole(ctx, db, *draft.Role)
+		if err != nil {
+			return nil, err
+		}
+		if role.Model != nil && role.Model.Provider != (protocol.ProviderID{}) && role.Model.Model != "" {
+			return role.Model, nil
+		}
+	}
+	return nil, nil
 }
 
 func PluginTransactionProviders(ctx context.Context, db *sql.Conn, request protocol.Request) ([]protocol.ProviderID, error) {

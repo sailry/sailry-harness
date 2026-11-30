@@ -696,3 +696,59 @@ func TestGroupCoordinatorTurnIgnoresUnaddressedMemberBrokenProvider(t *testing.T
 		t.Fatal(err)
 	}
 }
+
+func TestStartSessionConfigAllowsTeamAndExplicitModelWithoutNodeDefaults(t *testing.T) {
+	t.Parallel()
+	storage, _, base, _, _ := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		// Clear Node model defaults to simulate a profile where only team/role models are configured.
+		if _, err := db.ExecContext(ctx, `DELETE FROM defaults`); err != nil {
+			return err
+		}
+		validModel := protocol.RoleModel{Provider: base.Config.Provider, Model: base.Config.Model}
+
+		// 1. Explicit draft.Model works without Node defaults.
+		modelDraft := protocol.DefaultConversationStart()
+		modelDraft.Execution = protocol.ConversationExecutionModel
+		modelDraft.Model = &validModel
+		gotModelCfg, err := startSessionConfig(ctx, db, modelDraft)
+		if err != nil {
+			return fmt.Errorf("explicit model start without defaults: %w", err)
+		}
+		if gotModelCfg.Provider != validModel.Provider || gotModelCfg.Model != validModel.Model {
+			return fmt.Errorf("explicit model config = %+v, want %+v", gotModelCfg, validModel)
+		}
+
+		// 2. Team execution whose lead role has a model works without Node defaults.
+		lead := protocol.DefaultRoleProfile()
+		lead.ID, lead.Key, lead.Name = protocol.NewRoleID(), "lead", "Lead"
+		lead.Model = &validModel
+		lead, err = putRole(ctx, db, lead, 0)
+		if err != nil {
+			return err
+		}
+		team := protocol.DefaultTeamProfile()
+		team.ID, team.Key, team.Name = protocol.NewTeamID(), "dev-group", "Dev Group"
+		team.Members = []protocol.RoleID{lead.ID}
+		team.Lead = &lead.ID
+		team, err = putTeam(ctx, db, team, 0)
+		if err != nil {
+			return err
+		}
+		rev := team.Revision
+		teamDraft := protocol.DefaultConversationStart()
+		teamDraft.Execution = protocol.ConversationExecutionTeam
+		teamDraft.Team = &protocol.TeamSelection{ID: team.ID, Revision: &rev}
+		gotTeamCfg, err := startSessionConfig(ctx, db, teamDraft)
+		if err != nil {
+			return fmt.Errorf("team start without defaults: %w", err)
+		}
+		if gotTeamCfg.Provider != validModel.Provider || gotTeamCfg.Model != validModel.Model {
+			return fmt.Errorf("team config = %+v, want %+v", gotTeamCfg, validModel)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
