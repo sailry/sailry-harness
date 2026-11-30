@@ -121,13 +121,17 @@ func (s *WebSocketSupervisor) Reconcile(desired []WSDesiredConnection) {
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
+		s.mu.Unlock()
 		return
 	}
+	var removed []WSConnectionKey
 	for key, cur := range s.active {
 		next, ok := want[key]
 		if !ok || !wsSpecsEqual(cur.spec, next) {
+			if !ok && s.states[key].Connected {
+				removed = append(removed, key)
+			}
 			cur.cancel()
 			delete(s.active, key)
 			delete(s.states, key)
@@ -141,6 +145,13 @@ func (s *WebSocketSupervisor) Reconcile(desired []WSDesiredConnection) {
 		s.active[key] = &managedWS{spec: spec, cancel: cancel}
 		s.wg.Add(1)
 		go s.runConnection(connCtx, spec)
+	}
+	onStatus := s.onStatus
+	s.mu.Unlock()
+	if onStatus != nil {
+		for _, key := range removed {
+			onStatus(key, WSConnectionState{Connected: false})
+		}
 	}
 }
 

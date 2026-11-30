@@ -106,11 +106,13 @@ func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation
 
 func (node *Node) readTurnFinalReply(ctx context.Context, session protocol.SessionID, turn protocol.TurnID) string {
 	var reply string
-	_ = node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+	if err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
 		var err error
 		reply, err = store.ReadTurnReply(ctx, db, session, turn)
 		return err
-	})
+	}); err != nil && ctx.Err() == nil {
+		slog.Warn("read turn final reply failed", "session", session, "turn", turn, "err", err)
+	}
 	return reply
 }
 

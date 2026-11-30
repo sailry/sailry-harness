@@ -620,7 +620,7 @@ func externalSender(c *ui.Context, session string, sess *Session, turn *Turn) {
 		name = sender.ExternalID
 	}
 	var face ui.ImageSource
-	if strings.HasPrefix(sender.AvatarURL, "https://") && sess != nil && sess.Embed != nil && sess.ResolveImage != nil {
+	if len(sender.AvatarURL) >= 8 && strings.EqualFold(sender.AvatarURL[:8], "https://") && sess != nil && sess.Embed != nil && sess.ResolveImage != nil {
 		embed, ok := sess.Embed(session, turn.ID, sender.AvatarURL, name, true)
 		if ok && embed.Image != nil {
 			face = sess.ResolveImage(session, *embed.Image).Source

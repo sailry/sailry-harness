@@ -399,7 +399,7 @@ func controlFacts(page protocol.ConversationPage) *conversationControlFacts {
 	ended, sent, editable := map[protocol.TurnID]bool{}, map[protocol.TurnID]bool{}, map[protocol.TurnID]bool{}
 	for _, run := range page.Runs {
 		ended[run.Turn] = run.Status != protocol.ConversationStatusQueued && run.Status != protocol.ConversationStatusRunning && run.Status != protocol.ConversationStatusStopping
-		editable[run.Turn] = run.Kind == protocol.ConversationRunKindTask && run.Joined == nil
+		editable[run.Turn] = run.Kind == protocol.ConversationRunKindTask && run.Joined == nil && !run.Notice
 		if input := run.Input; input != nil && (input.Message.Text != "" || len(input.Message.References) > 0 || len(input.Message.Attachments) > 0) {
 			sent[run.Turn] = true
 		}

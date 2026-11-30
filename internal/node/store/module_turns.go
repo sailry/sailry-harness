@@ -290,7 +290,7 @@ func StartModuleSession(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 		sessionID = session.ID
 		events = []protocol.Event{{Kind: "session_changed", Data: &session}}
 	} else {
-		if err := validateAgentInput(draft.Message); err != nil {
+		if err := validateModuleAgentInput(draft.Message); err != nil {
 			return protocol.SessionID{}, nil, err
 		}
 		if err := checkAndConsumeModuleTurnBudget(ctx, db, local.ID, moduleID, now); err != nil {
@@ -410,7 +410,7 @@ func QueueModuleTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, mo
 			return protocol.TurnID{}, nil, err
 		}
 	}
-	if err := validateAgentInput(message); err != nil {
+	if err := validateModuleAgentInput(message); err != nil {
 		return protocol.TurnID{}, nil, err
 	}
 	request := protocol.NewRequest(node, protocol.Command{Kind: "queue_turn", Data: &protocol.CommandQueueTurnPayload{

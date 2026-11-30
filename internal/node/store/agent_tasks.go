@@ -11,7 +11,11 @@ import (
 )
 
 func startSession(ctx context.Context, db *sql.Conn, node protocol.NodeID, profile string, caller protocol.NodeID, request protocol.Request) (protocol.Output, []protocol.Event, error) {
-	return startSessionDraft(ctx, db, node, profile, caller, request, *request.Command.Data.(*protocol.ConversationStart), false)
+	draft := *request.Command.Data.(*protocol.ConversationStart)
+	if err := validateAgentInput(draft.Message); err != nil {
+		return protocol.Output{}, nil, err
+	}
+	return startSessionDraft(ctx, db, node, profile, caller, request, draft, false)
 }
 
 func startSessionDraft(ctx context.Context, db *sql.Conn, node protocol.NodeID, profile string, caller protocol.NodeID, request protocol.Request, draft protocol.ConversationStart, projectWork bool) (protocol.Output, []protocol.Event, error) {
@@ -24,7 +28,7 @@ func startSessionDraft(ctx context.Context, db *sql.Conn, node protocol.NodeID, 
 	if draft.Role != nil && request.Plugin != nil {
 		return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "role selection requires a native controller")
 	}
-	if err := validateAgentInput(draft.Message); err != nil {
+	if err := validateModuleAgentInput(draft.Message); err != nil {
 		return protocol.Output{}, nil, err
 	}
 	if err := bindDirectoryDraft(ctx, db, &draft); err != nil {

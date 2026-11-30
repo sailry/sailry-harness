@@ -231,7 +231,7 @@ func serviceRow(c *ui.Context, m *page, s *preview.Service) {
 						m.serviceAction(c, s, k)
 					}
 				}
-			}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Match: true})
+			}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
 		})
 	}, nil).ContextMenu(func(menu *ui.Menu) {
 		// The row's own menu, as the system draws it.

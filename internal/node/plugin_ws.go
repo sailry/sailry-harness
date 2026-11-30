@@ -249,10 +249,19 @@ func (node *Node) notifyPluginWorkSourceDelivery(ctx context.Context, pkg, sourc
 }
 
 func (h nodeModuleHost) NotifyProjectTaskWorkChanged(ctx context.Context) error {
+	if h.node == nil || h.moduleID == "" {
+		return &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "module identity is required"}
+	}
+	if err := requireLocalOrInternalCaller(ctx); err != nil {
+		return err
+	}
 	return h.node.notifyProjectTaskWorkChanged(ctx)
 }
 
 func (node *Node) notifyProjectTaskWorkChanged(ctx context.Context) error {
+	if node == nil || node.profile == nil {
+		return nil
+	}
 	return node.publishWrite(ctx, func(*sql.Conn) ([]protocol.Event, error) {
 		return []protocol.Event{{Kind: "project_task_work_changed", Data: protocol.EventProjectTaskWorkChangedPayload{}}}, nil
 	})

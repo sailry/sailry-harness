@@ -67,7 +67,18 @@ func agentInput(command protocol.Command) (protocol.ConversationInput, error) {
 	return protocol.ConversationInput{}, invalid("pending input is not a message")
 }
 func validateAgentInput(message protocol.ConversationInput) error {
+	return validateAgentInputOptions(message, false)
+}
+
+func validateModuleAgentInput(message protocol.ConversationInput) error {
+	return validateAgentInputOptions(message, true)
+}
+
+func validateAgentInputOptions(message protocol.ConversationInput, allowExternalSender bool) error {
 	if message.ExternalSender != nil {
+		if !allowExternalSender {
+			return invalid("external sender is reserved for module channels")
+		}
 		if err := message.ExternalSender.Validate(); err != nil {
 			return invalid(err.Error())
 		}

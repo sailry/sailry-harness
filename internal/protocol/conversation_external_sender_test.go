@@ -23,7 +23,7 @@ func TestConversationExternalSenderWire(t *testing.T) {
 	if err != nil || json.Unmarshal(wire, &decoded) != nil || decoded.ExternalSender == nil || *decoded.ExternalSender != sender {
 		t.Fatalf("sender round trip: %s, %+v", wire, decoded)
 	}
-	for _, invalid := range []ConversationExternalSender{{Name: "line\nbreak"}, {Channel: strings.Repeat("a", 129)}, {AvatarURL: "http://cdn.example/a"}, {AvatarURL: "https://user@cdn.example/a"}, {AvatarURL: "https:///avatar"}} {
+	for _, invalid := range []ConversationExternalSender{{}, {Name: "line\nbreak"}, {Channel: strings.Repeat("a", 129)}, {AvatarURL: "http://cdn.example/a"}, {AvatarURL: "https://user@cdn.example/a"}, {AvatarURL: "https:///avatar"}} {
 		legacy.ExternalSender = &invalid
 		b, _ := json.Marshal(legacy)
 		if err := json.Unmarshal(b, &decoded); err == nil {

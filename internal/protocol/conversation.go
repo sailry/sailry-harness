@@ -56,6 +56,9 @@ type ConversationExternalSender struct {
 }
 
 func (sender ConversationExternalSender) Validate() error {
+	if sender.ExternalID == "" && sender.Name == "" && sender.Channel == "" {
+		return fmt.Errorf("external sender requires an identifier or name")
+	}
 	if !validBoundedToken(sender.Channel, 128, false) || !validBoundedToken(sender.ExternalID, 128, false) ||
 		!validBoundedToken(sender.Name, 128, false) || !validBoundedToken(sender.AvatarURL, 1024, false) {
 		return fmt.Errorf("invalid external sender metadata")
