@@ -19,10 +19,25 @@ func Floating(c *ui.Context, el ui.Element) ui.Element {
 
 // FloatingWithTint sets how strongly the panel color covers its blurred backdrop.
 func FloatingWithTint(c *ui.Context, el ui.Element, tint float32) ui.Element {
+	return floatingSurface(c, el, tint, false)
+}
+
+// FloatingDialog paints a modal dialog surface: deeper in dark mode than small
+// popovers because DialogTint already covers more of the dimmed backdrop.
+func FloatingDialog(c *ui.Context, el ui.Element) ui.Element {
+	return floatingSurface(c, el, DialogTint, true)
+}
+
+func floatingSurface(c *ui.Context, el ui.Element, tint float32, dialog bool) ui.Element {
 	p := theme.Of(c)
-	surface := p.Floating().Over(Opaque(p.Background))
+	bg := Opaque(p.Background)
+	surface := p.Floating().Over(bg)
 	if p.Dark {
-		surface = surface.Mix(Opaque(p.Foreground), FloatingLift)
+		if dialog {
+			surface = surface.Mix(bg, DialogDarkDepth)
+		} else {
+			surface = surface.Mix(Opaque(p.Foreground), FloatingLift)
+		}
 	} else {
 		tint = max(tint, FloatingTintLight)
 	}
@@ -57,4 +72,7 @@ const (
 	// FloatingLift is how far dark mode's surface moves from the popover
 	// color toward the foreground, so the panels read lighter than the page.
 	FloatingLift = 0.1
+	// DialogDarkDepth deepens dark-mode modal surfaces toward the page
+	// background so high-opacity dialogs stay rich rather than washed-out gray.
+	DialogDarkDepth = 0.35
 )
