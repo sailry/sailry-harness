@@ -88,6 +88,13 @@ func (node *Node) initPlugins(configured *mcp.Options) {
 				LastError:     st.LastError,
 				UpdatedAt:     st.UpdatedAt,
 			})
+			// Bindings share the client's work projection. Invalidate its owner-only
+			// cursor when the displayed connection state changes.
+			if err := node.publishWrite(node.ctx, func(*sql.Conn) ([]protocol.Event, error) {
+				return []protocol.Event{{Kind: "project_task_work_changed", Data: protocol.EventProjectTaskWorkChangedPayload{}}}, nil
+			}); err != nil && node.ctx.Err() == nil {
+				slog.Warn("could not publish channel connection change", "error", err)
+			}
 		},
 	)
 	bus.On(moduleapi.EventWorkDeliveryQueued, func(ctx context.Context, payload any) error {

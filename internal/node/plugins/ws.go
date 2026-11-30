@@ -130,9 +130,7 @@ func (s *WebSocketSupervisor) Reconcile(desired []WSDesiredConnection) {
 		if !ok || !wsSpecsEqual(cur.spec, next) {
 			cur.cancel()
 			delete(s.active, key)
-			if !ok {
-				delete(s.states, key)
-			}
+			delete(s.states, key)
 		}
 	}
 	for key, spec := range want {
@@ -169,18 +167,21 @@ func (s *WebSocketSupervisor) Close() {
 	s.wg.Wait()
 }
 
-func (s *WebSocketSupervisor) setStatus(key WSConnectionKey, connected bool, errMsg string) {
+func (s *WebSocketSupervisor) setStatus(ctx context.Context, key WSConnectionKey, connected bool, errMsg string) {
 	st := WSConnectionState{
 		Connected: connected,
 		LastError: errMsg,
 		UpdatedAt: time.Now().UnixMilli(),
 	}
 	s.mu.Lock()
-	if _, ok := s.active[key]; ok {
-		s.states[key] = st
+	if _, ok := s.active[key]; !ok || ctx.Err() != nil {
+		s.mu.Unlock()
+		return
 	}
+	previous, known := s.states[key]
+	s.states[key] = st
 	s.mu.Unlock()
-	if s.onStatus != nil {
+	if s.onStatus != nil && (!known || previous.Connected != st.Connected || previous.LastError != st.LastError) {
 		s.onStatus(key, st)
 	}
 }
@@ -203,7 +204,7 @@ func (s *WebSocketSupervisor) runConnection(ctx context.Context, spec WSDesiredC
 		if err != nil {
 			errMsg = err.Error()
 		}
-		s.setStatus(spec.Key, false, errMsg)
+		s.setStatus(ctx, spec.Key, false, errMsg)
 		if time.Since(started) > time.Minute {
 			delay = time.Second
 			if s.dialer.AllowLoopback {
@@ -252,7 +253,7 @@ func (s *WebSocketSupervisor) runOnce(ctx context.Context, spec WSDesiredConnect
 		return err
 	}
 	defer func() { _ = conn.Close() }()
-	s.setStatus(spec.Key, true, "")
+	s.setStatus(ctx, spec.Key, true, "")
 
 	state := connectRes.State
 	pingInterval := clampPingInterval(connectRes.PingIntervalMs, s.dialer.AllowLoopback)

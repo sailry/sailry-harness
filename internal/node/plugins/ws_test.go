@@ -262,3 +262,23 @@ func TestWebSocketSupervisorEndToEnd(t *testing.T) {
 		t.Fatalf("expected 0 states after reconcile(nil), got %d", len(sup.States()))
 	}
 }
+
+func TestWebSocketStatusPublishesOnlyCurrentTransitions(t *testing.T) {
+	var seen []WSConnectionState
+	sup := NewWebSocketSupervisor(t.Context(), nil, WSDialer{}, func(_ WSConnectionKey, state WSConnectionState) {
+		seen = append(seen, state)
+	})
+	defer sup.Close()
+	key := WSConnectionKey{Package: "example.im", ConnectionKey: "room"}
+	sup.active[key] = &managedWS{}
+	sup.setStatus(t.Context(), key, true, "")
+	sup.setStatus(t.Context(), key, true, "")
+	retired, cancel := context.WithCancel(t.Context())
+	cancel()
+	sup.setStatus(retired, key, false, "retired")
+	sup.setStatus(t.Context(), key, false, "disconnected")
+	sup.setStatus(t.Context(), key, false, "disconnected")
+	if len(seen) != 2 || !seen[0].Connected || seen[1].LastError != "disconnected" || sup.States()[key].Connected {
+		t.Fatalf("unexpected status transitions: %+v", seen)
+	}
+}
