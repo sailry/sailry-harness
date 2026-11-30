@@ -17,6 +17,7 @@ type DemoTurn struct {
 	User       string
 	Assistant  string
 	Speaker    string // Optional speaker label for team/role turns.
+	References []protocol.ConversationReference
 	StartedAt  time.Time
 	FinishedAt time.Time
 }
@@ -144,7 +145,7 @@ func SeedDemoSession(ctx context.Context, db *sql.Conn, nodeID protocol.NodeID, 
 			Data: protocol.CommandSubmitTurnPayload{
 				Session:          session.ID,
 				ExpectedRevision: session.Revision,
-				Message:          protocol.ConversationInput{Text: t.User},
+				Message:          protocol.ConversationInput{Text: t.User, References: t.References},
 			},
 		})
 		reqBody, err := encode(req)
@@ -204,7 +205,7 @@ func SeedDemoSession(ctx context.Context, db *sql.Conn, nodeID protocol.NodeID, 
 				Created:    started,
 				Turn:       turnID,
 				Provenance: canonical.Provenance{Author: "user", Branch: "main"},
-				Metadata:   canonical.Metadata{Input: &canonical.Input{Turn: &turnID, Source: &src, TextPart: &textPart}},
+				Metadata:   canonical.Metadata{Input: &canonical.Input{Turn: &turnID, Source: &src, TextPart: &textPart, References: t.References}},
 				Kind:       "message",
 				Data: &canonical.Message{
 					Role:      canonical.User,
