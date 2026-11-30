@@ -43,6 +43,31 @@ type ConversationReferenceTargetSkillPayload struct {
 	Name    string `json:"name"`
 }
 
+// ConversationReferenceTargetEntityPayload identifies a product-owned entity
+// referenced in a conversation (such as a board task) without coupling the
+// protocol to product-specific item types.
+type ConversationReferenceTargetEntityPayload struct {
+	Type    string `json:"type"`
+	ID      string `json:"id"`
+	Project string `json:"project,omitempty"`
+	Summary string `json:"summary,omitempty"`
+}
+
+func (value *ConversationReferenceTargetEntityPayload) UnmarshalJSON(data []byte) error {
+	type plain ConversationReferenceTargetEntityPayload
+	decoded := plain{}
+	if err := DecodeObject(data, &decoded, []string{"type", "id"}, false); err != nil {
+		return err
+	}
+	*value = ConversationReferenceTargetEntityPayload(decoded)
+	return nil
+}
+func (value ConversationReferenceTargetEntityPayload) MarshalJSON() ([]byte, error) {
+	type plain ConversationReferenceTargetEntityPayload
+	encoded := plain(value)
+	return json.Marshal(encoded)
+}
+
 func DefaultConversationReferenceTargetSkillPayload() ConversationReferenceTargetSkillPayload {
 	return ConversationReferenceTargetSkillPayload{
 		Package: "",
@@ -77,7 +102,8 @@ var conversationReferenceTargetVariants = variantFactories{"ssh": func() any { r
 	"project":     nil,                                  // The conversation's current project.
 	"project_ref": func() any { return new(ProjectID) }, // A specific project in the Node catalog.
 	"worktree":    nil,
-	"attachment":  func() any { return new(AttachmentID) }}
+	"attachment":  func() any { return new(AttachmentID) },
+	"entity":      func() any { return new(ConversationReferenceTargetEntityPayload) }}
 
 func (value ConversationReferenceTarget) MarshalJSON() ([]byte, error) {
 	return MarshalUnion("kind", "data", value.Kind, value.Data, conversationReferenceTargetVariants)

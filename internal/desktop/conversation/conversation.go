@@ -115,7 +115,10 @@ type State struct {
 	// SpeakerRoleAvatar resolves the speaker avatar by canonical RoleID first,
 	// falling back to speaker name when SpeakerRole is empty (historical turns).
 	SpeakerRoleAvatar func(c *ui.Context, speaker, speakerRole string, size float32) bool
-	result        *Block            // the search result open over the window
+	// MarkdownBlocks renders product-registered fenced Markdown blocks (e.g.
+	// "tasks"). Returning false falls back to the standard code block.
+	MarkdownBlocks map[string]func(c *ui.Context, code string) bool
+	result         *Block // the search result open over the window
 	resultOf      string            // the conversation it is of
 	resultMD      *markdown.Options // its answer's Markdown
 }
@@ -341,6 +344,7 @@ func docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, act
 	s.md.ShareSelection = true
 	s.md.CodeBlock = kit.CodeBlock
 	kit.BindMermaid(&s.md, drawMermaidChart)
+	s.bindDataCards(&s.md)
 	bindMath(&s.md)
 	s.md.LinkIcon, s.md.Preview = nil, nil
 	if sessionLink := s.SessionLink; sessionLink != nil {

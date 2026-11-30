@@ -23,6 +23,7 @@ func (r *Runtime) bindConversationLinks() error {
 	r.App.Messages.OpenLink = r.openChatLink
 	r.App.Messages.SpeakerAvatar = r.speakerAvatar
 	r.App.Messages.SpeakerRoleAvatar = r.speakerRoleAvatar
+	r.App.Messages.MarkdownBlocks = r.markdownBlocks()
 	r.nativeWindowResources = append(r.nativeWindowResources, nativeWindowResource{
 		beforeFrame: func() {
 			if request := r.pendingFileLink; request != nil && !request.current() {
@@ -32,6 +33,24 @@ func (r *Runtime) bindConversationLinks() error {
 		close: r.cancelFileLink,
 	})
 	return nil
+}
+
+func (r *Runtime) markdownBlocks() map[string]func(*ui.Context, string) bool {
+	names := r.App.MarkdownBlockNames()
+	if len(names) == 0 {
+		return nil
+	}
+	blocks := make(map[string]func(*ui.Context, string) bool, len(names))
+	for _, name := range names {
+		render := r.App.MarkdownBlock(name)
+		if render == nil {
+			continue
+		}
+		blocks[name] = func(c *ui.Context, code string) bool {
+			return render(c, r.controller.Target(), code)
+		}
+	}
+	return blocks
 }
 
 type conversationFileLink struct {

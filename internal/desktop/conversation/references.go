@@ -150,6 +150,10 @@ func referenceText(c *ui.Context, text string, marks []ui.Span, references []Ref
 			if piece.target != nil {
 				for j := range spans {
 					spans[j].Color, spans[j].Weight = palette.Primary, 500
+					spans[j].Background = palette.Primary.Alpha(0.12)
+					spans[j].Radius = 6
+					spans[j].PaddingX = 5
+					spans[j].PaddingY = 1
 				}
 			}
 			key := referenceKey{Index: i}
@@ -185,7 +189,15 @@ func detachedReferenceLinks(c *ui.Context, references []*Reference, palette *the
 		}
 		ui.Text(c.Key("reference-break").Key(i), "\n")
 		key := referenceKey{Index: i, ID: ref.ID, TypeKey: ref.TypeKey}
-		link := ui.RichText(c.Key("selected-reference").Key(key), ui.Span{Text: name, Color: palette.Primary, Weight: 500})
+		link := ui.RichText(c.Key("selected-reference").Key(key), ui.Span{
+			Text:       name,
+			Color:      palette.Primary,
+			Weight:     500,
+			Background: palette.Primary.Alpha(0.12),
+			Radius:     6,
+			PaddingX:   5,
+			PaddingY:   1,
+		})
 		referenceLink(link, name, ref.Open)
 	}
 }

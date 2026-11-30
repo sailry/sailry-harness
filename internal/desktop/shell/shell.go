@@ -194,6 +194,8 @@ type App struct {
 	nativePages          []NativePage
 	workspacePanes       map[panes.Kind]*WorkspacePane
 	composerReferences   map[ComposerReference]bool
+	entityReferences     []EntityReferenceProvider
+	markdownBlocks       map[string]MarkdownBlockRenderer
 	nativePageSync       []func()
 	windowBound          bool
 	nativeWindowBindings map[Page]WindowBinding

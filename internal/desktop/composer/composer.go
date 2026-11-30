@@ -95,6 +95,9 @@ type State struct {
 	Attachments             []*Attachment
 	References              []Reference // chipped into the draft
 	referenceDraft          string      // draft at the last tracked chip edit
+	prevSel                 [2]int      // last observed draft selection (rune offsets)
+	pendingSelect           *[2]int     // selection requested by clicking a mention pill
+	arrowMoved              bool        // true when last selection change came from Left/Right keys
 	Dictation               Dictation
 	recovery                draftRecovery
 
@@ -428,6 +431,7 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 			ctx.TopSlot(c.Key("native-top"))
 		}
 		s.attachments(c, actions)
+		s.referenceChipsBar(c, ctx)
 		s.input(c, ctx, actions, submit)
 		s.toolbar(c, ctx, actions, submit)
 	})
@@ -461,6 +465,10 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 		s.syncChipPositions(caret)
 		s.syncReferences()
 	}
+	if s.pendingSelect != nil {
+		area.SetTextSelection(s.pendingSelect[0], s.pendingSelect[1])
+		s.pendingSelect = nil
+	}
 	if s.caret >= 0 {
 		area.SetTextSelection(s.caret, s.caret)
 		s.caret = -1
@@ -479,6 +487,18 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 	// what the pass saw.
 	composing := area.Composing()
 	selStart, selEnd := area.TextSelection()
+	// Clicking inside an @mention chip selects the whole token atomically so
+	// Backspace/Delete removes it in one keystroke; arrow-key stepping keeps
+	// normal character-by-character navigation.
+	if s.arrowMoved {
+		s.arrowMoved = false
+	} else if !composing && selStart == selEnd && [2]int{selStart, selEnd} != s.prevSel {
+		if span, ok := s.chipContaining(selStart); ok {
+			area.SetTextSelection(span.start, span.end)
+			selStart, selEnd = span.start, span.end
+		}
+	}
+	s.prevSel = [2]int{selStart, selEnd}
 	s.pluginEdit.composing = composing
 	s.pluginEdit.selection = [2]int{selStart, selEnd}
 	area.OnTextKey(func(k ui.TextKey) bool {
@@ -532,6 +552,18 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 			return true
 		case k.Key == ui.KeyBackspace && k.Mods == 0:
 			return s.deleteChip(selStart, selEnd, k)
+		case k.Key == ui.KeyDelete && k.Mods == 0:
+			return s.deleteChipForward(selStart, selEnd, k)
+		case (k.Key == ui.KeyLeft || k.Key == ui.KeyRight) && k.Mods == 0:
+			s.arrowMoved = true
+			if selStart < selEnd && s.hasExactChipSpan(selStart, selEnd) {
+				if k.Key == ui.KeyLeft {
+					s.caret = selStart
+				} else {
+					s.caret = selEnd
+				}
+				return true
+			}
 		}
 		return false
 	})

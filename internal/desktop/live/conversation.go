@@ -397,6 +397,7 @@ func (r *Runtime) references(cv *viewmodel.Conversation, comp *composer.State, o
 	if projectMentions && len(snapshot.Projects) != 0 {
 		refs = append(refs, projectMentionPage(snapshot.Projects))
 	}
+	refs = append(refs, r.entityMentionPages()...)
 	var sessions []composer.Reference
 	current, _ := protocol.ParseSessionID(cv.ID)
 	project, projectErr := protocol.ParseProjectID(comp.Project)
@@ -443,6 +444,69 @@ func projectMentionPage(projects []protocol.Project) composer.Reference {
 		page.Children = append(page.Children, composer.Reference{ID: p.ID.String(), Kind: composer.ProjectReference, Label: p.Name, Icon: icons.Folder, Description: p.Path})
 	}
 	return page
+}
+
+func (r *Runtime) entityMentionPages() []composer.Reference {
+	providers := r.App.EntityReferenceProviders()
+	if len(providers) == 0 {
+		return nil
+	}
+	node := r.controller.Target()
+	var pages []composer.Reference
+	for _, provider := range providers {
+		if provider.Items == nil {
+			continue
+		}
+		items := provider.Items(node)
+		if len(items) == 0 {
+			continue
+		}
+		group := provider.Group
+		if group == "" {
+			group = "reference_group_context"
+		}
+		source := "entity:" + provider.ID
+		page := composer.Reference{
+			ID:       provider.ID,
+			Source:   source,
+			Kind:     composer.Page,
+			Label:    provider.Label,
+			Key:      provider.Key,
+			Group:    group,
+			Icon:     provider.Icon,
+			Alias:    provider.Alias,
+			Children: make([]composer.Reference, 0, len(items)),
+		}
+		for _, item := range items {
+			if strings.TrimSpace(item.Type) == "" || strings.TrimSpace(item.ID) == "" || strings.TrimSpace(item.Label) == "" {
+				continue
+			}
+			encoded, err := json.Marshal(protocol.ConversationReferenceTargetEntityPayload{
+				Type:    item.Type,
+				ID:      item.ID,
+				Project: item.Project,
+				Summary: item.Summary,
+			})
+			if err != nil {
+				continue
+			}
+			page.Children = append(page.Children, composer.Reference{
+				Source:      source,
+				ID:          item.Type + ":" + item.ID,
+				Kind:        composer.Entity,
+				Label:       item.Label,
+				Description: item.Description,
+				Badge:       item.Badge,
+				Alias:       item.Alias,
+				DotColor:    item.DotColor,
+				Insert:      string(encoded),
+			})
+		}
+		if len(page.Children) > 0 {
+			pages = append(pages, page)
+		}
+	}
+	return pages
 }
 
 func conversationInput(m composer.Message) protocol.ConversationInput {
@@ -493,6 +557,11 @@ func conversationInput(m composer.Message) protocol.ConversationInput {
 		case composer.Database:
 			if database, ok := databaseReferenceTarget(ref.ID); ok {
 				target = database
+			}
+		case composer.Entity:
+			var entity protocol.ConversationReferenceTargetEntityPayload
+			if json.Unmarshal([]byte(ref.Insert), &entity) == nil && strings.TrimSpace(entity.Type) != "" && strings.TrimSpace(entity.ID) != "" {
+				target = protocol.ConversationReferenceTarget{Kind: "entity", Data: entity}
 			}
 		case composer.Element:
 			// One reference per file behind the chip, named as the chip, so
@@ -578,6 +647,16 @@ func composerReference(ref protocol.ConversationReference) (composer.Reference, 
 			return value, false
 		}
 		value.ID, value.Kind, value.Icon = databaseReferenceID(payload), composer.Database, icons.HardDrive
+	case "entity":
+		payload, ok := detail[protocol.ConversationReferenceTargetEntityPayload](ref.Target.Data)
+		if !ok || strings.TrimSpace(payload.Type) == "" || strings.TrimSpace(payload.ID) == "" {
+			return value, false
+		}
+		encoded, err := json.Marshal(payload)
+		if err != nil {
+			return value, false
+		}
+		value.ID, value.Kind, value.Insert = payload.Type+":"+payload.ID, composer.Entity, string(encoded)
 	case "host", "project", "worktree":
 		value.ID, value.Kind, value.Icon = ref.Target.Kind, composer.Location, icons.Folder
 		if ref.Target.Kind == "host" {

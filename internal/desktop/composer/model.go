@@ -351,6 +351,7 @@ const (
 	Element                               // an element picked in the browser: its chip stands for its attachments
 	TeamReference                         // a team recipient in a group chat, exclusive with Agent
 	ProjectReference                      // a selected project, not an execution location or recipient
+	Entity                                // a product-owned entity reference (e.g. board task)
 )
 
 // Reference is a row of the @ and / pickers (live/references): a page of
@@ -380,6 +381,10 @@ type Reference struct {
 	// Group is the i18n key of the heading the picker shows over the
 	// first row of a run of rows sharing it; "" for none.
 	Group string
+	// Badge is an optional trailing tag shown on picker rows (e.g. project name).
+	Badge string
+	// DotColor, when non-transparent, draws a status dot on picker rows and chips.
+	DotColor ui.Color
 	// chipStarts holds the selected occurrences in the draft (rune offsets).
 	// Nil leaves legacy text-backed references unchanged.
 	chipStarts []int

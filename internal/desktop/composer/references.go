@@ -189,14 +189,158 @@ func (s *State) chipRanges(yield func(start, end int)) {
 	}
 }
 
-// deleteChip deletes a whole chip with Backspace at its end, as an inline
-// token is one character.
+type chipSpan struct {
+	start, end int
+	ref        Reference
+}
+
+// chipOccurrences returns every active @mention chip span in the draft, sorted by start rune offset.
+func (s *State) chipOccurrences() []chipSpan {
+	if len(s.References) == 0 {
+		return nil
+	}
+	var spans []chipSpan
+	for _, r := range s.References {
+		label := strings.TrimPrefix(r.Label, "@")
+		if label == "" {
+			continue
+		}
+		size, runes := 1+len(label), 1+utf8.RuneCountInString(label)
+		if r.chipStarts != nil {
+			for _, start := range r.chipStarts {
+				spans = append(spans, chipSpan{start: start, end: start + runes, ref: r})
+			}
+			continue
+		}
+		index, from := 0, 0
+		for at := s.untrackedTokenAt(r, 0); at >= 0; at = s.untrackedTokenAt(r, from) {
+			index += utf8.RuneCountInString(s.Draft[from:at])
+			spans = append(spans, chipSpan{start: index, end: index + runes, ref: r})
+			index += runes
+			from = at + size
+		}
+	}
+	slices.SortFunc(spans, func(a, b chipSpan) int {
+		if a.start != b.start {
+			return a.start - b.start
+		}
+		return a.end - b.end
+	})
+	return spans
+}
+
+func (s *State) chipContaining(caret int) (chipSpan, bool) {
+	for _, sp := range s.chipOccurrences() {
+		if sp.start < caret && caret < sp.end {
+			return sp, true
+		}
+	}
+	return chipSpan{}, false
+}
+
+func (s *State) hasExactChipSpan(start, end int) bool {
+	for _, sp := range s.chipOccurrences() {
+		if sp.start == start && sp.end == end {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *State) removeChipSpan(start, end int) bool {
+	rs := []rune(s.Draft)
+	if start < 0 || end > len(rs) || start >= end {
+		return false
+	}
+	delEnd := end
+	if delEnd < len(rs) && rs[delEnd] == ' ' {
+		delEnd++
+	} else if start > 0 && rs[start-1] == ' ' && delEnd == len(rs) {
+		start--
+	}
+	s.Draft = string(rs[:start]) + string(rs[delEnd:])
+	s.editChipPositions(start, delEnd, 0)
+	s.syncReferences()
+	return true
+}
+
+// referenceChipsBar renders active @mentions as clickable rounded pills with
+// direct delete controls so users can select or remove mentions effortlessly.
+func (s *State) referenceChipsBar(c *ui.Context, ctx *Context) {
+	spans := s.chipOccurrences()
+	if len(spans) == 0 {
+		return
+	}
+	p := theme.Of(c)
+	ui.Row(c.Key("reference-chips")).FillWidth().MinWidth(0).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
+		for i, sp := range spans {
+			label := strings.TrimPrefix(sp.ref.Label, "@")
+			selected := s.prevSel[0] == sp.start && s.prevSel[1] == sp.end
+			bg := p.Primary.Alpha(0.10)
+			border := p.Primary.Alpha(0.24)
+			if selected {
+				bg = p.Primary.Alpha(0.20)
+				border = p.Primary
+			}
+			type chipPillKey struct {
+				index, start int
+				kind         ReferenceKind
+				id           string
+			}
+			pill := ui.Row(c.Key(chipPillKey{index: i, start: sp.start, kind: sp.ref.Kind, id: sp.ref.ID})).Shrink(0).Radius(p.Radius).
+				Border(1, border).Background(bg).Padding(2, 6, 2, 8).Gap(4).AlignItems(ui.Center)
+			start, end := sp.start, sp.end
+			pill.Children(func() {
+				selBtn := ui.ButtonBase(c.Key("select")).Label("@"+label).Gap(4).AlignItems(ui.Center).
+					Cursor(ui.CursorPointer).OnClick(func() {
+					s.pendingSelect = &[2]int{start, end}
+					s.focus = true
+				})
+				selBtn.Children(func() {
+					if sp.ref.DotColor.A > 0 {
+						ui.Box(c.Key("dot")).Size(6, 6).Shrink(0).Radius(999).Background(sp.ref.DotColor)
+					}
+					ui.Text(c, "@"+label).FontSize(12).FontWeight(500).TextColor(p.Primary).SingleLine().MaxWidth(200).Ellipsis("…")
+				})
+				if !ctx.Readonly {
+					delBtn := ui.ButtonBase(c.Key("remove")).Label("Remove @"+label).Size(16, 16).Radius(999).
+						Center().Cursor(ui.CursorPointer).OnClick(func() {
+						if s.removeChipSpan(start, end) {
+							s.caret = min(start, utf8.RuneCountInString(s.Draft))
+							s.focus = true
+						}
+					})
+					if delBtn.Hovered() || delBtn.Pressed() {
+						delBtn.Background(p.Primary.Alpha(0.18))
+					}
+					delBtn.Children(func() {
+						ui.Icon(c, icons.Close).FontSize(11).TextColor(p.Primary)
+					})
+				}
+			})
+		}
+	})
+}
+
+// deleteChip deletes a whole chip with Backspace at its end or while selected,
+// as an inline token is one character.
 func (s *State) deleteChip(start, end int, k ui.TextKey) bool {
-	if start != end || len(s.References) == 0 {
+	if len(s.References) == 0 {
 		return false
 	}
 	s.syncChipPositions(-1)
 	rs := []rune(k.Text())
+	if start < end && s.hasExactChipSpan(start, end) && start >= 0 && end <= len(rs) {
+		s.Draft = string(rs[:start]) + string(rs[end:])
+		s.editChipPositions(start, end, 0)
+		s.syncReferences()
+		k.SetText(s.Draft)
+		s.caret = start
+		return true
+	}
+	if start != end {
+		return false
+	}
 	for _, r := range s.References {
 		t := []rune(token(r))
 		from := end - len(t)
@@ -209,8 +353,40 @@ func (s *State) deleteChip(start, end int, k ui.TextKey) bool {
 		if slices.Equal(rs[from:end], t) {
 			s.Draft = string(rs[:from]) + string(rs[end:])
 			s.editChipPositions(from, end, 0)
+			s.syncReferences()
 			k.SetText(s.Draft)
 			s.caret = from
+			return true
+		}
+	}
+	return false
+}
+
+// deleteChipForward deletes a whole chip with Delete at its start or while selected.
+func (s *State) deleteChipForward(start, end int, k ui.TextKey) bool {
+	if len(s.References) == 0 {
+		return false
+	}
+	s.syncChipPositions(-1)
+	rs := []rune(k.Text())
+	if start < end && s.hasExactChipSpan(start, end) && start >= 0 && end <= len(rs) {
+		s.Draft = string(rs[:start]) + string(rs[end:])
+		s.editChipPositions(start, end, 0)
+		s.syncReferences()
+		k.SetText(s.Draft)
+		s.caret = start
+		return true
+	}
+	if start != end {
+		return false
+	}
+	for _, sp := range s.chipOccurrences() {
+		if sp.start == start && sp.end <= len(rs) {
+			s.Draft = string(rs[:sp.start]) + string(rs[sp.end:])
+			s.editChipPositions(sp.start, sp.end, 0)
+			s.syncReferences()
+			k.SetText(s.Draft)
+			s.caret = sp.start
 			return true
 		}
 	}
@@ -227,7 +403,7 @@ func (s *State) rows(c *ui.Context, ctx *Context) []Reference {
 	switch {
 	case len(st.path) > 0:
 		page := st.path[len(st.path)-1]
-		if len(st.path) == 1 && (isRosterPage(page) || isProjectsPage(page)) {
+		if len(st.path) == 1 && (isRosterPage(page) || isProjectsPage(page) || isEntityPage(page)) {
 			// These listings can change while their page is open.
 			if i := slices.IndexFunc(ctx.References, func(r Reference) bool { return refKey(r) == refKey(page) }); i >= 0 {
 				page = ctx.References[i]
@@ -338,9 +514,22 @@ func rootReferences(c *ui.Context, ctx *Context, q string) []Reference {
 			if isProjectsPage(r) {
 				rows = appendProjectMatches(rows, c, r.Children, q, "projects")
 			}
+			if isEntityPage(r) {
+				group := r.Label
+				for _, child := range r.Children {
+					if matchesReference(c, child, q) {
+						child.Group = group
+						rows = append(rows, child)
+					}
+				}
+			}
 		}
 	}
 	return rows
+}
+
+func isEntityPage(r Reference) bool {
+	return r.Kind == Page && strings.HasPrefix(r.Source, "entity:")
 }
 
 func appendProjectMatches(rows []Reference, c *ui.Context, projects []Reference, q, group string) []Reference {
@@ -355,7 +544,9 @@ func appendProjectMatches(rows []Reference, c *ui.Context, projects []Reference,
 
 func matchesReference(c *ui.Context, r Reference, q string) bool {
 	return q == "" || strings.Contains(strings.ToLower(label(c, r)), q) ||
-		strings.Contains(strings.ToLower(description(c, r)), q) || strings.Contains(r.Alias, q)
+		strings.Contains(strings.ToLower(description(c, r)), q) ||
+		strings.Contains(strings.ToLower(r.Badge), q) ||
+		strings.Contains(strings.ToLower(r.Alias), q)
 }
 
 func label(c *ui.Context, r Reference) string {
@@ -457,7 +648,8 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 		st.path, st.sel = nil, 0
 		return
 	}
-	trackChips := s.referenceDraft != "" || r.Kind == ProjectReference || slices.ContainsFunc(ctx.References, isProjectsPage)
+	trackChips := s.referenceDraft != "" || r.Kind == ProjectReference || r.Kind == Entity ||
+		slices.ContainsFunc(ctx.References, isProjectsPage) || slices.ContainsFunc(ctx.References, isEntityPage)
 	if scoped {
 		s.chip(c, r, trackChips, ctx.ExecutorMentions)
 		st.path = nil
@@ -786,19 +978,24 @@ func (s *State) referenceRow(c *ui.Context, ctx *Context, actions Actions, r Ref
 		}
 	}
 	b.Children(func() {
-		switch r.Kind {
-		case TeamReference:
+		switch {
+		case r.Kind == TeamReference:
 			kit.SquadAvatar(c, r.ID, r.Members, 20)
-		case Agent:
+		case r.Kind == Agent:
 			kit.RoleAvatar(c, r.ID, r.Avatar, 20)
+		case r.DotColor.A > 0:
+			ui.Box(c.Key("dot")).Size(7, 7).Shrink(0).Radius(999).Background(r.DotColor)
 		default:
 			ui.Icon(c, icon).FontSize(16).Shrink(0).TextColor(p.MutedForeground)
 		}
-		ui.Text(c, name).FontSize(14).SingleLine().Shrink(0).MaxWidth(240)
+		ui.Text(c, name).FontSize(14).SingleLine().Shrink(0).MaxWidth(240).Ellipsis("…")
 		if d := description(c, r); d != "" {
 			ui.Text(c, d).FontSize(13).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 		} else {
 			ui.Spacer(c)
+		}
+		if r.Badge != "" {
+			kit.Badge(c.Key("badge"), r.Badge, kit.Neutral)
 		}
 		if r.Kind == Page || (r.Kind == Folder && r.Insert == "") {
 			ui.Icon(c, icons.ChevronRight).FontSize(12).Shrink(0)

@@ -264,6 +264,13 @@ func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol
 			if _, err = ReadAgentProjectReferenceName(ctx, db, id); err != nil {
 				return err
 			}
+		case "entity":
+			entity, _ := dispatchValue[protocol.ConversationReferenceTargetEntityPayload](reference.Target.Data)
+			if strings.TrimSpace(entity.Type) == "" || len(entity.Type) > 64 ||
+				strings.TrimSpace(entity.ID) == "" || len(entity.ID) > 128 ||
+				len(entity.Project) > 128 || len(entity.Summary) > 512 {
+				return invalid("invalid entity reference")
+			}
 		case "file", "directory":
 			path, _ := dispatchValue[string](reference.Target.Data)
 			if err = core.CheckFilePath(path); err != nil {
