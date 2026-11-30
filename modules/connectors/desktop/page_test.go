@@ -877,3 +877,27 @@ func TestConnectorDialogShowsTokenGuideAlert(t *testing.T) {
 		})
 	}
 }
+
+func TestConnectorEditEchoesSecretWithRevealToggle(t *testing.T) {
+	m := pageFor(settings.NewModel(preview.SettingsData()))
+	kind := preview.ConnectorType{
+		ID: "github:github", Package: "github", Name: "GitHub", Enabled: true,
+		Methods: []string{"connector_secret"},
+		Fields:  []preview.ConnectorField{{Name: "token", Title: "Token", Secret: true}},
+	}
+	m.connector = connectorEditor{
+		open:    true,
+		kind:    &kind,
+		service: "conn-1",
+		fields:  map[string]string{"token": "ghp_saved_secret_value"},
+	}
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		connectorDialog(c, m)
+	}, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tt.SetLocale("en")
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "mcp_show_secret")); !ok {
+		t.Fatalf("missing secret reveal toggle button in connector edit dialog: %q", tt.Texts())
+	}
+}

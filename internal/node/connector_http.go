@@ -447,6 +447,17 @@ func planConnectorHTTPInjections(
 			selected = []protocol.PluginConnectorInjection{{Origin: &origin, Header: &header, Prefix: "Bearer "}}
 		}
 	}
+	if len(selected) == 0 && len(allHTTPInject) == 0 &&
+		record.Plugin == store.NativeGitHubConnectorName && declaration.ID == store.NativeGitHubConnectorName &&
+		targetOrigin == "https://api.github.com" &&
+		(record.Method == protocol.PluginConnectorKindSecret || record.Method == protocol.PluginConnectorKindLocalCli) {
+		// An installed GitHub MCP plugin overrides the built-in github connector
+		// with MCP-only injection on api.githubcopilot.com; its GitHub token also
+		// authorizes GitHub REST API calls to api.github.com.
+		header := "Authorization"
+		origin := targetOrigin
+		selected = []protocol.PluginConnectorInjection{{Origin: &origin, Header: &header, Prefix: "Bearer "}}
+	}
 	if len(selected) == 0 {
 		return connectorHTTPInjectionPlan{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "connector does not authorize HTTP requests for this host"}
 	}

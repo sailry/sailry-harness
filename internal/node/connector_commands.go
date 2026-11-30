@@ -67,7 +67,8 @@ func (node *Node) prepareConnectorCommand(ctx context.Context, caller protocol.N
 		values = slices.DeleteFunc(values, func(value protocol.PluginConnectorType) bool { return !owned(value.Package.Name) })
 		return protocol.Output{Kind: "connector_types", Data: values}, true, err
 	case "list_connections":
-		values, err := node.connectorConnections(ctx)
+		user, ok := store.UserFromContext(ctx)
+		values, err := node.connectorConnections(ctx, request.Plugin == nil && ok && user.Local)
 		values = slices.DeleteFunc(values, func(value protocol.PluginConnectorConnection) bool { return !owned(value.Package.Name) })
 		return protocol.Output{Kind: "connections", Data: values}, true, err
 	}
@@ -113,6 +114,16 @@ func (node *Node) mutateAuthCommand(ctx context.Context, db *sql.Conn, caller pr
 		capture = &consent
 	}
 	output, err := store.ExecuteConnectorCommand(ctx, db, request.Command, capture)
+	if err == nil && request.Plugin == nil {
+		if user, ok := store.UserFromContext(ctx); ok && user.Local {
+			if conn, ok := output.Data.(protocol.PluginConnectorConnection); ok {
+				if rec, rerr := store.ReadConnectorRecord(ctx, db, conn.ID); rerr == nil {
+					attachConnectorSecrets(&conn, rec)
+					output.Data = conn
+				}
+			}
+		}
+	}
 	return output, nil, true, err
 }
 

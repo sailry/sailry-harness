@@ -248,4 +248,40 @@ export async function probe(){const own=await status("account");return {rows:awa
 			t.Fatal("a disabled package listed its connections")
 		}
 	})
+	t.Run("local owner list_connections echoes secrets while plugin-scoped omits them", func(t *testing.T) {
+		var scopedRows []struct {
+			Package protocol.PluginReference `json:"package"`
+			Fields  map[string]string        `json:"fields"`
+		}
+		scopedOut := dispatchFixture(t, node, node.ID(), scoped(one, protocol.Command{Kind: "list_connections"}))
+		if scopedOut.Fault != nil {
+			t.Fatalf("scoped list_connections: %v", scopedOut.Fault)
+		}
+		raw, _ := json.Marshal(scopedOut.Output.Data)
+		if err := json.Unmarshal(raw, &scopedRows); err != nil || len(scopedRows) != 1 {
+			t.Fatalf("scoped list_connections rows: %s (%v)", raw, err)
+		}
+		if got := scopedRows[0].Fields["token"]; got != "" {
+			t.Fatalf("plugin-scoped list_connections leaked secret token %q", got)
+		}
+
+		var ownerRows []struct {
+			Package protocol.PluginReference `json:"package"`
+			Fields  map[string]string        `json:"fields"`
+		}
+		ownerRaw, _ := json.Marshal(commandFixture(t, node, protocol.Command{Kind: "list_connections"}).Data)
+		if err := json.Unmarshal(ownerRaw, &ownerRows); err != nil {
+			t.Fatalf("owner list_connections unmarshal: %v", err)
+		}
+		var echoed string
+		for _, row := range ownerRows {
+			if row.Package.Name == "connector-one" {
+				echoed = row.Fields["token"]
+				break
+			}
+		}
+		if echoed != "token-connector-one" {
+			t.Fatalf("local owner list_connections token = %q, want %q", echoed, "token-connector-one")
+		}
+	})
 }

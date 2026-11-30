@@ -93,7 +93,7 @@ var NativeGitHubConnectorInfo = sync.OnceValue(func() protocol.PluginInfo {
 
 	decl := protocol.DefaultPluginConnectorDeclaration()
 	decl.ID = NativeGitHubConnectorName
-	decl.Display = protocol.PluginDesktopNavigation{Label: "GitHub"}
+	decl.Display = protocol.PluginDesktopNavigation{Label: "GitHub", Icon: nativeConnectorIcon("github")}
 	decl.Accounts = protocol.PluginConnectorAccountsSingle
 	decl.Origins = []string{origin}
 	decl.Auth = []protocol.PluginConnectorAuth{
@@ -131,7 +131,7 @@ var NativeSentryConnectorInfo = sync.OnceValue(func() protocol.PluginInfo {
 
 	decl := protocol.DefaultPluginConnectorDeclaration()
 	decl.ID = NativeSentryConnectorName
-	decl.Display = protocol.PluginDesktopNavigation{Label: "Sentry"}
+	decl.Display = protocol.PluginDesktopNavigation{Label: "Sentry", Icon: nativeConnectorIcon("sentry")}
 	decl.Accounts = protocol.PluginConnectorAccountsSingle
 	decl.Origins = []string{origin}
 	decl.Auth = []protocol.PluginConnectorAuth{
@@ -347,6 +347,10 @@ func ConnectorAllowedOrigins(pkg protocol.PluginReference, record ConnectorRecor
 		declared = append(declared, origin)
 	}
 	if len(declared) > 0 {
+		if record.Plugin == NativeGitHubConnectorName && declaration.ID == NativeGitHubConnectorName &&
+			slices.Contains(declared, "https://api.githubcopilot.com") && !slices.Contains(declared, defaultGitHubAPIOrigin) {
+			declared = append(declared, defaultGitHubAPIOrigin)
+		}
 		slices.Sort(declared)
 		return slices.Compact(declared), nil
 	}
@@ -485,4 +489,10 @@ func ResolveConnectorAccount(ctx context.Context, db *sql.Conn, id protocol.Conn
 		return ConnectorRecord{}, protocol.PluginConnectorDeclaration{}, protocol.PluginConnectorConnection{}, fault(protocol.ErrorCodeNotConfigured, "connector account is not connected")
 	}
 	return record, declaration, projection, nil
+}
+
+// nativeConnectorIcon is a built-in connector's brand mark from the AI Logo
+// collection, which the Desktop draws on a neutral tile.
+func nativeConnectorIcon(slug string) *protocol.PluginDesktopIcon {
+	return &protocol.PluginDesktopIcon{Kind: "Name", Data: "ailogo:" + slug}
 }

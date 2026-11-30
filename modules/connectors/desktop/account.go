@@ -25,6 +25,7 @@ type connectorEditor struct {
 	revision uint64
 	method   int
 	fields   map[string]string
+	shown    map[string]bool
 	account  int
 	pending  bool
 	// reacquire is an existing OAuth or CLI connection asked to authorize or
@@ -239,10 +240,22 @@ func connectorDialog(c *ui.Context, m *page) {
 					title = t("connector_basic_username")
 				}
 				kit.Field(c, f.Name, title, "", func() {
-					ui.Row(c).Gap(4).Children(func() {
-						in := ui.TextInput(c.Key("input"), &v).Label(title).Grow(1).Disabled(e.pending)
+					ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 						if f.Secret {
-							in.Password().Placeholder(t("form_secret_hint"))
+							if e.shown == nil {
+								e.shown = map[string]bool{}
+							}
+							shown := e.shown[f.Name]
+							ui.Box(c.Key("secret-wrap")).Grow(1).MinWidth(0).Children(func() {
+								kit.SecretInput(c, &v, &shown, kit.SecretInputProps{
+									Label:       title,
+									Placeholder: t("form_secret_hint"),
+									Disabled:    e.pending,
+								})
+							})
+							e.shown[f.Name] = shown
+						} else {
+							ui.TextInput(c.Key("input"), &v).Label(title).Grow(1).Disabled(e.pending)
 						}
 						if f.Help {
 							kit.Action(c.Key("help"), icons.ExternalLink, t("menu_help"), false).OnClick(func() {

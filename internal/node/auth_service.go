@@ -167,8 +167,9 @@ func (node *Node) addAuthEntry(attempt protocol.RequestID, entry *authEntry) err
 	return nil
 }
 
-func (node *Node) subscribeAuth(_ context.Context, caller protocol.NodeID, topic protocol.Topic) (link.Subscription, error) {
-	stream := &authEvents{node: node, topic: topic.Kind, initial: true, closed: make(chan struct{})}
+func (node *Node) subscribeAuth(ctx context.Context, caller protocol.NodeID, topic protocol.Topic) (link.Subscription, error) {
+	user, ok := store.UserFromContext(ctx)
+	stream := &authEvents{node: node, topic: topic.Kind, localOwner: ok && user.Local, initial: true, closed: make(chan struct{})}
 	if topic.Kind != "connections" {
 		attempt, ok := dispatchPayload[protocol.RequestID](topic.Data)
 		if !ok {
@@ -186,9 +187,10 @@ func (node *Node) subscribeAuth(_ context.Context, caller protocol.NodeID, topic
 }
 
 type authEvents struct {
-	node    *Node
-	topic   string
-	entry   *authEntry
+	node       *Node
+	topic      string
+	localOwner bool
+	entry      *authEntry
 	initial bool
 	cursor  uint64
 	closed  chan struct{}
@@ -233,7 +235,7 @@ func (stream *authEvents) Next(ctx context.Context) (protocol.Update, error) {
 				return err
 			})
 			if err == nil {
-				value.Connections, err = stream.node.connectorConnections(ctx)
+				value.Connections, err = stream.node.connectorConnections(ctx, stream.localOwner)
 			}
 			value.Cursor = revision
 			return protocol.Update{Kind: "connections_changed", Data: value}, err

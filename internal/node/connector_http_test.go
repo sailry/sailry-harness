@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -855,5 +856,124 @@ func TestConnectorHTTPEnterpriseHostAndOAuthRenewalAndCustomHeader(t *testing.T)
 	}
 	if refreshCalls.Load() != 1 {
 		t.Fatalf("valid expired OAuth2 call triggered %d refreshes, want 1", refreshCalls.Load())
+	}
+}
+
+func TestConnectorHTTPGitHubPluginAllowsRESTAPI(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+
+	mod := &connectorHTTPTestModule{serviceTestModule: "mod/sources"}
+	n, err := StartWithOptions(ctx, filepath.Join(t.TempDir(), "profile"), Options{
+		Headless:      true,
+		DispatchClock: clockwork.NewFakeClockAt(time.Unix(0, 0)),
+		MCP:           fixtureMCPOptions(),
+		Assembly:      moduleapi.Assembly{Modules: []moduleapi.Module{mod}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = n.Stop(context.Background()) }()
+
+	host := mod.Host()
+
+	const ghToken = "ghp_plugin_rest_token_123"
+	apiTLS := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+ghToken {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"number":7}]`))
+	}))
+	defer apiTLS.Close()
+
+	source := t.TempDir()
+	pluginManifest := `{"$schema":"` + plugins.ManifestSchema + `","name":"github","version":"0.1.0","extensions":{"dev.sailry.platform":{"api_version":"v1","actions":[],"connectors":[{"id":"github","display":{"label":"GitHub"},"accounts":"single","origins":["https://api.githubcopilot.com"],"auth":[{"kind":"secret","fields":["token"]}],"fields":[{"name":"token","title":"Token","secret":true}],"inject":[{"server":"github","header":"Authorization","prefix":"Bearer ","field":"token"}]}]}}}`
+	mcpManifest := `{"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json","mcpServers":{"github":{"type":"streamable-http","url":"https://api.githubcopilot.com/mcp/"}}}`
+	if err := os.WriteFile(filepath.Join(source, "plugin.json"), []byte(pluginManifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "mcp.json"), []byte(mcpManifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := n.plugins.manager.Install(ctx, source, "", "github")
+	if err != nil || len(info.Issues) != 0 {
+		t.Fatalf("install github plugin: %v, %+v", err, info.Issues)
+	}
+
+	var ghID protocol.ConnectorAccountID
+	installCtx := n.pluginContext(ctx)
+	if err := n.profile.Store.Node.Write(installCtx, func(db *sql.Conn) error {
+		var err error
+		if info, err = store.InstallPlugin(installCtx, db, info, 0, true); err != nil {
+			return err
+		}
+		capture, err := store.PrepareConnectorLogin(installCtx, db, protocol.NewRequestID(), protocol.CommandStartConnectorLoginPayload{
+			Package: plugins.PackageReference(info), Connector: "github", Method: protocol.PluginConnectorKindSecret,
+			Input: protocol.PluginConnectorInput{Fields: map[string]string{}, Secrets: map[string]protocol.Secret{"token": protocol.NewSecret(ghToken)}},
+		})
+		if err != nil {
+			return err
+		}
+		if err := store.StartConnectorLogin(installCtx, db, capture); err != nil {
+			return err
+		}
+		conn, err := store.CompleteConnectorLogin(installCtx, db, capture, nil, nil, false)
+		if err != nil {
+			return err
+		}
+		ghID = conn.ID
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rt := &routedTLSTransport{
+		t: t,
+		routes: map[string]*httptest.Server{
+			"api.github.com":        apiTLS,
+			"api.githubcopilot.com": apiTLS,
+		},
+	}
+	restore := InspectForTesting(n).SetConnectorHTTPTransport(rt)
+	defer restore()
+
+	accounts, err := host.ListConnectorAccounts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found *moduleapi.ConnectorAccountSummary
+	for i := range accounts {
+		if accounts[i].ID == ghID {
+			found = &accounts[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("github plugin account missing from ListConnectorAccounts: %+v", accounts)
+	}
+	if !slices.Contains(found.AllowedHosts, "api.github.com") {
+		t.Fatalf("github plugin AllowedHosts = %v, want api.github.com included", found.AllowedHosts)
+	}
+	if found.BaseURL != "" {
+		t.Fatalf("github plugin BaseURL = %q, want empty", found.BaseURL)
+	}
+
+	resp, err := host.ConnectorHTTP(ctx, ghID, moduleapi.HTTPRequest{
+		Method: http.MethodGet,
+		URL:    "https://api.github.com/repos/sailry/sailry-code/issues",
+	})
+	if err != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(resp.Body), `"number":7`) {
+		t.Fatalf("github plugin REST API call failed: resp=%+v err=%v", resp, err)
+	}
+
+	// Copilot MCP host has no HTTP inject rule and must still reject arbitrary HTTP calls.
+	if _, err := host.ConnectorHTTP(ctx, ghID, moduleapi.HTTPRequest{
+		Method: http.MethodGet,
+		URL:    "https://api.githubcopilot.com/mcp/",
+	}); !isFaultCode(err, protocol.ErrorCodePermissionDenied) {
+		t.Fatalf("github plugin HTTP call to api.githubcopilot.com expected permission_denied, got %v", err)
 	}
 }
