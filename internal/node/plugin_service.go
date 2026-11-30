@@ -14,6 +14,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/admission"
 	"github.com/sailry/sailry-harness/internal/node/installations"
 	"github.com/sailry/sailry-harness/internal/node/mcp"
+	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/node/program"
 	"github.com/sailry/sailry-harness/internal/node/python"
@@ -44,6 +45,8 @@ type pluginControls struct {
 	mcp                *mcp.Pool
 	// programs are the running programs of package adapters.
 	programs      *program.Pool
+	ws            *plugins.WebSocketSupervisor
+	events        *moduleapi.EventBus
 	warm          chan struct{}
 	installations *installations.Queue
 	mu            sync.Mutex
@@ -63,14 +66,37 @@ func (node *Node) initPlugins(configured *mcp.Options) {
 	if configured != nil {
 		options = *configured
 	}
+	bus := moduleapi.NewEventBus()
 	controls := &pluginControls{
 		manager:       plugins.NewManager(node.profile.Ownership.Path, node.modules.BundledPackages),
 		memory:        plugins.NewMemoryTracker(),
 		mcp:           mcp.New(context.WithoutCancel(node.ctx), options),
 		programs:      program.NewPool(programLimit, programIdle),
+		events:        bus,
 		installations: installations.New(node.tasks, node.ID(), node.closed),
 		invocations:   map[protocol.RequestID]*pluginInvocation{},
 	}
+	controls.ws = plugins.NewWebSocketSupervisor(
+		context.WithoutCancel(node.ctx),
+		node.invokePackageHostCallback,
+		plugins.WSDialer{},
+		func(key plugins.WSConnectionKey, st plugins.WSConnectionState) {
+			_ = bus.Emit(context.WithoutCancel(node.ctx), moduleapi.EventChannelWSStatus, moduleapi.PluginWebSocketStatus{
+				Package:       key.Package,
+				ConnectionKey: key.ConnectionKey,
+				Connected:     st.Connected,
+				LastError:     st.LastError,
+				UpdatedAt:     st.UpdatedAt,
+			})
+		},
+	)
+	bus.On(moduleapi.EventWorkDeliveryQueued, func(ctx context.Context, payload any) error {
+		ev, ok := payload.(moduleapi.WorkDeliveryEvent)
+		if !ok || ev.Package == "" || ev.SourceID == "" {
+			return nil
+		}
+		return node.notifyPluginWorkSourceDelivery(ctx, ev.Package, ev.SourceID)
+	}, moduleapi.ListenerName("plugin.work_source.delivery"), moduleapi.Isolate())
 	controls.installations.Working = node.power.Hold
 	if options.Warm {
 		controls.warm = make(chan struct{}, 1)
@@ -412,6 +438,7 @@ func (node *Node) closePlugins() error {
 	}
 	node.plugins.mu.Unlock()
 	err := node.plugins.mcp.Close()
+	node.plugins.ws.Close()
 	node.plugins.programs.Close()
 	node.plugins.manager.Close()
 	node.computerOverlay.Shutdown()

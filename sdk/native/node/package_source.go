@@ -1,0 +1,29 @@
+package node
+
+import "github.com/sailry/sailry-harness/internal/node/moduleapi"
+
+type (
+	WorkSourcePlugin       = moduleapi.WorkSourcePlugin
+	PluginWebSocketSpec    = moduleapi.PluginWebSocketSpec
+	PluginWebSocketStatus  = moduleapi.PluginWebSocketStatus
+	WorkSourcePluginHost   = moduleapi.WorkSourcePluginHost
+	TurnCompletionEvent    = moduleapi.TurnCompletionEvent
+	TurnCompletionObserver = moduleapi.TurnCompletionObserver
+	WorkDeliveryEvent      = moduleapi.WorkDeliveryEvent
+	RawEvent               = moduleapi.RawEvent
+	EventOption            = moduleapi.EventOption
+	EventBus               = moduleapi.EventBus
+)
+
+const (
+	EventTurnCompleted      = moduleapi.EventTurnCompleted
+	EventChannelWSStatus    = moduleapi.EventChannelWSStatus
+	EventWorkDeliveryQueued = moduleapi.EventWorkDeliveryQueued
+)
+
+var (
+	NewEventBus  = moduleapi.NewEventBus
+	ListenerName = moduleapi.ListenerName
+	Priority     = moduleapi.Priority
+	Isolate      = moduleapi.Isolate
+)

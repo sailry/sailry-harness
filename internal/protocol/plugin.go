@@ -234,6 +234,8 @@ type PluginExtension struct {
 	Programs            []PluginProgramDeclaration         `json:"programs,omitempty"`
 	Ui                  []PluginUiContribution             `json:"ui"`
 	Cards               []PluginCardDeclaration            `json:"cards,omitempty"`
+	WebSocket           *PluginWebSocketDeclaration        `json:"websocket,omitempty"`
+	WorkSource          *PluginWorkSourceDeclaration       `json:"work_source,omitempty"`
 }
 
 func DefaultPluginExtension() PluginExtension {

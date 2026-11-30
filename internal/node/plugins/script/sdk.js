@@ -33,6 +33,7 @@ async function exchangeSource(operation, input) {
 export const workSources = Object.freeze({
   bindings: () => exchangeSource("bindings", {}),
   report: input => exchangeSource("report", input),
+  reportOwnerMessage: input => exchangeSource("report_owner_message", input),
   claim: input => exchangeSource("claim", input),
   ack: input => exchangeSource("ack", input),
 });

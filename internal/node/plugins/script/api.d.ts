@@ -16,8 +16,9 @@ export type TeamProfile = {
 /** External work sources are available in project-bound Node callbacks of packages
  * declaring work.sources. Project settings bind each source to one package. */
 export const workSources: {
-  bindings(): Promise<{bindings: {source_id: string; target: string}[]}>;
+  bindings(): Promise<{bindings: {source_id: string; target: string; project?: string; target_recipient?: string; allow_owner_commands?: boolean; owner_external_id?: string; config?: Record<string, string>}[]}>;
   report(input: {source_id: string; event_id: string; external_id: string; title: string; body?: string; url?: string; revision?: string}): Promise<{triage_id: number; inbox_id: number}>;
+  reportOwnerMessage(input: {source_id: string; event_id: string; external_id: string; sender_id: string; mentioned_bot?: boolean; direct?: boolean; text: string}): Promise<{turn: string; session: string; target_recipient?: string}>;
   claim(input: {source_id: string; claim_id: string}): Promise<{delivery: null | {id: string; external_id: string; event: string; title: string; summary?: string; detail?: string; state: string; receipt?: string}; can_send: boolean}>;
   ack(input: {source_id: string; claim_id: string; delivery_id: string; outcome: "succeeded" | "failed" | "unknown"; receipt?: string}): Promise<{id: string; outcome: string}>;
 };

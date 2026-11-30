@@ -391,11 +391,134 @@ func validateExtension(extension protocol.PluginExtension) error {
 	if err := validatePermissions(extension); err != nil {
 		return err
 	}
+	if err := validateWebSocketExtension(extension, actions); err != nil {
+		return err
+	}
+	if err := validateWorkSourceExtension(extension, actions); err != nil {
+		return err
+	}
 	if err := ValidateCards(extension); err != nil {
 		return err
 	}
 	if extension.Storage != nil {
 		return ValidateStorage(*extension.Storage)
+	}
+	return nil
+}
+
+func validateWebSocketExtension(extension protocol.PluginExtension, actions map[protocol.PluginAction]bool) error {
+	ws := extension.WebSocket
+	if ws == nil {
+		return nil
+	}
+	if !actions[protocol.PluginActionNetworkWebSocket] {
+		return packageFault("plugin websocket requires the network.websocket action")
+	}
+	if extension.Host == nil {
+		return packageFault("plugin websocket requires host callbacks")
+	}
+	if len(ws.Origins) == 0 || len(ws.Origins) > 16 {
+		return packageFault("plugin websocket requires between 1 and 16 allowed origins")
+	}
+	for _, origin := range ws.Origins {
+		if !validDeclaredWSOrigin(origin) {
+			return packageFault("invalid plugin websocket origin")
+		}
+	}
+	if ws.MaxFrameBytes < 0 || ws.MaxFrameBytes > 2<<20 {
+		return packageFault("plugin websocket max_frame_bytes exceeds limit")
+	}
+	if ws.Handlers.Connect == "" || ws.Handlers.OnFrame == "" {
+		return packageFault("plugin websocket requires connect and on_frame handlers")
+	}
+	if !slices.Contains(extension.Host.Handlers, ws.Handlers.Connect) ||
+		!slices.Contains(extension.Host.Handlers, ws.Handlers.OnFrame) ||
+		(ws.Handlers.OnTick != "" && !slices.Contains(extension.Host.Handlers, ws.Handlers.OnTick)) {
+		return packageFault("plugin websocket handler is not declared in host.handlers")
+	}
+	return nil
+}
+
+func validDeclaredWSOrigin(origin string) bool {
+	if origin == "" || len(origin) > 256 || strings.TrimSpace(origin) != origin || strings.ContainsFunc(origin, unicode.IsControl) {
+		return false
+	}
+	rest, ok := strings.CutPrefix(strings.ToLower(origin), "wss://")
+	if !ok || rest == "" || strings.ContainsAny(rest, "/?#@") {
+		return false
+	}
+	host := rest
+	if idx := strings.LastIndex(rest, ":"); idx >= 0 {
+		port, err := strconv.Atoi(rest[idx+1:])
+		if err != nil || port < 1 || port > 65535 {
+			return false
+		}
+		host = rest[:idx]
+	}
+	if host == "" {
+		return false
+	}
+	if strings.HasPrefix(host, "*.") {
+		host = host[2:]
+		if host == "" || !strings.Contains(host, ".") || strings.Contains(host, "*") {
+			return false
+		}
+	} else if strings.Contains(host, "*") {
+		return false
+	}
+	return !strings.HasPrefix(host, ".") && !strings.HasSuffix(host, ".") && !strings.Contains(host, "..")
+}
+
+func validateWorkSourceExtension(extension protocol.PluginExtension, actions map[protocol.PluginAction]bool) error {
+	ws := extension.WorkSource
+	if ws == nil {
+		return nil
+	}
+	if !actions[protocol.PluginActionWorkSources] {
+		return packageFault("plugin work_source requires the work.sources action")
+	}
+	if !ValidateName(ws.ID) || !ws.Label.Valid() {
+		return packageFault("invalid plugin work_source identity or label")
+	}
+	switch ws.Scope {
+	case "", "project", "contact", "both":
+	default:
+		return packageFault("invalid plugin work_source scope")
+	}
+	seenCap := map[string]bool{}
+	for _, capName := range ws.Capabilities {
+		switch capName {
+		case "triage", "writeback", "owner_command", "turn_reply":
+		default:
+			return packageFault("unknown plugin work_source capability")
+		}
+		if seenCap[capName] {
+			return packageFault("duplicate plugin work_source capability")
+		}
+		seenCap[capName] = true
+		if capName == "owner_command" && !actions[protocol.PluginActionWorkSourcesOwnerCommand] {
+			return packageFault("work_source owner_command capability requires work.sources.owner_command action")
+		}
+	}
+	if ws.DeliveryHandler != "" {
+		if extension.Host == nil || !slices.Contains(extension.Host.Handlers, ws.DeliveryHandler) {
+			return packageFault("work_source delivery_handler is not declared in host.handlers")
+		}
+	}
+	if len(ws.Fields) > 16 {
+		return packageFault("plugin work_source exceeds maximum field count")
+	}
+	seenField := map[string]bool{}
+	for _, field := range ws.Fields {
+		if field.Key == "" || len(field.Key) > 64 || seenField[field.Key] ||
+			strings.Trim(field.Key, "abcdefghijklmnopqrstuvwxyz0123456789_.-") != "" ||
+			!field.Label.Valid() {
+			return packageFault("invalid plugin work_source field")
+		}
+		if field.Placeholder != nil && !field.Placeholder.Valid() {
+			return packageFault("invalid plugin work_source field placeholder")
+		}
+		seenField[field.Key] = true
 	}
 	return nil
 }

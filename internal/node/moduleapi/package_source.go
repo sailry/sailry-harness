@@ -13,3 +13,52 @@ import (
 type PackageSourceProvider interface {
 	CallPackageSource(ctx context.Context, host Host, packageID string, project protocol.ProjectID, operation string, input json.RawMessage) (json.RawMessage, error)
 }
+
+// WorkSourcePlugin describes an enabled compatible plugin declaring work.sources
+// (and optional declarative work_source / websocket metadata).
+type WorkSourcePlugin struct {
+	Package           string                                `json:"package"`
+	Declaration       *protocol.PluginWorkSourceDeclaration `json:"declaration,omitempty"`
+	HasWebSocket      bool                                  `json:"has_websocket,omitempty"`
+	AllowOwnerCommand bool                                  `json:"allow_owner_command,omitempty"`
+}
+
+// PluginWebSocketSpec configures one desired Node-managed WebSocket connection
+// for an installed plugin declaring network.websocket.
+type PluginWebSocketSpec struct {
+	Package       string          `json:"package"`
+	ConnectionKey string          `json:"connection_key"`
+	Input         json.RawMessage `json:"input,omitempty"`
+}
+
+// PluginWebSocketStatus reports the live status of a managed plugin WebSocket.
+type PluginWebSocketStatus struct {
+	Package       string `json:"package"`
+	ConnectionKey string `json:"connection_key"`
+	Connected     bool   `json:"connected"`
+	LastError     string `json:"last_error,omitempty"`
+	UpdatedAt     int64  `json:"updated_at,omitempty"`
+}
+
+// WorkSourcePluginHost is an optional Host capability exposing declarative
+// work_source plugins, Node-managed WebSocket reconciliation, and delivery wakes.
+type WorkSourcePluginHost interface {
+	EnabledWorkSourcePlugins(ctx context.Context) ([]WorkSourcePlugin, error)
+	ReconcilePluginWebSockets(ctx context.Context, specs []PluginWebSocketSpec) error
+	PluginWebSocketStatuses() []PluginWebSocketStatus
+	NotifyPluginWorkSourceDelivery(ctx context.Context, pkg, sourceID string) error
+	Events() *EventBus
+}
+
+// TurnCompletionEvent carries the outcome and final assistant reply of an ended turn.
+type TurnCompletionEvent struct {
+	Session   protocol.SessionID
+	Turn      protocol.TurnID
+	Status    protocol.ConversationStatus
+	ReplyText string
+}
+
+// TurnCompletionObserver is an optional module interface notified after a turn ends.
+type TurnCompletionObserver interface {
+	OnTurnCompleted(ctx context.Context, host Host, event TurnCompletionEvent)
+}

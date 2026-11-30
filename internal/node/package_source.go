@@ -41,6 +41,9 @@ func packageSourceProject(ctx context.Context, db *sql.Conn, scope *protocol.Plu
 		}
 	}
 	if project == (protocol.ProjectID{}) {
+		if scope.Session == nil && scope.Worktree == nil {
+			return protocol.ProjectID{}, nil
+		}
 		return project, permissionDenied()
 	}
 	_, err := moduleProjectPath(ctx, db, project)
@@ -85,7 +88,7 @@ func (h packageSourceHandler) ExecuteCommand(ctx context.Context, _ moduleapi.Ho
 		return protocol.Output{}, nil, err
 	}
 	var events []protocol.Event
-	if call.Operation == "report" {
+	if call.Operation == "report" || call.Operation == "report_owner_message" {
 		events = []protocol.Event{{Kind: "project_task_work_changed", Data: protocol.EventProjectTaskWorkChangedPayload{}}}
 	}
 	return protocol.Output{Kind: protocol.NativeModuleResultKind, Data: &result}, events, nil

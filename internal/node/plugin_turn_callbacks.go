@@ -7,24 +7,69 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/engine"
 	"github.com/sailry/sailry-harness/internal/node/logging"
+	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation) engine.TurnCompletion {
-	if store.DiscussionOnly(inv.Session) || len(inv.Turn.Plugins) == 0 {
-		return engine.TurnCompletion{}
+	var observers []struct {
+		mod moduleapi.Module
+		obs moduleapi.TurnCompletionObserver
 	}
-	bind := func(packages []protocol.PluginInfo) func(context.Context, protocol.ConversationRun, engine.TurnObservation) {
-		if len(packages) == 0 {
+	for _, m := range node.registeredModules {
+		if obs, ok := m.Module.(moduleapi.TurnCompletionObserver); ok {
+			observers = append(observers, struct {
+				mod moduleapi.Module
+				obs moduleapi.TurnCompletionObserver
+			}{m.Module, obs})
+		}
+	}
+	notifyModules := func(obsCtx context.Context, run protocol.ConversationRun) {
+		if len(observers) == 0 {
+			return
+		}
+		userCtx := store.WithCapturedUser(store.WithUser(obsCtx, inv.User), inv.StorageUser)
+		replyText := node.readTurnFinalReply(userCtx, inv.Session.ID, run.Turn)
+		ev := moduleapi.TurnCompletionEvent{
+			Session:   inv.Session.ID,
+			Turn:      run.Turn,
+			Status:    run.Status,
+			ReplyText: replyText,
+		}
+		for _, entry := range observers {
+			entry.obs.OnTurnCompleted(userCtx, node.moduleHostFor(entry.mod), ev)
+		}
+		if node.plugins != nil && node.plugins.events != nil {
+			_ = node.plugins.events.Emit(userCtx, moduleapi.EventTurnCompleted, ev)
+		}
+	}
+	if store.DiscussionOnly(inv.Session) || len(inv.Turn.Plugins) == 0 {
+		if len(observers) == 0 {
+			return engine.TurnCompletion{}
+		}
+		return engine.TurnCompletion{
+			Observe: func(obsCtx context.Context, run protocol.ConversationRun, _ engine.TurnObservation) {
+				notifyModules(obsCtx, run)
+			},
+		}
+	}
+	bind := func(packages []protocol.PluginInfo, alsoNotify bool) func(context.Context, protocol.ConversationRun, engine.TurnObservation) {
+		if len(packages) == 0 && !alsoNotify {
 			return nil
 		}
 		return func(ctx context.Context, run protocol.ConversationRun, observed engine.TurnObservation) {
-			node.afterTurn(ctx, inv, run, observed, packages)
+			if len(packages) > 0 {
+				node.afterTurn(ctx, inv, run, observed, packages)
+			}
+			if alsoNotify {
+				notifyModules(ctx, run)
+			}
 		}
 	}
 	var settle, observe []protocol.PluginInfo
@@ -44,9 +89,48 @@ func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation
 		return nil
 	}); err != nil {
 		logging.Emit(slog.LevelWarn, slog.String("area", "plugins"), slog.String("phase", logging.Failed), slog.String("operation", "after_turn"), slog.String("exception", err.Error()))
+		if len(observers) > 0 {
+			return engine.TurnCompletion{
+				Observe: func(obsCtx context.Context, run protocol.ConversationRun, _ engine.TurnObservation) {
+					notifyModules(obsCtx, run)
+				},
+			}
+		}
 		return engine.TurnCompletion{}
 	}
-	return engine.TurnCompletion{Settle: bind(settle), Observe: bind(observe)}
+	return engine.TurnCompletion{Settle: bind(settle, false), Observe: bind(observe, len(observers) > 0)}
+}
+
+func (node *Node) readTurnFinalReply(ctx context.Context, session protocol.SessionID, turn protocol.TurnID) string {
+	var reply string
+	_ = node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		page, err := store.ReadConversation(ctx, db, session, nil, 10)
+		if err != nil {
+			return err
+		}
+		for i := len(page.Page.Entries) - 1; i >= 0; i-- {
+			entry := page.Page.Entries[i]
+			if entry.Turn != turn || entry.Author != "assistant" {
+				continue
+			}
+			var parts []string
+			for _, part := range entry.Parts {
+				if part.Kind == "text" {
+					if text, ok := part.Data.(string); ok && strings.TrimSpace(text) != "" {
+						parts = append(parts, text)
+					} else if ptr, ok := part.Data.(*string); ok && ptr != nil && strings.TrimSpace(*ptr) != "" {
+						parts = append(parts, *ptr)
+					}
+				}
+			}
+			if len(parts) > 0 {
+				reply = strings.Join(parts, "\n")
+				return nil
+			}
+		}
+		return nil
+	})
+	return reply
 }
 
 // A callback that can enqueue a declared continuation settles before the
