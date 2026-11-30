@@ -835,3 +835,45 @@ func TestAccountSkeleton(t *testing.T) {
 		t.Fatalf("accounts not shown: %q", tt.Texts())
 	}
 }
+
+func TestConnectorDialogShowsTokenGuideAlert(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		kind preview.ConnectorType
+		want string
+	}{
+		{
+			name: "built-in sentry",
+			kind: preview.ConnectorType{
+				ID: "sentry:sentry", Package: "sentry", Name: "Sentry", Enabled: true,
+				Methods: []string{"connector_secret"},
+				Fields:  []preview.ConnectorField{{Name: "token", Title: "Auth token", Secret: true}},
+			},
+			want: testCatalog.In("en", "connector_guide_sentry"),
+		},
+		{
+			name: "third-party plugin",
+			kind: preview.ConnectorType{
+				ID: "acme:api", Package: "acme", Name: "Acme", Enabled: true,
+				Methods: []string{"connector_secret"},
+				Fields:  []preview.ConnectorField{{Name: "token", Title: "Token", Secret: true}},
+			},
+			want: testCatalog.In("en", "connector_guide_plugin"),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := pageFor(settings.NewModel(preview.SettingsData()))
+			kind := tc.kind
+			m.connector = connectorEditor{open: true, kind: &kind, fields: map[string]string{}}
+			tt := ui.NewTesterWith(func(c *ui.Context) {
+				i18n.Bind(c, testCatalog)
+				connectorDialog(c, m)
+			}, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+			tt.SetLocale("en")
+			tt.Frame()
+			if !tt.HasText(tc.want) {
+				t.Fatalf("missing guide alert %q in %q", tc.want, tt.Texts())
+			}
+		})
+	}
+}

@@ -557,6 +557,9 @@ type SelectProps struct {
 	Placeholder string
 	Options     []SelectOption
 	Disabled    bool
+	// Footer appends extra menu actions (such as a refresh item) inside the
+	// select dropdown after Options.
+	Footer func(*Menu)
 }
 
 // SelectTrigger gives a button base the Select's trigger: the input's frame
@@ -625,6 +628,9 @@ func SelectField(c *ui.Context, id string, chosen *string, o SelectProps) (ui.El
 			if m.Item(option.Label).Image(option.Image).Checked(option.Value == *chosen).Disabled(option.Disabled).Chosen() && option.Value != *chosen {
 				*chosen, changed = option.Value, true
 			}
+		}
+		if o.Footer != nil {
+			o.Footer(m)
 		}
 	}, MenuOptions{MaxHeight: 320, Match: true})
 	return b, changed

@@ -53,6 +53,28 @@ func defaultMethod(k *preview.ConnectorType) int {
 	return max(0, slices.Index(k.Methods, "connector_cli"))
 }
 
+func connectorGuide(c *ui.Context, k *preview.ConnectorType) string {
+	if k == nil {
+		return ""
+	}
+	candidates := []string{strings.ToLower(strings.TrimSpace(k.Package))}
+	if _, after, ok := strings.Cut(strings.ToLower(strings.TrimSpace(k.ID)), ":"); ok {
+		candidates = append(candidates, after)
+	} else {
+		candidates = append(candidates, strings.ToLower(strings.TrimSpace(k.ID)))
+	}
+	for _, key := range candidates {
+		switch key {
+		case "github", "sentry", "gitlab", "gitee", "gitea", "bitbucket", "linear", "jira":
+			return i18n.T(c, "connector_guide_"+key)
+		}
+	}
+	if desc := strings.TrimRight(strings.TrimSpace(k.Description), ".。"); desc != "" {
+		return desc
+	}
+	return i18n.T(c, "connector_guide_plugin")
+}
+
 func (m *page) editService(s *preview.Service) {
 	for i := range m.ConnTypes {
 		if m.ConnTypes[i].ID == s.Type {
@@ -194,14 +216,25 @@ func connectorDialog(c *ui.Context, m *page) {
 					ui.Text(c, t("connector_browser")).FontSize(14)
 				})
 			}
+			if (method != "connector_cli" || configuring) && len(fields) > 0 {
+				if guide := connectorGuide(c, k); guide != "" {
+					kit.Alert(c, "guide", kit.Info, guide, nil)
+				}
+			}
 			for _, f := range fields {
 				v := e.fields[f.Name]
 				title := f.Title
 				switch title {
-				case "Access token":
+				case "Access token", "Auth token":
 					title = t("connector_access_token")
+				case "Token":
+					title = t("connector_token")
 				case "Base URL":
 					title = t("connector_base_url")
+				case "Sentry host":
+					title = t("connector_sentry_host")
+				case "Enterprise API host":
+					title = t("connector_enterprise_host")
 				case "Username or email (Basic authentication)":
 					title = t("connector_basic_username")
 				}
