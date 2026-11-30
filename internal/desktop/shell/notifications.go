@@ -134,11 +134,9 @@ func (a *App) notificationRow(c *ui.Context, n *viewmodel.Notice, expanded bool)
 	title := noticeTitle(c, n)
 	glyph, color, kind := noticeLook(p, n.Kind)
 	line := strings.Join(strings.Fields(n.Message), " ")
-	if line == "" || expanded {
-		line = a.noticeSource(c, n)
-		if n.Kind != preview.NoticeInfo {
-			line = i18n.T(c, kind) + " · " + line
-		}
+	metaLine := line == "" || expanded
+	if metaLine {
+		line = i18n.T(c, kind) + " · " + a.noticeSource(c, n)
 	}
 	row := ui.Row(c.Key("row")).PaddingEnd(12).Gap(8).AlignItems(ui.Center).TextColor(p.SurfaceForeground)
 	if row.Hovered() && !expanded {
@@ -152,15 +150,21 @@ func (a *App) notificationRow(c *ui.Context, n *viewmodel.Notice, expanded bool)
 			})
 			ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 				ui.Row(c.Key("title")).Gap(12).AlignItems(ui.Center).Children(func() {
-					text := ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-					if !n.Read {
-						text.FontWeight(500)
+					weight := 500
+					if !n.Read || expanded {
+						weight = 600
 					}
+					ui.Text(c, title).FontSize(kit.RowFont).FontWeight(weight).TextColor(p.Foreground).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 					if !n.Time.IsZero() {
 						ui.Text(c, a.noticeAge(c, n)).FontSize(12).FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.MutedForeground)
 					}
 				})
-				ui.Text(c, line).FontSize(13).SingleLine().TextColor(p.Description())
+				sub := ui.Text(c, line).SingleLine().Ellipsis("…")
+				if metaLine {
+					sub.FontSize(12).TextColor(p.MutedForeground)
+				} else {
+					sub.FontSize(13).TextColor(p.Description())
+				}
 			})
 		}).OnClick(func() {
 			if expanded {
@@ -216,14 +220,9 @@ func (a *App) notificationRow(c *ui.Context, n *viewmodel.Notice, expanded bool)
 // row's title.
 func (a *App) notificationDetails(c *ui.Context, n *viewmodel.Notice) {
 	p := theme.Of(c)
-	body := ui.Column(c.Key("body")).Padding(0, 16, kit.RowPad+4, 16+noticeLead+kit.RowIconGap).Gap(10)
+	body := ui.Column(c.Key("body")).Padding(0, 16, 14, 16+noticeLead+kit.RowIconGap).Gap(10)
 	report := ui.Local(body, "report", func() bool { return false })
 	body.Children(func() {
-		for _, text := range []string{n.Message, n.DetailText} {
-			if text != "" {
-				ui.Text(c, text).FontSize(14).Selectable()
-			}
-		}
 		_, _, kind := noticeLook(p, n.Kind)
 		var facts [][2]string
 		if !n.Time.IsZero() {
@@ -238,9 +237,10 @@ func (a *App) notificationDetails(c *ui.Context, n *viewmodel.Notice) {
 				facts = append(facts, [2]string{i18n.T(c, "settings_conversation"), title})
 			}
 		}
+		conflictNote := ""
 		if n.Details != nil {
 			if n.Details.Kind == "personal_kv_conflict" {
-				ui.Text(c, i18n.T(c, "personal_kv_conflict_description")).FontSize(14).Selectable()
+				conflictNote = i18n.T(c, "personal_kv_conflict_description")
 			}
 			switch value := n.Details.Data.(type) {
 			case *protocol.NotificationDetailsTask:
@@ -254,13 +254,34 @@ func (a *App) notificationDetails(c *ui.Context, n *viewmodel.Notice) {
 				facts = append(facts, [2]string{i18n.T(c, "notification_exit_code"), fmt.Sprint(value.Code)})
 			}
 		}
-		if len(facts) > 0 {
-			// The facts are one wrapping line of muted labels and values.
-			ui.Row(c.Key("facts")).Wrap().Gap(16).Children(func() {
-				for i, fact := range facts {
-					ui.Row(c.Key(i)).Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, fact[0]).FontSize(12).SingleLine().TextColor(p.MutedForeground)
-						ui.Text(c, fact[1]).FontSize(12).FontFeatures("tnum").Selectable().TextColor(p.SurfaceForeground)
+		hasText := n.Message != "" || n.DetailText != "" || conflictNote != ""
+		if hasText || len(facts) > 0 {
+			ui.Column(c.Key("card")).FillWidth().Background(p.Muted.Alpha(0.6)).Border(1, p.Border).
+				Radius(p.Radius).Padding(12, 14).Gap(10).Children(func() {
+				if hasText {
+					ui.Column(c.Key("messages")).FillWidth().Gap(6).Children(func() {
+						if n.Message != "" {
+							ui.Text(c, n.Message).FillWidth().FontSize(13).LineHeight(1.6).TextColor(p.Foreground).Selectable()
+						}
+						if n.DetailText != "" {
+							ui.Text(c, n.DetailText).FillWidth().FontSize(13).LineHeight(1.55).TextColor(p.Description()).Selectable()
+						}
+						if conflictNote != "" {
+							ui.Text(c, conflictNote).FillWidth().FontSize(13).LineHeight(1.55).TextColor(p.Description()).Selectable()
+						}
+					})
+				}
+				if hasText && len(facts) > 0 {
+					ui.Divider(c.Key("meta-divider")).Background(p.Border)
+				}
+				if len(facts) > 0 {
+					ui.Column(c.Key("facts")).FillWidth().Gap(6).Children(func() {
+						for i, fact := range facts {
+							ui.Row(c.Key(i)).FillWidth().Gap(12).AlignItems(ui.Start).Children(func() {
+								ui.Text(c, fact[0]).MinWidth(52).FontSize(12).FontWeight(500).SingleLine().Shrink(0).TextColor(p.MutedForeground)
+								ui.Text(c, fact[1]).FontSize(12.5).FontFeatures("tnum").LineHeight(1.4).Grow(1).Shrink(1).MinWidth(0).Selectable().TextColor(p.SurfaceForeground)
+							})
+						}
 					})
 				}
 			})
