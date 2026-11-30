@@ -111,7 +111,10 @@ func (r *Runtime) execute(x *execution) {
 	finishUnknown := false
 	mainTask := child == nil && x.inv.Session.Delegation == nil && x.inv.Run.Kind == protocol.ConversationRunKindTask
 	var completion TurnCompletion
-	if mainTask && r.turnCompletion != nil && r.ctx.Err() == nil && !store.DiscussionOnly(x.inv.Session) {
+	// A module-admitted channel message needs its reply even in a discussion.
+	// The Node routes that completion back to the admitting module.
+	channelInput := x.inv.Message.ExternalSender != nil && x.inv.Run.TurnOrigin != nil
+	if mainTask && r.turnCompletion != nil && r.ctx.Err() == nil && (!store.DiscussionOnly(x.inv.Session) || channelInput) {
 		completion = r.turnCompletion(r.ctx, x.inv)
 	}
 	var unlock, releaseSession func()

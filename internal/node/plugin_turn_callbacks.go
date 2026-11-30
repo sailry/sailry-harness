@@ -22,7 +22,11 @@ func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation
 		mod moduleapi.Module
 		obs moduleapi.TurnCompletionObserver
 	}
+	discussion := store.DiscussionOnly(inv.Session)
 	for _, m := range node.registeredModules {
+		if discussion && (inv.Run.TurnOrigin == nil || inv.Run.TurnOrigin.Module != m.Module.ID()) {
+			continue
+		}
 		if obs, ok := m.Module.(moduleapi.TurnCompletionObserver); ok {
 			observers = append(observers, struct {
 				mod moduleapi.Module
@@ -45,11 +49,11 @@ func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation
 		for _, entry := range observers {
 			entry.obs.OnTurnCompleted(userCtx, node.moduleHostFor(entry.mod), ev)
 		}
-		if node.plugins != nil && node.plugins.events != nil {
+		if !discussion && node.plugins != nil && node.plugins.events != nil {
 			_ = node.plugins.events.Emit(userCtx, moduleapi.EventTurnCompleted, ev)
 		}
 	}
-	if store.DiscussionOnly(inv.Session) || len(inv.Turn.Plugins) == 0 {
+	if discussion || len(inv.Turn.Plugins) == 0 {
 		if len(observers) == 0 {
 			return engine.TurnCompletion{}
 		}
