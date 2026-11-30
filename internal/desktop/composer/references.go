@@ -264,60 +264,113 @@ func (s *State) removeChipSpan(start, end int) bool {
 	return true
 }
 
-// referenceChipsBar renders active @mentions as clickable rounded pills with
-// direct delete controls so users can select or remove mentions effortlessly.
-func (s *State) referenceChipsBar(c *ui.Context, ctx *Context) {
+func runeOffsetToUTF16(s string, runeIdx int) int {
+	units, count := 0, 0
+	for _, r := range s {
+		if count >= runeIdx {
+			break
+		}
+		if r > 0xFFFF {
+			units += 2
+		} else {
+			units++
+		}
+		count++
+	}
+	return units
+}
+
+// drawInlineChipPills paints rounded pill backgrounds behind @mention chips
+// inside the composer's TextAreaBase. When an exact chip is selected, it hides
+// the native sharp selection rectangle and paints a highlighted rounded pill.
+func (s *State) drawInlineChipPills(c *ui.Context, area ui.Element, selStart, selEnd int) {
 	spans := s.chipOccurrences()
 	if len(spans) == 0 {
 		return
 	}
 	p := theme.Of(c)
-	ui.Row(c.Key("reference-chips")).FillWidth().MinWidth(0).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
-		for i, sp := range spans {
-			label := strings.TrimPrefix(sp.ref.Label, "@")
-			selected := s.prevSel[0] == sp.start && s.prevSel[1] == sp.end
-			bg := p.Primary.Alpha(0.10)
-			border := p.Primary.Alpha(0.24)
-			if selected {
-				bg = p.Primary.Alpha(0.20)
-				border = p.Primary
-			}
-			type chipPillKey struct {
-				index, start int
-				kind         ReferenceKind
-				id           string
-			}
-			pill := ui.Row(c.Key(chipPillKey{index: i, start: sp.start, kind: sp.ref.Kind, id: sp.ref.ID})).Shrink(0).Radius(p.Radius).
-				Border(1, border).Background(bg).Padding(2, 6, 2, 8).Gap(4).AlignItems(ui.Center)
-			start, end := sp.start, sp.end
-			pill.Children(func() {
-				selBtn := ui.ButtonBase(c.Key("select")).Label("@"+label).Gap(4).AlignItems(ui.Center).
-					Cursor(ui.CursorPointer).OnClick(func() {
-					s.pendingSelect = &[2]int{start, end}
-					s.focus = true
-				})
-				selBtn.Children(func() {
-					if sp.ref.DotColor.A > 0 {
-						ui.Box(c.Key("dot")).Size(6, 6).Shrink(0).Radius(999).Background(sp.ref.DotColor)
-					}
-					ui.Text(c, "@"+label).FontSize(12).FontWeight(500).TextColor(p.Primary).SingleLine().MaxWidth(200).Ellipsis("…")
-				})
-				if !ctx.Readonly {
-					delBtn := ui.ButtonBase(c.Key("remove")).Label("Remove @"+label).Size(16, 16).Radius(999).
-						Center().Cursor(ui.CursorPointer).OnClick(func() {
-						if s.removeChipSpan(start, end) {
-							s.caret = min(start, utf8.RuneCountInString(s.Draft))
-							s.focus = true
-						}
-					})
-					if delBtn.Hovered() || delBtn.Pressed() {
-						delBtn.Background(p.Primary.Alpha(0.18))
-					}
-					delBtn.Children(func() {
-						ui.Icon(c, icons.Close).FontSize(11).TextColor(p.Primary)
-					})
+	bounds := area.LayoutBounds()
+	scrolled := bounds.H > 0 && s.draftLines.Height() > bounds.H+2
+	chipSelected := selStart < selEnd && s.hasExactChipSpan(selStart, selEnd)
+	if chipSelected && !scrolled {
+		area.SelectionColor(ui.Transparent)
+	}
+	draft := s.Draft
+	const padX = float32(4)
+	area.Draw(func(pt *ui.Painter, r ui.Rect) {
+		if r.W <= padX*2 || s.draftLines.Height() > r.H+2 {
+			return
+		}
+		contentW := r.W - padX*2
+		font := ui.Font{Size: 14, LineHeight: 1.5}
+		paras := strings.Split(draft, "\n")
+		paraStart := 0
+		for pi, para := range paras {
+			paraRunes := utf8.RuneCountInString(para)
+			paraEnd := paraStart + paraRunes
+			var local []chipSpan
+			for _, sp := range spans {
+				if sp.end <= paraStart || sp.start >= paraEnd {
+					continue
 				}
-			})
+				local = append(local, sp)
+			}
+			if len(local) > 0 && para != "" {
+				// Build rich spans matching TextRanges (Weight: 500 on chips)
+				// so shaped glyph positions align with TextAreaBase.
+				rs := []rune(para)
+				var rich []ui.Span
+				cursor := 0
+				for _, sp := range local {
+					ls := max(sp.start-paraStart, 0)
+					le := min(sp.end-paraStart, paraRunes)
+					if ls > cursor {
+						rich = append(rich, ui.Span{Text: string(rs[cursor:ls])})
+					}
+					if le > ls {
+						rich = append(rich, ui.Span{Text: string(rs[ls:le]), Weight: 500})
+					}
+					cursor = max(cursor, le)
+				}
+				if cursor < paraRunes {
+					rich = append(rich, ui.Span{Text: string(rs[cursor:])})
+				}
+				layout := ui.ShapeRichText(rich, font, contentW)
+				paraTop := s.draftLines.Top(pi)
+				for _, sp := range local {
+					ls := max(sp.start-paraStart, 0)
+					le := min(sp.end-paraStart, paraRunes)
+					if le <= ls {
+						continue
+					}
+					uStart := runeOffsetToUTF16(para, ls)
+					uEnd := runeOffsetToUTF16(para, le)
+					rects := layout.SelectionRects(ui.TextInputRange{Start: uStart, End: uEnd})
+					selected := selStart == sp.start && selEnd == sp.end
+					fill := p.Primary.Alpha(0.11)
+					if selected {
+						fill = p.Primary.Alpha(0.24)
+					}
+					for _, sr := range rects {
+						x0 := max(r.X, r.X+padX+sr.X-padX)
+						x1 := min(r.X+r.W, r.X+padX+sr.X+sr.W+padX)
+						pillRect := ui.Rect{
+							X: x0,
+							Y: r.Y + paraTop + sr.Y + 1,
+							W: max(x1-x0, 0),
+							H: max(sr.H-2, 0),
+						}
+						if pillRect.W <= 0 || pillRect.H <= 0 {
+							continue
+						}
+						pt.Fill(pillRect, fill, 6)
+						if selected {
+							pt.Stroke(pillRect, p.Primary.Alpha(0.55), 6, 1)
+						}
+					}
+				}
+			}
+			paraStart = paraEnd + 1
 		}
 	})
 }

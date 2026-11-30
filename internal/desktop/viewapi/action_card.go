@@ -176,11 +176,12 @@ func (card ActionCard) renderDataCard(c *ui.Context) {
 		card.Status == "" && card.Detail == "" && len(card.Meta) == 0 && card.Image == nil &&
 		len(card.Buttons) == 0 && len(card.Chips) == 0 && len(card.Media) == 0 && len(card.Actions) == 0
 	if rowsOnly {
-		card.renderRows(c.Key("rows-only"), p)
+		card.renderRows(c.Key("rows-only"), p, true)
 		return
 	}
-	ui.Column(c.Key("data-card")).FillWidth().MinWidth(0).Padding(12).Gap(8).Radius(10).
-		Border(1, p.Border).Background(p.Surface).Children(func() {
+	box := kit.Frost(c, ui.Column(c.Key("data-card")).FillWidth().MinWidth(0).Padding(12).Gap(8).Radius(10).
+		Border(1, p.Border), p.Surface, kit.CardTint)
+	box.Children(func() {
 		if card.Image != nil {
 			ui.Box(c.Key("hero")).FillWidth().MaxHeight(180).Radius(8).Clip().Background(p.Muted).Children(func() {
 				kit.Image(c, card.Image, kit.ImageProps{Fill: true, Variant: kit.ImageBorderless, Alt: card.ImageAlt, OnOpen: card.ImageOpen})
@@ -243,7 +244,7 @@ func (card ActionCard) renderDataCard(c *ui.Context) {
 			}
 		}
 		if len(card.Rows) > 0 {
-			card.renderRows(c.Key("rows"), p)
+			card.renderRows(c.Key("rows"), p, false)
 		}
 		if len(card.Chips) > 0 {
 			ui.Row(c.Key("chips")).Wrap().Gap(4).Children(func() {
@@ -276,7 +277,7 @@ func (card ActionCard) renderDataCard(c *ui.Context) {
 					}
 					disabled := btn.Disabled || btn.Run == nil
 					if btn.Primary {
-						kit.Primary(c.Key(i), btn.Label, disabled).Shrink(0).OnClick(btn.Run)
+						kit.PrimaryBusy(c.Key(i), btn.Label, disabled, false).Shrink(0).OnClick(btn.Run)
 					} else {
 						kit.Secondary(c.Key(i), btn.Label).Disabled(disabled).Shrink(0).OnClick(btn.Run)
 					}
@@ -286,8 +287,14 @@ func (card ActionCard) renderDataCard(c *ui.Context) {
 	})
 }
 
-func (card ActionCard) renderRows(c *ui.Context, p *theme.Palette) {
-	ui.Column(c).FillWidth().MinWidth(0).Radius(8).Border(1, p.Border).Background(p.Background).Clip().Children(func() {
+func (card ActionCard) renderRows(c *ui.Context, p *theme.Palette, standalone bool) {
+	var box ui.Element
+	if standalone {
+		box = kit.Frost(c, ui.Column(c).FillWidth().MinWidth(0).Radius(10).Border(1, p.Border).Clip(), p.Surface, kit.CardTint)
+	} else {
+		box = ui.Column(c).FillWidth().MinWidth(0).Radius(8).Border(1, p.Border).Background(p.Background.Alpha(0.45)).Clip()
+	}
+	box.Children(func() {
 		for i, row := range card.Rows {
 			if i > 0 {
 				ui.Box(c.Key("div").Key(i)).FillWidth().Height(1).Background(p.Border)

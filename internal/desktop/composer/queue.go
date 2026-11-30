@@ -92,9 +92,9 @@ func (s *State) noticeTray(c *ui.Context, ctx *Context) {
 	below, tuck := float32(0), min(r, float32(6))
 	shown := ctx.Notice != nil && strings.TrimSpace(ctx.Notice.Text) != ""
 	queueShown := len(ctx.Queue) > 0 || s.queue.editing != "" || ctx.Outgoing != nil
-	inset := float32(8)
+	inset := float32(18)
 	if queueShown {
-		inset = 16
+		inset = 26
 	}
 	room := func() float32 { return max(s.noticeBox.Bounds(c).H-tuck, 0) }
 	ui.Column(c.Key("notice-slot")).FillWidth().Children(func() {
@@ -131,7 +131,7 @@ func (s *State) noticeTray(c *ui.Context, ctx *Context) {
 					c.Invalidate()
 				}
 			}).Children(func() {
-				ui.Row(c.Key("notice-row")).FillWidth().MinWidth(0).Height(32).PaddingX(8).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row(c.Key("notice-row")).FillWidth().MinWidth(0).Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Children(func() {
 					if notice.Warning {
 						ui.Box(c.Key("icon")).Size(20, 20).Center().Shrink(0).Children(func() {
 							ui.Icon(c, icons.TriangleAlert).FontSize(14).TextColor(textColor)

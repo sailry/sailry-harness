@@ -96,8 +96,8 @@ type State struct {
 	References              []Reference // chipped into the draft
 	referenceDraft          string      // draft at the last tracked chip edit
 	prevSel                 [2]int      // last observed draft selection (rune offsets)
-	pendingSelect           *[2]int     // selection requested by clicking a mention pill
 	arrowMoved              bool        // true when last selection change came from Left/Right keys
+	draftLines              ui.TextLines
 	Dictation               Dictation
 	recovery                draftRecovery
 
@@ -431,7 +431,6 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 			ctx.TopSlot(c.Key("native-top"))
 		}
 		s.attachments(c, actions)
-		s.referenceChipsBar(c, ctx)
 		s.input(c, ctx, actions, submit)
 		s.toolbar(c, ctx, actions, submit)
 	})
@@ -454,8 +453,8 @@ func placeholder(p *theme.Palette) ui.Color {
 func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func() bool) {
 	p := theme.Of(c)
 	area := ui.TextAreaBase(c.Key("draft"), &s.Draft).Label(i18n.T(c, "composer")).Placeholder(i18n.T(c, "composer")).
-		PlaceholderColor(placeholder(p)).Lines(2, 6).FontSize(14).LineHeight(1.5).TextColor(p.Foreground).
-		ReadOnly(ctx.Readonly)
+		PlaceholderColor(placeholder(p)).Lines(2, 6).FontSize(14).LineHeight(1.5).PaddingX(4).TextColor(p.Foreground).
+		ReadOnly(ctx.Readonly).TrackLines(&s.draftLines)
 	if ctx.EditorMinHeight > 0 {
 		area.MinHeight(ctx.EditorMinHeight)
 	}
@@ -464,10 +463,6 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 		_, caret := area.TextSelection()
 		s.syncChipPositions(caret)
 		s.syncReferences()
-	}
-	if s.pendingSelect != nil {
-		area.SetTextSelection(s.pendingSelect[0], s.pendingSelect[1])
-		s.pendingSelect = nil
 	}
 	if s.caret >= 0 {
 		area.SetTextSelection(s.caret, s.caret)
@@ -499,6 +494,7 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 		}
 	}
 	s.prevSel = [2]int{selStart, selEnd}
+	s.drawInlineChipPills(c, area, selStart, selEnd)
 	s.pluginEdit.composing = composing
 	s.pluginEdit.selection = [2]int{selStart, selEnd}
 	area.OnTextKey(func(k ui.TextKey) bool {

@@ -7,7 +7,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
-func TestMentionChipRemoveAndEntitySearch(t *testing.T) {
+func TestMentionChipRemoveAndUTF16(t *testing.T) {
 	s := &State{
 		Draft:          "check @#T-2 Focus audit please",
 		referenceDraft: "check @#T-2 Focus audit please",
@@ -22,6 +22,9 @@ func TestMentionChipRemoveAndEntitySearch(t *testing.T) {
 	if sp, ok := s.chipContaining(10); !ok || sp.start != 6 || sp.end != 23 {
 		t.Fatalf("expected chipContaining(10) to match chip: %+v, %v", sp, ok)
 	}
+	if got := runeOffsetToUTF16("a😀b", 2); got != 3 {
+		t.Fatalf("runeOffsetToUTF16 surrogate = %d, want 3", got)
+	}
 	if !s.removeChipSpan(spans[0].start, spans[0].end) {
 		t.Fatal("removeChipSpan returned false")
 	}
@@ -33,16 +36,16 @@ func TestMentionChipRemoveAndEntitySearch(t *testing.T) {
 	}
 }
 
-func TestMentionChipPillBarSelectAndRemove(t *testing.T) {
+func TestInlineChipPillsAndEntitySearch(t *testing.T) {
 	uitest.Parallel(t)
-	s := &State{
-		Draft:          "check @Dev now",
-		referenceDraft: "check @Dev now",
-		References: []Reference{
-			{ID: "role-1", Kind: Agent, Label: "Dev", chipStarts: []int{6}},
-		},
+	s := New("model")
+	s.Draft = "check @Dev now"
+	s.referenceDraft = "check @Dev now"
+	s.References = []Reference{
+		{ID: "role-1", Kind: Agent, Label: "Dev", chipStarts: []int{6}},
 	}
 	ctx := &Context{
+		Activity: Activity{Connected: true},
 		References: []Reference{
 			{
 				ID: "tasks", Source: "entity:tasks", Kind: Page, Label: "Tasks", Alias: "task t-",
@@ -54,24 +57,14 @@ func TestMentionChipPillBarSelectAndRemove(t *testing.T) {
 	}
 	var matched []Reference
 	tt := uitest.Fast(func(c *ui.Context) {
-		s.referenceChipsBar(c, ctx)
+		s.input(c, ctx, nil, func() bool { return false })
 		matched = rootReferences(c, ctx, "t-2")
 	}, 640, 240, "en")
+	tt.Frame()
 	if len(matched) != 1 || matched[0].ID != "task:2" {
 		t.Fatalf("rootReferences('t-2') = %+v, want task:2", matched)
 	}
-	if err := tt.Click("@Dev"); err != nil {
-		t.Fatalf("clicking @Dev pill: %v", err)
-	}
-	tt.Frame()
-	if s.pendingSelect == nil || *s.pendingSelect != [2]int{6, 10} {
-		t.Fatalf("expected pendingSelect [6, 10], got %+v", s.pendingSelect)
-	}
-	if err := tt.Click("Remove @Dev"); err != nil {
-		t.Fatalf("clicking Remove @Dev: %v", err)
-	}
-	tt.Frame()
-	if s.Draft != "check now" || len(s.References) != 0 {
-		t.Fatalf("expected direct delete to remove chip, got Draft=%q Refs=%+v", s.Draft, s.References)
+	if _, redundant := tt.AccessByRole(ui.RoleButton, "Remove @Dev"); redundant {
+		t.Fatal("redundant pill bar above textarea must not be rendered")
 	}
 }
