@@ -145,6 +145,10 @@ type DialogOptions struct {
 	// size and keeps clear of the close button, 28 DIP square, 12 from the
 	// top and the right.
 	Bleed bool
+	// Close, when set, runs on the close button in place of clearing *open,
+	// so a dialog with nested views can close entirely while Escape and the
+	// backdrop still clear *open, for it to step back.
+	Close func()
 }
 
 // BareDialog is Dialog without its close button, for content that draws
@@ -217,7 +221,11 @@ func dialog(c *ui.Context, open *bool, closer bool, o DialogOptions, fn func()) 
 		}
 		b.Children(func() { ui.Icon(c, icons.Close).FontSize(16) })
 		if b.Clicked() {
-			*open = false
+			if o.Close != nil {
+				o.Close()
+			} else {
+				*open = false
+			}
 		}
 	})
 	switch {

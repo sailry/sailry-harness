@@ -50,6 +50,32 @@ func TestDialogKeepsPressWhenEarlierOverlayAppears(t *testing.T) {
 	}
 }
 
+func TestDialogCloseOptionRunsInsteadOfClearingOpen(t *testing.T) {
+	uitest.Parallel(t)
+	open, closed := true, 0
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		Dialog(c.Key("nested"), &open, func() {
+			ui.Text(c.Key("body"), "Edit source").FontSize(14)
+		}, DialogOptions{Close: func() { closed++ }})
+	}, 600, 400, "")
+	tt.Frame()
+	closeButton, ok := tt.AccessByRole(ui.RoleButton, "Close")
+	if !ok {
+		t.Fatal("the dialog has no close button")
+	}
+	tt.ClickAt(closeButton.Bounds.X+closeButton.Bounds.W/2, closeButton.Bounds.Y+closeButton.Bounds.H/2)
+	tt.Frame()
+	if closed != 1 || !open {
+		t.Fatalf("close button: closed=%d open=%v, want the option to run and the dialog to stay", closed, open)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if open || closed != 1 {
+		t.Fatalf("Escape: open=%v closed=%d, want Escape to clear open without the option", open, closed)
+	}
+}
+
 func TestDialogHeaderAndFooterSpacing(t *testing.T) {
 	uitest.Parallel(t)
 
