@@ -91,10 +91,10 @@ func (r *Runtime) session(id string) (protocol.Session, bool) {
 }
 
 func (r *Runtime) conversation(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State) (*composer.Context, shell.ConversationActions) {
-	return r.scopedConversation(c, cv, comp, nil, false)
+	return r.scopedConversation(c, cv, comp, nil, false, false)
 }
 
-func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State, draft *viewapi.ConversationDraft, projectMentions bool) (*composer.Context, shell.ConversationActions) {
+func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State, draft *viewapi.ConversationDraft, projectMentions, hideModeControls bool) (*composer.Context, shell.ConversationActions) {
 	if root := r.localRuntime(); unsentDraft(cv) && root.draftsShown != nil {
 		root.draftsShown[cv.ID] = true
 	}
@@ -174,13 +174,21 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	if comp.Model == "" {
 		r.defaultComposer(comp)
 	}
-	if s, ok := r.session(cv.ID); ok && s.Revision != r.composerRevisions[cv.ID] && !r.composerSaving[cv.ID] {
+	session, hasSession := r.session(cv.ID)
+	clampMode := hideModeControls || (hasSession && isDiscussionOnlySession(session))
+	if clampMode {
+		comp.Mode, comp.Permission = composer.Code, composer.AskFirst
+	}
+	if hasSession && session.Revision != r.composerRevisions[cv.ID] && !r.composerSaving[cv.ID] {
 		if key := r.composerKey(comp); key == r.composerObserved[cv.ID] {
-			r.applyComposer(comp, s.Config)
+			r.applyComposer(comp, session.Config)
+			if clampMode {
+				comp.Mode, comp.Permission = composer.Code, composer.AskFirst
+			}
 			r.composerObserved[cv.ID] = r.composerKey(comp)
 			delete(r.composerObservedConfig, cv.ID)
 		}
-		r.composerRevisions[cv.ID] = s.Revision
+		r.composerRevisions[cv.ID] = session.Revision
 	}
 	ctx := &composer.Context{Models: r.models(), Interactions: cv.Waiting, Queue: cv.Queue, Readonly: !r.controller.Connected(), Repository: composer.Repository{Kind: composer.Directory}, Activity: composer.Activity{Connected: r.controller.Connected(), Unsynced: unsynced}}
 	if !r.controller.Connected() {
@@ -238,6 +246,11 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	catalog := r.composerCatalog(cv.ID)
 	ctx.GroupChatTeams = catalog.groupTeams
 	ctx.DiscussionOnly = catalog.referencesKey.recipientGroup
+	discussionSession := false
+	if s, exists := r.session(cv.ID); exists && isDiscussionOnlySession(s) {
+		discussionSession = true
+	}
+	ctx.HideModeControls = hideModeControls || discussionSession
 	comp.Running, comp.Thinking = cv.Running(), cv.Thinking()
 	// Keep model controls durable without treating UI-only location edits as config.
 	selectedEffort := ""
@@ -245,7 +258,11 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 		selectedEffort = comp.EffortName(nil, chosen)
 	}
 	teamUnsettled := r.teams != nil && r.teams.composers[cv.ID] != nil && (r.teams.composers[cv.ID].saving || r.teams.composers[cv.ID].pending != nil)
-	config, _, err := r.composerConfig(comp, composer.Message{Model: comp.Model, Mode: comp.Mode, Permission: comp.Permission, Features: comp.Features, Effort: selectedEffort})
+	mode, perm := comp.Mode, comp.Permission
+	if ctx.DiscussionOnly || ctx.HideModeControls {
+		mode, perm = composer.Code, composer.AskFirst
+	}
+	config, _, err := r.composerConfig(comp, composer.Message{Model: comp.Model, Mode: mode, Permission: perm, Features: comp.Features, Effort: selectedEffort})
 	// A new turn needs a configured model and no creation under way; the
 	// running reply's guidance uses that turn's.
 	ctx.SendBlocked = ctx.SendBlocked || !comp.Running && (err != nil || r.conversationCreating[cv.ID] || r.composerOutgoing[cv.ID] != nil)
@@ -282,7 +299,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	r.projectPluginComposer(c, cv, comp, ctx)
 	r.projectContextMeter(cv, comp, config)
 	r.bindSkillReferences(cv, comp)
-	actions := &conversationActions{r: r, c: c, cv: cv, comp: comp}
+	actions := &conversationActions{r: r, c: c, cv: cv, comp: comp, hideModeControls: ctx.HideModeControls}
 	r.projectComposerModes(c, cv, comp, ctx)
 	r.projectComposerQueue(actions, ctx)
 	ctx.Compact = actions.compact
@@ -677,11 +694,12 @@ type conversationActions struct {
 	association  *protocol.ConversationAssociation
 	mountedDraft *windowDockedConversation
 	// restore is the submission a failed send offers to put back.
-	restore      *composer.Message
-	restoreDraft string // the composer's fingerprint when it was captured
-	draft        *viewapi.ConversationDraft
-	fixedRole    protocol.RoleID
-	canSend      func() bool
+	restore          *composer.Message
+	restoreDraft     string // the composer's fingerprint when it was captured
+	draft            *viewapi.ConversationDraft
+	fixedRole        protocol.RoleID
+	hideModeControls bool
+	canSend          func() bool
 	// settled hears whether a send from another surface was admitted.
 	settled func(bool)
 }
@@ -747,6 +765,26 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 	sender := *x
 	sender.restore, sender.restoreDraft = &m, draft
 	x = &sender
+	input := conversationInput(m)
+	var guideRun protocol.ConversationRun
+	if guide && exists && !draftSession {
+		switch {
+		case !x.sessionBusy(session.ID):
+			// The active run already ended between frame and send.
+			guide = false
+		case hasRecipientReference(input):
+			// Addressed @member / @team messages require an independent turn
+			// rather than guiding the active run.
+			guide, queue = false, true
+		default:
+			if run, ok := x.activeRun(); ok && acceptsGuidance(run) {
+				guideRun = run
+			} else {
+				// A queued, stopping, or compaction turn cannot take guidance; queue cleanly.
+				guide, queue = false, true
+			}
+		}
+	}
 	var pending *conversationOutgoing
 	if !guide && !queue {
 		pending = x.stageOutgoing(m)
@@ -768,24 +806,21 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 	// Direct composer guidance always joins the active turn under its frozen
 	// settings: ignore any pending or changed composer model/mode/team edits.
 	if guide && exists && !draftSession {
-		if run, ok := x.activeRun(); ok && acceptsGuidance(run) {
-			input := conversationInput(m)
-			x.submitTurn(protocol.Command{Kind: "guide_turn", Data: protocol.CommandGuideTurnPayload{Recipient: run.Turn, ExpectedRevision: session.Revision, Message: input}}, pending, func(output protocol.Output, err error) {
-				finish(output, err)
-				if queued, admitted := detail[protocol.QueuedTurn](output.Data); err == nil && admitted && queued.Session == session.ID && queued.ID != (protocol.TurnID{}) {
-					x.guided(queued.ID, run.Turn)
-				}
-			})
-		} else {
-			x.unavailable()
-			failed()
-		}
+		x.submitTurn(protocol.Command{Kind: "guide_turn", Data: protocol.CommandGuideTurnPayload{Recipient: guideRun.Turn, ExpectedRevision: session.Revision, Message: input}}, pending, func(output protocol.Output, err error) {
+			finish(output, err)
+			if queued, admitted := detail[protocol.QueuedTurn](output.Data); err == nil && admitted && queued.Session == session.ID && queued.ID != (protocol.TurnID{}) {
+				x.guided(queued.ID, guideRun.Turn)
+			}
+		})
 		return
 	}
 	// In a role DM the visible member model is the speaker, not merely a
 	// delegation override. Keep this local to the admitted message; changing a
 	// member of a named team must never change its lead's model.
 	settings := m
+	if x.hideModeControls || (exists && isDiscussionOnlySession(session)) {
+		settings.Mode, settings.Permission = composer.Code, composer.AskFirst
+	}
 	if x.fixedRole != (protocol.RoleID{}) {
 		if member := x.comp.MemberModels[x.fixedRole.String()]; member != nil {
 			choice := composer.New(member.Model)
@@ -817,7 +852,6 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 	if exists {
 		autoStart := queue && x.comp.Running
 		submit := func(session protocol.Session) {
-			input := conversationInput(m)
 			kind := "submit_turn"
 			var data any = protocol.CommandSubmitTurnPayload{Session: session.ID, ExpectedRevision: session.Revision, Message: input}
 			if queue {
@@ -880,6 +914,27 @@ func activeConversationRun(page protocol.ConversationPage) (protocol.Conversatio
 
 func acceptsGuidance(run protocol.ConversationRun) bool {
 	return run.Kind == protocol.ConversationRunKindTask && run.Status == protocol.ConversationStatusRunning
+}
+
+func isDiscussionOnlySession(s protocol.Session) bool {
+	if s.Association.IsSailryBotDiscussion() {
+		return s.IsSailryBotDiscussion()
+	}
+	return s.Association.IsGroupChat() && s.Project == nil && s.ProjectTask == nil && s.Delegation == nil && s.Config.Assistant == nil && s.Config.Resource == nil
+}
+
+func hasRecipientReference(input protocol.ConversationInput) bool {
+	for _, ref := range input.References {
+		if ref.Target.Kind == "agent" || ref.Target.Kind == "team" {
+			return true
+		}
+	}
+	return false
+}
+
+func (x *conversationActions) sessionBusy(id protocol.SessionID) bool {
+	state, ok := x.r.controller.Conversation(id)
+	return ok && pageBusy(state.Snapshot.Page)
 }
 
 func (x *conversationActions) Stop() {

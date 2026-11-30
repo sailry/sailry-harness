@@ -192,6 +192,28 @@ func projectExecutorModel(ctx context.Context) *protocol.RoleModel {
 	return model
 }
 
+type projectExecutorPermissionKey struct{}
+
+// WithProjectExecutorPermission carries an explicit execution permission for
+// project work started under ctx. A nil value keeps the default policy.
+func WithProjectExecutorPermission(ctx context.Context, perm *protocol.Permission) context.Context {
+	if perm == nil {
+		return ctx
+	}
+	switch *perm {
+	case protocol.PermissionAsk, protocol.PermissionProject, protocol.PermissionFull:
+		copied := *perm
+		return context.WithValue(ctx, projectExecutorPermissionKey{}, &copied)
+	default:
+		return ctx
+	}
+}
+
+func projectExecutorPermission(ctx context.Context) *protocol.Permission {
+	perm, _ := ctx.Value(projectExecutorPermissionKey{}).(*protocol.Permission)
+	return perm
+}
+
 func startProjectWorkConfig(ctx context.Context, db *sql.Conn, draft protocol.ConversationStart, roles protocol.RoleSnapshot) (protocol.SessionConfig, error) {
 	defaults, err := ReadDefaults(ctx, db)
 	if err != nil {
@@ -223,7 +245,11 @@ func startProjectWorkConfig(ctx context.Context, db *sql.Conn, draft protocol.Co
 	if err == nil && config.Provider == (protocol.ProviderID{}) {
 		err = protocol.NewConfigurationFault(protocol.ConfigurationDefaultsMissing, "project work requires a configured model or a target with a model")
 	}
-	return projectWorkConfig(config), err
+	out := projectWorkConfig(config)
+	if perm := projectExecutorPermission(ctx); perm != nil {
+		out.Permission = *perm
+	}
+	return out, err
 }
 
 func queueProjectTaskWork(ctx context.Context, db *sql.Conn, node protocol.NodeID, profile string, caller protocol.NodeID, request protocol.Request, config *protocol.SessionConfig, work *protocol.ProjectTaskWork) (protocol.QueuedTurn, []protocol.Event, error) {

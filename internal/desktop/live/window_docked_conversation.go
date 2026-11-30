@@ -522,7 +522,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 		if len(models) > 0 && !slices.ContainsFunc(models, func(m composer.Model) bool { return m.ID == comp.Model }) {
 			comp.Model, comp.Features, comp.Effort = models[0].ID, nil, 0
 		}
-		context, actions := r.scopedConversation(c, target, comp, draftScope, mounted.spec.ProjectMentions)
+		context, actions := r.scopedConversation(c, target, comp, draftScope, mounted.spec.ProjectMentions, mounted.spec.HideModeControls)
 		if profile := mounted.spec.Profile; profile != nil {
 			context.SingleModel, context.HideDevelopment = true, profile.HideDevelopment
 			context.Models, context.Teams, context.Commands = models, nil, nil
@@ -533,7 +533,6 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			}
 		}
 		context.LocationLocked, context.Docked = true, true
-		context.HideModeControls = mounted.spec.HideModeControls
 		context.ExecutorMentions = mounted.spec.ExecutorMentions
 		context.TopSlot, context.ToolbarSlot = mounted.spec.ComposerTop, mounted.spec.ComposerToolbar
 		context.ToolbarCompactSlot = mounted.spec.ComposerToolbarCompact

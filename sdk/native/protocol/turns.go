@@ -12,10 +12,12 @@ type (
 )
 
 const (
-	WorkModeCode     = protocol.WorkModeCode
-	WorkModePlan     = protocol.WorkModePlan
-	WorkModeFlagship = protocol.WorkModeFlagship
-	PermissionAsk    = protocol.PermissionAsk
+	WorkModeCode      = protocol.WorkModeCode
+	WorkModePlan      = protocol.WorkModePlan
+	WorkModeFlagship  = protocol.WorkModeFlagship
+	PermissionAsk     = protocol.PermissionAsk
+	PermissionProject = protocol.PermissionProject
+	PermissionFull    = protocol.PermissionFull
 )
 
 func DefaultConversationStart() ConversationStart { return protocol.DefaultConversationStart() }

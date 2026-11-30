@@ -438,6 +438,9 @@ func StartProjectTaskBound(ctx context.Context, db *sql.Conn, node protocol.Node
 		return result, nil, projectTaskDenied()
 	}
 	config = projectWorkConfig(config)
+	if perm := projectExecutorPermission(ctx); perm != nil {
+		config.Permission = *perm
+	}
 	sourceSession, err := ReadSession(ctx, db, source)
 	if err != nil {
 		return result, nil, err

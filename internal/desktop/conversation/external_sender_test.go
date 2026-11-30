@@ -78,3 +78,66 @@ func TestExternalSenderHidesOpaqueWeChatID(t *testing.T) {
 		}
 	}
 }
+
+func TestSystemParticipantRendersLocalizedTurn(t *testing.T) {
+	sender := &protocol.ConversationExternalSender{
+		ExternalID: "system:inbox:00000000-0000-0000-0000-000000000001:18",
+		Name:       "Fallback Inbox",
+		Channel:    "Tracker",
+	}
+	origin := &Marker{
+		Label:       "Inbox",
+		Locales:     map[string]string{"en": "Inbox", "zh-CN": "收件箱"},
+		FallbackKey: "turn_origin_module",
+	}
+	turns := []Turn{{
+		ID:             "turn",
+		User:           "Please review @app issue #18",
+		ExternalSender: sender,
+		Origin:         origin,
+		Files:          []File{{ID: "f1", Path: "trace.txt", Size: 120}},
+		InputOnly:      true,
+	}}
+	for _, tc := range []struct {
+		locale string
+		want   string
+	}{
+		{"en", "Inbox"},
+		{"zh-CN", "收件箱"},
+	} {
+		state := New()
+		tester := ui.NewTester(func(c *ui.Context) {
+			theme.Apply(c, "", theme.Light)
+			ui.Column(c).Fill().Children(func() { View(c, state, "session", turns, nil, still{}) })
+		}, 900, 800)
+		tester.SetLocale(tc.locale)
+		tester.Frame()
+		tester.Frame()
+		for _, want := range []string{tc.want, "Tracker", "Please review @app issue #18", "trace.txt"} {
+			if !slices.Contains(tester.Texts(), want) {
+				t.Fatalf("locale %s: missing %q in %v", tc.locale, want, tester.Texts())
+			}
+		}
+	}
+
+	// When Origin carries no explicit label/locales, ExternalSender.Name takes
+	// precedence over the generic FallbackKey.
+	fallbackTurns := []Turn{{
+		ID:             "turn-fallback",
+		User:           "Fallback sender body",
+		ExternalSender: sender,
+		Origin:         &Marker{FallbackKey: "turn_origin_module"},
+		InputOnly:      true,
+	}}
+	state := New()
+	tester := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		ui.Column(c).Fill().Children(func() { View(c, state, "session", fallbackTurns, nil, still{}) })
+	}, 900, 800)
+	tester.SetLocale("en")
+	tester.Frame()
+	tester.Frame()
+	if !slices.Contains(tester.Texts(), "Fallback Inbox") {
+		t.Fatalf("expected ExternalSender.Name fallback, got %v", tester.Texts())
+	}
+}

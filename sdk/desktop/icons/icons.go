@@ -11,15 +11,18 @@ import (
 func Brand(id string) *ui.SVG { return icons.Brand(id) }
 
 var (
-	Database  = icons.ByName("reicon:ui/database")
-	Network   = icons.Network
-	Terminal  = icons.Terminal
-	Command   = icons.Command
-	Inbox     = icons.Inbox
-	Settings2 = icons.Settings2
-	CircleX   = icons.CircleX
-	Plus      = icons.Plus
-	Trash     = icons.Trash
+	Database      = icons.ByName("reicon:ui/database")
+	Network       = icons.Network
+	Terminal      = icons.Terminal
+	Command       = icons.Command
+	Inbox         = icons.Inbox
+	Settings2     = icons.Settings2
+	CircleX       = icons.CircleX
+	CircleUser    = icons.CircleUser
+	CircleCheck   = icons.CircleCheck
+	TriangleAlert = icons.TriangleAlert
+	Plus          = icons.Plus
+	Trash         = icons.Trash
 	// Scan is the viewfinder glyph, for reading text from a picture (OCR).
 	Scan = icons.ByName("phosphor:scan")
 )

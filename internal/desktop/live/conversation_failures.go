@@ -107,10 +107,7 @@ func failureKey(fault protocol.Fault) string {
 	case "context summary was not completed", "context summary stream ended before completion":
 		return "chat_compact_incomplete"
 	}
-	if fault.Code == protocol.ErrorCodeUnavailable {
-		return "turn_failed"
-	}
-	return "chat_action_failed"
+	return "turn_failed"
 }
 
 // coreTool is a built-in tool's label key and icon; "" for the rest, whose

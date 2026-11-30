@@ -369,23 +369,40 @@ func (s *State) retry(c *ui.Context, key string, r *Retry, active bool) {
 	})
 }
 
+func markerExplicitLabel(c *ui.Context, m *Marker) string {
+	if m == nil {
+		return ""
+	}
+	if s := m.Locales[i18n.Match(c.Locale())]; s != "" {
+		return s
+	}
+	return strings.TrimSpace(m.Label)
+}
+
+func markerLabel(c *ui.Context, m *Marker) string {
+	if m == nil {
+		return ""
+	}
+	if label := markerExplicitLabel(c, m); label != "" {
+		return label
+	}
+	key := m.FallbackKey
+	if key == "" {
+		key = "turn_continued"
+	}
+	return i18n.T(c, key)
+}
+
 // marker is the row of a turn a package continued or a native module
 // initiated, in the window's language: the label (with optional compact time)
 // between two lines, as a compaction's marker and one row high.
 func marker(c *ui.Context, m *Marker) {
+	if m == nil {
+		return
+	}
 	p := theme.Of(c)
 	size := textSize(c)
-	label := m.Label
-	if s := m.Locales[i18n.Match(c.Locale())]; s != "" {
-		label = s
-	}
-	if label == "" {
-		key := m.FallbackKey
-		if key == "" {
-			key = "turn_continued"
-		}
-		label = i18n.T(c, key)
-	}
+	label := markerLabel(c, m)
 	if !m.Time.IsZero() {
 		label = label + " · " + m.Time.Format("15:04")
 	}

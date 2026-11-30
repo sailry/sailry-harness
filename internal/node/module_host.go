@@ -867,6 +867,9 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 			if prepared.projectStart != nil && cfg.ExecutorModel != nil {
 				ctx = store.WithProjectExecutorModel(ctx, cfg.ExecutorModel(prepared.projectStart.Project))
 			}
+			if prepared.projectStart != nil && cfg.ExecutorPermission != nil {
+				ctx = store.WithProjectExecutorPermission(ctx, cfg.ExecutorPermission(prepared.projectStart.Project))
+			}
 			return h.executeProjectTask(ctx, source, parent, board, prepared)
 		}
 		output, err := h.node.connectionDispatch(ctx, prepared.request, connectionFault(protocol.ErrorCodeCancelled, cancelledMsg),

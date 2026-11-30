@@ -1049,6 +1049,13 @@ func (node *Node) commandContext(job commandJob) context.Context {
 
 func (node *Node) execute(job commandJob, prepared store.PreparedPaths, prepareErr error) (link.Response, error) {
 	ctx := node.commandContext(job)
+	if job.request.Command.Kind == "start_project_task" {
+		if input, ok := job.request.Command.Data.(*protocol.StartProjectTaskInput); ok && input != nil {
+			model, perm := node.projectWorkDefaults(ctx, *input)
+			ctx = store.WithProjectExecutorModel(ctx, model)
+			ctx = store.WithProjectExecutorPermission(ctx, perm)
+		}
+	}
 	unlock := node.agent.LockDecision(job.request.Command)
 	defer unlock()
 	publication := node.agent.LockPublication()

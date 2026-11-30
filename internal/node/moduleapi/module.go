@@ -204,6 +204,10 @@ type ScopedToolConfig struct {
 	// bound model when it has one, otherwise on this model, otherwise on the
 	// Node default. A nil func or a nil result keeps the Node default.
 	ExecutorModel func(project protocol.ProjectID) *protocol.RoleModel
+	// ExecutorPermission selects the execution permission (ask, project, full)
+	// for project work started by project_tasks.start. A nil func or a nil
+	// result keeps the default project work policy.
+	ExecutorPermission func(project protocol.ProjectID) *protocol.Permission
 }
 
 // ProjectSession is a read-only view of one conversation in a project: the
@@ -216,6 +220,13 @@ type ProjectSession struct {
 
 // MaxProjectSessions bounds one Host.ListProjectSessions call.
 const MaxProjectSessions = 32
+
+// ProjectWorkDefaultsProvider is optionally implemented by a Module to supply
+// fallback executor model and execution permission when board work starts
+// directly via start_project_task.
+type ProjectWorkDefaultsProvider interface {
+	ProjectWorkDefaults(ctx context.Context, host Host, input protocol.StartProjectTaskInput) (*protocol.RoleModel, *protocol.Permission)
+}
 
 // ProjectTaskBoard delegates card storage to the assembled product while Node
 // retains source, project and recipient authorization. It is native-only.

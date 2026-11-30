@@ -53,6 +53,7 @@ const (
 // Turn is a conversation exchange, with input and reply when present.
 type Turn struct {
 	ExternalSender *protocol.ConversationExternalSender
+	Origin         *Marker
 	ID             string
 	User           string
 	// Sent is when the user message was sent; the footer shows it on hover.
@@ -91,6 +92,7 @@ type Segment struct {
 // indices refer to the turn's enriched Images and Files, avoiding stale copies.
 type Input struct {
 	ExternalSender *protocol.ConversationExternalSender
+	Origin         *Marker
 	ID             string
 	User           string
 	Sent           time.Time

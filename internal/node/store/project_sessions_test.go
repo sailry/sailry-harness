@@ -179,6 +179,20 @@ func TestStartProjectWorkConfigUsesProjectExecutorModelBelowBoundModels(t *testi
 		if WithProjectExecutorModel(ctx, &protocol.RoleModel{}) != ctx || WithProjectExecutorModel(ctx, nil) != ctx {
 			return fmt.Errorf("empty executor model changed the context")
 		}
+		for _, perm := range []protocol.Permission{protocol.PermissionAsk, protocol.PermissionProject, protocol.PermissionFull} {
+			p := perm
+			withPerm, err := startProjectWorkConfig(WithProjectExecutorPermission(WithProjectExecutorModel(ctx, model), &p), db, draft, protocol.DefaultRoleSnapshot())
+			if err != nil {
+				return err
+			}
+			if withPerm.Permission != perm {
+				return fmt.Errorf("executor permission = %q, want %q", withPerm.Permission, perm)
+			}
+		}
+		invalidPerm := protocol.Permission("invalid")
+		if WithProjectExecutorPermission(ctx, nil) != ctx || WithProjectExecutorPermission(ctx, &invalidPerm) != ctx {
+			return fmt.Errorf("invalid executor permission changed the context")
+		}
 		return nil
 	})
 	if err != nil {

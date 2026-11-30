@@ -319,15 +319,19 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 				delete(waiting, value.Turn)
 			}
 			input := conversation.Input{ID: value.Turn.String(), User: value.Message.Text, ExternalSender: value.Message.ExternalSender}
-			if input.ExternalSender != nil && value.Turn == owner {
-				t.Marker = nil
-				t.ExternalSender = input.ExternalSender
-				t.InputOnly = t.Reply.Notice
-			}
 			if value.TimestampMs != 0 {
 				input.Sent = time.UnixMilli(value.TimestampMs)
 			} else {
 				input.Sent = t.Sent
+			}
+			if value.Origin != nil {
+				input.Origin = originMarker(value.Origin, input.Sent)
+			}
+			if input.ExternalSender != nil && value.Turn == owner {
+				t.Marker = nil
+				t.ExternalSender = input.ExternalSender
+				t.Origin = input.Origin
+				t.InputOnly = t.Reply.Notice
 			}
 			if input.User != "" {
 				if t.User != "" {

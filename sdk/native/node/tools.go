@@ -33,6 +33,7 @@ type WorkspaceToolConfig = moduleapi.WorkspaceToolConfig
 type ScopedToolConfig = moduleapi.ScopedToolConfig
 
 type ProjectTaskBoard = moduleapi.ProjectTaskBoard
+type ProjectWorkDefaultsProvider = moduleapi.ProjectWorkDefaultsProvider
 type ProjectTaskBoardStarter = moduleapi.ProjectTaskBoardStarter
 type ProjectTaskBoardRecorder = moduleapi.ProjectTaskBoardRecorder
 type ProjectTaskBoardScope = moduleapi.ProjectTaskBoardScope
