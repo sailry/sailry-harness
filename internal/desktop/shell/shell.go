@@ -196,6 +196,7 @@ type App struct {
 	composerReferences   map[ComposerReference]bool
 	entityReferences     []EntityReferenceProvider
 	markdownBlocks       map[string]MarkdownBlockRenderer
+	linkDecorations      map[string]LinkDecorationFunc
 	nativePageSync       []func()
 	windowBound          bool
 	nativeWindowBindings map[Page]WindowBinding

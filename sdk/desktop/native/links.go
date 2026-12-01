@@ -11,6 +11,8 @@ type LinkHandler = shell.LinkHandler
 type LinkScope = shell.LinkScope
 type LinkContribution = shell.LinkContribution
 type LinkContributionOptions = shell.LinkContributionOptions
+type LinkDecoration = shell.LinkDecoration
+type LinkDecorationFunc = shell.LinkDecorationFunc
 
 const (
 	LinkScheme          = shell.LinkScheme

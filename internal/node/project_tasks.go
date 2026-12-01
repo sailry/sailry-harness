@@ -122,17 +122,6 @@ func (call scopedToolCall) projectPolicyTarget() (protocol.ProjectID, protocol.P
 	return call.projectStart.Project, protocol.ProjectTaskOwnerSelection{Team: call.projectStart.Team, Role: call.projectStart.Role}
 }
 
-func explicitTaskProject(references []protocol.ConversationReference, project protocol.ProjectID) bool {
-	for _, reference := range references {
-		if reference.Target.Kind == "project_ref" {
-			if id, ok := protocol.DataAs[protocol.ProjectID](reference.Target.Data); ok && id == project {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func validProjectTaskRead(input protocol.ReadProjectTaskInput) bool {
 	paged := input.Before != nil || input.Limit != nil
 	if input.Project != nil {

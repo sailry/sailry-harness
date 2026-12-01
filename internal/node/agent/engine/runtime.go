@@ -53,8 +53,9 @@ type Options struct {
 	ToolPresentation     store.ToolPresentationLookup
 	NativeSkills         []operations.NativeSkillPackage
 	// AfterTurn observes a main task turn's end without holding its session.
-	AfterTurn       func(context.Context, *store.AgentInvocation, protocol.ConversationRun, TurnObservation)
-	TurnCompletion  func(context.Context, *store.AgentInvocation) TurnCompletion
+	AfterTurn         func(context.Context, *store.AgentInvocation, protocol.ConversationRun, TurnObservation)
+	TurnCompletion    func(context.Context, *store.AgentInvocation) TurnCompletion
+	OnApprovalPending func(context.Context, *store.AgentInvocation, protocol.ConversationApproval, string, json.RawMessage)
 	Telemetry       *telemetry.Control
 	RequestObserver func(model.RequestObservation)
 	// Working, when set, brackets every running turn.
@@ -89,6 +90,7 @@ type Runtime struct {
 	hooksForTurn        func(context.Context, *store.AgentInvocation) *hooks.Binding
 	afterTurn           func(context.Context, *store.AgentInvocation, protocol.ConversationRun, TurnObservation)
 	turnCompletion      func(context.Context, *store.AgentInvocation) TurnCompletion
+	onApprovalPending   func(context.Context, *store.AgentInvocation, protocol.ConversationApproval, string, json.RawMessage)
 	telemetry           *telemetry.Control
 	working             func() func()
 	stopCommands        func(protocol.SessionID)
@@ -231,7 +233,7 @@ func New(db *store.Handle, node protocol.NodeID, profile string, frames *feed.Hu
 	base = store.WithToolPresentation(base, options.ToolPresentation)
 	base = model.WithRequestObserver(base, options.RequestObserver)
 	ctx, cancel := context.WithCancel(base)
-	r := &Runtime{systemPrompt: strings.TrimSpace(options.SystemPrompt), telemetry: options.Telemetry, working: options.Working, stopCommands: options.StopCommands, stopTransient: options.StopTransient, maxModelSteps: maxSteps, followUps: options.FollowUps, nativeSkills: options.NativeSkills, python: options.Python, validateWorktree: options.ValidateWorktree, attachment: options.Attachment, attachmentBytes: options.AttachmentBytes, db: db, node: node, profile: profile, feed: frames, publish: publish, clock: options.Clock, model: options.Model, cooldowns: options.Cooldowns, authorizeProvider: options.AuthorizeProvider, tools: options.Tools, toolsForTurn: options.ToolsForTurn, modelContextForTurn: options.ModelContextForTurn, hooksForTurn: options.HooksForTurn, afterTurn: options.AfterTurn, turnCompletion: options.TurnCompletion, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), active: map[protocol.TurnID]*execution{}, children: map[protocol.TurnID]*delegatedChild{}, activity: make(chan struct{}), statistics: map[protocol.SessionID]statisticsFlight{}, stateIndex: map[protocol.SessionID]*list.Element{}}
+	r := &Runtime{systemPrompt: strings.TrimSpace(options.SystemPrompt), telemetry: options.Telemetry, working: options.Working, stopCommands: options.StopCommands, stopTransient: options.StopTransient, maxModelSteps: maxSteps, followUps: options.FollowUps, nativeSkills: options.NativeSkills, python: options.Python, validateWorktree: options.ValidateWorktree, attachment: options.Attachment, attachmentBytes: options.AttachmentBytes, db: db, node: node, profile: profile, feed: frames, publish: publish, clock: options.Clock, model: options.Model, cooldowns: options.Cooldowns, authorizeProvider: options.AuthorizeProvider, tools: options.Tools, toolsForTurn: options.ToolsForTurn, modelContextForTurn: options.ModelContextForTurn, hooksForTurn: options.HooksForTurn, afterTurn: options.AfterTurn, turnCompletion: options.TurnCompletion, onApprovalPending: options.OnApprovalPending, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), active: map[protocol.TurnID]*execution{}, children: map[protocol.TurnID]*delegatedChild{}, activity: make(chan struct{}), statistics: map[protocol.SessionID]statisticsFlight{}, stateIndex: map[protocol.SessionID]*list.Element{}}
 	weakRuntime := weak.Make(r)
 	r.stopMemory = memory.Default().Register("engine.agent_states", func(level memory.Level) {
 		if owner := weakRuntime.Value(); owner != nil {

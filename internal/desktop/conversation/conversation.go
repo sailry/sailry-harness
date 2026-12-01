@@ -119,9 +119,20 @@ type State struct {
 	// MarkdownBlocks renders product-registered fenced Markdown blocks (e.g.
 	// "tasks"). Returning false falls back to the standard code block.
 	MarkdownBlocks map[string]func(c *ui.Context, session, code string) bool
-	result         *Block            // the search result open over the window
+	// LinkDecorations decorates custom URL schemes (e.g. "sailry-task") with an
+	// inline leading icon and optional hover tooltip in conversation Markdown.
+	LinkDecorations map[string]func(c *ui.Context, session, dest string) (LinkDecoration, bool)
+	result          *Block            // the search result open over the window
 	resultOf       string            // the conversation it is of
 	resultMD       *markdown.Options // its answer's Markdown
+}
+
+// LinkDecoration describes an inline leading icon and optional hover tooltip
+// for a custom Markdown link scheme.
+type LinkDecoration struct {
+	Icon    *ui.SVG
+	Color   ui.Color
+	Tooltip string
 }
 
 // External reports whether the click being handled opens its target with
@@ -348,10 +359,55 @@ func docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, act
 	s.bindDataCards(&s.md)
 	bindMath(&s.md)
 	s.md.LinkIcon, s.md.Preview = nil, nil
-	if sessionLink := s.SessionLink; sessionLink != nil {
-		s.md.LinkIcon = sessionIcon(c, sessionLink)
+	sessionLink := s.SessionLink
+	decorations := s.LinkDecorations
+	resolveDecoration := func(c *ui.Context, dest string) (LinkDecoration, bool) {
+		if len(decorations) == 0 {
+			return LinkDecoration{}, false
+		}
+		scheme, _, ok := strings.Cut(strings.TrimSpace(dest), ":")
+		if !ok || scheme == "" {
+			return LinkDecoration{}, false
+		}
+		fn := decorations[strings.ToLower(scheme)]
+		if fn == nil {
+			return LinkDecoration{}, false
+		}
+		return fn(c, s.renderSession, dest)
+	}
+	if sessionLink != nil || len(decorations) > 0 {
+		var baseIcon func(string, float32) (markdown.InlineObject, bool)
+		if sessionLink != nil {
+			baseIcon = sessionIcon(c, sessionLink)
+		}
+		defaultColor := theme.Of(c).Primary
+		s.md.LinkIcon = func(dest string, size float32) (markdown.InlineObject, bool) {
+			if baseIcon != nil {
+				if obj, ok := baseIcon(dest, size); ok {
+					return obj, true
+				}
+			}
+			dec, ok := resolveDecoration(c, dest)
+			if !ok || dec.Icon == nil {
+				return markdown.InlineObject{}, false
+			}
+			color := dec.Color
+			if color == (ui.Color{}) {
+				color = defaultColor
+			}
+			icon := dec.Icon
+			return markdown.InlineObject{Width: size + 4, Height: size * 0.85, Depth: size * 0.15, Draw: func(p *ui.Painter, r ui.Rect) {
+				p.Icon(icon, ui.Rect{X: r.X, Y: r.Y, W: size, H: size}, color)
+			}}, true
+		}
 		s.md.Preview = func(c *ui.Context, dest string) func(ui.Element) {
-			if !sessionLink(dest) {
+			var tipText string
+			if sessionLink != nil && sessionLink(dest) {
+				tipText = i18n.T(c, "notification_open_conversation")
+			} else if dec, ok := resolveDecoration(c, dest); ok && strings.TrimSpace(dec.Tooltip) != "" {
+				tipText = strings.TrimSpace(dec.Tooltip)
+			}
+			if tipText == "" {
 				return nil
 			}
 			return func(tip ui.Element) {
@@ -359,7 +415,7 @@ func docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, act
 				kit.Floating(c, tip).Radius(theme.Of(c).Radius).
 					MaxWidth(t.Space(80)).Padding(t.Space(1.25), t.Space(2)).FontSize(t.FontSize-1).
 					Margin(0, 0, t.Space(1.5), 0).
-					Children(func() { ui.Text(c, i18n.T(c, "notification_open_conversation")) })
+					Children(func() { ui.Text(c, tipText) })
 			}
 		}
 	}

@@ -10,6 +10,10 @@ type (
 	WorkSourcePluginHost     = moduleapi.WorkSourcePluginHost
 	TurnCompletionEvent      = moduleapi.TurnCompletionEvent
 	TurnCompletionObserver   = moduleapi.TurnCompletionObserver
+	PendingSessionApproval   = moduleapi.PendingSessionApproval
+	SessionApprovalHost      = moduleapi.SessionApprovalHost
+	ApprovalPendingEvent     = moduleapi.ApprovalPendingEvent
+	ApprovalPendingObserver  = moduleapi.ApprovalPendingObserver
 	WorkDeliveryEvent        = moduleapi.WorkDeliveryEvent
 	RawEvent                 = moduleapi.RawEvent
 	EventOption              = moduleapi.EventOption

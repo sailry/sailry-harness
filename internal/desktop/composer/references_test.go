@@ -79,3 +79,24 @@ func TestReferencePickerKeepsSameIDRowsDistinct(t *testing.T) {
 		}
 	})
 }
+
+func TestReferencePickerNonContiguousGroupsDoNotCollide(t *testing.T) {
+	uitest.Parallel(t)
+	refs := []composer.Reference{
+		{ID: "context", Kind: composer.Page, Label: "Context", Group: "reference_group_context", Icon: icons.Folder},
+		{ID: "skill-1", Kind: composer.Plugin, Label: "Skill", Group: "reference_group_skills", Icon: icons.Puzzle},
+		{ID: "tasks", Source: "entity:tasks", Kind: composer.Page, Label: "Tasks", Group: "reference_group_context", Icon: icons.Tasks},
+	}
+	state := composer.New(preview.DemoModel)
+	tt := trayOf(state, &owner{}, "en", func() *composer.Context {
+		return &composer.Context{References: refs, Activity: composer.Activity{Connected: true}}
+	})
+	if err := tt.Click(i18n.In("en", "composer")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("@")
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleOption, "Tasks"); !ok {
+		t.Fatalf("tasks row missing after non-contiguous group: %q", tt.Texts())
+	}
+}

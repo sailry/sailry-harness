@@ -378,6 +378,47 @@ func ExpireApproval(ctx context.Context, db *sql.Conn, id protocol.ApprovalID) (
 	events, err := activityEvent(ctx, db, value.Session)
 	return value, events, err
 }
+// PendingSessionApprovalRow pairs a pending approval with its tool request.
+type PendingSessionApprovalRow struct {
+	Approval  protocol.ConversationApproval
+	Tool      string
+	Arguments json.RawMessage
+}
+
+// ListPendingSessionApprovals returns all pending approvals for session ordered
+// oldest-first, along with their tool names and arguments.
+func ListPendingSessionApprovals(ctx context.Context, db *sql.Conn, session protocol.SessionID) ([]PendingSessionApprovalRow, error) {
+	if err := CheckSessionAccess(ctx, db, session); err != nil {
+		return nil, err
+	}
+	approvals, err := readBodies[protocol.ConversationApproval](ctx, db,
+		"SELECT body FROM agent_approvals WHERE json_extract(body,'$.session')=?1 AND json_extract(body,'$.state')='pending' ORDER BY rowid",
+		session.String())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PendingSessionApprovalRow, 0, len(approvals))
+	for _, value := range approvals {
+		row := PendingSessionApprovalRow{Approval: value}
+		if call, err := approvalRequest(ctx, db, value); err == nil {
+			row.Tool = call.Name
+			row.Arguments = append(json.RawMessage(nil), call.Arguments...)
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
+// ResolveApproval applies an approval decision inside a write transaction.
+func ResolveApproval(ctx context.Context, db *sql.Conn, input protocol.CommandResolveApprovalPayload) (protocol.ConversationApproval, []protocol.Event, error) {
+	output, events, err := resolveApproval(ctx, db, input)
+	if err != nil {
+		return protocol.ConversationApproval{}, nil, err
+	}
+	value, _ := output.Data.(protocol.ConversationApproval)
+	return value, events, nil
+}
+
 func closeInteractions(ctx context.Context, db *sql.Conn, turn protocol.TurnID, state string) error {
 	approvals, err := readBodies[protocol.ConversationApproval](ctx, db, "SELECT body FROM agent_approvals WHERE turn=?1 AND json_extract(body,'$.state')='pending'", turn.String())
 	if err != nil {

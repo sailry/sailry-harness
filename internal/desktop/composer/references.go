@@ -1,6 +1,7 @@
 package composer
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -999,7 +1000,7 @@ func (s *State) referencePicker(c *ui.Context, ctx *Context, actions Actions, su
 						if !r.GroupLiteral {
 							heading = i18n.T(c, r.Group)
 						}
-						ui.Text(c.Key("group-"+r.Group), heading).FontSize(12).Height(28).Padding(10, 8, 0, 8).
+						ui.Text(c.Key(fmt.Sprintf("group-%d-%s", i, r.Group)), heading).FontSize(12).Height(28).Padding(10, 8, 0, 8).
 							SingleLine().TextColor(p.MutedForeground)
 					}
 					s.referenceRow(c, ctx, actions, r, i)

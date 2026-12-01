@@ -4,6 +4,7 @@ import "github.com/sailry/sailry-harness/internal/protocol"
 
 type (
 	ApprovalID                         = protocol.ApprovalID
+	ConversationDecision               = protocol.ConversationDecision
 	ProjectTaskProposal                = protocol.ProjectTaskProposal
 	StartProjectTaskInput              = protocol.StartProjectTaskInput
 	CreateProjectTodoInput             = protocol.CreateProjectTodoInput

@@ -16,6 +16,25 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func (node *Node) notifyApprovalPending(ctx context.Context, inv *store.AgentInvocation, approval protocol.ConversationApproval, toolName string, arguments json.RawMessage) {
+	if node == nil || inv == nil {
+		return
+	}
+	userCtx := store.WithCapturedUser(store.WithUser(ctx, inv.User), inv.StorageUser)
+	ev := moduleapi.ApprovalPendingEvent{
+		Session:   approval.Session,
+		Turn:      approval.Turn,
+		Approval:  approval,
+		Tool:      toolName,
+		Arguments: append(json.RawMessage(nil), arguments...),
+	}
+	for _, m := range node.registeredModules {
+		if obs, ok := m.Module.(moduleapi.ApprovalPendingObserver); ok {
+			obs.OnApprovalPending(userCtx, node.moduleHostFor(m.Module), ev)
+		}
+	}
+}
+
 func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation) engine.TurnCompletion {
 	var observers []struct {
 		mod moduleapi.Module

@@ -36,6 +36,7 @@ type Assembly struct {
 	composerReferences        map[ComposerReference]bool
 	entityReferences          []EntityReferenceProvider
 	markdownBlocks            map[string]MarkdownBlockRenderer
+	linkDecorations           map[string]LinkDecorationFunc
 	linkHandlers              linkHandlers
 	appActions                appActionRegistry
 }
@@ -347,6 +348,7 @@ func (a *App) installPages(assembly Assembly) {
 	a.workspacePanes = maps.Clone(assembly.workspacePanes)
 	a.installComposerReferences(assembly)
 	a.installMarkdownBlocks(assembly)
+	a.installLinkDecorations(assembly)
 	a.installAppActions(assembly)
 	a.installLinkHandlers(assembly)
 	a.metricContributions = slices.Clone(assembly.MetricContributions)

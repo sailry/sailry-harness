@@ -139,3 +139,26 @@ func TestComposerCatalogKeptAcrossIdleFrames(t *testing.T) {
 		t.Fatal("a composer choice kept the stale catalog")
 	}
 }
+
+func TestMergeEntityReferencesKeepsContextGroupContiguous(t *testing.T) {
+	base := []composer.Reference{
+		{ID: "context", Group: "reference_group_context"},
+		{ID: "agents", Group: "reference_group_context"},
+		{ID: "plugin-a", Group: "plugins"},
+		{ID: "skill-a", Group: "skills"},
+	}
+	entities := []composer.Reference{
+		{ID: "tasks", Source: "entity:tasks", Group: "reference_group_context"},
+		{ID: "custom", Source: "entity:custom", Group: "custom_group"},
+	}
+	got := mergeEntityReferences(base, entities)
+	want := []string{"context", "agents", "tasks", "plugin-a", "skill-a", "custom"}
+	if len(got) != len(want) {
+		t.Fatalf("len(got) = %d, want %d: %+v", len(got), len(want), got)
+	}
+	for i, id := range want {
+		if got[i].ID != id {
+			t.Fatalf("got[%d].ID = %q, want %q (all=%+v)", i, got[i].ID, id, got)
+		}
+	}
+}

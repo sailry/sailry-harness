@@ -824,11 +824,6 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 			if _, err := store.AuthorizeProjectTaskBoard(ctx, db, source, parent, project, &selection, assign); err != nil {
 				return value, err
 			}
-			// Only a structured project chosen in the user's input can use its
-			// direct policy. A project inferred by the model still asks first.
-			if !explicitTaskProject(inv.Message.References, project) || inv.Run.TurnOrigin != nil {
-				return value, nil
-			}
 			direct, err := cfg.ProjectTaskAutonomy(project)
 			if err != nil || !direct {
 				return value, err
@@ -2331,6 +2326,82 @@ func (h nodeModuleHost) ListProjectTaskProposals(ctx context.Context, project pr
 		return err
 	})
 	return results, err
+}
+
+func (h nodeModuleHost) ListPendingSessionApprovals(ctx context.Context, session protocol.SessionID) ([]moduleapi.PendingSessionApproval, error) {
+	if h.node == nil {
+		return nil, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "node is unavailable"}
+	}
+	if err := requireLocalOrInternalCaller(ctx); err != nil {
+		return nil, err
+	}
+	var out []moduleapi.PendingSessionApproval
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		rows, err := store.ListPendingSessionApprovals(ctx, db, session)
+		if err != nil {
+			return err
+		}
+		out = make([]moduleapi.PendingSessionApproval, 0, len(rows))
+		for _, row := range rows {
+			out = append(out, moduleapi.PendingSessionApproval{
+				Approval:  row.Approval,
+				Tool:      row.Tool,
+				Arguments: row.Arguments,
+			})
+		}
+		return nil
+	})
+	return out, err
+}
+
+func (h nodeModuleHost) ResolveSessionApproval(ctx context.Context, session protocol.SessionID, approval protocol.ApprovalID, decision protocol.ConversationDecision) (protocol.ConversationApproval, error) {
+	if h.node == nil || h.moduleID == "" {
+		return protocol.ConversationApproval{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "module identity is required"}
+	}
+	if err := requireLocalOrInternalCaller(ctx); err != nil {
+		return protocol.ConversationApproval{}, err
+	}
+	if h.turnSession != (protocol.SessionID{}) {
+		return protocol.ConversationApproval{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "cannot resolve approvals from inside an active agent turn"}
+	}
+	switch decision.Kind {
+	case "approve", "deny", "deny_with_reason":
+	default:
+		return protocol.ConversationApproval{}, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "only one-time approve or deny decisions are allowed"}
+	}
+	unlockDecision := h.node.agent.LockDecision(protocol.Command{Kind: "resolve_approval"})
+	defer unlockDecision()
+	publication := h.node.agent.LockPublication()
+	var resolved protocol.ConversationApproval
+	var changes []protocol.Event
+	err := h.node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
+		if err := store.CheckSessionAccess(ctx, db, session); err != nil {
+			return err
+		}
+		var err error
+		resolved, changes, err = store.ResolveApproval(ctx, db, protocol.CommandResolveApprovalPayload{
+			Session:  session,
+			Approval: approval,
+			Decision: decision,
+		})
+		if err != nil {
+			return err
+		}
+		_, err = store.RecordEvents(ctx, db, h.node.ID(), changes)
+		return err
+	})
+	if err == nil {
+		h.node.conversationEvents(changes)
+	}
+	publication()
+	if err != nil {
+		return protocol.ConversationApproval{}, err
+	}
+	if len(changes) != 0 {
+		h.node.publish()
+		h.node.agent.Committed()
+	}
+	return resolved, nil
 }
 
 func (node *Node) moduleModelContext(ctx context.Context, inv *store.AgentInvocation) ([]string, error) {

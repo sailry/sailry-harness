@@ -727,6 +727,7 @@ func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context) {
 		messages.SpeakerAvatar = r.speakerAvatar
 		messages.SpeakerRoleAvatar = r.speakerRoleAvatar
 		messages.MarkdownBlocks = r.markdownBlocks()
+		messages.LinkDecorations = r.linkDecorations()
 		return transcript{Conversation: viewmodel.Conversation{ID: id.String(), Node: r.controller.Target().String(),
 			Session: conversation.Session{Loading: true, ReadOnly: true}}, messages: messages, ctx: ctx, cancel: cancel}
 	})

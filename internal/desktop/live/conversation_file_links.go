@@ -24,6 +24,7 @@ func (r *Runtime) bindConversationLinks() error {
 	r.App.Messages.SpeakerAvatar = r.speakerAvatar
 	r.App.Messages.SpeakerRoleAvatar = r.speakerRoleAvatar
 	r.App.Messages.MarkdownBlocks = r.markdownBlocks()
+	r.App.Messages.LinkDecorations = r.linkDecorations()
 	r.nativeWindowResources = append(r.nativeWindowResources, nativeWindowResource{
 		beforeFrame: func() {
 			if request := r.pendingFileLink; request != nil && !request.current() {
@@ -57,6 +58,34 @@ func (r *Runtime) markdownBlocks() map[string]func(*ui.Context, string, string) 
 		}
 	}
 	return blocks
+}
+
+func (r *Runtime) linkDecorations() map[string]func(*ui.Context, string, string) (conversation.LinkDecoration, bool) {
+	schemes := r.App.LinkDecorationSchemes()
+	if len(schemes) == 0 {
+		return nil
+	}
+	out := make(map[string]func(*ui.Context, string, string) (conversation.LinkDecoration, bool), len(schemes))
+	for _, scheme := range schemes {
+		fn := r.App.LinkDecorationFor(scheme)
+		if fn == nil {
+			continue
+		}
+		out[scheme] = func(c *ui.Context, session, dest string) (conversation.LinkDecoration, bool) {
+			node := r.controller.Target()
+			if session != "" {
+				if owner, _ := r.localRuntime().conversationLinkOwner(session); owner != nil {
+					node = owner.controller.Target()
+				}
+			}
+			dec, ok := fn(c, node, dest)
+			if !ok {
+				return conversation.LinkDecoration{}, false
+			}
+			return conversation.LinkDecoration{Icon: dec.Icon, Color: dec.Color, Tooltip: dec.Tooltip}, true
+		}
+	}
+	return out
 }
 
 type conversationFileLink struct {

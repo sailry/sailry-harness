@@ -320,3 +320,132 @@ func TestMatchesTaskBoardProjectLeadScopeAndCustomToolBinding(t *testing.T) {
 		t.Fatalf("expected nil binding when DiscussionAllowed is false, got %+v", plainTool.Binding)
 	}
 }
+
+type approvalObserverFixtureModule struct {
+	projectTaskFixtureModule
+	pending chan moduleapi.ApprovalPendingEvent
+	host    chan moduleapi.Host
+	userCtx chan context.Context
+}
+
+func (m approvalObserverFixtureModule) OnApprovalPending(ctx context.Context, host moduleapi.Host, ev moduleapi.ApprovalPendingEvent) {
+	select {
+	case m.userCtx <- ctx:
+	default:
+	}
+	select {
+	case m.host <- host:
+	default:
+	}
+	select {
+	case m.pending <- ev:
+	default:
+	}
+}
+
+func TestApprovalPendingObserverAndSessionApprovalHost(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	script := &harnessToolScript{}
+	pendingCh := make(chan moduleapi.ApprovalPendingEvent, 1)
+	hostCh := make(chan moduleapi.Host, 1)
+	userCtxCh := make(chan context.Context, 1)
+	mod := approvalObserverFixtureModule{
+		projectTaskFixtureModule: projectTaskFixtureModule{
+			serviceTestModule: serviceTestModule("fixture-project-tasks"),
+			permissions:       make(chan protocol.Permission, 1),
+			operation:         protocol.ToolOperationStartProjectTask,
+		},
+		pending: pendingCh,
+		host:    hostCh,
+		userCtx: userCtxCh,
+	}
+	node, err := StartWithOptions(ctx, filepath.Join(t.TempDir(), "profile"), Options{
+		Headless: true,
+		MCP:      fixtureMCPOptions(),
+		Assembly: moduleapi.Assembly{Modules: []moduleapi.Module{mod}},
+		Model:    func(context.Context, model.Binding) (fantasy.LanguageModel, error) { return script, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = node.Stop(context.Background()) }()
+
+	provider := seedFixtureModelProvider(t, node)
+	project := protocol.DefaultProjectsDraft()
+	project.Name, project.Path = "Target project", t.TempDir()
+	project.Source = protocol.ProjectsSource{Kind: "local"}
+	target := commandFixture(t, node, protocol.Command{Kind: "create_project", Data: project}).Data.(protocol.Project)
+	arguments, err := json.Marshal(protocol.StartProjectTaskInput{Project: target.ID, Message: "Do approved work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script.mu.Lock()
+	script.calls = [][2]string{{fixtureProjectTaskTool, string(arguments)}}
+	script.mu.Unlock()
+
+	draft := protocol.DefaultConversationStart()
+	draft.Association = &protocol.ConversationAssociation{Namespace: "fixture-project-tasks", Kind: "bot", ID: "direct-message"}
+	config := protocol.DefaultSessionConfig()
+	config.Provider, config.Model, config.Permission, config.Mode = provider.ID, provider.DefaultModel, protocol.PermissionFull, protocol.WorkModeCode
+	draft.Config, draft.Execution, draft.Message.Text = &config, protocol.ConversationExecutionModel, "Run it"
+	turn := commandFixture(t, node, protocol.Command{Kind: "start_session", Data: draft}).Data.(protocol.QueuedTurn)
+
+	var ev moduleapi.ApprovalPendingEvent
+	var host moduleapi.Host
+	var userCtx context.Context
+	select {
+	case ev = <-pendingCh:
+		host = <-hostCh
+		userCtx = <-userCtxCh
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for OnApprovalPending")
+	}
+	if ev.Session != turn.Session || ev.Tool != fixtureProjectTaskTool || ev.Approval.State != protocol.ConversationApprovalStatePending {
+		t.Fatalf("unexpected pending event: %+v", ev)
+	}
+	approvalHost, ok := host.(moduleapi.SessionApprovalHost)
+	if !ok {
+		t.Fatal("nodeModuleHost does not implement SessionApprovalHost")
+	}
+	listed, err := approvalHost.ListPendingSessionApprovals(userCtx, ev.Session)
+	if err != nil || len(listed) != 1 || listed[0].Approval.ID != ev.Approval.ID || listed[0].Tool != fixtureProjectTaskTool {
+		t.Fatalf("ListPendingSessionApprovals = (%+v, %v)", listed, err)
+	}
+	if _, err := approvalHost.ResolveSessionApproval(userCtx, ev.Session, ev.Approval.ID, protocol.ConversationDecision{Kind: "approve_session"}); err == nil {
+		t.Fatal("ResolveSessionApproval unexpectedly allowed reusable approve_session")
+	}
+	resolved, err := approvalHost.ResolveSessionApproval(userCtx, ev.Session, ev.Approval.ID, protocol.ConversationDecision{Kind: "approve"})
+	if err != nil || resolved.State != protocol.ConversationApprovalStateApproved {
+		t.Fatalf("ResolveSessionApproval = (%+v, %v)", resolved, err)
+	}
+	// Wait for the turn to complete after waking from approval resolution.
+	feed, err := node.Subscribe(ctx, node.ID(), protocol.Topic{Kind: "node"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer feed.Close()
+	for {
+		var history protocol.ConversationHistory
+		if err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+			var err error
+			history, err = store.ReadConversation(ctx, db, turn.Session, nil, 100)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for _, run := range history.Page.Runs {
+			if run.Status == protocol.ConversationStatusCompleted {
+				return
+			}
+			if run.Status == protocol.ConversationStatusFailed {
+				t.Fatalf("turn failed after approval: %+v", run.Error)
+			}
+		}
+		if _, err := feed.Next(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

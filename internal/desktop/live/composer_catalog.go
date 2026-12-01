@@ -439,8 +439,37 @@ func (r *Runtime) scopedCatalogReferences(cv *viewmodel.Conversation, comp *comp
 	if len(entities) == 0 {
 		return catalog.references, catalog.commands
 	}
-	refs := make([]composer.Reference, 0, len(catalog.references)+len(entities))
-	refs = append(refs, catalog.references...)
-	refs = append(refs, entities...)
-	return refs, catalog.commands
+	return mergeEntityReferences(catalog.references, entities), catalog.commands
+}
+
+func mergeEntityReferences(base, entities []composer.Reference) []composer.Reference {
+	if len(entities) == 0 {
+		return base
+	}
+	var contextEntities, otherEntities []composer.Reference
+	for _, ref := range entities {
+		if ref.Group == "reference_group_context" {
+			contextEntities = append(contextEntities, ref)
+		} else {
+			otherEntities = append(otherEntities, ref)
+		}
+	}
+	if len(contextEntities) == 0 {
+		refs := make([]composer.Reference, 0, len(base)+len(otherEntities))
+		refs = append(refs, base...)
+		refs = append(refs, otherEntities...)
+		return refs
+	}
+	insertAt := 0
+	for i, ref := range base {
+		if ref.Group == "reference_group_context" {
+			insertAt = i + 1
+		}
+	}
+	refs := make([]composer.Reference, 0, len(base)+len(entities))
+	refs = append(refs, base[:insertAt]...)
+	refs = append(refs, contextEntities...)
+	refs = append(refs, base[insertAt:]...)
+	refs = append(refs, otherEntities...)
+	return refs
 }

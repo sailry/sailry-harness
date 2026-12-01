@@ -68,3 +68,35 @@ type TurnCompletionEvent struct {
 type TurnCompletionObserver interface {
 	OnTurnCompleted(ctx context.Context, host Host, event TurnCompletionEvent)
 }
+
+// PendingSessionApproval describes one pending tool approval waiting in a session.
+type PendingSessionApproval struct {
+	Approval  protocol.ConversationApproval
+	Tool      string
+	Arguments json.RawMessage
+}
+
+// SessionApprovalHost is an optional Host capability allowing trusted native
+// modules to list and resolve one-time pending approvals for authorized owner
+// sessions outside active agent turns (for example, from an authenticated IM
+// owner reply).
+type SessionApprovalHost interface {
+	ListPendingSessionApprovals(ctx context.Context, session protocol.SessionID) ([]PendingSessionApproval, error)
+	ResolveSessionApproval(ctx context.Context, session protocol.SessionID, approval protocol.ApprovalID, decision protocol.ConversationDecision) (protocol.ConversationApproval, error)
+}
+
+// ApprovalPendingEvent carries a newly pending tool approval waiting on user
+// confirmation in a session.
+type ApprovalPendingEvent struct {
+	Session   protocol.SessionID
+	Turn      protocol.TurnID
+	Approval  protocol.ConversationApproval
+	Tool      string
+	Arguments json.RawMessage
+}
+
+// ApprovalPendingObserver is an optional module interface notified when a tool
+// call pauses waiting for interactive user approval.
+type ApprovalPendingObserver interface {
+	OnApprovalPending(ctx context.Context, host Host, event ApprovalPendingEvent)
+}

@@ -83,6 +83,14 @@ func (r *Runtime) approval(x *execution, step context.Context, call canonical.To
 		r.RefreshCommitted((*x.inv.Session.Delegation).Session, x.inv.Run.Turn)
 	}
 	publication()
+	if value.State == protocol.ConversationApprovalStatePending && r.onApprovalPending != nil {
+		inv := x.inv
+		approval := value
+		toolName := call.Name
+		args := append(json.RawMessage(nil), call.Arguments...)
+		obsCtx := x.ctx
+		go r.onApprovalPending(obsCtx, inv, approval, toolName, args)
+	}
 	expired, cancel := r.deadline(x.ctx, 300*time.Second)
 	defer cancel()
 	for value.State == protocol.ConversationApprovalStatePending {
