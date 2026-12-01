@@ -852,8 +852,8 @@ func composerModels(t *testing.T) {
 		if comp.Team != team.ID {
 			t.Errorf("team selection = %q, want %q", comp.Team, team.ID)
 		}
-		// Reopen the unified picker on Groups via the switch footer and verify the chosen group row uses the picker's selected fill.
-		pressButton(t, tt, zh("composer_switch_execution"))
+		// Reopen the unified picker on Groups via the centered team title and verify the chosen group row uses the picker's selected fill.
+		pressButton(t, tt, team.Name)
 		tt.Frame()
 		tt.Move(2, 2)
 		rest(tt)

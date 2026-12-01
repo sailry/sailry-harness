@@ -388,6 +388,20 @@ func (s *State) controls(c *ui.Context, ctx *Context, actions Actions) {
 		fixed, scoped, s.member = FixedRecipient{}, false, ""
 		team, activeRole = nil, nil
 	}
+	if fixed.Role != "" && activeRole == nil {
+		for _, t := range ctx.Teams {
+			for _, m := range t.Members {
+				if m.ID == fixed.Role {
+					fallback := Role{ID: m.ID, Name: m.Name, ModelSummary: m.ModelSummary, Avatar: m.Avatar}
+					activeRole = &fallback
+					break
+				}
+			}
+			if activeRole != nil {
+				break
+			}
+		}
+	}
 	if team != nil {
 		s.ensureGroupMember(*team)
 	}
@@ -452,25 +466,15 @@ func (s *State) controls(c *ui.Context, ctx *Context, actions Actions) {
 			}
 			s.modelPicker(c, ctx, pickerModels, pickerChoice, pickerSave)
 		default:
-			if fixed.Role == "" && activeRole != nil && team == nil {
-				s.botHeader(c, ctx, *activeRole)
-				ui.Box(c.Key("bot-top-divider")).FillWidth().Height(1).Shrink(0).Background(theme.Of(c).Border)
-			} else if team != nil {
-				s.groupMemberRow(c, ctx, *team, scoped)
-				ui.Box(c.Key("group-top-divider")).FillWidth().Height(1).Shrink(0).Background(theme.Of(c).Border)
-			}
-			if len(models) == 0 {
+			switch {
+			case activeRole != nil && team == nil:
+				s.botCard(c, ctx, *activeRole, s.roleModelSummary(c, ctx, *activeRole, choice), scoped)
+			case team != nil:
+				s.teamCard(c, ctx, *team, scoped)
+			case len(models) == 0:
 				noModels(c)
-			} else {
-				showInherit := choice != nil
-				s.mainPanel(c, s.controlModel(models, choice), choice, scoped, showInherit, onSave)
-			}
-			if !scoped && !ctx.DiscussionOnly && (activeRole != nil || team != nil) {
-				initialRail := railBots
-				if team != nil {
-					initialRail = railTeams
-				}
-				s.switchExecutionFooter(c, ctx, initialRail)
+			default:
+				s.mainPanel(c, s.controlModel(models, choice), choice, scoped, false, onSave)
 			}
 		}
 	})
@@ -517,50 +521,165 @@ func (s *State) openUnifiedPicker(m Model, initialFamily string) {
 	s.efforts = effortState{enter: true}
 }
 
-func (s *State) botHeader(c *ui.Context, ctx *Context, role Role) {
+func (s *State) roleModelSummary(c *ui.Context, ctx *Context, role Role, choice *MemberModel) string {
+	if summary := strings.TrimSpace(role.ModelSummary); summary != "" {
+		return summary
+	}
+	models := controlModels(ctx, choice)
+	if len(models) == 0 {
+		return ""
+	}
+	m := s.controlModel(models, choice)
+	if m.Name == "" {
+		return ""
+	}
+	if len(efforts(m)) > 0 {
+		if effort := s.controlEffortName(c, m, choice); effort != "" {
+			return m.Name + " · " + effort
+		}
+	}
+	return m.Name
+}
+
+func (s *State) memberModelSummary(c *ui.Context, ctx *Context, m Member) string {
+	if summary := strings.TrimSpace(m.ModelSummary); summary != "" {
+		return summary
+	}
+	choice := s.MemberModels[m.ID]
+	models := controlModels(ctx, choice)
+	if len(models) == 0 {
+		return ""
+	}
+	cm := s.controlModel(models, choice)
+	if cm.Name == "" {
+		return ""
+	}
+	if len(efforts(cm)) > 0 {
+		if effort := s.controlEffortName(c, cm, choice); effort != "" {
+			return cm.Name + " · " + effort
+		}
+	}
+	return cm.Name
+}
+
+func (s *State) botCard(c *ui.Context, ctx *Context, role Role, modelSummary string, scoped bool) {
 	p := theme.Of(c)
-	ui.Row(c.Key("bot-head")).FillWidth().MinWidth(0).Gap(10).AlignItems(ui.Center).Children(func() {
-		kit.RoleAvatar(c, role.ID, role.Avatar, 28).Shrink(0)
-		ui.Text(c.Key("name"), role.Name).FontSize(14).FontWeight(600).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0).TextColor(p.PopoverForeground)
+	ui.Column(c.Key("bot-card")).FillWidth().MinWidth(0).Padding(8, 8, 4, 8).AlignItems(ui.Center).Gap(4).Children(func() {
 		if ctx.EditRole != nil {
-			kit.IconButton(c.Key("edit-bot"), icons.Settings, i18n.T(c, "composer_edit_bot"), 28, false).Radius(14).
-				OnClick(func() {
-					s.picker = false
-					ctx.EditRole(role.ID)
-				})
+			ui.Row(c.Key("bot-actions")).Absolute().Right(0).Top(0).Children(func() {
+				kit.IconButton(c.Key("edit-bot"), icons.Settings, i18n.T(c, "composer_edit_bot"), 28, false).Radius(14).
+					OnClick(func() {
+						s.picker, s.settings = false, false
+						ctx.EditRole(role.ID)
+					})
+			})
 		}
-	})
-}
-
-func (s *State) groupMemberRow(c *ui.Context, ctx *Context, team Team, scoped bool) {
-	members := orderedGroupMembers(team)
-	ui.Row(c.Key("group-members-row")).FillWidth().MinWidth(0).MinHeight(32).Shrink(0).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Row(c.Key("members")).Grow(1).MinWidth(0).Wrap().Gap(8).Justify(ui.Start).AlignItems(ui.Center).Children(func() {
-			for _, m := range members {
-				id := m.ID
-				memberButton(c, id, m.Name, func() ui.Element { return kit.RoleAvatar(c, id, m.Avatar, member) }, s.member == id,
-					func() { s.member = id })
-			}
+		ui.Box(c.Key("bot-avatar-ring")).Padding(4).Radius(30).Background(p.Secondary).Margin(0, 0, 8, 0).Children(func() {
+			kit.RoleAvatar(c, role.ID, role.Avatar, 52)
 		})
-		if !scoped && ctx.EditTeam != nil && team.ID != "default" {
-			kit.IconButton(c.Key("edit-group"), icons.Settings, i18n.T(c, "composer_edit_group"), 28, false).Radius(14).
-				OnClick(func() {
-					s.picker = false
-					ctx.EditTeam(team.ID)
-				})
+		if !scoped {
+			kit.Ghost(c.Key("choose-execution"), role.Name, false).Height(32).PaddingX(12).Gap(4).Radius(16).MaxWidthPercent(100).Children(func() {
+				ui.Text(c, role.Name).FontSize(16).FontWeight(600).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.PopoverForeground)
+				ui.Icon(c, icons.ChevronRight).FontSize(13).Shrink(0).TextColor(p.MutedForeground)
+			}).OnClick(func() {
+				s.openUnifiedPicker(s.Chosen(ctx.Models), railBots)
+			})
+		} else {
+			ui.Text(c.Key("bot-name"), role.Name).FontSize(16).FontWeight(600).SingleLine().Ellipsis("…").MaxWidthPercent(100).TextColor(p.PopoverForeground)
+		}
+		if desc := strings.TrimSpace(role.Description); desc != "" {
+			ui.Text(c.Key("bot-desc"), desc).FontSize(12).LineHeight(1.45).MaxLines(2).TextAlign(ui.Center).
+				MaxWidth(240).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+		}
+		if modelSummary != "" {
+			ui.Row(c.Key("bot-model-pill")).FillWidth().Height(36).PaddingX(14).Radius(18).Background(p.Secondary).
+				Center().Gap(6).Margin(12, 0, 0, 0).Children(func() {
+				ui.Icon(c, icons.Cpu).FontSize(13).Shrink(0).TextColor(p.MutedForeground)
+				ui.Text(c, modelSummary).FontSize(12).FontWeight(500).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.PopoverForeground)
+			})
 		}
 	})
 }
 
-func (s *State) switchExecutionFooter(c *ui.Context, ctx *Context, initialRail string) {
+func (s *State) teamCard(c *ui.Context, ctx *Context, team Team, scoped bool) {
 	p := theme.Of(c)
-	ui.Box(c.Key("switch-divider")).FillWidth().Height(1).Shrink(0).Background(p.Border)
-	label := i18n.T(c, "composer_switch_execution")
-	kit.Ghost(c.Key("switch-execution"), label, false).FillWidth().Height(28).PaddingX(8).Gap(4).Radius(14).Children(func() {
-		ui.Text(c, label).FontSize(14).SingleLine().Shrink(1).MinWidth(0)
-		ui.Icon(c, icons.ChevronRight).FontSize(12).TextColor(p.MutedForeground)
-	}).OnClick(func() {
-		s.openUnifiedPicker(s.Chosen(ctx.Models), initialRail)
+	members := orderedGroupMembers(team)
+	var active *Member
+	for i := range members {
+		if members[i].ID == s.member {
+			active = &members[i]
+			break
+		}
+	}
+	if active == nil && len(members) > 0 {
+		active = &members[0]
+	}
+	ui.Column(c.Key("team-card")).FillWidth().MinWidth(0).Padding(8, 8, 4, 8).AlignItems(ui.Center).Gap(4).Children(func() {
+		if ctx.EditTeam != nil && team.ID != "default" {
+			ui.Row(c.Key("team-actions")).Absolute().Right(0).Top(0).Children(func() {
+				kit.IconButton(c.Key("edit-group"), icons.Settings, i18n.T(c, "composer_edit_group"), 28, false).Radius(14).
+					OnClick(func() {
+						s.picker, s.settings = false, false
+						ctx.EditTeam(team.ID)
+					})
+			})
+		}
+		if len(members) > 0 {
+			ui.Row(c.Key("members")).FillWidth().PaddingX(30).Wrap().Center().Gap(6).Margin(0, 0, 8, 0).Children(func() {
+				for _, m := range members {
+					id := m.ID
+					selected := active != nil && active.ID == id
+					b := ui.ButtonBase(c.Key("member-" + id)).Label(m.Name).
+						Size(42, 42).Shrink(0).Radius(21).Center().Cursor(ui.CursorPointer).AccessSelected(selected)
+					if selected {
+						b.Border(2, p.Primary)
+					} else if b.Hovered() {
+						b.Border(2, p.Border)
+					}
+					tip := m.Name
+					if summary := s.memberModelSummary(c, ctx, m); summary != "" {
+						tip += " · " + summary
+					}
+					kit.Tooltip(c, b, tip)
+					b.Children(func() {
+						drawn := kit.RoleAvatar(c, id, m.Avatar, 36)
+						if !selected && !b.Hovered() {
+							drawn.Opacity(0.55)
+						}
+					}).OnClick(func() { s.member = id })
+				}
+			})
+		} else {
+			ui.Box(c.Key("team-avatar-ring")).Padding(4).Radius(30).Background(p.Secondary).Margin(0, 0, 8, 0).Children(func() {
+				teamAvatar(c, team, 52)
+			})
+		}
+		if !scoped {
+			kit.Ghost(c.Key("choose-execution"), team.Name, false).Height(32).PaddingX(12).Gap(4).Radius(16).MaxWidthPercent(100).Children(func() {
+				ui.Text(c, team.Name).FontSize(16).FontWeight(600).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.PopoverForeground)
+				ui.Icon(c, icons.ChevronRight).FontSize(13).Shrink(0).TextColor(p.MutedForeground)
+			}).OnClick(func() {
+				s.openUnifiedPicker(s.Chosen(ctx.Models), railTeams)
+			})
+		} else {
+			ui.Text(c.Key("team-name"), team.Name).FontSize(16).FontWeight(600).SingleLine().Ellipsis("…").MaxWidthPercent(100).TextColor(p.PopoverForeground)
+		}
+		if active != nil {
+			summary := s.memberModelSummary(c, ctx, *active)
+			isLead := team.LeadID != "" && active.ID == team.LeadID
+			ui.Row(c.Key("team-member-pill")).FillWidth().MinHeight(36).Padding(8, 14).Radius(16).Background(p.Secondary).
+				AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Margin(12, 0, 0, 0).Children(func() {
+				ui.Row(c.Key("member-meta")).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(6).Children(func() {
+					ui.Text(c.Key("member-name"), active.Name).FontSize(12).FontWeight(500).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.PopoverForeground)
+					if isLead {
+						ui.Text(c.Key("member-lead"), "· "+i18n.T(c, "composer_team_lead")).FontSize(12).FontWeight(500).SingleLine().Shrink(0).TextColor(p.Primary)
+					}
+				})
+				if summary != "" {
+					ui.Text(c.Key("member-model"), summary).FontSize(12).SingleLine().Ellipsis("…").Shrink(0).MaxWidth(132).TextColor(p.MutedForeground)
+				}
+			})
+		}
 	})
 }
 
@@ -759,20 +878,6 @@ func (s *State) features(c *ui.Context, m Model, choice *MemberModel, showUnsupp
 	}
 }
 
-// memberButton is a member of the row: its avatar (face), faded unless selected.
-func memberButton(c *ui.Context, key, name string, face func() ui.Element, selected bool, pick func()) {
-	b := ui.ButtonBase(c.Key("member-" + key)).Label(name)
-	kit.Tooltip(c, b, name)
-	b.Size(member, member).Shrink(0).Radius(member / 2).Cursor(ui.CursorPointer).AccessSelected(selected)
-	b.Children(func() {
-		ui.Box(c).Size(member, member).Shrink(0).Children(func() {
-			if drawn := face(); !selected {
-				drawn.Opacity(0.35)
-			}
-		})
-	}).OnClick(pick)
-}
-
 func teamAvatar(c *ui.Context, team Team, size float32) ui.Element {
 	if role := team.AvatarRole; role != nil {
 		return kit.RoleAvatar(c, role.ID, role.Avatar, size)
@@ -838,7 +943,7 @@ func (s *State) modelPicker(c *ui.Context, ctx *Context, models []Model, choice 
 		ui.Scroll(c.Key("families")).Width(railWidth).Shrink(0).Padding(railPad).Gap(4).Radius(p.Radius2xl()).Background(p.Secondary).
 			Children(func() {
 				kit.IconButton(c.Key("back"), icons.ArrowLeft, i18n.T(c, "composer_model_settings"), railTile, false).Radius(p.RadiusLg).
-					OnClick(func() { s.layer = layerMain })
+					OnClick(func() { s.layer, s.switchingExecution = layerMain, false })
 				railTileBtn := func(id, label string, icon *ui.SVG) {
 					selected := s.family == id
 					b := ui.ButtonBase(c.Key("family-"+id)).Label(label).Size(railTile, railTile).Radius(p.RadiusLg).Center().
@@ -881,7 +986,7 @@ func (s *State) modelPicker(c *ui.Context, ctx *Context, models []Model, choice 
 						if s.SelectRole != nil && !s.SelectRole(role.ID) {
 							return
 						}
-						s.Role, s.Team, s.member, s.layer = role.ID, "", "", layerMain
+						s.Role, s.Team, s.member, s.layer, s.switchingExecution = role.ID, "", "", layerMain, false
 						s.MemberModels = nil
 					})
 				}
@@ -907,7 +1012,7 @@ func (s *State) modelPicker(c *ui.Context, ctx *Context, models []Model, choice 
 						} else if s.Team != tm.ID {
 							s.MemberModels = nil
 						}
-						s.Team, s.Role, s.member, s.layer = tm.ID, "", "", layerMain
+						s.Team, s.Role, s.member, s.layer, s.switchingExecution = tm.ID, "", "", layerMain, false
 					})
 				}
 			})

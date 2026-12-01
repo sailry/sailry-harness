@@ -20,50 +20,25 @@ func TestFixedModelRecipientPopovers(t *testing.T) {
 			state, ctx := fixedModelFixture()
 			ctx.FixedRecipient = FixedRecipient{Role: "reviewer"}
 			state.member = "partner"
-			choice := state.MemberModels["reviewer"]
+			editedRole := ""
+			ctx.EditRole = func(id string) { editedRole = id }
 			tt := openModelControls(state, ctx, viewport.width, layerMain)
-			for _, label := range []string{"Current team", "Other team", "Reviewer", "Partner", i18n.In("en", "composer_team_lead"), i18n.In("en", "composer_feature_fast")} {
+			for _, label := range []string{"Current team", "Other team", "Partner", "Reviewer", i18n.In("en", "composer_switch_execution"), i18n.In("en", "composer_feature_fast"), "Lead model"} {
 				if _, ok := tt.AccessByRole(ui.RoleButton, label); ok {
 					t.Fatalf("published an unrelated control: %s", label)
 				}
 			}
-			if slider, ok := tt.AccessByRole(ui.RoleSlider, i18n.In("en", "composer_effort")); ok {
-				tt.ClickAt(slider.Bounds.X+slider.Bounds.W-25, slider.Bounds.Y+slider.Bounds.H/2)
-				tt.Frame()
-			} else {
-				t.Fatal("available effort slider is missing")
+			if _, ok := tt.AccessByRole(ui.RoleSlider, i18n.In("en", "composer_effort")); ok {
+				t.Fatal("fixed role info card should not render an effort slider")
 			}
-			if !choice.Overridden || choice.Effort != 1 || state.Effort != 0 {
-				t.Fatalf("effort did not update only the fixed role: role %+v, lead effort %v", choice, state.Effort)
+			if !tt.HasText("Reviewer") || !tt.HasText("Reviews code") || !tt.HasText("Role model · deep") {
+				t.Fatalf("fixed role card missing metadata: %q", tt.Texts())
 			}
-			clickModelControl(t, tt, ui.RoleButton, "JSON output")
-			if choice.InheritFeatures || choice.Features["format"] != "json" || state.Features["format"] != "" {
-				t.Fatalf("feature did not update only the fixed role: role %+v, lead features %v", choice, state.Features)
+			clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_edit_bot"))
+			if editedRole != "reviewer" {
+				t.Fatalf("edit bot clicked = %q, want reviewer", editedRole)
 			}
-			clickModelControl(t, tt, ui.RoleButton, "Role model")
-			if _, ok := tt.AccessByRole(ui.RoleButton, "Lead model"); ok {
-				t.Fatal("the fixed role is offered a lead-only model")
-			}
-			if effort, ok := tt.AccessByRole(ui.RoleOption, "deep"); !ok || !effort.Selected {
-				t.Fatalf("the picker did not carry the role's effort: %+v", effort)
-			}
-			clickModelControl(t, tt, ui.RoleButton, "Plain role model")
-			if state.Model != "lead" || state.Team != "current" || state.member != "partner" || state.MemberModels["partner"].Model != "role" ||
-				!choice.Overridden || choice.Model != "plain" || choice.Effort != 0 || len(choice.Features) != 0 {
-				t.Fatalf("model selection escaped the fixed role or retained unsupported options: role %+v, lead %q, team %q, active member %q", choice, state.Model, state.Team, state.member)
-			}
-			if _, ok := tt.AccessByRole(ui.RoleSlider, i18n.In("en", "composer_effort")); ok || tt.HasText(i18n.In("en", "composer_effort_unavailable")) {
-				t.Fatal("a model without effort still shows effort controls")
-			}
-			for _, label := range []string{"Empty feature", i18n.In("en", "composer_feature_fast"), i18n.In("en", "composer_effort_reset")} {
-				if _, ok := tt.AccessByRole(ui.RoleButton, label); ok {
-					t.Fatalf("a model without options still shows %q", label)
-				}
-			}
-			clickModelControl(t, tt, ui.RoleButton, "Plain role model")
-			if tt.HasText(i18n.In("en", "composer_effort_unavailable")) {
-				t.Fatal("the model picker shows an effort column for an unsupported model")
-			}
+			state.picker, state.settings = true, true
 			delete(state.MemberModels, "reviewer")
 			tt.Frame()
 			if _, ok := tt.AccessByRole(ui.RoleButton, "Lead model"); ok || !tt.HasText(i18n.In("en", "composer_model_empty")) {
@@ -76,18 +51,22 @@ func TestFixedModelRecipientPopovers(t *testing.T) {
 			ctx.FixedRecipient = FixedRecipient{Team: "current"}
 			state.member = "outsider"
 			state.SelectTeam = func(id string) bool { t.Fatalf("fixed composer tried to select team %q", id); return false }
-			var savedTeam, savedRole, savedModel string
-			ctx.SaveTeamMemberModel = func(teamID, roleID string, ch *MemberModel) {
-				savedTeam, savedRole, savedModel = teamID, roleID, ch.Model
-			}
+			editedTeam := ""
+			ctx.EditTeam = func(id string) { editedTeam = id }
 			for i := 0; i < 8; i++ {
 				ctx.Teams[0].Members = append(ctx.Teams[0].Members, Member{ID: fmt.Sprint(i), Name: fmt.Sprintf("Member %d", i)})
 			}
 			tt := openModelControls(state, ctx, viewport.width, layerMain)
-			for _, label := range []string{"Current team", "Other team", "Outsider", i18n.In("en", "composer_execution_model"), i18n.In("en", "composer_switch_execution"), i18n.In("en", "composer_team_lead")} {
+			for _, label := range []string{"Current team", "Other team", "Outsider", i18n.In("en", "composer_execution_model"), i18n.In("en", "composer_switch_execution")} {
 				if _, ok := tt.AccessByRole(ui.RoleButton, label); ok {
 					t.Fatalf("the fixed team offered %q", label)
 				}
+			}
+			if _, ok := tt.AccessByRole(ui.RoleSlider, i18n.In("en", "composer_effort")); ok {
+				t.Fatal("fixed team info card should not render an effort slider")
+			}
+			if !tt.HasText("Current team") {
+				t.Fatalf("fixed team card missing group name: %q", tt.Texts())
 			}
 			if state.member != "reviewer" {
 				t.Fatalf("the foreign member was not replaced by the first group member: %q", state.member)
@@ -97,13 +76,12 @@ func TestFixedModelRecipientPopovers(t *testing.T) {
 				t.Fatal("the fixed team's last member was unreachable")
 			}
 			clickModelControl(t, tt, ui.RoleButton, "Reviewer")
-			clickModelControl(t, tt, ui.RoleButton, "Role model")
-			clickModelControl(t, tt, ui.RoleButton, "Plain role model")
-			if choice := state.MemberModels["reviewer"]; choice.Model != "plain" || !choice.Overridden || state.Model != "lead" {
-				t.Fatalf("editing a member also edited the lead: choice %+v, lead %q", choice, state.Model)
+			if state.member != "reviewer" || !tt.HasText("Role model · deep") {
+				t.Fatalf("focused member preview missing Reviewer model summary: member=%q texts=%q", state.member, tt.Texts())
 			}
-			if savedTeam != "current" || savedRole != "reviewer" || savedModel != "plain" {
-				t.Fatalf("expected persistent team member save, got team=%q role=%q model=%q", savedTeam, savedRole, savedModel)
+			clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_edit_group"))
+			if editedTeam != "current" {
+				t.Fatalf("edit group clicked = %q, want current", editedTeam)
 			}
 		})
 	}
@@ -116,17 +94,45 @@ func TestUnscopedModelPopoverKeepsTeamSwitching(t *testing.T) {
 	selected := ""
 	state.SelectTeam = func(id string) bool { selected = id; return true }
 	tt := openModelControls(state, ctx, 760, layerMain)
-	clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_switch_execution"))
+	if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "composer_switch_execution")); ok {
+		t.Fatal("switch footer button should be removed from team card")
+	}
+	clickModelControl(t, tt, ui.RoleButton, "Current team")
 	clickModelControl(t, tt, ui.RoleButton, "Other team")
 	if selected != "other" || state.Team != "other" {
 		t.Fatalf("team switching no longer uses SelectTeam: %q, %q", selected, state.Team)
 	}
 	// Switching back to a standalone model clears the team selection.
-	clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_switch_execution"))
+	clickModelControl(t, tt, ui.RoleButton, "Other team")
 	clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "all"))
 	clickModelControl(t, tt, ui.RoleButton, "Other lead model")
 	if selected != "" || state.Team != "" || state.Model != "other-lead" {
 		t.Fatalf("switching back to standalone model failed: selected=%q team=%q model=%q", selected, state.Team, state.Model)
+	}
+}
+
+func TestUnscopedBotPopoverSwitchesViaTitle(t *testing.T) {
+	uitest.Parallel(t)
+	state, ctx := fixedModelFixture()
+	ctx.Families = []Family{{ID: "", Label: "all"}}
+	state.Team, state.Role = "", "reviewer"
+	selectedRole := "reviewer"
+	state.SelectRole = func(id string) bool { selectedRole = id; return true }
+	tt := openModelControls(state, ctx, 760, layerMain)
+	if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "composer_switch_execution")); ok {
+		t.Fatal("switch footer button should be removed from bot card")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleSlider, i18n.In("en", "composer_effort")); ok {
+		t.Fatal("bot card should not render an effort slider")
+	}
+	if !tt.HasText("Reviews code") || !tt.HasText("Role model · deep") {
+		t.Fatalf("bot card missing bio or model summary: %q", tt.Texts())
+	}
+	clickModelControl(t, tt, ui.RoleButton, "Reviewer")
+	clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "all"))
+	clickModelControl(t, tt, ui.RoleButton, "Other lead model")
+	if selectedRole != "" || state.Role != "" || state.Model != "other-lead" {
+		t.Fatalf("switching from bot to standalone model failed: selectedRole=%q role=%q model=%q", selectedRole, state.Role, state.Model)
 	}
 }
 
@@ -149,8 +155,13 @@ func fixedModelFixture() (*State, *Context) {
 				Features: []Feature{{ID: "format", Options: []FeatureOption{{ID: "json", Name: "JSON output"}}}}},
 			{ID: "plain", Name: "Plain role model", Provider: "Fixture", Features: []Feature{{ID: "empty", Name: "Empty feature"}}},
 		},
+		Roles: []Role{
+			{ID: "reviewer", Name: "Reviewer", Description: "Reviews code", ModelSummary: "Role model · deep"},
+			{ID: "partner", Name: "Partner", Description: "Pairs on tasks", ModelSummary: "Role model · light"},
+			{ID: "outsider", Name: "Outsider", ModelSummary: "Role model"},
+		},
 		Teams: []Team{
-			{ID: "current", Name: "Current team", Members: []Member{{ID: "reviewer", Name: "Reviewer"}, {ID: "partner", Name: "Partner"}}},
+			{ID: "current", Name: "Current team", LeadID: "reviewer", Members: []Member{{ID: "reviewer", Name: "Reviewer", ModelSummary: "Role model · deep"}, {ID: "partner", Name: "Partner", ModelSummary: "Role model · light"}}},
 			{ID: "other", Name: "Other team", Members: []Member{{ID: "outsider", Name: "Outsider"}}},
 		},
 	}
@@ -204,17 +215,14 @@ func TestFixedRoleModelResetToInherit(t *testing.T) {
 	uitest.Parallel(t)
 	state, ctx := fixedModelFixture()
 	ctx.FixedRecipient = FixedRecipient{Role: "reviewer"}
-	choice := state.MemberModels["reviewer"]
 	tt := openModelControls(state, ctx, 760, layerMain)
 	if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "composer_model_inherit")); ok {
 		t.Fatal("inherit reset button should not appear")
 	}
-	clickModelControl(t, tt, ui.RoleButton, "Role model")
-	clickModelControl(t, tt, ui.RoleButton, "Plain role model")
-	if choice.Model != "plain" {
-		t.Fatalf("picking a model did not update role model: %+v", choice)
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Role model"); ok {
+		t.Fatal("fixed role card should not open an inline model picker")
 	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "composer_model_inherit")); ok {
-		t.Fatal("inherit reset button should not appear after picking a model")
+	if !tt.HasText("Role model · deep") {
+		t.Fatalf("fixed role card did not show read-only model summary: %q", tt.Texts())
 	}
 }

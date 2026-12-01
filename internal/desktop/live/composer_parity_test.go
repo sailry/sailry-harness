@@ -392,12 +392,12 @@ func composerParityCommands(t *testing.T) {
 	if !tester.Focused(text("composer")) {
 		t.Error("⌘L did not focus the composer")
 	}
-	if tester.HasText(text("composer_switch_execution")) {
+	if _, open := tester.AccessByRole(ui.RoleButton, text("team_default")); open {
 		t.Fatal("the model controls are open before ⇧⌘M")
 	}
 	tester.Key(ui.Cmd|ui.Shift, ui.KeyM)
 	settle()
-	if !tester.HasText(text("composer_switch_execution")) {
+	if _, open := tester.AccessByRole(ui.RoleButton, text("team_default")); !open {
 		t.Errorf("⇧⌘M did not open the model controls: %q", tester.Texts())
 	}
 	tester.Key(0, ui.KeyEscape)
