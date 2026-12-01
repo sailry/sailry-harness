@@ -146,6 +146,8 @@ func (value *ConversationAssociation) IsSailryBotDiscussion() bool {
 		}
 		parsed, err := ParseRoleID(id)
 		return err == nil && parsed != (RoleID{}) && parsed.String() == id
+	case "owner_approval":
+		return value.Members == nil && value.Channel == nil && strings.TrimSpace(value.ID) != ""
 	default:
 		return false
 	}

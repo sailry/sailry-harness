@@ -153,6 +153,9 @@ type SessionConfig struct {
 	Options    map[string]map[string]json.RawMessage `json:"options"`
 	Permission Permission                            `json:"permission"`
 	Credential *CredentialRef                        `json:"credential"`
+	// Silent suppresses automatic session-level notifications (completion,
+	// failure, waiting approval/input) for sessions managed by a Bot/coordinator.
+	Silent bool `json:"silent,omitempty"`
 }
 
 func DefaultSessionConfig() SessionConfig {

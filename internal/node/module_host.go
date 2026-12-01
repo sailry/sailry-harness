@@ -2396,8 +2396,8 @@ func (h nodeModuleHost) ResolveSessionApproval(ctx context.Context, session prot
 	if err := requireLocalOrInternalCaller(ctx); err != nil {
 		return protocol.ConversationApproval{}, err
 	}
-	if h.turnSession != (protocol.SessionID{}) {
-		return protocol.ConversationApproval{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "cannot resolve approvals from inside an active agent turn"}
+	if h.turnSession != (protocol.SessionID{}) && h.turnSession == session {
+		return protocol.ConversationApproval{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "cannot resolve approvals for the same active session"}
 	}
 	switch decision.Kind {
 	case "approve", "deny", "deny_with_reason":

@@ -190,6 +190,23 @@ func TestAggregateLanesAcrossActiveSiblings(t *testing.T) {
 	}
 }
 
+func TestSilentSessionSuppressesAttentionNotice(t *testing.T) {
+	node := protocol.NodeID{1}
+	sess := activitySession(1, protocol.ConversationStatusRunning)
+	sess.Config.Silent = true
+	var feed activityFeed
+	snap1 := protocol.Snapshot{Node: node, Cursor: 1, Sessions: []protocol.Session{sess}}
+	feed.observe(snap1)
+
+	waiting := sess
+	waiting.Activity.Waiting = new(protocol.ActivityWaitingApproval)
+	snap2 := protocol.Snapshot{Node: node, Cursor: 2, Sessions: []protocol.Session{waiting}}
+	feed.observe(snap2)
+	if len(feed.notices) != 0 {
+		t.Fatalf("silent session raised attention notices: %+v", feed.notices)
+	}
+}
+
 func BenchmarkProjectActivityReview(b *testing.B) {
 	var catalog protocol.ActivityCatalog
 	for i := range 160 {

@@ -117,6 +117,9 @@ func runNotice(ctx context.Context, db *sql.Conn, run protocol.ConversationRun) 
 	if err != nil {
 		return nil, err
 	}
+	if session.Config.Silent {
+		return nil, nil
+	}
 	scheduled := false
 	if automaticRun(run) && run.Status == protocol.ConversationStatusCompleted {
 		if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM dispatch_jobs j JOIN requests r ON r.id=json_extract(j.body,'$.request')
@@ -258,6 +261,9 @@ func waitingNotice(ctx context.Context, db *sql.Conn, session protocol.SessionID
 		events = append(events, protocol.Event{Kind: "notification_changed", Data: notice})
 	}
 	if !waiting || told {
+		return events, nil
+	}
+	if sess, err := ReadSession(ctx, db, session); err == nil && sess.Config.Silent {
 		return events, nil
 	}
 	if summary.Run.TurnOrigin == nil {

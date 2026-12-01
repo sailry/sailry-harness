@@ -472,6 +472,42 @@ func TestDispatchNotices(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("silent_session_suppresses_waiting_and_run_notices", func(t *testing.T) {
+		storage, node, session, turn, now := agentHistoryFixture(t, protocol.WorkModeCode)
+		ctx := t.Context()
+		err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+			session.Config.Silent = true
+			if _, _, err := reviseSession(ctx, db, session); err != nil {
+				return err
+			}
+			if err := job(ctx, db, node, turn); err != nil {
+				return err
+			}
+			if err := ask(ctx, db, turn, true); err != nil {
+				return err
+			}
+			if _, err := activityEvent(ctx, db, session.ID); err != nil {
+				return err
+			}
+			if err := answer(ctx, db, turn); err != nil {
+				return err
+			}
+			if _, _, err := FinishTurn(ctx, db, turn, protocol.ConversationStatusCompleted, nil, now); err != nil {
+				return err
+			}
+			list, err := notices(ctx, db, "task")
+			if err != nil {
+				return err
+			}
+			if len(list) != 0 {
+				return fmt.Errorf("silent session emitted durable task notices: %+v", list)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
 	for _, scenario := range []struct {
 		name    string
 		result  error

@@ -95,7 +95,7 @@ func TestProjectTaskBoardStartsSelectedRoleAndWritesBack(t *testing.T) {
 	}
 	select {
 	case b := <-bound:
-		if b.Provider.ID != executor.ID || b.Config.Mode != protocol.WorkModePlan {
+		if b.Provider.ID != executor.ID || b.Config.Mode != protocol.WorkModeCode || !b.Config.Silent {
 			t.Fatalf("work ignored its selected read-only role: %+v", b.Config)
 		}
 	default:

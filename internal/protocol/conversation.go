@@ -132,6 +132,9 @@ type ConversationStart struct {
 	// native module starts a session on a chosen model without restating the
 	// whole configuration.
 	Model *RoleModel `json:"model,omitempty"`
+	// Silent disables automatic session notifications (completion, failure,
+	// waiting approval/input) for this conversation.
+	Silent bool `json:"silent,omitempty"`
 }
 
 func DefaultConversationStart() ConversationStart {

@@ -32,6 +32,10 @@ func (r *Runtime) PresentNotice(notice *viewmodel.Notice) {
 				body = i18n.T(c, "approval_pending")
 			}
 		}
-		c.AddToast(ui.Toast{ID: "notice/" + notice.ID, Type: kind, Title: title, Description: body, Timeout: kit.ToastDuration(c)})
+		toastID := "notice/" + notice.ID
+		if notice.Session != "" && (notice.Kind == viewmodel.NoticeApproval || notice.Kind == viewmodel.NoticeInput) {
+			toastID = "notice/session/" + notice.Session + "/" + kind
+		}
+		c.AddToast(ui.Toast{ID: toastID, Type: kind, Title: title, Description: body, Timeout: kit.ToastDuration(c)})
 	})
 }

@@ -102,6 +102,9 @@ func startSessionDraft(ctx context.Context, db *sql.Conn, node protocol.NodeID, 
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}
+	if draft.Silent {
+		effective.Silent = true
+	}
 	output, _, err := createSession(ctx, db, node, profile, protocol.CommandCreateSessionPayload{Project: draft.Project, Worktree: draft.Worktree, Config: &effective}, roles)
 	if err != nil {
 		return protocol.Output{}, nil, err

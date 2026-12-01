@@ -55,8 +55,8 @@ func validatePlanReview(ctx context.Context, db *sql.Conn, record canonical.Reco
 	if err != nil {
 		return err
 	}
-	if session.Delegation != nil {
-		return invalid("child plans do not require review")
+	if session.Delegation != nil || session.ProjectTask != nil {
+		return invalid("child and project task plans do not require review")
 	}
 	source, err := readBody[canonical.Record](ctx, db, "SELECT body FROM agent_events WHERE turn=?1 AND id=?2", record.Turn.String(), data.Source)
 	if err != nil {
@@ -115,7 +115,7 @@ func PublishPlanReview(ctx context.Context, db *sql.Conn, turn protocol.TurnID, 
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if session.Delegation != nil || DiscussionOnly(session) {
+	if session.Delegation != nil || session.ProjectTask != nil || DiscussionOnly(session) {
 		return nil, nil, nil, nil
 	}
 	records, err := readBodies[canonical.Record](ctx, db, "SELECT body FROM agent_events WHERE turn=?1 ORDER BY sequence", turn.String())

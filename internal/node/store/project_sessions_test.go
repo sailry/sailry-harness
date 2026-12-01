@@ -221,15 +221,35 @@ func TestStartProjectWorkConfigUsesProjectExecutorModelBelowBoundModels(t *testi
 		if overridden.Provider != providers[0] || overridden.Model != "fixture" {
 			return fmt.Errorf("overridden config = %+v, want fixture", overridden)
 		}
-		for _, wantMode := range []protocol.WorkMode{protocol.WorkModeCode, protocol.WorkModePlan, protocol.WorkModeFlagship} {
-			mode, opts, err := resolveProjectTaskMode(ctx, db, string(wantMode))
-			if err != nil || mode != wantMode || len(opts) != 0 {
-				return fmt.Errorf("resolveProjectTaskMode(%q) = (%q, %v, %v)", wantMode, mode, opts, err)
+		for _, tc := range []struct {
+			input string
+			want  protocol.WorkMode
+		}{
+			{string(protocol.WorkModeCode), protocol.WorkModeCode},
+			{string(protocol.WorkModePlan), protocol.WorkModeCode},
+			{string(protocol.WorkModeFlagship), protocol.WorkModeFlagship},
+		} {
+			mode, opts, err := resolveProjectTaskMode(ctx, db, tc.input)
+			if err != nil || mode != tc.want || len(opts) != 0 {
+				return fmt.Errorf("resolveProjectTaskMode(%q) = (%q, %v, %v), want %q", tc.input, mode, opts, err, tc.want)
 			}
 			withMode, err := startProjectWorkConfig(WithProjectExecutorMode(WithProjectExecutorModel(ctx, model), mode, opts), db, draft, protocol.DefaultRoleSnapshot())
-			if err != nil || withMode.Mode != wantMode {
-				return fmt.Errorf("executor mode = (%q, %v), want %q", withMode.Mode, err, wantMode)
+			if err != nil || withMode.Mode != tc.want {
+				return fmt.Errorf("executor mode(%q) = (%q, %v), want %q", tc.input, withMode.Mode, err, tc.want)
 			}
+		}
+		roSnap := roleSnap
+		roSnap.Profiles = append([]protocol.RoleProfile(nil), roleSnap.Profiles...)
+		roSnap.Profiles[0].ReadOnly = true
+		roConfig, err := startProjectWorkConfig(ctx, db, roleDraft, roSnap)
+		if err != nil || roConfig.Mode != protocol.WorkModeCode {
+			return fmt.Errorf("read-only role project task mode = (%q, %v), want %q", roConfig.Mode, err, protocol.WorkModeCode)
+		}
+		silentDraft := draft
+		silentDraft.Silent = true
+		silentConfig, err := startProjectWorkConfig(WithProjectExecutorModel(ctx, model), db, silentDraft, protocol.DefaultRoleSnapshot())
+		if err != nil || !silentConfig.Silent {
+			return fmt.Errorf("silent project task config = (%+v, %v), want Silent=true", silentConfig, err)
 		}
 		if _, _, err := resolveProjectTaskMode(ctx, db, "unknown_mode"); err == nil {
 			return fmt.Errorf("expected invalid mode error")

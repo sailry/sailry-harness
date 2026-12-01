@@ -172,8 +172,14 @@ func saveProjectTaskWork(ctx context.Context, db *sql.Conn, owner protocol.UserI
 }
 
 func projectWorkConfig(config protocol.SessionConfig) protocol.SessionConfig {
-	// A dispatch doesn't export the originating assistant, connector, or Full.
+	// A dispatch doesn't export the originating assistant, connector, or Full,
+	// and never starts in Plan Mode (standard code mode already supports
+	// planning/analysis without triggering blocking plan_review prompts;
+	// read-only roles remain read-only via role.ReadOnly).
 	config.Assistant, config.Resource, config.Options = nil, nil, nil
+	if config.Mode == protocol.WorkModePlan {
+		config.Mode = protocol.WorkModeCode
+	}
 	if config.Permission == protocol.PermissionFull {
 		config.Permission = protocol.PermissionProject
 	}
@@ -243,10 +249,8 @@ func projectExecutorMode(ctx context.Context) (protocol.WorkMode, map[string]map
 func resolveProjectTaskMode(ctx context.Context, db *sql.Conn, raw string) (protocol.WorkMode, map[string]map[string]json.RawMessage, error) {
 	trimmed := strings.TrimSpace(raw)
 	switch trimmed {
-	case "", string(protocol.WorkModeCode):
+	case "", string(protocol.WorkModeCode), string(protocol.WorkModePlan):
 		return protocol.WorkModeCode, nil, nil
-	case string(protocol.WorkModePlan):
-		return protocol.WorkModePlan, nil, nil
 	case string(protocol.WorkModeFlagship):
 		return protocol.WorkModeFlagship, nil, nil
 	}
@@ -344,6 +348,9 @@ func startProjectWorkConfig(ctx context.Context, db *sql.Conn, draft protocol.Co
 			out.Options = opts
 		}
 	}
+	if draft.Silent {
+		out.Silent = true
+	}
 	return out, err
 }
 
@@ -351,6 +358,7 @@ func queueProjectTaskWork(ctx context.Context, db *sql.Conn, node protocol.NodeI
 	draft := protocol.DefaultConversationStart()
 	draft.Project, draft.Worktree, draft.Title, draft.Message.Text = &work.Project, &work.Worktree, work.Title, work.Message
 	draft.Config, draft.Team, draft.Role = config, work.Team, work.Role
+	draft.Silent = true
 	if work.Role != nil && work.SourceGroup != nil {
 		if team, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", work.SourceGroup.String()); err == nil && team != nil {
 			if override, ok := team.MemberModels[work.Role.ID]; ok && override.Provider != (protocol.ProviderID{}) && override.Model != "" {

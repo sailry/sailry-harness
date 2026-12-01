@@ -262,6 +262,9 @@ func StartModuleSession(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 		if err != nil {
 			return protocol.SessionID{}, nil, err
 		}
+		if draft.Silent {
+			effective.Silent = true
+		}
 		if draft.Association.IsGroupChat() && !draft.Association.IsSailryBotDiscussion() {
 			effective = discussionConfig(effective)
 		}

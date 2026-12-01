@@ -493,7 +493,7 @@ func (feed *activityFeed) observe(snapshot protocol.Snapshot) {
 		if sameAttention(previous.activity, activity) || previous.activity.Run != nil && previous.activity.Run.Sequence > activity.Run.Sequence {
 			continue
 		}
-		if activity.Run.Status != protocol.ConversationStatusRunning || activity.Waiting == nil {
+		if activity.Run.Status != protocol.ConversationStatusRunning || activity.Waiting == nil || session.Config.Silent {
 			continue
 		}
 		kind := "input"

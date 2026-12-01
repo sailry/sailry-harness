@@ -417,7 +417,14 @@ func TestApprovalPendingObserverAndSessionApprovalHost(t *testing.T) {
 	if _, err := approvalHost.ResolveSessionApproval(userCtx, ev.Session, ev.Approval.ID, protocol.ConversationDecision{Kind: "approve_session"}); err == nil {
 		t.Fatal("ResolveSessionApproval unexpectedly allowed reusable approve_session")
 	}
-	resolved, err := approvalHost.ResolveSessionApproval(userCtx, ev.Session, ev.Approval.ID, protocol.ConversationDecision{Kind: "approve"})
+	sameTurnHost := node.moduleHostFor(mod)
+	sameTurnHost.turnSession = ev.Session
+	if _, err := sameTurnHost.ResolveSessionApproval(userCtx, ev.Session, ev.Approval.ID, protocol.ConversationDecision{Kind: "approve"}); err == nil {
+		t.Fatal("ResolveSessionApproval unexpectedly allowed same-session self-approval")
+	}
+	otherTurnHost := node.moduleHostFor(mod)
+	otherTurnHost.turnSession = protocol.NewSessionID()
+	resolved, err := otherTurnHost.ResolveSessionApproval(userCtx, ev.Session, ev.Approval.ID, protocol.ConversationDecision{Kind: "approve"})
 	if err != nil || resolved.State != protocol.ConversationApprovalStateApproved {
 		t.Fatalf("ResolveSessionApproval = (%+v, %v)", resolved, err)
 	}
