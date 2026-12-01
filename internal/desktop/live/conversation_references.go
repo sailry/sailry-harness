@@ -112,12 +112,7 @@ func (r *Runtime) bindReferenceLinks() error {
 		if !ok {
 			return unavailableLink()
 		}
-		cv := r.App.Data.FindOn(target.Node.String(), id.String())
-		if cv == nil {
-			return unavailableLink()
-		}
-		r.App.Sidebar.SelectOn(cv.Node, cv.ID)
-		r.OpenSession(id.String())
+		r.App.OpenConversationOn(target.Node.String(), id.String())
 		return nil
 	}); err != nil {
 		return err

@@ -109,6 +109,33 @@ func TestWindowConversationReadOnlyHistorySelection(t *testing.T) {
 	}
 }
 
+func TestDockedMissingSessionReturnsToItsOwnDraft(t *testing.T) {
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node = protocol.NodeID{1}
+	first, second := protocol.DefaultSession(), protocol.DefaultSession()
+	first.ID, second.ID = protocol.SessionID{2}, protocol.SessionID{3}
+	snapshot.Sessions = []protocol.Session{first, second}
+	r, _, _ := newWindowServicesFixture(t, &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot}}, nil)
+	mounted := &windowDockedConversation{runtime: r, spec: view.ConversationSpec{Draft: &view.ConversationDraft{}, Match: func(view.Session) bool { return true }}}
+	defer mounted.close()
+
+	if !mounted.focusSession(first.ID) || mounted.focusSession(protocol.SessionID{99}) {
+		t.Fatal("unexpected result opening an existing then a missing session")
+	}
+	draft := mounted.target()
+	if draft == nil || draft != mounted.draft || mounted.selectedSession() != (protocol.SessionID{}) {
+		t.Fatal("stale history selection did not open the draft")
+	}
+	r.App.Composer(draft.ID).Draft = "Retain this prompt"
+	if !mounted.focusSession(first.ID) {
+		t.Fatal("could not reopen existing session")
+	}
+	r.recordSessionRemovals([]protocol.SessionID{first.ID})
+	if got := mounted.target(); got != draft || mounted.selectedSession() != (protocol.SessionID{}) || r.App.Composer(draft.ID).Draft != "Retain this prompt" {
+		t.Fatal("removing the selected session did not restore this mount's draft")
+	}
+}
+
 func TestWindowConversationReadOnlyHistoryTranscript(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		id, project := protocol.SessionID{1}, protocol.ProjectID{3}

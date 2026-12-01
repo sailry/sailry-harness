@@ -199,9 +199,9 @@ func (a *App) OpenNoticeTarget(c *ui.Context, n *viewmodel.Notice) bool {
 		copy(target.Node[:], id)
 	}
 	var actions LinkActions
-	if n.Session != "" && a.Data != nil && a.Data.Find(n.Session) != nil {
+	if n.Session != "" {
 		actions.OpenSession = func() error {
-			a.OpenConversation(n.Session)
+			a.OpenConversationOn(n.Node, n.Session)
 			return nil
 		}
 	}

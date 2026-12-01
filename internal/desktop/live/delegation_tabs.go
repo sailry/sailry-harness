@@ -201,7 +201,7 @@ func (r *Runtime) openLiveChild(parent *viewmodel.Conversation, id string) {
 	childID, parse := protocol.ParseSessionID(id)
 	target, found := client.ConversationChildOpenTarget(r.snapshot(), state.Snapshot, childID)
 	if parse != nil || childID.String() != id || !ready || state.Removed || !found {
-		r.enqueue(func(c *ui.Context) { kit.Toast(c, kit.Failed, i18n.T(c, "chat_child_unavailable")) })
+		r.localRuntime().openDraftOn(parent.Node)
 		return
 	}
 	scope := childTabScope{node: state.Snapshot.Node, parent: parentID, revision: state.Snapshot.Page.Revision, target: target}
@@ -233,6 +233,10 @@ func (r *Runtime) openLiveChild(parent *viewmodel.Conversation, id string) {
 				return
 			}
 			if err != nil {
+				if faultCode(err) == protocol.ErrorCodeNotFound {
+					r.localRuntime().openDraftOn(parent.Node)
+					return
+				}
 				r.reportKeys(c, err, "chat_child_unavailable", "chat_child_unavailable", "chat_child_unavailable")
 				return
 			}

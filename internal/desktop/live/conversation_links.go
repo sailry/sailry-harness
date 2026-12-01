@@ -198,14 +198,14 @@ func (r *Runtime) routeChatLink(c *ui.Context, session, link string, turnOwner *
 				return unavailableLink()
 			}
 			if id := client.SessionLink(link); id != nil {
-				switch {
-				case r.App.Data.Find(id.String()) != nil:
-					r.OpenSession(id.String())
-					return nil
-				case cv != nil && owner != nil:
+				if cv != nil && owner != nil && r.App.Data.FindOn(cv.Node, id.String()) == nil {
 					owner.openLiveChild(cv, id.String())
-					return nil
+				} else if owner != nil {
+					r.App.OpenConversationOn(owner.controller.Target().String(), id.String())
+				} else {
+					r.App.OpenConversation(id.String())
 				}
+				return nil
 			}
 			return unavailableLink()
 		}}

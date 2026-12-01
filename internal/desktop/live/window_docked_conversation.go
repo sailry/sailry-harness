@@ -305,12 +305,15 @@ func (mounted *windowDockedConversation) selectTarget() {
 		return
 	}
 	r := mounted.runtime
-	if session, ok := r.sessionWithID(mounted.session); ok && !r.sessionHidden(session.ID) && mounted.match(session) {
+	if mounted.session != (protocol.SessionID{}) {
+		if !mounted.canFocusSession(mounted.session) {
+			mounted.newDraft(nil)
+		}
 		return
 	}
 	all := r.visibleSessions()
 	for i := len(all) - 1; i >= 0; i-- {
-		if mounted.match(all[i]) {
+		if !r.conversationCache[all[i].ID].state.Removed && mounted.match(all[i]) {
 			mounted.showSession(all[i].ID, false)
 			return
 		}
@@ -367,11 +370,10 @@ func (mounted *windowDockedConversation) selectedSession() protocol.SessionID {
 }
 
 func (mounted *windowDockedConversation) focusSession(id protocol.SessionID) bool {
-	r := mounted.runtime
-	if id == (protocol.SessionID{}) || mounted.spec.Session != (protocol.SessionID{}) || !mounted.available() || r.sessionHidden(id) {
+	if id == (protocol.SessionID{}) || mounted.spec.Session != (protocol.SessionID{}) || !mounted.available() {
 		return false
 	}
-	if session, ok := r.sessionWithID(id); ok && mounted.match(session) {
+	if mounted.canFocusSession(id) {
 		mounted.showSession(id, false)
 		return true
 	}
@@ -379,7 +381,19 @@ func (mounted *windowDockedConversation) focusSession(id protocol.SessionID) boo
 		mounted.showSession(id, true)
 		return true
 	}
+	if mounted.runtime.controller.Connected() {
+		mounted.newDraft(nil)
+	}
 	return false
+}
+
+func (mounted *windowDockedConversation) canFocusSession(id protocol.SessionID) bool {
+	r := mounted.runtime
+	if r.sessionHidden(id) || r.conversationCache[id].state.Removed {
+		return false
+	}
+	session, ok := r.sessionWithID(id)
+	return ok && mounted.match(session)
 }
 
 func (mounted *windowDockedConversation) showSession(id protocol.SessionID, readOnlyHistory bool) {

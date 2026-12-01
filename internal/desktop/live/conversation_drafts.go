@@ -22,7 +22,14 @@ func unsentDraft(cv *viewmodel.Conversation) bool { return strings.HasPrefix(cv.
 // newDraft opens the unsent conversation of a location: the one it already
 // has, with whatever was typed in it, otherwise a new one.
 func (r *Runtime) newDraft(p *viewmodel.Project) {
-	r.openDraft(r.draftIn(p), p)
+	r.openDraft(r.draftIn(p, ""), p)
+}
+
+func (r *Runtime) openDraftOn(node string) {
+	cv := r.draftIn(nil, node)
+	r.openDraft(cv, nil)
+	r.App.OpenConversationOn(node, cv.ID)
+	r.App.Composer(cv.ID).Focus()
 }
 
 // Explicit tab and split creation needs an independent composer even while the
@@ -55,16 +62,21 @@ func (r *Runtime) openDraft(cv *viewmodel.Conversation, p *viewmodel.Project) {
 	r.listSidebar()
 }
 
-func (r *Runtime) draftIn(p *viewmodel.Project) *viewmodel.Conversation {
+func (r *Runtime) draftIn(p *viewmodel.Project, node string) *viewmodel.Conversation {
 	if list := r.draftList(p); list != nil {
 		for _, current := range *list {
 			// A submitted draft is becoming its session.
-			if unsentDraft(current) && !r.draftSubmitted(current) {
+			if unsentDraft(current) && (node == "" || node == current.Node) && !r.draftSubmitted(current) {
 				return current
 			}
 		}
 	}
-	return r.createDraftIn(p)
+	cv := r.createDraftIn(p)
+	if node != "" {
+		cv.Node = node
+		r.App.Composer(cv.ID).Host = node
+	}
+	return cv
 }
 
 func (r *Runtime) draftList(p *viewmodel.Project) *[]*viewmodel.Conversation {
@@ -188,6 +200,14 @@ func (r *Runtime) applyConversationData(data *viewmodel.Data) {
 			}
 		}
 	}
+	if old := previous.Find(focused); old != nil && !unsentDraft(old) && focused == selected {
+		project := previous.ProjectHolding(old)
+		if project != nil && r.draftList(project) == nil {
+			project = nil
+		}
+		r.openDraft(r.draftIn(project, old.Node), project)
+		return
+	}
 	r.ensureConversationSelection()
 }
 
@@ -268,6 +288,10 @@ func (r *Runtime) listSidebar() {
 	r.App.Sidebar.Data = &listed
 }
 
+func draftHasInput(comp *composer.State) bool {
+	return comp != nil && (comp.Draft != "" || len(comp.Attachments) != 0 || len(comp.References) != 0 || comp.Dictation.Phase != composer.Idle)
+}
+
 // pruneDrafts drops abandoned New session drafts with no input to keep.
 func (r *Runtime) pruneDrafts() {
 	for id, discardable := range r.openDrafts {
@@ -290,7 +314,7 @@ func (r *Runtime) pruneDrafts() {
 			continue
 		}
 		comp := r.App.Composer(id)
-		if comp.Draft != "" || len(comp.Attachments) != 0 || len(comp.References) != 0 || comp.Dictation.Phase != composer.Idle {
+		if draftHasInput(comp) {
 			continue
 		}
 		layout := r.App.Prefs()

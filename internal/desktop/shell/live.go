@@ -61,6 +61,8 @@ type Hooks struct {
 	// session it never reuses the location's unsent draft. A selection left
 	// as it was means none was created.
 	NewConversationDraft func(project *viewmodel.Project)
+	// OpenDraftOn opens an unsent conversation on a link's execution Node.
+	OpenDraftOn func(node string)
 }
 
 type ConversationActions interface {

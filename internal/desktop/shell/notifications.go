@@ -176,7 +176,7 @@ func (a *App) notificationRow(c *ui.Context, n *viewmodel.Notice, expanded bool)
 				dot.Background(p.Primary)
 			}
 			canOpenTarget := a.CanOpenNoticeTarget(n)
-			canOpenSession := n.Session != "" && a.Data.Find(n.Session) != nil
+			canOpenSession := n.Session != ""
 			if canOpenTarget || canOpenSession {
 				openLabel := i18n.T(c, "notification_open_conversation")
 				if canOpenTarget {
@@ -192,7 +192,7 @@ func (a *App) notificationRow(c *ui.Context, n *viewmodel.Notice, expanded bool)
 						return
 					}
 					if canOpenSession {
-						a.selectConversation(n.Session)
+						a.selectConversation(n.Node, n.Session)
 					}
 				})
 			} else {

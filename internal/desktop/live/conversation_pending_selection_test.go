@@ -14,7 +14,8 @@ func TestPendingOpenSessionYieldsToLaterNavigation(t *testing.T) {
 	for _, test := range []struct {
 		name     string
 		navigate bool
-	}{{"unchanged", false}, {"manual", true}} {
+		edit     bool
+	}{{name: "unchanged"}, {name: "manual", navigate: true}, {name: "edited draft", edit: true}} {
 		t.Run(test.name, func(t *testing.T) {
 			full := selectionSnapshot("Earlier chat", "Manual chat", "Live run")
 			full.Sessions[2].Activity.Run = &protocol.ConversationRun{
@@ -29,10 +30,18 @@ func TestPendingOpenSessionYieldsToLaterNavigation(t *testing.T) {
 			app.Sidebar.Selected = opened
 			r.OpenSession(opened)
 			f.window.Frame()
+			if cv := app.SelectedConversation(); cv == nil || !unsentDraft(cv) {
+				t.Fatal("opening an unavailable session did not immediately show the new conversation")
+			}
+			f.composer(t)
 			if r.pendingSession != opened {
 				t.Fatalf("the unlisted session's request was lost before it appeared: selected %q", app.Sidebar.Selected)
 			}
 			want := opened
+			if test.edit {
+				want = app.Sidebar.Selected
+				app.Composer(want).Draft = "Keep working here"
+			}
 			if test.navigate {
 				row, ok := f.window.AccessByRole(ui.RoleButton, "Manual chat")
 				if !ok || row.Offscreen || row.Bounds.W <= 0 || row.Bounds.H <= 0 {

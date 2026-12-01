@@ -686,25 +686,20 @@ func (h *windowViewHost) credentials(node protocol.NodeID) map[protocol.Credenti
 }
 
 func (h *windowViewHost) openSession(node protocol.NodeID, id protocol.SessionID) {
-	if !h.open() || id == (protocol.SessionID{}) {
+	if !h.open() {
 		return
 	}
 	h.post(func(*ui.Context) {
 		root := h.runtime.localRuntime()
-		owner := root
-		if node != (protocol.NodeID{}) {
-			owner = root.runtimeFor(node.String())
-			if owner == nil {
-				return
-			}
+		if node == (protocol.NodeID{}) {
+			node = root.controller.Target()
 		}
-		if _, exists := owner.session(id.String()); !exists {
+		if id == (protocol.SessionID{}) {
+			root.openDraftOn(node.String())
 			return
 		}
-		owner.project()
-		if cv := root.App.Data.Find(id.String()); cv != nil && cv.Node == owner.controller.Target().String() {
-			root.OpenSession(id.String())
-		}
+		root.project()
+		root.App.OpenConversationOn(node.String(), id.String())
 	})
 }
 

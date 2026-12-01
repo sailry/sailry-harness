@@ -171,10 +171,26 @@ func (a *App) KeepWorkspacePane(kind panes.Kind, id string) {
 // a tab until that is closed. A selection the window falls back to when data
 // changes is no open and adds no tab, so closing the last tab stays closed.
 func (a *App) OpenConversation(id string) {
-	a.Page = ConversationPage
-	if a.Sidebar.Selected != id {
-		a.Sidebar.SelectOn("", id)
+	node := ""
+	if a.Sidebar.Selected == id {
+		node = a.Sidebar.SelectedNode()
 	}
+	a.OpenConversationOn(node, id)
+}
+
+// OpenConversationOn resolves an explicit session on its source Node. Stale
+// links open the same editable draft as the sidebar's New session button.
+func (a *App) OpenConversationOn(node, id string) {
+	a.Page = ConversationPage
+	if cv := a.Data.Resolve(node, id); cv == nil || node != "" && cv.Node != node {
+		if node != "" && a.Hooks.OpenDraftOn != nil {
+			a.Hooks.OpenDraftOn(node)
+		} else {
+			a.Sidebar.NewChat()
+		}
+		return
+	}
+	a.Sidebar.SelectOn(node, id)
 	target := session(id)
 	if a.panes.Active != target {
 		// Following the same sidebar selection can switch away from a module pane.

@@ -165,29 +165,46 @@ func (r *Runtime) openProjectOverviewAt(project *viewmodel.Project, selectedPath
 
 func (r *Runtime) openProjectSession(project *viewmodel.Project, cv *viewmodel.Conversation, done func(bool)) {
 	owner := r.projectOverviewRuntime(project)
+	if project == nil {
+		r.localRuntime().newDraft(nil)
+		done(true)
+		return
+	}
 	if owner == nil || cv == nil || cv.Node != project.Host {
-		r.enqueue(func(c *ui.Context) { kit.Toast(c, kit.Failed, i18n.T(c, "unavailable")); done(false) })
+		r.localRuntime().openDraftOn(project.Host)
+		done(true)
 		return
 	}
 	session, ok := owner.session(cv.ID)
 	if !ok || session.Project == nil || session.Project.String() != project.ID ||
 		isOwnedConversation(session) || session.Delegation != nil {
-		r.enqueue(func(c *ui.Context) { kit.Toast(c, kit.Failed, i18n.T(c, "unavailable")); done(false) })
-		return
-	}
-	if !session.Archived {
-		owner.OpenSession(cv.ID)
+		r.localRuntime().newDraft(project)
 		done(true)
 		return
 	}
-	owner.command(protocol.Command{Kind: "set_session_archived", Data: protocol.CommandSetSessionArchivedPayload{
+	if !session.Archived {
+		owner.App.OpenConversationOn(project.Host, cv.ID)
+		done(true)
+		return
+	}
+	owner.execute(protocol.Command{Kind: "set_session_archived", Data: protocol.CommandSetSessionArchivedPayload{
 		Session: session.ID, ExpectedRevision: session.Revision, Archived: false,
-	}}, "session_changed", func(_ protocol.Output, ok bool) {
-		ok = ok && r.projectOverviewRuntime(project) == owner
-		if ok {
-			owner.project()
-			owner.OpenSession(cv.ID)
+	}}, func(c *ui.Context, _ protocol.Output, err error) {
+		node, id, shown := owner.App.ProjectOwner()
+		if !shown || node != project.Host || id != project.ID || r.projectOverviewRuntime(project) != owner {
+			done(false)
+			return
 		}
-		done(ok)
+		if faultCode(err) == protocol.ErrorCodeNotFound {
+			r.localRuntime().newDraft(project)
+		} else if err != nil {
+			owner.report(c, err, "session_changed")
+			done(false)
+			return
+		} else {
+			owner.project()
+			owner.App.OpenConversationOn(project.Host, cv.ID)
+		}
+		done(true)
 	})
 }

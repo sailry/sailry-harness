@@ -225,7 +225,9 @@ type Conversation struct {
 	// draft or an as-yet unselected mount. Call on the UI thread.
 	SelectedSession func() protocol.SessionID
 	// FocusSession explicitly selects an existing session admitted by Match or
-	// ReadOnlyHistory. It is available only on unpinned mounts. Call on the UI thread.
+	// ReadOnlyHistory. When the connected Node cannot open that session, the
+	// mount shows its draft and returns false. Only unpinned mounts can focus.
+	// Call on the UI thread.
 	FocusSession func(protocol.SessionID) bool
 	// ResumeConversation leaves read-only history for the continuous mount's
 	// current conversation or retained draft. Call on the UI thread.
@@ -419,7 +421,8 @@ type Services struct {
 	Snapshot        func(protocol.NodeID) (*protocol.Snapshot, bool)
 	ProviderAccount func(protocol.NodeID, protocol.ProviderID) (ProviderAccount, bool)
 	Credentials     func(protocol.NodeID) map[protocol.CredentialID]protocol.Credential
-	OpenSession     func(protocol.NodeID, protocol.SessionID)
+	// OpenSession opens a session or, when absent or zero, the Node's new conversation.
+	OpenSession func(protocol.NodeID, protocol.SessionID)
 	// OpenRosterEditor opens the selected Node's Bot or squad editor over
 	// the window's current page, or its templates in Settings, on the UI
 	// thread. Use "bot" or "squad" with an empty ID to create.

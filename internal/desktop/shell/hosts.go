@@ -110,15 +110,16 @@ func (a *App) hostActions() host.Actions {
 		actions = a.Hooks.HostActions(a.Host)
 	}
 	if actions.OpenSession == nil {
-		actions.OpenSession = a.selectConversation
+		node := a.Host
+		actions.OpenSession = func(id string) { a.selectConversation(node, id) }
 	}
 	return actions
 }
 
 // selectConversation shows a conversation, revealing it in the sidebar.
-func (a *App) selectConversation(id string) {
-	a.OpenConversation(id)
-	if pr := a.Data.ProjectOf(id); pr != nil {
+func (a *App) selectConversation(node, id string) {
+	a.OpenConversationOn(node, id)
+	if pr := a.Data.ProjectHolding(a.SelectedConversation()); pr != nil {
 		a.Sidebar.Reveal(pr.ID)
 	}
 }

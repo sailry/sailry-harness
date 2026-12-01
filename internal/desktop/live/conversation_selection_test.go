@@ -149,18 +149,15 @@ func TestSessionDeletionReturnsToDraft(t *testing.T) {
 	snapshot.Sessions[2].Config.Assistant = &protocol.PluginConversationBinding{Package: protocol.PluginReference{Name: "fixture"}, ID: "assistant"}
 	f := selectionWindow(t, snapshot)
 	r, app := f.r, f.r.App
-	r.OpenSession(first.String())
-	f.window.Frame()
 	for _, id := range []protocol.SessionID{first, second} {
+		r.OpenSession(id.String())
+		f.window.Frame()
 		cv := app.Data.Find(id.String())
-		if cv == nil || app.FocusedConversation() != cv.ID {
-			t.Fatalf("session %s is not the current fallback: %s", id, app.FocusedConversation())
-		}
 		r.removeSession(cv)
 		r.workers.Wait()
 		f.window.Frame()
-		if app.Sidebar.Data.Find(cv.ID) != nil || app.FocusedConversation() == cv.ID {
-			t.Fatal("deleted session remained visible while awaiting the Node event")
+		if next := app.SelectedConversation(); app.Sidebar.Data.Find(cv.ID) != nil || next == nil || !unsentDraft(next) {
+			t.Fatal("deleting the focused conversation did not open a draft while awaiting the Node event")
 		}
 		f.event(t, "sessions_removed", []protocol.SessionID{id})
 		if app.Data.Find(id.String()) != nil {
@@ -178,7 +175,7 @@ func TestSessionDeletionReturnsToDraft(t *testing.T) {
 	if !slices.Equal(removals, []protocol.CommandRemoveSessionPayload{{Session: first, ExpectedRevision: 1}, {Session: second, ExpectedRevision: 1}}) {
 		t.Fatalf("Desktop did not send the expected removals: %+v", removals)
 	}
-	draft := app.FocusedConversation()
+	draft, drafts := app.FocusedConversation(), r.drafts
 	if cv := app.Data.Find(draft); cv == nil || !unsentDraft(cv) || len(app.Sidebar.Order()) != 0 || app.Data.Find(assistant.String()) == nil {
 		t.Fatalf("selected %q instead of a draft with only the embedded assistant left", draft)
 	}
@@ -190,7 +187,7 @@ func TestSessionDeletionReturnsToDraft(t *testing.T) {
 		t.Fatalf("typing did not reach the fallback composer: %q", got)
 	}
 	f.event(t, "cursor", nil)
-	if got := app.Composer(draft).Draft; app.FocusedConversation() != draft || got != "Local input" || r.drafts != 1 {
+	if got := app.Composer(draft).Draft; app.FocusedConversation() != draft || got != "Local input" || r.drafts != drafts {
 		t.Fatalf("unrelated update changed the local draft %q: input %q, drafts %d", draft, got, r.drafts)
 	}
 }

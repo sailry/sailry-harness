@@ -191,6 +191,28 @@ func TestWindowServicesRequestsAndClose(t *testing.T) {
 	})
 }
 
+func TestWindowOpenSessionUsesDraftOnRequestedNode(t *testing.T) {
+	snapshot := selectionSnapshot("Existing chat")
+	r, services, _ := newWindowServicesFixture(t, &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot}}, nil)
+	tester := ui.NewTester(r.App.View, 960, 700)
+	tester.Frame()
+	node := protocol.NodeID{9}
+	var draft string
+	for _, id := range []protocol.SessionID{{}, {8}} {
+		services.OpenSession(node, id)
+		tester.Frame()
+		cv := r.App.SelectedConversation()
+		if cv == nil || !unsentDraft(cv) || cv.Node != node.String() || r.App.Composer(cv.ID).Host != node.String() {
+			t.Fatal("session navigation did not open the draft on the requested Node")
+		}
+		if draft != "" && (cv.ID != draft || r.App.Composer(cv.ID).Draft != "Keep my input") {
+			t.Fatal("opening another stale link replaced the Node's draft")
+		}
+		draft = cv.ID
+		r.App.Composer(draft).Draft = "Keep my input"
+	}
+}
+
 func TestWindowServicesFileInteractions(t *testing.T) {
 	dir := t.TempDir()
 	key := filepath.Join(dir, "key.txt")

@@ -157,8 +157,8 @@ func (a *App) noticeRow(c *ui.Context, n *preview.Notice) {
 		case n.Target != nil && a.OpenNoticeTarget(c, n):
 		case n.Link != "":
 			a.openKnowledge(c, n.Node, n.Link)
-		case n.Session != "" && a.Data.Find(n.Session) != nil:
-			a.OpenConversation(n.Session)
+		case n.Session != "":
+			a.OpenConversationOn(n.Node, n.Session)
 		}
 	})
 }

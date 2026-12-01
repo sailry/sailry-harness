@@ -410,6 +410,7 @@ func NewWithAssembly(ctx context.Context, controller *client.Client, prefs *pref
 	r.App.Settings.ResetTelemetry = r.resetTelemetry
 	r.App.Settings.SendDiagnostics = r.sendDiagnostics
 	r.App.Hooks.Conversation = r.conversation
+	r.App.Hooks.OpenDraftOn = r.openDraftOn
 	r.App.Hooks.DemoConversation = r.demoConversation
 	r.App.Hooks.RenderChild = r.renderLiveChild
 	r.App.Hooks.Overview = r.sessionOverview
@@ -1640,17 +1641,28 @@ func (r *Runtime) savePinOrder(source, target *viewmodel.Conversation, after boo
 func (r *Runtime) OpenSession(id string) {
 	// The window's root projects the shared data, so it resolves the request.
 	r = r.localRuntime()
-	r.pendingSession, r.pendingSelected = id, r.App.Sidebar.Selected
-	r.selectPendingSession()
+	r.pendingSession = ""
+	if id == "" {
+		return
+	}
+	r.App.OpenConversation(id)
+	if r.App.Data.Find(id) == nil {
+		r.pendingSession, r.pendingSelected = id, r.App.Sidebar.Selected
+	}
 }
 
 // A session opened before it is projected is selected when it appears, unless
 // a later navigation replaced the selection the request was made from.
 func (r *Runtime) selectPendingSession() {
-	if r.pendingSession != "" && r.App.Sidebar.Selected != r.pendingSelected {
-		r.pendingSession = ""
+	if r.pendingSession == "" {
+		return
 	}
-	if r.pendingSession == "" || r.App.Data.Find(r.pendingSession) == nil {
+	if r.App.Page != shell.ConversationPage || r.App.Sidebar.Selected != r.pendingSelected ||
+		draftHasInput(r.App.DraftComposer(r.pendingSelected)) {
+		r.pendingSession = ""
+		return
+	}
+	if r.App.Data.Find(r.pendingSession) == nil {
 		return
 	}
 	r.App.OpenConversation(r.pendingSession)
@@ -1703,7 +1715,7 @@ func (r *Runtime) OpenNotice(id string) {
 			return
 		}
 		if n.Session != "" {
-			r.OpenSession(n.Session)
+			r.App.OpenConversationOn(n.Node, n.Session)
 			return
 		}
 		return
