@@ -50,6 +50,7 @@ func TestTeams(t *testing.T) {
 			t.Fatal("the preview has no enabled channel with two models")
 		}
 		ch.Models[0].Features = []viewmodel.ModelFeature{{ID: "speed", Name: "Speed", Options: []viewmodel.FeatureOption{{ID: "fast", Name: "fast"}}}}
+		m.SetTeamChannels(m.TeamChannels)
 		model, effort := ch.ID+"/"+ch.Models[0].ID, ""
 		var features map[string]string
 		tt := ui.NewTesterWith(func(c *ui.Context) {
@@ -57,28 +58,37 @@ func TestTeams(t *testing.T) {
 			modelField(c, m, "model", "Model", "role_inherit", &model, &effort, &features)
 		}, 900, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 		tt.SetLocale("en")
-		choose := func(option string) {
+		openModel := func() {
 			t.Helper()
 			tt.Frame()
 			var trigger ui.AccessInfo
 			for _, x := range tt.AccessAll() {
-				if x.Name == "Speed" && x.Bounds.H > trigger.Bounds.H {
+				if x.Name == "Model" && x.Bounds.H > trigger.Bounds.H {
 					trigger = x
 				}
 			}
 			tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
 			tt.Frame()
 			tt.Advance(time.Second)
+		}
+		choose := func(option string) {
+			t.Helper()
+			tt.Frame()
+			var match *ui.AccessInfo
 			for _, x := range tt.AccessAll() {
-				if x.Name == option && x.Bounds.Y > trigger.Bounds.Y+trigger.Bounds.H/2 {
-					tt.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
-					tt.Frame()
-					tt.Advance(time.Second)
-					return
+				if x.Name == option && x.Role == ui.RoleOption {
+					cp := x
+					match = &cp
 				}
 			}
-			t.Fatalf("no %q option: %q", option, tt.Texts())
+			if match == nil {
+				t.Fatalf("no %q option: %q", option, tt.Texts())
+			}
+			tt.ClickAt(match.Bounds.X+match.Bounds.W/2, match.Bounds.Y+match.Bounds.H/2)
+			tt.Frame()
+			tt.Advance(time.Second)
 		}
+		openModel()
 		choose(testCatalog.In("en", "composer_feature_fast"))
 		if features["speed"] != "fast" {
 			t.Fatalf("Fast set %v", features)
@@ -91,12 +101,14 @@ func TestTeams(t *testing.T) {
 		if features != nil {
 			t.Fatalf("Auto set %v", features)
 		}
+		// Close popover, switch to model without features, reopen and ensure Fast is absent.
+		openModel()
 		features = map[string]string{"speed": "fast"}
 		model = ch.ID + "/" + ch.Models[1].ID
-		tt.Frame()
+		openModel()
 		for _, x := range tt.AccessAll() {
-			if x.Name == "Speed" {
-				t.Error("a model without features offers one")
+			if x.Name == testCatalog.In("en", "composer_feature_fast") {
+				t.Error("a model without features offers Fast")
 			}
 		}
 	})

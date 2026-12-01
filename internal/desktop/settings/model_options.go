@@ -34,6 +34,15 @@ func ModelOptionsFromChannels(channels []viewmodel.Channel, brandNames map[strin
 			brandName = ch.BrandName
 		}
 		for _, x := range ch.Models {
+			var speedOpts []kit.ModelFeatureOption
+			for _, f := range x.Features {
+				if f.ID == "speed" {
+					for _, opt := range f.Options {
+						speedOpts = append(speedOpts, kit.ModelFeatureOption{ID: opt.ID, Name: opt.Name})
+					}
+					break
+				}
+			}
 			out = append(out, kit.ModelOption{
 				ID:            ch.ID + "/" + x.ID,
 				Name:          x.Name,
@@ -43,6 +52,7 @@ func ModelOptionsFromChannels(channels []viewmodel.Channel, brandNames map[strin
 				BrandName:     brandName,
 				Efforts:       slices.Clone(x.Efforts),
 				DefaultEffort: x.DefaultEffort,
+				SpeedOptions:  speedOpts,
 				Score:         x.Score,
 			})
 		}

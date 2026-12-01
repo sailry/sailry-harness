@@ -22,6 +22,11 @@ import (
 // the chosen one told by the neutral Palette.Selected alone, a score and
 // nothing else at a row's end (AGENTS.md, Removed UI).
 
+// ModelFeatureOption is one selectable option of a model feature (e.g. Fast / Ultrafast).
+type ModelFeatureOption struct {
+	ID, Name string
+}
+
 // ModelOption is a model a ModelSelect offers.
 type ModelOption struct {
 	// ID is what the call site stores; Name is what the user reads.
@@ -40,6 +45,8 @@ type ModelOption struct {
 	// reasoning; DefaultEffort is the one it starts at.
 	Efforts       []string
 	DefaultEffort string
+	// SpeedOptions are the model's supported speed feature options (e.g. fast, ultrafast).
+	SpeedOptions []ModelFeatureOption
 	// Score is the model's measured fit, 0 when unmeasured.
 	Score float64
 }
@@ -77,6 +84,13 @@ type ModelSelectProps struct {
 	// "" as the first of a model's efforts; "" offers none.
 	Model, Effort string
 	AutoEffort    string
+	// Speed is the selected speed feature value ("" for off/inherit, "off" when
+	// AutoSpeed is set and explicitly off, "fast", "ultrafast").
+	// When OnSpeedChange is non-nil and the focused model declares SpeedOptions,
+	// the right parameter column offers Fast selection beneath Efforts.
+	Speed         string
+	AutoSpeed     string
+	OnSpeedChange func(speed string)
 	// Stored names a chosen model that is not among Models, as one whose
 	// provider was removed: the trigger shows it muted, with a warning.
 	// Without it the model's ID after its provider's stands for it.
@@ -216,6 +230,13 @@ func ModelSelect(c *ui.Context, o ModelSelectProps) ui.Element {
 				text(name)
 				if effort != "" {
 					ui.Text(c, effort).FontSize(14).SingleLine().Shrink(0).TextColor(p.MutedForeground)
+				}
+				if o.OnSpeedChange != nil && o.Speed != "" && o.Speed != "off" && len(chosen.SpeedOptions) > 0 {
+					zap := icons.Zap
+					if o.Speed == "ultrafast" {
+						zap = icons.ZapDouble
+					}
+					ui.Icon(c, zap).FontSize(13).Shrink(0).TextColor(p.Primary)
 				}
 			}
 		})
@@ -713,7 +734,8 @@ func (o ModelSelectProps) panel(c *ui.Context, st *modelSelectState, chosen Mode
 			if st.cursor == "" && rows[""].Focused() {
 				has = false
 			}
-			st.column = has && len(column.Efforts) > 0
+			hasSpeed := o.OnSpeedChange != nil && len(column.SpeedOptions) > 0
+			st.column = has && (len(column.Efforts) > 0 || hasSpeed)
 			if !st.column {
 				st.efforts = false
 				return
@@ -731,32 +753,90 @@ func (o ModelSelectProps) panel(c *ui.Context, st *modelSelectState, chosen Mode
 			if o.AutoEffort != "" {
 				levels = append([]string{""}, levels...)
 			}
-			// The efforts under their heading, as high and as muted as a
-			// provider's.
+			// The efforts and optional speed options under their headings.
 			var efforts ui.Element
 			ui.Column(c.Key("effort-column")).Width(modelEffortWidth).Shrink(0).Gap(2).Children(func() {
-				ModelColumnHeading(c, i18n.T(c, "model_effort"))
-				efforts = ui.Scroll(c.Key("efforts")).FillWidth().MaxHeight(modelListHeight - modelRowHeight - 2).Gap(2).
-					Role(ui.RoleListBox).Label(i18n.T(c, "composer_effort")).FocusGroup(ui.Vertical)
-			})
-			efforts.Children(func() {
-				for i, level := range levels {
-					label := level
-					if level == "" {
-						label = o.AutoEffort
-					}
-					selected := level == current
-					option := modelRow(c, "effort-"+level, label, selected, nil).OnClick(func() {
-						change(column.ID, level)
-						st.open = false
+				if len(column.Efforts) > 0 {
+					ModelColumnHeading(c, i18n.T(c, "model_effort"))
+					efforts = ui.Scroll(c.Key("efforts")).FillWidth().MaxHeight(modelListHeight - modelRowHeight - 2).Gap(2).
+						Role(ui.RoleListBox).Label(i18n.T(c, "composer_effort")).FocusGroup(ui.Vertical)
+					efforts.Children(func() {
+						for i, level := range levels {
+							label := level
+							if level == "" {
+								label = o.AutoEffort
+							}
+							selected := level == current
+							option := modelRow(c, "effort-"+level, label, selected, nil).OnClick(func() {
+								change(column.ID, level)
+								st.open = false
+							})
+							if (right || st.efforts) && (selected || i == 0 && !slices.Contains(levels, current)) {
+								option.Focus()
+							}
+						}
 					})
-					if (right || st.efforts) && (selected || i == 0 && !slices.Contains(levels, current)) {
-						option.Focus()
-					}
+				}
+				if hasSpeed {
+					ui.Column(c.Key("speed-section")).FillWidth().Gap(2).Children(func() {
+						if len(column.Efforts) > 0 {
+							ui.Box(c.Key("speed-divider")).FillWidth().Height(1).Margin(4, 0).Background(p.Border)
+						}
+						ModelColumnHeading(c, i18n.T(c, "composer_feature_fast"))
+						curSpeed := ""
+						if column.ID == o.Model {
+							curSpeed = o.Speed
+						}
+						if o.AutoSpeed != "" {
+							modelRow(c, "speed-auto", o.AutoSpeed, curSpeed == "", nil).OnClick(func() {
+								if column.ID != o.Model {
+									change(column.ID, current)
+								}
+								o.OnSpeedChange("")
+							})
+						}
+						offValue := ""
+						if o.AutoSpeed != "" {
+							offValue = "off"
+						}
+						offLabel := i18n.T(c, "composer_feature_off")
+						modelRow(c, "speed-off", offLabel, curSpeed == offValue, nil).OnClick(func() {
+							if column.ID != o.Model {
+								change(column.ID, current)
+							}
+							o.OnSpeedChange(offValue)
+						})
+						for _, opt := range column.SpeedOptions {
+							optID := opt.ID
+							optLabel := opt.Name
+							if optID == "fast" {
+								optLabel = i18n.T(c, "composer_feature_fast")
+							} else if optLabel == "" {
+								optLabel = optID
+							}
+							selected := curSpeed == optID
+							zap := icons.Zap
+							if optID == "ultrafast" {
+								zap = icons.ZapDouble
+							}
+							modelRow(c, "speed-"+optID, optLabel, selected, func() {
+								ink := p.MutedForeground
+								if selected {
+									ink = p.Primary
+								}
+								ui.Icon(c, zap).FontSize(13).Shrink(0).TextColor(ink)
+							}).OnClick(func() {
+								if column.ID != o.Model {
+									change(column.ID, current)
+								}
+								o.OnSpeedChange(optID)
+							})
+						}
+					})
 				}
 			})
 			st.efforts = false
-			if efforts.Shortcut(0, ui.KeyLeft) {
+			if efforts != (ui.Element{}) && efforts.Shortcut(0, ui.KeyLeft) {
 				row.Focus()
 			}
 		})

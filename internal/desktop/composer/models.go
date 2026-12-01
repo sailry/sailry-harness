@@ -468,7 +468,7 @@ func (s *State) controls(c *ui.Context, ctx *Context, actions Actions) {
 		default:
 			switch {
 			case activeRole != nil && team == nil:
-				s.botCard(c, ctx, *activeRole, s.roleModelSummary(c, ctx, *activeRole, choice), scoped)
+				s.botCard(c, ctx, *activeRole, s.controlModel(models, choice), choice, s.roleModelSummary(c, ctx, *activeRole, choice), scoped, onSave)
 			case team != nil:
 				s.teamCard(c, ctx, *team, scoped)
 			case len(models) == 0:
@@ -562,9 +562,80 @@ func (s *State) memberModelSummary(c *ui.Context, ctx *Context, m Member) string
 	return cm.Name
 }
 
-func (s *State) botCard(c *ui.Context, ctx *Context, role Role, modelSummary string, scoped bool) {
+func (s *State) cardFastToggle(c *ui.Context, m Model, choice *MemberModel, onSave func(*MemberModel)) {
+	var speed *Feature
+	for i := range m.Features {
+		if m.Features[i].ID == "speed" && len(m.Features[i].Options) > 0 {
+			speed = &m.Features[i]
+			break
+		}
+	}
+	if speed == nil {
+		return
+	}
+	features := s.controlFeatures(choice)
+	current := features[speed.ID]
+	var opt *FeatureOption
+	for i := range speed.Options {
+		if speed.Options[i].ID == current {
+			opt = &speed.Options[i]
+			break
+		}
+	}
+	set := opt != nil
+	icon := icons.Zap
+	if opt != nil && opt.ID == "ultrafast" {
+		icon = icons.ZapDouble
+	}
+	optionName := func(o FeatureOption) string {
+		if o.ID == "fast" {
+			return i18n.T(c, "composer_feature_fast")
+		}
+		if o.Name != "" {
+			return o.Name
+		}
+		return o.ID
+	}
+	label := optionName(speed.Options[0])
+	if opt != nil {
+		label = optionName(*opt)
+	}
+	tip := label + " · " + i18n.T(c, "composer_feature_description")
+	if !set && len(speed.Options) > 1 {
+		tip = i18n.T(c, "composer_feature_off") + " · " + label
+	}
+	ui.Row(c.Key("card-fast-action")).Absolute().Left(0).Top(0).Children(func() {
+		b := kit.IconButton(c.Key("fast"), icon, tip, 28, set).Radius(14)
+		if set {
+			p := theme.Of(c)
+			b.Background(p.Primary.Alpha(0.14)).TextColor(p.Primary)
+		}
+		b.AccessSelected(set).OnClick(func() {
+			i := 0
+			if set {
+				i = len(speed.Options)
+				for j, o := range speed.Options {
+					if o.ID == current {
+						i = j + 1
+					}
+				}
+			}
+			if i < len(speed.Options) {
+				s.selectControlFeature(choice, speed.ID, &speed.Options[i])
+			} else {
+				s.selectControlFeature(choice, speed.ID, nil)
+			}
+			if choice != nil && onSave != nil {
+				onSave(choice)
+			}
+		})
+	})
+}
+
+func (s *State) botCard(c *ui.Context, ctx *Context, role Role, m Model, choice *MemberModel, modelSummary string, scoped bool, onSave func(*MemberModel)) {
 	p := theme.Of(c)
 	ui.Column(c.Key("bot-card")).FillWidth().MinWidth(0).Padding(8, 8, 4, 8).AlignItems(ui.Center).Gap(4).Children(func() {
+		s.cardFastToggle(c, m, choice, onSave)
 		if ctx.EditRole != nil {
 			ui.Row(c.Key("bot-actions")).Absolute().Right(0).Top(0).Children(func() {
 				kit.IconButton(c.Key("edit-bot"), icons.Settings, i18n.T(c, "composer_edit_bot"), 28, false).Radius(14).
@@ -592,10 +663,14 @@ func (s *State) botCard(c *ui.Context, ctx *Context, role Role, modelSummary str
 				MaxWidth(240).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 		}
 		if modelSummary != "" {
+			sc := measuredAt(m, s.controlEffortName(c, m, choice))
 			ui.Row(c.Key("bot-model-pill")).FillWidth().Height(36).PaddingX(14).Radius(18).Background(p.Secondary).
 				Center().Gap(6).Margin(12, 0, 0, 0).Children(func() {
 				ui.Icon(c, icons.Cpu).FontSize(13).Shrink(0).TextColor(p.MutedForeground)
 				ui.Text(c, modelSummary).FontSize(12).FontWeight(500).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.PopoverForeground)
+				if sc != nil {
+					scoreHelp(c, sc)
+				}
 			})
 		}
 	})
@@ -614,7 +689,22 @@ func (s *State) teamCard(c *ui.Context, ctx *Context, team Team, scoped bool) {
 	if active == nil && len(members) > 0 {
 		active = &members[0]
 	}
+	var activeChoice *MemberModel
+	var activeModel Model
+	var activeSave func(*MemberModel)
+	if active != nil {
+		activeChoice = s.MemberModels[active.ID]
+		activeModels := controlModels(ctx, activeChoice)
+		activeModel = s.controlModel(activeModels, activeChoice)
+		if ctx.SaveTeamMemberModel != nil && team.ID != "default" {
+			teamID, memberID := team.ID, active.ID
+			activeSave = func(ch *MemberModel) { ctx.SaveTeamMemberModel(teamID, memberID, ch) }
+		}
+	}
 	ui.Column(c.Key("team-card")).FillWidth().MinWidth(0).Padding(8, 8, 4, 8).AlignItems(ui.Center).Gap(4).Children(func() {
+		if active != nil {
+			s.cardFastToggle(c, activeModel, activeChoice, activeSave)
+		}
 		if ctx.EditTeam != nil && team.ID != "default" {
 			ui.Row(c.Key("team-actions")).Absolute().Right(0).Top(0).Children(func() {
 				kit.IconButton(c.Key("edit-group"), icons.Settings, i18n.T(c, "composer_edit_group"), 28, false).Radius(14).
@@ -676,7 +766,13 @@ func (s *State) teamCard(c *ui.Context, ctx *Context, team Team, scoped bool) {
 					}
 				})
 				if summary != "" {
-					ui.Text(c.Key("member-model"), summary).FontSize(12).SingleLine().Ellipsis("…").Shrink(0).MaxWidth(132).TextColor(p.MutedForeground)
+					sc := measuredAt(activeModel, s.controlEffortName(c, activeModel, activeChoice))
+					ui.Row(c.Key("member-model-wrap")).AlignItems(ui.Center).Gap(2).Shrink(0).Children(func() {
+						ui.Text(c.Key("member-model"), summary).FontSize(12).SingleLine().Ellipsis("…").Shrink(0).MaxWidth(132).TextColor(p.MutedForeground)
+						if sc != nil {
+							scoreHelp(c, sc)
+						}
+					})
 				}
 			})
 		}

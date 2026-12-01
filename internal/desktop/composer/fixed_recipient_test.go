@@ -226,3 +226,43 @@ func TestFixedRoleModelResetToInherit(t *testing.T) {
 		t.Fatalf("fixed role card did not show read-only model summary: %q", tt.Texts())
 	}
 }
+
+func TestBotAndTeamCardsOfferFastToggleAndScoreHelp(t *testing.T) {
+	uitest.Parallel(t)
+	state, ctx := fixedModelFixture()
+	speedFeature := Feature{
+		ID: "speed", Name: "Speed",
+		Options: []FeatureOption{{ID: "fast", Name: "Fast"}, {ID: "ultrafast", Name: "Ultrafast"}},
+	}
+	ctx.MemberModels[0].Features = []Feature{speedFeature}
+	ctx.MemberModels[0].Score = &Score{Overall: 64.2, Tested: "deep"}
+	ctx.FixedRecipient = FixedRecipient{Role: "reviewer"}
+	var saved []string
+	ctx.SaveRoleModel = func(roleID string, choice *MemberModel) {
+		saved = append(saved, roleID+":"+choice.Features["speed"])
+	}
+	tt := openModelControls(state, ctx, 760, layerMain)
+	// Score help (?) should be rendered when model has a measured Score.
+	if _, ok := tt.Access(i18n.In("en", "model_score_overall")); !ok {
+		t.Fatalf("missing score help mark on bot card: %q", tt.Texts())
+	}
+	// Clicking top-left Fast button cycles "" -> "fast" -> "ultrafast" -> "".
+	fastTipOff := i18n.In("en", "composer_feature_off") + " · " + i18n.In("en", "composer_feature_fast")
+	clickModelControl(t, tt, ui.RoleButton, fastTipOff)
+	if got := state.MemberModels["reviewer"].Features["speed"]; got != "fast" {
+		t.Fatalf("after 1st fast click = %q, want fast", got)
+	}
+	fastTipOn := i18n.In("en", "composer_feature_fast") + " · " + i18n.In("en", "composer_feature_description")
+	clickModelControl(t, tt, ui.RoleButton, fastTipOn)
+	if got := state.MemberModels["reviewer"].Features["speed"]; got != "ultrafast" {
+		t.Fatalf("after 2nd fast click = %q, want ultrafast", got)
+	}
+	ultraTip := "Ultrafast · " + i18n.In("en", "composer_feature_description")
+	clickModelControl(t, tt, ui.RoleButton, ultraTip)
+	if got := state.MemberModels["reviewer"].Features["speed"]; got != "" {
+		t.Fatalf("after 3rd fast click = %q, want empty", got)
+	}
+	if len(saved) != 3 || saved[0] != "reviewer:fast" || saved[1] != "reviewer:ultrafast" || saved[2] != "reviewer:" {
+		t.Fatalf("SaveRoleModel calls = %v", saved)
+	}
+}

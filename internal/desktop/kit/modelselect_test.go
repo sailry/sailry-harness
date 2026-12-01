@@ -427,6 +427,47 @@ func TestModelSelect(t *testing.T) {
 		}
 	})
 
+	t.Run("speed options in right column", func(t *testing.T) {
+		uitest.Parallel(t)
+		models := modelSelectFixture()
+		models[0].SpeedOptions = []ModelFeatureOption{{ID: "fast", Name: "Fast"}, {ID: "ultrafast", Name: "Ultrafast"}}
+		var speedChanges []string
+		var props *ModelSelectProps
+		props = &ModelSelectProps{
+			Label:  "Model",
+			Models: models,
+			Model:  models[0].ID,
+			Effort: "high",
+			OnSpeedChange: func(speed string) {
+				props.Speed = speed
+				speedChanges = append(speedChanges, speed)
+			},
+		}
+		tt := modelSelectTester(props, theme.Dark, 1, nil)
+		open(t, tt)
+		if !tt.HasText("Fast") || !tt.HasText("Ultrafast") {
+			t.Fatalf("missing speed options in right column: %q", tt.Texts())
+		}
+		fastBtn, ok := tt.AccessByRole(ui.RoleOption, "Fast")
+		if !ok {
+			t.Fatalf("missing Fast option: %q", tt.Texts())
+		}
+		tt.ClickAt(fastBtn.Bounds.X+fastBtn.Bounds.W/2, fastBtn.Bounds.Y+fastBtn.Bounds.H/2)
+		tt.Frame()
+		if props.Speed != "fast" || len(speedChanges) != 1 || speedChanges[0] != "fast" {
+			t.Fatalf("after clicking Fast: speed=%q changes=%v", props.Speed, speedChanges)
+		}
+		ultraBtn, ok := tt.AccessByRole(ui.RoleOption, "Ultrafast")
+		if !ok {
+			t.Fatalf("missing Ultrafast option: %q", tt.Texts())
+		}
+		tt.ClickAt(ultraBtn.Bounds.X+ultraBtn.Bounds.W/2, ultraBtn.Bounds.Y+ultraBtn.Bounds.H/2)
+		tt.Frame()
+		if props.Speed != "ultrafast" {
+			t.Fatalf("after clicking Ultrafast: speed=%q", props.Speed)
+		}
+	})
+
 	t.Run("states", func(t *testing.T) {
 		uitest.Parallel(t)
 		models := modelSelectFixture()

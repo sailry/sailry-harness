@@ -527,11 +527,51 @@ func roleRows(c *ui.Context, m *page) {
 // select per feature the model declares after it. Another model starts
 // from Auto. A feature follows (Auto, features nil), is off (absent from
 // the map) or takes one of its options.
+func featureSpeed(features map[string]string) string {
+	if features == nil {
+		return ""
+	}
+	if v := features["speed"]; v != "" {
+		return v
+	}
+	return "off"
+}
+
+func setFeatureSpeed(features *map[string]string, speed string) {
+	if speed == "" {
+		*features = nil
+		return
+	}
+	next := maps.Clone(*features)
+	if next == nil {
+		next = map[string]string{}
+	}
+	if speed == "off" {
+		delete(next, "speed")
+	} else {
+		next["speed"] = speed
+	}
+	*features = next
+}
+
+func hasNonSpeedFeatures(features []viewmodel.ModelFeature) bool {
+	for _, f := range features {
+		if f.ID != "speed" {
+			return true
+		}
+	}
+	return false
+}
+
 func modelField(c *ui.Context, m *page, key, label, follow string, model, effort *string, features *map[string]string) {
 	kit.Field(c, key, label, "", func() {
 		ui.Row(c).Gap(8).Wrap().Children(func() {
 			kit.ModelSelect(c.Key("model"), kit.ModelSelectProps{Label: label, None: i18n.T(c, follow), Models: m.TeamModelOptions,
 				Model: *model, Effort: *effort, AutoEffort: i18n.T(c, "role_effort_inherit"),
+				Speed: featureSpeed(*features), AutoSpeed: i18n.T(c, "role_effort_inherit"),
+				OnSpeedChange: func(speed string) {
+					setFeatureSpeed(features, speed)
+				},
 				OnChange: func(id, level string) {
 					if id != *model {
 						level, *features = "", nil
@@ -539,7 +579,7 @@ func modelField(c *ui.Context, m *page, key, label, follow string, model, effort
 					*model, *effort = id, level
 				}}).Grow(1)
 			_, selected := m.roleChannelModel(*model)
-			if selected == nil {
+			if selected == nil || !hasNonSpeedFeatures(selected.Features) {
 				return
 			}
 			renderModelFeaturePickers(c, features, selected)
@@ -552,6 +592,9 @@ func renderModelFeaturePickers(c *ui.Context, features *map[string]string, selec
 		return
 	}
 	for _, f := range selected.Features {
+		if f.ID == "speed" {
+			continue
+		}
 		shown := []string{i18n.T(c, "role_effort_inherit"), i18n.T(c, "composer_feature_off")}
 		at := 0
 		if *features != nil {
@@ -701,6 +744,19 @@ func teamDialog(c *ui.Context, m *page) {
 								Model:      mm.Model,
 								Effort:     mm.Effort,
 								AutoEffort: t("role_effort_inherit"),
+								Speed:      featureSpeed(mm.Features),
+								AutoSpeed:  t("role_effort_inherit"),
+								OnSpeedChange: func(speed string) {
+									next := e.team.MemberModels[id]
+									if next.Model == "" {
+										return
+									}
+									setFeatureSpeed(&next.Features, speed)
+									if e.team.MemberModels == nil {
+										e.team.MemberModels = map[string]viewmodel.TeamMemberModel{}
+									}
+									e.team.MemberModels[id] = next
+								},
 								OnChange: func(modelID, level string) {
 									next := e.team.MemberModels[id]
 									if modelID == "" {
@@ -724,7 +780,7 @@ func teamDialog(c *ui.Context, m *page) {
 					row.Render(c, id, r.Name)
 					if !e.def {
 						if mm := e.team.MemberModels[id]; mm.Model != "" {
-							if _, selected := m.roleChannelModel(mm.Model); selected != nil && len(selected.Features) > 0 {
+							if _, selected := m.roleChannelModel(mm.Model); selected != nil && hasNonSpeedFeatures(selected.Features) {
 								ui.Row(c.Key("member-features-"+id)).Padding(0, 16, 12, 56).Gap(8).Wrap().Children(func() {
 									renderModelFeaturePickers(c, &mm.Features, selected)
 								})
