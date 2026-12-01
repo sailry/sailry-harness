@@ -63,9 +63,10 @@ func contactSelection(ctx context.Context, db *sql.Conn, a *protocol.Conversatio
 	return target, "", nil, fault(protocol.ErrorCodePermissionDenied, "this contact was removed; its conversation is read-only")
 }
 
-// Admission and provider preflight resolve the same recipient and model. A
-// second start submits its own message to the existing conversation.
-func prepareContactStart(ctx context.Context, db *sql.Conn, draft *protocol.ConversationStart) (protocol.SessionID, error) {
+// Admission and provider preflight resolve the same recipient and model. When
+// reuseExisting is true (module/channel wakes), a second start reuses the
+// newest active conversation; interactive user starts create a fresh session.
+func prepareContactStart(ctx context.Context, db *sql.Conn, draft *protocol.ConversationStart, reuseExisting bool) (protocol.SessionID, error) {
 	var zero protocol.SessionID
 	if draft.Project != nil || draft.Worktree != nil || draft.Config != nil && (draft.Config.Assistant != nil || draft.Config.Resource != nil) {
 		return zero, invalid("a contact discussion must be private and project independent")
@@ -98,9 +99,11 @@ func prepareContactStart(ctx context.Context, db *sql.Conn, draft *protocol.Conv
 			}
 		}
 	}
-	existing, err := activeContact(ctx, db, draft.Association)
-	if err != nil || existing != zero {
-		return existing, err
+	if reuseExisting {
+		existing, err := activeContact(ctx, db, draft.Association)
+		if err != nil || existing != zero {
+			return existing, err
+		}
 	}
 	draft.Execution, draft.Role, draft.Team = protocol.ConversationExecutionTeam, target.Role, target.Team
 	if draft.Title == "" {

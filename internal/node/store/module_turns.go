@@ -191,7 +191,7 @@ func StartModuleSession(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 		if err != nil || rule.Module != moduleID || hasConversationInputContent(draft.Message) {
 			return protocol.SessionID{}, nil, fault(protocol.ErrorCodePermissionDenied, "contact discussions require their registered module and an empty start")
 		}
-		existing, err := prepareContactStart(ctx, db, &draft)
+		existing, err := prepareContactStart(ctx, db, &draft, true)
 		if err != nil || existing != (protocol.SessionID{}) {
 			return existing, nil, err
 		}

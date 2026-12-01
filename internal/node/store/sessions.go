@@ -583,13 +583,6 @@ func archiveSession(ctx context.Context, db *sql.Conn, input protocol.CommandSet
 		if _, _, _, err := contactSelection(ctx, db, value.Association); err != nil {
 			return protocol.Output{}, nil, err
 		}
-		id, err := activeContact(ctx, db, value.Association)
-		if err != nil {
-			return protocol.Output{}, nil, err
-		}
-		if id != (protocol.SessionID{}) && id != value.ID {
-			return protocol.Output{}, nil, fault(protocol.ErrorCodeConflict, "this contact already has an active conversation")
-		}
 	}
 	if input.Archived {
 		var busy bool

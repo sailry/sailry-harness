@@ -16,16 +16,8 @@ func StartSessionProvider(ctx context.Context, db *sql.Conn, draft protocol.Conv
 		return protocol.ProviderID{}, err
 	}
 	if draft.Association.IsDirectoryDiscussion() {
-		existing, err := prepareContactStart(ctx, db, &draft)
-		if err != nil {
+		if _, err := prepareContactStart(ctx, db, &draft, false); err != nil {
 			return protocol.ProviderID{}, err
-		}
-		if existing != (protocol.SessionID{}) {
-			session, err := ReadSession(ctx, db, existing)
-			if err != nil {
-				return protocol.ProviderID{}, err
-			}
-			return TaskInputProvider(ctx, db, session, draft.Message)
 		}
 	}
 	if draft.Association != nil && draft.Association.Members != nil {

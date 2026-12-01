@@ -39,9 +39,15 @@ func TestNativeContactAdmissionUsesItsCatalogAndOnlyOwnerInput(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		reused := again.Data.(protocol.QueuedTurn)
-		if reused.Session != started.Session || reused.ID == started.ID {
-			return fmt.Errorf("two drafts did not produce two turns in one contact: %+v, %+v", started, reused)
+		second := again.Data.(protocol.QueuedTurn)
+		if second.Session == started.Session || second.ID == started.ID || second.Roles.SelectedRole != role.ID || second.Roles.Team != nil {
+			return fmt.Errorf("second user start did not create a fresh contact session: %+v, %+v", started, second)
+		}
+		emptyDraft := protocol.DefaultConversationStart()
+		emptyDraft.Association = &a
+		reusedModule, _, err := StartModuleSession(ctx, db, node, storage.Profile, "fixture", emptyDraft, "module-reuse", now)
+		if err != nil || reusedModule != second.Session {
+			return fmt.Errorf("module start did not reuse newest active contact session: %v (want %v), %v", reusedModule, second.Session, err)
 		}
 		if _, _, err := StartModuleSession(ctx, db, node, storage.Profile, "calendar", draft, "schedule", now); !contactAdmissionDenied(err) {
 			return fmt.Errorf("module started a contact: %v", err)
@@ -52,7 +58,7 @@ func TestNativeContactAdmissionUsesItsCatalogAndOnlyOwnerInput(t *testing.T) {
 		if _, _, err = ExecuteTeamCommand(ctx, db, protocol.Command{Kind: "remove_role", Data: &protocol.CommandRemoveRolePayload{Role: role.ID, ExpectedRevision: role.Revision}}); err != nil {
 			return err
 		}
-		for _, turn := range []protocol.TurnID{started.ID, reused.ID} {
+		for _, turn := range []protocol.TurnID{started.ID, second.ID} {
 			run, err := ReadAgentRun(ctx, db, turn)
 			if err != nil || run.Status != protocol.ConversationStatusCancelled {
 				return fmt.Errorf("deleted contact retained a queued message: %+v %v", run, err)
@@ -64,12 +70,14 @@ func TestNativeContactAdmissionUsesItsCatalogAndOnlyOwnerInput(t *testing.T) {
 		if _, err := queueFixtureCommand(ctx, db, storage, node, "start_session", &draft, now); !contactAdmissionDenied(err) {
 			return fmt.Errorf("removed contact could reopen: %v", err)
 		}
-		session, err := ReadSession(ctx, db, started.Session)
-		if err != nil || !session.Archived {
-			return fmt.Errorf("removed contact history: %+v %v", session, err)
-		}
-		if _, _, err := archiveSession(ctx, db, protocol.CommandSetSessionArchivedPayload{Session: session.ID, ExpectedRevision: session.Revision}); !contactAdmissionDenied(err) {
-			return fmt.Errorf("removed contact could restore the archived chat: %v", err)
+		for _, sid := range []protocol.SessionID{started.Session, second.Session} {
+			session, err := ReadSession(ctx, db, sid)
+			if err != nil || !session.Archived {
+				return fmt.Errorf("removed contact history %s: %+v %v", sid, session, err)
+			}
+			if _, _, err := archiveSession(ctx, db, protocol.CommandSetSessionArchivedPayload{Session: session.ID, ExpectedRevision: session.Revision}); !contactAdmissionDenied(err) {
+				return fmt.Errorf("removed contact could restore the archived chat %s: %v", sid, err)
+			}
 		}
 		return nil
 	}); err != nil {
