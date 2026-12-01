@@ -586,7 +586,8 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 	})
 }
 
-// toolbar is attach, then the settings popover when compact, mode and
+// toolbar is attach, then the settings popover when compact (unless mode and
+// permission are hidden, where it stays in the model chip's end slot), mode and
 // permission, and the packages' start-aligned controls; at the end, which
 // wraps under them when it does not fit, the packages' end-aligned controls,
 // the rings, the model chip unless compact, dictation, and send or stop
@@ -615,7 +616,7 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 			if slot != nil {
 				slot(c.Key("native-toolbar"))
 			}
-			if !ctx.HideDevelopment && compact {
+			if !ctx.HideDevelopment && compact && !ctx.modeHidden() {
 				s.settingsButton(c, ctx, actions)
 			} else if !ctx.HideDevelopment && !ctx.modeHidden() {
 				s.modeMenu(c, ctx)
@@ -649,6 +650,8 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 				s.profileModelMenu(c, ctx)
 			} else if !compact {
 				s.modelChip(c, ctx, actions)
+			} else if !ctx.HideDevelopment && ctx.modeHidden() {
+				s.settingsButton(c, ctx, actions)
 			}
 			s.dictation(c, ctx, actions)
 			if s.Running || s.Dictation.Phase == Idle {

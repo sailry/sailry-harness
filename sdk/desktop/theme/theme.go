@@ -14,5 +14,7 @@ const (
 	Dark   = theme.Dark
 )
 
+var Tints = theme.Tints
+
 func Apply(c *ui.Context, id string, mode Mode) { theme.Apply(c, id, mode) }
 func Foreground(c *ui.Context) ui.Color         { return theme.Of(c).SurfaceForeground }

@@ -162,6 +162,21 @@ func TestHideModeControlsKeepsOtherComposerControls(t *testing.T) {
 			t.Fatalf("width %d: the attachment button was removed", width)
 		}
 		if width < discussionCompactWidth {
+			attach, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "composer_attachment"))
+			if !ok {
+				t.Fatalf("width %d: missing attachment button", width)
+			}
+			settings, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "composer_settings"))
+			if !ok {
+				t.Fatalf("width %d: missing compact settings button", width)
+			}
+			send, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "send"))
+			if !ok {
+				t.Fatalf("width %d: missing send button", width)
+			}
+			if settings.Bounds.X <= attach.Bounds.X+attach.Bounds.W+20 || settings.Bounds.X >= send.Bounds.X {
+				t.Fatalf("width %d: compact settings button did not stay in the right-side model slot (attach=%+v, settings=%+v, send=%+v)", width, attach.Bounds, settings.Bounds, send.Bounds)
+			}
 			clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_settings"))
 			if tt.HasText(mode) || tt.HasText(permission) {
 				t.Fatalf("width %d: compact settings show mode or permission: %q", width, tt.Texts())

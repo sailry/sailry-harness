@@ -492,7 +492,7 @@ func (s *State) settingsButton(c *ui.Context, ctx *Context, actions Actions) {
 	} else {
 		hint += " · " + modeLabel + " · " + i18n.T(c, Permissions[s.Permission].label)
 	}
-	b := kit.IconButton(c.Key("settings"), icons.Settings2, hint, 32, s.settings).Radius(16).Disabled(ctx.Readonly)
+	b := kit.IconButton(c.Key("settings"), icons.Settings2, hint, 32, s.settings).Radius(16).Shrink(0).Disabled(ctx.Readonly)
 	b.HasPopup(ui.PopupDialog).Expanded(s.settings).OnClick(func() {
 		s.settings, s.page, s.layer = !s.settings, settingsMain, layerMain
 	})
@@ -577,7 +577,11 @@ func (s *State) settingsButton(c *ui.Context, ctx *Context, actions Actions) {
 		if s.page == settingsMain && len(ctx.Models) > 0 {
 			width = s.popoverWidth(c, 8)
 		}
-		panel.AttachTo(b, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 8, 0).Padding(8).Width(width).Gap(4)
+		anchor, self := ui.AnchorTopStart, ui.AnchorBottomStart
+		if ctx.modeHidden() {
+			anchor, self = ui.AnchorTopEnd, ui.AnchorBottomEnd
+		}
+		panel.AttachTo(b, anchor, self).Margin(0, 0, 8, 0).Padding(8).Width(width).Gap(4)
 		if s.page == settingsMain {
 			s.sizePopover(panel)
 		}
