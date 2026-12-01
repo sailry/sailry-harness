@@ -250,6 +250,14 @@ func dockedSessionControls(view *ui.Context, history *dockedSessionHistory, bloc
 	var shown []protocol.Session
 	var items []kit.CommandItem
 	query := strings.ToLower(history.query)
+	hasNewRow := false
+	if !hideNew && !draft {
+		newLabel := i18n.T(view, "chat_new")
+		if query == "" || strings.Contains(strings.ToLower(newLabel), query) {
+			hasNewRow = true
+			items = append(items, kit.CommandItem{ID: "__new__", Label: newLabel, Icon: icons.Plus})
+		}
+	}
 	for _, session := range sessions {
 		title := session.Activity.Title
 		if title == "" {
@@ -261,14 +269,23 @@ func dockedSessionControls(view *ui.Context, history *dockedSessionHistory, bloc
 		}
 	}
 	empty := "connection_search_empty"
-	if len(sessions) == 0 {
+	if len(sessions) == 0 && !hasNewRow {
 		empty = "chat_connection_history_empty"
 	}
 	kit.Command(view, "session-history-picker", &history.open, &history.query, &history.row, items,
 		kit.CommandProps{Placeholder: i18n.T(view, "connection_search"), Empty: i18n.T(view, empty)}, func(index int) {
 			history.open = false
-			if chosen := shown[index]; chosen.ID != current {
-				move(&chosen)
+			if hasNewRow {
+				if index == 0 {
+					move(nil)
+					return
+				}
+				index--
+			}
+			if index >= 0 && index < len(shown) {
+				if chosen := shown[index]; chosen.ID != current {
+					move(&chosen)
+				}
 			}
 		})
 }

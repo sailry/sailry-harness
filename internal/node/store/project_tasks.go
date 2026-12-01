@@ -460,12 +460,15 @@ func StartProjectTaskBound(ctx context.Context, db *sql.Conn, node protocol.Node
 	}
 	modelOnlyBot := sourceSession.Association != nil && sourceSession.Roles.Execution == protocol.ConversationExecutionModel
 	if input.Team != nil || input.Role != nil || modelOnlyBot {
-		var fallback *protocol.SessionConfig
-		if input.Team == nil && input.Role == nil {
-			// Older Bot sessions can have a working model but no saved Node
-			// default. Use that model, never their addressed discussion roster.
-			fallback = &config
+		if input.Role != nil && sourceSession.Roles.Team != nil && work.SourceGroup == nil {
+			groupID := sourceSession.Roles.Team.ID
+			work.SourceGroup = &groupID
 		}
+		// Keep the source Bot/Group conversation's working model as fallback
+		// when the target role/team has no dedicated model and Node defaults
+		// are unset; a role's or group's bound model still wins inside
+		// startProjectWorkConfig.
+		fallback := &config
 		queued, events, err := queueProjectTaskWork(ctx, db, node, profile, caller, request, fallback, &work)
 		if err != nil {
 			return result, nil, err

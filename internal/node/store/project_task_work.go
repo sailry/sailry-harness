@@ -239,8 +239,30 @@ func startProjectWorkConfig(ctx context.Context, db *sql.Conn, draft protocol.Co
 	}
 	if draft.Role != nil {
 		config, _, err = groupRoleConfig(config, roles, roles.Profiles[0])
+		if err == nil && draft.Model != nil && draft.Model.Provider != (protocol.ProviderID{}) && draft.Model.Model != "" {
+			// A group's per-member model override wins over the role's default model.
+			provider, perr := listedRoleProvider(ctx, db, draft.Model.Provider)
+			if perr != nil {
+				return protocol.SessionConfig{}, perr
+			}
+			config, err = roleModelConfig(config, provider, *draft.Model)
+		}
 	} else if draft.Team != nil {
 		config, err = configureSessionTeam(ctx, db, config, draft.Team)
+		if err == nil && config.Provider == (protocol.ProviderID{}) {
+			if fb, ferr := fallbackStartModel(ctx, db, draft); ferr == nil && fb != nil {
+				if provider, perr := listedRoleProvider(ctx, db, fb.Provider); perr == nil {
+					config, err = roleModelConfig(config, provider, *fb)
+				}
+			}
+		}
+	}
+	if err == nil && config.Provider == (protocol.ProviderID{}) && draft.Config != nil && draft.Config.Provider != (protocol.ProviderID{}) {
+		config.Provider = draft.Config.Provider
+		config.Model = draft.Config.Model
+		config.Credential = draft.Config.Credential
+		config.Effort = draft.Config.Effort
+		config.Features = draft.Config.Features
 	}
 	if err == nil && config.Provider == (protocol.ProviderID{}) {
 		err = protocol.NewConfigurationFault(protocol.ConfigurationDefaultsMissing, "project work requires a configured model or a target with a model")
@@ -256,6 +278,25 @@ func queueProjectTaskWork(ctx context.Context, db *sql.Conn, node protocol.NodeI
 	draft := protocol.DefaultConversationStart()
 	draft.Project, draft.Worktree, draft.Title, draft.Message.Text = &work.Project, &work.Worktree, work.Title, work.Message
 	draft.Config, draft.Team, draft.Role = config, work.Team, work.Role
+	if work.Role != nil && work.SourceGroup != nil {
+		if team, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", work.SourceGroup.String()); err == nil && team != nil {
+			if override, ok := team.MemberModels[work.Role.ID]; ok && override.Provider != (protocol.ProviderID{}) && override.Model != "" {
+				cp := override
+				draft.Model = &cp
+			} else if draft.Config == nil || draft.Config.Provider == (protocol.ProviderID{}) {
+				groupDraft := protocol.DefaultConversationStart()
+				groupDraft.Execution = protocol.ConversationExecutionTeam
+				groupDraft.Team = &protocol.TeamSelection{ID: team.ID}
+				if fb, ferr := fallbackStartModel(ctx, db, groupDraft); ferr == nil && fb != nil {
+					if provider, perr := listedRoleProvider(ctx, db, fb.Provider); perr == nil {
+						if resolved, rerr := roleModelConfig(protocol.DefaultSessionConfig(), provider, *fb); rerr == nil {
+							draft.Config = &resolved
+						}
+					}
+				}
+			}
+		}
+	}
 	if work.Team == nil && work.Role == nil {
 		draft.Execution = protocol.ConversationExecutionModel
 	}

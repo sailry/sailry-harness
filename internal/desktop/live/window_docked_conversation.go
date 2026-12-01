@@ -143,14 +143,12 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 	}
 	if !fixed {
 		result.FocusSession = mounted.focusSession
-		if spec.HideNewSession {
-			result.ResumeConversation = func() {
-				if mounted.available() && mounted.readOnlyHistory {
-					mounted.session, mounted.viewed = protocol.SessionID{}, protocol.SessionID{}
-					mounted.readOnlyHistory = false
-					mounted.selectTarget()
-					mounted.runtime.wake()
-				}
+		result.ResumeConversation = func() {
+			if mounted.available() && mounted.readOnlyHistory {
+				mounted.session, mounted.viewed = protocol.SessionID{}, protocol.SessionID{}
+				mounted.readOnlyHistory = false
+				mounted.selectTarget()
+				mounted.runtime.wake()
 			}
 		}
 	}

@@ -193,6 +193,34 @@ func TestStartProjectWorkConfigUsesProjectExecutorModelBelowBoundModels(t *testi
 		if WithProjectExecutorPermission(ctx, nil) != ctx || WithProjectExecutorPermission(ctx, &invalidPerm) != ctx {
 			return fmt.Errorf("invalid executor permission changed the context")
 		}
+		// Role without its own bound model inherits draft.Config (source Bot/Group model)
+		// when Node defaults are unset, and a group's per-member override in draft.Model wins.
+		roleID := protocol.NewRoleID()
+		roleSnap := protocol.RoleSnapshot{
+			Execution:    protocol.ConversationExecutionTeam,
+			SelectedRole: roleID,
+			Profiles:     []protocol.RoleProfile{{ID: roleID, Name: "Engineer", Revision: 1}},
+		}
+		roleDraft := protocol.DefaultConversationStart()
+		roleDraft.Role = &protocol.RoleReference{ID: roleID, Revision: 1}
+		fallbackCfg := protocol.DefaultSessionConfig()
+		fallbackCfg.Provider, fallbackCfg.Model = providers[0], "source-model"
+		roleDraft.Config = &fallbackCfg
+		inherited, err := startProjectWorkConfig(ctx, db, roleDraft, roleSnap)
+		if err != nil {
+			return fmt.Errorf("role without model did not inherit draft.Config: %v", err)
+		}
+		if inherited.Provider != providers[0] || inherited.Model != "source-model" {
+			return fmt.Errorf("inherited config = %+v, want source-model", inherited)
+		}
+		roleDraft.Model = &protocol.RoleModel{Provider: providers[0], Model: "fixture"}
+		overridden, err := startProjectWorkConfig(ctx, db, roleDraft, roleSnap)
+		if err != nil {
+			return fmt.Errorf("group member model override failed: %v", err)
+		}
+		if overridden.Provider != providers[0] || overridden.Model != "fixture" {
+			return fmt.Errorf("overridden config = %+v, want fixture", overridden)
+		}
 		return nil
 	})
 	if err != nil {
