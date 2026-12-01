@@ -157,6 +157,63 @@ func activeContact(ctx context.Context, db *sql.Conn, a *protocol.ConversationAs
 	return protocol.ParseSessionID(id)
 }
 
+// archivePreviousDirectorySessions archives all older active directory sessions
+// belonging to the same (owner, namespace, kind, identity) so each Bot or Group
+// keeps a single active desk while older conversations become read-only history.
+// Independent project task execution sessions are unaffected.
+func archivePreviousDirectorySessions(ctx context.Context, db *sql.Conn, a *protocol.ConversationAssociation, keep protocol.SessionID) ([]protocol.Event, error) {
+	if a == nil || !a.IsDirectoryDiscussion() || keep == (protocol.SessionID{}) {
+		return nil, nil
+	}
+	user, err := CurrentUser(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT s.id FROM session_associations a
+		JOIN sessions s ON s.id=a.session
+		WHERE a.namespace=?1 AND a.kind=?2 AND a.identity=?3 AND s.owner=?4 AND s.project IS NULL AND s.state='active' AND s.id!=?5
+		ORDER BY s.rowid ASC`, a.Namespace, a.Kind, a.ID, user.ID.String(), keep.String())
+	if err != nil {
+		return nil, err
+	}
+	var ids []protocol.SessionID
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		sid, err := protocol.ParseSessionID(raw)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, sid)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	var events []protocol.Event
+	for _, sid := range ids {
+		prev, err := ReadSession(ctx, db, sid)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := db.ExecContext(ctx, "UPDATE sessions SET state='archived' WHERE id=?1", sid.String()); err != nil {
+			return nil, err
+		}
+		prev.Archived = true
+		_, ev, err := reviseSession(ctx, db, prev)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, ev...)
+	}
+	return events, nil
+}
+
 // Contact mentions remain in the user's message text for single chats and
 // legacy squads. Coordinator-led groups route a single in-group @member directly,
 // while multi-member or outsider mentions fall back to the coordinator.

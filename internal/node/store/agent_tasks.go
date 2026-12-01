@@ -110,11 +110,18 @@ func startSessionDraft(ctx context.Context, db *sql.Conn, node protocol.NodeID, 
 		return protocol.Output{}, nil, err
 	}
 	session := output.Data.(protocol.Session)
+	var archivedEvents []protocol.Event
 	if draft.Association != nil {
 		if err = insertSessionAssociation(ctx, db, session.ID, *draft.Association); err != nil {
 			return protocol.Output{}, nil, err
 		}
 		session.Association = draft.Association
+		if draft.Association.IsDirectoryDiscussion() {
+			archivedEvents, err = archivePreviousDirectorySessions(ctx, db, draft.Association, session.ID)
+			if err != nil {
+				return protocol.Output{}, nil, err
+			}
+		}
 	}
 	if draft.Title != "" || request.Plugin != nil {
 		output, _, err = renameSession(ctx, db, protocol.CommandRenameSessionPayload{Session: session.ID, ExpectedRevision: session.Revision, Title: draft.Title})
@@ -143,7 +150,7 @@ func startSessionDraft(ctx context.Context, db *sql.Conn, node protocol.NodeID, 
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}
-	return protocol.Output{Kind: "queued_turn", Data: turn}, []protocol.Event{{Kind: "task_started", Data: protocol.EventTaskStartedPayload{Session: &session, Turn: turn}}}, nil
+	return protocol.Output{Kind: "queued_turn", Data: turn}, append(archivedEvents, protocol.Event{Kind: "task_started", Data: protocol.EventTaskStartedPayload{Session: &session, Turn: turn}}), nil
 }
 
 func submitTask(ctx context.Context, db *sql.Conn, node, caller protocol.NodeID, request protocol.Request) (protocol.Output, []protocol.Event, error) {

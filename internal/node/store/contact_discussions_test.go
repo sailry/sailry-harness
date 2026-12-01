@@ -43,6 +43,18 @@ func TestNativeContactAdmissionUsesItsCatalogAndOnlyOwnerInput(t *testing.T) {
 		if second.Session == started.Session || second.ID == started.ID || second.Roles.SelectedRole != role.ID || second.Roles.Team != nil {
 			return fmt.Errorf("second user start did not create a fresh contact session: %+v, %+v", started, second)
 		}
+		if firstSess, err := ReadSession(ctx, db, started.Session); err != nil || !firstSess.Archived {
+			return fmt.Errorf("previous contact session was not auto-archived: %+v (%v)", firstSess, err)
+		}
+		if secondSess, err := ReadSession(ctx, db, second.Session); err != nil || secondSess.Archived {
+			return fmt.Errorf("new contact session should remain active: %+v (%v)", secondSess, err)
+		}
+		if latest, err := LatestDirectorySession(ctx, db, a.Namespace, a.Kind, a.ID); err != nil || latest != second.Session {
+			return fmt.Errorf("LatestDirectorySession = (%v, %v), want %v", latest, err, second.Session)
+		}
+		if firstRun, err := ReadAgentRun(ctx, db, started.ID); err != nil || firstRun.Status == protocol.ConversationStatusCancelled {
+			return fmt.Errorf("creating new contact session must not cancel previous work: %+v (%v)", firstRun, err)
+		}
 		emptyDraft := protocol.DefaultConversationStart()
 		emptyDraft.Association = &a
 		reusedModule, _, err := StartModuleSession(ctx, db, node, storage.Profile, "fixture", emptyDraft, "module-reuse", now)
