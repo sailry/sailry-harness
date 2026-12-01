@@ -100,3 +100,17 @@ type ApprovalPendingEvent struct {
 type ApprovalPendingObserver interface {
 	OnApprovalPending(ctx context.Context, host Host, event ApprovalPendingEvent)
 }
+
+// ConversationModeInfo describes an enabled host-scope plugin conversation mode.
+type ConversationModeInfo struct {
+	Key         string
+	Label       string
+	Description string
+	ReadOnly    bool
+}
+
+// ConversationModeHost is an optional Host capability exposing enabled plugin
+// conversation modes so coordinators can choose among built-in and plugin modes.
+type ConversationModeHost interface {
+	ListConversationModes(ctx context.Context) ([]ConversationModeInfo, error)
+}

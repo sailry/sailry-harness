@@ -12,6 +12,7 @@
         "worktree": {"type": "string"},
         "team": {"type": "object", "properties": {"id": {"type": "string"}, "revision": {"type": "integer", "minimum": 1}}, "required": ["id", "revision"], "additionalProperties": false},
         "role": {"type": "object", "properties": {"id": {"type": "string"}, "revision": {"type": "integer", "minimum": 1}}, "required": ["id", "revision"], "additionalProperties": false},
+        "mode": {"type": "string"},
         "message": {"type": "string"},
         "title": {"type": "string"}
       },

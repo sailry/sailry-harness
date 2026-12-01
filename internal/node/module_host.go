@@ -2354,6 +2354,41 @@ func (h nodeModuleHost) ListPendingSessionApprovals(ctx context.Context, session
 	return out, err
 }
 
+func (h nodeModuleHost) ListConversationModes(ctx context.Context) ([]moduleapi.ConversationModeInfo, error) {
+	if h.node == nil {
+		return nil, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "node is unavailable"}
+	}
+	var out []moduleapi.ConversationModeInfo
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		infos, err := store.ReadPluginInfos(ctx, db)
+		if err != nil {
+			return err
+		}
+		for _, info := range infos {
+			if !info.Summary.Enabled || info.Extension == nil || info.Extension.Scope != protocol.PluginScopeHost {
+				continue
+			}
+			for _, decl := range info.Extension.ConversationModes {
+				if decl.ID == "" {
+					continue
+				}
+				label := decl.Display.Label
+				if label == "" {
+					label = decl.ID
+				}
+				out = append(out, moduleapi.ConversationModeInfo{
+					Key:         info.Summary.Name + "/" + decl.ID,
+					Label:       label,
+					Description: decl.Instructions,
+					ReadOnly:    !decl.Permissions.Write,
+				})
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
 func (h nodeModuleHost) ResolveSessionApproval(ctx context.Context, session protocol.SessionID, approval protocol.ApprovalID, decision protocol.ConversationDecision) (protocol.ConversationApproval, error) {
 	if h.node == nil || h.moduleID == "" {
 		return protocol.ConversationApproval{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "module identity is required"}

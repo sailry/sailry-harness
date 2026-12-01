@@ -256,8 +256,16 @@ func exportMenu(c *ui.Context, id, turn string, disabled bool, actions Actions) 
 // Collapse for a long message, Copy and Edit. The toggle shows whether the
 // pointer is there or not, after the time so that it stays in place.
 func (s *State) userFooter(c *ui.Context, t *Turn, over bool, fold userFold, actions Actions) {
+	s.userFooterAligned(c, t, over, fold, actions, false)
+}
+
+func (s *State) userFooterAligned(c *ui.Context, t *Turn, over bool, fold userFold, actions Actions, alignStart bool) {
 	p := theme.Of(c)
-	row := ui.Row(c.Key("user-footer")).FillWidth().Gap(8).Justify(ui.End).AlignItems(ui.Center).TextColor(p.Description())
+	justify := ui.End
+	if alignStart {
+		justify = ui.Start
+	}
+	row := ui.Row(c.Key("user-footer")).FillWidth().Gap(8).Justify(justify).AlignItems(ui.Center).TextColor(p.Description())
 	hovered := over || row.Hovered()
 	row.Children(func() {
 		if hovered && !t.Sent.IsZero() {

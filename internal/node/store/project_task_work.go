@@ -112,6 +112,11 @@ func validateProjectTaskInput(ctx context.Context, db *sql.Conn, input protocol.
 	if err := validateAgentInput(protocol.ConversationInput{Text: input.Message}); err != nil {
 		return err
 	}
+	if strings.TrimSpace(input.Mode) != "" {
+		if _, _, err := resolveProjectTaskMode(ctx, db, input.Mode); err != nil {
+			return err
+		}
+	}
 	return validateProjectTaskOwner(ctx, db, protocol.ProjectTaskOwnerSelection{Team: input.Team, Role: input.Role}, false)
 }
 
@@ -214,6 +219,68 @@ func projectExecutorPermission(ctx context.Context) *protocol.Permission {
 	return perm
 }
 
+type projectExecutorModeKey struct{}
+
+type projectExecutorModeValue struct {
+	mode    protocol.WorkMode
+	options map[string]map[string]json.RawMessage
+}
+
+// WithProjectExecutorMode carries an explicit work mode (and optional plugin
+// mode options) for project work started under ctx.
+func WithProjectExecutorMode(ctx context.Context, mode protocol.WorkMode, options map[string]map[string]json.RawMessage) context.Context {
+	if mode == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, projectExecutorModeKey{}, projectExecutorModeValue{mode: mode, options: options})
+}
+
+func projectExecutorMode(ctx context.Context) (protocol.WorkMode, map[string]map[string]json.RawMessage, bool) {
+	val, ok := ctx.Value(projectExecutorModeKey{}).(projectExecutorModeValue)
+	return val.mode, val.options, ok
+}
+
+func resolveProjectTaskMode(ctx context.Context, db *sql.Conn, raw string) (protocol.WorkMode, map[string]map[string]json.RawMessage, error) {
+	trimmed := strings.TrimSpace(raw)
+	switch trimmed {
+	case "", string(protocol.WorkModeCode):
+		return protocol.WorkModeCode, nil, nil
+	case string(protocol.WorkModePlan):
+		return protocol.WorkModePlan, nil, nil
+	case string(protocol.WorkModeFlagship):
+		return protocol.WorkModeFlagship, nil, nil
+	}
+	pkgName, modeID, ok := strings.Cut(trimmed, "/")
+	if !ok || pkgName == "" || modeID == "" {
+		return "", nil, invalid("unknown project task mode")
+	}
+	info, err := ReadPlugin(ctx, db, pkgName)
+	if err != nil {
+		return "", nil, err
+	}
+	if info == nil || !info.Summary.Enabled || info.Extension == nil || info.Extension.Scope != protocol.PluginScopeHost {
+		return "", nil, invalid("requested plugin mode is not enabled")
+	}
+	for _, decl := range info.Extension.ConversationModes {
+		if decl.ID != modeID {
+			continue
+		}
+		encoded, err := json.Marshal(decl.ID)
+		if err != nil {
+			return "", nil, err
+		}
+		workMode := protocol.WorkModeCode
+		if !decl.Permissions.Write {
+			workMode = protocol.WorkModePlan
+		}
+		opts := map[string]map[string]json.RawMessage{
+			pkgName: {decl.Option: encoded},
+		}
+		return workMode, opts, nil
+	}
+	return "", nil, invalid("unknown plugin conversation mode")
+}
+
 func startProjectWorkConfig(ctx context.Context, db *sql.Conn, draft protocol.ConversationStart, roles protocol.RoleSnapshot) (protocol.SessionConfig, error) {
 	defaults, err := ReadDefaults(ctx, db)
 	if err != nil {
@@ -270,6 +337,12 @@ func startProjectWorkConfig(ctx context.Context, db *sql.Conn, draft protocol.Co
 	out := projectWorkConfig(config)
 	if perm := projectExecutorPermission(ctx); perm != nil {
 		out.Permission = *perm
+	}
+	if mode, opts, ok := projectExecutorMode(ctx); ok {
+		out.Mode = mode
+		if len(opts) > 0 {
+			out.Options = opts
+		}
 	}
 	return out, err
 }
@@ -343,7 +416,15 @@ func startBoardProjectTask(ctx context.Context, db *sql.Conn, node protocol.Node
 	owner, work, start, err := projectTaskWorkRecord(ctx, db, *input.Task, input, input.Worktree, nil, nil, false, now)
 	var events []protocol.Event
 	if err == nil && start {
-		_, events, err = queueProjectTaskWork(ctx, db, node, profile, caller, request, nil, &work)
+		workCtx := ctx
+		if strings.TrimSpace(input.Mode) != "" {
+			if mode, opts, merr := resolveProjectTaskMode(ctx, db, input.Mode); merr != nil {
+				return protocol.Output{}, nil, merr
+			} else {
+				workCtx = WithProjectExecutorMode(workCtx, mode, opts)
+			}
+		}
+		_, events, err = queueProjectTaskWork(workCtx, db, node, profile, caller, request, nil, &work)
 		if err == nil {
 			err = saveProjectTaskWork(ctx, db, owner, input, work)
 		}

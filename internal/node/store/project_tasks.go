@@ -8,6 +8,7 @@ import (
 	"math"
 	"reflect"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/link"
@@ -145,7 +146,7 @@ func checkProjectLeadScope(ctx context.Context, db *sql.Conn, session protocol.S
 }
 
 func sameProjectTaskInput(a, b protocol.StartProjectTaskInput) bool {
-	return a.Project == b.Project && a.Title == b.Title && a.Message == b.Message && sameTaskPointer(a.Task, b.Task) &&
+	return a.Project == b.Project && a.Title == b.Title && a.Message == b.Message && a.Mode == b.Mode && sameTaskPointer(a.Task, b.Task) &&
 		sameTaskPointer(a.Item, b.Item) && sameTaskPointer(a.Revision, b.Revision) &&
 		sameTaskPointer(a.Worktree, b.Worktree) && sameTaskPointer(a.Role, b.Role) &&
 		sameTaskPointer(a.ParentTask, b.ParentTask) && sameTaskPointer(a.SourceGroup, b.SourceGroup) &&
@@ -441,6 +442,18 @@ func StartProjectTaskBound(ctx context.Context, db *sql.Conn, node protocol.Node
 	if perm := projectExecutorPermission(ctx); perm != nil {
 		config.Permission = *perm
 	}
+	workCtx := ctx
+	if strings.TrimSpace(input.Mode) != "" {
+		explicitMode, explicitOpts, merr := resolveProjectTaskMode(ctx, db, input.Mode)
+		if merr != nil {
+			return result, nil, merr
+		}
+		config.Mode = explicitMode
+		if len(explicitOpts) > 0 {
+			config.Options = explicitOpts
+		}
+		workCtx = WithProjectExecutorMode(workCtx, explicitMode, explicitOpts)
+	}
 	sourceSession, err := ReadSession(ctx, db, source)
 	if err != nil {
 		return result, nil, err
@@ -469,7 +482,7 @@ func StartProjectTaskBound(ctx context.Context, db *sql.Conn, node protocol.Node
 		// are unset; a role's or group's bound model still wins inside
 		// startProjectWorkConfig.
 		fallback := &config
-		queued, events, err := queueProjectTaskWork(ctx, db, node, profile, caller, request, fallback, &work)
+		queued, events, err := queueProjectTaskWork(workCtx, db, node, profile, caller, request, fallback, &work)
 		if err != nil {
 			return result, nil, err
 		}

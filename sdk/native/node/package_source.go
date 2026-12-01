@@ -14,6 +14,8 @@ type (
 	SessionApprovalHost      = moduleapi.SessionApprovalHost
 	ApprovalPendingEvent     = moduleapi.ApprovalPendingEvent
 	ApprovalPendingObserver  = moduleapi.ApprovalPendingObserver
+	ConversationModeInfo     = moduleapi.ConversationModeInfo
+	ConversationModeHost     = moduleapi.ConversationModeHost
 	WorkDeliveryEvent        = moduleapi.WorkDeliveryEvent
 	RawEvent                 = moduleapi.RawEvent
 	EventOption              = moduleapi.EventOption

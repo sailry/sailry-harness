@@ -16,6 +16,7 @@ type StartProjectTaskInput struct {
 	Role        *RoleReference `json:"role,omitempty"`
 	ParentTask  *RequestID     `json:"parent_task,omitempty"`
 	SourceGroup *TeamID        `json:"source_group,omitempty"`
+	Mode        string         `json:"mode,omitempty"`
 	Message     string         `json:"message"`
 	Title       string         `json:"title,omitempty"`
 }

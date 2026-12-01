@@ -221,6 +221,19 @@ func TestStartProjectWorkConfigUsesProjectExecutorModelBelowBoundModels(t *testi
 		if overridden.Provider != providers[0] || overridden.Model != "fixture" {
 			return fmt.Errorf("overridden config = %+v, want fixture", overridden)
 		}
+		for _, wantMode := range []protocol.WorkMode{protocol.WorkModeCode, protocol.WorkModePlan, protocol.WorkModeFlagship} {
+			mode, opts, err := resolveProjectTaskMode(ctx, db, string(wantMode))
+			if err != nil || mode != wantMode || len(opts) != 0 {
+				return fmt.Errorf("resolveProjectTaskMode(%q) = (%q, %v, %v)", wantMode, mode, opts, err)
+			}
+			withMode, err := startProjectWorkConfig(WithProjectExecutorMode(WithProjectExecutorModel(ctx, model), mode, opts), db, draft, protocol.DefaultRoleSnapshot())
+			if err != nil || withMode.Mode != wantMode {
+				return fmt.Errorf("executor mode = (%q, %v), want %q", withMode.Mode, err, wantMode)
+			}
+		}
+		if _, _, err := resolveProjectTaskMode(ctx, db, "unknown_mode"); err == nil {
+			return fmt.Errorf("expected invalid mode error")
+		}
 		return nil
 	})
 	if err != nil {

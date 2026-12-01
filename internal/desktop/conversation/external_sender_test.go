@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -117,6 +118,11 @@ func TestSystemParticipantRendersLocalizedTurn(t *testing.T) {
 			if !slices.Contains(tester.Texts(), want) {
 				t.Fatalf("locale %s: missing %q in %v", tc.locale, want, tester.Texts())
 			}
+		}
+		if copyBtn, ok := tester.AccessByRole(ui.RoleButton, i18n.In(tc.locale, "message_copy")); !ok {
+			t.Fatalf("locale %s: missing copy button on system participant message", tc.locale)
+		} else if copyBtn.Bounds.X > 200 {
+			t.Fatalf("locale %s: system participant copy button is not left-aligned (X=%v)", tc.locale, copyBtn.Bounds.X)
 		}
 	}
 
