@@ -1,6 +1,8 @@
 package live
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -26,6 +28,9 @@ func (r *Runtime) PresentNotice(notice *viewmodel.Notice) {
 			kind = "error"
 		case viewmodel.NoticeApproval:
 			kind = "warning"
+			if strings.TrimSpace(body) == "" {
+				body = i18n.T(c, "approval_pending")
+			}
 		}
 		c.AddToast(ui.Toast{ID: "notice/" + notice.ID, Type: kind, Title: title, Description: body, Timeout: kit.ToastDuration(c)})
 	})

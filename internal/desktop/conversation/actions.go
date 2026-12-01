@@ -180,31 +180,33 @@ func (s *State) footer(c *ui.Context, t *Turn, over bool, actions Actions) {
 		}
 		if !t.Reply.Notice {
 			// A read-only session forks, rewinds and branches nothing.
-			if ctl := t.Controls; ctl.ReadOnly {
-			} else if ctl.Busy {
-				ui.Row(c.Key("fork-busy")).Width(28).Height(28).Center().Label(i18n.T(c, "chat_fork")).Role(ui.RoleStatus).
-					Children(func() { kit.Loader(c, 14) })
-			} else {
-				kit.MenuButton(c.Key("fork"), "fork-"+t.ID, func(b ui.Element) {
-					quiet(c, kit.IconLook(c, b, icons.Network, i18n.T(c, "chat_fork"), "", 28, false))
-				}, func(m *kit.Menu) {
-					if m.Item(i18n.T(c, "chat_fork")).Icon(icons.Network).Disabled(ctl.NoFork).Chosen() {
-						actions.Fork(t.ID)
-					}
-					if m.Item(i18n.T(c, "chat_rewind")).Icon(icons.Undo).Disabled(ctl.NoRewind).Chosen() {
-						s.rewind, s.rewindOf = t.ID, session
-					}
-					if !ctl.HideWorktree && m.Item(i18n.T(c, "worktree_create")).Icon(icons.Plus).Disabled(ctl.NoWorktree).Chosen() {
-						actions.Worktree(t.ID)
-					}
-				})
+			if !s.hideTurnMenus {
+				if ctl := t.Controls; ctl.ReadOnly {
+				} else if ctl.Busy {
+					ui.Row(c.Key("fork-busy")).Width(28).Height(28).Center().Label(i18n.T(c, "chat_fork")).Role(ui.RoleStatus).
+						Children(func() { kit.Loader(c, 14) })
+				} else {
+					kit.MenuButton(c.Key("fork"), "fork-"+t.ID, func(b ui.Element) {
+						quiet(c, kit.IconLook(c, b, icons.Network, i18n.T(c, "chat_fork"), "", 28, false))
+					}, func(m *kit.Menu) {
+						if m.Item(i18n.T(c, "chat_fork")).Icon(icons.Network).Disabled(ctl.NoFork).Chosen() {
+							actions.Fork(t.ID)
+						}
+						if m.Item(i18n.T(c, "chat_rewind")).Icon(icons.Undo).Disabled(ctl.NoRewind).Chosen() {
+							s.rewind, s.rewindOf = t.ID, session
+						}
+						if !ctl.HideWorktree && m.Item(i18n.T(c, "worktree_create")).Icon(icons.Plus).Disabled(ctl.NoWorktree).Chosen() {
+							actions.Worktree(t.ID)
+						}
+					})
+				}
 			}
 			if Resendable(t.Reply.Status) && (!t.Controls.ReadOnly || t.Controls.Retryable) {
 				quiet(c, kit.IconButton(c.Key("retry"), icons.RotateCw, i18n.T(c, "chat_retry"), 28, false)).OnClick(func() { actions.Retry(t.ID) })
 			}
 		}
 		// The demo's conversations are in no file: it has no export menu.
-		if !kit.Demo(c) {
+		if !kit.Demo(c) && !s.hideTurnMenus {
 			exportMenu(c, "export-"+t.ID, t.ID, t.Controls.NoExport, actions)
 		}
 		if hovered && !t.Reply.Finished.IsZero() {

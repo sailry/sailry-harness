@@ -140,6 +140,10 @@ type ConversationSpec struct {
 	// including Shift+Tab and / mode commands; sends use the standard mode and
 	// ask first. Models, teams, attachments and references are unaffected.
 	HideModeControls bool
+	// HideTurnMenus removes per-turn Fork/Rewind and More/Export menus from
+	// reply footers (e.g. in Bot and Group desk chats) while keeping Copy,
+	// Read aloud, Retry, and timestamps.
+	HideTurnMenus bool
 	// ExecutorMentions makes team and role @mentions name executors for the
 	// conversation's own assistant to assign: they stay in the message text
 	// but are never sent as recipients, so the default speaker always
