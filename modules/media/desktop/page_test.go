@@ -68,8 +68,8 @@ func TestMediaModelRows(t *testing.T) {
 	}
 	follow := testCatalog.In("en", "media_follow")
 	for row, want := range map[string][]string{
-		"Vision": {follow, "see", "hosted", "all"},
-		"Image":  {follow, "draw", "all"},
+		"Vision": {follow, "all", "hosted", "see"},
+		"Image":  {follow, "all", "draw"},
 		"Video":  {follow, "all"},
 		"Speech": {follow, "all"},
 	} {
