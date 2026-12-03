@@ -59,13 +59,13 @@ func (r *Runtime) BindTeamSettings() settings.WindowBinding {
 				},
 			}
 			var projected bool
-			var roster, providers, scores uint64
+			var roster, providers uint64
 			return settings.PageBinding{
 				Follow: func() {
 					revision := owner.controller.ProviderRevision()
-					if !projected || providers != revision || scores != owner.modelScores.revision {
+					if !projected || providers != revision {
 						m.SetTeamChannels(owner.modelChannels(owner.snapshot().Providers))
-						providers, scores = revision, owner.modelScores.revision
+						providers = revision
 					}
 					if revision := owner.controller.Revision(); !projected || roster != revision {
 						owner.projectRoster(m)

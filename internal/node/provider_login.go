@@ -225,7 +225,10 @@ func (node *Node) beginProviderLogin(ctx context.Context, caller protocol.NodeID
 					continue
 				}
 				if provider, ok := dispatchPayload[protocol.ConversationProvider](change.Data); ok {
-					if err := node.discoverProviderLoginModels(operation, caller, provider); err != nil {
+					// Bind model discovery to Node lifecycle (owner) rather than
+					// the sign-in attempt cancellation so closing the dialog once
+					// credentials are saved never aborts automatic discovery.
+					if err := node.discoverProviderLoginModels(owner, caller, provider); err != nil {
 						failure := pluginFailure(err)
 						node.auth.mu.Lock()
 						entry.provider.ModelError = failure

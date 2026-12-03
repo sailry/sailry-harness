@@ -523,7 +523,7 @@ func claimAgentInvocation(ctx context.Context, db *sql.Conn, turn protocol.TurnI
 		if inv.ProjectTask != nil {
 			taskText := "This session is executing delegated project task " + inv.ProjectTask.ID.String() + ". Focus on completing the task and verifying your work. When finished, end your reply with a concise summary of what was done, where to inspect it, what was verified versus unverified, and any remaining gaps. If missing information blocks correctness, safety, or acceptance, ask one specific question with concrete options and stop."
 			if inv.ProjectTask.ManagedWorktree && inv.ProjectTask.Branch != "" {
-				taskText += " You are working in an isolated task worktree on branch `" + inv.ProjectTask.Branch + "`. Commit your verified code changes cleanly on this branch so the coordinator can review and merge it back into the main branch; do not merge into main or push to a remote yourself."
+				taskText += " You are working in an isolated task worktree on branch `" + inv.ProjectTask.Branch + "`. Commit your verified code changes cleanly on this branch so the coordinator can review and merge it back into the main branch; do not merge into main or push to a remote yourself. If the owner explicitly authorizes you to merge locally into the main branch, promptly remove the temporary worktree and delete its merged branch once the merge is verified."
 			}
 			inv.Instructions = append(inv.Instructions, AgentInstruction{
 				Text: taskText,

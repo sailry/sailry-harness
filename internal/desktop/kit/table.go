@@ -27,17 +27,17 @@ func TableFrame(c *ui.Context, frame ui.Element) ui.Element {
 	p := theme.Of(c)
 	head, _ := tableMetrics(c)
 	return frame.Border(1, p.Border).Radius(p.Radius).Clip().Draw(func(painter *ui.Painter, bounds ui.Rect) {
-		painter.FillRadii(ui.Rect{X: bounds.X, Y: bounds.Y, W: bounds.W, H: head + 1}, [4]float32{p.Radius, p.Radius, 0, 0}, p.Muted)
+		painter.FillRadii(ui.Rect{X: bounds.X, Y: bounds.Y, W: bounds.W, H: head + 1}, [4]float32{p.Radius, p.Radius, 0, 0}, p.Foreground.Alpha(0.025))
 	})
 }
 
 // TableFlush is a table with no frame of its own, filling a page or panel
-// whose edges already bound it: the header's fill, square, alone.
+// whose edges already bound it: a subtle header tint, square, alone.
 func TableFlush(c *ui.Context, frame ui.Element) ui.Element {
 	p := theme.Of(c)
 	head, _ := tableMetrics(c)
 	return frame.Clip().Draw(func(painter *ui.Painter, bounds ui.Rect) {
-		painter.FillRadii(ui.Rect{X: bounds.X, Y: bounds.Y, W: bounds.W, H: head + 1}, [4]float32{}, p.Muted)
+		painter.FillRadii(ui.Rect{X: bounds.X, Y: bounds.Y, W: bounds.W, H: head + 1}, [4]float32{}, p.Foreground.Alpha(0.025))
 	})
 }
 
@@ -73,7 +73,7 @@ func TableCell(c *ui.Context, rowHeight float32, last bool, background ...func(u
 			}
 			// The cell's own box clips the line to the column.
 			if !last {
-				painter.Fill(ui.Rect{X: bounds.X - 4096, Y: bounds.Y + bounds.H + pad - 1, W: 8192, H: 1}, p.Border, 0)
+				painter.Fill(ui.Rect{X: bounds.X - 4096, Y: bounds.Y + bounds.H + pad - 1, W: 8192, H: 1}, p.Border.Alpha(0.55), 0)
 			}
 		})
 	}

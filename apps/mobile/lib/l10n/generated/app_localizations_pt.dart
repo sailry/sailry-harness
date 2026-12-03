@@ -2421,7 +2421,11 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get pairWrongRole =>
-      'Este código é para um executor. Introduza-o nesse dispositivo.';
+      'Este código serve para adicionar um executor. Introduza-o no computador em «Adicionar executor».';
+
+  @override
+  String get pairNetworkHint =>
+      'Verifique a permissão de Dados sem fios / Rede local nas Definições e selecione um servidor relay no computador ao emparelhar por dados móveis.';
 
   @override
   String get pairCameraFailed =>
@@ -2682,7 +2686,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get pairWrongRole =>
-      'Este código é para um executor. Insira-o naquele dispositivo.';
+      'Este código é para adicionar um executor. Insira-o no computador em “Adicionar executor”.';
+
+  @override
+  String get pairNetworkHint =>
+      'Verifique a permissão de Dados sem fio / Rede local nos Ajustes e selecione um servidor relay no computador ao parear pela rede móvel.';
 
   @override
   String get pairCameraFailed =>

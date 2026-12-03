@@ -116,18 +116,12 @@ type State struct {
 	view               attachmentViewer // the image viewer over the draft's pictures
 	picker             bool             // the model controls are open
 	layer              layer
-	switchingExecution bool   // true when layerModels switches execution mode (model / Bot / group)
-	member             string // the team member whose model the controls set
-	family             string // the picker's rail choice, "" for all
-	// open is the picker's groups by provider: true for one that shows its
-	// models, false for one the user folded, no entry for one not yet
-	// touched. It is kept while the picker's page shows, across the rail's
-	// families, and starts anew as the page opens.
-	open     map[string]bool
-	efforts  effortState // the model picker's effort column
-	settings bool        // the compact settings popover
-	page     settingsPage
-	width    float32 // the toolbar's width last frame
+	switchingExecution bool                 // true when layerModels switches execution mode (model / Bot / group)
+	member             string               // the team member whose model the controls set
+	modelPickerState   kit.ModelPickerState // shared Scheme 1 model picker state
+	settings           bool                 // the compact settings popover
+	page               settingsPage
+	width              float32 // the toolbar's width last frame
 
 	menus         map[string]string // this composer's menu IDs (menuID)
 	projectPicker bool
@@ -703,7 +697,15 @@ func (s *State) sendButton(c *ui.Context, ctx *Context, submit func() bool, stop
 	if v != nil {
 		kit.Fill(c, b, v.Composer.Send, blocked)
 	}
-	kit.Tooltip(c, b, i18n.T(c, "send"))
+	tip := i18n.T(c, "send")
+	if blocked && !s.Running {
+		if len(ctx.Models) == 0 {
+			tip = i18n.T(c, "composer_notice_no_model")
+		} else if s.Chosen(ctx.Models).ID == "" {
+			tip = i18n.T(c, "composer_notice_select_model")
+		}
+	}
+	kit.Tooltip(c, b, tip)
 	b.Children(func() { ui.Icon(c, icons.ArrowUp).FontSize(16) }).OnClick(func() { submit() })
 }
 
@@ -721,15 +723,15 @@ func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 		bar.Wrap()
 	}
 	bar.Children(func() {
-		if ctx.Docked {
-			s.workspaceProjectButton(c, ctx)
-			return
-		}
 		location := ui.Row(c.Key("location")).Grow(1).MinWidth(0).Gap(4).AlignItems(ui.Center)
 		if !compact {
 			location.Wrap()
 		}
 		location.Children(func() {
+			if ctx.Docked {
+				s.workspaceProjectButton(c, ctx)
+				return
+			}
 			if !narrow {
 				s.projectButton(c, ctx, actions, toolbarForm)
 				s.hostButton(c, ctx, toolbarForm)
@@ -740,10 +742,11 @@ func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 			}
 			s.renderPluginControls(c, "context", ControlStart)
 		})
-		// The context meter, the usage's one figure; its summary lists the
-		// rest.
+		// The telemetry strip (quota, TPS, turns, and context ring pinned at
+		// the far right) renders for both standard and docked Bot/Squad chats.
 		if s.Indicator != nil {
 			s.Meter.Metrics = s.Metrics
+			s.Meter.Compact = compact || narrow
 			s.Indicator(c)
 		}
 	})

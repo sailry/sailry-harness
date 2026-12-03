@@ -90,3 +90,43 @@ func TestSharedResourceOpensInCapturedModulePanel(t *testing.T) {
 		t.Fatalf("the retired shared tab returned: %v", a.Panel.Tabs)
 	}
 }
+
+func TestScopedModulePanelOpensLauncherWithoutTabs(t *testing.T) {
+	const route Page = "page:code-assistant"
+	scope := "chat/local/bot:general"
+	a := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, NativePage{
+		Page: route, Feature: Feature{ID: string(route), Label: "Assistant", Icon: icons.Terminal},
+		BindWindow: func(WindowContext) WindowBinding {
+			return WindowBinding{
+				Render: func(*ui.Context) {},
+				Slots: func() WorkspaceSlots {
+					return WorkspaceSlots{PanelScope: func() string { return scope }}
+				},
+			}
+		},
+	})
+	a.BindWindow(t.Context())
+	a.Navigate(route)
+	a.SyncNativePages()
+	a.syncNativeWorkspace()
+	a.MountPanel()
+	a.syncPanel()
+
+	if !a.hasDetails() || !a.hasNativePanel() {
+		t.Fatalf("scoped module page did not enable details toggle: hasDetails=%v hasNativePanel=%v", a.hasDetails(), a.hasNativePanel())
+	}
+	if a.Panel.HasProject || a.Panel.Worktree || a.Panel.Session {
+		t.Fatalf("scoped module page leaked conversation state: HasProject=%v Worktree=%v Session=%v", a.Panel.HasProject, a.Panel.Worktree, a.Panel.Session)
+	}
+	if want := "page/" + string(route) + "#" + scope; a.Panel.Scope != want {
+		t.Fatalf("Panel.Scope = %q, want %q", a.Panel.Scope, want)
+	}
+	a.togglePanel()
+	if !a.PanelOpen || !a.nativePanelActive() {
+		t.Fatalf("toggling empty scoped panel did not activate launcher: PanelOpen=%v active=%v", a.PanelOpen, a.nativePanelActive())
+	}
+	a.togglePanel()
+	if a.PanelOpen || a.nativePanelActive() {
+		t.Fatalf("second toggle did not fold scoped panel: PanelOpen=%v active=%v", a.PanelOpen, a.nativePanelActive())
+	}
+}

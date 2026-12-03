@@ -156,13 +156,10 @@ func TestProviderSaveWhileSwitchingSession(t *testing.T) {
 						break
 					}
 				}
-				click(ui.RoleButton, familyLabel, false)
+				click(ui.RoleOption, familyLabel, false)
 			}
-			if _, ok := window.AccessByRole(ui.RoleButton, "new-model"); !ok {
-				click(ui.RoleDisclosure, "New channel", false)
-			}
-			if _, ok := window.AccessByRole(ui.RoleButton, "new-model"); !ok {
-				t.Fatal("saved model was missing from the model picker in the newly focused session")
+			if _, ok := window.AccessByRole(ui.RoleOption, "new-model"); !ok {
+				t.Fatalf("saved model was missing from the model picker in the newly focused session: %q", window.Texts())
 			}
 		})
 	}

@@ -24,7 +24,18 @@ var (
 	CircleCheck   = icons.CircleCheck
 	TriangleAlert = icons.TriangleAlert
 	Plus          = icons.Plus
+	FolderPlus    = icons.FolderPlus
 	Trash         = icons.Trash
+	ArrowUp       = icons.ArrowUp
+	Upload        = icons.Upload
+	Pencil        = icons.Pencil
+	HardDrive     = icons.HardDrive
+	Close         = icons.Close
+	Play          = icons.Play
+	Square        = icons.Square
+	File          = icons.File
+	FileText      = icons.FileText
+	Table         = icons.EditorTable
 	// Scan is the viewfinder glyph, for reading text from a picture (OCR).
 	Scan = icons.ByName("phosphor:scan")
 )

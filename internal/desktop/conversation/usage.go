@@ -21,14 +21,17 @@ import (
 // side by side, whatever its group.
 type Metric struct {
 	// ID keys the figure among those of the bar.
-	ID    string
-	Order int
-	Label string
-	Icon  *ui.SVG
-	Value string
-	Rows  []Row
-	Width float32
-	Panel func(c *ui.Context)
+	ID       string
+	Order    int
+	Label    string
+	Subtitle string
+	Model    string
+	Primary  bool
+	Icon     *ui.SVG
+	Value    string
+	Rows     []Row
+	Width    float32
+	Panel    func(c *ui.Context)
 }
 
 // MetricSet is a composer's usage figures: the providers' (lead) and each
@@ -41,7 +44,9 @@ type MetricSet struct {
 // Row is a line of a metric's card: a label and its value, and with Meter a
 // bar filled to Progress, 0 to 100.
 type Row struct {
+	Key          string
 	Label, Value string
+	Detail       string
 	Meter        bool
 	Progress     float64
 }

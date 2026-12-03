@@ -1,6 +1,7 @@
 // Package providerstatusnode provides the compile-time native Harness Node
 // module that fetches and normalizes account usage for configured OAuth model
-// channels (ChatGPT / Codex OAuth and Claude OAuth).
+// channels (ChatGPT / Codex OAuth and Claude OAuth) and usage-capable plugin
+// providers (such as Antigravity).
 package providerstatusnode
 
 import (

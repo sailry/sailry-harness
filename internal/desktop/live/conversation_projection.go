@@ -1054,6 +1054,18 @@ func (text *transcriptText) append(reply *conversation.Reply, value, speaker, sp
 	block.Text = text.builder.String()
 }
 
+func isStandaloneToolCall(name string, grouping protocol.ToolGrouping) bool {
+	if grouping != protocol.ToolGroupingStandalone {
+		return false
+	}
+	switch name {
+	case "guide_agent", "wait_agent", "stop_agent",
+		"write_file", "edit_file", "apply_patch", "delete_file", "move_file", "edit_notebook":
+		return false
+	}
+	return true
+}
+
 func projectParts(reply *conversation.Reply, text *transcriptText, parts []protocol.ConversationPart, entry, speaker, speakerRole string, turn protocol.TurnID, branch string, pending map[toolPendingKey][]toolAssociation, started map[string]string, launches map[string][]conversation.Child, language string, from int, toolBatch *[]*conversation.Call) time.Time {
 	var compacting time.Time
 	for index, part := range parts {
@@ -1082,9 +1094,10 @@ func projectParts(reply *conversation.Reply, text *transcriptText, parts []proto
 				children := launches[id]
 				progress := len(children) == 0 && source.Summary != nil && source.Summary.Progress != nil
 				hidden := source.Presentation == protocol.ToolPresentationHidden && !toolDiagnostics(source.Summary)
+				standalone := isStandaloneToolCall(source.Name, source.Grouping)
 				if source.ID != nil {
 					key := toolPendingKey{turn, branch, *source.ID}
-					pending[key] = append(pending[key], toolAssociation{ID: id, Name: source.Name, Hidden: hidden, Progress: progress, Standalone: source.Grouping == protocol.ToolGroupingStandalone, Block: len(reply.Blocks)})
+					pending[key] = append(pending[key], toolAssociation{ID: id, Name: source.Name, Hidden: hidden, Progress: progress, Standalone: standalone, Block: len(reply.Blocks)})
 				}
 				if hidden {
 					if len(children) != 0 {
@@ -1098,7 +1111,7 @@ func projectParts(reply *conversation.Reply, text *transcriptText, parts []proto
 				}
 				call := projectCall(source.Name, source.Summary, language)
 				call.ID = id
-				call.Standalone = source.Grouping == "standalone"
+				call.Standalone = standalone
 				call.Terminal = terminalInteraction(source.Name)
 				if !reply.Status.Active() {
 					call.State = conversation.NotExecuted

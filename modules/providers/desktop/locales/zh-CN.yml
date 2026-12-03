@@ -16,7 +16,6 @@ provider_catalog_updated: 已更新
 provider_catalog: 模型数据
 provider_catalog_update: 更新
 provider_catalog_status: 模型元数据
-provider_scores: 模型评分
 provider_catalog_last_update: 上次更新
 provider_compaction_threshold: "压缩阈值"
 teams_concurrency_description: "每个会话同时运行的子智能体上限"
@@ -25,7 +24,7 @@ provider_window_7d: "7d"
 provider_models_empty: 尚未配置模型
 provider_connect: 连接账号
 provider_reconnect: "登录"
-provider_access_no_key: "无需 API 密钥"
+provider_access_no_key: "ACP"
 provider_name_required: 请填写渠道名称
 provider_endpoint_required: 请输入有效的接口地址
 provider_key_required: 请填写密钥
@@ -103,3 +102,6 @@ provider_cap_tools: 工具
 provider_cap_reasoning: 推理
 provider_capabilities: 能力
 provider_cap_generates: 生成
+provider_oauth_auto_models_hint: "登录完成后将自动获取可用模型，也可稍后在编辑中调整"
+provider_discovering_models: "正在获取模型…"
+provider_retry_models: "重试获取模型"

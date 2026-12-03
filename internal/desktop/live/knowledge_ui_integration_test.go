@@ -329,23 +329,21 @@ func TestKnowledgeUIIntegration(t *testing.T) {
 		}
 		return false, false
 	}
-	wait("the published notice", func() bool { found, _ := unread(); return found })
-	if _, read := unread(); read {
-		t.Fatal("the published notice starts read")
-	}
-	before = reads.Load()
-	click(i18n.In("en", "notifications"))
-	var row ui.AccessInfo
-	wait("the notice row", func() bool {
-		for _, entry := range tester.AccessAll() {
-			if entry.Role == ui.RoleButton && strings.HasPrefix(entry.Name, "Descaling note indexed · ") && entry.Bounds.H > 0 {
-				row = entry
+	var noticeKey string
+	wait("the published notice in app data", func() bool {
+		for _, n := range runtime.App.Data.Notices {
+			if n.Title == "Descaling note indexed" {
+				noticeKey = n.ID
 				return true
 			}
 		}
 		return false
 	})
-	tester.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+	if _, read := unread(); read {
+		t.Fatal("the published notice starts read")
+	}
+	before = reads.Load()
+	runtime.OpenNotice(noticeKey)
 	wait("the viewer on the notice's citation", func() bool { return runtime.App.Reading() != nil })
 	shown = runtime.App.Reading()
 	if shown.Title != "Espresso machine" || shown.Path != filepath.Join(folder, "guide.md") || shown.Position != lines || shown.Text != strings.TrimSuffix(guide, "\n") {

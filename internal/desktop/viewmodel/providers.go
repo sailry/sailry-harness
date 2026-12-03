@@ -13,10 +13,14 @@ const (
 
 type ChannelModel struct {
 	ID, Name        string
+	CanonicalID     string
+	CanonicalName   string
+	Brand           string
+	Kind            string
+	ReleaseDate     string
 	Context, Output int
 	Efforts         []string
 	DefaultEffort   string
-	Score           float64
 	// The capability tags: what the model accepts (Inputs, ModelInputs'
 	// values; nil when unknown, where text and Vision stand for them), can do
 	// and generates through a media service. Outputs separately reports the
@@ -136,6 +140,8 @@ type Channel struct {
 	Auth                      Auth
 	Enabled, KeySet, SignedIn bool
 	AccountPending            bool // Saved OAuth credential whose metadata is being resolved.
+	DiscoveringModels         bool // Post-login or retry model discovery is in flight.
+	ModelError                string
 	Account                   string
 	Models                    []ChannelModel
 	Default                   int
@@ -187,6 +193,6 @@ type Brand struct {
 	Methods        []Method
 }
 type Catalog struct {
-	Updated, Bundled, Scores bool
-	Last                     string
+	Updated, Bundled bool
+	Last             string
 }

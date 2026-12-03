@@ -60,7 +60,7 @@ func spawnDescriptionFor(x *execution, usable []protocol.RoleProfile) string {
 	} else if len(x.inv.Turn.Roles.Profiles) > 0 {
 		roleSentence = "No roles from the captured team are available for new children in this turn; omit role to use this turn's model."
 	}
-	paragraph2 := "Give each child its goal, disjoint scope, known path:line facts, expected output, and stop condition. " +
+	paragraph2 := "Give each child its goal, disjoint scope, known path:line facts, expected output, and stop condition (keep child verification scoped to its own touched files/package; run broader or full-suite checks once after integration). " +
 		roleSentence +
 		" Children inherit the worktree, mode, model settings, and permissions and cannot delegate. Use guide_agent for follow-ups; to continue an idle child with spawn_agent, pass its exact session ID and omit role. Do not restart user-stopped or cancelled children unless asked."
 	return paragraph1 + "\n\n" + paragraph2
@@ -308,6 +308,9 @@ func (r *Runtime) delegationRoster(x *execution, state store.AgentState) string 
 	tool := findTool(x.tools, "spawn_agent")
 	if tool != nil && tool.Deferred && !slices.Contains(state.LoadedTools, "spawn_agent") {
 		return text + "\nLoad spawn_agent with tool_search to delegate."
+	}
+	if tool != nil && !tool.Deferred && len(roster) > 0 && x.inv.Turn.Config.Mode == protocol.WorkModeFlagship {
+		text += "\nFlagship collaboration with an active team is enabled: spawn_agent is directly available—dispatch substantive work to the fitting role(s) above right away with spawn_agent instead of handling the task solo in the parent."
 	}
 	if x.childBudget >= uint64(^uint32(0)) {
 		return text + "\nConcurrency budget: no limit on children running at once in this conversation."

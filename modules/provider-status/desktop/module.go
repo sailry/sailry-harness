@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
@@ -113,8 +115,13 @@ func bindProviderStatus(window shell.WindowContext) shell.MetricBinding {
 		}
 		tracker.Reconcile(func(k usageScopeKey) bool {
 			account, ok := services.ProviderAccount(k.node, k.provider)
-			return ok && supportsAccountUsage(account.Authentication) && account.ProviderRevision == k.providerRev &&
-				account.Credential == k.credID && (!account.CredentialKnown || account.CredentialRevision == k.credRev)
+			if !ok || !supportsProviderAccount(account) || account.ProviderRevision != k.providerRev {
+				return false
+			}
+			if isAgyPluginMeta(account.PluginPackage, account.PluginProvider) {
+				return true
+			}
+			return account.Credential == k.credID && (!account.CredentialKnown || account.CredentialRevision == k.credRev)
 		})
 	}
 
@@ -125,7 +132,7 @@ func bindProviderStatus(window shell.WindowContext) shell.MetricBinding {
 
 	return shell.MetricBinding{
 		Lead: func(c *ui.Context, scope shell.ComposerMetricScope) []conversation.Metric {
-			if scope.Demo || !scope.Connected || scope.Credential == nil || !supportsAccountUsage(scope.Auth) {
+			if scope.Demo || !scope.Connected {
 				return nil
 			}
 			if !refreshVisible() {
@@ -135,30 +142,74 @@ func bindProviderStatus(window shell.WindowContext) shell.MetricBinding {
 			if !ok {
 				return nil
 			}
-			provID, err := protocol.ParseProviderID(scope.Provider)
-			if err != nil {
-				return nil
+			targets := scope.TeamProviders
+			if len(targets) == 0 && scope.Provider != "" {
+				targets = []shell.ComposerProviderTarget{{
+					Provider:       scope.Provider,
+					ProviderName:   scope.ProviderName,
+					ProviderRev:    scope.ProviderRev,
+					Model:          scope.Model,
+					Auth:           scope.Auth,
+					Credential:     scope.Credential,
+					CredRev:        scope.CredRev,
+					PluginPackage:  scope.PluginPackage,
+					PluginProvider: scope.PluginProvider,
+					Primary:        true,
+				}}
 			}
-			account, ok := services.ProviderAccount(nodeID, provID)
-			if !ok || account.ProviderRevision != scope.ProviderRev || account.Credential != scope.Credential.ID || !supportsAccountUsage(account.Authentication) {
-				return nil
+			var metrics []conversation.Metric
+			seen := map[protocol.ProviderID]bool{}
+			for i, target := range targets {
+				provID, err := protocol.ParseProviderID(target.Provider)
+				if err != nil || seen[provID] {
+					continue
+				}
+				seen[provID] = true
+				account, ok := services.ProviderAccount(nodeID, provID)
+				if !ok || !supportsProviderAccount(account) || account.ProviderRevision != target.ProviderRev {
+					continue
+				}
+				var credID protocol.CredentialID
+				var credRev uint64
+				if !isAgyPluginMeta(account.PluginPackage, account.PluginProvider) {
+					if target.Credential == nil || account.Credential != target.Credential.ID {
+						continue
+					}
+					credID = target.Credential.ID
+					credRev = target.CredRev
+					if account.CredentialKnown {
+						credRev = account.CredentialRevision
+					}
+				}
+				snapshot := tracker.Observe(usageScopeKey{
+					node:        nodeID,
+					provider:    provID,
+					providerRev: target.ProviderRev,
+					credID:      credID,
+					credRev:     credRev,
+				}, scope.Connected)
+				metric, shown := buildFooterMetric(snapshot, func(key string) string { return i18n.T(c, key) }, time.Local)
+				if !shown {
+					continue
+				}
+				metric.ID = packageName + ":" + footerControlID + ":" + provID.String()
+				metric.Order = metricOrder + i
+				if acct := strings.TrimSpace(account.AccountLabel); acct != "" {
+					metric.Label = acct
+				} else if name := strings.TrimSpace(target.ProviderName); name != "" {
+					metric.Label = name
+				}
+				if brandIcon := resolveQuotaBrandIcon(account.Brand, target.PluginProvider, target.ProviderName); brandIcon != nil {
+					metric.Icon = brandIcon
+				}
+				if len(target.Roles) > 0 {
+					metric.Subtitle = strings.Join(target.Roles, " · ")
+				}
+				metric.Model = target.Model
+				metric.Primary = target.Primary
+				metrics = append(metrics, metric)
 			}
-			credRev := scope.CredRev
-			if account.CredentialKnown {
-				credRev = account.CredentialRevision
-			}
-			snapshot := tracker.Observe(usageScopeKey{
-				node:        nodeID,
-				provider:    provID,
-				providerRev: scope.ProviderRev,
-				credID:      scope.Credential.ID,
-				credRev:     credRev,
-			}, scope.Connected)
-			metric, shown := buildFooterMetric(snapshot, func(key string) string { return i18n.T(c, key) }, time.Local)
-			if !shown {
-				return nil
-			}
-			return []conversation.Metric{metric}
+			return metrics
 		},
 		Provider: func(c *ui.Context, nodeStr, channelStr string) *settings.ChannelUsage {
 			if !refreshVisible() {
@@ -173,15 +224,25 @@ func bindProviderStatus(window shell.WindowContext) shell.MetricBinding {
 				return nil
 			}
 			account, ok := services.ProviderAccount(nodeID, provID)
-			if !ok || !account.CredentialKnown || !supportsAccountUsage(account.Authentication) {
+			if !ok || !supportsProviderAccount(account) {
 				return nil
+			}
+			isAgy := isAgyPluginMeta(account.PluginPackage, account.PluginProvider)
+			if !isAgy && !account.CredentialKnown {
+				return nil
+			}
+			var credID protocol.CredentialID
+			var credRev uint64
+			if !isAgy {
+				credID = account.Credential
+				credRev = account.CredentialRevision
 			}
 			usage := tracker.Observe(usageScopeKey{
 				node:        nodeID,
 				provider:    provID,
 				providerRev: account.ProviderRevision,
-				credID:      account.Credential,
-				credRev:     account.CredentialRevision,
+				credID:      credID,
+				credRev:     credRev,
 			}, true)
 			return buildChannelUsage(usage, func(key string) string { return i18n.T(c, key) }, time.Local)
 		},
@@ -199,4 +260,35 @@ func bindProviderStatus(window shell.WindowContext) shell.MetricBinding {
 			tracker.Close()
 		},
 	}
+}
+
+func resolveQuotaBrandIcon(candidates ...string) *ui.SVG {
+	for _, raw := range candidates {
+		s := strings.ToLower(strings.TrimSpace(raw))
+		if s == "" {
+			continue
+		}
+		if mark := icons.Brand(s); mark != nil {
+			return mark
+		}
+		switch {
+		case strings.Contains(s, "antigravity"), strings.Contains(s, "gemini"):
+			if mark := icons.Brand("gemini"); mark != nil {
+				return mark
+			}
+		case strings.Contains(s, "chatgpt"), strings.Contains(s, "openai"), strings.Contains(s, "codex"):
+			if mark := icons.Brand("openai"); mark != nil {
+				return mark
+			}
+		case strings.Contains(s, "claude"), strings.Contains(s, "anthropic"):
+			if mark := icons.Brand("anthropic"); mark != nil {
+				return mark
+			}
+		case strings.Contains(s, "copilot"):
+			if mark := icons.Brand("githubcopilot"); mark != nil {
+				return mark
+			}
+		}
+	}
+	return nil
 }

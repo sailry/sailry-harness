@@ -41,20 +41,40 @@ type Assembly struct {
 	appActions                appActionRegistry
 }
 
+// ComposerProviderTarget describes one model provider used by the active
+// session, its team members, or its subagents for quota inspection.
+type ComposerProviderTarget struct {
+	Provider       string
+	ProviderName   string
+	ProviderRev    uint64
+	Model          string
+	Auth           protocol.Authentication
+	Credential     *protocol.CredentialRef
+	CredRev        uint64
+	PluginPackage  string
+	PluginProvider string
+	Roles          []string
+	Primary        bool
+}
+
 // ComposerMetricScope describes the active conversation and selected model
 // channel when rendering composer context-bar metrics.
 type ComposerMetricScope struct {
-	Node        string
-	Provider    string
-	ProviderRev uint64
-	Model       string
-	Auth        protocol.Authentication
-	Credential  *protocol.CredentialRef
-	CredRev     uint64
-	Connected   bool
-	Demo        bool
-	HasMessages bool
-	Statistics  *protocol.ConversationStatistics
+	Node           string
+	Provider       string
+	ProviderName   string
+	ProviderRev    uint64
+	Model          string
+	Auth           protocol.Authentication
+	Credential     *protocol.CredentialRef
+	CredRev        uint64
+	PluginPackage  string
+	PluginProvider string
+	TeamProviders  []ComposerProviderTarget
+	Connected      bool
+	Demo           bool
+	HasMessages    bool
+	Statistics     *protocol.ConversationStatistics
 }
 
 // MetricBinding belongs to one metric contributor in one window. Lead and
@@ -578,7 +598,7 @@ func (a *App) ResourceCheckpointHistory() bool {
 
 func (a *App) hasPage(p Page) bool {
 	switch p {
-	case ConversationPage, SettingsPage, HostPage, NotificationsPage, ProjectPage, PluginPage:
+	case ConversationPage, SettingsPage, HostPage, ProjectPage, PluginPage:
 		return true
 	default:
 		return a.nativePage(p) != nil

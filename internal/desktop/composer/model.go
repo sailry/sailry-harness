@@ -185,16 +185,20 @@ type PluginMode struct {
 // Model is a model the picker offers, as the backend lists it.
 type Model struct {
 	ID, Name, Provider string
+	// CanonicalID is the normalized short model ID (last '/' segment) used to
+	// deduplicate identical models across channels.
+	CanonicalID string
+	// ProviderTag is the channel's short access/protocol label ("OAuth", "responses", ...).
+	ProviderTag string
+	// ReleaseDate is the ISO release date ("YYYY-MM-DD") from models.dev for newest-first sorting.
+	ReleaseDate string
 	// Reasoning makes it take an effort: Efforts, or the package's
 	// default levels when nil.
 	Reasoning     bool
 	Efforts       []string
 	DefaultEffort string
-	// Family is the rail's group the provider belongs to (Family.ID).
+	// Family is the model's canonical brand/family slug ("openai", "anthropic", ...).
 	Family string
-	// Score is the model's measured fit, nil when unmeasured.
-	Score  *Score
-	Scores map[string]*Score
 	// Features are its options beyond the effort, as Fast mode.
 	Features []Feature
 }
@@ -205,14 +209,6 @@ type Family struct {
 	ID    string
 	Label string // i18n key
 	Icon  *ui.SVG
-}
-
-// Score is a model's measured fit (model_picker/scores): the overall
-// score and its five axes, measured at the effort Tested.
-type Score struct {
-	Overall float64
-	Axes    [5]float64 // backend, frontend, reasoning, visual, maintainability
-	Tested  string
 }
 
 // Feature is a model's option. A feature with ID "speed" is the Fast toggle;

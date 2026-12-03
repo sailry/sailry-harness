@@ -63,16 +63,15 @@ var Motion = ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.CubicBezier
 type Page string
 
 const (
-	ConversationPage  Page = "page:conversation"
-	SettingsPage      Page = "page:settings"
-	FilesPage         Page = "page:files"
-	GitPage           Page = "page:git"
-	ActivityPage      Page = "page:activity"
-	MarketPage        Page = "page:settings_plugins"
-	HostPage          Page = "page:host"
-	NotificationsPage Page = "page:notifications"
-	ProjectPage       Page = "page:project"
-	PluginPage        Page = "page:plugin"
+	ConversationPage Page = "page:conversation"
+	SettingsPage     Page = "page:settings"
+	FilesPage        Page = "page:files"
+	GitPage          Page = "page:git"
+	ActivityPage     Page = "page:activity"
+	MarketPage       Page = "page:settings_plugins"
+	HostPage         Page = "page:host"
+	ProjectPage      Page = "page:project"
+	PluginPage       Page = "page:plugin"
 )
 
 // App is the window's state.
@@ -81,10 +80,6 @@ type App struct {
 	Preview             bool
 	Hooks               Hooks
 	ComposerPlaceholder func(*ui.Context) string
-	noticeTab           int
-	// noticeDetail is the ID of the notice whose details are open: the
-	// notices are projected anew when one is read, so it is not a pointer.
-	noticeDetail string
 	// frosted is whether this frame's theme has window art, which the
 	// columns blur (kit.Pane).
 	frosted bool
@@ -221,7 +216,6 @@ type App struct {
 	previewOrder string
 	more         bool // the rail's More popover
 	search       search
-	activity     bool // the activity centre's popover
 	reading      *reading
 	shown        string // the conversation selected when a project page opened
 	before       Page   // the page Settings opened over, which its rail button goes back to
@@ -741,7 +735,11 @@ func (a *App) details(c *ui.Context, f frame, fill ui.Color) {
 				return
 			}
 			if (a.Page == ConversationPage || a.nativePanelActive()) && a.PanelOpen {
-				panel.View(c, a.Panel, a.panels.project, kit.KeyText)
+				var pr *panel.Project
+				if a.Page == ConversationPage {
+					pr = a.panels.project
+				}
+				panel.View(c, a.Panel, pr, kit.KeyText)
 			}
 		})
 	})
@@ -751,29 +749,37 @@ func (a *App) details(c *ui.Context, f frame, fill ui.Color) {
 // in the header and its content in the column are built.
 func (a *App) syncPanel() {
 	a.Panel.Paged = a.paged()
-	switch target := a.ActiveWorkspacePane(); {
-	case target.Kind == "":
-		a.Panel.HasProject = a.Data.ProjectOf(a.Sidebar.Selected) != nil
-		a.Panel.Cwd = ""
-		selected := a.SelectedConversation()
-		if pr := a.Data.ProjectHolding(selected); pr != nil {
-			a.Panel.Cwd = pr.Path
-		}
-		if cv := selected; cv != nil && cv.WorktreePath != "" {
-			a.Panel.Cwd = cv.WorktreePath
-		}
-	case target.Kind != panes.Terminal:
+	if a.Page != ConversationPage {
 		a.Panel.HasProject, a.Panel.Session, a.Panel.Worktree, a.Panel.Cwd = false, false, false, ""
-	case a.sampled():
-		// A live terminal pane's project and folder come from its Node with
-		// its workspace; a sample terminal names its own project.
-		pr := a.panelProject()
-		a.Panel.HasProject, a.Panel.Cwd = pr != nil, ""
-		if pr != nil {
-			a.Panel.Cwd = pr.Path
+		if a.hasModulePagePanel() {
+			a.Panel.Scope = a.modulePanelKey()
+		} else {
+			a.Panel.Scope = ""
 		}
-	}
-	if a.Page == ConversationPage {
+	} else {
+		a.Panel.Scope = ""
+		switch target := a.ActiveWorkspacePane(); {
+		case target.Kind == "":
+			a.Panel.HasProject = a.Data.ProjectOf(a.Sidebar.Selected) != nil
+			a.Panel.Cwd = ""
+			selected := a.SelectedConversation()
+			if pr := a.Data.ProjectHolding(selected); pr != nil {
+				a.Panel.Cwd = pr.Path
+			}
+			if cv := selected; cv != nil && cv.WorktreePath != "" {
+				a.Panel.Cwd = cv.WorktreePath
+			}
+		case target.Kind != panes.Terminal:
+			a.Panel.HasProject, a.Panel.Session, a.Panel.Worktree, a.Panel.Cwd = false, false, false, ""
+		case a.sampled():
+			// A live terminal pane's project and folder come from its Node with
+			// its workspace; a sample terminal names its own project.
+			pr := a.panelProject()
+			a.Panel.HasProject, a.Panel.Cwd = pr != nil, ""
+			if pr != nil {
+				a.Panel.Cwd = pr.Path
+			}
+		}
 		a.panels.project = a.project()
 		a.Panel.BindProject(a.panels.project)
 	}
@@ -837,20 +843,31 @@ func (a *App) modulePanelKey() string {
 	return key
 }
 
+func (a *App) hasScopedModulePanel() bool {
+	if !a.isModulePanelPage() {
+		return false
+	}
+	scope := a.workspaceSlots().PanelScope
+	return scope != nil && scope() != ""
+}
+
 func (a *App) hasModulePagePanel() bool {
 	if !a.isModulePanelPage() {
 		return false
+	}
+	if a.hasScopedModulePanel() {
+		return true
 	}
 	key := a.modulePanelKey()
 	return (a.panels.mounted == key && len(a.Panel.Tabs) > 0) || a.panels.parked[key] != nil
 }
 
 func (a *App) hasNativePanel() bool {
-	return a.hasModulePagePanel() && (a.PanelOpen || len(a.Panel.Tabs) > 0)
+	return a.hasScopedModulePanel() || a.hasModulePagePanel() && (a.PanelOpen || len(a.Panel.Tabs) > 0)
 }
 
 func (a *App) nativePanelActive() bool {
-	return a.hasNativePanel() && a.PanelOpen && len(a.Panel.Tabs) > 0
+	return a.hasNativePanel() && a.PanelOpen && (a.hasScopedModulePanel() || len(a.Panel.Tabs) > 0)
 }
 
 // togglePageDetails handles pages with their own right column, not the
@@ -934,9 +951,6 @@ func (a *App) page(c *ui.Context) {
 		}
 	}
 	switch a.Page {
-	case NotificationsPage:
-		a.notificationCenter(c)
-		return
 	case SettingsPage:
 		settings.Page(c, a.Settings, a.Data, settings.Look{Theme: &a.Theme, Mode: &a.Mode, Effects: &a.Effects, Surfaces: &a.Surfaces, WelcomeCompact: &a.Messages.WelcomeCompact})
 		return
@@ -1350,8 +1364,7 @@ func (x *actions) OpenChild(id string) {
 	if _, ok := x.a.children[id]; !ok {
 		x.a.children[id] = preview.ChildTurns(id, title)
 	}
-	x.a.RevealConversationPanel()
-	x.a.Panel.ShowChild(id, title)
+	x.a.OpenChildPanelTab(id, title)
 }
 
 // The transcript's actions that would run a model, change the session,

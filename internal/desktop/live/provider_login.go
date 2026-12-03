@@ -42,6 +42,8 @@ type authorizationState struct {
 	connectorBusy                  map[string]bool // services with a command under way
 	loginRecoveries                map[string]*controllerLoginRecovery
 	loginStarts                    uint64 // sign-in starts sent, one scope each
+	modelDiscovering               map[string]bool
+	modelErrors                    map[string]string
 }
 
 type liveAuthorization struct {
@@ -392,11 +394,36 @@ func projectAuthorization(view *settings.Authorization, state protocol.Conversat
 	return 0, false
 }
 
+func (r *Runtime) setProviderModelDiscovery(id string, discovering bool, errText string) {
+	if r.authorizations == nil || id == "" {
+		return
+	}
+	if r.authorizations.modelDiscovering == nil {
+		r.authorizations.modelDiscovering = map[string]bool{}
+	}
+	if r.authorizations.modelErrors == nil {
+		r.authorizations.modelErrors = map[string]string{}
+	}
+	if discovering {
+		r.authorizations.modelDiscovering[id] = true
+		delete(r.authorizations.modelErrors, id)
+	} else {
+		delete(r.authorizations.modelDiscovering, id)
+		if errText != "" {
+			r.authorizations.modelErrors[id] = errText
+		} else {
+			delete(r.authorizations.modelErrors, id)
+		}
+	}
+	r.publishProviderSettings()
+}
+
 func (r *Runtime) applyProviderLogin(c *ui.Context, attempt *liveAuthorization, value protocol.ConversationLoginUpdate) {
 	view := attempt.view
 	if value.State.Kind == "exchanging" && value.Credential != nil {
 		// The sign-in is durable while model discovery is still in flight.
 		view.Open, view.Busy, view.Cancelling = false, false, false
+		r.setProviderModelDiscovery(attempt.provider, true, "")
 		r.applyProviderCredential(c, attempt, value.Credential)
 		r.refreshProviderSnapshot()
 		return
@@ -406,6 +433,7 @@ func (r *Runtime) applyProviderLogin(c *ui.Context, attempt *liveAuthorization, 
 		c.OpenURL(view.URL)
 	}
 	if value.State.Kind == "failed" {
+		r.setProviderModelDiscovery(attempt.provider, false, "")
 		failure, _ := detail[protocol.Fault](value.State.Data)
 		r.reportKeys(c, &failure, "provider_login_failed", "provider_revision_changed", "provider_login_unknown")
 		if attempt.recovery == nil {
@@ -415,13 +443,21 @@ func (r *Runtime) applyProviderLogin(c *ui.Context, attempt *liveAuthorization, 
 	if terminal {
 		attempt.cancel()
 		if value.State.Kind == "cancelled" && attempt.recovery == nil {
+			r.setProviderModelDiscovery(attempt.provider, false, "")
 			r.providerLoginFinished(providerIDFromString(attempt.provider), false)
 		}
 	}
 	if value.State.Kind == "connected" {
 		if value.ModelError != nil {
-			c.AddToast(ui.Toast{Type: "warning", Title: i18n.T(c, "provider_login_models_failed"), Timeout: kit.ToastDuration(c)})
+			reason := strings.TrimSpace(value.ModelError.Message)
+			r.setProviderModelDiscovery(attempt.provider, false, reason)
+			toast := ui.Toast{Type: "warning", Title: i18n.T(c, "provider_login_models_failed"), Timeout: kit.ToastDuration(c)}
+			if reason != "" {
+				toast.Description = reason
+			}
+			c.AddToast(toast)
 		} else {
+			r.setProviderModelDiscovery(attempt.provider, false, "")
 			kit.Toast(c, kit.Done, i18n.T(c, "authorization_connected"))
 		}
 		r.applyProviderCredential(c, attempt, value.Credential)

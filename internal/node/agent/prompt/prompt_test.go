@@ -97,8 +97,8 @@ func TestParentProgressInstructionsAreRecipientScoped(t *testing.T) {
 				initialPlan, "skip the tool for simple tasks", "without claiming a saved plan", revisePlan,
 				"do not guess at a saved plan", "build a fresh plan from the current scope and confirmed evidence",
 				"Batch update_plan in the same turn alongside real tool calls",
-				"You may use a standalone call to close an existing plan only after reading the final verification result and when no other real tool calls remain.",
-				"This is optional, not a required extra round.",
+				"before your final reply settle any open plan",
+				"a standalone call is allowed to close an existing plan after reading the final verification result when no other real tool calls remain.",
 				"read the corresponding results", "leave unrun required checks pending", "not proof of completion or new authorization",
 			} {
 				if !strings.Contains(parent, phrase) {

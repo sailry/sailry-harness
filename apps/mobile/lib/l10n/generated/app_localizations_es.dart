@@ -2429,7 +2429,11 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get pairWrongRole =>
-      'Este código es para un ejecutor. Introdúcelo allí.';
+      'Este código es para añadir un ejecutor. Introdúcelo en el escritorio en «Añadir ejecutor».';
+
+  @override
+  String get pairNetworkHint =>
+      'Comprueba el permiso de «Datos inalámbricos / Red local» en Ajustes y selecciona un servidor relay en el escritorio si emparejas por datos móviles.';
 
   @override
   String get pairCameraFailed => 'Cámara no disponible. Revisa sus permisos.';

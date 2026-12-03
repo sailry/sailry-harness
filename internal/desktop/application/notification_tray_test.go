@@ -43,15 +43,15 @@ func TestWindowsTrayReplacesBalloonNotInboxID(t *testing.T) {
 
 func TestWindowsTrayMenu(t *testing.T) {
 	opened := 0
-	tray := &windowsNoticeTray{name: "ExampleDesktop", openCenter: func() { opened++ }}
+	tray := &windowsNoticeTray{name: "ExampleDesktop", openWindow: func() { opened++ }}
 	for _, language := range []string{"en", "zh-CN"} {
 		items := tray.menu(language).Items()
-		if len(items) != 2 || items[0].Label != i18n.In(language, "notification_center") || items[0].Click == nil || items[1].Label != i18n.In(language, "menu_quit", "app", "ExampleDesktop") || items[1].Role != mygo.RoleQuit {
-			t.Fatalf("wrong notification center or quit action for %s: %v", language, items)
+		if len(items) != 2 || items[0].Label != "ExampleDesktop" || items[0].Click == nil || items[1].Label != i18n.In(language, "menu_quit", "app", "ExampleDesktop") || items[1].Role != mygo.RoleQuit {
+			t.Fatalf("wrong tray open or quit action for %s: %v", language, items)
 		}
 		items[0].Click(items[0], nil)
 	}
 	if opened != 2 {
-		t.Fatalf("notification center opened %d times", opened)
+		t.Fatalf("window opened %d times", opened)
 	}
 }

@@ -66,7 +66,9 @@ func (a *App) BindPanelResources(assembly Assembly, host PanelResourceHost) {
 	}
 	for _, registration := range assembly.panelResources {
 		for _, bind := range registration.bind {
-			bind(host)
+			if bind != nil {
+				bind(host)
+			}
 		}
 	}
 }

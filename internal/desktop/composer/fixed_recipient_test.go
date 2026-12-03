@@ -31,7 +31,7 @@ func TestFixedModelRecipientPopovers(t *testing.T) {
 			if _, ok := tt.AccessByRole(ui.RoleSlider, i18n.In("en", "composer_effort")); ok {
 				t.Fatal("fixed role info card should not render an effort slider")
 			}
-			if !tt.HasText("Reviewer") || !tt.HasText("Reviews code") || !tt.HasText("Role model · deep") {
+			if !tt.HasText("Reviewer") || !tt.HasText("Reviews code") || !tt.HasText("Role model") || !tt.HasText("deep") {
 				t.Fatalf("fixed role card missing metadata: %q", tt.Texts())
 			}
 			clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_edit_bot"))
@@ -76,8 +76,17 @@ func TestFixedModelRecipientPopovers(t *testing.T) {
 				t.Fatal("the fixed team's last member was unreachable")
 			}
 			clickModelControl(t, tt, ui.RoleButton, "Reviewer")
-			if state.member != "reviewer" || !tt.HasText("Role model · deep") {
+			if state.member != "reviewer" || !tt.HasText("Role model") || !tt.HasText("deep") {
 				t.Fatalf("focused member preview missing Reviewer model summary: member=%q texts=%q", state.member, tt.Texts())
+			}
+			count := 0
+			for _, text := range tt.Texts() {
+				if text == "Reviewer" {
+					count++
+				}
+			}
+			if count != 1 {
+				t.Fatalf("team member pill should not repeat bot name (expected only avatar label once, got %d): %q", count, tt.Texts())
 			}
 			clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_edit_group"))
 			if editedTeam != "current" {
@@ -98,14 +107,14 @@ func TestUnscopedModelPopoverKeepsTeamSwitching(t *testing.T) {
 		t.Fatal("switch footer button should be removed from team card")
 	}
 	clickModelControl(t, tt, ui.RoleButton, "Current team")
-	clickModelControl(t, tt, ui.RoleButton, "Other team")
+	clickModelControl(t, tt, ui.RoleOption, "Other team")
 	if selected != "other" || state.Team != "other" {
 		t.Fatalf("team switching no longer uses SelectTeam: %q, %q", selected, state.Team)
 	}
 	// Switching back to a standalone model clears the team selection.
 	clickModelControl(t, tt, ui.RoleButton, "Other team")
-	clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "all"))
-	clickModelControl(t, tt, ui.RoleButton, "Other lead model")
+	clickModelControl(t, tt, ui.RoleOption, i18n.In("en", "provider_all"))
+	clickModelControl(t, tt, ui.RoleOption, "Other lead model")
 	if selected != "" || state.Team != "" || state.Model != "other-lead" {
 		t.Fatalf("switching back to standalone model failed: selected=%q team=%q model=%q", selected, state.Team, state.Model)
 	}
@@ -125,12 +134,12 @@ func TestUnscopedBotPopoverSwitchesViaTitle(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleSlider, i18n.In("en", "composer_effort")); ok {
 		t.Fatal("bot card should not render an effort slider")
 	}
-	if !tt.HasText("Reviews code") || !tt.HasText("Role model · deep") {
+	if !tt.HasText("Reviews code") || !tt.HasText("Role model") || !tt.HasText("deep") {
 		t.Fatalf("bot card missing bio or model summary: %q", tt.Texts())
 	}
 	clickModelControl(t, tt, ui.RoleButton, "Reviewer")
-	clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "all"))
-	clickModelControl(t, tt, ui.RoleButton, "Other lead model")
+	clickModelControl(t, tt, ui.RoleOption, i18n.In("en", "provider_all"))
+	clickModelControl(t, tt, ui.RoleOption, "Other lead model")
 	if selectedRole != "" || state.Role != "" || state.Model != "other-lead" {
 		t.Fatalf("switching from bot to standalone model failed: selectedRole=%q role=%q model=%q", selectedRole, state.Role, state.Model)
 	}
@@ -222,12 +231,12 @@ func TestFixedRoleModelResetToInherit(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Role model"); ok {
 		t.Fatal("fixed role card should not open an inline model picker")
 	}
-	if !tt.HasText("Role model · deep") {
+	if !tt.HasText("Role model") || !tt.HasText("deep") {
 		t.Fatalf("fixed role card did not show read-only model summary: %q", tt.Texts())
 	}
 }
 
-func TestBotAndTeamCardsOfferFastToggleAndScoreHelp(t *testing.T) {
+func TestBotCardOffersFastToggleWithoutScoreHelp(t *testing.T) {
 	uitest.Parallel(t)
 	state, ctx := fixedModelFixture()
 	speedFeature := Feature{
@@ -235,17 +244,12 @@ func TestBotAndTeamCardsOfferFastToggleAndScoreHelp(t *testing.T) {
 		Options: []FeatureOption{{ID: "fast", Name: "Fast"}, {ID: "ultrafast", Name: "Ultrafast"}},
 	}
 	ctx.MemberModels[0].Features = []Feature{speedFeature}
-	ctx.MemberModels[0].Score = &Score{Overall: 64.2, Tested: "deep"}
 	ctx.FixedRecipient = FixedRecipient{Role: "reviewer"}
 	var saved []string
 	ctx.SaveRoleModel = func(roleID string, choice *MemberModel) {
 		saved = append(saved, roleID+":"+choice.Features["speed"])
 	}
 	tt := openModelControls(state, ctx, 760, layerMain)
-	// Score help (?) should be rendered when model has a measured Score.
-	if _, ok := tt.Access(i18n.In("en", "model_score_overall")); !ok {
-		t.Fatalf("missing score help mark on bot card: %q", tt.Texts())
-	}
 	// Clicking top-left Fast button cycles "" -> "fast" -> "ultrafast" -> "".
 	fastTipOff := i18n.In("en", "composer_feature_off") + " · " + i18n.In("en", "composer_feature_fast")
 	clickModelControl(t, tt, ui.RoleButton, fastTipOff)

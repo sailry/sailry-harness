@@ -439,6 +439,10 @@ type ProviderAccount struct {
 	Credential         protocol.CredentialID
 	CredentialKnown    bool
 	CredentialRevision uint64
+	AccountLabel       string
+	Brand              string
+	PluginPackage      string
+	PluginProvider     string
 }
 
 // MemoryFilter selects active entries by exact ownership. A positive Limit

@@ -38,7 +38,7 @@ func TestWindowsNativeTrayLifecycle(t *testing.T) {
 	if os.Getenv(windowsTrayTestEnv) != "1" {
 		t.Skip("set SAILRY_TEST_WINDOWS_TRAY=1 in an interactive Windows desktop session")
 	}
-	tray := &windowsNoticeTray{applicationID: "example.desktop", name: mygo.App.Name(), openCenter: func() {}}
+	tray := &windowsNoticeTray{applicationID: "example.desktop", name: mygo.App.Name(), openWindow: func() {}}
 	t.Cleanup(func() { mygo.RunOnMain(tray.remove) })
 	mygo.RunOnMain(func() {
 		if err := tray.configure(true, "en"); err != nil {

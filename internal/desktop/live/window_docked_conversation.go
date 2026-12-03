@@ -699,7 +699,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 				}
 			}
 		}
-		context.LocationLocked, context.Docked = true, true
+		context.LocationLocked, context.Docked, context.HideExecutionLocation = true, true, true
 		context.ExecutorMentions = mounted.spec.ExecutorMentions
 		if mounted.spec.ComposerPlaceholder != nil {
 			if ph := strings.TrimSpace(mounted.spec.ComposerPlaceholder(c)); ph != "" {
@@ -708,7 +708,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 		}
 		context.TopSlot, context.ToolbarSlot = mounted.spec.ComposerTop, mounted.spec.ComposerToolbar
 		context.ToolbarCompactSlot = mounted.spec.ComposerToolbarCompact
-		if mounted.spec.ComposerNotice != nil {
+		if mounted.spec.ComposerNotice != nil && (context.Notice == nil || len(context.Models) > 0) {
 			if notice := mounted.spec.ComposerNotice(c); notice != nil && strings.TrimSpace(notice.Text) != "" {
 				context.Notice = &composer.TrayNotice{
 					Text:        notice.Text,
@@ -832,7 +832,13 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			ensureLocal().Session.HideTurnMenus = true
 		}
 		if resourceSource != nil {
-			ensureLocal().Session.OpenTurnLink = resourceSource.openTurnLink
+			localSession := &ensureLocal().Session
+			localSession.OpenTurnLink = resourceSource.openTurnLink
+			if id, err := protocol.ParseSessionID(target.ID); err == nil {
+				if state, ok := r.conversationState(id); ok && !state.Removed {
+					localSession.References = r.scopedConversationReferences(resourceSource, state.Snapshot.Page)
+				}
+			}
 		}
 		slot := fmt.Sprintf("docked/%p/%s", mounted, display.ID)
 		renderWithOverview(func() {
@@ -959,6 +965,9 @@ func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context) {
 			resourceSource := mounted.bindResources(cv, true)
 			if resourceSource != nil {
 				cv.Session.OpenTurnLink = resourceSource.openTurnLink
+				if state, ok := r.conversationState(id); ok && !state.Removed {
+					cv.Session.References = r.scopedConversationReferences(resourceSource, state.Snapshot.Page)
+				}
 			}
 			actions := dockedHistoryActions{
 				live: &conversationActions{r: r, c: c, cv: cv, resourceSource: resourceSource},
@@ -1154,7 +1163,11 @@ func (a dockedHistoryActions) ImageAction(action kit.ImageAction, image conversa
 		a.live.ImageAction(action, image)
 	}
 }
-func (dockedHistoryActions) OpenChild(string)        {}
+func (a dockedHistoryActions) OpenChild(id string) {
+	if a.current() {
+		a.live.OpenChild(id)
+	}
+}
 func (dockedHistoryActions) Retry(string)            {}
 func (dockedHistoryActions) ResumeLogin(string)      {}
 func (dockedHistoryActions) Fork(string)             {}

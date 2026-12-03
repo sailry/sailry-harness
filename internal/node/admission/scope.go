@@ -34,6 +34,7 @@ type Scope struct {
 	Remote          bool             `json:"remote,omitempty"`
 	ExternalPlugin  bool             `json:"external_plugin,omitempty"`
 	DraftAttachment bool             `json:"draft_attachment,omitempty"`
+	AdminOnly       bool             `json:"admin_only,omitempty"`
 	Resources       []Resource       `json:"resources,omitempty"`
 }
 
@@ -57,6 +58,11 @@ func scopeBody(ctx context.Context, request protocol.Request) []byte {
 	if input, ok := request.Command.Data.(*protocol.StartProjectTaskInput); ok && input.ExecutionNode != nil {
 		value.Remote = *input.ExecutionNode != request.Target
 	}
+	if launch, ok := request.Command.Data.(*protocol.TerminalLaunch); ok && launch != nil && launch.Worktree == (protocol.WorktreeID{}) {
+		value.AdminOnly = true
+	} else if launch, ok := request.Command.Data.(protocol.TerminalLaunch); ok && launch.Worktree == (protocol.WorktreeID{}) {
+		value.AdminOnly = true
+	}
 	if !value.Remote && !value.DraftAttachment {
 		scopeResources(reflect.ValueOf(request.Command.Data), &value.Resources)
 	}
@@ -79,6 +85,17 @@ func scopeResources(value reflect.Value, resources *[]Resource) {
 	if value.CanInterface() {
 		var resource Resource
 		switch id := value.Interface().(type) {
+		case protocol.TerminalLaunch:
+			if id.Worktree != (protocol.WorktreeID{}) {
+				*resources = append(*resources, Resource{"worktree", id.Worktree.String()})
+			}
+			return
+		case protocol.CommandCloseTerminalPayload:
+			if id.Worktree != (protocol.WorktreeID{}) {
+				*resources = append(*resources, Resource{"worktree", id.Worktree.String()})
+			}
+			*resources = append(*resources, Resource{"terminal", id.Terminal.String()})
+			return
 		case protocol.ProjectID:
 			resource = Resource{"project", id.String()}
 		case protocol.WorktreeID:

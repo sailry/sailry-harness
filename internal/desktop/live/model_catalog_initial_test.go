@@ -16,16 +16,13 @@ import (
 
 func TestModelCatalogInitialPageFetch(t *testing.T) {
 	for _, test := range []struct {
-		name                             string
-		metadata, scores, bundled, stale bool
+		name                     string
+		metadata, bundled, stale bool
 	}{
-		{"empty catalog", false, false, false, false},
-		{"metadata already available", true, false, false, false},
-		{"scores already available", false, true, false, false},
-		{"catalog already available", true, true, false, false},
-		{"stale scores refresh on visit", true, true, false, true},
-		{"bundled metadata", false, false, true, false},
-		{"bundled metadata with scores", false, true, true, false},
+		{"empty catalog", false, false, false},
+		{"metadata already available", true, false, false},
+		{"stale metadata refresh on visit", true, false, true},
+		{"bundled metadata", false, true, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			snapshot := protocol.DefaultSnapshot()
@@ -34,15 +31,11 @@ func TestModelCatalogInitialPageFetch(t *testing.T) {
 			fresh := uint64(time.Now().UnixMilli())
 			old := uint64(time.Now().Add(-48 * time.Hour).UnixMilli())
 			if test.metadata {
-				snapshot.ModelCatalog.UpdatedAtMs = &fresh
-			}
-			if test.scores {
 				ts := fresh
 				if test.stale {
 					ts = old
 				}
-				snapshot.ModelCatalog.Scores.UpdatedAtMs = &ts
-				snapshot.ModelCatalog.Scores.CheckedAtMs = &ts
+				snapshot.ModelCatalog.UpdatedAtMs = &ts
 			}
 			transport := &conversationTestTransport{snapshot: snapshot}
 			transport.handle = func(request protocol.Request) (link.Response, bool) {
@@ -90,7 +83,7 @@ func TestModelCatalogInitialPageFetch(t *testing.T) {
 			r.App.Settings.Open(settings.Providers)
 			settle()
 			expected := 0
-			if !test.metadata || !test.scores || test.stale {
+			if !test.metadata || test.stale {
 				expected = 1
 			}
 			if catalog := r.App.Settings.Catalog; catalog.Bundled != test.bundled || !test.metadata && catalog.Last != "" {

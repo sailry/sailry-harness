@@ -77,20 +77,26 @@ func groupHeader(t *testing.T, tt *ui.Tester, provider string) ui.AccessInfo {
 	return header
 }
 
-// railTile is the rail's button named name: Back or a family's tile.
-func railTile(t *testing.T, tt *ui.Tester, name string) ui.AccessInfo {
+// brandTile is a tile in the top horizontal brand filter bar.
+func brandTile(t *testing.T, tt *ui.Tester, name string) ui.AccessInfo {
 	t.Helper()
-	tile, ok := tt.AccessByRole(ui.RoleButton, name)
+	bar, ok := tt.AccessByRole(ui.RoleListBox, zh("provider_type"))
 	if !ok {
-		t.Fatalf("no rail button %q: %q", name, tt.Texts())
+		t.Fatalf("no brand bar %q: %q", zh("provider_type"), tt.Texts())
 	}
-	return tile
+	for _, e := range tt.AccessAll() {
+		if e.Role == ui.RoleOption && e.Name == name && inside(e.Bounds, bar.Bounds) {
+			return e
+		}
+	}
+	t.Fatalf("no brand tile %q in %v: %q", name, bar.Bounds, tt.Texts())
+	return ui.AccessInfo{}
 }
 
-// effortRow is the effort column's row of a level.
+// effortRow is the effort segmented strip's radio button of a level.
 func effortRow(t *testing.T, tt *ui.Tester, level string) ui.AccessInfo {
 	t.Helper()
-	row, ok := tt.AccessByRole(ui.RoleOption, level)
+	row, ok := tt.AccessByRole(ui.RoleRadio, level)
 	if !ok {
 		t.Fatalf("no effort row %q: %q", level, tt.Texts())
 	}
@@ -126,9 +132,8 @@ func openControls(t *testing.T, tt *ui.Tester, chip, settings string) {
 }
 
 // pickerContained fails unless one popover shows, in the window, and holds
-// the effort column named heading, every effort's row and the rows of the
-// models named, whole: a press on one past the popover's edge would close
-// it. It returns the popover's box.
+// the effort segmented bar named heading and the rows of the models named.
+// It returns the popover's box.
 func pickerContained(t *testing.T, tt *ui.Tester, when, heading string, window ui.Rect, models ...string) ui.Rect {
 	t.Helper()
 	panels, menus := popups(tt)
@@ -139,38 +144,21 @@ func pickerContained(t *testing.T, tt *ui.Tester, when, heading string, window u
 	if !inside(panel, window) {
 		t.Errorf("%s: the panel %v leaves the window %v", when, panel, window)
 	}
-	column, ok := tt.AccessByRole(ui.RoleListBox, heading)
+	effGroup, ok := tt.AccessByRole(ui.RoleRadioGroup, heading)
 	if !ok {
-		t.Fatalf("%s: no effort column named %q: %q", when, heading, tt.Texts())
+		t.Fatalf("%s: no effort strip named %q: %q", when, heading, tt.Texts())
 	}
-	if !inside(column.Bounds, panel) || column.Bounds.W != 132 {
-		t.Errorf("%s: the effort column is %v, the panel %v: want 132 wide inside it", when, column.Bounds, panel)
-	}
-	row := func(kind string, e ui.AccessInfo) {
-		t.Helper()
-		b := e.Bounds
-		switch {
-		case !inside(b, panel):
-			t.Errorf("%s: the %s row %q is %v, past the panel %v", when, kind, e.Name, b, panel)
-		case b.H != 32:
-			t.Errorf("%s: the %s row %q is %v high, want 32: the panel %v", when, kind, e.Name, b.H, panel)
-		}
+	if effGroup.Bounds.W <= 0 || effGroup.Bounds.H <= 0 || effGroup.Bounds.Y < panel.Y-0.5 || effGroup.Bounds.Y+effGroup.Bounds.H > panel.Y+panel.H+0.5 {
+		t.Errorf("%s: the effort strip %v is outside the panel %v", when, effGroup.Bounds, panel)
 	}
 	efforts := effortRows(tt)
 	if len(efforts) == 0 {
-		t.Errorf("%s: no effort rows: %q", when, tt.Texts())
-	}
-	for _, e := range efforts {
-		row("effort", e)
-		if !inside(e.Bounds, column.Bounds) {
-			t.Errorf("%s: the effort row %q is %v, its column %v", when, e.Name, e.Bounds, column.Bounds)
-		}
+		t.Errorf("%s: no effort options: %q", when, tt.Texts())
 	}
 	for _, name := range models {
 		model := modelRow(t, tt, name)
-		row("model", model)
-		if model.Bounds.X+model.Bounds.W > column.Bounds.X {
-			t.Errorf("%s: the model row %q is %v, under the effort column %v", when, name, model.Bounds, column.Bounds)
+		if !inside(model.Bounds, panel) {
+			t.Errorf("%s: the model row %q is %v, past the panel %v", when, name, model.Bounds, panel)
 		}
 	}
 	return panel
@@ -199,7 +187,7 @@ func rest(tt *ui.Tester) {
 // modelRow is the picker's row of the model named name.
 func modelRow(t *testing.T, tt *ui.Tester, name string) ui.AccessInfo {
 	t.Helper()
-	row, ok := tt.AccessByRole(ui.RoleButton, name)
+	row, ok := tt.AccessByRole(ui.RoleOption, name)
 	if !ok {
 		t.Fatalf("no model row %q: %q", name, tt.Texts())
 	}
@@ -212,34 +200,34 @@ func point(tt *ui.Tester, row ui.AccessInfo) {
 	tt.Frame()
 }
 
-// effortRows are the effort column's rows, in order.
+// effortRows are the effort segmented strip's options, in order.
 func effortRows(tt *ui.Tester) []ui.AccessInfo {
 	var rows []ui.AccessInfo
 	for _, e := range tt.AccessAll() {
-		if e.Role == ui.RoleOption {
+		if e.Role == ui.RoleRadio {
 			rows = append(rows, e)
 		}
 	}
 	return rows
 }
 
-// effortNames are the efforts the column lists and the one it checks.
+// effortNames are the efforts the strip lists and the one it checks.
 func effortNames(tt *ui.Tester) (names []string, checked string) {
 	for _, e := range effortRows(tt) {
 		names = append(names, e.Name)
-		if e.Selected {
+		if e.Checked || e.Selected {
 			checked = e.Name
 		}
 	}
 	return names, checked
 }
 
-// pressEffort clicks the effort column's row of a level.
+// pressEffort clicks the effort strip's option of a level.
 func pressEffort(t *testing.T, tt *ui.Tester, level string) {
 	t.Helper()
-	row, ok := tt.AccessByRole(ui.RoleOption, level)
+	row, ok := tt.AccessByRole(ui.RoleRadio, level)
 	if !ok {
-		t.Fatalf("no effort row %q: %q", level, tt.Texts())
+		t.Fatalf("no effort option %q: %q", level, tt.Texts())
 	}
 	tt.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
 	rest(tt)
@@ -273,12 +261,11 @@ func inside(in, out ui.Rect) bool {
 	return in.X >= out.X-0.5 && in.Y >= out.Y-0.5 && in.X+in.W <= out.X+out.W+0.5 && in.Y+in.H <= out.Y+out.H+0.5
 }
 
-// composerModels exercises the picker panel, including the family rail, model
-// list and effort column. A model with efforts opens its column on click or
-// keyboard focus. Choosing an effort returns to the controls.
+// composerModels exercises the unified single-column ModelPickerPanel,
+// including search input, top horizontal brand filter bar, expandable
+// multi-channel model rows, and bottom segmented reasoning effort bar.
 func composerModels(t *testing.T) {
 	heading := zh("composer_effort")
-	none := zh("composer_effort_unavailable")
 	anthropic := []string{"Claude Opus 5.5", "Claude Sonnet 5.5", "Claude Haiku 5.5"}
 
 	// The popover has the picker's size in the page's first frame, with no
@@ -313,38 +300,33 @@ func composerModels(t *testing.T) {
 			tt, _, calm := modelPickerAt(t, 960, nil)
 			tt.SetDark(mode == "dark")
 			rest(tt)
-			p := probe{t, tt}
 			panel := pickerContained(t, tt, "at rest", heading, ui.Rect{W: 960, H: 520}, anthropic...)
-			column, _ := tt.AccessByRole(ui.RoleListBox, heading)
+			strip, ok := tt.AccessByRole(ui.RoleRadioGroup, heading)
+			if !ok {
+				t.Fatalf("no effort strip %q: %q", heading, tt.Texts())
+			}
 			names, checked := effortNames(tt)
 			if !slices.Equal(names, composer.Efforts) || checked != "medium" {
-				t.Errorf("the column lists %q with %q checked, want %q with medium", names, checked, composer.Efforts)
+				t.Errorf("the effort strip lists %q with %q checked, want %q with medium", names, checked, composer.Efforts)
 			}
 			model := modelRow(t, tt, "Claude Opus 5.5")
-			if !model.Checked {
+			if !model.Selected {
 				t.Errorf("the chosen model's row is not selected: %+v", model)
 			}
-			if model.Bounds.W != 236 {
-				t.Errorf("the model's row is %v wide, want 236", model.Bounds.W)
+			if model.Bounds.W < 300 || !inside(model.Bounds, panel) {
+				t.Errorf("the model's row is %v, panel %v: want full single-column width inside panel", model.Bounds, panel)
 			}
-			// Rows as the models' are, right of them, inside the panel.
-			list := model.Bounds.X + model.Bounds.W
-			for _, row := range effortRows(tt) {
-				if !inside(row.Bounds, panel) || !inside(row.Bounds, column.Bounds) || row.Bounds.X < list || row.Bounds.H != model.Bounds.H {
-					t.Errorf("the effort row %q is %v: the model's row %v, the column %v, the panel %v", row.Name, row.Bounds, model.Bounds, column.Bounds, panel)
-				}
+			if model.Bounds.Y+model.Bounds.H > strip.Bounds.Y+0.5 {
+				t.Errorf("the effort strip %v overlaps or sits above the model row %v", strip.Bounds, model.Bounds)
 			}
-			// One hairline between the models and the efforts, down the
-			// panel: read above and below the rows.
-			for _, y := range []float32{column.Bounds.Y + 4, panel.Y + panel.H - 24} {
-				ground, line := p.at(list+1, y), float32(0)
-				for x := list + 1; x < column.Bounds.X-1; x += 0.5 {
-					if !same(p.at(x, y), ground) {
-						line += 0.5
-					}
+			// Effort radio segments sit horizontally in the bottom bar inside the panel.
+			rows := effortRows(tt)
+			for i, row := range rows {
+				if !inside(row.Bounds, panel) || !inside(row.Bounds, strip.Bounds) {
+					t.Errorf("the effort option %q is %v: strip %v, panel %v", row.Name, row.Bounds, strip.Bounds, panel)
 				}
-				if line < 0.5 || line > 2 {
-					t.Errorf("the line between the models and the efforts is %v DIPs across at y %v, want a hairline", line, y)
+				if i > 0 && (!near(row.Bounds.Y, rows[0].Bounds.Y) || !near(row.Bounds.H, rows[0].Bounds.H) || row.Bounds.X < rows[i-1].Bounds.X+rows[i-1].Bounds.W-0.5) {
+					t.Errorf("effort option %q %v is not horizontally aligned after %q %v", row.Name, row.Bounds, rows[i-1].Name, rows[i-1].Bounds)
 				}
 			}
 			// Nothing moves once the panel is at rest.
@@ -352,8 +334,8 @@ func composerModels(t *testing.T) {
 		})
 	}
 
-	// The efforts are a column of the panel, not a menu over it: resting on
-	// a model with efforts opens nothing.
+	// The efforts sit in the panel's bottom segmented bar, not a menu over it:
+	// resting on a model with efforts opens nothing.
 	t.Run("no effort popup", func(t *testing.T) {
 		tt, _, calm := modelPickerAt(t, 960, nil)
 		point(tt, modelRow(t, tt, "Claude Sonnet 5.5"))
@@ -363,44 +345,46 @@ func composerModels(t *testing.T) {
 			t.Errorf("%d popovers and %d menu elements over a model with efforts, want the one panel", len(panels), menus)
 		}
 		if names, _ := effortNames(tt); !slices.Equal(names, composer.Efforts) {
-			t.Errorf("the column lists %q", names)
+			t.Errorf("the effort strip lists %q", names)
 		}
 		atRest(t, tt, calm, "with the pointer at rest on a model")
 	})
 
-	// Clicking another model opens its effort column at the first level.
+	// Clicking another reasoning model selects it at its carried/default effort
+	// while keeping the picker open so its bottom effort bar can be adjusted.
 	t.Run("click another model", func(t *testing.T) {
 		tt, comp, _ := modelPickerAt(t, 960, nil)
-		pressButton(t, tt, zh("provider_gemini"))
-		rest(tt)
-		// Changing the family keeps the chosen model's efforts until a model is clicked.
-		if names, checked := effortNames(tt); !slices.Equal(names, composer.Efforts) || checked != "medium" {
-			t.Errorf("after choosing a family the column lists %q with %q checked", names, checked)
+		clickRest(tt, brandTile(t, tt, zh("provider_gemini")))
+		// Filtering away the chosen model hides the effort bar until a shown model is active.
+		if names, _ := effortNames(tt); len(names) != 0 {
+			t.Errorf("after filtering away the chosen model the effort strip lists %q, want empty", names)
 		}
-		pressButton(t, tt, "Gemini 3 Pro")
-		if names, checked := effortNames(tt); !slices.Equal(names, []string{"low", "high"}) || checked != "low" {
-			t.Fatalf("on Gemini 3 Pro the column lists %q with %q checked, want low and high with low selected", names, checked)
+		clickRest(tt, modelRow(t, tt, "Gemini 3 Pro"))
+		if names, checked := effortNames(tt); !slices.Equal(names, []string{"low", "high"}) || checked != "high" {
+			t.Fatalf("on Gemini 3 Pro the effort strip lists %q with %q checked, want [low high] with high selected", names, checked)
 		}
-		if comp.Model != "claude-opus-5-5" || comp.Effort != 2 {
-			t.Fatalf("opening the effort column selected %q at effort %v", comp.Model, comp.Effort)
-		}
-		pressEffort(t, tt, "high")
 		if comp.Model != "gemini-3-pro" || comp.Effort != 1 {
-			t.Fatalf("the effort row chose %q at effort %v, want gemini-3-pro at high", comp.Model, comp.Effort)
+			t.Fatalf("clicking Gemini 3 Pro selected %q at effort %v, want gemini-3-pro at high", comp.Model, comp.Effort)
 		}
-		// The next model opens at its first effort even when it also offers high.
+		pressEffort(t, tt, "low")
+		if comp.Model != "gemini-3-pro" || comp.Effort != 0 {
+			t.Fatalf("the effort strip chose %q at effort %v, want gemini-3-pro at low", comp.Model, comp.Effort)
+		}
+		if _, ok := tt.AccessByRole(ui.RoleSlider, heading); !ok {
+			t.Fatalf("choosing an effort did not return to controls: %q", tt.Texts())
+		}
+		// Reopening and switching to a model that supports "low" carries that effort.
 		pressButton(t, tt, "Gemini 3 Pro")
 		rest(tt)
-		pressButton(t, tt, zh("provider_anthropic"))
-		rest(tt)
-		pressButton(t, tt, "Claude Opus 5.5")
-		if _, checked := effortNames(tt); checked != "minimal" {
-			t.Errorf("on Claude Opus 5.5 the column checks %q, want minimal", checked)
+		clickRest(tt, brandTile(t, tt, zh("provider_anthropic")))
+		clickRest(tt, modelRow(t, tt, "Claude Opus 5.5"))
+		if _, checked := effortNames(tt); checked != "low" {
+			t.Errorf("on Claude Opus 5.5 the effort strip checks %q, want low carried", checked)
 		}
 	})
 
-	// Moving the pointer leaves the effort column with the last model clicked
-	// or reached by keyboard focus.
+	// Hovering over other rows leaves the bottom effort bar on the active/focused
+	// model; keyboard focus updates it.
 	t.Run("hover keeps the current column", func(t *testing.T) {
 		short := []string{"low", "high"}
 		tt, _, _ := modelPickerAt(t, 960, func(_ *composer.State, ctx *composer.Context) {
@@ -411,82 +395,79 @@ func composerModels(t *testing.T) {
 				}
 			}
 		})
-		column := func(when string, want []string) {
+		strip := func(when string, want []string) {
 			t.Helper()
 			if names, _ := effortNames(tt); !slices.Equal(names, want) {
-				t.Fatalf("%s the column lists %q, want %q", when, names, want)
+				t.Fatalf("%s the effort strip lists %q, want %q", when, names, want)
 			}
 		}
 		key := func(k ui.Key) {
 			tt.Key(0, k)
 			tt.Frame()
 		}
-		// The list opened under the pointer, which has not moved.
-		column("as the picker opens", composer.Efforts)
-		sonnet := modelRow(t, tt, "Claude Sonnet 5.5").Bounds
-		key(ui.KeyDown) // from Claude Opus 5.5, which has the focus
-		column("with the focus on Claude Sonnet 5.5", short)
-		point(tt, modelRow(t, tt, "Claude Haiku 5.5"))
-		column("while hovering Claude Haiku 5.5", short)
-		key(ui.KeyDown)
-		column("with the focus on Claude Haiku 5.5", nil)
+		strip("as the picker opens", composer.Efforts)
+		clickRest(tt, brandTile(t, tt, zh("provider_anthropic")))
+		strip("filtered to Anthropic", composer.Efforts)
+		// Focus the search field and step down through Anthropic models:
+		// Claude Haiku 5.5 (no efforts) -> Claude Opus 5.5 (Efforts) -> Claude Sonnet 5.5 (short).
+		search, ok := tt.AccessByRole(ui.RoleTextField, zh("search"))
+		if !ok {
+			t.Fatalf("no search box: %q", tt.Texts())
+		}
+		clickRest(tt, search)
+		key(ui.KeyDown) // Claude Haiku 5.5
+		strip("with focus on Claude Haiku 5.5", nil)
 		point(tt, modelRow(t, tt, "Claude Sonnet 5.5"))
-		column("while hovering Claude Sonnet 5.5", nil)
-		// The group folds and unfolds: the row is under the pointer again.
-		key(ui.KeyUp)
-		key(ui.KeyUp)
-		column("with the focus on Claude Opus 5.5", composer.Efforts)
-		key(ui.KeyUp) // the group's name
-		key(ui.KeyEnter)
-		if _, ok := tt.AccessByRole(ui.RoleButton, "Claude Sonnet 5.5"); ok {
-			t.Fatalf("Enter on the group's name left its models shown: %q", tt.Texts())
-		}
-		key(ui.KeyEnter)
-		if row := modelRow(t, tt, "Claude Sonnet 5.5").Bounds; row != sonnet {
-			t.Fatalf("the row is %v after the group opened again, it was %v", row, sonnet)
-		}
-		column("with a row brought under the pointer", composer.Efforts)
-		pressButton(t, tt, "Claude Sonnet 5.5")
-		column("after clicking Claude Sonnet 5.5", short)
+		strip("while hovering Claude Sonnet 5.5", nil)
+		key(ui.KeyDown) // Claude Opus 5.5
+		strip("with focus on Claude Opus 5.5", composer.Efforts)
+		key(ui.KeyDown) // Claude Sonnet 5.5
+		strip("with focus on Claude Sonnet 5.5", short)
 		point(tt, modelRow(t, tt, "Claude Haiku 5.5"))
-		column("after moving off the clicked model", short)
+		strip("while hovering Claude Haiku 5.5", short)
+		clickRest(tt, modelRow(t, tt, "Claude Sonnet 5.5"))
+		strip("after clicking Claude Sonnet 5.5", short)
+		point(tt, modelRow(t, tt, "Claude Haiku 5.5"))
+		strip("after moving off the clicked model", short)
 	})
 
-	// A model without efforts keeps the column, a muted line in the rows'
-	// place: the panel is as wide as before.
+	// Focusing a model without efforts hides the bottom effort bar while keeping
+	// the panel width; clicking it chooses immediately and returns to controls.
 	t.Run("model without efforts", func(t *testing.T) {
 		tt, comp, _ := modelPickerAt(t, 960, nil)
 		before, _ := popups(tt)
-		column, _ := tt.AccessByRole(ui.RoleListBox, heading)
-		if tt.HasText(none) {
-			t.Fatalf("the line of a model without efforts shows for Claude Opus 5.5: %q", tt.Texts())
+		clickRest(tt, brandTile(t, tt, zh("provider_anthropic")))
+		search, ok := tt.AccessByRole(ui.RoleTextField, zh("search"))
+		if !ok {
+			t.Fatalf("no search box: %q", tt.Texts())
 		}
-		tt.Key(0, ui.KeyDown)
-		tt.Frame()
-		tt.Key(0, ui.KeyDown)
+		clickRest(tt, search)
+		tt.Key(0, ui.KeyDown) // Claude Haiku 5.5
 		rest(tt)
 		after, _ := popups(tt)
-		if len(before) != 1 || len(after) != 1 || after[0].Bounds != before[0].Bounds {
-			t.Fatalf("the panel was %+v and is %+v over a model without efforts", before, after)
+		if len(before) != 1 || len(after) != 1 || after[0].Bounds.W != before[0].Bounds.W {
+			t.Fatalf("the panel width changed from %+v to %+v over a model without efforts", before, after)
 		}
-		if now, ok := tt.AccessByRole(ui.RoleListBox, heading); !ok || now.Bounds != column.Bounds {
-			t.Errorf("the effort column was %v and is %v (shown %v)", column.Bounds, now.Bounds, ok)
+		if _, ok := tt.AccessByRole(ui.RoleRadioGroup, heading); ok {
+			t.Errorf("the effort strip still shows for a model without efforts")
 		}
 		if names, _ := effortNames(tt); len(names) != 0 {
 			t.Errorf("a model without efforts lists %q", names)
 		}
-		line, ok := tt.Find(none)
-		if !ok || !inside(line, column.Bounds) {
-			t.Errorf("the line of a model without efforts is %v (shown %v), the column %v", line, ok, column.Bounds)
-		}
-		pressButton(t, tt, "Claude Haiku 5.5")
+		clickRest(tt, modelRow(t, tt, "Claude Haiku 5.5"))
 		if comp.Model != "claude-haiku-5-5" || comp.Effort != 0 {
 			t.Errorf("clicking a model without efforts chose %q at effort %v", comp.Model, comp.Effort)
 		}
+		if _, ok := tt.AccessByRole(ui.RoleTextField, zh("search")); ok {
+			t.Errorf("clicking a model without efforts did not return to controls: %q", tt.Texts())
+		}
+		if _, ok := tt.AccessByRole(ui.RoleButton, "Claude Haiku 5.5"); !ok {
+			t.Errorf("controls do not show the chosen model without efforts: %q", tt.Texts())
+		}
 	})
 
-	// An effort's row chooses the column's model at that effort, as the
-	// efforts' menu did: the panel stays open, back on its controls.
+	// An effort's segment chooses the active model at that effort and returns
+	// the popover to its controls.
 	t.Run("choosing an effort", func(t *testing.T) {
 		tt, comp, _ := modelPickerAt(t, 960, nil)
 		pressButton(t, tt, "Claude Sonnet 5.5")
@@ -500,14 +481,14 @@ func composerModels(t *testing.T) {
 		if _, ok := tt.AccessByRole(ui.RoleSlider, heading); !ok {
 			t.Errorf("the panel is not back on its controls: %q", tt.Texts())
 		}
-		if _, ok := tt.AccessByRole(ui.RoleListBox, heading); ok {
-			t.Error("the effort column shows on the controls")
+		if _, ok := tt.AccessByRole(ui.RoleRadioGroup, heading); ok {
+			t.Error("the effort strip shows on the controls")
 		}
-		// The chosen model's own column chooses among its efforts.
+		// Reopening preserves the chosen effort and allows changing it.
 		pressButton(t, tt, "Claude Sonnet 5.5")
 		rest(tt)
 		if _, checked := effortNames(tt); checked != "high" {
-			t.Errorf("the chosen model's column checks %q, want high", checked)
+			t.Errorf("the chosen model's effort strip checks %q, want high", checked)
 		}
 		pressEffort(t, tt, "low")
 		if comp.Model != "claude-sonnet-5-5" || composer.Efforts[int(comp.Effort)] != "low" {
@@ -515,41 +496,8 @@ func composerModels(t *testing.T) {
 		}
 	})
 
-	// The score measured at an effort is on that effort's row, at its end;
-	// the model's own is on the effort it was measured at.
-	t.Run("effort scores", func(t *testing.T) {
-		tt, _, _ := modelPickerAt(t, 960, func(_ *composer.State, ctx *composer.Context) {
-			ctx.Models = slices.Clone(ctx.Models)
-			for i := range ctx.Models {
-				if ctx.Models[i].ID == "claude-opus-5-5" {
-					ctx.Models[i].Scores = map[string]*composer.Score{"low": {Overall: 7.3, Tested: "low"}}
-				}
-			}
-		})
-		low, ok := tt.AccessByRole(ui.RoleOption, "low")
-		if !ok {
-			t.Fatalf("no effort row low: %q", tt.Texts())
-		}
-		score, ok := tt.Find("7.3")
-		if !ok || !inside(score, low.Bounds) || score.X < low.Bounds.X+low.Bounds.W/2 {
-			t.Errorf("the score measured at low is %v (shown %v), its row %v", score, ok, low.Bounds)
-		}
-		// 9.1, measured at high: on the model's row and on high's; the chosen
-		// model's at medium, which has none of its own, is the chip's help
-		// mark, which shows it on hover.
-		shown := 0
-		for _, text := range tt.Texts() {
-			if text == "9.1" {
-				shown++
-			}
-		}
-		if shown != 2 {
-			t.Errorf("the model's score shows %d times, want its row and the effort it was measured at: %q", shown, tt.Texts())
-		}
-	})
-
-	// Up and Down move in a column; Right or Tab go from the models to the
-	// efforts, Left or Shift+Tab back; Enter chooses and Escape closes.
+	// Search opens focused; Down moves into the model list, Up/Down move
+	// through rows updating the effort bar, Enter selects, and Escape closes.
 	t.Run("keys", func(t *testing.T) {
 		tt, comp, _ := modelPickerAt(t, 960, nil)
 		key := func(mods ui.Modifiers, k ui.Key, role ui.Role, name string) {
@@ -557,40 +505,40 @@ func composerModels(t *testing.T) {
 			tt.Key(mods, k)
 			tt.Frame()
 			if r, n := focusOf(tt); r != role || n != name {
-				t.Fatalf("after key %v with modifiers %v the focus is on %q (role %v), want %q", k, mods, n, r, name)
+				t.Fatalf("after key %v with modifiers %v the focus is on %q (role %v), want %q (role %v)", k, mods, n, r, name, role)
 			}
 		}
-		if _, name := focusOf(tt); name != "Claude Opus 5.5" {
-			t.Fatalf("the picker opens with the focus on %q, want the chosen model", name)
+		if role, name := focusOf(tt); role != ui.RoleTextField || name != zh("search") {
+			t.Fatalf("the picker opens with focus on %q (role %v), want search box %q", name, role, zh("search"))
 		}
-		key(0, ui.KeyRight, ui.RoleOption, "medium")
-		key(0, ui.KeyDown, ui.RoleOption, "high")
-		key(0, ui.KeyLeft, ui.RoleButton, "Claude Opus 5.5")
-		key(0, ui.KeyTab, ui.RoleOption, "medium")
-		key(ui.Shift, ui.KeyTab, ui.RoleButton, "Claude Opus 5.5")
-		// The column follows the focus down the models.
-		key(0, ui.KeyDown, ui.RoleButton, "Claude Sonnet 5.5")
-		key(0, ui.KeyDown, ui.RoleButton, "Claude Haiku 5.5")
-		if names, _ := effortNames(tt); len(names) != 0 || !tt.HasText(none) {
-			t.Errorf("with the focus on a model without efforts the column lists %q: %q", names, tt.Texts())
+		// Down from search enters the model list at the first option.
+		key(0, ui.KeyDown, ui.RoleOption, "GPT-5.2")
+		key(0, ui.KeyDown, ui.RoleOption, "Claude Haiku 5.5")
+		if names, _ := effortNames(tt); len(names) != 0 {
+			t.Errorf("with focus on a model without efforts the effort strip lists %q", names)
 		}
-		// No efforts to go to.
-		key(0, ui.KeyRight, ui.RoleButton, "Claude Haiku 5.5")
-		key(0, ui.KeyUp, ui.RoleButton, "Claude Sonnet 5.5")
-		if names, checked := effortNames(tt); !slices.Equal(names, composer.Efforts) || checked != "minimal" {
-			t.Errorf("with the focus on Claude Sonnet 5.5 the column lists %q with %q checked", names, checked)
+		key(0, ui.KeyDown, ui.RoleOption, "Claude Opus 5.5")
+		if names, checked := effortNames(tt); !slices.Equal(names, composer.Efforts) || checked != "medium" {
+			t.Errorf("with focus on Claude Opus 5.5 the effort strip lists %q with %q checked", names, checked)
 		}
-		key(0, ui.KeyRight, ui.RoleOption, "minimal")
-		key(0, ui.KeyDown, ui.RoleOption, "low")
-		key(0, ui.KeyDown, ui.RoleOption, "medium")
-		key(0, ui.KeyDown, ui.RoleOption, "high")
+		key(0, ui.KeyDown, ui.RoleOption, "Claude Sonnet 5.5")
+		if names, checked := effortNames(tt); !slices.Equal(names, composer.Efforts) || checked != "medium" {
+			t.Errorf("with focus on Claude Sonnet 5.5 the effort strip lists %q with %q checked", names, checked)
+		}
+		key(0, ui.KeyUp, ui.RoleOption, "Claude Opus 5.5")
+		key(0, ui.KeyDown, ui.RoleOption, "Claude Sonnet 5.5")
+		// Enter selects Claude Sonnet 5.5 while keeping the picker open for effort selection.
 		tt.Key(0, ui.KeyEnter)
 		rest(tt)
+		if comp.Model != "claude-sonnet-5-5" {
+			t.Fatalf("Enter chose %q, want claude-sonnet-5-5", comp.Model)
+		}
+		pressEffort(t, tt, "high")
 		if comp.Model != "claude-sonnet-5-5" || composer.Efforts[int(comp.Effort)] != "high" {
-			t.Fatalf("Enter chose %q at effort %v, want claude-sonnet-5-5 at high", comp.Model, comp.Effort)
+			t.Fatalf("effort selection chose %q at effort %v, want claude-sonnet-5-5 at high", comp.Model, comp.Effort)
 		}
 		if _, ok := tt.AccessByRole(ui.RoleSlider, heading); !ok {
-			t.Errorf("the panel is not back on its controls after Enter: %q", tt.Texts())
+			t.Errorf("the panel is not back on its controls after choosing effort: %q", tt.Texts())
 		}
 		tt.Key(0, ui.KeyEscape)
 		rest(tt)
@@ -599,78 +547,104 @@ func composerModels(t *testing.T) {
 		}
 	})
 
-	// A window too narrow for the three columns keeps the rail and the
-	// efforts and narrows the models between them: the panel stays in the
-	// window.
+	// A narrow window keeps the single-column picker, model rows, and bottom
+	// effort bar contained inside the window.
 	t.Run("narrow window", func(t *testing.T) {
 		tt, _, _ := modelPickerAt(t, 440, nil)
 		panel := pickerContained(t, tt, "at rest", heading, ui.Rect{W: 440, H: 520}, anthropic...)
-		column, ok := tt.AccessByRole(ui.RoleListBox, heading)
-		if !ok || column.Bounds.W != 132 || !inside(column.Bounds, panel) {
-			t.Errorf("the effort column is %v (shown %v), the panel %v: want 132 wide inside it", column.Bounds, ok, panel)
+		strip, ok := tt.AccessByRole(ui.RoleRadioGroup, heading)
+		if !ok || strip.Bounds.W <= 0 || strip.Bounds.Y < panel.Y-0.5 || strip.Bounds.Y+strip.Bounds.H > panel.Y+panel.H+0.5 {
+			t.Errorf("the effort strip is %v (shown %v), the panel %v", strip.Bounds, ok, panel)
 		}
 		model := modelRow(t, tt, "Claude Opus 5.5")
-		if model.Bounds.W < 80 || model.Bounds.X+model.Bounds.W > column.Bounds.X {
-			t.Errorf("the model's row is %v, the effort column %v", model.Bounds, column.Bounds)
+		if model.Bounds.W < 80 || !inside(model.Bounds, panel) || model.Bounds.Y+model.Bounds.H > strip.Bounds.Y+0.5 {
+			t.Errorf("the model's row is %v, the effort strip %v, the panel %v", model.Bounds, strip.Bounds, panel)
 		}
 		if names, _ := effortNames(tt); !slices.Equal(names, composer.Efforts) {
-			t.Errorf("the column lists %q", names)
+			t.Errorf("the effort strip lists %q", names)
 		}
 	})
 
-	// A group's name folds and unfolds its models, by the keys and by a
-	// click, and tells assistive technology which: with one provider too,
-	// where the list opened its first group again in the frame after.
+	// A multi-channel model renders as a collapsible disclosure header whose
+	// channel rows fold and unfold by click and keyboard, persisting across frames.
 	t.Run("group folds", func(t *testing.T) {
-		tt := demoPicker(t, nil)
-		models := []string{preview.DemoModel, "DeepSeek V4.1", "DeepSeek V4.1 Flash"}
+		tt, comp, _ := modelPickerAt(t, 960, func(_ *composer.State, ctx *composer.Context) {
+			ctx.Models = slices.Clone(ctx.Models)
+			for i := range ctx.Models {
+				if ctx.Models[i].ID == "claude-sonnet-5-5" {
+					ctx.Models[i].CanonicalID = "claude-sonnet-5-5"
+					ctx.Models[i].Provider = "Direct Anthropic"
+				}
+			}
+			ctx.Models = append(ctx.Models, composer.Model{
+				ID:          "openrouter/claude-sonnet-5-5",
+				Name:        "Claude Sonnet 5.5",
+				CanonicalID: "claude-sonnet-5-5",
+				Provider:    "OpenRouter",
+				Reasoning:   true,
+				Family:      "anthropic",
+			})
+		})
+		clickRest(tt, brandTile(t, tt, zh("provider_anthropic")))
+		channels := []string{"Direct Anthropic", "OpenRouter"}
 		state := func(when string, open bool) {
 			t.Helper()
 			shown := 0
-			for _, name := range models {
-				if _, ok := tt.AccessByRole(ui.RoleButton, name); ok {
+			for _, name := range channels {
+				if _, ok := tt.AccessByRole(ui.RoleOption, name); ok {
 					shown++
 				}
 			}
 			want := 0
 			if open {
-				want = len(models)
+				want = len(channels)
 			}
-			if header := groupHeader(t, tt, preview.DemoProvider); header.Expanded != open || shown != want {
-				t.Fatalf("%s the group is expanded %v with %d model rows, want expanded %v with %d: %q", when, header.Expanded, shown, open, want, tt.Texts())
+			if header := groupHeader(t, tt, "Claude Sonnet 5.5"); header.Expanded != open || shown != want {
+				t.Fatalf("%s the multi-channel group is expanded %v with %d channel rows, want expanded %v with %d: %q", when, header.Expanded, shown, open, want, tt.Texts())
 			}
 		}
-		state("as the picker opens", true)
-		// Up from the chosen model's row is the group's name.
-		tt.Key(0, ui.KeyUp)
+		state("as the picker opens", false)
+		// Navigate by keyboard to the disclosure header and toggle with Space and Enter.
+		search, ok := tt.AccessByRole(ui.RoleTextField, zh("search"))
+		if !ok {
+			t.Fatalf("no search box: %q", tt.Texts())
+		}
+		clickRest(tt, search)
+		tt.Key(0, ui.KeyDown) // Claude Haiku 5.5
 		tt.Frame()
-		if role, name := focusOf(tt); role != ui.RoleDisclosure || name != preview.DemoProvider {
-			t.Fatalf("Up from the first model is on %q (role %v), want the group's name", name, role)
+		tt.Key(0, ui.KeyDown) // Claude Opus 5.5
+		tt.Frame()
+		tt.Key(0, ui.KeyDown) // Claude Sonnet 5.5 disclosure
+		tt.Frame()
+		if role, name := focusOf(tt); role != ui.RoleDisclosure || name != "Claude Sonnet 5.5" {
+			t.Fatalf("keyboard focus landed on %q (role %v), want disclosure %q", name, role, "Claude Sonnet 5.5")
 		}
 		tt.Key(0, ui.KeySpace)
 		rest(tt)
-		state("after Space on the group's name", false)
-		if role, name := focusOf(tt); role != ui.RoleDisclosure || name != preview.DemoProvider {
-			t.Errorf("the folded group left the focus on %q (role %v)", name, role)
+		state("after Space on the multi-channel header", true)
+		if role, name := focusOf(tt); role != ui.RoleDisclosure || name != "Claude Sonnet 5.5" {
+			t.Errorf("expanding the group left focus on %q (role %v)", name, role)
 		}
 		tt.Key(0, ui.KeyEnter)
 		rest(tt)
-		state("after Enter on the group's name", true)
-		clickRest(tt, groupHeader(t, tt, preview.DemoProvider))
-		state("after a click on the group's name", false)
-		// The fold holds while the picker shows.
+		state("after Enter on the multi-channel header", false)
+		clickRest(tt, groupHeader(t, tt, "Claude Sonnet 5.5"))
+		state("after clicking the multi-channel header", true)
+		// The expanded state holds while the picker shows.
 		tt.Advance(time.Second)
 		tt.Frame()
-		state("a second after the click", false)
-		clickRest(tt, groupHeader(t, tt, preview.DemoProvider))
-		state("after a second click", true)
+		state("a second after clicking", true)
+		clickRest(tt, modelRow(t, tt, "OpenRouter"))
+		if comp.Model != "openrouter/claude-sonnet-5-5" {
+			t.Fatalf("clicking channel row chose %q, want openrouter/claude-sonnet-5-5", comp.Model)
+		}
 	})
 
-	// The rail is Back and a tile for each family, 32 square, 4 apart, 6
-	// from the rail's sides: no capability filters and no line under the
-	// families (AGENTS.md, Removed UI).
+	// The top header combines Back and search above a horizontal icon-only
+	// brand filter bar (28px tiles, no capability filters); single-provider
+	// catalogs without roles/teams omit the redundant brand bar.
 	t.Run("rail", func(t *testing.T) {
-		tt := demoPicker(t, nil)
+		tt, _, _ := modelPickerAt(t, 960, nil)
 		tt.Move(2, 2)
 		rest(tt)
 		panels, _ := popups(tt)
@@ -678,96 +652,101 @@ func composerModels(t *testing.T) {
 			t.Fatalf("%d popovers, want the one panel", len(panels))
 		}
 		panel := panels[0].Bounds
-		name := zh("provider_deepseek")
-		back, tile := railTile(t, tt, zh("composer_model_settings")), railTile(t, tt, name)
-		for _, b := range []ui.AccessInfo{back, tile} {
-			if b.Bounds.W != 32 || b.Bounds.H != 32 {
-				t.Errorf("the rail's %q is %v, want 32 square", b.Name, b.Bounds)
+		back, ok := tt.AccessByRole(ui.RoleButton, zh("composer_model_settings"))
+		if !ok {
+			t.Fatalf("no Back button %q: %q", zh("composer_model_settings"), tt.Texts())
+		}
+		if !near(back.Bounds.W, 28) || !near(back.Bounds.H, 28) || !inside(back.Bounds, panel) {
+			t.Errorf("Back button is %v in panel %v, want 28 square inside panel", back.Bounds, panel)
+		}
+		search, ok := tt.AccessByRole(ui.RoleTextField, zh("search"))
+		if !ok || !inside(search.Bounds, panel) || search.Bounds.X < back.Bounds.X+back.Bounds.W {
+			t.Errorf("search box is %v (shown %v), want right of Back %v inside %v", search.Bounds, ok, back.Bounds, panel)
+		}
+		bar, ok := tt.AccessByRole(ui.RoleListBox, zh("provider_type"))
+		if !ok || !inside(bar.Bounds, panel) || bar.Bounds.Y < search.Bounds.Y+search.Bounds.H-0.5 {
+			t.Errorf("brand bar is %v (shown %v), want below search %v inside %v", bar.Bounds, ok, search.Bounds, panel)
+		}
+		all := brandTile(t, tt, zh("provider_all"))
+		if !all.Selected || all.Description != zh("provider_all") {
+			t.Errorf("the All tile is selected=%v tooltip=%q, want selected with tooltip %q", all.Selected, all.Description, zh("provider_all"))
+		}
+		tileNames := []string{
+			zh("provider_all"), zh("provider_openai"), zh("provider_anthropic"),
+			zh("provider_gemini"), zh("provider_other"), zh("composer_rail_groups"),
+		}
+		prevX := float32(-1)
+		for _, name := range tileNames {
+			tile := brandTile(t, tt, name)
+			if !near(tile.Bounds.W, 28) || !near(tile.Bounds.H, 28) {
+				t.Errorf("brand tile %q is %v, want 28 square", name, tile.Bounds)
 			}
+			if !near(tile.Bounds.Y, all.Bounds.Y) || tile.Bounds.X <= prevX {
+				t.Errorf("brand tile %q at %v is not arranged left-to-right on the horizontal bar (all=%v, prevX=%v)", name, tile.Bounds, all.Bounds, prevX)
+			}
+			if tile.Description != name {
+				t.Errorf("brand tile %q tooltip = %q, want %q", name, tile.Description, name)
+			}
+			prevX = tile.Bounds.X + tile.Bounds.W
 		}
-		if !near(tile.Bounds.X, back.Bounds.X) || !near(tile.Bounds.Y, back.Bounds.Y+32+4) {
-			t.Errorf("the family's tile is %v under Back %v, want 4 below it", tile.Bounds, back.Bounds)
-		}
-		if !tile.Checked || tile.Description != name {
-			t.Errorf("the chosen family's tile is selected %v with the tooltip %q, want it selected and named %q", tile.Checked, tile.Description, name)
-		}
-		// The popover's edge and padding are outside the tile's rail padding.
-		// On the model side the rail padding and column gap separate them.
-		row := modelRow(t, tt, preview.DemoModel)
-		if left, right := tile.Bounds.X-panel.X, row.Bounds.X-(tile.Bounds.X+tile.Bounds.W); !near(left, 12+1+6) || !near(right, 6+8) {
-			t.Errorf("the tile is %v from the panel's side and %v before the models, want 19 and 14: tile %v, panel %v, row %v", left, right, tile.Bounds, panel, row.Bounds)
-		}
-		buttons := 0
 		for _, e := range tt.AccessAll() {
-			if e.Role != ui.RoleButton || !inside(e.Bounds, panel) {
+			if !inside(e.Bounds, panel) {
 				continue
 			}
 			if e.Name == zh("provider_cap_vision") || e.Name == zh("provider_cap_image") {
-				t.Errorf("the rail has a capability filter %q", e.Name)
-			}
-			if e.Bounds.X+e.Bounds.W <= tile.Bounds.X+tile.Bounds.W+0.5 {
-				buttons++
+				t.Errorf("the picker has a capability filter %q", e.Name)
 			}
 		}
-		if buttons != 2 {
-			t.Errorf("the rail has %d buttons, want Back and the one family", buttons)
+		row := modelRow(t, tt, "Claude Opus 5.5")
+		if row.Bounds.Y < bar.Bounds.Y+bar.Bounds.H-0.5 {
+			t.Errorf("model row %v sits above brand bar %v", row.Bounds, bar.Bounds)
 		}
-		// Nothing is drawn under the last tile: the rail's fill alone.
-		p := probe{t, tt}
-		x, under := tile.Bounds.X+16, tile.Bounds.Y+32
-		ground := p.at(x, under+1)
-		for y := under + 1; y < under+16; y += 0.5 {
-			if got := p.at(x, y); !same(got, ground) {
-				t.Errorf("the rail draws %v at %v under its last tile, its fill is %v: want no line", got, y-under, ground)
-				break
-			}
+		// Single-brand catalog with no roles/teams omits the brand bar.
+		single := demoPicker(t, nil)
+		if _, ok := single.AccessByRole(ui.RoleListBox, zh("provider_type")); ok {
+			t.Errorf("single-provider picker unexpectedly showed the brand filter bar")
 		}
 	})
 
-	// A family's tile shows that family's groups alone and is the selected
-	// one; a group folded stays folded while the rail is on another family,
-	// and a family not yet shown opens its first group.
+	// Clicking a brand tile filters the model list to that brand alone and
+	// marks that tile selected; clicking All restores every brand.
 	t.Run("family filter", func(t *testing.T) {
 		tt, _, _ := modelPickerAt(t, 960, nil)
 		listed := func(when string, want map[string]bool) {
 			t.Helper()
 			for name, shown := range want {
-				if _, ok := tt.AccessByRole(ui.RoleButton, name); ok != shown {
+				if _, ok := tt.AccessByRole(ui.RoleOption, name); ok != shown {
 					t.Fatalf("%s the model %q is shown %v, want %v: %q", when, name, ok, shown, tt.Texts())
 				}
 			}
 		}
 		selected := func(when, want string) {
 			t.Helper()
-			for _, key := range []string{"provider_anthropic", "provider_openai", "provider_gemini", "provider_other"} {
-				if tile := railTile(t, tt, zh(key)); tile.Checked != (key == want) {
-					t.Errorf("%s the tile %q is selected %v", when, tile.Name, tile.Checked)
+			for _, key := range []string{"provider_all", "provider_openai", "provider_anthropic", "provider_gemini", "provider_other"} {
+				if tile := brandTile(t, tt, zh(key)); tile.Selected != (key == want) {
+					t.Errorf("%s the tile %q is selected %v", when, tile.Name, tile.Selected)
 				}
 			}
 		}
-		listed("as the picker opens", map[string]bool{"Claude Opus 5.5": true, "Claude Haiku 5.5": true, "GPT-5.2": false, "Gemini 3 Pro": false, "Qwen3 Coder": false})
-		selected("as the picker opens", "provider_anthropic")
-		clickRest(tt, railTile(t, tt, zh("provider_openai")))
+		listed("as the picker opens", map[string]bool{"GPT-5.2": true, "Claude Opus 5.5": true, "Claude Haiku 5.5": true, "Gemini 3 Pro": true, "Qwen3 Coder": true})
+		selected("as the picker opens", "provider_all")
+		clickRest(tt, brandTile(t, tt, zh("provider_openai")))
 		listed("on OpenAI", map[string]bool{"Claude Opus 5.5": false, "Claude Haiku 5.5": false, "GPT-5.2": true, "Gemini 3 Pro": false})
 		selected("on OpenAI", "provider_openai")
-		clickRest(tt, groupHeader(t, tt, "OpenAI"))
-		listed("with OpenAI folded", map[string]bool{"GPT-5.2": false})
-		clickRest(tt, railTile(t, tt, zh("provider_anthropic")))
-		listed("back on Anthropic", map[string]bool{"Claude Opus 5.5": true, "Claude Sonnet 5.5": true, "GPT-5.2": false})
-		clickRest(tt, railTile(t, tt, zh("provider_openai")))
-		listed("back on OpenAI", map[string]bool{"Claude Opus 5.5": false, "GPT-5.2": false})
-		if header := groupHeader(t, tt, "OpenAI"); header.Expanded {
-			t.Errorf("the folded group is expanded after the rail came back to its family")
-		}
-		clickRest(tt, railTile(t, tt, zh("provider_gemini")))
-		listed("on Gemini", map[string]bool{"Gemini 3 Pro": true, "GPT-5.2": false})
+		clickRest(tt, brandTile(t, tt, zh("provider_anthropic")))
+		listed("on Anthropic", map[string]bool{"Claude Opus 5.5": true, "Claude Sonnet 5.5": true, "Claude Haiku 5.5": true, "GPT-5.2": false})
+		selected("on Anthropic", "provider_anthropic")
+		clickRest(tt, brandTile(t, tt, zh("provider_gemini")))
+		listed("on Gemini", map[string]bool{"Gemini 3 Pro": true, "GPT-5.2": false, "Claude Opus 5.5": false})
 		selected("on Gemini", "provider_gemini")
+		clickRest(tt, brandTile(t, tt, zh("provider_all")))
+		listed("back on All", map[string]bool{"GPT-5.2": true, "Claude Opus 5.5": true, "Gemini 3 Pro": true, "Qwen3 Coder": true})
+		selected("back on All", "provider_all")
 	})
 
-	// What is chosen is told by its fill alone, one neutral gray on the
-	// model's row, the effort's row and the family's tile, stronger than
-	// the fill of a row under the pointer; no check is drawn, and assistive
-	// technology has each as selected.
+	// The chosen model row and selected brand tile use neutral gray fills
+	// stronger than hover, with assistive selection state; the bottom segmented
+	// effort bar marks the chosen radio checked with an active thumb.
 	for _, mode := range []string{"dark", "light"} {
 		t.Run("selection "+mode, func(t *testing.T) {
 			tt, _, _ := modelPickerAt(t, 960, nil)
@@ -776,14 +755,15 @@ func composerModels(t *testing.T) {
 			rest(tt)
 			p := probe{t, tt}
 			model, effort := modelRow(t, tt, "Claude Opus 5.5"), effortRow(t, tt, "medium")
-			tile, other := railTile(t, tt, zh("provider_anthropic")), railTile(t, tt, zh("provider_openai"))
-			if !model.Checked || !effort.Selected || !tile.Checked || other.Checked {
-				t.Errorf("selected: the model's row %v, the effort's row %v, the family's tile %v, another family's %v", model.Checked, effort.Selected, tile.Checked, other.Checked)
-			}
 			low := effortRow(t, tt, "low")
+			tile, other := brandTile(t, tt, zh("provider_all")), brandTile(t, tt, zh("provider_openai"))
+			if !model.Selected || !effort.Checked || low.Checked || !tile.Selected || other.Selected {
+				t.Errorf("selection state: model=%v effort=%v low=%v tile=%v other=%v", model.Selected, effort.Checked, low.Checked, tile.Selected, other.Selected)
+			}
+			sonnet := modelRow(t, tt, "Claude Sonnet 5.5")
 			ground := p.edge(modelRow(t, tt, "Claude Haiku 5.5"))
-			if got := p.edge(low); !same(got, ground) {
-				t.Fatalf("rows at rest are filled %v and %v, want neither filled", ground, got)
+			if got := p.edge(sonnet); !same(got, ground) {
+				t.Fatalf("resting unselected rows are filled %v and %v, want matching ground", ground, got)
 			}
 			// gray is how far a fill is from what is under it, which every
 			// channel is alike for a neutral one.
@@ -797,39 +777,27 @@ func composerModels(t *testing.T) {
 				return far
 			}
 			chosen := gray("the chosen model's row", p.edge(model), ground)
-			gray("the chosen effort's row", p.edge(effort), ground)
-			if !same(p.edge(model), p.edge(effort)) {
-				t.Errorf("the chosen model's row is filled %v, the chosen effort's %v: want one fill", p.edge(model), p.edge(effort))
-			}
 			at := func(e ui.AccessInfo) [3]int { return p.at(e.Bounds.X+3, e.Bounds.Y+e.Bounds.H/2) }
-			gray("the chosen family's tile", at(tile), at(other))
-			// No check: the end of the chosen effort's row, which has no
-			// score, is its fill.
-			fill, b := p.edge(effort), effort.Bounds
-		scan:
-			for x := b.X + b.W - 28; x <= b.X+b.W-4; x += 0.5 {
-				for y := b.Y + 10; y <= b.Y+22; y += 0.5 {
-					if got := p.at(x, y); !same(got, fill) {
-						t.Errorf("the chosen effort's row draws %v at its end, %v from its start, over its fill %v: want no check", got, x-b.X, fill)
-						break scan
-					}
-				}
+			gray("the chosen brand tile", at(tile), at(other))
+			// Selected segmented radio thumb differs clearly from an unselected segment.
+			if same(at(effort), at(low)) {
+				t.Errorf("chosen effort segment %v matches unselected segment %v, want active thumb fill", at(effort), at(low))
 			}
-			// The row under the pointer is filled, fainter than the chosen.
-			p.hover(low)
-			if hovered := gray("the effort's row under the pointer", p.edge(low), ground); hovered >= chosen {
+			// The row under the pointer is filled, fainter than the chosen row.
+			p.hover(sonnet)
+			if hovered := gray("the model row under the pointer", p.edge(sonnet), ground); hovered >= chosen {
 				t.Errorf("the row under the pointer is %d from the panel and the chosen row %d: want the chosen one stronger", hovered, chosen)
 			}
 		})
 	}
 
-	// The team list tells the chosen execution as the picker tells a model:
-	// by the same neutral fill, with no check at the row's end.
+	// The team list in the Groups tab tells the chosen execution with the same
+	// neutral selected fill as a model row.
 	t.Run("team selection", func(t *testing.T) {
 		picker, _, _ := modelPickerAt(t, 960, nil)
 		picker.Move(2, 2)
 		rest(picker)
-		want := probe{t, picker}.edge(effortRow(t, picker, "medium"))
+		want := probe{t, picker}.edge(modelRow(t, picker, "Claude Opus 5.5"))
 
 		var team composer.Team
 		tt, comp, _ := composerWith(t, 960, func(_ *composer.State, ctx *composer.Context) { team = ctx.Teams[0] })
@@ -840,16 +808,14 @@ func composerModels(t *testing.T) {
 		tt.Frame()
 		openControls(t, tt, zh("composer_model_settings")+": ", zh("composer_settings"))
 		pressButton(t, tt, "Claude Opus 5.5")
-		tt.Frame()
-		pressButton(t, tt, zh("composer_rail_groups"))
-		tt.Frame()
+		rest(tt)
+		clickRest(tt, brandTile(t, tt, zh("composer_rail_groups")))
 		tt.Move(2, 2)
 		rest(tt)
 		if tt.HasText(zh("composer_team_manage")) {
 			t.Error("the team list offers management without a settings action")
 		}
-		pressButton(t, tt, team.Name)
-		tt.Frame()
+		clickRest(tt, modelRow(t, tt, team.Name))
 		if comp.Team != team.ID {
 			t.Errorf("team selection = %q, want %q", comp.Team, team.ID)
 		}
@@ -859,12 +825,16 @@ func composerModels(t *testing.T) {
 		tt.Move(2, 2)
 		rest(tt)
 		p := probe{t, tt}
+		listBox, ok := tt.AccessByRole(ui.RoleListBox, zh("composer_model_settings"))
+		if !ok {
+			t.Fatalf("no groups listbox: %q", tt.Texts())
+		}
 		var chosen, others []ui.AccessInfo
 		for _, e := range tt.AccessAll() {
-			if e.Role != ui.RoleButton || e.Bounds.H != 32 || e.Bounds.W <= 32 {
+			if e.Role != ui.RoleOption || !inside(e.Bounds, listBox.Bounds) {
 				continue
 			}
-			if e.Checked {
+			if e.Selected {
 				chosen = append(chosen, e)
 			} else {
 				others = append(others, e)
@@ -877,72 +847,6 @@ func composerModels(t *testing.T) {
 		if !same(fill, want) {
 			t.Errorf("the chosen group's row is filled %v, want the picker's chosen fill %v", fill, want)
 		}
-	})
-
-	// A score is the last thing of its row, ending at the row's padding, on
-	// the models' rows and the efforts' alike, so the scores are a column.
-	// A model's row has nothing else at its end: no capability mark, and
-	// the efforts have no heading over them (AGENTS.md, Removed UI).
-	t.Run("scores at the row's end", func(t *testing.T) {
-		tt := demoPicker(t, func(models []composer.Model) {
-			// Pro: its score, and scores measured at two efforts. The one
-			// at medium, its chosen effort, is the context bar's figure,
-			// apart from the rows' scores.
-			pro := &models[0]
-			pro.Scores = map[string]*composer.Score{"low": {Overall: 7.3, Tested: "low"}, "medium": {Overall: 9.0}, "high": {Overall: 9.4, Tested: "high"}}
-		})
-		tt.Move(2, 2)
-		rest(tt)
-		// ends is how far before its row's end the element showing or
-		// named text ends.
-		ends := func(text string, row ui.AccessInfo) float32 {
-			t.Helper()
-			box, ok := tt.Find(text)
-			if !ok || !inside(box, row.Bounds) {
-				t.Fatalf("%q is %v (shown %v), not in the row %q %v: %q", text, box, ok, row.Name, row.Bounds, tt.Texts())
-			}
-			return row.Bounds.X + row.Bounds.W - (box.X + box.W)
-		}
-		pro, plain := modelRow(t, tt, preview.DemoModel), modelRow(t, tt, "DeepSeek V4.1")
-		low, high := effortRow(t, tt, "low"), effortRow(t, tt, "high")
-		if !near(low.Bounds.X+low.Bounds.W, high.Bounds.X+high.Bounds.W) || !near(pro.Bounds.X+pro.Bounds.W, plain.Bounds.X+plain.Bounds.W) {
-			t.Fatalf("the rows of a column end apart: the efforts %v and %v, the models %v and %v", low.Bounds, high.Bounds, pro.Bounds, plain.Bounds)
-		}
-		// Each column's scores end at one place, the rows' padding.
-		for _, column := range [][2]float32{{ends("7.3", low), ends("9.4", high)}, {ends("9.2", pro), ends("8.7", plain)}} {
-			if !near(column[0], column[1]) || column[0] < 7 || column[0] > 9 {
-				t.Errorf("a column's scores end %v and %v before the ends of their rows, want the padding, 8, for both", column[0], column[1])
-			}
-		}
-		for _, removed := range []string{zh("provider_cap_vision"), zh("provider_cap_image")} {
-			if _, ok := tt.Find(removed); ok {
-				t.Errorf("a model's row has the capability mark %q", removed)
-			}
-		}
-	})
-
-	// A score is text alone: the pointer at rest on one, a model's or an
-	// effort's, opens no tooltip and no card (AGENTS.md, Removed UI).
-	t.Run("scores open nothing", func(t *testing.T) {
-		tt, _, _ := modelPickerAt(t, 960, nil)
-		still := func(what string, x, y float32) {
-			t.Helper()
-			if restTip(tt, x, y) || tt.HasText(zh("model_score_axis_backend")) {
-				t.Errorf("the pointer at rest on %s opens a tooltip: %q", what, tt.Texts())
-			}
-			if panels, menus := popups(tt); len(panels) != 1 || menus != 0 {
-				t.Errorf("%d popovers and %d menu elements with the pointer on %s, want the one panel", len(panels), menus, what)
-			}
-		}
-		// Claude Opus 5.5's score was measured at high: it is at that
-		// row's end.
-		high := effortRow(t, tt, "high").Bounds
-		still("an effort's score", high.X+high.W-16, high.Y+high.H/2)
-		score, ok := tt.Find("8.6")
-		if !ok || !inside(score, modelRow(t, tt, "Claude Sonnet 5.5").Bounds) {
-			t.Fatalf("the score of Claude Sonnet 5.5 is %v (shown %v): %q", score, ok, tt.Texts())
-		}
-		still("a model's score", score.X+score.W/2, score.Y+score.H/2)
 	})
 }
 
@@ -974,10 +878,7 @@ func pickerInShell(t *testing.T) {
 				}
 				clickButton(t, tt, "Claude Opus 5.5") // the controls' model, which opens the picker
 				pickerContained(t, tt, "as the picker opens", heading, window, models...)
-				if row := modelRow(t, tt, "Claude Opus 5.5").Bounds; row.W != 236 {
-					t.Errorf("as the picker opens the model's row is %v wide, want 236", row.W)
-				}
-				pressButton(t, tt, "Claude Sonnet 5.5")
+				clickRest(tt, modelRow(t, tt, "Claude Sonnet 5.5"))
 				pickerContained(t, tt, "after clicking a model", heading, window, models...)
 				pressEffort(t, tt, "low")
 				if comp.Model != "claude-sonnet-5-5" || composer.Efforts[int(comp.Effort)] != "low" {
@@ -993,13 +894,10 @@ func pickerInShell(t *testing.T) {
 				rest(tt)
 				pickerContained(t, tt, "at rest", heading, window, models...)
 				if names, checked := effortNames(tt); !slices.Equal(names, composer.Efforts) || checked != "low" {
-					t.Errorf("the column lists %q with %q checked, want %q with low", names, checked, composer.Efforts)
-				}
-				if row := modelRow(t, tt, "Claude Opus 5.5").Bounds; row.W != 236 {
-					t.Errorf("the model's row is %v wide, want 236", row.W)
+					t.Errorf("the effort strip lists %q with %q checked, want %q with low", names, checked, composer.Efforts)
 				}
 				if size == [2]int{1280, 820} && scale == 2 && os.Getenv("SAILRY_SNAPSHOTS") != "" {
-					pressButton(t, tt, "Claude Opus 5.5")
+					clickRest(tt, modelRow(t, tt, "Claude Opus 5.5"))
 					tt.SetLocale("zh-CN")
 					shots := filepath.Join("..", "..", "..", ".runtime", "ui-shots")
 					if err := os.MkdirAll(shots, 0o755); err != nil {

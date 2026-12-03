@@ -2431,7 +2431,11 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get pairWrongRole =>
-      'Ce code est destiné à un exécuteur. Saisissez-le sur celui-ci.';
+      'Ce code sert à ajouter un exécuteur. Saisissez-le sur le bureau dans « Ajouter un exécuteur ».';
+
+  @override
+  String get pairNetworkHint =>
+      'Vérifiez l\'autorisation « Données sans fil / Réseau local » dans Réglages et sélectionnez un serveur relais sur le bureau lors d\'un appairage en réseau cellulaire.';
 
   @override
   String get pairCameraFailed =>

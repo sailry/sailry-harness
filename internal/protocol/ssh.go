@@ -233,6 +233,7 @@ type SshProfile struct {
 	ID                 SshID                `json:"id"`
 	Revision           uint64               `json:"revision"`
 	Name               string               `json:"name"`
+	Folder             string               `json:"folder,omitempty"`
 	Host               string               `json:"host"`
 	Port               uint16               `json:"port"`
 	Username           string               `json:"username"`

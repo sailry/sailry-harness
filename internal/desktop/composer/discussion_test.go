@@ -101,7 +101,7 @@ func TestDiscussionOnlyComposerLocksExecution(t *testing.T) {
 				}
 			}
 			clickModelControl(t, tt, ui.RoleButton, "Lead model")
-			clickModelControl(t, tt, ui.RoleButton, "Other lead model")
+			clickModelControl(t, tt, ui.RoleOption, "Other lead model")
 			if state.Model != "other-lead" || state.member != "" {
 				t.Fatalf("the discussion model did not change alone: model %q, member %q", state.Model, state.member)
 			}
@@ -229,7 +229,7 @@ func TestDiscussionOnlyModelPopoverHasNoTeams(t *testing.T) {
 			}
 		}
 		clickModelControl(t, tt, ui.RoleButton, "Lead model")
-		clickModelControl(t, tt, ui.RoleButton, "Other lead model")
+		clickModelControl(t, tt, ui.RoleOption, "Other lead model")
 		if state.Model != "other-lead" || state.MemberModels["reviewer"].Model != "role" {
 			t.Fatalf("width %d: the discussion model edited a member", width)
 		}

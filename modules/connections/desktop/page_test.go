@@ -268,42 +268,35 @@ func TestAddHostFromSettings(t *testing.T) {
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
-	if tt.HasText(en("host_wsl")) || !tt.HasText(en("host_pairing_mode")) || !tt.HasText(en("pairing_relay_server")) {
+	if tt.HasText(en("host_wsl")) || !tt.HasText(en("host_pairing_mode")) || !tt.HasText(en("pairing_pin_hint")) {
 		t.Fatalf("pairing mode or platform options: %q", tt.Texts())
 	}
-	// Both invitations and installations select the network they advertise.
+	// SSH installation selects the network it advertises and omits SSH Agent and sharing scope.
 	click(en("host_ssh_mode"))
 	if !tt.HasText(en("pairing_relay_server")) || !tt.HasText(en("ssh_authentication")) {
 		t.Fatalf("SSH installation fields: %q", tt.Texts())
 	}
+	if tt.HasText(en("ssh_agent_short")) || tt.HasText(en("connection_scope")) {
+		t.Fatalf("SSH installation should not offer SSH Agent or sharing scope: %q", tt.Texts())
+	}
 	click(en("host_pairing_mode"))
-	if !tt.HasText(en("pairing_relay_server")) || !tt.HasText("–") {
+	if !tt.HasText(en("pairing_pin_hint")) || !tt.HasText(en("pairing_connect")) {
 		t.Fatalf("returning to pairing mode: %q", tt.Texts())
 	}
 	click(en("host_ssh_mode"))
-	click(en("ssh_agent_short"))
-	// The agent has no secret; a shared connection names its projects.
-	if m.ConnectionDraft().Method != settings.ByAgent || tt.HasText(en("ssh_passphrase")) {
-		t.Fatalf("agent method %d: %q", m.ConnectionDraft().Method, tt.Texts())
+	click(en("ssh_key_file"))
+	if m.ConnectionDraft().Method != settings.ByKeyFile {
+		t.Fatalf("key file method %d: %q", m.ConnectionDraft().Method, tt.Texts())
 	}
-	if !tt.HasText(en("host_ssh_agent_hint")) {
-		t.Fatalf("SSH Agent is not explained as local SSH authentication: %q", tt.Texts())
-	}
-	click(en("connection_projects"))
-	shot("connections-add-agent-en")
+	shot("connections-add-keyfile-en")
 	click(en("host_install"))
-	if len(added) != 0 {
-		t.Fatalf("installed sharing with no project: %+v", added)
-	}
-	click(beta.Name)
-	click(en("host_install"))
-	if len(added) != 1 || added[0].Method != settings.ByAgent || added[0].Scope != settings.ScopeProjects || added[0].Projects != beta.ID {
-		t.Fatalf("agent install: %+v", added)
+	if len(added) != 1 || added[0].Method != settings.ByKeyFile || added[0].Scope != settings.ScopePrivate {
+		t.Fatalf("key file install: %+v", added)
 	}
 	// The step under way cannot start again, and locks its draft.
 	click(en("host_install"))
 	click(en("ssh_private_key"))
-	if len(added) != 1 || m.ConnectionDraft().Method != settings.ByAgent {
+	if len(added) != 1 || m.ConnectionDraft().Method != settings.ByKeyFile {
 		t.Fatalf("pending dialog acted: %d installs, method %d", len(added), m.ConnectionDraft().Method)
 	}
 	// An installation under way lists its steps.
@@ -339,7 +332,7 @@ func TestAddHostFromSettings(t *testing.T) {
 	click(en("ssh_private_key"))
 	click(en("host_check_status"))
 	click(en("host_check_status"))
-	if checks != 1 || len(added) != 1 || m.ConnectionDraft().Method != settings.ByAgent {
+	if checks != 1 || len(added) != 1 || m.ConnectionDraft().Method != settings.ByKeyFile {
 		t.Fatalf("%d checks, %d installs, method %d", checks, len(added), m.ConnectionDraft().Method)
 	}
 	// A secret left blank keeps the one saved for the same method.
@@ -384,7 +377,7 @@ func TestAddHostFromSettings(t *testing.T) {
 	m.ConnectionForm().Method = settings.ByWSL
 	m.SetConnectionStatus(settings.ConnectionStatus{WSLUnavailable: true})
 	tt.Frame()
-	if tt.HasText(en("host_wsl")) || !tt.HasText(en("host_ssh_mode")) || m.ConnectionDraft().Method != settings.ByPairing || !tt.HasText("–") {
+	if tt.HasText(en("host_wsl")) || !tt.HasText(en("host_ssh_mode")) || m.ConnectionDraft().Method != settings.ByPairing || !tt.HasText(en("pairing_connect")) {
 		t.Fatalf("without a Host feed, WSL should fall back to pairing and leave SSH available: %q", tt.Texts())
 	}
 
@@ -398,7 +391,7 @@ func TestAddHostFromSettings(t *testing.T) {
 	if tt.HasText(en("host_ssh_mode")) {
 		t.Fatalf("SSH installation tab shown when SSHUnavailable: %q", tt.Texts())
 	}
-	if m.ConnectionDraft().Method != settings.ByPairing || !tt.HasText("–") {
+	if m.ConnectionDraft().Method != settings.ByPairing || !tt.HasText(en("pairing_connect")) {
 		t.Fatalf("method did not fall back to pairing when SSHUnavailable: method=%d texts=%q", m.ConnectionDraft().Method, tt.Texts())
 	}
 }
@@ -424,7 +417,7 @@ func TestDevicePairingEntryRoles(t *testing.T) {
 	if tt.HasText("Controller desktop") || !tt.HasText("Phone") {
 		t.Fatalf("phone list contained incorrect devices: %q", tt.Texts())
 	}
-	s.AddHost()
+	s.JoinExecutor()
 	s.Share = settings.ShareState{Kind: "ready", Code: "001234"}
 	frame()
 	var digits []string
@@ -434,7 +427,7 @@ func TestDevicePairingEntryRoles(t *testing.T) {
 		}
 	}
 	if !s.Sharing() || tt.HasText("001234") || strings.Join(digits, "") != "001234" {
-		t.Fatalf("no executor invitation: %q", tt.Texts())
+		t.Fatalf("no executor share code: %q", tt.Texts())
 	}
 	if err := tt.Click(testCatalog.In("en", "menu_copy")); err != nil || tt.Clipboard() != "001234" {
 		t.Fatal("copy code including leading zeroes", err)
@@ -469,10 +462,10 @@ func TestDevicePairingEntryRoles(t *testing.T) {
 	frame()
 	snapshot(t, "phone-qr", tt)
 	tt.SetLocale("en")
-	s.JoinExecutor()
+	s.AddHost()
 	frame()
 	if s.Sharing() || !tt.HasText(testCatalog.In("en", "pairing_pin_hint")) {
-		t.Fatalf("unexpected executor claim form: %q", tt.Texts())
+		t.Fatalf("unexpected executor add pairing form: %q", tt.Texts())
 	}
 }
 

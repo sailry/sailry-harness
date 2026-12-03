@@ -283,6 +283,25 @@ func TestContextPressureScalesWithLargeWindow(t *testing.T) {
 	if reflect.DeepEqual(beforeHeavy, afterHeavy) {
 		t.Fatal("200K window failed to fold once past its scaled budget")
 	}
+	// On a 1M window, single-turn tool outputs fold once past the 512 KiB cap
+	// rather than bloating to 1.5 MiB, and reply-size pressure tracks the 400K
+	// auto-compaction ceiling (~260K) instead of waiting for 650K.
+	heavyHuge := makeHistory(1_000_000, 60)
+	beforeHuge := new(output.Cache).Project(model.VisibleAnsweredRecords(heavyHuge))
+	afterHuge := pressureProjection(heavyHuge, new(output.Cache), true)
+	if reflect.DeepEqual(beforeHuge, afterHuge) {
+		t.Fatal("1M window failed to fold single-turn tool outputs past 512 KiB")
+	}
+	below := pressureExchange(0, 259_999, "pkg/below.go")[0]
+	below.Metadata.Execution.Observation.ContextLimit = new(uint32(1_000_000))
+	if mainReplyOverHalfWindow(below, below.Message()) {
+		t.Fatal("1M window triggered reply pressure below 65% of 400k ceiling")
+	}
+	atCap := pressureExchange(1, 260_000, "pkg/atcap.go")[0]
+	atCap.Metadata.Execution.Observation.ContextLimit = new(uint32(1_000_000))
+	if !mainReplyOverHalfWindow(atCap, atCap.Message()) {
+		t.Fatal("1M window did not trigger reply pressure at 65% of 400k ceiling")
+	}
 }
 
 func TestContextPressureKeepsReceiptsAcrossModelWindowChanges(t *testing.T) {

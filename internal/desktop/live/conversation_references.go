@@ -9,7 +9,8 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func (r *Runtime) conversationReferences(session string, page protocol.ConversationPage) map[string][]conversation.Reference {
+func (r *Runtime) conversationReferences(session string, page protocol.ConversationPage, sources ...*conversationResourceSource) map[string][]conversation.Reference {
+	resourceSource := optionalResourceSource(sources)
 	bound := map[string][]conversation.Reference{}
 	fallback := map[protocol.TurnID][]protocol.ConversationReference{}
 	for i := range page.Runs {
@@ -19,15 +20,25 @@ func (r *Runtime) conversationReferences(session string, page protocol.Conversat
 		}
 	}
 	typeKeys := map[string]string{
-		"file": "directory_file_kind", "directory": "directory_folder_kind",
+		"file": "directory_file_kind", "directory": "directory_folder_kind", "attachment": "directory_file_kind",
 		"session": "reference_sessions", "agent": "teams_roles", "team": "teams_groups",
 		"host": "reference_host", "project": "reference_project", "project_ref": "reference_project", "worktree": "reference_worktree",
 		"ssh": "reference_ssh", "database": "reference_databases", "plugin": "settings_plugins", "skill": "settings_skills",
 	}
 	appendReference := func(turn protocol.TurnID, ref protocol.ConversationReference) {
-		value, ok := composerReference(ref)
-		if !ok {
-			return
+		var refID string
+		if ref.Target.Kind == "attachment" {
+			id, ok := detail[protocol.AttachmentID](ref.Target.Data)
+			if !ok {
+				return
+			}
+			refID = id.String()
+		} else {
+			value, ok := composerReference(ref)
+			if !ok {
+				return
+			}
+			refID = value.ID
 		}
 		var open func()
 		switch ref.Target.Kind {
@@ -36,11 +47,11 @@ func (r *Runtime) conversationReferences(session string, page protocol.Conversat
 			// inline pills rather than opening a raw ID/revision modal.
 		default:
 			open = func() {
-				r.openReference(session, turn, ref, r)
+				r.openScopedReference(session, turn, ref, r, resourceSource)
 			}
 		}
 		bound[turn.String()] = append(bound[turn.String()], conversation.Reference{
-			ID: value.ID, Label: ref.Label, TypeKey: typeKeys[ref.Target.Kind], Open: open,
+			ID: refID, Label: ref.Label, TypeKey: typeKeys[ref.Target.Kind], Open: open,
 		})
 	}
 	for _, entry := range page.Entries {
@@ -64,19 +75,43 @@ func (r *Runtime) conversationReferences(session string, page protocol.Conversat
 	return bound
 }
 
+func (r *Runtime) scopedConversationReferences(source *conversationResourceSource, page protocol.ConversationPage) map[string][]conversation.Reference {
+	if source == nil {
+		return nil
+	}
+	if source.references != nil && source.refRevision == page.Revision && source.refEntries == len(page.Entries) && source.refRuns == len(page.Runs) {
+		return source.references
+	}
+	source.references = r.conversationReferences(source.session, page, source)
+	source.refRevision = page.Revision
+	source.refEntries = len(page.Entries)
+	source.refRuns = len(page.Runs)
+	return source.references
+}
+
 func (r *Runtime) openReference(session string, turn protocol.TurnID, ref protocol.ConversationReference, source ...*Runtime) {
+	var owner *Runtime
+	if len(source) != 0 {
+		owner = source[0]
+	}
+	r.openScopedReference(session, turn, ref, owner, nil)
+}
+
+func (r *Runtime) openScopedReference(session string, turn protocol.TurnID, ref protocol.ConversationReference, owner *Runtime, resourceSource *conversationResourceSource) {
 	r.enqueue(func(c *ui.Context) {
-		owner := r
-		if len(source) != 0 {
-			owner = source[0]
-		} else if session != "" {
-			owner, _ = r.localRuntime().conversationLinkOwner(session)
-			if owner == nil || r.parent != nil && owner != r {
-				r.reportLink(c, unavailableLink(), "unavailable")
-				return
+		resolved := owner
+		if resolved == nil {
+			if session != "" {
+				resolved, _ = r.localRuntime().conversationLinkOwner(session)
+				if resolved == nil || r.parent != nil && resolved != r {
+					r.reportLink(c, unavailableLink(), "unavailable")
+					return
+				}
+			} else {
+				resolved = r
 			}
 		}
-		owner.dispatchReference(c, session, turn, ref)
+		resolved.dispatchReference(c, session, turn, ref, resourceSource)
 	})
 }
 
@@ -112,7 +147,7 @@ func (r *Runtime) dispatchReference(c *ui.Context, session string, turn protocol
 		r.openCapturedFilePreview(session, conversation.File{ID: id.String(), Path: descriptor.name}, descriptor, source)
 		return
 	}
-	if r.openFileReference(c, session, turn, ref) {
+	if r.openFileReference(c, session, turn, ref, source) {
 		return
 	}
 	handled, err := r.dispatchConversationLink(c, r, target, shell.LinkActions{})

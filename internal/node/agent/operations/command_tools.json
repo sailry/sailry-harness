@@ -3,7 +3,7 @@
     {
       "name": "run_command",
       "operation": "process.run",
-      "description": "Run a Node command (prefer dedicated file/search/edit tools when available). Foreground runs stop on exit or cancellation; at timeout_ms a still-running command moves to the background and returns its id. Use background=true (not &) for servers, watchers, or REPLs; check readiness via read_command with id, wait_ms, and until, write stdin via write_command, and terminate via stop_command. Non-service background commands stop when the turn stops.",
+      "description": "Run a Node command (prefer dedicated file/search/edit tools when available). Foreground runs stop on exit or cancellation; at timeout_ms a still-running command moves to the background and returns its id, so pass a realistic timeout_ms (up to 600000) for long builds/tests or use background=true with follow_up=true instead of polling. Use background=true (not &) for servers, watchers, or REPLs; check readiness via read_command with id, wait_ms, and until, write stdin via write_command, and terminate via stop_command. Non-service background commands stop when the turn stops.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -149,7 +149,7 @@
     {
       "name": "read_command",
       "operation": "process.read",
-      "description": "Inspect retained command streams (id + stream + offset/next_offset) or list session commands (omit id). Waited reads return data.wait as matched, output, exited, or deadline.",
+      "description": "Inspect retained command streams (id + stream + offset/next_offset) or list session commands (omit id). Waited reads return data.wait as matched, output, exited, or deadline. When waiting on a slow build or test command, pass a larger wait_ms (up to 30000) or start it with follow_up=true on run_command rather than calling read_command in rapid short-interval polling loops.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,

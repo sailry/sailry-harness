@@ -149,7 +149,6 @@ func (command Command) Durable() bool {
 		"list_channel_presets",
 		"refresh_model_catalog",
 		"read_model_catalog",
-		"read_model_scores",
 		"request_provider_http",
 		"discover_models",
 		"read_conversation",

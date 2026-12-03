@@ -45,6 +45,25 @@ func CaptureSessionRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID
 			}
 			value.Profiles = append(value.Profiles, *role)
 		}
+		leadModel, e := resolveTeamLeadModel(ctx, db, *selected, value.Profiles)
+		if e != nil {
+			return value, e
+		}
+		effectiveModels := map[protocol.RoleID]protocol.RoleModel{}
+		for id, model := range selected.MemberModels {
+			effectiveModels[id] = model
+		}
+		for id, model := range models {
+			effectiveModels[id] = model
+		}
+		if leadModel != nil {
+			for _, role := range value.Profiles {
+				if _, ok := effectiveModels[role.ID]; !ok && role.Model == nil {
+					effectiveModels[role.ID] = *leadModel
+				}
+			}
+		}
+		value.Models = effectiveModels
 	}
 	if err != nil {
 		return value, err
@@ -76,6 +95,25 @@ func CaptureGroupSpeakerRoles(ctx context.Context, db *sql.Conn, node protocol.N
 	}
 	if override, ok := models[speaker]; ok {
 		value.Models = map[protocol.RoleID]protocol.RoleModel{speaker: override}
+	} else if memberModel, ok := selected.MemberModels[speaker]; ok {
+		value.Models = map[protocol.RoleID]protocol.RoleModel{speaker: memberModel}
+	} else {
+		var speakerRole *protocol.RoleProfile
+		for i := range value.Profiles {
+			if value.Profiles[i].ID == speaker {
+				speakerRole = &value.Profiles[i]
+				break
+			}
+		}
+		if speakerRole == nil || speakerRole.Model == nil {
+			leadModel, e := resolveTeamLeadModel(ctx, db, *selected, value.Profiles)
+			if e != nil {
+				return value, e
+			}
+			if leadModel != nil {
+				value.Models = map[protocol.RoleID]protocol.RoleModel{speaker: *leadModel}
+			}
+		}
 	}
 	return completeRoleSnapshotForSpeaker(ctx, db, node, value, speaker)
 }
@@ -319,6 +357,48 @@ func readSelectedTeam(ctx context.Context, db *sql.Conn, selection protocol.Team
 	return team, nil
 }
 
+func resolveTeamLeadModel(ctx context.Context, db *sql.Conn, team protocol.TeamProfile, profiles []protocol.RoleProfile) (*protocol.RoleModel, error) {
+	roleModel := func(id protocol.RoleID) (*protocol.RoleModel, error) {
+		if mm, ok := team.MemberModels[id]; ok && mm.Provider != (protocol.ProviderID{}) && mm.Model != "" {
+			copy := mm
+			return &copy, nil
+		}
+		for i := range profiles {
+			if profiles[i].ID == id {
+				if profiles[i].Model != nil && profiles[i].Model.Provider != (protocol.ProviderID{}) && profiles[i].Model.Model != "" {
+					copy := *profiles[i].Model
+					return &copy, nil
+				}
+				return nil, nil
+			}
+		}
+		role, err := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", id.String())
+		if err != nil {
+			return nil, err
+		}
+		if role != nil && role.Model != nil && role.Model.Provider != (protocol.ProviderID{}) && role.Model.Model != "" {
+			copy := *role.Model
+			return &copy, nil
+		}
+		return nil, nil
+	}
+	if team.Lead != nil {
+		if model, err := roleModel(*team.Lead); err != nil || model != nil {
+			return model, err
+		}
+	}
+	if team.Model != nil && team.Model.Provider != (protocol.ProviderID{}) && team.Model.Model != "" {
+		copy := *team.Model
+		return &copy, nil
+	}
+	if team.Lead == nil && len(team.Members) == 1 {
+		if model, err := roleModel(team.Members[0]); err != nil || model != nil {
+			return model, err
+		}
+	}
+	return nil, nil
+}
+
 func configureSessionTeam(ctx context.Context, db *sql.Conn, config protocol.SessionConfig, selection *protocol.TeamSelection) (protocol.SessionConfig, error) {
 	if selection == nil {
 		return config, nil
@@ -327,12 +407,13 @@ func configureSessionTeam(ctx context.Context, db *sql.Conn, config protocol.Ses
 	if err != nil {
 		return config, err
 	}
-	if team.Model == nil {
-		return config, nil
+	leadModel, err := resolveTeamLeadModel(ctx, db, *team, nil)
+	if err != nil || leadModel == nil {
+		return config, err
 	}
-	provider, err := listedRoleProvider(ctx, db, team.Model.Provider)
+	provider, err := listedRoleProvider(ctx, db, leadModel.Provider)
 	if err != nil {
 		return config, err
 	}
-	return roleModelConfig(config, provider, *team.Model)
+	return roleModelConfig(config, provider, *leadModel)
 }

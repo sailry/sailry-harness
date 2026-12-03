@@ -108,10 +108,10 @@ func TestCommandKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := strings.Fields(string(data))
-	if len(want) != 361 {
-		t.Fatalf("command inventory contains %d entries, want 361", len(want))
+	if len(want) != 360 {
+		t.Fatalf("command inventory contains %d entries, want 360", len(want))
 	}
-	for _, removed := range []string{"put_credential", "revoke_credential", "set_defaults", "bind_connection_session", "validate_provider", "read_catalog_status", "read_file_checkpoint"} {
+	for _, removed := range []string{"put_credential", "revoke_credential", "set_defaults", "bind_connection_session", "validate_provider", "read_catalog_status", "read_file_checkpoint", "read_model_scores"} {
 		if slices.Contains(want, removed) {
 			t.Fatalf("removed command %s is in the inventory", removed)
 		}
@@ -285,11 +285,6 @@ func TestDenyUnknownFields(t *testing.T) {
 			name: "vector null item", valid: `{"columns":["A"],"rows":[["value"]]}`,
 			invalid: `{"columns":["A"],"rows":[[null]]}`,
 			target:  func() any { return new(ToolContentTable) },
-		},
-		{
-			name: "fixed array length", valid: `{"effort":"default","overall":1,"axes":[1,2,3,4,5]}`,
-			invalid: `{"effort":"default","overall":1,"axes":[1,2,3,4]}`,
-			target:  func() any { return new(ConversationCatalogScoresEffortScore) },
 		},
 	}
 	for _, item := range cases {

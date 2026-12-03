@@ -2381,7 +2381,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get pairDemo => '데모 체험';
 
   @override
-  String get pairWrongRole => '실행 기기용 코드입니다. 실행 기기에서 입력하세요.';
+  String get pairWrongRole =>
+      '실행 기기를 추가하기 위한 코드입니다. 데스크톱의 \'실행 기기 추가\'에서 입력하세요.';
+
+  @override
+  String get pairNetworkHint =>
+      '설정에서 \'무선 데이터 / 로컬 네트워크\' 권한을 확인하고, 셀룰러 네트워크로 페어링할 때는 데스크톱에서 릴레이 서버를 선택하세요.';
 
   @override
   String get pairCameraFailed => '카메라를 사용할 수 없습니다. 카메라 권한을 확인하세요.';

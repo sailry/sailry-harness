@@ -19,24 +19,18 @@ var methodLabels = []string{"host_pairing_mode", "ssh_password", "ssh_private_ke
 var hostOS = runtime.GOOS
 
 // sshMethods are the authentication methods this Node can use to install a
-// Host. Its agent socket is available on Unix systems.
+// Host.
 func sshMethods() []settings.Method {
-	offered := []settings.Method{settings.ByPassword, settings.ByPrivateKey, settings.ByKeyFile}
-	if hostOS != "windows" {
-		offered = append(offered, settings.ByAgent)
-	}
-	return offered
+	return []settings.Method{settings.ByPassword, settings.ByPrivateKey, settings.ByKeyFile}
 }
-
-var scopes = []string{"connection_private", "connection_global", "connection_projects"}
 
 // installable reports whether the form has the inputs required by its method.
 func installable(draft settings.ConnectionDraft) bool {
 	switch method := draft.Method; {
+	case method == settings.ByPairing:
+		return len(draft.Code) == 6
 	case method == settings.ByWSL:
 		return draft.Distribution != ""
-	case method.SSH():
-		return draft.Scope != settings.ScopeProjects || draft.Projects != ""
 	}
 	return true
 }
@@ -77,7 +71,7 @@ func addHost(c *ui.Context, m *settings.Model) {
 			pr.Method = settings.ByPairing
 		}
 		if pr.Method == settings.ByPairing {
-			kit.DialogHeader(c, title)
+			kit.DialogHeader(c, title, i18n.T(c, "pairing_pin_hint"))
 		} else {
 			kit.DialogHeader(c, title, i18n.T(c, "host_install_hint"))
 		}
@@ -117,8 +111,8 @@ func addHost(c *ui.Context, m *settings.Model) {
 			}
 			switch method := pr.Method; {
 			case method == settings.ByPairing:
-				connectionRelayFields(c, &pr.Relay, &pr.Address, m.Relays, m.ConnectionRelays, locked, true)
-				invitation(c, m, false)
+				kit.InputOTP(c, "input", &pr.Code, kit.InputOTPProps{Length: 6, Size: kit.SizeLarge, Fill: true}).
+					Disabled(m.ConnectionPending).Label(i18n.T(c, "host_pairing_mode"))
 			case method == settings.ByWSL:
 				connectionRelayFields(c, &pr.Relay, &pr.Address, m.Relays, m.ConnectionRelays, locked, false)
 				wslFields(c, pr, locked)
@@ -138,11 +132,10 @@ func addHost(c *ui.Context, m *settings.Model) {
 				pr.Authentication = offered[choice]
 				pr.Method = pr.Authentication
 				sshFields(c, pr, m, locked)
-				scopeFields(c, pr, locked)
 			}
 			switch failure := m.ConnectionFailure; {
-			case m.ConnectionPending:
-				installProgress(c, m.ConnectionStage, pr.Method != settings.ByPairing && !pr.Status.Recovery)
+			case m.ConnectionPending && pr.Method != settings.ByPairing:
+				installProgress(c, m.ConnectionStage, !pr.Status.Recovery)
 			case failure != nil:
 				text := i18n.T(c, failure.Title)
 				if failure.Detail != "" {
@@ -151,17 +144,16 @@ func addHost(c *ui.Context, m *settings.Model) {
 				kit.Alert(c, "failure", failure.Tone, text, nil)
 			}
 		})
-		if pr.Method == settings.ByPairing {
-			return
-		}
 		action := i18n.T(c, "host_install")
-		if pr.Status.Recovery {
+		if pr.Method == settings.ByPairing {
+			action = i18n.T(c, "pairing_connect")
+		} else if pr.Status.Recovery {
 			action = i18n.T(c, "host_check_status")
 		}
 		kit.DialogFooter(c, func() {
 			kit.Secondary(c.Key("cancel"), i18n.T(c, "settings_cancel")).OnClick(func() { pr.AddOpen = false })
 			// A step under way shows in its button, which cannot start another.
-			kit.PrimaryBusy(c.Key("ok"), action, !pr.Status.Recovery && !installable(m.ConnectionDraft()), m.ConnectionPending).OnClick(func() {
+			kit.PrimaryBusy(c.Key("ok"), action, !(pr.Method != settings.ByPairing && pr.Status.Recovery) && !installable(m.ConnectionDraft()), m.ConnectionPending).OnClick(func() {
 				m.ConnectionFailure = nil
 				if m.ConnectionActions == nil || m.ConnectionActions.Add == nil {
 					kit.Message(c, i18n.T(c, "preview_notice"))
@@ -178,7 +170,7 @@ func addHost(c *ui.Context, m *settings.Model) {
 				}
 				// Checking asks the host what became of the installation
 				// already sent; it never sends another.
-				if pr.Status.Recovery {
+				if pr.Method != settings.ByPairing && pr.Status.Recovery {
 					if m.ConnectionActions.CheckStatus != nil {
 						m.ConnectionActions.CheckStatus(completed)
 					}
@@ -293,8 +285,6 @@ func sshFields(c *ui.Context, pr *settings.ConnectionForm, m *settings.Model, lo
 				})
 			})
 		})
-	case settings.ByAgent:
-		ui.Text(c, i18n.T(c, "host_ssh_agent_hint")).FontSize(14).TextColor(p.MutedForeground)
 	}
 	if method := pr.Method; method == settings.ByPrivateKey || method == settings.ByKeyFile {
 		label := i18n.T(c, "ssh_passphrase")
@@ -302,40 +292,6 @@ func sshFields(c *ui.Context, pr *settings.ConnectionForm, m *settings.Model, lo
 			ui.TextInput(c.Key("input"), &pr.Passphrase).Disabled(locked).Password().Label(label).Placeholder(i18n.T(c, "form_passphrase_hint")).FillWidth()
 		})
 	}
-}
-
-// scopeFields are who else may use the saved SSH connection: nobody, every
-// project, or the chosen ones.
-func scopeFields(c *ui.Context, pr *settings.ConnectionForm, locked bool) {
-	p := theme.Of(c)
-	label := i18n.T(c, "connection_scope")
-	kit.Field(c, "scope", label, "", func() {
-		ui.RadioGroup(c, func() {
-			ui.Row(c.Key("choices")).Gap(16).Wrap().Children(func() {
-				for index, key := range scopes {
-					ui.Radio(c.Key(index), &pr.Scope, index, i18n.T(c, key)).Disabled(locked)
-				}
-			})
-		}).Label(label)
-		if pr.Scope != settings.ScopeProjects {
-			return
-		}
-		if len(pr.Status.Projects) == 0 {
-			ui.Text(c, i18n.T(c, "connection_no_projects")).FontSize(14).TextColor(p.MutedForeground)
-			return
-		}
-		if pr.SharedProjects == nil {
-			pr.SharedProjects = map[string]*bool{}
-		}
-		ui.Scroll(c.Key("projects")).MaxHeight(192).Gap(8).Children(func() {
-			for _, project := range pr.Status.Projects {
-				if pr.SharedProjects[project.ID] == nil {
-					pr.SharedProjects[project.ID] = new(bool)
-				}
-				ui.Checkbox(c.Key(project.ID), pr.SharedProjects[project.ID], project.Name).Disabled(locked)
-			}
-		})
-	})
 }
 
 // wslFields are the distribution the Host is installed in, of those the
@@ -429,6 +385,8 @@ func invitation(c *ui.Context, m *settings.Model, phone bool) {
 	})
 }
 
+// joinExecutor shares this computer as an executor by displaying a 6-digit
+// pairing code that another desktop enters under Add executor.
 func joinExecutor(c *ui.Context, m *settings.Model) {
 	pr := m.ConnectionForm()
 	if !pr.JoinOpen {
@@ -437,25 +395,10 @@ func joinExecutor(c *ui.Context, m *settings.Model) {
 	width, _ := c.Size()
 	title := i18n.T(c, "connections_join_executor")
 	kit.Dialog(c.Key("join-executor"), &pr.JoinOpen, func() {
-		kit.DialogHeader(c, title, i18n.T(c, "pairing_pin_hint"))
-		kit.DialogBody(c.Key("body")).Children(func() {
-			kit.InputOTP(c, "input", &pr.Code, kit.InputOTPProps{Length: 6, Size: kit.SizeLarge, Fill: true}).
-				Disabled(m.ConnectionPending).Label(i18n.T(c, "host_pairing_mode"))
-		})
-		kit.DialogFooter(c, func() {
-			kit.Secondary(c.Key("cancel"), i18n.T(c, "settings_cancel")).OnClick(func() { pr.JoinOpen = false })
-			kit.PrimaryBusy(c.Key("join"), i18n.T(c, "pairing_connect"), len(pr.Code) != 6, m.ConnectionPending).OnClick(func() {
-				if m.ConnectionActions == nil || m.ConnectionActions.Add == nil {
-					kit.Message(c, i18n.T(c, "preview_notice"))
-					return
-				}
-				generation := m.ConnectionGeneration()
-				m.ConnectionActions.Add(m.ConnectionDraft(), func(ok bool) {
-					if ok && generation == m.ConnectionGeneration() {
-						pr.JoinOpen = false
-					}
-				})
-			})
+		kit.DialogHeader(c, title)
+		kit.DialogBody(c.Key("body")).Gap(16).Children(func() {
+			connectionRelayFields(c, &pr.Relay, &pr.Address, m.Relays, m.ConnectionRelays, false, true)
+			invitation(c, m, false)
 		})
 	}).Width(min(pairingWidth, width-48)).Label(title)
 }

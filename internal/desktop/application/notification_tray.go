@@ -16,14 +16,14 @@ type windowsNoticeTray struct {
 	native        *mygo.Tray
 	language      string
 	latest        string
-	openCenter    func()
+	openWindow    func()
 }
 
 func (t *windowsNoticeTray) balloonID() string { return t.applicationID + ".notification" }
 
 func (t *windowsNoticeTray) menu(language string) *mygo.Menu {
 	return mygo.NewMenu([]*mygo.MenuItem{
-		{Label: i18n.In(language, "notification_center"), Click: func(*mygo.MenuItem, *mygo.Window) { t.openCenter() }},
+		{Label: t.name, Click: func(*mygo.MenuItem, *mygo.Window) { t.openWindow() }},
 		{Label: i18n.In(language, "menu_quit", "app", t.name), Role: mygo.RoleQuit},
 	})
 }
@@ -57,7 +57,7 @@ func (t *windowsNoticeTray) configure(enabled bool, language string) error {
 		tray.Destroy()
 		return err
 	}
-	tray.OnClick(t.openCenter)
+	tray.OnClick(t.openWindow)
 	// MyGo normally posts the icon registration. Bounds registers it now,
 	// before a queued notification can allocate its own temporary icon.
 	tray.Bounds()

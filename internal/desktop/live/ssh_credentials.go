@@ -1,8 +1,6 @@
 package live
 
 import (
-	"runtime"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -15,11 +13,6 @@ import (
 // credential of the saved connection when its authentication is the draft's.
 func (r *Runtime) sshCredentialFields(c *ui.Context, draft *settings.ConnectionDraft, saved *protocol.SshProfile) {
 	labels := []string{i18n.T(c, "ssh_password"), i18n.T(c, "ssh_private_key"), i18n.T(c, "ssh_key_file")}
-	// The Node reaches the agent through a socket, which Windows' agent
-	// does not offer.
-	if runtime.GOOS != "windows" {
-		labels = append(labels, i18n.T(c, "ssh_agent_short"))
-	}
 	method := min(max(int(draft.Method)-1, 0), len(labels)-1)
 	kit.Segmented(c, "authentication", &method, labels, kit.SegmentedProps{Block: true}).Label(i18n.T(c, "connection"))
 	draft.Method = settings.Method(method + 1)

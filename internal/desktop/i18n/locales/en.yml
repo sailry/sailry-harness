@@ -118,6 +118,10 @@ send: Send
 chat_stop: Stop
 composer_select_model: Select model
 composer_no_model: No models
+composer_notice_no_model: No models configured. Add and enable a model provider first.
+composer_notice_select_model: No model selected. Choose an available model before sending.
+composer_notice_bot_no_model: This Bot has no model set. Choose a model for it before sending.
+composer_notice_team_no_model: This group's lead has no model set. Choose a model for the group before sending.
 composer_manage_models: Open model settings
 composer_models_loading: Loading models…
 composer_effort: Reasoning effort
@@ -676,14 +680,6 @@ composer_feature_fast_unsupported: Not supported by this model
 composer_execution_model: Model only
 composer_team_lead: Lead
 composer_team_manage: Manage groups
-model_score_overall: Overall
-model_score_tested: 'Tested: %{effort}'
-model_score_preview: Preview scores
-model_score_axis_backend: Backend
-model_score_axis_frontend: Frontend
-model_score_axis_knowledge: Reasoning
-model_score_axis_aesthetic: Visual
-model_score_axis_maintainability: Maintainability
 queue_count: '%{count} pending'
 queue_drag: Drag to reorder
 queue_edit: Edit
@@ -1482,6 +1478,7 @@ provider_catalog_failed: Catalog update failed; try again
 provider_catalog_read_failed: Could not read model data
 provider_key_failed: Could not read key
 provider_query_failed: Query failed; try again
+provider_discovered: Models updated
 provider_login_models_failed: Connected, but models are unavailable; retry updating models
 authorization_callback_received: Authorization response received
 authorization_callback_return: Return to Sailry to check the sign-in result. You can close this tab.
@@ -1624,7 +1621,7 @@ host_install_installing: Installing Host
 host_install_pairing: Pairing
 host_install_unknown: Install result unconfirmed; check host and retry
 host_ssh_windows_pairing: On Windows, install and open Sailry Desktop, then add the host using its pairing code.
-model_effort: Effort
+model_effort: Thinking
 host_network_conflict: Network settings changed; retry
 host_network_failed: Could not change network
 host_network_load_failed: Could not load network settings
@@ -2117,6 +2114,13 @@ meter_speed: Speed
 meter_model: Model
 meter_show_details: Show details
 meter_hide_details: Show less
+meter_recent_tps: Recent TPS
+meter_avg_tps: Avg TPS
+meter_recent_ttft: Recent TTFT
+meter_avg_ttft: Avg TTFT
+meter_recent_turns: Recent turns
+meter_avg_turns: Avg turns
+meter_total_turns: Total turns
 personal_kv_conflict: Personal data conflict
 personal_kv_conflict_description: The controller kept its current values. Local schedules and completed actions were preserved.
 resource_offline: Offline

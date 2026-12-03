@@ -7,6 +7,29 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
+// SidebarPane lays out the navigation column's standard scaffold: an optional
+// fixed header slot (typically NewSessionButton and optional secondary
+// controls) over a scrolling body of groups and lists, with an optional footer.
+type SidebarPane struct {
+	Key    any
+	Header func()
+	Footer func()
+}
+
+func (p SidebarPane) Draw(c *ui.Context, body func()) {
+	if p.Header != nil {
+		ui.Column(c.Key("header")).FillWidth().Shrink(0).Padding(16, 12, 8, 12).Gap(8).Children(p.Header)
+	}
+	scrollKey := p.Key
+	if scrollKey == nil {
+		scrollKey = "sidebar-scroll"
+	}
+	ui.Scroll(c.Key(scrollKey)).Grow(1).FillWidth().Padding(8, 12).Gap(4).Children(body)
+	if p.Footer != nil {
+		p.Footer()
+	}
+}
+
 // SidebarGroup is the conversation navigation's disclosure header and action
 // strip. A nil Open keeps state on the keyed group.
 type SidebarGroup struct {
@@ -55,6 +78,144 @@ func (g SidebarGroup) Draw(c *ui.Context, children func()) {
 		})
 		parts.Panel(children)
 	})
+}
+
+// SidebarFolderRow is a generic collapsible folder row in the sidebar: a
+// folder glyph (or custom Icon), 14px title, optional hover/persistent
+// trailing actions, hover-revealed chevron (swapping with Badge), native
+// context menu, and indented children.
+type SidebarFolderRow struct {
+	Key      any
+	Title    string
+	Icon     *ui.SVG
+	Open     *bool
+	Selected bool
+	Select   func()
+	Menu     func(*ui.Menu)
+	Badge    func() string
+	Trailing func(hovered bool)
+}
+
+func (r SidebarFolderRow) Draw(c *ui.Context, children func()) {
+	p := theme.Of(c)
+	group := ui.Column(c.Key(r.Key)).Gap(2)
+	if r.Open == nil {
+		r.Open = ui.Local(group, "open", func() bool { return true })
+	}
+	group.Children(func() {
+		parts := ui.CollapsibleBase(c, r.Open)
+		b := parts.Trigger
+		hovered := b.Hovered()
+		if r.Select != nil && !r.Selected {
+			b.OnClick(func() {
+				*r.Open = true
+				r.Select()
+			})
+		}
+		b.Label(r.Title).Height(28).PaddingX(8).Gap(8).Radius(p.Radius).Cursor(ui.CursorPointer).Background(p.SidebarItem(r.Selected, hovered)).TextColor(p.SidebarForeground)
+		if r.Selected {
+			b.AccessSelected(true).TextColor(p.SidebarAccentForeground)
+		}
+		if r.Menu != nil {
+			b.ContextMenu(r.Menu)
+		}
+		b.Children(func() {
+			glyph := r.Icon
+			if glyph == nil {
+				glyph = icons.Folder
+			}
+			ui.Icon(c, glyph).FontSize(14).TextColor(p.MutedForeground).Shrink(0)
+			Level(c, ui.Text(c, r.Title).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0), 14, r.Title)
+			if r.Trailing != nil {
+				r.Trailing(hovered)
+			}
+			label := "workspace_expand"
+			if *r.Open {
+				label = "workspace_collapse"
+			}
+			ui.Box(c.Key("end")).Size(14, 14).Shrink(0).Children(func() {
+				chevron := ui.Icon(c, icons.ChevronDown).FontSize(14).TextColor(p.MutedForeground).Label(i18n.T(c, label)).Rotate(-90 * (1 - parts.Progress()))
+				if !hovered {
+					chevron.Opacity(0)
+				}
+				if r.Badge != nil {
+					badge := ui.Row(c.Key("badge")).Absolute().Top(0).Right(0).Height(14).AlignItems(ui.Center).PassThrough()
+					if hovered {
+						badge.Opacity(0)
+					}
+					badge.Children(func() {
+						if description := r.Badge(); description != "" {
+							b.Description(description)
+						}
+					})
+				}
+			})
+		})
+		parts.Panel(func() { ui.Column(c).Gap(2).Children(children) })
+	})
+}
+
+// SidebarListRow is a selectable flat or nested sidebar row with optional
+// leading mark, optional 12px detail line, hover-aware trailing slot, and
+// native context menu.
+type SidebarListRow struct {
+	Key           any
+	Title         string
+	Detail        string
+	Selected      bool
+	Active        bool
+	Nested        bool
+	Leading       func()
+	Trailing      func(hovered bool)
+	Menu          func(*ui.Menu)
+	OnClick       func()
+	OnDoubleClick func()
+}
+
+func (r SidebarListRow) Draw(c *ui.Context) ui.Element {
+	p := theme.Of(c)
+	inset := float32(8)
+	if r.Nested {
+		inset = 30
+	}
+	row := ui.ButtonBase(c.Key(r.Key)).Label(r.Title).Cursor(ui.CursorPointer)
+	if r.Detail != "" {
+		row.Description(r.Detail)
+	}
+	hovered := row.Hovered()
+	color := SidebarRowLook(c, row, r.Selected, r.Active, false, inset)
+	if r.Detail != "" && !r.Selected {
+		color = p.SidebarForeground
+	}
+	if r.Menu != nil {
+		row.ContextMenu(r.Menu)
+	}
+	if r.Detail != "" {
+		row.Height(SidebarDetailRowHeight).Gap(10).AlignItems(ui.Center)
+	}
+	row.TextColor(color).Children(func() {
+		if r.Leading != nil {
+			r.Leading()
+		}
+		if r.Detail != "" {
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
+				ui.Text(c, r.Title).FontSize(14).SingleLine().Ellipsis("…")
+				ui.Text(c, r.Detail).FontSize(12).SingleLine().Ellipsis("…").TextColor(p.MutedForeground)
+			})
+		} else {
+			Level(c, ui.Text(c, r.Title).FontSize(14).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0), 14, r.Title)
+		}
+		if r.Trailing != nil {
+			r.Trailing(hovered)
+		}
+	})
+	if r.OnClick != nil {
+		row.OnClick(r.OnClick)
+	}
+	if r.OnDoubleClick != nil && row.DoubleClicked() {
+		r.OnDoubleClick()
+	}
+	return row
 }
 
 // SidebarProjectRow uses the Shell's project glyph, disclosure, actions and

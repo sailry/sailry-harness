@@ -204,8 +204,13 @@ func (service *Service) Start(ctx context.Context, launch Launch) (protocol.Term
 		}
 		command, environment, release = confined, append(environment, variables...), sync.OnceFunc(free)
 	}
+	var worktree *protocol.WorktreeID
+	if launch.Worktree != (protocol.WorktreeID{}) {
+		w := launch.Worktree
+		worktree = &w
+	}
 	value := &handle{ctx: context.WithoutCancel(ctx), service: service, viewport: launch.Viewport, release: release, starting: true, streams: map[*subscription]struct{}{}, finished: make(chan struct{}), info: protocol.TerminalInfo{
-		ID: launch.ID, Worktree: &launch.Worktree, Tool: launch.Tool, Access: &access,
+		ID: launch.ID, Worktree: worktree, Tool: launch.Tool, Access: &access,
 		Status: protocol.TerminalStatus{Kind: "running"}, Title: &title, Directory: &launch.Root,
 		Owner: &launch.Caller, Revision: launch.Revision,
 	}}

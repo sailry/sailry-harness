@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -15,6 +16,7 @@ type secretDraft struct {
 	label       string
 	placeholder string
 	multiline   bool
+	shown       bool
 	imported    string
 	picking     bool
 	version     uint64
@@ -185,13 +187,18 @@ func (binding *NativeBinding) renderSecret(view *ui.Context, element NativeEleme
 	if draft == nil {
 		return ui.Box(view), nil
 	}
+	disabled := draft.picking || nativeProp(props, "disabled", false)
 	var input ui.Element
 	if draft.multiline {
-		input = ui.TextArea(view.Key(identity), &draft.value).MinHeight(78).MaxHeight(144)
+		input = ui.TextArea(view.Key(identity), &draft.value).MinHeight(78).MaxHeight(144).
+			Label(draft.label).Placeholder(draft.placeholder).FillWidth().Disabled(disabled)
 	} else {
-		input = ui.TextInput(view.Key(identity), &draft.value).Password()
+		input = kit.SecretInput(view.Key(identity), &draft.value, &draft.shown, kit.SecretInputProps{
+			Label:       draft.label,
+			Placeholder: draft.placeholder,
+			Disabled:    disabled,
+		})
 	}
-	input.Label(draft.label).Placeholder(draft.placeholder).FillWidth().Disabled(draft.picking || nativeProp(props, "disabled", false))
 	send := func(kind string) {
 		binding.emit("secret", map[string]any{"id": identity, "kind": kind, "version": draft.version, "filled": draft.value != ""})
 	}

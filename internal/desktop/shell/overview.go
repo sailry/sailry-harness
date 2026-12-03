@@ -109,9 +109,17 @@ func (a *App) conversationOverview(c *ui.Context, cv *preview.Conversation, act 
 	if t := currentTurn(cv.Turns); t != nil {
 		o.Turn, o.Status, o.Elapsed = true, t.Reply.Status, t.Reply.Elapsed
 	}
-	o.Changes = changedFiles(cv.Turns)
+	if len(o.Changes) == 0 {
+		o.Changes = changedFiles(cv.Turns)
+	}
 	if act != nil {
-		o.OpenChange = act.Review
+		o.OpenChange = func(turn, path string) {
+			if turn == "" {
+				act.OpenChange(path)
+				return
+			}
+			act.Review(turn, path)
+		}
 	}
 	return o
 }

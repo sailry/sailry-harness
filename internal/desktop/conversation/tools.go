@@ -867,7 +867,11 @@ func stepRows(c *ui.Context, steps []Step, active bool, size float32, summary bo
 		icon, color := icons.Circle, p.MutedForeground
 		switch st.State {
 		case StepInProgress:
-			icon, color = icons.CircleDot, p.Primary
+			if active {
+				icon, color = icons.CircleDot, p.Primary
+			} else {
+				icon, color = icons.CircleDot, p.MutedForeground
+			}
 		case StepCompleted:
 			icon, color = icons.CircleCheck, p.Success
 		case StepSkipped:

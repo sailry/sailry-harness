@@ -68,6 +68,12 @@ func (r *Runtime) BindProviderSettings() settings.WindowBinding {
 				owner.beginProviderLogin(id)
 			}
 		},
+		SyncModels: func(node, id string) {
+			if owner := r.providerOwner(node); owner != nil {
+				owner.initProviders()
+				owner.syncProviderModels(id)
+			}
+		},
 		RefreshCatalog: func() {
 			withSelected(func(owner *Runtime) { owner.refreshModelCatalog() })
 		},

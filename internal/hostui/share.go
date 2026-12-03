@@ -866,7 +866,7 @@ func (sc *ShareController) restartShareSession() {
 }
 
 func (sc *ShareController) driveShareSession(ctx context.Context, gen uint64) {
-	session, err := sc.endpoint.ShareForRole(ctx, sc.pairingOrigin, link.PairingExecutor)
+	session, err := sc.endpoint.ShareForRole(ctx, sc.pairingOrigin, link.PairingHost)
 	if err != nil {
 		sc.mu.Lock()
 		if sc.shareGen == gen {

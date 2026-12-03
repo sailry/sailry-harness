@@ -114,3 +114,70 @@ func TestACPRuntimeHistory(t *testing.T) {
 		})
 	}
 }
+
+func TestACPStaleProcessNeverResumesOutdatedSession(t *testing.T) {
+	t.Parallel()
+	owner := protocol.NewSessionID()
+	kept := &acpKeptSession{Session: "agent-sess-1", Seen: []string{"d1", "d2", "d3"}}
+
+	// Process A holds an outdated in-memory copy (seen only d1) and does NOT
+	// advertise session/close: it must be marked poisoned so lease() avoids it.
+	staleNoClose := &acpAgent{
+		close: false,
+		slots: map[protocol.SessionID]*acpSlot{
+			owner: {owner: owner, session: "agent-sess-1", seen: []string{"d1"}},
+		},
+	}
+	if fresh, poisoned := staleNoClose.holdsStatus(owner, kept); fresh || !poisoned {
+		t.Fatalf("stale no-close agent holdsStatus = (%v, %v), want (false, true)", fresh, poisoned)
+	}
+
+	// Process B holds the fresh up-to-date copy matching kept.Seen.
+	freshAgent := &acpAgent{
+		close: false,
+		slots: map[protocol.SessionID]*acpSlot{
+			owner: {owner: owner, session: "agent-sess-1", seen: []string{"d1", "d2", "d3"}},
+		},
+	}
+	if fresh, poisoned := freshAgent.holdsStatus(owner, kept); !fresh || poisoned {
+		t.Fatalf("fresh agent holdsStatus = (%v, %v), want (true, false)", fresh, poisoned)
+	}
+
+	// Process C supports session/close: outdated slot is not fresh, not poisoned.
+	staleWithClose := &acpAgent{
+		close: true,
+		slots: map[protocol.SessionID]*acpSlot{
+			owner: {owner: owner, session: "agent-sess-1", seen: []string{"d1"}},
+		},
+	}
+	if fresh, poisoned := staleWithClose.holdsStatus(owner, kept); fresh || poisoned {
+		t.Fatalf("stale closable agent holdsStatus = (%v, %v), want (false, false)", fresh, poisoned)
+	}
+
+	// Once marked stale, holdsStatus stays poisoned even after slot reset.
+	staleNoClose.markStale("agent-sess-1")
+	staleNoClose.slots[owner].session = ""
+	staleNoClose.slots[owner].seen = nil
+	if !staleNoClose.isStale("agent-sess-1") {
+		t.Fatal("expected agent-sess-1 to remain marked stale")
+	}
+	if fresh, poisoned := staleNoClose.holdsStatus(owner, kept); fresh || !poisoned {
+		t.Fatalf("marked-stale agent holdsStatus = (%v, %v), want (false, true)", fresh, poisoned)
+	}
+
+	// Process D holds a different agent session than kept.Session: it is neither
+	// fresh nor poisoned, even though slot.session is non-empty.
+	differentSession := &acpAgent{
+		close: false,
+		slots: map[protocol.SessionID]*acpSlot{
+			owner: {owner: owner, session: "agent-sess-old", seen: []string{"d1"}},
+		},
+	}
+	if fresh, poisoned := differentSession.holdsStatus(owner, kept); fresh || poisoned {
+		t.Fatalf("different-session agent holdsStatus = (%v, %v), want (false, false)", fresh, poisoned)
+	}
+	// When no kept record exists (kept == nil), a non-empty idle slot is fresh.
+	if fresh, poisoned := differentSession.holdsStatus(owner, nil); !fresh || poisoned {
+		t.Fatalf("no-kept-record agent holdsStatus = (%v, %v), want (true, false)", fresh, poisoned)
+	}
+}

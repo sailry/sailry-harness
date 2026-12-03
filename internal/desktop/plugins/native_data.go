@@ -287,10 +287,11 @@ func (binding *NativeBinding) renderTable(view *ui.Context, element NativeElemen
 	stripe := cached.stripe
 	headHeight := theme.Neutral(view).Space(8)
 	cellPadding := theme.Neutral(view).Space(1.5)
-	// The alternate rows are a half tint: at full Muted, under the rows'
-	// separators, the stripes read heavier than the data.
-	stripeColor := theme.Of(view).Muted.Alpha(0.5)
-	state.list.HeaderCell = func(cell ui.Element, _ int) { cell.Hidden(!header) }
+	// Keep any optional alternate-row tint whisper-light so data stays primary.
+	stripeColor := theme.Of(view).Foreground.Alpha(0.018)
+	state.list.HeaderCell = func(cell ui.Element, _ int) {
+		cell.Hidden(!header).FontSize(12).TextColor(theme.Of(view).MutedForeground)
+	}
 	result := ui.Column(view).Fill().MinWidth(0)
 	if len(columns) > 0 {
 		// bordered:false is a table filling a region whose own edges bound
@@ -353,7 +354,7 @@ func (binding *NativeBinding) renderTable(view *ui.Context, element NativeElemen
 								binding.renderTableLine(view, *secondary, true)
 							}
 						} else {
-							nativeText(view, rows[absolute][column]).SingleLine()
+							nativeText(view, rows[absolute][column]).FontFeatures("tnum").SingleLine()
 						}
 					})
 				}).Grow(1).FillWidth()
@@ -413,7 +414,7 @@ func validTableLine(line nativeTableLine) bool {
 
 func (binding *NativeBinding) renderTableLine(view *ui.Context, line nativeTableLine, secondary bool) {
 	palette := theme.Of(view)
-	ui.Row(view).Gap(6).MinWidth(0).AlignItems(ui.Center).Children(func() {
+	ui.Row(view).Gap(8).MinWidth(0).AlignItems(ui.Center).Children(func() {
 		if line.Badge != "" || line.BadgeIcon != "" {
 			ui.Box(view).Size(18, 18).Radius(5).Background(palette.Muted).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 				if icon := nativeIcon(line.BadgeIcon); icon != nil {
@@ -428,16 +429,16 @@ func (binding *NativeBinding) renderTableLine(view *ui.Context, line nativeTable
 			color = palette.MutedForeground
 		}
 		if icon := nativeIcon(line.Icon); icon != nil {
-			tint := color
+			tint := palette.MutedForeground
 			if line.Tone != "" {
 				tint = nativeTone(view, line.Tone)
 			}
-			ui.Icon(view, icon).Size(12, 12).TextColor(tint)
+			ui.Icon(view, icon).Size(15, 15).TextColor(tint)
 		}
 		if line.TextTone != "" {
 			color = nativeTone(view, line.TextTone)
 		}
-		nativeText(view, line.Text).SingleLine().TextColor(color)
+		nativeText(view, line.Text).FontFeatures("tnum").SingleLine().TextColor(color)
 		if line.Note != "" {
 			nativeText(view, line.Note).TextColor(palette.MutedForeground).SingleLine()
 		}

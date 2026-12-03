@@ -149,6 +149,10 @@ type acpAgent struct {
 	sinks map[string]func(reasoning bool, text string)
 	// commands are the commands each agent session advertised.
 	commands map[string]map[string]bool
+	// stale tracks agent session IDs this process held and could not close
+	// remotely (agent.close == false). Resuming a stale ID inside the same
+	// process can return an outdated in-memory copy and overwrite later steps.
+	stale map[string]bool
 }
 
 // acpSlotCapacity bounds the agent sessions one program keeps; the least
@@ -226,6 +230,55 @@ func (agent *acpAgent) holds(owner protocol.SessionID) bool {
 	defer agent.mu.Unlock()
 	slot := agent.slots[owner]
 	return slot != nil && !slot.busy
+}
+
+// markStale remembers that this process still may hold an outdated in-memory
+// copy of session because it could not close it remotely.
+func (agent *acpAgent) markStale(session string) {
+	if session == "" {
+		return
+	}
+	agent.mu.Lock()
+	if agent.stale == nil {
+		agent.stale = map[string]bool{}
+	}
+	agent.stale[session] = true
+	agent.mu.Unlock()
+}
+
+func (agent *acpAgent) isStale(session string) bool {
+	if session == "" {
+		return false
+	}
+	agent.mu.Lock()
+	defer agent.mu.Unlock()
+	return agent.stale[session]
+}
+
+// holdsStatus classifies how this process relates to owner's current kept
+// session. fresh is true when it owns an idle slot whose seen history matches
+// kept (or no newer kept record exists). poisoned is true when it holds a
+// stale copy of kept.Session that cannot be closed remotely.
+func (agent *acpAgent) holdsStatus(owner protocol.SessionID, kept *acpKeptSession) (fresh, poisoned bool) {
+	agent.mu.Lock()
+	defer agent.mu.Unlock()
+	if kept != nil && agent.stale[kept.Session] {
+		return false, true
+	}
+	slot := agent.slots[owner]
+	if slot == nil || slot.busy {
+		return false, false
+	}
+	if kept != nil {
+		if kept.Session == slot.session {
+			if slices.Equal(kept.Seen, slot.seen) {
+				return true, false
+			}
+			return false, !agent.close
+		}
+		return false, false
+	}
+	return slot.session != "", false
 }
 
 type acpInitialized struct {
@@ -698,13 +751,23 @@ func (model *acpModel) launch(discovery bool) (program.Spec, string) {
 func (model *acpModel) lease(ctx context.Context, discovery bool) (*program.Entry, *acpAgent, error) {
 	spec, identity := model.launch(discovery)
 	session := model.binding.Session
+	var kept *acpKeptSession
+	if !discovery && session != (protocol.SessionID{}) {
+		kept = model.recall(identity, session)
+	}
 	rank := func(entry *program.Entry) int {
 		agent, ok := entry.Value.(*acpAgent)
-		switch {
-		case !ok || agent.identity != identity:
+		if !ok || agent.identity != identity {
 			return 0
-		case !discovery && session != (protocol.SessionID{}) && agent.holds(session):
-			return 2
+		}
+		if !discovery && session != (protocol.SessionID{}) {
+			fresh, poisoned := agent.holdsStatus(session, kept)
+			if poisoned {
+				return 0
+			}
+			if fresh {
+				return 2
+			}
 		}
 		return 1
 	}
@@ -757,7 +820,11 @@ func (model *acpModel) discard(ctx context.Context, agent *acpAgent, session str
 	// The agent answers the close after the commands it advertised before, so
 	// none is recorded again once the session is forgotten.
 	if live && agent.close {
-		_, _ = acpCall[json.RawMessage](context.WithoutCancel(ctx), agent, acp.AgentMethodSessionClose, map[string]any{"sessionId": session})
+		if _, err := acpCall[json.RawMessage](context.WithoutCancel(ctx), agent, acp.AgentMethodSessionClose, map[string]any{"sessionId": session}); err != nil {
+			agent.markStale(session)
+		}
+	} else {
+		agent.markStale(session)
 	}
 	agent.mu.Lock()
 	delete(agent.commands, session)

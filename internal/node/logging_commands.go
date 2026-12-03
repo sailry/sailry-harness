@@ -55,7 +55,7 @@ var transientCommands = func() map[string]observation {
 		slow: {
 			"read_conversation", "read_conversation_runs", "read_conversation_run", "read_turn_capture", "read_turn", "read_command_page",
 			"read_tool_output", "read_tool_detail", "read_session", "read_plugin_callback", "read_plugin_value", "read_plugin_conversation_value",
-			"list_ssh", "list_databases", "list_plugin_models", "read_model_catalog", "read_model_scores", "read_project_catalog",
+			"list_ssh", "list_databases", "list_plugin_models", "read_model_catalog", "read_project_catalog",
 		},
 		controllerRead: {"list_directory", "inspect_git", "list_worktrees", "search_files", "discover_models"},
 		transfer: {

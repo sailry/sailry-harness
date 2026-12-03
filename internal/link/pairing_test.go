@@ -425,7 +425,7 @@ func TestPairingKeepsClaimAvailableUntilConfirmed(t *testing.T) {
 }
 
 func TestInvitationRoleBindsClaimAndTrust(t *testing.T) {
-	for _, role := range []PairingRole{PairingExecutor, PairingRemote, pairingBootstrap} {
+	for _, role := range []PairingRole{PairingExecutor, PairingHost, PairingRemote, pairingBootstrap} {
 		t.Run(string(role), func(t *testing.T) {
 			endpoint := newFixtureLink(t)
 			peer := EndpointAddress{ID: protocol.NodeID{9}}
@@ -436,7 +436,7 @@ func TestInvitationRoleBindsClaimAndTrust(t *testing.T) {
 			if _, _, err := endpoint.acceptPairingIdentity(t.Context(), offer.token, peer.ID, peer, &wrongType, role); err == nil || offer.peer != nil || endpoint.isTrusted(peer.ID) {
 				t.Fatal("a claimant of the wrong kind gained trust or occupied the invitation")
 			}
-			for _, other := range []PairingRole{PairingExecutor, PairingRemote, pairingBootstrap} {
+			for _, other := range []PairingRole{PairingExecutor, PairingHost, PairingRemote, pairingBootstrap} {
 				if role == other {
 					continue
 				}
@@ -466,6 +466,8 @@ func TestWrongPairingRoleFailsBeforeDial(t *testing.T) {
 		code             protocol.ErrorCode
 	}{
 		{PairingRemote, PairingExecutor, protocol.ErrorCodeWrongTarget},
+		{PairingRemote, PairingHost, protocol.ErrorCodeWrongTarget},
+		{PairingHost, PairingRemote, protocol.ErrorCodeWrongTarget},
 		{PairingExecutor, PairingRemote, protocol.ErrorCodeWrongTarget},
 		{pairingBootstrap, PairingRemote, protocol.ErrorCodePermissionDenied},
 		{pairingBootstrap, pairingBootstrap, protocol.ErrorCodePermissionDenied},

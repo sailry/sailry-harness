@@ -3,6 +3,15 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.0-alpha.2](https://github.com/sailry/sailry-harness/releases/tag/v0.4.0-alpha.2)
+
+- Redesign the Desktop model picker into a unified single-column panel with horizontal brand filtering, collapsible multi-channel rows, and a bottom segmented thinking-effort strip; remove deprecated model score polling.
+- Redesign Desktop context, quota, TPS, and turn telemetry popovers with click-only triggers, neutral borders, consistent remaining-percentage semantics, and per-Bot merged telemetry aggregation.
+- Fix multi-process ACP session routing so an uncloseable stale agent process never resumes an outdated in-memory session and overwrites later rework steps.
+- Fix Bot direct-chat sessions pinning stale default models after a Bot profile changes, require settling open `update_plan` checklists with periodic staleness reminders, and keep session progress visible across follow-up turns.
+- Reverse executor pairing direction (`PairingHost`) so Share displays this machine's code and Add connects via pairing code, streamline SSH host installation, and support unscoped local terminals with admin-checked outcome inspection.
+- Fix iOS Xcode 16+ Debug Dylib entry-point crashes (`ENABLE_DEBUG_DYLIB = NO`), gate China Mainland wireless-data preflight cleanly, and surface detailed pairing diagnostics across Mobile locales.
+
 ## [0.4.0-alpha.1](https://github.com/sailry/sailry-harness/releases/tag/v0.4.0-alpha.1)
 
 - Add Bots, Squads, inbox discussions, and market Bots catalog discovery and installation across Node, Desktop, and Mobile.

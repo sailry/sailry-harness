@@ -388,6 +388,7 @@ type FileEntry struct {
 	Name       string    `json:"name"`
 	Kind       EntryKind `json:"kind"`
 	Size       uint64    `json:"size"`
+	Mode       string    `json:"mode,omitempty"`
 }
 
 func DefaultFileEntry() FileEntry {

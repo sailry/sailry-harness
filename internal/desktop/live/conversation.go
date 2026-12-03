@@ -259,16 +259,36 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 		selectedEffort = comp.EffortName(nil, chosen)
 	}
 	teamUnsettled := r.teams != nil && r.teams.composers[cv.ID] != nil && (r.teams.composers[cv.ID].saving || r.teams.composers[cv.ID].pending != nil)
-	mode, perm := comp.Mode, comp.Permission
-	if ctx.DiscussionOnly || ctx.HideModeControls {
-		mode, perm = composer.Code, composer.AskFirst
-	}
-	config, _, err := r.composerConfig(comp, composer.Message{Model: comp.Model, Mode: mode, Permission: perm, Features: comp.Features, Effort: selectedEffort})
+	s, hasSession := r.session(cv.ID)
+	effective := r.effectiveComposerMessage(comp, s, hasSession, protocol.RoleID{}, ctx.DiscussionOnly || ctx.HideModeControls, false, composer.Message{
+		Model: comp.Model, Mode: comp.Mode, Permission: comp.Permission, Features: comp.Features, Effort: selectedEffort,
+	})
+	config, _, err := r.composerConfig(comp, effective)
 	// A new turn needs a configured model and no creation under way; the
 	// running reply's guidance uses that turn's.
 	ctx.SendBlocked = ctx.SendBlocked || !comp.Running && (err != nil || r.conversationCreating[cv.ID] || r.composerOutgoing[cv.ID] != nil)
 	if r.localRuntime().App.Settings.HasSection(settings.Providers) {
 		ctx.SelectModel = func() { r.openNodeSettings(settings.Providers) }
+	}
+	if !ctx.SingleModel && !ctx.Readonly && !comp.Running && ctx.Notice == nil && r.controller.Connected() && r.modelProjection.ready {
+		if len(ctx.Models) == 0 {
+			notice := &composer.TrayNotice{
+				Text:    i18n.T(c, "composer_notice_no_model"),
+				Warning: true,
+			}
+			if ctx.SelectModel != nil {
+				notice.ActionLabel = i18n.T(c, "composer_manage_models")
+				notice.OnAction = ctx.SelectModel
+			}
+			ctx.Notice = notice
+		} else if err != nil {
+			ctx.Notice = &composer.TrayNotice{
+				Text:        i18n.T(c, "composer_notice_select_model"),
+				ActionLabel: i18n.T(c, "composer_select_model"),
+				OnAction:    func() { comp.OpenModelPicker() },
+				Warning:     true,
+			}
+		}
 	}
 	if err == nil && !ctx.Readonly && !teamUnsettled {
 		observedCfg, haveCfg := r.composerObservedConfig[cv.ID]
@@ -276,8 +296,8 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 		if !haveCfg || observedKey == "" || !sameSessionConfig(observedCfg, config) {
 			encoded, _ := json.Marshal(config)
 			key := string(encoded)
-			if before, seen := r.composerObserved[cv.ID]; seen && before != key && !r.composerSaving[cv.ID] {
-				if s, exists := r.session(cv.ID); exists {
+			if before, seen := r.composerObserved[cv.ID]; seen && before != key && !r.composerSaving[cv.ID] && r.composerOutgoing[cv.ID] == nil && !r.conversationCreating[cv.ID] {
+				if hasSession {
 					r.saveComposerConfig(s, config, nil)
 				}
 			}
@@ -295,6 +315,14 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	r.projectConnectionReferences(cv, comp, ctx)
 	r.projectCommands(cv.ID, comp, &ctx.Activity)
 	r.projectTeamComposer(cv, comp, ctx, c.Locale())
+	if !ctx.SingleModel && !ctx.Readonly && !comp.Running && len(ctx.Models) > 0 {
+		if blocked, notice := r.composerRecipientModelIssue(c, comp, ctx); blocked {
+			ctx.SendBlocked = true
+			if ctx.Notice == nil && notice != nil {
+				ctx.Notice = notice
+			}
+		}
+	}
 	r.projectChildComposer(cv, comp, ctx, c.Locale())
 	r.projectInteractionStates(cv, ctx, c.Locale())
 	r.projectPluginComposer(c, cv, comp, ctx)
@@ -365,6 +393,55 @@ func (r *Runtime) clearComposerBase(comp *composer.State) {
 		delete(r.composerBases, comp)
 		r.composerBaseRevision++
 	}
+}
+
+func (r *Runtime) effectiveComposerMessage(comp *composer.State, session protocol.Session, exists bool, fixedRole protocol.RoleID, hideModeControls, includeTeamLead bool, m composer.Message) composer.Message {
+	// In a role DM the visible member model is the speaker, not merely a
+	// delegation override. Keep frame observation and turn submission using
+	// the exact same resolved model so auto-save never races submit_turn.
+	settings := m
+	if hideModeControls || (exists && isDiscussionOnlySession(session)) {
+		settings.Mode, settings.Permission = composer.Code, composer.AskFirst
+	}
+	roleTarget := ""
+	if fixedRole != (protocol.RoleID{}) {
+		roleTarget = fixedRole.String()
+	}
+	if roleTarget == "" && comp.Role != "" && comp.Team == "" {
+		roleTarget = comp.Role
+	}
+	if roleTarget == "" && exists && session.Association.IsDirectoryDiscussion() && session.Association.Directory == "role" && len(session.Roles.Profiles) == 1 {
+		roleTarget = session.Roles.Profiles[0].ID.String()
+	}
+	if roleTarget != "" {
+		if member := comp.MemberModels[roleTarget]; member != nil && member.Model != "" {
+			choice := composer.New(member.Model)
+			choice.Effort = member.Effort
+			settings.Model, settings.Features, settings.Effort = member.Model, member.Features, ""
+			if selected := choice.Chosen(r.models()); selected.Reasoning {
+				settings.Effort = choice.EffortName(nil, selected)
+			}
+		}
+	} else if includeTeamLead && comp.Team != "" && comp.Team != defaultTeamID && (!exists || isFixedRosterSession(session)) {
+		snapshot := r.snapshot()
+		for _, tm := range snapshot.Teams {
+			if tm.ID.String() == comp.Team {
+				if leadModel := teamLeadRoleModel(tm, snapshot.Roles); leadModel != nil {
+					member := roleModelChoice(comp, leadModel, r.models())
+					if member.Model != "" {
+						choice := composer.New(member.Model)
+						choice.Effort = member.Effort
+						settings.Model, settings.Features, settings.Effort = member.Model, member.Features, ""
+						if selected := choice.Chosen(r.models()); selected.Reasoning {
+							settings.Effort = choice.EffortName(nil, selected)
+						}
+					}
+				}
+				break
+			}
+		}
+	}
+	return settings
 }
 
 func (r *Runtime) composerConfig(comp *composer.State, m composer.Message) (protocol.SessionConfig, uint64, error) {
@@ -857,23 +934,7 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 		})
 		return
 	}
-	// In a role DM the visible member model is the speaker, not merely a
-	// delegation override. Keep this local to the admitted message; changing a
-	// member of a named team must never change its lead's model.
-	settings := m
-	if x.hideModeControls || (exists && isDiscussionOnlySession(session)) {
-		settings.Mode, settings.Permission = composer.Code, composer.AskFirst
-	}
-	if x.fixedRole != (protocol.RoleID{}) {
-		if member := x.comp.MemberModels[x.fixedRole.String()]; member != nil {
-			choice := composer.New(member.Model)
-			choice.Effort = member.Effort
-			settings.Model, settings.Features, settings.Effort = member.Model, member.Features, ""
-			if selected := choice.Chosen(x.r.models()); selected.Reasoning {
-				settings.Effort = choice.EffortName(nil, selected)
-			}
-		}
-	}
+	settings := x.r.effectiveComposerMessage(x.comp, session, exists, x.fixedRole, x.hideModeControls, true, m)
 	config, _, err := x.r.composerConfig(x.comp, settings)
 	if err != nil {
 		x.r.discardCapturedOutgoing(x.cv.ID, pending)

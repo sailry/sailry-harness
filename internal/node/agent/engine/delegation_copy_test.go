@@ -51,3 +51,18 @@ func TestSpawnGuidancePreservesSelectedTeamInstructions(t *testing.T) {
 		})
 	}
 }
+
+func TestFlagshipTeamRosterEncouragesImmediateDelegation(t *testing.T) {
+	t.Parallel()
+	f, x := delegationFixture(t)
+	x.inv.Turn.Config.Mode = protocol.WorkModeFlagship
+	x.inv.Turn.Roles.Team = &protocol.TeamReference{}
+	x.inv.Turn.Roles.Profiles = []protocol.RoleProfile{{Key: "reviewer", Name: "Reviewer", Description: "Reviews changes"}}
+	if err := f.r.captureTools(x); err != nil {
+		t.Fatal(err)
+	}
+	roster := f.r.delegationRoster(x, store.AgentState{})
+	if !strings.Contains(roster, "Flagship collaboration with an active team is enabled") || !strings.Contains(roster, "dispatch substantive work to the fitting role(s) above right away with spawn_agent") {
+		t.Fatalf("expected direct Flagship+Team delegation trigger in roster, got: %s", roster)
+	}
+}

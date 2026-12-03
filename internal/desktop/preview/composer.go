@@ -34,25 +34,19 @@ var Teams = []composer.Team{
 	{ID: "ship", Name: "Ship it", Members: []composer.Member{{ID: "builder", Name: "Builder", Avatar: "avatar-bear"}, {ID: "tester", Name: "Tester"}, {ID: "writer", Name: "Writer", Avatar: "avatar-penguin"}}},
 }
 
-// models are the preview's models: families, made-up scores and the
-// speed feature where a provider offers it.
+// models are the preview's models: families and the speed feature where a
+// provider offers it.
 func models() []Model {
 	fast := []composer.Feature{{ID: "speed", Name: "Speed", Options: []composer.FeatureOption{{ID: "fast", Name: "Fast"}}}}
 	verbosity := composer.Feature{ID: "verbosity", Name: "Verbosity", Icon: icons.Quote, Options: []composer.FeatureOption{
 		{ID: "low", Name: "Low"}, {ID: "high", Name: "High"}}}
-	score := func(overall float64, tested string, axes ...float64) *composer.Score {
-		s := &composer.Score{Overall: overall, Tested: tested}
-		copy(s.Axes[:], axes)
-		return s
-	}
 	return []Model{
 		{ID: "claude-opus-5-5", Name: "Claude Opus 5.5", Provider: "Anthropic", Reasoning: true, Family: "anthropic",
-			Score: score(9.1, "high", 9.3, 8.8, 9.4, 8.6, 9.2), Features: fast},
-		{ID: "claude-sonnet-5-5", Name: "Claude Sonnet 5.5", Provider: "Anthropic", Reasoning: true, Family: "anthropic",
-			Score: score(8.6, "medium", 8.8, 8.5, 8.7, 8.2, 8.6)},
+			Features: fast},
+		{ID: "claude-sonnet-5-5", Name: "Claude Sonnet 5.5", Provider: "Anthropic", Reasoning: true, Family: "anthropic"},
 		{ID: "claude-haiku-5-5", Name: "Claude Haiku 5.5", Provider: "Anthropic", Family: "anthropic"},
 		{ID: "gpt-5.2", Name: "GPT-5.2", Provider: "OpenAI", Reasoning: true, Family: "openai",
-			Score: score(8.9, "high", 9.0, 8.4, 9.3, 8.1, 8.8), Features: append(slices.Clone(fast), verbosity)},
+			Features: append(slices.Clone(fast), verbosity)},
 		{ID: "gemini-3-pro", Name: "Gemini 3 Pro", Provider: "Google", Reasoning: true, Family: "gemini",
 			Efforts: []string{"low", "high"}},
 		{ID: "qwen3-coder", Name: "Qwen3 Coder", Provider: "Ollama", Family: "other"},

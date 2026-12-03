@@ -13,8 +13,8 @@ import (
 // modelOptions are the models of the Node's enabled providers as
 // kit.ModelSelect offers them across settings, plugin forms, and native
 // modules: identified by provider/model with canonical Mark, Brand, BrandName,
-// Efforts, DefaultEffort, and Score populated through the shared settings
-// channel projection.
+// Efforts, and DefaultEffort populated through the shared settings channel
+// projection.
 func (r *Runtime) modelOptions() []kit.ModelOption {
 	return settings.ModelOptionsFromChannels(r.modelChannels(r.composerProviders()), r.providerBrands)
 }
@@ -25,17 +25,11 @@ func (r *Runtime) modelChannels(providers []protocol.ConversationProvider) []vie
 		providers,
 		r.providerPresets,
 		r.providerBrands,
-		func(id string, effort protocol.Effort) float64 {
-			if score := r.measuredScore(id, effort); score != nil {
-				return score.Overall
-			}
-			return 0
-		},
 	)
 }
 
 func snapshotModelOptions(snapshot protocol.Snapshot) []kit.ModelOption {
-	channels := canonicalModelChannels(snapshot.Node.String(), snapshot.Providers, nil, nil, nil)
+	channels := canonicalModelChannels(snapshot.Node.String(), snapshot.Providers, nil, nil)
 	return settings.ModelOptionsFromChannels(channels, nil)
 }
 
@@ -44,7 +38,6 @@ func canonicalModelChannels(
 	providers []protocol.ConversationProvider,
 	presets map[string]protocol.ConversationPresetsEntry,
 	brandNames map[string]string,
-	score func(id string, effort protocol.Effort) float64,
 ) []viewmodel.Channel {
 	channels := make([]viewmodel.Channel, 0, len(providers))
 	for _, p := range providers {
@@ -54,7 +47,11 @@ func canonicalModelChannels(
 		ch := viewmodel.Channel{
 			ID:      p.ID.String(),
 			Name:    p.Name,
+			API:     string(p.Api),
 			Enabled: true,
+		}
+		if isOAuthAuth(p.Authentication) {
+			ch.Auth = viewmodel.AuthOAuth
 		}
 		if p.Preset != nil {
 			reference := *p.Preset
@@ -87,9 +84,6 @@ func canonicalModelChannels(
 			cm := channelModel(m)
 			if !m.Reasoning {
 				cm.Efforts = nil
-			}
-			if score != nil {
-				cm.Score = score(modelKey(p.ID, m.ID), m.DefaultEffort)
 			}
 			ch.Models = append(ch.Models, cm)
 		}

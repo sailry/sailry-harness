@@ -5,8 +5,11 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/conversation"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -414,4 +417,51 @@ func TestSessionOverviewCoalescesStreamAndReleasesUnmountedRead(t *testing.T) {
 			t.Fatal("unmounted inventory published a stale result")
 		}
 	})
+}
+
+func TestWorkspaceOverviewChangesPrefersDedicatedWorktreeGitAndFallsBackToCheckpoints(t *testing.T) {
+	sessionID := protocol.SessionID{1}
+	wtID := protocol.WorktreeID{2}
+	now := time.Now()
+
+	// Dedicated non-main worktree with live Git changes -> returns exact Git net diff (Turn == "").
+	p := &workspaceProject{
+		owner:       protocol.Worktree{ID: wtID, Main: false},
+		statusKnown: true,
+		status:      protocol.GitStatus{Kind: protocol.RepositoryKindReady},
+		data: &viewmodel.Workspace{
+			Changes: []viewmodel.FileChange{
+				{Path: "pkg/a.go", Added: 12, Removed: 4},
+				{Path: "pkg/b.go", Added: 3, Removed: 1},
+			},
+		},
+	}
+	cp := p.sessionCheckpoints(sessionID)
+	cp.record(viewmodel.Checkpoint{ID: "turn-1", Time: now.Add(-time.Minute), Files: []string{"pkg/old.go"}})
+	cp.recordChanges("turn-1", []conversation.ChangedFile{{Path: "pkg/old.go", Added: 5, Removed: 2}})
+
+	got := p.overviewChanges(sessionID)
+	if len(got) != 2 || got[0].Path != "pkg/a.go" || got[0].Turn != "" || got[0].Added != 12 || got[0].Removed != 4 {
+		t.Fatalf("dedicated worktree live git changes = %+v, want live git net diff", got)
+	}
+
+	// After committing (working tree clean) -> smoothly falls back to full stored session checkpoints.
+	p.data.Changes = nil
+	cp.record(viewmodel.Checkpoint{ID: "turn-2", Time: now, Files: []string{"pkg/old.go", "pkg/new.go"}})
+	cp.recordChanges("turn-2", []conversation.ChangedFile{
+		{Path: "pkg/old.go", Added: 3, Removed: 1},
+		{Path: "pkg/new.go", Added: 9, Removed: 0},
+	})
+	got = p.overviewChanges(sessionID)
+	if len(got) != 2 || got[0].Path != "pkg/old.go" || got[0].Turn != "turn-2" || got[0].Added != 8 || got[0].Removed != 3 || got[1].Path != "pkg/new.go" {
+		t.Fatalf("clean worktree checkpoint fallback = %+v", got)
+	}
+
+	// Shared main worktree -> ignores other sessions' live Git changes and uses this session's checkpoints.
+	p.owner.Main = true
+	p.data.Changes = []viewmodel.FileChange{{Path: "other_session.go", Added: 99, Removed: 0}}
+	got = p.overviewChanges(sessionID)
+	if len(got) != 2 || got[0].Path != "pkg/old.go" || got[1].Path != "pkg/new.go" {
+		t.Fatalf("main worktree leaked unrelated git changes = %+v", got)
+	}
 }

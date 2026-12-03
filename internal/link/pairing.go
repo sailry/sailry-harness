@@ -27,11 +27,14 @@ type PairingRole string
 
 const (
 	PairingExecutor  PairingRole = "executor"
+	PairingHost      PairingRole = "host"
 	PairingRemote    PairingRole = "remote"
 	pairingBootstrap PairingRole = "bootstrap"
 )
 
-func (r PairingRole) public() bool { return r == PairingExecutor || r == PairingRemote }
+func (r PairingRole) public() bool {
+	return r == PairingExecutor || r == PairingHost || r == PairingRemote
+}
 
 func (r PairingRole) directions() (inviter, claimant PeerDirection) {
 	if r == PairingExecutor {
@@ -44,6 +47,8 @@ func (r PairingRole) mismatch() error {
 	switch r {
 	case PairingRemote:
 		return &protocol.Fault{Code: protocol.ErrorCodeWrongTarget, Message: "this is a phone connection code; scan it on your phone"}
+	case PairingHost:
+		return &protocol.Fault{Code: protocol.ErrorCodeWrongTarget, Message: "this is a shared executor code; enter it under Add executor"}
 	case PairingExecutor:
 		return &protocol.Fault{Code: protocol.ErrorCodeWrongTarget, Message: "this is an executor pairing code; enter it on the executor"}
 	default:
@@ -580,7 +585,7 @@ func (link *Link) confirmPairing(offer *pairingOffer) {
 	if link.offer == offer {
 		offer.accept.Do(func() {
 			close(offer.paired)
-			if offer.role == PairingExecutor {
+			if offer.role == PairingExecutor || offer.role == PairingHost {
 				host = offer.peer
 			}
 		})

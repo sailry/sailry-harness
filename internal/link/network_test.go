@@ -566,7 +566,7 @@ func TestServerUsesCertifiedCallerAndOrdersReceipt(t *testing.T) {
 		snapshot := protocol.DefaultSnapshot()
 		snapshot.Node, snapshot.Cursor = target, 7
 		batch := strings.Repeat("x", 2*wire.PageBytes+1)
-		snapshot.ModelCatalog.Scores.Batch = &batch
+		snapshot.ModelCatalog.Fault = &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: batch}
 		update := protocol.Update{Kind: "snapshot", Data: &snapshot}
 		if err := link.writeReply(t.Context(), stream, wire.Reply{Kind: wire.ReplyUpdate, Update: &update}, false); err != nil {
 			t.Fatalf("paged snapshot shared one frame deadline: %v", err)
@@ -576,7 +576,7 @@ func TestServerUsesCertifiedCallerAndOrdersReceipt(t *testing.T) {
 			t.Fatalf("paged snapshot: %#v, %v", reply.Kind, err)
 		}
 		received := reply.Update.Data.(*protocol.Snapshot)
-		if received.Cursor != 7 || *received.ModelCatalog.Scores.Batch != batch || frames != 4 || deadlines != frames {
+		if received.Cursor != 7 || received.ModelCatalog.Fault == nil || received.ModelCatalog.Fault.Message != batch || frames != 4 || deadlines != frames {
 			t.Fatalf("snapshot used %d deadlines for %d frames", deadlines, frames)
 		}
 	})

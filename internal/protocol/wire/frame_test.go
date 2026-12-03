@@ -528,11 +528,15 @@ func snapshotPage(index uint64, data string) Reply {
 
 func snapshotFixture(t *testing.T, batch string) protocol.Snapshot {
 	t.Helper()
-	encoded, err := json.Marshal(batch)
-	if err != nil {
-		t.Fatal(err)
+	faultJSON := "null"
+	if batch != "" {
+		encoded, err := json.Marshal(batch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		faultJSON = `{"code":"unavailable","message":` + string(encoded) + `}`
 	}
-	data := `{"node":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],"cursor":7,"defaults":{"revision":0,"config":null},"projects":[],"worktrees":[],"sessions":[],"terminals":[],"terminal_settings_revision":0,"power_settings_revision":0,"sandbox_settings_revision":0,"search_settings_revision":0,"media_settings":{"revision":0,"bindings":{}},"providers":[],"provider_quotas":[],"model_catalog":{"revision":0,"updated_at_ms":null,"providers":0,"models":0,"bytes":0,"fault":null,"scores":{"revision":0,"updated_at_ms":null,"checked_at_ms":null,"batch":` + string(encoded) + `,"published_at":null,"models":0,"fault":null}},"roles":[],"teams":[],"team_settings_revision":0,"compaction_settings_revision":0,"ssh":[],"databases":[],"plugins":[],"notifications":[],"turns":[]}`
+	data := `{"node":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],"cursor":7,"defaults":{"revision":0,"config":null},"projects":[],"worktrees":[],"sessions":[],"terminals":[],"terminal_settings_revision":0,"power_settings_revision":0,"sandbox_settings_revision":0,"search_settings_revision":0,"media_settings":{"revision":0,"bindings":{}},"providers":[],"provider_quotas":[],"model_catalog":{"revision":0,"updated_at_ms":null,"providers":0,"models":0,"bytes":0,"fault":` + faultJSON + `},"roles":[],"teams":[],"team_settings_revision":0,"compaction_settings_revision":0,"ssh":[],"databases":[],"plugins":[],"notifications":[],"turns":[]}`
 	var snapshot protocol.Snapshot
 	if err := json.Unmarshal([]byte(data), &snapshot); err != nil {
 		t.Fatal(err)

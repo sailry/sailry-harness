@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -50,8 +49,38 @@ type ContextStats struct {
 	Phases []ContextPhase
 	Speed  *float64
 
+	// RecentSpeed/AvgSpeed and RecentFirstToken/AvgFirstToken separate the
+	// latest observed step from the Bot's session/group average.
+	RecentSpeed      *float64
+	AvgSpeed         *float64
+	RecentFirstToken *uint64
+	AvgFirstToken    *uint64
+	RecentTurns      *uint64
+	AvgTurns         *float64
+	RunCount         int
+
 	Response, FirstToken, Elapsed        *uint64
 	PairedResponse, WaitingAfterResponse *uint64
+
+	// Peers lists the primary conversation and its distinct participating Bots
+	// so telemetry popovers can switch perspectives in place.
+	Peers []ContextMeterPeer
+}
+
+// ContextMeterPeer is one selectable Bot inside the composer telemetry popovers.
+type ContextMeterPeer struct {
+	ID        string
+	RoleID    string
+	Avatar    string
+	Name      string
+	TaskTitle string
+	Model     string
+	Status    string // running, waiting, completed, failed, idle
+	Primary   bool
+	RunCount  int
+	Stats     *ContextStats
+	Loading   bool
+	OnSelect  func()
 }
 
 // ContextStep is a turn's latest request as a bar of the history.
@@ -102,67 +131,20 @@ type ContextCompaction struct {
 type ContextMeterState struct {
 	Open, Expanded bool
 	Selected       string
-	folds          map[string]bool
+	// ActivePopover keeps quota/tps/turns/context popovers mutually exclusive.
+	ActivePopover string
+	// Persistent open flags passed by address to kit.Popover so dismissal
+	// handlers and overlay layer tracking always see stable pointers.
+	quotaOpen, tpsOpen, turnsOpen bool
+	// ActivePeer holds the selected Bot group ID ("" for primary).
+	ActivePeer string
+	// Compact narrows the strip on tight widths, keeping the context ring.
+	Compact bool
+	folds   map[string]bool
 	// Metrics are the usage figures the summary lists under the context:
 	// the providers' quotas as bars, then each owner's figures; nil for
 	// none. The composer sets it each frame.
 	Metrics func(c *ui.Context) MetricSet
-	// The summary opens as the pointer rests on the meter and closes as it
-	// leaves the meter and the popover, unless a click pinned it or the
-	// details were opened: rest and left are when those began, pinned that
-	// a click opened it, over that the pointer was on the popover last frame.
-	// A popover closed under the pointer (a click, Escape) stays closed
-	// until the pointer leaves (shut); was is whether it was open last frame.
-	rest, left              time.Time
-	pinned, over, shut, was bool
-}
-
-// Hover timing of the meter's popover: the rest before it opens and the
-// grace after the pointer leaves, so crossing the gap to it keeps it.
-const (
-	meterRest  = 250 * time.Millisecond
-	meterGrace = 200 * time.Millisecond
-)
-
-// hover opens and closes the popover by where the pointer is, inside
-// meaning on the meter or the popover.
-func (s *ContextMeterState) hover(c *ui.Context, inside bool) {
-	now := c.Now()
-	closed := s.was && !s.Open
-	s.was = s.Open
-	if inside {
-		s.left = time.Time{}
-		if closed {
-			s.shut = true
-		}
-		// Another popover or menu open keeps it closed, as it does tips.
-		if s.Open || s.shut || kit.TipsHidden(c) {
-			s.rest = time.Time{}
-			return
-		}
-		if s.rest.IsZero() {
-			s.rest = now
-		}
-		if wait := meterRest - now.Sub(s.rest); wait > 0 {
-			c.After(wait)
-			return
-		}
-		s.Open, s.pinned = true, false
-		return
-	}
-	s.rest, s.shut = time.Time{}, false
-	if !s.Open || s.pinned || s.Expanded {
-		s.left = time.Time{}
-		return
-	}
-	if s.left.IsZero() {
-		s.left = now
-	}
-	if wait := meterGrace - now.Sub(s.left); wait > 0 {
-		c.After(wait)
-		return
-	}
-	s.Open, s.left, s.was = false, time.Time{}, false
 }
 
 func (s *ContextMeterState) fold(id string) bool { return s.folds[id] }
@@ -225,20 +207,27 @@ func ContextMeter(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 	if d == nil {
 		return
 	}
+	renderComposerTelemetryStrip(c, s, d)
+}
+
+func renderContextRingChip(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 	key, tone := d.State()
 	if tone == kit.Info {
 		tone = kit.Neutral
 	}
 	hint := i18n.T(c, "meter_title") + " · " + i18n.T(c, key)
 	percent := max(d.percent(), 0)
-	// The ring needs no hover background or tooltip: resting on it shows
-	// the summary itself, and a click pins it open.
 	b := ui.ButtonBase(c.Key("context-meter")).Label(hint).Height(24).PaddingX(8).Gap(6).Radius(12).Shrink(0).
 		AlignItems(ui.Center).Cursor(ui.CursorPointer)
 	if b.Hovered() || s.Open {
 		b.Background(theme.Of(c).Hover)
 	}
-	s.hover(c, b.Hovered() || s.over)
+	kit.Tooltip(c, b, hint)
+	if s.Open {
+		s.ActivePopover = popoverContext
+	} else if s.ActivePopover == popoverContext {
+		s.ActivePopover = ""
+	}
 	b.HasPopup(ui.PopupDialog).Expanded(s.Open).
 		Children(func() {
 			kit.Ring(c, percent, d.Compacting, tone, "")
@@ -248,32 +237,53 @@ func ContextMeter(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 			}
 		}).
 		OnClick(func() {
-			if s.Open && !s.pinned {
-				s.pinned = true
-				return
+			next := !s.Open
+			s.Open = next
+			if next {
+				s.ActivePopover = popoverContext
+				s.quotaOpen, s.tpsOpen, s.turnsOpen = false, false, false
+			} else if s.ActivePopover == popoverContext {
+				s.ActivePopover = ""
 			}
-			s.Open, s.pinned = !s.Open, !s.Open
 		})
+	activeStats, loadingPeer := resolvePeerStats(s, d)
 	panel := kit.Popover(c, b, &s.Open, func() {
+		if len(d.Peers) > 1 {
+			renderPeerSwitcher(c, s, d.Peers)
+			ui.Divider(c.Key("peer-divider")).Background(theme.Of(c).Border)
+		}
+		viewStats := activeStats
+		if viewStats == nil {
+			if loadingPeer {
+				viewStats = &ContextStats{}
+			} else {
+				viewStats = d
+			}
+		}
 		if s.Expanded {
-			contextFull(c, s, d)
+			contextFull(c, s, viewStats)
 			return
 		}
 		_, window := c.Size()
 		ui.Scroll(c.Key("summary-scroll")).FillWidth().MaxHeight(min(usagePanelHeight, max(window-usagePanelRoom, usagePanelLeast))).
 			PaddingX(16).Children(func() {
-			contextSummary(c, s, d)
+			contextSummary(c, s, viewStats)
 		})
 		contextToggle(c, s)
 	})
+	if !s.Open && s.ActivePopover == popoverContext {
+		s.ActivePopover = ""
+	}
 	if panel != (ui.Element{}) {
 		width := float32(320)
 		if s.Expanded {
 			width = 360
 		}
 		panel.AttachTo(b, ui.AnchorTopEnd, ui.AnchorBottomEnd).Margin(0, 0, 8, 0).Padding(0).Width(width)
+		if len(d.Peers) > 1 {
+			kit.Snapped(panel)
+		}
 	}
-	s.over = panel != (ui.Element{}) && panel.Hovered()
 }
 
 // contextSummary is the meter's card: the window's share used over its bar
@@ -346,7 +356,7 @@ func contextPace(c *ui.Context, d *ContextStats) {
 			ui.Row(c.Key(row)).FillWidth().Gap(8).Children(func() {
 				for _, tile := range tiles[row : row+2] {
 					ui.Column(c.Key(tile[0])).Grow(1).Basis(0).MinWidth(0).Padding(8, 10).Gap(2).Radius(10).
-						Background(p.Foreground.Alpha(0.04)).Children(func() {
+						Border(1, p.Border).Children(func() {
 						ui.Text(c, tile[0]).FontSize(12).SingleLine().TextColor(p.MutedForeground)
 						ui.Text(c, tile[1]).FontSize(14).FontWeight(500).FontFeatures("tnum").SingleLine()
 					})
@@ -356,19 +366,18 @@ func contextPace(c *ui.Context, d *ContextStats) {
 	})
 }
 
-// meterFigures are the usage figures under the pace: each meter of the
-// providers' figures (a plan's quota) as a bar, then each owner's figures
-// as rows, owner after owner with a divider between.
+// meterFigures are the non-quota usage figures under the pace (plan quotas now
+// live exclusively in the dedicated bottom-bar quota chip and popover).
 func meterFigures(c *ui.Context, set MetricSet) {
 	p := theme.Of(c)
-	var quotas []Row
 	var plain [][]Metric
 	var lead []Metric
 	for _, m := range set.Lead {
 		meters := false
 		for _, row := range m.Rows {
 			if row.Meter {
-				quotas, meters = append(quotas, row), true
+				meters = true
+				break
 			}
 		}
 		if !meters {
@@ -383,21 +392,8 @@ func meterFigures(c *ui.Context, set MetricSet) {
 			plain = append(plain, group)
 		}
 	}
-	if len(quotas) > 0 {
-		ui.Column(c.Key("quotas")).FillWidth().Gap(10).Children(func() {
-			for i, row := range quotas {
-				ui.Column(c.Key(i)).FillWidth().MinWidth(0).Gap(6).Children(func() {
-					ui.Row(c).FillWidth().MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, row.Label).FontSize(13).SingleLine().Grow(1).MinWidth(0)
-						ui.Text(c, row.Value).FontSize(12).SingleLine().Shrink(0).FontFeatures("tnum").TextColor(p.MutedForeground)
-					})
-					ui.Progress(c, math.Max(0, math.Min(100, row.Progress))/100).FillWidth().Height(4).Label(row.Label)
-				})
-			}
-		})
-	}
 	for i, group := range plain {
-		if i > 0 || len(quotas) > 0 {
+		if i > 0 {
 			ui.Divider(c.Key(fmt.Sprint("figures-divider/", i))).Background(p.Border)
 		}
 		ui.Column(c.Key(fmt.Sprint("figures/", i))).FillWidth().Children(func() {

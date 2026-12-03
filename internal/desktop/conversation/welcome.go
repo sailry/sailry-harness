@@ -124,7 +124,7 @@ const (
 	welcomeLogo   = 56
 	welcomeTitle  = 28
 	welcomeLead   = 28
-	welcomeInset  = 16
+	welcomeInset  = 24
 	recentGap     = 24
 	recentRowGap  = 4
 	recentColGap  = 12
@@ -210,14 +210,14 @@ func recentSessions(c *ui.Context, s *State) {
 		return
 	}
 	recent := s.Recent[:min(len(s.Recent), recentShown)]
-	ui.Column(c.Key("recent")).FillWidth().PaddingX(welcomeInset).Margin(recentGap, 0, 0, 0).Gap(recentRowGap).Children(func() {
+	ui.Column(c.Key("recent")).FillWidth().MinWidth(0).PaddingX(welcomeInset).Margin(recentGap, 0, 0, 0).Gap(recentRowGap).Children(func() {
 		for i := 0; i < len(recent); i += 2 {
-			ui.Row(c.Key(i)).FillWidth().Gap(recentColGap).Children(func() {
+			ui.Row(c.Key(i)).FillWidth().MinWidth(0).Gap(recentColGap).Children(func() {
 				for _, r := range recent[i:min(i+2, len(recent))] {
 					recentRow(c, s, r)
 				}
 				if i+1 >= len(recent) {
-					ui.Box(c.Key("pad")).Grow(1).Basis(0)
+					ui.Box(c.Key("pad")).Grow(1).Shrink(1).Basis(0).MinWidth(0)
 				}
 			})
 		}
@@ -226,7 +226,7 @@ func recentSessions(c *ui.Context, s *State) {
 
 func recentRow(c *ui.Context, s *State, r RecentSession) {
 	p := theme.Of(c)
-	b := ui.ButtonBase(c.Key("session-"+r.Node+"/"+r.ID)).Label(r.Title).Grow(1).Basis(0).MinWidth(0).
+	b := ui.ButtonBase(c.Key("session-"+r.Node+"/"+r.ID)).Label(r.Title).Grow(1).Shrink(1).Basis(0).MinWidth(0).
 		Padding(recentRowPadY, 16, recentRowPadY, 14).Gap(12).Radius(12).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 	if b.Hovered() || b.Pressed() {
 		b.Background(p.Hover)
@@ -244,9 +244,9 @@ func recentRow(c *ui.Context, s *State, r RecentSession) {
 			}
 		})
 		ui.Column(c.Key("texts")).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, r.Title).FontSize(kit.RowFont).FontWeight(500).SingleLine().Ellipsis("…").FillWidth()
+			ui.Text(c, r.Title).FontSize(kit.RowFont).FontWeight(500).SingleLine().Ellipsis("…").FillWidth().Shrink(1).MinWidth(0)
 			if r.Place != "" {
-				ui.Text(c, r.Place).FontSize(12).TextColor(p.Description()).SingleLine().Ellipsis("…").FillWidth()
+				ui.Text(c, r.Place).FontSize(12).TextColor(p.Description()).SingleLine().Ellipsis("…").FillWidth().Shrink(1).MinWidth(0)
 			}
 		})
 		if r.Running {

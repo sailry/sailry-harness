@@ -454,7 +454,7 @@ func TestLiveShareAndPeerRemoval(t *testing.T) {
 		t.Fatalf("clipboard got %q, want 842196", copiedText)
 	}
 
-	if _, err := claimantNode.Link().PairPINForRole(ctx, relay.URL, code, new(link.PairingClaim), link.PairingExecutor); err != nil {
+	if _, err := claimantNode.Link().PairPINForRole(ctx, relay.URL, code, new(link.PairingClaim), link.PairingHost); err != nil {
 		t.Fatalf("PairPINForRole: %v", err)
 	}
 

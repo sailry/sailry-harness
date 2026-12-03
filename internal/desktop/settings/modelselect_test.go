@@ -66,9 +66,8 @@ func TestModelFields(t *testing.T) {
 		if w.HasText(id) || w.HasText(unknown) || !w.HasText("custom-model") {
 			t.Errorf("the popover names ids: %q", w.Texts())
 		}
-		click(w, ui.RoleDisclosure, ch.Name)
 		for _, level := range x.Efforts {
-			if _, listed := w.AccessByRole(ui.RoleOption, level); listed {
+			if _, listed := w.AccessByRole(ui.RoleRadio, level); listed {
 				t.Errorf("a field that stores a model offers the effort %q", level)
 			}
 		}

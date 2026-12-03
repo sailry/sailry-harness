@@ -291,7 +291,7 @@ func (m *Menu) draw(c *ui.Context, parts ui.MenuParts, panel, trigger ui.Element
 	}
 	Floating(c, panel.Padding(4).Gap(2).MinWidth(128).MaxWidth(500).MaxHeight(maxH))
 	if w := trigger.LayoutBounds().W; o.Match && w > 0 {
-		panel.MinWidth(w).MaxWidth(w)
+		panel.Width(w).MinWidth(w).MaxWidth(w)
 	}
 	m.rows(c, parts, o, ch)
 }

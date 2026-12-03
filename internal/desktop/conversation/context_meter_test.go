@@ -202,9 +202,8 @@ func TestContextMeterCacheMeasurements(t *testing.T) {
 	}
 }
 
-// Resting on the meter opens the summary without a click, and it stays while
-// the pointer crosses to it; leaving both closes it after the grace.
-func TestContextMeterHover(t *testing.T) {
+// Context meter uses click-to-toggle consistently with the other telemetry chips.
+func TestContextMeterClickToggle(t *testing.T) {
 	s := &conversation.ContextMeterState{}
 	tt := meterTester(t, s, meterStats())
 	name := i18n.In("en", "meter_title") + " · " + i18n.In("en", "meter_state_plenty")
@@ -213,24 +212,23 @@ func TestContextMeterHover(t *testing.T) {
 		t.Fatalf("no meter %q: %q", name, tt.Texts())
 	}
 	tt.Move(meter.Bounds.X+meter.Bounds.W/2, meter.Bounds.Y+meter.Bounds.H/2)
-	tt.Frame()
+	meterSettle(tt)
 	if s.Open {
-		t.Fatal("the summary opened before the pointer rested")
+		t.Fatal("hovering should not auto-open the click-triggered summary")
+	}
+	if err := tt.Click(name); err != nil {
+		t.Fatal(err)
 	}
 	meterSettle(tt)
 	if !s.Open || !tt.HasText("4.7% used") {
-		t.Fatalf("resting on the meter left the summary closed: %q", tt.Texts())
+		t.Fatalf("clicking the meter left the summary closed: %q", tt.Texts())
 	}
-	figure, _ := tt.Access("4.7% used")
-	tt.Move(figure.Bounds.X+2, figure.Bounds.Y+2)
-	meterSettle(tt)
-	if !s.Open {
-		t.Fatal("moving onto the summary closed it")
+	if err := tt.Click(name); err != nil {
+		t.Fatal(err)
 	}
-	tt.Move(4, 4)
 	meterSettle(tt)
 	if s.Open {
-		t.Error("leaving the meter and the summary kept it open")
+		t.Error("clicking the meter again kept it open")
 	}
 }
 

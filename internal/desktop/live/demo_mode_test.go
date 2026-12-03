@@ -223,7 +223,7 @@ func TestDemoMode(t *testing.T) {
 	fragments := []string{"ui preview", "ui 预览", "sample data", "示例数据", "preview only", "(preview)", "no runtime data", "示例", "（预览）"}
 	for _, locale := range []string{"en", "zh-CN"} {
 		for _, key := range []string{"preview", "preview_notice", "approval_preview_result", "composer_compression_hint",
-			"workspace_memory_only", "workspace_terminal_preview", "resource_browser_preview", "project_editor_preview", "directory_preview", "model_score_preview"} {
+			"workspace_memory_only", "workspace_terminal_preview", "resource_browser_preview", "project_editor_preview", "directory_preview"} {
 			fragments = append(fragments, strings.ToLower(i18n.In(locale, key)))
 		}
 	}

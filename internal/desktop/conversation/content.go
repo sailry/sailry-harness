@@ -447,34 +447,39 @@ func marker(c *ui.Context, m *Marker) {
 		})
 		return
 	}
-	// Injected Bot/module guidance card with a subtle left accent bar and an
-	// inline 2-line preview that expands in place on click.
-	card := ui.Row(c.Key("marker")).FillWidth().MinWidth(0).Radius(8).
-		Border(1, p.Border.Alpha(0.6)).Background(p.Foreground.Alpha(0.025)).Clip()
+	// Injected Bot/module guidance rendered in kit.Alert's soft tinted style
+	// with Alert's default 14px text sizing and clean in-place expansion.
+	accent := p.Primary
+	if m.FallbackKey != "turn_origin_module" {
+		accent = p.MutedForeground
+	}
+	card := ui.Row(c.Key("marker")).FillWidth().MinWidth(0).Gap(10).AlignItems(ui.Start).
+		Padding(10, 12).Radius(p.Radius).FontSize(14).TextColor(p.Foreground).
+		Background(p.Background.Mix(accent, 0.05)).InsetShadow(0, 0, 0, 1, accent.Alpha(0.14)).
+		Role(ui.RoleStatus)
 	expanded := ui.Local(card, "expanded", func() bool { return false })
 	chevron := icons.ChevronRight
 	if *expanded {
 		chevron = icons.ChevronDown
 	}
 	card.Children(func() {
-		ui.Box(c.Key("accent")).Width(3).FillHeight().Shrink(0).Background(p.Primary.Alpha(0.55))
-		ui.Column(c.Key("body")).Grow(1).Shrink(1).MinWidth(0).Padding(8, 12).Gap(5).Children(func() {
+		ui.Icon(c.Key("icon"), glyph).FontSize(16).TextColor(accent).Margin(2, 0, 0, 0).Shrink(0)
+		ui.Column(c.Key("body")).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
 			head := ui.ButtonBase(c.Key("row")).Label(label).Expanded(*expanded).FillWidth().MinWidth(0).
-				Gap(6).Justify(ui.Start).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+				Gap(8).Justify(ui.Start).AlignItems(ui.Center).Cursor(ui.CursorPointer).
 				OnClick(func() { *expanded = !*expanded })
 			head.Children(func() {
-				ui.Icon(c.Key("icon"), glyph).FontSize(13).TextColor(glyphTone).Shrink(0)
-				ui.Text(c.Key("label"), label).FontSize(max(13, size-1)).FontWeight(500).TextColor(p.Foreground.Alpha(0.88)).SingleLine().Ellipsis("…")
+				ui.Text(c.Key("label"), label).FontSize(14).FontWeight(500).LineHeight(20.0 / 14).TextColor(p.Foreground).SingleLine().Ellipsis("…")
 				ui.Spacer(c)
-				ui.Icon(c.Key("chevron"), chevron).FontSize(14).TextColor(p.MutedForeground.Alpha(0.75)).Shrink(0)
+				ui.Icon(c.Key("chevron"), chevron).FontSize(14).TextColor(p.MutedForeground).Shrink(0)
 			})
 			if *expanded {
-				ui.Text(c.Key("detail-text"), detail).FontSize(max(13, size-1)).LineHeight(1.55).TextColor(p.Foreground.Alpha(0.85)).FillWidth()
+				ui.Text(c.Key("detail-text"), detail).FontSize(14).LineHeight(20.0 / 14).TextColor(p.Foreground).FillWidth()
 			} else if preview != "" {
 				prevBtn := ui.ButtonBase(c.Key("preview-btn")).Label(preview).FillWidth().MinWidth(0).
 					Justify(ui.Start).Cursor(ui.CursorPointer).OnClick(func() { *expanded = true })
 				prevBtn.Children(func() {
-					ui.Text(c.Key("preview"), preview).FontSize(max(13, size-1)).LineHeight(1.5).TextColor(p.MutedForeground).FillWidth().MaxLines(2).Ellipsis("…")
+					ui.Text(c.Key("preview"), preview).FontSize(14).LineHeight(20.0 / 14).TextColor(p.MutedForeground).FillWidth().MaxLines(2).Ellipsis("…")
 				})
 			}
 		})

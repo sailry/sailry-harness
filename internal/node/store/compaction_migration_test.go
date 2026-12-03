@@ -88,9 +88,9 @@ func TestV026CompactionUpgradeAndRecovery(t *testing.T) {
 		user    protocol.UserID
 		trigger uint64
 	}{
-		{expectation{explicit, "explicit 80 offered as guidance", CompactionPolicy{Percent: 80}}, legacy, 800_000},
-		{expectation{ordinary, "ordinary queued default", CompactionPolicy{Percent: 80, UseDefault: true}}, fixture.owner, 800_000},
-		{expectation{nonDefault, "explicit 67 queued", CompactionPolicy{Percent: 67}}, custom, 670_000},
+		{expectation{explicit, "explicit 80 offered as guidance", CompactionPolicy{Percent: 80}}, legacy, DefaultMaxAutoCompactionTokens},
+		{expectation{ordinary, "ordinary queued default", CompactionPolicy{Percent: 80, UseDefault: true}}, fixture.owner, DefaultMaxAutoCompactionTokens},
+		{expectation{nonDefault, "explicit 67 queued", CompactionPolicy{Percent: 67}}, custom, DefaultMaxAutoCompactionTokens},
 	}
 	history := []expectation{
 		{running, "default running", CompactionPolicy{Percent: 80, UseDefault: true}},

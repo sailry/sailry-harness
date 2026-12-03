@@ -270,7 +270,6 @@ func testSideColumns(t *testing.T) {
 		{"project", func() { a.OpenProject(a.Data.Projects[0], ProjectActions{}) }, true, true},
 		{"market", func() { a.Navigate(MarketPage) }, false, false},
 		{"settings", func() { a.Navigate(SettingsPage) }, false, true},
-		{"notifications", func() { a.Navigate(NotificationsPage) }, false, false},
 	}
 	for _, p := range pages {
 		p.open()
@@ -764,20 +763,16 @@ func testSearchFolderKeys(t *testing.T) {
 	}
 }
 
-func TestActivityCentreReadsAndOpens(t *testing.T) {
+func TestKnowledgeViewer(t *testing.T) {
 	a, tt := newTester(t)
-	clickButton(t, tt, i18n.In("en", "notifications"))
-	tt.Frame()
-	snapshot(t, tt, "activity")
-	click(t, tt, "Flaky integration test · "+i18n.In("en", "remote_host_name")+" · "+i18n.In("en", "activity_input")+" · Which database should the test use?")
-	tt.Frame()
-	if a.Sidebar.Selected != "api/tests" {
-		t.Errorf("the notice opened %q", a.Sidebar.Selected)
+	link := "sailry-knowledge://docs/frame-motion?revision=3"
+	a.Hooks.BeforeFrame = func(c *ui.Context) {
+		if link != "" {
+			a.OpenKnowledgeOn(c, "", link)
+			link = ""
+		}
 	}
-	// A knowledge notice opens the source viewer, which pages.
-	clickButton(t, tt, i18n.In("en", "notifications"))
 	tt.Frame()
-	click(t, tt, "Frame motion · "+i18n.In("en", "local_host_name")+" · "+i18n.In("en", "notifications")+" · docs/shell/frame.md")
 	tt.Frame()
 	if !tt.HasText(i18n.In("en", "knowledge_lines", "start", 12, "end", 30)) {
 		t.Fatalf("no knowledge viewer: %q", tt.Texts())
@@ -789,195 +784,6 @@ func TestActivityCentreReadsAndOpens(t *testing.T) {
 		t.Error("Next did not page")
 	}
 	t.Run("live knowledge viewer", testLiveKnowledge)
-	// The notification center's own buttons act in the preview as the bell's.
-	t.Run("center buttons", func(t *testing.T) {
-		a, tt := newTester(t)
-		a.Navigate(NotificationsPage)
-		tt.Frame()
-		total := len(a.Data.Notices)
-		if total == 0 || len(a.noticeIDs(false)) == 0 {
-			t.Fatalf("%d notices, %d unread", total, len(a.noticeIDs(false)))
-		}
-		clickButton(t, tt, i18n.In("en", "notifications_read_all"))
-		tt.Frame()
-		if left := len(a.noticeIDs(false)); left != 0 {
-			t.Fatalf("Mark all as read left %d unread", left)
-		}
-		clickButton(t, tt, i18n.In("en", "notification_delete_read"))
-		tt.Frame()
-		if len(a.Data.Notices) != 0 {
-			t.Errorf("Delete read left %d of %d notices", len(a.Data.Notices), total)
-		}
-	})
-	// The centre is one card of rows: each row's button runs from the
-	// card's edge to its actions, which assistive technology reaches beside
-	// it, and the row fills from edge to edge under the pointer.
-	t.Run("center rows", func(t *testing.T) {
-		a, tt := newTester(t)
-		a.Navigate(NotificationsPage)
-		tt.Frame()
-		en := func(key string, args ...any) string { return i18n.In("en", key, args...) }
-		named := func(name string) (found []ui.AccessInfo) {
-			for _, info := range tt.AccessAll() {
-				if b := info.Bounds; info.Role == ui.RoleButton && info.Name == name && b.W > 0 && b.Y >= HeaderHeight {
-					found = append(found, info)
-				}
-			}
-			return found
-		}
-		row := func(n *preview.Notice) ui.AccessInfo {
-			t.Helper()
-			found := named(n.Title)
-			if len(found) != 1 {
-				t.Fatalf("%d row buttons named %q: %q", len(found), n.Title, tt.Texts())
-			}
-			return found[0]
-		}
-		notices := SortNotices(a.Data.Notices)
-		if len(notices) < 3 || notices[1].Read || notices[1].Kind != preview.NoticeCompleted {
-			t.Fatalf("the preview's notices changed: %d", len(notices))
-		}
-		first, second := notices[0], notices[1]
-		var rows []ui.Rect
-		for _, n := range notices {
-			rows = append(rows, row(n).Bounds)
-		}
-		deletes := named(en("settings_delete"))
-		if len(deletes) != len(notices) {
-			t.Fatalf("%d delete buttons for %d notices", len(deletes), len(notices))
-		}
-		for i, b := range rows {
-			if b.X != rows[0].X {
-				t.Errorf("row %d starts at %v, the first at %v", i, b.X, rows[0].X)
-			}
-			if b.H < kit.RowMinHeight || b.H > 72 {
-				t.Errorf("row %d is %v tall", i, b.H)
-			}
-			// Only a separator lies between two rows of the one card.
-			if i > 0 {
-				if gap := b.Y - (rows[i-1].Y + rows[i-1].H); gap < 0 || gap > 1.5 {
-					t.Errorf("row %d starts %v below row %d", i, gap, i-1)
-				}
-			}
-		}
-		// Each row's Delete is beside its button, within its height, and
-		// all end at one line.
-		end := deletes[0].Bounds.X + deletes[0].Bounds.W
-		for i, d := range deletes {
-			b := d.Bounds
-			if b.X+b.W != end || b.X < rows[i].X+rows[i].W || b.Y < rows[i].Y || b.Y+b.H > rows[i].Y+rows[i].H {
-				t.Errorf("delete %d at %+v is not beside its row's button %+v, ending at %v", i, b, rows[i], end)
-			}
-		}
-		// The second line is the notice's message, and its compact age ends the
-		// row; its kind and host tags are not written while it is closed.
-		facts := func() bool {
-			texts := tt.Texts()
-			for i := 0; i+1 < len(texts); i++ {
-				if texts[i] == en("activity_completed") && texts[i+1] == en("local_host_name") {
-					return true
-				}
-			}
-			return false
-		}
-		if !tt.HasText(second.Message) || !tt.HasText("5m") || facts() {
-			t.Errorf("no message and age under the second notice: %q", tt.Texts())
-		}
-		// The hover fill reaches both ends of the row, before the glyph and
-		// under the delete button, not only the title.
-		target := rows[1]
-		tt.Move(target.X+target.W/2, 816)
-		tt.Frame()
-		rest := tt.Image()
-		tt.Move(target.X+20, target.Y+target.H/2)
-		tt.Frame()
-		hovered := tt.Image()
-		snapshot(t, tt, "notifications-hover")
-		scale := float32(rest.Bounds().Dx()) / 1280
-		differs := func(r ui.Rect) (n int) {
-			for y := int(r.Y * scale); y < int((r.Y+r.H)*scale); y++ {
-				for x := int(r.X * scale); x < int((r.X+r.W)*scale); x++ {
-					if rest.RGBAAt(x, y) != hovered.RGBAAt(x, y) {
-						n++
-					}
-				}
-			}
-			return n
-		}
-		for name, strip := range map[string]ui.Rect{
-			"start": {X: target.X + 2, Y: target.Y + 4, W: 8, H: 8},
-			"end":   {X: end + 4, Y: target.Y + 4, W: 8, H: 8},
-		} {
-			if differs(strip) == 0 {
-				t.Errorf("the hover fill does not reach the row's %s", name)
-			}
-		}
-		// Inside the next row, past the pixel line the two share.
-		next := rows[2]
-		next.Y, next.H = next.Y+2, next.H-4
-		if n := differs(next); n != 0 {
-			t.Errorf("hovering one row changes %d pixels of the next", n)
-		}
-		// Over an action the row keeps its fill.
-		tt.Move(deletes[1].Bounds.X+deletes[1].Bounds.W/2, deletes[1].Bounds.Y+deletes[1].Bounds.H/2)
-		tt.Frame()
-		hovered = tt.Image()
-		if differs(ui.Rect{X: target.X + 2, Y: target.Y + 4, W: 8, H: 8}) == 0 {
-			t.Error("the row loses its hover fill under the pointer on Delete")
-		}
-		// A click anywhere on the row opens its details and reads it; a
-		// second closes them.
-		tt.ClickAt(target.X+target.W/2, target.Y+target.H/2)
-		tt.Frame()
-		// The open notice's message is in its details alone, its kind and
-		// host on the row's second line.
-		messages := 0
-		for _, text := range tt.Texts() {
-			if text == second.Message {
-				messages++
-			}
-		}
-		if a.noticeDetail != second.ID || !second.Read || !row(second).Expanded || messages != 1 || !facts() || !tt.HasText(en("notification_time")) {
-			t.Fatalf("the row did not open its details: open %v, read %v, texts %q", a.noticeDetail == second.ID, second.Read, tt.Texts())
-		}
-		// A live window projects its notices anew when one is read: the
-		// details stay open over the new value of the same notice.
-		at := slices.Index(a.Data.Notices, second)
-		again := *second
-		a.Data.Notices[at] = &again
-		tt.Frame()
-		if !tt.HasText(en("notification_time")) {
-			t.Fatal("the details closed when the notices were projected again")
-		}
-		a.Data.Notices[at] = second
-		tt.Frame()
-		tt.ClickAt(target.X+target.W/2, target.Y+target.H/2)
-		tt.Frame()
-		if a.noticeDetail != "" || tt.HasText(en("notification_time")) || !tt.HasText(second.Message) || facts() {
-			t.Fatal("a second click left the details open")
-		}
-		// Unread hides what was read.
-		a.noticeTab = 1
-		tt.Frame()
-		if tt.HasText(second.Title) || !tt.HasText(first.Title) {
-			t.Errorf("the Unread filter shows %q", tt.Texts())
-		}
-		a.noticeTab = 0
-		tt.Frame()
-		// The row's own buttons act without opening its details.
-		clickButton(t, tt, en("notification_open_conversation"))
-		tt.Frame()
-		if a.Page != ConversationPage || a.Sidebar.Selected != first.Session || !first.Read || a.noticeDetail != "" {
-			t.Fatalf("Open conversation: page %v, selected %q, read %v", a.Page, a.Sidebar.Selected, first.Read)
-		}
-		a.Navigate(NotificationsPage)
-		tt.Frame()
-		clickButton(t, tt, en("settings_delete"))
-		tt.Frame()
-		if slices.Contains(a.Data.Notices, first) || len(a.Data.Notices) != len(notices)-1 || a.noticeDetail != "" {
-			t.Fatalf("Delete left %d of %d notices, details open %v", len(a.Data.Notices), len(notices), a.noticeDetail != "")
-		}
-	})
 }
 
 // The shell's pure rules: a knowledge link's parts, and a feature's move in
@@ -1421,7 +1227,7 @@ func testHeaderSplit(t *testing.T) {
 	}
 
 	// A page without a right column: the toggle shows disabled.
-	for _, page := range []Page{ActivityPage, NotificationsPage, SettingsPage, MarketPage} {
+	for _, page := range []Page{ActivityPage, SettingsPage, MarketPage} {
 		a.Navigate(page)
 		still(tt)
 		if f := fold(); !f.Disabled || f.Bounds.X != 1280-12-HeaderButton {

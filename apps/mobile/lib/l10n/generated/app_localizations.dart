@@ -4641,8 +4641,14 @@ abstract class AppLocalizations {
   /// No description provided for @pairWrongRole.
   ///
   /// In en, this message translates to:
-  /// **'This code is for an executor. Enter it on the executor'**
+  /// **'This code is for adding an executor. Enter it in desktop “Add executor”'**
   String get pairWrongRole;
+
+  /// No description provided for @pairNetworkHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Check Wireless Data / Local Network permission in Settings, and select a relay server on desktop when pairing over cellular.'**
+  String get pairNetworkHint;
 
   /// No description provided for @pairCameraFailed.
   ///

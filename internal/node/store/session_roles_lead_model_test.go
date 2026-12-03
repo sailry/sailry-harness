@@ -1,0 +1,111 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"testing"
+
+	"github.com/sailry/sailry-harness/internal/protocol"
+)
+
+func TestTeamLeadModelInheritanceAndMemberModelIsolation(t *testing.T) {
+	t.Parallel()
+	storage, node, base, _, _ := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := context.Background()
+
+	leadRole := protocol.DefaultRoleProfile()
+	leadRole.ID, leadRole.Key, leadRole.Name = protocol.NewRoleID(), "lead", "Lead"
+	leadRole.Model = &protocol.RoleModel{Provider: base.Config.Provider, Model: base.Config.Model}
+
+	unsetMember := protocol.DefaultRoleProfile()
+	unsetMember.ID, unsetMember.Key, unsetMember.Name = protocol.NewRoleID(), "worker", "Worker"
+	unsetMember.Model = nil
+
+	customMember := protocol.DefaultRoleProfile()
+	customMember.ID, customMember.Key, customMember.Name = protocol.NewRoleID(), "reviewer", "Reviewer"
+	customMember.Model = nil
+
+	var secondProvider protocol.ProviderID
+	var team protocol.TeamProfile
+	err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		second := protocol.DefaultConversationProvider()
+		second.ID = protocol.NewProviderID()
+		second.Name = "Second"
+		second.Endpoint = "https://second.example.test/v1"
+		second.Api = protocol.ConversationModelApiResponses
+		second.Authentication = protocol.AuthenticationApiKey
+		second.Enabled = true
+		model := protocol.DefaultConversationModel()
+		model.ID, model.Context, model.Output, model.Tools = "lead-override", 128000, 16384, true
+		second.Models = []protocol.ConversationModel{model}
+		second.DefaultModel = model.ID
+		secret := protocol.NewSecret("second-key")
+		out, _, err := ExecuteProviderCommand(ctx, db, node, protocol.Request{Command: protocol.Command{Kind: "save_provider", Data: &protocol.CommandSaveProviderPayload{
+			Provider: second, Secret: &secret,
+		}}}, nil)
+		if err != nil {
+			return err
+		}
+		secondProvider = out.Data.(protocol.ConversationProvider).ID
+
+		if leadRole, err = putRole(ctx, db, leadRole, 0); err != nil {
+			return err
+		}
+		if unsetMember, err = putRole(ctx, db, unsetMember, 0); err != nil {
+			return err
+		}
+		if customMember, err = putRole(ctx, db, customMember, 0); err != nil {
+			return err
+		}
+		team = protocol.DefaultTeamProfile()
+		team.ID, team.Key, team.Name = protocol.NewTeamID(), "squad", "Squad"
+		team.Members = []protocol.RoleID{leadRole.ID, unsetMember.ID, customMember.ID}
+		team.Lead = &leadRole.ID
+		team.MemberModels = map[protocol.RoleID]protocol.RoleModel{
+			leadRole.ID:     {Provider: secondProvider, Model: "lead-override"},
+			customMember.ID: {Provider: base.Config.Provider, Model: base.Config.Model},
+		}
+		team, err = putTeam(ctx, db, team, 0)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = storage.Node.Read(ctx, func(db *sql.Conn) error {
+		sel := &protocol.TeamSelection{ID: team.ID, Revision: &team.Revision}
+		roles, err := CaptureSessionRoles(ctx, db, node, protocol.ConversationExecutionTeam, sel, nil)
+		if err != nil {
+			return err
+		}
+		// Lead uses team's MemberModels override.
+		if got := roles.Models[leadRole.ID]; got.Provider != secondProvider || got.Model != "lead-override" {
+			t.Fatalf("lead model = %+v, want lead-override", got)
+		}
+		// Unset member inherits Lead's effective model.
+		if got := roles.Models[unsetMember.ID]; got.Provider != secondProvider || got.Model != "lead-override" {
+			t.Fatalf("unset member model = %+v, want lead's model lead-override", got)
+		}
+		// Explicitly configured member keeps its team-scoped override.
+		if got := roles.Models[customMember.ID]; got.Provider != base.Config.Provider || got.Model != base.Config.Model {
+			t.Fatalf("custom member model = %+v, want %s", got, base.Config.Model)
+		}
+		// Single-chat role profile must remain unpolluted by team MemberModels.
+		storedLead, err := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", leadRole.ID.String())
+		if err != nil || storedLead == nil || storedLead.Model == nil || storedLead.Model.Model != base.Config.Model {
+			t.Fatalf("team MemberModels polluted standalone Bot role: %+v, err=%v", storedLead, err)
+		}
+		// configureSessionTeam applies Lead's model to the session config.
+		cfg, err := configureSessionTeam(ctx, db, base.Config, sel)
+		if err != nil {
+			return err
+		}
+		if cfg.Provider != secondProvider || cfg.Model != "lead-override" {
+			t.Fatalf("configureSessionTeam = %s/%s, want %s/lead-override", cfg.Provider, cfg.Model, secondProvider)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

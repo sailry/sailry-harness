@@ -8,6 +8,7 @@ import (
 
 	htmltomarkdown "github.com/JohannesKaufmann/html-to-markdown/v2"
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -47,6 +48,91 @@ func (p *workspaceProject) readPageResources(page protocol.ConversationPage) {
 	for _, run := range page.Runs {
 		p.readRunResources(page.Session, run)
 	}
+}
+
+// ensureCheckpointHistory loads older turn checkpoints once for the active
+// session when the overview card is visible, so session changes do not grow
+// incrementally as the user scrolls paginated history.
+func (p *workspaceProject) ensureCheckpointHistory(session protocol.SessionID, page protocol.ConversationPage) {
+	if page.NextBefore == nil || p.resourceOlder || p.session != session {
+		return
+	}
+	p.resourceOlder = true
+	p.readOlderResources(session, page.NextBefore)
+}
+
+// overviewChanges returns the session's stable file change summary for the
+// overview card:
+//  1. On a dedicated (non-main) Git worktree with live uncommitted changes,
+//     use the worktree's net Git diff (captures all turns, subagents, and
+//     shell edits without scroll-dependent drift).
+//  2. Otherwise (committed worktree, shared main branch, or non-Git folder),
+//     aggregate all non-undone checkpoints stored for this session across its
+//     full history rather than only the currently scrolled transcript window.
+func (p *workspaceProject) overviewChanges(session protocol.SessionID) []composer.OverviewChange {
+	if p == nil {
+		return nil
+	}
+	if !p.owner.Main && p.statusKnown && p.status.Kind != protocol.RepositoryKindDirectory {
+		if p.turnView == nil && len(p.data.Changes) > 0 {
+			out := make([]composer.OverviewChange, 0, len(p.data.Changes))
+			for _, ch := range p.data.Changes {
+				out = append(out, composer.OverviewChange{
+					Path:    ch.Path,
+					Added:   ch.Added,
+					Removed: ch.Removed,
+				})
+			}
+			return out
+		}
+		if p.git.Changes != nil {
+			if live := p.git.Changes(); live != nil && len(live.Recent) > 0 {
+				out := make([]composer.OverviewChange, 0, len(live.Recent))
+				for _, ch := range live.Recent {
+					out = append(out, composer.OverviewChange{
+						Path:    ch.Path,
+						Added:   ch.Added,
+						Removed: ch.Removed,
+					})
+				}
+				return out
+			}
+		}
+	}
+	checkpoints := p.checkpointSessions[session]
+	if checkpoints == nil || len(checkpoints.history) == 0 {
+		return nil
+	}
+	var out []composer.OverviewChange
+	at := map[string]int{}
+	// checkpoints.history is newest-first; iterate oldest-first so each file's
+	// Turn points to the latest turn that modified it.
+	for idx := len(checkpoints.history) - 1; idx >= 0; idx-- {
+		cp := checkpoints.history[idx]
+		files, loaded := checkpoints.changes[cp.ID]
+		if !loaded || len(files) == 0 {
+			continue
+		}
+		undone := checkpoints.undone(cp.ID, p.owner.ID)
+		if undone[""] {
+			continue
+		}
+		for _, f := range files {
+			if undone[f.Path] {
+				continue
+			}
+			pos, seen := at[f.Path]
+			if !seen {
+				pos = len(out)
+				at[f.Path] = pos
+				out = append(out, composer.OverviewChange{Path: f.Path})
+			}
+			out[pos].Turn = cp.ID
+			out[pos].Added += f.Added
+			out[pos].Removed += f.Removed
+		}
+	}
+	return out
 }
 
 // The conversation only needs checkpoint badges for loaded turns. A full

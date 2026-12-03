@@ -336,13 +336,14 @@ func (r *Runtime) closeLiveTerminal(id string) {
 		}
 		return
 	}
-	command := protocol.Command{Kind: "close_ssh_terminal", Data: protocol.CommandCloseSshTerminalPayload{Terminal: info.ID}}
-	if info.Worktree != nil {
+	var command protocol.Command
+	switch {
+	case info.Ssh != nil:
+		command = protocol.Command{Kind: "close_ssh_terminal", Data: protocol.CommandCloseSshTerminalPayload{Terminal: info.ID}}
+	case info.Worktree != nil:
 		command = protocol.Command{Kind: "close_terminal", Data: protocol.CommandCloseTerminalPayload{Worktree: *info.Worktree, Terminal: info.ID}}
-	} else if info.Ssh == nil {
-		root.App.CancelTerminalClose(id)
-		root.Report(pluginNativeFault(protocol.ErrorCodeUnavailable, "terminal worktree is unavailable"))
-		return
+	default:
+		command = protocol.Command{Kind: "close_terminal", Data: protocol.CommandCloseTerminalPayload{Terminal: info.ID}}
 	}
 	root.closeTerminalCommand(owner, id, command, nil)
 }

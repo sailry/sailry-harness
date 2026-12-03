@@ -188,18 +188,6 @@ func providerResourceFixtures(t *testing.T) {
 			t.Fatalf("catalog choices=%v", efforts)
 		}
 	})
-	t.Run("provider_score_rows", func(t *testing.T) {
-		dataset, err := providers.ParseScores([]byte(`{"snapshot":{"batch_id":"batch","published_at":"2026-01-01","entries":[{"candidate_id":"a","model_id":"model-a","reasoning_effort":"high","overall_score":90,"backend_score":90.2,"frontend_score":81.8,"knowledge_score":92,"aesthetic_score":80,"maintainability_score":88}]},"displayNames":{"model-a":"Model A"},"metrics":{"a":{"backend":{"elapsed_ms":5,"estimated_api_cost_usd":0.1},"frontend":{"elapsed_ms":7,"estimated_api_cost_usd":0.2}}}}`))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(dataset.Entries) != 1 || dataset.Entries[0].Score.ElapsedMs == nil || *dataset.Entries[0].Score.ElapsedMs != 12 || dataset.Entries[0].Score.Axes != [5]uint8{90, 82, 92, 80, 88} {
-			t.Fatalf("scores=%+v", dataset)
-		}
-		if providers.NormalizeScoreName("vendor/Model_A-2026-01-02") != "model-a" {
-			t.Error("score snapshot alias normalization changed")
-		}
-	})
 	t.Run("provider_discovery_pagination", func(t *testing.T) {
 		requests := 0
 		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

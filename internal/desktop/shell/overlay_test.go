@@ -67,18 +67,14 @@ func hoverStill(t *testing.T, tt *ui.Tester, role ui.Role, x, y float32) {
 	}
 }
 
-// restSummary rests the pointer on the context ring at x, y and reports
-// whether its summary opens, with no click.
-func restSummary(tt *ui.Tester, x, y float32) bool {
-	tt.Move(x, y)
-	for range 30 {
-		tt.Advance(50 * time.Millisecond)
-		tt.Frame()
-		if len(panels(tt, ui.RolePopup)) == 1 {
-			return true
-		}
-	}
-	return false
+// clickSummary clicks the context ring at x, y and reports whether its
+// summary popover opens.
+func clickSummary(tt *ui.Tester, x, y float32) bool {
+	tt.ClickAt(x, y)
+	tt.Frame()
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	return len(panels(tt, ui.RolePopup)) == 1
 }
 
 // restTip rests the pointer at x, y and reports whether a tooltip shows.
@@ -132,18 +128,21 @@ func testTooltipKeepsPopover(t *testing.T) {
 	if len(panels(tt, ui.RolePopup)) != 0 {
 		t.Fatal("Escape left the popover open")
 	}
-	if !restSummary(tt, r.X+10, r.Y+10) {
-		t.Error("resting on the ring does not open its summary once the popover closed")
+	if !clickSummary(tt, r.X+10, r.Y+10) {
+		t.Error("clicking the ring does not open its summary once the popover closed")
 	}
 }
 
-// With nothing open, tooltips show as before.
+// With nothing open, clicking the ring opens its summary and tooltips show as before.
 func testTooltipShowsWhenNothingOpen(t *testing.T) {
 	a, tt := newTester(t)
 	r := ring(t, a, tt)
-	if !restSummary(tt, r.X+10, r.Y+10) {
-		t.Fatal("resting on the ring does not open its summary")
+	if !clickSummary(tt, r.X+10, r.Y+10) {
+		t.Fatal("clicking the ring does not open its summary")
 	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(time.Second)
+	tt.Frame()
 	attach, ok := tt.Access(i18n.In("en", "composer_attachment"))
 	if !ok {
 		t.Fatal("no attach button")

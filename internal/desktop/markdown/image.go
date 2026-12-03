@@ -98,8 +98,27 @@ func (st *viewState) images(c *ui.Context, i int) ui.Element {
 			case *ui.SVG:
 				w, h = s.Size()
 			}
-			if w > 0 && h > 0 {
-				img.AspectRatio(w / h)
+			var reqW, reqH float32
+			if st.o.ImageSize != nil {
+				reqW, reqH = st.o.ImageSize(n.Dest)
+			}
+			switch {
+			case reqW > 0 && reqH > 0:
+				img.Width(reqW).Height(reqH).AspectRatio(reqW / reqH)
+			case reqW > 0:
+				img.Width(reqW)
+				if w > 0 && h > 0 {
+					img.Height(reqW * h / w).AspectRatio(w / h)
+				}
+			case reqH > 0:
+				img.Height(reqH)
+				if w > 0 && h > 0 {
+					img.Width(reqH * w / h).AspectRatio(w / h)
+				}
+			default:
+				if w > 0 && h > 0 {
+					img.AspectRatio(w / h)
+				}
 			}
 			if n.Title != "" {
 				img.Tooltip(n.Title)

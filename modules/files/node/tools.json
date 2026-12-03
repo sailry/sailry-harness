@@ -249,7 +249,7 @@
         "workspace"
       ],
       "presentation": "details",
-      "grouping": "standalone",
+      "grouping": "sequence",
       "display": {
         "label": "Write file",
         "locales": {
@@ -437,7 +437,7 @@
         "workspace"
       ],
       "presentation": "details",
-      "grouping": "standalone",
+      "grouping": "sequence",
       "display": {
         "label": "Edit file",
         "locales": {
@@ -545,7 +545,7 @@
         "workspace"
       ],
       "presentation": "details",
-      "grouping": "standalone",
+      "grouping": "sequence",
       "display": {
         "label": "Apply patch",
         "locales": {
@@ -729,7 +729,7 @@
         "workspace"
       ],
       "presentation": "summary",
-      "grouping": "standalone",
+      "grouping": "sequence",
       "display": {
         "label": "Move to Trash",
         "locales": {
@@ -803,7 +803,7 @@
         "workspace"
       ],
       "presentation": "summary",
-      "grouping": "standalone",
+      "grouping": "sequence",
       "display": {
         "label": "Move file",
         "locales": {
@@ -1598,7 +1598,7 @@
         "workspace"
       ],
       "presentation": "details",
-      "grouping": "standalone",
+      "grouping": "sequence",
       "display": {
         "label": "Edit notebook",
         "locales": {

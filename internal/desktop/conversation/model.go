@@ -645,6 +645,8 @@ type Session struct {
 	Embed              func(session, turn, dest, label string, image bool) (Embed, bool) `json:"-"`
 	// OpenTurnLink routes Markdown links using the Node and turn that produced the reply.
 	OpenTurnLink func(c *ui.Context, session, turn, link string) bool `json:"-"`
+	// References overrides State's per-session reference bindings for this mounted transcript.
+	References map[string][]Reference `json:"-"`
 	// Older is how many turns come before the first one shown, 0 at the
 	// start; LoadingOlder while the page before loads, OlderFailed when it
 	// did not.

@@ -173,7 +173,6 @@ func (a *App) rail(c *ui.Context, width float32) {
 		a.moreButton(c)
 		ui.Spacer(c)
 		a.Sidebar.HostButton(c, RailButton)
-		a.bell(c)
 		if transfers.Visible(a.installs) {
 			// Only the preview plays a retry itself; a live queue retries
 			// through its RetryAction, and offers no Retry without one.
@@ -187,8 +186,7 @@ func (a *App) rail(c *ui.Context, width float32) {
 			OnClick(func() { a.openSearch() })
 		settings := railChosen(c, kit.IconButtonHint(c.Key("settings"), icons.Settings, i18n.T(c, "settings"), a.hint("app.settings"), RailButton, a.Page == SettingsPage), a.Page == SettingsPage).
 			OnClick(a.ToggleSettings)
-		// A found update marks Settings, as unread notices mark the bell,
-		// until About shows it.
+		// A found update marks Settings until About shows it.
 		if a.Settings.Updater.Attention() {
 			p := theme.Of(c)
 			settings.DrawOver(func(pt *ui.Painter, r ui.Rect) {

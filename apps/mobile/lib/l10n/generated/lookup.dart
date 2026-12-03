@@ -781,6 +781,7 @@ String? lookupString(AppLocalizations strings, String key) => switch (key) {
   'pairHelp' => strings.pairHelp,
   'pairDemo' => strings.pairDemo,
   'pairWrongRole' => strings.pairWrongRole,
+  'pairNetworkHint' => strings.pairNetworkHint,
   'pairCameraFailed' => strings.pairCameraFailed,
   'desktopOffline' => strings.desktopOffline,
   'executorOffline' => strings.executorOffline,

@@ -21,6 +21,9 @@ func commandWorktree(command protocol.Command) (protocol.WorktreeID, bool) {
 	case *protocol.CommandListTerminalToolsPayload:
 		return input.Worktree, true
 	case *protocol.CommandCloseTerminalPayload:
+		if input.Worktree == (protocol.WorktreeID{}) {
+			return protocol.WorktreeID{}, false
+		}
 		return input.Worktree, true
 	case *protocol.CommandListTerminalsPayload:
 		return input.Worktree, true

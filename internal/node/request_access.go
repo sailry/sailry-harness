@@ -55,7 +55,7 @@ func (node *Node) inspectOutcomeAccess(ctx context.Context, db *sql.Conn, caller
 		} else if !user.Local {
 			return deniedOutcome(), nil
 		}
-		if commandPolicies[scope.Kind].access == accessMachine && !user.Administrator {
+		if (commandPolicies[scope.Kind].access == accessMachine || scope.AdminOnly) && !user.Administrator {
 			return deniedOutcome(), nil
 		}
 		for _, resource := range scope.Resources {

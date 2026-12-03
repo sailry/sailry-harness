@@ -199,4 +199,49 @@ func TestAccountCatalogAndAuthorization(t *testing.T) {
 			t.Fatal("Copilot grant escaped its service domain")
 		}
 	})
+	t.Run("plugin grant secrets exclude public target routing domains", func(t *testing.T) {
+		refresh := "wb-refresh-secret"
+		grant := AccountGrant{
+			Kind: protocol.AuthenticationPlugin,
+			Record: &AccountRecord{
+				Target: AccountTarget{
+					Endpoint: "https://copilot.tencent.com",
+					Declaration: protocol.PluginModelAuthDeclaration{
+						Flow: protocol.PluginModelAuthFlow{
+							Kind: "polling",
+							Data: &protocol.PluginModelAuthFlowPollingPayload{
+								Start: protocol.PluginModelAuthEndpoint{Url: "https://www.codebuddy.cn/v2/plugin/auth/state"},
+								Token: protocol.PluginModelAuthEndpoint{Url: "https://www.codebuddy.cn/v2/plugin/auth/token"},
+							},
+						},
+					},
+				},
+				Issued: authorization.Issued{
+					Access:  "wb-access-secret",
+					Refresh: &refresh,
+					Extra: map[string]string{
+						"domain":        "copilot.tencent.com",
+						"portal":        "www.codebuddy.cn",
+						"root_domain":   "codebuddy.cn",
+						"origin_url":    "https://copilot.tencent.com",
+						"session_token": "wb-opaque-extra-secret",
+					},
+				},
+			},
+		}
+		got := map[string]bool{}
+		for _, secret := range grant.Secrets() {
+			got[secret.Expose()] = true
+		}
+		for _, public := range []string{"copilot.tencent.com", "www.codebuddy.cn", "codebuddy.cn", "https://copilot.tencent.com"} {
+			if got[public] {
+				t.Fatalf("public routing host %q must not be treated as a private secret", public)
+			}
+		}
+		for _, private := range []string{"wb-access-secret", "wb-refresh-secret", "wb-opaque-extra-secret"} {
+			if !got[private] {
+				t.Fatalf("private credential %q missing from grant secrets", private)
+			}
+		}
+	})
 }

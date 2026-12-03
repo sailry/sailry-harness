@@ -235,10 +235,14 @@ func (grant AccountGrant) Secrets() []protocol.Secret {
 			add(*grant.Record.Issued.Refresh)
 		}
 		for _, value := range grant.Record.Issued.Extra {
-			add(value)
+			if !isPublicTargetHost(grant.Record.Target, value) {
+				add(value)
+			}
 		}
 		for _, value := range grant.Record.Target.Fields {
-			add(value)
+			if !isPublicTargetHost(grant.Record.Target, value) {
+				add(value)
+			}
 		}
 	}
 	if grant.Runtime != nil {
@@ -247,6 +251,94 @@ func (grant AccountGrant) Secrets() []protocol.Secret {
 		}
 	}
 	return result
+}
+
+// isPublicTargetHost reports whether value names a public host already declared
+// by the plugin auth target (such as WorkBuddy's routing extra.domain). Those
+// public hostnames are not private credentials and must not trigger response
+// leak rejections when the upstream endpoint or catalog echoes its own domain.
+func isPublicTargetHost(target AccountTarget, value string) bool {
+	candidate := strings.TrimSpace(value)
+	if candidate == "" {
+		return false
+	}
+	if parsed, err := url.Parse(candidate); err == nil && parsed.Hostname() != "" && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.User == nil && (parsed.Path == "" || parsed.Path == "/") && parsed.RawQuery == "" && parsed.Fragment == "" {
+		candidate = parsed.Hostname()
+	}
+	candidate = strings.ToLower(strings.TrimSuffix(candidate, "."))
+	if !strings.Contains(candidate, ".") || strings.ContainsAny(candidate, "/\\:@?&# \t\r\n") {
+		return false
+	}
+	hosts := map[string]bool{}
+	collectURL := func(raw string) {
+		if parsed, err := url.Parse(strings.TrimSpace(raw)); err == nil && parsed.Hostname() != "" {
+			hosts[strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))] = true
+		}
+	}
+	collectURL(target.Endpoint)
+	switch flow := target.Declaration.Flow.Data.(type) {
+	case *protocol.PluginModelAuthFlowPollingPayload:
+		if flow != nil {
+			collectURL(flow.Start.Url)
+			collectURL(flow.Token.Url)
+		}
+	case protocol.PluginModelAuthFlowPollingPayload:
+		collectURL(flow.Start.Url)
+		collectURL(flow.Token.Url)
+	case *protocol.PluginModelAuthFlowPkcePayload:
+		if flow != nil {
+			collectURL(flow.Authorize)
+			collectURL(flow.Token.Url)
+		}
+	case protocol.PluginModelAuthFlowPkcePayload:
+		collectURL(flow.Authorize)
+		collectURL(flow.Token.Url)
+	case *protocol.PluginModelAuthFlowDeviceCodePayload:
+		if flow != nil {
+			collectURL(flow.Device.Url)
+			collectURL(flow.Token.Url)
+		}
+	case protocol.PluginModelAuthFlowDeviceCodePayload:
+		collectURL(flow.Device.Url)
+		collectURL(flow.Token.Url)
+	case *protocol.PluginModelAuthFlowTokenExchangePayload:
+		if flow != nil {
+			collectURL(flow.Token.Url)
+		}
+	case protocol.PluginModelAuthFlowTokenExchangePayload:
+		collectURL(flow.Token.Url)
+	case *protocol.PluginModelAuthFlowScriptPayload:
+		if flow != nil {
+			if flow.Issuer != nil {
+				collectURL(*flow.Issuer)
+			}
+			for _, req := range flow.Requests {
+				collectURL(req.Url)
+			}
+		}
+	case protocol.PluginModelAuthFlowScriptPayload:
+		if flow.Issuer != nil {
+			collectURL(*flow.Issuer)
+		}
+		for _, req := range flow.Requests {
+			collectURL(req.Url)
+		}
+	}
+	if target.Declaration.Refresh != nil {
+		collectURL(target.Declaration.Refresh.Request.Url)
+	}
+	for _, req := range target.Declaration.Requests {
+		collectURL(req.Url)
+	}
+	for _, mut := range target.Declaration.Mutations {
+		collectURL(mut.Url)
+	}
+	for host := range hosts {
+		if candidate == host || strings.HasSuffix(host, "."+candidate) || strings.HasSuffix(candidate, "."+host) {
+			return true
+		}
+	}
+	return false
 }
 
 func (grant AccountGrant) SameAccount(other AccountGrant) bool {

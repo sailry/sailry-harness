@@ -396,43 +396,4 @@ func TestDemoActions(t *testing.T) {
 			}
 		}
 	})
-
-	t.Run("Notices", func(t *testing.T) {
-		a, tt, _ := open(t, flaky)
-		// A live window's hooks would tell its Node: the demo's notices are
-		// its own.
-		told := 0
-		a.Hooks.ReadNotice = func(string) { told++ }
-		a.Hooks.ReadNotices = func([]string) { told++ }
-		a.Hooks.DismissRead = func([]string) { told++ }
-		a.Hooks.DismissNotices = func([]string) { told++ }
-		list := a.Data.Workspace.Notices
-		if len(list) < 3 || len(a.noticeIDs(false)) < 2 || len(a.noticeIDs(true)) < 1 {
-			t.Fatalf("the demo has %d notices", len(list))
-		}
-		first := list[0]
-		a.readNotice(first)
-		if !first.Read {
-			t.Fatal("a notice stays unread")
-		}
-		a.dismissNotice(first)
-		if slices.Contains(a.Data.Workspace.Notices, first) {
-			t.Fatal("a dismissed notice stays")
-		}
-		a.Navigate(NotificationsPage)
-		settle(tt)
-		if !tt.HasText(a.Data.Workspace.Notices[0].Title) {
-			t.Fatalf("the notification centre is empty: %q", tt.Texts())
-		}
-		clickButton(t, tt, en("notifications_read_all"))
-		settle(tt)
-		if len(a.noticeIDs(false)) != 0 {
-			t.Fatal("Mark all read left unread notices")
-		}
-		clickButton(t, tt, en("notification_delete_read"))
-		settle(tt)
-		if len(a.Data.Workspace.Notices) != 0 || told != 0 {
-			t.Fatalf("Delete read left %d notices; the Node was told %d times", len(a.Data.Workspace.Notices), told)
-		}
-	})
 }

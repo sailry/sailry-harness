@@ -31,7 +31,7 @@ func TestDefaultWorkingSetCompactsTwoToolHeavyTurns(t *testing.T) {
 		response(text("Initial review completed."), workingSetUsage(71_000)),
 		workingSetBatch(120, batchSize, 87_000),
 		workingSetBatch(160, batchSize, 103_000),
-		workingSetBatch(200, batchSize, 800_000),
+		workingSetBatch(200, batchSize, int64(store.DefaultMaxAutoCompactionTokens)),
 		response(text(`{"user_intent":["Finish reviewing the inventory"]}`), finish()),
 		workingSetBatch(240, batchSize, 20_000),
 		response(text("Inventory report completed."), workingSetUsage(37_000)),
@@ -104,7 +104,7 @@ func TestDefaultWorkingSetCompactsTwoToolHeavyTurns(t *testing.T) {
 		if boundary != "" || record.Turn != second.ID {
 			t.Fatal("expected one checkpoint during the second turn")
 		}
-		if i == 0 || contextTokens(state.Records[:i]) < 800_000 {
+		if i == 0 || contextTokens(state.Records[:i]) < store.DefaultMaxAutoCompactionTokens {
 			t.Fatal("checkpoint was saved before crossing the default working-set threshold")
 		}
 		boundary = record.Data.(*canonical.Compaction).Boundary
@@ -178,13 +178,13 @@ func TestWorkingSetPreservesExplicitPercentAndModelLimit(t *testing.T) {
 	turn := f.submit("Use the captured default.")
 	settings := protocol.DefaultConversationCompactionSettings()
 	f.command("save_compaction_settings", &settings)
-	if got := trigger(); got != 800_000 {
-		t.Fatalf("queued turn trigger = %d, want the captured default", got)
+	if got := trigger(); got != store.DefaultMaxAutoCompactionTokens {
+		t.Fatalf("queued turn trigger = %d, want the captured default cap %d", got, store.DefaultMaxAutoCompactionTokens)
 	}
 	f.start()
 	f.waitRun(turn, protocol.ConversationStatusCompleted)
-	if got := trigger(); got != 800_000 {
-		t.Fatalf("saved 80%% trigger = %d, want 800000", got)
+	if got := trigger(); got != store.DefaultMaxAutoCompactionTokens {
+		t.Fatalf("saved 80%% trigger = %d, want %d", got, store.DefaultMaxAutoCompactionTokens)
 	}
 	if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
 		_, err := db.ExecContext(f.ctx, "UPDATE providers SET body=json_set(body,'$.provider.models[0].compaction_tokens',250000)")

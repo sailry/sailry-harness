@@ -69,7 +69,7 @@ func modelCatalogStale(status protocol.ConversationCatalogStatus, now time.Time)
 		}
 		return ts != nil && int64(*ts) <= cutoff
 	}
-	return stale(nil, status.UpdatedAtMs) || stale(status.Scores.CheckedAtMs, status.Scores.UpdatedAtMs)
+	return stale(nil, status.UpdatedAtMs)
 }
 
 // followModelCatalog refreshes missing or stale network datasets once on
@@ -81,7 +81,7 @@ func (r *Runtime) followModelCatalog() {
 	}
 	r.modelCatalogEntered = true
 	status := r.snapshot().ModelCatalog
-	if status.UpdatedAtMs == nil || status.Scores.UpdatedAtMs == nil || modelCatalogStale(status, time.Now()) {
+	if status.UpdatedAtMs == nil || modelCatalogStale(status, time.Now()) {
 		r.refreshModelCatalog()
 	}
 }
@@ -520,7 +520,7 @@ func (r *Runtime) providerCatalogStatus(node string) viewmodel.Catalog {
 		return viewmodel.Catalog{}
 	}
 	status := owner.snapshot().ModelCatalog
-	catalog := viewmodel.Catalog{Updated: status.UpdatedAtMs != nil, Bundled: status.Bundled, Scores: status.Scores.UpdatedAtMs != nil}
+	catalog := viewmodel.Catalog{Updated: status.UpdatedAtMs != nil, Bundled: status.Bundled}
 	if status.UpdatedAtMs != nil {
 		catalog.Last = time.UnixMilli(int64(*status.UpdatedAtMs)).Local().Format("2006-01-02 15:04")
 	}
@@ -536,6 +536,12 @@ func (r *Runtime) projectNodeProviders() []viewmodel.Channel {
 	node := r.controller.Target().String()
 	for _, p := range snapshot.Providers {
 		ch := viewmodel.Channel{Node: node, Targets: []string{node}, ID: p.ID.String(), Revision: p.Revision, Name: p.Name, API: string(p.Api), Endpoint: p.Endpoint, Auth: viewmodel.AuthKey, Enabled: p.Enabled, KeySet: p.Credential != nil}
+		if r.authorizations != nil {
+			ch.DiscoveringModels = r.authorizations.modelDiscovering[ch.ID]
+			if len(p.Models) == 0 {
+				ch.ModelError = r.authorizations.modelErrors[ch.ID]
+			}
+		}
 		ch.ConfigurationReadOnly = p.Source != nil
 		if p.Source != nil {
 			ch.Source = p.Source.Node.String()
@@ -634,9 +640,6 @@ func (r *Runtime) projectNodeProviders() []viewmodel.Channel {
 		ch.BrandName = r.providerBrands[ch.Brand]
 		for i, m := range p.Models {
 			cm := channelModel(m)
-			if score := r.measuredScore(modelKey(p.ID, m.ID), m.DefaultEffort); score != nil {
-				cm.Score = score.Overall
-			}
 			ch.Models = append(ch.Models, cm)
 			if m.ID == p.DefaultModel {
 				ch.Default = i
@@ -665,14 +668,35 @@ func azureVersion(p protocol.ConversationProvider) string {
 }
 
 func channelModel(m protocol.ConversationModel) viewmodel.ChannelModel {
-	v := viewmodel.ChannelModel{ID: m.ID, Name: m.ID, Context: int(m.Context), Output: int(m.Output), DefaultEffort: effortName(m.DefaultEffort),
-		Inputs: slices.Clone(m.Inputs), Outputs: slices.Clone(m.Outputs), Vision: m.AcceptsInput("image"),
-		Tools: m.Tools, Reasoning: m.Reasoning, CustomCapabilities: m.CustomCapabilities}
+	canon := nodeproviders.LookupCanonicalModel(m.ID)
+	displayName := canon.Name
+	if displayName == "" || displayName == canon.ID {
+		if m.DisplayName != nil && *m.DisplayName != "" {
+			displayName = *m.DisplayName
+		} else if displayName == "" {
+			displayName = m.ID
+		}
+	}
+	v := viewmodel.ChannelModel{
+		ID:                 m.ID,
+		Name:               displayName,
+		CanonicalID:        canon.ID,
+		CanonicalName:      canon.Name,
+		Brand:              canon.Family,
+		Kind:               nodeproviders.ClassifyModelKind(m.ID, m.Outputs),
+		ReleaseDate:        canon.ReleaseDate,
+		Context:            int(m.Context),
+		Output:             int(m.Output),
+		DefaultEffort:      effortName(m.DefaultEffort),
+		Inputs:             slices.Clone(m.Inputs),
+		Outputs:            slices.Clone(m.Outputs),
+		Vision:             m.AcceptsInput("image"),
+		Tools:              m.Tools,
+		Reasoning:          m.Reasoning,
+		CustomCapabilities: m.CustomCapabilities,
+	}
 	for _, generated := range m.Generates {
 		v.Generates = append(v.Generates, string(generated))
-	}
-	if m.DisplayName != nil {
-		v.Name = *m.DisplayName
 	}
 	for _, e := range m.Efforts {
 		v.Efforts = append(v.Efforts, effortName(e))

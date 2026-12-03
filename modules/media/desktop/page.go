@@ -48,6 +48,7 @@ func render(c *ui.Context, s *settings.State) {
 				title := i18n.T(c, mediaTitles[i])
 				kit.WideRow(c, kind, title, "", func() {
 					kit.ModelSelect(c.Key("select"), kit.ModelSelectProps{Label: title, None: i18n.T(c, "media_follow"), Models: models,
+						Kinds: []kit.ModelKind{kit.ModelKindAll},
 						Model: draft, Stored: stored, Unavailable: unavailable, Disabled: s.Media.Pending,
 						OnChange: func(id, _ string) {
 							s.Media.Draft[i] = id

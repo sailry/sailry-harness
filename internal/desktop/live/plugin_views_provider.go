@@ -76,15 +76,46 @@ func (r *Runtime) providerUsage(view *ui.Context, node, channel string) *setting
 	return nil
 }
 
+// compactProviderMeterLabel strips model-group prefixes from standard 5h/7d
+// window labels so plugin-supplied provider rows match native quota labels.
+func compactProviderMeterLabel(key, label string) string {
+	k := strings.ToLower(strings.TrimSpace(key))
+	trimmed := strings.TrimSpace(label)
+	l := strings.ToLower(trimmed)
+	switch {
+	case k == "five_hour" || strings.HasSuffix(k, "_five_hour") || l == "5h" || strings.HasSuffix(l, " 5h"):
+		return "5h"
+	case k == "seven_day" || strings.HasSuffix(k, "_seven_day") || strings.HasPrefix(k, "seven_day_") || l == "7d" || strings.HasSuffix(l, " 7d") || strings.HasPrefix(l, "7d "):
+		return "7d"
+	default:
+		return trimmed
+	}
+}
+
 // providerUsageLines are the lines of a channel's row for its first figure:
-// its first two meters, and without a meter its first row's value or its own
-// (settings/providers/list/summary.rs lines). The card on hover has the rest.
+// up to two compact meters (deduplicated by window, keeping lowest remaining),
+// and without a meter its first row's value or its own. The card on hover has
+// the rest.
 func providerUsageLines(figure conversation.Metric) []settings.UsageLine {
 	var lines []settings.UsageLine
+	indexByLabel := make(map[string]int, 4)
 	for _, row := range figure.Rows {
-		if row.Meter && len(lines) < 2 {
-			lines = append(lines, settings.UsageLine{Label: strings.TrimSpace(row.Label), Value: row.Value, Meter: true, Progress: row.Progress})
+		if !row.Meter {
+			continue
 		}
+		label := compactProviderMeterLabel(row.Key, row.Label)
+		if idx, exists := indexByLabel[label]; exists {
+			if row.Progress < lines[idx].Progress {
+				lines[idx].Value = row.Value
+				lines[idx].Progress = row.Progress
+			}
+			continue
+		}
+		if len(lines) >= 2 {
+			continue
+		}
+		indexByLabel[label] = len(lines)
+		lines = append(lines, settings.UsageLine{Label: label, Value: row.Value, Meter: true, Progress: row.Progress})
 	}
 	if len(lines) != 0 {
 		return lines

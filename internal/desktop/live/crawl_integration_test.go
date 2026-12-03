@@ -51,7 +51,7 @@ var crawlNetwork = []string{
 	"refresh_model_catalog", "search_plugin_catalog", "search_skill_catalog", "read_catalog_plugin", "read_catalog_plugin_info",
 	"check_plugin_updates", "install_plugin", "install_plugin_source", "inspect_plugin_source", "install_registry_skill",
 	"discover_registry_skill", "discover_models", "search_models", "resolve_model", "install_local_model", "register_local_model",
-	"read_model_versions", "read_model_scores", "send_diagnostics", "begin_provider_login", "start_connector_login", "probe_network",
+	"read_model_versions", "send_diagnostics", "begin_provider_login", "start_connector_login", "probe_network",
 	"probe_connection", "check_ssh", "install_host", "install_mcp", "check_plugin_mcp", "export_backup", "upload_backup", "submit_turn",
 	"clone",
 }
@@ -337,7 +337,7 @@ func crawlScenes() []crawlScene {
 		name string
 		page shell.Page
 	}{{"files", shell.FilesPage}, {"git", shell.GitPage}, {"market", shell.MarketPage},
-		{"host", shell.HostPage}, {"notifications", shell.NotificationsPage}} {
+		{"host", shell.HostPage}} {
 		scenes = append(scenes, crawlScene{"page/" + page.name, func(d *crawlDesk) {
 			conversation(d)
 			d.settle()

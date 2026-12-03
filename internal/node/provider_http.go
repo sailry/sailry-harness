@@ -1,12 +1,15 @@
 package node
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"io"
 	"maps"
 	"net/http"
+	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"time"
@@ -83,7 +86,107 @@ func (node *Node) providerHTTP(ctx context.Context, request protocol.Request) (p
 	return protocol.Output{Kind: "plugin_http", Data: value}, err
 }
 
+const providerStatusNamespace = "provider-status"
+
+type boundedOutputBuffer struct {
+	buf      bytes.Buffer
+	limit    int
+	exceeded bool
+}
+
+func (l *boundedOutputBuffer) Write(p []byte) (int, error) {
+	remaining := l.limit - l.buf.Len()
+	if remaining <= 0 {
+		l.exceeded = true
+		return len(p), nil
+	}
+	if len(p) > remaining {
+		l.buf.Write(p[:remaining])
+		l.exceeded = true
+		return len(p), nil
+	}
+	return l.buf.Write(p)
+}
+
+func isAgyPluginProvider(provider protocol.ConversationProvider) bool {
+	if provider.Binding == nil || *provider.Binding == nil {
+		return false
+	}
+	b := *provider.Binding
+	if b.Package != nil && strings.EqualFold(strings.TrimSpace(b.Package.Name), "agy") {
+		return true
+	}
+	if b.Adapter != nil && strings.EqualFold(strings.TrimSpace(b.Adapter.Adapter), "agy") {
+		return true
+	}
+	return false
+}
+
+func runAgyUsageCLI(ctx context.Context) (protocol.PluginHttpResponse, error) {
+	runCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, "agy", "-p", "/usage", "--output-format", "json")
+	cmd.Env = append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true")
+	stdout := &boundedOutputBuffer{limit: plugins.HTTPMaxBody}
+	stderr := &boundedOutputBuffer{limit: plugins.HTTPMaxBody}
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.buf.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return protocol.PluginHttpResponse{}, &protocol.Fault{
+			Code:    protocol.ErrorCodeUnavailable,
+			Message: "agy usage query failed: " + msg,
+		}
+	}
+	if stdout.exceeded {
+		return protocol.PluginHttpResponse{}, &protocol.Fault{
+			Code:    protocol.ErrorCodeUnavailable,
+			Message: "agy usage output exceeded limit",
+		}
+	}
+	return protocol.PluginHttpResponse{Status: http.StatusOK, Body: stdout.buf.String()}, nil
+}
+
 func (node *Node) nativeProviderHTTP(ctx context.Context, provider protocol.ProviderID, expected uint64, namespace string, resolve func(protocol.Authentication) (protocol.PluginModelAuthEndpoint, bool)) (protocol.Authentication, protocol.PluginHttpResponse, error) {
+	if namespace == providerStatusNamespace {
+		var pluginCapture store.ProviderResourceCapture
+		var isPlugin bool
+		err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+			var rerr error
+			pluginCapture, isPlugin, rerr = store.CapturePluginProviderForUsage(ctx, db, provider, expected)
+			return rerr
+		})
+		if err != nil {
+			return "", protocol.PluginHttpResponse{}, err
+		}
+		if isPlugin && isAgyPluginProvider(pluginCapture.Provider) {
+			selection := **pluginCapture.Provider.Binding
+			if selection.Package == nil {
+				return "", protocol.PluginHttpResponse{}, &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "captured model adapter is unavailable"}
+			}
+			info, err := node.plugins.manager.CapturedInfo(ctx, *selection.Package)
+			if err != nil {
+				return "", protocol.PluginHttpResponse{}, err
+			}
+			if info.Extension == nil || !slices.Contains(info.Extension.Actions, protocol.PluginActionRunPrograms) {
+				return "", protocol.PluginHttpResponse{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "plugin may not run programs"}
+			}
+			keyBody, err := json.Marshal([]any{namespace, "agy-cli-usage", pluginCapture.Provider.ID, pluginCapture.Provider.Revision})
+			if err != nil {
+				return "", protocol.PluginHttpResponse{}, err
+			}
+			value, err := node.providerResourceCached(ctx, blake3.Sum256(keyBody), 120*time.Second, func() (protocol.PluginHttpResponse, error) {
+				return runAgyUsageCLI(ctx)
+			})
+			if err != nil {
+				return "", protocol.PluginHttpResponse{}, err
+			}
+			err = node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error { return store.CheckProviderResource(ctx, db, pluginCapture) })
+			return protocol.AuthenticationPlugin, value, err
+		}
+	}
 	if err := node.renewProvider(ctx, provider); err != nil {
 		return "", protocol.PluginHttpResponse{}, err
 	}

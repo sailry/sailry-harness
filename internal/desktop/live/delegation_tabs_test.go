@@ -108,6 +108,36 @@ func TestOpenLiveChildRevealsPanel(t *testing.T) {
 	if app.PanelOpen || len(app.Panel.Tabs) != 0 {
 		t.Fatalf("a delayed child read changed another conversation: open=%v tabs=%v", app.PanelOpen, app.Panel.Tabs)
 	}
+
+	// Opening a subagent from a right-panel session on a module page must stay
+	// on that module page and open the subagent tab in its scoped panel instead
+	// of navigating away to ConversationPage's draft screen.
+	modRoute := shell.Page("page:assistant")
+	scope := "team:tech"
+	modApp := shell.NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, shell.NativePage{
+		Page:    modRoute,
+		Feature: shell.Feature{ID: string(modRoute), Label: "Bots"},
+		BindWindow: func(shell.WindowContext) shell.WindowBinding {
+			return shell.WindowBinding{
+				Render: func(*ui.Context) {},
+				Slots: func() shell.WorkspaceSlots {
+					return shell.WorkspaceSlots{PanelScope: func() string { return scope }}
+				},
+			}
+		},
+	})
+	modApp.BindWindow(ctx)
+	modApp.Sidebar.Selected = "draft/first"
+	modApp.Navigate(modRoute)
+	sessTab := panel.Tab{Kind: panel.Kind("module:assistant-session"), ID: "session/1"}
+	modApp.OpenModulePanelTab(sessTab, panel.ModuleTab{Title: "Session"})
+	runtime.App = modApp
+	runtime.openLiveChild(cv, tab.ID)
+	runtime.workers.Wait()
+	tester.Frame()
+	if modApp.Page != modRoute || !modApp.PanelOpen || modApp.Panel.Active != tab || len(modApp.Panel.Tabs) != 2 {
+		t.Fatalf("module page child open navigated away or missed tab: page=%q open=%v active=%+v tabs=%v", modApp.Page, modApp.PanelOpen, modApp.Panel.Active, modApp.Panel.Tabs)
+	}
 }
 
 type childTestTransport struct {

@@ -72,7 +72,7 @@ func settingsPageFixture(t *testing.T, node protocol.NodeID, admin bool) (*clien
 	snapshot.Roles = []protocol.RoleProfile{{Name: "Settings fixture", Revision: 1}}
 	snapshot.Teams = []protocol.TeamProfile{{Name: "Settings team", Revision: 1}}
 	fresh := uint64(time.Now().UnixMilli())
-	snapshot.ModelCatalog.UpdatedAtMs, snapshot.ModelCatalog.Scores.UpdatedAtMs = &fresh, &fresh
+	snapshot.ModelCatalog.UpdatedAtMs = &fresh
 	source := &conversationTestTransport{snapshot: snapshot}
 	source.handle = func(request protocol.Request) (link.Response, bool) {
 		output := func(kind string, data any) (link.Response, bool) {
@@ -237,7 +237,7 @@ func TestSettingsPageContributions(t *testing.T) {
 			}
 			comp := composer.New("")
 			r.defaultComposer(comp)
-			if comp.Model != modelKey(snapshot.Providers[0].ID, snapshot.Providers[0].DefaultModel) || transport.count("read_model_scores") == 0 {
+			if comp.Model != modelKey(snapshot.Providers[0].ID, snapshot.Providers[0].DefaultModel) {
 				t.Fatalf("chat model directory without provider management: default %q, models %+v", comp.Model, r.App.Data.Models)
 			}
 			for _, page := range pages {

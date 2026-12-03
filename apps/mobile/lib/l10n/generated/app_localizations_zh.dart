@@ -2374,7 +2374,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pairDemo => '体验演示';
 
   @override
-  String get pairWrongRole => '这是执行端的配对码，请在执行端输入';
+  String get pairWrongRole => '这是添加执行端的配对码，请在桌面端「添加执行端」中输入';
+
+  @override
+  String get pairNetworkHint =>
+      '请检查系统「设置 > 无线数据 / 本地网络」是否允许联网；若手机使用蜂窝网络，桌面端请勿仅选「直连（局域网）」。';
 
   @override
   String get pairCameraFailed => '无法使用相机，请检查相机权限';
@@ -4802,7 +4806,11 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get pairDemo => '體驗示範';
 
   @override
-  String get pairWrongRole => '這是執行端的配對碼，請在執行端輸入';
+  String get pairWrongRole => '這是新增執行端的配對碼，請在桌面端「新增執行端」中輸入';
+
+  @override
+  String get pairNetworkHint =>
+      '請檢查系統「設定 > 無線資料 / 區域網路」是否允許連線；若手機使用行動網路，桌面端請勿僅選「直連（區域網路）」。';
 
   @override
   String get pairCameraFailed => '無法使用相機，請檢查相機權限';

@@ -318,6 +318,28 @@ void main() {
         ),
       ),
     );
+    expect(
+      () => session.pairDesktopQR('sailry://pair?role=host&code=123456'),
+      throwsA(
+        isA<BridgeFailure>().having(
+          (e) => e.code,
+          'role mismatch',
+          'wrong_target',
+        ),
+      ),
+    );
+    expect(
+      () => session.pairDesktopQR(
+        'sailry://pair?role=remote&code=123456&origin=file%3A%2F%2F%2Fetc%2Fpasswd',
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => session.pairDesktopQR(
+        'sailry://pair?role=remote&code=123456&origin=javascript%3Aalert(1)',
+      ),
+      throwsFormatException,
+    );
     expect(owner.pin, isNull);
     final host = await session.pairDesktopQR(
       'sailry://pair?role=remote&code=123456&origin=https%3A%2F%2Fpair.example',

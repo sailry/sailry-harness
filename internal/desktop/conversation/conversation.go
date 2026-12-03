@@ -661,7 +661,7 @@ func (s *State) user(c *ui.Context, session string, sess *Session, t *Turn, q st
 		return
 	}
 	if isSystemParticipant(t) {
-		s.systemParticipantMessage(c, session, t, q, current, marked, actions)
+		s.systemParticipantMessage(c, session, sess, t, q, current, marked, actions)
 		return
 	}
 	col := ui.Column(c.Key("user")).Gap(8)
@@ -684,7 +684,7 @@ func (s *State) user(c *ui.Context, session string, sess *Session, t *Turn, q st
 			}
 			fold.key = "user-more-" + t.ID
 			fold.open = s.opened(fold.key)
-			text, shown, long := userMessage(c, t.User, hl, s.references[session][t.ID], fold.open || reveal)
+			text, shown, long := userMessage(c, t.User, hl, s.turnReferences(session, sess, t.ID), fold.open || reveal)
 			fold.long = long && !reveal
 			s.span(shown, text.ID(), 0, 14)
 		}
@@ -725,7 +725,14 @@ func systemParticipantIcon(extID string) *ui.SVG {
 	}
 }
 
-func (s *State) systemParticipantMessage(c *ui.Context, session string, t *Turn, q string, current int, marked bool, actions Actions) {
+func (s *State) turnReferences(session string, sess *Session, turn string) []Reference {
+	if sess != nil && sess.References != nil {
+		return sess.References[turn]
+	}
+	return s.references[session][turn]
+}
+
+func (s *State) systemParticipantMessage(c *ui.Context, session string, sess *Session, t *Turn, q string, current int, marked bool, actions Actions) {
 	p := theme.Of(c)
 	size := textSize(c)
 	name := markerExplicitLabel(c, t.Origin)
@@ -775,7 +782,7 @@ func (s *State) systemParticipantMessage(c *ui.Context, session string, t *Turn,
 					shown := ui.Column(c.Key("text")).FillWidth().MinWidth(0).ClipY()
 					var body ui.Element
 					shown.Children(func() {
-						refs := s.references[session][t.ID]
+						refs := s.turnReferences(session, sess, t.ID)
 						if len(refs) > 0 {
 							body = referenceText(c, t.User, hl, refs)
 						} else if hl != nil {

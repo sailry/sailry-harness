@@ -156,9 +156,16 @@ func (service *Service) CloseTerminal(worktree *protocol.WorktreeID, id protocol
 		value.mu.Unlock()
 		return protocol.TerminalInfo{}, fault(protocol.ErrorCodeWrongTarget, "terminal is not an SSH connection")
 	}
-	if worktree != nil && (value.info.Worktree == nil || *value.info.Worktree != *worktree) {
-		value.mu.Unlock()
-		return protocol.TerminalInfo{}, fault(protocol.ErrorCodeWrongTarget, "terminal belongs to another worktree")
+	if worktree != nil {
+		if *worktree == (protocol.WorktreeID{}) {
+			if value.info.Worktree != nil || value.info.Ssh != nil {
+				value.mu.Unlock()
+				return protocol.TerminalInfo{}, fault(protocol.ErrorCodeWrongTarget, "terminal belongs to another worktree")
+			}
+		} else if value.info.Worktree == nil || *value.info.Worktree != *worktree {
+			value.mu.Unlock()
+			return protocol.TerminalInfo{}, fault(protocol.ErrorCodeWrongTarget, "terminal belongs to another worktree")
+		}
 	}
 	value.mu.Unlock()
 	return value.finish(protocol.TerminalStatus{Kind: "closed"}), nil

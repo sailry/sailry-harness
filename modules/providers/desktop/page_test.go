@@ -21,7 +21,6 @@ func TestAddProviderRequiresUsableMetadata(t *testing.T) {
 		allowed bool
 	}{
 		{"missing metadata", viewmodel.Catalog{}, false},
-		{"scores only", viewmodel.Catalog{Scores: true}, false},
 		{"bundled metadata", viewmodel.Catalog{Bundled: true}, true},
 		{"downloaded metadata", viewmodel.Catalog{Updated: true}, true},
 	} {

@@ -132,7 +132,10 @@ type State struct {
 	// Worktree reports that the live conversation shown has a worktree on a
 	// connected Node, where a terminal can start: an unsent chat without a
 	// project has none, so Terminal is not offered there (lists).
-	Worktree      bool
+	Worktree bool
+	// Scope names the active native module panel scope (e.g. a Bot or Group
+	// chat page), empty on the conversation page.
+	Scope         string
 	closing       Tab // tab waiting for confirmation
 	closingEditor *editorCloseRequest
 	Data          *preview.Workspace
@@ -247,7 +250,7 @@ func NewSample(w *preview.Workspace) *State {
 			r.Numbered, r.New, r.Render = true, (*State).OpenBrowserTab, RenderBrowserSample
 			r.Title, r.Busy, r.Release = BrowserTitle, BrowserBusy, ReleaseBrowserTab
 		case Terminal:
-			r.Available = func(s *State) bool { return !s.Live || s.Worktree }
+			r.Available = func(s *State) bool { return !s.Live || s.Worktree || s.Scope != "" }
 			r.Numbered, r.Open, r.Render = true, OpenTerminalTab, RenderTerminalTab
 			r.ConfirmClose, r.Release, r.Find = fixtureTerminalClose, ReleaseTerminalTab, FindTerminalTab
 		case Files, Changes:

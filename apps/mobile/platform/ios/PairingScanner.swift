@@ -1,11 +1,15 @@
 import AVFoundation
+import CoreImage
+import CoreTelephony
 import Flutter
 import PhotosUI
 import UIKit
-import CoreImage
 
-/// Reads a QR payload for Flutter. Link authenticates and consumes the invitation.
+/// Reads a QR payload for Flutter and triggers iOS native network permission
+/// prompts (URLSession) that raw Go sockets do not reliably invoke on China
+/// Mainland devices. Link authenticates and consumes the invitation.
 final class PairingScanner: NSObject, FlutterPlugin {
+  private static let defaultPairingOrigin = "https://sailry.link.dux.plus"
   private var active = false
 
   static func register(with registrar: FlutterPluginRegistrar) {
@@ -13,7 +17,57 @@ final class PairingScanner: NSObject, FlutterPlugin {
     registrar.addMethodCallDelegate(PairingScanner(), channel: channel)
   }
 
+  private static var isChinaMainlandRegion: Bool {
+    if #available(iOS 16.0, *) {
+      return Locale.current.region?.identifier.uppercased() == "CN"
+    }
+    return Locale.current.regionCode?.uppercased() == "CN"
+  }
+
+  /// Launches a lightweight URLSession preflight on China Mainland devices so
+  /// iOS presents the Wireless Data permission dialog without phoning home for
+  /// non-CN or self-hosted users.
+  static func preflightNetworkPermissionOnLaunch() {
+    guard isChinaMainlandRegion else { return }
+    preflightNetworkPermission()
+  }
+
+  /// Issues a lightweight native URLSession HEAD request so iOS presents the
+  /// Wireless Data permission dialog on first launch or before pairing.
+  static func preflightNetworkPermission(origin: String? = nil, completion: ((String) -> Void)? = nil) {
+    let trimmed = origin?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let cellular = CTCellularData()
+    if trimmed.isEmpty && !isChinaMainlandRegion {
+      completion?(cellular.restrictedState == .restricted ? "restricted" : "ok")
+      return
+    }
+    let target = trimmed.isEmpty ? defaultPairingOrigin : trimmed
+    guard let url = URL(string: target),
+          let scheme = url.scheme?.lowercased(),
+          (scheme == "https" || scheme == "http"),
+          let host = url.host, !host.isEmpty else {
+      completion?(cellular.restrictedState == .restricted ? "restricted" : "ok")
+      return
+    }
+    var request = URLRequest(url: url)
+    request.httpMethod = "HEAD"
+    request.timeoutInterval = 2.5
+    request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+    URLSession.shared.dataTask(with: request) { _, _, _ in
+      let status = cellular.restrictedState == .restricted ? "restricted" : "ok"
+      if let completion {
+        DispatchQueue.main.async { completion(status) }
+      }
+    }.resume()
+  }
+
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    if call.method == "preflightNetwork" {
+      PairingScanner.preflightNetworkPermission(origin: call.arguments as? String) { status in
+        result(status)
+      }
+      return
+    }
     guard call.method == "scan" else { result(FlutterMethodNotImplemented); return }
     guard !active else {
       result(FlutterError(code: "busy", message: nil, details: nil))

@@ -2,9 +2,11 @@ package providerstatusdesktop
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -13,7 +15,7 @@ const (
 	failureCooldown = 60 * time.Second
 )
 
-// supportsAccountUsage reports whether auth supports native account usage reads.
+// supportsAccountUsage reports whether auth supports native OAuth account usage reads.
 func supportsAccountUsage(auth protocol.Authentication) bool {
 	switch auth {
 	case protocol.AuthenticationChatGpt,
@@ -23,6 +25,19 @@ func supportsAccountUsage(auth protocol.Authentication) bool {
 	default:
 		return false
 	}
+}
+
+func isAgyPluginMeta(pkg, prov string) bool {
+	return strings.EqualFold(strings.TrimSpace(pkg), "agy") ||
+		strings.EqualFold(strings.TrimSpace(prov), "agy") ||
+		strings.EqualFold(strings.TrimSpace(prov), "antigravity")
+}
+
+func supportsProviderAccount(account viewapi.ProviderAccount) bool {
+	if supportsAccountUsage(account.Authentication) {
+		return true
+	}
+	return isAgyPluginMeta(account.PluginPackage, account.PluginProvider)
 }
 
 type usageScopeKey struct {
@@ -129,13 +144,25 @@ func (t *accountUsageTracker) Observe(key usageScopeKey, connected bool) *protoc
 	}
 	id := slotID{node: key.node, provider: key.provider}
 	entry := t.entries[id]
-	if entry == nil || entry.key != key {
-		if entry != nil {
-			entry.stopTimer()
-			entry.cancelFetch()
-		}
+	if entry == nil {
 		entry = &usageEntry{key: key}
 		t.entries[id] = entry
+	} else if entry.key != key {
+		// Upgrading credRev from 0 (before credential metadata loaded) to the
+		// real revision for the same credential preserves the warm snapshot.
+		samePendingCred := entry.key.node == key.node &&
+			entry.key.provider == key.provider &&
+			entry.key.providerRev == key.providerRev &&
+			entry.key.credID == key.credID &&
+			entry.key.credRev == 0 && key.credRev != 0
+		if samePendingCred {
+			entry.key.credRev = key.credRev
+		} else {
+			entry.stopTimer()
+			entry.cancelFetch()
+			entry = &usageEntry{key: key}
+			t.entries[id] = entry
+		}
 	}
 	entry.visible = true
 	entry.seenInFrame = true

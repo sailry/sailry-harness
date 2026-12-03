@@ -139,3 +139,67 @@ func TestProviderLoginRefreshesAccountSpeed(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestProviderLoginModelDiscoveryStripsCapturedBuiltinBinding(t *testing.T) {
+	t.Parallel()
+	_, node, storage := schemaFixture(t)
+	ctx := t.Context()
+
+	provider := protocol.DefaultConversationProvider()
+	provider.ID = protocol.NewProviderID()
+	provider.Name = "Copilot"
+	provider.Api = protocol.ConversationModelApiChatCompletions
+	provider.Authentication = protocol.AuthenticationCopilot
+	provider.Endpoint = "https://api.githubcopilot.com"
+	provider.Preset = &protocol.ConversationPresetsPresetRef{
+		Source: protocol.ConversationPresetsSource{Kind: "builtin"},
+		ID:     "copilot",
+	}
+	var saved protocol.ConversationProvider
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		out, _, err := ExecuteProviderCommand(ctx, db, node, protocol.Request{
+			Command: protocol.Command{Kind: "put_provider", Data: protocol.CommandPutProviderPayload{Provider: provider}},
+		}, nil)
+		if err == nil {
+			saved = out.Data.(protocol.ConversationProvider)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate PrepareProviderCommand attaching a runtime captured binding to a builtin preset.
+	var captured protocol.ConversationProvider
+	if err := storage.Node.Read(ctx, func(db *sql.Conn) error {
+		var err error
+		captured, err = CaptureProvider(ctx, db, saved)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if captured.Binding == nil {
+		t.Fatal("expected CaptureProvider to attach ephemeral binding for builtin preset")
+	}
+
+	catalog := protocol.ConversationDiscoveryCatalog{
+		Models: []protocol.ConversationDiscoveryModel{{ID: "gpt-4.1"}},
+	}
+	var updated protocol.ConversationProvider
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		events, err := CompleteProviderModelDiscovery(ctx, db, node, captured, catalog)
+		if err != nil {
+			return err
+		}
+		for _, ev := range events {
+			if ev.Kind == "provider_changed" {
+				updated = ev.Data.(protocol.ConversationProvider)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("CompleteProviderModelDiscovery failed on captured builtin preset: %v", err)
+	}
+	if len(updated.Models) != 1 || updated.Models[0].ID != "gpt-4.1" || updated.Binding != nil {
+		t.Fatalf("unexpected saved provider after discovery: %+v", updated)
+	}
+}

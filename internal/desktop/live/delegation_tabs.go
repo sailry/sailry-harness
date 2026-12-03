@@ -11,6 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -27,8 +28,9 @@ type liveChildScopes struct {
 type childTabKey struct{ selected, node, id string }
 
 func (r *Runtime) childTabKey(id string) childTabKey {
-	key := childTabKey{selected: r.App.Sidebar.Selected, id: id}
-	if selected := r.App.Data.Find(key.selected); selected != nil {
+	owner := r.App.PanelOwner()
+	key := childTabKey{selected: owner, id: id}
+	if selected := r.App.Data.Find(owner); selected != nil {
 		key.node = selected.Node
 	}
 	return key
@@ -201,7 +203,9 @@ func (r *Runtime) openLiveChild(parent *viewmodel.Conversation, id string) {
 	childID, parse := protocol.ParseSessionID(id)
 	target, found := client.ConversationChildOpenTarget(r.snapshot(), state.Snapshot, childID)
 	if parse != nil || childID.String() != id || !ready || state.Removed || !found {
-		r.localRuntime().openDraftOn(parent.Node)
+		if r.App.Page == shell.ConversationPage {
+			r.localRuntime().openDraftOn(parent.Node)
+		}
 		return
 	}
 	scope := childTabScope{node: state.Snapshot.Node, parent: parentID, revision: state.Snapshot.Page.Revision, target: target}
@@ -234,7 +238,11 @@ func (r *Runtime) openLiveChild(parent *viewmodel.Conversation, id string) {
 			}
 			if err != nil {
 				if faultCode(err) == protocol.ErrorCodeNotFound {
-					r.localRuntime().openDraftOn(parent.Node)
+					if r.App.Page == shell.ConversationPage {
+						r.localRuntime().openDraftOn(parent.Node)
+					} else {
+						kit.Toast(c, kit.Conflict, i18n.T(c, "chat_child_unavailable"))
+					}
 					return
 				}
 				r.reportKeys(c, err, "chat_child_unavailable", "chat_child_unavailable", "chat_child_unavailable")
@@ -258,8 +266,7 @@ func (r *Runtime) openLiveChild(parent *viewmodel.Conversation, id string) {
 			}
 			r.localRuntime().pruneClosedChildTabs()
 			(*tabs)[key] = scope
-			r.App.RevealConversationPanel()
-			r.App.Panel.ShowChild(id, liveChildTitle(&fresh.Snapshot.Page, target, c.Locale()))
+			r.App.OpenChildPanelTab(id, liveChildTitle(&fresh.Snapshot.Page, target, c.Locale()))
 		})
 	}) {
 		delete(r.busy, busy)

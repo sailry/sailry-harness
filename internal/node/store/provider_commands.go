@@ -13,7 +13,7 @@ import (
 
 func SupportsProviderCommand(kind string) bool {
 	switch kind {
-	case "list_providers", "read_provider_directory", "read_provider_key", "put_provider", "save_provider", "remove_provider", "list_credentials", "list_channel_presets", "refresh_model_catalog", "read_model_catalog", "read_model_scores", "discover_models":
+	case "list_providers", "read_provider_directory", "read_provider_key", "put_provider", "save_provider", "remove_provider", "list_credentials", "list_channel_presets", "refresh_model_catalog", "read_model_catalog", "discover_models":
 		return true
 	}
 	return false
@@ -104,12 +104,6 @@ func PrepareProviderCommand(ctx context.Context, db *sql.Conn, node protocol.Nod
 	work := &providers.Work{Command: request.Command}
 	switch request.Command.Kind {
 	case "refresh_model_catalog":
-		state, err := providerScoreState(ctx, db)
-		if err != nil {
-			return nil, err
-		}
-		work.ETag = state.ETag
-		work.ScoreRevision = state.Status.Revision
 		return work, nil
 	case "list_channel_presets":
 		input, err := providerPayload[protocol.CommandListChannelPresetsPayload](request.Command)
@@ -469,13 +463,6 @@ func ReadProviderCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		}
 		page, err := readProviderCatalog(ctx, db, input)
 		return protocol.Output{Kind: "model_catalog", Data: page}, err
-	case "read_model_scores":
-		input, err := providerPayload[[]protocol.ConversationCatalogScoresModelRef](command)
-		if err != nil {
-			return protocol.Output{}, err
-		}
-		scores, err := readProviderScores(ctx, db, input)
-		return protocol.Output{Kind: "model_scores", Data: scores}, err
 	case "list_channel_presets":
 		catalog, err := providerCachedPresets(ctx, db)
 		if err != nil {

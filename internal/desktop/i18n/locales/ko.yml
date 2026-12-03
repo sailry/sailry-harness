@@ -118,6 +118,10 @@ send: 보내기
 chat_stop: 중지
 composer_select_model: 모델 선택
 composer_no_model: 모델 없음
+composer_notice_no_model: 사용 가능한 모델이 없습니다. 먼저 모델 제공자를 추가하고 활성화하세요.
+composer_notice_select_model: 모델이 선택되지 않았습니다. 전송 전에 사용 가능한 모델을 선택하세요.
+composer_notice_bot_no_model: 이 Bot에 설정된 모델이 없습니다. 전송 전에 모델을 선택하세요.
+composer_notice_team_no_model: 이 그룹의 리더에 설정된 모델이 없습니다. 전송 전에 모델을 선택하세요.
 composer_manage_models: 모델 설정 열기
 composer_models_loading: 모델 불러오는 중…
 composer_effort: 추론 노력
@@ -676,14 +680,6 @@ composer_feature_fast_unsupported: 이 모델은 지원하지 않음
 composer_execution_model: 단일 모델
 composer_team_lead: 리더
 composer_team_manage: 그룹 관리
-model_score_overall: 종합 점수
-model_score_tested: '측정 강도: %{effort}'
-model_score_preview: 미리보기 점수
-model_score_axis_backend: 백엔드
-model_score_axis_frontend: 프런트엔드
-model_score_axis_knowledge: 지식 추론
-model_score_axis_aesthetic: 시각 표현
-model_score_axis_maintainability: 유지보수성
 queue_count: 대기 중 %{count}개
 queue_drag: 드래그하여 재정렬하기
 queue_edit: 편집
@@ -1482,6 +1478,7 @@ provider_catalog_failed: 카탈로그 업데이트 실패; 다시 시도하십�
 provider_catalog_read_failed: 모델 업데이트; 참조 카탈로그를 읽을 수 없음
 provider_key_failed: 키를 읽을 수 없음
 provider_query_failed: 쿼리 실패; 다시 시도하십시오
+provider_discovered: 업데이트된 모델
 provider_login_models_failed: 연결되었지만 모델을 사용할 수 없습니다. 모델을 다시 업데이트하십시오
 authorization_callback_received: Authorization response received
 authorization_callback_return: Return to Sailry to check the sign-in result. You can close this tab.
@@ -1624,7 +1621,7 @@ host_install_installing: 호스트 설치 중
 host_install_pairing: 페어링
 host_install_unknown: 설치 결과 확인되지 않음; 호스트를 확인하고 다시 시도하십시오
 host_ssh_windows_pairing: Windows에서는 Sailry 데스크톱을 설치하고 연 다음 페어링 코드로 호스트를 추가하세요.
-model_effort: 강도
+model_effort: 사고
 host_network_conflict: 네트워크 설정이 변경되었습니다. 다시 시도하세요
 host_network_failed: 네트워크를 변경할 수 없습니다
 host_network_load_failed: 네트워크 설정을 불러올 수 없습니다
@@ -2117,6 +2114,13 @@ meter_speed: 속도
 meter_model: 모델
 meter_show_details: 자세히 보기
 meter_hide_details: 접기
+meter_recent_tps: 최근 TPS
+meter_avg_tps: 평균 TPS
+meter_recent_ttft: 최근 TTFT
+meter_avg_ttft: 평균 TTFT
+meter_recent_turns: 최근 턴
+meter_avg_turns: 평균 턴
+meter_total_turns: 총 턴
 personal_kv_conflict: 개인 데이터 충돌
 personal_kv_conflict_description: 컨트롤러의 현재 값이 유지되었습니다. 로컬 일정과 완료된 작업은 보존되었습니다.
 resource_offline: 오프라인

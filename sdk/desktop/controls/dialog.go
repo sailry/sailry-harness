@@ -17,11 +17,18 @@ func Dialog(c *ui.Context, open *bool, content func(), options ...DialogOptions)
 // FormDialog hosts a native module's fields inside the Shell's standard dialog.
 // The Shell provides the backdrop, keyboard dismissal, header and action row.
 func FormDialog(c *ui.Context, open *bool, title string, body, actions func()) {
+	w, _ := c.Size()
+	width := float32(380)
+	if w > 0 {
+		width = min(width, max(w-40-2*kit.DialogInset, 0))
+	}
 	kit.Dialog(c, open, func() {
-		kit.DialogHeader(c, title)
-		body()
-		if actions != nil {
-			kit.DialogFooter(c, actions)
-		}
+		ui.Column(c.Key("form")).Width(width).Gap(12).Children(func() {
+			kit.DialogHeader(c, title)
+			body()
+			if actions != nil {
+				kit.DialogFooter(c, actions)
+			}
+		})
 	})
 }

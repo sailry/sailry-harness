@@ -125,7 +125,7 @@ func (r *Runtime) openMarkdownFileLink(c *ui.Context, owner *Runtime, target she
 	owner.routeFileLink(c, target, tree, file.workspace)
 }
 
-func (r *Runtime) openFileReference(c *ui.Context, session string, turn protocol.TurnID, ref protocol.ConversationReference) bool {
+func (r *Runtime) openFileReference(c *ui.Context, session string, turn protocol.TurnID, ref protocol.ConversationReference, source *conversationResourceSource) bool {
 	var kind shell.LinkKind
 	switch ref.Target.Kind {
 	case "file":
@@ -140,7 +140,12 @@ func (r *Runtime) openFileReference(c *ui.Context, session string, turn protocol
 		r.reportLink(c, invalidFileLink(), "files_open_failed")
 		return true
 	}
-	if !r.ownsLinkConversation(session) {
+	if source != nil {
+		if !r.resourceSourceAlive(source) || source.session != session {
+			r.reportLink(c, unavailableLink(), "unavailable")
+			return true
+		}
+	} else if !r.ownsLinkConversation(session) {
 		r.reportLink(c, unavailableLink(), "unavailable")
 		return true
 	}
@@ -162,7 +167,7 @@ func (r *Runtime) openFileReference(c *ui.Context, session string, turn protocol
 	r.routeFileLink(c, shell.LinkTarget{
 		Route: shell.LinkRoute{Kind: kind}, Node: r.controller.Target(), Session: session,
 		Worktree: worktree, Turn: turn, Reference: ref, Path: name, External: conversation.External(c),
-	}, tree, true)
+	}, tree, true, source)
 	return true
 }
 
@@ -180,7 +185,8 @@ func (r *Runtime) fileReferenceWorktree(session protocol.Session, turn protocol.
 	return protocol.WorktreeID{}
 }
 
-func (r *Runtime) routeFileLink(c *ui.Context, target shell.LinkTarget, tree protocol.Worktree, scoped bool) {
+func (r *Runtime) routeFileLink(c *ui.Context, target shell.LinkTarget, tree protocol.Worktree, scoped bool, sources ...*conversationResourceSource) {
+	source := optionalResourceSource(sources)
 	root := r.localRuntime()
 	root.cancelFileLink()
 	local := target.Node != (protocol.NodeID{}) && r.attachments != nil && r.attachments.native.LocalNode == target.Node
@@ -202,7 +208,11 @@ func (r *Runtime) routeFileLink(c *ui.Context, target shell.LinkTarget, tree pro
 			app.Sidebar.SelectedNode() != node || app.ResourceTarget() != resource || app.ActiveWorkspacePane() != pane {
 			return false
 		}
-		if !r.ownsLinkConversation(target.Session) {
+		if source != nil {
+			if !r.resourceSourceAlive(source) || source.session != target.Session {
+				return false
+			}
+		} else if !r.ownsLinkConversation(target.Session) {
 			return false
 		}
 		session, found := r.session(target.Session)
@@ -238,7 +248,7 @@ func (r *Runtime) routeFileLink(c *ui.Context, target shell.LinkTarget, tree pro
 				r.reportLink(c, err, "files_open_failed")
 				return
 			}
-			r.dispatchFileLink(c, target, tree, scoped, local, systemPath, request.current)
+			r.dispatchFileLink(c, target, tree, scoped, local, systemPath, request.current, source)
 		})
 	}) {
 		root.cancelFileLink()
@@ -293,7 +303,7 @@ func (r *Runtime) inspectWorkspaceLink(ctx context.Context, worktree protocol.Wo
 	}
 }
 
-func (r *Runtime) dispatchFileLink(c *ui.Context, target shell.LinkTarget, tree protocol.Worktree, scoped, local bool, systemPath string, current func() bool) {
+func (r *Runtime) dispatchFileLink(c *ui.Context, target shell.LinkTarget, tree protocol.Worktree, scoped, local bool, systemPath string, current func() bool, source *conversationResourceSource) {
 	key := "files_open_failed"
 	var err error
 	switch {
@@ -342,9 +352,11 @@ func (r *Runtime) dispatchFileLink(c *ui.Context, target shell.LinkTarget, tree 
 		} else if local {
 			err = r.revealScopedLink(tree, target)
 		} else if target.Route.Kind == shell.LinkFile && r.attachments != nil && attachmentFileKind(target.Path, "") != conversation.OtherFile {
-			r.selectLinkSession(target)
+			if source == nil {
+				r.selectLinkSession(target)
+			}
 			file := conversation.File{ID: target.Worktree.String() + "/" + target.Path, Path: target.Path}
-			r.openCapturedFilePreview(target.Session, file, linkAttachment(target))
+			r.openCapturedFilePreview(target.Session, file, linkAttachment(target), source)
 		} else {
 			key, err = "unavailable", unavailableLink()
 		}

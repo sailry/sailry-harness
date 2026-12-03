@@ -390,7 +390,7 @@ func (m *Mount) renderHeader(c *ui.Context) error {
 	if len(m.title.Actions) == 0 {
 		return nil
 	}
-	ui.Row(c.Key("header")).MinWidth(0).Shrink(1).Gap(12).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("header")).Shrink(0).Gap(12).AlignItems(ui.Center).Children(func() {
 		ui.Row(c.Key("actions")).Shrink(0).Gap(shell.ButtonGap).AlignItems(ui.Center).Children(func() {
 			for _, action := range m.title.Actions {
 				icon, _ := icons.Plugin(action.Icon)

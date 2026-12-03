@@ -290,3 +290,26 @@ func TestContextStepTimingUsesSelectedAttempt(t *testing.T) {
 		})
 	}
 }
+
+func TestPruneSessionsClearsPeerStatsAndUpdatesRevision(t *testing.T) {
+	kept := protocol.SessionID{1}
+	removed := protocol.SessionID{2}
+	r := &Runtime{
+		peerStats: map[protocol.SessionID]*peerStatsEntry{
+			kept:    {fetchedAt: time.Now()},
+			removed: {fetchedAt: time.Now()},
+		},
+	}
+	snap := protocol.DefaultSnapshot()
+	snap.Sessions = []protocol.Session{{ID: kept}}
+	r.pruneSessions(snap)
+	if _, ok := r.peerStats[removed]; ok {
+		t.Fatal("pruneSessions retained removed session in peerStats")
+	}
+	if _, ok := r.peerStats[kept]; !ok {
+		t.Fatal("pruneSessions dropped active session from peerStats")
+	}
+	if r.peerStatsRev != 1 {
+		t.Fatalf("peerStatsRev = %d, want 1", r.peerStatsRev)
+	}
+}

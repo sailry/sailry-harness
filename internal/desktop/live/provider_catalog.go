@@ -21,7 +21,7 @@ type providerDiscovery struct {
 }
 
 func (r *Runtime) finishDiscovery(provider protocol.ConversationProvider, generation uint64, discovered []protocol.ConversationDiscoveryModel, known map[string]protocol.ConversationModel, draftModels map[string]providerDiscovery, done func([]viewmodel.ChannelModel)) {
-	r.async(func() {
+	if !r.async(func() {
 		ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
 		defer cancel()
 		ids := make([]string, 0, len(discovered))
@@ -41,7 +41,7 @@ func (r *Runtime) finishDiscovery(provider protocol.ConversationProvider, genera
 				done(nil)
 				return
 			}
-			var models []viewmodel.ChannelModel
+			models := make([]viewmodel.ChannelModel, 0, len(discovered))
 			for _, original := range discovered {
 				model := known[original.ID]
 				var reference *protocol.ConversationCatalogModel
@@ -70,7 +70,9 @@ func (r *Runtime) finishDiscovery(provider protocol.ConversationProvider, genera
 			}
 			done(models)
 		})
-	})
+	}) {
+		done(nil)
+	}
 }
 
 func (r *Runtime) lookupProviderModel(provider protocol.ConversationProvider, id string, done func(*viewmodel.ChannelModel)) {

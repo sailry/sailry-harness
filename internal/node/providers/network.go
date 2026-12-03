@@ -15,24 +15,20 @@ import (
 )
 
 type Work struct {
-	Command       protocol.Command
-	Provider      *protocol.ConversationProvider
-	Secret        *protocol.Secret
-	ETag          *string
-	Directory     *Directory
-	Client        *http.Client
-	ScoreRevision uint64
+	Command   protocol.Command
+	Provider  *protocol.ConversationProvider
+	Secret    *protocol.Secret
+	Directory *Directory
+	Client    *http.Client
 }
 type Prepared struct {
-	Provider      *protocol.ConversationProvider
-	Output        *protocol.Output
-	Catalog       *CatalogDownload
-	Scores        *ScoresDownload
-	ScoreRevision uint64
+	Provider *protocol.ConversationProvider
+	Output   *protocol.Output
+	Catalog  *CatalogDownload
 }
 
 func Run(ctx context.Context, work Work) (*Prepared, error) {
-	result := &Prepared{ScoreRevision: work.ScoreRevision, Provider: work.Provider}
+	result := &Prepared{Provider: work.Provider}
 	switch work.Command.Kind {
 	case "refresh_model_catalog":
 		catalog, err := downloadCatalog(ctx)
@@ -40,11 +36,6 @@ func Run(ctx context.Context, work Work) (*Prepared, error) {
 			catalog = &CatalogDownload{Fault: asFault(err)}
 		}
 		result.Catalog = catalog
-		scores, err := downloadScores(ctx, work.ETag)
-		if err != nil {
-			scores = &ScoresDownload{Fault: asFault(err)}
-		}
-		result.Scores = scores
 		if ctx.Err() != nil {
 			return nil, cancelled("model catalog refresh cancelled")
 		}

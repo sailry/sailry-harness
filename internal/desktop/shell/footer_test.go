@@ -601,9 +601,8 @@ func sendWithoutModel(t *testing.T) {
 	actions.keep = nil
 }
 
-// The usage's one figure on the context bar is the context meter, after
-// the location; its card lists the pace and every figure, a provider's
-// quota as a bar, none of them on the bar itself.
+// The context bar shows the context meter and primary quota chip after the
+// location while keeping detailed metrics inside the meter's popover.
 func TestUsageInMeter(t *testing.T) {
 	lead := []conversation.Metric{{ID: "status:usage", Label: "Plan usage", Icon: icons.Gauge, Value: "64%", Rows: []conversation.Row{
 		{Label: "Five hours", Value: "64% left", Meter: true, Progress: 64}, {Label: "Resets", Value: "18:00"}}}}
@@ -617,7 +616,7 @@ func TestUsageInMeter(t *testing.T) {
 	}
 	for _, width := range []int{960, 600} {
 		tt, comp, _ := composerAlone(t, "en", width, figures)
-		for _, value := range []string{"48.2k", "9.5", "Five hours"} {
+		for _, value := range []string{"48.2k", "9.5"} {
 			if tt.HasText(value) {
 				t.Fatalf("%d: the context bar shows %s outside the meter: %q", width, value, tt.Texts())
 			}
@@ -640,7 +639,7 @@ func TestUsageInMeter(t *testing.T) {
 		tt.Advance(time.Second)
 		tt.Frame()
 		for _, text := range []string{i18n.In("en", "meter_first_response"), "TPS", i18n.In("en", "composer_turns"),
-			"Five hours", "64% left", "Tokens", "48.2k", "Score", "9.5"} {
+			"Tokens", "48.2k", "Score", "9.5"} {
 			if !tt.HasText(text) {
 				t.Errorf("%d: the meter's card lacks %q: %q", width, text, tt.Texts())
 			}

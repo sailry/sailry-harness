@@ -361,7 +361,7 @@ class AppSession extends ChangeNotifier with WidgetsBindingObserver {
     return owner.id();
   }
 
-  Future<HostConnection> pairDesktopQR(String payload) {
+  static ({String pin, String origin}) parseDesktopPairingQR(String payload) {
     if (payload.length > 2048) throw const FormatException();
     final uri = Uri.parse(payload);
     final fields = uri.queryParametersAll;
@@ -376,7 +376,7 @@ class AppSession extends ChangeNotifier with WidgetsBindingObserver {
       throw const FormatException();
     }
     final role = fields['role']?.single;
-    if (role == 'executor') {
+    if (role == 'executor' || role == 'host') {
       throw const BridgeFailure(
         code: 'wrong_target',
         message: 'Executor invitation',
@@ -388,7 +388,21 @@ class AppSession extends ChangeNotifier with WidgetsBindingObserver {
         pin == DemoConnection.pairingCode) {
       throw const FormatException();
     }
-    return pairPin(pin, origin: fields['origin']?.single ?? '');
+    final origin = (fields['origin']?.single ?? '').trim();
+    if (origin.isNotEmpty) {
+      final originUri = Uri.tryParse(origin);
+      if (originUri == null ||
+          (originUri.scheme != 'https' && originUri.scheme != 'http') ||
+          originUri.host.isEmpty) {
+        throw const FormatException();
+      }
+    }
+    return (pin: pin, origin: origin);
+  }
+
+  Future<HostConnection> pairDesktopQR(String payload) {
+    final parsed = parseDesktopPairingQR(payload);
+    return pairPin(parsed.pin, origin: parsed.origin);
   }
 
   Future<HostConnection> pairPin(String pin, {String origin = ''}) async {

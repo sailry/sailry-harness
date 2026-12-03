@@ -10,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	nodeproviders "github.com/sailry/sailry-harness/internal/node/providers"
@@ -297,5 +298,95 @@ func TestProviderDraftRefreshesAccountSpeed(t *testing.T) {
 				t.Fatalf("model or default changed unexpectedly: %+v", got)
 			}
 		})
+	}
+}
+
+func TestSyncProviderModelsAbortsOnCatalogFailureAndToastsOnSuccess(t *testing.T) {
+	provider := providerRouteFixture()
+	provider.Revision = 1
+	provider.Authentication = protocol.AuthenticationApiKey
+
+	runCase := func(t *testing.T, failCatalog bool) (savedCount int, toasts []ui.Toast, discovering bool) {
+		t.Helper()
+		snap := protocol.DefaultSnapshot()
+		snap.Node = protocol.NodeID{1}
+		snap.Providers = []protocol.ConversationProvider{provider}
+		transport := &conversationTestTransport{snapshot: snap, handle: func(req protocol.Request) (link.Response, bool) {
+			switch req.Command.Kind {
+			case "discover_models":
+				return link.Response{Output: protocol.Output{
+					Kind: "models",
+					Data: protocol.ConversationDiscoveryCatalog{Models: []protocol.ConversationDiscoveryModel{{ID: "discovered-model"}}},
+				}}, true
+			case "read_model_catalog":
+				if failCatalog {
+					return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "catalog down"}}, true
+				}
+				return link.Response{Output: protocol.Output{
+					Kind: "model_catalog",
+					Data: protocol.ConversationCatalogPage{Models: []protocol.ConversationCatalogModel{{ID: "discovered-model", Name: "Discovered Model"}}},
+				}}, true
+			case "save_provider":
+				savedCount++
+				return link.Response{Output: protocol.Output{Kind: "acknowledged"}}, true
+			}
+			return link.Response{}, false
+		}}
+		controller := client.New(transport)
+		if err := controller.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer controller.Close()
+		r := &Runtime{
+			ctx:            t.Context(),
+			controller:     controller,
+			App:            shell.NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}),
+			busy:           map[string]bool{},
+			uncertain:      map[string]protocol.Request{},
+			providerModels: map[string]providerDiscovery{},
+			authorizations: &authorizationState{},
+		}
+		id := provider.ID.String()
+		var shown []ui.Toast
+		tester := ui.NewTester(func(c *ui.Context) {
+			r.mu.Lock()
+			pending := r.queue
+			r.queue = nil
+			r.mu.Unlock()
+			for _, fn := range pending {
+				fn(c)
+			}
+			ui.ToastViewportBase(c, func(_ ui.Element, list []ui.Toast) {
+				shown = slices.Clone(list)
+			})
+		}, 320, 240)
+		tester.SetLocale("en")
+		r.syncProviderModels(id)
+		for range 5 {
+			r.workers.Wait()
+			tester.Frame()
+		}
+		return savedCount, shown, r.authorizations.modelDiscovering[id]
+	}
+
+	// Failure in finishDiscovery must clear modelDiscovering and NOT save or toast authorization_connected.
+	saved, toasts, discovering := runCase(t, true)
+	if saved != 0 || discovering {
+		t.Fatalf("catalog failure should abort without saving or sticking discovering: saved=%d discovering=%v", saved, discovering)
+	}
+	if slices.ContainsFunc(toasts, func(toast ui.Toast) bool { return toast.Title == i18n.In("en", "authorization_connected") }) {
+		t.Fatalf("catalog failure emitted authorization_connected toast: %+v", toasts)
+	}
+
+	// Success must save, clear modelDiscovering, and toast provider_discovered (not authorization_connected).
+	saved, toasts, discovering = runCase(t, false)
+	if saved != 1 || discovering {
+		t.Fatalf("catalog success should save once and clear discovering: saved=%d discovering=%v", saved, discovering)
+	}
+	if !slices.ContainsFunc(toasts, func(toast ui.Toast) bool { return toast.Title == i18n.In("en", "provider_discovered") }) {
+		t.Fatalf("sync success missing provider_discovered toast: %+v", toasts)
+	}
+	if slices.ContainsFunc(toasts, func(toast ui.Toast) bool { return toast.Title == i18n.In("en", "authorization_connected") }) {
+		t.Fatalf("sync success emitted authorization_connected toast: %+v", toasts)
 	}
 }

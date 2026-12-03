@@ -24,10 +24,10 @@ func testTranslator(t *testing.T, lang string) translateFunc {
 
 func TestLocalesLoadCleanly(t *testing.T) {
 	cat := i18n.New(Locales)
-	if got := cat.In("en", "provider_status_usage"); got != "Remaining usage" {
+	if got := cat.In("en", "provider_status_usage"); got != "Usage" {
 		t.Fatalf("en provider_status_usage = %q", got)
 	}
-	if got := cat.In("zh-CN", "provider_status_usage"); got != "剩余用量" {
+	if got := cat.In("zh-CN", "provider_status_usage"); got != "剩余额度" {
 		t.Fatalf("zh-CN provider_status_usage = %q", got)
 	}
 }
@@ -194,5 +194,27 @@ func TestCreditsFallbackAndHiddenEmpty(t *testing.T) {
 	ch := buildChannelUsage(unlimited, tr, loc)
 	if ch == nil || len(ch.Lines) != 1 || ch.Lines[0].Meter || ch.Lines[0].Value != "Unlimited" {
 		t.Fatalf("unlimited channel usage = %+v", ch)
+	}
+}
+
+func TestProviderUsageLinesStripModelPrefixAndDeduplicate(t *testing.T) {
+	tr := testTranslator(t, "zh-CN")
+	snapshot := &protocol.ProviderAccountUsage{
+		Windows: []protocol.ProviderAccountUsageWindow{
+			{Key: "agy_gemini_five_hour", Used: f64(8.4)},
+			{Key: "agy_gemini_seven_day", Used: f64(42)},
+			{Key: "agy_claude_gpt_five_hour", Used: f64(25)},
+			{Key: "agy_claude_gpt_seven_day", Used: f64(15)},
+		},
+	}
+	ch := buildChannelUsage(snapshot, tr, time.UTC)
+	if ch == nil || len(ch.Lines) != 2 {
+		t.Fatalf("expected 2 deduplicated lines, got %+v", ch)
+	}
+	if ch.Lines[0].Label != "5h" || ch.Lines[0].Value != "75%" {
+		t.Fatalf("line 0 = %+v, want 5h 75%%", ch.Lines[0])
+	}
+	if ch.Lines[1].Label != "7d" || ch.Lines[1].Value != "58%" {
+		t.Fatalf("line 1 = %+v, want 7d 58%%", ch.Lines[1])
 	}
 }

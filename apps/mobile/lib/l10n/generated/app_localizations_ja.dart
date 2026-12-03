@@ -2380,7 +2380,11 @@ class AppLocalizationsJa extends AppLocalizations {
   String get pairDemo => 'デモを試す';
 
   @override
-  String get pairWrongRole => 'これは実行端末用のコードです。実行端末で入力してください。';
+  String get pairWrongRole => 'これは実行端末を追加するためのコードです。デスクトップの「実行端末を追加」で入力してください。';
+
+  @override
+  String get pairNetworkHint =>
+      '設定で「ワイヤレスデータ / ローカルネットワーク」の権限を確認し、モバイル通信でペアリングする場合はデスクトップでリレーサーバーを選択してください。';
 
   @override
   String get pairCameraFailed => 'カメラを使用できません。カメラの権限を確認してください。';

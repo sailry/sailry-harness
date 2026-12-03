@@ -35,9 +35,7 @@ func ReadProviderCatalogStatus(ctx context.Context, db *sql.Conn) (protocol.Conv
 		status.Models = uint32(len(catalog.Entries))
 		status.Bytes = catalog.Bytes
 	}
-	scores, err := providerScoreState(ctx, db)
-	status.Scores = scores.Status
-	return status, err
+	return status, nil
 }
 func writeProviderCatalogStatus(ctx context.Context, db *sql.Conn, status protocol.ConversationCatalogStatus) error {
 	raw, err := encode(status)
@@ -114,11 +112,6 @@ func applyProviderCatalog(ctx context.Context, db *sql.Conn, prepared *providers
 	}
 	if err := writeProviderCatalogStatus(ctx, db, status); err != nil {
 		return protocol.Output{}, nil, err
-	}
-	if prepared.Scores != nil {
-		if err := applyProviderScores(ctx, db, prepared.Scores, prepared.ScoreRevision); err != nil {
-			return protocol.Output{}, nil, err
-		}
 	}
 	if download.Fault == nil {
 		events, err = refreshProviderMetadata(ctx, db)

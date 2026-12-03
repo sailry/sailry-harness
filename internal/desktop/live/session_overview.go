@@ -93,6 +93,10 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 	read := r.overviewReadFor(session.ID)
 	view := &composer.Overview{Session: true}
 	connected := r.controller.Connected()
+	var worktreeProject *workspaceProject
+	if r.workspace != nil && session.Worktree != (protocol.WorktreeID{}) {
+		worktreeProject = r.workspace.projects[session.Worktree]
+	}
 	if state, ready := r.conversationState(session.ID); ready {
 		page := &state.Snapshot.Page
 		roles := r.snapshot().Roles
@@ -117,6 +121,12 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 				r.loadOverview(session.ID, read, false)
 			}
 		}
+		if worktreeProject != nil && read.open {
+			worktreeProject.ensureCheckpointHistory(session.ID, state.Snapshot.Page)
+		}
+	}
+	if worktreeProject != nil {
+		view.Changes = worktreeProject.overviewChanges(session.ID)
 	}
 	// The current turn is the one running, or the last that started.
 	current := -1
@@ -151,6 +161,21 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 			}
 			cite(block.Sources)
 		}
+		// Keep the session's latest progress visible across follow-up turns
+		// that do not emit a new update_plan snapshot.
+		if len(view.Steps) == 0 {
+			for i := current - 1; i >= 0 && len(view.Steps) == 0; i-- {
+				if cv.Turns[i].Compaction != nil {
+					break
+				}
+				for j := len(cv.Turns[i].Reply.Blocks) - 1; j >= 0; j-- {
+					if cv.Turns[i].Reply.Blocks[j].Kind == conversation.ProgressBlock && len(cv.Turns[i].Reply.Blocks[j].Steps) > 0 {
+						view.Steps = cv.Turns[i].Reply.Blocks[j].Steps
+						break
+					}
+				}
+			}
+		}
 		cite(turn.Reply.Citations)
 	}
 	rows := overviewAssets(read.groups)
@@ -167,6 +192,11 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 		if open {
 			if !read.current() {
 				r.loadOverview(session.ID, read, false)
+			}
+			if worktreeProject != nil {
+				if state, ready := r.conversationState(session.ID); ready {
+					worktreeProject.ensureCheckpointHistory(session.ID, state.Snapshot.Page)
+				}
 			}
 			return
 		}

@@ -45,7 +45,7 @@ func TestSettingsTarget(t *testing.T) {
 		snapshot := protocol.DefaultSnapshot()
 		snapshot.Node = node
 		fresh := uint64(time.Now().UnixMilli())
-		snapshot.ModelCatalog.UpdatedAtMs, snapshot.ModelCatalog.Scores.UpdatedAtMs = &fresh, &fresh
+		snapshot.ModelCatalog.UpdatedAtMs = &fresh
 		snapshot.User = &protocol.User{ID: protocol.UserID{byte(index + 1)}, Name: "Fixture", Local: index == 0, Administrator: index != 2, State: "active"}
 		project := protocol.DefaultProject()
 		project.ID, project.Name, project.Path, project.Owner = projects[index], "Fixture project", t.TempDir(), &snapshot.User.ID

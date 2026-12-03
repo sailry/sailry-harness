@@ -32,10 +32,6 @@ type Hooks struct {
 	// language, before the frame's other hooks.
 	DemoChanged      func()
 	Refresh          func()
-	ReadNotice       func(string)
-	ReadNotices      func([]string)
-	DismissRead      func([]string)
-	DismissNotices   func([]string)
 	OpenKnowledge    func(c *ui.Context, node string, source Source)
 	CaptureSelection func()
 	OpenLogs         func()

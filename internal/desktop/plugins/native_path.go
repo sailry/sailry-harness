@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -15,25 +16,28 @@ func (binding *NativeBinding) renderPath(view *ui.Context, element NativeElement
 	}
 	segments := nativeProp(props, "segments", []string{})
 	disabled := nativeProp(props, "disabled", false)
-	// MyGo's Breadcrumbs makes the final segment noninteractive. CrychicUI's
-	// Crumbs does that too, owns a non-Kit overflow menu and lets long labels
-	// exceed the path's width (kit/crychic's Crumbs probe). Kit buttons keep
-	// every segment actionable and truncate within the available row.
-	// It reads as the path itself: the names in a row of plain text, a muted
-	// "/" between them, each a ghost button that shows on hover.
 	palette := theme.Of(view)
-	path := ui.Row(view).FillWidth().MinWidth(0).Clip().AlignItems(ui.Center).Disabled(disabled)
+	path := ui.Row(view).FillWidth().MinWidth(0).Clip().Gap(2).AlignItems(ui.Center).Disabled(disabled)
 	path.Children(func() {
 		for index, segment := range segments {
-			if index > 0 && segments[index-1] != "/" {
-				ui.Text(view.Key(-index), "/").FontSize(13).Shrink(0).TextColor(palette.MutedForeground)
+			if index > 0 {
+				ui.Icon(view.Key(-index), icons.ChevronRight).FontSize(13).Shrink(0).TextColor(palette.MutedForeground.Alpha(0.55))
 			}
+			isCurrent := index+1 == len(segments)
 			tone := palette.MutedForeground
-			if index+1 == len(segments) {
+			if isCurrent {
 				tone = palette.Foreground
 			}
-			button := kit.Ghost(view.Key(index), segment, false).Height(24).MinWidth(0).Shrink(1).Padding(0, 4).Disabled(disabled).Tooltip(segment)
-			button.Children(func() { ui.Text(view, segment).FontSize(13).TextColor(tone).MinWidth(0).SingleLine() })
+			button := kit.Ghost(view.Key(index), segment, false).Height(24).MinWidth(0).Shrink(1).Padding(0, 6).Gap(4).Disabled(disabled).Tooltip(segment)
+			button.Children(func() {
+				if index == 0 && segment == "/" {
+					ui.Icon(view, icons.HardDrive).FontSize(13).Shrink(0).TextColor(tone)
+				}
+				label := ui.Text(view, segment).FontSize(13).TextColor(tone).MinWidth(0).SingleLine()
+				if isCurrent {
+					label.FontWeight(500)
+				}
+			})
 			button.OnClick(func() { binding.emit("control", map[string]any{"id": identity, "value": index}) })
 		}
 	})

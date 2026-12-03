@@ -39,7 +39,6 @@ type syncedNodeEntry struct {
 	credKey        string
 	modelOptions   []kit.ModelOption
 	providerRev    uint64
-	scoreRev       uint64
 	presetCount    int
 }
 
@@ -222,15 +221,14 @@ func (h *windowViewHost) syncState(initial bool) {
 			label = i18n.In(locale, localHostNameKey)
 		}
 		var opts []kit.ModelOption
-		var provRev, scoreRev uint64
+		var provRev uint64
 		var presetCount int
 		if entry.Client != nil {
 			provRev = entry.Client.ProviderRevision()
 			if entry.Owner != nil {
-				scoreRev = entry.Owner.modelScores.revision
 				presetCount = len(entry.Owner.providerPresets) + len(entry.Owner.providerBrands)
 			}
-			if prev.client == entry.Client && prev.providerRev == provRev && prev.scoreRev == scoreRev && prev.presetCount == presetCount && prev.modelOptions != nil {
+			if prev.client == entry.Client && prev.providerRev == provRev && prev.presetCount == presetCount && prev.modelOptions != nil {
 				opts = prev.modelOptions
 			} else if entry.Owner != nil {
 				opts = entry.Owner.modelOptions()
@@ -253,7 +251,6 @@ func (h *windowViewHost) syncState(initial bool) {
 			credKey:        credKey,
 			modelOptions:   opts,
 			providerRev:    provRev,
-			scoreRev:       scoreRev,
 			presetCount:    presetCount,
 		}
 	}
@@ -722,11 +719,25 @@ func (h *windowViewHost) providerAccount(node protocol.NodeID, provider protocol
 	if !ok || entry.client == nil {
 		return view.ProviderAccount{}, false
 	}
-	auth, rev, id, ok := entry.client.ProviderCredential(provider)
+	auth, rev, id, hasCred, pluginPkg, pluginProv, ok := entry.client.ProviderAccountInfo(provider)
 	if !ok {
 		return view.ProviderAccount{}, false
 	}
-	account := view.ProviderAccount{Authentication: auth, ProviderRevision: rev, Credential: id}
+	account := view.ProviderAccount{
+		Authentication:   auth,
+		ProviderRevision: rev,
+		Credential:       id,
+		Brand:            providerAccountBrand(auth, pluginPkg, pluginProv),
+		PluginPackage:    pluginPkg,
+		PluginProvider:   pluginProv,
+	}
+	if !hasCred {
+		if pluginPkg != "" || pluginProv != "" {
+			account.CredentialKnown = true
+			return account, true
+		}
+		return view.ProviderAccount{}, false
+	}
 	if entry.credentials != nil {
 		credential, exists := entry.credentials[id]
 		if !exists || credential.Revoked || credential.Provider != provider {
@@ -734,8 +745,36 @@ func (h *windowViewHost) providerAccount(node protocol.NodeID, provider protocol
 		}
 		account.CredentialKnown = true
 		account.CredentialRevision = credential.Revision
+		if credential.AccountLabel != nil {
+			account.AccountLabel = strings.TrimSpace(*credential.AccountLabel)
+		}
 	}
 	return account, true
+}
+
+func providerAccountBrand(auth protocol.Authentication, pluginPkg, pluginProv string) string {
+	switch auth {
+	case protocol.AuthenticationChatGpt, protocol.AuthenticationChatGptOAuth:
+		return "openai"
+	case protocol.AuthenticationClaudeOAuth:
+		return "anthropic"
+	}
+	for _, candidate := range []string{pluginProv, pluginPkg} {
+		s := strings.ToLower(strings.TrimSpace(candidate))
+		switch {
+		case strings.Contains(s, "antigravity"), strings.Contains(s, "agy"), strings.Contains(s, "gemini"):
+			return "gemini"
+		case strings.Contains(s, "claude"), strings.Contains(s, "anthropic"):
+			return "anthropic"
+		case strings.Contains(s, "openai"), strings.Contains(s, "chatgpt"), strings.Contains(s, "codex"):
+			return "openai"
+		case strings.Contains(s, "copilot"):
+			return "githubcopilot"
+		case s != "":
+			return s
+		}
+	}
+	return ""
 }
 
 func (h *windowViewHost) credentials(node protocol.NodeID) map[protocol.CredentialID]protocol.Credential {

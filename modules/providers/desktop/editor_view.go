@@ -31,6 +31,9 @@ func providerEditorDialog(c *ui.Context, m *Controller) {
 		title = "provider_edit_title"
 	}
 	w := map[providerStep]float32{stepBrand: 560, stepMethod: 540, stepConfigure: 640}[e.step]
+	if e.step == stepConfigure && e.login() && e.editing == "" {
+		w = 500
+	}
 	kit.Dialog(c.Key("provider-editor"), &e.open, func() {
 		kit.DialogHeaderRow(c, func() {
 			if e.step != stepBrand && e.editing == "" {
@@ -364,6 +367,12 @@ func providerForm(c *ui.Context, m *Controller, e *providerEditor) {
 					})
 				}
 			}
+		}
+		// When adding a new OAuth channel, models cannot be queried before sign-in.
+		// Hide the empty models section and show a clean hint; models appear when editing.
+		if e.login() && e.editing == "" {
+			kit.Alert(c, "oauth-models-hint", kit.Info, t("provider_oauth_auto_models_hint"), nil)
+			return
 		}
 		ui.Row(c.Key("models-heading")).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
 			ui.Text(c, t("provider_models")).FontSize(14).FontWeight(500).Grow(1)

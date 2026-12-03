@@ -60,7 +60,6 @@ func sameReferenceSlice(a, b []composer.Reference) bool {
 type composerModelsKey struct {
 	valid            bool
 	providerRevision uint64
-	scoresRevision   uint64
 	models           *composer.Model
 	modelCount       int
 	sessionExists    bool
@@ -101,7 +100,6 @@ func (r *Runtime) composerModelsKey(c *ui.Context, cv *viewmodel.Conversation, c
 	key := composerModelsKey{
 		valid:            true,
 		providerRevision: r.controller.ProviderRevision(),
-		scoresRevision:   r.modelScores.revision,
 		modelCount:       len(models),
 		locale:           c.Locale(),
 		model:            comp.Model,
@@ -384,7 +382,7 @@ func (r *Runtime) releaseComposerCatalogs() {
 }
 
 // projectComposerModels offers the conversation's models, named by their
-// configuration's source, with the chosen model's measured score.
+// configuration's source.
 func (r *Runtime) projectComposerModels(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State, ctx *composer.Context) {
 	catalog := r.composerCatalog(cv.ID)
 	if key := r.composerModelsKey(c, cv, comp, ctx.Models); catalog.modelsKey != key {
@@ -399,12 +397,6 @@ func (r *Runtime) projectComposerModels(c *ui.Context, cv *viewmodel.Conversatio
 		}
 		r.nameModelSources(c, cv.ID, models)
 		members := r.memberModels(models)
-		for i := range models {
-			model := &models[i]
-			if model.ID == comp.Model && model.Reasoning {
-				model.Score = r.measuredScore(model.ID, parseEffort(comp.EffortName(nil, *model)))
-			}
-		}
 		var families []composer.Family
 		for _, family := range composerFamilies {
 			if slices.ContainsFunc(models, func(m composer.Model) bool { return m.Family == family.ID }) {

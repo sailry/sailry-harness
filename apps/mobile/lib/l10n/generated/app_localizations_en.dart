@@ -2406,7 +2406,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pairWrongRole =>
-      'This code is for an executor. Enter it on the executor';
+      'This code is for adding an executor. Enter it in desktop “Add executor”';
+
+  @override
+  String get pairNetworkHint =>
+      'Check Wireless Data / Local Network permission in Settings, and select a relay server on desktop when pairing over cellular.';
 
   @override
   String get pairCameraFailed =>

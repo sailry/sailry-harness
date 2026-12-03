@@ -14,7 +14,14 @@ import (
 // Existing models keep their configuration and adopt current native capabilities.
 func CompleteProviderModelDiscovery(ctx context.Context, db *sql.Conn, node protocol.NodeID, captured protocol.ConversationProvider, catalog protocol.ConversationDiscoveryCatalog) ([]protocol.Event, error) {
 	provider := captured
+	// Strip ephemeral captured bindings (attached by PrepareProviderCommand /
+	// CaptureProvider for builtin presets) before saving configuration; only
+	// partner and package presets persist Binding.
+	if provider.Preset == nil || (provider.Preset.Source.Kind != "partner" && provider.Preset.Source.Kind != "package") {
+		provider.Binding = nil
+	}
 	provider.Models = slices.Clone(captured.Models)
+	channel := &protocol.ConversationCatalogChannel{Endpoint: provider.Endpoint, Authentication: provider.Authentication}
 	for _, found := range catalog.Models {
 		if index := slices.IndexFunc(provider.Models, func(model protocol.ConversationModel) bool { return model.ID == found.ID }); index >= 0 {
 			provider.Models[index] = providers.RefreshDiscoveredCapabilities(provider, provider.Models[index], found.Capabilities)
@@ -23,6 +30,22 @@ func CompleteProviderModelDiscovery(ctx context.Context, db *sql.Conn, node prot
 		model := protocol.DefaultConversationModel()
 		model.ID, model.DisplayName, model.Capabilities = found.ID, found.DisplayName, found.Capabilities
 		model.Context, model.Output = 128000, 16384
+		model.Tools, model.Vision = true, true
+		var reference *protocol.ConversationCatalogModel
+		if page, err := readProviderCatalog(ctx, db, protocol.ConversationCatalogQuery{Channel: channel, IDs: []string{found.ID}, Limit: 1}); err == nil && len(page.Models) > 0 {
+			ref := page.Models[0]
+			reference = &ref
+			if found.Context == nil && ref.Context != nil {
+				model.Context = *ref.Context
+			}
+			if found.Output == nil && ref.Output != nil {
+				model.Output = *ref.Output
+			}
+			if model.DisplayName == nil && ref.Name != "" {
+				name := ref.Name
+				model.DisplayName = &name
+			}
+		}
 		if found.Context != nil {
 			model.Context = *found.Context
 		}
@@ -31,6 +54,7 @@ func CompleteProviderModelDiscovery(ctx context.Context, db *sql.Conn, node prot
 		} else {
 			model.Output = min(model.Output, model.Context)
 		}
+		model = providers.CompleteChannelModel(provider, model, reference)
 		provider.Models = append(provider.Models, model)
 	}
 	if len(provider.Models) > 0 && !slices.ContainsFunc(provider.Models, func(model protocol.ConversationModel) bool { return model.ID == provider.DefaultModel }) {

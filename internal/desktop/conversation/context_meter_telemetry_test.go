@@ -1,0 +1,149 @@
+package conversation
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
+)
+
+func TestPickPrimaryQuotaChipLowestRemainingAcrossProviders(t *testing.T) {
+	t.Parallel()
+
+	// 1. Across Antigravity + ChatGPT OAuth (all remaining %):
+	// Gemini 5h = 93.7%, Gemini 7d = 58.6%, Claude/GPT 5h = 100%, Claude/GPT 7d = 80%, ChatGPT 7d = 100%.
+	// Most used (= lowest remaining) is Gemini 7d at 58.6% -> chip shows 59% 7d.
+	agy := Metric{
+		Label:   "Antigravity",
+		Primary: true,
+		Rows: []Row{
+			{Key: "agy_gemini_five_hour", Label: "Gemini 5h", Value: "93.7%", Detail: "12-03 19:11", Meter: true, Progress: 93.7},
+			{Key: "agy_gemini_seven_day", Label: "Gemini 7d", Value: "58.6%", Detail: "12-08 14:07", Meter: true, Progress: 58.6},
+			{Key: "agy_claude_gpt_five_hour", Label: "Claude / GPT 5h", Value: "100%", Detail: "", Meter: true, Progress: 100},
+			{Key: "agy_claude_gpt_seven_day", Label: "Claude / GPT 7d", Value: "80%", Detail: "12-06 22:35", Meter: true, Progress: 80},
+		},
+	}
+	oauth := Metric{
+		Label: "ChatGPT OAuth",
+		Rows: []Row{
+			{Key: "seven_day", Label: "7d", Value: "100%", Detail: "12-10 16:08", Meter: true, Progress: 100},
+		},
+	}
+	got, ok := pickPrimaryQuotaChip([]Metric{agy, oauth})
+	if !ok || got.Label != "7d" || got.Percent != 58.6 || got.Provider != "Antigravity" || got.RowLabel != "Gemini 7d" {
+		t.Fatalf("got (%+v, %v), want Antigravity Gemini 7d 58.6%%", got, ok)
+	}
+	if lbl := quotaChipPercentLabel(got.Percent); lbl != "59%" {
+		t.Fatalf("chip label = %q, want 59%%", lbl)
+	}
+
+	// 2. When secondary provider drops to critical (4% remaining), bottom chip surfaces it immediately.
+	oauth.Rows[0].Progress = 4
+	oauth.Rows[0].Value = "4%"
+	got, ok = pickPrimaryQuotaChip([]Metric{agy, oauth})
+	if !ok || got.Label != "7d" || got.Percent != 4 || got.Provider != "ChatGPT OAuth" {
+		t.Fatalf("critical secondary got (%+v, %v), want ChatGPT OAuth 7d 4%%", got, ok)
+	}
+
+	// 3. When all windows are 100% remaining, tie-break prefers primary provider and 5h over 7d.
+	fresh := Metric{
+		Label:   "Claude",
+		Primary: true,
+		Rows: []Row{
+			{Key: "seven_day", Label: "7d", Value: "100%", Meter: true, Progress: 100},
+			{Key: "five_hour", Label: "5h", Value: "100%", Meter: true, Progress: 100},
+		},
+	}
+	got, ok = pickPrimaryQuotaChip([]Metric{fresh})
+	if !ok || got.Label != "5h" || got.Percent != 100 {
+		t.Fatalf("fresh tie-break got (%+v, %v), want 5h 100%%", got, ok)
+	}
+}
+
+func TestQuotaChipAndPopoverConsistentRemainingPercent(t *testing.T) {
+	// Threshold alignment between chip and popover tile tones/colors.
+	for _, tc := range []struct {
+		rem  float64
+		tone kit.Tone
+	}{
+		{4, kit.Negative},
+		{5, kit.Negative},
+		{20, kit.Caution},
+		{25, kit.Caution},
+		{58.6, kit.Positive},
+	} {
+		if got := quotaRingTone(tc.rem); got != tc.tone {
+			t.Fatalf("quotaRingTone(%.1f) = %v, want %v", tc.rem, got, tc.tone)
+		}
+	}
+
+	state := &ContextMeterState{
+		Metrics: func(*ui.Context) MetricSet {
+			return MetricSet{Lead: []Metric{{
+				ID:      "agy",
+				Label:   "Antigravity",
+				Primary: true,
+				Rows: []Row{
+					{Key: "agy_gemini_five_hour", Label: "Gemini 5h", Value: "93.7%", Meter: true, Progress: 93.7},
+					{Key: "agy_gemini_seven_day", Label: "Gemini 7d", Value: "58.6%", Meter: true, Progress: 58.6},
+				},
+			}}}
+		},
+	}
+	stats := &ContextStats{Model: "gemini-4"}
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		ui.Column(c).Fill().Justify(ui.End).AlignItems(ui.End).Padding(24).Children(func() {
+			ContextMeter(c, state, stats)
+		})
+	}, 900, 900)
+	tt.SetLocale("en")
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click("7d 59%"); err != nil {
+		t.Fatalf("click quota chip: %v (texts: %q)", err, tt.Texts())
+	}
+	for range 4 {
+		tt.Advance(80 * time.Millisecond)
+		tt.Frame()
+	}
+	texts := tt.Texts()
+	if !slices.Contains(texts, "58.6%") || !slices.Contains(texts, "93.7%") {
+		t.Fatalf("popover did not show matching remaining percentages (58.6%%, 93.7%%): %q", texts)
+	}
+	if slices.Contains(texts, "41.4%") || slices.Contains(texts, "6.3%") {
+		t.Fatalf("popover inverted remaining percentages into used percentages: %q", texts)
+	}
+}
+
+func TestResolvePeerStatsPrimaryMergedWhenActivePeerEmpty(t *testing.T) {
+	t.Parallel()
+	raw := &ContextStats{Model: "raw"}
+	primaryMerged := &ContextStats{Model: "primary-merged"}
+	specialist := &ContextStats{Model: "specialist"}
+	raw.Peers = []ContextMeterPeer{
+		{ID: "primary", Primary: true, Stats: primaryMerged, Loading: true},
+		{ID: "bot:1", Stats: specialist},
+	}
+
+	s := &ContextMeterState{}
+	got, loading := resolvePeerStats(s, raw)
+	if got != primaryMerged || !loading {
+		t.Fatalf("empty ActivePeer got (%v, %v), want primaryMerged and loading=true", got, loading)
+	}
+
+	s.ActivePeer = "bot:1"
+	got, loading = resolvePeerStats(s, raw)
+	if got != specialist || loading {
+		t.Fatalf("selected specialist got (%v, %v), want specialist and loading=false", got, loading)
+	}
+
+	s.ActivePeer = "bot:gone"
+	got, loading = resolvePeerStats(s, raw)
+	if s.ActivePeer != "" || got != primaryMerged || !loading {
+		t.Fatalf("evicted ActivePeer got (active=%q, stats=%v, loading=%v), want primaryMerged", s.ActivePeer, got, loading)
+	}
+}

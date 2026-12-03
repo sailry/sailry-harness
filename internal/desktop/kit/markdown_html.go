@@ -18,11 +18,12 @@ import (
 // links and selection. A block aligned to the centre (align="center", or
 // <center>) shows centred. Images use the document's captured image loader.
 
-// htmlChunk is a part of an HTML block: its Markdown, and whether it is
-// centred.
+// htmlChunk is a part of an HTML block: its Markdown, whether it is centred,
+// and any explicit <img width height> dimensions stripped during conversion.
 type htmlChunk struct {
-	markdown string
-	centred  bool
+	markdown   string
+	centred    bool
+	imageSizes map[string][2]float32
 }
 
 var (
@@ -40,11 +41,29 @@ func htmlBlock(o *markdown.Options) func(c *ui.Context, source string) {
 		copyNestedOptions(c, centred, o)
 		ui.Column(c).FillWidth().Children(func() {
 			for i, chunk := range chunksOf(source) {
+				opts := inner
 				if chunk.centred {
-					markdown.View(c.Key(i), chunk.markdown, centred).AlignSelf(ui.Center)
-				} else {
-					markdown.View(c.Key(i), chunk.markdown, inner)
+					opts = centred
 				}
+				prevImageSize := opts.ImageSize
+				if len(chunk.imageSizes) > 0 {
+					sizes := chunk.imageSizes
+					opts.ImageSize = func(dest string) (float32, float32) {
+						if sz, ok := sizes[dest]; ok {
+							return sz[0], sz[1]
+						}
+						if prevImageSize != nil {
+							return prevImageSize(dest)
+						}
+						return 0, 0
+					}
+				}
+				if chunk.centred {
+					markdown.View(c.Key(i), chunk.markdown, opts).AlignSelf(ui.Center)
+				} else {
+					markdown.View(c.Key(i), chunk.markdown, opts)
+				}
+				opts.ImageSize = prevImageSize
 			}
 		})
 	}
@@ -56,7 +75,7 @@ func htmlBlock(o *markdown.Options) func(c *ui.Context, source string) {
 // so a tag the conversion leaves shows as text.
 func copyNestedOptions(c *ui.Context, inner, o *markdown.Options) {
 	inner.Theme, inner.Extensions, inner.CodeBlock = o.Theme, o.Extensions, o.CodeBlock
-	inner.LinkMenu, inner.Preview, inner.LoadImage = o.LinkMenu, o.Preview, o.LoadImage
+	inner.LinkMenu, inner.Preview, inner.LoadImage, inner.ImageSize = o.LinkMenu, o.Preview, o.LoadImage, o.ImageSize
 	inner.LinkIcon, inner.Resolve = o.LinkIcon, o.Resolve
 	inner.Code, inner.WrapCode, inner.Math, inner.InlineMath = o.Code, o.WrapCode, o.Math, o.InlineMath
 	inner.Reveal, inner.ShareSelection = o.Reveal, true
@@ -87,6 +106,7 @@ func splitHTML(source string) []htmlChunk {
 	}
 	var chunks []htmlChunk
 	var run strings.Builder
+	var sizes map[string][2]float32
 	centred := false
 	flush := func() {
 		if run.Len() == 0 {
@@ -94,10 +114,12 @@ func splitHTML(source string) []htmlChunk {
 		}
 		md, err := htmltomarkdown.ConvertString(run.String())
 		run.Reset()
+		chunkSizes := sizes
+		sizes = nil
 		if err != nil || strings.TrimSpace(md) == "" {
 			return
 		}
-		chunks = append(chunks, htmlChunk{markdown: md, centred: centred})
+		chunks = append(chunks, htmlChunk{markdown: md, centred: centred, imageSizes: chunkSizes})
 	}
 	for _, n := range nodes {
 		if n.Type == html.TextNode && strings.TrimSpace(n.Data) == "" {
@@ -107,6 +129,7 @@ func splitHTML(source string) []htmlChunk {
 			flush()
 			centred = c
 		}
+		collectHTMLImageSizes(n, &sizes)
 		if err := html.Render(&run, n); err != nil {
 			return []htmlChunk{{markdown: source}}
 		}

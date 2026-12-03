@@ -265,6 +265,7 @@ type DatabaseProfile struct {
 	ID         DatabaseID           `json:"id"`
 	Revision   uint64               `json:"revision"`
 	Name       string               `json:"name"`
+	Folder     string               `json:"folder,omitempty"`
 	Connection DatabaseConnection   `json:"connection"`
 	ReadOnly   bool                 `json:"read_only"`
 	Location   *HostPath            `json:"location,omitempty"`

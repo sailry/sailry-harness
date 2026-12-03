@@ -87,6 +87,11 @@ func (a *App) OpenKnowledge(c *ui.Context, session, link string) {
 	a.openKnowledge(c, node, link)
 }
 
+// OpenKnowledgeOn opens a knowledge link on a specific Node in the viewer.
+func (a *App) OpenKnowledgeOn(c *ui.Context, node, link string) {
+	a.openKnowledge(c, node, link)
+}
+
 // openKnowledge opens a knowledge link in the viewer, or tells it is not
 // one.
 func (a *App) openKnowledge(c *ui.Context, node, link string) {

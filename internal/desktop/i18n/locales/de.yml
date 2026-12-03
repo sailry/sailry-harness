@@ -118,6 +118,10 @@ send: Senden
 chat_stop: Stoppen
 composer_select_model: Wählen Sie ein Modell
 composer_no_model: Keine Modelle
+composer_notice_no_model: Kein Modell konfiguriert. Füge zuerst einen Modellanbieter hinzu.
+composer_notice_select_model: Kein Modell ausgewählt. Wähle zuerst ein verfügbares Modell aus.
+composer_notice_bot_no_model: Für diesen Bot ist kein Modell festgelegt. Bitte wähle zuerst ein Modell aus.
+composer_notice_team_no_model: Für den Gruppenleiter ist kein Modell festgelegt. Bitte wähle zuerst ein Modell aus.
 composer_manage_models: Modelleinstellungen öffnen
 composer_models_loading: Modelle werden geladen…
 composer_effort: Argumentationsaufwand
@@ -676,14 +680,6 @@ composer_feature_fast_unsupported: Von diesem Modell nicht unterstützt
 composer_execution_model: Nur Modell
 composer_team_lead: Leitung
 composer_team_manage: Gruppen verwalten
-model_score_overall: Gesamt
-model_score_tested: 'Getestet: %{effort}'
-model_score_preview: Bewertungsvorschau
-model_score_axis_backend: Backend
-model_score_axis_frontend: Frontend
-model_score_axis_knowledge: Schlussfolgern
-model_score_axis_aesthetic: Visuell
-model_score_axis_maintainability: Wartbarkeit
 queue_count: '%{count} ausstehend'
 queue_drag: Ziehen, um neu anzuordnen
 queue_edit: Bearbeiten
@@ -1482,6 +1478,7 @@ provider_catalog_failed: Katalogaktualisierung fehlgeschlagen; versuchen Sie es 
 provider_catalog_read_failed: Modelle aktualisiert; Referenzkatalog konnte nicht gelesen werden
 provider_key_failed: Schlüssel konnte nicht gelesen werden
 provider_query_failed: Abfrage fehlgeschlagen; versuchen Sie es erneut
+provider_discovered: Die Modelle aktualisiert
 provider_login_models_failed: Verbunden, aber Modelle sind nicht verfügbar; versuchen Sie erneut, Modelle zu aktualisieren
 authorization_callback_received: Authorization response received
 authorization_callback_return: Return to Sailry to check the sign-in result. You can close this tab.
@@ -1624,7 +1621,7 @@ host_install_installing: Host installieren
 host_install_pairing: Koppeln
 host_install_unknown: Installationsergebnis nicht bestätigt; Host überprüfen und erneut versuchen
 host_ssh_windows_pairing: Unter Windows Sailry Desktop installieren und öffnen, dann den Host mit seinem Kopplungscode hinzufügen.
-model_effort: Aufwand
+model_effort: Denken
 host_network_conflict: Netzwerkeinstellungen wurden geändert; erneut versuchen
 host_network_failed: Netzwerk konnte nicht geändert werden
 host_network_load_failed: Netzwerkeinstellungen konnten nicht geladen werden
@@ -2117,6 +2114,13 @@ meter_speed: Tempo
 meter_model: Modell
 meter_show_details: Details anzeigen
 meter_hide_details: Weniger anzeigen
+meter_recent_tps: Aktuelle TPS
+meter_avg_tps: Ø TPS
+meter_recent_ttft: Aktuelle TTFT
+meter_avg_ttft: Ø TTFT
+meter_recent_turns: Aktuelle Runden
+meter_avg_turns: Ø Runden
+meter_total_turns: Gesamtrunden
 personal_kv_conflict: Konflikt bei persönlichen Daten
 personal_kv_conflict_description: Der Controller hat seine aktuellen Werte beibehalten. Lokale Zeitpläne und abgeschlossene Aktionen bleiben erhalten.
 resource_offline: Offline

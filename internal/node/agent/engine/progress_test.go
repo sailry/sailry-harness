@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/operations"
@@ -23,10 +25,10 @@ func TestNativePlanDescribesOptionalVerifiedClose(t *testing.T) {
 	if err := json.Unmarshal(tool.SchemaJSON, &schema); err != nil {
 		t.Fatal(err)
 	}
-	const closeRule = "You may use a standalone call to close an existing plan only after reading the final verification result and when no other real tool calls remain. This is optional, not a required extra round."
+	const closeRule = "before your final reply settle any open plan (marking verified steps completed and unrun or dropped steps pending or skipped rather than leaving them in_progress); a standalone call is allowed to close an existing plan after reading the final verification result when no other tool calls remain."
 	for _, description := range []string{tool.Definition.Description, schema.Description} {
 		if !strings.Contains(description, closeRule) {
-			t.Errorf("missing optional plan close guidance: %q", description)
+			t.Errorf("missing plan close guidance: %q", description)
 		}
 	}
 }
@@ -182,5 +184,50 @@ func TestNativePlanRejectsTextOverHistoryBudget(t *testing.T) {
 	}
 	if result := tool.Execute(t.Context(), canonical.ToolRequest{Arguments: json.RawMessage(start + text + "x" + end)}); result.Failure == nil || result.Failure.Code != protocol.ErrorCodeInvalidRequest {
 		t.Fatalf("plan text exceeding 64 KiB was not rejected: %+v", result.Failure)
+	}
+}
+
+func TestStalePlanReminderTriggersEveryIntervalAndResetsOnUpdate(t *testing.T) {
+	t.Parallel()
+	turn := protocol.NewTurnID()
+	plan := &protocol.ConversationProgress{Steps: []protocol.ConversationProgressStep{
+		{Description: "Read", State: protocol.ConversationProgressStateCompleted},
+		{Description: "Edit", State: protocol.ConversationProgressStateInProgress},
+		{Description: "Verify", State: protocol.ConversationProgressStatePending},
+	}}
+	toolStep := func(i int) canonical.Record {
+		rec := canonical.NewRecord(turn, "message", canonical.NewMessage(canonical.Assistant, canonical.Block{
+			Kind: "tool_request",
+			Data: &canonical.ToolRequest{ID: fmt.Sprintf("call-%d", i), Name: "read_file", Arguments: json.RawMessage(`{}`)},
+		}), time.Time{})
+		rec.Provenance.Author = "assistant"
+		return rec
+	}
+	var records []canonical.Record
+	for i := 0; i < 4; i++ {
+		records = append(records, toolStep(i))
+	}
+	if got := stalePlanReminder(records, turn, plan); got != "" {
+		t.Fatalf("expected no reminder before interval, got %q", got)
+	}
+	records = append(records, toolStep(4))
+	got5 := stalePlanReminder(records, turn, plan)
+	if !strings.Contains(got5, "1/3 steps settled") || !strings.Contains(got5, "5 tool steps") {
+		t.Fatalf("expected 5-step reminder, got %q", got5)
+	}
+	// Stays identical on step 6 so prompt.Pending does not re-emit between buckets.
+	records = append(records, toolStep(5))
+	if got6 := stalePlanReminder(records, turn, plan); got6 != got5 {
+		t.Fatalf("reminder changed mid-bucket: %q != %q", got6, got5)
+	}
+	// Successful update_plan resets the counter.
+	planResp := canonical.NewRecord(turn, "message", canonical.NewMessage(canonical.User, canonical.Block{
+		Kind: "tool_response",
+		Data: &canonical.ToolResponse{ID: "plan-1", Name: operations.UpdatePlanTool, Status: canonical.ToolSuccess},
+	}), time.Time{})
+	planResp.Provenance.Author = "tool"
+	records = append(records, planResp, toolStep(6))
+	if got := stalePlanReminder(records, turn, plan); got != "" {
+		t.Fatalf("expected reminder reset after update_plan, got %q", got)
 	}
 }

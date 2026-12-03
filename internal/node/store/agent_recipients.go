@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"database/sql"
+	"maps"
 	"math"
+	"reflect"
 	"slices"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -80,6 +82,24 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 			return turnSettings{}, err
 		}
 		if target.Role != nil {
+			var previousRole *protocol.RoleProfile
+			if len(session.Roles.Profiles) == 1 && session.Roles.Profiles[0].ID == target.Role.ID {
+				prev := session.Roles.Profiles[0]
+				previousRole = &prev
+			}
+			// Earlier Desktop builds wrote the Bot's default role.Model into
+			// session.Roles.Models as a session override. If the Bot's catalog
+			// profile has since changed and the stored override matches the old
+			// frozen default, drop the stale override before SelectSessionRoles
+			// so completeRoleSnapshot does not fail on removed/disabled old
+			// providers or capture stale providers.
+			if previousRole != nil && previousRole.Model != nil && target.Role.Revision != previousRole.Revision {
+				if override, ok := session.Roles.Models[target.Role.ID]; ok && reflect.DeepEqual(override, *previousRole.Model) {
+					models := maps.Clone(session.Roles.Models)
+					delete(models, target.Role.ID)
+					session.Roles.Models = models
+				}
+			}
 			session.Roles, err = SelectSessionRoles(ctx, db, node, session.Roles, []protocol.RoleReference{*target.Role})
 			if err != nil {
 				return turnSettings{}, err

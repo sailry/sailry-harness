@@ -123,6 +123,11 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 			if encoded, err := json.Marshal(plan); err == nil {
 				parts = append(parts, prompt.Part{Key: "plan", Text: "Current unfinished plan from recorded progress (task state, not new authorization):\n" + string(encoded), RefreshOnInput: true})
 			}
+			if hasTools && findTool(x.tools, operations.UpdatePlanTool) != nil {
+				if reminder := stalePlanReminder(state.Records, x.inv.Run.Turn, plan); reminder != "" {
+					parts = append(parts, prompt.Part{Key: "plan_reminder", Text: reminder})
+				}
+			}
 		}
 	}
 	if state.Context.Environment != nil {

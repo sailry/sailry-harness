@@ -172,13 +172,43 @@ func DefaultTerminalLaunch() TerminalLaunch {
 		Appearance: DefaultTerminalAppearance(),
 	}
 }
+
+// optionalTerminalWorktreeID admits the zero WorktreeID for unscoped
+// user-environment terminals while preserving UUID validation on non-zero IDs.
+type optionalTerminalWorktreeID WorktreeID
+
+func (value *optionalTerminalWorktreeID) DecodeJSON(decoder *Decoder) error {
+	text, err := decoder.String()
+	if err != nil {
+		return err
+	}
+	if text == (WorktreeID{}).String() {
+		*value = optionalTerminalWorktreeID{}
+		return nil
+	}
+	worktree, err := ParseWorktreeID(text)
+	if err == nil {
+		*value = optionalTerminalWorktreeID(worktree)
+	}
+	return err
+}
+
 func (value *TerminalLaunch) UnmarshalJSON(data []byte) error {
-	type plain TerminalLaunch
-	decoded := plain{}
+	var decoded struct {
+		Worktree   optionalTerminalWorktreeID `json:"worktree"`
+		Access     ProcessAccess              `json:"access"`
+		Viewport   TerminalViewport           `json:"viewport"`
+		Appearance TerminalAppearance         `json:"appearance"`
+	}
 	if err := DecodeObject(data, &decoded, []string{"worktree", "access", "viewport", "appearance"}, false); err != nil {
 		return err
 	}
-	*value = TerminalLaunch(decoded)
+	*value = TerminalLaunch{
+		Worktree:   WorktreeID(decoded.Worktree),
+		Access:     decoded.Access,
+		Viewport:   decoded.Viewport,
+		Appearance: decoded.Appearance,
+	}
 	return nil
 }
 func (value TerminalLaunch) MarshalJSON() ([]byte, error) {

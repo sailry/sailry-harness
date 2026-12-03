@@ -20,12 +20,11 @@ import (
 // reads a draft, a title, a path or an identifier.
 
 var pageFeatures = map[shell.Page]protocol.FeatureUse{
-	shell.ConversationPage:  protocol.FeatureUsePageConversation,
-	shell.ActivityPage:      protocol.FeatureUsePageActivity,
-	shell.HostPage:          protocol.FeatureUsePageHost,
-	shell.SettingsPage:      protocol.FeatureUsePageSettings,
-	shell.NotificationsPage: protocol.FeatureUsePageNotifications,
-	shell.ProjectPage:       protocol.FeatureUsePageProject,
+	shell.ConversationPage: protocol.FeatureUsePageConversation,
+	shell.ActivityPage:     protocol.FeatureUsePageActivity,
+	shell.HostPage:         protocol.FeatureUsePageHost,
+	shell.SettingsPage:     protocol.FeatureUsePageSettings,
+	shell.ProjectPage:      protocol.FeatureUsePageProject,
 }
 
 var sectionFeatures = map[settings.Section]protocol.FeatureUse{
@@ -209,7 +208,7 @@ func (r *Runtime) countFrame() {
 
 func (r *Runtime) countedPage(page shell.Page) bool {
 	switch page {
-	case shell.SettingsPage, shell.HostPage, shell.NotificationsPage, shell.ProjectPage:
+	case shell.SettingsPage, shell.HostPage, shell.ProjectPage:
 		return true
 	default:
 		return r.App.NativePageEnabled(page)

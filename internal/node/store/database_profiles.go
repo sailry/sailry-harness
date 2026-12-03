@@ -109,8 +109,12 @@ func saveDatabase(ctx context.Context, db *sql.Conn, input protocol.CommandSaveD
 	}
 	profile := input.Profile
 	profile.Name = strings.TrimSpace(profile.Name)
+	profile.Folder = strings.TrimSpace(profile.Folder)
 	if profile.Name == "" || len(profile.Name) > 256 {
 		return protocol.Output{}, nil, invalid("invalid database profile name")
+	}
+	if len(profile.Folder) > 128 || strings.ContainsFunc(profile.Folder, unicode.IsControl) {
+		return protocol.Output{}, nil, invalid("invalid database folder name")
 	}
 	node, err := storageNode(ctx, db)
 	if err != nil {

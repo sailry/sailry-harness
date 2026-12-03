@@ -58,6 +58,8 @@ type Runtime struct {
 	memorySettings       *memorySettingsState
 	computerSettings     computerSettingsState
 	authorizations       *authorizationState
+	peerStats            map[protocol.SessionID]*peerStatsEntry
+	peerStatsRev         uint64
 	packages             *packageState
 	parent               *Runtime
 	network              *Network
@@ -215,7 +217,6 @@ type Runtime struct {
 	providerDraftBases        map[string]protocol.ConversationProvider
 	modelCatalogEntered       bool
 	modelCatalogLoading       bool
-	modelScores               modelScoreState
 	modelProjection           modelProjection
 	snapshotMu                sync.Mutex
 	snapshotCopy              protocol.Snapshot
@@ -390,7 +391,7 @@ func NewWithAssembly(ctx context.Context, controller *client.Client, prefs *pref
 	}
 	r.applyPreferences()
 	r.App.Hooks = shell.Hooks{BeforeFrame: r.drain, AfterFrame: r.afterFrame, Refresh: r.Refresh, NewConversationDraft: r.newConversationDraft,
-		ReadNotice: r.markNotice, ReadNotices: r.readNotices, DismissRead: r.dismissRead, DismissNotices: r.dismissNotices, OpenKnowledge: r.openKnowledge,
+		OpenKnowledge:    r.openKnowledge,
 		CaptureSelection: func() { r.CaptureSelection(nil) }}
 	r.App.Messages.SessionLink = func(link string) bool { return client.SessionLink(normalizeLink(link)) != nil }
 	r.App.Sidebar.Actions = &sidebar.Actions{Rename: r.rename, Archive: r.archive, Unarchive: r.unarchive, Read: r.read, Delete: r.removeSessions,
@@ -518,6 +519,7 @@ func (r *Runtime) Close() error {
 	}
 	r.closed = true
 	r.queue = nil
+	r.peerStats = nil
 	r.mu.Unlock()
 	if r.updates != nil {
 		// A closing window no longer needs to acknowledge an installation's
@@ -898,6 +900,15 @@ func (r *Runtime) pruneSessions(snapshot protocol.Snapshot) {
 	maps.DeleteFunc(r.usageFailed, func(id string, _ bool) bool { return gone(id) })
 	maps.DeleteFunc(r.guidanceSent, func(id string, _ map[protocol.TurnID]sentGuidance) bool { return gone(id) })
 	maps.DeleteFunc(r.queuedSends, func(id protocol.SessionID, _ map[protocol.TurnID]*queuedSend) bool { return !known[id] })
+	r.mu.Lock()
+	if len(r.peerStats) > 0 {
+		before := len(r.peerStats)
+		maps.DeleteFunc(r.peerStats, func(id protocol.SessionID, _ *peerStatsEntry) bool { return !known[id] })
+		if len(r.peerStats) != before {
+			r.peerStatsRev++
+		}
+	}
+	r.mu.Unlock()
 	maps.DeleteFunc(r.interactionFlows, func(id string, flow *interactionFlow) bool {
 		return gone(id) && (flow == nil || flow.approval == nil && len(flow.questions) == 0)
 	})
@@ -1725,6 +1736,11 @@ func (r *Runtime) OpenNotice(id string) {
 			continue
 		}
 		if n.Target != nil && r.App.OpenNoticeTarget(nil, n) {
+			return
+		}
+		if n.Link != "" {
+			node, link := n.Node, n.Link
+			r.enqueue(func(c *ui.Context) { r.App.OpenKnowledgeOn(c, node, link) })
 			return
 		}
 		if n.Session != "" {

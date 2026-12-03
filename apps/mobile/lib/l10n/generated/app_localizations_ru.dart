@@ -2420,7 +2420,11 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get pairWrongRole =>
-      'Это код для исполнителя. Введите его на устройстве исполнителя.';
+      'Этот код нужен для добавления исполнителя. Введите его на компьютере в разделе «Добавить исполнителя».';
+
+  @override
+  String get pairNetworkHint =>
+      'Проверьте разрешение «Беспроводные данные / Локальная сеть» в Настройках и выберите сервер ретрансляции на компьютере при сопряжении по сотовой сети.';
 
   @override
   String get pairCameraFailed =>

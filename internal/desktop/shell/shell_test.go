@@ -348,18 +348,27 @@ func TestModelPickerAndEffort(t *testing.T) {
 	if hi < rest+10 || lo < rest-2 {
 		t.Errorf("the sheen over the highest effort's fill: rest %d, darkest %d, lightest %d", rest, lo, hi)
 	}
-	// Clicking a reasoning model opens its effort column beside the list.
+	// Clicking a reasoning model keeps the picker open and shows its effort strip.
 	clickButton(t, tt, "Claude Opus 5.5") // the panel's model, which opens the list
-	clickButton(t, tt, i18n.In("en", "provider_openai"))
-	clickButton(t, tt, "GPT-5.2")
+	clickOption := func(name string) {
+		t.Helper()
+		row, ok := tt.AccessByRole(ui.RoleOption, name)
+		if !ok {
+			t.Fatalf("no option %q: %q", name, tt.Texts())
+		}
+		tt.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+		tt.Frame()
+	}
+	clickOption(i18n.In("en", "provider_openai"))
+	clickOption("GPT-5.2")
 	tt.Frame()
 	pickerContained(t, tt, "after clicking a model", "Reasoning effort", ui.Rect{W: 1280, H: 820}, "GPT-5.2")
 	if _, ok := tt.AccessByRole(ui.RoleMenuItem, ""); ok {
 		t.Errorf("a menu opens over the model list: %q", tt.Texts())
 	}
-	high, ok := tt.AccessByRole(ui.RoleOption, "high")
+	high, ok := tt.AccessByRole(ui.RoleRadio, "high")
 	if !ok {
-		t.Fatalf("no effort row high beside the model list: %q", tt.Texts())
+		t.Fatalf("no effort option high beside the model list: %q", tt.Texts())
 	}
 	tt.ClickAt(high.Bounds.X+high.Bounds.W/2, high.Bounds.Y+high.Bounds.H/2)
 	tt.Frame()
@@ -375,19 +384,19 @@ func TestModelPickerAndEffort(t *testing.T) {
 	// A model without reasoning shows the default effort, its slider off.
 	// The picker stays open on its main panel after a choice.
 	clickButton(t, tt, "GPT-5.2")
-	clickButton(t, tt, i18n.In("en", "provider_anthropic"))
-	clickButton(t, tt, "Claude Haiku 5.5")
+	clickOption(i18n.In("en", "provider_anthropic"))
+	clickOption("Claude Haiku 5.5")
 	if comp.Model != "claude-haiku-5-5" {
 		t.Fatalf("model %q", comp.Model)
 	}
 	if !tt.HasText(i18n.In("en", "composer_effort_unavailable")) {
 		t.Errorf("no default effort for a model without reasoning: %q", tt.Texts())
 	}
-	// The list's rail names each family by its brand's mark.
+	// The brand strip names each family by its brand's mark.
 	clickButton(t, tt, "Claude Haiku 5.5")
 	for _, family := range []string{"provider_anthropic", "provider_openai", "provider_gemini"} {
-		if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", family)); !ok {
-			t.Errorf("the rail lacks %q", family)
+		if _, ok := tt.AccessByRole(ui.RoleOption, i18n.In("en", family)); !ok {
+			t.Errorf("the brand strip lacks %q", family)
 		}
 	}
 	for _, id := range []string{"anthropic", "openai", "gemini"} {

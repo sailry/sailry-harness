@@ -93,6 +93,10 @@ type Options struct {
 	// views to show; until it has, they show its description. Without
 	// it, images show as their descriptions. FileImages loads files.
 	LoadImage func(url string) (ui.ImageSource, error)
+	// ImageSize, when set, returns an explicit display width and/or height in
+	// DIPs for the image at url (for example from HTML <img width height>).
+	// A zero component is derived from the other component or the image's natural size.
+	ImageSize func(url string) (width, height float32)
 
 	// CodeBlock, when set, builds code blocks in place of DefaultCodeBlock,
 	// which it can call to wrap it; Code builds the code blocks of the

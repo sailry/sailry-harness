@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"runtime"
 
 	"github.com/sailry/sailry-harness/internal/link"
@@ -178,12 +180,29 @@ func (node *Node) terminalSettings(ctx context.Context) (protocol.TerminalSettin
 	return settings, err
 }
 
-// startTerminal starts a local terminal in its worktree with the Node's
-// terminal environment and the saved shell and variables.
+// startTerminal starts a local terminal in its worktree (or the user's home
+// directory when launched without a worktree) with the Node's terminal
+// environment and the saved shell and variables.
 func (node *Node) startTerminal(ctx context.Context, launch terminal.Launch) (protocol.TerminalInfo, error) {
-	root, err := node.workspaceRoot(ctx, launch.Worktree, false)
-	if err != nil {
-		return protocol.TerminalInfo{}, err
+	var root string
+	var err error
+	if launch.Worktree == (protocol.WorktreeID{}) {
+		if launch.Access == protocol.ProcessAccessWorkspace {
+			return protocol.TerminalInfo{}, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "workspace terminal requires a worktree"}
+		}
+		root, err = os.UserHomeDir()
+		if err != nil || !filepath.IsAbs(root) {
+			root, err = os.Getwd()
+			if err != nil || !filepath.IsAbs(root) {
+				root = string(filepath.Separator)
+				err = nil
+			}
+		}
+	} else {
+		root, err = node.workspaceRoot(ctx, launch.Worktree, false)
+		if err != nil {
+			return protocol.TerminalInfo{}, err
+		}
 	}
 	if launch.Settings, err = node.terminalSettings(ctx); err != nil {
 		return protocol.TerminalInfo{}, err

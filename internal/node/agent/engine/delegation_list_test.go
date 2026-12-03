@@ -68,8 +68,8 @@ func TestDelegationToolGrouping(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]protocol.ToolGrouping{
-		"spawn_agent": protocol.ToolGroupingStandalone, "guide_agent": protocol.ToolGroupingStandalone,
-		"wait_agent": protocol.ToolGroupingStandalone, "stop_agent": protocol.ToolGroupingStandalone,
+		"spawn_agent": protocol.ToolGroupingStandalone, "guide_agent": protocol.ToolGroupingSequence,
+		"wait_agent": protocol.ToolGroupingSequence, "stop_agent": protocol.ToolGroupingSequence,
 		"list_subagents": "",
 	} {
 		if findTool(x.tools, name) == nil {

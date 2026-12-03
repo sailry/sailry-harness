@@ -76,6 +76,8 @@ type ProviderActions struct {
 	// the Models page shows beside the compaction threshold.
 	SaveConcurrency func()
 	SignIn          func(node, id string)
+	// SyncModels discovers and saves models in place for an existing channel.
+	SyncModels func(node, id string)
 	// Usage is what the provider slot holds for the channel, nil where no
 	// enabled package publishes a figure for it.
 	Usage func(c *ui.Context, node, channel string) *ChannelUsage

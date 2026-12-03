@@ -39,7 +39,7 @@ func (r *Runtime) connectionShareRole() link.PairingRole {
 	if r.App.Settings.ConnectionForm().PhoneOpen {
 		return link.PairingRemote
 	}
-	return link.PairingExecutor
+	return link.PairingHost
 }
 
 func phonePairingQR(code, origin string) string {

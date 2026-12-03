@@ -70,20 +70,10 @@ func composerFixtureData(t *testing.T) *preview.Data {
 	if err := json.Unmarshal(source.data, &data); err != nil {
 		t.Fatal(err)
 	}
-	cloneScore := func(score *composer.Score) *composer.Score {
-		if score == nil {
-			return nil
-		}
-		copy := *score
-		return &copy
-	}
 	data.Models = slices.Clone(source.models)
 	for i := range data.Models {
 		model := &data.Models[i]
-		model.Efforts, model.Score, model.Scores = slices.Clone(model.Efforts), cloneScore(model.Score), maps.Clone(model.Scores)
-		for effort, score := range model.Scores {
-			model.Scores[effort] = cloneScore(score)
-		}
+		model.Efforts = slices.Clone(model.Efforts)
 		model.Features = slices.Clone(model.Features)
 		for j := range model.Features {
 			model.Features[j].Options = slices.Clone(model.Features[j].Options)
@@ -136,7 +126,6 @@ func TestComposerFixtureKeepsContextAndIsolation(t *testing.T) {
 		t.Fatal("the compact fixture changed the composer's context or metrics")
 	}
 	first.Models[0].Name = "changed"
-	first.Models[0].Score.Overall = 0
 	first.Models[0].Features[0].Options[0].Name = "changed"
 	first.Models[4].Efforts[0] = "changed"
 	first.Providers[0].Name = "changed"

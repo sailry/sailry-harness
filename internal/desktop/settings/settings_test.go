@@ -927,11 +927,10 @@ func TestPackageConfigurationTabs(t *testing.T) {
 		frame()
 	}
 	click(ui.RoleButton, "Model")
-	click(ui.RoleOption, "m1")
 	if !tt.HasText(i18n.In("en", "plugins_settings_follow_model")) {
 		t.Fatalf("the picker offers no Follow model beside m1's levels: %q", tt.Texts())
 	}
-	click(ui.RoleOption, "high")
+	click(ui.RoleRadio, "high")
 	if m.config.fields[2].Value != "m1" || m.config.fields[3].Value != "high" {
 		t.Fatalf("the picker chose %q at %q, want m1 at high", m.config.fields[2].Value, m.config.fields[3].Value)
 	}

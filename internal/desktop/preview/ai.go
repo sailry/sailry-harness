@@ -54,7 +54,7 @@ type Providers struct {
 func ProvidersData() *Providers {
 	efforts := []string{"low", "medium", "high"}
 	d := &Providers{
-		Catalog: Catalog{Updated: true, Scores: true, Last: "2026-11-08 09:30"}, Compaction: 80,
+		Catalog: Catalog{Updated: true, Last: "2026-11-08 09:30"}, Compaction: 80,
 		Channels: []Channel{
 			{ID: "anthropic", Name: "Anthropic", Brand: "anthropic", Method: "claude-login", API: "Anthropic Messages", Auth: AuthOAuth,
 				Enabled: true, SignedIn: true, Account: "dev@example.com", Quota: &Quota{FiveHour: 62, SevenDay: 81},

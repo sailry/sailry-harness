@@ -436,9 +436,8 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 		return active
 	}
 	if runtime.GOOS == "windows" && notifier != nil {
-		noticeTray = &windowsNoticeTray{applicationID: product.Release.Package.ID, name: name, openCenter: func() {
+		noticeTray = &windowsNoticeTray{applicationID: product.Release.Package.ID, name: name, openWindow: func() {
 			if entry := raiseWindow(); entry != nil {
-				entry.app.Navigate(shell.NotificationsPage)
 				entry.window.Invalidate()
 			}
 		}}
@@ -499,10 +498,6 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 				}
 			}
 			if entry := raiseWindow(); entry != nil && entry.live != nil {
-				if noticeTray != nil {
-					// A notice without a session opens the inbox rather than the previous page.
-					entry.app.Navigate(shell.NotificationsPage)
-				}
 				entry.live.OpenNotice(id)
 			}
 		})

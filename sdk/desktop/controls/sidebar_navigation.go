@@ -5,8 +5,20 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 )
 
+// SidebarPane lays out the navigation column's standard header, scrolling
+// body, and optional footer scaffold.
+type SidebarPane = kit.SidebarPane
+
 // SidebarGroup draws a native collapsible title and optional actions.
 type SidebarGroup = kit.SidebarGroup
+
+// SidebarFolderRow draws a generic collapsible folder row with optional
+// badge, hover actions, context menu, and indented children.
+type SidebarFolderRow = kit.SidebarFolderRow
+
+// SidebarListRow draws a selectable flat or nested sidebar row with optional
+// leading mark, 12px detail line, hover-aware trailing slot, and context menu.
+type SidebarListRow = kit.SidebarListRow
 
 // SidebarProjectRow draws a generic project row. For an inventory project,
 // Services.ProjectActions.DrawRow also binds the Shell menu and folding prefs.

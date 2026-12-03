@@ -72,6 +72,38 @@ func TestIsDirectoryTeamSessionMatchesOnlyGroupChats(t *testing.T) {
 	if isDirectoryTeamSession(projSession) {
 		t.Fatal("project-scoped session must not match directory team session")
 	}
+	namedGroup := protocol.Session{
+		Association: &protocol.ConversationAssociation{
+			Namespace: "example-product",
+			Kind:      protocol.NamedGroupChatAssociationKind,
+			ID:        teamID.String(),
+		},
+	}
+	if !isFixedRosterSession(namedGroup) {
+		t.Fatal("named group chat must be treated as fixed-roster session")
+	}
+	dirRole := protocol.Session{
+		Association: &protocol.ConversationAssociation{
+			Namespace: "example-product",
+			Kind:      "bot",
+			ID:        protocol.NewRoleID().String(),
+			Directory: "role",
+		},
+	}
+	if isFixedRosterSession(dirRole) {
+		t.Fatal("directory role session allows member model updates and must not skip withComposerTeam completely")
+	}
+	dirTeam := protocol.Session{
+		Association: &protocol.ConversationAssociation{
+			Namespace: "example-product",
+			Kind:      "team_contact",
+			ID:        teamID.String(),
+			Directory: "team",
+		},
+	}
+	if !isFixedRosterSession(dirTeam) {
+		t.Fatal("directory team session must be treated as fixed-roster session")
+	}
 }
 
 func TestApplyTeamOutputRemovesTeamImmediately(t *testing.T) {
@@ -222,5 +254,55 @@ func TestDirectoryGroupComposerSyncsSettingsModelEdits(t *testing.T) {
 	r.projectTeamComposer(cv, comp, ctx, "en")
 	if got := comp.MemberModels[roleID.String()]; got == nil || got.Model != updatedModelID {
 		t.Fatalf("expected updated directory group model %q after Settings edit, got %+v", updatedModelID, got)
+	}
+}
+
+func TestOrdinaryComposerBlocksUnsetBotAndUnsetTeamLeadModel(t *testing.T) {
+	provider := protocol.NewProviderID()
+	unsetBotID := protocol.NewRoleID()
+	setBotID := protocol.NewRoleID()
+	unsetTeamID := protocol.NewTeamID()
+	setTeamID := protocol.NewTeamID()
+	snap := protocol.DefaultSnapshot()
+	snap.Node = protocol.NodeID{1}
+	snap.Roles = []protocol.RoleProfile{
+		{ID: unsetBotID, Key: "unset-bot", Name: "Unset Bot", Revision: 1},
+		{ID: setBotID, Key: "set-bot", Name: "Set Bot", Revision: 1, Model: &protocol.RoleModel{Provider: provider, Model: "claude-sonnet"}},
+	}
+	snap.Teams = []protocol.TeamProfile{
+		{ID: unsetTeamID, Key: "unset-team", Name: "Unset Team", Lead: &unsetBotID, Members: []protocol.RoleID{unsetBotID}, Revision: 1},
+		{ID: setTeamID, Key: "set-team", Name: "Set Team", Lead: &setBotID, Members: []protocol.RoleID{setBotID, unsetBotID}, Revision: 1},
+	}
+
+	local := client.New(&conversationTestTransport{snapshot: snap})
+	if err := local.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = local.Close() })
+	r, _ := mountSettingsPageFixture(t, local, shell.Assemble(teamsdesktop.Register))
+	r.initTeams()
+
+	comp := composer.New(modelKey(provider, "claude-sonnet"))
+	ctx := &composer.Context{Models: []composer.Model{{ID: modelKey(provider, "claude-sonnet"), Name: "Claude Sonnet"}}}
+
+	// Unset Bot must block sending.
+	comp.Role, comp.Team = unsetBotID.String(), ""
+	if blocked, notice := r.composerRecipientModelIssue(nil, comp, ctx); !blocked || notice == nil || !notice.Warning {
+		t.Fatalf("expected unset Bot to block sending with warning notice, got blocked=%v notice=%+v", blocked, notice)
+	}
+	// Configured Bot must allow sending.
+	comp.Role, comp.Team = setBotID.String(), ""
+	if blocked, notice := r.composerRecipientModelIssue(nil, comp, ctx); blocked || notice != nil {
+		t.Fatalf("expected configured Bot to allow sending, got blocked=%v notice=%+v", blocked, notice)
+	}
+	// Team whose Lead has no model must block sending.
+	comp.Role, comp.Team = "", unsetTeamID.String()
+	if blocked, notice := r.composerRecipientModelIssue(nil, comp, ctx); !blocked || notice == nil || !notice.Warning {
+		t.Fatalf("expected team with unset lead model to block sending, got blocked=%v notice=%+v", blocked, notice)
+	}
+	// Team whose Lead has a model must allow sending (even when another member is unset).
+	comp.Role, comp.Team = "", setTeamID.String()
+	if blocked, notice := r.composerRecipientModelIssue(nil, comp, ctx); blocked || notice != nil {
+		t.Fatalf("expected team with configured lead model to allow sending, got blocked=%v notice=%+v", blocked, notice)
 	}
 }

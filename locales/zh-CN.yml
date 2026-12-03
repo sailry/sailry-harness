@@ -713,7 +713,7 @@ role_retry: 重试
 role_disconnected: 未连接
 role_unknown: 结果未确认，请重试原请求
 role_failed: 操作失败，请重试
-role_capacity: "Bot 数量已达上限"
+role_capacity: "助手数量已达上限"
 settings_record_preview: 只保留当前窗口中的示例，不修改主机配置，不安装或执行任何内容
 terminal_environment_description: 暂无环境变量
 terminal_shells_failed: Shell 列表加载失败
@@ -794,15 +794,6 @@ preset_anthropic: Anthropic
 preset_anthropic_compatible: Anthropic Compatible
 preset_gemini: Gemini
 preset_gemini_compatible: Gemini Compatible
-provider_scores_failed: 模型评分更新失败
-model_score_axis_backend: 后端
-model_score_axis_frontend: 前端
-model_score_axis_knowledge: 知识推理
-model_score_axis_aesthetic: 视觉
-model_score_axis_maintainability: 可维护性
-model_score_overall: 综合分
-model_score_tested: 实测 %{effort} 档
-model_score_preview: 预览评分
 provider_catalog_required: 请先更新模型数据
 provider_catalog_failed: 目录更新失败，请重试
 provider_catalog_busy: 目录正在更新，请稍后重试
@@ -1126,6 +1117,10 @@ composer_attach_example: 添加示例附件
 composer_example_file: README.md · 示例附件
 composer_select_model: 选择模型
 composer_no_model: 暂无模型
+composer_notice_no_model: "未配置可用模型，请先添加并启用模型渠道"
+composer_notice_select_model: "未选择模型，请先选择可用模型后再发送"
+composer_notice_bot_no_model: "当前助手未设置模型，请先为其设置模型后再发送"
+composer_notice_team_no_model: "当前团队组长未设置模型，请先为组长设置模型后再发送"
 composer_manage_models: 打开模型管理
 composer_models_loading: 正在加载模型…
 composer_model_hint: 选择设置中已启用渠道的模型，仅用于 UI 预览
@@ -1580,8 +1575,8 @@ composer_prompt_plan: 为接下来的任务制定计划
 composer_prompt_explain: 解释相关代码的工作方式
 reference_files: 文件
 reference_files_description: 当前 worktree 的示例文件
-reference_agents: "Bot"
-reference_agents_description: "引用已配置的 Bot"
+reference_agents: "助手"
+reference_agents_description: "引用已配置的助手"
 reference_sessions: 会话
 reference_sessions_description: "可用会话"
 reference_context: 工作区上下文
@@ -1597,7 +1592,7 @@ reference_back: 返回上一级
 reference_preview: 仅引用预览 · 输入筛选，↑↓ 选择，Enter 确认
 reference_stale: 引用的归属或配置已改变，请移除后重新选择
 reference_unavailable: 无法打开引用
-reference_one_agent: "一条消息只能引用一个 Bot，请先移除已选 Bot"
+reference_one_agent: "一条消息只能引用一个助手，请先移除已选助手"
 reference_one_recipient: 一条消息只能有一个收件人，请先移除已选收件人
 worktree_remove: 删除 worktree
 worktree_remove_preview: 移除示例记录

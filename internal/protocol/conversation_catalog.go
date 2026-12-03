@@ -7,14 +7,13 @@ import (
 )
 
 type ConversationCatalogStatus struct {
-	Revision    uint64                               `json:"revision"`
-	UpdatedAtMs *uint64                              `json:"updated_at_ms"`
-	Bundled     bool                                 `json:"bundled,omitempty"`
-	Providers   uint32                               `json:"providers"`
-	Models      uint32                               `json:"models"`
-	Bytes       uint64                               `json:"bytes"`
-	Fault       *Fault                               `json:"fault"`
-	Scores      ConversationCatalogScoresScoreStatus `json:"scores"`
+	Revision    uint64  `json:"revision"`
+	UpdatedAtMs *uint64 `json:"updated_at_ms"`
+	Bundled     bool    `json:"bundled,omitempty"`
+	Providers   uint32  `json:"providers"`
+	Models      uint32  `json:"models"`
+	Bytes       uint64  `json:"bytes"`
+	Fault       *Fault  `json:"fault"`
 }
 
 func DefaultConversationCatalogStatus() ConversationCatalogStatus {
@@ -25,7 +24,6 @@ func DefaultConversationCatalogStatus() ConversationCatalogStatus {
 		Models:      0,
 		Bytes:       0,
 		Fault:       nil,
-		Scores:      DefaultConversationCatalogScoresScoreStatus(),
 	}
 }
 func (value *ConversationCatalogStatus) UnmarshalJSON(data []byte) error { return Decode(data, value) }
@@ -33,7 +31,6 @@ func (value *ConversationCatalogStatus) DecodeJSON(decoder *Decoder) error {
 	type plain ConversationCatalogStatus
 	decoded := plain{}
 	decoded.Fault = nil
-	decoded.Scores = DefaultConversationCatalogScoresScoreStatus()
 	if err := decoder.Object(&decoded, []string{"revision", "providers", "models", "bytes"}, false); err != nil {
 		return err
 	}

@@ -403,6 +403,44 @@ func TestScopedDispatchReferenceAttachment(t *testing.T) {
 		if _, ok := src2.tabs[expectedTab]; !ok {
 			t.Fatalf("live source did not track scoped attachment reference tab %v; got %v", expectedTab, src2.tabs)
 		}
+
+		// Clicking a reference bound via scopedConversationReferences must also propagate src2.
+		turnID := protocol.TurnID{7}
+		page := protocol.ConversationPage{
+			Session:  session,
+			Revision: 1,
+			Entries: []protocol.ConversationEntry{{
+				ID:     "u1",
+				Turn:   turnID,
+				Author: "user",
+				Parts: []protocol.ConversationPart{{
+					Kind: "reference",
+					Data: protocol.ConversationReference{
+						Label:  "note.txt",
+						Target: protocol.ConversationReferenceTarget{Kind: "attachment", Data: attID},
+					},
+				}},
+			}},
+		}
+		delete(src2.tabs, expectedTab)
+		refs := r2.scopedConversationReferences(src2, page)[turnID.String()]
+		if len(refs) != 1 || refs[0].Open == nil {
+			t.Fatalf("scopedConversationReferences did not bind attachment opener: %+v", refs)
+		}
+		refs[0].Open()
+		tester = ui.NewTester(func(c *ui.Context) {
+			r2.mu.Lock()
+			pending := r2.queue
+			r2.queue = nil
+			r2.mu.Unlock()
+			for _, fn := range pending {
+				fn(c)
+			}
+		}, 1, 1)
+		tester.Frame()
+		if _, ok := src2.tabs[expectedTab]; !ok {
+			t.Fatalf("bound scoped attachment reference did not open in scoped panel %v; got %v", expectedTab, src2.tabs)
+		}
 	})
 }
 

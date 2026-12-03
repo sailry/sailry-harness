@@ -88,8 +88,7 @@ func (a *App) header(c *ui.Context, f frame) {
 			}
 			if a.Page != ConversationPage {
 				a.band = band{}
-				a.trail(c)
-				ui.Spacer(c)
+				ui.Row(c.Key("title")).Grow(1).Shrink(1).MinWidth(0).Height(HeaderHeight).ClipX().Children(func() { a.trail(c) })
 				if a.Page == HostPage {
 					kit.MenuButton(c.Key("host-more"), "host-more-"+a.Host, func(b ui.Element) {
 						kit.IconLook(c, b, icons.Ellipsis, i18n.T(c, "more"), "", HeaderButton, false)
@@ -421,7 +420,11 @@ func (a *App) panelHeader(c *ui.Context, seg ui.Element) {
 		return
 	}
 	seg.PaddingStart(8)
-	panel.Strip(c, a.Panel, a.panels.project, kit.KeyText)
+	var pr *panel.Project
+	if a.Page == ConversationPage {
+		pr = a.panels.project
+	}
+	panel.Strip(c, a.Panel, pr, kit.KeyText)
 	// The tabs are the panel's: ⌘W with the focus on one closes the active
 	// tab, as it does inside the column. The segment itself takes no focus,
 	// so its gaps still drag the window.
@@ -440,10 +443,6 @@ func (a *App) trail(c *ui.Context) {
 		return
 	}
 	if a.Hooks.PluginTitle != nil && a.Hooks.PluginTitle(c) {
-		return
-	}
-	if a.Page == NotificationsPage {
-		ui.Text(c, i18n.T(c, "notification_center")).FontSize(14).SingleLine().TextColor(p.Foreground)
 		return
 	}
 	if a.Page == SettingsPage {
@@ -470,10 +469,10 @@ func (a *App) trail(c *ui.Context) {
 			ui.Text(c, label).FontSize(14).SingleLine().Shrink(1).TextColor(p.Foreground)
 			return
 		}
-		ui.Row(c.Key("trail")).Gap(4).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+		ui.Row(c.Key("trail")).Gap(2).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 			a.projectSwitcher(c, a.ResourceProject())
 			ui.Icon(c, icons.ChevronRight).FontSize(14).Shrink(0).TextColor(p.MutedForeground)
-			ui.Text(c, label).FontSize(14).SingleLine().Shrink(1).MinWidth(0).TextColor(p.Foreground)
+			ui.Text(c, label).FontSize(14).SingleLine().PaddingX(6).Shrink(1).MinWidth(0).TextColor(p.Foreground)
 		})
 		return
 	}
@@ -523,13 +522,12 @@ func (a *App) projectSwitcher(c *ui.Context, current *preview.Project) {
 		shown = i18n.T(c, "unavailable")
 	}
 	if target.Project == "" && len(a.Data.Projects) == 0 {
-		ui.Text(c, shown).FontSize(14).SingleLine().Shrink(1).TextColor(p.MutedForeground)
+		ui.Text(c, shown).FontSize(14).SingleLine().PaddingX(6).Shrink(1).TextColor(p.MutedForeground)
 		return
 	}
 	kit.MenuButton(c.Key("project"), "project-switch", func(b ui.Element) {
-		kit.GhostLook(c, b, false).Row().Height(28).Gap(4).PaddingX(8).Shrink(1).MinWidth(0).Label(i18n.T(c, "projects")).Children(func() {
+		kit.GhostLook(c, b, false).Row().Height(28).Gap(4).PaddingX(6).Shrink(1).MinWidth(0).Label(i18n.T(c, "projects")).Children(func() {
 			ui.Text(c, shown).FontSize(14).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
-			ui.Icon(c, icons.ChevronDown).FontSize(12).Shrink(0).TextColor(p.MutedForeground)
 		})
 	}, func(m *kit.Menu) {
 		if m.Item(i18n.T(c, "resource_follow_conversation")).Checked(target.Project == "").Chosen() {

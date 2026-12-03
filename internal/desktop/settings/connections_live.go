@@ -63,13 +63,13 @@ func (m *Model) ConnectionDraft() ConnectionDraft {
 }
 
 func (m *Model) Sharing() bool {
-	return m.pairing.PhoneOpen || m.pairing.AddOpen && m.pairing.Method == ByPairing
+	return m.pairing.PhoneOpen || m.pairing.JoinOpen
 }
 
 func (m *Model) Adding() bool { return m.pairing.AddOpen }
 
 func (m *Model) CloseShare() {
-	m.pairing.PhoneOpen, m.pairing.AddOpen = false, false
+	m.pairing.PhoneOpen, m.pairing.JoinOpen = false, false
 }
 
 func (m *Model) CloseConnectionDialogs() {

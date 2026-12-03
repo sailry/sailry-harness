@@ -143,7 +143,7 @@ func (r *Runtime) connectionsFrame(c *ui.Context) {
 			state.picker = nil
 		}
 	}
-	if !model.ConnectionForm().JoinOpen && state.pairCancel != nil {
+	if !(model.Adding() && model.ConnectionDraft().Method == settings.ByPairing) && state.pairCancel != nil {
 		state.pairCancel()
 		state.pairCancel = nil
 		state.pairGeneration++
@@ -302,7 +302,7 @@ func (r *Runtime) addConnection(draft settings.ConnectionDraft, completed func(b
 		defer cancel()
 		// The invitation carries the existing Host's route. Selecting a
 		// network belongs to installing or sharing a Host, not claiming it.
-		_, err := endpoint.PairPINForRole(ctx, origin, draft.Code, &state.claim, link.PairingExecutor)
+		_, err := endpoint.PairPINForRole(ctx, origin, draft.Code, &state.claim, link.PairingHost)
 		r.enqueue(func(c *ui.Context) {
 			if state.pairGeneration != generation {
 				return

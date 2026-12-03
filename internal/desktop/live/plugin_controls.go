@@ -2,6 +2,7 @@ package live
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -204,31 +205,143 @@ func (r *Runtime) composerMetricScope(cv *viewmodel.Conversation, comp *composer
 			hasConfig = true
 		}
 	}
+	buildTarget := func(provider protocol.ConversationProvider, modelID string, roleName string, primary bool) shell.ComposerProviderTarget {
+		target := shell.ComposerProviderTarget{
+			Provider:     provider.ID.String(),
+			ProviderName: provider.Name,
+			ProviderRev:  provider.Revision,
+			Model:        modelID,
+			Auth:         provider.Authentication,
+			Primary:      primary,
+		}
+		if provider.Binding != nil && *provider.Binding != nil {
+			b := *provider.Binding
+			if b.Package != nil {
+				target.PluginPackage = b.Package.Name
+			}
+			if b.Adapter != nil {
+				target.PluginProvider = b.Adapter.Adapter
+			}
+		}
+		if provider.Credential != nil {
+			if r.authorizations != nil && r.authorizations.credentialKey != "" {
+				if cred, exists := r.authorizations.credentials[provider.Credential.ID]; exists && cred.Provider == provider.ID && !cred.Revoked {
+					ref := *provider.Credential
+					target.Credential = &ref
+					target.CredRev = cred.Revision
+				}
+			} else {
+				ref := *provider.Credential
+				target.Credential = &ref
+				target.CredRev = r.controller.CredentialMetadataRevision()
+			}
+		}
+		if roleName != "" {
+			target.Roles = []string{roleName}
+		}
+		return target
+	}
+	snap := r.snapshot()
+	providersByID := make(map[protocol.ProviderID]protocol.ConversationProvider, len(snap.Providers))
+	for _, provider := range snap.Providers {
+		if provider.Enabled {
+			providersByID[provider.ID] = provider
+		}
+	}
+	var teamTargets []shell.ComposerProviderTarget
+	targetIdx := map[protocol.ProviderID]int{}
+	addProviderTarget := func(provID protocol.ProviderID, modelID, roleName string, primary bool) {
+		provider, ok := providersByID[provID]
+		if !ok {
+			return
+		}
+		if idx, exists := targetIdx[provID]; exists {
+			if primary {
+				teamTargets[idx].Primary = true
+				if modelID != "" {
+					teamTargets[idx].Model = modelID
+				}
+			}
+			if roleName != "" && !slices.Contains(teamTargets[idx].Roles, roleName) {
+				teamTargets[idx].Roles = append(teamTargets[idx].Roles, roleName)
+			}
+			return
+		}
+		targetIdx[provID] = len(teamTargets)
+		teamTargets = append(teamTargets, buildTarget(provider, modelID, roleName, primary))
+	}
 	if hasConfig {
 		scope.Model = config.Model
-		for _, provider := range r.snapshot().Providers {
-			if !provider.Enabled || provider.ID != config.Provider {
+		if provider, ok := providersByID[config.Provider]; ok {
+			t := buildTarget(provider, config.Model, "", true)
+			scope.Provider = t.Provider
+			scope.ProviderName = t.ProviderName
+			scope.ProviderRev = t.ProviderRev
+			scope.Auth = t.Auth
+			scope.Credential = t.Credential
+			scope.CredRev = t.CredRev
+			scope.PluginPackage = t.PluginPackage
+			scope.PluginProvider = t.PluginProvider
+			primaryRole := ""
+			if sess, exists := r.session(cv.ID); exists {
+				primaryRole = r.sessionRoleDisplayName(sess)
+			}
+			addProviderTarget(provider.ID, config.Model, primaryRole, true)
+		}
+	}
+	// Collect team members' providers and child subagent sessions' providers
+	// so the quota popover shows every quota-bearing model used by the team.
+	var teamID protocol.TeamID
+	if sess, exists := r.session(cv.ID); exists && sess.Roles.Team != nil {
+		teamID = sess.Roles.Team.ID
+	} else if comp != nil && comp.Team != "" {
+		if parsed, err := protocol.ParseTeamID(comp.Team); err == nil {
+			teamID = parsed
+		}
+	}
+	if teamID != (protocol.TeamID{}) {
+		rolesByID := make(map[protocol.RoleID]protocol.RoleProfile, len(snap.Roles))
+		for _, role := range snap.Roles {
+			rolesByID[role.ID] = role
+		}
+		for _, team := range snap.Teams {
+			if team.ID != teamID {
 				continue
 			}
-			scope.Provider = provider.ID.String()
-			scope.ProviderRev = provider.Revision
-			scope.Auth = provider.Authentication
-			if provider.Credential != nil {
-				if r.authorizations != nil && r.authorizations.credentialKey != "" {
-					if cred, exists := r.authorizations.credentials[provider.Credential.ID]; exists && cred.Provider == provider.ID && !cred.Revoked {
-						ref := *provider.Credential
-						scope.Credential = &ref
-						scope.CredRev = cred.Revision
-					}
-				} else {
-					ref := *provider.Credential
-					scope.Credential = &ref
-					scope.CredRev = r.controller.CredentialMetadataRevision()
+			for _, memberID := range team.Members {
+				role, ok := rolesByID[memberID]
+				if !ok {
+					continue
+				}
+				rm := role.Model
+				if override, hasOv := team.MemberModels[memberID]; hasOv {
+					rm = &override
+				}
+				if rm != nil && rm.Provider != (protocol.ProviderID{}) {
+					addProviderTarget(rm.Provider, rm.Model, role.Name, false)
 				}
 			}
 			break
 		}
 	}
+	for _, s := range snap.Sessions {
+		if s.Delegation != nil && *s.Delegation != nil && (**s.Delegation).Session == sessionID && s.Config.Provider != (protocol.ProviderID{}) {
+			addProviderTarget(s.Config.Provider, s.Config.Model, r.sessionRoleDisplayName(s), false)
+		}
+	}
+	// Also include composer-selected member overrides if any team member was
+	// switched locally in the composer.
+	if comp != nil {
+		for _, mm := range comp.MemberModels {
+			if mm == nil || mm.Model == "" {
+				continue
+			}
+			if prov, model, ok := r.composerModel(mm.Model); ok {
+				addProviderTarget(prov.ID, model.ID, "", false)
+			}
+		}
+	}
+	scope.TeamProviders = teamTargets
 	if history, loaded := r.conversationState(sessionID); loaded {
 		scope.Statistics = history.Snapshot.Statistics
 		if len(history.Snapshot.Page.Runs) != 0 {

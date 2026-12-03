@@ -55,8 +55,7 @@ func formatAmountPtr(value *float64) string {
 	return formatAmount(*value)
 }
 
-// remainingPercent converts raw used percentage to remaining percentage clamped
-// to [0, 100]. Raw used values above 100 render as 0%.
+// remainingPercent converts a raw used percentage to remaining [0, 100].
 func remainingPercent(used *float64) (float64, bool) {
 	if used == nil || math.IsNaN(*used) || math.IsInf(*used, 0) {
 		return 0, false
@@ -98,7 +97,24 @@ func windowLabel(key string, t translateFunc) string {
 		return t("provider_status_primary")
 	case "secondary":
 		return t("provider_status_secondary")
+	case "agy_gemini_five_hour":
+		return "Gemini 5h"
+	case "agy_gemini_seven_day":
+		return "Gemini 7d"
+	case "agy_claude_gpt_five_hour":
+		return "Claude / GPT 5h"
+	case "agy_claude_gpt_seven_day":
+		return "Claude / GPT 7d"
+	case "monthly", "thirty_day":
+		return t("provider_status_monthly")
 	default:
+		if strings.HasPrefix(key, "agy_") {
+			clean := strings.TrimPrefix(key, "agy_")
+			clean = strings.ReplaceAll(clean, "_five_hour", " 5h")
+			clean = strings.ReplaceAll(clean, "_seven_day", " 7d")
+			clean = strings.ReplaceAll(clean, "_", " ")
+			return strings.TrimSpace(clean)
+		}
 		return key
 	}
 }
@@ -112,6 +128,10 @@ func buildDetails(snapshot *protocol.ProviderAccountUsage, t translateFunc, loc 
 		minRemaining float64
 	)
 	for _, win := range snapshot.Windows {
+		resetDetail := ""
+		if win.ResetMs != nil {
+			resetDetail = formatResetTime(*win.ResetMs, loc)
+		}
 		if rem, measured := remainingPercent(win.Used); measured {
 			if !hasMeasured || rem < minRemaining {
 				minRemaining = rem
@@ -119,19 +139,22 @@ func buildDetails(snapshot *protocol.ProviderAccountUsage, t translateFunc, loc 
 			}
 			rows = append(rows, formattedRow{
 				row: conversation.Row{
+					Key:      win.Key,
 					Label:    windowLabel(win.Key, t),
 					Value:    formatAmount(rem) + "%",
+					Detail:   resetDetail,
 					Meter:    true,
 					Progress: rem,
 				},
 				isProvider: true,
 			})
 		}
-		if win.ResetMs != nil {
+		if resetDetail != "" {
 			rows = append(rows, formattedRow{
 				row: conversation.Row{
+					Key:   "reset",
 					Label: t("provider_status_resets"),
-					Value: formatResetTime(*win.ResetMs, loc),
+					Value: resetDetail,
 				},
 			})
 		}
@@ -239,19 +262,53 @@ func buildProviderMetric(snapshot *protocol.ProviderAccountUsage, t translateFun
 	}, true
 }
 
-// providerUsageLines selects up to two inline meters, or a single credits/value
-// line when no measured windows exist.
-func providerUsageLines(figure conversation.Metric) []settings.UsageLine {
+// shortWindowLabel normalizes model-prefixed quota windows (e.g. "Gemini 5h",
+// "Claude / GPT 7d", "7d Sonnet") to a compact window label ("5h", "7d") for
+// clean inline display in Settings > Providers rows.
+func shortWindowLabel(key, label string, t translateFunc) string {
+	k := strings.ToLower(strings.TrimSpace(key))
+	trimmed := strings.TrimSpace(label)
+	l := strings.ToLower(trimmed)
+	switch {
+	case k == "five_hour" || strings.HasSuffix(k, "_five_hour") || l == "5h" || strings.HasSuffix(l, " 5h"):
+		return t("provider_status_five_hour")
+	case k == "seven_day" || strings.HasSuffix(k, "_seven_day") || strings.HasPrefix(k, "seven_day_") || l == "7d" || strings.HasSuffix(l, " 7d") || strings.HasPrefix(l, "7d "):
+		return t("provider_status_seven_day")
+	case k == "monthly" || k == "thirty_day":
+		return t("provider_status_monthly")
+	default:
+		return trimmed
+	}
+}
+
+// providerUsageLines selects up to two inline meters (deduplicated by compact
+// window label, keeping the lowest remaining percentage per window), or a
+// single credits/value line when no measured windows exist.
+func providerUsageLines(figure conversation.Metric, t translateFunc) []settings.UsageLine {
 	var lines []settings.UsageLine
+	indexByLabel := make(map[string]int, 4)
 	for _, row := range figure.Rows {
-		if row.Meter && len(lines) < 2 {
-			lines = append(lines, settings.UsageLine{
-				Label:    strings.TrimSpace(row.Label),
-				Value:    row.Value,
-				Meter:    true,
-				Progress: row.Progress,
-			})
+		if !row.Meter {
+			continue
 		}
+		label := shortWindowLabel(row.Key, row.Label, t)
+		if idx, exists := indexByLabel[label]; exists {
+			if row.Progress < lines[idx].Progress {
+				lines[idx].Value = row.Value
+				lines[idx].Progress = row.Progress
+			}
+			continue
+		}
+		if len(lines) >= 2 {
+			continue
+		}
+		indexByLabel[label] = len(lines)
+		lines = append(lines, settings.UsageLine{
+			Label:    label,
+			Value:    row.Value,
+			Meter:    true,
+			Progress: row.Progress,
+		})
 	}
 	if len(lines) != 0 {
 		return lines
@@ -270,7 +327,7 @@ func buildChannelUsage(snapshot *protocol.ProviderAccountUsage, t translateFunc,
 		return nil
 	}
 	return &settings.ChannelUsage{
-		Lines: providerUsageLines(figure),
+		Lines: providerUsageLines(figure, t),
 		Icon:  figure.Icon,
 		Card: func(c *ui.Context, over ui.Element) {
 			conversation.UsageCard(c, over, figure)

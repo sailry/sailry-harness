@@ -2,6 +2,7 @@ package live
 
 import (
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
@@ -12,16 +13,20 @@ import (
 // generation. Host placement and source authorization have separate lifetimes.
 // All calls run on the window thread.
 type conversationResourceSource struct {
-	id       string
-	host     shell.PanelHost
-	owner    *Runtime
-	target   *viewmodel.Conversation
-	session  string
-	readOnly bool
-	valid    func() bool
-	canWrite func() bool
-	retired  bool
-	tabs     map[panel.Tab]struct{}
+	id          string
+	host        shell.PanelHost
+	owner       *Runtime
+	target      *viewmodel.Conversation
+	session     string
+	readOnly    bool
+	valid       func() bool
+	canWrite    func() bool
+	retired     bool
+	tabs        map[panel.Tab]struct{}
+	refRevision uint64
+	refEntries  int
+	refRuns     int
+	references  map[string][]conversation.Reference
 }
 
 func (s *conversationResourceSource) alive() bool {

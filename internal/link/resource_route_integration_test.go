@@ -36,7 +36,7 @@ func (subscription *routedFixtureSubscription) Next(ctx context.Context) (protoc
 		snapshot := protocol.DefaultSnapshot()
 		snapshot.Node = subscription.node
 		batch := strings.Repeat("paged", wire.PageBytes)
-		snapshot.ModelCatalog.Scores.Batch = &batch
+		snapshot.ModelCatalog.Fault = &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: batch}
 		return protocol.Update{Kind: "snapshot", Data: snapshot}, nil
 	}
 	<-ctx.Done()

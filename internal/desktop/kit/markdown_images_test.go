@@ -233,3 +233,73 @@ func TestDocumentImageHTMLAncestors(t *testing.T) {
 		t.Fatalf("ancestor formatting or surrounding links lost: %+v", runs)
 	}
 }
+
+func TestDocumentHTMLImageDimensions(t *testing.T) {
+	uitest.Parallel(t)
+	square := ui.MustParseSVG([]byte(`<svg viewBox="0 0 512 512"><path d="M0 0h512v512H0z"/></svg>`))
+	badge := ui.MustParseSVG([]byte(`<svg viewBox="0 0 120 40"><path d="M0 0h120v40H0z"/></svg>`))
+	for _, tc := range []struct {
+		name, source, alt string
+		src               ui.ImageSource
+		wantW, wantH      float32
+		centred           bool
+	}{
+		{
+			name:    "centred block width and height",
+			source:  `<p align="center"><img src="assets/branding/sailry.png" width="112" height="112" alt="Sailry 标志"></p>`,
+			alt:     "Sailry 标志",
+			src:     square,
+			wantW:   112,
+			wantH:   112,
+			centred: true,
+		},
+		{
+			name:   "height only derives width from aspect ratio",
+			source: `<p><img src="https://awesomemygo.dev/badge.svg" height="20" alt="Badge"></p>`,
+			alt:    "Badge",
+			src:    badge,
+			wantW:  60,
+			wantH:  20,
+		},
+		{
+			name:   "inline HTML image width and height",
+			source: `Before <img src="inline.svg" width="64" height="32" alt="Inline"> after.`,
+			alt:    "Inline",
+			src:    square,
+			wantW:  64,
+			wantH:  32,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			uitest.Parallel(t)
+			const viewW = 600
+			options := markdown.Options{
+				LoadImage: func(string) (ui.ImageSource, error) { return tc.src, nil },
+			}
+			tester := uitest.Fast(func(c *ui.Context) {
+				c.DisableAnimations()
+				theme.Apply(c, "", theme.Light)
+				Markdown(c, tc.source, MarkdownProps{Options: &options})
+			}, viewW, 300, "")
+			var imgBounds ui.Rect
+			for deadline := time.Now().Add(5 * time.Second); ; {
+				if node, ok := tester.AccessByRole(ui.RoleImage, tc.alt); ok && math.Abs(float64(node.Bounds.W-tc.wantW)) <= 2 && math.Abs(float64(node.Bounds.H-tc.wantH)) <= 2 {
+					imgBounds = node.Bounds
+					break
+				}
+				if time.Now().After(deadline) {
+					node, _ := tester.AccessByRole(ui.RoleImage, tc.alt)
+					t.Fatalf("image %q bounds = %+v, want %.0fx%.0f", tc.alt, node.Bounds, tc.wantW, tc.wantH)
+				}
+				time.Sleep(time.Millisecond)
+				tester.Frame()
+			}
+			if tc.centred {
+				center := imgBounds.X + imgBounds.W/2
+				if math.Abs(float64(center-viewW/2)) > 4 {
+					t.Fatalf("centred image center = %.1f, want %.1f (bounds=%+v)", center, float32(viewW)/2, imgBounds)
+				}
+			}
+		})
+	}
+}

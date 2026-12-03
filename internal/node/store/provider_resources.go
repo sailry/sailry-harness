@@ -80,6 +80,32 @@ func CaptureProviderResource(ctx context.Context, db *sql.Conn, node protocol.No
 	return capture, nil
 }
 
+// CapturePluginProviderForUsage reads an enabled plugin-backed provider at the
+// expected revision for native CLI/account usage inspection (such as agy,
+// whose manifest declares auth.kind="none" so Authentication defaults to api_key).
+func CapturePluginProviderForUsage(ctx context.Context, db *sql.Conn, id protocol.ProviderID, revision uint64) (ProviderResourceCapture, bool, error) {
+	var capture ProviderResourceCapture
+	if err := checkProviderWrite(ctx, db, id); err != nil {
+		return capture, false, err
+	}
+	saved, err := currentProvider(ctx, db, id, &revision)
+	if err != nil {
+		return capture, false, err
+	}
+	provider, err := CaptureProvider(ctx, db, *saved.Provider)
+	if err != nil {
+		return capture, false, err
+	}
+	if !provider.Enabled || provider.Binding == nil || *provider.Binding == nil {
+		return capture, false, nil
+	}
+	capture.Provider = provider
+	if provider.Credential != nil {
+		capture.Credential = providerCredentialMetadata(provider.ID, provider.Credential.ID, saved.Authorizations[provider.Credential.ID])
+	}
+	return capture, true, nil
+}
+
 // CaptureNativeProviderResource resolves one fixed account-read endpoint on an
 // OAuth provider for a compile-time native module without requiring a plugin
 // package capture.
@@ -133,9 +159,11 @@ func CheckProviderResource(ctx context.Context, db *sql.Conn, capture ProviderRe
 	if !reflect.DeepEqual(provider, capture.Provider) {
 		return fault(protocol.ErrorCodeRevisionConflict, "provider resource configuration changed")
 	}
-	current := providerCredentialMetadata(provider.ID, capture.Credential.ID, saved.Authorizations[capture.Credential.ID])
-	if current.Revision != capture.Credential.Revision || current.Revoked {
-		return fault(protocol.ErrorCodeRevisionConflict, "provider resource authorization changed")
+	if capture.Provider.Credential != nil {
+		current := providerCredentialMetadata(provider.ID, capture.Credential.ID, saved.Authorizations[capture.Credential.ID])
+		if current.Revision != capture.Credential.Revision || current.Revoked {
+			return fault(protocol.ErrorCodeRevisionConflict, "provider resource authorization changed")
+		}
 	}
 	return nil
 }

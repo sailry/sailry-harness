@@ -125,6 +125,10 @@ send
 chat_stop
 composer_select_model
 composer_no_model
+composer_notice_no_model
+composer_notice_select_model
+composer_notice_bot_no_model
+composer_notice_team_no_model
 composer_manage_models
 composer_models_loading
 composer_effort
@@ -694,14 +698,6 @@ composer_feature_fast_unsupported
 composer_execution_model
 composer_team_lead
 composer_team_manage
-model_score_overall
-model_score_tested
-model_score_preview
-model_score_axis_backend
-model_score_axis_frontend
-model_score_axis_knowledge
-model_score_axis_aesthetic
-model_score_axis_maintainability
 queue_count
 queue_drag
 queue_edit
@@ -1502,6 +1498,7 @@ provider_catalog_failed
 provider_catalog_read_failed
 provider_key_failed
 provider_query_failed
+provider_discovered
 provider_login_models_failed
 authorization_callback_received
 authorization_callback_return
@@ -2138,6 +2135,13 @@ meter_speed
 meter_model
 meter_show_details
 meter_hide_details
+meter_recent_tps
+meter_avg_tps
+meter_recent_ttft
+meter_avg_ttft
+meter_recent_turns
+meter_avg_turns
+meter_total_turns
 
 # Legacy configuration source
 

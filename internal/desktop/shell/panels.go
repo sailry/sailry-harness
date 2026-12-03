@@ -59,6 +59,23 @@ func (a *App) panelOwner() string {
 	return a.Sidebar.Selected
 }
 
+// PanelOwner returns the active right-panel owner key for the current page or pane.
+func (a *App) PanelOwner() string { return a.panelOwner() }
+
+// OpenChildPanelTab opens a subagent tab in the active page's right panel
+// without navigating away when the current page owns a native module panel.
+func (a *App) OpenChildPanelTab(id, title string) {
+	if a.isModulePanelPage() {
+		a.mountModulePanel(a.modulePanelKey())
+		a.CancelPanelClose(panel.Tab{Kind: panel.Subagent, ID: id})
+		a.Panel.ShowChild(id, title)
+		a.RevealPanel()
+		return
+	}
+	a.RevealConversationPanel()
+	a.Panel.ShowChild(id, title)
+}
+
 // PanelHost identifies the page and scope of a shared right panel.
 type PanelHost struct {
 	page Page

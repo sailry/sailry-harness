@@ -142,7 +142,6 @@ cancel_provider_login
 list_channel_presets
 refresh_model_catalog
 read_model_catalog
-read_model_scores
 discover_models
 put_provider
 read_session

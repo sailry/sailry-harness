@@ -15,8 +15,6 @@ func testLiveKnowledge(t *testing.T) {
 	a, tt := newTester(t)
 	var opened []Source
 	var turns []bool
-	var read []string
-	a.Hooks.ReadNotice = func(id string) { read = append(read, id) }
 	page := &Reading{Title: "Frame notes", Host: "Studio", Path: "docs/frame.md", Position: i18n.In("en", "knowledge_page", "page", 2), Text: "first page", First: true}
 	page.Turn = func(forward bool) { turns = append(turns, forward) }
 	link := ""
@@ -36,16 +34,11 @@ func testLiveKnowledge(t *testing.T) {
 	if len(opened) != 0 || a.Reading() != nil || !tt.HasText(i18n.In("en", "knowledge_citation_invalid")) {
 		t.Fatalf("invalid link: opened %v, texts %q", opened, tt.Texts())
 	}
-	clickButton(t, tt, i18n.In("en", "notifications"))
+	link = "sailry-knowledge://docs/frame-motion?revision=3"
 	tt.Frame()
-	click(t, tt, "Frame motion · "+i18n.In("en", "local_host_name")+" · "+i18n.In("en", "notifications")+" · docs/shell/frame.md")
 	tt.Frame()
 	if len(opened) != 1 || opened[0] != (Source{Collection: "docs", Chunk: "frame-motion", Revision: "3"}) || a.Reading() != page {
-		t.Fatalf("notice opened %v", opened)
-	}
-	// ACT-008: the click marks the notice read and closes the popover.
-	if len(read) != 1 || read[0] != "n5" || a.activity {
-		t.Fatalf("the notice click read %v, popover open %v", read, a.activity)
+		t.Fatalf("link opened %v", opened)
 	}
 	for _, text := range []string{"Frame notes", "Studio · docs/frame.md · Page 2", "first page"} {
 		if !tt.HasText(text) {

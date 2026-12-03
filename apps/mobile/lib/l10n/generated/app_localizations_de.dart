@@ -2435,7 +2435,11 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get pairWrongRole =>
-      'Dieser Code gehört zu einem Ausführungsgerät. Gib ihn dort ein.';
+      'Dieser Code dient zum Hinzufügen eines Ausführungsgeräts. Gib ihn auf dem Desktop unter „Ausführungsgerät hinzufügen“ ein.';
+
+  @override
+  String get pairNetworkHint =>
+      'Prüfe in den Einstellungen die Berechtigung für „Mobile Daten / Lokales Netzwerk“ und wähle auf dem Desktop einen Relay-Server, wenn du über Mobilfunk koppelst.';
 
   @override
   String get pairCameraFailed =>

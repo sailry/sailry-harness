@@ -6,13 +6,14 @@ import (
 	"charm.land/fantasy"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/output"
+	"github.com/sailry/sailry-harness/internal/node/store"
 )
 
 const (
 	toolOutputPressureBytes      = 96 * 1024
 	mediumWindowPressureBytes    = 256 * 1024
 	largeWindowPressureBytes     = 512 * 1024
-	hugeWindowPressureBytes      = 1536 * 1024
+	hugeWindowPressureBytes      = 512 * 1024
 	smallContextWindowThreshold  = 64_000
 	mediumContextWindowThreshold = 256_000
 	largeContextWindowThreshold  = 512_000
@@ -122,11 +123,15 @@ func mainReplyOverHalfWindow(record canonical.Record, m *canonical.Message) bool
 	if window == 0 {
 		return false
 	}
-	if window > mediumContextWindowThreshold {
-		return *m.Usage.Input*100 >= window*65
+	// Align pressure folding with the default auto-compaction ceiling so huge
+	// windows (e.g. 1M) fold stale tool outputs around ~260k tokens before
+	// hitting the 400k full semantic compaction boundary.
+	effective := min(window, store.DefaultMaxAutoCompactionTokens)
+	if effective > mediumContextWindowThreshold {
+		return *m.Usage.Input*100 >= effective*65
 	}
-	if window > smallContextWindowThreshold {
-		return *m.Usage.Input*100 >= window*60
+	if effective > smallContextWindowThreshold {
+		return *m.Usage.Input*100 >= effective*60
 	}
-	return *m.Usage.Input >= (window+1)/2
+	return *m.Usage.Input >= (effective+1)/2
 }

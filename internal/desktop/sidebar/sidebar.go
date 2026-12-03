@@ -243,10 +243,15 @@ func View(c *ui.Context, s *State) {
 	}
 	s.current = s.Current()
 	s.syncRows(s.rowCurrent())
-	ui.Column(c).Padding(16, 12, 8, 12).Children(func() {
-		s.newSessionButton(c, i18n.T(c, "conversation"))
-	})
-	ui.Scroll(c.Key("sessions")).Grow(1).Padding(8, 12).Gap(4).Children(func() {
+	kit.SidebarPane{
+		Key: "sessions",
+		Header: func() {
+			s.newSessionButton(c, i18n.T(c, "conversation"))
+		},
+		Footer: func() {
+			s.footer(c)
+		},
+	}.Draw(c, func() {
 		var sections []Section
 		if s.Sections != nil {
 			sections = s.Sections(c)
@@ -279,7 +284,6 @@ func View(c *ui.Context, s *State) {
 			})
 		})
 	})
-	s.footer(c)
 	s.dialogs(c)
 }
 

@@ -103,14 +103,20 @@ func panelTerminalWorktree(owner *Runtime) protocol.WorktreeID {
 
 func (r *Runtime) createPanelTerminal() {
 	owner := r.selectedRuntime()
-	r.createLiveTerminal(owner, panelTerminalWorktree(owner), protocol.ProcessAccessUnrestricted, terminalPanel)
+	worktree := panelTerminalWorktree(owner)
+	if r.App.Page != shell.ConversationPage {
+		owner = r.localRuntime()
+		worktree = protocol.WorktreeID{}
+	}
+	r.createLiveTerminal(owner, worktree, protocol.ProcessAccessUnrestricted, terminalPanel)
 }
 
 // createLiveTerminal starts a shell in worktree on owner's Node and shows
 // its surface at once using the request's ID. A failed creation removes it.
 func (r *Runtime) createLiveTerminal(owner *Runtime, worktree protocol.WorktreeID, access protocol.ProcessAccess, placement terminalPlacement) (string, bool) {
 	root := r.localRuntime()
-	if owner == nil || !root.terminalAssembled() || !owner.controller.Connected() || worktree == (protocol.WorktreeID{}) {
+	allowUnscoped := placement == terminalPanel && root.App.Page != shell.ConversationPage
+	if owner == nil || !root.terminalAssembled() || !owner.controller.Connected() || (worktree == (protocol.WorktreeID{}) && !allowUnscoped) {
 		root.terminalUnavailable()
 		return "", false
 	}
@@ -131,7 +137,7 @@ func (r *Runtime) createLiveTerminal(owner *Runtime, worktree protocol.WorktreeI
 	if placement == terminalWorkspace {
 		root.App.OpenWorkspaceTerminal(id, "")
 	} else {
-		root.App.RevealConversationPanel()
+		root.App.RevealPanel()
 		root.App.Panel.Show(panel.Tab{Kind: panel.Terminal, ID: id})
 	}
 	if !owner.async(func() {

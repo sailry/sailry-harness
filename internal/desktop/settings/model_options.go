@@ -33,6 +33,10 @@ func ModelOptionsFromChannels(channels []viewmodel.Channel, brandNames map[strin
 		if brandName == "" {
 			brandName = ch.BrandName
 		}
+		providerTag := ch.API
+		if ch.Auth == viewmodel.AuthOAuth {
+			providerTag = "OAuth"
+		}
 		for _, x := range ch.Models {
 			var speedOpts []kit.ModelFeatureOption
 			for _, f := range x.Features {
@@ -43,13 +47,26 @@ func ModelOptionsFromChannels(channels []viewmodel.Channel, brandNames map[strin
 					break
 				}
 			}
+			brand := x.Brand
+			if brand == "" {
+				brand = ch.Brand
+			}
+			modelBrandName := brandNames[brand]
+			if modelBrandName == "" && brand == ch.Brand {
+				modelBrandName = brandName
+			}
 			out = append(out, kit.ModelOption{
 				ID:            ch.ID + "/" + x.ID,
 				Name:          x.Name,
+				CanonicalID:   x.CanonicalID,
+				CanonicalName: x.CanonicalName,
 				Provider:      ch.Name,
+				ProviderTag:   providerTag,
 				Mark:          mark,
-				Brand:         ch.Brand,
-				BrandName:     brandName,
+				Brand:         brand,
+				BrandName:     modelBrandName,
+				Kind:          kit.ModelKind(x.Kind),
+				ReleaseDate:   x.ReleaseDate,
 				Efforts:       slices.Clone(x.Efforts),
 				DefaultEffort: x.DefaultEffort,
 				SpeedOptions:  speedOpts,

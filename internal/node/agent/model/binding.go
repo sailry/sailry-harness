@@ -23,7 +23,7 @@ type Binding struct {
 	Config   protocol.SessionConfig
 	Secret   *protocol.Secret
 	Session  protocol.SessionID
-	// Discussion limits this model binding to transports that do not start an agent.
+	// Discussion identifies Bot discussion turns.
 	Discussion bool
 }
 type Tool = fantasy.FunctionTool

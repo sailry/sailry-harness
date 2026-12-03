@@ -43,17 +43,12 @@ func TestPrepareLeavesOmittedRevisionToNode(t *testing.T) {
 	}
 }
 
-// Edits declare standalone rows, so a transcript shows the changes a turn
-// made apart from the reads and searches it groups.
-func TestCatalogGroupsEditsApart(t *testing.T) {
-	edits := []string{"write_file", "edit_file", "apply_patch", "delete_file", "move_file", "edit_notebook"}
+// File tools all join sequence runs so consecutive reads, searches, edits,
+// and commands collapse into one expandable summary row.
+func TestCatalogGroupsEditsInSequence(t *testing.T) {
 	for _, meta := range Module().Catalog() {
-		want := protocol.ToolGroupingSequence
-		if slices.Contains(edits, meta.Name) {
-			want = protocol.ToolGroupingStandalone
-		}
-		if meta.Grouping != want {
-			t.Errorf("%s grouping = %q, want %q", meta.Name, meta.Grouping, want)
+		if meta.Grouping != protocol.ToolGroupingSequence {
+			t.Errorf("%s grouping = %q, want %q", meta.Name, meta.Grouping, protocol.ToolGroupingSequence)
 		}
 	}
 }

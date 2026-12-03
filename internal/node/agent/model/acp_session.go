@@ -125,7 +125,7 @@ func (model *acpModel) prune() {
 // false when neither succeeded; the caller then replays into a new session.
 func (model *acpModel) resume(ctx context.Context, agent *acpAgent, slot *acpSlot, system acpInstructions, digests []string, messages []protocol.PluginModelAdapterWireMessage, carrier *pluginCallRequest) bool {
 	kept := model.recall(agent.identity, slot.owner)
-	if kept == nil || kept.Session == slot.session || !carrier.acpExtends(kept.Seen, digests, messages) {
+	if kept == nil || kept.Session == slot.session || agent.isStale(kept.Session) || !carrier.acpExtends(kept.Seen, digests, messages) {
 		return false
 	}
 	if kept.Tools == "" {

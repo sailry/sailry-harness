@@ -862,6 +862,35 @@ func TestCompactionAtThreshold(t *testing.T) {
 			}
 		}
 	})
+	t.Run("large window caps percentage at 400k whichever comes first", func(t *testing.T) {
+		explicitHigh := uint32(600_000)
+		cases := []struct {
+			name       string
+			percent    uint8
+			configured *uint32
+			tokens     uint64
+			want       bool
+		}{
+			{"80% hits 400k cap below", 80, nil, 399_999, false},
+			{"80% hits 400k cap at", 80, nil, 400_000, true},
+			{"30% hits percent below", 30, nil, 314_999, false},
+			{"30% hits percent at", 30, nil, 315_000, true},
+			{"100% stays disabled on 1M window", 100, nil, 500_000, false},
+			{"explicit model override above 400k below", 80, &explicitHigh, 599_999, false},
+			{"explicit model override above 400k at", 80, &explicitHigh, 600_000, true},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				binding := model.Binding{Config: protocol.SessionConfig{Model: "fixture-1m"}, Provider: protocol.ConversationProvider{Models: []protocol.ConversationModel{{ID: "fixture-1m", Context: 1_050_000, CompactionTokens: tc.configured}}}}
+				usage := canonical.NewRecord(protocol.NewTurnID(), "message", canonical.NewMessage(canonical.User), manualNow())
+				tokens := tc.tokens
+				usage.Message().Usage = &canonical.Usage{Total: &tokens}
+				if got := shouldCompact(binding, store.AgentState{Records: []canonical.Record{usage}}, store.CompactionPolicy{Percent: tc.percent, UseDefault: true}); got != tc.want {
+					t.Fatalf("threshold at %d = %v, want %v", tc.tokens, got, tc.want)
+				}
+			})
+		}
+	})
 }
 func manualNow() time.Time { return time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC) }
 
