@@ -69,6 +69,7 @@ func TestBrowserPanelFollowsAssembly(t *testing.T) {
 					t.Fatal("Browser launcher and saved tabs disagree with the assembly")
 				}
 				r.SetWebViewWindow(new(mygo.Window))
+				r.browser.available = true
 				if r.browser.documents == nil || r.attachments.native.DocumentView == nil || !s.ValidTab(panel.Tab{Kind: panel.Documents}) {
 					t.Fatal("the shared document WebView did not survive assembly")
 				}
