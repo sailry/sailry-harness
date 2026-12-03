@@ -188,7 +188,7 @@ func (r *Runtime) directoryUpdate(report *protocol.PluginUpdatesReport, director
 			r.cancelAttachmentStream(local.stream)
 		}
 	}()
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || (local.stream == (protocol.StreamID{}) && faultCode(err) == protocol.ErrorCodeNotFound) {
 		return nil, nil
 	}
 	if err != nil {

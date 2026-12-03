@@ -135,7 +135,7 @@ func TestPermissionGuideWindowUI(t *testing.T) {
 	}
 	model.Items[0].Granted = true
 
-	tt := ui.NewTester(func(c *ui.Context) { RenderPermissionGuide(c, model) }, 720, 680)
+	tt := ui.NewTester(func(c *ui.Context) { RenderPermissionGuide(c, model) }, 720, 740)
 	tt.SetLocale("zh-CN")
 	tt.Frame()
 

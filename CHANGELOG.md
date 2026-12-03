@@ -3,6 +3,13 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.0-alpha.1](https://github.com/sailry/sailry-harness/releases/tag/v0.4.0-alpha.1)
+
+- Add Bots, Squads, inbox discussions, and market Bots catalog discovery and installation across Node, Desktop, and Mobile.
+- Add standalone Host system tray controls and the macOS Permission Guide window with live TCC permission status polling and deep-link authorization.
+- Surface release notes in Desktop update dialogs and updater feeds, add cursor-resumable batched Node event subscriptions, and improve mobile sync and transition responsiveness.
+- Harden browser tab lifecycle, local skill source discovery, model diagnostic classification, and Node configuration logging based on 0.3.x telemetry.
+
 ## [0.3.3](https://github.com/sailry/sailry-harness/releases/tag/v0.3.3)
 
 - Resume an interrupted legacy profile migration from the latest source databases when the old app wrote new data before installation. Users do not need to delete database logs, backups or migration files.

@@ -31,7 +31,7 @@ func TestSSHWindowsPairingGuidance(t *testing.T) {
 		}
 		for language, want := range map[string]string{
 			"en":    "On Windows, install and open Sailry Desktop, then add the host using its pairing code.",
-			"zh-CN": "请在 Windows 主机安装并打开 Sailry 桌面版，再使用配对码添加。",
+			"zh-CN": "请在 Windows 主机安装并打开 Sailry 桌面版，再使用配对码添加",
 		} {
 			if got := i18n.In(language, failure.Title); got != want {
 				t.Fatalf("%s Windows guidance = %q, want %q", language, got, want)

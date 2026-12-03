@@ -413,6 +413,9 @@ func NextEvents(ctx context.Context, db *sql.Conn, node protocol.NodeID, after, 
 		var cursor uint64
 		var body, scope []byte
 		if err := rows.Scan(&cursor, &body, &scope); err != nil {
+			if len(values) > 0 {
+				return through, values, nil
+			}
 			return through, nil, err
 		}
 		if cursor != expected {
@@ -426,6 +429,9 @@ func NextEvents(ctx context.Context, db *sql.Conn, node protocol.NodeID, after, 
 		}
 		event := protocol.EventEnvelope{Node: node, Cursor: cursor}
 		if err := json.Unmarshal(body, &event.Event); err != nil {
+			if len(values) > 0 {
+				return through, values, nil
+			}
 			return through, nil, err
 		}
 		var audience eventAudience
@@ -433,16 +439,25 @@ func NextEvents(ctx context.Context, db *sql.Conn, node protocol.NodeID, after, 
 			if local == nil {
 				resolved, err := LocalUser(ctx, db)
 				if err != nil {
+					if len(values) > 0 {
+						return through, values, nil
+					}
 					return through, nil, err
 				}
 				local = &resolved
 			}
 			audience = eventAudience{Kind: "user", Owner: &local.ID}
 		} else if err := json.Unmarshal(scope, &audience); err != nil {
+			if len(values) > 0 {
+				return through, values, nil
+			}
 			return through, nil, err
 		}
 		filtered, err := filterEvent(ctx, db, event.Event, audience, user)
 		if err != nil {
+			if len(values) > 0 {
+				return through, values, nil
+			}
 			return through, nil, err
 		}
 		event.Event = filtered
@@ -457,6 +472,9 @@ func NextEvents(ctx context.Context, db *sql.Conn, node protocol.NodeID, after, 
 		expected++
 	}
 	if err := rows.Err(); err != nil {
+		if len(values) > 0 {
+			return through, values, nil
+		}
 		return through, nil, err
 	}
 	if len(values) == 0 {

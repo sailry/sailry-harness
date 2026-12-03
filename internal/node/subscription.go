@@ -11,9 +11,8 @@ import (
 )
 
 const (
-	maxNodeResumeGap  = 256
-	eventBatchLimit   = 64
-	legacyBufferLimit = 32
+	maxNodeResumeGap = 256
+	eventBatchLimit  = 64
 )
 
 type events struct {
@@ -27,8 +26,6 @@ type events struct {
 	batch       bool
 	resumeReady bool
 	resumeBatch []protocol.EventEnvelope
-	buf         []protocol.EventEnvelope
-	bufSeq      uint64
 	cursor      uint64
 	through     uint64
 }
@@ -123,19 +120,23 @@ func (stream *events) pinResume(ctx context.Context, resume protocol.NodeResumeT
 		if err != nil || !canResume || resume.Cursor == head {
 			return err
 		}
-		through, batch, err := store.NextEvents(ctx, db, stream.node.ID(), resume.Cursor, head, eventBatchLimit)
-		if err != nil {
-			canResume = false
-			return nil
-		}
-		head = through
-		for _, ev := range batch {
-			if ev.Event.Kind == "projection_invalidated" {
+		cursor := resume.Cursor
+		for cursor < head {
+			nextHead, batch, err := store.NextEvents(ctx, db, stream.node.ID(), cursor, head, eventBatchLimit)
+			if err != nil || len(batch) == 0 {
 				canResume = false
 				return nil
 			}
+			head = nextHead
+			for _, ev := range batch {
+				if ev.Event.Kind == "projection_invalidated" {
+					canResume = false
+					return nil
+				}
+			}
+			initialBatch = append(initialBatch, batch...)
+			cursor = batch[len(batch)-1].Cursor
 		}
-		initialBatch = batch
 		return nil
 	})
 	stream.node.work.Done()
@@ -286,27 +287,12 @@ func (stream *events) Next(ctx context.Context) (protocol.Update, error) {
 		stream.resumeBatch = nil
 		return protocol.Update{Kind: "events", Data: protocol.UpdateEventsPayload{Events: batch}}, nil
 	}
-	if !stream.batch && len(stream.buf) > 0 {
-		if seq := stream.node.accessSequence(); seq != 0 && seq == stream.bufSeq {
-			event := stream.buf[0]
-			stream.buf = stream.buf[1:]
-			stream.cursor = event.Cursor
-			if event.Event.Kind == "projection_invalidated" {
-				stream.buf = nil
-				stream.through = 0
-				return protocol.Update{Kind: "reset_required"}, nil
-			}
-			return protocol.Update{Kind: "event", Data: event}, nil
-		}
-		stream.buf = nil
-	}
 	for {
 		if err := stream.node.begin(); err != nil {
 			return protocol.Update{}, err
 		}
 		through := stream.through
-		seq := stream.node.accessSequence()
-		limit := legacyBufferLimit
+		limit := 1
 		if stream.batch {
 			limit = eventBatchLimit
 		}
@@ -321,7 +307,6 @@ func (stream *events) Next(ctx context.Context) (protocol.Update, error) {
 			if ctx.Err() != nil {
 				return protocol.Update{}, ctx.Err()
 			}
-			stream.buf = nil
 			stream.cursor = max(stream.cursor, through)
 			stream.through = 0
 			return protocol.Update{Kind: "reset_required"}, nil
@@ -338,13 +323,8 @@ func (stream *events) Next(ctx context.Context) (protocol.Update, error) {
 				return protocol.Update{Kind: "events", Data: protocol.UpdateEventsPayload{Events: batch}}, nil
 			}
 			first := batch[0]
-			if len(batch) > 1 && seq != 0 && seq == stream.node.accessSequence() {
-				stream.buf = batch[1:]
-				stream.bufSeq = seq
-			}
 			stream.cursor = first.Cursor
 			if first.Event.Kind == "projection_invalidated" {
-				stream.buf = nil
 				stream.through = 0
 				return protocol.Update{Kind: "reset_required"}, nil
 			}

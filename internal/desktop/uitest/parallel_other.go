@@ -4,8 +4,7 @@ package uitest
 
 import "testing"
 
-// Parallel enables parallel test execution on platforms where mygo text
-// shaping does not rely on CoreText's global run-delegate state.
-func Parallel(t *testing.T) {
-	t.Parallel()
-}
+// Parallel is a no-op because mygo@v0.10.0/ui mutates shared *ui.Bitmap
+// downscale caches without synchronization when concurrent headless ui.Tester
+// goroutines draw the same cached portrait or asset at multiple sizes.
+func Parallel(*testing.T) {}

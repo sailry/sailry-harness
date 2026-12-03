@@ -150,11 +150,11 @@ func RenderPermissionGuide(c *ui.Context, m *PermissionGuideModel) {
 	allDone := m.AllGranted()
 
 	ui.Column(c).Fill().Background(p.Background).TextColor(p.Foreground).Children(func() {
-		ui.Scroll(c.Key("perm-scroll")).Grow(1).FillWidth().Padding(24, 28).Children(func() {
-			ui.Column(c).FillWidth().Gap(18).Children(func() {
+		ui.Scroll(c.Key("perm-scroll")).Grow(1).FillWidth().Padding(18, 24).Children(func() {
+			ui.Column(c).FillWidth().Gap(12).Children(func() {
 				renderPermissionHero(c, p, appName, ready, total, allDone)
 				renderPermissionStepsBanner(c, p, appName)
-				ui.Column(c.Key("perm-cards")).FillWidth().Gap(12).Children(func() {
+				ui.Column(c.Key("perm-cards")).FillWidth().Gap(10).Children(func() {
 					for i := range m.Items {
 						renderPermissionCard(c, p, &m.Items[i], m.OnAuthorize)
 					}
@@ -167,7 +167,7 @@ func RenderPermissionGuide(c *ui.Context, m *PermissionGuideModel) {
 
 		// Solid bottom action bar.
 		ui.Box(c).FillWidth().Height(1).Background(p.Border).Shrink(0)
-		ui.Row(c.Key("perm-footer")).FillWidth().Padding(16, 28).
+		ui.Row(c.Key("perm-footer")).FillWidth().Padding(12, 24).
 			Background(p.Surface).
 			AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Children(func() {
 			hostSecondaryButton(c, "recheck", icons.Reload, Text(c, "hostui_perm_recheck"), m.Checking, func() {
@@ -210,11 +210,11 @@ func renderPermissionHero(c *ui.Context, p *theme.Palette, appName string, ready
 		subKey = "hostui_perm_hero_done_subtitle"
 	}
 
-	ui.Row(c.Key("perm-hero")).FillWidth().Padding(20, 22).Radius(p.RadiusLg).
+	ui.Row(c.Key("perm-hero")).FillWidth().Padding(16, 20).Radius(p.RadiusLg).
 		Background(p.Surface).Border(1, accent.Alpha(0.38)).
-		AlignItems(ui.Center).Gap(18).Children(func() {
-		ui.Box(c).Size(76, 76).Shrink(0).Center().Children(func() {
-			ui.Image(c, heroGraphic.WithDark(p.Dark)).Size(76, 76)
+		AlignItems(ui.Center).Gap(16).Children(func() {
+		ui.Box(c).Size(68, 68).Shrink(0).Center().Children(func() {
+			ui.Image(c, heroGraphic.WithDark(p.Dark)).Size(68, 68)
 		})
 
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
@@ -266,7 +266,7 @@ func renderPermissionStepsBanner(c *ui.Context, p *theme.Palette, appName string
 		{"step-3", permStepLiveSVG, Text(c, "hostui_perm_step3_title"), Text(c, "hostui_perm_step3_desc")},
 	}
 
-	ui.Row(c.Key("perm-steps")).FillWidth().Padding(14, 16).Radius(p.RadiusLg).
+	ui.Row(c.Key("perm-steps")).FillWidth().Padding(10, 14).Radius(p.RadiusLg).
 		Background(p.Muted.Alpha(0.55)).Border(1, p.Border).
 		AlignItems(ui.Center).Gap(10).Children(func() {
 		for i, step := range steps {
@@ -294,14 +294,14 @@ func renderPermissionCard(c *ui.Context, p *theme.Palette, item *PermissionItem,
 		tileBg = p.Success.Alpha(0.12)
 	}
 
-	ui.Row(c.Key(string(item.Permission))).FillWidth().Padding(16, 18).Radius(p.RadiusLg).
+	ui.Row(c.Key(string(item.Permission))).FillWidth().Padding(12, 16).Radius(p.RadiusLg).
 		Background(p.Surface).Border(1, borderColor).
-		AlignItems(ui.Center).Gap(16).Children(func() {
+		AlignItems(ui.Center).Gap(14).Children(func() {
 		// Graphic emblem tile.
-		ui.Box(c.Key("tile")).Size(52, 52).Shrink(0).Radius(p.RadiusLg).
+		ui.Box(c.Key("tile")).Size(48, 48).Shrink(0).Radius(p.RadiusLg).
 			Background(tileBg).Border(1, borderColor).Center().Children(func() {
 			if item.Graphic != nil {
-				ui.Image(c, item.Graphic.WithDark(p.Dark)).Size(36, 36)
+				ui.Image(c, item.Graphic.WithDark(p.Dark)).Size(32, 32)
 			} else {
 				ui.Icon(c, icons.Shield).FontSize(24).TextColor(p.Primary)
 			}
@@ -353,7 +353,7 @@ func renderPermissionStatusPill(c *ui.Context, p *theme.Palette, granted bool) {
 }
 
 func renderFinderHelperCard(c *ui.Context, p *theme.Palette, appName string, onReveal func()) {
-	ui.Row(c.Key("finder-helper")).FillWidth().Padding(14, 18).Radius(p.RadiusLg).
+	ui.Row(c.Key("finder-helper")).FillWidth().Padding(12, 16).Radius(p.RadiusLg).
 		Background(p.Surface).Border(1, p.Border).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(14).Children(func() {
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(10).Children(func() {
@@ -540,7 +540,7 @@ func (pc *PermissionController) Show(lang string) {
 	created := mygo.NewWindow(mygo.WindowOptions{
 		Title:          title,
 		Width:          720,
-		Height:         660,
+		Height:         740,
 		MinWidth:       640,
 		MinHeight:      560,
 		UseContentSize: true,

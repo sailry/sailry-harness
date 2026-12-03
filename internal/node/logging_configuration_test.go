@@ -40,7 +40,7 @@ func TestConfigurationRefusalLogging(t *testing.T) {
 		{protocol.ConfigurationRuntimeCredentialMissing, slog.LevelError},
 		{protocol.ConfigurationProviderCaptureMissing, slog.LevelError},
 		{protocol.ConfigurationAssistantCaptureMissing, slog.LevelError},
-		{protocol.ConfigurationPluginUnavailable, slog.LevelError},
+		{protocol.ConfigurationPluginUnavailable, slog.LevelWarn},
 		{"future_reason", slog.LevelError},
 		{"", slog.LevelError},
 	} {
