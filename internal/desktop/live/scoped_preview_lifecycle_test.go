@@ -13,6 +13,8 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -528,6 +530,386 @@ func TestScopedDocumentFormClosedPanelTabDuringRevisionCheck(t *testing.T) {
 		}
 		if _, locked := f.r.browser.sent[key]["decisions"]; locked {
 			t.Fatal("closed scoped panel tab left form locked")
+		}
+	})
+}
+
+type twoProjectScopedEnv struct {
+	r         *Runtime
+	node      *terminalTabsTestNode
+	page      shell.Page
+	scope     *string
+	projectA  protocol.ProjectID
+	projectB  protocol.ProjectID
+	worktreeA protocol.WorktreeID
+	worktreeB protocol.WorktreeID
+	sessionA  protocol.SessionID
+	sessionB  protocol.SessionID
+	targetA   *viewmodel.Conversation
+	targetB   *viewmodel.Conversation
+	mountedA  *windowDockedConversation
+	mountedB  *windowDockedConversation
+	frame     func(func(*ui.Context))
+}
+
+func newTwoProjectScopedEnv(t *testing.T) *twoProjectScopedEnv {
+	t.Helper()
+	projectA, projectB := protocol.ProjectID{11}, protocol.ProjectID{22}
+	worktreeA, worktreeB := protocol.WorktreeID{11}, protocol.WorktreeID{22}
+	sessionA, sessionB := protocol.SessionID{11}, protocol.SessionID{22}
+	provider := protocol.ProviderID{1}
+	model := protocol.DefaultConversationModel()
+	model.ID = "fixture"
+
+	makeSession := func(id protocol.SessionID, proj protocol.ProjectID, wt protocol.WorktreeID) protocol.Session {
+		s := protocol.DefaultSession()
+		s.ID, s.Project, s.Worktree, s.Revision = id, &proj, wt, 1
+		s.Config.Provider, s.Config.Model = provider, model.ID
+		s.Config.Mode, s.Config.Permission = protocol.WorkModeCode, protocol.PermissionAsk
+		s.Roles.Execution = protocol.ConversationExecutionModel
+		return s
+	}
+
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node = protocol.NodeID{1}
+	snapshot.Projects = []protocol.Project{
+		{ID: projectA, Name: "Project A", Path: "/projects/a"},
+		{ID: projectB, Name: "Project B", Path: "/projects/b"},
+	}
+	snapshot.Worktrees = []protocol.Worktree{
+		{ID: worktreeA, Project: &projectA, Path: "/projects/a", Main: true},
+		{ID: worktreeB, Project: &projectB, Path: "/projects/b", Main: true},
+	}
+	snapshot.Sessions = []protocol.Session{
+		makeSession(sessionA, projectA, worktreeA),
+		makeSession(sessionB, projectB, worktreeB),
+	}
+	snapshot.Providers = []protocol.ConversationProvider{{ID: provider, Enabled: true, Models: []protocol.ConversationModel{model}}}
+
+	r, node := snapshotFixture(t, snapshot)
+	r.initAttachments()
+	r.browser = &browserState{
+		sent:   map[documentDraftKey]map[string]bool{},
+		drafts: map[documentDraftKey]map[string]json.RawMessage{},
+	}
+	r.composerSaving, r.composerObserved, r.teams = map[string]bool{}, map[string]string{}, newTeamState()
+	page, scope := scopedHostFixture(t, r, "project/a")
+
+	nodeStr := snapshot.Node.String()
+	targetA := &viewmodel.Conversation{ID: sessionA.String(), Node: nodeStr}
+	targetB := &viewmodel.Conversation{ID: sessionB.String(), Node: nodeStr}
+	r.App.Data.Unassigned = []*viewmodel.Conversation{targetA, targetB}
+	for _, sid := range []protocol.SessionID{sessionA, sessionB} {
+		comp := r.App.Composer(sid.String())
+		comp.Host, comp.Model, comp.Team = nodeStr, modelKey(provider, model.ID), ""
+		comp.Mode, comp.Permission = modeChoice(protocol.WorkModeCode), permissionChoice(protocol.PermissionAsk)
+	}
+
+	mountedA := &windowDockedConversation{
+		runtime: r,
+		project: &projectA,
+		session: sessionA,
+		spec: view.ConversationSpec{
+			ResourcePanelScope: func() string { return "project/a" },
+			Match: func(s view.Session) bool {
+				return s.Project != nil && *s.Project == projectA && s.Worktree == worktreeA
+			},
+		},
+	}
+	mountedB := &windowDockedConversation{
+		runtime: r,
+		project: &projectB,
+		session: sessionB,
+		spec: view.ConversationSpec{
+			ResourcePanelScope: func() string { return "project/b" },
+			Match: func(s view.Session) bool {
+				return s.Project != nil && *s.Project == projectB && s.Worktree == worktreeB
+			},
+		},
+	}
+
+	if !mountedA.available() || !mountedB.available() {
+		t.Fatal("the local project mounts are unavailable")
+	}
+
+	var apply func(*ui.Context)
+	tester := ui.NewTesterWith(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		if apply != nil {
+			action := apply
+			apply = nil
+			action(c)
+		}
+	}, 1, 1, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	frame := func(action func(*ui.Context)) {
+		apply = action
+		tester.Frame()
+	}
+
+	return &twoProjectScopedEnv{
+		r: r, node: node, page: page, scope: scope,
+		projectA: projectA, projectB: projectB,
+		worktreeA: worktreeA, worktreeB: worktreeB,
+		sessionA: sessionA, sessionB: sessionB,
+		targetA: targetA, targetB: targetB,
+		mountedA: mountedA, mountedB: mountedB,
+		frame: frame,
+	}
+}
+
+func (e *twoProjectScopedEnv) drainQueue() {
+	synctest.Wait()
+	for {
+		e.r.mu.Lock()
+		callbacks := e.r.queue
+		e.r.queue = nil
+		e.r.mu.Unlock()
+		if len(callbacks) == 0 {
+			return
+		}
+		e.frame(func(c *ui.Context) {
+			for _, cb := range callbacks {
+				cb(c)
+			}
+		})
+		synctest.Wait()
+	}
+}
+
+func (e *twoProjectScopedEnv) settle() {
+	for {
+		e.r.workers.Wait()
+		e.r.mu.Lock()
+		callbacks := e.r.queue
+		e.r.queue = nil
+		e.r.mu.Unlock()
+		if len(callbacks) == 0 {
+			return
+		}
+		e.frame(func(c *ui.Context) {
+			for _, cb := range callbacks {
+				cb(c)
+			}
+		})
+	}
+}
+
+func TestScopedPreviewTwoProjectsLateReadDoesNotPolluteNewProject(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := newTwoProjectScopedEnv(t)
+		defer e.mountedA.close()
+		defer e.mountedB.close()
+
+		artifactA := protocol.DefaultArtifactSummary()
+		artifactA.ID, artifactA.Session, artifactA.Revision, artifactA.Kind = protocol.ArtifactID{31}, e.sessionA, 1, protocol.ArtifactKindDocument
+		artifactB := protocol.DefaultArtifactSummary()
+		artifactB.ID, artifactB.Session, artifactB.Revision, artifactB.Kind = protocol.ArtifactID{32}, e.sessionB, 1, protocol.ArtifactKindDocument
+
+		readAStarted := make(chan struct{})
+		releaseReadA := make(chan struct{})
+		e.node.respond = func(request protocol.Request) link.Response {
+			if request.Command.Kind != "read_artifact" {
+				return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "unexpected command"}}
+			}
+			payload, _ := detail[protocol.CommandReadArtifactPayload](request.Command.Data)
+			switch payload.ID {
+			case artifactA.ID:
+				close(readAStarted)
+				<-releaseReadA
+				content := protocol.ArtifactContent{Artifact: artifactA, LatestRevision: 1, Html: "<p>project-a-late</p>"}
+				return link.Response{Output: protocol.Output{Kind: "artifact", Data: content}}
+			case artifactB.ID:
+				content := protocol.ArtifactContent{Artifact: artifactB, LatestRevision: 1, Html: "<p>project-b-ready</p>"}
+				return link.Response{Output: protocol.Output{Kind: "artifact", Data: content}}
+			default:
+				return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "unknown artifact"}}
+			}
+		}
+
+		var rendered []documentSource
+		e.r.attachments.native.DocumentView = func(_ *ui.Context, ds documentSource) bool {
+			rendered = append(rendered, ds)
+			return true
+		}
+
+		// 1. Bind Project A / Worktree A source and start an artifact preview read.
+		srcA := e.mountedA.bindResources(e.targetA, false)
+		if srcA == nil || !srcA.alive() {
+			t.Fatalf("project A resource source not alive: %+v", srcA)
+		}
+		file := conversation.File{ID: "brief-doc", Path: "brief.html", Kind: conversation.MarkdownFile, Document: true}
+		descA := attachmentDescriptor{session: e.sessionA, worktree: e.worktreeA, name: "brief.html", mime: "text/html", artifact: &artifactA}
+		e.r.openCapturedFilePreview(e.sessionA.String(), file, descA, srcA)
+		<-readAStarted
+
+		idA := scopedPreviewID(e.r.controller.Target().String(), e.sessionA.String(), file.ID, srcA)
+		tabA := panel.Tab{Kind: panel.Artifact, ID: idA}
+		if e.r.App.Panel.Active != tabA || !slices.Contains(e.r.App.Panel.Tabs, tabA) {
+			t.Fatalf("project A preview tab not opened: active=%v tabs=%v", e.r.App.Panel.Active, e.r.App.Panel.Tabs)
+		}
+
+		// 2. Switch to Project B / Worktree B while Project A's read is still in flight.
+		*e.scope = "project/b"
+		e.r.App.MountPanel()
+		if srcA.alive() {
+			t.Fatal("project A source remained alive after switching to project B")
+		}
+		srcB := e.mountedB.bindResources(e.targetB, false)
+		if srcB == nil || !srcB.alive() {
+			t.Fatalf("project B resource source not alive: %+v", srcB)
+		}
+		descB := attachmentDescriptor{session: e.sessionB, worktree: e.worktreeB, name: "brief.html", mime: "text/html", artifact: &artifactB}
+		e.r.openCapturedFilePreview(e.sessionB.String(), file, descB, srcB)
+		e.drainQueue()
+
+		idB := scopedPreviewID(e.r.controller.Target().String(), e.sessionB.String(), file.ID, srcB)
+		tabB := panel.Tab{Kind: panel.Artifact, ID: idB}
+		if e.r.App.Panel.Active != tabB || !slices.Equal(e.r.App.Panel.Tabs, []panel.Tab{tabB}) {
+			t.Fatalf("project B preview tab not isolated: active=%v tabs=%v", e.r.App.Panel.Active, e.r.App.Panel.Tabs)
+		}
+		if got := e.r.attachments.previewContent[idB].Html; got != "<p>project-b-ready</p>" {
+			t.Fatalf("project B content = %q, want project-b-ready", got)
+		}
+
+		// 3. Release Project A's late read and verify it is dropped without disturbing Project B.
+		close(releaseReadA)
+		e.settle()
+
+		if e.r.attachments.previewDocuments[idA] != nil || e.r.attachments.previews[idA].artifact != nil {
+			t.Fatal("late project A read retained preview state after switch to project B")
+		}
+		if _, loaded := e.r.attachments.previewContent[idA]; loaded {
+			t.Fatal("late project A read populated preview content")
+		}
+		if e.r.App.HasPanelTab(tabA) || e.r.renderArtifactPreview(nil, conversation.File{ID: idA}) {
+			t.Fatal("late project A read kept or rendered its panel tab")
+		}
+		if e.r.App.Page != e.page || e.r.App.Panel.Active != tabB || !slices.Equal(e.r.App.Panel.Tabs, []panel.Tab{tabB}) {
+			t.Fatalf("late project A read polluted project B panel: page=%q active=%v tabs=%v", e.r.App.Page, e.r.App.Panel.Active, e.r.App.Panel.Tabs)
+		}
+		if !e.r.renderArtifactPreview(nil, conversation.File{ID: idB}) || len(rendered) != 1 || rendered[0].resource != srcB {
+			t.Fatalf("project B preview failed to render cleanly after late A read: rendered=%+v", rendered)
+		}
+
+		// 4. Switching back to Project A must not resurrect the dropped late-read tab.
+		*e.scope = "project/a"
+		e.r.App.MountPanel()
+		if e.r.App.HasPanelTab(tabA) || len(e.r.App.Panel.Tabs) != 0 {
+			t.Fatalf("dropped project A tab reappeared on return: tabs=%v", e.r.App.Panel.Tabs)
+		}
+	})
+}
+
+func TestScopedDocumentFormVersionCheckRejectsAfterSwitchToNewProject(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := newTwoProjectScopedEnv(t)
+		defer e.mountedA.close()
+		defer e.mountedB.close()
+
+		contentA := documentFormContent()
+		contentA.Artifact.Session = e.sessionA
+		contentB := documentFormContent()
+		contentB.Artifact.Session = e.sessionB
+
+		revAStarted := make(chan struct{})
+		releaseRevA := make(chan struct{})
+		var submittedSessions []protocol.SessionID
+		e.node.respond = func(request protocol.Request) link.Response {
+			switch request.Command.Kind {
+			case "read_artifact":
+				payload, _ := detail[protocol.CommandReadArtifactPayload](request.Command.Data)
+				switch payload.ID {
+				case contentA.Artifact.ID:
+					return link.Response{Output: protocol.Output{Kind: "artifact", Data: contentA}}
+				case contentB.Artifact.ID:
+					return link.Response{Output: protocol.Output{Kind: "artifact", Data: contentB}}
+				}
+			case "list_artifact_revisions":
+				payload, _ := detail[protocol.CommandListArtifactRevisionsPayload](request.Command.Data)
+				if payload.ID == contentA.Artifact.ID {
+					close(revAStarted)
+					<-releaseRevA
+					page := protocol.ArtifactRevisionPage{Items: []protocol.ArtifactRevision{{ID: payload.ID, Revision: contentA.Artifact.Revision}}}
+					return link.Response{Output: protocol.Output{Kind: "artifact_revisions", Data: page}}
+				}
+				page := protocol.ArtifactRevisionPage{Items: []protocol.ArtifactRevision{{ID: payload.ID, Revision: contentB.Artifact.Revision}}}
+				return link.Response{Output: protocol.Output{Kind: "artifact_revisions", Data: page}}
+			case "submit_turn":
+				payload, _ := detail[protocol.CommandSubmitTurnPayload](request.Command.Data)
+				submittedSessions = append(submittedSessions, payload.Session)
+				queued := protocol.DefaultQueuedTurn()
+				queued.Session, queued.ID, queued.Request = payload.Session, protocol.TurnID{2}, request.ID
+				return link.Response{Output: protocol.Output{Kind: "queued_turn", Data: queued}}
+			}
+			return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "unexpected command"}}
+		}
+
+		// 1. Open Project A's document preview and start a form submission (version check in flight).
+		srcA := e.mountedA.bindResources(e.targetA, false)
+		if srcA == nil || !srcA.alive() {
+			t.Fatalf("project A resource source not alive: %+v", srcA)
+		}
+		file := conversation.File{ID: "plan-doc", Path: "plan.html", Kind: conversation.MarkdownFile, Document: true}
+		descA := attachmentDescriptor{session: e.sessionA, worktree: e.worktreeA, name: "plan.html", mime: "text/html", artifact: &contentA.Artifact}
+		e.r.openCapturedFilePreview(e.sessionA.String(), file, descA, srcA)
+		e.settle()
+
+		idA := scopedPreviewID(e.r.controller.Target().String(), e.sessionA.String(), file.ID, srcA)
+		docA := documentSource{content: contentA, owner: e.r, conversation: e.sessionA, viewID: idA, resource: srcA}
+		if !documentWritable(docA) || !e.r.scopedDocumentTabValid(docA) {
+			t.Fatal("project A document should be writable and valid before switch")
+		}
+		keyA := documentDraftKey{contentA.Artifact.ID, contentA.Artifact.Revision}
+		e.frame(func(c *ui.Context) {
+			e.r.submitDocumentForm(c, &documentView{source: docA}, documentFormEvent(contentA, "submit", "decisions", submissionAnswers))
+		})
+		<-revAStarted
+
+		// 2. Switch to Project B / Worktree B before Project A's version check returns.
+		// Project A's source is not manually retired yet; the scope switch alone invalidates it.
+		*e.scope = "project/b"
+		e.r.App.MountPanel()
+		srcB := e.mountedB.bindResources(e.targetB, false)
+		if srcB == nil || !srcB.alive() {
+			t.Fatalf("project B resource source not alive: %+v", srcB)
+		}
+		descB := attachmentDescriptor{session: e.sessionB, worktree: e.worktreeB, name: "plan.html", mime: "text/html", artifact: &contentB.Artifact}
+		e.r.openCapturedFilePreview(e.sessionB.String(), file, descB, srcB)
+		e.drainQueue()
+
+		idB := scopedPreviewID(e.r.controller.Target().String(), e.sessionB.String(), file.ID, srcB)
+		tabB := panel.Tab{Kind: panel.Artifact, ID: idB}
+		docB := documentSource{content: contentB, owner: e.r, conversation: e.sessionB, viewID: idB, resource: srcB}
+		if documentWritable(docA) || e.r.scopedDocumentTabValid(docA) {
+			t.Fatal("project A document remained writable/valid after switching to project B")
+		}
+		if !documentWritable(docB) || !e.r.scopedDocumentTabValid(docB) {
+			t.Fatal("project B document should be writable and valid on its own host")
+		}
+
+		// 3. Complete Project A's in-flight version check and verify no turn is submitted.
+		close(releaseRevA)
+		e.settle()
+
+		if len(e.node.sent("list_artifact_revisions")) != 1 || len(e.node.sent("submit_turn")) != 0 {
+			t.Fatalf("project A form submitted turn after switching to project B: %v", e.node.commands)
+		}
+		if _, locked := e.r.browser.sent[keyA]["decisions"]; locked {
+			t.Fatal("rejected project A form stayed locked after switch to project B")
+		}
+		if e.r.App.Panel.Active != tabB || !slices.Equal(e.r.App.Panel.Tabs, []panel.Tab{tabB}) {
+			t.Fatalf("project A version check rejection disturbed project B panel: active=%v tabs=%v", e.r.App.Panel.Active, e.r.App.Panel.Tabs)
+		}
+
+		// 4. Project B's own form still submits cleanly to Project B's session.
+		keyB := documentDraftKey{contentB.Artifact.ID, contentB.Artifact.Revision}
+		e.frame(func(c *ui.Context) {
+			e.r.submitDocumentForm(c, &documentView{source: docB}, documentFormEvent(contentB, "submit", "decisions", submissionAnswers))
+		})
+		e.settle()
+
+		if !slices.Equal(submittedSessions, []protocol.SessionID{e.sessionB}) || !e.r.browser.sent[keyB]["decisions"] {
+			t.Fatalf("project B form submission = sessions %v sent=%v, want [%v] true", submittedSessions, e.r.browser.sent[keyB], e.sessionB)
 		}
 	})
 }
