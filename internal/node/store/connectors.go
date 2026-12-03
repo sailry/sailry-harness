@@ -136,6 +136,9 @@ func ReadConnectorRecord(ctx context.Context, db *sql.Conn, id protocol.PluginCo
 	if record == nil {
 		return ConnectorRecord{}, fault(protocol.ErrorCodeNotFound, "connection is unavailable")
 	}
+	if err = loadConnectorGrant(ctx, db, record); err != nil {
+		return ConnectorRecord{}, err
+	}
 	return *record, nil
 }
 
@@ -149,6 +152,15 @@ func saveConnectorRecord(ctx context.Context, db *sql.Conn, record ConnectorReco
  (user=?2 OR (user=?3 AND EXISTS(SELECT 1 FROM plugin_connection_captures c WHERE c.connection=plugin_connections.id AND c.user=?2)))`, record.ID.String(), raw, current).Scan(&owner)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
+	}
+	var grants map[string]protocol.Secret
+	if record.Grant != nil && record.Method != protocol.PluginConnectorKindSecret {
+		issued, err := json.Marshal(record.Grant)
+		if err != nil {
+			return err
+		}
+		grants = map[string]protocol.Secret{"grant": protocol.NewSecret(string(issued))}
+		record.Grant = nil
 	}
 	body, err := json.Marshal(record)
 	if err != nil {
@@ -166,6 +178,9 @@ func saveConnectorRecord(ctx context.Context, db *sql.Conn, record ConnectorReco
 	if changed == 0 {
 		return fault(protocol.ErrorCodeNotFound, "connection is unavailable")
 	}
+	if err = connectorGrants.replace(ctx, db, record.ID.String(), grants); err != nil {
+		return err
+	}
 	_, err = db.ExecContext(ctx, "INSERT INTO plugin_connection_captures(connection,user) VALUES(?1,?2) ON CONFLICT(connection,user) DO NOTHING", record.ID.String(), owner)
 	return err
 }
@@ -175,9 +190,18 @@ func connectorRecords(ctx context.Context, db *sql.Conn) ([]ConnectorRecord, err
 	if err != nil {
 		return nil, err
 	}
-	return readBodies[ConnectorRecord](ctx, db, `SELECT body FROM plugin_connections WHERE user=?1 OR
+	records, err := readBodies[ConnectorRecord](ctx, db, `SELECT body FROM plugin_connections WHERE user=?1 OR
  (user=?2 AND EXISTS(SELECT 1 FROM plugin_connection_captures c WHERE c.connection=plugin_connections.id AND c.user=?1))
  ORDER BY plugin,connector,CASE WHEN user=?1 THEN 0 ELSE 1 END,id`, raw, current)
+	if err != nil {
+		return nil, err
+	}
+	for index := range records {
+		if err = loadConnectorGrant(ctx, db, &records[index]); err != nil {
+			return nil, err
+		}
+	}
+	return records, nil
 }
 
 func connectorBound(info protocol.PluginInfo, declaration protocol.PluginConnectorDeclaration, method protocol.PluginConnectorKind) *ConnectorBound {
@@ -597,7 +621,8 @@ func ConnectorAuthorization(ctx context.Context, db *sql.Conn, reference protoco
 		if err == nil && saved == nil {
 			err = fault(protocol.ErrorCodeNotConfigured, "connector is not connected")
 		}
-		if saved != nil {
+		if err == nil && saved != nil {
+			err = loadConnectorGrant(ctx, db, saved)
 			record = *saved
 		}
 	}
@@ -641,6 +666,20 @@ func ConnectorAuthorization(ctx context.Context, db *sql.Conn, reference protoco
 }
 
 func SaveConnectorGrant(ctx context.Context, db *sql.Conn, previous ConnectorRecord, grant authorization.Issued) (ConnectorRecord, error) {
+	return replaceConnectorGrant(ctx, db, previous, &grant)
+}
+
+// ClearConnectorCLIGrant retains the chosen CLI identity so a later check can
+// recover it when the user signs back in to the same account.
+func ClearConnectorCLIGrant(ctx context.Context, db *sql.Conn, previous ConnectorRecord) error {
+	if previous.Method != protocol.PluginConnectorKindLocalCli {
+		return invalid("only a local CLI grant can be cleared without disconnecting its account")
+	}
+	_, err := replaceConnectorGrant(ctx, db, previous, nil)
+	return err
+}
+
+func replaceConnectorGrant(ctx context.Context, db *sql.Conn, previous ConnectorRecord, grant *authorization.Issued) (ConnectorRecord, error) {
 	record, err := ReadConnectorRecord(ctx, db, previous.ID)
 	if err != nil {
 		return ConnectorRecord{}, err
@@ -652,7 +691,7 @@ func SaveConnectorGrant(ctx context.Context, db *sql.Conn, previous ConnectorRec
 	if err != nil {
 		return ConnectorRecord{}, err
 	}
-	record.Grant, record.State = &grant, protocol.PluginConnectorStateConnected
+	record.Grant, record.State = grant, protocol.PluginConnectorStateConnected
 	record.Revision, err = nextRevision(record.Revision)
 	if err != nil {
 		return ConnectorRecord{}, err

@@ -23,12 +23,14 @@ class QueryCache {
     LocalStore? store,
     this.memoryBudget = 32 * 1024 * 1024,
     this.diskBudget = 64 * 1024 * 1024,
+    this.tierBudgets,
     this.writeDelay = const Duration(seconds: 2),
   }) : _database = store;
 
   final LocalStore? _database;
   final int memoryBudget;
   final int diskBudget;
+  final Map<CacheTier, int>? tierBudgets;
   final Duration writeDelay;
 
   final _entries = <String, _Entry>{};
@@ -104,6 +106,19 @@ class QueryCache {
     }
   }
 
+  /// Stores an encoded [raw] payload on disk without occupying the in-memory
+  /// decoded cache, invalidating any stale decoded entry for [key].
+  void putRaw(String key, String raw) {
+    if (_closed) return;
+    _loading.remove(key);
+    final previous = _entries.remove(key);
+    if (previous != null) _bytes -= previous.size;
+    if (_database != null) {
+      _pending[key] = raw;
+      _writeTimer ??= Timer(writeDelay, () => unawaited(flush()));
+    }
+  }
+
   /// Every key below [prefix], from memory and the database.
   Future<void> removeScope(String prefix) {
     _loading.removeWhere((key, _) => key.startsWith(prefix));
@@ -170,7 +185,7 @@ class QueryCache {
     _pending.clear();
     return _write(() async {
       await database.write(batch);
-      await database.trim(diskBudget);
+      await database.trim(diskBudget, tierBudgets: tierBudgets);
     });
   }
 

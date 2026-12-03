@@ -1,5 +1,5 @@
 hooks_settings: "Hooks"
-hooks_settings_description: "Configurer les scripts de cet hôte d’exécution"
+hooks_settings_description: "Configurer les scripts de hooks"
 hooks_disabled: "Désactivé"
 hooks_reload: "Recharger"
 hooks_retry: "Réessayer"

@@ -53,6 +53,23 @@ class SessionTeam {
     return value.isEmpty ? null : value;
   }
 
+  bool get directoryGroup {
+    final association = object(session['association']);
+    return team != null &&
+        session['project'] == null &&
+        association['members'] == null &&
+        association['channel'] == null &&
+        association['id'] == team!['id'];
+  }
+
+  /// Directory groups route to their live members through a coordinator.
+  /// Ordinary team turns can address one member of the captured roster.
+  List<Map<String, dynamic>> mentionMembers({required bool directory}) {
+    if (team == null) return const [];
+    if (directory) return lead == null ? const [] : liveMembers;
+    return members;
+  }
+
   /// Per-member model overrides saved on the group profile.
   Map<String, dynamic> get groupMemberModels => object(team?['member_models']);
 
@@ -148,12 +165,17 @@ class SessionTeam {
     Map<String, dynamic> choice,
   ) {
     final current = model(member);
+    final rawFeatures = choice.containsKey('features')
+        ? object(choice['features'])
+        : (current?['features'] != null ? object(current!['features']) : null);
+    final retained = rawFeatures == null
+        ? null
+        : _retainFeatures(choice, rawFeatures);
     return {
       'provider': choice['provider'],
       'model': choice['model'],
       'effort': choice['effort'],
-      if (current?['features'] != null)
-        'features': _retainFeatures(choice, object(current!['features'])),
+      'features': ?retained,
     };
   }
 
@@ -173,8 +195,14 @@ class SessionTeam {
 
   /// A member's current model with another effort; a member following the
   /// Lead fixes the Lead model.
-  Map<String, dynamic> effort(Map<String, dynamic> member, Object? effort) =>
-      choose(member, {...selection(member), 'effort': effort});
+  Map<String, dynamic> effort(Map<String, dynamic> member, Object? effort) {
+    final selected = selection(member);
+    return choose(member, {
+      'provider': selected['provider'],
+      'model': selected['model'],
+      'effort': effort,
+    });
+  }
 }
 
 bool _supported(Object? api, Object? feature, Object? option) =>
@@ -244,6 +272,28 @@ Map<String, dynamic> putTeamCommand(
   Map<String, dynamic> team,
   int expectedRevision,
 ) => {'team': team, 'expected_revision': expectedRevision};
+
+/// `remove_team` payload for deleting a stored team.
+Map<String, dynamic> removeTeamCommand(String id, int expectedRevision) => {
+  'team': id,
+  'expected_revision': expectedRevision,
+};
+
+/// `put_role` payload for creating or updating a Bot/role profile.
+Map<String, dynamic> putRoleCommand(
+  Map<String, dynamic> role,
+  int expectedRevision,
+) => {'role': role, 'expected_revision': expectedRevision};
+
+/// `remove_role` payload for deleting a stored Bot/role profile.
+Map<String, dynamic> removeRoleCommand(String id, int expectedRevision) => {
+  'role': id,
+  'expected_revision': expectedRevision,
+};
+
+/// Single-role reference used when starting a direct Bot conversation.
+Map<String, dynamic>? roleReference(Map<String, dynamic>? role) =>
+    role == null ? null : {'id': role['id'], 'revision': role['revision'] ?? 1};
 
 /// Structured `@member` mention reference sent in `message.references`.
 Map<String, dynamic> agentMentionReference(Map<String, dynamic> role) => {

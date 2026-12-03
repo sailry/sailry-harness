@@ -45,9 +45,11 @@ type DesktopRelease struct {
 }
 
 type Desktop struct {
-	ID             string
-	Name           string
-	WelcomeMark    string
+	ID   string
+	Name string
+	// WelcomeLogo is the new session page's logo as SVG source; empty
+	// shows Sailry's ribbon.
+	WelcomeLogo    []byte
 	Release        DesktopRelease
 	Version        string
 	DefaultProfile string
@@ -64,7 +66,7 @@ func DefaultDesktop() Desktop {
 		Release: DesktopRelease{
 			Package: DesktopPackage{Name: "Sailry", ID: "ai.sailry.desktop", Executable: "sailry-desktop"},
 		},
-		ID: "harness", Name: "Sailry", WelcomeMark: "SAILRY HARNESS", Version: OfficialVersion, DefaultProfile: HarnessProfile, DefaultEntry: "page:conversation",
+		ID: "harness", Name: "Sailry", Version: OfficialVersion, DefaultProfile: HarnessProfile, DefaultEntry: "page:conversation",
 		Website: OfficialWebsite, Feedback: OfficialFeedback,
 	}
 }

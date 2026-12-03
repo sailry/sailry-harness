@@ -385,8 +385,13 @@ func (node *Node) connectorMCPSource(record store.ConnectorRecord, contexts ...c
 		return nil, err
 	}
 	var value connectorOAuthRecord
-	if record.Grant == nil || json.Unmarshal([]byte(record.Grant.Extra["mcp_oauth"]), &value) != nil {
+	if record.Grant == nil {
 		return nil, connectorUnavailable()
+	}
+	if encoded := record.Grant.Extra["mcp_oauth"]; encoded != "" {
+		if json.Unmarshal([]byte(encoded), &value) != nil {
+			return nil, connectorUnavailable()
+		}
 	}
 	return &connectorOAuthSource{ctx: owner, node: node, record: record, value: value}, nil
 }
@@ -403,8 +408,12 @@ func (source *connectorOAuthSource) Token() (*oauth2.Token, error) {
 		return nil, source.ctx.Err()
 	}
 	var current store.ConnectorRecord
+	var replica bool
 	err := source.node.profile.Store.Node.Read(source.ctx, func(db *sql.Conn) error {
 		var err error
+		if replica, err = store.ConfigurationReplica(source.ctx, db); err != nil {
+			return err
+		}
 		current, err = store.ReadConnectorRecord(source.ctx, db, source.record.ID)
 		return err
 	})
@@ -414,7 +423,17 @@ func (source *connectorOAuthSource) Token() (*oauth2.Token, error) {
 	if !current.Enabled || current.Login != nil || current.AuthRevision != source.record.AuthRevision || current.Grant == nil {
 		return nil, connectorUnavailable()
 	}
-	if current.GrantRevision != source.record.GrantRevision {
+	if replica {
+		token := oauth2.Token{AccessToken: current.Grant.Access}
+		if current.Grant.ExpiresAtMs != nil {
+			token.Expiry = time.UnixMilli(int64(*current.Grant.ExpiresAtMs))
+		}
+		if token.Valid() {
+			return &token, nil
+		}
+		return nil, &protocol.Fault{Code: protocol.ErrorCodeExpired, Message: "waiting for authorization on the desktop"}
+	}
+	if current.GrantRevision != source.record.GrantRevision || source.value.Token.AccessToken == "" {
 		if err := json.Unmarshal([]byte(current.Grant.Extra["mcp_oauth"]), &source.value); err != nil {
 			return nil, connectorUnavailable()
 		}

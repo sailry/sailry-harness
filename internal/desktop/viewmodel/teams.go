@@ -1,5 +1,10 @@
 package viewmodel
 
+// RoleSkillSummary is a lightweight Bot-private skill entry shown on a Bot.
+type RoleSkillSummary struct {
+	ID, Name, Description string
+}
+
 // Role is a Bot profile projected for the settings editor.
 type Role struct {
 	ID, Key, Name, Description string
@@ -13,8 +18,11 @@ type Role struct {
 	ConfigurationReadOnly bool
 	Instructions          string
 	// Creation templates also capture the runtime limits and skills.
-	MaxTurns *uint32
-	Skills   []string
+	MaxTurns       *uint32
+	Skills         []string
+	BotSkills      []RoleSkillSummary
+	CatalogID      string
+	CatalogVersion string
 	// Avatar is the identifier of the role's picture (icons.Avatar), as
 	// "avatar-fox"; "" shows the default face on the color its ID picks.
 	Avatar string

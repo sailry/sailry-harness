@@ -50,6 +50,54 @@ const (
 	overviewCardMax   = 520
 )
 
+// RenderOverviewButton renders the overview card toggle / narrow-pane popover
+// button for a conversation or native module conversation using the shell's
+// three-tier docking rules.
+func (a *App) RenderOverviewButton(c *ui.Context, key string, o *composer.Overview, size float32) {
+	if o == nil {
+		return
+	}
+	entry := a.overviewEntry(key)
+	o = entry.observe(o)
+	entry.state.Docked = a.overviewDocked(o)
+	composer.OverviewButton(c, &entry.state, o, size, &a.OverviewHidden)
+}
+
+// RenderOverviewLayout renders a transcript/body column alongside the floating
+// overview card when the pane is wide enough (reusing the exact three-tier
+// constants and placement rules of standard conversations).
+func (a *App) RenderOverviewLayout(c *ui.Context, key string, o *composer.Overview, renderBody func(aside float32)) {
+	if o == nil {
+		renderBody(0)
+		return
+	}
+	entry := a.overviewEntry(key)
+	o = entry.observe(o)
+	row := ui.Row(c.Key("activity-row")).FillWidth().Grow(1).MinHeight(0).AlignItems(ui.Stretch)
+	bounds := row.Bounds()
+	entry.state.Docked = a.overviewDocked(o)
+	docked := entry.state.Docked && !a.OverviewHidden
+	var aside, right float32
+	if docked {
+		aside, right = overviewPlace(a.mainLayoutWidth)
+	}
+	row.Children(func() {
+		ui.Column(c.Key("transcript-column")).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
+			renderBody(aside)
+		})
+		if docked {
+			ui.Column(c.Key("overview-column")).Absolute().Top(overviewCardInset).Right(right).
+				Translate(a.mainLayoutShift, 0).
+				Children(func() {
+					composer.OverviewCard(c, &entry.state, o, min(bounds.H-2*overviewCardInset, overviewCardMax))
+				})
+		}
+	})
+	if !docked {
+		composer.OverviewClosed(&entry.state, o)
+	}
+}
+
 // conversationOverview is cv's overview with what its transcript tells:
 // the current turn's status and elapsed time, and the files its turns
 // changed, which act reviews.

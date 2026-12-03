@@ -427,14 +427,7 @@ abstract final class SailryTheme {
     );
   }
 
-  static ImageFilter glassFilter(BuildContext context, SurfaceKind kind) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final (blur, saturation) = switch (kind) {
-      // Keep card blur subtle while overlays diffuse the content behind them.
-      SurfaceKind.card => (dark ? 4.0 : 18.0, dark ? 1.0 : 1.15),
-      SurfaceKind.navigation => (28.0, dark ? 1.0 : 1.35),
-      SurfaceKind.sheet => (22.0, dark ? 1.0 : 1.15),
-    };
+  static ImageFilter _buildGlassFilter(double blur, double saturation) {
     final red = .213 * (1 - saturation);
     final green = .715 * (1 - saturation);
     final blue = .072 * (1 - saturation);
@@ -465,6 +458,25 @@ abstract final class SailryTheme {
     );
   }
 
+  static final _glassFilterLightCard = _buildGlassFilter(18.0, 1.15);
+  static final _glassFilterDarkCard = _buildGlassFilter(4.0, 1.0);
+  static final _glassFilterLightNav = _buildGlassFilter(28.0, 1.35);
+  static final _glassFilterDarkNav = _buildGlassFilter(28.0, 1.0);
+  static final _glassFilterLightSheet = _buildGlassFilter(22.0, 1.15);
+  static final _glassFilterDarkSheet = _buildGlassFilter(22.0, 1.0);
+
+  static ImageFilter glassFilter(BuildContext context, SurfaceKind kind) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    // Keep card blur subtle while overlays diffuse the content behind them.
+    return switch (kind) {
+      SurfaceKind.card => dark ? _glassFilterDarkCard : _glassFilterLightCard,
+      SurfaceKind.navigation =>
+        dark ? _glassFilterDarkNav : _glassFilterLightNav,
+      SurfaceKind.sheet =>
+        dark ? _glassFilterDarkSheet : _glassFilterLightSheet,
+    };
+  }
+
   static Color navigationSelection(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
       ? const Color(0x12ffffff)
@@ -481,26 +493,29 @@ abstract final class SailryTheme {
       ? const Color(0x0bffffff)
       : Theme.of(context).colorScheme.surfaceContainerLow;
 
+  static const _glassShadowLightCard = [
+    BoxShadow(color: Color(0x04514934), offset: Offset(0, 3), blurRadius: 9),
+  ];
+  static const _glassShadowDarkCard = [
+    BoxShadow(color: Color(0x05000000), offset: Offset(0, 2), blurRadius: 5),
+  ];
+  static const _glassShadowLightNav = [
+    BoxShadow(color: Color(0x1028271b), offset: Offset(0, 8), blurRadius: 25),
+  ];
+  static const _glassShadowDarkNav = [
+    BoxShadow(color: Color(0x18000000), offset: Offset(0, 6), blurRadius: 23),
+  ];
+  static const _glassShadowSheet = [
+    BoxShadow(color: Color(0x20000000), offset: Offset(0, -8), blurRadius: 35),
+  ];
+
   static List<BoxShadow> glassShadow(BuildContext context, SurfaceKind kind) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return [
-      switch (kind) {
-        SurfaceKind.card => BoxShadow(
-          color: Color(dark ? 0x05000000 : 0x04514934),
-          offset: Offset(0, dark ? 2 : 3),
-          blurRadius: dark ? 5 : 9,
-        ),
-        SurfaceKind.navigation => BoxShadow(
-          color: Color(dark ? 0x18000000 : 0x1028271b),
-          offset: Offset(0, dark ? 6 : 8),
-          blurRadius: dark ? 23 : 25,
-        ),
-        SurfaceKind.sheet => const BoxShadow(
-          color: Color(0x20000000),
-          offset: Offset(0, -8),
-          blurRadius: 35,
-        ),
-      },
-    ];
+    return switch (kind) {
+      SurfaceKind.card => dark ? _glassShadowDarkCard : _glassShadowLightCard,
+      SurfaceKind.navigation =>
+        dark ? _glassShadowDarkNav : _glassShadowLightNav,
+      SurfaceKind.sheet => _glassShadowSheet,
+    };
   }
 }

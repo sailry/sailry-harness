@@ -349,7 +349,30 @@ func KnowledgeStorageChanged(ctx context.Context, db *sql.Conn, request protocol
 	if scopeErr != nil {
 		return false, scopeErr
 	}
-	_, changed, err := ensureSemantic(ctx, db, request.Plugin.Package)
+	return advanceKnowledgePackage(ctx, db, space, request.Plugin.Package)
+}
+
+// KnowledgeModuleChanged updates automatic semantic collections after personal
+// module KV values change outside a plugin storage command (such as executor
+// configuration sync).
+func KnowledgeModuleChanged(ctx context.Context, db *sql.Conn, name string) (bool, error) {
+	ref, ok := NativeStorageReference(name)
+	if !ok {
+		info, err := ReadPlugin(ctx, db, name)
+		if err != nil || info == nil {
+			return false, err
+		}
+		ref = plugins.PackageReference(*info)
+	}
+	space, err := pluginValueSpace(ctx, db)
+	if err != nil {
+		return false, err
+	}
+	return advanceKnowledgePackage(ctx, db, space, ref)
+}
+
+func advanceKnowledgePackage(ctx context.Context, db *sql.Conn, space string, reference protocol.PluginReference) (bool, error) {
+	_, changed, err := ensureSemantic(ctx, db, reference)
 	if err != nil {
 		return false, err
 	}
@@ -361,7 +384,7 @@ func KnowledgeStorageChanged(ctx context.Context, db *sql.Conn, request protocol
 		if err := semanticCancelled(ctx); err != nil {
 			return false, err
 		}
-		if !knowledgeAutomatic(stored) || stored.Capture.Space != space || stored.Capture.Package.Name != request.Plugin.Package.Name || stored.Collection.Progress.Status == protocol.KnowledgeStatusPending {
+		if !knowledgeAutomatic(stored) || stored.Capture.Space != space || stored.Capture.Package.Name != reference.Name || stored.Collection.Progress.Status == protocol.KnowledgeStatusPending {
 			continue
 		}
 		if err := advanceKnowledge(&stored); err != nil {

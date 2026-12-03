@@ -163,7 +163,7 @@ func (owner *Installations) Execute(ctx context.Context, connection *cryptossh.C
 	if err != nil {
 		return protocol.SshOutcome{}, installPreflightFailure(ctx, err)
 	}
-	version := link.ProductVersion
+	version := link.CurrentProductVersion()
 	published := owner.options.Release.Published()
 	if published {
 		version, err = wsl.ResolveRelease(ctx, owner.options.Release)
@@ -249,7 +249,7 @@ func (owner *Installations) installLocal(ctx context.Context, connection *crypto
 		if err != nil {
 			return err
 		}
-		if err := validateUpdate(identity, *expected, link.ProductVersion); err != nil {
+		if err := validateUpdate(identity, *expected, link.CurrentProductVersion()); err != nil {
 			return err
 		}
 		installedVersion = identity.Version
@@ -409,14 +409,15 @@ func inspectInstalled(ctx context.Context, connection *cryptossh.Client, paths D
 }
 
 func deploymentScript(stage string, binary, database, seal *artifact, paths DeploymentOptions, installedVersion string, selection *protocol.NetworkSelection) (string, error) {
-	if !semver.IsValid("v" + link.ProductVersion) {
+	productVersion := link.CurrentProductVersion()
+	if !semver.IsValid("v" + productVersion) {
 		return "", invalid("invalid target Host version")
 	}
 	values := []struct{ name, value string }{
 		{"install_stage", stage}, {"install_turso", database.name},
 		{"install_digest", binary.digest}, {"install_turso_digest", database.digest}, {"install_seal_digest", seal.digest},
 		{"install_root", paths.ProgramRoot}, {"install_data", paths.Profile}, {"install_service_path", paths.ServicePath},
-		{"install_command", paths.CommandPath}, {"install_version", link.ProductVersion},
+		{"install_command", paths.CommandPath}, {"install_version", productVersion},
 		{"SAILRY_HOST_EXPECT_CURRENT_VERSION", installedVersion},
 	}
 	var script strings.Builder

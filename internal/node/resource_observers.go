@@ -3,12 +3,22 @@ package node
 import (
 	"context"
 	"database/sql"
+	"os"
+	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+func (node *Node) peerSnapshotCachePath(id protocol.NodeID) string {
+	if node.profile == nil || node.profile.Ownership.Path == "" {
+		return ""
+	}
+	return filepath.Join(node.profile.Ownership.Path, "cache", "peers", id.String()+".json")
+}
 
 // resourceObservers owns the direct-host clients that refresh the resource catalog.
 var resourceObservers sync.Map
@@ -136,6 +146,9 @@ func (node *Node) refreshResourceObservers(ctx context.Context, runtime *resourc
 	}
 	for _, id := range removed {
 		node.invalidateResourceProjection(id)
+		if cachePath := node.peerSnapshotCachePath(id); cachePath != "" {
+			_ = os.Remove(cachePath)
+		}
 	}
 	if len(removed) != 0 {
 		node.publish()
@@ -159,6 +172,36 @@ func (node *Node) refreshResourceObservers(ctx context.Context, runtime *resourc
 		if err := node.tasks.Submit(func(owner context.Context) {
 			observer := peer.client
 			defer observer.Close()
+			cachePath := node.peerSnapshotCachePath(address.ID)
+			if cached, ok := client.LoadSnapshotFile(cachePath, address.ID); ok {
+				_ = observer.SeedSnapshot(cached)
+			}
+			var saveMu sync.Mutex
+			var lastSaved time.Time
+			var lastCursor uint64
+			persistSnapshot := func(force bool) {
+				if cachePath == "" || !observer.Connected() {
+					return
+				}
+				snap := observer.Snapshot()
+				if snap.Cursor == 0 {
+					return
+				}
+				saveMu.Lock()
+				if !force && (snap.Cursor == lastCursor || time.Since(lastSaved) < 30*time.Second) {
+					saveMu.Unlock()
+					return
+				}
+				lastSaved = time.Now()
+				lastCursor = snap.Cursor
+				saveMu.Unlock()
+				_ = client.SaveSnapshotFile(cachePath, snap)
+			}
+			cancelCache := observer.OnChange(func() { persistSnapshot(false) })
+			defer func() {
+				persistSnapshot(true)
+				cancelCache()
+			}()
 			cancelWatch := observer.OnResourceChange(false, func() {
 				node.notifyResourceCatalog(address.ID, observer)
 			})
@@ -166,6 +209,9 @@ func (node *Node) refreshResourceObservers(ctx context.Context, runtime *resourc
 			err := observer.Start(scoped)
 			if scoped.Err() != nil {
 				return
+			}
+			if err != nil && !resourceObservationTransient(err) && cachePath != "" {
+				_ = os.Remove(cachePath)
 			}
 			// Start retains an observation owner only after success or a
 			// transient failure. Refresh can also restart a terminated owner.
@@ -192,6 +238,9 @@ func (node *Node) refreshResourceObservers(ctx context.Context, runtime *resourc
 		if !seen[id] {
 			peer.cancel()
 			node.invalidateResourceProjection(id)
+			if cachePath := node.peerSnapshotCachePath(id); cachePath != "" {
+				_ = os.Remove(cachePath)
+			}
 			delete(runtime.peers, id)
 		}
 	}

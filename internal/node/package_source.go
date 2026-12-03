@@ -52,8 +52,12 @@ func packageSourceProject(ctx context.Context, db *sql.Conn, scope *protocol.Plu
 
 type packageSourceHandler struct{ node *Node }
 
-func (packageSourceHandler) HandlesCommand(kind string) bool {
-	return kind == protocol.CallPackageSource
+var packageSourceCommands = map[string]moduleapi.CommandPolicy{
+	protocol.CallPackageSource: {},
+}
+
+func (packageSourceHandler) RegisteredCommands() map[string]moduleapi.CommandPolicy {
+	return packageSourceCommands
 }
 
 func (h packageSourceHandler) ExecuteCommand(ctx context.Context, _ moduleapi.Host, _ protocol.NodeID, request protocol.Request) (protocol.Output, []protocol.Event, error) {

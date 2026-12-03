@@ -1,5 +1,5 @@
 settings_runtime: "執行環境"
-settings_runtime_description: "設定目前 Node"
+settings_runtime_description: "桌面執行環境"
 runtime_python: "Python"
 runtime_ocr_models: "OCR 模型"
 model_library_ocr: "OCR 模型"

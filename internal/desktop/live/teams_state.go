@@ -200,7 +200,31 @@ func (r *Runtime) followTeamSettings() {
 
 func roleView(role protocol.RoleProfile) viewmodel.Role {
 	model, effort := roleModelView(role.Model)
-	return viewmodel.Role{ID: role.ID.String(), Revision: role.Revision, Key: role.Key, Name: role.Name, Description: role.Description, Model: model, Effort: effort, ReadOnly: role.ReadOnly, ConfigurationReadOnly: role.Source != nil, Instructions: role.Instructions, Features: roleFeatures(role.Model), Avatar: roleAvatar(role.Appearance)}
+	view := viewmodel.Role{
+		ID:                    role.ID.String(),
+		Revision:              role.Revision,
+		Key:                   role.Key,
+		Name:                  role.Name,
+		Description:           role.Description,
+		Model:                 model,
+		Effort:                effort,
+		ReadOnly:              role.ReadOnly,
+		ConfigurationReadOnly: role.Source != nil,
+		Instructions:          role.Instructions,
+		Features:              roleFeatures(role.Model),
+		Avatar:                roleAvatar(role.Appearance),
+	}
+	if role.Catalog != nil {
+		view.CatalogID = role.Catalog.ID
+		view.CatalogVersion = role.Catalog.Version
+	}
+	if len(role.BotSkills) > 0 {
+		view.BotSkills = make([]viewmodel.RoleSkillSummary, len(role.BotSkills))
+		for i, sk := range role.BotSkills {
+			view.BotSkills[i] = viewmodel.RoleSkillSummary{ID: sk.ID, Name: sk.Name, Description: sk.Description}
+		}
+	}
+	return view
 }
 
 // roleAvatar is the avatar a role's appearance names: its icon, when that

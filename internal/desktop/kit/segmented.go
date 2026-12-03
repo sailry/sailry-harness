@@ -118,7 +118,11 @@ func Segmented(c *ui.Context, key any, selected *int, options []string, o Segmen
 	p := theme.Of(c)
 	py, px, font := segmentMetrics(o.Size)
 	parts := ui.SegmentedBase(c.Key(key), selected, len(options))
-	track := parts.Track.Padding(3).Gap(4).Radius(p.RadiusLg).Background(p.Muted)
+	// The track is a control, so it takes the buttons' radius beside it; a
+	// segment's corners stay concentric with the track's inside its inset.
+	const inset = 3
+	inner := max(p.Radius-inset, 2)
+	track := parts.Track.Padding(inset).Gap(4).Radius(p.Radius).Background(p.Muted)
 	if o.Block {
 		track.AlignSelf(ui.Stretch)
 	}
@@ -128,7 +132,7 @@ func Segmented(c *ui.Context, key any, selected *int, options []string, o Segmen
 	slide := ui.ElementTransition{Duration: 240 * time.Millisecond, Ease: EaseOut, Match: segmentedMatch{selected}}
 	track.Children(func() {
 		for i, option := range options {
-			seg := parts.Segment(i).PaddingY(py).PaddingX(px).Radius(p.Radius).FontSize(font).FontWeight(500).
+			seg := parts.Segment(i).PaddingY(py).PaddingX(px).Radius(inner).FontSize(font).FontWeight(500).
 				Cursor(ui.CursorPointer).Center().Gap(6)
 			if o.Block {
 				seg.Grow(1).Basis(0)
@@ -151,7 +155,7 @@ func Segmented(c *ui.Context, key any, selected *int, options []string, o Segmen
 			seg.Children(func() {
 				if i == *selected {
 					ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-						Radius(p.Radius).Background(p.Foreground).ZIndex(-1).IgnoreInput(true).Transition(slide)
+						Radius(inner).Background(p.Foreground).ZIndex(-1).IgnoreInput(true).Transition(slide)
 				}
 				if i < len(o.Icons) && o.Icons[i] != nil {
 					ui.Icon(c, o.Icons[i]).FontSize(font).Shrink(0)

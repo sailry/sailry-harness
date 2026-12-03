@@ -15,8 +15,11 @@ import (
 
 func (r *Runtime) captureResources(x *execution) error {
 	if store.DiscussionOnly(x.inv.Session) {
-		if role, _ := x.inv.DiscussionRole(); role != nil {
-			x.rolePolicy = role.Instructions
+		role := activeBotRole(x)
+		x.botSkills = r.resolveBotSkillSummaries(x.ctx, role)
+		x.botSkillCatalog = formatBotSkillCatalog(x.botSkills)
+		if role != nil && !isMultiSpeakerDiscussion(x.inv) {
+			x.rolePolicy = appendRolePolicyBlock(role.Instructions, x.botSkillCatalog)
 		}
 		return nil
 	}
@@ -45,12 +48,11 @@ func (r *Runtime) captureResources(x *execution) error {
 	if err != nil {
 		return err
 	}
-	role := x.inv.ChildRole
-	if role == nil {
-		role = x.inv.ProjectTaskRole()
-	}
+	role := activeBotRole(x)
 	if role != nil {
-		x.rolePolicy = role.Instructions
+		x.botSkills = r.resolveBotSkillSummaries(x.ctx, role)
+		x.botSkillCatalog = formatBotSkillCatalog(x.botSkills)
+		x.rolePolicy = appendRolePolicyBlock(role.Instructions, x.botSkillCatalog)
 		for _, key := range role.Skills {
 			text, err := x.resources.Read(x.ctx, key, "SKILL.md")
 			if err != nil {

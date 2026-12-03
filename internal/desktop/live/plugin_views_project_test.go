@@ -11,7 +11,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/testassembly"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
-	"github.com/sailry/sailry-harness/sdk/desktop/native"
 )
 
 func TestProjectPluginControls(t *testing.T) {
@@ -124,7 +123,7 @@ func TestLegacyPluginControlsFollowAssembly(t *testing.T) {
 		terminal, worktree bool
 	}{
 		{name: "empty"},
-		{name: "unrelated terminal registration", modules: []shell.Module{native.RegisterTerminal}},
+		{name: "unrelated terminal registration", modules: []shell.Module{testassembly.RegisterLegacyTerminal}},
 		{name: "terminal only", modules: []shell.Module{testassembly.RegisterTerminalFixture}, terminal: true},
 		{name: "worktree only", modules: []shell.Module{testassembly.RegisterWorktreeFixture}, worktree: true},
 		{name: "combined", modules: []shell.Module{testassembly.RegisterWorktreeFixture, testassembly.RegisterTerminalFixture}, terminal: true, worktree: true},

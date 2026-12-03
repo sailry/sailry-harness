@@ -18,6 +18,7 @@ import 'tool_record.dart';
 import 'tool_display.dart';
 export 'tool_record.dart' show ToolRecord;
 import 'activity.dart';
+import 'tool_fold.dart';
 import 'tool_heading.dart';
 import 'tool_row.dart';
 import 'turn_frame.dart';
@@ -106,6 +107,15 @@ class _LiveTimelineState extends State<LiveTimeline> {
   final _turns = <Object?, Widget>{};
   Object? _turnInputs;
   Map<String, dynamic>? _turnSession;
+
+  @override
+  void dispose() {
+    _turns.clear();
+    _documents.clear();
+    _turnInputs = null;
+    _turnSession = null;
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -241,7 +251,11 @@ class _LiveTimelineState extends State<LiveTimeline> {
           );
         case 'attachment':
           final attachment = object(data);
-          return AttachmentView(host: host, attachment: attachment);
+          return AttachmentView(
+            host: host,
+            attachment: attachment,
+            session: session['id'] as String?,
+          );
         case 'image':
           final image = object(data);
           return AttachmentView(
@@ -253,6 +267,20 @@ class _LiveTimelineState extends State<LiveTimeline> {
           );
         case 'resource':
           final resource = object(data);
+          if (resource['type'] == 'computer_screen_wait') {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                context
+                    .tr('computerScreenWait')
+                    .replaceAll('{owner}', text(resource['owner'])),
+                style: TextStyle(
+                  fontSize: 14,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            );
+          }
           if (resource['type'] == 'compaction_failure') {
             return ErrorDetails(
               key: PageStorageKey('compaction-error-${entry['id']}-$index'),
@@ -403,6 +431,10 @@ class _LiveTimelineState extends State<LiveTimeline> {
         final split =
             visible.lastIndexWhere((row) => row.$3['work'] == true) + 1;
         final steps = <Widget>[];
+        // Each step's call to fold by tool, null for a step keeping its own
+        // place, and the calls the turn's summary counts.
+        final stepCalls = <Map<String, dynamic>?>[];
+        final summaryCalls = <Map<String, dynamic>>[];
         final answerParts = <Widget>[];
         var count = 0;
         Set<Object?>? signedEntries;
@@ -476,7 +508,16 @@ class _LiveTimelineState extends State<LiveTimeline> {
             continue;
           }
           steps.add(rendered);
+          stepCalls.add(
+            call == null ||
+                    call['progress'] != null ||
+                    childReferences.isNotEmpty ||
+                    pending
+                ? null
+                : call,
+          );
           if (call == null) continue;
+          if (call['progress'] == null) summaryCalls.add(call);
           count += childReferences.isEmpty ? 1 : childReferences.length;
           if (!active) continue;
           if (pending) {
@@ -515,7 +556,11 @@ class _LiveTimelineState extends State<LiveTimeline> {
                             attachments: input.attachments,
                           ),
                         for (final attachment in input.attachments)
-                          AttachmentView(host: host, attachment: attachment),
+                          AttachmentView(
+                            host: host,
+                            attachment: attachment,
+                            session: session['id'] as String?,
+                          ),
                       ],
                     ),
             ),
@@ -527,7 +572,14 @@ class _LiveTimelineState extends State<LiveTimeline> {
             ),
             run: run,
             connected: connected,
-            steps: steps,
+            steps: foldToolSteps(steps, stepCalls, turn: run['turn'] as Object),
+            summary: summaryCalls.isEmpty
+                ? null
+                : toolSummary(
+                    context,
+                    summaryCalls,
+                    busy: !settled && activeRun(run),
+                  ),
             count: count,
             segment: segmentIndex,
             settled: settled,

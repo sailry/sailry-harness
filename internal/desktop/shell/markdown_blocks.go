@@ -57,7 +57,7 @@ func (a *App) installMarkdownBlocks(assembly Assembly) {
 }
 
 // LinkDecoration supplies an inline leading icon and optional hover tooltip for
-// a custom URL scheme (such as "sailry-task") inside conversation Markdown.
+// a custom URL scheme (such as "app-item") inside conversation Markdown.
 type LinkDecoration struct {
 	Icon    *ui.SVG
 	Color   ui.Color

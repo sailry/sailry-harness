@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"charm.land/fantasy"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -36,7 +37,7 @@ type nodeModuleHost struct {
 	moduleID          string
 	wakeNamespace     string
 	turnSession       protocol.SessionID
-	discussionProject bool // Set only for the registered Code assistant module.
+	discussionProject bool // Set only for the registered discussion project module.
 }
 
 var _ moduleapi.Host = nodeModuleHost{}
@@ -197,7 +198,14 @@ func (h nodeModuleHost) ConnectComputerMCP(ctx context.Context, inv *store.Agent
 	}
 	var closeOnce sync.Once
 	var closeErr error
-	closeLease := func() error { closeOnce.Do(func() { closeErr = lease.Close() }); return closeErr }
+	screenTask := h.node.computerScreen.Task(computerTaskLabel(inv))
+	closeLease := func() error {
+		closeOnce.Do(func() {
+			screenTask.Finish()
+			closeErr = lease.Close()
+		})
+		return closeErr
+	}
 	specsByName := make(map[string]moduleapi.ToolSpec, len(catalog.Tools))
 	for _, spec := range catalog.Tools {
 		specsByName[spec.Name] = spec
@@ -243,9 +251,16 @@ func (h nodeModuleHost) ConnectComputerMCP(ctx context.Context, inv *store.Agent
 			if json.Unmarshal(call.Arguments, &arguments) != nil {
 				return workspaceToolFault(&protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "invalid MCP tool arguments"})
 			}
-			result, err := lease.Call(ctx, descriptorName, arguments, readOnly, func(ctx context.Context, request *sdk.ElicitRequest) (*sdk.ElicitResult, error) {
+			release, err := screenTask.Acquire(ctx, func(owner string) func() { return h.node.computerWait(inv, owner) })
+			if err != nil {
+				if errors.Is(err, computer.ErrScreenTimeout) {
+					return workspaceToolFault(&protocol.Fault{Code: protocol.ErrorCodeBusy, Message: err.Error()})
+				}
+				return workspaceToolFault(&protocol.Fault{Code: protocol.ErrorCodeCancelled, Message: "waiting for the executor screen was cancelled"})
+			}
+			result, err := lease.CallTracked(ctx, descriptorName, arguments, readOnly, func(ctx context.Context, request *sdk.ElicitRequest) (*sdk.ElicitResult, error) {
 				return h.node.agent.Elicit(ctx, inv.Run.Turn, call, request)
-			})
+			}, release)
 			if err != nil {
 				return workspaceToolFault(err)
 			}
@@ -681,7 +696,7 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 	create := op == protocol.ToolOperationCreateProjectTodo
 	assign := op == protocol.ToolOperationAssignProjectTaskOwner
 	// Preserve generic native modules' approved Node todos. Only the trusted
-	// Code Bot capture can opt into direct card mutations on its local board.
+	// native Bot capture can opt into direct card mutations on its local board.
 	var board moduleapi.ProjectTaskBoard
 	if h.discussionProject && inv.Session.IsSailryBotDiscussion() {
 		board = cfg.ProjectTaskBoard
@@ -690,7 +705,7 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 	association := inv.Session.Association
 	projectPolicy := cfg.ProjectTaskAutonomy != nil && board != nil && association != nil &&
 		(association.IsDirectoryDiscussion() || association.Members == nil && association.ID == "sailry" &&
-			(association.Kind == protocol.GroupChatAssociationKind || association.Kind == "assistant")) &&
+			(association.Kind == protocol.GroupChatAssociationKind || association.Kind == protocol.LegacyAssistantAssociationKind)) &&
 		(boardMutation || op == protocol.ToolOperationStartProjectTask)
 	projectTask := report || create || assign || op == protocol.ToolOperationStartProjectTask || op == protocol.ToolOperationReadProjectTask
 	if projectTask {
@@ -783,6 +798,14 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 					return err
 				}
 			}
+			if start := prepared.projectStart; start != nil {
+				if err := store.ResolveMentionedTaskProject(start, inv.Message.References); err != nil {
+					return err
+				}
+				if start.ExecutionNode != nil && (h.node.headless || prepared.legacyTodo) {
+					return permissionDenied()
+				}
+			}
 			if !prepared.matchesTaskBoardProject(inv.Session.Association, inv.Message.References) {
 				return &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "task project does not match the user's project references"}
 			}
@@ -815,7 +838,7 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 			if _, err := h.checkProjectTaskBoardStart(ctx, db, source, parent, board, *prepared.projectStart); err != nil {
 				return value, err
 			}
-			if !projectPolicy {
+			if !projectPolicy || prepared.projectStart.ExecutionNode != nil {
 				return value, nil
 			}
 		}
@@ -823,6 +846,12 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 			project, selection := prepared.projectPolicyTarget()
 			if _, err := store.AuthorizeProjectTaskBoard(ctx, db, source, parent, project, &selection, assign); err != nil {
 				return value, err
+			}
+			if !association.IsDirectoryDiscussion() && !slices.ContainsFunc(inv.Message.References, func(ref protocol.ConversationReference) bool {
+				id, ok := dispatchPayload[protocol.ProjectID](ref.Target.Data)
+				return ref.Target.Kind == "project_ref" && ok && id == project && (ref.Node == nil || *ref.Node == h.node.ID())
+			}) {
+				return value, nil
 			}
 			direct, err := cfg.ProjectTaskAutonomy(project)
 			if err != nil || !direct {
@@ -865,7 +894,7 @@ func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protoc
 			if prepared.projectStart != nil && cfg.ExecutorPermission != nil {
 				ctx = store.WithProjectExecutorPermission(ctx, cfg.ExecutorPermission(prepared.projectStart.Project))
 			}
-			return h.executeProjectTask(ctx, source, parent, board, prepared)
+			return h.executeProjectTask(ctx, inv, board, prepared)
 		}
 		output, err := h.node.connectionDispatch(ctx, prepared.request, connectionFault(protocol.ErrorCodeCancelled, cancelledMsg),
 			connectionFault(protocol.ErrorCodeOutcomeUnknown, unavailableMsg))
@@ -1341,6 +1370,44 @@ func (h nodeModuleHost) CheckProjectAccess(ctx context.Context, project protocol
 	})
 }
 
+func (h nodeModuleHost) MainWorktreeID(ctx context.Context, project protocol.ProjectID) (protocol.WorktreeID, error) {
+	var id protocol.WorktreeID
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		var err error
+		id, err = store.ProjectMainWorktreeID(ctx, db, project)
+		return err
+	})
+	return id, err
+}
+
+func (h nodeModuleHost) RunLocalWorkspaceCommand(ctx context.Context, command protocol.Command) (protocol.Output, error) {
+	user, err := h.CurrentUser(ctx)
+	if err != nil {
+		return protocol.Output{}, err
+	}
+	if !user.Local {
+		return protocol.Output{}, permissionDenied()
+	}
+	request := protocol.NewRequest(h.node.ID(), command)
+	body, err := json.Marshal(request)
+	if err != nil {
+		return protocol.Output{}, err
+	}
+	admitted, err := h.node.dispatchWorkspace(ctx, h.node.ID(), request, body)
+	if err != nil {
+		return protocol.Output{}, err
+	}
+	select {
+	case <-ctx.Done():
+		return protocol.Output{}, nodeFault(ctx.Err())
+	case resp := <-admitted.Completion:
+		if resp.Fault != nil {
+			return protocol.Output{}, resp.Fault
+		}
+		return resp.Output, nil
+	}
+}
+
 func (h nodeModuleHost) CheckSessionAccess(ctx context.Context, session protocol.SessionID) error {
 	return h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
 		if err := store.CheckSessionAccess(ctx, db, session); err != nil {
@@ -1355,6 +1422,36 @@ func (h nodeModuleHost) CheckSessionAccess(ctx context.Context, session protocol
 		}
 		return nil
 	})
+}
+
+func (h nodeModuleHost) StopSession(ctx context.Context, session protocol.SessionID) error {
+	if err := h.CheckSessionAccess(ctx, session); err != nil {
+		return err
+	}
+	var turns []protocol.TurnID
+	if err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) (err error) {
+		turns, err = store.RunningSessionTurns(ctx, db, session)
+		if err != nil {
+			return err
+		}
+		if h.moduleID != "" {
+			queued, qErr := store.QueuedModuleTurns(ctx, db, session, h.moduleID)
+			if qErr != nil {
+				return qErr
+			}
+			turns = append(turns, queued...)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	for _, turn := range turns {
+		request := protocol.NewRequest(h.node.ID(), protocol.Command{Kind: "stop_turn", Data: &protocol.CommandStopTurnPayload{Turn: turn}})
+		if _, err := h.node.connectionDispatch(ctx, request, connectionFault(protocol.ErrorCodeCancelled, "session stop cancelled"), connectionFault(protocol.ErrorCodeOutcomeUnknown, "session stop outcome is unavailable")); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (h nodeModuleHost) ReadSession(ctx context.Context, session protocol.SessionID) (protocol.Session, error) {
@@ -1381,6 +1478,122 @@ func (h nodeModuleHost) ReadSession(ctx context.Context, session protocol.Sessio
 		return protocol.Session{}, err
 	}
 	return value, nil
+}
+
+func transcriptLimit(limit int) int {
+	if limit <= 0 {
+		return 8
+	}
+	return min(limit, 20)
+}
+
+func (h nodeModuleHost) ReadSessionTranscript(ctx context.Context, session protocol.SessionID, limit int) ([]moduleapi.SessionTranscriptEntry, error) {
+	if h.node == nil {
+		return nil, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "node is unavailable"}
+	}
+	limit = transcriptLimit(limit)
+	var history protocol.ConversationHistory
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		if err := store.CheckSessionAccess(ctx, db, session); err != nil {
+			return err
+		}
+		var err error
+		history, err = store.ReadConversation(ctx, db, session, nil, uint16(limit))
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return sessionTranscriptEntries(history, limit), nil
+}
+
+func (h nodeModuleHost) ReadProjectTaskTranscript(ctx context.Context, task protocol.RequestID, session protocol.SessionID, limit int) ([]moduleapi.SessionTranscriptEntry, error) {
+	if h.node == nil || h.moduleID == "" {
+		return nil, permissionDenied()
+	}
+	if err := requireLocalModuleController(ctx); err != nil {
+		return nil, err
+	}
+	var executor protocol.NodeID
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		var err error
+		executor, err = store.RoutedTaskSession(ctx, db, h.node.ID(), task, session)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	limit = transcriptLimit(limit)
+	out, err := h.ForwardModuleCommand(ctx, executor, protocol.Command{Kind: "read_conversation",
+		Data: &protocol.CommandReadConversationPayload{Session: session, Limit: uint16(limit)},
+	})
+	if err != nil {
+		return nil, err
+	}
+	history, ok := dispatchPayload[protocol.ConversationHistory](out.Data)
+	if !ok || out.Kind != "conversation" || history.Page.Session != session {
+		return nil, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "executor returned an invalid conversation"}
+	}
+	return sessionTranscriptEntries(history, limit), nil
+}
+
+func sessionTranscriptEntries(history protocol.ConversationHistory, limit int) []moduleapi.SessionTranscriptEntry {
+	out := make([]moduleapi.SessionTranscriptEntry, 0, len(history.Page.Entries))
+	for _, entry := range history.Page.Entries {
+		var textParts []string
+		var tools []string
+		for _, part := range entry.Parts {
+			switch part.Kind {
+			case "text":
+				if s, ok := dispatchPayload[string](part.Data); ok {
+					if trimmed := strings.TrimSpace(s); trimmed != "" {
+						textParts = append(textParts, trimmed)
+					}
+				}
+			case "tool_call":
+				if p, ok := dispatchPayload[protocol.ConversationPartToolCallPayload](part.Data); ok && p.Name != "" {
+					label := p.Name
+					if p.Summary != nil {
+						if p.Summary.Title != nil && strings.TrimSpace(*p.Summary.Title) != "" {
+							label += ": " + strings.TrimSpace(*p.Summary.Title)
+						} else if p.Summary.Path != nil && strings.TrimSpace(*p.Summary.Path) != "" {
+							label += ": " + strings.TrimSpace(*p.Summary.Path)
+						}
+					}
+					tools = append(tools, label)
+				}
+			case "tool_result":
+				if p, ok := dispatchPayload[protocol.ConversationPartToolResultPayload](part.Data); ok && p.Summary != nil && p.Summary.Error != nil && strings.TrimSpace(*p.Summary.Error) != "" {
+					name := p.Name
+					if name == "" {
+						name = "tool"
+					}
+					tools = append(tools, name+" error: "+strings.TrimSpace(*p.Summary.Error))
+				}
+			}
+		}
+		text := strings.Join(textParts, "\n")
+		if len(text) > 2000 {
+			cut := 2000
+			for cut > 0 && !utf8.RuneStart(text[cut]) {
+				cut--
+			}
+			text = text[:cut]
+		}
+		if text == "" && len(tools) == 0 {
+			continue
+		}
+		out = append(out, moduleapi.SessionTranscriptEntry{
+			Sequence: entry.Sequence,
+			Author:   string(entry.Author),
+			Text:     text,
+			Tools:    tools,
+		})
+	}
+	if len(out) > limit {
+		out = out[len(out)-limit:]
+	}
+	return out
 }
 
 func (h nodeModuleHost) SessionCreationWatermark(ctx context.Context) (uint64, error) {
@@ -1582,16 +1795,75 @@ func (h nodeModuleHost) ForwardModuleCommand(ctx context.Context, target protoco
 	if command.Kind == "list_standing_approvals" || command.Kind == "create_standing_approval" || command.Kind == "revoke_standing_approval" {
 		return protocol.Output{}, permissionDenied()
 	}
-	// Peers authenticate the outbound connection as this Node's controller.
+	return h.runModuleRequest(ctx, protocol.NewRequest(target, command), true)
+}
+
+func (h nodeModuleHost) validateWorkspaceRequest(request protocol.Request) error {
+	if request.Plugin != nil || request.Version != protocol.VERSION || request.ID == (protocol.RequestID{}) ||
+		request.Target == (protocol.NodeID{}) || !request.Command.Durable() {
+		return &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "a captured durable workspace request is required"}
+	}
+	if !h.node.handlesWorkspaceCommand(request.Command.Kind) {
+		return &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "workspace command is unavailable"}
+	}
+	return nil
+}
+
+func (h nodeModuleHost) RunWorkspaceRequest(ctx context.Context, request protocol.Request) (protocol.Output, error) {
+	if err := h.validateWorkspaceRequest(request); err != nil {
+		return protocol.Output{}, err
+	}
+	return h.runModuleRequest(ctx, request, false)
+}
+
+func (h nodeModuleHost) InspectWorkspaceRequest(ctx context.Context, request protocol.Request) (protocol.RequestOutcome, error) {
+	if err := h.validateWorkspaceRequest(request); err != nil {
+		return protocol.RequestOutcome{}, err
+	}
+	body, err := json.Marshal(request)
+	if err != nil {
+		return protocol.RequestOutcome{}, err
+	}
+	query := protocol.NewRequest(request.Target, protocol.Command{Kind: "inspect_request", Data: &protocol.CommandInspectRequestPayload{
+		ID: request.ID, Digest: admission.Digest(body),
+	}})
+	output, err := h.runModuleRequest(ctx, query, false)
+	if err != nil {
+		return protocol.RequestOutcome{}, err
+	}
+	value, ok := dispatchPayload[protocol.OutputRequestOutcomePayload](output.Data)
+	if !ok || output.Kind != "request_outcome" || value.ID != request.ID {
+		return protocol.RequestOutcome{}, &protocol.Fault{Code: protocol.ErrorCodeOutcomeUnknown, Message: "workspace request outcome could not be verified"}
+	}
+	return value.Outcome, nil
+}
+
+func requireLocalModuleController(ctx context.Context) error {
 	user, verified := store.UserFromContext(ctx)
 	storage, captured := store.CapturedUserFromContext(ctx)
 	if !verified || !user.Local || captured && storage != user.ID {
+		return permissionDenied()
+	}
+	return nil
+}
+
+func (h nodeModuleHost) runModuleRequest(ctx context.Context, request protocol.Request, remoteOnly bool) (protocol.Output, error) {
+	// Peers authenticate the outbound connection as this Node's controller.
+	if input, ok := dispatchPayload[protocol.StartProjectTaskInput](request.Command.Data); ok && input.HasSourceSettings() {
 		return protocol.Output{}, permissionDenied()
 	}
-	request := protocol.NewRequest(target, command)
+	if err := requireLocalModuleController(ctx); err != nil {
+		return protocol.Output{}, err
+	}
+	target := request.Target
 	var accepted link.Admission
 	var err error
-	if remote := h.node.controllerClients()[target]; remote != nil {
+	if target == h.node.ID() {
+		if remoteOnly {
+			return protocol.Output{}, permissionDenied()
+		}
+		accepted, err = h.node.Dispatch(ctx, h.node.ID(), request)
+	} else if remote := h.node.controllerClients()[target]; remote != nil {
 		if !remote.Connected() {
 			return protocol.Output{}, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "target Node is unavailable"}
 		}
@@ -2225,18 +2497,7 @@ func (node *Node) moduleToolPresentation(name string) (protocol.ToolPresentation
 }
 
 func (node *Node) moduleTools(ctx context.Context, inv *store.AgentInvocation) ([]engine.Tool, error) {
-	host := nodeModuleHost{node: node}
 	var tools []engine.Tool
-	if inv.ProjectTask != nil {
-		tool, err := host.ScopedTool(inv, moduleapi.ScopedToolConfig{Spec: moduleapi.ToolSpec{
-			Name: "report_project_task", Operation: protocol.ToolOperationReportProjectTask, Initial: true,
-			Description: "Update the linked project task. Use in_progress for confirmed progress (no invented percentages or ETAs), needs_input for a specific blocking question with options, or submitted for an explicit formal delivery stating what was done, where to inspect it, and what was verified versus unverified. A normal reply does not submit work.",
-		}, Instruction: "This session is executing project task " + inv.ProjectTask.ID.String() + ". Keep progress, blockers, approvals, and formal delivery distinct. Ordinary replies never deliver or accept a task; call report_project_task(state=in_progress) for verified progress, report_project_task(state=needs_input) only when missing input affects correctness, safety, or acceptance, and report_project_task(state=submitted) only when deliverables are ready for review (listing verified vs unverified criteria). After a return, address the reviewer's feedback directly and explain what changed on resubmission."})
-		if err != nil {
-			return nil, err
-		}
-		tools = append(tools, tool)
-	}
 	if len(node.registeredModules) == 0 {
 		return tools, nil
 	}

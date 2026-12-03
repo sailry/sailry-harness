@@ -19,12 +19,12 @@ import (
 
 type CLIHandlers struct {
 	Identity   identity.Desktop
+	AutoTray   bool
 	Service    func(context.Context, []string) (int, error)
 	Acceptance func(context.Context, []string) (int, error)
 }
 
-// RunCLI dispatches Host commands. Legacy task commands keep their established
-// parsers; new interactive flows use this small command table.
+// RunCLI dispatches executor management commands.
 func RunCLI(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, handlers CLIHandlers) (int, error) {
 	input := bufio.NewReader(stdin)
 	return runCLI(ctx, args, input, stdin, terminal(stdin), stdout, stderr, handlers)
@@ -37,7 +37,10 @@ func runCLI(ctx context.Context, args []string, input *bufio.Reader, stdin io.Re
 			if err != nil || command == "" {
 				return 0, err
 			}
-			return runCLI(ctx, []string{command}, input, stdin, interactive, stdout, stderr, handlers)
+			return runCLI(ctx, menuArguments(command, ""), input, stdin, interactive, stdout, stderr, handlers)
+		}
+		if handlers.AutoTray {
+			return runService(ctx, []string{"--internet", "--tray"}, handlers)
 		}
 		return 0, PrintHelp(stdout)
 	}
@@ -71,21 +74,18 @@ func runCLI(ctx context.Context, args []string, input *bufio.Reader, stdin io.Re
 		if err != nil || selected == "" {
 			return 0, err
 		}
-		selectedArgs := []string{selected}
-		if selected == "link" && *profile != "" {
-			selectedArgs = append(selectedArgs, "--data-dir", *profile)
-		}
-		return runCLI(ctx, selectedArgs, input, stdin, interactive, stdout, stderr, handlers)
+		return runCLI(ctx, menuArguments(selected, *profile), input, stdin, interactive, stdout, stderr, handlers)
 	case "serve":
 		return runService(ctx, rest, handlers)
+	case "tray":
+		if len(rest) == 1 && (rest[0] == "--help" || rest[0] == "-h") {
+			return runService(ctx, rest, handlers)
+		}
+		return runService(ctx, append([]string{"--tray"}, rest...), handlers)
 	case "link":
 		return 0, runLink(ctx, rest, input, interactive, stdout, stderr, handlers.Identity.DefaultProfile)
-	case "share":
-		return 0, runShare(ctx, rest, stdout, stderr, handlers.Identity.DefaultProfile)
 	case "users", "devices":
 		return runIdentity(ctx, command, rest, stdout, handlers.Identity.DefaultProfile)
-	case "submit", "wait":
-		return runTask(ctx, command, rest, input, stdout, handlers.Identity.DefaultProfile)
 	case "start", "stop", "restart", "status", "update":
 		if command != "update" && len(rest) > 0 {
 			return 1, fmt.Errorf("%s does not take arguments", command)
@@ -117,7 +117,7 @@ func runService(ctx context.Context, args []string, handlers CLIHandlers) (int, 
 func versionLabel(product identity.Desktop) string {
 	version := product.Version
 	if version == "" {
-		version = link.ProductVersion
+		version = link.CurrentProductVersion()
 	}
 	return identity.OfficialHostVersionTag + version
 }
@@ -130,33 +130,34 @@ func runIdentity(ctx context.Context, command string, args []string, stdout io.W
 	return runIdentityCommand(ctx, append([]string{command}, args...), stdout, profile)
 }
 
-func runTask(ctx context.Context, command string, args []string, stdin io.Reader, stdout io.Writer, profile string) (int, error) {
-	options, help, err := parseTask(append([]string{command}, args...), stdin, profile)
-	if err != nil {
-		return 1, err
+func menuArguments(command, profile string) []string {
+	args := []string{command}
+	switch command {
+	case "users", "devices":
+		args = append(args, "list")
+	case "link":
+	default:
+		return args
 	}
-	if help {
-		_, err := fmt.Fprintln(stdout, TaskUsage)
-		return 0, err
+	if profile != "" {
+		args = append(args, "--data-dir", profile)
 	}
-	return RunTask(ctx, options, stdout)
+	return args
 }
 
 const CLIUsage = `Usage: sailry <command>
 
 Commands:
-  link       Select a relay and connect a device
+  link       Join a desktop using its executor pairing code
   start      Start the installed Host service
   stop       Stop the installed Host service
   restart    Restart the installed Host service
   status     Show Host service status
   update     Update the installed Host
   version    Show the installed version
-  share      Show a code on the current network (legacy)
-  submit     Submit work to this Host
-  wait       Observe submitted work
   users      Inspect Host users
   devices    Inspect paired devices
+  tray       Start a foreground Host with the desktop system tray
   help       Show this command menu
 
 Run sailry without arguments in a terminal for an interactive menu.
@@ -173,7 +174,7 @@ func RunMenu(ctx context.Context, input *bufio.Reader, output io.Writer) (string
 
 func runMenu(ctx context.Context, input *bufio.Reader, output io.Writer, product identity.Desktop) (string, error) {
 	commands := []struct{ command, label string }{
-		{"link", "Connect a device"}, {"status", "Host status"}, {"start", "Start Host"},
+		{"link", "Join a desktop"}, {"status", "Host status"}, {"users", "Users"}, {"devices", "Devices"}, {"start", "Start Host"},
 		{"stop", "Stop Host"}, {"restart", "Restart Host"}, {"update", "Update Host"}, {"help", "Command help"},
 	}
 	if _, err := fmt.Fprintln(output, "\n"+versionLabel(product)); err != nil {

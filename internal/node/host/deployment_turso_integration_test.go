@@ -88,7 +88,7 @@ func TestLocalDeploymentNativeRuntimePublication(t *testing.T) {
 				}
 			}
 			next := map[string][]byte{
-				"sailry-host":              []byte("#!/bin/sh\nprintf '%s\\n' 'Sailry Host " + link.ProductVersion + "'\n"),
+				"sailry-host":              []byte("#!/bin/sh\nprintf '%s\\n' 'Sailry Host " + link.CurrentProductVersion() + "'\n"),
 				"libturso_sync_sdk_kit.so": []byte("new engine"),
 			}
 			for name, body := range next {

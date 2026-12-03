@@ -67,6 +67,9 @@ type Turn struct {
 	Segments []Segment
 	// InputOnly is local input whose admission has not yet been observed.
 	InputOnly bool
+	// Arriving is a message the user just sent, shown before the Node has
+	// it: its row rises into the transcript.
+	Arriving bool
 	// Compaction makes the turn a context compaction: a marker row, its summary
 	// or failure, and no reply frame.
 	Compaction *Compaction
@@ -167,25 +170,26 @@ const (
 	VisualBlock                      // Visual: a chart or diagram the model drew
 	CompactionBlock                  // Text: an automatic handoff's disclosed summary
 	LimitBlock                       // the answer ended at the model's output limit
+	ScreenWaitBlock                  // Text identifies the turn using the executor screen
 )
 
 // Block is one part of a reply.
 type Block struct {
 	// SourceTurn identifies the run that produced this Markdown, even when
 	// joined runs are displayed in the same transcript row.
-	SourceTurn string `json:",omitempty"`
+	SourceTurn  string `json:",omitempty"`
 	Kind        BlockKind
 	Text        string
 	Label       string      // TextBlock: its addressed speaker; ErrorBlock: its localized title
 	SpeakerRole string      `json:",omitempty"`
 	Fields      [][2]string // ErrorBlock: diagnostic fields in display order
-	Calls      []Call
-	Question   *Question
-	Children   []Child
-	Steps      []Step
-	Images     []Image
-	Files      []File
-	Sources    []Citation
+	Calls       []Call
+	Question    *Question
+	Children    []Child
+	Steps       []Step
+	Images      []Image
+	Files       []File
+	Sources     []Citation
 	// Suggestions are the links of the search provider's own suggestions.
 	Suggestions []Citation
 	Retry       *Retry
@@ -315,12 +319,14 @@ const (
 
 // Marker is the label of a turn a package continued or a native module
 // initiated: its English label, localized variants, optional fallback i18n
-// key (defaulting to "turn_continued"), and optional compact timestamp.
+// key (defaulting to "turn_continued"), optional compact timestamp, and
+// optional expandable instruction detail.
 type Marker struct {
 	Label       string
 	Locales     map[string]string
 	FallbackKey string
 	Time        time.Time
+	Detail      string
 }
 
 // CompactionState is where a context compaction is.
@@ -397,6 +403,10 @@ type Call struct {
 	// Standalone calls start their own block. Terminal calls belong to the
 	// interaction area, for example a question or a plan review.
 	Standalone, Terminal bool
+	// Lines is how many lines a call's output holds and Hits how many
+	// results a search found, when known: the row says them after its
+	// detail.
+	Lines, Hits uint64
 	// Output is what expanding the row shows; nil rows have no caret.
 	Output *Output
 	// Background is the command the call sent to the background; nil for a
@@ -407,7 +417,9 @@ type Call struct {
 	DetailRevision string
 	Load           func(apply func(*Output)) (cancel func()) `json:"-"`
 
-	wrap bool // view-only: the label wraps rather than truncates
+	wrap   bool // view-only: the label wraps rather than truncates
+	count  int  // view-only: the calls a tool's row stands for
+	steady bool // view-only: the detail updates in place, without a transition
 }
 
 // Background is where a command that runs apart from its turn is: running,
@@ -642,10 +654,13 @@ type Session struct {
 	// Loading is the first page loading: no turns to show yet.
 	Loading bool
 	// ReadOnly is a session the user cannot write to: Quote is disabled.
-	ReadOnly   bool
-	Connection Connection
-	Diagnostic *Diagnostic
-	Usage      *Usage
+	ReadOnly bool
+	// HideTurnMenus hides per-turn Fork/Rewind and More/Export menus in reply
+	// footers (used for Bot/Squad desk discussions).
+	HideTurnMenus bool
+	Connection    Connection
+	Diagnostic    *Diagnostic
+	Usage         *Usage
 	// DefaultSpeaker, when non-empty, names the default assistant participant
 	// (such as Sailry in a group chat, or the selected team/role in a Bot chat)
 	// so replies without an explicit captured speaker still show an avatar and

@@ -25,11 +25,13 @@ Node ── agent loop + resource services ── models / files / browser / mem
 Node owns execution, configuration, credentials and durable conversation history.
 Link authenticates peers and transports requests and observations. Client reduces
 those observations into ordered controller state. MyGo and Flutter own view state.
-The initiating controller's Node is the resource entry. Its directory combines
-local resources and its directly connected hosts. Mobile connected to A uses
-that same directory and reaches B and C through A. Each route retains both the
-entry and the actual resource owner; executing on C does not replace A as the
-controller for that task. A controller disconnect does not stop admitted work.
+Desktop is the controller and the configuration source. Its directory combines
+local projects with the projects visible to its user on each paired executor.
+Mobile scans Desktop's QR code and reaches those projects through Desktop.
+Closing Desktop disconnects mobile. A project task already admitted on an
+executor can finish using its local models, tools, plugins and credentials.
+The desktop keeps the assignment and last reported delivery. The executor
+keeps the execution conversation and its workspace.
 
 Official plugins and themes are independent repositories, not Git submodules
 or release assets of the product. The application supplies its base appearance;
@@ -63,7 +65,7 @@ The Go module is `github.com/sailry/sailry-harness`.
 | `internal/core` | Profile ownership, paths, confined files and common faults |
 | `internal/memory` | Process-wide memory governor coordinating idle eviction and heap-pressure cache trimming across Node, Client and Desktop |
 | `internal/localmodels` | Model registry, verified installation and CPU inference scheduling |
-| `internal/office` | Document extraction. Product-specific external database drivers and SSH connections are owned by Code, not the framework. |
+| `internal/office` | Document extraction. Product-specific external database drivers and SSH connections belong to downstream products, not the framework. |
 | `internal/speech` | Controller-local speech recognition and capture |
 | `internal/shipped` | Packaged resources and native library seals |
 | `internal/desktop` | Feature views, view models and action contracts |
@@ -80,7 +82,8 @@ The Go module is `github.com/sailry/sailry-harness`.
 | `internal/desktop/application` | Window, local Node and shared Network lifecycle for the supplied assembly |
 | `modules/*/desktop` | Harness Desktop workspace and settings modules (`browser`, `computer`, `connections`, `connectors`, `decision`, `hooks`, `knowledge`, `market`, `media`, `memory`, `ocr`, `provider-status`, `providers`, `reminders`, `runtime`, `scheduled-tasks`, `skills`, `statistics`, `teams`, `web-search`) |
 | `modules/*/node` | Harness Node modules (`files`, `ocr`, `web-search`, `memory`, `browser` builtin + external, `computer`, `provider-status`, `scheduled-tasks`, `reminders`) |
-| `cmd/sailry-host`, `internal/hostctl` | Headless service and local management commands |
+| `cmd/sailry-host`, `cmd/sailry-host/package.sh`, `internal/hostctl` | Headless service, Host archive packaging entry point, and local management commands |
+| `cmd/link-interop` | Integration harness verifying Link pairing, reconnect and control commands against a live Host |
 | `internal/mobile`, `cmd/sailry-mobile`, `apps/mobile` | Client handles, Dart C ABI (`cgo`) and Flutter controller |
 | [Relay pairing service](https://github.com/sailry/sailry-relay/tree/main/pairing) | Independently deployed expiring short-code ticket exchange |
 
@@ -129,7 +132,7 @@ its `lib/` feature. A module test registers the contributions it needs without
 importing a product assembly. Host tests exercise shared contracts; product
 assembly tests cover the selected modules and how they work together.
 
-Desktop and Host startup bind process-wide diagnostics to the configured product version; Mobile supplies the installed package version when opening its controller. For products that distribute Host packages, Host update checks resolve the same product release feed used by installation, without treating a lower version as an upgrade. Code Android distribution is independent of Desktop tags: `mobile-v<SemVer>+<store build>` releases must contain a completed, nonempty `Sailry-android-arm64.apk` asset. Updates preserve SemVer precedence and require an increasing Android build number.
+Desktop and Host startup bind process-wide diagnostics atomically to the configured product version via `link.SetProductVersion` / `link.CurrentProductVersion()`; Mobile supplies the installed package version when opening its controller. Downstream products that retain the installed `sailry-host` service layout while publishing releases in their own repository configure `sdk/product.SuccessorHost(repository)`. Host update checks paginate release feeds and resolve the highest stable SemVer release with target assets without treating a lower version as an upgrade. Mobile update checks (`AppUpdates`, configurable `maxPages`) support independent `mobile-v<SemVer>+<store build>` tags in mixed release repositories while preserving SemVer precedence and requiring an increasing Android build number.
 
 The principal dependency direction is:
 
@@ -148,8 +151,10 @@ not import Node. Desktop view and controller packages (`desktop/shell`,
 `desktop/live`, `desktop/settings`) do not start Node or import its root package;
 `desktop/live` uses Node leaf value types and pure helpers from knowledge,
 logging, mcp, plugins, providers, telemetry, web and wsl, and depends on
-`internal/desktop/viewapi` rather than any `sdk/*` facade. CI enforces that
-`internal/*` packages never import `sdk/*` (except `internal/desktop/testassembly`).
+`internal/desktop/viewapi` rather than any `sdk/*` facade. Neither production nor
+test code under `internal/*` imports `sdk/*` (except `internal/desktop/testassembly`),
+`internal/link` never imports `internal/node`, and `modules/*/node` and
+`modules/*/desktop` never cross-import.
 Local Node startup belongs to `internal/desktop/application` and the Host/Desktop
 entry points.
 
@@ -167,7 +172,7 @@ verification.
 
 | Owner | State |
 | --- | --- |
-| Controller entry | Direct peer directory, source availability and authenticated command routing |
+| Controller entry | Direct peer directory, source availability, configuration source, routed task receipts and delivery reports |
 | Execution or storage Node | Projects, files, sessions, knowledge, configuration, credentials, personal and scoped KV, dispatch, admitted revisions and operation outcomes |
 | Execution capture | Provider, package and settings references, credential identity and request receipts |
 | Client | Ordered projections, recovery state and shared detail caches |
@@ -186,6 +191,33 @@ identity below the target is project → worktree → session or terminal.
 Navigation does not change that scope. Operations that act on files, worktrees
 or connections retain their captured scope; registered projects remain at their
 original filesystem paths.
+
+The controller assigns routed project work a stable task ID and retains its
+outbound request, source conversation, assignee and latest report. The executor
+resolves the role or team by key for the authenticated user. The project,
+execution transcript and file changes stay there. On restart or reconnection the
+controller reconciles outstanding work with the same request and task IDs.
+Profile services implementing `ProjectTaskWorkObserver` receive committed task
+starts, progress, questions, deliveries and failures. On startup the Node also
+replays the local owner's visible receipts outside the database transaction.
+Observers use the work ID and revision to handle repeated delivery.
+For a managed worktree the executor captures its clean branch tip when it
+submits the report. The stored delivery carries that commit across reconnection.
+A native module can use `ProjectTaskFollowUpHost` to send a follow-up to the
+original session of a paired executor. The controller resolves the local
+owner's private task receipt. The executor checks the submitted delivery
+revision before admitting a normal controller turn. Retrying the same
+message for that delivery returns the existing turn, even after a newer report.
+The revised report identifies the delivery revision that prompted its turn,
+which lets the controller reconcile reports across machines with different clocks.
+A previously received report stays readable after disconnection or removal.
+`sdk/native/node.ProjectTaskTranscriptHost` resolves a task and its expected
+execution session from the authenticated desktop owner's receipt and current
+executor pairing. It uses the `read_conversation` command, so the executor
+checks its current session and project grants. It returns the same bounded
+public text and tool summaries as local `SessionTranscriptHost` reads.
+Desktop modules can check `view.Services.NodeAvailability` before opening
+the process transcript or dispatching to a project.
 
 Machine paths in shared protocol records carry their owner as
 `HostPath{node, path}` (for example saved file-backed database or SSH key-file
@@ -272,12 +304,12 @@ once how many selected conversations are running and will be stopped first.
 
 ### Personal configuration and credentials
 
-Each Node owns its model channels, model credentials and session defaults for its
-authenticated users. Desktop presents connected Nodes together, while each save,
-login, renewal and default-model choice remains bound to the owning Node. Static
-API-key channels can have explicit per-Node copies tracked in desktop preferences;
-OAuth grants stay on one Node. Selecting a project selects that Node's channels.
-New sessions cannot borrow a model channel or credential from their controller.
+The desktop owner edits personal configuration. Each paired executor stores a
+read-only replica under the user assigned to that desktop. An executor running
+the desktop application retains its own local user and preferences. Each
+execution Node calls its chosen model using the credentials available to the
+task's user. A task captures settings at admission.
+
 The ChatGPT OAuth channel discovers the signed-in account's model list using
 the Node's reviewed Codex catalog version unless the channel specifies an
 override. The public model catalog can supplement the account's metadata.
@@ -289,20 +321,10 @@ instructions.
 Roles, teams, media assignments, plugin installs and settings, connectors,
 MCP profiles and product-owned connection profiles (such as SSH and database
 connections when those modules are assembled) also belong to the authenticated
-user on the Node that uses them. Desktop settings share a host selection per window.
-Pages with host settings place that selection in their headers.
-Host-owned settings and package catalogs use that Node's Client and identity.
-Settings navigation and search list the selected host's installed plugins with
-compatible settings pages. Local desktop pages follow the local installation.
-An open plugin page can show availability and the host selector through a switch.
-Settings for desktop devices use the local controller. On the Knowledge page
-the model controls follow the settings host. A fresh Node uses keyword search
-until an installed embedding model is selected. The catalog spans direct hosts
-and actions follow each collection's storage Node. Host administrators manage
-one hooks configuration per Node through the shared settings host selector.
-New host-wide configurations start disabled. A new task captures settings on its
-execution Node, including tasks from sessions without a project. Admitted tasks
-keep their package and settings revisions. Device monitoring has its own selection.
+user on the Node that uses them. Desktop presents personal settings on its
+local Node. The resource directory spans accessible executors. Project files,
+collections and machine-local facilities retain their execution Node and
+existing access rules. Device monitoring has its own selection.
 
 New sessions are created on the Node that owns the selected model. Existing
 durable request ledgers continue to bind recovery to the original identity.
@@ -319,21 +341,42 @@ a missing old record is not proof that the request was never admitted.
 Model providers, channels and credentials belong to their authenticated user.
 Machine administrators do not gain another user's configuration access. Legacy
 provider-sharing metadata remains readable but grants no cross-user access.
-The Models page lists channels on the selected Node. Removing one affects that
-Node even when the channel retains its historical controller origin.
+The Models page edits the desktop owner's channels. Removing a synchronized
+channel also removes its replica on the next successful sync.
 Already admitted tasks retain their provider, credential identity and package
 capture when the source changes. Execution resolves that captured credential
 even after the channel selects a newer key. Plugin-backed authentication checks
 the current installation's availability while loading its captured package and
 settings; changing a package does not replace an existing account's binding.
 
-Each Node signs in and renews the model and connector accounts it owns.
-Refresh tokens, OAuth client secrets, private registrations and other renewal
-material remain on the owning Node. Declared runtime header and
-connector slots cannot expose refresh material. Machine-bound CLI credentials
-stay on their own Node. The implementation stores secrets as plaintext in
-private profile databases; it has no encrypted vault or OS keychain. Public
-projections and diagnostics exclude secret values.
+Local account sign-in and renewal run on the owning desktop. The private profile
+database stores model and connector OAuth grants as plaintext in
+`local_oauth_grants`. Each entry belongs to a provider or a connector through
+a foreign key. Reads resolve that parent under the current user's identity
+or the existing admitted task's captured authority. When a profile opens
+with the older schema, one transaction moves the grants and clears their
+previous slots. Account settings retain their IDs and renewal revisions.
+The desktop verifies the selected or detected CLI account before and after
+reading its token. It saves the grant in the same user store as other
+connections. Before exporting an existing identity-only connection, it obtains
+the missing grant from that desktop's CLI. The paired user's mirror carries configured
+secrets and execution access tokens, including expiry and destination bindings.
+The desktop retains renewal credentials and publishes a new configuration
+fingerprint after renewal. The executor resolves the current user's mirrored
+grant for the declared destination and waits for the desktop when it expires.
+Public projections and diagnostics exclude secret values.
+
+Native workspace modules can use the optional `sdk/native/node.ProcessCredentialLookup`
+to obtain a subprocess credential for the authenticated user, destination and
+connector kinds. A lookup with no eligible account returns an empty result.
+`sdk/native/node.IsLocalProcessOwner` checks the verified execution principal and
+its captured user identity for modules that support the local OS account.
+A workspace module can register `WorkspaceBindings.PrepareProcess` for an
+admitted unrestricted command. The assembly accepts one provider. It can
+select a direct executable, prepare its environment, observe the child PID
+and supply output redactions and a release function. The process service
+releases the binding on startup failure, cancellation or completion. An empty
+registration or result follows the ordinary shell path.
 
 Renewable grants with a known issue time are due at
 `issued_at + (expires_at - issued_at) / 4`, respecting any provider-declared
@@ -494,27 +537,69 @@ Validation rejects any archived entry beneath a link. Restore copies verified
 regular files first and creates links last, so archive extraction never writes
 through a restored link.
 
-### Configuration transfer
+### Configuration sync and manual transfer
 
-`export_configuration` and `import_configuration` move one user's settings
-between Nodes as a versioned JSON document (`internal/node/store/configuration_transfer*.go`).
-The document is the unit a later sync or backup would carry; transport is out
-of scope. It holds providers with their API keys, search settings and
-credentials, media, compaction and team settings, roles, teams, and each
-installed package's enabled, pinned and settings values and secrets. Secrets are
-plaintext. Sandbox, power, Python and the personal instructions are included and
-applied only for a machine administrator. Hooks, terminal, local model, code
-index, network and MCP server settings are machine-bound and never included, and
-account sign-ins are not carried: such providers import without a credential.
-Export orders lists by ID or name, so unchanged configuration gives the same
-bytes apart from `exported_at`. Import merges: entries are matched by ID (roles
-and teams then by key, since built-in roles have per-profile IDs) and replaced,
-new entries are added, and entries only on the target are kept. Each section is
-optional and an absent one leaves its area unchanged. A refused entry is
-reported as skipped; missing packages are skipped and a different package build
-receives only its enabled and pinned choices. SQL changes commit together and
-the instructions file is written after the commit. A preview runs the same
-import and rolls it back.
+An executor invitation grants a directional configuration-sync relationship.
+After pairing or reconnection the executor requests the desktop manifest and
+rechecks it hourly. Desktop coalesces changes for two seconds before announcing
+the fingerprints over authenticated Link. One SHA-256 fingerprint covers the
+user document including secrets, and a second covers the sorted list of package
+names, digests and versions. Each executor pulls changed content and reports
+its applied fingerprints or failure. Link serializes a large document once,
+sends it in ordered frames and verifies the assembled length and SHA-256 digest
+before the executor applies it.
+
+The personal mirror includes model channels, API keys, saved session defaults,
+search, media, compaction, roles, teams, enabled packages, package settings,
+MCP settings and user-bound connector accounts. The executor binds the default
+model to the provider and credential imported for this desktop's user. Clearing
+the default or removing its provider clears the replica. Session-specific
+assistant and resource bindings stay with their session.
+After remapping user-local roster IDs, the executor compares the synchronized
+role and team definitions. Unchanged definitions retain their revision and
+existing selections, even when another setting changes.
+At each manifest check the desktop asks the
+bound CLI for its current token. An account switch or sign-out withdraws the
+previous token. Signing back in to the bound account restores it on the next
+check. OAuth renewal stays on the desktop, which announces changed access
+grants. Model accounts reuse the runtime credential projection for access tokens
+and request headers. A module can implement
+`sdk/native/node.ConfigurationSyncParticipant` to export and apply its own
+section through transaction-scoped storage for that module and user. With no
+participant registered there is no module section to apply. The memory module
+mirrors personal and role notes, remapping role references by key.
+
+Executors stage missing packages from the marketplace or retrieve chunks of
+the archived package from the paired desktop. They verify the package identity,
+digest and runtime requirements before installing. The immutable cache is
+shared by digest. A single transaction applies the user's mirror, removes
+entries absent from Desktop and records the new fingerprints. Failure keeps
+the previous successful configuration and fingerprints. Desktop and executor
+record export and installation failures with a public diagnostic. A successful
+manifest check clears an obsolete failure when the installed fingerprints
+already match. Connection loss preserves the last acknowledged fingerprints
+for the next pull. Machine settings and project visibility are outside this mirror.
+
+Command registration marks mirrored personal configuration writes at the
+authorization boundary (`configurationWrite` and `moduleWritesConfiguration`).
+Direct native command handlers register their command policies, and a profile
+service can implement `sdk/native/node.CommandPolicies` to mark mirrored settings
+actions in its own module namespace. Admission rejects marked writes on a
+headless executor and for users managed by a paired desktop before dispatching
+the handler, while machine-scoped settings (`accessMachine`) and non-mirrored
+Node-local settings (such as suggestion, terminal, external-browser, schedule,
+and reminder settings) remain `ordinaryCommand` writable on that Node. Native
+modules that run background internal turns (such as automated pre-review or
+approval triage) set `Silent: true` on a native-namespaced discussion
+(`IsSilentNativeDiscussion` / `IsSailryBotDiscussionFor`), isolating internal
+sessions from user-visible chat lists without hardcoding module association kinds
+in Harness.
+
+Manual `export_configuration` and `import_configuration` use a versioned JSON
+document. Import matches existing entries by ID or role/team key and keeps
+entries present only on the target. Administrators can transfer selected
+machine settings manually. Preview rolls back its changes. Both document
+formats can contain plaintext secrets.
 
 ## Command admission and recovery
 
@@ -560,8 +645,15 @@ and Agent Client Protocol programs. Fantasy supplies the per-step
 `LanguageModel` stream interface; Sailry runs the loop, tools, approvals,
 delegation, retries and persistence. Provider SDK retry layers are disabled.
 ACP programs act as models: their file, terminal and MCP capabilities and their
-own permission requests are refused. Packages declare executables and protocol
-differences; the process service owns their lifecycle.
+own permission requests are refused. The host supplies the available tool
+schemas and executes the calls the model requests in its replies. While an ACP
+session continues, a change to the available tools sends their current schemas
+or withdraws the previous tools when the list becomes empty. Other requests
+that offer tools repeat their names and the call format. ACP error classification
+uses the agent's message and upstream diagnostic fields. Request data echoed
+by the agent cannot trigger retries or
+context compaction. Packages declare executables and protocol differences. The process
+service owns their lifecycle.
 
 The Node's model factory selects the transport from the binding and reports
 its route: a per-prompt byte bound, whether the transport keeps a session
@@ -572,13 +664,16 @@ routes therefore never shorten earlier tool results. The Node records which
 agent session holds each Sailry session, with the message digests it has
 seen, under the package's `program-sessions` data; the record holds no
 conversation text and the least recently written of 256 per program leave
-first. A program started again after an idle stop, an eviction or a Node
-restart reopens that session with `session/resume`, then `session/load`,
-where the agent advertises them. Only when neither succeeds, when earlier
-history or the system text differs (an edit, rewind or compaction), or when
-another model replied since the session last answered, is the whole history
-replayed into a new session; `replay_bytes` bounds that replay, and a larger
-one is a context overflow handled by compaction. A replaced session is closed
+first. Group transcripts label earlier replies with their speakers. The Node
+recognizes a named reply by its original text, tool call IDs, recorded speaker
+and model. When the user addresses a role, the host records that it issued
+the tool call. The ACP adapter delivers the call and runtime reports as new
+input to the existing session. A program started again after an idle stop,
+an eviction or a Node restart reopens that session with `session/resume`, then
+`session/load`, where the agent advertises them. The Node replays the history
+into a new session if both fail, the earlier history or system instructions
+changed, or another model has replied since the session last answered. A replay
+larger than `replay_bytes` triggers recovery through compaction. A replaced session is closed
 when the agent offers `session/close`. A program whose copy of a session is
 older than the record, because another program continued it, resumes the
 session as recorded and neither continues nor closes its copy. Transcript
@@ -595,8 +690,8 @@ prompt leaves its agent session unknown, so the next request of that Sailry
 session opens a new one.
 
 Automatic compaction on these routes uses the ordinary threshold. While the
-agent session holds the history, Sailry asks for its handoff in place, so
-the session receives only the summary instructions. When the session
+agent session holds the history, Sailry sends the summary instructions in
+that session without replaying the conversation. When the session
 advertised a `compact` command (`available_commands_update`), the saved
 handoff is followed by a bare `/compact` in the same session; the session
 then counts the retained messages as seen and receives only what follows.
@@ -928,7 +1023,10 @@ apply an adaptive in-flight concurrency queue when upstream gateways reject
 concurrent requests (including HTTP 200 stream errors reporting concurrency
 limits), clamping active slots so sibling turns and subagents wait locally for a
 free slot instead of exhausting retries and gradually probing back up after
-sustained success. The 300-second idle timer measures the wait for response
+sustained success. Classification uses the HTTP status and declared diagnostic
+fields of a JSON error, or the text of a plain-text error. A gateway can
+echo request fields without changing retry or compaction behavior.
+The 300-second idle timer measures the wait for response
 headers and each pending read of response bytes.
 The first retry of a fast transient failure is silent: its record is numbered 0
 and the transcript shows no row for it, even when a provider wait hint requires
@@ -1062,11 +1160,13 @@ owner in an authorized project does not prompt again, start execution or change
 the executor. Dispatch requires a separate one-time user decision. A native board can start work after
 its own confirmation. The Node binds a stable task ID to one project execution,
 rechecks the project and recipient, and records when the queue starts the turn.
-Only a report from the work session records progress, a request for input, or
-a delivery for review. A later user message can authorize a revised delivery;
-the report retains that turn and its actual start time without changing the
-initial dispatch. An ordinary completed turn is not a delivery. A project
-mention does not start or assign work.
+The execution session records progress and requests for input. Its successful
+final reply supplies a delivery for review. A failed execution and its failure
+report commit together. A later user message can authorize a revised delivery.
+The executor records the follow-up turn against the delivery revision in the
+same transaction as queue admission. A retry recovers that turn, and different
+instructions against the consumed revision return a conflict. Reports retain
+the reporting turn and its start time alongside the original dispatch.
 A compiled native module may declare a namespace, association kind, role or
 team directory, and a task-recipient policy through `sdk/native/node.DirectoryDiscussionProvider`.
 Controllers can request the participant scope with the optional association field
@@ -1079,8 +1179,16 @@ session. Session projections retain their original wire format. Opening that
 profile without its declaring module retains readable history and rejects new work from that association. An unrelated namespace can
 use the same kind for ordinary sessions. The first user message creates the
 discussion. Concurrent starts reuse it for the same user and catalog identity.
-Each user turn captures the live role or squad and its instructions. The
-memory module supplies the executing speaker's scoped context. An
+Each user turn captures the live role or squad and its instructions. In a
+coordinator-led directory discussion, a message with several distinct member
+references queues one signed reply per member in mention order. The replies
+share one user message and the same discussion history. The capture designates
+one participant to handle explicit task requests, preferring the coordinator
+when addressed and otherwise the first addressed member. The other members can
+contribute to the discussion and read accessible task information. The
+next addressed message retains its recipients in the queue while speakers from
+the previous message finish. Unaddressed guidance follows the active turn.
+The memory module supplies the executing speaker's scoped context. An
 admitted project task has a separate execution session and a frozen recipient.
 For dispatch and todo proposals the Node passes the current directory entry and
 requested recipient back to the declaring module during preparation and again
@@ -1195,7 +1303,12 @@ mode unless matched by an active user-created standing approval grant; a user's
 direct board start is a separate command bound to the project and execution
 target. The Node records a stable work ID and queues one initial turn
 atomically. The execution uses the project's selected worktree and effective
-execution configuration; Full is capped at Project. Approving dispatch is not
+execution configuration. An inherited conversation permission is capped at
+Project. An explicit native task policy applies to the execution session.
+The desktop records that policy with the outgoing request after admission.
+Only the paired source desktop can supply it to its user on the executor.
+Relayed client requests and model tool arguments cannot supply source settings.
+Approving dispatch is not
 approval of tools called later in the execution session. Replaying an identical
 start does not allocate another session.
 New work stays queued until execution starts. Only the associated execution can
@@ -1204,6 +1317,30 @@ or acceptance. A project reference alone is not a dispatch. Board reads are
 owner-scoped, and Bot queries are additionally bound to their conversation.
 The Client refreshes work on its own change signal or recovery, not on every
 conversation token. The product owns human board stages and review decisions.
+
+For a remote project, the controller checks the paired executor before
+reserving a new dispatch. The reservation includes the original request ID.
+An approved conversation dispatch also records the source turn's provider,
+model, effort and feature choices as a fallback. The executor first resolves
+its configured task model. When it needs the fallback, it maps the provider
+to the paired user's mirrored channel and uses the executor's own credential.
+Recovery resends that request if its receipt was lost. The executor checks
+project access and the work revision before preparing an isolated checkout.
+With `isolation="worktree"`, the selected worktree supplies the base commit.
+Omitting the selection uses the project's main worktree as the base. Admission
+requires a distinct registered checkout before it can queue the execution.
+Native modules can retain an exact durable workspace request and use
+`sdk/native/node.WorkspaceRequestHost` to submit or inspect it on its owning
+Node. The local owner's authority, the paired executor's permissions and the
+original request digest apply on recovery. A Git provider can answer
+`resolve_git_revision` with the reachability of an optional `contains` commit.
+The desktop imports updated receipts from the executor's owner-scoped event
+journal and commits its cursor with the receipts. A later delivery in the
+same conversation can update an already submitted task. A module can use
+`sdk/native/node.ProjectTaskStopHost` to queue a cancellation for the original
+work and session. The desktop retries the same stop after reconnection. The
+executor stops queued, active and delegated work under that execution and
+retains its history.
 
 Input received during a running task is durable guidance. Guidance is admitted
 directly with the running turn's frozen settings (ignoring intervening session
@@ -1340,7 +1477,11 @@ approvals. `TurnOrigin.Module` is always derived from the calling module ID and
 persisted on `ConversationRun` and canonical `Input` metadata so Client and
 Desktop project module-initiated turns as compact system markers (label plus
 time) instead of plain user bubbles while keeping the prompt text as the
-model's user input. External channel messages also persist a sender on canonical
+model's user input. An empty module start can atomically reuse an active
+discussion owned by the local user. A silent role or team discussion requires
+the same internal association, visibility and selected role or team revision.
+Archiving the discussion or updating the selected role or team starts a fresh
+one on the next such request. External channel messages also persist a sender on canonical
 input. Desktop displays their original text, sender name, channel and avatar
 through the session's existing remote image cache. The module registered for
 a directory discussion can queue sender-attributed channel turns there. It
@@ -1652,7 +1793,14 @@ The settings module owns the draft and the save. The shared portrait and picker 
 `sdk/desktop/controls.BotAvatar` and `BotAvatarPicker`.
 
 A mounted `view.ConversationSpec` can supply `ConversationIdentity.Description`
-for its welcome view. Its `Tools` field accepts a `ConversationToolObserver`
+for its welcome view and an optional `Overview` (`*view.ConversationOverview`)
+providing module-rendered overview card content, toolbar badge count, and
+active/attention indicators. When present, the shell places that card using the
+same three-tier width rules as the built-in conversation context card
+(`internal/desktop/shell/overview.go`: popover below `overviewPairMin`, docked
+in the right margin with centered/narrowed transcript between `overviewPairMin`
+and `overviewSideMin`, and full-pane centered transcript with side-margin card
+at `>= overviewSideMin`). Its `Tools` field accepts a `ConversationToolObserver`
 which can present a retained result on the originating turn. An
 `ActionCard.Body` reads current view state when that turn is drawn.
 `PresentApproval` receives confirm and cancel callbacks bound to the pending
@@ -1696,7 +1844,26 @@ A selection the window falls back to after data changes adds no tab, and closing
 a tab leaves the session's tasks running. An enlarged conversation retains its
 split slot and shares until restored. The right panel's tabs, shown tab and open
 state belong to the active pane, and a pane that never opened the panel shows it
-closed. When a product assembles interactive terminal surfaces, main-workspace
+closed. Native modules can also open, update, and close custom right-panel tabs
+alongside built-in tabs via `Services.OpenPanelTab`, `UpdatePanelTab`, and
+`ClosePanelTab` (`view.PanelTabSpec` with kind, key, title, icon, busy flag,
+renderer, and close callback) without leaving the current conversation or page.
+Module tabs steal cleanly across parked conversation panels without firing
+spurious `OnClose` callbacks, release their registered closures on `Clear`,
+`DropPanel`, or window teardown, and mount under a transient `page/<id>` panel
+owner (excluded from `Prefs`) only while a native module page actively holds
+panel tabs. From any page or panel tab, modules can submit a user turn with
+structured references (`"role"`/`"agent"`, `"team"`, `"entity"`, `"project"`,
+`"file"`) into a target session via `Services.SendMessage` — preserving the
+session's saved model configuration and leaving any in-progress user composer
+draft untouched on failure — or validate connectivity and populate an active,
+unarchived session's composer draft without sending via `Services.FillSessionDraft`. Native modules
+that isolate internal turns (such as automated pre-review or approval triage)
+set `Silent: true` on `ConversationStart` / `SessionConfig` together with a
+native-namespace `ConversationAssociation` (no group member list or external
+channel), which `ConversationAssociation.IsSilentNativeDiscussion` and
+`Session.IsSailryBotDiscussion` treat as a discussion-only session without
+hardcoding module-specific association kinds in Harness. When a product assembles interactive terminal surfaces, main-workspace
 terminals detach on tab close (keeping the Node process alive in terminal
 activity) while explicitly closing a right-panel terminal stops its shell; see
 Sailry Code's `ARCHITECTURE.md` for Code's workspace and mobile terminal layout.
@@ -1754,6 +1921,17 @@ expansion cache miss reads the captured revision without filling the Client
 cache. Transcript attachment sources and inactive plugin card bindings follow
 the loaded range. The Node's tool summary includes published file and artifact
 descriptors. Older peers can require a detail read to recover those descriptors.
+Products register application URI schemes with the desktop assembly's
+`RegisterLinkHandler` or a mobile resource's `ProjectLinkContribution.scheme`.
+Desktop Markdown and card actions dispatch through the same registered handlers.
+Mobile Markdown links in conversations, files and attachment previews use the
+resource registry. A global mobile scheme may declare `allowOfflineOrigin` to
+open a resource on a different connected route. Scoped handlers require their
+origin online, and removing or replacing the origin invalidates its links.
+Conversation links and system notification taps check the original route for
+a session missing from its projection. A confirmed missing session opens a
+draft on that route.
+
 Relative Markdown pictures and file links in a reply resolve against the run
 that produced the text, including joined runs displayed in one row. Workspace
 image caches distinguish identical paths in different worktrees; moving a
@@ -1865,6 +2043,10 @@ Mobile reserves pairing code `888888` for a local demonstration host with the
 ordinary host presentation. Flutter persists this choice separately from Link
 trust and supplies in-memory fixture projections through the Dart connection
 contract without opening a native controller, Node, model, tool or user file.
+`MobileAssembly.createDemo` constructs a fresh local fixture connection for each
+demo host. An assembly can seed its own directories, conversations and activity
+and handle its own module commands. The default connection has two sample
+conversations and rejects unregistered module commands locally.
 Simulated conversations, file edits, Git actions and terminal input reset when the
 app closes. Fresh controllers defer native transport until ordinary pairing.
 Saved genuine peers reconnect at startup through the normal Client and Link path
@@ -1904,8 +2086,9 @@ simulated sessions.
 Android system alerts reconcile posted notices against the Client inbox for
 their original entry and target, including after the app restarts. Each route's
 first confirmed inbox establishes which notices are already present.
-Mobile registers saved direct hosts from local pairing metadata before completing
-startup, then refreshes remote directories in the background. Directory reads
+Mobile restores its paired desktop entries from local pairing metadata before
+completing startup, then refreshes their executor directories through those
+desktops in the background. Directory reads
 run outside the pairing-change queue, and reads spanning a pairing change cannot
 replace the current directory or close newer Clients.
 On a network change or return to the foreground, Link verifies each cached
@@ -1925,6 +2108,10 @@ ownership. Invitations do not select a user group or trigger a merge.
 Each endpoint commits the pairing relationship and address together. Current
 claimants acknowledge an invitation after their local commit. A claimant with
 an uncertain outcome can retry the same invitation while it remains valid.
+The desktop issues both kinds of invitation. An executor claiming its code
+grants the desktop controller access to the executor. A phone claiming a
+remote invitation receives controller access to the desktop. The receiving
+endpoint checks the invitation role before creating the trust relationship.
 
 The resource catalog contains the entry itself and its directly connected hosts.
 Mobile retains `{Entry, Target}` for clients, projections, notifications and
@@ -1985,15 +2172,13 @@ authentication and access failures clear that source's cached private entries.
 Cached entries are not evidence that a read or mutation succeeded.
 The source Node rechecks visibility and revision before returning a citation.
 
-Peer trust records an inbound controller, an outbound host, or both directions.
-An invitation grants inbound controller access on the inviter and outbound host
-access on the claimant. A separate invitation in the opposite direction combines
-the permissions. Paired endpoint inspection remains available for device metadata;
-commands, observations and byte streams enforce the execution direction. The
-authenticated `has_node` classification distinguishes another controller Node
-from a shell without merging users. Existing direct relationships are preserved;
-historical directory imports do not become direct trust. The connection menu
-exposes host-only/controller-only choices and marks bidirectional access.
+Desktop issues a short-lived invitation with an authenticated claimant role.
+For `executor`, the issuing desktop gets outbound execution access and the
+claiming Node accepts inbound access under a separate user for that desktop.
+For `remote`, the mobile claimant controls the issuing desktop as its local
+user. The claimant and issuer both verify the role. Installation over SSH or WSL
+uses a private bootstrap ticket. The device page presents executors and phones
+separately. Execution direction follows the invitation.
 
 Link authenticates each peer with its existing Ed25519 Node identity over
 libp2p. A paired peer can resume over Circuit Relay v2 while Link tries its
@@ -2034,7 +2219,7 @@ or update the peer address after both endpoints have upgraded.
 A pairing code connects to an already-running Node and follows the relay address
 in its invitation; the claiming device does not choose or change its own relay
 selection. Relay selection belongs to the Node whose address is being published,
-including when a Host generates a code, or to an SSH/WSL installation before its
+including when Desktop generates a code, or to an SSH/WSL installation before its
 new Node starts. SSH installation supports password, private key, key file and,
 where available, the installing Node's SSH agent as authentication methods.
 
@@ -2046,11 +2231,10 @@ commands. Cloudflare and EdgeOne pairing adapters share the ticket-exchange logi
 Host starts with an explicit profile, network configuration and opt-in pairing.
 When an SSH module is assembled (such as in Sailry Code), Add Host also installs checksum-verified assets over Node-owned SSH, starts systemd or
 launchd and pairs through a private bootstrap ticket; stock Harness hides the SSH installation tab when no SSH module is present. Products with a Host package source can deploy a Linux Host into WSL2.
-The installed `sailry` command offers an interactive menu; `link` selects the
-Host's network before publishing a pairing code. `share` remains
-an alias using the current network. Host's `link`, `share`, `submit`, `wait`,
-`users` and `devices` management commands use the running owner's private Unix
-socket and never create another storage owner.
+The installed `sailry` command offers an interactive menu. `sailry link <code>`
+claims an executor invitation against the running owner's private socket.
+The CLI supports service status, lifecycle, user and device management.
+
 Both published-package and local-artifact installers roll back the program,
 command link and service they created when a fresh installation fails. Only an
 empty newly created profile is removed; written data remains for inspection.
@@ -2084,8 +2268,12 @@ replaces packaged files and restarts the executable with its original arguments.
 Release loading is confined to packaged resources.
 
 Computer use runs the bundled, checksum-verified `agent-desktop` helper through
-stdio MCP, ordinary approvals and an exclusive lock. It uses semantic accessibility
-calls. macOS permissions belong to the separately signed helper application.
+stdio MCP and ordinary approvals. A Node-wide FIFO grants its screen to the
+first task that uses it, across all users on that machine. It releases the
+screen at turn cleanup or after sixty idle seconds. Active helper calls retain
+ownership until they return. A waiting conversation sees the current holder
+and times out after ten minutes. Other MCP servers, files and commands proceed
+independently. The helper uses semantic accessibility calls. macOS permissions belong to the separately signed helper application.
 The helper requires a graphical login; its absence does not prevent Node startup.
 
 Shutdown rejects new work, closes subscriptions, joins admitted operations,
@@ -2109,7 +2297,11 @@ refusals carry a bounded reason through command admission and completion. Explic
 setup states (such as missing defaults, sign-in required or a disabled provider)
 are warnings kept as breadcrumbs, not standalone Sentry errors; Desktop logs every
 `not_configured` failure, such as a missing Git executable, as a warning. Missing captured configuration,
-missing retained credentials and unclassified failures remain errors.
+missing retained credentials and unclassified failures remain errors. A Git status read
+that reaches its deadline can return `busy` with `deadline_exceeded`. Node logs that
+`inspect_git` result as a warning that can be kept as a Sentry breadcrumb.
+A `read_plugin_callback` refused by the Node's shared callback limit returns
+`busy` before running the handler. Node logs this capacity refusal as a warning.
 
 Model diagnostics describe one logical inference request, not every transport attempt.
 A successful first attempt and caller cancellation produce no error report. Success

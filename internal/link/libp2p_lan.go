@@ -217,6 +217,7 @@ func (conn *libp2pConnection) dialLAN(ctx context.Context, listeners []string) {
 		return
 	}
 	defer release()
+	ep.clearDialBackoff(conn.peer)
 	dial := network.WithForceDirectDial(bounded, "Sailry LAN upgrade")
 	ep.host.Peerstore().AddAddrs(conn.peer, allowed, libp2pLANDialTimeout)
 	path, err := ep.host.Network().DialPeer(dial, conn.peer)

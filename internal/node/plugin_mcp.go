@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/node/computer"
+	"github.com/sailry/sailry-harness/internal/node/mcp"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -183,10 +184,14 @@ func (node *Node) projectPluginMCP(ctx context.Context, info *protocol.PluginInf
 		return err
 	}
 	var settings store.ResolvedPluginSettings
+	var replica bool
 	var connections []protocol.PluginConnectorConnection
 	err = node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
 		var err error
 		if settings, err = store.ResolvePluginSettings(ctx, db, reference); err != nil {
+			return err
+		}
+		if replica, err = store.ConfigurationReplica(ctx, db); err != nil {
 			return err
 		}
 		connections, err = store.Connections(ctx, db)
@@ -256,14 +261,24 @@ func (node *Node) projectPluginMCP(ctx context.Context, info *protocol.PluginInf
 			}
 		}
 	}
-	// A server launched from the bundled helper cannot start without it: the
-	// entry says so with the reason instead of waiting for a failed check.
+	// Check host tools without starting a server or provisioning Python.
 	for index := range info.Mcp {
 		entry := &info.Mcp[index]
-		if entry.Availability != protocol.PluginMcpAvailabilityAvailable || !computerServer(configuration.Servers[entry.Name]) {
+		server := configuration.Servers[entry.Name]
+		if entry.Availability != protocol.PluginMcpAvailabilityAvailable || entry.Transport != protocol.PluginMcpTransportStdio {
 			continue
 		}
-		if _, err := computer.Executable(); err != nil {
+		var err error
+		switch {
+		case computerServer(server):
+			_, err = computer.Executable()
+		case replica:
+			stdio, ok := server.Data.(*protocol.PluginMcpServerStdioPayload)
+			if ok && stdio.Command != "python" && stdio.Command != "python3" {
+				_, err = mcp.ResolveStdioExecutable(stdio.Command, node.environment.TerminalValues())
+			}
+		}
+		if err != nil {
 			entry.Availability = protocol.PluginMcpAvailabilityUnavailable
 			fault := &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: err.Error()}
 			errors.As(err, &fault)

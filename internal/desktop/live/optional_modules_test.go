@@ -17,7 +17,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/testassembly"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
-	"github.com/sailry/sailry-harness/sdk/desktop/native"
 )
 
 func TestOptionalDesktopSettingsAndTerminals(t *testing.T) {
@@ -29,8 +28,8 @@ func TestOptionalDesktopSettingsAndTerminals(t *testing.T) {
 	}{
 		{name: "empty", open: func() shell.Assembly { return shell.Assembly{} }},
 		{name: "Harness", open: harness.Harness},
-		{name: "execution settings fixture only", open: func() shell.Assembly { return native.Assemble(testassembly.RegisterExecutionFixture) }, codeIndex: true},
-		{name: "worktree fixture only", open: func() shell.Assembly { return native.Assemble(testassembly.RegisterWorktreeFixture) }, worktrees: true},
+		{name: "execution settings fixture only", open: func() shell.Assembly { return shell.Assemble(testassembly.RegisterExecutionFixture) }, codeIndex: true},
+		{name: "worktree fixture only", open: func() shell.Assembly { return shell.Assemble(testassembly.RegisterWorktreeFixture) }, worktrees: true},
 		{name: "Code contributions", open: testassembly.Full, codeIndex: true, worktrees: true, terminalUI: true, terminalSettings: true},
 		{name: "Code without terminal surfaces", open: func() shell.Assembly {
 			assembly := harness.Harness()

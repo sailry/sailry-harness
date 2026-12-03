@@ -590,7 +590,7 @@ func TestSettingsTarget(t *testing.T) {
 			t.Fatal("collection writes did not preserve owner and access scope")
 		}
 	})
-	t.Run("conversation settings links use the execution Node", func(t *testing.T) {
+	t.Run("conversation settings links use the desktop", func(t *testing.T) {
 		cv := &viewmodel.Conversation{Node: nodes[1].String(), ID: "draft/settings-target"}
 		comp := root.App.Composer(cv.ID)
 		comp.Host = cv.Node
@@ -614,7 +614,7 @@ func TestSettingsTarget(t *testing.T) {
 			link.open()
 			root.nodeSettingsFrame()
 			settle()
-			if root.App.Page != shell.SettingsPage || m.Section != link.section || m.ManagedNode != nodes[1].String() || remote.currentSettingsPage(link.section) == nil {
+			if root.App.Page != shell.SettingsPage || m.Section != link.section || m.ManagedNode != "" || root.currentSettingsPage(link.section) == nil {
 				t.Fatalf("%s opened with settings host %q", link.section, m.ManagedNode)
 			}
 			if root.App.Host != nodes[2].String() {

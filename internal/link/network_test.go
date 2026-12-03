@@ -224,7 +224,7 @@ func (store *fixturePeerStore) pair(peer protocol.NodeID, direction PeerDirectio
 func (store *fixturePeerStore) SavePairing(_ context.Context, address EndpointAddress, direction PeerDirection, _ InvitationScope, _ *bool, resume bool) error {
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	if resume && (!store.trusted[address.ID] || store.directions[address.ID] == DirectionHost) {
+	if resume && (!store.trusted[address.ID] || store.directions[address.ID] != DirectionBoth && store.directions[address.ID] != direction) {
 		return pairingRejected()
 	}
 	err := errors.Join(store.trustOutcome, store.rememberOutcome)
@@ -265,7 +265,7 @@ func newFixtureLink(t *testing.T) *Link {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	link := &Link{
-		ctx: ctx, cancel: cancel, softwareVersion: ProductVersion,
+		ctx: ctx, cancel: cancel, softwareVersion: CurrentProductVersion(),
 		store:   &fixturePeerStore{trusted: map[protocol.NodeID]bool{}, directions: map[protocol.NodeID]PeerDirection{}, addresses: map[protocol.NodeID]EndpointAddress{}},
 		trusted: map[protocol.NodeID]bool{}, directions: map[protocol.NodeID]PeerDirection{}, addresses: map[protocol.NodeID]EndpointAddress{},
 		outgoing: map[protocol.NodeID]*outgoingSlot{}, work: make(chan func(), maxTasks),

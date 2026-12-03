@@ -46,8 +46,8 @@ func composerAlone(t *testing.T, locale string, width int, prepare func(*compose
 	a := New(composerFixtureData(t))
 	cv := a.Data.Find(a.Sidebar.Selected)
 	comp := a.Composer(cv.ID)
-	comp.Metrics = func(c *ui.Context, compact bool, open *bool) {
-		conversation.UsageBar(c, nil, [][]conversation.Metric{conversation.Metrics(c, cv.Session.Usage)}, compact, open)
+	comp.Metrics = func(c *ui.Context) conversation.MetricSet {
+		return conversation.MetricSet{Groups: [][]conversation.Metric{conversation.Metrics(c, cv.Session.Usage)}}
 	}
 	stats := conversation.UsageContext(cv.Session.Usage, comp.Chosen(a.Data.Models).Name)
 	comp.Indicator = func(c *ui.Context) { conversation.ContextMeter(c, &comp.Meter, stats) }
@@ -119,15 +119,19 @@ func TestContextRingBesideModel(t *testing.T) {
 	if !ok {
 		t.Fatalf("no model chip for %q", m.Name)
 	}
+	// The meter ends the context bar under the surface, near the surface's
+	// end as the send button ends the toolbar.
 	b := chip.Bounds
-	if r.W != kit.RingSize+8 || r.H != 24 {
-		t.Errorf("meter is %vx%v, want the Kit ring with 4 at each side, 24 high", r.W, r.H)
+	if r.W <= kit.RingSize || r.H != 24 {
+		t.Errorf("meter is %vx%v, want the Kit ring and its share, 24 high", r.W, r.H)
 	}
-	if gap := b.X - (r.X + r.W); gap < 0 || gap > 12 {
-		t.Errorf("ring ends %v before the chip, want it directly left", gap)
+	if r.Y < b.Y+b.H {
+		t.Errorf("the meter at %v is not on the context bar under the chip at %v", r, b)
 	}
-	if mid, chipMid := r.Y+r.H/2, b.Y+b.H/2; mid < chipMid-2 || mid > chipMid+2 {
-		t.Errorf("ring centre %v is off the chip's row %v", mid, chipMid)
+	if send, ok := tt.Access(i18n.In("en", "send")); ok {
+		if gap := (send.Bounds.X + send.Bounds.W) - (r.X + r.W); gap < -4 || gap > 8 {
+			t.Errorf("the meter ends %v before the send button's end, want the bar's end", gap)
+		}
 	}
 	t.Run("frames", func(t *testing.T) {
 		if os.Getenv("SAILRY_UI_SHOTS") == "" {
@@ -394,9 +398,9 @@ func ringTooltip(t *testing.T) {
 	}
 }
 
-// Below 680 the model chip is in the settings popover and the ring stays in
-// the toolbar, before the microphone; below 440 the location leaves the
-// context bar for that popover.
+// Below compactWidth (480) the model chip is in the settings popover and the
+// ring stays in the toolbar, before the microphone; below iconWidth (380) the
+// location leaves the context bar for that popover.
 func ringFolds(t *testing.T) {
 	project := preview.Load().Projects[0].Name
 	// places are where the composer slot's package controls were asked for.
@@ -413,7 +417,7 @@ func ringFolds(t *testing.T) {
 	if !slices.Contains(places, composer.ControlStart) || !slices.Contains(places, composer.ControlEnd) || slices.Contains(places, composer.ControlMenu) {
 		t.Errorf("the wide toolbar places the package controls at %v", places)
 	}
-	for _, width := range []int{640, 440} {
+	for _, width := range []int{480, 400} {
 		tt, comp, _ := composerAlone(t, "en", width, recorded)
 		// The first frame is built before the composer knows its width.
 		places = nil
@@ -437,7 +441,7 @@ func ringFolds(t *testing.T) {
 			t.Errorf("%d: the model chip shows in the compact toolbar", width)
 		}
 		_, bar := tt.AccessByRole(ui.RoleMenuButton, project)
-		if want := width >= 520; bar != want {
+		if want := width >= 440; bar != want {
 			t.Errorf("%d: the project button on the context bar is %v, want %v", width, bar, want)
 		}
 		settings, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "composer_settings")+" · "+i18n.In("en", "composer_mode_code")+" · "+i18n.In("en", "composer_permission_ask"))
@@ -461,7 +465,7 @@ func ringFolds(t *testing.T) {
 		if !ok {
 			t.Fatalf("%d: no project control with the settings popover open", width)
 		}
-		if width < 520 {
+		if width < 440 {
 			// The row in the popover opens the project menu.
 			tt.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
 			tt.Frame()
@@ -475,7 +479,7 @@ func ringFolds(t *testing.T) {
 	}
 	// The review's frames: the session's composer in Chinese at each width.
 	if os.Getenv("SAILRY_UI_SHOTS") != "" {
-		for _, width := range []int{960, 640, 440} {
+		for _, width := range []int{960, 480, 400} {
 			for _, mode := range []string{"light", "dark"} {
 				tt, _, _ := composerAlone(t, "zh-CN", width, withSession(nil))
 				tt.SetDark(mode == "dark")
@@ -597,127 +601,51 @@ func sendWithoutModel(t *testing.T) {
 	actions.keep = nil
 }
 
-// Below the compact width the usage under the composer is one button after
-// the location, not over it; a click holds every figure in a popover. Below
-// the icon width the location is in the settings popover, not on the bar.
-func TestUsageCompact(t *testing.T) {
-	a, tt := newTester(t)
-	// 900 leaves the composer between the icon and the compact widths.
-	tt.SetSize(900, 820)
-	tt.Frame()
-	tt.Frame()
-	stats, ok := tt.Access(i18n.In("en", "composer_statistics"))
-	if !ok {
-		t.Fatalf("no compact usage button: %q", tt.Texts())
+// The usage's one figure on the context bar is the context meter, after
+// the location; its card lists the pace and every figure, a provider's
+// quota as a bar, none of them on the bar itself.
+func TestUsageInMeter(t *testing.T) {
+	lead := []conversation.Metric{{ID: "status:usage", Label: "Plan usage", Icon: icons.Gauge, Value: "64%", Rows: []conversation.Row{
+		{Label: "Five hours", Value: "64% left", Meter: true, Progress: 64}, {Label: "Resets", Value: "18:00"}}}}
+	groups := [][]conversation.Metric{{
+		{ID: "statistics:tokens", Label: "Tokens", Icon: icons.ChartPie, Value: "48.2k"},
+	}, {
+		{ID: "other:score", Label: "Score", Value: "9.5"},
+	}}
+	figures := func(s *composer.State, _ *composer.Context) {
+		s.Metrics = func(*ui.Context) conversation.MetricSet { return conversation.MetricSet{Lead: lead, Groups: groups} }
 	}
-	u := a.Data.Find(a.Sidebar.Selected).Session.Usage
-	if tt.HasText(fmt.Sprint(u.Turns)) {
-		t.Errorf("the turns figure shows outside the popover")
-	}
-	branch, ok := tt.AccessByRole(ui.RoleMenuButton, a.Composer(a.Sidebar.Selected).Worktree)
-	if !ok {
-		t.Fatalf("no worktree button")
-	}
-	if end := branch.Bounds.X + branch.Bounds.W; end > stats.Bounds.X {
-		t.Errorf("the worktree button ends at %v, over the usage at %v", end, stats.Bounds.X)
-	}
-	if branch.Bounds.H != 24 {
-		t.Errorf("the worktree button is %v high, want Kit's small 24", branch.Bounds.H)
-	}
-	tt.SetSize(760, 820)
-	tt.Frame()
-	tt.Frame()
-	if stats, ok = tt.Access(i18n.In("en", "composer_statistics")); !ok {
-		t.Fatalf("no compact usage button below the icon width: %q", tt.Texts())
-	}
-	if _, ok := tt.AccessByRole(ui.RoleMenuButton, a.Composer(a.Sidebar.Selected).Worktree); ok {
-		t.Errorf("the worktree button stays on the context bar below the icon width")
-	}
-	b := stats.Bounds
-	tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
-	tt.Frame()
-	tt.Advance(time.Second)
-	tt.Frame()
-	for _, key := range []string{"composer_tokens", "composer_turns"} {
-		if !tt.HasText(i18n.In("en", key)) {
-			t.Errorf("the popover lacks %s: %q", key, tt.Texts())
-		}
-	}
-	if !tt.HasText(fmt.Sprint(u.Turns)) {
-		t.Errorf("the popover lacks the turns figure")
-	}
-
-	// A session's figures are its packages': each has a hover card of its
-	// label, its value and its rows, the meters among them; a provider's
-	// figures stay on the bar beside the compact button, whose popover
-	// lists every group.
-	t.Run("rows", func(t *testing.T) {
-		// Figures no other text of the composer contains: HasText matches inside a text.
-		lead := []conversation.Metric{{ID: "status:usage", Label: "Plan usage", Icon: icons.Gauge, Value: "64%", Rows: []conversation.Row{
-			{Label: "Five hours", Value: "64% left", Meter: true, Progress: 64}, {Label: "Resets", Value: "18:00"}}}}
-		groups := [][]conversation.Metric{{
-			{ID: "statistics:tokens", Label: "Tokens", Icon: icons.ChartPie, Value: "48.2k", Rows: []conversation.Row{
-				{Label: "This session", Value: "41.0k"}, {Label: "Subagents", Value: "7.2k"}}},
-			{ID: "statistics:turns", Label: "Turns", Icon: icons.MessagesSquare, Value: "77", Rows: []conversation.Row{{Label: "Responses", Value: "35"}}},
-		}, {
-			{ID: "other:score", Label: "Score", Value: "9.5", Rows: []conversation.Row{{Label: "Best", Value: "12.5"}}},
-		}}
-		figures := func(s *composer.State, _ *composer.Context) {
-			s.Metrics = func(c *ui.Context, compact bool, open *bool) { conversation.UsageBar(c, lead, groups, compact, open) }
-		}
-		tt, _, _ := composerAlone(t, "en", 960, figures)
-		for _, value := range []string{"64%", "48.2k", "77", "9.5"} {
-			if !tt.HasText(value) {
-				t.Fatalf("the bar lacks the figure %s: %q", value, tt.Texts())
+	for _, width := range []int{960, 600} {
+		tt, comp, _ := composerAlone(t, "en", width, figures)
+		for _, value := range []string{"48.2k", "9.5", "Five hours"} {
+			if tt.HasText(value) {
+				t.Fatalf("%d: the context bar shows %s outside the meter: %q", width, value, tt.Texts())
 			}
 		}
-		if tt.HasText("This session") || tt.HasText("Five hours") {
-			t.Errorf("a figure's rows show without a hover: %q", tt.Texts())
-		}
-		hover := func(value string, rows ...string) {
-			t.Helper()
-			at, ok := tt.Find(value)
-			if !ok {
-				t.Fatalf("no figure %s", value)
+		var meter ui.AccessInfo
+		prefix := i18n.In("en", "meter_title") + " · "
+		for _, row := range tt.AccessAll() {
+			if row.Role == ui.RoleButton && strings.HasPrefix(row.Name, prefix) {
+				meter = row
 			}
-			tt.Move(at.X+at.W/2, at.Y+at.H/2)
-			tt.Frame()
-			tt.Advance(time.Second)
-			tt.Frame()
-			for _, row := range rows {
-				if !tt.HasText(row) {
-					t.Errorf("the card of %s lacks %q: %q", value, row, tt.Texts())
-				}
-			}
-			tt.Move(0, 0)
-			tt.Frame()
-			tt.Advance(time.Second)
-			tt.Frame()
 		}
-		hover("48.2k", "Tokens", "This session", "41.0k", "Subagents", "7.2k")
-		hover("77", "Turns", "Responses", "35")
-		hover("9.5", "Score", "Best", "12.5")
-		// The meter is named by its row; the row without one comes first.
-		hover("64%", "Plan usage", "Five hours", "64% left", "Resets", "18:00")
-
-		tt, _, _ = composerAlone(t, "en", 600, figures)
-		stats, ok := tt.Access(i18n.In("en", "composer_statistics"))
-		if !ok || !tt.HasText("64%") || !tt.HasText("48.2k") || tt.HasText("77") {
-			t.Fatalf("the compact bar: button %v, texts %q", ok, tt.Texts())
+		if meter.Name == "" {
+			t.Fatalf("%d: no context meter: %q", width, tt.Texts())
 		}
-		tt.ClickAt(stats.Bounds.X+stats.Bounds.W/2, stats.Bounds.Y+stats.Bounds.H/2)
+		if branch, ok := tt.Find(comp.Worktree); ok && branch.Y+branch.H < meter.Bounds.Y {
+			t.Errorf("%d: the meter at %v is not on the context bar with the branch at %v", width, meter.Bounds, branch)
+		}
+		tt.ClickAt(meter.Bounds.X+meter.Bounds.W/2, meter.Bounds.Y+meter.Bounds.H/2)
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()
-		for _, row := range []string{"Tokens", "This session", "41.0k", "Turns", "77", "Responses", "35", "Score", "Best", "12.5"} {
-			if !tt.HasText(row) {
-				t.Errorf("the compact popover lacks %q: %q", row, tt.Texts())
+		for _, text := range []string{i18n.In("en", "meter_first_response"), "TPS", i18n.In("en", "composer_turns"),
+			"Five hours", "64% left", "Tokens", "48.2k", "Score", "9.5"} {
+			if !tt.HasText(text) {
+				t.Errorf("%d: the meter's card lacks %q: %q", width, text, tt.Texts())
 			}
 		}
-		if tt.HasText("Five hours") {
-			t.Errorf("the compact popover lists the provider's rows: %q", tt.Texts())
-		}
-	})
+	}
 }
 
 // A pending question's history row shows no state text beside its

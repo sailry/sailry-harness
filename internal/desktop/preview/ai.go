@@ -268,6 +268,9 @@ type Skill = viewmodel.Skill
 
 // MarketTheme is a theme in the market.
 type MarketTheme = viewmodel.MarketTheme
+type MarketBot = viewmodel.MarketBot
+type MarketBotSkill = viewmodel.MarketBotSkill
+type RoleSkillSummary = viewmodel.RoleSkillSummary
 
 type LibraryModel = viewmodel.LibraryModel
 

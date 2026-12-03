@@ -15,7 +15,7 @@ import (
 func TestWakeScheduleCRUDAndValidation(t *testing.T) {
 	t.Parallel()
 	_, node, storage := schemaFixture(t)
-	const ns = "code-assistant"
+	const ns = "example-assistant"
 	baseCtx := WithNativeWakeNamespaces(t.Context(), []string{ns})
 
 	if err := storage.Node.Write(baseCtx, func(db *sql.Conn) error {

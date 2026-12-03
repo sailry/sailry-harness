@@ -54,7 +54,7 @@ provider_key_hint: 输入 API Key
 provider_api_key: API 密钥
 provider_get_key: "获取密钥"
 provider_hosts: "主机"
-provider_host_required: "请选择主机。账号登录渠道只能归属一台主机。"
+provider_host_required: "请选择主机。账号登录渠道只能归属一台主机"
 provider_oauth_advanced: 高级设置
 provider_oauth_catalog_version: 模型目录兼容版本
 provider_oauth_user_agent: User-Agent
@@ -98,7 +98,7 @@ provider_cap_pdf: PDF
 provider_cap_functions: 功能
 provider_cap_follow_catalog: 跟随模型目录
 provider_cap_input_hint: 模型支持的输入。附件能否直传还取决于接口和文件格式。
-provider_cap_catalog_unknown: 模型目录暂无该渠道下这个模型的输入信息。
+provider_cap_catalog_unknown: 模型目录暂无该渠道下这个模型的输入信息
 provider_cap_tools: 工具
 provider_cap_reasoning: 推理
 provider_capabilities: 能力

@@ -33,6 +33,7 @@ type PackageActions struct {
 	PinPlugin     func(string, bool)
 	MarketSkill   func(string)
 	Theme         func(string)
+	MarketBot     func(id string, duplicate bool)
 	ChooseSkill   func(int, func(string))
 	InstallSkill  func(SkillSourceDraft, func(bool))
 	CancelSkill   func()

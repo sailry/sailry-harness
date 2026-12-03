@@ -10,9 +10,9 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func TestPairedUsersConnectorRenewsOnExecutionNode(t *testing.T) {
+func TestConnectorRenewalMovesToDesktopForConfigurationReplica(t *testing.T) {
 	t.Parallel()
-	storage, node, _, ctx := controllerCacheFixture(t)
+	storage, node, desktop, ctx := controllerCacheFixture(t)
 	err := storage.Node.Write(ctx, func(db *sql.Conn) error {
 		info := pluginTestInfo("runtime-connector", 'd')
 		extension := protocol.DefaultPluginExtension()
@@ -43,6 +43,23 @@ func TestPairedUsersConnectorRenewsOnExecutionNode(t *testing.T) {
 		renewals, err := ReadCredentialRenewals(ctx, db, node)
 		if err != nil || len(renewals) != 1 || renewals[0].Connection == nil || renewals[0].Connection.ID != record.ID {
 			return fmt.Errorf("the paired user's local connector did not own its renewal: %v", err)
+		}
+		user, err := CurrentUser(ctx, db)
+		if err != nil {
+			return err
+		}
+		if _, err = db.ExecContext(ctx, "INSERT INTO link_peers(identity,direction,legacy,user,has_node) VALUES(?, 'controller', 0, ?, 1)", desktop[:], user.ID.String()); err != nil {
+			return err
+		}
+		if _, err = db.ExecContext(ctx, "INSERT INTO configuration_sync_peers(peer,side,user) VALUES(?,'source',?)", desktop[:], user.ID.String()); err != nil {
+			return err
+		}
+		renewals, err = ReadCredentialRenewals(ctx, db, node)
+		if err != nil {
+			return err
+		}
+		if len(renewals) != 0 {
+			t.Fatal("executor scheduled a desktop-owned grant for refresh")
 		}
 		return nil
 	})

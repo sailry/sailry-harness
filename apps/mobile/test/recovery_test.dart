@@ -575,6 +575,58 @@ void main() {
     clean.release();
   });
 
+  test('only the original contact can resume its unresolved start', () async {
+    final host = HostConnection.test(
+      id: 'desktop',
+      label: 'Desktop',
+      snapshot: snapshot('a'),
+      connection: RecoveryConnection()..result = startReceipt(),
+      command: (kind, _) async {
+        if (kind == 'start_session') {
+          throw const CommandFailure('outcome_unknown', request: 'original');
+        }
+        return sessionReceipt({'id': 'created', 'revision': 1});
+      },
+    );
+    addTearDown(host.dispose);
+    const role = {'id': 'role-a', 'revision': 1};
+    const address = {'namespace': 'test', 'kind': 'desk', 'id': 'role-a'};
+    CreationDraft openRole() => CreationDraft.retain(
+      host,
+      initialRole: role,
+      initialAssociation: address,
+    );
+    final original = openRole();
+    original.input.text = 'For role A';
+    await expectLater(
+      original.send(message: original.input.text, association: address),
+      throwsA(isA<CommandFailure>()),
+    );
+    original.release();
+    for (final other in [
+      CreationDraft.retain(host),
+      CreationDraft.retain(host, initialTeam: {'id': 'role-a'}),
+      CreationDraft.retain(
+        host,
+        initialRole: {'id': 'role-b'},
+        initialAssociation: {...address, 'id': 'role-b'},
+      ),
+    ]) {
+      expect(other.input.text, isEmpty);
+      expect(other.canCheck, isFalse);
+      other.release();
+      expect(() => other.input.addListener(() {}), throwsFlutterError);
+    }
+    final reopened = openRole();
+    expect(reopened, same(original));
+    expect(reopened.input.text, 'For role A');
+    await reopened.check();
+    expect(reopened.created?['id'], 'created');
+    reopened.presented();
+    reopened.release();
+    expect(() => reopened.input.addListener(() {}), throwsFlutterError);
+  });
+
   for (final kind in ['fork_conversation', 'rewind_conversation']) {
     test('reopened conversation checks its original $kind request', () async {
       final reply = Completer<Map<String, dynamic>>();

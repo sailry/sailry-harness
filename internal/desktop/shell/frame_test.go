@@ -869,12 +869,18 @@ func TestActivityCentreReadsAndOpens(t *testing.T) {
 				t.Errorf("delete %d at %+v is not beside its row's button %+v, ending at %v", i, b, rows[i], end)
 			}
 		}
-		// The second line is the notice's message, and its age ends the
-		// row; its kind and host are not written while it is closed.
+		// The second line is the notice's message, and its compact age ends the
+		// row; its kind and host tags are not written while it is closed.
 		facts := func() bool {
-			return slices.ContainsFunc(tt.Texts(), func(text string) bool { return strings.HasPrefix(text, en("activity_completed")+" · ") })
+			texts := tt.Texts()
+			for i := 0; i+1 < len(texts); i++ {
+				if texts[i] == en("activity_completed") && texts[i+1] == en("local_host_name") {
+					return true
+				}
+			}
+			return false
 		}
-		if !tt.HasText(second.Message) || !tt.HasText(en("notifications_time_minutes", "count", 5)) || facts() {
+		if !tt.HasText(second.Message) || !tt.HasText("5m") || facts() {
 			t.Errorf("no message and age under the second notice: %q", tt.Texts())
 		}
 		// The hover fill reaches both ends of the row, before the glyph and
@@ -1281,8 +1287,11 @@ func testHeaderSplit(t *testing.T) {
 					if end(g) != f.Bounds.X-ButtonGap {
 						t.Errorf("%s: the page's actions end at %v, the fold toggle starts at %v", name, end(g), f.Bounds.X)
 					}
+					// The transcript scrolls on under the band: its messages'
+					// own actions there are not the band's.
+					transcript := map[string]bool{en("message_copy"): true, en("message_edit"): true}
 					for _, info := range tt.AccessAll() {
-						if b := info.Bounds; info.Role == ui.RoleButton && b.W > 0 && b.Y >= 0 && b.Y+b.H <= HeaderHeight && b.X >= end(g) && info.Name != en("details") {
+						if b := info.Bounds; info.Role == ui.RoleButton && b.W > 0 && b.Y >= 0 && b.Y+b.H <= HeaderHeight && b.X >= end(g) && info.Name != en("details") && !transcript[info.Name] {
 							t.Errorf("%s: %q at %v is beside the fold toggle", name, info.Name, b)
 						}
 					}

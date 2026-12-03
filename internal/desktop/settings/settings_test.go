@@ -16,7 +16,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
-func TestManagedNodeInSettingsHeader(t *testing.T) {
+func TestSettingsHeaderUsesDesktop(t *testing.T) {
 	state := NewLive()
 	body := func(c *ui.Context, _ *State) { ui.Text(c, "Native page body") }
 	state.SetNativePages([]NativePage{
@@ -40,16 +40,13 @@ func TestManagedNodeInSettingsHeader(t *testing.T) {
 		for _, section := range []Section{General, Conversation, Knowledge, Terminal, Hooks, Permissions} {
 			state.Open(section)
 			tester.Frame()
-			title, titled := tester.AccessByRole(ui.RoleText, i18n.In(lang, string(section)))
-			description, described := tester.AccessByRole(ui.RoleText, i18n.In(lang, string(section)+"_description"))
-			control, selectable := tester.AccessByRole(ui.RoleMenuButton, i18n.In(lang, "project_host"))
-			if !titled || !described || !selectable {
+			_, titled := tester.AccessByRole(ui.RoleText, i18n.In(lang, string(section)))
+			_, described := tester.AccessByRole(ui.RoleText, i18n.In(lang, string(section)+"_description"))
+			_, selectable := tester.AccessByRole(ui.RoleMenuButton, i18n.In(lang, "project_host"))
+			if !titled || !described || selectable {
 				t.Fatalf("%s %s has no complete header: %q", lang, section, tester.Texts())
 			}
-			middle := control.Bounds.Y + control.Bounds.H/2
-			if control.Bounds.X <= title.Bounds.X || middle < title.Bounds.Y || middle > description.Bounds.Y+description.Bounds.H {
-				t.Errorf("%s %s: host control is outside the page header: %v", lang, section, control.Bounds)
-			}
+
 		}
 	}
 }

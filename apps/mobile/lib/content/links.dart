@@ -33,10 +33,10 @@ bool _isMailLink(Uri uri) =>
 bool isExternalContentLink(Uri uri) =>
     isWebContentLink(uri) || _isMailLink(uri);
 
-Uri? parseContentLink(String? link) {
+Uri? parseContentLink(String? link, {Uri? Function(String)? normalize}) {
   if (link == null || _unsafeUriBytes.hasMatch(link)) return null;
   final value = link.trim();
-  final uri = Uri.tryParse(value);
+  final uri = Uri.tryParse(value) ?? normalize?.call(value);
   if (uri == null || uri.authority.contains('@')) return null;
   try {
     if (Uri.decodeComponent(uri.path).contains('\\')) return null;

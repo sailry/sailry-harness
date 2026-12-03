@@ -23,7 +23,7 @@ func TestProjectTaskTodoPromotionAndWorkScope(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		owned := WithUser(ctx, owner)
+		owned := WithProjectExecutorMode(WithUser(ctx, owner), protocol.WorkModeFlagship, nil)
 		project, err := projectTaskFixtureProject(t, owned, db, owner, protocol.ProjectVisibilityShared)
 		if err != nil {
 			return err
@@ -109,22 +109,28 @@ func TestProjectTaskTodoPromotionAndWorkScope(t *testing.T) {
 			return fmt.Errorf("claim did not start the task: %+v, %v, %v", inv, events, err)
 		}
 		input := protocol.ReportProjectTaskInput{State: protocol.ProjectTaskWorkNeedsInput, Detail: "Which branch is the target?"}
-		if _, _, err := ReportProjectTaskWork(owned, db, source.ID, parent, input, now); !projectTaskFaultCode(err, protocol.ErrorCodePermissionDenied) {
+		if _, _, err := ReportProjectTaskWork(owned, db, source.ID, parent, input, "", now); !projectTaskFaultCode(err, protocol.ErrorCodePermissionDenied) {
 			return fmt.Errorf("source Bot impersonated the worker: %v", err)
 		}
-		if _, _, err := ReportProjectTaskWork(WithUser(ctx, other), db, *work.Session, *work.Turn, input, now); !projectTaskFaultCode(err, protocol.ErrorCodePermissionDenied) {
+		if _, _, err := ReportProjectTaskWork(WithUser(ctx, other), db, *work.Session, *work.Turn, input, "", now); !projectTaskFaultCode(err, protocol.ErrorCodePermissionDenied) {
 			return fmt.Errorf("collaborator impersonated the worker: %v", err)
 		}
-		report, events, err := ReportProjectTaskWork(owned, db, *work.Session, *work.Turn, input, now)
+		report, events, err := ReportProjectTaskWork(owned, db, *work.Session, *work.Turn, input, "", now)
 		if err != nil || report.State != input.State || report.Detail != input.Detail || report.Revision <= work.Revision || len(events) != 1 {
 			return fmt.Errorf("worker could not report: %+v, %v, %v", report, events, err)
 		}
+		answered := inv.Run
+		answered.Status = protocol.ConversationStatusCompleted
+		waiting, events, err := CompleteProjectTaskTurn(owned, db, *work.Session, answered, "Waiting for your answer.", "", now)
+		if err != nil || waiting == nil || waiting.State != protocol.ProjectTaskWorkNeedsInput || waiting.Revision != report.Revision || len(events) > 0 {
+			return fmt.Errorf("closing reply replaced an explicit request for input: %+v, %v", waiting, err)
+		}
 		delivery := protocol.ReportProjectTaskInput{State: protocol.ProjectTaskWorkSubmitted, Detail: "Verified the deliverable."}
-		submitted, _, err := ReportProjectTaskWork(owned, db, *work.Session, *work.Turn, delivery, now.Add(time.Second))
+		submitted, _, err := ReportProjectTaskWork(owned, db, *work.Session, *work.Turn, delivery, "", now.Add(time.Second))
 		if err != nil || submitted.ReportTurn == nil || *submitted.ReportTurn != *work.Turn || submitted.ReportTurnStartedAt != now.UnixMilli() {
 			return fmt.Errorf("submission did not retain the run start: %+v, %v", submitted, err)
 		}
-		duplicate, events, err := ReportProjectTaskWork(owned, db, *work.Session, *work.Turn, delivery, now.Add(time.Second))
+		duplicate, events, err := ReportProjectTaskWork(owned, db, *work.Session, *work.Turn, delivery, "", now.Add(time.Second))
 		if err != nil || duplicate.Revision != submitted.Revision || len(events) != 0 {
 			return fmt.Errorf("same report replay was not idempotent: %+v, %v, %v", duplicate, events, err)
 		}
@@ -137,19 +143,28 @@ func TestProjectTaskTodoPromotionAndWorkScope(t *testing.T) {
 		if _, err = db.ExecContext(ctx, "UPDATE project_task_work SET body=?2 WHERE id=?1", work.ID.String(), body); err != nil {
 			return err
 		}
-		if _, _, err := ReportProjectTaskWork(owned, db, *work.Session, *work.Turn, input, now.Add(time.Second)); !projectTaskFaultCode(err, protocol.ErrorCodeConflict) {
+		if _, _, err := ReportProjectTaskWork(owned, db, *work.Session, *work.Turn, input, "", now.Add(time.Second)); !projectTaskFaultCode(err, protocol.ErrorCodeConflict) {
 			return fmt.Errorf("same turn replaced a submitted delivery: %v", err)
 		}
 		if _, _, err = FinishTurn(ctx, db, *work.Turn, protocol.ConversationStatusCompleted, nil, now.Add(2*time.Second)); err != nil {
 			return err
 		}
-		out, err := queueFixtureCommand(owned, db, storage, node, "submit_task", &protocol.CommandSubmitTaskPayload{
-			Session: *work.Session, Message: protocol.ConversationInput{Text: "Please revise and resubmit the work."},
-		}, now.Add(3*time.Second))
+		correction := protocol.CommandSubmitTaskPayload{
+			Session: *work.Session, ExpectedDeliveryRevision: &submitted.Revision, Message: protocol.ConversationInput{Text: "Please revise and resubmit the work."},
+		}
+		out, err := queueFixtureCommand(owned, db, storage, node, "submit_task", &correction, now.Add(3*time.Second))
 		if err != nil {
 			return err
 		}
 		followUp := out.Data.(protocol.QueuedTurn)
+		repeated, err := queueFixtureCommand(owned, db, storage, node, "submit_task", &correction, now.Add(3*time.Second))
+		if err != nil || repeated.Data.(protocol.QueuedTurn).ID != followUp.ID {
+			return fmt.Errorf("retry while work is queued did not recover its original turn: %v", err)
+		}
+		correction.Message.Text = "Different work with the same delivery revision"
+		if _, err = queueFixtureCommand(owned, db, storage, node, "submit_task", &correction, now.Add(3*time.Second)); !projectTaskFaultCode(err, protocol.ErrorCodeRevisionConflict) {
+			return fmt.Errorf("changed follow-up reused a consumed revision: %v", err)
+		}
 		started := now.Add(4 * time.Second)
 		inv, _, err = ClaimNext(ctx, db, started)
 		if err != nil || inv == nil || inv.Run.Turn != followUp.ID {
@@ -160,10 +175,92 @@ func TestProjectTaskTodoPromotionAndWorkScope(t *testing.T) {
 		if allowed, err := isProjectTaskUserFollowUp(ctx, db, automatic, work.Turn); err != nil || allowed {
 			return fmt.Errorf("automatic continuation could revise a delivery: %v, %v", allowed, err)
 		}
-		revised, events, err := ReportProjectTaskWork(owned, db, *work.Session, followUp.ID, delivery, now.Add(5*time.Second))
+		revised, events, err := ReportProjectTaskWork(owned, db, *work.Session, followUp.ID, delivery, "", now.Add(5*time.Second))
 		if err != nil || revised.ID != id || revised.Session == nil || *revised.Session != *work.Session || revised.Turn == nil || *revised.Turn != *work.Turn ||
 			revised.ReportTurn == nil || *revised.ReportTurn != followUp.ID || revised.ReportTurnStartedAt != started.UnixMilli() || revised.Revision != submitted.Revision+1 || len(events) != 1 {
 			return fmt.Errorf("new user turn could not submit against the original task: %+v, %v, %v", revised, events, err)
+		}
+		if _, _, err = FinishTurn(ctx, db, followUp.ID, protocol.ConversationStatusCompleted, nil, now.Add(6*time.Second)); err != nil {
+			return err
+		}
+		// Verify CompleteProjectTaskTurn automatically records a completed follow-up turn without report_project_task.
+		out2, err := queueFixtureCommand(owned, db, storage, node, "submit_task", &protocol.CommandSubmitTaskPayload{
+			Session: *work.Session, Message: protocol.ConversationInput{Text: "Run final check."},
+		}, now.Add(7*time.Second))
+		if err != nil {
+			return err
+		}
+		autoTurn := out2.Data.(protocol.QueuedTurn)
+		autoStart := now.Add(8 * time.Second)
+		autoInv, _, err := ClaimNext(ctx, db, autoStart)
+		if err != nil || autoInv == nil || autoInv.Run.Turn != autoTurn.ID {
+			return fmt.Errorf("auto turn did not start: %+v, %v", autoInv, err)
+		}
+		autoRun := autoInv.Run
+		autoRun.Status = protocol.ConversationStatusFailed
+		if ignored, evs, err := CompleteProjectTaskTurn(owned, db, *work.Session, autoRun, "failed", "", now.Add(9*time.Second)); err != nil || ignored != nil || len(evs) != 0 {
+			return fmt.Errorf("failed turn should not mark work submitted: %+v, %v, %v", ignored, evs, err)
+		}
+		autoRun.Status = protocol.ConversationStatusCompleted
+		autoWork, autoEvs, err := CompleteProjectTaskTurn(owned, db, *work.Session, autoRun, "Final check passed.", "", now.Add(9*time.Second))
+		if err != nil || autoWork == nil || autoWork.State != protocol.ProjectTaskWorkSubmitted || autoWork.Detail != "Final check passed." ||
+			autoWork.ReportTurn == nil || *autoWork.ReportTurn != autoTurn.ID || len(autoEvs) != 1 {
+			return fmt.Errorf("CompleteProjectTaskTurn did not record completed turn: %+v, %v, %v", autoWork, autoEvs, err)
+		}
+		// Replay of the same turn is idempotent.
+		replayWork, replayEvs, err := CompleteProjectTaskTurn(owned, db, *work.Session, autoRun, "Final check passed.", "", now.Add(10*time.Second))
+		if err != nil || replayWork == nil || replayWork.Revision != autoWork.Revision || len(replayEvs) != 0 {
+			return fmt.Errorf("CompleteProjectTaskTurn replay was not idempotent: %+v, %v, %v", replayWork, replayEvs, err)
+		}
+		startCursor, err := EventCursor(owned, db)
+		if err != nil {
+			return err
+		}
+		var changes []protocol.Event
+		for range 65 {
+			changes = append(changes, autoEvs[0])
+		}
+		eventsWritten, err := RecordEvents(owned, db, node, changes)
+		if err != nil {
+			return err
+		}
+		query := protocol.ListProjectTaskWorkInput{AfterEvent: &startCursor}
+		first, err := ListProjectTaskWork(owned, db, query, nil)
+		if err != nil || len(first.Tasks) != 1 || first.Tasks[0].Revision != autoWork.Revision || first.ThroughEvent == nil || *first.ThroughEvent != eventsWritten[63].Cursor {
+			return fmt.Errorf("first owner report page = %+v, %v", first, err)
+		}
+		query.AfterEvent = first.ThroughEvent
+		second, err := ListProjectTaskWork(owned, db, query, nil)
+		if err != nil || len(second.Tasks) != 1 || second.ThroughEvent == nil || *second.ThroughEvent != eventsWritten[64].Cursor {
+			return fmt.Errorf("second owner report page = %+v, %v", second, err)
+		}
+		stranger, err := ListProjectTaskWork(WithUser(ctx, other), db, query, nil)
+		if err != nil || len(stranger.Tasks) != 0 || stranger.ThroughEvent == nil || *stranger.ThroughEvent != *second.ThroughEvent {
+			return fmt.Errorf("shared project returned another user's report = %+v, %v", stranger, err)
+		}
+		future := *second.ThroughEvent + 1
+		restored, err := ListProjectTaskWork(owned, db, protocol.ListProjectTaskWorkInput{AfterEvent: &future}, nil)
+		if err != nil || len(restored.Tasks) != 1 || restored.Tasks[0].ID != id {
+			return fmt.Errorf("restored event counter skipped existing work = %+v, %v", restored, err)
+		}
+		call, err := delegationFixtureCall(owned, db, autoTurn.ID, "spawn_agent", map[string]any{"task": "Check remaining changes", "background": true}, now)
+		if err != nil {
+			return err
+		}
+		child, _, err := DelegateAgent(owned, db, node, autoTurn.ID, call, nil, true, now)
+		if err != nil {
+			return err
+		}
+		stop := protocol.StopProjectTaskInput{Task: id, Session: *work.Session}
+		if _, _, err := stopProjectTask(WithUser(ctx, other), db, stop, now); !projectTaskFaultCode(err, protocol.ErrorCodePermissionDenied) {
+			return fmt.Errorf("another user could stop a shared project's task: %v", err)
+		}
+		if _, _, err := stopProjectTask(owned, db, stop, now); err != nil {
+			return err
+		}
+		childRun, err := ReadAgentRun(owned, db, child.Run.Turn)
+		if err != nil || childRun.Status != protocol.ConversationStatusCancelled {
+			return fmt.Errorf("cancelled task left delegated work queued: %s, %v", childRun.Status, err)
 		}
 		return nil
 	}); err != nil {

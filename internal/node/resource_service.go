@@ -93,6 +93,9 @@ func (node *Node) Resource(ctx context.Context, caller protocol.NodeID, call pro
 	if err := call.Validate(); err != nil {
 		return link.Admission{}, err
 	}
+	if call.Request.Command.Kind == "configuration_sync" {
+		return node.configurationSyncResource(ctx, caller, call.Request)
+	}
 	if caller == node.ID() {
 		return node.localResource(ctx, call)
 	}

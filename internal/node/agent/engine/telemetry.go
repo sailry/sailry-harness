@@ -27,6 +27,10 @@ func recordTurnFailure(run protocol.ConversationRun, cause error) {
 	if _, observed := errors.AsType[*observedTurnPanic](cause); observed {
 		return
 	}
+	if _, doom := errors.AsType[*doomLoopAbortError](cause); doom {
+		logging.Emit(slog.LevelWarn, slog.String("area", "agent"), slog.String("operation", "turn"), slog.String("phase", logging.Failed), slog.String("code", string(protocol.ErrorCodeUnavailable)), slog.String("reason_code", "tool_doom_loop"))
+		return
+	}
 	if f, ok := errors.AsType[*model.Failure](cause); ok && (f.RequestObserved() || f.Kind == model.Cancelled) {
 		return
 	}

@@ -56,7 +56,7 @@ settings_plugins_description: Manage installed plugins
 settings_skills: Skills
 settings_knowledge: Knowledge
 settings_terminal: Terminal
-settings_connections: Remote connections
+settings_connections: Devices
 settings_permissions: Permissions
 settings_backup: Data
 settings_about: About
@@ -77,13 +77,14 @@ appearance_information: Information
 appearance_format_version: Format version
 appearance_author: Author
 appearance_effects: Theme animation
-appearance_welcome_mark: Session title
+appearance_welcome_compact: Compact new session page
+appearance_welcome_compact_detail: Show only the greeting and composer on a new session
 settings_interface: Interface theme
 settings_theme_builtin: Default
 settings_version: Version
 settings_license: License
-welcome_name: ' Sailry'
 welcome_title: What would you like to do today
+welcome_subtitle: Describe a goal, and I'll plan it and see it through
 welcome_explore: Explore project
 welcome_explore_detail: Understand structure and entry points
 welcome_explore_prompt: Help me understand this project's structure, key modules and entry points
@@ -96,6 +97,9 @@ welcome_review_prompt: Review the current project changes, focusing on potential
 welcome_plan: Make a plan
 welcome_plan_detail: Clarify goals and steps
 welcome_plan_prompt: Help me make a step-by-step plan for the upcoming development work
+welcome_fix: Fix a bug
+welcome_fix_detail: Reproduce, locate and fix
+welcome_fix_prompt: 'There''s a problem to look into: reproduce it first, find the cause, fix it, and explain what changed'
 settings_add: Add
 settings_edit: Edit
 settings_delete: Delete
@@ -156,17 +160,17 @@ chat_interrupted: Interrupted
 turn_failed: Failed
 turn_generating: Responding
 turn_awaiting_response: Thinking
-turn_waiting_child: Waiting for 1 Bot
-turn_waiting_children: Waiting for %{count} Bots
+turn_waiting_child: Waiting for 1 Agent
+turn_waiting_children: Waiting for %{count} Agents
 turn_waiting_controller: Waiting for controller sign-in
 approval_rejected: Denied
 approval_reject: Deny
 approval_allow_once: Allow
 approval_allow_session: Allow for this session
 approval_live_count: '%{count} awaiting approval'
-subagent_count: '%{completed}/%{total} Bots'
-tool_list_subagents: List Bots
-chat_child: Bot
+subagent_count: '%{completed}/%{total} Agents'
+tool_list_subagents: List Agents
+chat_child: Agent
 question_reply: Waiting for answer
 question_other: Other
 question_decline: Decline
@@ -246,10 +250,10 @@ knowledge_cells: '%{sheet} · %{start}:%{end}'
 knowledge_slide: Slide %{slide}
 workspace_archive: Archive session
 session_delete: Delete session
-session_delete_named: Delete “%{name}” and its Bots permanently
+session_delete_named: Delete “%{name}” and its agents permanently
 session_delete_many_confirm: Permanently delete %{count} selected sessions, their Bots and any private workspace files?
 session_delete_private_files: Its private workspace files are deleted too
-session_delete_private_named: Delete “%{name}”, its Bots and private workspace files permanently
+session_delete_private_named: Delete “%{name}”, its agents and private workspace files permanently
 session_delete_running_one: It is running and will be stopped first.
 session_delete_running_many: '%{count} of them are running and will be stopped first.'
 workspace_rename: Rename
@@ -655,7 +659,7 @@ composer_permission_full_description: Edit files and run commands automatically,
 composer_host_local: Local
 composer_no_project: Chats
 composer_workspace_no_project: No project
-composer_execution_host: Execution host
+composer_execution_host: Executor
 composer_branch_none: No branch
 composer_settings: Session settings
 composer_back: Back
@@ -846,7 +850,6 @@ configuration_read_failed: Could not read the file
 configuration_area_search: Web search
 configuration_area_compaction: Context compaction
 files_upload_picker: Could not open the file picker
-connections_direction_saved: Device access updated
 connections_offline: Offline
 dictation_access: Microphone access
 dictation_access_granted: Allowed
@@ -866,7 +869,7 @@ hooks_conflict: Hooks changed; reload before saving
 hooks_failed: Hooks could not be saved
 hooks_saved: Hooks saved
 hooks_settings: Hooks
-hooks_settings_description: Configure scripts for this execution host
+hooks_settings_description: Configure hook scripts
 hooks_unknown: Hook save is uncertain; retry the original request
 connection: Connection
 knowledge_downloading: Downloading
@@ -938,7 +941,7 @@ settings_backup_description: Manage data and backups
 settings_build: Build type
 settings_command_sandbox: Command sandbox
 settings_command_sandbox_description: Applies to subsequent commands in all sessions
-settings_connections_description: Manage paired devices and remote Node connections
+settings_connections_description: Manage executors and phones
 settings_connectors_description: Manage service connections
 settings_conversation_description: Adjust how conversation messages are displayed
 settings_custom_prompt: Custom prompt
@@ -968,7 +971,7 @@ settings_language_spanish: Español
 settings_language_system: Follow system
 settings_language_traditional_chinese: 繁體中文
 settings_message_display: Message display
-settings_message_display_description: Compact mode hides reasoning and groups adjacent tools
+settings_message_display_description: Compact mode hides reasoning, shows one row per tool and opens no details
 settings_message_text_size: Text size
 settings_messages: Messages
 settings_name: Name
@@ -981,7 +984,7 @@ settings_ocr: OCR
 settings_ocr_description: Configure text recognition
 settings_permissions_description: Sailry's system access
 settings_runtime: Runtime
-settings_runtime_description: Configure this Node
+settings_runtime_description: Desktop runtime settings
 settings_save: Save
 settings_seconds: '%{count} seconds'
 settings_shortcuts_description: View global commands and keyboard shortcuts
@@ -1390,6 +1393,7 @@ updates_verifying: Verifying
 updates_restart: Restart
 updates_details: Details
 updates_available: '%{version} available'
+updates_release_notes: Release notes
 updates_downloading: Downloading %{version}
 updates_ready_now: '%{version} is ready'
 updates_restart_now: Restart now
@@ -1433,8 +1437,8 @@ reference_group_plugins: Plugins
 reference_group_attach: Attachments
 appearance_blur: Blur
 composer_todo_count: '%{completed}/%{total} tasks'
-composer_subagent_one: 1 Bot
-composer_subagent_count: '%{count} Bots'
+composer_subagent_one: 1 Agent
+composer_subagent_count: '%{count} Agents'
 background_one: 1 terminal
 background_count: '%{count} terminals'
 background_end: Stop
@@ -1513,9 +1517,9 @@ workspace_restore_confirm: Restore the previous file versions for this turn
 artifact_edit_prompt: 'Requested changes: '
 background_stop_failed: Stop failed; retry
 background_stop_unknown: Stop unconfirmed; check command status
-subagent_stop: Stop Bot
+subagent_stop: Stop Agent
 subagent_stop_failed: Stop failed; retry
-subagent_stop_unknown: Stop unconfirmed; check Bot status
+subagent_stop_unknown: Stop unconfirmed; check agent status
 background_unavailable: Could not read background terminal
 files_cancel_remaining: Cancel remaining
 files_check_result: Check result
@@ -2004,6 +2008,7 @@ queue_halt_unsent: Message not sent; kept in the queue
 usage_read_failed: Could not load usage, try again
 usage_duration_ms: '%{value} ms'
 chat_output_limit: Reply cut at the output limit
+chat_screen_wait: “{owner}” is using the executor screen, waiting in line
 chat_turn_limit: Stopped at the action limit
 start_failed: '%{app} could not start'
 start_profile_in_use: '%{app} is already running with this data folder'
@@ -2048,10 +2053,12 @@ ram_plugins: Plugins (estimated)
 ram_plugins_partial: '%{bytes} · partial'
 ram_plugins_error: Could not read plugin memory
 meter_title: Context
+meter_used_percent: '%{value} used'
+meter_compact_at: Compacts at %{value}
 meter_session_usage: Session usage
 meter_session_time: Active time
 meter_connection: Connection averages
-meter_execution_node: Execution host
+meter_execution_node: Executor
 meter_first_output: First output
 meter_details: Details
 meter_compactions: '%{count} compactions'
@@ -2106,11 +2113,6 @@ meter_state_near: Compaction soon
 meter_state_unknown: Not measured yet
 meter_left: '%{count} left'
 meter_tokens: Tokens
-meter_used_tokens: Tokens used
-meter_available_tokens: Tokens remaining
-meter_window_limit: Window limit
-meter_last_cache: Last request cache hit
-meter_total_cache: Session cache hit
 meter_speed: Speed
 meter_model: Model
 meter_show_details: Show details
@@ -2286,3 +2288,28 @@ composer_rail_groups: Groups
 composer_edit_bot: Edit Bot
 composer_edit_group: Edit group
 teams_groups: Groups
+tool_meta_lines: '%{count} lines'
+tool_meta_hits: '%{count} matches'
+tool_summary_exploring: Exploring
+tool_summary_explored: Explored
+tool_summary_working: Working
+tool_summary_worked: Worked
+tool_summary_read: 'Read files: %{count}'
+tool_summary_search: 'Searches: %{count}'
+tool_summary_list: 'Folders listed: %{count}'
+tool_summary_command: 'Commands run: %{count}'
+tool_summary_other: '%{label} ×%{count}'
+tool_summary_separator: ', '
+connections_phone_code: Phone connection code — scan on your phone
+connections_sync_error: 'Executor “%{name}” failed to sync: %{reason}'
+market_bot_details: Bot details
+market_bot_add: Add Bot
+market_bot_added: Bot added
+market_bot_updated: Bot updated
+market_bot_add_copy: Add copy
+market_bot_access: Access
+market_bot_access_standard: Standard
+market_bot_access_readonly: Read-only
+market_bot_prompt: Role prompt
+market_bot_private_skills: Private skills
+market_bot_skills_count: '%{count} skills'

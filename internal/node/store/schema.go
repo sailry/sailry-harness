@@ -194,6 +194,12 @@ func (definition currentSchema) initialize(ctx context.Context, connection *sql.
 			return err
 		}
 	}
+	if definition.plan.added[schemaObject{"project_task_routes", "tracking"}] {
+		if _, err := connection.ExecContext(ctx, `UPDATE project_task_routes SET tracking='idle' WHERE id IN
+			(SELECT id FROM project_task_work WHERE json_extract(body,'$.state') IN ('submitted','needs_input'))`); err != nil {
+			return err
+		}
+	}
 	if definition.plan.added[schemaObject{"session_associations", "directory"}] {
 		// Older native discussions retained the participant in the session's
 		// original roster. Preserve that restriction before a product module is
@@ -277,6 +283,11 @@ func (definition currentSchema) initialize(ctx context.Context, connection *sql.
 		}
 		if definition.state == schemaFresh || definition.plan.created["plugin_user_installations"] {
 			if err := initializePluginUsers(ctx, connection); err != nil {
+				return err
+			}
+		}
+		if definition.state == schemaUpdate && definition.plan.created["local_oauth_grants"] {
+			if err := moveLocalOAuthGrants(ctx, connection); err != nil {
 				return err
 			}
 		}

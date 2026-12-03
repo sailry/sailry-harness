@@ -72,7 +72,7 @@ func (h *windowViewHost) openMemory(node protocol.NodeID, filter view.MemoryFilt
 		owner = root.runtimeFor(node.String())
 	}
 	app := root.App
-	if owner == nil || app.DemoOn() || !app.Settings.HasNativePage(settings.Memory) ||
+	if owner != root || app.DemoOn() || !app.Settings.HasNativePage(settings.Memory) ||
 		!slices.ContainsFunc(root.settingsPages, func(p liveSettingsPage) bool {
 			return p.section == settings.Memory && p.window.Mount != nil && p.status(owner) == ""
 		}) {

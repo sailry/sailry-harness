@@ -85,7 +85,7 @@ func (inv *AgentInvocation) DiscussionRole() (*protocol.RoleProfile, bool) {
 	if role := inv.GroupChatReplyRole(); role != nil {
 		return role, true
 	}
-	return BotRecipientRoster(inv.Session.Association, inv.Turn.Roles)
+	return BotRecipientRosterFor(inv.Session.Association, inv.Session.Config.Silent, inv.Turn.Roles)
 }
 
 func (inv *AgentInvocation) AddressedRole() *protocol.RoleReference {

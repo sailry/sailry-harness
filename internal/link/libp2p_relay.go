@@ -269,6 +269,7 @@ func (h *libp2pReservationHost) NewStream(ctx context.Context, id peer.ID, proto
 }
 
 func (endpoint *libp2pEndpoint) reserveRelay(ctx context.Context, relay *libp2pRelay) (network.Conn, time.Time, error) {
+	endpoint.clearDialBackoff(relay.spec.info.ID)
 	scoped, cancel := context.WithTimeout(ctx, ioTimeout)
 	defer cancel()
 	if err := endpoint.host.Connect(scoped, relay.spec.info); err != nil {

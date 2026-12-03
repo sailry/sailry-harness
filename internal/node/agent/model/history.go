@@ -150,6 +150,9 @@ func BuildCall(binding Binding, request Request) (fantasy.Call, error) {
 				if err := decodeBlock(block.Data, &value); err != nil {
 					return call, err
 				}
+				if label, ok := request.SpeakerLabels[record.ID]; ok && label.Block == block.Index {
+					value.Text = label.text(value.Text)
+				}
 				current.Content = append(current.Content, fantasy.TextPart{Text: value.Text})
 			case "thinking":
 				if !keep {

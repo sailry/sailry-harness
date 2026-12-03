@@ -337,7 +337,7 @@ void main() {
         createUpdates: () {
           created++;
           return AppUpdates(
-            repository: 'sailry/sailry-code',
+            repository: 'example/example-product',
             tagPrefix: 'mobile-v',
             requireBuildNumber: true,
           );

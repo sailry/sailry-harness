@@ -3,6 +3,7 @@ package live
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"slices"
 	"strconv"
@@ -56,6 +57,7 @@ type browserTab struct {
 	// or is stopped; failure is the i18n key of what failed, "" otherwise.
 	loading       bool
 	failure       string
+	failureDetail string
 	started       time.Time // when loading was set last
 	background    bool
 	back, forward bool
@@ -65,7 +67,9 @@ type browserTab struct {
 }
 
 // begin marks the start of a navigation.
-func (tab *browserTab) begin() { tab.loading, tab.failure, tab.started = true, "", time.Now() }
+func (tab *browserTab) begin() {
+	tab.loading, tab.failure, tab.failureDetail, tab.started = true, "", "", time.Now()
+}
 
 // failed reports whether the tab's page failed to load.
 func (tab *browserTab) failed() bool { return tab.failure != "" }
@@ -193,25 +197,27 @@ func (r *Runtime) browserFrame() {
 		owners = append(owners, bound)
 	}
 	for owner, cancel := range state.serving {
-		if !slices.Contains(owners, owner) {
+		if !state.available || !slices.Contains(owners, owner) {
 			cancel()
 			delete(state.serving, owner)
 		}
 	}
-	for _, owner := range owners {
-		if state.serving[owner] != nil {
-			continue
+	if state.available {
+		for _, owner := range owners {
+			if state.serving[owner] != nil {
+				continue
+			}
+			ctx, cancel := context.WithCancel(owner.ctx)
+			if !owner.async(func() {
+				_ = owner.controller.ServeBrowser(ctx, func(ctx context.Context, call protocol.BrowserCall) protocol.BrowserResult {
+					return r.executeBrowserCall(ctx, owner, call)
+				})
+			}) {
+				cancel()
+				continue
+			}
+			state.serving[owner] = cancel
 		}
-		ctx, cancel := context.WithCancel(owner.ctx)
-		if !owner.async(func() {
-			_ = owner.controller.ServeBrowser(ctx, func(ctx context.Context, call protocol.BrowserCall) protocol.BrowserResult {
-				return r.executeBrowserCall(ctx, owner, call)
-			})
-		}) {
-			cancel()
-			continue
-		}
-		state.serving[owner] = cancel
 	}
 	for id, tab := range state.tabs {
 		open := panel.Tab{Kind: panel.Browser, ID: id}
@@ -404,7 +410,7 @@ func (r *Runtime) browserLoad(tab *browserTab, address string) error {
 		view, err := r.browser.window.NewWebView(mygo.WebViewOptions{Page: mygo.PageOptions{Untrusted: true, Session: r.browserSession(),
 			UserAgentSuffix: browserAgent(), DevTools: mygo.DevToolsEnabled}})
 		if err != nil {
-			tab.loading, tab.failure = false, "browser_unavailable"
+			tab.loading, tab.failure, tab.failureDetail = false, "browser_unavailable", strings.TrimSpace(err.Error())
 			return err
 		}
 		tab.view = view
@@ -412,7 +418,7 @@ func (r *Runtime) browserLoad(tab *browserTab, address string) error {
 		r.watchBrowserNavigation()
 	}
 	if err := tab.view.Page().LoadURL(address); err != nil {
-		tab.loading, tab.failure = false, "browser_load_failed"
+		tab.loading, tab.failure, tab.failureDetail = false, "browser_load_failed", strings.TrimSpace(err.Error())
 		return err
 	}
 	return nil
@@ -449,7 +455,7 @@ func (r *Runtime) browserNavigationEvents(tab *browserTab) {
 			tab.url = address
 		}
 		tab.endPick()
-		tab.failure, tab.loading = "", page.IsLoading()
+		tab.failure, tab.failureDetail, tab.loading = "", "", page.IsLoading()
 		history()
 	})
 	page.OnDidFinishLoad(func() {
@@ -461,7 +467,14 @@ func (r *Runtime) browserNavigationEvents(tab *browserTab) {
 		// WebKit reports a navigation replaced by another, or stopped, as
 		// cancelled: the page it left is still the one shown.
 		if failure == nil || failure.Code != -999 {
-			tab.loading, tab.failure = false, "browser_load_failed"
+			detail := ""
+			if failure != nil {
+				detail = strings.TrimSpace(failure.Description)
+				if detail == "" && failure.Code != 0 {
+					detail = fmt.Sprintf("code %d", failure.Code)
+				}
+			}
+			tab.loading, tab.failure, tab.failureDetail = false, "browser_load_failed", detail
 		} else {
 			tab.loading = page.IsLoading()
 		}

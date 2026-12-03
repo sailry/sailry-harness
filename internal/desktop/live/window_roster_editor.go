@@ -19,8 +19,19 @@ func (h *windowViewHost) openRosterEditor(node protocol.NodeID, kind, id string)
 		owner = root.runtimeFor(node.String())
 	}
 	app := root.App
+	if kind == "market-bots" && id == "" {
+		if owner != root || app.DemoOn() {
+			return false
+		}
+		app.Settings.CloseFloatingEditor()
+		app.Settings.ManagedNode = owner.controller.Target().String()
+		app.Settings.MarketKind = 3
+		app.Navigate(shell.MarketPage)
+		root.wake()
+		return true
+	}
 	i := slices.IndexFunc(root.settingsPages, func(p liveSettingsPage) bool { return p.section == settings.Teams })
-	if owner == nil || app.DemoOn() || !app.Settings.HasNativePage(settings.Teams) || i < 0 ||
+	if owner != root || app.DemoOn() || !app.Settings.HasNativePage(settings.Teams) || i < 0 ||
 		!rosterEditorAvailable(owner.snapshot(), kind, id) {
 		return false
 	}

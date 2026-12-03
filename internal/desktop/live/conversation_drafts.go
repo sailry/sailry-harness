@@ -19,6 +19,16 @@ import (
 
 func unsentDraft(cv *viewmodel.Conversation) bool { return strings.HasPrefix(cv.ID, "draft/") }
 
+// StartNewConversation opens the fresh unsent conversation view on the local
+// runtime so a relaunched window starts on New conversation instead of old tabs.
+func (r *Runtime) StartNewConversation() {
+	r = r.localRuntime()
+	r.pendingSession, r.pendingSessionNode = "", ""
+	cv := r.draftIn(nil, r.controller.Target().String())
+	r.openDraft(cv, nil)
+	r.App.Composer(cv.ID).Focus()
+}
+
 // newDraft opens the unsent conversation of a location: the one it already
 // has, with whatever was typed in it, otherwise a new one.
 func (r *Runtime) newDraft(p *viewmodel.Project) {
@@ -30,6 +40,39 @@ func (r *Runtime) openDraftOn(node string) {
 	r.openDraft(cv, nil)
 	r.App.OpenConversationOn(node, cv.ID)
 	r.App.Composer(cv.ID).Focus()
+}
+
+// openFreshDraft preserves the execution location and gives the new conversation
+// its own editor, even when a different unsent draft already occupies that location.
+func (r *Runtime) openFreshDraft(node string, project *viewmodel.Project, worktreePath string) {
+	root := r.localRuntime()
+	cv := root.createDraftIn(project)
+	cv.Node = node
+	comp := root.App.Composer(cv.ID)
+	comp.Host, comp.Worktree = node, worktreePath
+	root.openDraft(cv, project)
+	root.App.OpenConversationOn(node, cv.ID)
+	comp.Focus()
+}
+
+func (r *Runtime) draftLocation(project protocol.ProjectID, worktree protocol.WorktreeID) (*viewmodel.Project, string) {
+	var location *viewmodel.Project
+	if project != (protocol.ProjectID{}) {
+		for _, p := range r.localRuntime().App.Data.Projects {
+			if p.ID == project.String() && p.Host == r.controller.Target().String() {
+				location = p
+				break
+			}
+		}
+	}
+	if worktree != (protocol.WorktreeID{}) {
+		for _, tree := range r.snapshot().Worktrees {
+			if tree.ID == worktree && (location == nil && tree.Project == nil || location != nil && tree.Project != nil && *tree.Project == project) {
+				return location, tree.Path
+			}
+		}
+	}
+	return location, ""
 }
 
 // Explicit tab and split creation needs an independent composer even while the
@@ -63,10 +106,15 @@ func (r *Runtime) openDraft(cv *viewmodel.Conversation, p *viewmodel.Project) {
 }
 
 func (r *Runtime) draftIn(p *viewmodel.Project, node string) *viewmodel.Conversation {
+	return r.draftInWorktree(p, node, "")
+}
+
+func (r *Runtime) draftInWorktree(p *viewmodel.Project, node, path string) *viewmodel.Conversation {
 	if list := r.draftList(p); list != nil {
 		for _, current := range *list {
 			// A submitted draft is becoming its session.
-			if unsentDraft(current) && (node == "" || node == current.Node) && !r.draftSubmitted(current) {
+			if unsentDraft(current) && (node == "" || node == current.Node) && !r.draftSubmitted(current) &&
+				(path == "" || r.App.Composer(current.ID).Worktree == path) {
 				return current
 			}
 		}
@@ -75,6 +123,9 @@ func (r *Runtime) draftIn(p *viewmodel.Project, node string) *viewmodel.Conversa
 	if node != "" {
 		cv.Node = node
 		r.App.Composer(cv.ID).Host = node
+	}
+	if path != "" {
+		r.App.Composer(cv.ID).Worktree = path
 	}
 	return cv
 }
@@ -202,10 +253,13 @@ func (r *Runtime) applyConversationData(data *viewmodel.Data) {
 	}
 	if old := previous.Find(focused); old != nil && !unsentDraft(old) && focused == selected {
 		project := previous.ProjectHolding(old)
+		path := old.WorktreePath
 		if project != nil && r.draftList(project) == nil {
-			project = nil
+			project, path = nil, ""
 		}
-		r.openDraft(r.draftIn(project, old.Node), project)
+		// Projection updates can temporarily hide a session during an unresolved
+		// removal. Resume the location's draft without opening a permanent tab.
+		r.openDraft(r.draftInWorktree(project, old.Node, path), project)
 		return
 	}
 	r.ensureConversationSelection()

@@ -87,7 +87,14 @@ func newPairingRelay(origin string, now func() time.Time) (*pairingRelay, error)
 }
 
 func (link *Link) PairPIN(ctx context.Context, origin, pin string, claim *PairingClaim) (EndpointAddress, error) {
-	return link.pairPINSelected(ctx, origin, pin, nil, claim)
+	return link.PairPINForRole(ctx, origin, pin, claim, PairingRemote)
+}
+
+func (link *Link) PairPINForRole(ctx context.Context, origin, pin string, claim *PairingClaim, role PairingRole) (EndpointAddress, error) {
+	if !role.public() {
+		return EndpointAddress{}, invalidLink("invalid pairing role")
+	}
+	return link.pairPINSelected(ctx, origin, pin, nil, claim, role)
 }
 
 func (link *Link) PairPINOnNetwork(ctx context.Context, origin, pin string, selection protocol.NetworkSelection, claim *PairingClaim) (EndpointAddress, error) {
@@ -95,7 +102,7 @@ func (link *Link) PairPINOnNetwork(ctx context.Context, origin, pin string, sele
 	if err != nil {
 		return EndpointAddress{}, err
 	}
-	return link.pairPINSelected(ctx, origin, pin, relays, claim)
+	return link.pairPINSelected(ctx, origin, pin, relays, claim, PairingRemote)
 }
 
 func normalizeURLHost(relay *url.URL) error {
@@ -139,7 +146,7 @@ func urlHasCredentials(value *url.URL) bool {
 	return value.User.Username() != "" || password
 }
 
-func (link *Link) pairPINSelected(ctx context.Context, origin, pin string, relays []string, claim *PairingClaim) (EndpointAddress, error) {
+func (link *Link) pairPINSelected(ctx context.Context, origin, pin string, relays []string, claim *PairingClaim, role PairingRole) (EndpointAddress, error) {
 	if claim == nil || !validPairingPIN(pin) {
 		return EndpointAddress{}, invalidPairingExchange()
 	}
@@ -160,7 +167,7 @@ func (link *Link) pairPINSelected(ctx context.Context, origin, pin string, relay
 	}
 	// The relay released the ticket and the sharer decides whether it is
 	// still valid; this clock is not compared with theirs.
-	return link.pairSelected(scoped, ticket, relays)
+	return link.pairSelected(scoped, ticket, relays, role)
 }
 
 func (link *Link) redeemPIN(ctx context.Context, relay *pairingRelay, request, pin string) (string, error) {

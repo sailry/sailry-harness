@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -55,12 +56,36 @@ func projectTaskWorkRecord(ctx context.Context, db *sql.Conn, id protocol.Reques
 	if err = validateProjectTaskInput(ctx, db, input, todo); err != nil {
 		return user.ID, work, false, err
 	}
+	work.ExecutionNode = input.ExecutionNode
 	work.Project = input.Project
 	if work.Project != (protocol.ProjectID{}) {
 		work.Worktree, err = projectTaskTarget(ctx, db, input.Project, worktree)
 		if err != nil {
 			return user.ID, work, false, err
 		}
+	}
+	if !todo && input.RequestsIsolatedWorktree() {
+		base, err := ReadProjectWorktree(ctx, db, work.Worktree)
+		if err != nil {
+			return user.ID, work, false, err
+		}
+		prepared, ok := projectTaskIsolatedWorktree(ctx)
+		if !ok {
+			return user.ID, work, false, &TaskWorktreeRequired{Source: base}
+		}
+		if prepared.Source.Worktree.ID != base.Worktree.ID || prepared.Source.Worktree.Path != base.Worktree.Path ||
+			prepared.Source.Project.ID != base.Project.ID || prepared.Source.Project.Path != base.Project.Path ||
+			prepared.Worktree.Project == nil || *prepared.Worktree.Project != base.Project.ID {
+			return user.ID, work, false, fault(protocol.ErrorCodeConflict, "task workspace changed during preparation")
+		}
+		registered, _, err := RegisterCreatedWorktree(ctx, db, prepared.Worktree, false)
+		if err != nil {
+			return user.ID, work, false, err
+		}
+		if registered.ID != prepared.Worktree.ID || registered.Main {
+			return user.ID, work, false, fault(protocol.ErrorCodeConflict, "isolated task worktree was already registered")
+		}
+		work.Worktree, work.Branch, work.ManagedWorktree = registered.ID, prepared.Branch, true
 	}
 	work.Team, work.Role, work.Message = input.Team, input.Role, input.Message
 	if input.ParentTask != nil {
@@ -72,13 +97,9 @@ func projectTaskWorkRecord(ctx context.Context, db *sql.Conn, id protocol.Reques
 		work.SourceGroup = &group
 	} else if work.SourceGroup == nil && source != nil {
 		if sourceSession, readErr := ReadSession(ctx, db, *source); readErr == nil && sourceSession.Association != nil {
-			if sourceSession.Roles.Team != nil && sourceSession.Association.IsDirectoryDiscussion() && sourceSession.Association.Directory == DirectoryTeam {
+			if sourceSession.Roles.Team != nil && ((sourceSession.Association.IsDirectoryDiscussion() && sourceSession.Association.Directory == DirectoryTeam) || IsTeamBotDiscussion(sourceSession)) {
 				group := sourceSession.Roles.Team.ID
 				work.SourceGroup = &group
-			} else if sourceSession.Association.Kind == "squad_desk" {
-				if group, parseErr := protocol.ParseTeamID(sourceSession.Association.ID); parseErr == nil && group != (protocol.TeamID{}) {
-					work.SourceGroup = &group
-				}
 			}
 		}
 	}
@@ -108,6 +129,16 @@ func validateProjectTaskInput(ctx context.Context, db *sql.Conn, input protocol.
 	}
 	if input.Task != nil && *input.Task == (protocol.RequestID{}) || input.Team != nil && input.Role != nil {
 		return invalid("project task requires a valid task ID and at most one target")
+	}
+	if strings.TrimSpace(input.Isolation) != "" {
+		if todo {
+			return invalid("creating a todo does not accept worktree isolation")
+		}
+		switch strings.ToLower(strings.TrimSpace(input.Isolation)) {
+		case "main", "worktree":
+		default:
+			return invalid("project task isolation must be \"main\" or \"worktree\"")
+		}
 	}
 	if err := validateAgentInput(protocol.ConversationInput{Text: input.Message}); err != nil {
 		return err
@@ -220,7 +251,8 @@ func WithProjectExecutorPermission(ctx context.Context, perm *protocol.Permissio
 	}
 }
 
-func projectExecutorPermission(ctx context.Context) *protocol.Permission {
+// ProjectExecutorPermission returns the native module's selected task policy.
+func ProjectExecutorPermission(ctx context.Context) *protocol.Permission {
 	perm, _ := ctx.Value(projectExecutorPermissionKey{}).(*protocol.Permission)
 	return perm
 }
@@ -285,7 +317,7 @@ func resolveProjectTaskMode(ctx context.Context, db *sql.Conn, raw string) (prot
 	return "", nil, invalid("unknown plugin conversation mode")
 }
 
-func startProjectWorkConfig(ctx context.Context, db *sql.Conn, draft protocol.ConversationStart, roles protocol.RoleSnapshot) (protocol.SessionConfig, error) {
+func startProjectWorkConfig(ctx context.Context, db *sql.Conn, draft protocol.ConversationStart, roles protocol.RoleSnapshot, sourceModel *protocol.RoleModel) (protocol.SessionConfig, error) {
 	defaults, err := ReadDefaults(ctx, db)
 	if err != nil {
 		return protocol.SessionConfig{}, err
@@ -335,11 +367,14 @@ func startProjectWorkConfig(ctx context.Context, db *sql.Conn, draft protocol.Co
 		config.Effort = draft.Config.Effort
 		config.Features = draft.Config.Features
 	}
+	if err == nil && config.Provider == (protocol.ProviderID{}) && sourceModel != nil {
+		config, err = routedTaskModelConfig(ctx, db, config, *sourceModel)
+	}
 	if err == nil && config.Provider == (protocol.ProviderID{}) {
 		err = protocol.NewConfigurationFault(protocol.ConfigurationDefaultsMissing, "project work requires a configured model or a target with a model")
 	}
 	out := projectWorkConfig(config)
-	if perm := projectExecutorPermission(ctx); perm != nil {
+	if perm := ProjectExecutorPermission(ctx); perm != nil {
 		out.Permission = *perm
 	}
 	if mode, opts, ok := projectExecutorMode(ctx); ok {
@@ -455,6 +490,12 @@ const projectTaskWorkAccess = ` FROM project_task_work w LEFT JOIN projects p ON
 // A Bot supplies its exact source and is further restricted to its own receipts.
 func ListProjectTaskWork(ctx context.Context, db *sql.Conn, input protocol.ListProjectTaskWorkInput, source *protocol.SessionID) (protocol.ProjectTaskWorkPage, error) {
 	page := protocol.ProjectTaskWorkPage{Tasks: []protocol.ProjectTaskWork{}}
+	if input.AfterEvent != nil {
+		if source != nil || input.Before != nil || input.Project != nil || input.Task != nil || input.Limit != nil {
+			return page, invalid("invalid task change cursor query")
+		}
+		return changedProjectTaskWork(ctx, db, *input.AfterEvent)
+	}
 	limit, upper, err := projectTaskPageBounds(input.Limit, input.Before)
 	if err != nil {
 		return page, err
@@ -474,7 +515,7 @@ func ListProjectTaskWork(ctx context.Context, db *sql.Conn, input protocol.ListP
 		origin = source.String()
 	}
 	rows, err := db.QueryContext(ctx, `SELECT w.rowid,`+projectTaskWorkBody+projectTaskWorkAccess+`
-	AND (?2 IS NULL OR w.project=?2) AND (?3 IS NULL OR w.id=?3) AND (?4 IS NULL OR w.source=?4)
+	AND (?2 IS NULL OR w.project=?2 OR (w.project IS NULL AND json_extract(w.input,'$.execution_node') IS NOT NULL AND json_extract(w.body,'$.project')=?2)) AND (?3 IS NULL OR w.id=?3) AND (?4 IS NULL OR w.source=?4)
 	AND w.rowid<=?5 ORDER BY w.rowid DESC LIMIT ?6`, user.ID.String(), project, id, origin, upper, int(limit)+1)
 	if err != nil {
 		return page, err
@@ -534,7 +575,7 @@ func projectTaskWorkChanged(task protocol.RequestID) protocol.Event {
 // ReportProjectTaskWork accepts a report only from an active task turn of the
 // exact dispatched session in the selected worktree. The model cannot supply
 // a task ID, nor can a normal turn completion call this state transition.
-func ReportProjectTaskWork(ctx context.Context, db *sql.Conn, session protocol.SessionID, turn protocol.TurnID, input protocol.ReportProjectTaskInput, now time.Time) (*protocol.ProjectTaskWork, []protocol.Event, error) {
+func ReportProjectTaskWork(ctx context.Context, db *sql.Conn, session protocol.SessionID, turn protocol.TurnID, input protocol.ReportProjectTaskInput, commit string, now time.Time) (*protocol.ProjectTaskWork, []protocol.Event, error) {
 	if _, ok := UserFromContext(ctx); !ok {
 		return nil, nil, projectTaskDenied()
 	}
@@ -593,10 +634,142 @@ func ReportProjectTaskWork(ctx context.Context, db *sql.Conn, session protocol.S
 			return nil, nil, fault(protocol.ErrorCodeConflict, "another user turn is required to revise the submitted delivery")
 		}
 	}
-	work.State, work.Detail = input.State, detail
-	work.ReportTurn, work.ReportTurnStartedAt = &turn, *run.StartedMs
+	return saveProjectTaskReport(ctx, db, work, run, input.State, detail, commit, now)
+}
+
+func saveProjectTaskReport(ctx context.Context, db *sql.Conn, work *protocol.ProjectTaskWork, run protocol.ConversationRun, state protocol.ProjectTaskWorkState, detail, commit string, now time.Time) (*protocol.ProjectTaskWork, []protocol.Event, error) {
+	work.State, work.Detail, work.ReportTurn, work.ReportTurnStartedAt = state, detail, &run.Turn, 0
+	work.DeliveryCommit = ""
+	if state == protocol.ProjectTaskWorkSubmitted && work.ManagedWorktree {
+		work.DeliveryCommit = commit
+	}
+	if run.StartedMs != nil {
+		work.ReportTurnStartedAt = *run.StartedMs
+	}
+	err := db.QueryRowContext(ctx, `SELECT coalesce((
+		SELECT CASE WHEN json_valid(r.body) AND json_extract(r.body,'$.command.kind')='submit_task'
+		THEN json_extract(r.body,'$.command.data.expected_delivery_revision') END
+		FROM turns t JOIN requests r ON r.id=t.request AND r.caller=t.caller WHERE t.id=?1
+	),0)`, run.Turn.String()).Scan(&work.FollowUpRevision)
+	if err != nil {
+		return nil, nil, err
+	}
 	err = updateProjectTaskWork(ctx, db, work, now)
 	return work, []protocol.Event{projectTaskWorkChanged(work.ID)}, err
+}
+
+// A failed execution and its task report commit together, including failures
+// discovered while capturing the first turn, before a model starts.
+func recordProjectTaskFailure(ctx context.Context, db *sql.Conn, run protocol.ConversationRun, now time.Time) ([]protocol.Event, error) {
+	var ownerID string
+	err := db.QueryRowContext(ctx, `SELECT owner FROM project_task_work WHERE session=?`, run.Session.String()).Scan(&ownerID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	origin, err := OriginalTurnUser(ctx, db, run.Turn)
+	if err != nil {
+		return nil, err
+	}
+	owner, err := ResolveUser(ctx, db, origin.ID)
+	if err != nil || owner.ID.String() != ownerID {
+		return nil, err
+	}
+	ctx = WithUser(ctx, owner)
+	work, err := readProjectTaskWorkForSession(ctx, db, owner.ID, run.Session)
+	if err != nil || work == nil || work.Turn == nil || run.Worktree != work.Worktree {
+		return nil, err
+	}
+	if work.ReportTurn != nil && *work.ReportTurn == run.Turn && (work.State == protocol.ProjectTaskWorkFailed || work.State == protocol.ProjectTaskWorkSubmitted) {
+		return nil, nil
+	}
+	previous := work.ReportTurn
+	if previous == nil {
+		previous = work.Turn
+	}
+	if *previous != run.Turn {
+		followUp, err := isProjectTaskUserFollowUp(ctx, db, run, previous)
+		if err != nil || !followUp {
+			return nil, err
+		}
+	}
+	detail := "Execution failed."
+	if run.Error != nil {
+		if message := truncateProjectTaskDetail(run.Error.Message, 64*1024); message != "" {
+			detail = message
+		}
+	}
+	_, events, err := saveProjectTaskReport(ctx, db, work, run, protocol.ProjectTaskWorkFailed, detail, "", now)
+	return events, err
+}
+
+func truncateProjectTaskDetail(s string, maxBytes int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return strings.TrimSpace(s[:cut])
+}
+
+// CompleteProjectTaskTurn records a completed execution turn on the linked
+// project_task_work row automatically from the turn lifecycle event, without
+// requiring the executor model to invoke a separate reporting tool.
+func CompleteProjectTaskTurn(ctx context.Context, db *sql.Conn, session protocol.SessionID, run protocol.ConversationRun, replyText, commit string, now time.Time) (*protocol.ProjectTaskWork, []protocol.Event, error) {
+	if _, ok := UserFromContext(ctx); !ok {
+		return nil, nil, projectTaskDenied()
+	}
+	if run.Session != session || run.Kind != protocol.ConversationRunKindTask || run.Notice || run.StartedMs == nil || run.Status != protocol.ConversationStatusCompleted {
+		return nil, nil, nil
+	}
+	actor, err := CurrentUser(ctx, db)
+	if err != nil {
+		return nil, nil, err
+	}
+	origin, err := OriginalTurnUser(ctx, db, run.Turn)
+	if err != nil {
+		return nil, nil, err
+	}
+	owner, err := ResolveUser(ctx, db, origin.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if actor.ID != owner.ID {
+		return nil, nil, projectTaskDenied()
+	}
+	work, err := readProjectTaskWorkForSession(ctx, db, actor.ID, session)
+	if err != nil || work == nil {
+		return nil, nil, err
+	}
+	if run.Worktree != work.Worktree || work.State == protocol.ProjectTaskWorkTodo || work.State == protocol.ProjectTaskWorkQueued {
+		return nil, nil, nil
+	}
+	if work.State == protocol.ProjectTaskWorkNeedsInput && work.ReportTurn != nil && *work.ReportTurn == run.Turn {
+		return work, nil, nil
+	}
+	previous := work.ReportTurn
+	if previous == nil {
+		previous = work.Turn
+	}
+	if work.State == protocol.ProjectTaskWorkSubmitted {
+		if previous != nil && *previous == run.Turn {
+			return work, nil, nil
+		}
+		followUp, err := isProjectTaskUserFollowUp(ctx, db, run, previous)
+		if err != nil || !followUp {
+			return nil, nil, err
+		}
+	}
+	detail := truncateProjectTaskDetail(replyText, 64*1024)
+	if detail == "" {
+		detail = "Execution turn completed."
+	}
+	return saveProjectTaskReport(ctx, db, work, run, protocol.ProjectTaskWorkSubmitted, detail, commit, now)
 }
 
 // Only a newly admitted controller message can revise a submission. Automatic

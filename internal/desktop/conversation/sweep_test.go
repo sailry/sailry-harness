@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"math"
-	"reflect"
 	"testing"
 	"time"
 
@@ -112,14 +111,13 @@ func TestRunningToolRowsSweep(t *testing.T) {
 		expectSweeps(t, sweeps(t, sweepTurn(ExecutingTool, blocks...), nil, "a.go", "b.go", "c.go"), map[string]bool{"a.go": true, "b.go": true, "c.go": true})
 	})
 	t.Run("concurrent block", func(t *testing.T) {
-		// One block of calls of one name and of another folds into one
-		// group whose closed header, the latest call, sweeps; opened,
-		// consecutive same-tool calls form a sweeping branch whose leaves
-		// keep their own sweep state.
+		// One block of groupable calls folds into a concise summary row that
+		// sweeps while any call runs; opened, same-tool calls form a sweeping
+		// kind branch whose individual calls keep their own sweep state.
 		calls := []Call{runningCall("a", "read", "a.go", false), runningCall("b", "read", "b.go", false), runningCall("c", "read", "c.go", false), runningCall("d", "grep", "d.go", false)}
 		calls[1].Running = false
 		turns := sweepTurn(ExecutingTool, Block{Kind: ToolsBlock, Calls: calls})
-		group := "d.go"
+		group := "read ×3, grep"
 		expectSweeps(t, sweeps(t, turns, nil, group), map[string]bool{group: true})
 		expectSweeps(t, sweeps(t, turns, []string{group}, "read", "d.go"), map[string]bool{"read": true, "d.go": true})
 		lit := sweeps(t, turns, []string{group, "read"}, "a.go", "b.go", "c.go", "d.go")
@@ -209,18 +207,22 @@ func TestRunningCommandSweepPreservesEllipsis(t *testing.T) {
 // (Call.AwaitingModel) sweeps its row, and the latest one's sweep stands in
 // for the waiting phase; an earlier
 // batch, and a batch call that failed, awaits approval or was denied, stay
-// still, and the task's progress keeps its own sweep.
+// still, and the task's progress keeps its own sweep. Calls fold by tool, so
+// an earlier call shows once its tool's row is opened.
 func TestAwaitingModelRowsSweep(t *testing.T) {
 	earlier := []Call{settledCall("a", "read", "a.go", true, false), settledCall("b", "grep", "b.go", true, false)}
 	batch := []Call{settledCall("c", "read", "c.go", true, true), settledCall("d", "grep", "d.go", true, true), settledCall("e", "list", "e.go", true, true)}
 	t.Run("batch rows", func(t *testing.T) {
-		lit := sweeps(t, sweepTurn(AwaitingResponse, callBlocks(append(earlier, batch...)...)...), nil, "a.go", "b.go", "c.go", "d.go", "e.go")
+		turns := sweepTurn(AwaitingResponse, callBlocks(append(earlier, batch...)...)...)
+		// Closed, each tool's row is its latest call, of the batch.
+		expectSweeps(t, sweeps(t, turns, nil, "c.go", "d.go", "e.go"), map[string]bool{"c.go": true, "d.go": true, "e.go": true})
+		lit := sweeps(t, turns, []string{"read", "grep"}, "a.go", "b.go", "c.go", "d.go", "e.go")
 		expectSweeps(t, lit, map[string]bool{"a.go": false, "b.go": false, "c.go": true, "d.go": true, "e.go": true})
 	})
 	t.Run("batch block", func(t *testing.T) {
 		calls := []Call{settledCall("a", "read", "a.go", false, false), settledCall("b", "read", "b.go", false, true), settledCall("c", "grep", "c.go", false, true)}
 		turns := sweepTurn(AwaitingResponse, Block{Kind: ToolsBlock, Calls: calls})
-		group := "c.go"
+		group := "read ×2, grep"
 		expectSweeps(t, sweeps(t, turns, nil, group), map[string]bool{group: true})
 		expectSweeps(t, sweeps(t, turns, []string{group}, "read", "c.go"), map[string]bool{"read": true, "c.go": true})
 		lit := sweeps(t, turns, []string{group, "read"}, "a.go", "b.go", "c.go")
@@ -244,13 +246,15 @@ func TestAwaitingModelRowsSweep(t *testing.T) {
 		running := runningCall("running", "read", "running.go", true)
 		turns := sweepTurn(AwaitingResponse, callBlocks(running, batch[0])...)
 		turns[0].Reply.Status = Unsynced
-		expectSweeps(t, sweeps(t, turns, nil, "running.go", "c.go"), map[string]bool{"running.go": false, "c.go": false})
+		expectSweeps(t, sweeps(t, turns, nil, "c.go"), map[string]bool{"c.go": false})
+		expectSweeps(t, sweeps(t, turns, []string{"read"}, "running.go", "c.go"), map[string]bool{"running.go": false, "c.go": false})
 	})
 }
 
 // A block's calls keep their own guards: a background job, an approval
 // and a denial stay still among calls that sweep while the model is awaited.
-// The closed group's header is the latest call, a denial, and stays still.
+// The pending approval splits the run into a sweeping summary above it and
+// keeps its own row still, as does the denial after it.
 func TestAwaitingModelBlockGuards(t *testing.T) {
 	background := settledCall("bg", "read", "bg.go", false, true)
 	background.Background = &Background{Outcome: OutcomeCompleted}
@@ -260,28 +264,12 @@ func TestAwaitingModelBlockGuards(t *testing.T) {
 	denied.Warning, denied.State = true, Denied
 	calls := []Call{settledCall("a", "read", "a.go", false, true), background, pending, denied}
 	turns := sweepTurn(AwaitingResponse, Block{Kind: ToolsBlock, Calls: calls})
-	group := "d.go"
-	expectSweeps(t, sweeps(t, turns, nil, group), map[string]bool{group: false})
-	lit := sweeps(t, turns, []string{group}, "a.go", "bg.go", "p.go", "d.go")
+	expectSweeps(t, sweeps(t, turns, nil, "read ×2", "p.go", "d.go"), map[string]bool{"read ×2": true, "p.go": false, "d.go": false})
+	lit := sweeps(t, turns, []string{"read ×2"}, "a.go", "bg.go", "p.go", "d.go")
 	expectSweeps(t, lit, map[string]bool{"a.go": true, "bg.go": false, "p.go": false, "d.go": false})
-}
-
-// A group's header is its latest call, label and state alike.
-func TestToolGroupHeadState(t *testing.T) {
-	read := Call{ID: "r", Name: "read", Label: "Read file"}
-	for _, last := range []Call{
-		{ID: "s", Label: "Search", Running: true},
-		{ID: "c", Label: "Command", Pending: true, State: Pending},
-		{ID: "f", Label: "Command", Failed: true},
-		{ID: "w", Label: "Edit", Warning: true, State: Denied, wrap: true},
-	} {
-		head := groupHead([]Call{read, {Label: "Other", Failed: true}, last})
-		want := last
-		want.wrap = false
-		if !reflect.DeepEqual(head, want) {
-			t.Fatalf("header %+v, want %+v", head, want)
-		}
-	}
+	// A run containing only guarded calls stays still on its summary row too.
+	guardedOnly := sweepTurn(AwaitingResponse, Block{Kind: ToolsBlock, Calls: []Call{background, denied}})
+	expectSweeps(t, sweeps(t, guardedOnly, nil, "read, grep"), map[string]bool{"read, grep": false})
 }
 
 // After the reply's first output the waiting phase no longer shows, whether

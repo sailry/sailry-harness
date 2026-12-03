@@ -34,11 +34,13 @@ package kit
 
 import (
 	"runtime"
+	"strings"
 	"sync"
 	"weak"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
+	"github.com/sailry/sailry-harness/internal/desktop/icons"
+	"github.com/sailry/sailry-harness/internal/desktop/markdown"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -69,6 +71,11 @@ type MarkdownProps struct {
 	// place when they are unset, so pass the same Options each frame: they also keep the
 	// view's images. nil uses the window's shared Options of the Variant.
 	Options *markdown.Options
+	// OnLink, when set, handles link clicks inside rendered Markdown.
+	OnLink func(dest string)
+	// DecorateLink, when set, resolves an inline leading icon, color, and
+	// optional hover tooltip for custom link schemes.
+	DecorateLink func(dest string) (icon *ui.SVG, color ui.Color, tooltip string, ok bool)
 }
 
 type sharedMarkdownOptionsKey struct{}
@@ -88,8 +95,48 @@ var (
 func Markdown(c *ui.Context, src string, p MarkdownProps) ui.Element {
 	o := p.Options
 	if o == nil {
-		shared := *ui.Local(c.Root(), sharedMarkdownOptionsKey{}, func() *[2]markdown.Options { return new([2]markdown.Options) })
-		o = &shared[p.Variant]
+		if p.OnLink != nil || p.DecorateLink != nil {
+			o = &markdown.Options{OnLink: p.OnLink}
+		} else {
+			shared := *ui.Local(c.Root(), sharedMarkdownOptionsKey{}, func() *[2]markdown.Options { return new([2]markdown.Options) })
+			o = &shared[p.Variant]
+		}
+	} else if p.OnLink != nil {
+		o.OnLink = p.OnLink
+	}
+	pal := theme.Of(c)
+	if p.DecorateLink != nil {
+		decorate := p.DecorateLink
+		defaultColor := pal.LinkInk()
+		o.LinkIcon = func(dest string, size float32) (markdown.InlineObject, bool) {
+			if icon, color, _, ok := decorate(dest); ok && icon != nil {
+				if color == (ui.Color{}) {
+					color = defaultColor
+				}
+				return markdown.InlineObject{Width: size + 4, Height: size * 0.85, Depth: size * 0.15, Draw: func(painter *ui.Painter, r ui.Rect) {
+					painter.Icon(icon, ui.Rect{X: r.X, Y: r.Y, W: size, H: size}, color)
+				}}, true
+			}
+			return DefaultLinkObject(dest, size, pal)
+		}
+		o.Preview = func(c *ui.Context, dest string) func(ui.Element) {
+			_, _, tooltip, ok := decorate(dest)
+			tipText := strings.TrimSpace(tooltip)
+			if !ok || tipText == "" {
+				return nil
+			}
+			return func(tip ui.Element) {
+				t := c.Theme()
+				Floating(c, tip).Radius(theme.Of(c).Radius).
+					MaxWidth(t.Space(80)).Padding(t.Space(1.25), t.Space(2)).FontSize(t.FontSize-1).
+					Margin(0, 0, t.Space(1.5), 0).
+					Children(func() { ui.Text(c, tipText) })
+			}
+		}
+	} else if o.LinkIcon == nil {
+		o.LinkIcon = func(dest string, size float32) (markdown.InlineObject, bool) {
+			return DefaultLinkObject(dest, size, pal)
+		}
 	}
 	if o.Theme == nil || isMarkdownTheme(o.Theme) {
 		o.Theme = MarkdownTheme(c, p.Variant)
@@ -163,6 +210,26 @@ func markdownThemeForPalette(p *theme.Palette, v MarkdownVariant, defaultTheme f
 		th = chatTheme(p)
 	} else {
 		th = defaultTheme()
+		if th != nil && p != nil {
+			link := p.LinkInk()
+			th.Link = link
+			th.LinkHover = linkHoverInk(p, link)
+			th.LinkBackground = link.Alpha(0.12)
+			th.LinkHoverBackground = link.Alpha(0.24)
+			th.LinkRadius = 6
+			th.LinkPaddingX = 5
+			th.LinkPaddingY = 1
+			th.LinkMarginX = 4
+			th.FileLinkText = p.BodyInk()
+			th.FileLinkLine = p.SecondaryInk()
+			th.FileLinkBackground = p.Foreground.Alpha(0.05)
+			th.FileLinkHoverBackground = p.Foreground.Alpha(0.11)
+			th.FileLinkBorder = p.Foreground.Alpha(0.14)
+			th.FileLinkHoverBorder = p.Foreground.Alpha(0.24)
+			th.CodePaddingX = 4
+			th.CodePaddingY = 0.5
+			th.CodeMarginX = 3
+		}
 	}
 	wth := weak.Make(th)
 	if _, owned := markdownOwn.LoadOrStore(wth, struct{}{}); !owned && th != nil {
@@ -179,27 +246,96 @@ func markdownThemeForPalette(p *theme.Palette, v MarkdownVariant, defaultTheme f
 // chatTheme is the reply's look: 14 DIP text on 24 DIP lines, code blocks on
 // a 3.5% foreground tint.
 func chatTheme(p *theme.Palette) *markdown.Theme {
+	link := p.LinkInk()
+	strong := strongInk(p)
 	return &markdown.Theme{
-		FontSize:            14,
-		LineHeight:          24.0 / 14,
-		CodeSize:            13.0 / 14, // ems: Kit's 13 DIP mono size
-		CodeLineHeight:      18 / 12.5,
-		Text:                assistant(p),
-		Muted:               p.MutedForeground,
-		Link:                p.Link,
-		Strong:              p.Primary, // answers emphasize in primary
-		Code:                p.Foreground,
-		CodeBackground:      p.Muted,
-		CodeBlockBackground: p.Foreground.Alpha(0.035),
-		CodeBlockBorder:     p.Border,
-		CodeBlockRadius:     p.Radius,
-		Mark:                p.Warning.Alpha(0.35),
-		CodeBlockPadding:    12.0 / 14, // ems; the reference pads 12 x 10
-		Rule:                p.Border,
-		TableBorder:         p.Border,
-		QuoteBar:            p.Border,
-		QuoteText:           p.MutedForeground,
+		FontSize:                14,
+		LineHeight:              24.0 / 14,
+		CodeSize:                13.0 / 14, // ems: Kit's 13 DIP mono size
+		CodeLineHeight:          18 / 12.5,
+		Text:                    assistant(p),
+		Muted:                   p.MutedForeground,
+		Link:                    link,
+		LinkHover:               linkHoverInk(p, link),
+		LinkBackground:          link.Alpha(0.12),
+		LinkHoverBackground:     link.Alpha(0.24),
+		LinkRadius:              6,
+		LinkPaddingX:            5,
+		LinkPaddingY:            1,
+		LinkMarginX:             4,
+		FileLinkText:            p.BodyInk(),
+		FileLinkLine:            p.SecondaryInk(),
+		FileLinkBackground:      p.Foreground.Alpha(0.05),
+		FileLinkHoverBackground: p.Foreground.Alpha(0.11),
+		FileLinkBorder:          p.Foreground.Alpha(0.14),
+		FileLinkHoverBorder:     p.Foreground.Alpha(0.24),
+		Strong:                  strong,
+		StrongWeight:            400,
+		StrongBackground:        strong.Alpha(0.11),
+		StrongRadius:            5,
+		StrongPaddingX:          4,
+		StrongPaddingY:          0.5,
+		StrongMarginX:           3,
+		Code:                    p.Foreground,
+		CodeBackground:          p.Muted,
+		CodePaddingX:            4,
+		CodePaddingY:            0.5,
+		CodeMarginX:             3,
+		CodeBlockBackground:     p.Foreground.Alpha(0.035),
+		CodeBlockBorder:         p.Border,
+		CodeBlockRadius:         p.Radius,
+		Mark:                    p.Warning.Alpha(0.35),
+		CodeBlockPadding:        12.0 / 14, // ems; the reference pads 12 x 10
+		Rule:                    p.Border,
+		TableBorder:             p.Border,
+		QuoteBar:                p.Border,
+		QuoteText:               p.MutedForeground,
 	}
+}
+
+// DefaultLinkObject builds the default leading icon object for standard
+// Markdown links, rendering multi-color file-type icons for file references
+// and monochrome semantic icons for URLs and schemes.
+func DefaultLinkObject(dest string, size float32, p *theme.Palette) (markdown.InlineObject, bool) {
+	if markdown.IsFileLink(dest) {
+		svg := icons.FileTypeIcon(dest)
+		if svg == nil {
+			return markdown.InlineObject{}, false
+		}
+		return markdown.InlineObject{Width: size + 4, Height: size * 0.85, Depth: size * 0.15, Draw: func(painter *ui.Painter, r ui.Rect) {
+			painter.Image(svg, ui.Rect{X: r.X, Y: r.Y, W: size, H: size}, ui.Contain)
+		}}, true
+	}
+	icon, color, ok := DefaultLinkIcon(dest, p)
+	if !ok || icon == nil {
+		return markdown.InlineObject{}, false
+	}
+	return markdown.InlineObject{Width: size + 4, Height: size * 0.85, Depth: size * 0.15, Draw: func(painter *ui.Painter, r ui.Rect) {
+		painter.Icon(icon, ui.Rect{X: r.X, Y: r.Y, W: size, H: size}, color)
+	}}, true
+}
+
+// DefaultLinkIcon chooses a semantic leading icon for standard Markdown link
+// destinations when no custom scheme decorator claimed the link.
+func DefaultLinkIcon(dest string, p *theme.Palette) (*ui.SVG, ui.Color, bool) {
+	d := strings.TrimSpace(dest)
+	if d == "" || strings.HasPrefix(d, "#") {
+		return nil, ui.Color{}, false
+	}
+	lower := strings.ToLower(d)
+	color := p.LinkInk()
+	switch {
+	case strings.HasPrefix(lower, "http://"), strings.HasPrefix(lower, "https://"):
+		return icons.Globe, color, true
+	case strings.HasPrefix(lower, "mailto:"):
+		return icons.Inbox, color, true
+	case strings.HasPrefix(lower, "file://"):
+		return icons.FileText, color, true
+	}
+	if scheme, _, hasScheme := strings.Cut(lower, ":"); hasScheme && !strings.ContainsAny(scheme, "/\\.") {
+		return icons.ExternalLink, color, true
+	}
+	return icons.FileText, color, true
 }
 
 // assistant is the reply's text color: the package's assistant message
@@ -209,4 +345,24 @@ func assistant(p *theme.Palette) ui.Color {
 		return p.Variant.Messages["assistant"].Foreground.Or(p.Foreground)
 	}
 	return p.Foreground
+}
+
+func strongInk(p *theme.Palette) ui.Color {
+	if p == nil {
+		return ui.Color{}
+	}
+	if p.Dark {
+		return p.Primary.Mix(p.Foreground, 0.38)
+	}
+	return p.Primary.Alpha(0.9)
+}
+
+func linkHoverInk(p *theme.Palette, base ui.Color) ui.Color {
+	if p == nil {
+		return base
+	}
+	if p.Dark {
+		return base.Mix(p.Foreground, 0.42)
+	}
+	return base.Mix(p.Foreground, 0.16)
 }

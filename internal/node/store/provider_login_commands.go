@@ -95,7 +95,7 @@ func TaskInputProvider(ctx context.Context, db *sql.Conn, session protocol.Sessi
 				return session.Config.Provider, nil
 			}
 		}
-		teamBot := session.Project == nil && session.Association.IsSailryBotDiscussion() &&
+		teamBot := session.Project == nil && session.Association.IsSailryBotDiscussionFor(session.Config.Silent) &&
 			!session.Association.IsGroupChat() &&
 			(strings.HasPrefix(session.Association.ID, "team:") || session.Association.Kind == protocol.ProjectLeadAssociationKind && session.Roles.Team != nil)
 		if (session.Association.IsGroupChat() || teamBot) && recipient.role.Revision != 0 {
@@ -137,7 +137,10 @@ func startSessionConfig(ctx context.Context, db *sql.Conn, draft protocol.Conver
 			return protocol.SessionConfig{}, err
 		}
 		if fallback != nil {
-			resolved, err := startModelConfig(ctx, db, protocol.DefaultSessionConfig(), *fallback)
+			base := protocol.DefaultSessionConfig()
+			base.Mode = protocol.WorkModeCode
+			base.Permission = protocol.PermissionAsk
+			resolved, err := startModelConfig(ctx, db, base, *fallback)
 			if err != nil {
 				return protocol.SessionConfig{}, err
 			}
@@ -147,11 +150,17 @@ func startSessionConfig(ctx context.Context, db *sql.Conn, draft protocol.Conver
 	if config == nil {
 		return protocol.SessionConfig{}, protocol.NewConfigurationFault(protocol.ConfigurationDefaultsMissing, "Node model defaults are not configured")
 	}
-	if draft.Association != nil && draft.Association.Members != nil && !draft.Association.IsSailryBotDiscussion() && (config.Resource != nil || config.Assistant != nil) {
+	if draft.Association != nil && draft.Association.Members != nil && !draft.Association.IsSailryBotDiscussionFor(draft.Silent) && (config.Resource != nil || config.Assistant != nil) {
 		return protocol.SessionConfig{}, invalid("named group chat cannot use a connection or assistant scope")
 	}
 	selected := *config
-	if draft.Project == nil && draft.Association.IsSailryBotDiscussion() {
+	if selected.Mode == "" {
+		selected.Mode = protocol.WorkModeCode
+	}
+	if selected.Permission == "" {
+		selected.Permission = protocol.PermissionAsk
+	}
+	if draft.Project == nil && draft.Association.IsSailryBotDiscussionFor(draft.Silent) {
 		if draft.Config != nil && config.Assistant != nil {
 			return protocol.SessionConfig{}, fault(protocol.ErrorCodePermissionDenied, "a Bot discussion cannot bind a plugin assistant")
 		}

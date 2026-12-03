@@ -18,8 +18,8 @@ type ChildState struct {
 	Speaker     string
 	SpeakerRole *protocol.RoleID
 	Recipient   *protocol.TurnID
-	Paused    bool
-	Ready     bool
+	Paused      bool
+	Ready       bool
 	// TurnLimit reports that the child's role action limit ended the run.
 	TurnLimit bool
 	// FileRevisions records the latest revision of each file mutated by this

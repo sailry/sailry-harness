@@ -1,0 +1,6 @@
+appearance_welcome_compact: "シンプルなホーム"
+appearance_welcome_compact_detail: "新しいセッションには挨拶と入力欄だけを表示します"
+welcome_subtitle: "目標を伝えてください。計画して最後までやり遂げます"
+welcome_fix: "問題を修正"
+welcome_fix_detail: "再現・特定・修正"
+welcome_fix_prompt: "調べてほしい問題があります。まず再現し、原因を特定して修正し、何を変えたか説明してください"

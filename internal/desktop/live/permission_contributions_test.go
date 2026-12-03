@@ -17,7 +17,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	computer "github.com/sailry/sailry-harness/modules/computer/desktop"
-	"github.com/sailry/sailry-harness/sdk/desktop/native"
 )
 
 type permissionCommandTrace struct {
@@ -129,7 +128,7 @@ func permissionTestController(t *testing.T, node protocol.NodeID, handle func(pr
 	return controller, trace
 }
 
-func permissionTestRuntime(t *testing.T, controller *client.Client, assembly native.Assembly) *Runtime {
+func permissionTestRuntime(t *testing.T, controller *client.Client, assembly shell.Assembly) *Runtime {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	r := &Runtime{controller: controller, ctx: ctx, cancel: cancel, App: shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, assembly)}
@@ -180,9 +179,9 @@ func TestPermissionsFollowComputerAssembly(t *testing.T) {
 					return link.Response{}, false
 				}
 				controller, trace := permissionTestController(t, protocol.NodeID{1}, handle)
-				var assembly native.Assembly
+				var assembly shell.Assembly
 				if installed {
-					assembly = native.Assemble(computer.Register)
+					assembly = shell.Assemble(computer.Register)
 				}
 				r := permissionTestRuntime(t, controller, assembly)
 				r.App.Settings.Open(settings.General)
@@ -261,18 +260,18 @@ func TestPermissionContributionReadScope(t *testing.T) {
 				}
 				var once sync.Once
 				finish := func() { once.Do(func() { close(release) }) }
-				assembly := native.Assemble(func(a *native.Assembly) {
-					a.Permissions = []native.PermissionContribution{{
-						Subject: "fixture.helper", Kinds: []native.PermissionKind{native.PermissionKindScreenRecording},
-						Available: func(ctx context.Context, _ native.PermissionCommand) (bool, error) {
+				assembly := shell.Assemble(func(a *shell.Assembly) {
+					a.Permissions = []shell.PermissionContribution{{
+						Subject: "fixture.helper", Kinds: []protocol.PermissionsKind{protocol.PermissionsKindScreenRecording},
+						Available: func(ctx context.Context, _ shell.PermissionCommand) (bool, error) {
 							return stage != "availability" || wait(ctx), nil
 						},
-						Check: func(ctx context.Context, _ native.PermissionCommand) (native.PermissionReport, error) {
-							state := native.PermissionRequired
+						Check: func(ctx context.Context, _ shell.PermissionCommand) (shell.PermissionReport, error) {
+							state := shell.PermissionRequired
 							if stage == "grants" && wait(ctx) {
-								state = native.PermissionGranted
+								state = shell.PermissionGranted
 							}
-							return native.PermissionReport{Grants: map[native.PermissionKind]native.PermissionGrantState{native.PermissionKindScreenRecording: state}}, nil
+							return shell.PermissionReport{Grants: map[protocol.PermissionsKind]shell.PermissionGrantState{protocol.PermissionsKindScreenRecording: state}}, nil
 						},
 					}}
 				})
@@ -317,18 +316,18 @@ func TestPermissionContributionReadScope(t *testing.T) {
 func TestPermissionContributionRecovery(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var attempts atomic.Int32
-		assembly := native.Assemble(func(a *native.Assembly) {
-			a.Permissions = []native.PermissionContribution{{
-				Subject: "fixture.helper", Kinds: []native.PermissionKind{native.PermissionKindScreenRecording},
-				Available: func(context.Context, native.PermissionCommand) (bool, error) {
+		assembly := shell.Assemble(func(a *shell.Assembly) {
+			a.Permissions = []shell.PermissionContribution{{
+				Subject: "fixture.helper", Kinds: []protocol.PermissionsKind{protocol.PermissionsKindScreenRecording},
+				Available: func(context.Context, shell.PermissionCommand) (bool, error) {
 					if attempts.Add(1) < 3 {
 						return false, errors.New("temporary fixture failure")
 					}
 					return true, nil
 				},
-				Check: func(context.Context, native.PermissionCommand) (native.PermissionReport, error) {
-					return native.PermissionReport{Grants: map[native.PermissionKind]native.PermissionGrantState{
-						native.PermissionKindScreenRecording: native.PermissionGranted,
+				Check: func(context.Context, shell.PermissionCommand) (shell.PermissionReport, error) {
+					return shell.PermissionReport{Grants: map[protocol.PermissionsKind]shell.PermissionGrantState{
+						protocol.PermissionsKindScreenRecording: shell.PermissionGranted,
 					}}, nil
 				},
 			}}

@@ -30,6 +30,18 @@ func sshCommand(kind string) bool {
 	return sshResourceCommand(kind)
 }
 
+func (node *Node) moduleWritesConfiguration(command protocol.Command) bool {
+	if command.Kind == protocol.CallNativeModule {
+		// checkCommandModule has already verified the call and its registration.
+		call := command.Data.(*protocol.NativeModuleCall)
+		service, _ := (nodeModuleHost{node: node}).ModuleService(call.Module)
+		policies, ok := service.(moduleapi.CommandPolicies)
+		return ok && policies.RegisteredCommands()[call.Action].ConfigurationWrite
+	}
+	handler := node.modules.CommandHandlerFor(command.Kind)
+	return handler != nil && handler.RegisteredCommands()[command.Kind].ConfigurationWrite
+}
+
 func (node *Node) runningModuleServices() moduleapi.ServiceCapabilities {
 	running := node.workspaceCapabilities
 	if node.executeDatabase != nil {

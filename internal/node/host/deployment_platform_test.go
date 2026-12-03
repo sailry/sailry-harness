@@ -242,9 +242,10 @@ func TestSSHInstallationFaults(t *testing.T) {
 	const paths = "printf '%s\\n' \"$HOME\"; uname -s; id -u"
 	const installer = "sh -s"
 	const bootstrap = "cat '/home/fixture/.sailry-host/bootstrap.ticket' 2>/dev/null"
+	successorHost := identity.SuccessorHost("example/successor")
 	previous := http.DefaultTransport
 	http.DefaultTransport = hostReleaseTransport(func(r *http.Request) (*http.Response, error) {
-		if r.URL.String() != "https://api.github.com/repos/sailry/sailry-code/releases?page=1&per_page=100" {
+		if r.URL.String() != successorHost.Releases()+"?page=1&per_page=100" {
 			return nil, errors.New("unexpected Host release request: " + r.URL.String())
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`[{"tag_name":"v1.2.3"}]`))}, nil
@@ -334,8 +335,8 @@ func TestSSHInstallationFaults(t *testing.T) {
 					deploymentSSHResult(channel, "/home/fixture\nLinux\n1000\n", "", 0)
 				case installer:
 					body, err := io.ReadAll(channel)
-					if err != nil || !strings.Contains(string(body), "install_downloads='"+identity.CodeHost().Downloads()+"'") {
-						t.Errorf("SSH bootstrap did not use the Code Host downloads: %v", err)
+					if err != nil || !strings.Contains(string(body), "install_downloads='"+successorHost.Downloads()+"'") {
+						t.Errorf("SSH bootstrap did not use the successor Host downloads: %v", err)
 					}
 					deploymentSSHResult(channel, "", "", 0)
 				}
@@ -344,7 +345,7 @@ func TestSSHInstallationFaults(t *testing.T) {
 			defer cancel()
 			caller := protocol.NodeID{1}
 			request := protocol.NewRequest(caller, protocol.Command{Kind: "install_host", Data: protocol.CommandInstallHostPayload{}})
-			outcome, err := NewInstallations(DeploymentOptions{Release: identity.CodeHost()}).Execute(ctx, connection, nil, caller, request.ID, nil, nil)
+			outcome, err := NewInstallations(DeploymentOptions{Release: successorHost}).Execute(ctx, connection, nil, caller, request.ID, nil, nil)
 			var fault *protocol.Fault
 			if outcome.Kind != "" || !errors.As(err, &fault) || fault.Code != test.code || fault.SSHReason != test.reason {
 				t.Fatalf("install_host = %+v, fault = %+v, want %s/%s", outcome, fault, test.code, test.reason)

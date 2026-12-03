@@ -56,7 +56,7 @@ settings_plugins_description: 管理已安装插件
 settings_skills: 技能
 settings_knowledge: 知识库
 settings_terminal: 终端
-settings_connections: 远程连接
+settings_connections: 设备
 settings_permissions: 权限
 settings_backup: 数据
 settings_about: 关于
@@ -77,13 +77,14 @@ appearance_information: 信息
 appearance_format_version: 格式版本
 appearance_author: 作者
 appearance_effects: 主题动画
-appearance_welcome_mark: 会话标题
+appearance_welcome_compact: 简洁主页
+appearance_welcome_compact_detail: 新会话页只显示问候和输入框
 settings_interface: 界面主题
 settings_theme_builtin: 默认
 settings_version: 版本
 settings_license: 许可证
-welcome_name: Sailry
 welcome_title: 今天，想一起做点什么
+welcome_subtitle: 描述目标，我会规划并一步步完成
 welcome_explore: 探索项目
 welcome_explore_detail: 了解结构与关键入口
 welcome_explore_prompt: 请帮我梳理这个项目的结构，说明关键模块和入口
@@ -96,6 +97,9 @@ welcome_review_prompt: 请审查当前项目的改动，重点检查潜在问题
 welcome_plan: 制定计划
 welcome_plan_detail: 理清目标与步骤
 welcome_plan_prompt: 请帮我为接下来的开发工作制定分步骤的计划
+welcome_fix: 修复问题
+welcome_fix_detail: 复现、定位并修复
+welcome_fix_prompt: 这里有个问题需要排查：请先复现，再定位原因并修复，最后说明改了什么
 settings_add: 添加
 settings_edit: 编辑
 settings_delete: 删除
@@ -156,17 +160,17 @@ chat_interrupted: 已中断
 turn_failed: 处理失败
 turn_generating: 正在回复
 turn_awaiting_response: 正在思考
-turn_waiting_child: 等待 1 个 Bot
-turn_waiting_children: 等待 %{count} 个 Bot
+turn_waiting_child: 等待 1 个智能体
+turn_waiting_children: 等待 %{count} 个智能体
 turn_waiting_controller: 等待控制端更新登录
 approval_rejected: 已拒绝
 approval_reject: 拒绝
 approval_allow_once: 允许
 approval_allow_session: 本会话允许
 approval_live_count: 待审批 %{count} 项
-subagent_count: '%{completed}/%{total} Bot'
-tool_list_subagents: 查看 Bot
-chat_child: Bot
+subagent_count: '%{completed}/%{total} 个智能体'
+tool_list_subagents: 查看智能体
+chat_child: 智能体
 question_reply: 等待回答
 question_other: 其他
 question_decline: 拒绝回答
@@ -195,7 +199,7 @@ tool_search_session: 搜索会话
 tool_find_tools: 查找工具
 tool_read_output: 读取工具输出
 approval_allow_prefix: 允许前缀“%{prefix}”
-approval_preview_result: 已记录本回合的示例审批选择。未修改文件、执行命令或调用模型。
+approval_preview_result: 已记录本回合的示例审批选择。未修改文件、执行命令或调用模型
 interaction_input: 输入回答或补充说明…
 approval_unrestricted: 完整文件系统和网络访问
 close: 关闭
@@ -246,12 +250,12 @@ knowledge_cells: '%{sheet} · %{start}:%{end}'
 knowledge_slide: 第 %{slide} 张
 workspace_archive: 归档会话
 session_delete: 删除会话
-session_delete_named: 删除“%{name}”及其 Bot，无法恢复
+session_delete_named: 删除“%{name}”及其智能体，无法恢复
 session_delete_many_confirm: 永久删除选中的 %{count} 个会话及其 Bot 和私有工作区文件？
 session_delete_private_files: 其私有工作区中的文件也会一并删除
-session_delete_private_named: 删除“%{name}”、其 Bot 和私有工作区文件，无法恢复
-session_delete_running_one: 它正在运行，会先停止。
-session_delete_running_many: 其中 %{count} 个正在运行，会先停止。
+session_delete_private_named: 删除“%{name}”、其智能体和私有工作区文件，无法恢复
+session_delete_running_one: 它正在运行，会先停止
+session_delete_running_many: 其中 %{count} 个正在运行，会先停止
 workspace_rename: 重命名
 session_title_required: 请输入名称
 session_mark_read: 标记为已读
@@ -322,10 +326,10 @@ git_index_missing: 文件或仓库已不存在，请重新选择
 git_index_unknown: 暂存结果未确认，请刷新后检查
 git_index_conflict: 分支、HEAD 或暂存区已被其他操作更新，请核对当前状态后重新操作
 git_branch_revision: Git 状态已变化，请核对后重新选择分支
-git_identity_missing: 请先在执行主机配置 Git user.name 和 user.email，提交说明已保留
+git_identity_missing: 请先在执行端配置 Git user.name 和 user.email，提交说明已保留
 git_commit_unavailable: 提交未完成，请查看 Git 输出；提交说明已保留
 git_commit_failed: 提交失败，请检查冲突、暂存内容与 Git 锁；提交说明已保留
-git_commit_unknown: 提交结果未确认，可能已经完成。请核对提交历史后再操作，不会自动重试。
+git_commit_unknown: 提交结果未确认，可能已经完成。请核对提交历史后再操作，不会自动重试
 git_branch_busy: Git 正忙，稍后重试
 git_branch_conflict: 无法切换，工作区有冲突或分支被占用
 git_branch_failed: 分支切换失败，请检查当前状态
@@ -344,7 +348,7 @@ git_branch_create_unknown: 创建结果未确认，请先检查分支列表
 git_action_conflict: 操作存在冲突，请刷新并解决冲突后继续
 git_action_failed: Git 操作失败，请检查仓库状态和远程配置
 git_action_unknown: Git 操作结果未确认，请刷新检查后再继续
-git_auth_failed: 远程认证失败，请检查执行主机的 Git 凭据
+git_auth_failed: 远程认证失败，请检查执行端的 Git 凭据
 workspace_memory_only: 仅修改示例
 workspace_confirm: 确认
 project_remove_named: 确认移除项目“%{name}”？将关闭其终端，文件和会话会保留
@@ -655,7 +659,7 @@ composer_permission_full_description: 自动修改文件和执行命令，可影
 composer_host_local: 本地
 composer_no_project: 对话
 composer_workspace_no_project: 无项目
-composer_execution_host: 执行主机
+composer_execution_host: 执行端
 composer_branch_none: 无 worktree
 composer_settings: 会话设置
 composer_back: 返回
@@ -714,7 +718,7 @@ reference_host: 主机
 reference_project: 项目
 reference_worktree: 工作树
 reference_one_agent: 一条消息只能引用一个 Bot，请先移除已选 Bot
-reference_one_recipient: 一条消息只能有一个收件人，请先移除已选收件人。
+reference_one_recipient: 一条消息只能有一个收件人，请先移除已选收件人
 composer_commands: 指令
 composer_command_review: 审查变更
 composer_command_test: 运行测试
@@ -846,7 +850,6 @@ configuration_read_failed: 无法读取文件
 configuration_area_search: 网页搜索
 configuration_area_compaction: 上下文压缩
 files_upload_picker: 无法打开文件选择窗口
-connections_direction_saved: 已更新设备访问方向
 connections_offline: 离线
 dictation_access: 麦克风权限
 dictation_access_granted: 已授权
@@ -866,7 +869,7 @@ hooks_conflict: 钩子已更改，请重新加载后保存
 hooks_failed: 无法保存钩子
 hooks_saved: 钩子已保存
 hooks_settings: 钩子
-hooks_settings_description: 配置此执行主机的脚本
+hooks_settings_description: 配置钩子脚本
 hooks_unknown: 保存结果不确定，请重试原请求
 connection: 主机管理
 knowledge_downloading: 下载中
@@ -938,7 +941,7 @@ settings_backup_description: 管理数据与备份
 settings_build: 构建类型
 settings_command_sandbox: 命令沙箱
 settings_command_sandbox_description: 应用于所有会话的后续命令
-settings_connections_description: 管理配对设备和远程节点连接
+settings_connections_description: 管理执行端和手机
 settings_connectors_description: 管理服务连接
 settings_conversation_description: 调整会话消息的显示方式
 settings_custom_prompt: 自定义提示词
@@ -968,7 +971,7 @@ settings_language_spanish: Español
 settings_language_system: 跟随系统
 settings_language_traditional_chinese: 繁體中文
 settings_message_display: 消息显示
-settings_message_display_description: 简洁模式隐藏思考过程并合并相邻工具
+settings_message_display_description: 简洁模式隐藏思考过程，同类工具合并为一行且不再展开
 settings_message_text_size: 文字大小
 settings_messages: 消息
 settings_name: 名称
@@ -981,7 +984,7 @@ settings_ocr: OCR
 settings_ocr_description: 配置文字识别
 settings_permissions_description: Sailry 的系统访问权限
 settings_runtime: 运行时
-settings_runtime_description: 配置当前节点
+settings_runtime_description: 桌面运行环境
 settings_save: 保存
 settings_seconds: '%{count} 秒'
 settings_shortcuts_description: 查看应用全局命令与键盘快捷键
@@ -1389,7 +1392,8 @@ updates_restart_needed: 需要重启
 updates_verifying: 正在验证
 updates_restart: 重启
 updates_details: 详情
-updates_available: '%{version} 可用'
+updates_available: 可更新至 %{version}
+updates_release_notes: 更新内容
 updates_downloading: 正在下载 %{version}
 updates_ready_now: '%{version} 已就绪'
 updates_restart_now: 立即重启
@@ -1405,7 +1409,7 @@ selection_empty: 未选中文字
 terminal_search_placeholder: 搜索终端
 workspace_no_terminal: 当前 worktree 没有终端
 workspace_close_terminal: 关闭终端
-workspace_terminal_preview: 终端 UI 预览。已保留项目和 worktree 归属，未启动 PTY 或 shell；真实终端绘制与输入在终端阶段接入。
+workspace_terminal_preview: 终端 UI 预览。已保留项目和 worktree 归属，未启动 PTY 或 shell；真实终端绘制与输入在终端阶段接入
 pane_drag: 拖动分屏
 pane_group: 分屏组 %{number}
 pane_restore: 还原
@@ -1433,8 +1437,8 @@ reference_group_plugins: 插件
 reference_group_attach: 附件
 appearance_blur: 模糊
 composer_todo_count: '%{completed}/%{total} 项任务'
-composer_subagent_one: 1 个 Bot
-composer_subagent_count: '%{count} 个 Bot'
+composer_subagent_one: 1 个智能体
+composer_subagent_count: '%{count} 个智能体'
 background_one: 1 个终端
 background_count: '%{count} 个终端'
 background_end: 结束
@@ -1480,10 +1484,10 @@ provider_key_failed: 无法读取密钥
 provider_query_failed: 查询失败，请重试
 provider_login_models_failed: 已连接，但模型暂不可用，请重试更新模型
 authorization_callback_received: 已收到授权回调
-authorization_callback_return: 请返回 Sailry 查看登录结果，可以关闭此标签页。
+authorization_callback_return: 请返回 Sailry 查看登录结果，可以关闭此标签页
 provider_revision_changed: 配置已变化，请重新打开编辑
 provider_save_failed: 保存失败，请重试
-provider_save_unconfirmed: 保存结果无法确认，请先在所选主机上检查，再尝试保存。
+provider_save_unconfirmed: 保存结果无法确认，请先在所选主机上检查，再尝试保存
 provider_save_unknown: 结果未确认，请保持内容不变后重试
 question_closed: 问题已结束，草稿已保留
 files_upload_failed: 上传失败，请检查文件和连接后重试
@@ -1513,9 +1517,9 @@ workspace_restore_confirm: 恢复此轮操作前的文件版本
 artifact_edit_prompt: 修改要求：
 background_stop_failed: 停止失败，请重试
 background_stop_unknown: 停止结果未确认，请查看命令状态
-subagent_stop: 停止 Bot
+subagent_stop: 停止智能体
 subagent_stop_failed: 停止失败，请重试
-subagent_stop_unknown: 停止结果未确认，请查看 Bot 状态
+subagent_stop_unknown: 停止结果未确认，请查看智能体状态
 background_unavailable: 暂时无法读取后台终端
 files_cancel_remaining: 取消剩余项目
 files_check_result: 检查结果
@@ -1596,7 +1600,7 @@ git_repositories: 包含 %{count} 个 Git 仓库
 git_stash_switch: 储藏更改并切换
 git_switch_confirm: 切换到 %{branch}
 git_switch_confirm_action: 切换
-git_switch_confirm_detail: 使用这个工作树的会话、终端和已打开的文件都会切换到这个分支。
+git_switch_confirm_detail: 使用这个工作树的会话、终端和已打开的文件都会切换到这个分支
 git_tracking_name: 本地分支名称
 git_unborn_title: 仓库尚无提交
 notebook_cell: 单元格 %{number}
@@ -1619,7 +1623,7 @@ host_install_failed: 添加失败
 host_install_installing: 安装主机服务
 host_install_pairing: 正在配对
 host_install_unknown: 安装结果未确认，请检查主机后重试
-host_ssh_windows_pairing: 请在 Windows 主机安装并打开 Sailry 桌面版，再使用配对码添加。
+host_ssh_windows_pairing: 请在 Windows 主机安装并打开 Sailry 桌面版，再使用配对码添加
 model_effort: 强度
 host_network_conflict: 网络设置已变化，请重试
 host_network_failed: 无法切换网络
@@ -1826,7 +1830,7 @@ updates_system_unavailable: 无法读取系统版本
 updates_system_old: 此更新需要更高的系统版本
 updates_version_old: 所选更新不比当前版本新
 updates_bundle_required: 请先安装打包的 %{app} 应用
-updates_windows_elevated: 请以普通用户身份重新打开应用，再安装更新。
+updates_windows_elevated: 请以普通用户身份重新打开应用，再安装更新
 updates_io_failed: 无法保存更新
 updates_receipt_unread: 请先检查上次更新结果
 updates_install_failed: 更新未完成，请重启 %{app}
@@ -2004,6 +2008,7 @@ queue_halt_unsent: 消息未发送，已保留在队列中
 usage_read_failed: 无法读取用量，请重试
 usage_duration_ms: '%{value} ms'
 chat_output_limit: 回复已达输出上限
+chat_screen_wait: 执行端的屏幕正被「{owner}」使用，排队中
 chat_turn_limit: 已达操作次数上限，已停止
 start_failed: '%{app} 无法启动'
 start_profile_in_use: '%{app} 已在使用此数据目录运行'
@@ -2048,10 +2053,12 @@ ram_plugins: 插件（估算）
 ram_plugins_partial: '%{bytes} · 部分样本'
 ram_plugins_error: 无法读取插件内存
 meter_title: 上下文
+meter_used_percent: 已用 %{value}
+meter_compact_at: 达到 %{value} 时自动压缩
 meter_session_usage: 会话用量
 meter_session_time: 会话耗时
 meter_connection: 连接均值
-meter_execution_node: 执行主机
+meter_execution_node: 执行端
 meter_first_output: 首个输出
 meter_details: 明细
 meter_compactions: 压缩 %{count} 次
@@ -2106,24 +2113,19 @@ meter_state_near: 即将压缩
 meter_state_unknown: 尚未统计
 meter_left: 剩余 %{count}
 meter_tokens: Token
-meter_used_tokens: 已用 Token
-meter_available_tokens: 剩余可用
-meter_window_limit: 窗口上限
-meter_last_cache: 本次缓存命中
-meter_total_cache: 累计缓存命中
 meter_speed: 速度
 meter_model: 模型
 meter_show_details: 显示详情
 meter_hide_details: 收起
 personal_kv_conflict: 个人数据冲突
-personal_kv_conflict_description: 已保留控制端当前值。本机调度和已完成的操作仍保留。
+personal_kv_conflict_description: 已保留控制端当前值。本机调度和已完成的操作仍保留
 resource_offline: 离线
-resource_offline_action: 该主机离线。
+resource_offline_action: 该主机离线
 resource_last_synced: 上次同步 %{time}
 controller_login_restore: 恢复登录
 controller_login_restored: 任务登录已恢复
 controller_login_restore_failed: 无法恢复此任务的登录
-controller_login_restore_unknown: 恢复结果尚未确认，请查询原请求。
+controller_login_restore_unknown: 恢复结果尚未确认，请查询原请求
 controller_login_state_changed: 任务已不再等待这次登录
 controller_login_account_mismatch: 请使用任务原来的账号和工作区登录
 controller_login_identity_unavailable: 此次登录缺少可验证的账号标识，无法恢复任务
@@ -2286,3 +2288,28 @@ composer_rail_groups: 群组
 composer_edit_bot: 编辑 Bot
 composer_edit_group: 编辑群组
 teams_groups: 群组
+tool_meta_lines: '%{count} 行'
+tool_meta_hits: '%{count} 处'
+tool_summary_exploring: 探索中
+tool_summary_explored: 已探索
+tool_summary_working: 执行中
+tool_summary_worked: 已执行
+tool_summary_read: 读取 %{count} 个文件
+tool_summary_search: 搜索 %{count} 次
+tool_summary_list: 浏览 %{count} 个目录
+tool_summary_command: 运行 %{count} 条命令
+tool_summary_other: '%{label} %{count} 次'
+tool_summary_separator: ，
+connections_phone_code: 这是手机的连接码，请在手机上扫码
+connections_sync_error: 执行端「%{name}」同步失败：%{reason}
+market_bot_details: Bot 详情
+market_bot_add: 添加 Bot
+market_bot_added: 已添加 Bot
+market_bot_updated: 已更新 Bot
+market_bot_add_copy: 添加副本
+market_bot_access: 权限边界
+market_bot_access_standard: 标准
+market_bot_access_readonly: 只读
+market_bot_prompt: 角色提示词
+market_bot_private_skills: 专属技能
+market_bot_skills_count: '%{count} 个技能'

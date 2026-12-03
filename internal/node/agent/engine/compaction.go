@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -427,7 +426,7 @@ func (r *Runtime) summarize(x *execution, binding model.Binding, route model.Rou
 		return failed(protocol.ConversationCompactionStageRequest, compactionReason(err), err)
 	}
 	if stream.limited {
-		return failed(protocol.ConversationCompactionStageSummary, protocol.ConversationCompactionReasonTruncatedSummary, fmt.Errorf("compaction summary reached its output limit"))
+		return failed(protocol.ConversationCompactionStageSummary, protocol.ConversationCompactionReasonTruncatedSummary, &model.Failure{Kind: model.InvalidResponse, Message: "compaction summary reached its output limit"})
 	}
 	rawSummary := stream.text.String()
 	summary, err := handoff.Parse(rawSummary, cap)
@@ -451,7 +450,7 @@ func (r *Runtime) summarize(x *execution, binding model.Binding, route model.Rou
 				slog.Bool("has_heading", strings.Contains(rawSummary, "## ")),
 			)
 		}
-		return failed(protocol.ConversationCompactionStageSummary, reason, err)
+		return failed(protocol.ConversationCompactionStageSummary, reason, &model.Failure{Kind: model.InvalidResponse, Message: err.Error()})
 	}
 	return r.compactSession(x, binding, route, save(summaryBinding, summary.Render(), compactedFiles(summary), plan.carry))
 }
@@ -820,7 +819,7 @@ func (r *Runtime) saveCompaction(x *execution, state store.AgentState, plan comp
 		if manual {
 			continuation = "Context was compacted at the user's request. The preceding summary covers the earlier conversation. Do not mention the summary or compaction. Continue from the summarized context."
 		}
-		continuation = "<sailry-runtime-continuation>" + continuation + "</sailry-runtime-continuation>"
+		continuation = "<runtime-continuation>" + continuation + "</runtime-continuation>"
 		continued := canonical.NewRecord(x.inv.Run.Turn, "message", canonical.NewMessage(canonical.User, canonical.Text(0, continuation)), r.clock.Now())
 		continued.Provenance.Author = "assistant"
 		notice := runtime

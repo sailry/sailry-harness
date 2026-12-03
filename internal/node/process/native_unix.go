@@ -15,7 +15,7 @@ import (
 )
 
 func launchNative(launch Launch, environment Environment, captureManaged func(string) (string, error)) (_ *nativeProcess, failure error) {
-	directory, err := commandDirectory(launch)
+	directory, err := launch.Directory()
 	if err != nil {
 		return nil, err
 	}
@@ -90,6 +90,9 @@ func launchNative(launch Launch, environment Environment, captureManaged func(st
 	}
 	if err := command.Start(); err != nil {
 		return nil, err
+	}
+	if launch.Binding != nil && launch.Binding.Started != nil {
+		launch.Binding.Started(command.Process.Pid)
 	}
 	if slave != nil {
 		_ = slave.Close()

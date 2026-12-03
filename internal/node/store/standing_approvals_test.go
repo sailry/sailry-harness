@@ -547,7 +547,7 @@ func TestUsageDimensionProjectIncludesProjectLeadSessions(t *testing.T) {
 		leadDraft.Config = &baseSession.Config
 		leadDraft.Execution = protocol.ConversationExecutionModel
 		leadDraft.Association = &protocol.ConversationAssociation{
-			Namespace: "sailry-code",
+			Namespace: "example-product",
 			Kind:      protocol.ProjectLeadAssociationKind,
 			ID:        "project:" + proj.ID.String(),
 		}

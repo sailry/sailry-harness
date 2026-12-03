@@ -5,7 +5,10 @@ package node
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -53,25 +56,18 @@ func TestMultiHostControllerRoutesIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = phone.Close() })
-	pair := func(inviter *Node, claimant *link.Link) link.EndpointAddress {
-		offer, err := inviter.Link().Invite(ctx)
+	pairDesktopFixture(t, ctx, a, b.Link(), link.PairingExecutor)
+	pairDesktopFixture(t, ctx, a, c.Link(), link.PairingExecutor)
+	pairDesktopFixture(t, ctx, a, phone, link.PairingRemote)
+	address := func(node *Node) link.EndpointAddress {
+		t.Helper()
+		value, err := node.Link().Address(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer offer.Close()
-		address, err := claimant.Pair(ctx, offer.Ticket())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := offer.Paired(ctx); err != nil {
-			t.Fatal(err)
-		}
-		return address
+		return value
 	}
-	addressB := pair(b, a.Link())
-	addressC := pair(c, a.Link())
-	addressA := pair(a, phone)
-	directB := pair(b, phone)
+	addressA, addressB, addressC := address(a), address(b), address(c)
 	connect := func(transport link.Transport) *client.Client {
 		value := client.New(transport)
 		t.Cleanup(func() { _ = value.Close() })
@@ -82,7 +78,7 @@ func TestMultiHostControllerRoutesIntegration(t *testing.T) {
 	}
 	desktop := connect(link.NewLocal(a.ID(), a.ID(), a))
 	mobile := connect(phone.Remote(addressA))
-	direct := connect(phone.Remote(directB))
+	direct := connect(link.NewLocal(b.ID(), b.ID(), b))
 	via := connect(phone.Via(addressA, b.ID()))
 	wait := func(label string, ready func() bool) {
 		t.Helper()
@@ -135,8 +131,8 @@ func TestMultiHostControllerRoutesIntegration(t *testing.T) {
 	}
 	kb, original := create(desktop, b.ID(), "Controller private notes", "uniquecontroller bibliography")
 	kc, _ := create(desktop, c.ID(), "Executor local notes", "executorlocal bibliography")
-	phoneKB, _ := create(direct, b.ID(), "Host local notes", "hostlocal bibliography")
-	if kb.Node != b.ID() || kc.Node != c.ID() || phoneKB.Node != b.ID() || kb.OwnerUser == phoneKB.OwnerUser {
+	hostKB, _ := create(direct, b.ID(), "Host local notes", "hostlocal bibliography")
+	if kb.Node != b.ID() || kc.Node != c.ID() || hostKB.Node != b.ID() || kb.OwnerUser == hostKB.OwnerUser {
 		t.Fatal("storage Nodes or direct and routed user identities were conflated")
 	}
 	if outcome, err := desktop.KnowledgeOutcome(ctx, original); err != nil || outcome.Kind != "completed" {
@@ -181,7 +177,7 @@ func TestMultiHostControllerRoutesIntegration(t *testing.T) {
 			source := slices.IndexFunc(catalog.Sources, func(source protocol.ResourceSource) bool { return source.Node == b.ID() })
 			if source < 0 || catalog.Sources[source].Fault != nil ||
 				!slices.ContainsFunc(catalog.Sources[source].Knowledge, func(item protocol.KnowledgeCollection) bool { return item.ID == kb.ID }) ||
-				slices.ContainsFunc(catalog.Sources[source].Knowledge, func(item protocol.KnowledgeCollection) bool { return item.ID == phoneKB.ID }) ||
+				slices.ContainsFunc(catalog.Sources[source].Knowledge, func(item protocol.KnowledgeCollection) bool { return item.ID == hostKB.ID }) ||
 				!slices.ContainsFunc(catalog.Sources[source].Projects, func(item protocol.Project) bool { return item.ID == viaProject.ID }) ||
 				slices.ContainsFunc(catalog.Sources[source].Projects, func(item protocol.Project) bool { return item.ID == directProject.ID }) {
 				return false
@@ -393,15 +389,15 @@ func TestMultiHostControllerRoutesIntegration(t *testing.T) {
 		collection(*recoveredResult.Ok).ID != paused.ID || collection(*recoveredResult.Ok).Revision != paused.Revision {
 		t.Fatalf("entry could not recover an admitted workspace operation at its storage Node: %+v: %v", recoveredPause, err)
 	}
-	phoneKB.Definition.Visibility = protocol.KnowledgeVisibilityShared
-	phoneKB = collection(execute(direct, direct.PrepareKnowledge(protocol.KnowledgeRef{Node: b.ID()}, protocol.Command{
+	hostKB.Definition.Visibility = protocol.KnowledgeVisibilityShared
+	hostKB = collection(execute(direct, direct.PrepareKnowledge(protocol.KnowledgeRef{Node: b.ID()}, protocol.Command{
 		Kind: "update_knowledge_collection", Data: &protocol.CommandUpdateKnowledgeCollectionPayload{
-			Node: &addressB.ID, ID: phoneKB.ID, ExpectedRevision: phoneKB.Revision, Definition: phoneKB.Definition,
+			Node: &addressB.ID, ID: hostKB.ID, ExpectedRevision: hostKB.Revision, Definition: hostKB.Definition,
 		},
 	})))
 	sharedQuery := protocol.DefaultKnowledgeQuery()
 	sharedQuery.Query, sharedQuery.Mode, sharedQuery.Limit = "hostlocal", protocol.KnowledgeModeKeyword, 5
-	sharedQuery.Refs = []protocol.KnowledgeRef{{Node: b.ID(), ID: phoneKB.ID}}
+	sharedQuery.Refs = []protocol.KnowledgeRef{{Node: b.ID(), ID: hostKB.ID}}
 	var sharedHit protocol.KnowledgeHit
 	wait("shared library visible without another grant", func() bool {
 		output, err := desktop.ExecuteKnowledge(ctx, protocol.NewRequest(a.ID(), protocol.Command{Kind: "query_knowledge", Data: &sharedQuery}))
@@ -410,17 +406,17 @@ func TestMultiHostControllerRoutesIntegration(t *testing.T) {
 			return false
 		}
 		sharedHit = page.Hits[0]
-		return sharedHit.Citation.Collection == phoneKB.ID
+		return sharedHit.Citation.Collection == hostKB.ID
 	})
-	sharedRef := protocol.KnowledgeRef{Node: b.ID(), ID: phoneKB.ID}
+	sharedRef := protocol.KnowledgeRef{Node: b.ID(), ID: hostKB.ID}
 	if _, err := desktop.ExecuteKnowledge(ctx, protocol.NewRequest(b.ID(), protocol.Command{Kind: "delete_knowledge_collection",
-		Data: &protocol.CommandDeleteKnowledgeCollectionPayload{Node: &sharedRef.Node, ID: sharedRef.ID, ExpectedRevision: phoneKB.Revision}})); err == nil {
+		Data: &protocol.CommandDeleteKnowledgeCollectionPayload{Node: &sharedRef.Node, ID: sharedRef.ID, ExpectedRevision: hostKB.Revision}})); err == nil {
 		t.Fatal("a shared reader deleted its owner's library")
 	}
-	phoneKB.Definition.Visibility = protocol.KnowledgeVisibilityPrivate
+	hostKB.Definition.Visibility = protocol.KnowledgeVisibilityPrivate
 	execute(direct, direct.PrepareKnowledge(sharedRef, protocol.Command{Kind: "update_knowledge_collection",
 		Data: &protocol.CommandUpdateKnowledgeCollectionPayload{
-			Node: &sharedRef.Node, ID: sharedRef.ID, ExpectedRevision: phoneKB.Revision, Definition: phoneKB.Definition,
+			Node: &sharedRef.Node, ID: sharedRef.ID, ExpectedRevision: hostKB.Revision, Definition: hostKB.Definition,
 		}}))
 	sharedRead := protocol.KnowledgeCitationRequest{Node: b.ID(), Collection: sharedHit.Citation.Collection, Chunk: sharedHit.Citation.Chunk, Revision: sharedHit.Citation.Revision, Limit: 4096}
 	if _, err := desktop.ExecuteKnowledge(ctx, protocol.NewRequest(b.ID(), protocol.Command{Kind: "read_knowledge_citation", Data: &sharedRead})); err == nil {
@@ -466,7 +462,7 @@ func TestMultiHostControllerRoutesIntegration(t *testing.T) {
 		t.Fatal("revoked mobile retained the routed host")
 	}
 	if _, err := direct.Do(ctx, protocol.Command{Kind: "snapshot"}); err != nil {
-		t.Fatalf("entry revocation broke the independent direct host route: %v", err)
+		t.Fatalf("revoking the phone at the entry broke the independent local executor client: %v", err)
 	}
 	localQuery := protocol.DefaultKnowledgeQuery()
 	localQuery.Query, localQuery.Mode, localQuery.Limit = "executorlocal", protocol.KnowledgeModeKeyword, 5
@@ -482,5 +478,63 @@ func TestMultiHostControllerRoutesIntegration(t *testing.T) {
 	localPage, valid := dispatchPayload[protocol.KnowledgePage](output.Data)
 	if err != nil || !valid || len(localPage.Hits) != 1 || localPage.Hits[0].Citation.Node != c.ID() {
 		t.Fatalf("local knowledge depended on an offline controller: %+v: %v", output, err)
+	}
+}
+
+func pairDesktopFixture(t *testing.T, ctx context.Context, desktop *Node, claimant *link.Link, role link.PairingRole) {
+	t.Helper()
+	// Only the public PIN exchange is scripted. Both Nodes run their normal
+	// authenticated Link handshake and commit the resulting trust.
+	type publication struct {
+		Ticket  string `json:"ticket"`
+		Expires uint64 `json:"expires_at_ms"`
+	}
+	tickets := make(chan publication, 1)
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/codes":
+			var value publication
+			if err := json.NewDecoder(r.Body).Decode(&value); err != nil {
+				http.Error(w, "invalid ticket", http.StatusBadRequest)
+				return
+			}
+			tickets <- value
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": "123456", "expires_at_ms": value.Expires, "cancel_token": strings.Repeat("a", 64)})
+		case "/v1/codes/redeem":
+			select {
+			case value := <-tickets:
+				_ = json.NewEncoder(w).Encode(value)
+			default:
+				http.NotFound(w, r)
+			}
+		case "/v1/codes/cancel":
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer relay.Close()
+	share, err := desktop.Link().ShareForRole(ctx, relay.URL, role)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer share.Close()
+	for {
+		state, err := share.Next(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch state.Kind {
+		case "preparing":
+		case "ready":
+			if _, err := claimant.PairPINForRole(ctx, relay.URL, state.Code, new(link.PairingClaim), role); err != nil {
+				t.Fatal(err)
+			}
+		case "paired":
+			return
+		default:
+			t.Fatalf("unexpected share state %s", state.Kind)
+		}
 	}
 }

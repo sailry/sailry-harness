@@ -36,7 +36,8 @@ func (value ConfigurationReason) Expected() bool {
 	switch value {
 	case ConfigurationDefaultsMissing, ConfigurationProviderDisabled, ConfigurationProviderRemoved,
 		ConfigurationLoginRequired, ConfigurationAuthenticationChanged, ConfigurationAuthorizationExpired,
-		ConfigurationRenewalDeferred, ConfigurationCredentialRevoked, ConfigurationMachineBound, ConfigurationPluginDisabled:
+		ConfigurationRenewalDeferred, ConfigurationCredentialRevoked, ConfigurationMachineBound,
+		ConfigurationPluginDisabled, ConfigurationPluginUnavailable:
 		return true
 	}
 	return false

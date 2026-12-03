@@ -58,6 +58,9 @@ func prepareCommand(launch Launch, environment Environment, directory, device st
 		values = map[string]string{}
 	}
 	maps.Copy(values, launch.Environment)
+	if launch.Binding != nil && launch.Binding.Environment != nil {
+		launch.Binding.Environment(values)
+	}
 	if launch.Inputs != "" {
 		values["SAILRY_ATTACHMENTS"] = launch.Inputs
 	}
@@ -71,6 +74,9 @@ func prepareCommand(launch Launch, environment Environment, directory, device st
 		values["TERM"] = ptyTerm
 	}
 	program, args := environment.Shell(), []string{"-c", launch.Command}
+	if launch.Binding != nil && len(launch.Binding.Argv) != 0 {
+		program, args = launch.Binding.Argv[0], launch.Binding.Argv[1:]
+	}
 	cleanup := func() {}
 	if launch.Access == protocol.ProcessAccessWorkspace {
 		policy, release, err := prepareSandbox(launch, environment, captureManaged)

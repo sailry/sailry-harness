@@ -78,18 +78,29 @@ func providerAuthDeclaration(ctx context.Context, db *sql.Conn, provider protoco
 		if err != nil {
 			return info, protocol.PluginModelAuthDeclaration{}, err
 		}
+		disabledMatch := false
 		for _, candidate := range infos {
-			if !candidate.Summary.Enabled || candidate.Extension == nil || candidate.Summary.Compatibility.Kind != "compatible" {
+			if candidate.Extension == nil || candidate.Summary.Compatibility.Kind != "compatible" {
 				continue
 			}
 			for _, declaration := range candidate.Extension.ModelAuth {
 				if declaration.Authentication != nil && *declaration.Authentication == provider.Authentication {
+					if !candidate.Summary.Enabled {
+						disabledMatch = true
+						continue
+					}
 					if flow != "" {
 						return info, declaration, invalid("multiple enabled packages provide the same account authentication")
 					}
 					info, flow = candidate, declaration.ID
 				}
 			}
+		}
+		if flow == "" {
+			if disabledMatch {
+				return info, protocol.PluginModelAuthDeclaration{}, protocol.NewConfigurationFault(protocol.ConfigurationPluginDisabled, "model authentication package is disabled")
+			}
+			return info, protocol.PluginModelAuthDeclaration{}, protocol.NewConfigurationFault(protocol.ConfigurationPluginUnavailable, "model authentication package is not installed")
 		}
 	}
 	if info.Extension == nil || !slices.Contains(info.Extension.Actions, protocol.PluginActionAuthenticateModels) {
@@ -308,6 +319,19 @@ func ReadProviderAuthorization(ctx context.Context, db *sql.Conn, node protocol.
 		}
 		return nil, err
 	}
+	if grant.Runtime != nil {
+		replica, err := ConfigurationReplica(ctx, db)
+		if err != nil {
+			return nil, err
+		}
+		if !replica {
+			return nil, fault(protocol.ErrorCodePermissionDenied, "mirrored provider authorization requires its desktop user")
+		}
+		if _, _, err := providers.AccountHeaders(provider, value.Key); err != nil {
+			return nil, err
+		}
+		return value.Key, nil
+	}
 	capture, err := captureProviderLogin(ctx, db, provider, protocol.NewRequestID())
 	if err != nil {
 		return nil, err
@@ -346,6 +370,9 @@ func BeginScheduledProviderRenewal(ctx context.Context, db *sql.Conn, node proto
 func beginProviderRenewal(ctx context.Context, db *sql.Conn, node protocol.NodeID, provider protocol.ConversationProvider, reference protocol.CredentialRef, now time.Time, scheduled bool) (*ProviderRenewal, error) {
 	if reference.Node != node {
 		return nil, fault(protocol.ErrorCodePermissionDenied, "credential belongs to another Node")
+	}
+	if replica, err := ConfigurationReplica(ctx, db); replica || err != nil {
+		return nil, err
 	}
 	saved, err := authorizationProvider(ctx, db, provider)
 	if err != nil || provider.Authentication == protocol.AuthenticationApiKey {
@@ -403,7 +430,7 @@ func beginProviderRenewal(ctx context.Context, db *sql.Conn, node protocol.NodeI
 		var flow protocol.PluginModelAuthFlowScriptPayload
 		body, _ := json.Marshal(capture.Target.Declaration.Flow.Data)
 		if json.Unmarshal(body, &flow) != nil {
-			return nil, protocol.NewConfigurationFault(protocol.ConfigurationPluginDeclarationMissing, "provider authorization expired; sign in again")
+			return nil, protocol.NewConfigurationFault(protocol.ConfigurationAuthorizationExpired, "provider authorization expired; sign in again")
 		}
 		if !flow.Refresh {
 			return nil, protocol.NewConfigurationFault(protocol.ConfigurationAuthorizationExpired, "provider authorization expired; sign in again")

@@ -1,11 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:drift/native.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sailry_bridge/api.dart';
 import 'package:sailry_bridge/api/connection.dart';
+import 'package:sailry_bridge/api/conversation.dart';
 import 'package:sailry_bridge/bridge.dart';
+import 'package:sailry_mobile/runtime/local_store.dart';
+import 'package:sailry_mobile/runtime/query_cache.dart';
 import 'package:sailry_mobile/runtime/session.dart';
 
 class Subscription extends Fake implements Updates {
@@ -1297,8 +1301,400 @@ void main() {
           session.dispose();
         },
       ),
+      (
+        "periodic refreshHosts does not interrupt an actively watching disconnected host",
+        (caseName) async {
+          final owner = Owner();
+          final channel = Channel();
+          owner.connecting = (_) async => channel;
+          owner.addresses.add(address('desktop'));
+          final session = AppSession.test(controller: owner);
+          await session.refreshHosts(refreshConnections: false);
+          await Future<void>.delayed(Duration.zero);
+          final desktop = session.host('desktop')!;
+          expect(desktop.connected, isFalse, reason: caseName);
+          expect(channel.watches, 1, reason: caseName);
+          expect(channel.subscription.closes, 0, reason: caseName);
+
+          // A subsequent periodic poll must let Go's client.observe keep
+          // reconnecting instead of closing and restarting the watch stream.
+          await session.refreshHosts();
+          await Future<void>.delayed(Duration.zero);
+          expect(channel.watches, 1, reason: caseName);
+          expect(channel.subscription.closes, 0, reason: caseName);
+
+          await session.close();
+          session.dispose();
+        },
+      ),
     ]) {
       await run(caseName);
     }
   });
+
+  group('workstream 4 runtime optimizations', () {
+    test(
+      'watch decodes large views off the UI thread and preserves snapshot on snapshot_unchanged',
+      () async {
+        final cache = QueryCache(
+          store: LocalStore(NativeDatabase.memory()),
+          writeDelay: const Duration(milliseconds: 5),
+        );
+        addTearDown(cache.close);
+        final queue = _QueueUpdates();
+        final channel = Channel()..pendingWatch = Future.value(queue);
+        final host = HostConnection.test(
+          id: 'node',
+          label: 'Node',
+          connected: false,
+          connection: channel,
+          command: (_, _) async => {},
+        )..cache = cache;
+        final watching = host.watch();
+
+        // >32KB payload exercises Isolate.run decode path.
+        final padding = 'x' * 40000;
+        queue.push(
+          jsonEncode({
+            'connected': true,
+            'connection': {'route': 'lan'},
+            'snapshot': {
+              'sessions': [
+                {'id': 's1', 'title': padding},
+              ],
+            },
+            'child_targets': {'c1': 's1'},
+            'session_lanes': {'s1': 'running'},
+            'notifications': <dynamic>[],
+          }),
+        );
+        await host.refresh().timeout(
+          const Duration(milliseconds: 20),
+          onTimeout: () {},
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(host.connected, isTrue);
+        expect(host.transport, {'route': 'lan'});
+        expect(host.snapshot['sessions'], hasLength(1));
+        expect(host.childTargets, {'c1': 's1'});
+        expect(host.sessionLanes, {'s1': 'running'});
+        expect(
+          cache.peek<Map<String, dynamic>>('${host.cacheScope}view'),
+          isNotNull,
+        );
+
+        // Delta view with snapshot_unchanged: true keeps snapshot, childTargets,
+        // and sessionLanes intact, and does not overwrite cached full view.
+        final cachedBefore = cache.peek<Map<String, dynamic>>(
+          '${host.cacheScope}view',
+        );
+        queue.push(
+          jsonEncode({
+            'connected': true,
+            'connection': {'route': 'relay'},
+            'notifications': [
+              {'id': 'n1'},
+            ],
+            'snapshot_unchanged': true,
+          }),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        expect(host.transport, {'route': 'relay'});
+        expect(host.notifications, [
+          {'id': 'n1'},
+        ]);
+        expect(host.snapshot['sessions'], hasLength(1));
+        expect(host.childTargets, {'c1': 's1'});
+        expect(host.sessionLanes, {'s1': 'running'});
+        expect(
+          cache.peek<Map<String, dynamic>>('${host.cacheScope}view'),
+          same(cachedBefore),
+        );
+
+        await host.close();
+        await watching;
+        host.dispose();
+      },
+    );
+
+    test('keepPreview debounces disk writes and flushes on saveView', () async {
+      final cache = _WriteCountingCache();
+      addTearDown(cache.close);
+      final host = HostConnection.test(id: 'node', label: 'Node')
+        ..cache = cache;
+      for (var i = 0; i < 5; i++) {
+        host.keepPreview('s$i', 'stamp-$i', 'preview $i');
+      }
+      expect(cache.rawWrites['${host.cacheScope}previews'] ?? 0, 0);
+      host.saveView();
+      expect(cache.rawWrites['${host.cacheScope}previews'], 1);
+      await host.close();
+      host.dispose();
+    });
+
+    test(
+      'fetchSessionPreview coalesces batches, falls back on unsupported, and caps fallback concurrency',
+      () async {
+        final calls = <(String, Map<String, dynamic>?)>[];
+        final host = HostConnection.test(
+          id: 'node',
+          label: 'Node',
+          batchPreviews: true,
+          command: (kind, data) async {
+            calls.add((kind, data));
+            return {
+              'kind': 'activity',
+              'data': [
+                {'session': 's1', 'turn': 't1', 'text': 'First reply'},
+                {'session': 's2', 'turn': 't2', 'text': ''},
+                {'session': 's3', 'turn': 't3', 'text': 'Third reply'},
+              ],
+            };
+          },
+        );
+        final results = await Future.wait([
+          host.fetchSessionPreview('s1'),
+          host.fetchSessionPreview('s2'),
+          host.fetchSessionPreview('s3'),
+        ]);
+        expect(results, ['First reply', null, 'Third reply']);
+        expect(calls, hasLength(1));
+        expect(calls.single.$1, 'read_activity');
+        expect(calls.single.$2, {
+          'sessions': ['s1', 's2', 's3'],
+        });
+
+        // Concurrency limiter caps fallback slots at 3.
+        var active = 0;
+        var maxActive = 0;
+        final gates = List.generate(5, (_) => Completer<void>());
+        final running = [
+          for (var i = 0; i < 5; i++)
+            host.withPreviewFallbackSlot(() async {
+              active++;
+              if (active > maxActive) maxActive = active;
+              await gates[i].future;
+              active--;
+            }),
+        ];
+        await Future<void>.delayed(Duration.zero);
+        expect(maxActive, 3);
+        expect(active, 3);
+        for (final gate in gates) {
+          gate.complete();
+        }
+        await Future.wait(running);
+        await host.close();
+        host.dispose();
+
+        // Unsupported read_activity disables batching cleanly.
+        var unsupportedCalls = 0;
+        final legacy = HostConnection.test(
+          id: 'legacy',
+          label: 'Legacy',
+          batchPreviews: true,
+          command: (kind, _) async {
+            unsupportedCalls++;
+            throw const CommandFailure('not_configured');
+          },
+        );
+        expect(await legacy.fetchSessionPreview('s1'), isNull);
+        expect(legacy.supportsBatchPreviews, isFalse);
+        expect(await legacy.fetchSessionPreview('s2'), isNull);
+        expect(unsupportedCalls, 1);
+        await legacy.close();
+        legacy.dispose();
+      },
+    );
+
+    test(
+      'silent prefetch fetches top 3 unread/recent conversations sequentially and skips matching stamps',
+      () async {
+        final cache = QueryCache(
+          store: LocalStore(NativeDatabase.memory()),
+          writeDelay: const Duration(milliseconds: 5),
+        );
+        addTearDown(cache.close);
+        final queue = _QueueUpdates();
+        final conn = _PrefetchConnection(queue);
+        final host = HostConnection.test(
+          id: 'node',
+          label: 'Node',
+          connected: false,
+          connection: conn,
+          command: (_, _) async => {},
+          prefetchConversations: true,
+          prefetchDelay: const Duration(milliseconds: 10),
+        )..cache = cache;
+        final watching = host.watch();
+
+        final snapshotPayload = jsonEncode({
+          'connected': true,
+          'snapshot': {
+            'sessions': [
+              {
+                'id': 'archived',
+                'archived': true,
+                'activity': {
+                  'attention': {'unread': true},
+                  'run': {'turn': 't', 'finished_ms': 9999},
+                },
+              },
+              {
+                'id': 'child',
+                'delegation': {'session': 'read-new'},
+                'activity': {
+                  'attention': {'unread': true},
+                  'run': {'turn': 't', 'finished_ms': 9998},
+                },
+              },
+              {
+                'id': 'read-old',
+                'activity': {
+                  'attention': {'unread': false},
+                  'run': {'turn': 't1', 'finished_ms': 100},
+                },
+              },
+              {
+                'id': 'read-new',
+                'activity': {
+                  'attention': {'unread': false},
+                  'run': {'turn': 't2', 'finished_ms': 500},
+                },
+              },
+              {
+                'id': 'unread-older',
+                'activity': {
+                  'attention': {'unread': true},
+                  'run': {'turn': 't3', 'finished_ms': 200},
+                },
+              },
+              {
+                'id': 'unread-newer',
+                'activity': {
+                  'attention': {'unread': true},
+                  'run': {'turn': 't4', 'finished_ms': 300},
+                },
+              },
+            ],
+          },
+        });
+        queue.push(snapshotPayload);
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+
+        expect(conn.prefetched, ['unread-newer', 'unread-older', 'read-new']);
+        expect(conn.maxConcurrent, 1);
+        expect(
+          await cache.read(
+            '${host.cacheScope}conversation/unread-newer',
+            jsonObject,
+          ),
+          isNotNull,
+        );
+
+        // Receiving the same stamps again skips re-prefetching.
+        queue.push(snapshotPayload);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(conn.prefetched, ['unread-newer', 'unread-older', 'read-new']);
+
+        await host.close();
+        await watching;
+        host.dispose();
+      },
+    );
+  });
+}
+
+class _QueueUpdates extends Fake implements Updates {
+  final _pending = <String>[];
+  Completer<String>? _waiter;
+  bool _closed = false;
+
+  void push(String raw) {
+    final waiter = _waiter;
+    if (waiter != null && !waiter.isCompleted) {
+      _waiter = null;
+      waiter.complete(raw);
+    } else {
+      _pending.add(raw);
+    }
+  }
+
+  @override
+  Future<String> next() {
+    if (_pending.isNotEmpty) return Future.value(_pending.removeAt(0));
+    if (_closed) return Future.error('channel closed');
+    return (_waiter = Completer<String>()).future;
+  }
+
+  @override
+  Future<void> close() async {
+    _closed = true;
+    final waiter = _waiter;
+    if (waiter != null && !waiter.isCompleted) {
+      waiter.completeError('channel closed');
+    }
+  }
+
+  @override
+  void dispose() {}
+}
+
+class _WriteCountingCache extends QueryCache {
+  _WriteCountingCache() : super(store: LocalStore(NativeDatabase.memory()));
+  final rawWrites = <String, int>{};
+
+  @override
+  void put(String key, Object value, {String? raw, int? size}) {
+    super.put(key, value, raw: raw, size: size);
+    if (raw != null) rawWrites[key] = (rawWrites[key] ?? 0) + 1;
+  }
+}
+
+class _PrefetchUpdates extends Fake implements ConversationUpdates {
+  _PrefetchUpdates(this.session, this.onClose);
+  final String session;
+  final void Function() onClose;
+  bool _sent = false;
+
+  @override
+  Future<String> next() async {
+    if (_sent) return Completer<String>().future;
+    _sent = true;
+    return jsonEncode({
+      'connected': true,
+      'snapshot': {
+        'page': {'entries': <dynamic>[]},
+      },
+    });
+  }
+
+  @override
+  Future<void> close() async => onClose();
+
+  @override
+  void dispose() {}
+}
+
+class _PrefetchConnection extends Channel {
+  _PrefetchConnection(this._updates);
+  final Updates _updates;
+  final prefetched = <String>[];
+  int _active = 0;
+  int maxConcurrent = 0;
+
+  @override
+  Future<Updates> watch() async => _updates;
+
+  @override
+  Future<ConversationUpdates> watchConversation({
+    required String session,
+    bool referenceRows = false,
+    bool recent = false,
+  }) async {
+    prefetched.add(session);
+    _active++;
+    if (_active > maxConcurrent) maxConcurrent = _active;
+    return _PrefetchUpdates(session, () => _active--);
+  }
 }

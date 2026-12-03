@@ -145,21 +145,16 @@ class ToolRow extends StatelessWidget {
   }
 }
 
-/// Expanded rows hang from a line through the header icon's centre.
+/// Expanded rows indent under their header's icon; the rows join each other
+/// by short lines between icons ([LinkedRows]), not by a rail.
 class RowBranch extends StatelessWidget {
   const RowBranch({super.key, required this.children});
 
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(left: 7.5, top: 2, bottom: 6),
-    padding: const EdgeInsets.only(left: 15.5),
-    decoration: BoxDecoration(
-      border: Border(
-        left: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-      ),
-    ),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 24, top: 2, bottom: 6),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: children,

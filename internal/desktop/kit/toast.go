@@ -45,9 +45,9 @@ const (
 	toastMax  = 420
 	toastGap  = 12
 	toastPeek = 12
-	// A toast stays visually above a modal even where its frost samples
-	// the darkened page outside the dialog's panel.
-	toastTint = 0.9
+	// A toast's frost lets the page under it show clearly through its
+	// blur, lighter than a popover's.
+	toastTint = 0.4
 )
 
 // Lobe MyGo's motion eases.
@@ -167,7 +167,7 @@ func toast(c *ui.Context, t ui.Toast, heights map[string]float32, l toastLayout)
 					}
 				})
 				if t.Title != "" && t.Description != "" {
-					ui.Text(c, t.Description).FontSize(13).LineHeight(1.5).TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+					ui.Text(c, t.Description).FontSize(13).LineHeight(1.5).MaxLines(2).Ellipsis("…").TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 				}
 			})
 		})

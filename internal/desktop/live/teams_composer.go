@@ -770,6 +770,25 @@ func (r *Runtime) saveTeamMemberModel(teamID, roleID string, choice *composer.Me
 	})
 }
 
+// groupMemberMentions follows the same coordinator-led team as directory admission.
+func (r *Runtime) groupMemberMentions(session protocol.Session, draft *viewapi.ConversationDraft) bool {
+	var id protocol.TeamID
+	if isDirectoryTeamSession(session) {
+		id = session.Roles.Team.ID
+	} else if draft != nil && draft.Association != nil && draft.Association.RequestedDirectory == "team" {
+		id = draft.Team
+	}
+	if id == (protocol.TeamID{}) {
+		return false
+	}
+	for _, team := range r.snapshot().Teams {
+		if team.ID == id {
+			return team.Lead != nil
+		}
+	}
+	return false
+}
+
 func isDirectoryTeamSession(session protocol.Session) bool {
 	return session.Project == nil &&
 		session.Association != nil &&
@@ -859,6 +878,9 @@ type recipientScope struct {
 
 func mentionScope(s protocol.Session, exists bool, selected string, draft *viewapi.ConversationDraft) recipientScope {
 	if exists {
+		if isDirectoryTeamSession(s) {
+			return recipientScope{team: s.Roles.Team.ID.String()}
+		}
 		if s.Association.IsGroupChat() && s.Project == nil && s.Delegation == nil && s.Config.Resource == nil && s.Config.Assistant == nil {
 			return recipientScope{group: true, members: s.Association.Members}
 		}
@@ -870,9 +892,6 @@ func mentionScope(s protocol.Session, exists bool, selected string, draft *viewa
 				if draft.Role != (protocol.RoleID{}) {
 					return recipientScope{role: draft.Role}
 				}
-			}
-			if draft == nil && s.Roles.Team != nil && s.Roles.Team.ID != (protocol.TeamID{}) {
-				return recipientScope{team: s.Roles.Team.ID.String()}
 			}
 		}
 		return recipientScope{}

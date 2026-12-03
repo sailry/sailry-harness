@@ -52,7 +52,7 @@ func newRetryPolicy() retryPolicy {
 // transient. It shares the request's budgets, not its exponential schedule.
 func (policy *retryPolicy) takeHTTPRetry(attempt Attempt) bool {
 	if policy.httpRetried || attempt.Index >= MainRetries || attempt.Failure.Kind == Cancelled ||
-		attempt.Status == nil || *attempt.Status < 400 || *attempt.Status >= 600 {
+		attempt.Status == nil || ((*attempt.Status < 400 || *attempt.Status >= 600) && attempt.Failure.Kind != InvalidResponse) {
 		return false
 	}
 	policy.httpRetried = true

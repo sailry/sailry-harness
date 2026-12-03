@@ -99,6 +99,7 @@ path.write_bytes(plistlib.dumps(data))
 PY
   fi
   /usr/libexec/PlistBuddy -c 'Add :ProgramArguments: string --bootstrap' "$install_unit"
+  /usr/libexec/PlistBuddy -c 'Add :ProgramArguments: string --tray' "$install_unit"
   /usr/libexec/PlistBuddy -c 'Add :RunAtLoad bool true' "$install_unit"
   /usr/libexec/PlistBuddy -c 'Add :KeepAlive dict' "$install_unit"
   /usr/libexec/PlistBuddy -c 'Add :KeepAlive:SuccessfulExit bool false' "$install_unit"

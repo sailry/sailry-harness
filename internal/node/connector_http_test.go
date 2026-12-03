@@ -963,7 +963,7 @@ func TestConnectorHTTPGitHubPluginAllowsRESTAPI(t *testing.T) {
 
 	resp, err := host.ConnectorHTTP(ctx, ghID, moduleapi.HTTPRequest{
 		Method: http.MethodGet,
-		URL:    "https://api.github.com/repos/sailry/sailry-code/issues",
+		URL:    "https://api.github.com/repos/example/sample-repo/issues",
 	})
 	if err != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(resp.Body), `"number":7`) {
 		t.Fatalf("github plugin REST API call failed: resp=%+v err=%v", resp, err)

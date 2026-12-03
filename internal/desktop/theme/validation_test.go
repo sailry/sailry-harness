@@ -32,7 +32,7 @@ func themeFixture(t *testing.T) (map[string]any, fstest.MapFS) {
 		return map[string]any{"theme": map[string]any{"mode": mode, "colors": map[string]any{"background": "#edf5fb", "group_box.background": "#e0eef5"}}, "assets": assets,
 			"composer": map[string]any{"send": map[string]any{"background": "#fff", "foreground": "#000", "hover": "#ddd", "active": "#ccc"}},
 			"cards":    map[string]any{"explore": map[string]any{"border_width": 1, "radius": 16}},
-			"messages": map[string]any{"user": map[string]any{"background": "#eee", "border_width": 1}}, "wordmark": map[string]any{"foreground": "#aaa"}}
+			"messages": map[string]any{"user": map[string]any{"background": "#eee", "border_width": 1}}}
 	}
 	return map[string]any{"version": 1, "id": "tide", "name": "Tide", "description": "A coastal theme", "package_version": "0.1.0", "license": map[string]any{"author": "Sailry", "name": "CC0-1.0", "text": "Original test artwork, dedicated to the public domain under CC0 1.0"}, "light": variant("light"), "dark": variant("dark")}, files
 }
@@ -94,7 +94,7 @@ func TestThemeInvalidFixtures(t *testing.T) {
 		{"/light/messages/user/border_width", 5, "invalid message dimensions: user"},
 		{"/light/messages/user/radius", 33, "invalid message dimensions: user"},
 		{"/light/messages", map[string]any{"system": map[string]any{}}, "unsupported message style: system"},
-		{"/light/wordmark/glow", "invalid", "Invalid color name"},
+		{"/light/wordmark", map[string]any{}, "unknown field"},
 		{"/light/unknown", true, "unknown field"}, {"/unknown", true, "unknown field"},
 	}
 	for _, row := range []struct{ pointer, token string }{
@@ -137,7 +137,7 @@ func TestThemeInvalidFixtures(t *testing.T) {
 	}
 	t.Run("optional metadata and colors", func(t *testing.T) {
 		value, files := themeFixture(t)
-		for _, pointer := range []string{"/description", "/package_version", "/license/name", "/light/theme/colors/background", "/light/messages/user/background", "/light/wordmark/foreground"} {
+		for _, pointer := range []string{"/description", "/package_version", "/license/name", "/light/theme/colors/background", "/light/messages/user/background"} {
 			setThemeField(value, pointer, nil)
 		}
 		setThemeField(value, "/light/theme/colors/group_box.background", "blue-600/33")
@@ -211,7 +211,6 @@ func TestThemeInvalidFixtures(t *testing.T) {
 		setThemeField(value, "/light/assets/hero.new_session.figure/height", 300)
 		setThemeField(value, "/light/assets/composer.top_left/outset", 12)
 		setThemeField(value, "/light/assets/hero.new_session.figure/float", 6)
-		setThemeField(value, "/light/wordmark", map[string]any{"foreground": "#7fe7ff", "gradient": "#ff8ad0", "base": 0.9})
 		gradient := map[string]any{"background": "#58c9f2", "gradient": "#f08acf", "foreground": "#fff", "hover": "#72d4f6", "active": "#43b3dc", "radius": 16, "inner_glow": 0.9, "flow": "#c9f6ff"}
 		setThemeField(value, "/light/new_session", gradient)
 		data, _ := json.Marshal(value)
@@ -219,8 +218,8 @@ func TestThemeInvalidFixtures(t *testing.T) {
 		if err != nil {
 			t.Fatalf("a tall floating figure, a corner outset and gradients: %v", err)
 		}
-		if l := pkg.Light; l.NewSession == nil || !l.NewSession.Gradient.OK || l.NewSession.Radius != 16 || l.NewSession.InnerGlow != 0.9 || !l.NewSession.Flow.OK || l.Wordmark.Base != 0.9 || !l.Wordmark.Gradient.OK || l.Assets["hero.new_session.figure"].Float != 6 {
-			t.Fatalf("the extensions did not decode: %+v %+v", l.NewSession, l.Wordmark)
+		if l := pkg.Light; l.NewSession == nil || !l.NewSession.Gradient.OK || l.NewSession.Radius != 16 || l.NewSession.InnerGlow != 0.9 || !l.NewSession.Flow.OK || l.Assets["hero.new_session.figure"].Float != 6 {
+			t.Fatalf("the extensions did not decode: %+v", l.NewSession)
 		}
 		value, files = themeFixture(t)
 		value["surfaces"] = map[string]any{"main": 0.7, "sidebar": 0.6, "blur": 0.35}
@@ -248,10 +247,9 @@ func TestThemeInvalidFixtures(t *testing.T) {
 			t.Fatal("a main opacity below the sliders' range was accepted")
 		}
 		delete(value, "surfaces")
-		for pointer, bad := range map[string]any{"/light/assets/hero.new_session/float": 4, "/light/assets/hero.new_session.figure/float": 13, "/light/wordmark/base": 1.5, "/light/composer/inner_glow": 1.5,
+		for pointer, bad := range map[string]any{"/light/assets/hero.new_session/float": 4, "/light/assets/hero.new_session.figure/float": 13, "/light/composer/inner_glow": 1.5,
 			"/light/cards/explore/inner_glow": 2, "/light/composer/send/radius": 33, "/light/composer/send/inner_glow": -1} {
 			value, files := themeFixture(t)
-			setThemeField(value, "/light/wordmark", map[string]any{"foreground": "#aaa"})
 			setThemeField(value, pointer, bad)
 			data, _ := json.Marshal(value)
 			if _, err := Parse(data, files); err == nil {

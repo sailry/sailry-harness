@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../l10n/strings.dart';
 import '../../../runtime/json.dart';
+import '../../../ui/brand_icons.dart';
 import '../../../ui/kit.dart';
 import 'choice_row.dart';
 import 'team.dart';
@@ -202,6 +204,14 @@ class _ModelControlsState extends State<ModelControls> {
                       selection: selection,
                       // A member without a model follows the Lead.
                       hint: member != null && state!.model(member) == null,
+                      onApply: (updated) {
+                        if (!mounted) return;
+                        if (member == null) {
+                          _commit({...widget.config, ...updated});
+                        } else {
+                          _setMember(role, state!.choose(member, updated));
+                        }
+                      },
                     ),
                   );
                   if (choice == null || !mounted) return;
@@ -269,7 +279,7 @@ class _ModelControlsState extends State<ModelControls> {
           if (objects(feature['options']).isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: _FeatureChoice(
+              child: ModelFeatureChoice(
                 feature: feature,
                 selected: text(chosen[feature['id']]),
                 enabled: enabled,
@@ -295,10 +305,124 @@ class _ModelControlsState extends State<ModelControls> {
 String _modelLabel(Map<String, dynamic> model) =>
     text(model['display_name'], text(model['id']));
 
-/// Providers sharing a preset form one family, like the Desktop rail.
+/// Speed feature options declared by [model] (e.g. Fast, Ultrafast).
+List<Map<String, dynamic>> modelSpeedOptions(Map<String, dynamic>? model) {
+  final features = objects(object(model?['capabilities'])['features']);
+  for (final feature in features) {
+    if (feature['id'] == 'speed') {
+      return objects(feature['options']);
+    }
+  }
+  return const [];
+}
+
+/// Exact Desktop Lucide `zap` and `zap-double` SVGs for speed tiers.
+const _zapSvg =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.914 4a1.5 1.5 0 00-2.474-1.561l-9 9A1.5 1.5 0 005.5 14h4.002a.5.5 0 01.471.666L8.086 20a1.5 1.5 0 002.475 1.56l9-9A1.5 1.5 0 0018.5 10h-3.997a.5.5 0 01-.472-.667z"/></svg>';
+const _zapDoubleSvg =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(-3 3) scale(0.75)" stroke-width="2.4"><path d="M15.914 4a1.5 1.5 0 00-2.474-1.561l-9 9A1.5 1.5 0 005.5 14h4.002a.5.5 0 01.471.666L8.086 20a1.5 1.5 0 002.475 1.56l9-9A1.5 1.5 0 0018.5 10h-3.997a.5.5 0 01-.472-.667z"/></g><g transform="translate(8 3) scale(0.75)" stroke-width="2.4"><path d="M15.914 4a1.5 1.5 0 00-2.474-1.561l-9 9A1.5 1.5 0 005.5 14h4.002a.5.5 0 01.471.666L8.086 20a1.5 1.5 0 002.475 1.56l9-9A1.5 1.5 0 0018.5 10h-3.997a.5.5 0 01-.472-.667z"/></g></svg>';
+
+/// Compact icon-only speed tier indicator matching Desktop's `icons.Zap` / `ZapDouble`.
+class SpeedBoltIcon extends StatelessWidget {
+  const SpeedBoltIcon({
+    super.key,
+    required this.speed,
+    this.size = 15,
+    this.color,
+  });
+
+  final String speed;
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final tint = color ?? Theme.of(context).colorScheme.primary;
+    return SvgPicture.string(
+      speed == 'ultrafast' ? _zapDoubleSvg : _zapSvg,
+      width: size,
+      height: size,
+      colorFilter: ColorFilter.mode(tint, BlendMode.srcIn),
+    );
+  }
+}
+
+/// Icon-only circular speed toggle matching Desktop's `speedToggle`:
+/// cycles Off -> Fast (single bolt) -> Ultrafast (double bolt) -> Off.
+class SpeedBoltButton extends StatelessWidget {
+  const SpeedBoltButton({
+    super.key,
+    required this.options,
+    required this.activeSpeed,
+    required this.onCycle,
+    this.enabled = true,
+  });
+
+  final List<Map<String, dynamic>> options;
+  final String activeSpeed;
+  final ValueChanged<String> onCycle;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final ids = [
+      for (final opt in options) text(opt['id']),
+    ].where((s) => s.isNotEmpty).toList();
+    final at = ids.indexOf(activeSpeed);
+    final isOn = at >= 0;
+    final stateLabel = !isOn
+        ? context.tr('modelFeatureOff')
+        : ids[at] == 'fast'
+        ? context.tr('modelFeatureFast')
+        : text(options[at]['name'], ids[at]);
+    final tooltip = '${context.tr('modelFeatureFast')} · $stateLabel';
+    final next = at + 1 < ids.length ? ids[at + 1] : '';
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: isOn
+            ? colors.primary.withValues(alpha: .14)
+            : Colors.transparent,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: enabled ? () => onCycle(next) : null,
+          child: SizedBox.square(
+            dimension: 30,
+            child: Center(
+              child: SpeedBoltIcon(
+                speed: isOn ? ids[at] : '',
+                size: 15,
+                color: isOn ? colors.primary : colors.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Formats a compact suffix for an active speed feature (e.g. ` · Fast`).
+String modelSpeedSuffix(Map<String, dynamic>? selection, Translator tr) {
+  final speed = text(object(selection?['features'])['speed']);
+  if (speed.isEmpty || speed == 'off') return '';
+  final label = speed == 'fast'
+      ? tr('modelFeatureFast')
+      : speed == 'ultrafast'
+      ? 'Ultrafast'
+      : speed;
+  return ' · ⚡ $label';
+}
+
+/// Providers sharing a preset brand form one family, matching Desktop's `presetBrand`.
 String _family(Map<String, dynamic> provider) {
-  final preset = text(object(provider['preset'])['id']);
-  return preset.isEmpty ? text(provider['name']) : preset;
+  final preset = object(provider['preset']);
+  final brand = text(preset['brand']);
+  if (brand.isNotEmpty) return brand;
+  final id = text(preset['id']);
+  return id.isEmpty ? text(provider['name']) : id;
 }
 
 /// Desktop-style picker: a family rail beside collapsible provider groups.
@@ -309,12 +433,21 @@ class ModelChoices extends StatefulWidget {
     required this.providers,
     required this.selection,
     this.hint = false,
+    this.inheritLabel,
+    this.onApply,
   });
   final List<Map<String, dynamic>> providers;
   final Map<String, dynamic> selection;
 
   /// Marks the selection as inherited rather than chosen.
   final bool hint;
+
+  /// Optional top choice that clears an override (returns an empty map).
+  final String? inheritLabel;
+
+  /// Optional live callback invoked when cycling a model's speed bolt in place
+  /// without dismissing the sheet (matching Desktop's in-place speed toggle).
+  final ValueChanged<Map<String, dynamic>>? onApply;
 
   @override
   State<ModelChoices> createState() => _ModelChoicesState();
@@ -328,7 +461,23 @@ class _ModelChoicesState extends State<ModelChoices> {
     for (final p in _providers) _family(p),
   }.toList();
   late String? _familyKey = _familyOf(widget.selection['provider']);
-  final _collapsed = <Object?>{};
+  late final Set<Object?> _collapsed = _initialCollapsed();
+  late Object? _selectedProvider = widget.selection['provider'];
+  late Object? _selectedModel = widget.selection['model'];
+  late Map<String, dynamic> _selectedFeatures = Map<String, dynamic>.from(
+    object(widget.selection['features']),
+  );
+  late bool _isHint = widget.hint;
+
+  Set<Object?> _initialCollapsed() {
+    final selectedProvider = widget.selection['provider'];
+    // Collapse provider channel groups by default (matching Desktop), keeping
+    // only the currently selected model's provider expanded.
+    return {
+      for (final p in _providers)
+        if (p['id'] != selectedProvider) p['id'],
+    };
+  }
 
   String? _familyOf(Object? provider) {
     final current = _providers.where((p) => p['id'] == provider).firstOrNull;
@@ -346,6 +495,14 @@ class _ModelChoicesState extends State<ModelChoices> {
     final list = ListView(
       padding: const EdgeInsets.only(bottom: 8),
       children: [
+        if (widget.inheritLabel != null) ...[
+          ChoiceRow(
+            label: widget.inheritLabel!,
+            selected: text(selection['model']).isEmpty,
+            onTap: () => Navigator.pop(context, const <String, dynamic>{}),
+          ),
+          const SizedBox(height: 6),
+        ],
         for (final provider in visible) ...[
           InkWell(
             key: ValueKey('model-group-${provider['id']}'),
@@ -359,11 +516,20 @@ class _ModelChoicesState extends State<ModelChoices> {
               padding: const EdgeInsets.fromLTRB(8, 10, 8, 6),
               child: Row(
                 children: [
+                  BrandIcon(
+                    name: text(provider['name']),
+                    slug: _family(provider),
+                    size: 16,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       text(provider['name']),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: TypeScale.secondary,
+                        fontSize: TypeScale.body,
                         color: colors.onSurfaceVariant,
                       ),
                     ),
@@ -386,18 +552,64 @@ class _ModelChoicesState extends State<ModelChoices> {
               Builder(
                 builder: (context) {
                   final selected =
-                      provider['id'] == selection['provider'] &&
-                      model['id'] == selection['model'];
-                  return ChoiceRow(
-                    label: _modelLabel(model),
-                    selected: selected && !widget.hint,
-                    hint: selected && widget.hint,
-                    onTap: () => Navigator.pop(context, {
+                      provider['id'] == _selectedProvider &&
+                      model['id'] == _selectedModel;
+                  final speedOpts = modelSpeedOptions(model);
+                  final activeSpeed = selected && !_isHint
+                      ? text(_selectedFeatures['speed'])
+                      : '';
+                  Map<String, dynamic> buildResult(String speed) {
+                    final nextFeatures = selected
+                        ? Map<String, dynamic>.from(_selectedFeatures)
+                        : <String, dynamic>{};
+                    if (speed.isEmpty) {
+                      nextFeatures.remove('speed');
+                    } else {
+                      nextFeatures['speed'] = speed;
+                    }
+                    final hadFeatures =
+                        selected && object(selection['features']).isNotEmpty;
+                    return {
                       'provider': provider['id'],
                       'credential': provider['credential'],
                       'model': model['id'],
-                      'effort': model['default_effort'] ?? 'default',
-                    }),
+                      'effort': selected && selection['effort'] != null
+                          ? selection['effort']
+                          : model['default_effort'] ?? 'default',
+                      if (nextFeatures.isNotEmpty || hadFeatures)
+                        'features': nextFeatures,
+                    };
+                  }
+
+                  return ChoiceRow(
+                    label: _modelLabel(model),
+                    selected: selected && !_isHint,
+                    hint: selected && _isHint,
+                    trailing: speedOpts.isEmpty
+                        ? null
+                        : SpeedBoltButton(
+                            key: ValueKey(
+                              'model-speed-${provider['id']}-${model['id']}',
+                            ),
+                            options: speedOpts,
+                            activeSpeed: activeSpeed,
+                            onCycle: (nextSpeed) {
+                              final result = buildResult(nextSpeed);
+                              setState(() {
+                                _selectedProvider = provider['id'];
+                                _selectedModel = model['id'];
+                                _isHint = false;
+                                _selectedFeatures = Map<String, dynamic>.from(
+                                  object(result['features']),
+                                );
+                              });
+                              widget.onApply?.call(result);
+                            },
+                          ),
+                    onTap: () => Navigator.pop(
+                      context,
+                      buildResult(selected ? activeSpeed : ''),
+                    ),
                   );
                 },
               ),
@@ -451,15 +663,13 @@ class _ModelChoicesState extends State<ModelChoices> {
                       child: SizedBox.square(
                         dimension: 44,
                         child: Center(
-                          child: Text(
-                            name.characters.firstOrNull?.toUpperCase() ?? '?',
-                            style: TextStyle(
-                              fontSize: TypeScale.body,
-                              fontWeight: FontWeight.w600,
-                              color: selected
-                                  ? colors.onSurface
-                                  : colors.onSurfaceVariant,
-                            ),
+                          child: BrandIcon(
+                            name: name,
+                            slug: family,
+                            size: 20,
+                            color: selected
+                                ? colors.onSurface
+                                : colors.onSurfaceVariant,
                           ),
                         ),
                       ),
@@ -476,8 +686,9 @@ class _ModelChoicesState extends State<ModelChoices> {
 
 /// One model-declared choice, such as Speed with Fast and Ultrafast, beside
 /// an off segment. Desktop shows the same declarations as composer toggles.
-class _FeatureChoice extends StatelessWidget {
-  const _FeatureChoice({
+class ModelFeatureChoice extends StatelessWidget {
+  const ModelFeatureChoice({
+    super.key,
     required this.feature,
     required this.selected,
     required this.enabled,

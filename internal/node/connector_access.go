@@ -27,6 +27,10 @@ type connectorCachedCLI struct {
 }
 
 func (node *Node) connectorAccess(ctx context.Context, record store.ConnectorRecord, declaration protocol.PluginConnectorDeclaration) (*protocol.Secret, error) {
+	return node.loadConnectorAccess(ctx, record, declaration, false)
+}
+
+func (node *Node) loadConnectorAccess(ctx context.Context, record store.ConnectorRecord, declaration protocol.PluginConnectorDeclaration, recheckCLI bool) (*protocol.Secret, error) {
 	if record.Method == protocol.PluginConnectorKindSecret {
 		return nil, nil
 	}
@@ -51,8 +55,12 @@ func (node *Node) connectorAccess(ctx context.Context, record store.ConnectorRec
 		return nil, ctx.Err()
 	}
 	var current store.ConnectorRecord
+	var replica bool
 	err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
 		var err error
+		if replica, err = store.ConfigurationReplica(ctx, db); err != nil {
+			return err
+		}
 		current, err = store.ReadConnectorRecord(ctx, db, record.ID)
 		return err
 	})
@@ -63,6 +71,14 @@ func (node *Node) connectorAccess(ctx context.Context, record store.ConnectorRec
 		return nil, &protocol.Fault{Code: protocol.ErrorCodeRevisionConflict, Message: "connector authorization changed"}
 	}
 	record = current
+	if replica {
+		if record.Grant == nil || record.Grant.Access == "" ||
+			(record.Grant.ExpiresAtMs != nil && *record.Grant.ExpiresAtMs <= uint64(time.Now().UnixMilli())) {
+			return nil, &protocol.Fault{Code: protocol.ErrorCodeExpired, Message: "waiting for authorization on the desktop"}
+		}
+		token := protocol.NewSecret(record.Grant.Access)
+		return &token, nil
+	}
 	if record.Method == protocol.PluginConnectorKindLocalCli {
 		auth, err := connectorAuth(declaration, record.Method)
 		if err != nil {
@@ -71,13 +87,36 @@ func (node *Node) connectorAccess(ctx context.Context, record store.ConnectorRec
 		node.auth.mu.Lock()
 		cached, exists := node.auth.cli[record.ID]
 		node.auth.mu.Unlock()
-		if exists && record.Identity != nil && cached.AuthRevision == record.AuthRevision && cached.GrantRevision == record.GrantRevision && reflect.DeepEqual(cached.Auth, auth) && cached.Identity == record.Identity.ID && time.Now().Before(cached.Expires) {
+		if !recheckCLI && exists && record.Identity != nil && cached.AuthRevision == record.AuthRevision && cached.GrantRevision == record.GrantRevision && reflect.DeepEqual(cached.Auth, auth) && cached.Identity == record.Identity.ID && time.Now().Before(cached.Expires) {
 			value := cached.Token
 			return &value, nil
 		}
 		token, err := node.connectorCLIToken(ctx, declaration, record.Identity)
 		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			var fault *protocol.Fault
+			if record.Grant != nil && errors.As(err, &fault) && (fault.Code == protocol.ErrorCodeExpired || fault.Code == protocol.ErrorCodeNotConfigured) {
+				if clearErr := node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
+					return store.ClearConnectorCLIGrant(ctx, db, record)
+				}); clearErr != nil {
+					return nil, clearErr
+				}
+				node.connectionsCommitted()
+			}
 			return nil, err
+		}
+		if record.Grant == nil || record.Grant.Access != token.Expose() {
+			err = node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
+				var err error
+				record, err = store.SaveConnectorGrant(ctx, db, record, authorization.Issued{Access: token.Expose()})
+				return err
+			})
+			if err != nil {
+				return nil, err
+			}
+			node.connectionsCommitted()
 		}
 		definition, _ := dispatchPayload[protocol.PluginConnectorAuthLocalCliPayload](auth.Data)
 		node.auth.mu.Lock()
@@ -260,7 +299,7 @@ func (node *Node) connectorCredentialCommitted(ctx context.Context, record store
 		_, err = store.RecordEvents(recording, db, node.ID(), changes)
 		return err
 	})
-	node.authChanged()
+	node.connectionsCommitted()
 	node.publish()
 }
 

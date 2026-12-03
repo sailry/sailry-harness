@@ -8,8 +8,8 @@ import (
 	"github.com/caelyreth/untie"
 	untiemygo "github.com/caelyreth/untie/contrib/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
+	"github.com/sailry/sailry-harness/internal/desktop/markdown"
 )
 
 // Math in replies is typeset natively by Untie (no WebView).

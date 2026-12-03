@@ -28,7 +28,7 @@ func (x *conversationActions) stageOutgoing(message composer.Message) *conversat
 	if x.r.composerOutgoing[x.cv.ID] != nil {
 		return nil
 	}
-	input := conversation.Turn{ID: "outgoing/" + x.cv.ID, User: message.Text, Sent: time.Now(), InputOnly: true}
+	input := conversation.Turn{ID: "outgoing/" + x.cv.ID, User: message.Text, Sent: time.Now(), InputOnly: true, Arriving: true}
 	for _, attachment := range message.Attachments {
 		file := conversation.File{ID: attachment.ID, Path: attachment.Name, Mime: attachment.Mime, Size: attachment.Size, Kind: attachmentFileKind(attachment.Name, attachment.Mime)}
 		if file.Kind == conversation.ImageFile {
@@ -87,9 +87,12 @@ func (x *conversationActions) submitTurn(command protocol.Command, pending *conv
 	if request == (protocol.RequestID{}) {
 		// An identical command already in flight does not get another row.
 		x.r.discardCapturedOutgoing(id, pending)
+		if x.settled != nil {
+			x.settled(false)
+		}
 		return
 	}
-	if command.Kind == "queue_turn" || command.Kind == "guide_turn" {
+	if (command.Kind == "queue_turn" || command.Kind == "guide_turn") && x.restore != nil {
 		pending = x.outgoing(*x.restore, command.Kind == "guide_turn")
 	}
 	if pending != nil {

@@ -14,6 +14,7 @@ import (
 type (
 	GitWorkspaceHost     = panel.GitWorkspaceHost
 	GitWorkspaceBinding  = panel.GitWorkspaceBinding
+	GitWorkspaceMount    = panel.GitWorkspaceMount
 	GitComposerContext   = panel.GitComposerContext
 	StatusBadge          = composer.StatusBadge
 	StatusText           = composer.Text

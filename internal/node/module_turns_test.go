@@ -256,7 +256,7 @@ func TestModuleTurnsExecutionIdempotencyReentrancyBudgetAndNotices(t *testing.T)
 		Message: "Draft 1",
 		Kind:    protocol.NotificationKindInfo,
 		Key:     "brief/lead",
-		Target:  &protocol.NotificationTarget{Page: "page:code-assistant", Payload: json.RawMessage(`{"id":"1"}`)},
+		Target:  &protocol.NotificationTarget{Page: "page:example-assistant", Payload: json.RawMessage(`{"id":"1"}`)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -266,7 +266,7 @@ func TestModuleTurnsExecutionIdempotencyReentrancyBudgetAndNotices(t *testing.T)
 		Message: "Draft 2",
 		Kind:    protocol.NotificationKindWarning,
 		Key:     "brief/lead",
-		Target:  &protocol.NotificationTarget{Page: "page:code-assistant", Payload: json.RawMessage(`{"id":"2"}`)},
+		Target:  &protocol.NotificationTarget{Page: "page:example-assistant", Payload: json.RawMessage(`{"id":"2"}`)},
 	})
 	if err != nil {
 		t.Fatal(err)

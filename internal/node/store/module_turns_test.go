@@ -4,12 +4,92 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+func TestReuseSilentModuleDiscussionRespectsOwnerAssociationAndRoster(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	storage, node, base, _, _ := agentHistoryFixture(t, protocol.WorkModeCode)
+	profile := t.TempDir()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		role, err := putRole(ctx, db, protocol.RoleProfile{ID: protocol.NewRoleID(), Key: "editor", Name: "Editor"}, 0)
+		if err != nil {
+			return err
+		}
+		team, err := putTeam(ctx, db, protocol.TeamProfile{ID: protocol.NewTeamID(), Key: "editors", Name: "Editors", Members: []protocol.RoleID{role.ID}}, 0)
+		if err != nil {
+			return err
+		}
+		member, err := CreateUser(ctx, db, "Another user")
+		if err != nil {
+			return err
+		}
+		assoc := protocol.ConversationAssociation{Namespace: "example", Kind: "review", ID: "document"}
+		roleDraft := protocol.DefaultConversationStart()
+		roleDraft.Silent, roleDraft.Config, roleDraft.Association = true, &base.Config, &assoc
+		roleDraft.Role = &protocol.RoleReference{ID: role.ID, Revision: role.Revision}
+		teamDraft := roleDraft
+		teamDraft.Role, teamDraft.Team = nil, &protocol.TeamSelection{ID: team.ID, Revision: &team.Revision}
+		start := func(draft protocol.ConversationStart) protocol.SessionID {
+			t.Helper()
+			id, _, err := StartModuleSession(ctx, db, node, profile, "example", draft, "", time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+		check := func(draft protocol.ConversationStart, want protocol.SessionID) {
+			t.Helper()
+			id, err := ActiveModuleDiscussion(ctx, db, draft, []protocol.ConversationAssociation{*draft.Association})
+			if err != nil || id != want {
+				t.Fatalf("reusable discussion = %s, %v; want %s", id, err, want)
+			}
+		}
+		roleSession := start(roleDraft)
+		teamSession := start(teamDraft)
+		visible := roleDraft
+		visible.Silent = false
+		start(visible)
+		check(roleDraft, roleSession)
+		check(teamDraft, teamSession)
+		other := assoc
+		other.Kind = "approval"
+		if _, err := ActiveModuleDiscussion(ctx, db, roleDraft, []protocol.ConversationAssociation{other}); !providerFixtureFault(err, protocol.ErrorCodeInvalidRequest) {
+			return fmt.Errorf("role discussion alias accepted: %v", err)
+		}
+		otherDraft := roleDraft
+		otherDraft.Association = &other
+		check(otherDraft, protocol.SessionID{})
+		if _, err := db.ExecContext(ctx, "UPDATE sessions SET owner=?1 WHERE id=?2", member.ID.String(), teamSession.String()); err != nil {
+			return err
+		}
+		check(teamDraft, protocol.SessionID{})
+		role, err = putRole(ctx, db, role, role.Revision)
+		if err != nil {
+			return err
+		}
+		if _, err := ActiveModuleDiscussion(ctx, db, roleDraft, []protocol.ConversationAssociation{assoc}); !providerFixtureFault(err, protocol.ErrorCodeRevisionConflict) {
+			return fmt.Errorf("stale role selection accepted: %v", err)
+		}
+		roleDraft.Role.Revision = role.Revision
+		check(roleDraft, protocol.SessionID{})
+		current := start(roleDraft)
+		check(roleDraft, current)
+		if _, err := db.ExecContext(ctx, "UPDATE sessions SET state='archived' WHERE id=?1", current.String()); err != nil {
+			return err
+		}
+		check(roleDraft, protocol.SessionID{})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestModuleSessionAndTurnIdempotencyBudgetAndOrigin(t *testing.T) {
 	t.Parallel()
@@ -142,6 +222,60 @@ func TestModuleSessionAndTurnIdempotencyBudgetAndOrigin(t *testing.T) {
 			return fmt.Errorf("next UTC day turn rejected: %v", err)
 		}
 
+		// AutoStart QueueModuleTurn must unpause a queue paused by an interrupted turn
+		// so ClaimNext picks up the continuation turn immediately.
+		if err := pauseQueue(ctx, db, sessionID, protocol.ConversationQueuePauseInterrupted); err != nil {
+			return err
+		}
+		actPaused, err := readActivity(ctx, db, sessionID)
+		if err != nil {
+			return err
+		}
+		if !actPaused.QueuePaused {
+			return fmt.Errorf("expected readActivity.QueuePaused=true while queue is paused, got %+v", actPaused)
+		}
+		batchPaused, err := readActivitiesBatch(ctx, db, []string{sessionID.String()}, `["`+sessionID.String()+`"]`)
+		if err != nil {
+			return err
+		}
+		if !batchPaused[sessionID.String()].QueuePaused {
+			return fmt.Errorf("expected readActivitiesBatch.QueuePaused=true while queue is paused, got %+v", batchPaused[sessionID.String()])
+		}
+		// Queue a stale unstarted module turn, then verify a newer AutoStart turn
+		// from the same module supersedes it and clears the queue pause.
+		staleTurn, _, err := QueueModuleTurn(ctx, db, node, "mod/resume", sessionID, msg, protocol.TurnOrigin{Label: "Stale"}, "wake-stale", false, now)
+		if err != nil {
+			return fmt.Errorf("QueueModuleTurn stale: %w", err)
+		}
+		resumeTurn, _, err := QueueModuleTurn(ctx, db, node, "mod/resume", sessionID, msg, protocol.TurnOrigin{Label: "Continue"}, "wake-resume", true, now)
+		if err != nil {
+			return fmt.Errorf("QueueModuleTurn on paused queue: %w", err)
+		}
+		staleRun, err := ReadAgentRun(ctx, db, staleTurn)
+		if err != nil {
+			return err
+		}
+		if staleRun.Status != protocol.ConversationStatusCancelled {
+			return fmt.Errorf("expected stale queued module turn to be cancelled, got %s", staleRun.Status)
+		}
+		qAfter, err := ReadQueue(ctx, db, sessionID)
+		if err != nil {
+			return err
+		}
+		if qAfter.Paused {
+			return fmt.Errorf("expected AutoStart QueueModuleTurn to clear queue pause, got %+v", qAfter)
+		}
+		if !slices.ContainsFunc(qAfter.Items, func(it protocol.ConversationPending) bool { return it.Turn == resumeTurn }) {
+			return fmt.Errorf("expected resumeTurn %s in queue, got %+v", resumeTurn, qAfter.Items)
+		}
+		actAfter, err := readActivity(ctx, db, sessionID)
+		if err != nil {
+			return err
+		}
+		if actAfter.QueuePaused {
+			return fmt.Errorf("expected readActivity.QueuePaused=false after AutoStart QueueModuleTurn, got %+v", actAfter)
+		}
+
 		// Archived session rejects QueueModuleTurn with ErrorCodeExpired (not Conflict).
 		if _, err := db.ExecContext(ctx, "UPDATE sessions SET state='archived' WHERE id=?1", sessionID.String()); err != nil {
 			return err
@@ -241,13 +375,13 @@ func TestModuleNotificationUpsertResolveAndValidation(t *testing.T) {
 			Message: "1 item",
 			Kind:    protocol.NotificationKindInfo,
 			Key:     "brief/p1",
-			Target:  &protocol.NotificationTarget{Page: "page:code-assistant", Payload: json.RawMessage(`{"item":"1"}`)},
+			Target:  &protocol.NotificationTarget{Page: "page:example-assistant", Payload: json.RawMessage(`{"item":"1"}`)},
 		}
 		n1, ev1, err := PublishModuleNotification(ctx, db, "mod/assistant", draft1, now)
 		if err != nil {
 			return err
 		}
-		if ev1.Kind != "notification_changed" || n1.Read || n1.Content.Key != "brief/p1" || n1.Content.Target == nil || n1.Content.Target.Page != "page:code-assistant" {
+		if ev1.Kind != "notification_changed" || n1.Read || n1.Content.Key != "brief/p1" || n1.Content.Target == nil || n1.Content.Target.Page != "page:example-assistant" {
 			return fmt.Errorf("unexpected initial notice: %+v", n1)
 		}
 
@@ -261,7 +395,7 @@ func TestModuleNotificationUpsertResolveAndValidation(t *testing.T) {
 			Message: "3 items",
 			Kind:    protocol.NotificationKindWarning,
 			Key:     "brief/p1",
-			Target:  &protocol.NotificationTarget{Page: "page:code-assistant", Payload: json.RawMessage(`{"item":"2"}`)},
+			Target:  &protocol.NotificationTarget{Page: "page:example-assistant", Payload: json.RawMessage(`{"item":"2"}`)},
 		}
 		n2, ev2, err := PublishModuleNotification(ctx, db, "mod/assistant", draft2, now.Add(5*time.Minute))
 		if err != nil {

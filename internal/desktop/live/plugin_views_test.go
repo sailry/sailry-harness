@@ -547,7 +547,8 @@ func testPluginViewOwnership(t *testing.T) {
 					// Neither slot draws controls of its own any more.
 					root.renderPluginControls(view, registry, protocol.PluginUiSlotStatistics, composer.ControlStart)
 					root.renderPluginControls(view, registry, protocol.PluginUiSlotFooter, composer.ControlStart)
-					comp.Metrics(view, compact, &open)
+					set := comp.Metrics(view)
+					conversation.UsageBar(view, set.Lead, set.Groups, compact, &open)
 				})
 			})
 		}, 960, 600)

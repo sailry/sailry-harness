@@ -17,8 +17,8 @@ func (m *Model) ChannelsAt(node string) []viewmodel.Channel {
 }
 
 // ModelOptionsFromChannels projects enabled channels into canonical
-// kit.ModelOption entries with Mark, Brand, BrandName, Efforts, DefaultEffort,
-// and Score populated consistently across settings, forms, and native modules.
+// kit.ModelOption entries with Mark, Brand, BrandName, Efforts and DefaultEffort
+// populated consistently across settings, forms, and native modules.
 func ModelOptionsFromChannels(channels []viewmodel.Channel, brandNames map[string]string) []kit.ModelOption {
 	var out []kit.ModelOption
 	for _, ch := range channels {
@@ -53,7 +53,6 @@ func ModelOptionsFromChannels(channels []viewmodel.Channel, brandNames map[strin
 				Efforts:       slices.Clone(x.Efforts),
 				DefaultEffort: x.DefaultEffort,
 				SpeedOptions:  speedOpts,
-				Score:         x.Score,
 			})
 		}
 	}

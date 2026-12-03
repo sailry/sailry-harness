@@ -148,11 +148,32 @@ func (state *pluginNativeState) renderConversation(view *ui.Context, element plu
 						}
 					}
 				}
+				if mounted.session != (protocol.SessionID{}) && !target.Running() {
+					if like, ok := state.runtime.session(mounted.session.String()); ok && like.Config.Assistant != nil {
+						mounted.context.NewSession = func() {
+							if suspended || !state.runtime.controller.Connected() || target.Running() {
+								return
+							}
+							state.startNewAssistantSession(identity, mounted, like)
+						}
+					}
+				} else {
+					mounted.context.NewSession = nil
+					mounted.context.Commands = slices.DeleteFunc(slices.Clone(mounted.context.Commands), func(ref composer.Reference) bool {
+						return ref.Kind == composer.NewSession
+					})
+				}
+			} else {
+				mounted.context.NewSession = nil
+				mounted.context.Commands = slices.DeleteFunc(slices.Clone(mounted.context.Commands), func(ref composer.Reference) bool {
+					return ref.Kind == composer.NewSession
+				})
 			}
 		}
 		context := *mounted.context
 		context.Readonly = context.Readonly || suspended
-		state.runtime.drawDockedConversation(view, target, comp, &context, mounted.actions, request.Assistant != nil)
+		slot := fmt.Sprintf("plugin-docked/%p/%s", state, target.ID)
+		state.runtime.drawDockedConversation(view, slot, target, comp, &context, mounted.actions, request.Assistant != nil)
 	})
 	return region, nil
 }
@@ -189,38 +210,44 @@ func (state *pluginNativeState) sessionControls(view *ui.Context, identity strin
 	// The mount moves to another session of the assistant, or to a draft
 	// that keeps the composer's choices and asks before acting.
 	move := func(to *protocol.Session) {
-		next := &pluginNativeConversation{request: mounted.request}
-		if to != nil {
-			next.session = to.ID
-		} else {
-			info, available := state.packageInfo()
-			if !available || !slices.ContainsFunc(state.runtime.snapshot().Plugins, func(current protocol.PluginSummary) bool {
-				return current.Enabled && current.Compatibility.Kind == "compatible" && packageReference(current) == packageReference(info.Summary)
-			}) {
-				state.runtime.Report(pluginNativeFault(protocol.ErrorCodeUnavailable, "assistant package changed; reopen its view"))
-				return
-			}
-			draft := protocol.Session{Project: like.Project, Config: protocol.DefaultSessionConfig()}
-			draft.Config.Assistant = &protocol.PluginConversationBinding{Package: packageReference(info.Summary), ID: like.Config.Assistant.ID}
-			draft.Config.Resource = like.Config.Resource
-			if like.Project != nil {
-				draft.Worktree = like.Worktree
-			}
-			previous := mounted.composer
-			next.draft = &draft
-			next.view, next.composer = state.newAssistantDraft(identity, draft)
-			next.draftID = next.view.ID
-			if previous != nil && previous != next.composer {
-				next.composer.Model, next.composer.Effort, next.composer.Mode = previous.Model, previous.Effort, previous.Mode
-				next.composer.Features = maps.Clone(previous.Features)
-			}
+		if to == nil {
+			state.startNewAssistantSession(identity, mounted, like)
+			return
 		}
+		next := &pluginNativeConversation{request: mounted.request, session: to.ID}
 		state.releaseConversation(mounted)
 		state.conversations[identity] = next
 	}
-	dockedSessionControls(view, &mounted.history, blocked, mounted.draft != nil, false, like.ID, func() []protocol.Session {
+	dockedSessionControls(view, &mounted.history, blocked, mounted.draft != nil, false, false, like.ID, func() []protocol.Session {
 		return state.assistantSessions(like)
 	}, move)
+}
+
+func (state *pluginNativeState) startNewAssistantSession(identity string, mounted *pluginNativeConversation, like protocol.Session) {
+	info, available := state.packageInfo()
+	if !available || !slices.ContainsFunc(state.runtime.snapshot().Plugins, func(current protocol.PluginSummary) bool {
+		return current.Enabled && current.Compatibility.Kind == "compatible" && packageReference(current) == packageReference(info.Summary)
+	}) {
+		state.runtime.Report(pluginNativeFault(protocol.ErrorCodeUnavailable, "assistant package changed; reopen its view"))
+		return
+	}
+	draft := protocol.Session{Project: like.Project, Config: protocol.DefaultSessionConfig()}
+	draft.Config.Assistant = &protocol.PluginConversationBinding{Package: packageReference(info.Summary), ID: like.Config.Assistant.ID}
+	draft.Config.Resource = like.Config.Resource
+	if like.Project != nil {
+		draft.Worktree = like.Worktree
+	}
+	previous := mounted.composer
+	next := &pluginNativeConversation{request: mounted.request, draft: &draft}
+	next.view, next.composer = state.newAssistantDraft(identity, draft)
+	next.draftID = next.view.ID
+	if previous != nil && previous != next.composer {
+		next.composer.Model, next.composer.Effort, next.composer.Mode = previous.Model, previous.Effort, previous.Mode
+		next.composer.Features = maps.Clone(previous.Features)
+	}
+	next.composer.Focus()
+	state.releaseConversation(mounted)
+	state.conversations[identity] = next
 }
 
 type dockedSessionHistory struct {
@@ -230,14 +257,19 @@ type dockedSessionHistory struct {
 }
 
 // dockedSessionControls is a docked conversation's header: New (unless
-// hideNew, for a continuous conversation) and the history picker. move gets
-// nil for New, or the session chosen.
-func dockedSessionControls(view *ui.Context, history *dockedSessionHistory, blocked, draft, hideNew bool, current protocol.SessionID, list func() []protocol.Session, move func(*protocol.Session)) {
-	if !hideNew {
+// hideNew, for a continuous conversation) and the history picker (unless
+// hideHistory). move gets nil for New, or the session chosen.
+func dockedSessionControls(view *ui.Context, history *dockedSessionHistory, blocked, draft, hideNew, hideHistory bool, current protocol.SessionID, list func() []protocol.Session, move func(*protocol.Session)) {
+	// A new conversation is already new: it offers only its history.
+	if !hideNew && !draft {
 		kit.IconButton(view.Key("session-new"), icons.Plus, i18n.T(view, "chat_new"), 28, false).
-			Disabled(blocked || draft).OnClick(func() { move(nil) })
+			Disabled(blocked).OnClick(func() { move(nil) })
 	}
-	kit.IconButton(view.Key("session-history"), icons.BookOpen, i18n.T(view, "chat_connection_history"), 28, history.open).
+	if hideHistory {
+		history.open = false
+		return
+	}
+	kit.IconButton(view.Key("session-history"), icons.History, i18n.T(view, "chat_connection_history"), 28, history.open).
 		Disabled(blocked).OnClick(func() { history.open, history.query, history.row = true, "", 0 })
 	if !history.open {
 		return
@@ -290,14 +322,14 @@ func dockedSessionControls(view *ui.Context, history *dockedSessionHistory, bloc
 		})
 }
 
-func (r *Runtime) drawDockedConversation(view *ui.Context, target *viewmodel.Conversation, comp *composer.State, context *composer.Context, actions shell.ConversationActions, nudgeEmpty bool) {
+func (r *Runtime) drawDockedConversation(view *ui.Context, slot string, target *viewmodel.Conversation, comp *composer.State, context *composer.Context, actions shell.ConversationActions, nudgeEmpty bool) {
 	if nudgeEmpty && len(target.Turns) == 0 && !target.Session.Loading {
 		ui.Column(view.Key("session-empty")).Grow(1).MinHeight(0).FillWidth().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 			kit.Result(view, kit.ResultProps{Title: i18n.T(view, "chat_sidebar_empty"), Icon: icons.Bot})
 		})
 		composer.View(view, comp, context, actions)
 	} else {
-		conversation.Docked(view, r.App.Messages, target.ID, target.Turns, &target.Session, actions, func() {
+		conversation.DockedSlot(view, r.App.Messages, slot, target.ID, target.Turns, &target.Session, actions, func() {
 			composer.View(view, comp, context, actions)
 		})
 	}

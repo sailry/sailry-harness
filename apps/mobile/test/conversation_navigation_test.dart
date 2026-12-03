@@ -1626,4 +1626,326 @@ void main() {
     );
     await release(tester, session);
   });
+
+  testWidgets(
+    'live conversation persists on periodic 10s intervals and when an active turn settles',
+    (tester) async {
+      final connection = _LifecycleConnection();
+      final cache = _RecordedCache();
+      final host = HostConnection.test(
+        id: 'host',
+        label: 'Host',
+        connection: connection,
+        snapshot: {
+          'sessions': [conversation()],
+        },
+      )..cache = cache;
+      final session = AppSession.test(hosts: [host]);
+      var now = DateTime(2026, 1, 1, 12, 0, 0);
+      await tester.pumpWidget(
+        screen(
+          session,
+          home: LiveConversationPage(
+            host: host,
+            sessionId: 'session',
+            initialSession: conversation(),
+            clock: () => now,
+          ),
+        ),
+      );
+      await tester.pump();
+      final key = '${host.cacheScope}conversation/session';
+      final feed = connection.feeds.single;
+
+      Map<String, dynamic> runningTranscript(
+        String text, {
+        required String status,
+      }) => {
+        'connected': true,
+        'snapshot': {
+          'page': {
+            'runs': [
+              {'turn': 't1', 'status': status},
+            ],
+            'entries': [
+              {
+                'id': 'e1',
+                'turn': 't1',
+                'sequence': 1,
+                'role': 'assistant',
+                'parts': [
+                  {'kind': 'text', 'data': text},
+                ],
+              },
+            ],
+          },
+        },
+        'timeline': ['t1'],
+      };
+
+      // Initial live update persists.
+      feed.publish(runningTranscript('chunk-1', status: 'running'));
+      await tester.pump();
+      expect(cache.payloads[key], contains('chunk-1'));
+
+      // Streaming update 3s later stays memory-only.
+      now = now.add(const Duration(seconds: 3));
+      feed.publish(runningTranscript('chunk-2', status: 'running'));
+      await tester.pump();
+      expect(cache.payloads[key], contains('chunk-1'));
+
+      // Streaming update after >=10s persists to disk.
+      now = now.add(const Duration(seconds: 8));
+      feed.publish(runningTranscript('chunk-3', status: 'running'));
+      await tester.pump();
+      expect(cache.payloads[key], contains('chunk-3'));
+
+      // Turn settling from active to idle persists immediately even within 1s.
+      now = now.add(const Duration(seconds: 1));
+      feed.publish(runningTranscript('final-answer', status: 'completed'));
+      await tester.pump();
+      expect(cache.payloads[key], contains('final-answer'));
+
+      await release(tester, session);
+    },
+  );
+
+  testWidgets(
+    'task list batches previews via read_activity and falls back on empty text',
+    (tester) async {
+      final calls = <String>[];
+      final host = HostConnection.test(
+        id: 'host',
+        label: 'Host',
+        batchPreviews: true,
+        snapshot: {
+          'sessions': [
+            {...conversation(title: 'First'), 'id': 's1'},
+            {...conversation(title: 'Second'), 'id': 's2'},
+          ],
+        },
+        command: (kind, data) async {
+          calls.add(kind);
+          if (kind == 'read_activity') {
+            return {
+              'kind': 'activity',
+              'data': [
+                {'session': 's1', 'turn': 'first', 'text': '**Batched** reply'},
+                {'session': 's2', 'turn': 'first', 'text': ''},
+              ],
+            };
+          }
+          expect(kind, 'read_conversation');
+          expect(data?['session'], 's2');
+          return preview('Fallback user message');
+        },
+      );
+      final session = AppSession.test(hosts: [host]);
+      await tester.pumpWidget(screen(session));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump();
+      expect(find.text('Batched reply'), findsOneWidget);
+      expect(find.text('Fallback user message'), findsOneWidget);
+      expect(calls, ['read_activity', 'read_conversation']);
+      await release(tester, session);
+    },
+  );
+
+  testWidgets(
+    'entering an uncached conversation defers timeline build until after the final transition frame',
+    (tester) async {
+      final connection = _LifecycleConnection();
+      final cache = _RecordedCache();
+      final item = conversation(unread: false);
+      final host = HostConnection.test(
+        id: 'host',
+        label: 'Host',
+        connection: connection,
+        snapshot: {
+          'sessions': [item],
+        },
+      )..cache = cache;
+      final session = AppSession.test(hosts: [host], cache: cache);
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        screen(session, navigator: navigator, home: const Scaffold()),
+      );
+
+      unawaited(
+        pushPage<void>(
+          navigator.currentContext!,
+          LiveConversationPage(
+            host: host,
+            sessionId: 'session',
+            initialSession: item,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      final route =
+          ModalRoute.of<void>(
+                tester.element(find.byType(LiveConversationPage)),
+              )!
+              as CupertinoPageRoute<void>;
+
+      // Live snapshot arrives mid-transition while the route is still sliding in.
+      connection.feeds.single.publish(_transcript('session', 'Fresh body'));
+      await tester.pump(route.transitionDuration ~/ 2);
+      expect(route.animation!.status, AnimationStatus.forward);
+      expect(find.byType(LiveTimeline), findsNothing);
+      expect(cache.indexed[(host.cacheScope, 'session', 'transcript')], isNull);
+
+      // On the exact frame the route animation hits completed, the final
+      // transition frame paints without mounting LiveTimeline yet.
+      await tester.pump(route.transitionDuration);
+      expect(route.animation!.status, AnimationStatus.completed);
+      expect(find.byType(LiveTimeline), findsNothing);
+
+      // The post-frame callback mounts LiveTimeline on the very next frame and
+      // flushes deferred transcript search indexing.
+      await tester.pump();
+      expect(find.byType(LiveTimeline), findsOneWidget);
+      expect(_message('Fresh body'), findsOneWidget);
+      expect(
+        cache.indexed[(host.cacheScope, 'session', 'transcript')],
+        contains('Fresh body'),
+      );
+      await release(tester, session);
+    },
+  );
+
+  testWidgets(
+    'entering a cached conversation holds live replacement until after the transition finishes',
+    (tester) async {
+      final connection = _LifecycleConnection();
+      final item = conversation(unread: false);
+      final payload = jsonEncode(_transcript('session', 'Cached body'));
+      final scope = hostCacheScope('host');
+      final cache = _RecordedCache()
+        ..put(
+          '${scope}conversation/session',
+          transcriptIndex(payload),
+          raw: payload,
+        );
+      final host = HostConnection.test(
+        id: 'host',
+        label: 'Host',
+        connection: connection,
+        snapshot: {
+          'sessions': [item],
+        },
+      )..cache = cache;
+      final session = AppSession.test(hosts: [host], cache: cache);
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        screen(session, navigator: navigator, home: const Scaffold()),
+      );
+
+      unawaited(
+        pushPage<void>(
+          navigator.currentContext!,
+          LiveConversationPage(
+            host: host,
+            sessionId: 'session',
+            initialSession: item,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      final route =
+          ModalRoute.of<void>(
+                tester.element(find.byType(LiveConversationPage)),
+              )!
+              as CupertinoPageRoute<void>;
+
+      // Cached transcript slides in immediately without stalling.
+      expect(find.byType(LiveTimeline), findsOneWidget);
+      expect(_message('Cached body'), findsOneWidget);
+
+      // A live update arriving mid-transition is buffered until after the final
+      // animation frame completes so turns are not rebuilt mid-slide.
+      connection.feeds.single.publish(_transcript('session', 'Live body'));
+      await tester.pump(route.transitionDuration ~/ 2);
+      expect(_message('Cached body'), findsOneWidget);
+      expect(_message('Live body'), findsNothing);
+
+      await tester.pump(route.transitionDuration);
+      expect(route.animation!.status, AnimationStatus.completed);
+      expect(_message('Cached body'), findsOneWidget);
+
+      await tester.pump();
+      expect(_message('Live body'), findsOneWidget);
+      await release(tester, session);
+    },
+  );
+
+  testWidgets(
+    'popping a pushed fork before its transition finishes leaves parent active',
+    (tester) async {
+      final connection = _LifecycleConnection();
+      final parent = conversation(unread: false);
+      final fork = {
+        ...conversation(title: 'Fork', unread: false),
+        'id': 'fork',
+      };
+      final host = HostConnection.test(
+        id: 'host',
+        label: 'Host',
+        connection: connection,
+        snapshot: {
+          'sessions': [parent, fork],
+        },
+        command: (kind, data) async {
+          expect(kind, 'fork_conversation');
+          return {'data': fork};
+        },
+      );
+      final session = AppSession.test(hosts: [host]);
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        screen(
+          session,
+          navigator: navigator,
+          home: LiveConversationPage(
+            host: host,
+            sessionId: 'session',
+            initialSession: parent,
+          ),
+        ),
+      );
+      final original = connection.feeds.single;
+      original.publish(_transcript('session', 'Parent body'));
+      await tester.pumpAndSettle();
+
+      tester.widget<LiveTimeline>(find.byType(LiveTimeline)).onTurnAction!(
+        'fork',
+        'turn-0',
+      );
+      await tester.pump();
+      await tester.pump();
+      final cover =
+          ModalRoute.of<void>(
+                tester.element(
+                  find.byWidgetPredicate(
+                    (widget) =>
+                        widget is LiveConversationPage &&
+                        widget.sessionId == 'fork',
+                  ),
+                ),
+              )!
+              as CupertinoPageRoute<void>;
+      await tester.pump(cover.transitionDuration ~/ 3);
+      expect(cover.animation!.status, AnimationStatus.forward);
+
+      // Pop back before the push transition reaches completed.
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+
+      expect(original.closes, 0);
+      expect(_message('Parent body'), findsOneWidget);
+      await release(tester, session);
+    },
+  );
 }

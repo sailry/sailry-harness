@@ -12,6 +12,23 @@ import 'page.dart';
 import 'presentation.dart';
 import 'recency.dart';
 
+/// Strips raw Markdown formatting so conversation list previews read cleanly.
+String cleanPreviewMarkdown(String raw) {
+  if (raw.isEmpty) return raw;
+  var cleaned = raw.replaceAllMapped(
+    _mdLinkPattern,
+    (m) => (m.group(1) ?? '').trim(),
+  );
+  cleaned = cleaned.replaceAll(_mdBlockPrefixPattern, ' ');
+  cleaned = cleaned.replaceAll(_mdInlineSyntaxPattern, '');
+  return cleaned.replaceAll(_mdMultiSpacePattern, ' ').trim();
+}
+
+final _mdLinkPattern = RegExp(r'!?\[([^\]]*)\]\([^)]*\)');
+final _mdBlockPrefixPattern = RegExp(r'(?:^|\s)(?:#{1,6}|>+)\s+');
+final _mdInlineSyntaxPattern = RegExp(r'```[\w-]*|`|(?:\*\*|__|~~)');
+final _mdMultiSpacePattern = RegExp(r'\s+');
+
 /// A one-line presentation of committed messages; tool output stays in the turn.
 String messagePreview(
   List<Map<String, dynamic>> entries, {
@@ -36,12 +53,15 @@ String messagePreview(
           length++;
           space = false;
         }
-        if (length >= 512) return content.toString().trimRight();
+        if (length >= 512) return cleanPreviewMarkdown(content.toString());
         content.writeCharCode(rune);
-        if (++length == 512) return content.toString();
+        if (++length == 512) return cleanPreviewMarkdown(content.toString());
       }
     }
-    if (content.isNotEmpty) return content.toString();
+    if (content.isNotEmpty) {
+      final cleaned = cleanPreviewMarkdown(content.toString());
+      if (cleaned.isNotEmpty) return cleaned;
+    }
     for (final part in parts) {
       if (part['kind'] == 'attachment') {
         return text(
@@ -140,50 +160,75 @@ class _ConversationTaskState extends State<ConversationTask> {
     try {
       final host = widget.host;
       final session = widget.session['id'];
-      final result = await host.command('read_conversation', {
-        'session': session,
-        'before': null,
-        'limit': 1,
-      });
-      final history = object(result['data']);
-      if (!mounted || request != _request) return;
-      final page = object(history['page']);
-      final entries = objects(page['entries']);
-      var preview = messagePreview(entries, translate: context.tr);
-      // Large tool-heavy turns may put the last message in an earlier chunk.
-      // Follow the Node's read cursor only until that message is available.
-      if (preview.isEmpty && (history['missing'] as List? ?? []).isNotEmpty) {
-        final turn = (history['missing'] as List).last;
-        var before = entries
-            .where((entry) => entry['turn'] == turn)
-            .firstOrNull?['sequence'];
-        while (mounted && request == _request) {
-          if (!widget.admitPreview()) {
-            _stamp = null;
+      final sessionId = text(session);
+      if (host.supportsBatchPreviews && sessionId.isNotEmpty) {
+        final batched = await host.fetchSessionPreview(sessionId);
+        if (!mounted || request != _request || !host.connected) return;
+        if (batched != null) {
+          final preview = cleanPreviewMarkdown(batched);
+          if (preview.isNotEmpty) {
+            host.keepPreview(sessionId, committed, preview);
+            if (mounted && request == _request) {
+              _preview = preview;
+              if (widget.admitPreview()) setState(() {});
+            }
             return;
           }
-          final result = await host.command('read_turn', {
-            'session': session,
-            'turn': turn,
-            'expected_revision': page['revision'],
-            'before': before,
-            'limit': 100,
-          });
-          final chunk = object(result['data']);
-          if (!mounted || request != _request) return;
-          preview = messagePreview(
-            objects(chunk['entries']),
-            translate: context.tr,
-          );
-          final next = chunk['next_before'];
-          if (preview.isNotEmpty || next == null) break;
-          if (before != null && number(next) >= number(before)) {
-            throw const FormatException('message preview did not advance');
-          }
-          before = next;
         }
       }
-      host.keepPreview(text(session), committed, preview);
+      final preview = await host.withPreviewFallbackSlot<String?>(() async {
+        if (!mounted || request != _request) return null;
+        if (!widget.admitPreview()) {
+          _stamp = null;
+          return null;
+        }
+        final result = await host.command('read_conversation', {
+          'session': session,
+          'before': null,
+          'limit': 1,
+        });
+        final history = object(result['data']);
+        if (!mounted || request != _request) return null;
+        final page = object(history['page']);
+        final entries = objects(page['entries']);
+        var preview = messagePreview(entries, translate: context.tr);
+        // Large tool-heavy turns may put the last message in an earlier chunk.
+        // Follow the Node's read cursor only until that message is available.
+        if (preview.isEmpty && (history['missing'] as List? ?? []).isNotEmpty) {
+          final turn = (history['missing'] as List).last;
+          var before = entries
+              .where((entry) => entry['turn'] == turn)
+              .firstOrNull?['sequence'];
+          while (mounted && request == _request) {
+            if (!widget.admitPreview()) {
+              _stamp = null;
+              return null;
+            }
+            final result = await host.command('read_turn', {
+              'session': session,
+              'turn': turn,
+              'expected_revision': page['revision'],
+              'before': before,
+              'limit': 100,
+            });
+            final chunk = object(result['data']);
+            if (!mounted || request != _request) return null;
+            preview = messagePreview(
+              objects(chunk['entries']),
+              translate: context.tr,
+            );
+            final next = chunk['next_before'];
+            if (preview.isNotEmpty || next == null) break;
+            if (before != null && number(next) >= number(before)) {
+              throw const FormatException('message preview did not advance');
+            }
+            before = next;
+          }
+        }
+        return preview;
+      });
+      if (preview == null || !mounted || request != _request) return;
+      host.keepPreview(sessionId, committed, preview);
       if (mounted && request == _request) {
         _preview = preview;
         if (widget.admitPreview()) setState(() {});
@@ -203,16 +248,17 @@ class _ConversationTaskState extends State<ConversationTask> {
     final session = widget.session;
     final tone = connected ? listTone(widget.lane) : null;
     final time = runTime(session);
+    final preview = _preview == null ? null : cleanPreviewMarkdown(_preview!);
     return TaskRow(
       icon: ProjectIcon(project: widget.project, size: 26),
       title: title(session, translate: context.tr),
       preview: widget.match != null
-          ? widget.match!
-          : _preview?.isNotEmpty == true
-          ? _preview!
+          ? cleanPreviewMarkdown(widget.match!)
+          : preview?.isNotEmpty == true
+          ? preview!
           : _failed
           ? context.tr('conversationPreviewUnavailable')
-          : _preview != null
+          : preview != null
           ? context.tr('conversationNoMessages')
           : connected
           ? ''

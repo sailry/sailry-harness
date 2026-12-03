@@ -45,11 +45,12 @@ func (value ActivityCatalog) MarshalJSON() ([]byte, error) {
 }
 
 type ActivitySummary struct {
-	Title     string            `json:"title"`
-	Attention ActivityAttention `json:"attention"`
-	Run       *ConversationRun  `json:"run"`
-	Waiting   *ActivityWaiting  `json:"waiting"`
-	Queued    uint32            `json:"queued"`
+	Title       string            `json:"title"`
+	Attention   ActivityAttention `json:"attention"`
+	Run         *ConversationRun  `json:"run"`
+	Waiting     *ActivityWaiting  `json:"waiting"`
+	Queued      uint32            `json:"queued"`
+	QueuePaused bool              `json:"queue_paused,omitempty"`
 	// Background counts active follow-up work and completions awaiting automatic delivery.
 	Background uint32 `json:"background,omitempty"`
 }

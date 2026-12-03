@@ -16,6 +16,7 @@ const (
 	pluginCatalog = iota
 	skillCatalog
 	themeCatalog
+	botCatalog
 )
 
 func bindCatalog(app *shell.App, visible func() bool) func() {
@@ -81,15 +82,24 @@ func (c *catalogController) bind(actions *settings.PackageActions) {
 			c.service.InstallTheme(id)
 		}
 	}
+	actions.MarketBot = func(id string, duplicate bool) {
+		if c.visible() && c.owner != nil && c.owner == c.service.Node() && c.owner.InstallBot != nil {
+			c.owner.InstallBot(id, duplicate)
+		}
+	}
 }
 
 func (c *catalogController) currentQuery() catalogQuery {
 	m := c.model
 	source := m.MarketSource
-	if m.MarketKind == skillCatalog {
+	text := m.MarketQuery
+	switch m.MarketKind {
+	case skillCatalog:
 		source = m.MarketSkillSource
+	case botCatalog:
+		source, text = 0, ""
 	}
-	return catalogQuery{m.MarketKind, source, m.MarketQuery}
+	return catalogQuery{m.MarketKind, source, text}
 }
 
 func (c *catalogController) stop() {
@@ -107,7 +117,7 @@ func (c *catalogController) sync(force bool) {
 	if owner := c.service.Node(); c.owner != owner {
 		c.stop()
 		c.owner, c.searched = owner, false
-		m.MarketPlugins, m.MarketSkills = nil, nil
+		m.MarketPlugins, m.MarketSkills, m.MarketBots = nil, nil, nil
 		m.MarketPagingFailed = false
 		c.pruneImages(nil)
 	}
@@ -150,15 +160,18 @@ func (c *catalogController) sync(force bool) {
 	if !sameQuery {
 		clear(c.skillPages[:])
 		c.pluginNext = 0
-		m.MarketPlugins, m.MarketSkills = nil, nil
+		m.MarketPlugins, m.MarketSkills, m.MarketBots = nil, nil, nil
 		c.pruneImages(nil)
 	}
 	c.query, c.searched = query, true
 	m.MarketLoad.Loading, m.MarketLoad.Loaded = true, false
 	m.MarketMore, m.MarketFailed, m.MarketPagingFailed = false, false, false
-	if query.kind == skillCatalog {
+	switch query.kind {
+	case skillCatalog:
 		c.searchSkills(force)
-	} else {
+	case botCatalog:
+		c.readBots(force)
+	default:
 		c.searchPlugins(1, force)
 	}
 }
@@ -193,10 +206,54 @@ func (c *catalogController) current(ctx context.Context, owner *settings.Package
 
 func (c *catalogController) projectRows() {
 	c.projection, c.locale = c.owner.Revision(), c.owner.Locale()
-	if c.query.kind == skillCatalog {
+	switch c.query.kind {
+	case skillCatalog:
 		c.owner.ProjectSkills(c.model.MarketSkills)
-	} else {
+	case botCatalog:
+		if c.owner.ProjectBots != nil {
+			c.owner.ProjectBots(c.model.MarketBots)
+		}
+	default:
 		c.owner.ProjectPlugins(c.model.MarketPlugins)
+	}
+}
+
+func (c *catalogController) readBots(force bool) {
+	if c.owner.ReadBots == nil {
+		c.model.MarketLoad.Loading, c.model.MarketLoad.Loaded = false, true
+		return
+	}
+	ctx := c.start(false)
+	query, owner := c.query, c.owner
+	if !owner.Run(func() {
+		listing, err := owner.ReadBots(ctx, force)
+		c.service.Enqueue(func(view *ui.Context) {
+			if !c.current(ctx, owner, query) {
+				return
+			}
+			c.stop()
+			m := c.model
+			m.MarketLoad.Loading, m.MarketLoad.Loaded = false, true
+			m.MarketMore = false
+			m.MarketFailed = err != nil
+			if err != nil {
+				kit.Error(view, i18n.T(view, "market_bots"), err.Error())
+				return
+			}
+			if owner.RememberBots != nil {
+				owner.RememberBots(listing.Bots)
+			}
+			rows := make([]viewmodel.MarketBot, 0, len(listing.Bots))
+			for _, entry := range listing.Bots {
+				rows = append(rows, viewmodel.MarketBot{ID: entry.ID})
+			}
+			m.MarketBots = rows
+			c.projectRows()
+		})
+	}) {
+		c.stop()
+		c.searched = false
+		c.model.MarketLoad.Loading = false
 	}
 }
 

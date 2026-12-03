@@ -31,6 +31,7 @@ android {
     ndkVersion = flutter.ndkVersion
 
     sourceSets.getByName("main").jniLibs.srcDir(sailryJniDir)
+    sourceSets.getByName("main").java.srcDir(File(harnessRoot, "apps/mobile/platform/android"))
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -74,6 +75,7 @@ android {
 }
 
 dependencies {
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 

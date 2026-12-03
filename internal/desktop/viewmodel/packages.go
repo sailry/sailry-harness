@@ -87,3 +87,18 @@ type MarketTheme struct {
 	Installed, Builtin, Current bool
 	Update                      bool
 }
+
+type MarketBotSkill struct {
+	ID, Name, Description, Content string
+}
+
+type MarketBot struct {
+	ID, Version, Category, Avatar   string
+	Name, Description, Instructions string
+	ReadOnly                        bool
+	Tags                            []string
+	Skills                          []MarketBotSkill
+	Installed                       bool
+	Update                          bool
+	InstalledRoleID                 string
+}

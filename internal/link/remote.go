@@ -186,7 +186,9 @@ func (remote *Remote) Subscribe(ctx context.Context, topic protocol.Topic) (Subs
 		return nil, linkNetwork(err)
 	}
 	subscription := &remoteSubscription{link: remote.link, stream: stream, reader: wire.NewReader(compressed)}
-	reply, err := subscription.reply(ctx)
+	handshake, release := remote.link.operation(ctx, true)
+	reply, err := subscription.reply(handshake)
+	release()
 	if err != nil {
 		return nil, err
 	}

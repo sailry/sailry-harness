@@ -265,3 +265,127 @@ func TestSplitTranscriptImagesUseTheirOwningSession(t *testing.T) {
 		t.Fatalf("resolved images = %v", reads)
 	}
 }
+
+func TestConcurrentPanesShowingSameSessionDoNotCollideListState(t *testing.T) {
+	s := New()
+	turns := []Turn{{ID: "turn-1", User: "Shared session turn", InputOnly: true}}
+	sess := &Session{}
+	showSecondary := true
+	tt := ui.NewTester(func(c *ui.Context) {
+		defer s.FinishFrame()
+		theme.Apply(c, "", theme.Light)
+		ui.Row(c).Fill().Children(func() {
+			ui.Column(c.Key("main")).Grow(1).FillHeight().Children(func() {
+				Docked(c, s, "same-session", turns, sess, &still{}, func() { ui.Box(c).Height(32) })
+			})
+			if showSecondary {
+				ui.Column(c.Key("panel")).Width(360).FillHeight().Children(func() {
+					DockedSlot(c, s, "docked/panel/same-session", "same-session", turns, sess, &still{}, func() { ui.Box(c).Height(32) })
+				})
+			}
+		})
+	}, 1200, 500)
+	tt.SetLocale("en")
+	tt.Frame()
+	if len(s.lists) != 2 {
+		t.Fatalf("expected 2 distinct list slots for concurrent panes of same session, got %d", len(s.lists))
+	}
+	primary := s.lists["same-session"]
+	if primary == nil {
+		t.Fatal("missing primary list slot")
+	}
+	s.SetToolCard("same-session", "call-1", func(*ui.Context) {})
+	showSecondary = false
+	tt.Frame()
+	if len(s.lists) != 1 || s.lists["same-session"] != primary {
+		t.Fatalf("closing secondary pane must preserve primary list slot, got %d lists", len(s.lists))
+	}
+	if s.toolCards["same-session"]["call-1"] == nil {
+		t.Fatal("closing secondary pane must not wipe session-level tool cards while primary is mounted")
+	}
+}
+
+func TestDockedSlotReplyLinkClicksDeliverCanonicalSession(t *testing.T) {
+	s := New()
+	var turnCalls [][3]string
+	var openCalls [][2]string
+	s.OpenLink = func(_ *ui.Context, session, link string) bool {
+		openCalls = append(openCalls, [2]string{session, link})
+		return true
+	}
+	sess := &Session{
+		OpenTurnLink: func(_ *ui.Context, session, turn, link string) bool {
+			turnCalls = append(turnCalls, [3]string{session, turn, link})
+			return true
+		},
+	}
+	turns := []Turn{{
+		ID:   "turn-1",
+		User: "review aula",
+		Reply: Reply{
+			Status: Completed,
+			Blocks: []Block{{
+				Kind:       TextBlock,
+				SourceTurn: "turn-1",
+				Text:       "Assigned [Dev Squad](sample-contact://team:squad-1) to [Task #T-16](sample-work://16).",
+			}},
+		},
+	}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		defer s.FinishFrame()
+		theme.Apply(c, "", theme.Light)
+		DockedSlot(c, s, "docked/0x1/sess-1", "sess-1", turns, sess, &still{}, func() { ui.Box(c).Height(24) })
+	}, 900, 480)
+	tt.SetLocale("en")
+	tt.Frame()
+	if err := tt.Click("Dev Squad"); err != nil {
+		t.Fatalf("click bot link: %v", err)
+	}
+	if err := tt.Click("Task #T-16"); err != nil {
+		t.Fatalf("click task link: %v", err)
+	}
+	if len(turnCalls) != 2 {
+		t.Fatalf("OpenTurnLink calls = %+v, want 2", turnCalls)
+	}
+	if turnCalls[0] != [3]string{"sess-1", "turn-1", "sample-contact://team:squad-1"} {
+		t.Fatalf("first link call = %+v", turnCalls[0])
+	}
+	if turnCalls[1] != [3]string{"sess-1", "turn-1", "sample-work://16"} {
+		t.Fatalf("second link call = %+v", turnCalls[1])
+	}
+
+	// Verify fallback to State.OpenLink when OpenTurnLink is nil.
+	sess.OpenTurnLink = nil
+	tt.Frame()
+	if err := tt.Click("Task #T-16"); err != nil {
+		t.Fatalf("click task link without OpenTurnLink: %v", err)
+	}
+	if len(openCalls) != 1 || openCalls[0] != [2]string{"sess-1", "sample-work://16"} {
+		t.Fatalf("OpenLink calls = %+v, want single canonical session call", openCalls)
+	}
+}
+
+type olderRecorder struct {
+	still
+	older int
+}
+
+func (r *olderRecorder) LoadOlder() { r.older++ }
+
+func TestDockedSlotOlderMarkerTriggersLoadOlder(t *testing.T) {
+	s := New()
+	rec := &olderRecorder{}
+	sess := &Session{Older: 5}
+	turns := []Turn{{ID: "turn-1", User: "Latest turn", InputOnly: true}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		defer s.FinishFrame()
+		theme.Apply(c, "", theme.Light)
+		DockedSlot(c, s, "docked/panel/sess-1", "sess-1", turns, sess, rec, func() { ui.Box(c).Height(24) })
+	}, 420, 500)
+	tt.SetLocale("en")
+	tt.Frame()
+	tt.Frame()
+	if rec.older == 0 {
+		t.Fatalf("expected LoadOlder to fire for visible older marker in DockedSlot, got %d", rec.older)
+	}
+}

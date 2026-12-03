@@ -53,4 +53,5 @@ const (
 	ProjectTaskWorkInProgress = protocol.ProjectTaskWorkInProgress
 	ProjectTaskWorkNeedsInput = protocol.ProjectTaskWorkNeedsInput
 	ProjectTaskWorkSubmitted  = protocol.ProjectTaskWorkSubmitted
+	ProjectTaskWorkFailed     = protocol.ProjectTaskWorkFailed
 )

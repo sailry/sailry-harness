@@ -275,9 +275,6 @@
   "tool_drag_and_drop": "Drag element",
   "tool_focus": "Focus element",
   "tool_handle_alert": "Handle page alert",
-  "tool_database_catalog": "Browse database",
-  "tool_database_query": "Query database",
-  "tool_database_execute": "Execute database operation",
   "tool_search_memory": "Search memory",
   "tool_review_memories": "Review memories",
   "tool_consolidate_memories": "Merge memories",
@@ -306,8 +303,6 @@
   "tool_browser_frame": "Switch frame",
   "tool_browser_wait": "Wait for page",
   "tool_browser_screenshot": "Capture page",
-  "tool_ssh_run": "Run SSH command",
-  "tool_ssh_transfer": "Transfer SSH file",
   "tool_list_worktrees": "List worktrees",
   "tool_create_worktree": "New worktree",
   "tool_register_worktree": "Add worktree",
@@ -375,7 +370,7 @@
   "footer": "SAILRY / MOBILE",
   "tasks": "Tasks",
   "chat": "Chat",
-  "hosts": "Hosts",
+  "hosts": "Devices",
   "resources": "Resources",
   "settings": "Settings",
   "usage": "Usage",
@@ -391,9 +386,9 @@
   "editProject": "Edit project",
   "removeProject": "Remove project",
   "removeProjectWarning": "Removes the project from the list, closes its open terminals, and stops its background commands. Files and chat history are kept.",
-  "projectRemovalMayHaveClosedTerminals": "Some project terminals may already be closed.",
+  "projectRemovalMayHaveClosedTerminals": "Some project terminals may already be closed",
   "worktree": "Worktree",
-  "allHosts": "All hosts",
+  "allHosts": "All devices",
   "all": "All",
   "running": "Running",
   "waiting": "Pending",
@@ -472,7 +467,7 @@
   "fork": "Fork chat",
   "stop": "Stop task",
   "stoppedStatus": "Stopped",
-  "pair": "Connect host",
+  "pair": "Scan to connect to desktop",
   "online": "Online",
   "offline": "Offline",
   "cpu": "CPU",
@@ -483,11 +478,10 @@
   "network": "Network",
   "relay": "Relay",
   "retry": "Retry",
-  "pairTitle": "Connect a host",
-  "pairCode": "Pairing code",
-  "pairInvalid": "Enter 6 digits",
+  "pairTitle": "Scan to connect to desktop",
+  "pairInvalid": "Scan a desktop pairing QR code",
   "workspace": "Workspace",
-  "selectHost": "Choose host",
+  "selectHost": "Choose device",
   "confirm": "Confirm",
   "git": "Git",
   "gitBranches": "Branches",
@@ -625,7 +619,7 @@
   "auto": "Auto",
   "manual": "Ask each time",
   "required": "Describe your task first",
-  "hostConnectPrompt": "Connect a host",
+  "hostConnectPrompt": "Connect to your desktop",
   "hostDisconnected": "Host is offline",
   "hostUpdateRequired": "Update the host to connect",
   "appUpdateRequired": "Update this app to connect",
@@ -648,7 +642,7 @@
   "completionAlerts": "Completion alerts",
   "preferencesFailed": "Preferences not saved; retry",
   "startupFailed": "Startup failed",
-  "pairAction": "Connect",
+  "pairAction": "Scan QR code",
   "pairFailed": "Connection failed; retry",
   "pairExpired": "Pairing code expired; get a new code",
   "pairing": "Connecting",
@@ -873,6 +867,54 @@
     }
   },
   "conversationStep": "1 step",
+  "conversationExploring": "Exploring",
+  "conversationExplored": "Explored",
+  "conversationWorking": "Working",
+  "conversationWorked": "Worked",
+  "conversationSummaryRead": "Read files: {count}",
+  "@conversationSummaryRead": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "conversationSummarySearch": "Searches: {count}",
+  "@conversationSummarySearch": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "conversationSummaryList": "Folders listed: {count}",
+  "@conversationSummaryList": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "conversationSummaryCommand": "Commands run: {count}",
+  "@conversationSummaryCommand": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "conversationSummaryOther": "{label} ×{count}",
+  "@conversationSummaryOther": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "conversationSummarySeparator": ", ",
   "conversationEarlierSteps": "Show {count} earlier",
   "@conversationEarlierSteps": {
     "placeholders": {
@@ -896,7 +938,7 @@
   "hostConnecting": "Connecting",
   "hostConnected": "Connected",
   "hostNotConnected": "Disconnected",
-  "hostsConnected": "{connected}/{total} hosts connected",
+  "hostsConnected": "{connected}/{total} devices connected",
   "@hostsConnected": {
     "placeholders": {
       "connected": {
@@ -1060,7 +1102,7 @@
   "conversationContextOverflow": "Model context limit exceeded",
   "conversationOutputLimit": "Reply cut at the output limit",
   "demoHost": "MacBook Pro",
-  "demoUnavailable": "This action is unavailable.",
+  "demoUnavailable": "This action is unavailable",
   "demoConversationTitle": "Improve the sign-in form",
   "demoNotesTitle": "Prepare the release review",
   "demoUserMessage": "Improve the sign-in form spacing and keyboard focus. Keep the existing layout.",
@@ -1081,5 +1123,27 @@
   "groupChatCoordinator": "Group lead",
   "groupChatCoordinatorRequired": "Choose a group lead before saving",
   "groupChatInheritBotModel": "Inherit Bot setting",
-  "groupChatSave": "Save group"
+  "groupChatSave": "Save group",
+  "pairHelp": "Open Settings › Devices on your desktop and scan the phone QR code",
+  "pairDemo": "Try demo",
+  "pairWrongRole": "This code is for an executor. Enter it on the executor",
+  "pairCameraFailed": "Camera unavailable. Check camera access and try again",
+  "desktopOffline": "Desktop is offline",
+  "executorOffline": "Executor is offline",
+  "computerScreenWait": "The executor’s screen is in use by “{owner}”. Waiting in line",
+  "@computerScreenWait": {"placeholders": {"owner": {"type": "String"}}},
+  "roleName": "Bot name",
+  "roleNameHint": "e.g. Code Reviewer",
+  "roleDescription": "Description",
+  "roleDescriptionHint": "What this Bot focuses on",
+  "roleInstructions": "Instructions",
+  "roleInstructionsHint": "System prompt and behavior rules",
+  "roleDefaultModel": "Default model",
+  "roleInheritModel": "Follow default model",
+  "groupChatMembersAndLead": "Members & group lead",
+  "groupChatSelectedCount": "{count} selected",
+  "@groupChatSelectedCount": {"placeholders": {"count": {"type": "String"}}},
+  "groupChatSetLead": "Set lead",
+  "generalAssistant": "General Assistant",
+  "generalAssistantWelcome": "Send a message to assign work or @ mention a project or group"
 }

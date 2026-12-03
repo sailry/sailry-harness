@@ -85,30 +85,6 @@ func TestContextMeterState(t *testing.T) {
 	}
 }
 
-func wantMeterRows(t *testing.T, tt *ui.Tester, rows [][2]string) {
-	t.Helper()
-	var bottom float32
-	nodes := tt.AccessAll()
-	for _, row := range rows {
-		label := i18n.In("en", row[0])
-		value := row[1]
-		r, ok := tt.Find(label)
-		if !ok {
-			t.Fatalf("missing label %q in %q", label, tt.Texts())
-		}
-		if r.Y < bottom {
-			t.Errorf("label %q at %v is not below the preceding row", label, r)
-		}
-		bottom = r.Y + r.H
-		if !slices.ContainsFunc(nodes, func(node ui.AccessInfo) bool {
-			v := node.Bounds
-			return node.Name == value && v.X >= r.X+r.W && v.Y < bottom && v.Y+v.H > r.Y
-		}) {
-			t.Errorf("missing value %q beside %q in %q", value, label, tt.Texts())
-		}
-	}
-}
-
 func TestContextMeterExpands(t *testing.T) {
 	s := &conversation.ContextMeterState{}
 	d := meterStats()
@@ -118,16 +94,15 @@ func TestContextMeterExpands(t *testing.T) {
 	if !tt.HasText("4.7%") {
 		t.Errorf("the summary lacks the occupancy percentage: %q", texts)
 	}
-	rows := [][2]string{
-		{"meter_used_tokens", "47.2k"},
-		{"meter_available_tokens", "952.8k"},
-		{"meter_window_limit", "1M"},
-		{"meter_threshold", "800k"},
-		{"meter_model", "claude-sonnet-5-5"},
-		{"meter_last_cache", "60% · 27k / 45k"},
-		{"meter_total_cache", "50% · 51.4k / 102.7k"},
+	// The summary: the share used over its bar, the compaction line and the
+	// cache, then the pace's four tiles.
+	summary := []string{"4.7% used", "47.2k / 1M", "Compacts at 800k · Cache hit 60%",
+		i18n.In("en", "meter_first_response"), "3.81 s", "TPS", "19/s", i18n.In("en", "composer_turns"), "2", i18n.In("en", "composer_tokens"), "102.9k"}
+	for _, want := range summary {
+		if !slices.Contains(texts, want) {
+			t.Errorf("the summary lacks %q: %q", want, texts)
+		}
 	}
-	wantMeterRows(t, tt, rows)
 	for _, key := range []string{"meter_session_usage", "meter_details", "meter_session_time", "meter_connection"} {
 		if label := i18n.In("en", key); slices.Contains(texts, label) {
 			t.Errorf("the summary shows %q from the details", label)
@@ -143,10 +118,8 @@ func TestContextMeterExpands(t *testing.T) {
 		t.Fatalf("Show details left the popover open %v, expanded %v", s.Open, s.Expanded)
 	}
 	texts = tt.Texts()
-	for _, row := range rows {
-		if label := i18n.In("en", row[0]); slices.Contains(texts, label) {
-			t.Errorf("the expanded view still shows the summary row %q", label)
-		}
+	if slices.Contains(texts, "4.7% used") {
+		t.Error("the expanded view still shows the summary")
 	}
 	for _, key := range []string{"meter_session_usage", "meter_input", "meter_output", "meter_tool_calls", "meter_session_time", "meter_connection"} {
 		if !slices.Contains(texts, i18n.In("en", key)) {
@@ -174,30 +147,30 @@ func TestContextMeterExpands(t *testing.T) {
 	if s.Expanded {
 		t.Error("Show less kept the details")
 	}
-	wantMeterRows(t, tt, rows)
+	if !tt.HasText("4.7% used") {
+		t.Errorf("Show less did not bring the summary back: %q", tt.Texts())
+	}
 }
 
 func TestContextMeterWindowEstimates(t *testing.T) {
 	for _, tc := range []struct {
-		name                   string
-		stats                  conversation.ContextStats
-		used, available, limit string
+		name         string
+		stats        conversation.ContextStats
+		share, count string
 	}{
-		{"missing usage", conversation.ContextStats{Limit: 1000}, "—", "—", "1k"},
-		{"missing limit", conversation.ContextStats{Tokens: amount(300)}, "300", "—", "—"},
-		{"estimate", conversation.ContextStats{Tokens: amount(300), Estimated: true, Limit: 1000}, "≈ 300", "≈ 700", "1k"},
-		{"over limit", conversation.ContextStats{Tokens: amount(1100), Limit: 1000}, "1.1k", "0", "1k"},
+		{"missing usage", conversation.ContextStats{Limit: 1000}, i18n.In("en", "meter_state_unknown"), "— / 1k"},
+		{"missing limit", conversation.ContextStats{Tokens: amount(300)}, i18n.In("en", "meter_state_unknown"), "300 / —"},
+		{"estimate", conversation.ContextStats{Tokens: amount(300), Estimated: true, Limit: 1000}, "30% used", "≈ 300 / 1k"},
+		{"over limit", conversation.ContextStats{Tokens: amount(1100), Limit: 1000}, "110% used", "1.1k / 1k"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tt := meterTester(t, &conversation.ContextMeterState{}, &tc.stats)
 			clickMeter(t, tt, &tc.stats)
-			wantMeterRows(t, tt, [][2]string{
-				{"meter_used_tokens", tc.used},
-				{"meter_available_tokens", tc.available},
-				{"meter_window_limit", tc.limit},
-				{"meter_threshold", "—"},
-				{"meter_model", "—"},
-			})
+			for _, want := range []string{tc.share, tc.count} {
+				if !tt.HasText(want) {
+					t.Errorf("the summary lacks %q: %q", want, tt.Texts())
+				}
+			}
 		})
 	}
 }
@@ -208,21 +181,23 @@ func TestContextMeterCacheMeasurements(t *testing.T) {
 		input, cached *uint64
 		want          string
 	}{
-		{"missing usage", nil, nil, "—"},
-		{"missing cache read", amount(1000), nil, "— · — / 1k"},
-		{"missing input", nil, amount(500), "— · 500 / —"},
-		{"zero cache read", amount(1000), amount(0), "0.0% · 0 / 1k"},
-		{"zero input", amount(0), amount(0), "— · 0 / 0"},
-		{"cache exceeds input", amount(1000), amount(1500), "— · 1.5k / 1k"},
+		{"missing usage", nil, nil, ""},
+		{"missing cache read", amount(1000), nil, ""},
+		{"missing input", nil, amount(500), ""},
+		{"zero cache read", amount(1000), amount(0), "Cache hit 0.0%"},
+		{"zero input", amount(0), amount(0), ""},
+		{"cache exceeds input", amount(1000), amount(1500), ""},
+		{"read", amount(1000), amount(250), "Cache hit 25%"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := &conversation.ContextStats{CurrentInput: tc.input, CurrentCached: tc.cached, Input: amount(2000)}
 			tt := meterTester(t, &conversation.ContextMeterState{}, d)
 			clickMeter(t, tt, d)
-			wantMeterRows(t, tt, [][2]string{
-				{"meter_last_cache", tc.want},
-				{"meter_total_cache", "— · — / 2k"},
-			})
+			// The hit rate is the request's, shown only where it is known.
+			shown := slices.ContainsFunc(tt.Texts(), func(text string) bool { return strings.HasPrefix(text, "Cache hit") })
+			if tc.want == "" && shown || tc.want != "" && !tt.HasText(tc.want) {
+				t.Errorf("want cache note %q: %q", tc.want, tt.Texts())
+			}
 		})
 	}
 }
@@ -243,10 +218,10 @@ func TestContextMeterHover(t *testing.T) {
 		t.Fatal("the summary opened before the pointer rested")
 	}
 	meterSettle(tt)
-	if !s.Open || !tt.HasText("47.2k") {
+	if !s.Open || !tt.HasText("4.7% used") {
 		t.Fatalf("resting on the meter left the summary closed: %q", tt.Texts())
 	}
-	figure, _ := tt.Access("47.2k")
+	figure, _ := tt.Access("4.7% used")
 	tt.Move(figure.Bounds.X+2, figure.Bounds.Y+2)
 	meterSettle(tt)
 	if !s.Open {

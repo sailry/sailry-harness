@@ -41,18 +41,18 @@ case "${0##*/}" in
     done
     printf '%s\n' "$url" >> "$SAILRY_INSTALL_FIXTURE/downloads"
     case "$url" in
-      https://api.github.com/repos/sailry/*/releases\?per_page=1)
+      https://api.github.com/repos/*/*/releases\?per_page=1)
         test -z "$destination"
         cat "$SAILRY_INSTALL_FIXTURE/releases.json"
         ;;
-      https://api.github.com/repos/sailry/*/releases\?per_page=100\&page=*)
+      https://api.github.com/repos/*/*/releases\?per_page=100\&page=*)
         test -z "$destination"
         cat "$SAILRY_INSTALL_FIXTURE/releases-${url##*=}.json"
         if test -f "$SAILRY_INSTALL_FIXTURE/mark-release-complete"; then
           : > "$SAILRY_INSTALL_FIXTURE/release-stream-complete"
         fi
         ;;
-      https://github.com/sailry/*/releases/download/v*)
+      https://github.com/*/*/releases/download/v*)
         test -n "$destination"
         cp "$SAILRY_INSTALL_FIXTURE/${url#https://github.com/}" "$destination"
         ;;

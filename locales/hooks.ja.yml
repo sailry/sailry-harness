@@ -1,5 +1,5 @@
 hooks_settings: "Hook"
-hooks_settings_description: "この実行ホストのスクリプトを設定"
+hooks_settings_description: "フックスクリプトを設定"
 hooks_disabled: "無効"
 hooks_reload: "再読み込み"
 hooks_retry: "再試行"

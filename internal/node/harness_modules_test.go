@@ -56,7 +56,6 @@ func startHarnessModuleNode(t *testing.T, clock clockwork.Clock, modelFn func(co
 	environment := process.NewEnvironment([]string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir()})
 	opts := Options{
 		ProductID:     "harness",
-		Headless:      true,
 		Assembly:      hostassembly.Harness(),
 		DispatchClock: clock,
 		Environment:   &environment,
@@ -85,8 +84,10 @@ type harnessToolScript struct {
 	fantasy.LanguageModel
 	mu          sync.Mutex
 	calls       [][2]string // [toolName, argumentsJSON]
+	replies     []string    // optional final assistant replies consumed when calls is empty
 	results     []string
 	seenPrompts []string
+	seenTools   []string
 }
 
 func (s *harnessToolScript) Stream(_ context.Context, call fantasy.Call) (fantasy.StreamResponse, error) {
@@ -107,8 +108,16 @@ func (s *harnessToolScript) Stream(_ context.Context, call fantasy.Call) (fantas
 		}
 	}
 	s.seenPrompts = append(s.seenPrompts, promptBuf.String())
+	for _, tool := range call.Tools {
+		s.seenTools = append(s.seenTools, tool.GetName())
+	}
 
-	part := fantasy.StreamPart{Type: fantasy.StreamPartTypeTextDelta, ID: "answer", Delta: "Done"}
+	reply := "Done"
+	if len(s.calls) == 0 && len(s.replies) > 0 {
+		reply = s.replies[0]
+		s.replies = s.replies[1:]
+	}
+	part := fantasy.StreamPart{Type: fantasy.StreamPartTypeTextDelta, ID: "answer", Delta: reply}
 	if len(s.calls) > 0 {
 		targetName, arguments := s.calls[0][0], s.calls[0][1]
 		callID := fmt.Sprintf("harness-call-%d", len(s.results))

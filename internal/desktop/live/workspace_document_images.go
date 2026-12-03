@@ -3,7 +3,7 @@ package live
 import (
 	"slices"
 
-	"github.com/egoist/mygo/ui/markdown"
+	"github.com/sailry/sailry-harness/internal/desktop/markdown"
 )
 
 func (p *workspaceProject) documentMarkdown(path string) *markdown.Options {

@@ -214,50 +214,71 @@ func archivePreviousDirectorySessions(ctx context.Context, db *sql.Conn, a *prot
 	return events, nil
 }
 
-// Contact mentions remain in the user's message text for single chats and
-// legacy squads. Coordinator-led groups route a single in-group @member directly,
-// while multi-member or outsider mentions fall back to the coordinator.
-func contactMessage(ctx context.Context, db *sql.Conn, a *protocol.ConversationAssociation, input protocol.ConversationInput) (protocol.ConversationInput, error) {
+// A directory group plans one reply per distinct addressed member in mention
+// order. The original input is retained in the request ledger for all replies.
+func contactReplyInputs(ctx context.Context, db *sql.Conn, a *protocol.ConversationAssociation, input protocol.ConversationInput) ([]protocol.ConversationInput, int, error) {
 	if !a.IsDirectoryDiscussion() {
-		return input, nil
+		return []protocol.ConversationInput{input}, 0, nil
 	}
+	var members []protocol.RoleID
+	var lead protocol.RoleID
 	if a.Directory == DirectoryTeam {
 		team, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", a.ID)
 		if err != nil {
-			return input, err
+			return nil, 0, err
 		}
 		if team != nil && team.Lead != nil {
-			filtered := make([]protocol.ConversationReference, 0, len(input.References))
-			var validMembers []protocol.ConversationReference
-			seen := map[protocol.RoleID]bool{}
-			for _, ref := range input.References {
-				switch ref.Target.Kind {
-				case "team":
-					continue
-				case "agent":
-					roleRef, ok := dispatchValue[protocol.RoleReference](ref.Target.Data)
-					if !ok || !slices.Contains(team.Members, roleRef.ID) {
-						continue
-					}
-					if !seen[roleRef.ID] {
-						seen[roleRef.ID] = true
-						validMembers = append(validMembers, ref)
-					}
-				default:
-					filtered = append(filtered, ref)
-				}
-			}
-			if len(validMembers) == 1 {
-				filtered = append(filtered, validMembers[0])
-			}
-			input.References = filtered
-			return input, nil
+			members, lead = team.Members, *team.Lead
 		}
 	}
-	input.References = slices.DeleteFunc(slices.Clone(input.References), func(r protocol.ConversationReference) bool {
-		return r.Target.Kind == "agent" || r.Target.Kind == "team"
-	})
-	return input, nil
+	var addressed []protocol.ConversationReference
+	var contextRefs []protocol.ConversationReference
+	ownerIndex := 0
+	seen := map[protocol.RoleID]bool{}
+	for _, ref := range input.References {
+		switch ref.Target.Kind {
+		case "agent":
+			role, ok := dispatchValue[protocol.RoleReference](ref.Target.Data)
+			if ok && slices.Contains(members, role.ID) && !seen[role.ID] {
+				if role.ID == lead {
+					ownerIndex = len(addressed)
+				}
+				addressed = append(addressed, ref)
+				seen[role.ID] = true
+			}
+		case "team":
+		default:
+			contextRefs = append(contextRefs, ref)
+		}
+	}
+	input.References = contextRefs
+	if len(addressed) == 0 {
+		return []protocol.ConversationInput{input}, 0, nil
+	}
+	// When a coordinator-led group message addresses 2+ non-lead members
+	// (e.g. "@Reviewer @Security review @repo and cross-check"), route a single
+	// orchestration turn directly to the coordinator so it can interpret intent,
+	// batch-dispatch parallel member tasks, or synthesize opinions—while the
+	// stored message retains all original @member references for context.
+	if len(addressed) >= 2 && lead != (protocol.RoleID{}) && !seen[lead] {
+		return []protocol.ConversationInput{input}, 0, nil
+	}
+	inputs := make([]protocol.ConversationInput, len(addressed))
+	for i, ref := range addressed {
+		inputs[i] = input
+		inputs[i].References = append(slices.Clip(contextRefs), ref)
+	}
+	return inputs, ownerIndex, nil
+}
+
+// The initial turn determines the login preflight and the new session's
+// starting model. Each follower's own model is checked during admission.
+func contactMessage(ctx context.Context, db *sql.Conn, a *protocol.ConversationAssociation, input protocol.ConversationInput) (protocol.ConversationInput, error) {
+	inputs, _, err := contactReplyInputs(ctx, db, a, input)
+	if err != nil {
+		return input, err
+	}
+	return inputs[0], nil
 }
 
 // DiscussionTaskOwner applies the declaring product's policy to the same
@@ -355,7 +376,12 @@ func archiveDeletedContacts(ctx context.Context, db *sql.Conn, directory, identi
 	if err != nil {
 		return nil, err
 	}
-	ids, err := readBodies[protocol.SessionID](ctx, db, `SELECT json_quote(s.id) FROM sessions s JOIN session_associations a ON a.session=s.id WHERE s.owner=?1 AND s.project IS NULL AND s.state='active' AND a.directory=?2 AND a.identity=?3`, user.ID.String(), directory, identity)
+	ids, err := readBodies[protocol.SessionID](ctx, db, `SELECT json_quote(s.id) FROM sessions s JOIN session_associations a ON a.session=s.id
+		WHERE s.owner=?1 AND s.project IS NULL AND a.directory=?2 AND a.identity=?3
+		AND (s.state='active' OR EXISTS(
+			SELECT 1 FROM turns t JOIN agent_runs ar ON ar.turn=t.id
+			WHERE t.session=s.id AND json_extract(ar.body,'$.status') IN ('queued','running','stopping')
+		))`, user.ID.String(), directory, identity)
 	if err != nil {
 		return nil, err
 	}
@@ -383,13 +409,18 @@ func archiveDeletedContacts(ctx context.Context, db *sql.Conn, directory, identi
 				return nil, err
 			}
 		}
+		if len(runs) == 0 && session.Archived {
+			continue
+		}
 		if session.Activity, err = readActivity(ctx, db, id); err != nil {
 			return nil, err
 		}
-		if _, err = db.ExecContext(ctx, "UPDATE sessions SET state='archived' WHERE id=?1", id.String()); err != nil {
-			return nil, err
+		if !session.Archived {
+			if _, err = db.ExecContext(ctx, "UPDATE sessions SET state='archived' WHERE id=?1", id.String()); err != nil {
+				return nil, err
+			}
+			session.Archived = true
 		}
-		session.Archived = true
 		_, changes, err := reviseSession(ctx, db, session)
 		if err != nil {
 			return nil, err

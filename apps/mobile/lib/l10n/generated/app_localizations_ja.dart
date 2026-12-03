@@ -667,15 +667,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get tool_handle_alert => 'ハンドルページ警告';
 
   @override
-  String get tool_database_catalog => 'データベースをブラウズ';
-
-  @override
-  String get tool_database_query => 'データベースのクエリ';
-
-  @override
-  String get tool_database_execute => 'データベース操作を実行';
-
-  @override
   String get tool_search_memory => '検索メモリ';
 
   @override
@@ -758,12 +749,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get tool_browser_screenshot => 'キャプチャページ';
-
-  @override
-  String get tool_ssh_run => 'SSH コマンドを実行';
-
-  @override
-  String get tool_ssh_transfer => '転送 SSH ファイル';
 
   @override
   String get tool_list_worktrees => 'ワークツリーのリスト';
@@ -967,7 +952,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get chat => 'チャット';
 
   @override
-  String get hosts => 'ホスト';
+  String get hosts => 'デバイス';
 
   @override
   String get resources => 'リソース';
@@ -1023,7 +1008,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get worktree => 'ワークツリー';
 
   @override
-  String get allHosts => '全ホスト';
+  String get allHosts => 'すべてのデバイス';
 
   @override
   String get all => 'すべて';
@@ -1203,7 +1188,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get stoppedStatus => '停止済み';
 
   @override
-  String get pair => 'ホストに接続';
+  String get pair => 'スキャンしてデスクトップに接続';
 
   @override
   String get online => 'オンライン';
@@ -1236,19 +1221,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get retry => '再試行';
 
   @override
-  String get pairTitle => 'ホストに接続';
+  String get pairTitle => 'スキャンしてデスクトップに接続';
 
   @override
-  String get pairCode => 'ペアリングコード';
-
-  @override
-  String get pairInvalid => '6 桁を入力';
+  String get pairInvalid => 'デスクトップのペアリング QR コードをスキャンしてください。';
 
   @override
   String get workspace => 'ワークスペース';
 
   @override
-  String get selectHost => 'ホストを選択';
+  String get selectHost => 'デバイスを選択';
 
   @override
   String get confirm => '確認';
@@ -1520,7 +1502,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get required => 'まずタスクを説明してください';
 
   @override
-  String get hostConnectPrompt => 'ホストに接続';
+  String get hostConnectPrompt => 'デスクトップに接続';
 
   @override
   String get hostDisconnected => 'ホストはオフラインです';
@@ -1589,7 +1571,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get startupFailed => '起動に失敗';
 
   @override
-  String get pairAction => '接続';
+  String get pairAction => 'QR コードをスキャン';
 
   @override
   String get pairFailed => '接続に失敗しました。やり直します';
@@ -2040,6 +2022,46 @@ class AppLocalizationsJa extends AppLocalizations {
   String get conversationStep => '1 ステップ';
 
   @override
+  String get conversationExploring => '探索中';
+
+  @override
+  String get conversationExplored => '探索済み';
+
+  @override
+  String get conversationWorking => '実行中';
+
+  @override
+  String get conversationWorked => '実行済み';
+
+  @override
+  String conversationSummaryRead(String count) {
+    return '$count 件のファイルを読み取り';
+  }
+
+  @override
+  String conversationSummarySearch(String count) {
+    return '$count 回検索';
+  }
+
+  @override
+  String conversationSummaryList(String count) {
+    return '$count 件のフォルダを表示';
+  }
+
+  @override
+  String conversationSummaryCommand(String count) {
+    return '$count 件のコマンドを実行';
+  }
+
+  @override
+  String conversationSummaryOther(String label, String count) {
+    return '$label $count 回';
+  }
+
+  @override
+  String get conversationSummarySeparator => '、';
+
+  @override
   String conversationEarlierSteps(String count) {
     return '以前の $count 件を表示';
   }
@@ -2072,7 +2094,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String hostsConnected(String connected, String total) {
-    return '$connected/$total 台のホストに接続済み';
+    return '$connected/$total 台が接続中';
   }
 
   @override
@@ -2350,4 +2372,68 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get groupChatSave => 'グループを保存';
+
+  @override
+  String get pairHelp => 'デスクトップの「設定 › デバイス」でスマートフォン用の QR コードをスキャンしてください。';
+
+  @override
+  String get pairDemo => 'デモを試す';
+
+  @override
+  String get pairWrongRole => 'これは実行端末用のコードです。実行端末で入力してください。';
+
+  @override
+  String get pairCameraFailed => 'カメラを使用できません。カメラの権限を確認してください。';
+
+  @override
+  String get desktopOffline => 'デスクトップはオフラインです';
+
+  @override
+  String get executorOffline => '実行端末はオフラインです';
+
+  @override
+  String computerScreenWait(String owner) {
+    return '「$owner」が実行端末の画面を使用中です。順番を待っています。';
+  }
+
+  @override
+  String get roleName => 'Bot 名';
+
+  @override
+  String get roleNameHint => '例：コードレビュアー';
+
+  @override
+  String get roleDescription => '説明';
+
+  @override
+  String get roleDescriptionHint => 'この Bot の役割';
+
+  @override
+  String get roleInstructions => 'プロンプト';
+
+  @override
+  String get roleInstructionsHint => '動作ルールや出力スタイルを定義';
+
+  @override
+  String get roleDefaultModel => 'デフォルトモデル';
+
+  @override
+  String get roleInheritModel => 'デフォルトモデルに従う';
+
+  @override
+  String get groupChatMembersAndLead => 'メンバー・コーディネーター';
+
+  @override
+  String groupChatSelectedCount(String count) {
+    return '$count 件選択';
+  }
+
+  @override
+  String get groupChatSetLead => 'リーダーに設定';
+
+  @override
+  String get generalAssistant => '汎用アシスタント';
+
+  @override
+  String get generalAssistantWelcome => 'メッセージでタスクを依頼し、@ でプロジェクト参照やグループ調整ができます';
 }

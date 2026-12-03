@@ -1,0 +1,79 @@
+hostui_hosts_header: Hosts pareados
+hostui_hosts_count: Hosts pareados (%{count})
+hostui_no_hosts: Nenhum host pareado
+hostui_unnamed_host: Dispositivo %{id}
+hostui_status_online: Online
+hostui_status_offline: Offline
+hostui_protocol_label: "Protocolo: %{value}"
+hostui_latency_label: "Latência: %{value}"
+hostui_latency_value: "%{ms} ms"
+hostui_latency_unavailable: "—"
+hostui_route_p2p: P2P
+hostui_route_lan: LAN
+hostui_route_relay: Relay
+hostui_route_offline: Offline
+hostui_remove_host: Remover host
+hostui_menu_share: Compartilhar…
+hostui_menu_permissions: Permissões…
+hostui_menu_permissions_pending: Permissões (%{ready}/%{total})…
+hostui_menu_autostart: Iniciar no login
+hostui_menu_quit: Sair do %{app}
+
+hostui_share_window_title: "%{app} — Compartilhar código de pareamento"
+hostui_share_hero_title: Compartilhar este host
+hostui_share_hero_subtitle: Escolha uma rota de rede e digite o código de 6 dígitos no controlador desktop
+hostui_share_node_title: Seleção de nó
+hostui_share_node_hint: Alternar nós atualiza automaticamente o código de pareamento
+hostui_share_node_auto: Relay inteligente
+hostui_share_node_auto_desc: Melhor relay oficial para acesso entre redes
+hostui_share_node_direct: LAN direta
+hostui_share_node_direct_desc: Rota local mais rápida na mesma rede
+hostui_share_node_preset_desc: Nó relay gerenciado
+hostui_share_node_custom: Relay personalizado
+hostui_share_node_custom_desc: Usar seu próprio multiaddr de relay Libp2p
+hostui_share_custom_placeholder: /ip4/203.0.113.10/tcp/4001/p2p/12D3KooW...
+hostui_share_custom_apply: Aplicar nó
+hostui_share_loopback_notice: O modo somente loopback está ativo; reinicie com --internet para trocar de relay
+hostui_share_code_title: Código de pareamento do executor
+hostui_share_state_preparing: Gerando código de pareamento seguro…
+hostui_share_state_retrying: Conectando ao serviço de pareamento, tentando novamente…
+hostui_share_state_ready: Expira em %{seconds}s · Digite em Configurações do Desktop › Dispositivos
+hostui_share_state_paired: Pareado — dispositivo adicionado à lista de hosts na bandeja
+hostui_share_state_failed: Não foi possível obter o código de pareamento; verifique a rede e tente novamente
+hostui_share_copy: Copiar código
+hostui_share_copied: Copiado
+hostui_share_refresh: Atualizar código
+hostui_share_new_code: Gerar novo código
+hostui_share_flow_desktop: Controlador Desktop
+hostui_share_flow_encrypted: Link criptografado
+hostui_share_flow_host: Este host
+
+hostui_perm_window_title: "%{app} — Guia de permissões"
+hostui_perm_hero_title: Conceder permissões de execução do host
+hostui_perm_hero_subtitle: Permita que o %{app} acesse arquivos de projeto e automatize tarefas no desktop
+hostui_perm_hero_done_title: Todas as permissões do host prontas
+hostui_perm_hero_done_subtitle: "%{app} tem capacidade total de execução e ficará em segundo plano na barra de menus"
+hostui_perm_progress: "Prontas %{ready} / %{total}"
+hostui_perm_step1_title: Clique em Autorizar
+hostui_perm_step1_desc: Vá direto ao painel exato de Privacidade
+hostui_perm_step2_title: Ative a chave
+hostui_perm_step2_desc: Ative o %{app} ou arraste-o para a lista
+hostui_perm_step3_title: Verificação automática
+hostui_perm_step3_desc: O status fica verde ao vivo sem reiniciar
+hostui_perm_full_disk_title: Acesso total ao disco
+hostui_perm_full_disk_desc: Ler e compilar workspaces em pastas protegidas e volumes externos
+hostui_perm_accessibility_title: Acessibilidade
+hostui_perm_accessibility_desc: Executar automação de interface, atalhos de teclado e interações de janelas
+hostui_perm_screen_title: Gravação de tela
+hostui_perm_screen_desc: Capturar contexto da tela quando inspeção visual ou uso do computador for solicitado
+hostui_perm_badge_granted: Concedida
+hostui_perm_badge_pending: Pendente
+hostui_perm_action_authorize: Autorizar
+hostui_perm_action_settings: Ajustes do Sistema
+hostui_perm_action_granted: Configurado
+hostui_perm_finder_hint: "Não encontrou o %{app} na lista do macOS? Mostre no Finder e arraste para os Ajustes do Sistema"
+hostui_perm_reveal_finder: Mostrar no Finder
+hostui_perm_recheck: Verificar novamente
+hostui_perm_later: Configurar depois
+hostui_perm_finish: Concluído
+hostui_autostart_failed: Não foi possível atualizar a inicialização no login

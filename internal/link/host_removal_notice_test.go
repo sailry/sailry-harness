@@ -50,7 +50,7 @@ func noticeFixture(t *testing.T, worker bool, state string) (*Link, *noticeStore
 	attempt := HostRemovalAttempt{Request: protocol.NewRequest(host, protocol.Command{Kind: "identity", Data: protocol.IdentityCommand{Kind: "revoke_device", Data: protocol.RevokeDevice{Device: self, ConfirmLast: true}}}), State: state, Active: true}
 	store := &noticeStore{fixturePeerStore: &fixturePeerStore{trusted: map[protocol.NodeID]bool{host: true}, directions: map[protocol.NodeID]PeerDirection{host: DirectionHost}, addresses: map[protocol.NodeID]EndpointAddress{}}, attempt: attempt}
 	ctx, cancel := context.WithCancel(t.Context())
-	service := &Link{nodeID: self, ctx: ctx, cancel: cancel, store: store, softwareVersion: ProductVersion,
+	service := &Link{nodeID: self, ctx: ctx, cancel: cancel, store: store, softwareVersion: CurrentProductVersion(),
 		trusted: map[protocol.NodeID]bool{host: true}, directions: map[protocol.NodeID]PeerDirection{host: DirectionHost},
 		outgoing: map[protocol.NodeID]*outgoingSlot{}, work: make(chan func(), maxTasks), timeout: context.WithTimeout}
 	if worker {

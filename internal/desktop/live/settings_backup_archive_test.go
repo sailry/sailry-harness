@@ -5,7 +5,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
@@ -113,18 +112,14 @@ func TestBackupUnarchiveManySettlesSelectedSessions(t *testing.T) {
 	}
 }
 
-func TestBackupPrepareDeleteManyCapturesNodeAndSelectedRevisions(t *testing.T) {
-	w := selectionWindow(t, selectionSnapshot("Local"))
+func TestBackupPrepareDeleteManyCapturesSelectedRevisions(t *testing.T) {
 	snapshot := selectionSnapshot("First", "Active", "Third", "Unselected")
-	snapshot.Node = protocol.NodeID{2}
 	snapshot.Sessions[0].Archived, snapshot.Sessions[0].Revision = true, 3
 	snapshot.Sessions[2].Archived, snapshot.Sessions[2].Revision = true, 7
 	snapshot.Sessions[3].Archived = true
-	remote := &selectionTestTransport{
-		conversationTestTransport: conversationTestTransport{snapshot: snapshot},
-		node:                      &conversationTestSubscription{updates: make(chan protocol.Update, 1), closed: make(chan struct{})},
-	}
-	remote.handle = func(request protocol.Request) (link.Response, bool) {
+	w := selectionWindow(t, snapshot)
+	w.source.mu.Lock()
+	w.source.handle = func(request protocol.Request) (link.Response, bool) {
 		switch request.Command.Kind {
 		case "read_backup_settings":
 			return link.Response{Output: protocol.Output{Kind: "backup_settings", Data: protocol.DefaultBackupSettings()}}, true
@@ -133,16 +128,9 @@ func TestBackupPrepareDeleteManyCapturesNodeAndSelectedRevisions(t *testing.T) {
 		}
 		return link.Response{}, false
 	}
-	remote.node.updates <- protocol.Update{Kind: "snapshot", Data: snapshot}
-	controller := client.New(remote)
-	if err := controller.Start(w.r.ctx); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = controller.Close() })
-	owner := w.r.newBinding(controller)
-	host := snapshot.Node.String()
-	w.r.bindings = map[string]*Runtime{host: owner}
-	owner.openNodeSettings(settings.Backup)
+	w.source.mu.Unlock()
+	controller := w.r.controller
+	w.r.openNodeSettings(settings.Backup)
 	w.window.Frame()
 	actions := w.r.App.Settings.BackupActions
 	if actions.PrepareDeleteMany(nil) != nil {
@@ -154,7 +142,7 @@ func TestBackupPrepareDeleteManyCapturesNodeAndSelectedRevisions(t *testing.T) {
 	}
 	ids := []string{third.ID.String(), first.ID.String(), third.ID.String()}
 	confirm := actions.PrepareDeleteMany(ids)
-	if confirm == nil || len(backupArchiveRequests(remote, "remove_sessions")) != 0 {
+	if confirm == nil || len(backupArchiveRequests(w.source, "remove_sessions")) != 0 {
 		t.Fatal("the selection was not captured without submitting a deletion")
 	}
 	ids[0], ids[1], ids[2] = snapshot.Sessions[3].ID.String(), "", ""
@@ -172,19 +160,19 @@ func TestBackupPrepareDeleteManyCapturesNodeAndSelectedRevisions(t *testing.T) {
 		}
 	})
 	defer unwatch()
-	remote.node.updates <- protocol.Update{Kind: "snapshot", Data: updated}
+	w.source.node.updates <- protocol.Update{Kind: "snapshot", Data: updated}
 	select {
 	case <-changed:
 	case <-w.r.ctx.Done():
-		t.Fatal("the remote revision was not projected")
+		t.Fatal("the new revision was not projected")
 	}
 	w.r.openNodeSettings(settings.Backup)
 	w.window.Frame()
 	confirm()
 	w.r.workers.Wait()
 	w.window.Frame()
-	requests := backupArchiveRequests(remote, "remove_sessions")
-	if len(requests) != 1 || len(backupArchiveRequests(w.source, "remove_session", "remove_sessions")) != 0 {
+	requests := backupArchiveRequests(w.source, "remove_sessions")
+	if len(requests) != 1 {
 		t.Fatal("confirmation did not run exactly one batch on the original Node")
 	}
 	got := requests[0].Command.Data.(protocol.CommandRemoveSessionsPayload)
@@ -192,7 +180,7 @@ func TestBackupPrepareDeleteManyCapturesNodeAndSelectedRevisions(t *testing.T) {
 	if requests[0].Target != snapshot.Node || !slices.Equal(got.Expected, want) {
 		t.Fatalf("confirmation sent %+v to %s, want %+v on %s", got.Expected, requests[0].Target, want, snapshot.Node)
 	}
-	owner.openNodeSettings(settings.Backup)
+	w.r.openNodeSettings(settings.Backup)
 	w.window.Frame()
 	if m := w.r.App.Settings; m.BackupActions.ArchiveBusy || len(m.Archived) != 3 {
 		t.Fatalf("a rejected delete changed the archive or left it busy: %+v", m.Archived)

@@ -566,7 +566,9 @@ class FloatingNavigation extends StatelessWidget {
                     // takes the brand color.
                     child: Semantics(
                       selected: selected == item.id,
-                      label: context.tr(item.label),
+                      label: hasLocalization(item.label)
+                          ? context.tr(item.label)
+                          : item.label,
                       excludeSemantics: true,
                       child: TextButton(
                         key: ValueKey('tab-${item.id}'),
@@ -604,7 +606,9 @@ class FloatingNavigation extends StatelessWidget {
                                   : colors.onSurfaceVariant,
                             ),
                             Text(
-                              context.tr(item.label),
+                              hasLocalization(item.label)
+                                  ? context.tr(item.label)
+                                  : item.label,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(

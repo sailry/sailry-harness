@@ -51,8 +51,7 @@ type ConnectionStatus struct {
 	// WSLUnavailable hides installation when the product has no Host feed.
 	WSLUnavailable bool
 	// Revoking are the devices whose pairing is being removed, by ID.
-	Revoking  map[string]bool
-	Narrowing map[string]bool
+	Revoking map[string]bool
 }
 
 // SetConnectionStatus is the backend's report, each frame.
@@ -61,7 +60,7 @@ func (m *Model) SetConnectionStatus(status ConnectionStatus) { m.pairing.Status 
 // ConnectionForm holds the editable pairing and sharing fields used by the
 // Connections page and projected to the live adapter through ConnectionDraft.
 type ConnectionForm struct {
-	AddOpen, ShareOpen                        bool
+	AddOpen, JoinOpen, PhoneOpen              bool
 	Method, Authentication                    Method
 	Relay                                     int
 	Address, Code, Name, Host, Port, Username string
@@ -106,4 +105,15 @@ func (pr *ConnectionForm) distributionName() string {
 func (s *State) AddHost() {
 	s.connectionGeneration++
 	s.pairing = ConnectionForm{Port: "22", AddOpen: true, Status: s.pairing.Status}
+}
+
+// JoinExecutor opens the claim form for this computer.
+func (s *State) JoinExecutor() {
+	s.connectionGeneration++
+	s.pairing = ConnectionForm{JoinOpen: true, Status: s.pairing.Status}
+}
+
+func (s *State) ConnectPhone() {
+	s.connectionGeneration++
+	s.pairing = ConnectionForm{PhoneOpen: true, Status: s.pairing.Status}
 }

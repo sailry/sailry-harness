@@ -9,6 +9,7 @@ import '../../../runtime/catalog.dart';
 import '../../../runtime/json.dart';
 import '../../../runtime/query_cache.dart';
 import '../../../runtime/session.dart';
+import '../../../shell/assembly.dart';
 import '../../../ui/kit.dart';
 import '../../../ui/project_icon.dart';
 import '../../../ui/swipe_action.dart';
@@ -35,10 +36,14 @@ class LiveTasksPage extends StatefulWidget {
     required this.session,
     this.initialFilter = 'all',
     this.sessionsOnly = false,
+    this.titleKey,
+    this.showHostStatus = true,
   });
   final AppSession session;
   final String initialFilter;
   final bool sessionsOnly;
+  final String? titleKey;
+  final bool showHostStatus;
 
   @override
   State<LiveTasksPage> createState() => _LiveTasksPageState();
@@ -174,9 +179,16 @@ class _LiveTasksPageState extends State<LiveTasksPage> {
       }
       return;
     }
+    final hideSession = mounted
+        ? MobileAssemblyScope.maybeOf(context)?.hideSession
+        : null;
     final sessions = <String>{
       for (final session in objects(host.snapshot['sessions']))
-        if (_includesSession(session, _laneOf(host, session)))
+        if (_includesSession(
+          session,
+          _laneOf(host, session),
+          hideSession: hideSession,
+        ))
           text(session['id']),
     };
     final previous = _contentSearch;
@@ -225,8 +237,13 @@ class _LiveTasksPageState extends State<LiveTasksPage> {
   bool _includes(Object? project) =>
       inProject(widget.session.selectedProjectId, project);
 
-  bool _includesSession(Map<String, dynamic> session, String lane) =>
+  bool _includesSession(
+    Map<String, dynamic> session,
+    String lane, {
+    bool Function(Map<String, dynamic>)? hideSession,
+  }) =>
       ordinarySession(session) &&
+      !(hideSession?.call(session) ?? false) &&
       _includes(session['project']) &&
       (session['archived'] == true) == (_filter == 'archived') &&
       (_filter == 'all' || _filter == 'archived' || lane == _filter);
@@ -363,9 +380,14 @@ class _LiveTasksPageState extends State<LiveTasksPage> {
         )
         .firstOrNull
         ?.$2;
+    final hideSession = MobileAssemblyScope.maybeOf(context)?.hideSession;
     final tasks = <HostRecord>[
       for (final (host, session) in sessions)
-        if (_includesSession(session, _laneOf(host, session)) &&
+        if (_includesSession(
+              session,
+              _laneOf(host, session),
+              hideSession: hideSession,
+            ) &&
             (title(
                   session,
                   translate: context.tr,
@@ -507,6 +529,15 @@ class _LiveTasksPageState extends State<LiveTasksPage> {
             ),
           ),
         ),
+        if (!_searching &&
+            selected != null &&
+            selected.connected &&
+            selectedProject != null)
+          _ProjectResourceShortcuts(
+            host: selected,
+            projectId: text(selectedProject['id']),
+            selectedWorktreeId: widget.session.selectedWorktreeId,
+          ),
         const SizedBox(height: 10),
         if (taskFilters.contains(_filter) || _filter == 'archived')
           TaskFilters(
@@ -566,8 +597,8 @@ class _LiveTasksPageState extends State<LiveTasksPage> {
       for (final (index, (key, _)) in rows.indexed) key: index,
     };
     return PageFrame(
-      title: context.tr('brand'),
-      subtitle: statusHosts.isEmpty
+      title: context.tr(widget.titleKey ?? 'brand'),
+      subtitle: !widget.showHostStatus || statusHosts.isEmpty
           ? null
           : HostStatusBar(
               hosts: statusHosts,
@@ -687,6 +718,92 @@ class _LiveTasksPageState extends State<LiveTasksPage> {
                 .where((project) => project['id'] == session['project'])
                 .firstOrNull ??
             {},
+      ),
+    );
+  }
+}
+
+class _ProjectResourceShortcuts extends StatelessWidget {
+  const _ProjectResourceShortcuts({
+    required this.host,
+    required this.projectId,
+    this.selectedWorktreeId,
+  });
+
+  final HostConnection host;
+  final String projectId;
+  final String? selectedWorktreeId;
+
+  @override
+  Widget build(BuildContext context) {
+    final features = ProjectResourcesScope.of(context);
+    if (features.isEmpty) return const SizedBox.shrink();
+    final trees = projectWorktrees(host, project: projectId);
+    final tree =
+        trees.where((t) => t['id'] == selectedWorktreeId).firstOrNull ??
+        trees.where((t) => t['main'] == true).firstOrNull ??
+        trees.firstOrNull;
+    if (tree == null) return const SizedBox.shrink();
+    final worktreeId = text(tree['id']);
+    if (worktreeId.isEmpty) return const SizedBox.shrink();
+    final view = (
+      host: host,
+      worktree: worktreeId,
+      open: (Widget page) => pushPage(context, page),
+      revision: 0,
+    );
+    final entries = [
+      for (final feature in features)
+        if (feature.entry != null) feature.entry!(context, view),
+    ];
+    if (entries.isEmpty) return const SizedBox.shrink();
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      key: const ValueKey('project-resource-shortcuts'),
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(
+        spacing: 8,
+        children: [
+          for (final entry in entries)
+            Expanded(
+              child: Material(
+                color: colors.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(12),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: ValueKey('project-resource-shortcut-${entry.icon}'),
+                  onTap: entry.onTap,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 9,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 4,
+                      children: [
+                        AppIcon(
+                          entry.icon,
+                          size: 16,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        Text(
+                          entry.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: TypeScale.caption,
+                            fontWeight: FontWeight.w500,
+                            color: colors.onSurface,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

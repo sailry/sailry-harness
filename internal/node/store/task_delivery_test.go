@@ -12,9 +12,9 @@ import (
 func TestProjectTaskWorkCapturesSourceGroupAndParentTask(t *testing.T) {
 	t.Parallel()
 	ctx := WithDirectoryDiscussions(t.Context(), DirectoryDiscussions{
-		{"sailry-code", "squad_desk"}: {
-			Module:    "code",
-			DirectoryDiscussion: DirectoryDiscussion{Namespace: "sailry-code", Kind: "squad_desk", Directory: DirectoryTeam},
+		{"example-product", "team_contact"}: {
+			Module:              "example",
+			DirectoryDiscussion: DirectoryDiscussion{Namespace: "example-product", Kind: "team_contact", Directory: DirectoryTeam},
 		},
 	})
 	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
@@ -55,8 +55,8 @@ func TestProjectTaskWorkCapturesSourceGroupAndParentTask(t *testing.T) {
 		draft.Config = &base.Config
 		draft.Message.Text = "Kickoff"
 		draft.Association = &protocol.ConversationAssociation{
-			Namespace: "sailry-code",
-			Kind:      "squad_desk",
+			Namespace: "example-product",
+			Kind:      "team_contact",
 			ID:        teamID.String(),
 		}
 		out, err := queueFixtureCommand(ctx, db, storage, node, "start_session", &draft, now)

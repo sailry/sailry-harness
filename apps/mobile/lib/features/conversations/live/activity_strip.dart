@@ -101,6 +101,10 @@ class _ActivityStripState extends State<ActivityStrip> {
     widget.session['id'] as String,
   );
   late StatusFeed _status = StatusFeed(widget.host, widget.session);
+  late Listenable _changes = _mergeChanges();
+
+  Listenable _mergeChanges() =>
+      Listenable.merge([widget.host, widget.updates, _services, _status]);
 
   @override
   void initState() {
@@ -113,6 +117,9 @@ class _ActivityStripState extends State<ActivityStrip> {
   @override
   void didUpdateWidget(covariant ActivityStrip oldWidget) {
     super.didUpdateWidget(oldWidget);
+    var listenablesChanged =
+        !identical(oldWidget.host, widget.host) ||
+        !identical(oldWidget.updates, widget.updates);
     if (!identical(oldWidget.host, widget.host)) {
       oldWidget.host.removeListener(_resume);
       widget.host.addListener(_resume);
@@ -121,12 +128,17 @@ class _ActivityStripState extends State<ActivityStrip> {
         _services.session != widget.session['id']) {
       _services.dispose();
       _services = SessionServices(widget.host, widget.session['id'] as String);
+      listenablesChanged = true;
       unawaited(_services.watch());
     }
     final status = _status.rebind(widget.host, widget.session);
     if (!identical(status, _status)) {
       _status = status;
+      listenablesChanged = true;
       unawaited(_status.watch());
+    }
+    if (listenablesChanged) {
+      _changes = _mergeChanges();
     }
   }
 
@@ -145,9 +157,6 @@ class _ActivityStripState extends State<ActivityStrip> {
     _status.dispose();
     super.dispose();
   }
-
-  Listenable get _changes =>
-      Listenable.merge([widget.host, widget.updates, _services, _status]);
 
   _Activity _activity() =>
       _Activity(widget.host, widget.session, widget.updates.value, _services);

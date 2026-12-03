@@ -8,4 +8,4 @@ type Release = identity.DesktopRelease
 type Package = identity.DesktopPackage
 type HostRelease = identity.HostRelease
 
-func CodeHost() HostRelease { return identity.CodeHost() }
+func SuccessorHost(repository string) HostRelease { return identity.SuccessorHost(repository) }

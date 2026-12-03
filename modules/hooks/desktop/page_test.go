@@ -12,7 +12,7 @@ import (
 
 var testCatalog = i18n.New(Locales)
 
-func TestHooksUseManagedNodeWithoutProject(t *testing.T) {
+func TestHooksUseDesktopWithoutProject(t *testing.T) {
 	state := settings.NewLive()
 	state.SetNativePages([]settings.NativePage{Page()})
 	p := pageFor(state.Model)
@@ -41,26 +41,14 @@ func TestHooksUseManagedNodeWithoutProject(t *testing.T) {
 	tester.SetLocale("zh-CN")
 	tester.Frame()
 	label := testCatalog.In("zh-CN", "project_host")
-	if _, found := tester.AccessByRole(ui.RoleMenuButton, label); !found {
-		t.Fatalf("hooks without a current project has no selector: %q", tester.Texts())
-	}
-	if err := tester.Click(label); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	if err := tester.Click(remote.Host); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	tester.Frame()
-	if state.ManagedNode != remote.Node || !tester.HasText(testCatalog.In("zh-CN", "hooks_empty")) {
-		t.Fatalf("the selected host did not show its empty hooks: %q", tester.Texts())
+	if _, found := tester.AccessByRole(ui.RoleMenuButton, label); found || state.ManagedNode != "" || !tester.HasText(testCatalog.In("zh-CN", "hooks_empty")) {
+		t.Fatalf("desktop hooks exposed an executor picker or lost their empty state: %q", tester.Texts())
 	}
 	if err := tester.Click(testCatalog.In("zh-CN", "hooks_add")); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if !p.hook.open || p.hook.binding.target != remote {
+	if !p.hook.open || p.hook.binding.target != local {
 		t.Fatal("the empty host did not open its own hook editor")
 	}
 	p.hook.script.Command = "make"

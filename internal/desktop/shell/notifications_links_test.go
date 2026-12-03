@@ -13,7 +13,7 @@ import (
 
 func TestActionableNoticeLinkPageRoutingAndRailUnread(t *testing.T) {
 	node := protocol.NodeID{4}
-	targetPage := Page("page:code-assistant")
+	targetPage := Page("page:fixture-assistant")
 	payload := json.RawMessage(`{"item":"decision-42"}`)
 
 	var calls int
@@ -22,7 +22,7 @@ func TestActionableNoticeLinkPageRoutingAndRailUnread(t *testing.T) {
 		a.WorkspacePages = append(a.WorkspacePages, NativePage{
 			Page: targetPage,
 			Feature: Feature{
-				ID:            "code-assistant",
+				ID:            "fixture-assistant",
 				Icon:          icons.Bell,
 				Label:         "notifications",
 				DefaultPinned: true,

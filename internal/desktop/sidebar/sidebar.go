@@ -372,6 +372,7 @@ type add struct {
 	run       func()
 	localized bool
 	menu      []SessionMenuEntry
+	extra     func(*ui.Context)
 }
 
 // groupIcons are the theme's icon.group.* slots of the groups; pinned
@@ -391,23 +392,36 @@ func section(c *ui.Context, s *State, key, title string, plus *add, body func())
 		group.AddProject = plus.run
 	} else if plus != nil {
 		group.Actions = func(muted ui.Color) {
-			label := plus.label
-			if !plus.localized {
-				label = i18n.T(c, label)
+			renderAdd := func() {
+				if plus.run == nil && len(plus.menu) == 0 {
+					return
+				}
+				label := plus.label
+				if !plus.localized {
+					label = i18n.T(c, label)
+				}
+				if len(plus.menu) == 0 {
+					kit.IconButton(c.Key("add"), icons.Plus, label, 20, false).TextColor(muted).OnClick(plus.run)
+					return
+				}
+				kit.MenuButton(c.Key("add"), key+"/add", func(b ui.Element) {
+					kit.IconLook(c, b, icons.Plus, label, "", 20, false).TextColor(muted)
+				}, func(menu *kit.Menu) {
+					for _, entry := range plus.menu {
+						if menu.Item(entry.Label).Disabled(entry.Run == nil).Chosen() {
+							entry.Run()
+						}
+					}
+				}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
 			}
-			if len(plus.menu) == 0 {
-				kit.IconButton(c.Key("add"), icons.Plus, label, 20, false).TextColor(muted).OnClick(plus.run)
+			if plus.extra != nil {
+				ui.Row(c.Key("header-actions")).Gap(8).AlignItems(ui.Center).Children(func() {
+					plus.extra(c)
+					renderAdd()
+				})
 				return
 			}
-			kit.MenuButton(c.Key("add"), key+"/add", func(b ui.Element) {
-				kit.IconLook(c, b, icons.Plus, label, "", 20, false).TextColor(muted)
-			}, func(menu *kit.Menu) {
-				for _, entry := range plus.menu {
-					if menu.Item(entry.Label).Disabled(entry.Run == nil).Chosen() {
-						entry.Run()
-					}
-				}
-			}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+			renderAdd()
 		}
 	}
 	group.Draw(c, body)
@@ -583,10 +597,67 @@ func (s *State) directoryProject(c *ui.Context, pr *viewmodel.Project, selected 
 			}
 		},
 	}
-	if s.ProjectRowBadge != nil {
-		row.Badge = func() string { return s.ProjectRowBadge(c, pr) }
+	row.Badge = func() string {
+		var desc string
+		if s.ProjectRowBadge != nil {
+			desc = s.ProjectRowBadge(c, pr)
+		}
+		if statusDesc := projectStatusDot(c, pr); statusDesc != "" {
+			if desc != "" {
+				desc += ", "
+			}
+			desc += statusDesc
+		}
+		return desc
 	}
 	row.Draw(c, children)
+}
+
+// projectStatus returns the highest-priority active status across a project's
+// non-archived conversations: Waiting takes precedence over Running.
+func projectStatus(pr *preview.Project) preview.Status {
+	if pr == nil {
+		return preview.Idle
+	}
+	var running bool
+	for _, cv := range pr.Conversations {
+		if cv == nil || cv.Archived {
+			continue
+		}
+		switch cv.Status {
+		case preview.Waiting:
+			return preview.Waiting
+		case preview.Running:
+			running = true
+		}
+	}
+	if running {
+		return preview.Running
+	}
+	return preview.Idle
+}
+
+// projectStatusDot draws the project's aggregate active status dot centered
+// inside a 14x14 slot so its center aligns with the sidebar header icon
+// buttons and the row's hover chevron.
+func projectStatusDot(c *ui.Context, pr *preview.Project) string {
+	p := theme.Of(c)
+	var tone ui.Color
+	var label string
+	switch projectStatus(pr) {
+	case preview.Waiting:
+		tone = p.Warning
+		label = i18n.T(c, "activity_waiting")
+	case preview.Running:
+		tone = p.Primary
+		label = i18n.T(c, "activity_running")
+	default:
+		return ""
+	}
+	ui.Box(c.Key("project-status-slot")).Size(14, 14).Shrink(0).Center().Children(func() {
+		ui.Box(c.Key("project-status-dot")).Size(6, 6).Radius(3).Background(tone)
+	})
+	return label
 }
 
 // rowKind is where a conversation row is: its look and what it shows.
@@ -891,6 +962,10 @@ func (s *State) show(cv *preview.Conversation) {
 	s.SelectOn(cv.Node, cv.ID)
 	s.shown = true
 }
+
+// Show opens cv as its row does: selected, and the shell goes back to the
+// conversation.
+func (s *State) Show(cv *viewmodel.Conversation) { s.show(cv) }
 
 // SelectOn selects session id of host node. An empty node selects by ID
 // alone, as setting Selected does.

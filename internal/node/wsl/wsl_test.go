@@ -298,7 +298,7 @@ func TestWSLDiscovery(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Skip("Windows discovery is covered by the integration test")
 		}
-		service := NewServiceForRelease(identity.CodeHost())
+		service := NewServiceForRelease(identity.SuccessorHost("example/successor"))
 		unavailable := func(err error) bool {
 			var fault *protocol.Fault
 			return errors.As(err, &fault) && fault.Code == protocol.ErrorCodeUnavailable && fault.Message == "WSL Host installation requires Windows"

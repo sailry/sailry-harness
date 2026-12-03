@@ -306,6 +306,11 @@ type WorkspaceSlots struct {
 	HideDetailsToggle bool
 	// Close handles the scoped Close Tab action, including when it is a no-op.
 	Close func(*ui.Context)
+	// PanelScope names the part of the page now shown, as one of its views
+	// or the item it is open on. Module panel tabs belong to the scope they
+	// were opened in, and each scope keeps its own right panel. Nil, or an
+	// empty name, is the whole page's.
+	PanelScope func() string
 }
 
 func (a *App) nativeWorkspacePageDefinition() *NativePage {

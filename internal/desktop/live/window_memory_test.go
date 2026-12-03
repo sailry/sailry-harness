@@ -12,8 +12,8 @@ import (
 	memorydesktop "github.com/sailry/sailry-harness/modules/memory/desktop"
 )
 
-func TestMemoryServicesReadAndOpenTheOwningNode(t *testing.T) {
-	local, localSource, _ := settingsPageFixture(t, protocol.NodeID{1}, true)
+func TestMemoryServicesReadExecutorAndEditOnDesktop(t *testing.T) {
+	local, localSource, localSnapshot := settingsPageFixture(t, protocol.NodeID{1}, true)
 	remote, source, snap := settingsPageFixture(t, protocol.NodeID{2}, false)
 	role, otherRole := protocol.RoleID{1}, protocol.RoleID{3}
 	projectID := protocol.ProjectID{2}
@@ -61,42 +61,22 @@ func TestMemoryServicesReadAndOpenTheOwningNode(t *testing.T) {
 	if api.NewMemory(local.Target(), f) || r.App.Page != shell.ConversationPage {
 		t.Fatal("a foreign Bot opened on the local Node")
 	}
-	if !api.NewMemory(remote.Target(), f) || r.App.Page != shell.SettingsPage ||
-		r.App.Settings.Section != settings.Memory || r.App.Settings.ManagedNode != remote.Target().String() {
-		t.Fatal("new entry opened on the wrong Node")
+	if api.NewMemory(remote.Target(), f) || api.OpenMemory(remote.Target(), f) || r.App.Page != shell.ConversationPage {
+		t.Fatal("a replicated memory opened a writable executor settings page")
+	}
+	localSnapshot.Roles = []protocol.RoleProfile{{ID: role, Name: "Desktop Bot", Revision: 1}}
+	localSnapshot.Projects = snap.Projects
+	publishSettingsPageSnapshot(t, local, localSource, localSnapshot)
+	if !api.NewMemory(local.Target(), f) || r.App.Settings.Section != settings.Memory {
+		t.Fatal("the desktop could not open its memory editor")
 	}
 	settle()
 	if r.App.Settings.MemorySettings.Bot != bot || r.App.Settings.MemorySettings.Scope != project ||
-		len(r.App.Settings.MemorySettings.Bots) != 1 || r.App.Settings.MemorySettings.Bots[0].Name != "Remote Bot" {
+		len(r.App.Settings.MemorySettings.Bots) != 1 || r.App.Settings.MemorySettings.Bots[0].Name != "Desktop Bot" {
 		t.Fatalf("wrong ownership choices %+v", r.App.Settings.MemorySettings)
 	}
-	f.Entry = "newest"
-	if !api.OpenMemory(remote.Target(), f) {
-		t.Fatal("could not open the remote memory")
-	}
-	settle()
-	if localSource.count("read_memory_catalog") != 0 || localSource.count("read_memory_entry") != 0 || source.count("read_memory_entry") != 1 {
-		t.Fatal("memory reads visited the wrong Node")
-	}
-	source.mu.Lock()
-	defer source.mu.Unlock()
-	var matched bool
-	for _, req := range source.requests {
-		switch req.Command.Kind {
-		case "read_memory_catalog":
-			p, _ := protocol.DataAs[protocol.CommandReadMemoryCatalogPayload](req.Command.Data)
-			if p.Bot != nil && *p.Bot == bot && p.Project != nil && *p.Project == project {
-				matched = true
-			}
-		case "read_memory_entry":
-			p, _ := protocol.DataAs[protocol.CommandReadMemoryEntryPayload](req.Command.Data)
-			if p.ID != f.Entry {
-				t.Fatal("opened a different entry", p.ID)
-			}
-		}
-	}
-	if !matched {
-		t.Fatal("catalog read did not carry both ownership filters")
+	if source.count("read_memory_entry") != 0 {
+		t.Fatal("the desktop editor accessed an executor entry")
 	}
 }
 

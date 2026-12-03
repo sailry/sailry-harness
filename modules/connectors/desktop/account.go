@@ -25,7 +25,7 @@ type connectorEditor struct {
 	revision uint64
 	method   int
 	fields   map[string]string
-	shown    map[string]bool
+	shown    map[string]*bool
 	account  int
 	pending  bool
 	// reacquire is an existing OAuth or CLI connection asked to authorize or
@@ -242,18 +242,21 @@ func connectorDialog(c *ui.Context, m *page) {
 				kit.Field(c, f.Name, title, "", func() {
 					ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 						if f.Secret {
+							// The reveal button flips the flag after this frame, so
+							// it lives in the editor, not in a local copy.
 							if e.shown == nil {
-								e.shown = map[string]bool{}
+								e.shown = map[string]*bool{}
 							}
-							shown := e.shown[f.Name]
+							if e.shown[f.Name] == nil {
+								e.shown[f.Name] = new(bool)
+							}
 							ui.Box(c.Key("secret-wrap")).Grow(1).MinWidth(0).Children(func() {
-								kit.SecretInput(c, &v, &shown, kit.SecretInputProps{
+								kit.SecretInput(c, &v, e.shown[f.Name], kit.SecretInputProps{
 									Label:       title,
 									Placeholder: t("form_secret_hint"),
 									Disabled:    e.pending,
 								})
 							})
-							e.shown[f.Name] = shown
 						} else {
 							ui.TextInput(c.Key("input"), &v).Label(title).Grow(1).Disabled(e.pending)
 						}

@@ -534,16 +534,17 @@ func composerModels(t *testing.T) {
 		if !ok || !inside(score, low.Bounds) || score.X < low.Bounds.X+low.Bounds.W/2 {
 			t.Errorf("the score measured at low is %v (shown %v), its row %v", score, ok, low.Bounds)
 		}
-		// 9.1, measured at high: on the model's row, on high's and in the
-		// context bar, the chosen model's at medium, which has none of its own.
+		// 9.1, measured at high: on the model's row and on high's; the chosen
+		// model's at medium, which has none of its own, is the chip's help
+		// mark, which shows it on hover.
 		shown := 0
 		for _, text := range tt.Texts() {
 			if text == "9.1" {
 				shown++
 			}
 		}
-		if shown != 3 {
-			t.Errorf("the model's score shows %d times, want its row, the effort it was measured at and the context bar: %q", shown, tt.Texts())
+		if shown != 2 {
+			t.Errorf("the model's score shows %d times, want its row and the effort it was measured at: %q", shown, tt.Texts())
 		}
 	})
 

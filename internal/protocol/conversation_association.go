@@ -22,6 +22,9 @@ const ProjectLeadAssociationKind = "project_lead"
 // "bot:<32 lowercase hex>". The built-in Bot keeps group_chat "sailry".
 const BotAssociationKind = "bot"
 
+// LegacyAssistantAssociationKind identifies legacy native Bot discussions.
+const LegacyAssistantAssociationKind = "assistant"
+
 type ConversationAssociation struct {
 	Namespace string `json:"namespace"`
 	Kind      string `json:"kind"`
@@ -132,7 +135,7 @@ func (value *ConversationAssociation) IsSailryBotDiscussion() bool {
 		}
 		_, err := hex.Decode(key[:], []byte(id))
 		return err == nil && key != [16]byte{}
-	case "assistant":
+	case LegacyAssistantAssociationKind:
 		if value.Members != nil {
 			return false
 		}
@@ -146,17 +149,34 @@ func (value *ConversationAssociation) IsSailryBotDiscussion() bool {
 		}
 		parsed, err := ParseRoleID(id)
 		return err == nil && parsed != (RoleID{}) && parsed.String() == id
-	case "owner_approval", "owner_pre_review":
-		return value.Members == nil && value.Channel == nil && strings.TrimSpace(value.ID) != ""
 	default:
 		return false
 	}
 }
 
+// IsSilentNativeDiscussion reports whether the association identifies a native
+// module's silent internal discussion (no group member list or external
+// channel). Combined with Session.Config.Silent or ConversationStart.Silent,
+// it lets native modules isolate internal turns without hardcoding
+// module-specific association kinds in Harness.
+func (value *ConversationAssociation) IsSilentNativeDiscussion() bool {
+	return value != nil && IsNativeDiscussionNamespace(value.Namespace) &&
+		strings.TrimSpace(value.Kind) != "" &&
+		value.Members == nil && value.Channel == nil &&
+		strings.TrimSpace(value.ID) != ""
+}
+
+// IsSailryBotDiscussionFor reports whether the association identifies a native
+// Bot discussion, including silent internal module discussions when silent is
+// true.
+func (value *ConversationAssociation) IsSailryBotDiscussionFor(silent bool) bool {
+	return value.IsSailryBotDiscussion() || (silent && value.IsSilentNativeDiscussion())
+}
+
 // IsSailryBotDiscussion excludes execution and plugin assistant sessions, even
 // if their history uses an association with the same recipient identity.
 func (value Session) IsSailryBotDiscussion() bool {
-	return value.Project == nil && value.ProjectTask == nil && value.Delegation == nil && value.Config.Assistant == nil && value.Association.IsSailryBotDiscussion()
+	return value.Project == nil && value.ProjectTask == nil && value.Delegation == nil && value.Config.Assistant == nil && value.Association.IsSailryBotDiscussionFor(value.Config.Silent)
 }
 
 // SameIdentity reports whether both associations identify the same target.

@@ -214,7 +214,7 @@ func waitLibp2pTestAddress(t *testing.T, ctx context.Context, node *Link, transp
 func pairLibp2pTest(t *testing.T, ctx context.Context, node, controller *Link, transport, relayAddress string) EndpointAddress {
 	t.Helper()
 	waitLibp2pTestAddress(t, ctx, node, transport)
-	invitation, err := node.Invite(ctx)
+	invitation, err := node.InviteForRole(ctx, PairingRemote)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func pairLibp2pTest(t *testing.T, ctx context.Context, node, controller *Link, t
 	if err != nil {
 		t.Fatal(err)
 	}
-	address, err := controller.Pair(ctx, string(encoded))
+	address, err := controller.PairRemoteTicket(ctx, string(encoded))
 	if err != nil {
 		t.Fatalf("pair over %s: %v", transport, err)
 	}
@@ -588,7 +588,7 @@ func TestLibp2pPairingSelectionAndHostRelay(t *testing.T) {
 		t.Fatalf("controller unexpectedly advertised a relay: %v, %v", controllerAddress.Addrs, err)
 	}
 	waitLibp2pTestAddress(t, ctx, node, "relay")
-	invitation, err := node.Invite(ctx)
+	invitation, err := node.InviteForRole(ctx, PairingRemote)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -660,12 +660,12 @@ func TestLibp2pPairingSelectionAndHostRelay(t *testing.T) {
 
 	// An explicit Direct pairing must not write its claim on the already-open
 	// Circuit Relay path, even when the new ticket advertises a direct address.
-	directOffer, err := node.Invite(ctx)
+	directOffer, err := node.InviteForRole(ctx, PairingRemote)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer directOffer.Close()
-	if _, err := controller.pairSelected(ctx, directOffer.Ticket(), []string{}); faultValue(err).Code != protocol.ErrorCodeUnavailable {
+	if _, err := controller.pairSelected(ctx, directOffer.Ticket(), []string{}, PairingRemote); faultValue(err).Code != protocol.ErrorCodeUnavailable {
 		t.Fatalf("explicit Direct pairing was not rejected on the existing circuit: %v", err)
 	}
 	if directOffer.IsPaired() {

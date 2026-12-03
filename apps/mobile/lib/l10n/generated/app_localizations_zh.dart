@@ -114,16 +114,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get conversationUnavailable => '会话不可用';
 
   @override
-  String get conversationReconnectingHint => '正在等待主机响应';
+  String get conversationReconnectingHint => '正在等待设备响应';
 
   @override
   String get connectionFailureNetwork => '网络无法访问';
 
   @override
-  String get connectionFailureHost => '主机未及时响应';
+  String get connectionFailureHost => '设备未及时响应';
 
   @override
-  String get connectionFailureAuthentication => '主机身份验证失败';
+  String get connectionFailureAuthentication => '设备身份验证失败';
 
   @override
   String get connectionFailureUnknown => '暂无法确定连接失败的原因';
@@ -147,13 +147,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get conversationNew => '新会话';
 
   @override
-  String get conversationNoHost => '请先连接主机';
+  String get conversationNoHost => '请先扫码连接桌面';
 
   @override
-  String get conversationNoProject => '请先在主机添加项目';
+  String get conversationNoProject => '请先添加项目';
 
   @override
-  String get conversationNoModel => '请先在主机配置模型';
+  String get conversationNoModel => '请先在桌面端配置模型';
 
   @override
   String get conversationNoTasks => '暂无会话';
@@ -465,7 +465,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String fileTrashConfirm(String name) {
-    return '将“$name”移到主机回收站？未保存的修改也会丢弃';
+    return '将“$name”移到设备回收站？未保存的修改也会丢弃';
   }
 
   @override
@@ -508,7 +508,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get terminalArrowRight => '向右';
 
   @override
-  String get resourceNoWorkspace => '请选择已连接主机的工作树';
+  String get resourceNoWorkspace => '请选择已连接设备的工作树';
 
   @override
   String get resourceRoot => '根目录';
@@ -664,15 +664,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tool_handle_alert => '处理页面提示';
 
   @override
-  String get tool_database_catalog => '浏览数据库';
-
-  @override
-  String get tool_database_query => '查询数据库';
-
-  @override
-  String get tool_database_execute => '执行数据库操作';
-
-  @override
   String get tool_search_memory => '检索记忆';
 
   @override
@@ -755,12 +746,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get tool_browser_screenshot => '截取页面';
-
-  @override
-  String get tool_ssh_run => '运行 SSH 命令';
-
-  @override
-  String get tool_ssh_transfer => '传输 SSH 文件';
 
   @override
   String get tool_list_worktrees => '列出工作树';
@@ -964,7 +949,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chat => '会话';
 
   @override
-  String get hosts => '主机';
+  String get hosts => '设备';
 
   @override
   String get resources => '资源';
@@ -1012,13 +997,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get removeProjectWarning => '将项目从列表移除，并关闭其打开的终端、停止后台命令。磁盘文件和会话记录会保留。';
 
   @override
-  String get projectRemovalMayHaveClosedTerminals => '项目的部分终端可能已经关闭。';
+  String get projectRemovalMayHaveClosedTerminals => '项目的部分终端可能已经关闭';
 
   @override
   String get worktree => '工作树';
 
   @override
-  String get allHosts => '全部主机';
+  String get allHosts => '全部设备';
 
   @override
   String get all => '全部';
@@ -1198,7 +1183,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get stoppedStatus => '已停止';
 
   @override
-  String get pair => '连接主机';
+  String get pair => '扫码连接桌面';
 
   @override
   String get online => '在线';
@@ -1231,19 +1216,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get retry => '重试';
 
   @override
-  String get pairTitle => '连接一台主机';
+  String get pairTitle => '扫码连接桌面';
 
   @override
-  String get pairCode => '配对码';
-
-  @override
-  String get pairInvalid => '请输入 6 位数字';
+  String get pairInvalid => '请扫描桌面端的配对二维码';
 
   @override
   String get workspace => '工作空间';
 
   @override
-  String get selectHost => '选择主机';
+  String get selectHost => '选择设备';
 
   @override
   String get confirm => '确认';
@@ -1291,7 +1273,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String gitTrashConfirm(String name) {
-    return '将“$name”移到主机回收站？';
+    return '将“$name”移到设备回收站？';
   }
 
   @override
@@ -1515,13 +1497,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get required => '请先填写任务';
 
   @override
-  String get hostConnectPrompt => '请连接主机';
+  String get hostConnectPrompt => '连接你的桌面端';
 
   @override
-  String get hostDisconnected => '主机暂时离线';
+  String get hostDisconnected => '设备暂时离线';
 
   @override
-  String get hostUpdateRequired => '请更新主机后再连接';
+  String get hostUpdateRequired => '请更新设备后再连接';
 
   @override
   String get appUpdateRequired => '请更新此应用后再连接';
@@ -1566,7 +1548,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backgroundConnection => '后台保持连接';
 
   @override
-  String get backgroundConnectionActive => '正在保持主机连接';
+  String get backgroundConnectionActive => '正在保持桌面连接';
 
   @override
   String get backgroundConnectionFailed => '后台连接未开启，请重试';
@@ -1584,7 +1566,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get startupFailed => '启动失败';
 
   @override
-  String get pairAction => '连接';
+  String get pairAction => '扫描二维码';
 
   @override
   String get pairFailed => '连接失败，请重试';
@@ -1596,15 +1578,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pairing => '正在连接';
 
   @override
-  String get hostRemove => '移除主机';
+  String get hostRemove => '移除桌面';
 
   @override
   String hostRemoveConfirm(String name) {
-    return '移除“$name”并撤销此设备的访问？主机数据保留；若这是最后一台设备，需要管理员恢复访问。';
+    return '移除“$name”并撤销此设备的访问？设备数据保留；需要时可再次扫码连接。';
   }
 
   @override
-  String get hostRemoved => '已移除主机';
+  String get hostRemoved => '已移除桌面';
 
   @override
   String get hostOriginDirect => '直接配对';
@@ -1615,10 +1597,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get hostRemoveFailed => '无法移除主机';
+  String get hostRemoveFailed => '无法移除桌面';
 
   @override
-  String get hostMetricsFailed => '无法读取主机状态';
+  String get hostMetricsFailed => '无法读取设备状态';
 
   @override
   String get hostProcessesEmpty => '暂无进程';
@@ -1645,7 +1627,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get hostProjectName => '项目名称';
 
   @override
-  String get hostProjectPath => '主机上的项目路径';
+  String get hostProjectPath => '设备上的项目路径';
 
   @override
   String get hostRefresh => '刷新';
@@ -1663,16 +1645,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get failureConflict => '内容已变更，请重新读取后重试';
 
   @override
-  String get failureUnknown => '结果未确认，请先检查主机上的状态';
+  String get failureUnknown => '结果未确认，请先检查设备上的状态';
 
   @override
   String get failureDenied => '没有操作权限';
 
   @override
-  String get failureUnavailable => '主机未连接';
+  String get failureUnavailable => '设备未连接';
 
   @override
-  String get failureNotConfigured => '此主机不提供此功能';
+  String get failureNotConfigured => '此设备不提供此功能';
 
   @override
   String get failureBusy => '服务正忙，请稍后重试';
@@ -1887,7 +1869,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsUsageUnknown => '未知';
 
   @override
-  String get settingsUsagePartial => '部分主机数据未更新';
+  String get settingsUsagePartial => '部分设备数据未更新';
 
   @override
   String get settingsUsageCache => '缓存';
@@ -2035,6 +2017,46 @@ class AppLocalizationsZh extends AppLocalizations {
   String get conversationStep => '1 个步骤';
 
   @override
+  String get conversationExploring => '探索中';
+
+  @override
+  String get conversationExplored => '已探索';
+
+  @override
+  String get conversationWorking => '执行中';
+
+  @override
+  String get conversationWorked => '已执行';
+
+  @override
+  String conversationSummaryRead(String count) {
+    return '读取 $count 个文件';
+  }
+
+  @override
+  String conversationSummarySearch(String count) {
+    return '搜索 $count 次';
+  }
+
+  @override
+  String conversationSummaryList(String count) {
+    return '浏览 $count 个目录';
+  }
+
+  @override
+  String conversationSummaryCommand(String count) {
+    return '运行 $count 条命令';
+  }
+
+  @override
+  String conversationSummaryOther(String label, String count) {
+    return '$label $count 次';
+  }
+
+  @override
+  String get conversationSummarySeparator => '，';
+
+  @override
   String conversationEarlierSteps(String count) {
     return '显示更早的 $count 步';
   }
@@ -2067,11 +2089,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String hostsConnected(String connected, String total) {
-    return '$connected/$total 台主机已连接';
+    return '$connected/$total 台设备已连接';
   }
 
   @override
-  String get hostInfo => '主机信息';
+  String get hostInfo => '设备信息';
 
   @override
   String get hostLatency => '延迟';
@@ -2275,7 +2297,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get demoHost => 'MacBook Pro';
 
   @override
-  String get demoUnavailable => '当前无法执行此操作。';
+  String get demoUnavailable => '当前无法执行此操作';
 
   @override
   String get demoConversationTitle => '优化登录表单';
@@ -2344,6 +2366,70 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get groupChatSave => '保存群聊';
+
+  @override
+  String get pairHelp => '在桌面端打开「设置 › 设备」，扫描连接手机的二维码';
+
+  @override
+  String get pairDemo => '体验演示';
+
+  @override
+  String get pairWrongRole => '这是执行端的配对码，请在执行端输入';
+
+  @override
+  String get pairCameraFailed => '无法使用相机，请检查相机权限';
+
+  @override
+  String get desktopOffline => '桌面端未在线';
+
+  @override
+  String get executorOffline => '执行端未在线';
+
+  @override
+  String computerScreenWait(String owner) {
+    return '执行端的屏幕正被「$owner」使用，排队中';
+  }
+
+  @override
+  String get roleName => 'Bot 名称';
+
+  @override
+  String get roleNameHint => '例如：代码审查员';
+
+  @override
+  String get roleDescription => '描述';
+
+  @override
+  String get roleDescriptionHint => '说明这个 Bot 的职责';
+
+  @override
+  String get roleInstructions => '提示词';
+
+  @override
+  String get roleInstructionsHint => '定义工作原则、输出风格或约束';
+
+  @override
+  String get roleDefaultModel => '默认模型';
+
+  @override
+  String get roleInheritModel => '跟随默认模型';
+
+  @override
+  String get groupChatMembersAndLead => '群成员 · 组长';
+
+  @override
+  String groupChatSelectedCount(String count) {
+    return '已选 $count';
+  }
+
+  @override
+  String get groupChatSetLead => '设为组长';
+
+  @override
+  String get generalAssistant => '通用助手';
+
+  @override
+  String get generalAssistantWelcome => '直接发消息交代任务，支持 @ 引用项目或调度群组';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -2456,16 +2542,16 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get conversationUnavailable => '會話不可用';
 
   @override
-  String get conversationReconnectingHint => '正在等待主機回應';
+  String get conversationReconnectingHint => '正在等待裝置回應';
 
   @override
   String get connectionFailureNetwork => '無法存取網路';
 
   @override
-  String get connectionFailureHost => '主機未及時回應';
+  String get connectionFailureHost => '裝置未及時回應';
 
   @override
-  String get connectionFailureAuthentication => '主機身分驗證失敗';
+  String get connectionFailureAuthentication => '裝置身分驗證失敗';
 
   @override
   String get connectionFailureUnknown => '暫時無法確定連線失敗的原因';
@@ -2489,13 +2575,13 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get conversationNew => '新會話';
 
   @override
-  String get conversationNoHost => '請先連線主機';
+  String get conversationNoHost => '請先掃碼連線桌面';
 
   @override
-  String get conversationNoProject => '請先在主機新增專案';
+  String get conversationNoProject => '請先在裝置新增專案';
 
   @override
-  String get conversationNoModel => '請先在主機配置模型';
+  String get conversationNoModel => '請先在裝置配置模型';
 
   @override
   String get conversationNoTasks => '暫無會話';
@@ -2807,7 +2893,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String fileTrashConfirm(String name) {
-    return '將“$name”移到主機垃圾桶？未儲存的修改也會丟棄';
+    return '將“$name”移到裝置垃圾桶？未儲存的修改也會丟棄';
   }
 
   @override
@@ -2850,7 +2936,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get terminalArrowRight => '向右';
 
   @override
-  String get resourceNoWorkspace => '請選擇已連線主機的工作樹';
+  String get resourceNoWorkspace => '請選擇已連線裝置的工作樹';
 
   @override
   String get resourceRoot => '根目錄';
@@ -3006,15 +3092,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get tool_handle_alert => '處理頁面提示';
 
   @override
-  String get tool_database_catalog => '瀏覽資料庫';
-
-  @override
-  String get tool_database_query => '查詢資料庫';
-
-  @override
-  String get tool_database_execute => '執行資料庫操作';
-
-  @override
   String get tool_search_memory => '檢索記憶';
 
   @override
@@ -3097,12 +3174,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get tool_browser_screenshot => '擷取頁面';
-
-  @override
-  String get tool_ssh_run => '執行 SSH 命令';
-
-  @override
-  String get tool_ssh_transfer => '傳輸 SSH 檔案';
 
   @override
   String get tool_list_worktrees => '列出工作樹';
@@ -3306,7 +3377,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get chat => '會話';
 
   @override
-  String get hosts => '主機';
+  String get hosts => '裝置';
 
   @override
   String get resources => '資源';
@@ -3354,13 +3425,13 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get removeProjectWarning => '將專案從清單移除，並關閉其開啟的終端機、停止背景命令。磁碟檔案與對話紀錄會保留。';
 
   @override
-  String get projectRemovalMayHaveClosedTerminals => '專案的部分終端機可能已經關閉。';
+  String get projectRemovalMayHaveClosedTerminals => '專案的部分終端機可能已經關閉';
 
   @override
   String get worktree => '工作樹';
 
   @override
-  String get allHosts => '全部主機';
+  String get allHosts => '全部裝置';
 
   @override
   String get all => '全部';
@@ -3540,7 +3611,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get stoppedStatus => '已停止';
 
   @override
-  String get pair => '連線主機';
+  String get pair => '掃碼連線桌面';
 
   @override
   String get online => '線上';
@@ -3573,19 +3644,16 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get retry => '重試';
 
   @override
-  String get pairTitle => '連線一臺主機';
+  String get pairTitle => '掃碼連線桌面';
 
   @override
-  String get pairCode => '配對碼';
-
-  @override
-  String get pairInvalid => '請輸入 6 位數字';
+  String get pairInvalid => '請掃描桌面端的配對 QR 碼';
 
   @override
   String get workspace => '工作區';
 
   @override
-  String get selectHost => '選擇主機';
+  String get selectHost => '選擇裝置';
 
   @override
   String get confirm => '確認';
@@ -3633,7 +3701,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String gitTrashConfirm(String name) {
-    return '將「$name」移到主機垃圾桶？';
+    return '將「$name」移到裝置垃圾桶？';
   }
 
   @override
@@ -3857,13 +3925,13 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get required => '請先填寫任務';
 
   @override
-  String get hostConnectPrompt => '請連線主機';
+  String get hostConnectPrompt => '連線你的桌面端';
 
   @override
-  String get hostDisconnected => '主機暫時離線';
+  String get hostDisconnected => '裝置暫時離線';
 
   @override
-  String get hostUpdateRequired => '請更新主機後再連線';
+  String get hostUpdateRequired => '請更新裝置後再連線';
 
   @override
   String get appUpdateRequired => '請更新此應用程式後再連線';
@@ -3908,7 +3976,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get backgroundConnection => '後臺保持連線';
 
   @override
-  String get backgroundConnectionActive => '正在保持主機連線';
+  String get backgroundConnectionActive => '正在保持裝置連線';
 
   @override
   String get backgroundConnectionFailed => '後臺連線未開啟，請重試';
@@ -3926,7 +3994,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get startupFailed => '啟動失敗';
 
   @override
-  String get pairAction => '連線';
+  String get pairAction => '掃描 QR 碼';
 
   @override
   String get pairFailed => '連線失敗，請重試';
@@ -3938,15 +4006,15 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get pairing => '正在連線';
 
   @override
-  String get hostRemove => '移除主機';
+  String get hostRemove => '移除桌面';
 
   @override
   String hostRemoveConfirm(String name) {
-    return '移除「$name」並撤銷此裝置的存取權？主機資料保留；若這是最後一台裝置，需要管理員恢復存取。';
+    return '移除「$name」並撤銷此裝置的存取權？裝置資料保留；若這是最後一台裝置，需要管理員恢復存取。';
   }
 
   @override
-  String get hostRemoved => '已移除主機';
+  String get hostRemoved => '已移除桌面';
 
   @override
   String get hostOriginDirect => '直接配對';
@@ -3957,10 +4025,10 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   }
 
   @override
-  String get hostRemoveFailed => '無法移除主機';
+  String get hostRemoveFailed => '無法移除桌面';
 
   @override
-  String get hostMetricsFailed => '無法讀取主機狀態';
+  String get hostMetricsFailed => '無法讀取裝置狀態';
 
   @override
   String get hostProcessesEmpty => '暫無程序';
@@ -3987,7 +4055,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get hostProjectName => '專案名稱';
 
   @override
-  String get hostProjectPath => '主機上的專案路徑';
+  String get hostProjectPath => '裝置上的專案路徑';
 
   @override
   String get hostRefresh => '重新整理';
@@ -4005,16 +4073,16 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get failureConflict => '內容已變更，請重新讀取後重試';
 
   @override
-  String get failureUnknown => '結果未確認，請先檢查主機上的狀態';
+  String get failureUnknown => '結果未確認，請先檢查裝置上的狀態';
 
   @override
   String get failureDenied => '沒有操作權限';
 
   @override
-  String get failureUnavailable => '主機未連線';
+  String get failureUnavailable => '裝置未連線';
 
   @override
-  String get failureNotConfigured => '此主機不提供此功能';
+  String get failureNotConfigured => '此裝置不提供此功能';
 
   @override
   String get failureBusy => '服務正忙，請稍後重試';
@@ -4229,7 +4297,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get settingsUsageUnknown => '未知';
 
   @override
-  String get settingsUsagePartial => '部分主機資料未更新';
+  String get settingsUsagePartial => '部分裝置資料未更新';
 
   @override
   String get settingsUsageCache => '快取';
@@ -4377,6 +4445,46 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get conversationStep => '1 個步驟';
 
   @override
+  String get conversationExploring => '探索中';
+
+  @override
+  String get conversationExplored => '已探索';
+
+  @override
+  String get conversationWorking => '執行中';
+
+  @override
+  String get conversationWorked => '已執行';
+
+  @override
+  String conversationSummaryRead(String count) {
+    return '讀取 $count 個檔案';
+  }
+
+  @override
+  String conversationSummarySearch(String count) {
+    return '搜尋 $count 次';
+  }
+
+  @override
+  String conversationSummaryList(String count) {
+    return '瀏覽 $count 個目錄';
+  }
+
+  @override
+  String conversationSummaryCommand(String count) {
+    return '執行 $count 條命令';
+  }
+
+  @override
+  String conversationSummaryOther(String label, String count) {
+    return '$label $count 次';
+  }
+
+  @override
+  String get conversationSummarySeparator => '，';
+
+  @override
   String conversationEarlierSteps(String count) {
     return '顯示更早的 $count 步';
   }
@@ -4409,11 +4517,11 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String hostsConnected(String connected, String total) {
-    return '$connected/$total 台主機已連線';
+    return '$connected/$total 部裝置已連線';
   }
 
   @override
-  String get hostInfo => '主機資訊';
+  String get hostInfo => '裝置資訊';
 
   @override
   String get hostLatency => '延遲';
@@ -4617,7 +4725,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get demoHost => 'MacBook Pro';
 
   @override
-  String get demoUnavailable => '目前無法執行此操作。';
+  String get demoUnavailable => '目前無法執行此操作';
 
   @override
   String get demoConversationTitle => '最佳化登入表單';
@@ -4676,14 +4784,78 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get groupChatMembers => '成員';
 
   @override
-  String get groupChatCoordinator => '協調者';
+  String get groupChatCoordinator => '組長';
 
   @override
-  String get groupChatCoordinatorRequired => '儲存前請先選擇協調者';
+  String get groupChatCoordinatorRequired => '儲存前請先選擇組長';
 
   @override
   String get groupChatInheritBotModel => '繼承 Bot 設定';
 
   @override
   String get groupChatSave => '儲存群聊';
+
+  @override
+  String get pairHelp => '在桌面端開啟「設定 › 裝置」，掃描連線手機的 QR 碼';
+
+  @override
+  String get pairDemo => '體驗示範';
+
+  @override
+  String get pairWrongRole => '這是執行端的配對碼，請在執行端輸入';
+
+  @override
+  String get pairCameraFailed => '無法使用相機，請檢查相機權限';
+
+  @override
+  String get desktopOffline => '桌面端未上線';
+
+  @override
+  String get executorOffline => '執行端未上線';
+
+  @override
+  String computerScreenWait(String owner) {
+    return '執行端的螢幕正由「$owner」使用，正在排隊';
+  }
+
+  @override
+  String get roleName => 'Bot 名稱';
+
+  @override
+  String get roleNameHint => '例如：程式碼審查員';
+
+  @override
+  String get roleDescription => '描述';
+
+  @override
+  String get roleDescriptionHint => '說明這個 Bot 的職責';
+
+  @override
+  String get roleInstructions => '提示詞';
+
+  @override
+  String get roleInstructionsHint => '定義工作原則、輸出風格或約束';
+
+  @override
+  String get roleDefaultModel => '預設模型';
+
+  @override
+  String get roleInheritModel => '跟隨預設模型';
+
+  @override
+  String get groupChatMembersAndLead => '成員 · 組長';
+
+  @override
+  String groupChatSelectedCount(String count) {
+    return '已選 $count';
+  }
+
+  @override
+  String get groupChatSetLead => '設為組長';
+
+  @override
+  String get generalAssistant => '通用助手';
+
+  @override
+  String get generalAssistantWelcome => '直接傳訊息交代任務，支援 @ 引用專案或調度群組';
 }

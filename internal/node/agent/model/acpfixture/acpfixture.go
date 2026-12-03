@@ -32,13 +32,14 @@ const Compact = "/compact"
 // Reply is the scripted answer to one prompt. Prompts are counted across
 // every program started in the same directory.
 type Reply struct {
-	Thoughts   []string       `json:"thoughts"`
-	Chunks     []string       `json:"chunks"`
-	Stop       string         `json:"stop"`
-	Usage      map[string]any `json:"usage"`
-	Permission bool           `json:"permission"`
-	Hang       bool           `json:"hang"`
-	Crash      bool           `json:"crash"`
+	BeforeThoughts []string       `json:"beforeThoughts,omitempty"`
+	Thoughts       []string       `json:"thoughts"`
+	Chunks         []string       `json:"chunks"`
+	Stop           string         `json:"stop"`
+	Usage          map[string]any `json:"usage"`
+	Permission     bool           `json:"permission"`
+	Hang           bool           `json:"hang"`
+	Crash          bool           `json:"crash"`
 }
 
 // Serve speaks the protocol on the standard streams until input ends.
@@ -106,6 +107,9 @@ func Serve(scenario string) {
 		update := func(kind, text string) {
 			send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": session, "update": map[string]any{
 				"sessionUpdate": kind, "content": map[string]any{"type": "text", "text": text}}}})
+		}
+		for _, text := range reply.BeforeThoughts {
+			update("agent_message_chunk", text)
 		}
 		for _, text := range reply.Thoughts {
 			update("agent_thought_chunk", text)

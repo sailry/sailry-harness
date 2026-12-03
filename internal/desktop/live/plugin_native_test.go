@@ -447,8 +447,8 @@ func testNativeAssistantSessions(t *testing.T) {
 		t.Fatalf("a new assistant draft has no empty state: %q", tester.Texts())
 	}
 	shot("parity-live-session-empty")
-	if button, _ := tester.AccessByRole(ui.RoleButton, text("chat_new")); !button.Disabled {
-		t.Error("New is enabled on a draft")
+	if _, offered := tester.AccessByRole(ui.RoleButton, text("chat_new")); offered {
+		t.Error("a draft offers New")
 	}
 	// The history goes back from the draft.
 	press(text("chat_connection_history"))

@@ -1,0 +1,6 @@
+appearance_welcome_compact: "간결한 홈"
+appearance_welcome_compact_detail: "새 세션에는 인사말과 입력창만 표시합니다"
+welcome_subtitle: "목표를 알려 주세요. 계획을 세워 끝까지 진행합니다"
+welcome_fix: "문제 해결"
+welcome_fix_detail: "재현, 원인 파악, 수정"
+welcome_fix_prompt: "살펴볼 문제가 있습니다. 먼저 재현하고 원인을 찾아 수정한 뒤 무엇을 바꿨는지 설명해 주세요"

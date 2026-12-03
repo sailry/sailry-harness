@@ -7,13 +7,19 @@ class TasksPage extends StatelessWidget {
     super.key,
     this.initialFilter = 'all',
     this.sessionsOnly = false,
+    this.titleKey,
+    this.showHostStatus = true,
   });
   final String initialFilter;
   final bool sessionsOnly;
+  final String? titleKey;
+  final bool showHostStatus;
   @override
   Widget build(BuildContext context) => LiveTasksPage(
     session: AppSession.of(context),
     initialFilter: initialFilter,
     sessionsOnly: sessionsOnly,
+    titleKey: titleKey,
+    showHostStatus: showHostStatus,
   );
 }

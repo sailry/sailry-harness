@@ -54,8 +54,12 @@ func TestPresetRolesEditable(t *testing.T) {
 	}
 }
 
-func TestRolePresetSelection(t *testing.T) {
+func TestRoleDialogMarketBotsCTAAndPrivateSkills(t *testing.T) {
 	m := pageFor(settings.New().Model)
+	openedMarket := false
+	m.TeamActions = &settings.TeamActions{
+		OpenMarketBots: func() { openedMarket = true },
+	}
 	m.roleEdit = roleEditor{open: true, role: viewmodel.Role{Model: "chosen/model", Effort: "high"}}
 	tt := ui.NewTesterWith(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
@@ -64,63 +68,37 @@ func TestRolePresetSelection(t *testing.T) {
 	tt.SetLocale("en")
 	settle := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
 	settle()
-	var firstY, lastY float32
-	selectPreset := func(i int) {
-		t.Helper()
-		pr := rolePresets[i]
-		label := testCatalog.In("en", pr.label)
-		button, ok := tt.AccessByRole(ui.RoleButton, label)
-		if !ok {
-			t.Fatalf("missing preset %s", label)
-		}
-		if i == 0 {
-			firstY = button.Bounds.Y
-		}
-		lastY = button.Bounds.Y
-		tt.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
-		settle()
-		role := m.roleEdit.role
-		if role.Name != label || role.Description != testCatalog.In("en", pr.description) || role.Instructions != testCatalog.In("en", pr.prompt) || role.Model != "chosen/model" || role.Effort != "high" {
-			t.Fatalf("preset %s did not populate its role or changed its model", pr.key)
-		}
+
+	// Hardcoded preset buttons must be gone; Market Bots CTA must be shown.
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Tech Architect"); ok {
+		t.Fatal("new Bot dialog still renders hardcoded preset templates")
 	}
-	for i, key := range []string{"assistant", "engineer", "architect", "designer", "reviewer", "writer"} {
-		selectPreset(i)
-		wantReadOnly := key == "architect" || key == "reviewer"
-		if m.roleEdit.role.ReadOnly != wantReadOnly {
-			t.Fatalf("unexpected default permissions for %s: got %v, want %v", key, m.roleEdit.role.ReadOnly, wantReadOnly)
-		}
-		if m.roleEdit.role.Key != key {
-			t.Fatalf("preset key = %s, want %s", m.roleEdit.role.Key, key)
-		}
-		if m.roleEdit.role.Avatar != rolePresets[i].avatar {
-			t.Fatalf("preset avatar = %s, want %s", m.roleEdit.role.Avatar, rolePresets[i].avatar)
-		}
-	}
-	if firstY >= lastY {
-		t.Fatal("preset cards did not lay out across multiple rows")
-	}
-	toggle, ok := tt.AccessByRole(ui.RoleSwitch, testCatalog.In("en", "teams_read_only"))
+	browse, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "role_browse_market"))
 	if !ok {
-		t.Fatal("missing read-only switch")
+		t.Fatal("missing Browse Bots in Market CTA in new Bot dialog")
 	}
-	// Last preset ("writer") is writable; toggling makes it read-only, and
-	// picking another preset must not overwrite manual key, avatar or permission edits.
-	tt.ClickAt(toggle.Bounds.X+toggle.Bounds.W/2, toggle.Bounds.Y+toggle.Bounds.H/2)
+	tt.ClickAt(browse.Bounds.X+browse.Bounds.W/2, browse.Bounds.Y+browse.Bounds.H/2)
 	settle()
-	m.roleEdit.role.Key = "custom"
-	m.roleEdit.role.Avatar = "ow-fox-orange"
-	selectPreset(0)
-	if m.roleEdit.role.Key != "custom" || !m.roleEdit.role.ReadOnly || m.roleEdit.role.Avatar != "ow-fox-orange" {
-		t.Fatal("selecting another preset replaced the custom key, avatar or permissions")
+	if !openedMarket || m.roleEdit.open {
+		t.Fatalf("Browse Bots CTA did not close dialog and open Market Bots: openedMarket=%v open=%v", openedMarket, m.roleEdit.open)
 	}
 
-	existing := viewmodel.Role{ID: "legacy-docs", Key: "docs", Name: "Documentation", Instructions: "Keep project docs current"}
+	// Existing Bot with private skills displays them cleanly and saves edits.
+	existing := viewmodel.Role{
+		ID:           "legacy-docs",
+		Key:          "docs",
+		Name:         "Documentation",
+		Instructions: "Keep project docs current",
+		BotSkills:    []viewmodel.RoleSkillSummary{{ID: "doc-audit", Name: "Doc Audit", Description: "Verify documentation parity."}},
+	}
 	m.Roles = append(m.Roles, existing)
 	m.roleEdit = roleEditor{open: true, role: existing}
 	settle()
-	if _, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "role_preset_assistant")); ok {
-		t.Fatal("saved role showed preset cards")
+	if !tt.HasText("Doc Audit") {
+		t.Fatalf("existing Bot dialog did not render private skills: %q", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "role_browse_market")); ok {
+		t.Fatal("saved role should not show the new-Bot Market CTA")
 	}
 	m.roleEdit.role.Name = "Project documentation"
 	save, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "role_save"))

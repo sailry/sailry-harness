@@ -23,7 +23,7 @@ func TestUpdateLocksEveryWindowDocuments(t *testing.T) {
 	}
 	profile := filepath.Join(root, "profile")
 	installed := filepath.Join(root, "Applications", "Sailry.app")
-	if err := updater.WriteFixtureBundle(installed, link.ProductVersion); err != nil {
+	if err := updater.WriteFixtureBundle(installed, link.CurrentProductVersion()); err != nil {
 		t.Fatal(err)
 	}
 	feed := updater.NewFixtureFeed()

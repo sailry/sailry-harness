@@ -110,6 +110,12 @@ func (node *Node) authChanged() {
 	}
 }
 
+// Connector commands and asynchronous login/renewal complete on separate transactions.
+func (node *Node) connectionsCommitted() {
+	node.configurationSyncChanged([]protocol.Event{{Kind: "connections_changed"}})
+	node.authChanged()
+}
+
 func (node *Node) authCommitted(_ protocol.NodeID, request protocol.Request, err error) {
 	if node.auth == nil {
 		return
@@ -123,9 +129,8 @@ func (node *Node) authCommitted(_ protocol.NodeID, request protocol.Request, err
 		effect(err == nil)
 	}
 	if err == nil {
-		switch request.Command.Kind {
-		case "start_connector_login", "update_connection", "set_connection_enabled", "disconnect_connection", "remove_connection", "confirm_connector_consent":
-			node.authChanged()
+		if connectorMutation(request.Command.Kind) {
+			node.connectionsCommitted()
 		}
 		// A removed connection never returns; its cached token and renewal
 		// lock leave with it.
@@ -191,11 +196,11 @@ type authEvents struct {
 	topic      string
 	localOwner bool
 	entry      *authEntry
-	initial bool
-	cursor  uint64
-	closed  chan struct{}
-	once    sync.Once
-	next    sync.Mutex
+	initial    bool
+	cursor     uint64
+	closed     chan struct{}
+	once       sync.Once
+	next       sync.Mutex
 }
 
 func (stream *authEvents) Close() error {

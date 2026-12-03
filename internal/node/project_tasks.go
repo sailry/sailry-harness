@@ -18,7 +18,7 @@ func (call *scopedToolCall) projectTask(op protocol.ToolOperation, args json.Raw
 	switch op {
 	case protocol.ToolOperationStartProjectTask:
 		var input protocol.StartProjectTaskInput
-		if err := protocol.DecodeObject(args, &input, []string{"project", "message"}, true); err == nil && input.Project != (protocol.ProjectID{}) &&
+		if err := protocol.DecodeObject(args, &input, []string{"project", "message"}, true); err == nil && !input.HasSourceSettings() && input.Project != (protocol.ProjectID{}) &&
 			(board || input.Item == nil && input.Revision == nil) &&
 			((input.Item == nil) == (input.Revision == nil)) && (input.Item == nil || *input.Item > 0 && *input.Revision > 0) {
 			call.projectStart = &input
@@ -27,7 +27,7 @@ func (call *scopedToolCall) projectTask(op protocol.ToolOperation, args json.Raw
 	case protocol.ToolOperationCreateProjectTodo:
 		if !board {
 			var input protocol.StartProjectTaskInput
-			if err := protocol.DecodeObject(args, &input, []string{"message"}, true); err == nil &&
+			if err := protocol.DecodeObject(args, &input, []string{"message"}, true); err == nil && !input.HasSourceSettings() &&
 				input.Item == nil && input.Revision == nil &&
 				(input.Project != (protocol.ProjectID{}) || input.Worktree == nil) {
 				call.projectStart = &input
@@ -74,7 +74,7 @@ func (call scopedToolCall) matchesTaskBoardProject(association *protocol.Convers
 		case call.projectAssign != nil:
 			return call.projectAssign.Project == leadProject
 		case call.projectStart != nil:
-			return call.projectStart.Project == leadProject
+			return call.projectStart.ExecutionNode == nil && call.projectStart.Project == leadProject
 		case call.projectRead != nil && call.projectRead.Project != nil:
 			return *call.projectRead.Project == leadProject
 		default:
@@ -133,7 +133,8 @@ func validProjectTaskRead(input protocol.ReadProjectTaskInput) bool {
 		(input.Task == nil || *input.Task != (protocol.RequestID{}) && !paged)
 }
 
-func (h nodeModuleHost) executeProjectTask(ctx context.Context, source protocol.SessionID, parent protocol.TurnID, board moduleapi.ProjectTaskBoard, call *scopedToolCall) engine.ToolResult {
+func (h nodeModuleHost) executeProjectTask(ctx context.Context, inv *store.AgentInvocation, board moduleapi.ProjectTaskBoard, call *scopedToolCall) engine.ToolResult {
+	source, parent := inv.Session.ID, inv.Run.Turn
 	if call.projectCreate != nil || call.projectAssign != nil || call.projectRead != nil && call.projectRead.Project != nil {
 		return h.executeProjectTaskBoard(ctx, source, parent, board, call)
 	}
@@ -161,11 +162,15 @@ func (h nodeModuleHost) executeProjectTask(ctx context.Context, source protocol.
 	if call.projectReport != nil {
 		var value *protocol.ProjectTaskWork
 		var changed bool
+		var commit string
+		if call.projectReport.State == protocol.ProjectTaskWorkSubmitted {
+			commit = node.projectTaskDeliveryCommit(ctx, inv)
+		}
 		release := node.agent.LockPublication()
 		err := node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
 			var events []protocol.Event
 			var err error
-			value, events, err = store.ReportProjectTaskWork(ctx, db, source, parent, *call.projectReport, time.Now())
+			value, events, err = store.ReportProjectTaskWork(ctx, db, source, parent, *call.projectReport, commit, time.Now())
 			if err != nil || len(events) == 0 || value == nil {
 				return err
 			}
@@ -200,6 +205,26 @@ func (h nodeModuleHost) executeProjectTask(ctx context.Context, source protocol.
 	if call.projectStart == nil || call.approval == (protocol.ApprovalID{}) {
 		return workspaceToolFault(permissionDenied())
 	}
+	if input := call.projectStart; input.ExecutionNode != nil {
+		var origin protocol.QueuedTurn
+		err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+			var err error
+			origin, err = store.ApprovedRoutedTaskTurn(ctx, db, source, parent, call.approval, call.request.ID, *input)
+			return err
+		})
+		if err != nil {
+			return workspaceToolFault(err)
+		}
+		draft := *input
+		if draft.Task == nil {
+			draft.Task = &call.request.ID
+		}
+		work, err := node.routeProjectTask(ctx, draft, &origin)
+		if err != nil {
+			return workspaceToolFault(err)
+		}
+		return engine.ToolResult{Value: protocol.ProjectTaskProgress{Session: *work.Session, Turn: *work.Turn, Project: work.Project, Worktree: work.Worktree, Source: source, SourceTurn: parent, Status: protocol.ConversationStatusQueued, Title: work.Title, Work: &work}}
+	}
 	if call.legacyTodo {
 		var value protocol.ProjectTaskWork
 		err := node.publishWrite(ctx, func(db *sql.Conn) ([]protocol.Event, error) {
@@ -213,24 +238,48 @@ func (h nodeModuleHost) executeProjectTask(ctx context.Context, source protocol.
 		}
 		return engine.ToolResult{Value: value}
 	}
-	publication := node.agent.LockPublication()
 	var changes []protocol.Event
-	err := node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
-		var err error
-		resolve := func() (protocol.RequestID, error) {
-			return h.checkProjectTaskBoardStart(ctx, db, source, parent, board, *call.projectStart)
+	boardCtx := ctx
+	var releaseCard func()
+	defer func() {
+		if releaseCard != nil {
+			releaseCard()
 		}
-		result, changes, err = store.StartProjectTaskBound(ctx, db, node.ID(), node.profile.Ownership.Path, source, parent, call.approval, call.request.ID, *call.projectStart, resolve)
-		if err != nil {
+	}()
+	err := node.withTaskWorktree(ctx, *call.projectStart, func(startCtx context.Context, preparation error) (protocol.WorktreeID, error) {
+		if preparation != nil {
+			return protocol.WorktreeID{}, preparation
+		}
+		publication := node.agent.LockPublication()
+		defer publication()
+		err := node.profile.Store.Node.Write(startCtx, func(db *sql.Conn) error {
+			resolve := func() (protocol.RequestID, error) {
+				key, err := h.checkProjectTaskBoardStart(startCtx, db, source, parent, board, *call.projectStart)
+				guard, ok := board.(moduleapi.ProjectTaskBoardStartGuard)
+				if err != nil || !ok || call.projectStart.Item == nil || releaseCard != nil {
+					return key, err
+				}
+				scope := moduleapi.ProjectTaskBoardScope{Node: node.ID(), ProfileDir: node.profile.Ownership.Path, Project: call.projectStart.Project}
+				boardCtx, releaseCard, err = guard.GuardCardStart(ctx, scope, *call.projectStart.Item)
+				if err != nil {
+					return protocol.RequestID{}, err
+				}
+				return h.checkProjectTaskBoardStart(boardCtx, db, source, parent, board, *call.projectStart)
+			}
+			var err error
+			result, changes, err = store.StartProjectTaskBound(startCtx, db, node.ID(), node.profile.Ownership.Path, source, parent, call.approval, call.request.ID, *call.projectStart, resolve)
+			if err != nil {
+				return err
+			}
+			changes = store.TaskWorktreeRegistrationEvents(startCtx, result.Worktree, changes)
+			_, err = store.RecordEvents(startCtx, db, node.ID(), changes)
 			return err
+		})
+		if err == nil && len(changes) != 0 {
+			node.conversationEvents(changes)
 		}
-		_, err = store.RecordEvents(ctx, db, node.ID(), changes)
-		return err
+		return result.Worktree, err
 	})
-	if err == nil && len(changes) != 0 {
-		node.conversationEvents(changes)
-	}
-	publication()
 	if err != nil {
 		return workspaceToolFault(err)
 	}
@@ -245,13 +294,22 @@ func (h nodeModuleHost) executeProjectTask(ctx context.Context, source protocol.
 	}
 	if board != nil && result.Work != nil {
 		scope := moduleapi.ProjectTaskBoardScope{Node: node.ID(), ProfileDir: node.profile.Ownership.Path, Project: result.Project}
-		bindCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		bindCtx, cancel := context.WithTimeout(context.WithoutCancel(boardCtx), 10*time.Second)
 		defer cancel()
 		var changed bool
 		var bindErr error
 		if item := call.projectStart.Item; item != nil {
 			if starter, ok := board.(moduleapi.ProjectTaskBoardStarter); ok {
 				changed, bindErr = starter.BindCardStart(bindCtx, scope, *item, *call.projectStart.Revision, *result.Work)
+				if bindErr == nil {
+					result.Item = *item
+				}
+			}
+		} else if itemRecorder, ok := board.(moduleapi.ProjectTaskBoardItemRecorder); ok {
+			var itemID uint64
+			itemID, changed, bindErr = itemRecorder.RecordStartedWorkItem(bindCtx, scope, *result.Work)
+			if bindErr == nil && itemID != 0 {
+				result.Item = itemID
 			}
 		} else if recorder, ok := board.(moduleapi.ProjectTaskBoardRecorder); ok {
 			changed, bindErr = recorder.RecordStartedWork(bindCtx, scope, *result.Work)
@@ -386,7 +444,16 @@ func (h nodeModuleHost) executeProjectTaskBoard(ctx context.Context, source prot
 }
 
 func (node *Node) publishWrite(ctx context.Context, update func(*sql.Conn) ([]protocol.Event, error)) error {
+	changed, err := node.writeEvents(ctx, update)
+	if err == nil && changed {
+		node.publish()
+	}
+	return err
+}
+
+func (node *Node) writeEvents(ctx context.Context, update func(*sql.Conn) ([]protocol.Event, error)) (bool, error) {
 	release := node.agent.LockPublication()
+	defer release()
 	var changed bool
 	err := node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
 		events, err := update(db)
@@ -397,9 +464,5 @@ func (node *Node) publishWrite(ctx context.Context, update func(*sql.Conn) ([]pr
 		changed = err == nil
 		return err
 	})
-	release()
-	if err == nil && changed {
-		node.publish()
-	}
-	return err
+	return changed, err
 }

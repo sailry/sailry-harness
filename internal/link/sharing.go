@@ -19,6 +19,7 @@ type ShareState struct {
 type ShareSession struct {
 	link    *Link
 	scope   InvitationScope
+	role    PairingRole
 	relay   *pairingRelay
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -33,24 +34,21 @@ type ShareSession struct {
 }
 
 func (link *Link) Share(ctx context.Context, origin string) (*ShareSession, error) {
-	return link.ShareFor(ctx, origin, InvitationScope{Kind: protocol.InvitationOtherUser})
+	return link.ShareForRole(ctx, origin, PairingRemote)
 }
 
-func (link *Link) ShareFor(ctx context.Context, origin string, scope InvitationScope) (*ShareSession, error) {
-	if !scope.Kind.Valid() {
-		return nil, invalidLink("invalid invitation kind")
+func (link *Link) ShareForRole(ctx context.Context, origin string, role PairingRole) (*ShareSession, error) {
+	if !role.public() || link.handler == nil {
+		return nil, invalidLink("only a desktop can invite a phone or executor")
 	}
-	if scope.User != nil {
-		user := *scope.User
-		scope.User = &user
-	}
+	scope := InvitationScope{Kind: protocol.InvitationOtherUser}
 	relay, err := newPairingRelay(origin, link.now)
 	if err != nil {
 		return nil, err
 	}
 	lifetime, cancel := link.operation(ctx, false)
 	session := &ShareSession{
-		link: link, scope: scope, relay: relay, ctx: lifetime, cancel: cancel, done: make(chan struct{}),
+		link: link, scope: scope, role: role, relay: relay, ctx: lifetime, cancel: cancel, done: make(chan struct{}),
 		state: ShareState{Kind: "preparing"}, version: 1, changed: make(chan struct{}),
 	}
 	go session.drive()
@@ -135,7 +133,7 @@ func (session *ShareSession) drive() {
 
 func (session *ShareSession) shareInvitation() (bool, error) {
 	link := session.link
-	invitation, err := link.InviteFor(session.ctx, session.scope)
+	invitation, err := link.invite(session.ctx, session.scope, session.role)
 	if err != nil {
 		return true, err
 	}

@@ -40,6 +40,12 @@ func (call ResourceCall) Validate() error {
 	invalid := func() error {
 		return &Fault{Code: ErrorCodeInvalidRequest, Message: "resource operation is not supported"}
 	}
+	if call.Request.Command.Kind == "configuration_sync" {
+		if call.Request.Plugin != nil || call.Scope != nil || call.Original != nil || call.Local {
+			return invalid()
+		}
+		return nil
+	}
 	if ResourceCommand(call.Request.Command.Kind) {
 		if call.Original != nil {
 			return invalid()

@@ -326,9 +326,31 @@ func inputRecord(turn protocol.TurnID, input protocol.ConversationInput, nowCloc
 	return record
 }
 
+func (r *Runtime) invocationInput(inv *store.AgentInvocation) canonical.Record {
+	record := inputRecord(inv.Run.Turn, inv.Message, r)
+	if inv.Session.Delegation != nil {
+		source := canonical.InputParent
+		record.Metadata.Input.Source = &source
+	}
+	if inv.Run.TurnOrigin != nil {
+		origin := *inv.Run.TurnOrigin
+		origin.Locales = maps.Clone(origin.Locales)
+		record.Metadata.Input.TurnOrigin = &origin
+	}
+	return record
+}
+
 func (r *Runtime) turn(x *execution) error {
 	defer func() { x.streamReads.close() }()
 	inv := x.inv
+	groupInput := inv.Turn.Roles.GroupReplyTo
+	if groupInput != nil && *groupInput == inv.Run.Turn {
+		// The queue releases the other group members when this shared input
+		// is recorded, even if the first member's model fails to start.
+		if err := r.save(x.ctx, inv.Session.ID, r.invocationInput(inv)); err != nil {
+			return err
+		}
+	}
 	if err := r.captureResources(x); err != nil {
 		return err
 	}
@@ -445,18 +467,8 @@ func (r *Runtime) turn(x *execution) error {
 		if err := validateInstructionContext(binding, current, inv.Session.Delegation != nil, r.systemPrompt); err != nil {
 			return err
 		}
-		if !inv.Run.Notice {
-			record := inputRecord(inv.Run.Turn, inv.Message, r)
-			if inv.Session.Delegation != nil {
-				source := canonical.InputParent
-				record.Metadata.Input.Source = &source
-			}
-			if inv.Run.TurnOrigin != nil {
-				origin := *inv.Run.TurnOrigin
-				origin.Locales = maps.Clone(origin.Locales)
-				record.Metadata.Input.TurnOrigin = &origin
-			}
-			initial = append(initial, record)
+		if !inv.Run.Notice && groupInput == nil {
+			initial = append(initial, r.invocationInput(inv))
 		}
 	}
 	if err = r.save(x.ctx, inv.Session.ID, initial...); err != nil {
@@ -504,8 +516,17 @@ func (r *Runtime) turn(x *execution) error {
 			// running children deliver their results later.
 			return r.detachForeground(x)
 		}
-		// Each applicable operation commits before the next state reload.
-		if calls := pending(state.Records); len(calls) > 0 {
+		// Each speaker sees the full discussion, but only resumes its own
+		// tool calls and treats its own answer as a completed reply.
+		turnRecords := state.Records
+		if groupInput != nil && *groupInput != inv.Run.Turn {
+			start := len(turnRecords)
+			for start > 0 && turnRecords[start-1].Turn == inv.Run.Turn {
+				start--
+			}
+			turnRecords = turnRecords[start:]
+		}
+		if calls := pending(turnRecords); len(calls) > 0 {
 			x.restorePrivateArguments(calls)
 			if err = r.runTools(x, state, calls); err != nil {
 				return err
@@ -516,7 +537,7 @@ func (r *Runtime) turn(x *execution) error {
 		// next inference. A failed step or exhausted child leaves it queued.
 		budget := childBudgetFor(x, state)
 		childLimited := budget.exhausted()
-		if failed := lastMessage(state.Records); !childLimited && !x.foregroundSteered && (failed == nil || failed.Error == nil) {
+		if failed := lastMessage(turnRecords); !childLimited && !x.foregroundSteered && (failed == nil || failed.Error == nil) {
 			joined, err := r.guidance(x)
 			if err != nil {
 				return err
@@ -536,7 +557,7 @@ func (r *Runtime) turn(x *execution) error {
 		if selected {
 			continue
 		}
-		lastRecord := lastMessageRecord(state.Records)
+		lastRecord := lastMessageRecord(turnRecords)
 		var last *canonical.Message
 		if lastRecord != nil {
 			last = lastRecord.Message()

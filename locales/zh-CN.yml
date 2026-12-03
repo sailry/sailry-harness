@@ -24,7 +24,7 @@ updates_platform: "此平台暂无可用更新"
 updates_system_unavailable: "无法读取系统版本"
 updates_system_old: "此更新需要更高的系统版本"
 updates_version_old: "所选更新不比当前版本新"
-updates_windows_elevated: "请以普通用户身份重新打开应用，再安装更新。"
+updates_windows_elevated: "请以普通用户身份重新打开应用，再安装更新"
 updates_bundle_required: "请先安装打包的 %{app} 应用"
 updates_io_failed: "无法保存更新"
 updates_receipt_unread: "请先检查上次更新结果"
@@ -58,7 +58,7 @@ ssh_username: 用户名
 ssh_password: 密码
 ssh_private_key: 私钥
 ssh_key_path: 私钥路径
-ssh_agent: 执行主机的 SSH Agent
+ssh_agent: 执行端的 SSH Agent
 ssh_key_file: 私钥文件
 ssh_agent_short: SSH Agent
 ssh_passphrase: 私钥口令
@@ -170,7 +170,7 @@ tool_apply_agents: "应用代理"
 tool_guide_agent: "引导子智能体"
 tool_wait_agent: "等待子智能体"
 tool_stop_agent: "停止子智能体"
-tool_list_subagents: "查看 Bot"
+tool_list_subagents: "查看智能体"
 tool_list_teams: "列出小队"
 tool_add_team: "添加小队"
 tool_edit_team: "编辑小队"
@@ -215,7 +215,7 @@ approval_reason_cancel: 取消
 approval_count: "待审批 %{count} 项 · 仅演示选择，不执行文件或命令操作"
 approval_summary: "%{state} · %{prompt}"
 approval_preview_menu: 审批交互示例
-approval_preview_result: 已记录本回合的示例审批选择。未修改文件、执行命令或调用模型。
+approval_preview_result: 已记录本回合的示例审批选择。未修改文件、执行命令或调用模型
 workspace_native_menu_unavailable: 此平台尚未接入系统原生菜单
 workspace_native_menu_platform: 当前平台暂不支持系统右键菜单
 workspace_project: 项目概览
@@ -467,7 +467,7 @@ workspace_runtime_preview: 真实操作系统、运行时版本与主机指标�
 workspace_running: 运行中的 Agent
 workspace_no_running: 预览未启动 Agent 任务
 workspace_no_terminal: 当前 worktree 没有终端
-workspace_terminal_preview: 终端 UI 预览。已保留项目和 worktree 归属，未启动 PTY 或 shell；真实终端绘制与输入在终端阶段接入。
+workspace_terminal_preview: 终端 UI 预览。已保留项目和 worktree 归属，未启动 PTY 或 shell；真实终端绘制与输入在终端阶段接入
 cli_launch: 启动 AI CLI
 cli_empty: 此主机示例没有可用的 CLI
 cli_target_changed: 目标 worktree 已变化，请关闭后重新选择
@@ -906,7 +906,7 @@ tool_failed: 工具执行失败
 provider_key_failed: 无法读取密钥
 provider_capability_pending: 尚未接入
 provider_save_failed: 保存失败，请重试
-provider_save_unconfirmed: 保存结果无法确认，请先在所选主机上检查，再尝试保存。
+provider_save_unconfirmed: 保存结果无法确认，请先在所选主机上检查，再尝试保存
 provider_save_unknown: 结果未确认，请保持内容不变后重试
 provider_revision_changed: 配置已变化，请重新打开编辑
 mcp_show_secret: 显示凭据
@@ -1079,9 +1079,9 @@ chat_sync_retry: 重新连接
 turn_tools_running: 正在执行
 turn_generating: 正在回复
 turn_compacting: 正在压缩
-turn_waiting_child: "等待 1 个 Bot"
+turn_waiting_child: "等待 1 个智能体"
 turn_waiting_controller: 等待控制端更新登录
-turn_waiting_children: "等待 %{count} 个 Bot"
+turn_waiting_children: "等待 %{count} 个智能体"
 turn_reasoning: 思考过程
 chat_context_summary: 上下文摘要
 chat_compact: 压缩上下文
@@ -1107,7 +1107,6 @@ turn_preview_failure: 示例错误：回复流中断，已保留部分回复
 composer: 描述你想完成的任务…
 welcome_hi: Hi，
 reference_load_failed: 引用加载失败
-welcome_name: Sailry
 welcome_title: 今天，想一起做点什么
 welcome_explore: 探索项目
 welcome_explore_detail: 了解结构与关键入口
@@ -1154,7 +1153,7 @@ composer_mode_flagship_description: "多代理协作处理代码和文件，适�
 composer_context: 上下文 —
 composer_no_project: 对话
 composer_workspace_no_project: 无项目
-composer_execution_host: 执行主机
+composer_execution_host: 执行端
 composer_branch_none: 无 worktree
 composer_host_local: "本地"
 composer_host_remote: 远程
@@ -1196,8 +1195,8 @@ composer_metric_million: "%{value}M"
 composer_metric_billion: "%{value}B"
 composer_todo_title: 待办
 composer_todo_count: "%{completed}/%{total} 项任务"
-composer_subagent_one: "1 个 Bot"
-composer_subagent_count: "%{count} 个 Bot"
+composer_subagent_one: "1 个智能体"
+composer_subagent_count: "%{count} 个智能体"
 composer_todo_remaining: "剩余 %{count} 步"
 composer_todo_collapse: 收起待办
 composer_todo_empty: 暂无待办
@@ -1359,11 +1358,11 @@ git_commit: 提交
 git_amend: 修改上次提交
 git_commit_staged: 提交已暂存更改
 git_amend_hint: 修改上次提交会重写历史，请确认该提交尚未共享
-git_committing: 正在执行主机上提交…
-git_identity_missing: 请先在执行主机配置 Git user.name 和 user.email，提交说明已保留
+git_committing: 正在执行端上提交…
+git_identity_missing: 请先在执行端配置 Git user.name 和 user.email，提交说明已保留
 git_commit_unavailable: 提交未完成，请查看 Git 输出；提交说明已保留
 git_commit_failed: 提交失败，请检查冲突、暂存内容与 Git 锁；提交说明已保留
-git_commit_unknown: 提交结果未确认，可能已经完成。请核对提交历史后再操作，不会自动重试。
+git_commit_unknown: 提交结果未确认，可能已经完成。请核对提交历史后再操作，不会自动重试
 git_stage_all: 暂存全部
 git_actions_preview: UI 预览，未接入真实 Git 操作
 git_preview_only: 仅预览，不执行 Git 操作
@@ -1394,7 +1393,7 @@ settings_custom_prompt_conflict: "主机上的自定义提示词已更改，已�
 settings_custom_prompt_unknown: "无法确认自定义提示词是否已保存"
 settings_messages: 消息
 settings_message_display: 消息显示
-settings_message_display_description: 简洁模式隐藏思考过程并合并相邻工具
+settings_message_display_description: "简洁模式隐藏思考过程，同类工具合并为一行且不再展开"
 message_display_detailed: 详细
 message_display_compact: 简洁
 settings_sessions: 会话列表
@@ -1412,7 +1411,7 @@ settings_providers: "模型"
 settings_media: 媒体模型
 settings_agents: 子智能体
 settings_skills: 技能
-settings_connections: 远程连接
+settings_connections: "设备"
 settings_shortcuts: 快捷键
 settings_about: 关于
 plugins_settings_description: 管理插件选项
@@ -1427,7 +1426,7 @@ settings_providers_description: 管理会话使用的供应商、认证和模型
 settings_media_description: 管理图像、音频和视频任务使用的模型
 settings_agents_description: 配置子智能体的模型和提示词
 settings_skills_description: 管理可供会话使用的技能
-settings_connections_description: 管理配对设备和远程节点连接
+settings_connections_description: "管理执行端和手机"
 settings_shortcuts_description: 查看应用全局命令与键盘快捷键
 settings_about_description: 应用版本与构建信息
 settings_notifications: 通知
@@ -1528,8 +1527,8 @@ task_skipped: 已跳过
 turn_subagents: 正在等待子智能体…
 subagent_preview_menu: 子智能体过程示例
 subagent_preview_prompt: 展示子智能体状态与只读过程
-subagent_count: "%{completed}/%{total} Bot"
-chat_child: "Bot"
+subagent_count: "%{completed}/%{total} 个智能体"
+chat_child: "智能体"
 chat_child_generic: 通用任务
 chat_child_summary: "%{complete} 已完成 · %{failed} 失败"
 chat_child_readonly: "%{role} · 只读"
@@ -1599,7 +1598,7 @@ reference_preview: 仅引用预览 · 输入筛选，↑↓ 选择，Enter 确�
 reference_stale: 引用的归属或配置已改变，请移除后重新选择
 reference_unavailable: 无法打开引用
 reference_one_agent: "一条消息只能引用一个 Bot，请先移除已选 Bot"
-reference_one_recipient: 一条消息只能有一个收件人，请先移除已选收件人。
+reference_one_recipient: 一条消息只能有一个收件人，请先移除已选收件人
 worktree_remove: 删除 worktree
 worktree_remove_preview: 移除示例记录
 worktree_remove_description: 移除后切回主 worktree
@@ -1923,7 +1922,7 @@ git_stash_pop: 应用并移除储藏
 git_stash_drop: 删除储藏
 git_stash_drop_confirm: 删除此储藏，此操作无法撤销
 git_action_conflict: 操作存在冲突，请刷新并解决冲突后继续
-git_auth_failed: 远程认证失败，请检查执行主机的 Git 凭据
+git_auth_failed: 远程认证失败，请检查执行端的 Git 凭据
 
 git_trash_untracked: 将未跟踪文件移到回收站
 git_trash_confirm: 将所有未跟踪文件移到回收站
@@ -2053,7 +2052,7 @@ tool_browser_scroll: 滚动页面
 tool_browser_back: 返回上一页
 
 files_move: 移动
-session_delete_named: "删除“%{name}”及其 Bot，无法恢复"
+session_delete_named: "删除“%{name}”及其智能体，无法恢复"
 project_remove_named: "确认移除项目“%{name}”？将关闭其终端，文件和会话会保留"
 project_remove_sample: 确认移除示例项目“%{name}”
 worktree_remove_named: 确认删除 worktree“%{name}”？Git 分支会保留
@@ -2121,7 +2120,6 @@ host_process_stop_failed: 无法结束进程，可能已退出、权限不足或
 usage_column_provider: 供应商
 usage_column_project: 归属
 usage_column_first_token: TTFT
-connections_direction_saved: 已更新设备访问方向
 connections_offline: 离线
 
 db_catalog: 数据库
@@ -2133,7 +2131,7 @@ host_install_pairing: 正在配对
 host_install_failed: 添加失败
 host_added: 主机已添加
 host_install_unknown: 安装结果未确认，请检查主机后重试
-host_ssh_windows_pairing: 请在 Windows 主机安装并打开 Sailry 桌面版，再使用配对码添加。
+host_ssh_windows_pairing: 请在 Windows 主机安装并打开 Sailry 桌面版，再使用配对码添加
 
 db_catalog_failed: 加载失败，收起后重试
 db_data: 数据
@@ -2219,9 +2217,9 @@ background_recent_output: 仅显示近期输出
 background_unavailable: 暂时无法读取后台终端
 background_stop_failed: 停止失败，请重试
 background_stop_unknown: 停止结果未确认，请查看命令状态
-subagent_stop: "停止 Bot"
+subagent_stop: "停止智能体"
 subagent_stop_failed: 停止失败，请重试
-subagent_stop_unknown: "停止结果未确认，请查看 Bot 状态"
+subagent_stop_unknown: "停止结果未确认，请查看智能体状态"
 background_started: 已在后台运行
 background_read: 查看后台命令
 
@@ -2460,8 +2458,6 @@ tool_list_worktrees: 列出工作树
 tool_create_worktree: 新建工作树
 tool_register_worktree: 添加工作树
 tool_remove_worktree: 移除工作树
-tool_ssh_run: 运行 SSH 命令
-tool_ssh_transfer: 传输 SSH 文件
 tool_load_skill: 加载技能
 tool_read_skill_resource: 读取技能资源
 tool_list_sessions: "查找会话"
@@ -2471,9 +2467,6 @@ tool_search_session: "搜索会话"
 tool_find_tools: "查找工具"
 tool_read_output: "读取工具输出"
 tool_update_plan: 更新计划
-tool_database_catalog: 浏览数据库
-tool_database_query: 查询数据库
-tool_database_execute: 执行数据库操作
 tool_review_memories: 整理记忆
 tool_consolidate_memories: 合并记忆
 
@@ -2536,7 +2529,8 @@ artifact_edit_prompt: "修改要求："
 reference_group_context: "上下文"
 updates_receipt_failed: "更新已安装，但无法保存恢复信息"
 updates_details: "详情"
-updates_available: "%{version} 可用"
+updates_available: "可更新至 %{version}"
+updates_release_notes: "更新内容"
 updates_downloading: "正在下载 %{version}"
 updates_ready_now: "%{version} 已就绪"
 updates_restart_now: "立即重启"
@@ -2639,7 +2633,7 @@ git_initialize_nested_confirm: "新仓库会包含以下仓库"
 git_repositories: "包含 %{count} 个 Git 仓库"
 git_switch_confirm: "切换到 %{branch}"
 git_switch_confirm_action: "切换"
-git_switch_confirm_detail: "使用这个工作树的会话、终端和已打开的文件都会切换到这个分支。"
+git_switch_confirm_detail: "使用这个工作树的会话、终端和已打开的文件都会切换到这个分支"
 provider_cap_understands: 理解
 provider_cap_can: 支持
 media_image: 图片
@@ -2690,8 +2684,23 @@ git_diff_side_by_side: 并排
 git_diff_inline: 内联
 git_diff_needs_width: 宽度不足，无法并排
 session_delete_private_files: 其私有工作区中的文件也会一并删除
-session_delete_private_named: "删除“%{name}”、其 Bot 和私有工作区文件，无法恢复"
+session_delete_private_named: "删除“%{name}”、其智能体和私有工作区文件，无法恢复"
 port_count: "%{count} 个端口"
 queue_messages_one: 1 条消息排队
 queue_messages_count: "%{count} 条消息排队"
 chat_compact_failed_paused: 压缩失败，已暂停自动压缩
+tool_meta_lines: "%{count} 行"
+tool_meta_hits: "%{count} 处"
+tool_summary_exploring: "探索中"
+tool_summary_explored: "已探索"
+tool_summary_working: "执行中"
+tool_summary_worked: "已执行"
+tool_summary_read: "读取 %{count} 个文件"
+tool_summary_search: "搜索 %{count} 次"
+tool_summary_list: "浏览 %{count} 个目录"
+tool_summary_command: "运行 %{count} 条命令"
+tool_summary_other: "%{label} %{count} 次"
+tool_summary_separator: "，"
+connections_phone_code: "这是手机的连接码，请在手机上扫码"
+connections_sync_error: "执行端「%{name}」同步失败：%{reason}"
+chat_screen_wait: "执行端的屏幕正被「{owner}」使用，排队中"

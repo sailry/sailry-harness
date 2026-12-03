@@ -31,8 +31,10 @@ func (link *Link) relay(ctx context.Context, peer protocol.NodeID, incoming cont
 	default:
 		return link.reject(ctx, incoming, protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "unsupported routed operation"})
 	}
-	if envelope.Call.Kind == wire.CallCommand && !routedRequestTarget(envelope, target) {
-		return link.reject(ctx, incoming, protocol.Fault{Code: protocol.ErrorCodeWrongTarget, Message: "request target does not match its route"})
+	if envelope.Call.Kind == wire.CallCommand {
+		if fault := validateRelayedRequest(envelope, target); fault != nil {
+			return link.reject(ctx, incoming, *fault)
+		}
 	}
 	link.mu.RLock()
 	address, exists := link.addresses[target]
@@ -90,17 +92,34 @@ func (link *Link) relay(ctx context.Context, peer protocol.NodeID, incoming cont
 	return link.relayReplies(scoped, incoming, outgoing, compressed, targetCompressed)
 }
 
-func routedRequestTarget(envelope wire.Envelope, target protocol.NodeID) bool {
+func validateRelayedRequest(envelope wire.Envelope, target protocol.NodeID) *protocol.Fault {
+	wrongTarget := &protocol.Fault{Code: protocol.ErrorCodeWrongTarget, Message: "request target does not match its route"}
+	directOnly := &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "task source settings require a direct desktop dispatch"}
 	if envelope.Call.Request != nil {
-		return envelope.Call.Request.Target == target
+		request := envelope.Call.Request
+		if request.Target != target {
+			return wrongTarget
+		}
+		if input, ok := request.Command.Data.(*protocol.StartProjectTaskInput); ok && input.HasSourceSettings() {
+			return directOnly
+		}
+		return nil
 	}
-	if envelope.Undecoded == nil {
-		return false
+	var header struct {
+		Target  protocol.NodeID `json:"target"`
+		Command struct {
+			Kind string `json:"kind"`
+		} `json:"command"`
 	}
-	var request struct {
-		Target protocol.NodeID `json:"target"`
+	if envelope.Undecoded == nil || json.Unmarshal(envelope.RawData, &header) != nil || header.Target != target {
+		return wrongTarget
 	}
-	return json.Unmarshal(envelope.RawData, &request) == nil && request.Target == target
+	// A task that this relay cannot decode cannot be authorized for forwarding.
+	// Unrelated future commands retain their original payload.
+	if header.Command.Kind == "start_project_task" {
+		return directOnly
+	}
+	return nil
 }
 
 // relayReplies handles individual transport frames, never assembling a remote

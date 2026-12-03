@@ -13,10 +13,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/markdown"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -39,10 +39,12 @@ const (
 type State struct {
 	toolCards            map[string]map[string]func(*ui.Context)
 	copyCancel           context.CancelFunc
+	renderSlot           string
 	renderSession        string
 	defaultSpeaker       string
 	defaultSpeakerAvatar func(*ui.Context, float32)
 	speakers             SpeakerMode
+	hideTurnMenus        bool
 	lists                map[string]*transcriptList
 	boundLists           []*transcriptList
 	anchors              map[string]transcriptAnchor
@@ -61,9 +63,6 @@ type State struct {
 	md                   markdown.Options               // the replies' (kit.Markdown fills the rest)
 	mdBase               *markdown.Theme
 	mdSize               float32
-	light                float32            // the welcome wordmark's beam, in window DIPs
-	lit                  bool               // the pointer has moved over the welcome page
-	letters              lettering          // the welcome page's custom lettering laid out last
 	views                map[string]*Viewer // the image viewer of each conversation
 	edits                map[string]*edit   // the open message editor of each conversation
 	rewind               string             // the turn whose rewind waits to be confirmed
@@ -74,13 +73,16 @@ type State struct {
 	// Split is whether the transcripts show in the panes of a split, which have
 	// no navigation rail.
 	Split bool
-	// Mark is the welcome page's custom lettering (Settings › Appearance);
-	// blank falls back to DefaultMark, or to DefaultWordmark ("SAILRY") when
-	// both are blank.
-	Mark string
-	// DefaultMark is the product's runtime default welcome lettering (never
-	// persisted to user preferences).
-	DefaultMark string
+	// Logo is the welcome page's logo in its own colors (the product's,
+	// identity.Desktop.WelcomeLogo); nil shows none.
+	Logo *ui.SVG
+	// WelcomeCompact keeps the welcome page to its greeting and composer
+	// (Settings › Appearance).
+	WelcomeCompact bool
+	// Recent are the sessions the welcome page offers to resume, newest
+	// first; OpenRecent opens one, and nil leaves them out.
+	Recent     []RecentSession
+	OpenRecent func(RecentSession)
 	// DefaultCards are the embedding app's welcome cards by slot (SDK
 	// config only); missing slots show the built-in modes.
 	DefaultCards []WelcomeCard
@@ -119,12 +121,12 @@ type State struct {
 	// MarkdownBlocks renders product-registered fenced Markdown blocks (e.g.
 	// "tasks"). Returning false falls back to the standard code block.
 	MarkdownBlocks map[string]func(c *ui.Context, session, code string) bool
-	// LinkDecorations decorates custom URL schemes (e.g. "sailry-task") with an
+	// LinkDecorations decorates custom URL schemes with an
 	// inline leading icon and optional hover tooltip in conversation Markdown.
 	LinkDecorations map[string]func(c *ui.Context, session, dest string) (LinkDecoration, bool)
 	result          *Block            // the search result open over the window
-	resultOf       string            // the conversation it is of
-	resultMD       *markdown.Options // its answer's Markdown
+	resultOf        string            // the conversation it is of
+	resultMD        *markdown.Options // its answer's Markdown
 }
 
 // LinkDecoration describes an inline leading icon and optional hover tooltip
@@ -152,8 +154,11 @@ func (s *State) follow(c *ui.Context, session, link string) bool {
 
 // followTurn routes a reply link with the Node bound to its transcript. A live
 // turn with no known worktree must not retry as an unscoped session link.
-func (s *State) followTurn(c *ui.Context, session, turn, link string) bool {
-	l := s.lists[session]
+func (s *State) followTurn(c *ui.Context, slot, session, turn, link string) bool {
+	if slot == "" {
+		slot = session
+	}
+	l := s.lists[slot]
 	if l == nil || l.frame.state == nil {
 		return true // a click retained after the transcript was unmounted
 	}
@@ -335,22 +340,36 @@ func (d *dock) settle(*ui.Painter, ui.Rect) {
 // show behind it (fadeUnder), so the dock needs no sheet of its own. A
 // session still loading has below under its loader.
 func Docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, actions Actions, below func()) {
-	docked(c, s, id, turns, sess, actions, below)
+	docked(c, s, id, id, turns, sess, actions, below)
 }
 
-func docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, actions Actions, below func()) {
-	previousSession := s.renderSession
+// DockedSlot is Docked with an explicit UI slot key separate from the canonical
+// session id, allowing a docked panel to display the same session alongside the
+// main conversation pane without sharing a MyGo ListState or dock handle.
+func DockedSlot(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Session, actions Actions, below func()) {
+	if slot == "" {
+		slot = id
+	}
+	docked(c, s, slot, id, turns, sess, actions, below)
+}
+
+func docked(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Session, actions Actions, below func()) {
+	previousSlot, previousSession := s.renderSlot, s.renderSession
 	previousSpeaker, previousAvatar, previousMode := s.defaultSpeaker, s.defaultSpeakerAvatar, s.speakers
-	s.renderSession = id
+	previousHideTurnMenus := s.hideTurnMenus
+	s.renderSlot, s.renderSession = slot, id
 	s.speakers = sess.speakerMode()
 	if sess != nil {
 		s.defaultSpeaker, s.defaultSpeakerAvatar = sess.DefaultSpeaker, sess.DefaultSpeakerAvatar
+		s.hideTurnMenus = sess.HideTurnMenus
 	} else {
 		s.defaultSpeaker, s.defaultSpeakerAvatar = "", nil
+		s.hideTurnMenus = false
 	}
 	defer func() {
-		s.renderSession = previousSession
+		s.renderSlot, s.renderSession = previousSlot, previousSession
 		s.defaultSpeaker, s.defaultSpeakerAvatar, s.speakers = previousSpeaker, previousAvatar, previousMode
+		s.hideTurnMenus = previousHideTurnMenus
 	}()
 	s.messageTheme(c)
 	s.md.ShareSelection = true
@@ -375,31 +394,36 @@ func docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, act
 		}
 		return fn(c, s.renderSession, dest)
 	}
-	if sessionLink != nil || len(decorations) > 0 {
-		var baseIcon func(string, float32) (markdown.InlineObject, bool)
-		if sessionLink != nil {
-			baseIcon = sessionIcon(c, sessionLink)
+	pal := theme.Of(c)
+	defaultColor := pal.LinkInk()
+	var baseIcon func(string, float32) (markdown.InlineObject, bool)
+	if sessionLink != nil {
+		baseIcon = sessionIcon(c, sessionLink)
+	}
+	s.md.LinkIcon = func(dest string, size float32) (markdown.InlineObject, bool) {
+		if baseIcon != nil {
+			if obj, ok := baseIcon(dest, size); ok {
+				return obj, true
+			}
 		}
-		defaultColor := theme.Of(c).Primary
-		s.md.LinkIcon = func(dest string, size float32) (markdown.InlineObject, bool) {
-			if baseIcon != nil {
-				if obj, ok := baseIcon(dest, size); ok {
-					return obj, true
+		if len(decorations) > 0 {
+			if dec, ok := resolveDecoration(c, dest); ok && dec.Icon != nil {
+				color := dec.Color
+				if color == (ui.Color{}) {
+					color = defaultColor
 				}
+				icon := dec.Icon
+				return markdown.InlineObject{Width: size + 4, Height: size * 0.85, Depth: size * 0.15, Draw: func(p *ui.Painter, r ui.Rect) {
+					p.Icon(icon, ui.Rect{X: r.X, Y: r.Y, W: size, H: size}, color)
+				}}, true
 			}
-			dec, ok := resolveDecoration(c, dest)
-			if !ok || dec.Icon == nil {
-				return markdown.InlineObject{}, false
-			}
-			color := dec.Color
-			if color == (ui.Color{}) {
-				color = defaultColor
-			}
-			icon := dec.Icon
-			return markdown.InlineObject{Width: size + 4, Height: size * 0.85, Depth: size * 0.15, Draw: func(p *ui.Painter, r ui.Rect) {
-				p.Icon(icon, ui.Rect{X: r.X, Y: r.Y, W: size, H: size}, color)
-			}}, true
 		}
+		if obj, ok := kit.DefaultLinkObject(dest, size, pal); ok {
+			return obj, true
+		}
+		return markdown.InlineObject{}, false
+	}
+	if sessionLink != nil || len(decorations) > 0 {
 		s.md.Preview = func(c *ui.Context, dest string) func(ui.Element) {
 			var tipText string
 			if sessionLink != nil && sessionLink(dest) {
@@ -430,11 +454,11 @@ func docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, act
 	var d *dock
 	var reserve float32
 	if below != nil {
-		d = s.docks[id]
+		d = s.docks[slot]
 		if d == nil {
 			d = &dock{}
 			d.check = d.settle
-			s.docks[id] = d
+			s.docks[slot] = d
 		}
 		reserve = d.box.Bounds(c).H
 		d.c, d.reserve = c, reserve
@@ -447,12 +471,12 @@ func docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, act
 	}
 	// The dock is not in the box that watches the transcript's presses: a
 	// press on it is one the transcript does not see.
-	pane := ui.Box(c.Key(id)).Grow(1)
+	pane := ui.Box(c.Key(slot)).Grow(1)
 	if d == nil {
-		s.transcript(c, pane, id, turns, sess, actions, 0)
+		s.transcript(c, pane, slot, id, turns, sess, actions, 0)
 	} else {
 		pane.DrawOver(d.check).Children(func() {
-			s.transcript(c, ui.Box(c.Key("transcript")).Fill(), id, turns, sess, actions, reserve)
+			s.transcript(c, ui.Box(c.Key("transcript")).Fill(), slot, id, turns, sess, actions, reserve)
 			ui.Column(c.Key("dock")).Absolute().Left(0).Right(s.Aside).Bottom(0).PassThrough().Bind(&d.box).Children(func() {
 				ui.Column(c.Key("sheet")).FillWidth().MaxWidth(theme.ContentWidth).Margin(0, ui.Auto).Children(below)
 			})
@@ -467,17 +491,17 @@ func docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, act
 // transcript fills pane with the list of turns, the jump button and the
 // search bar, over the theme's conversation effects. reserve is the room the
 // list leaves under its last turn: the height of what floats over its end.
-func (s *State) transcript(c *ui.Context, pane ui.Element, id string, turns []Turn, sess *Session, actions Actions, reserve float32) {
+func (s *State) transcript(c *ui.Context, pane ui.Element, slot, id string, turns []Turn, sess *Session, actions Actions, reserve float32) {
 	kit.Draws(pane, kit.Backdrop(c, "conversation"))
-	s.pressOf(id).watch(pane)
+	s.pressOf(slot).watch(pane)
 	pane.Children(func() {
-		l, n := s.bindTranscript(c, id, turns, sess, actions), len(turns)
+		l, n := s.bindTranscript(c, slot, id, turns, sess, actions), len(turns)
 		wasVisible := l.olderVisible
 		l.olderVisible = false
 		if sess != nil && sess.Older > 0 && n > 0 && l.olderTurn == turns[0].ID {
 			// MyGo builds rows outside the viewport, and one turn can be much taller
 			// than the entire pane. Request history only when its marker is on screen.
-			area := s.area[id]
+			area := s.area[slot]
 			first, last := l.layout.Visible()
 			marker := l.olderMarker.Bounds(c)
 			l.olderVisible = first == 0 && last >= first && area.H > 0 && marker.H > 0 &&
@@ -495,7 +519,7 @@ func (s *State) transcript(c *ui.Context, pane ui.Element, id string, turns []Tu
 		area := list.Bounds()
 		fadeUnder(list, area, reserve)
 		area.H = max(area.H-reserve, 0)
-		s.area[id] = area
+		s.area[slot] = area
 
 		// A delegated session's transcript, the child panel's (no session), is
 		// read-only and has no navigation. The pane builds it (Navigation).
@@ -513,8 +537,8 @@ func (s *State) transcript(c *ui.Context, pane ui.Element, id string, turns []Tu
 		} else if l.latest != nil && !l.layout.AtEnd() {
 			l.cancelLatest()
 		}
-		jump(c, &l.layout, n, !s.built[id], reserve, s.Aside, l.jump)
-		s.built[id] = true
+		jump(c, &l.layout, n, !s.built[slot], reserve, s.Aside, l.jump)
+		s.built[slot] = true
 		s.searchBar(c, id, turns)
 	})
 }
@@ -553,6 +577,9 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 	}
 	q, current, marked := s.highlight(session, i, t)
 	col := ui.Column(c).FillWidth().MaxWidth(theme.ContentWidth).Margin(0, ui.Auto).Padding(top, padX, bottom, padX).Gap(turnGap).Selectable()
+	if t.Arriving {
+		col.Transition(blockEnter)
+	}
 	s.spans = s.spans[:0]
 	col.Children(func() {
 		// The pill is built last, over the turn and knowing its text boxes.
@@ -777,14 +804,14 @@ func (s *State) systemParticipantMessage(c *ui.Context, session string, t *Turn,
 				if len(t.Files) > 0 {
 					ui.Column(c.Key("files")).FillWidth().MinWidth(0).Children(func() { s.files(c, "user-files", t.Files, actions) })
 				}
+				if fold.long || t.User != "" {
+					footerTurn := *t
+					footerTurn.Sent = time.Time{}
+					footerTurn.Controls.ReadOnly = true
+					s.userFooterAligned(c, &footerTurn, over, fold, actions, true)
+				}
 			})
 		})
-		if fold.long || t.User != "" {
-			footerTurn := *t
-			footerTurn.Sent = time.Time{}
-			footerTurn.Controls.ReadOnly = true
-			s.userFooter(c, &footerTurn, over, fold, actions)
-		}
 	})
 }
 
@@ -1002,7 +1029,7 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 	// supplies a default speaker and no per-block speaker was captured, fall
 	// back to that default participant so every reply has an avatar and name.
 	// A plain conversation (SpeakersOff) drops the single speaker's name and
-	// keeps the status line and its divider.
+	// keeps the status line alone, with no rule under it either.
 	speaker, speakerRole := replySpeaker(blocks)
 	stripSpeaker := ""
 	defaultSpeaker := false
@@ -1074,9 +1101,6 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 							ui.Icon(c, chevron).FontSize(rowIcon(size) - 2).Shrink(0)
 						}).OnClick(func() { s.setWork(session, workKey, !workOpen) })
 					}
-					if speaker == "" {
-						ui.Divider(c).Background(p.Border)
-					}
 					if parts.hasWork && workOpen {
 						ui.Column(c.Key("work-body")).Gap(workGap).Children(func() {
 							s.blocks(c, workKey, parts.work, live && len(parts.answer) == 0 && len(parts.failures) == 0, shimmerTools, r.Phase, actions)
@@ -1118,13 +1142,19 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 		render()
 		return
 	}
-	avatar := float32(28)
-	ui.Row(c.Key("speaker-reply")).FillWidth().Gap(12).AlignItems(ui.Start).Children(func() {
+	// The avatar is a step smaller than the status line beside it, and its
+	// body starts where the speaker's name does.
+	avatar := rowHeight(size) - 2
+	replying := latest && r.Status.Active() && r.Status != Unsynced
+	ui.Row(c.Key("speaker-reply")).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
 		ui.Row(c.Key("speaker-avatar")).Size(avatar, avatar).Shrink(0).Center().Margin(max(0, (rowHeight(size)-avatar)/2), 0, 0, 0).Children(func() {
 			if defaultSpeaker && s.defaultSpeakerAvatar != nil {
 				s.defaultSpeakerAvatar(c, avatar)
 			} else if !s.drawSpeakerAvatar(c, speaker, speakerRole, avatar) {
 				kit.BeamAvatar(c, speaker, avatar)
+			}
+			if replying {
+				replyingRing(c, avatar)
 			}
 		})
 		ui.Column(c.Key("speaker-body")).Grow(1).Shrink(1).MinWidth(0).Children(render)
@@ -1211,14 +1241,25 @@ func (s *State) speaker(c *ui.Context, name, role string, size float32) {
 	})
 }
 
-// blocks builds blocks in transcript order.
+// blocks builds blocks in transcript order. Adjacent tool blocks read as one
+// run: a standalone call (a subagent's spawn) starts a block of its own, yet
+// it still links to, and in concise display merges with, the calls beside
+// it. A run keeps its first block's key, so the blocks after it stay put.
 func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, shimmerTools bool, phase Phase, actions Actions) {
 	p := theme.Of(c)
 	size := textSize(c)
-	for i, b := range blocks {
+	for i := 0; i < len(blocks); i++ {
+		b := blocks[i]
 		key := fmt.Sprintf("%s-%d", turn, i)
+		if b.Kind == ToolsBlock && i+1 < len(blocks) && blocks[i+1].Kind == ToolsBlock {
+			b.Calls = slices.Clone(b.Calls)
+			for i+1 < len(blocks) && blocks[i+1].Kind == ToolsBlock {
+				i++
+				b.Calls = append(b.Calls, blocks[i].Calls...)
+			}
+		}
 		last := i == len(blocks)-1
-		row := ui.Column(c.Key(key))
+		row := ui.Column(c.Key(key)).Transition(blockEnter)
 		row.Children(func() {
 			switch b.Kind {
 			case TextBlock:
@@ -1229,6 +1270,9 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 				text := streamSource(c, row, b.Text, streaming)
 				s.span(s.replyMarkdown(c, row, b.SourceTurn, text, streaming), 0, 0, 0)
 			case ReasoningBlock:
+				if s.CompactDisplay {
+					return
+				}
 				head := Call{Label: i18n.T(c, "turn_reasoning"), Icon: "bot", Running: continuing && last && phase == Thinking}
 				s.disclosure(c, "reasoning-"+key, func(hovered, open bool, sw *kit.Sweep) { summary(c, head, hovered, true, open, sw) }, 4, 8, func() {
 					ui.Scroll(c).MaxHeight(160).Children(func() {
@@ -1255,6 +1299,8 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 				visual(c, "visual", b.Visual)
 			case CompactionBlock:
 				s.compaction(c, &Turn{ID: turn + "-" + b.Label, Compaction: &Compaction{State: Compacted, Summary: b.Text}})
+			case ScreenWaitBlock:
+				ui.Text(c.Key("screen-wait"), i18n.T(c, "chat_screen_wait", "owner", b.Text)).FontSize(14).TextColor(p.MutedForeground)
 			case LimitBlock:
 				// Label names another runtime limit; none is the output limit.
 				label := "chat_output_limit"

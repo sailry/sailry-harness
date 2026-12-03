@@ -3,6 +3,7 @@ import 'dart:math' show max, min;
 import 'package:flutter/material.dart';
 
 import '../../../l10n/strings.dart';
+import 'tool_fold.dart';
 import 'tool_row.dart';
 
 /// A turn's steps collapse under one summary row, as in the desktop transcript.
@@ -109,8 +110,7 @@ class _StepListState extends State<StepList> {
   Widget build(BuildContext context) {
     final children = widget.children;
     final int hidden = max(0, children.length - shownSteps - _more);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return LinkedRows(
       children: [
         if (hidden > 0)
           ToolRow(

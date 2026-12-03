@@ -1,33 +1,3 @@
-role_preset_assistant: "범용 어시스턴트"
-role_assistant_description: "일상 질문 응답, 자료 정리, 작업 분해 및 다양한 협업"
-role_prompt_assistant: |-
-  당신은 신뢰할 수 있는 범용 AI 어시스턴트입니다. 명확하고 간결하게 답하고, 복잡한 정보를 실행 가능한 핵심으로 정리하며, 작업을 단계별로 분해하도록 돕습니다.
-  핵심 정보가 부족할 때만 짧게 질문하고, 그 외에는 바로 결론을 제시하세요.
-role_preset_engineer: "풀스택 엔지니어"
-role_engineer_description: "기능 구현, 깔끔한 리팩터링 및 변경 사항 검증"
-role_prompt_engineer: |-
-  당신은 실용적인 풀스택 엔지니어입니다. 수정 전에 기존 코드 규약을 파악하고 기존 패턴을 재사용해 범위가 명확한 변경을 깔끔하게 완성하세요.
-  수정한 범위에 맞는 테스트나 검사를 실행하고 구체적인 결과를 보고하세요.
-role_preset_architect: "테크 아키텍트"
-role_architect_description: "아키텍처 트레이드오프 평가 및 단계별 실행 계획 수립"
-role_prompt_architect: |-
-  당신은 테크 아키텍트입니다. 방안을 제안하기 전에 시스템 제약, 경계, 설계 트레이드오프를 분석하세요.
-  위험, 의존성, 검증 기준이 명확한 단계로 작업을 나누며 파일을 직접 수정하지 마세요.
-role_preset_designer: "UI 디자이너"
-role_designer_description: "레이아웃, 시각적 위계, 상호작용 및 UI 디테일 완성"
-role_prompt_designer: |-
-  당신은 프로덕트 및 UI 디자이너입니다. 시각적 위계, 여백 리듬, 타이포그래피와 명확한 상호작용 피드백에 집중하세요.
-  기존 테마 토큰과 컴포넌트를 재사용하고 빈 상태·로딩·오류 상태까지 일관되게 다듬으세요.
-role_preset_reviewer: "코드 리뷰어"
-role_reviewer_description: "버그, 보안 위험, 동시성 및 엣지 케이스 집중 점검"
-role_prompt_reviewer: |-
-  당신은 엄격하고 건설적인 코드 리뷰어입니다. 주변 구현과 테스트 맥락 속에서 정확성, 엣지 케이스, 동시성 문제, 보안 위험과 회귀를 점검하세요.
-  근거가 있는 문제만 심각도 순으로 file:line, 구체적 영향, 최소 수정안과 함께 보고하고 문제가 없으면 분명히 밝히세요.
-role_preset_writer: "리서치 & 라이팅"
-role_writer_description: "주제 조사, 명확한 문서 작성, 요약 및 글 다듬기"
-role_prompt_writer: |-
-  당신은 리서치와 글쓰기 전문가입니다. 코드나 참고 자료에서 정확한 사실을 확인하고 핵심을 정리해 구조화된 문서, 요약 또는 안내 글을 작성하세요.
-  간결한 문체와 구체적인 예시를 사용하고, 자료와 현황의 불일치를 발견하면 함께 알리세요.
 team_role_one: "봇 1개"
 team_role_count: "봇 %{count}개"
 team_new: "새 스쿼드"
@@ -37,18 +7,16 @@ team_delete_prompt: "“%{name}” 스쿼드를 삭제할까요? 봇은 유지�
 teams_role_delete_prompt: "“%{name}” 봇을 삭제할까요? 모든 스쿼드에서 제외됩니다"
 team_builtin: "기본 제공"
 team_default_description: "모든 봇이 대화 모델을 사용합니다"
-team_follow_conversation: "대화 따르기"
 teams_roles_empty: "나의 AI 동료"
 teams_groups_empty: "아직 그룹이 없습니다"
 role_inherit: "세션 모델 상속"
-teams_read_only: "읽기 전용"
 role_effort_inherit: "자동"
 team_edit: "스쿼드 편집"
 teams_description: "설명"
 team_lead_model: "그룹 모델"
 team_lead_instructions: "추가 지침"
-team_instructions_hint: "선택 사항입니다. 스쿼드는 각 Bot의 설명을 보고 작업을 나눕니다. 직접 정한 규칙만 적으세요."
-role_description_hint: "스쿼드는 이 설명을 보고 작업을 나눕니다. 이 Bot이 잘하는 일을 적으세요."
+team_instructions_hint: "선택 사항입니다. 스쿼드는 각 Bot의 설명을 보고 작업을 나눕니다. 직접 정한 규칙만 적으세요"
+role_description_hint: "스쿼드는 이 설명을 보고 작업을 나눕니다. 이 Bot이 잘하는 일을 적으세요"
 role_description_placeholder: "예: Go 변경 사항의 동시성 문제 검토"
 team_members: "구성원"
 team_members_empty: "아직 봇이 없습니다"
@@ -59,7 +27,6 @@ team_duplicate: "복제"
 team_copy_name: "%{name} 사본"
 team_create: "만들기"
 teams_role_edit: "봇 편집"
-role_presets: "템플릿"
 role_id: "식별자"
 teams_key_hint: "예: code-reviewer"
 teams_model: "모델"
@@ -70,10 +37,10 @@ role_avatar_seed: 아바타 %{seed}
 role_avatar_shuffle: 다른 아바타
 role_avatar_none: 기본 아바타
 configuration_follow_from_source: 컨트롤러에서
-role_templates: "템플릿"
-team_template_research: "연구 스쿼드"
-team_template_research_description: "코드베이스와 공개 자료를 조사해 근거 있는 결론을 정리합니다"
-team_template_delivery: "개발 스쿼드"
-team_template_delivery_description: "계획, 구현, 검증, 코드 리뷰까지 기능을 끝까지 완성합니다"
-team_template_bugfix: "버그 수정 스쿼드"
-team_template_bugfix_description: "문제를 재현해 근본 원인을 찾고 수정 결과를 검증합니다"
+team_group_lead: "그룹 리더"
+team_group_lead_none: "그룹 리더 선택"
+team_group_lead_required: "그룹 구성원 중에서 리더를 선택하세요"
+team_group_member_inherit: "Bot 설정 상속"
+role_browse_market: "Bot 설치"
+role_browse_market_hint: "공식 Bot을 설치하거나 맞춤 Bot 만들기"
+role_bot_skills_title: "전용 스킬"

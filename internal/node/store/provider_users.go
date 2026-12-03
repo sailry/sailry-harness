@@ -16,7 +16,11 @@ func readProviderConfiguration(ctx context.Context, db *sql.Conn, id protocol.Pr
 	if err != nil {
 		return nil, err
 	}
-	return scanProviderConfiguration(db.QueryRowContext(ctx, `SELECT body,COALESCE(user,(SELECT id FROM users WHERE local=1)) FROM providers WHERE id=?1 AND COALESCE(user,(SELECT id FROM users WHERE local=1))=?2`, id.String(), user.ID.String()))
+	saved, err := scanProviderConfiguration(db.QueryRowContext(ctx, `SELECT body,COALESCE(user,(SELECT id FROM users WHERE local=1)) FROM providers WHERE id=?1 AND COALESCE(user,(SELECT id FROM users WHERE local=1))=?2`, id.String(), user.ID.String()))
+	if err != nil {
+		return nil, err
+	}
+	return saved, loadProviderGrants(ctx, db, saved)
 }
 
 func scanProviderConfiguration(row interface{ Scan(...any) error }) (*providerConfiguration, error) {
@@ -66,7 +70,18 @@ func providerConfigurations(ctx context.Context, db *sql.Conn) ([]providerConfig
 		}
 		result = append(result, *saved)
 	}
-	return result, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if err = rows.Close(); err != nil {
+		return nil, err
+	}
+	for i := range result {
+		if err = loadProviderGrants(ctx, db, &result[i]); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
 }
 
 // Captured provider records are admitted turn state, never request drafts. A
@@ -83,7 +98,7 @@ func capturedProviderConfiguration(ctx context.Context, db *sql.Conn, captured p
 	if *saved.Provider.Owner != *captured.Owner {
 		return nil, fault(protocol.ErrorCodePermissionDenied, "captured provider owner changed")
 	}
-	return saved, nil
+	return saved, loadProviderGrants(ctx, db, saved)
 }
 
 func checkProviderWrite(ctx context.Context, db *sql.Conn, id protocol.ProviderID) error {

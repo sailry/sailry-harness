@@ -277,7 +277,7 @@ func (a *App) SetPrefs(p Prefs) {
 // preview and a subagent's session show what their conversation loaded, which
 // a new window does not have: their tabs would come back empty.
 func (a *App) keeps(t panel.Tab) bool {
-	return a.Panel.ValidTab(t) && t.Kind != panel.Artifact && t.Kind != panel.Subagent
+	return a.Panel.ValidTab(t) && t.Kind != panel.Artifact && t.Kind != panel.Subagent && !a.Panel.IsModuleTab(t)
 }
 
 func savedPanelTab(tabs []panel.Tab, active panel.Tab) panel.Tab {

@@ -124,8 +124,10 @@ func (b *demo) flakyTest() *Conversation {
 	first.Files = []cv.File{{ID: first.ID + "/log", Path: "logs/ci-run-4812.txt", Mime: "text/plain", Size: 9 << 10, Kind: cv.TextFile,
 		Text: "=== RUN   TestReserveSeat\n    reserve_test.go:88: seat 14C reserved twice\n--- FAIL: TestReserveSeat (0.03s)\nFAIL\tgithub.com/harbor/harbor-api/internal/booking\t1.204s"}}
 	read := b.call(first.ID, "read", "book-open", "internal/booking/reserve_test.go")
+	read.Lines = 10
 	read.Output = output("func TestReserveSeat(t *testing.T) {\n\tstore := newStore(t)\n\tvar wg sync.WaitGroup\n\tfor range 8 {\n\t\twg.Go(func() { _ = store.Reserve(ctx, \"14C\") })\n\t}\n\twg.Wait()\n\tif n := store.Count(ctx, \"14C\"); n != 1 {\n\t\tt.Fatalf(\"seat 14C reserved %d times\", n)\n\t}\n}")
 	search := b.call(first.ID, "search", "search", `"func (s *Store) Reserve" in internal/`)
+	search.Hits = 1
 	search.Output = paths("internal/booking/reserve.go")
 	fail := b.call(first.ID, "command", "command", "go test ./internal/booking -run TestReserveSeat -count=50")
 	fail.Failed, fail.State, fail.Error = true, cv.StateFailed, "exit status 1"

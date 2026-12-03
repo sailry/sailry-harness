@@ -10,16 +10,27 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+const (
+	maxNodeResumeGap  = 256
+	eventBatchLimit   = 64
+	legacyBufferLimit = 32
+)
+
 type events struct {
-	user    protocol.User
-	node    *Node
-	wake    chan struct{}
-	closed  chan struct{}
-	close   sync.Once
-	next    sync.Mutex
-	initial *protocol.Snapshot
-	cursor  uint64
-	through uint64
+	user        protocol.User
+	node        *Node
+	wake        chan struct{}
+	closed      chan struct{}
+	close       sync.Once
+	next        sync.Mutex
+	initial     *protocol.Snapshot
+	batch       bool
+	resumeReady bool
+	resumeBatch []protocol.EventEnvelope
+	buf         []protocol.EventEnvelope
+	bufSeq      uint64
+	cursor      uint64
+	through     uint64
 }
 
 func (node *Node) subscribe(ctx context.Context, caller protocol.NodeID, topic protocol.Topic) (link.Subscription, error) {
@@ -57,10 +68,91 @@ func (node *Node) subscribe(ctx context.Context, caller protocol.NodeID, topic p
 		return nil, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "conversation session is required"}
 	}
 
+	if topic.Kind == "node_resume" {
+		var resume protocol.NodeResumeTopic
+		switch data := topic.Data.(type) {
+		case protocol.NodeResumeTopic:
+			resume = data
+		case *protocol.NodeResumeTopic:
+			if data != nil {
+				resume = *data
+			}
+		default:
+			return nil, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "node resume cursor is required"}
+		}
+		return node.subscribeNodeResume(ctx, resume)
+	}
+
 	if topic.Kind != "node" {
 		return nil, &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "subscription is unavailable"}
 	}
 	return node.subscribeNodeEvents(ctx, true)
+}
+
+func (node *Node) subscribeNodeResume(ctx context.Context, resume protocol.NodeResumeTopic) (link.Subscription, error) {
+	value := &events{user: userFromContext(ctx), node: node, wake: make(chan struct{}, 1), closed: make(chan struct{}), batch: true}
+	node.mu.Lock()
+	if node.stopped {
+		node.mu.Unlock()
+		return nil, unavailable()
+	}
+	node.subscribersMu.Lock()
+	node.subscribers[value] = struct{}{}
+	node.subscribersMu.Unlock()
+	node.mu.Unlock()
+	if err := value.pinResume(ctx, resume); err != nil {
+		_ = value.Close()
+		return nil, err
+	}
+	return value, nil
+}
+
+func (stream *events) pinResume(ctx context.Context, resume protocol.NodeResumeTopic) error {
+	if resume.Cursor == 0 || (resume.User != nil && *resume.User != stream.user.ID) {
+		return stream.pinStart(ctx, true)
+	}
+	if err := stream.node.begin(); err != nil {
+		return err
+	}
+	var canResume bool
+	var head uint64
+	var initialBatch []protocol.EventEnvelope
+	err := stream.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		var err error
+		head, canResume, err = store.CheckResumeCursor(ctx, db, resume.Cursor, maxNodeResumeGap)
+		if err != nil || !canResume || resume.Cursor == head {
+			return err
+		}
+		through, batch, err := store.NextEvents(ctx, db, stream.node.ID(), resume.Cursor, head, eventBatchLimit)
+		if err != nil {
+			canResume = false
+			return nil
+		}
+		head = through
+		for _, ev := range batch {
+			if ev.Event.Kind == "projection_invalidated" {
+				canResume = false
+				return nil
+			}
+		}
+		initialBatch = batch
+		return nil
+	})
+	stream.node.work.Done()
+	if err != nil {
+		return nodeFault(err)
+	}
+	if !canResume {
+		return stream.pinStart(ctx, true)
+	}
+	stream.cursor = resume.Cursor
+	if len(initialBatch) > 0 {
+		stream.cursor = initialBatch[len(initialBatch)-1].Cursor
+	}
+	stream.through = head
+	stream.resumeReady = true
+	stream.resumeBatch = initialBatch
+	return nil
 }
 
 func (node *Node) subscribeNodeEvents(ctx context.Context, withSnapshot bool) (link.Subscription, error) {
@@ -188,15 +280,40 @@ func (stream *events) Next(ctx context.Context) (protocol.Update, error) {
 		stream.initial = nil
 		return protocol.Update{Kind: "snapshot", Data: value}, nil
 	}
+	if stream.resumeReady {
+		batch := stream.resumeBatch
+		stream.resumeReady = false
+		stream.resumeBatch = nil
+		return protocol.Update{Kind: "events", Data: protocol.UpdateEventsPayload{Events: batch}}, nil
+	}
+	if !stream.batch && len(stream.buf) > 0 {
+		if seq := stream.node.accessSequence(); seq != 0 && seq == stream.bufSeq {
+			event := stream.buf[0]
+			stream.buf = stream.buf[1:]
+			stream.cursor = event.Cursor
+			if event.Event.Kind == "projection_invalidated" {
+				stream.buf = nil
+				stream.through = 0
+				return protocol.Update{Kind: "reset_required"}, nil
+			}
+			return protocol.Update{Kind: "event", Data: event}, nil
+		}
+		stream.buf = nil
+	}
 	for {
 		if err := stream.node.begin(); err != nil {
 			return protocol.Update{}, err
 		}
 		through := stream.through
-		var event *protocol.EventEnvelope
+		seq := stream.node.accessSequence()
+		limit := legacyBufferLimit
+		if stream.batch {
+			limit = eventBatchLimit
+		}
+		var batch []protocol.EventEnvelope
 		err := stream.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
 			var err error
-			through, event, err = store.NextEvent(ctx, db, stream.node.ID(), stream.cursor, through)
+			through, batch, err = store.NextEvents(ctx, db, stream.node.ID(), stream.cursor, through, limit)
 			return err
 		})
 		stream.node.work.Done()
@@ -204,18 +321,34 @@ func (stream *events) Next(ctx context.Context) (protocol.Update, error) {
 			if ctx.Err() != nil {
 				return protocol.Update{}, ctx.Err()
 			}
+			stream.buf = nil
 			stream.cursor = max(stream.cursor, through)
 			stream.through = 0
 			return protocol.Update{Kind: "reset_required"}, nil
 		}
 		stream.through = through
-		if event != nil {
-			stream.cursor = event.Cursor
-			if event.Event.Kind == "projection_invalidated" {
+		if len(batch) > 0 {
+			if stream.batch {
+				if len(batch) == 1 && batch[0].Event.Kind == "projection_invalidated" {
+					stream.cursor = batch[0].Cursor
+					stream.through = 0
+					return protocol.Update{Kind: "reset_required"}, nil
+				}
+				stream.cursor = batch[len(batch)-1].Cursor
+				return protocol.Update{Kind: "events", Data: protocol.UpdateEventsPayload{Events: batch}}, nil
+			}
+			first := batch[0]
+			if len(batch) > 1 && seq != 0 && seq == stream.node.accessSequence() {
+				stream.buf = batch[1:]
+				stream.bufSeq = seq
+			}
+			stream.cursor = first.Cursor
+			if first.Event.Kind == "projection_invalidated" {
+				stream.buf = nil
 				stream.through = 0
 				return protocol.Update{Kind: "reset_required"}, nil
 			}
-			return protocol.Update{Kind: "event", Data: *event}, nil
+			return protocol.Update{Kind: "event", Data: first}, nil
 		}
 		select {
 		case <-ctx.Done():

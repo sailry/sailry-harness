@@ -23,11 +23,7 @@ func (r *Runtime) openNodeSettings(section settings.Section) {
 	if !root.App.Settings.HasSection(section) {
 		return
 	}
-	target := ""
-	if r != root {
-		target = r.controller.Target().String()
-	}
-	root.App.Settings.ManagedNode = target
+	root.App.Settings.ManagedNode = ""
 	root.App.Settings.Open(section)
 	root.App.Navigate(shell.SettingsPage)
 }

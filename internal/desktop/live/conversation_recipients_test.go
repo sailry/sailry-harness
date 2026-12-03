@@ -38,7 +38,7 @@ func TestNamedProjectMentionRoundTripDoesNotReplaceRecipient(t *testing.T) {
 }
 
 func TestGroupRecipientScopeAndTeamRoundTrip(t *testing.T) {
-	group := &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: protocol.GroupChatAssociationKind, ID: "sailry"}
+	group := &protocol.ConversationAssociation{Namespace: "example-product", Kind: protocol.GroupChatAssociationKind, ID: "sailry"}
 	draft := &viewapi.ConversationDraft{Association: group}
 	if !mentionScope(protocol.Session{}, false, "", draft).group {
 		t.Fatal("new group draft has no team recipients")
@@ -76,6 +76,47 @@ func TestGroupRecipientScopeAndTeamRoundTrip(t *testing.T) {
 	}
 }
 
+func TestProjectMentionRetainsAuthorizedExecutorThroughDraftRecovery(t *testing.T) {
+	local, remote := protocol.NodeID{1}, protocol.NodeID{2}
+	project := protocol.Project{ID: protocol.NewProjectID(), Name: "Example"}
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node, snapshot.Projects = local, []protocol.Project{project}
+	source := &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot, updates: make(chan protocol.Update, 1)}}
+	r, _, _ := newWindowServicesFixture(t, source, nil)
+	cv, comp := &viewmodel.Conversation{ID: protocol.NewSessionID().String()}, composer.New("")
+	mentions := func() []composer.Reference {
+		refs, _ := r.scopedCatalogReferences(cv, comp, nil, true)
+		for _, page := range refs {
+			if page.ID == "projects" {
+				return page.Children
+			}
+		}
+		return nil
+	}
+	if len(mentions()) != 1 {
+		t.Fatal("expected the local project")
+	}
+	sourceEntry := protocol.ResourceSource{Node: remote, Name: "Build Box", Projects: []protocol.Project{project}}
+	r.resourceCatalog = &protocol.ResourceCatalog{Entry: local, Sources: []protocol.ResourceSource{sourceEntry}}
+	rows := mentions()
+	if len(rows) != 2 || rows[0].ID == rows[1].ID || rows[1].Description != "Build Box" {
+		t.Fatalf("ambiguous project directory: %+v", rows)
+	}
+	input := conversationInput(composer.Message{References: rows})
+	if len(input.References) != 2 || input.References[0].Node != nil || input.References[1].Node == nil || *input.References[1].Node != remote {
+		t.Fatalf("unexpected destinations: %+v", input.References)
+	}
+	recovered, ok := composerReference(input.References[1])
+	if !ok || recovered.ID != rows[1].ID || recovered.Label != project.Name {
+		t.Fatalf("project lost during recovery: %+v", recovered)
+	}
+	sourceEntry.Fault = &protocol.Fault{Code: protocol.ErrorCodePermissionDenied}
+	r.resourceCatalog = &protocol.ResourceCatalog{Entry: local, Sources: []protocol.ResourceSource{sourceEntry}}
+	if len(mentions()) != 1 {
+		t.Fatal("project still offered after revocation")
+	}
+}
+
 func TestGroupMentionCatalogReflectsLiveMembersAndExcludesOutsiders(t *testing.T) {
 	roleA := protocol.RoleProfile{ID: protocol.NewRoleID(), Revision: 1, Name: "Alice", Key: "alice"}
 	roleB := protocol.RoleProfile{ID: protocol.NewRoleID(), Revision: 1, Name: "Bob", Key: "bob"}
@@ -88,7 +129,7 @@ func TestGroupMentionCatalogReflectsLiveMembersAndExcludesOutsiders(t *testing.T
 	sess := protocol.DefaultSession()
 	sess.ID = sessID
 	sess.Revision = 1
-	sess.Association = &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: "squad_desk", ID: teamID.String()}
+	sess.Association = &protocol.ConversationAssociation{Namespace: "example-product", Kind: protocol.GroupChatAssociationKind, ID: teamID.String()}
 	sess.Roles = protocol.RoleSnapshot{
 		Execution: protocol.ConversationExecutionTeam,
 		Team:      &protocol.TeamReference{ID: teamID, Revision: teamRev},
@@ -112,7 +153,10 @@ func TestGroupMentionCatalogReflectsLiveMembersAndExcludesOutsiders(t *testing.T
 	r := &Runtime{controller: controller, Preferences: &preferences.Store{}, teams: &teamState{composers: map[string]*teamComposer{}}}
 	cv := &viewmodel.Conversation{ID: sessID.String()}
 	comp := composer.New("")
-	draft := &viewapi.ConversationDraft{Team: teamID}
+	draft := &viewapi.ConversationDraft{Team: teamID, Association: &protocol.ConversationAssociation{ID: teamID.String(), RequestedDirectory: "team"}}
+	if r.groupMemberMentions(sess, nil) || r.groupMemberMentions(protocol.Session{}, draft) {
+		t.Fatal("a team without a coordinator offered multiple recipients")
+	}
 
 	refs, _ := r.scopedCatalogReferences(cv, comp, draft, false)
 	if catalog := r.composerCatalog(cv.ID); len(catalog.groupTeams) != 0 {
@@ -126,13 +170,14 @@ func TestGroupMentionCatalogReflectsLiveMembersAndExcludesOutsiders(t *testing.T
 			}
 		}
 	}
-	if !slices.Equal(names, []string{"Alice"}) {
-		t.Fatalf("initial live members = %v, want [Alice]", names)
+	if len(names) != 0 {
+		t.Fatalf("group without a lead offered individual speakers: %v", names)
 	}
 
 	// Add Bob to the team and remove Alice in a newer snapshot revision.
 	team.Revision = 2
 	team.Members = []protocol.RoleID{roleB.ID}
+	team.Lead = &roleB.ID
 	transport.nodeUpdates <- protocol.Update{
 		Kind: "event",
 		Data: protocol.EventEnvelope{
@@ -149,6 +194,9 @@ func TestGroupMentionCatalogReflectsLiveMembersAndExcludesOutsiders(t *testing.T
 		time.Sleep(5 * time.Millisecond)
 	}
 
+	if !r.groupMemberMentions(sess, nil) || !r.groupMemberMentions(protocol.Session{}, draft) {
+		t.Fatal("directory group did not enable multiple member mentions for existing and new sessions")
+	}
 	refs, _ = r.scopedCatalogReferences(cv, comp, draft, false)
 	names = nil
 	for _, page := range refs {

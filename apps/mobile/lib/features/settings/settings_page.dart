@@ -42,7 +42,7 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   void _providers() {
-    final host = AppSession.maybeOf(context)?.selectedHost;
+    final host = AppSession.maybeOf(context)?.selectedDesktop;
     if (host?.connected == true) {
       pushPage(context, ProvidersPage(host: host!));
     }
@@ -198,7 +198,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final session = AppSession.maybeOf(context);
-    final host = session?.selectedHost;
+    final host = session?.selectedDesktop;
     final connected = host?.connected == true;
     return PageFrame(
       title: context.tr('settings'),

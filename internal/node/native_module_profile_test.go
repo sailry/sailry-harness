@@ -207,7 +207,7 @@ func TestSessionAssociationChannelPersistence(t *testing.T) {
 	draft.Execution = protocol.ConversationExecutionModel
 	draft.Message.Text = "Sync channel"
 	draft.Association = &protocol.ConversationAssociation{
-		Namespace: "sailry-code",
+		Namespace: "example-product",
 		Kind:      protocol.GroupChatAssociationKind,
 		ID:        "feishu:oc_group_99",
 		Channel:   ch,

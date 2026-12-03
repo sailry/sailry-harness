@@ -54,6 +54,8 @@ type Context struct {
 	// conversation's assistant: Send and Queue carry no recipient, and a
 	// draft may mention several.
 	ExecutorMentions bool
+	// GroupMemberMentions lets a directory group address several members in one message.
+	GroupMemberMentions bool
 	// Interactions are the approvals and question the run waits on.
 	Interactions Interactions
 	// Activity is what runs around the conversation: the activity strip.
@@ -138,9 +140,14 @@ type Context struct {
 	// Compact compacts the conversation with the focus /compact was given,
 	// "" for none; nil leaves it to Actions.Compact.
 	Compact func(focus string)
+	// NewSession starts a fresh conversation session (/new). nil disables /new.
+	NewSession func()
 	// Stale reports that a command or skill chosen from the picker has gone
 	// since the picker listed it; nil for never.
 	Stale func(Reference) bool
+	// Placeholder overrides the default localized composer input placeholder
+	// when non-empty. The accessible label stays localized as "composer".
+	Placeholder string
 	// Outgoing is the message being sent to the queue, shown as a disabled
 	// row until the Node lists it; nil for none.
 	Outgoing *Queued
@@ -277,6 +284,8 @@ type Queued struct {
 	// Marker names a turn a package continues by itself: an automatic row
 	// as a notice is, with the package's label for its text.
 	Marker *Text
+	// Summary is an optional muted single-line preview shown beside Marker.
+	Summary string
 	// Guided is guidance pending (Pending.guidance): the running turn
 	// takes it at its next model boundary unless it is withdrawn.
 	Guided bool
@@ -347,6 +356,7 @@ const (
 	ModelCommand                          // a / command choosing the model Insert names
 	EffortCommand                         // a / command choosing the effort Insert names
 	Compact                               // /compact: compacts the conversation
+	NewSession                            // /new: starts a new conversation session
 	AttachFiles                           // opens the window's file picker
 	Element                               // an element picked in the browser: its chip stands for its attachments
 	TeamReference                         // a team recipient in a group chat, exclusive with Agent

@@ -42,7 +42,7 @@ func TestDurableNoticeInPlaceUpdateAndUnreadByPage(t *testing.T) {
 				Message: "Initial",
 				Kind:    protocol.NotificationKindInfo,
 				Key:     "brief/p1",
-				Target:  &protocol.NotificationTarget{Page: "page:code-assistant", Payload: json.RawMessage(`{"v":1}`)},
+				Target:  &protocol.NotificationTarget{Page: "page:example-assistant", Payload: json.RawMessage(`{"v":1}`)},
 			},
 		},
 	}
@@ -51,8 +51,8 @@ func TestDurableNoticeInPlaceUpdateAndUnreadByPage(t *testing.T) {
 	if got := controller.Unread(""); got != 1 {
 		t.Fatalf("Unread(\"\") = %d, want 1", got)
 	}
-	if got := controller.Unread("page:code-assistant"); got != 0 {
-		t.Fatalf("Unread(code-assistant) = %d, want 0 (already read)", got)
+	if got := controller.Unread("page:example-assistant"); got != 0 {
+		t.Fatalf("Unread(example-assistant) = %d, want 0 (already read)", got)
 	}
 	if got := controller.Unread("page:other"); got != 1 {
 		t.Fatalf("Unread(other) = %d, want 1", got)
@@ -60,9 +60,9 @@ func TestDurableNoticeInPlaceUpdateAndUnreadByPage(t *testing.T) {
 
 	var inbox Inbox
 	inbox.Merge(node, controller.Notices())
-	if inbox.Unread() != 1 || inbox.Unread("") != 1 || inbox.Unread("page:code-assistant") != 0 || inbox.Unread("page:other") != 1 {
+	if inbox.Unread() != 1 || inbox.Unread("") != 1 || inbox.Unread("page:example-assistant") != 0 || inbox.Unread("page:other") != 1 {
 		t.Fatalf("unexpected initial inbox unread counts: all=%d durable=%d assistant=%d other=%d",
-			inbox.Unread(), inbox.Unread(""), inbox.Unread("page:code-assistant"), inbox.Unread("page:other"))
+			inbox.Unread(), inbox.Unread(""), inbox.Unread("page:example-assistant"), inbox.Unread("page:other"))
 	}
 
 	// Republish nid1 under the same ID with a new sequence, refreshed content, new payload, and Read=false.
@@ -79,7 +79,7 @@ func TestDurableNoticeInPlaceUpdateAndUnreadByPage(t *testing.T) {
 				Message: "Refreshed body",
 				Kind:    protocol.NotificationKindWarning,
 				Key:     "brief/p1",
-				Target:  &protocol.NotificationTarget{Page: "page:code-assistant", Payload: json.RawMessage(`{"v":2}`)},
+				Target:  &protocol.NotificationTarget{Page: "page:example-assistant", Payload: json.RawMessage(`{"v":2}`)},
 			},
 		},
 		snap1.Notifications[0],
@@ -100,8 +100,8 @@ func TestDurableNoticeInPlaceUpdateAndUnreadByPage(t *testing.T) {
 	if got := controller.Unread(""); got != 2 {
 		t.Fatalf("Unread(\"\") after republish = %d, want 2", got)
 	}
-	if got := controller.Unread("page:code-assistant"); got != 1 {
-		t.Fatalf("Unread(code-assistant) after republish = %d, want 1", got)
+	if got := controller.Unread("page:example-assistant"); got != 1 {
+		t.Fatalf("Unread(example-assistant) after republish = %d, want 1", got)
 	}
 
 	// Inbox.Merge must also update in place without duplicates and report the republished notice as added.
@@ -112,8 +112,8 @@ func TestDurableNoticeInPlaceUpdateAndUnreadByPage(t *testing.T) {
 	if merged := inbox.Notices(); len(merged) != 2 || merged[0].ID.Target.Notification != nid1 || merged[0].ID.Cursor != 3 || merged[0].Title != "Updated brief" {
 		t.Fatalf("inbox.Merge duplicated or failed to update notice: %+v", merged)
 	}
-	if inbox.Unread("page:code-assistant") != 1 || inbox.Unread("") != 2 {
-		t.Fatalf("inbox unread after republish: assistant=%d all=%d", inbox.Unread("page:code-assistant"), inbox.Unread(""))
+	if inbox.Unread("page:example-assistant") != 1 || inbox.Unread("") != 2 {
+		t.Fatalf("inbox unread after republish: assistant=%d all=%d", inbox.Unread("page:example-assistant"), inbox.Unread(""))
 	}
 
 	// Resolving nid1 removes it from both Client and Inbox.
@@ -121,11 +121,11 @@ func TestDurableNoticeInPlaceUpdateAndUnreadByPage(t *testing.T) {
 	snap3.Cursor = 4
 	snap3.Notifications = []protocol.NotificationNotice{snap1.Notifications[0]}
 	controller.feed.observe(snap3)
-	if got := controller.Unread("page:code-assistant"); got != 0 {
-		t.Fatalf("Unread(code-assistant) after resolve = %d, want 0", got)
+	if got := controller.Unread("page:example-assistant"); got != 0 {
+		t.Fatalf("Unread(example-assistant) after resolve = %d, want 0", got)
 	}
 	inbox.Merge(node, controller.Notices())
-	if inbox.Unread("page:code-assistant") != 0 || len(inbox.Notices()) != 1 {
+	if inbox.Unread("page:example-assistant") != 0 || len(inbox.Notices()) != 1 {
 		t.Fatalf("inbox did not drop resolved notice: %+v", inbox.Notices())
 	}
 }
@@ -137,7 +137,7 @@ func TestTranscriptInputsCarriesTurnOriginAndSuppressesUserBubble(t *testing.T) 
 	guideTurn := protocol.NewTurnID()
 	startedMs := int64(1_764_320_400_000)
 	origin := &protocol.TurnOrigin{
-		Module:  "code/assistant",
+		Module:  "example/assistant",
 		Label:   "Daily brief",
 		Locales: map[string]string{"zh-CN": "每日简报"},
 	}
@@ -199,8 +199,8 @@ func TestTranscriptInputsCarriesTurnOriginAndSuppressesUserBubble(t *testing.T) 
 	if len(inputs[originTurn]) != 2 {
 		t.Fatalf("expected origin + joined guidance inputs, got %+v", inputs[originTurn])
 	}
-	if inputs[originTurn][0].Origin == nil || inputs[originTurn][0].Message.Text != "" {
-		t.Fatalf("origin entry leaked prompt text as user bubble: %+v", inputs[originTurn][0])
+	if inputs[originTurn][0].Origin == nil || inputs[originTurn][0].Message.Text != "" || inputs[originTurn][0].OriginDetail != "Internal wake prompt for model" {
+		t.Fatalf("origin entry leaked prompt text or missed OriginDetail: %+v", inputs[originTurn][0])
 	}
 	if inputs[originTurn][1].Origin != nil || inputs[originTurn][1].Message.Text != "Also check PR #42" {
 		t.Fatalf("joined user guidance lost its message text: %+v", inputs[originTurn][1])

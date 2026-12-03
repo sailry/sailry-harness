@@ -56,6 +56,13 @@ type Overview struct {
 	OpenSource func(uri string)
 	// OpenChange reviews a changed file in the turn that changed it last.
 	OpenChange func(turn, path string)
+
+	// Custom module overview overrides (e.g. Bot/Group contact cards).
+	Title      string
+	Icon       *ui.SVG
+	Badge      int
+	Attention  bool
+	CustomBody func(c *ui.Context, close func())
 }
 
 // OverviewChange is a file the session changed: the lines its turns added
@@ -122,49 +129,98 @@ func (s *OverviewState) sync(o *Overview) {
 // OverviewButton toggles the activity card in a wide pane and opens the
 // popover in a narrow pane. The card's visibility is a window preference.
 func OverviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32, hidden *bool) {
-	if !o.Session || s.Docked {
+	available := OverviewCardShown(o)
+	if !available || s.Docked {
 		s.open = false
 	}
 	if !s.Docked {
 		s.sync(o)
 	}
-	title := i18n.T(c, "chat_assets_title")
+	title := o.Title
+	if title == "" {
+		title = i18n.T(c, "chat_assets_title")
+	}
+	icon := o.Icon
+	if icon == nil {
+		icon = icons.Tasks
+	}
 	shown := s.open
 	docked := s.Docked
 	if docked {
 		shown = !*hidden
 	}
-	trigger := kit.IconButton(c.Key("overview"), icons.Tasks, title, size, shown).Disabled(!o.Session).
-		OnClick(func() {
-			if docked {
-				*hidden = !*hidden
+	toggle := func() {
+		if docked {
+			*hidden = !*hidden
+		} else {
+			s.open = !s.open
+		}
+	}
+	var trigger ui.Element
+	if o.Badge > 0 {
+		p := theme.Of(c)
+		bg := ui.Color{}
+		fg := p.MutedForeground
+		if shown {
+			bg = p.Hover
+			fg = p.Foreground
+		}
+		btn := ui.ButtonBase(c.Key("overview")).Height(size).PaddingX(8).Gap(5).Radius(8).
+			AlignItems(ui.Center).Cursor(ui.CursorPointer).Background(bg).TextColor(fg).
+			Label(title).Tooltip(title).Disabled(!available).OnClick(toggle)
+		if !shown && btn.Hovered() {
+			btn.Background(p.Hover)
+		}
+		btn.Children(func() {
+			ui.Icon(c, icon).FontSize(14).Shrink(0)
+			if o.Attention {
+				kit.Badge(c.Key("count"), strconv.Itoa(o.Badge), kit.Caution)
 			} else {
-				s.open = !s.open
+				ui.Text(c, strconv.Itoa(o.Badge)).FontSize(12).FontWeight(500).SingleLine().Shrink(0)
 			}
 		})
-	if o.Active && !shown {
-		p := theme.Of(c)
-		trigger.Children(func() {
-			ui.Box(c.Key("running")).Absolute().Top(size/2-9).Right(size/2-9).Size(6, 6).Radius(3).Background(p.Primary).PassThrough()
-		})
+		trigger = btn
+	} else {
+		trigger = kit.IconButton(c.Key("overview"), icon, title, size, shown).Disabled(!available).OnClick(toggle)
+		if (o.Active || o.Attention) && !shown {
+			p := theme.Of(c)
+			dot := p.Primary
+			if o.Attention {
+				dot = p.Warning
+			}
+			trigger.Children(func() {
+				ui.Box(c.Key("running")).Absolute().Top(size/2-9).Right(size/2-9).Size(6, 6).Radius(3).Background(dot).PassThrough()
+			})
+		}
 	}
 	if docked {
 		return
 	}
 	trigger.HasPopup(ui.PopupDialog)
 	_, height := c.Size()
+	maxH := max(height-128, 120)
 	panel := kit.Popover(c, trigger, &s.open, func() {
-		ui.Scroll(c.Key("overview-body")).MaxHeight(max(height-128, 120)).Children(func() { s.body(c, o, true) })
+		if o.CustomBody != nil {
+			ui.Column(c.Key("overview-custom")).FillWidth().MaxHeight(maxH).Clip().Children(func() {
+				o.CustomBody(c, func() { s.open = false })
+			})
+			return
+		}
+		ui.Scroll(c.Key("overview-body")).MaxHeight(maxH).Children(func() { s.body(c, o, true) })
 	})
 	if panel != (ui.Element{}) {
-		panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).Padding(12).Width(OverviewWidth).Label(title)
+		pad := float32(12)
+		if o.CustomBody != nil {
+			pad = 0
+		}
+		panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).Padding(pad).Width(OverviewWidth).Label(title)
 	}
 }
 
 // OverviewCardShown reports whether the overview is a session's, which has
 // a card wherever there is room for one, its place fixed: with nothing to
 // list yet it says so in one line under its head.
-func OverviewCardShown(o *Overview) bool { return o.Session }
+func OverviewCardShown(o *Overview) bool { return o != nil && (o.Session || o.CustomBody != nil) }
 
 // OverviewWidth is the overview's width, as a popover and as a card.
 const OverviewWidth = 320
@@ -188,10 +244,19 @@ func OverviewCard(c *ui.Context, s *OverviewState, o *Overview, maxHeight float3
 	if !OverviewCardShown(o) {
 		return
 	}
-	title := i18n.T(c, "chat_assets_title")
+	title := o.Title
+	if title == "" {
+		title = i18n.T(c, "chat_assets_title")
+	}
 	card := kit.Floating(c, ui.Column(c.Key("overview-card"))).Width(OverviewWidth).Shrink(0).Clip().Radius(16).
 		Role(ui.RoleComplementary).Label(title)
 	card.Children(func() {
+		if o.CustomBody != nil {
+			ui.Column(c.Key("overview-custom")).FillWidth().MaxHeight(maxHeight).Clip().Children(func() {
+				o.CustomBody(c, func() {})
+			})
+			return
+		}
 		ui.Scroll(c.Key("overview-body")).FillWidth().MaxHeight(maxHeight).Padding(14, 12, 12, 12).
 			Children(func() { s.body(c, o, false) })
 	})
@@ -368,7 +433,7 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 							for i := range shown {
 								k := o.Children[i]
 								ui.Box(c.Key(k.ID)).Absolute().Left(float32(12 * i)).Top(0).Children(func() {
-									kit.RoleIdenticon(c, k.ID, k.Avatar, k.Running, 18)
+									kit.ChildAvatar(c, k.ID, k.Avatar, 18)
 								})
 							}
 						})
@@ -385,7 +450,7 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 						label = i18n.T(c, "chat_child")
 					}
 					b := row("child-"+k.ID, label, func() {
-						kit.RoleIdenticon(c, k.ID, k.Avatar, k.Running, 16)
+						kit.ChildAvatar(c, k.ID, k.Avatar, 16)
 						name(label)
 						if k.Completed {
 							ui.Icon(c, icons.Check).FontSize(16).Shrink(0).TextColor(p.Success)

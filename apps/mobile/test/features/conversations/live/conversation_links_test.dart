@@ -148,6 +148,28 @@ Future<void> _tapLink(WidgetTester tester, String label) async {
 }
 
 void main() {
+  testWidgets('reply Markdown dispatches an application URI to its product', (
+    tester,
+  ) async {
+    final opened = <String>[];
+    await _showReply(
+      tester,
+      _host(),
+      '[Open](sample-product://record)',
+      resources: [
+        ProjectResourceFeature(
+          links: [
+            ProjectLinkContribution.scheme('sample-product', (_, link) async {
+              opened.add(link.uri.toString());
+            }),
+          ],
+        ),
+      ],
+    );
+    await _tapLink(tester, 'Open');
+    expect(opened, ['sample-product://record']);
+  });
+
   testWidgets(
     'link priority survives reordering and restores on recomposition',
     (tester) async {
@@ -280,6 +302,74 @@ void main() {
     expect(find.text(tr('fileLinkUnavailable')), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('only a registered global scheme may use an offline origin', (
+    tester,
+  ) async {
+    final origin = HostConnection.test(
+      id: 'entry/source',
+      label: 'Source',
+      connected: false,
+    );
+    final replaced = HostConnection.test(id: origin.id, label: 'Old source');
+    final directory = AppSession.test(hosts: [origin]);
+    final scroll = ScrollController();
+    final calls = <String>[];
+    final resources = [
+      ProjectResourceFeature(
+        links: [
+          ProjectLinkContribution.scheme('sample-record', (_, _) async {
+            calls.add('global');
+          }, allowOfflineOrigin: true),
+          ProjectLinkContribution.scheme('sample-local', (_, _) async {
+            calls.add('default');
+          }),
+          ProjectLinkContribution.scheme(
+            'sample-scoped',
+            (_, _) async {
+              calls.add('scoped');
+            },
+            allowOfflineOrigin: true,
+            scope: (host: origin.id, worktree: _worktree, session: _session),
+          ),
+        ],
+      ),
+    ];
+    Future<void> show(HostConnection host) => tester.pumpWidget(
+      SessionScope(
+        session: directory,
+        child: ProjectResourcesScope(
+          features: resources,
+          child: MaterialApp(
+            home: Scaffold(
+              body: _liveReply(
+                host,
+                scroll,
+                _reply(
+                  '[Record](sample-record://1) [Local](sample-local://1) [Scoped](sample-scoped://1)',
+                  [],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await show(origin);
+    await _tapLink(tester, 'Record');
+    await _tapLink(tester, 'Local');
+    await _tapLink(tester, 'Scoped');
+    expect(calls, ['global']);
+    await show(replaced);
+    await _tapLink(tester, 'Record');
+    expect(calls, ['global']);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpWidget(const SizedBox.shrink());
+    scroll.dispose();
+    await directory.close();
+    directory.dispose();
+    replaced.dispose();
   });
 
   testWidgets('same-priority link claims cannot mount in one scope', (

@@ -30,11 +30,13 @@ class HostInfoCard extends StatelessWidget {
     required this.host,
     required this.metrics,
     required this.history,
+    this.latency,
   });
 
   final HostConnection host;
   final Map<String, dynamic> metrics;
   final MetricHistory history;
+  final double? latency;
 
   @override
   Widget build(BuildContext context) {
@@ -90,7 +92,10 @@ class HostInfoCard extends StatelessWidget {
               ],
             ),
           ),
-          _Latency(current: linkLatency(host.transport), history: history),
+          _Latency(
+            current: latency ?? linkLatency(host.transport),
+            history: history,
+          ),
           const SizedBox(height: 8),
           Row(
             children: [

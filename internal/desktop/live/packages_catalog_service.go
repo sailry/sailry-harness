@@ -24,11 +24,11 @@ func (r *Runtime) selectedPackageCatalog() *settings.PackageCatalogNode {
 	state := owner.packages
 	if state.catalogNode == nil {
 		state.catalogNode = &settings.PackageCatalogNode{
-			Context: owner.ctx, Run: owner.async, Revision: func() uint64 { return state.catalogProjection },
-			Locale: owner.packageLocale, SearchPlugins: owner.searchPluginCatalog, SearchSkills: owner.searchSkillCatalog,
-			RememberPlugins: owner.rememberCatalogPlugins, RememberSkills: owner.rememberCatalogSkills,
-			ProjectPlugins: owner.projectCatalogPlugins, ProjectSkills: owner.projectCatalogSkills,
-			InstallPlugin: owner.installMarketPlugin, InstallSkill: owner.installMarketSkill,
+			Context: owner.ctx, Run: owner.async, Revision: func() uint64 { return state.catalogProjection + owner.controller.Revision() },
+			Locale: owner.packageLocale, SearchPlugins: owner.searchPluginCatalog, SearchSkills: owner.searchSkillCatalog, ReadBots: owner.readBotCatalog,
+			RememberPlugins: owner.rememberCatalogPlugins, RememberSkills: owner.rememberCatalogSkills, RememberBots: owner.rememberCatalogBots,
+			ProjectPlugins: owner.projectCatalogPlugins, ProjectSkills: owner.projectCatalogSkills, ProjectBots: owner.projectCatalogBots,
+			InstallPlugin: owner.installMarketPlugin, InstallSkill: owner.installMarketSkill, InstallBot: owner.installMarketBot,
 		}
 	}
 	return state.catalogNode

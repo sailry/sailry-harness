@@ -318,32 +318,6 @@ func (value *Message) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func (value *Wordmark) UnmarshalJSON(data []byte) error {
-	var decoded struct {
-		Foreground *Color   `json:"foreground"`
-		Glow       *Color   `json:"glow"`
-		Gradient   *Color   `json:"gradient"`
-		Base       *float32 `json:"base"`
-	}
-	if err := decodeThemeObject(data, &decoded); err != nil {
-		return err
-	}
-	*value = Wordmark{Base: WordmarkBase}
-	if decoded.Gradient != nil {
-		value.Gradient = *decoded.Gradient
-	}
-	if decoded.Base != nil {
-		value.Base = *decoded.Base
-	}
-	if decoded.Foreground != nil {
-		value.Foreground = *decoded.Foreground
-	}
-	if decoded.Glow != nil {
-		value.Glow = *decoded.Glow
-	}
-	return nil
-}
-
 func (value *Effect) UnmarshalJSON(data []byte) error {
 	type plain Effect
 	var decoded plain

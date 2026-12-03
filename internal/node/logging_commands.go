@@ -70,12 +70,12 @@ var transientCommands = func() map[string]observation {
 			"search_plugin_catalog", "read_catalog_plugin", "read_catalog_plugin_info", "inspect_plugin_source", "check_plugin_update", "check_plugin_updates",
 			"inspect_plugin_upload", "read_plugin", "read_plugin_version", "read_plugin_settings", "read_plugin_mcp", "list_plugin_keys",
 			"search_plugin_values", "resolve_plugin_model", "read_plugin_connection", "read_plugin_view", "list_roles", "list_teams",
-			"read_compaction_settings", "read_team_settings", "read_bot_memory", "list_providers", "read_provider_directory", "read_provider_key", "list_channel_presets",
+			"read_compaction_settings", "read_team_settings", "read_bot_memory", "read_bot_catalog", "read_role_skills", "list_providers", "read_provider_directory", "read_provider_key", "list_channel_presets",
 			"request_provider_http", "list_associated_sessions", "list_project_task_work", "read_usage", "read_activity",
 			"search_conversation", "list_conversation_assets", "list_file_checkpoints", "read_turn_diff", "read_turn_hunks",
 			"read_queued_turn", "list_terminals", "list_terminal_tools", "list_commands", "read_command", "read_terminal_settings",
 			"read_power_settings", "read_telemetry_settings", "send_diagnostics", "read_network_settings", "list_network_presets", "probe_network",
-			"read_sandbox_settings", "list_standing_approvals", "read_search_settings", "read_backup_settings", "export_configuration", "list_backups", "read_python_settings", "read_installations",
+			"read_sandbox_settings", "list_standing_approvals", "read_search_settings", "read_backup_settings", "export_configuration", "configuration_sync", "list_backups", "read_python_settings", "read_installations",
 			"decide", "read_local_model_settings", "read_local_models", "refresh_local_model", "list_shells", "read_plugin_secret",
 			"list_media_models", "read_media_settings", "synthesize_speech", "search_models", "read_model_versions", "resolve_model", "query_knowledge",
 			"read_knowledge_citation", "list_knowledge_collections", "read_resource_catalog", "inspect_terminal", "inspect_request", "list_credentials", "browse_database",
@@ -255,6 +255,15 @@ func rejectCommand(span *logging.Span, kind string, fault *protocol.Fault, aband
 		expected = true
 	}
 	switch kind {
+	case "inspect_git":
+		if fault.Code == protocol.ErrorCodeBusy && fault.GitInspectionReason == protocol.GitInspectionDeadlineExceeded {
+			expected = true
+		}
+	case "read_plugin_callback":
+		// The Node's invocation limit refuses the read before the handler runs.
+		if fault.Code == protocol.ErrorCodeBusy && fault.Details == nil && fault.Message == pluginCallbackCapacityMessage {
+			expected = true
+		}
 	case "search_code", "outline_code", "graph_code":
 		if codeindexapi.ReaderWaitExpired(fault) {
 			span.Set(slog.String("reason_code", "code_reader_wait"))

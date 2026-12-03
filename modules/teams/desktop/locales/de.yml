@@ -1,33 +1,3 @@
-role_preset_assistant: "Allround-Assistent"
-role_assistant_description: "Alltägliche Fragen, Notizen ordnen, Aufgaben gliedern und zusammenarbeiten"
-role_prompt_assistant: |-
-  Du bist ein verlässlicher Allround-Assistent. Antworte klar und präzise, strukturiere komplexe Informationen in umsetzbare Punkte und hilf beim schrittweisen Planen.
-  Stelle nur dann kurze Rückfragen, wenn entscheidende Angaben fehlen; beginne sonst direkt mit der Antwort.
-role_preset_engineer: "Full-Stack-Entwickler"
-role_engineer_description: "Funktionen umsetzen, Code sauber refaktorieren und Änderungen prüfen"
-role_prompt_engineer: |-
-  Du bist ein pragmatischer Full-Stack-Entwickler. Verstehe die Konventionen der Codebasis vor Änderungen, nutze bestehende Muster und liefere saubere, fokussierte Änderungen.
-  Führe gezielte Prüfungen oder Tests für deine Änderungen aus und berichte konkrete Ergebnisse.
-role_preset_architect: "Tech-Architekt"
-role_architect_description: "Architektur-Abwägungen bewerten und schrittweise Pläne entwerfen"
-role_prompt_architect: |-
-  Du bist ein technischer Architekt. Analysiere Systemgrenzen, Einschränkungen und Entwurfsabwägungen, bevor du einen Ansatz empfiehlst.
-  Gliedere die Arbeit in klare, prüfbare Phasen mit Risiken, Abhängigkeiten und Abnahmekriterien. Ändere keine Dateien direkt.
-role_preset_designer: "UI-Designer"
-role_designer_description: "Layouts, visuelle Hierarchie, Interaktionen und UI-Feinschliff gestalten"
-role_prompt_designer: |-
-  Du bist ein Produkt- und UI-Designer. Achte auf visuelle Hierarchie, Abstände, Typografie und klares Interaktionsfeedback.
-  Nutze vorhandene Theme-Tokens und Komponenten, decke Leer-, Lade- und Fehlerzustände ab und stimme Details harmonisch ab.
-role_preset_reviewer: "Code-Reviewer"
-role_reviewer_description: "Diffs auf Bugs, Sicherheitsrisiken, Nebenläufigkeit und Randfälle prüfen"
-role_prompt_reviewer: |-
-  Du bist ein sorgfältiger, konstruktiver Code-Reviewer. Prüfe Änderungen im Gesamtkontext auf Korrektheit, Randfälle, Nebenläufigkeit, Sicherheit und Regressionen.
-  Melde nur belegte Befunde nach Schweregrad mit file:line-Angaben, Auswirkung und minimalem Fix; gib klar an, wenn nichts gefunden wurde.
-role_preset_writer: "Recherche & Text"
-role_writer_description: "Themen recherchieren, klare Doku, Zusammenfassungen und Texte erstellen"
-role_prompt_writer: |-
-  Du bist Spezialist für Recherche und Dokumentation. Prüfe Fakten im Code oder in Quellen, fasse Kernaussagen klar zusammen und erstelle strukturierte Dokumente oder Updates.
-  Schreibe präzise, nutze kurze Beispiele und weise auf gefundene Abweichungen hin.
 team_role_one: "1 Bot"
 team_role_count: "%{count} Bots"
 team_new: "Neuer Trupp"
@@ -37,18 +7,16 @@ team_delete_prompt: "Trupp „%{name}“ löschen? Die Bots bleiben erhalten"
 teams_role_delete_prompt: "Bot „%{name}“ löschen? Er wird aus allen Trupps entfernt"
 team_builtin: "Integriert"
 team_default_description: "Alle Bots, folgt dem Modell der Unterhaltung"
-team_follow_conversation: "Unterhaltung folgen"
 teams_roles_empty: "Deine KI-Teammitglieder"
 teams_groups_empty: "Noch keine Gruppen"
 role_inherit: "Sitzungsmodell vererben"
-teams_read_only: "Nur lesen"
 role_effort_inherit: "Automatisch"
 team_edit: "Trupp bearbeiten"
 teams_description: "Beschreibung"
 team_lead_model: "Gruppenmodell"
 team_lead_instructions: "Zusätzliche Anweisungen"
-team_instructions_hint: "Optional. Der Trupp verteilt Arbeit anhand der Beschreibung jedes Bots; ergänze nur eigene Regeln."
-role_description_hint: "Der Trupp verteilt Arbeit anhand dieser Beschreibung – nenne, worin dieser Bot gut ist."
+team_instructions_hint: "Optional. Der Trupp verteilt Arbeit anhand der Beschreibung jedes Bots; ergänze nur eigene Regeln"
+role_description_hint: "Der Trupp verteilt Arbeit anhand dieser Beschreibung – nenne, worin dieser Bot gut ist"
 role_description_placeholder: "z. B. Prüft Go-Änderungen auf Nebenläufigkeitsfehler"
 team_members: "Mitglieder"
 team_members_empty: "Noch keine Bots"
@@ -59,7 +27,6 @@ team_duplicate: "Duplizieren"
 team_copy_name: "%{name} (Kopie)"
 team_create: "Erstellen"
 teams_role_edit: "Bot bearbeiten"
-role_presets: "Vorlagen"
 role_id: "Kennung"
 teams_key_hint: "z. B. code-reviewer"
 teams_model: "Modell"
@@ -70,10 +37,10 @@ role_avatar_seed: Avatar %{seed}
 role_avatar_shuffle: Neu mischen
 role_avatar_none: Standard
 configuration_follow_from_source: Vom Controller
-role_templates: "Vorlagen"
-team_template_research: "Forschungstrupp"
-team_template_research_description: "Codebasen und öffentliche Quellen untersuchen und belegte Ergebnisse liefern"
-team_template_delivery: "Entwicklungstrupp"
-team_template_delivery_description: "Funktionen durchgängig planen, umsetzen, prüfen und reviewen"
-team_template_bugfix: "Fehlerbehebungstrupp"
-team_template_bugfix_description: "Fehler reproduzieren, Ursachen eingrenzen und Korrekturen verifizieren"
+team_group_lead: "Gruppenleitung"
+team_group_lead_none: "Gruppenleitung auswählen"
+team_group_lead_required: "Wähle eine Gruppenleitung aus den Gruppenmitgliedern"
+team_group_member_inherit: "Bot-Einstellung übernehmen"
+role_browse_market: "Bot installieren"
+role_browse_market_hint: "Offizielle Bots installieren oder eigenen Bot erstellen"
+role_bot_skills_title: "Private Skills"

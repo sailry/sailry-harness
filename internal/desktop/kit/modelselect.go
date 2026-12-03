@@ -1,7 +1,6 @@
 package kit
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"unicode"
@@ -47,8 +46,6 @@ type ModelOption struct {
 	DefaultEffort string
 	// SpeedOptions are the model's supported speed feature options (e.g. fast, ultrafast).
 	SpeedOptions []ModelFeatureOption
-	// Score is the model's measured fit, 0 when unmeasured.
-	Score float64
 }
 
 // RoleOption is a Bot selectable in ModelSelect when Roles is populated.
@@ -86,8 +83,8 @@ type ModelSelectProps struct {
 	AutoEffort    string
 	// Speed is the selected speed feature value ("" for off/inherit, "off" when
 	// AutoSpeed is set and explicitly off, "fast", "ultrafast").
-	// When OnSpeedChange is non-nil and the focused model declares SpeedOptions,
-	// the right parameter column offers Fast selection beneath Efforts.
+	// When OnSpeedChange is non-nil, each model that declares SpeedOptions
+	// ends its row with a bolt that steps off, then each option, then off.
 	Speed         string
 	AutoSpeed     string
 	OnSpeedChange func(speed string)
@@ -367,6 +364,64 @@ func modelRow(c *ui.Context, key any, label string, selected bool, content func(
 	})
 }
 
+// speedToggle ends a model's row with its speed, where the model has one to
+// choose: a muted bolt when off, the option's bolt in the primary color when
+// set. A press steps to the next option, past the last back to off; on
+// another model's row it chooses that model first.
+func (o ModelSelectProps) speedToggle(c *ui.Context, m ModelOption, change func(model, effort string)) {
+	if o.OnSpeedChange == nil || len(m.SpeedOptions) == 0 {
+		return
+	}
+	p := theme.Of(c)
+	off := ""
+	if o.AutoSpeed != "" {
+		off = "off"
+	}
+	current, at := "", -1
+	if m.ID == o.Model {
+		current = o.Speed
+	}
+	for i, opt := range m.SpeedOptions {
+		if opt.ID == current {
+			at = i
+		}
+	}
+	icon, state := icons.Zap, i18n.T(c, "composer_feature_off")
+	if at >= 0 {
+		switch opt := m.SpeedOptions[at]; {
+		case opt.ID == "fast":
+			state = i18n.T(c, "composer_feature_fast")
+		case opt.Name != "":
+			state = opt.Name
+		default:
+			state = opt.ID
+		}
+		if m.SpeedOptions[at].ID == "ultrafast" {
+			icon = icons.ZapDouble
+		}
+	}
+	label := i18n.T(c, "composer_feature_fast") + " · " + state
+	b := ui.ButtonBase(c.Key("speed")).Label(label).Size(24, 24).Shrink(0).Radius(12).Center().Cursor(ui.CursorPointer).
+		AccessSelected(at >= 0).TextColor(p.MutedForeground)
+	switch {
+	case at >= 0:
+		b.Background(p.Primary.Alpha(0.14)).TextColor(p.Primary)
+	case b.Hovered():
+		b.Background(p.Hover).TextColor(p.PopoverForeground)
+	}
+	Tooltip(c, b, label)
+	b.Children(func() { ui.Icon(c, icon).FontSize(14) }).OnClick(func() {
+		next := off
+		if at+1 < len(m.SpeedOptions) {
+			next = m.SpeedOptions[at+1].ID
+		}
+		if m.ID != o.Model {
+			change(m.ID, o.carried(m))
+		}
+		o.OnSpeedChange(next)
+	})
+}
+
 // ModelColumnHeading heads a column of model choices: a row's height, its
 // text as muted as a provider group's name and as large, the efforts'
 // column's in both pickers.
@@ -563,7 +618,7 @@ func (o ModelSelectProps) panel(c *ui.Context, st *modelSelectState, chosen Mode
 						}
 						matched++
 						r := role
-						row := ui.ButtonBase(c.Key("role-"+r.ID)).Label(r.Name).Role(ui.RoleOption).AccessSelected(r.ID == o.SelectedRole).
+						row := ui.ButtonBase(c.Key("role-" + r.ID)).Label(r.Name).Role(ui.RoleOption).AccessSelected(r.ID == o.SelectedRole).
 							FillWidth().MinWidth(0).Height(modelRowHeight).Shrink(0).PaddingX(8).Gap(8).Radius(p.RadiusLg).
 							AlignItems(ui.Center).Cursor(ui.CursorPointer).TextColor(p.Foreground)
 						switch {
@@ -603,7 +658,7 @@ func (o ModelSelectProps) panel(c *ui.Context, st *modelSelectState, chosen Mode
 						}
 						matched++
 						tm := team
-						row := ui.ButtonBase(c.Key("team-"+tm.ID)).Label(tm.Name).Role(ui.RoleOption).AccessSelected(tm.ID == o.SelectedTeam).
+						row := ui.ButtonBase(c.Key("team-" + tm.ID)).Label(tm.Name).Role(ui.RoleOption).AccessSelected(tm.ID == o.SelectedTeam).
 							FillWidth().MinWidth(0).Height(modelRowHeight).Shrink(0).PaddingX(8).Gap(8).Radius(p.RadiusLg).
 							AlignItems(ui.Center).Cursor(ui.CursorPointer).TextColor(p.Foreground)
 						switch {
@@ -687,10 +742,7 @@ func (o ModelSelectProps) panel(c *ui.Context, st *modelSelectState, chosen Mode
 							continue
 						}
 						row := modelRow(c, "model-"+m.ID, m.Name, m.ID == o.Model, func() {
-							if m.Score > 0 {
-								ui.Text(c, fmt.Sprintf("%.1f", m.Score)).Font("monospace").FontSize(14).SingleLine().Shrink(0).
-									TextColor(p.MutedForeground)
-							}
+							o.speedToggle(c, m, change)
 						}).OnClick(func() { choose(m) })
 						if provider != "" {
 							row.Padding(0, 8, 0, 32)
@@ -734,8 +786,7 @@ func (o ModelSelectProps) panel(c *ui.Context, st *modelSelectState, chosen Mode
 			if st.cursor == "" && rows[""].Focused() {
 				has = false
 			}
-			hasSpeed := o.OnSpeedChange != nil && len(column.SpeedOptions) > 0
-			st.column = has && (len(column.Efforts) > 0 || hasSpeed)
+			st.column = has && len(column.Efforts) > 0
 			if !st.column {
 				st.efforts = false
 				return
@@ -753,7 +804,7 @@ func (o ModelSelectProps) panel(c *ui.Context, st *modelSelectState, chosen Mode
 			if o.AutoEffort != "" {
 				levels = append([]string{""}, levels...)
 			}
-			// The efforts and optional speed options under their headings.
+			// The efforts under their heading.
 			var efforts ui.Element
 			ui.Column(c.Key("effort-column")).Width(modelEffortWidth).Shrink(0).Gap(2).Children(func() {
 				if len(column.Efforts) > 0 {
@@ -774,63 +825,6 @@ func (o ModelSelectProps) panel(c *ui.Context, st *modelSelectState, chosen Mode
 							if (right || st.efforts) && (selected || i == 0 && !slices.Contains(levels, current)) {
 								option.Focus()
 							}
-						}
-					})
-				}
-				if hasSpeed {
-					ui.Column(c.Key("speed-section")).FillWidth().Gap(2).Children(func() {
-						if len(column.Efforts) > 0 {
-							ui.Box(c.Key("speed-divider")).FillWidth().Height(1).Margin(4, 0).Background(p.Border)
-						}
-						ModelColumnHeading(c, i18n.T(c, "composer_feature_fast"))
-						curSpeed := ""
-						if column.ID == o.Model {
-							curSpeed = o.Speed
-						}
-						if o.AutoSpeed != "" {
-							modelRow(c, "speed-auto", o.AutoSpeed, curSpeed == "", nil).OnClick(func() {
-								if column.ID != o.Model {
-									change(column.ID, current)
-								}
-								o.OnSpeedChange("")
-							})
-						}
-						offValue := ""
-						if o.AutoSpeed != "" {
-							offValue = "off"
-						}
-						offLabel := i18n.T(c, "composer_feature_off")
-						modelRow(c, "speed-off", offLabel, curSpeed == offValue, nil).OnClick(func() {
-							if column.ID != o.Model {
-								change(column.ID, current)
-							}
-							o.OnSpeedChange(offValue)
-						})
-						for _, opt := range column.SpeedOptions {
-							optID := opt.ID
-							optLabel := opt.Name
-							if optID == "fast" {
-								optLabel = i18n.T(c, "composer_feature_fast")
-							} else if optLabel == "" {
-								optLabel = optID
-							}
-							selected := curSpeed == optID
-							zap := icons.Zap
-							if optID == "ultrafast" {
-								zap = icons.ZapDouble
-							}
-							modelRow(c, "speed-"+optID, optLabel, selected, func() {
-								ink := p.MutedForeground
-								if selected {
-									ink = p.Primary
-								}
-								ui.Icon(c, zap).FontSize(13).Shrink(0).TextColor(ink)
-							}).OnClick(func() {
-								if column.ID != o.Model {
-									change(column.ID, current)
-								}
-								o.OnSpeedChange(optID)
-							})
 						}
 					})
 				}

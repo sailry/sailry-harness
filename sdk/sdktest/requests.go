@@ -20,3 +20,6 @@ const (
 func NewLocalClient(node *native.Node) *client.Client {
 	return client.New(link.NewLocal(node.ID(), node.ID(), node))
 }
+
+// PairingClaim holds the retry identity for PIN redemption in assembly tests.
+type PairingClaim = link.PairingClaim

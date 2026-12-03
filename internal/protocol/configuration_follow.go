@@ -9,11 +9,15 @@ type ConfigurationOrigin struct {
 }
 
 type ConfigurationFollowTarget struct {
-	Host          NodeID `json:"host"`
-	Revision      uint64 `json:"revision"`
-	Configuration bool   `json:"configuration"`
-	Secrets       bool   `json:"secrets"`
-	Error         *Fault `json:"error,omitempty"`
+	Status                   string `json:"status,omitempty"`
+	ConfigurationFingerprint string `json:"configuration_fingerprint,omitempty"`
+	PluginFingerprint        string `json:"plugin_fingerprint,omitempty"`
+	CachedPlugins            int    `json:"cached_plugins,omitempty"`
+	Host                     NodeID `json:"host"`
+	Revision                 uint64 `json:"revision"`
+	Configuration            bool   `json:"configuration"`
+	Secrets                  bool   `json:"secrets"`
+	Error                    *Fault `json:"error,omitempty"`
 }
 
 type ConfigurationFollowRecord struct {

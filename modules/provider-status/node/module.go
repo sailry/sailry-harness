@@ -29,9 +29,11 @@ func (module) ToolsForTurn(context.Context, moduleapi.Host, *store.AgentInvocati
 	return nil, nil
 }
 
-func (module) HandlesCommand(kind string) bool {
-	return kind == "read_provider_account_usage"
+var registeredCommands = map[string]moduleapi.CommandPolicy{
+	"read_provider_account_usage": {},
 }
+
+func (module) RegisteredCommands() map[string]moduleapi.CommandPolicy { return registeredCommands }
 
 func (module) ExecuteCommand(ctx context.Context, host moduleapi.Host, _ protocol.NodeID, request protocol.Request) (protocol.Output, []protocol.Event, error) {
 	input, ok := request.Command.Data.(*protocol.CommandReadProviderAccountUsagePayload)

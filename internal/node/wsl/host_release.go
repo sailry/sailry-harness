@@ -25,12 +25,12 @@ func ResolveRelease(ctx context.Context, release identity.HostRelease) (string, 
 
 func resolveRelease(ctx context.Context, release identity.HostRelease, client *http.Client) (string, error) {
 	if !release.Published() {
-		return link.ProductVersion, nil
+		return link.CurrentProductVersion(), nil
 	}
 	source := release.Releases() + "/latest"
-	code := release == identity.CodeHost()
+	successor := !release.Independent() && release != identity.OfficialHost()
 	pageLimit, maxPage := 1, 1024*1024
-	if code {
+	if successor {
 		pageLimit, maxPage = 10, 8*1024*1024
 	}
 	type published struct {
@@ -40,7 +40,7 @@ func resolveRelease(ctx context.Context, release identity.HostRelease, client *h
 	}
 	var selected string
 	for page := 1; page <= pageLimit; page++ {
-		if code {
+		if successor {
 			source = release.Releases() + "?page=" + strconv.Itoa(page) + "&per_page=100"
 		}
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
@@ -62,7 +62,7 @@ func resolveRelease(ctx context.Context, release identity.HostRelease, client *h
 			return "", unavailable("Host release metadata could not be read")
 		}
 		var releases []published
-		if code {
+		if successor {
 			if err := json.Unmarshal(body, &releases); err != nil {
 				return "", unavailable("Host release metadata is invalid")
 			}
@@ -82,7 +82,7 @@ func resolveRelease(ctx context.Context, release identity.HostRelease, client *h
 				selected = version
 			}
 		}
-		if !code || len(releases) < 100 {
+		if !successor || len(releases) < 100 {
 			if selected == "" {
 				return "", unavailable("Host release has no stable version")
 			}

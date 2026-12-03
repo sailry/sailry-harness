@@ -1,24 +1,45 @@
 package protocol
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // StartProjectTaskInput identifies the work and an optional, revision-bound recipient.
 // Controllers supply a stable Task ID. A Bot may omit it when dispatching new work;
 // the Node then uses the ID of the approved request. A Node todo created by a
 // generic native module may also use this input without a project.
 type StartProjectTaskInput struct {
-	Task        *RequestID     `json:"task,omitempty"`
-	Item        *uint64        `json:"item,omitempty"`
-	Revision    *uint64        `json:"revision,omitempty"`
-	Project     ProjectID      `json:"project,omitzero"`
-	Worktree    *WorktreeID    `json:"worktree,omitempty"`
-	Team        *TeamSelection `json:"team,omitempty"`
-	Role        *RoleReference `json:"role,omitempty"`
-	ParentTask  *RequestID     `json:"parent_task,omitempty"`
-	SourceGroup *TeamID        `json:"source_group,omitempty"`
-	Mode        string         `json:"mode,omitempty"`
-	Message     string         `json:"message"`
-	Title       string         `json:"title,omitempty"`
+	ExecutionNode *NodeID        `json:"execution_node,omitempty"`
+	Task          *RequestID     `json:"task,omitempty"`
+	Item          *uint64        `json:"item,omitempty"`
+	Revision      *uint64        `json:"revision,omitempty"`
+	Project       ProjectID      `json:"project,omitzero"`
+	Worktree      *WorktreeID    `json:"worktree,omitempty"`
+	Isolation     string         `json:"isolation,omitempty"`
+	Team          *TeamSelection `json:"team,omitempty"`
+	Role          *RoleReference `json:"role,omitempty"`
+	ParentTask    *RequestID     `json:"parent_task,omitempty"`
+	SourceGroup   *TeamID        `json:"source_group,omitempty"`
+	Mode          string         `json:"mode,omitempty"`
+	Message       string         `json:"message"`
+	Title         string         `json:"title,omitempty"`
+	// SourceModel is the paired desktop's captured turn selection, used only
+	// when the executor has no effective model for this work.
+	SourceModel *RoleModel `json:"source_model,omitempty"`
+	// SourcePermission is the execution policy selected by the paired desktop
+	// for this task, independently of the dispatching conversation's permission.
+	SourcePermission *Permission `json:"source_permission,omitempty"`
+}
+
+// HasSourceSettings reports whether this dispatch carries desktop-authorized settings.
+func (input StartProjectTaskInput) HasSourceSettings() bool {
+	return input.SourceModel != nil || input.SourcePermission != nil
+}
+
+// RequestsIsolatedWorktree makes the selected worktree the source for a new checkout.
+func (input StartProjectTaskInput) RequestsIsolatedWorktree() bool {
+	return strings.EqualFold(strings.TrimSpace(input.Isolation), "worktree")
 }
 
 func (value *StartProjectTaskInput) UnmarshalJSON(data []byte) error { return Decode(data, value) }
@@ -46,7 +67,7 @@ type CreateProjectTodoInput struct {
 	Project            ProjectID      `json:"project"`
 	Title              string         `json:"title"`
 	Message            string         `json:"message"`
-	AcceptanceCriteria string         `json:"acceptance_criteria,omitempty"`
+	AcceptanceCriteria []string       `json:"acceptance_criteria,omitempty"`
 	Team               *TeamSelection `json:"team,omitempty"`
 	Role               *RoleReference `json:"role,omitempty"`
 	Human              bool           `json:"human,omitempty"`
@@ -78,12 +99,13 @@ const (
 	ProjectTaskWorkInProgress ProjectTaskWorkState = "in_progress"
 	ProjectTaskWorkNeedsInput ProjectTaskWorkState = "needs_input"
 	ProjectTaskWorkSubmitted  ProjectTaskWorkState = "submitted"
+	ProjectTaskWorkFailed     ProjectTaskWorkState = "failed"
 )
 
 func (value ProjectTaskWorkState) Valid() bool {
 	switch value {
 	case ProjectTaskWorkTodo, ProjectTaskWorkQueued, ProjectTaskWorkInProgress,
-		ProjectTaskWorkNeedsInput, ProjectTaskWorkSubmitted:
+		ProjectTaskWorkNeedsInput, ProjectTaskWorkSubmitted, ProjectTaskWorkFailed:
 		return true
 	default:
 		return false
@@ -127,11 +149,19 @@ func (value *ProjectTaskWorkState) UnmarshalText(data []byte) error {
 // ProjectTaskWork is the Node-owned execution record. Its work state is not the
 // outcome of a conversation turn. Submitted work still needs acceptance.
 type ProjectTaskWork struct {
-	ID       RequestID      `json:"id"`
-	Project  ProjectID      `json:"project,omitzero"`
-	Worktree WorktreeID     `json:"worktree,omitzero"`
-	Team     *TeamSelection `json:"team,omitempty"`
-	Role     *RoleReference `json:"role,omitempty"`
+	ExecutionNode   *NodeID    `json:"execution_node,omitempty"`
+	ExecutionName   string     `json:"execution_name,omitempty"`
+	ID              RequestID  `json:"id"`
+	Project         ProjectID  `json:"project,omitzero"`
+	Worktree        WorktreeID `json:"worktree,omitzero"`
+	Branch          string     `json:"branch,omitempty"`
+	ManagedWorktree bool       `json:"managed_worktree,omitempty"`
+	// A bound start retains the board coordinates approved before admission,
+	// so the board can attach the receipt after a process restart.
+	BoardItem     uint64         `json:"board_item,omitempty"`
+	BoardRevision uint64         `json:"board_revision,omitempty"`
+	Team          *TeamSelection `json:"team,omitempty"`
+	Role          *RoleReference `json:"role,omitempty"`
 	// ModelExecutor identifies real model-led work without a named team or role.
 	// It is never set on unstarted todos.
 	ModelExecutor bool                 `json:"model_executor,omitempty"`
@@ -145,13 +175,19 @@ type ProjectTaskWork struct {
 	Turn          *TurnID              `json:"turn,omitempty"`
 	State         ProjectTaskWorkState `json:"state"`
 	Detail        string               `json:"detail,omitempty"`
+	// DeliveryCommit is the clean managed branch tip captured by the executor
+	// for this submission. Older receipts can omit it.
+	DeliveryCommit string `json:"delivery_commit,omitempty"`
 	// ReportTurn and its actual start time describe the latest report, not the
 	// initial dispatch. A delivery may be revised in a later user turn.
 	ReportTurn          *TurnID `json:"report_turn,omitempty"`
 	ReportTurnStartedAt int64   `json:"report_turn_started_at,omitempty"`
-	Revision            uint64  `json:"revision"`
-	CreatedAt           int64   `json:"created_at"`
-	UpdatedAt           int64   `json:"updated_at"`
+	// FollowUpRevision is the submitted delivery the reporting turn was
+	// admitted to revise. An independent controller message carries zero.
+	FollowUpRevision uint64 `json:"follow_up_revision,omitempty"`
+	Revision         uint64 `json:"revision"`
+	CreatedAt        int64  `json:"created_at"`
+	UpdatedAt        int64  `json:"updated_at"`
 }
 
 func (value *ProjectTaskWork) UnmarshalJSON(data []byte) error { return Decode(data, value) }
@@ -167,10 +203,11 @@ func (value *ProjectTaskWork) DecodeJSON(decoder *Decoder) error {
 }
 
 type ListProjectTaskWorkInput struct {
-	Task    *RequestID `json:"task,omitempty"`
-	Project *ProjectID `json:"project,omitempty"`
-	Before  *string    `json:"before,omitempty"`
-	Limit   *uint16    `json:"limit,omitempty"`
+	AfterEvent *uint64    `json:"after_event,omitempty"`
+	Task       *RequestID `json:"task,omitempty"`
+	Project    *ProjectID `json:"project,omitempty"`
+	Before     *string    `json:"before,omitempty"`
+	Limit      *uint16    `json:"limit,omitempty"`
 }
 
 func (value *ListProjectTaskWorkInput) UnmarshalJSON(data []byte) error { return Decode(data, value) }
@@ -186,8 +223,9 @@ func (value *ListProjectTaskWorkInput) DecodeJSON(decoder *Decoder) error {
 }
 
 type ProjectTaskWorkPage struct {
-	Tasks      []ProjectTaskWork `json:"tasks"`
-	NextBefore *string           `json:"next_before"`
+	ThroughEvent *uint64           `json:"through_event,omitempty"`
+	Tasks        []ProjectTaskWork `json:"tasks"`
+	NextBefore   *string           `json:"next_before"`
 }
 
 func (value *ProjectTaskWorkPage) UnmarshalJSON(data []byte) error { return Decode(data, value) }
@@ -233,6 +271,11 @@ type ReportProjectTaskInput struct {
 	Detail string               `json:"detail"`
 }
 
+type StopProjectTaskInput struct {
+	Task    RequestID `json:"task"`
+	Session SessionID `json:"session"`
+}
+
 type ReadProjectTaskInput struct {
 	Session *SessionID `json:"session,omitempty"`
 	Task    *RequestID `json:"task,omitempty"`
@@ -246,18 +289,21 @@ type ReadProjectTaskInput struct {
 // ProjectTaskProgress describes the founding turn of an independently queued
 // project conversation. It does not expose the conversation's full history.
 type ProjectTaskProgress struct {
-	Session    SessionID          `json:"session"`
-	Turn       TurnID             `json:"turn"`
-	Project    ProjectID          `json:"project"`
-	Worktree   WorktreeID         `json:"worktree"`
-	Source     SessionID          `json:"source_session"`
-	SourceTurn TurnID             `json:"source_turn"`
-	Status     ConversationStatus `json:"status"`
-	Paused     bool               `json:"paused,omitempty"`
-	Title      string             `json:"title,omitempty"`
-	Error      *Fault             `json:"error,omitempty"`
-	Reply      string             `json:"reply,omitempty"`
-	Work       *ProjectTaskWork   `json:"work,omitempty"`
+	Session         SessionID          `json:"session"`
+	Turn            TurnID             `json:"turn"`
+	Project         ProjectID          `json:"project"`
+	Worktree        WorktreeID         `json:"worktree"`
+	Branch          string             `json:"branch,omitempty"`
+	ManagedWorktree bool               `json:"managed_worktree,omitempty"`
+	Source          SessionID          `json:"source_session"`
+	SourceTurn      TurnID             `json:"source_turn"`
+	Status          ConversationStatus `json:"status"`
+	Paused          bool               `json:"paused,omitempty"`
+	Title           string             `json:"title,omitempty"`
+	Item            uint64             `json:"item,omitempty"`
+	Error           *Fault             `json:"error,omitempty"`
+	Reply           string             `json:"reply,omitempty"`
+	Work            *ProjectTaskWork   `json:"work,omitempty"`
 }
 
 // ProjectTaskPage lists receipts newest first; use NextBefore with the same

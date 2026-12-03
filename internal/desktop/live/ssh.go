@@ -72,7 +72,7 @@ func (r *Runtime) addSSHHost(draft settings.ConnectionDraft, completed func(bool
 	}
 	if err != nil {
 		root.enqueue(func(c *ui.Context) {
-			root.reportConnection(c, err, "pairing_relay_invalid")
+			kit.Toast(c, kit.Failed, i18n.T(c, "pairing_relay_invalid"))
 			completed(false)
 		})
 		return
@@ -91,7 +91,11 @@ func (r *Runtime) addSSHHost(draft settings.ConnectionDraft, completed func(bool
 		if err != nil {
 			root.App.Settings.ConnectionPending = false
 			root.enqueue(func(c *ui.Context) {
-				root.reportConnection(c, err, connectionRelayFailureKey(err))
+				if key := connectionRelayFailureKey(err); key == "pairing_relay_invalid" {
+					kit.Toast(c, kit.Failed, i18n.T(c, key))
+				} else {
+					root.reportConnection(c, err, key)
+				}
 				completed(false)
 			})
 			return

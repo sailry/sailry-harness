@@ -50,6 +50,7 @@ import (
 
 // Node owns one profile, admitted operations and their committed event feed.
 type Node struct {
+	headless         bool
 	accessMu         sync.Mutex
 	accessObservers  map[*accessObservation]struct{}
 	pluginStatus     *pluginStatusService
@@ -59,6 +60,7 @@ type Node struct {
 	dispatch         *dispatchControls
 	tasks            *tasks.Supervisor
 	network          *link.Link
+	syncRuntime      *configurationSyncWorker
 	networkUpdate    sync.Mutex
 	networkDirectory *networkDirectory
 	networkProbes    *networkProbes
@@ -88,6 +90,7 @@ type Node struct {
 	productID        string
 	projectRoot      string // canonical project-directory boundary, if configured
 	computerOverlay  computer.Overlay
+	computerScreen   computer.Screen
 	environment      process.Environment
 	processAfter     func(time.Duration) <-chan time.Time
 	locks            workspaceLocks
@@ -130,6 +133,8 @@ type Node struct {
 	directoryDiscussions  store.DirectoryDiscussions
 	profileServices       profileModuleServices
 	stopMemory            func()
+	botMarketOnce         sync.Once
+	botMarket             *BotMarket
 }
 
 // commandLane is one ordered queue of admitted jobs and its worker. Project
@@ -160,6 +165,7 @@ type commandJob struct {
 	admitted   bool
 	completion chan link.Response
 	provider   *providers.Prepared
+	marketBot  *preparedMarketBot
 }
 
 var _ link.Handler = (*Node)(nil)
@@ -255,7 +261,10 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 		return nil, err
 	}
 	nodeContext, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	value := &Node{cancel: cancel, profile: profile, ctx: nodeContext, modules: options.Assembly, productID: options.ProductID, knowledgeAdjust: options.knowledge, closed: make(chan struct{}), stopDone: make(chan struct{}), subscribers: make(map[*events]struct{})}
+	value := &Node{headless: options.Headless, cancel: cancel, profile: profile, ctx: nodeContext, modules: options.Assembly, productID: options.ProductID, knowledgeAdjust: options.knowledge, closed: make(chan struct{}), stopDone: make(chan struct{}), subscribers: make(map[*events]struct{})}
+	if options.Network != nil {
+		value.syncRuntime = &configurationSyncWorker{changed: make(chan struct{}, 1), peers: make(chan struct{}, 1), workers: map[protocol.NodeID]*syncPeerWorker{}}
+	}
 	value.projectRoot = options.ProjectRoot
 	value.registeredModules = services.Modules
 	value.directoryDiscussions = discussions
@@ -328,7 +337,7 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	value.mediaPoll = model.MediaVideoPoll
 	options.Telemetry.RetryDirectory = filepath.Join(profile.Ownership.Path, "tmp")
 	value.telemetry = newTelemetry(options.Telemetry)
-	value.agent = engine.New(profile.Store.Node, value.ID(), profile.Ownership.Path, value.feed, value.publish, engine.Options{DirectoryDiscussions: discussions, SystemPrompt: value.modules.SystemPrompt, Cooldowns: value.cooldowns, StopCommands: func(session protocol.SessionID) { value.processes.StopAll(session) }, StopTransient: func(session protocol.SessionID) { value.processes.StopTransient(session) }, Telemetry: value.telemetry, RequestObserver: recordModelRequest, Working: value.power.Hold, Python: value.plugins.python, Model: value.newModel, AuthorizeProvider: value.authorizeTurnProvider, Attachment: value.capturedAttachment, AttachmentBytes: value.transfers.AttachmentBytes, ToolsForTurn: value.workspaceTools, ModelContextForTurn: value.moduleModelContext, HooksForTurn: value.turnHooks, TurnCompletion: value.turnCompletion, OnApprovalPending: value.notifyApprovalPending, PluginAvailability: value.checkPluginAvailability, PluginRuntime: value.pluginRuntime(), ToolPresentation: value.moduleToolPresentation, NativeSkills: value.modules.NativeSkillPackages(), FollowUps: options.Model == nil})
+	value.agent = engine.New(profile.Store.Node, value.ID(), profile.Ownership.Path, value.feed, value.publish, engine.Options{DirectoryDiscussions: discussions, SystemPrompt: value.modules.SystemPrompt, Cooldowns: value.cooldowns, StopCommands: func(session protocol.SessionID) { value.processes.StopAll(session) }, StopTransient: func(session protocol.SessionID) { value.processes.StopTransient(session) }, Telemetry: value.telemetry, RequestObserver: recordModelRequest, Working: value.power.Hold, Python: value.plugins.python, Model: value.newModel, AuthorizeProvider: value.authorizeTurnProvider, Attachment: value.capturedAttachment, AttachmentBytes: value.transfers.AttachmentBytes, ToolsForTurn: value.workspaceTools, ModelContextForTurn: value.moduleModelContext, HooksForTurn: value.turnHooks, TurnCompletion: value.turnCompletion, OnApprovalPending: value.notifyApprovalPending, ClaimTaskChanged: value.notifyClaimTaskChanged, PluginAvailability: value.checkPluginAvailability, PluginRuntime: value.pluginRuntime(), ToolPresentation: value.moduleToolPresentation, NativeSkills: value.modules.NativeSkillPackages(), FollowUps: options.Model == nil})
 	if err := value.agent.Recover(ctx); err != nil {
 		cancel()
 		value.closeAuth()
@@ -385,6 +394,13 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 			_ = value.Stop(context.Background())
 			return nil, err
 		}
+	}
+	if value.hasProjectTaskObserver() {
+		value.work.Go(func() {
+			if err := value.observeOwnerTaskWork(value.ctx, nil); err != nil && value.ctx.Err() == nil {
+				slog.Warn("replay project task receipts", "error", err)
+			}
+		})
 	}
 	return value, nil
 }
@@ -574,6 +590,9 @@ func (node *Node) admitCommand(ctx context.Context, caller protocol.NodeID, requ
 	ctx, err = node.authorizeCommand(ctx, caller, request)
 	if err != nil {
 		return link.Admission{}, err
+	}
+	if input, ok := request.Command.Data.(*protocol.StartProjectTaskInput); ok && input.ExecutionNode != nil && *input.ExecutionNode != node.ID() {
+		return node.admitRoutedProjectTask(ctx, caller, request, encoded)
 	}
 	if request.Command.Durable() && request.Command.Kind != "create_session_at" {
 		if accepted, handled, err := node.replayAdmission(ctx, caller, request, encoded); handled || err != nil {
@@ -768,7 +787,7 @@ func externalCommand(command protocol.Command) bool {
 	switch command.Kind {
 	case "submit_turn", "submit_task", "continue_turn", "compact_context", "start_queued_turn", "retry_child_turn", "send_queued_turn", "replace_turn":
 		return true
-	case "create_project", "register_project", "update_project", "remove_project":
+	case "create_project", "register_project", "update_project", "remove_project", "install_market_bot":
 		return true
 	case "remove_session", "remove_sessions":
 		// A removal can wait for the turns it stops, so it runs in a lane.
@@ -789,10 +808,10 @@ func supportedCommand(kind string) bool {
 		return true
 	}
 	switch kind {
-	case "snapshot", "inspect_request", "read_session", "list_associated_sessions", "read_power_settings", "read_telemetry_settings", "read_plugin_version", "read_activity_catalog", "read_activity",
+	case "snapshot", "inspect_request", "read_session", "list_associated_sessions", "read_power_settings", "read_telemetry_settings", "read_plugin_version", "read_activity_catalog", "read_activity", "read_bot_catalog",
 		"read_media_settings", "list_media_models", "read_computer_settings", "read_external_browser_settings", "read_suggestion_settings":
 		return true
-	case "register_project", "report_diagnostic", "save_media_settings", "save_computer_settings", "save_external_browser_settings", "save_suggestion_settings":
+	case "register_project", "report_diagnostic", "save_media_settings", "save_computer_settings", "save_external_browser_settings", "save_suggestion_settings", "install_market_bot":
 		return true
 	case "deliver_background", "continue_turn":
 		return true
@@ -827,6 +846,11 @@ func (node *Node) read(ctx context.Context, caller protocol.NodeID, request prot
 		return response(protocol.Output{Kind: "command_output_page", Data: page}, err)
 	}
 
+	if request.Command.Kind == "read_bot_catalog" {
+		input := request.Command.Data.(*protocol.ReadBotCatalog)
+		listing, err := node.marketBots().ReadCatalog(ctx, input.Force)
+		return response(protocol.Output{Kind: "bot_catalog", Data: listing}, err)
+	}
 	if SupportsConfigurationFollow(request.Command.Kind) {
 		output, err := node.ReadConfigurationFollow(ctx, request)
 		return response(output, err)
@@ -1001,6 +1025,9 @@ func (node *Node) run(lane *commandLane) {
 		if prepareErr == nil && store.SupportsProviderCommand(job.request.Command.Kind) {
 			job.provider, prepareErr = node.prepareProvider(ctx, job.caller, job.request)
 		}
+		if prepareErr == nil && job.request.Command.Kind == "install_market_bot" {
+			job.marketBot, prepareErr = node.prepareMarketBot(ctx, job.request.Command.Data.(*protocol.InstallMarketBot))
+		}
 		// Slow project preparation runs unlocked. Recording the roots excludes
 		// workspace effects, so a worktree cannot be registered or removed
 		// between the project membership check and the metadata commit.
@@ -1052,10 +1079,29 @@ func (node *Node) execute(job commandJob, prepared store.PreparedPaths, prepareE
 	if job.request.Command.Kind == "start_project_task" {
 		if input, ok := job.request.Command.Data.(*protocol.StartProjectTaskInput); ok && input != nil {
 			model, perm := node.projectWorkDefaults(ctx, *input)
+			if input.SourcePermission != nil {
+				perm = input.SourcePermission
+			}
 			ctx = store.WithProjectExecutorModel(ctx, model)
 			ctx = store.WithProjectExecutorPermission(ctx, perm)
+			if input.RequestsIsolatedWorktree() && prepareErr == nil {
+				var result link.Response
+				err := node.withTaskWorktree(ctx, *input, func(ctx context.Context, preparation error) (protocol.WorktreeID, error) {
+					var err error
+					result, err = node.executeCommand(ctx, job, prepared, preparation)
+					if work, ok := dispatchPayload[protocol.ProjectTaskWork](result.Output.Data); ok && result.Fault == nil {
+						return work.Worktree, err
+					}
+					return protocol.WorktreeID{}, err
+				})
+				return result, err
+			}
 		}
 	}
+	return node.executeCommand(ctx, job, prepared, prepareErr)
+}
+
+func (node *Node) executeCommand(ctx context.Context, job commandJob, prepared store.PreparedPaths, prepareErr error) (link.Response, error) {
 	unlock := node.agent.LockDecision(job.request.Command)
 	defer unlock()
 	publication := node.agent.LockPublication()
@@ -1064,6 +1110,7 @@ func (node *Node) execute(job commandJob, prepared store.PreparedPaths, prepareE
 	var changes []protocol.Event
 	var reviewChanges []store.AgentReviewChange
 	var previous *link.Response
+	var reply link.Response
 	err := node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
 		if !job.admitted {
 			var err error
@@ -1093,15 +1140,26 @@ func (node *Node) execute(job commandJob, prepared store.PreparedPaths, prepareE
 				output, changes, operationErr = ExecuteConfigurationFollow(job.request.Command)
 			case store.SupportsTeamCommand(job.request.Command.Kind):
 				output, changes, operationErr = store.ExecuteTeamCommandAt(ctx, db, job.request.Command, node.dispatch.clock.Now())
+			case job.request.Command.Kind == "install_market_bot":
+				input := job.request.Command.Data.(*protocol.InstallMarketBot)
+				var saved protocol.RoleProfile
+				saved, changes, operationErr = store.InstallMarketBot(ctx, db, job.marketBot.Entry, job.marketBot.Repository, input.Locale, input.Role, input.ExpectedRevision, node.dispatch.clock.Now())
+				output = protocol.Output{Kind: "role", Data: saved}
 			case job.request.Command.Kind == "deliver_background" || job.request.Command.Kind == "continue_turn":
 				output, changes, operationErr = store.ExecuteBackgroundCommand(ctx, db, node.ID(), job.caller, job.request, time.Now())
 			case store.SupportsAgentCommand(job.request.Command.Kind):
 				output, changes, operationErr = store.ExecuteAgentCommand(ctx, db, node.ID(), node.profile.Ownership.Path, job.caller, job.request, time.Now())
+				if work, ok := output.Data.(protocol.ProjectTaskWork); ok && operationErr == nil {
+					changes = store.TaskWorktreeRegistrationEvents(ctx, work.Worktree, changes)
+				}
 			case store.SupportsProviderCommand(job.request.Command.Kind):
 				output, changes, operationErr = store.ExecuteProviderCommand(ctx, db, node.ID(), job.request, job.provider)
 			default:
 				output, changes, operationErr = store.ExecuteCommand(ctx, db, node.ID(), job.caller, node.profile.Ownership.Path, job.request, prepared)
 			}
+		}
+		if _, ok := errors.AsType[*store.TaskWorktreeRequired](operationErr); ok {
+			return operationErr
 		}
 		if errors.Is(operationErr, store.ErrSessionRemovalActive) {
 			// The attempt stores nothing; executeSessionRemoval stops the turn.
@@ -1143,7 +1201,15 @@ func (node *Node) execute(job commandJob, prepared store.PreparedPaths, prepareE
 		if _, err := store.RecordEvents(ctx, db, node.ID(), changes); err != nil {
 			return err
 		}
-		return admission.Complete(ctx, db, job.caller, job.request.ID, response(output, operationErr))
+		wire := output
+		if update, ok := output.Data.(protocol.ConversationQueueUpdate); ok && job.request.Command.Kind == "stop_project_task" {
+			// Run payloads are local runtime notifications. One cancellation
+			// receipt stays bounded even when it stops a tree of delegated work.
+			update.Runs = []protocol.ConversationRun{}
+			wire.Data = update
+		}
+		reply = response(wire, operationErr)
+		return admission.Complete(ctx, db, job.caller, job.request.ID, reply)
 	})
 	if previous != nil {
 		publication()
@@ -1163,7 +1229,7 @@ func (node *Node) execute(job commandJob, prepared store.PreparedPaths, prepareE
 					}
 				}
 			case protocol.ConversationQueueUpdate:
-				if job.request.Command.Kind == "send_queued_turn" || job.request.Command.Kind == "guide_queued_turn" {
+				if job.request.Command.Kind == "send_queued_turn" || job.request.Command.Kind == "guide_queued_turn" || job.request.Command.Kind == "stop_project_task" {
 					for _, run := range value.Runs {
 						node.agent.StopCommitted(run)
 					}
@@ -1180,7 +1246,10 @@ func (node *Node) execute(job commandJob, prepared store.PreparedPaths, prepareE
 	}
 	publication()
 	if err == nil {
-		if operationErr == nil && (job.request.Command.Kind == "resume_controller_login" || job.request.Command.Kind == "stop_turn") {
+		if work, ok := output.Data.(protocol.ProjectTaskWork); ok && operationErr == nil && len(changes) != 0 && job.user.Local {
+			node.notifyProjectTaskWorkReported(ctx, work)
+		}
+		if operationErr == nil && (job.request.Command.Kind == "resume_controller_login" || job.request.Command.Kind == "stop_turn" || job.request.Command.Kind == "stop_project_task") {
 			node.RuntimeCredentialsChanged()
 		}
 		for _, change := range changes {
@@ -1197,7 +1266,7 @@ func (node *Node) execute(job commandJob, prepared store.PreparedPaths, prepareE
 			node.refreshKnowledgeStorage(job.request.Command, changes)
 		}
 	}
-	return response(output, operationErr), err
+	return reply, err
 }
 
 // settle stores the result of an admitted request whose own transaction did
@@ -1281,6 +1350,9 @@ func nodeFault(err error) error {
 	}
 	if errors.Is(err, context.Canceled) {
 		return &protocol.Fault{Code: protocol.ErrorCodeCancelled, Message: "operation was cancelled"}
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return &protocol.Fault{Code: protocol.ErrorCodeBusy, Message: "operation timed out"}
 	}
 	return &protocol.Fault{Code: protocol.ErrorCodeInternal, Message: "Node storage operation failed"}
 }

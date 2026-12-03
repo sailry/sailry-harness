@@ -18,13 +18,14 @@ import (
 )
 
 type Server struct {
-	listener  *net.UnixListener
-	path      string
-	identity  os.FileInfo
-	endpoint  *link.Link
-	transport link.Transport
-	close     sync.Once
-	err       error
+	pairingClaim link.PairingClaim
+	listener     *net.UnixListener
+	path         string
+	identity     os.FileInfo
+	endpoint     *link.Link
+	transport    link.Transport
+	close        sync.Once
+	err          error
 }
 
 func Listen(profile string, endpoint *link.Link, transport link.Transport) (*Server, error) {
@@ -133,13 +134,8 @@ func (server *Server) handle(ctx context.Context, connection *net.UnixConn) erro
 	switch frame.Command {
 	case "node_hello", "node_request", "node_subscribe":
 		return serveTransport(scoped, line, connection, server.transport)
-	case "submit", "wait":
-		if len(line) > MaxTaskRequest {
-			return errors.New("Host task request exceeds its limit")
-		}
-		return serveTask(scoped, line, connection, server.transport)
-	case "share":
-		return serveShare(scoped, line, connection, server.endpoint, server.transport)
+	case "pair":
+		return servePair(scoped, line, connection, server.endpoint, &server.pairingClaim)
 	}
 	return errors.New("unsupported Host control request")
 }

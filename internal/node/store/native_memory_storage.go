@@ -187,3 +187,20 @@ var NativeMemoryStorageInfo = sync.OnceValue(func() protocol.PluginInfo {
 	}
 	return info
 })
+
+// Captured tasks may finish after unpairing. Their remote user's synchronized
+// notebook stays read-only until the next desktop synchronization.
+func checkMemoryWritable(ctx context.Context, db *sql.Conn) error {
+	user, err := CurrentUser(ctx, db)
+	if err != nil {
+		return err
+	}
+	managed, err := HasConfigurationSource(ctx, db, user)
+	if err != nil {
+		return err
+	}
+	if managed {
+		return fault(protocol.ErrorCodePermissionDenied, "change synchronized memory on the desktop")
+	}
+	return nil
+}

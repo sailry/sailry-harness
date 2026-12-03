@@ -286,6 +286,7 @@ func updateView(u *settings.Updater, state updater.State, failure *updater.Failu
 		updater.Restarting: settings.UpdateRestarting, updater.Stopped: settings.UpdateStopped,
 	}[state.Kind]
 	u.Version = state.Version
+	u.Notes = state.Notes
 	u.Copied, u.Total, u.Verifying = 0, 0, false
 	if state.Kind == updater.Downloading {
 		u.Copied, u.Total, u.Verifying = int64(state.Progress.Copied), int64(state.Progress.Total), state.Progress.Verifying

@@ -87,7 +87,8 @@ func New() *State { return &State{Section: General, Model: NewModel(preview.Sett
 // NewLive has controller defaults and no preview fixtures or simulated loads.
 func NewLive() *State {
 	return &State{Section: General, Model: &Model{Live: true, Keys: NewKeys(), Toast: 1,
-		Notify: [4]bool{true, true, true, true}, TextSize: DefaultTextSize, SessionOrder: 1, FontSize: 14, PasteProtection: true}}
+		MarketCatalog: MarketCatalog{MarketSkillSource: SkillMarketSkillhub},
+		Notify:        [4]bool{true, true, true, true}, TextSize: DefaultTextSize, SessionOrder: 1, FontSize: 14, PasteProtection: true}}
 }
 
 // Nav builds the settings navigation in place of the sessions.
@@ -162,17 +163,7 @@ func Page(c *ui.Context, s *State, d *preview.Data, look Look) {
 	}
 	// The library is open while a page's Available tab shows this frame.
 	s.library.open = false
-	targetChanged := false
-	var headerActions func()
-	if section.ManagesNode() || native != nil && native.BindWindow != nil {
-		headerActions = func() {
-			targetChanged = managedNodeSelect(c, s.Model, &s.ManagedNode)
-		}
-	}
 	kit.Page(c, section, i18n.T(c, string(section)), desc, func() {
-		if targetChanged {
-			return
-		}
 		switch {
 		case native == nil:
 			builtInPage(c, s, section, look)
@@ -182,7 +173,7 @@ func Page(c *ui.Context, s *State, d *preview.Data, look Look) {
 			settingsTargetStatus(c, "unavailable")
 		}
 		libraryDialogs(c, s.Model)
-	}, headerActions).TrackScroll(&s.pageScroll)
+	}, nil).TrackScroll(&s.pageScroll)
 }
 
 func builtInPage(c *ui.Context, s *State, section Section, look Look) {

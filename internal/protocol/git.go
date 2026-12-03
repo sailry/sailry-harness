@@ -1095,6 +1095,16 @@ type GitStatus struct {
 	Repositories  []string       `json:"repositories,omitempty"`
 }
 
+// CleanBranchCommit returns the checked-out commit when the complete status
+// confirms that the expected branch has no staged, unstaged or untracked files.
+func (s GitStatus) CleanBranchCommit(branch string) string {
+	if s.Kind != RepositoryKindReady || branch == "" || s.Branch == nil || *s.Branch != branch ||
+		s.Head == nil || len(s.Entries) != 0 || s.Truncated || s.OmittedPaths != 0 {
+		return ""
+	}
+	return *s.Head
+}
+
 func DefaultGitStatus() GitStatus {
 	return GitStatus{
 		Kind:          RepositoryKind(""),

@@ -34,6 +34,7 @@ type PeerTrust struct {
 	ID        protocol.NodeID `json:"id"`
 	Direction PeerDirection   `json:"direction"`
 	Legacy    bool            `json:"legacy,omitempty"`
+	HasNode   *bool           `json:"has_node,omitempty"`
 }
 
 func mergeDirection(current, added PeerDirection) PeerDirection {

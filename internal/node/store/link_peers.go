@@ -110,7 +110,7 @@ func SaveNetworkSelection(ctx context.Context, db *sql.Conn, expected uint64, se
 
 // LinkDirections loads persisted direction independently of reachability.
 func LinkDirections(ctx context.Context, db *sql.Conn) ([]link.PeerTrust, error) {
-	rows, err := db.QueryContext(ctx, "SELECT identity,direction,legacy FROM link_peers ORDER BY identity")
+	rows, err := db.QueryContext(ctx, "SELECT identity,direction,legacy,has_node FROM link_peers ORDER BY identity")
 	if err != nil {
 		return nil, err
 	}
@@ -120,13 +120,14 @@ func LinkDirections(ctx context.Context, db *sql.Conn) ([]link.PeerTrust, error)
 		var identity []byte
 		var direction link.PeerDirection
 		var legacy bool
-		if err := rows.Scan(&identity, &direction, &legacy); err != nil {
+		var hasNode *bool
+		if err := rows.Scan(&identity, &direction, &legacy, &hasNode); err != nil {
 			return nil, err
 		}
 		if len(identity) != len(protocol.NodeID{}) || !direction.Valid() {
 			return nil, errors.New("invalid stored peer trust")
 		}
-		values = append(values, link.PeerTrust{ID: protocol.NodeID(identity), Direction: direction, Legacy: legacy})
+		values = append(values, link.PeerTrust{ID: protocol.NodeID(identity), Direction: direction, Legacy: legacy, HasNode: hasNode})
 	}
 	return values, rows.Err()
 }

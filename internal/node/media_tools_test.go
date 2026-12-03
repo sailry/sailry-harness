@@ -331,6 +331,16 @@ func TestMediaTools(t *testing.T) {
 	if found := installed(earlier); !slices.Equal(found, []string{"media"}) {
 		t.Fatalf("the existing profile's media package: %v", found)
 	}
+	historical := sessionFixture(t, earlier)
+	queued := commandFixture(t, earlier, protocol.Command{Kind: "queue_turn", Data: protocol.CommandQueueTurnPayload{
+		Session: historical.ID, ExpectedRevision: historical.Revision,
+		Message: protocol.ConversationInput{Text: "Capture the installed media package"},
+	}}).Data.(protocol.QueuedTurn)
+	if !slices.ContainsFunc(queued.Plugins, func(ref protocol.PluginReference) bool {
+		return ref.Name == "media" && ref.Digest == retired.Summary.Digest
+	}) {
+		t.Fatalf("historical turn did not capture the installed media version: %+v", queued.Plugins)
+	}
 	if err := earlier.Stop(context.Background()); err != nil {
 		t.Fatal(err)
 	}

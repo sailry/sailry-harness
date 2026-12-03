@@ -1,0 +1,79 @@
+hostui_hosts_header: 主機列表
+hostui_hosts_count: 主機列表 (%{count})
+hostui_no_hosts: 暫無已配對主機
+hostui_unnamed_host: 裝置 %{id}
+hostui_status_online: 在線
+hostui_status_offline: 離線
+hostui_protocol_label: "協定: %{value}"
+hostui_latency_label: "延遲: %{value}"
+hostui_latency_value: "%{ms} ms"
+hostui_latency_unavailable: "—"
+hostui_route_p2p: P2P
+hostui_route_lan: LAN
+hostui_route_relay: 中繼
+hostui_route_offline: 離線
+hostui_remove_host: 移除主機
+hostui_menu_share: 分享…
+hostui_menu_permissions: 權限引導…
+hostui_menu_permissions_pending: 權限引導 (%{ready}/%{total})…
+hostui_menu_autostart: 開機啟動
+hostui_menu_quit: 結束 %{app}
+
+hostui_share_window_title: "%{app} — 分享配對"
+hostui_share_hero_title: 分享目前執行端
+hostui_share_hero_subtitle: 選擇連線節點，並在桌面端「設定 › 裝置」中輸入下方 6 位配對碼
+hostui_share_node_title: 節點選擇
+hostui_share_node_hint: 切換網路節點後將自動重新產生對應的配對碼
+hostui_share_node_auto: 智慧優選
+hostui_share_node_auto_desc: 自動選用延遲最低的官方中繼與直連路徑
+hostui_share_node_direct: 區域網路直連
+hostui_share_node_direct_desc: 僅透過本機網路直連，獲得最低延遲
+hostui_share_node_preset_desc: 官方高速中繼節點
+hostui_share_node_custom: 自訂中繼
+hostui_share_node_custom_desc: 使用自建 Libp2p 中繼多位址連線
+hostui_share_custom_placeholder: /ip4/203.0.113.10/tcp/4001/p2p/12D3KooW...
+hostui_share_custom_apply: 套用節點
+hostui_share_loopback_notice: 目前為本機迴路模式，使用 --internet 啟動後可切換中繼節點
+hostui_share_code_title: 配對碼
+hostui_share_state_preparing: 正在產生安全配對碼…
+hostui_share_state_retrying: 正在連線配對服務，自動重試中…
+hostui_share_state_ready: 剩餘 %{seconds} 秒有效 · 請在桌面端輸入此配對碼
+hostui_share_state_paired: 配對成功，裝置已加入系統列主機列表
+hostui_share_state_failed: 無法取得配對碼，請檢查網路設定後重試
+hostui_share_copy: 複製配對碼
+hostui_share_copied: 已複製
+hostui_share_refresh: 重新整理配對碼
+hostui_share_new_code: 產生新配對碼
+hostui_share_flow_desktop: 桌面控制端
+hostui_share_flow_encrypted: 端對端加密通道
+hostui_share_flow_host: 目前執行端
+
+hostui_perm_window_title: "%{app} — 權限引導"
+hostui_perm_hero_title: 開啟執行端系統權限
+hostui_perm_hero_subtitle: 完成以下授權後，%{app} 即可在背景順暢存取專案目錄並執行自動化任務
+hostui_perm_hero_done_title: 核心權限已全部就緒
+hostui_perm_hero_done_subtitle: "%{app} 已具備完整執行能力，將在選單列安靜常駐執行"
+hostui_perm_progress: "已就緒 %{ready} / %{total}"
+hostui_perm_step1_title: 點擊去授權
+hostui_perm_step1_desc: 一鍵直達對應的系統隱私設定頁
+hostui_perm_step2_title: 開啟權限開關
+hostui_perm_step2_desc: 勾選 %{app} 或將應用程式拖入列表
+hostui_perm_step3_title: 自動即時生效
+hostui_perm_step3_desc: 視窗即時偵測狀態，無需重新啟動程序
+hostui_perm_full_disk_title: 完全磁碟取用權限
+hostui_perm_full_disk_desc: 讀寫受保護目錄、桌面文件與外接磁碟中的程式碼儲存庫與工作區
+hostui_perm_accessibility_title: 輔助使用
+hostui_perm_accessibility_desc: 執行桌面自動化點擊、鍵盤輸入與視窗互動控制任務
+hostui_perm_screen_title: 螢幕錄製
+hostui_perm_screen_desc: 在視覺檢查與電腦操作任務中擷取螢幕畫面脈絡
+hostui_perm_badge_granted: 已授權
+hostui_perm_badge_pending: 待授權
+hostui_perm_action_authorize: 去授權
+hostui_perm_action_settings: 系統設定
+hostui_perm_action_granted: 已開啟
+hostui_perm_finder_hint: 系統列表中未找到 %{app}？可在 Finder 中顯示後直接拖入系統設定列表
+hostui_perm_reveal_finder: 在 Finder 中顯示應用程式
+hostui_perm_recheck: 重新偵測
+hostui_perm_later: 稍後設定
+hostui_perm_finish: 完成並進入背景
+hostui_autostart_failed: 無法更新開機啟動設定

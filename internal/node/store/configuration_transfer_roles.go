@@ -41,6 +41,15 @@ func importRoles(importer *configurationImporter, document ConfigurationDocument
 				importer.roles[role.ID], role.ID = current.ID, current.ID
 			}
 			role.Source, role.Revision = nil, 0
+			if importer.mirror && current != nil {
+				current.Revision = 0
+				if role.Appearance == nil {
+					role.Appearance = defaultBotAppearance(role.ID)
+				}
+				if sameJSON(current, role) {
+					return "", nil, nil, nil
+				}
+			}
 			_, events, err := ExecuteTeamCommand(ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: role, ExpectedRevision: expected}})
 			return changedAction(current != nil), nil, events, err
 		}); err != nil {
@@ -99,6 +108,15 @@ func importTeams(importer *configurationImporter, document ConfigurationDocument
 				team.MemberModels = remapped
 			}
 			team.Source, team.Revision = nil, 0
+			if importer.mirror && current != nil {
+				current.Revision = 0
+				if team.Appearance == nil {
+					team.Appearance = appearanceFor(team.Key)
+				}
+				if sameJSON(current, team) {
+					return "", nil, nil, nil
+				}
+			}
 			_, events, err := ExecuteTeamCommand(ctx, db, protocol.Command{Kind: "put_team", Data: &protocol.CommandPutTeamPayload{Team: team, ExpectedRevision: expected}})
 			return changedAction(current != nil), nil, events, err
 		}); err != nil {

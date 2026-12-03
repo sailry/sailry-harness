@@ -8,6 +8,7 @@ import (
 
 // MyGo retains its last row frame in ListState. Keep it only while mounted.
 type transcriptList struct {
+	slotKey      string
 	layout       ui.ListState
 	scroll       ui.ScrollState
 	olderMarker  ui.Handle
@@ -64,26 +65,29 @@ func (s *State) HasTranscriptAnchor(id string) bool {
 	return ok
 }
 
-func (s *State) listOf(id string) *transcriptList {
-	if l := s.lists[id]; l != nil {
+func (s *State) listOf(slot string) *transcriptList {
+	if l := s.lists[slot]; l != nil {
 		return l
 	}
-	l := &transcriptList{}
+	l := &transcriptList{slotKey: slot}
 	l.layout.FollowEnd, l.layout.Key = true, l.key
 	l.row, l.paint = l.buildRow, l.beginPaint
 	l.jump, l.input = l.jumpToLatest, l.handleInput
-	s.lists[id] = l
+	s.lists[slot] = l
 	return l
 }
 
-func (s *State) bindTranscript(c *ui.Context, id string, turns []Turn, sess *Session, actions Actions) *transcriptList {
-	l := s.listOf(id)
+func (s *State) bindTranscript(c *ui.Context, slot, id string, turns []Turn, sess *Session, actions Actions) *transcriptList {
+	l := s.listOf(slot)
+	l.slotKey = slot
 	if l.frame.state == nil {
 		s.boundLists = append(s.boundLists, l)
 	}
 	l.frame = transcriptFrame{state: s, c: c, id: id, turns: turns, session: sess, actions: actions, aside: s.Aside}
 	l.mounted = true
-	s.restoreTranscript(l)
+	if slot == id {
+		s.restoreTranscript(l)
+	}
 	return l
 }
 
@@ -92,6 +96,12 @@ func (s *State) bindTranscript(c *ui.Context, id string, turns []Turn, sess *Ses
 func (s *State) FinishFrame() {
 	s.navigated = nil
 	bound := s.boundLists[:0]
+	mountedSessions := make(map[string]bool)
+	for _, l := range s.boundLists {
+		if l.mounted && l.frame.id != "" {
+			mountedSessions[l.frame.id] = true
+		}
+	}
 	for _, l := range s.boundLists {
 		if u := l.nav; u != nil {
 			if !u.mounted {
@@ -103,7 +113,7 @@ func (s *State) FinishFrame() {
 			l.mounted = false
 			bound = append(bound, l)
 		} else {
-			s.releaseTranscript(l)
+			s.releaseTranscript(l, mountedSessions[l.frame.id])
 			l.frame = transcriptFrame{}
 			l.olderMarker, l.olderTurn = ui.Handle{}, ""
 			l.olderVisible, l.olderRetry = false, false
@@ -114,29 +124,38 @@ func (s *State) FinishFrame() {
 	s.boundLists = bound
 }
 
-func (s *State) releaseTranscript(l *transcriptList) {
+func (s *State) releaseTranscript(l *transcriptList, sessionStillMounted bool) {
 	l.cancelLatest()
 	id := l.frame.id
-	first, last := l.layout.Visible()
-	if !l.layout.AtEnd() && first >= 0 && first <= last && first < len(l.frame.turns) {
-		delete(s.anchors, id)
-		turn := l.frame.turns[first].ID
-		place := transcriptAnchor{turn: turn}
-		if l.painted.turn == turn {
-			place.inset = l.painted.inset
-		}
-		s.rememberTranscript(id, place)
-	} else if sess := l.frame.session; sess == nil || sess.OlderFailed || sess.Older == 0 && !sess.Loading && !sess.LoadingOlder {
-		// If the loaded range can still grow to reach a pending bookmark,
-		// keep it when leaving the transcript during history recovery.
-		delete(s.anchors, id)
+	slot := l.slotKey
+	if slot == "" {
+		slot = id
 	}
-	delete(s.lists, id)
-	delete(s.docks, id)
+	if slot == id {
+		first, last := l.layout.Visible()
+		if !l.layout.AtEnd() && first >= 0 && first <= last && first < len(l.frame.turns) {
+			delete(s.anchors, id)
+			turn := l.frame.turns[first].ID
+			place := transcriptAnchor{turn: turn}
+			if l.painted.turn == turn {
+				place.inset = l.painted.inset
+			}
+			s.rememberTranscript(id, place)
+		} else if sess := l.frame.session; sess == nil || sess.OlderFailed || sess.Older == 0 && !sess.Loading && !sess.LoadingOlder {
+			// If the loaded range can still grow to reach a pending bookmark,
+			// keep it when leaving the transcript during history recovery.
+			delete(s.anchors, id)
+		}
+	}
+	delete(s.lists, slot)
+	delete(s.docks, slot)
+	delete(s.presses, slot)
+	delete(s.area, slot)
+	delete(s.built, slot)
+	if sessionStillMounted {
+		return
+	}
 	delete(s.views, id)
-	delete(s.presses, id)
-	delete(s.area, id)
-	delete(s.built, id)
 	delete(s.toolCards, id)
 	s.CloseSearchIn(id)
 	delete(s.finds, id)
@@ -158,7 +177,12 @@ func (l *transcriptList) jumpToLatest() {
 	if s == nil {
 		return
 	}
-	s.List(id).ScrollToEnd()
+	l.cancelLatest()
+	if l.slotKey == "" || l.slotKey == id {
+		delete(s.anchors, id)
+		l.restore = transcriptAnchor{}
+	}
+	l.layout.ScrollToEnd()
 	l.jumping = true
 	if f := s.finds[id]; f != nil && f.reveal != nil {
 		f.reveal()
@@ -266,10 +290,14 @@ func (l *transcriptList) buildRow(i int) {
 	if f.session != nil {
 		s.resolveImage = f.session.ResolveImage
 	}
-	session := s.renderSession
+	slot, session := s.renderSlot, s.renderSession
+	s.renderSlot = l.slotKey
+	if s.renderSlot == "" {
+		s.renderSlot = f.id
+	}
 	s.renderSession = f.id
 	defer func() {
-		s.renderSession, s.resolveImage = session, resolveImage
+		s.renderSlot, s.renderSession, s.resolveImage = slot, session, resolveImage
 	}()
 	// Row actions can keep a turn, but must not keep the whole slice alive
 	// through a pointer into its backing array.

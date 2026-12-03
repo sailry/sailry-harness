@@ -229,6 +229,10 @@ WHERE json_extract(c.body,'$.package.name')=?1 AND json_extract(a.body,'$.status
 }
 
 func SetPluginEnabled(ctx context.Context, db *sql.Conn, name string, expectedRevision uint64, enabled bool) (protocol.PluginInfo, error) {
+	return setPluginEnabled(ctx, db, name, expectedRevision, enabled, true)
+}
+
+func setPluginEnabled(ctx context.Context, db *sql.Conn, name string, expectedRevision uint64, enabled, stopRunning bool) (protocol.PluginInfo, error) {
 	info, err := ReadPlugin(ctx, db, name)
 	if err != nil {
 		return protocol.PluginInfo{}, err
@@ -255,7 +259,7 @@ func SetPluginEnabled(ctx context.Context, db *sql.Conn, name string, expectedRe
 	if err := savePluginInventory(ctx, db, *info, true); err != nil {
 		return protocol.PluginInfo{}, err
 	}
-	if !enabled {
+	if !enabled && stopRunning {
 		if err := stopPluginContinuations(ctx, db, name); err != nil {
 			return protocol.PluginInfo{}, err
 		}
@@ -264,6 +268,10 @@ func SetPluginEnabled(ctx context.Context, db *sql.Conn, name string, expectedRe
 }
 
 func RemovePlugin(ctx context.Context, db *sql.Conn, name string, expectedRevision uint64) (protocol.PluginSummary, error) {
+	return removePlugin(ctx, db, name, expectedRevision, true)
+}
+
+func removePlugin(ctx context.Context, db *sql.Conn, name string, expectedRevision uint64, stopRunning bool) (protocol.PluginSummary, error) {
 	info, err := ReadPlugin(ctx, db, name)
 	if err != nil {
 		return protocol.PluginSummary{}, err
@@ -294,7 +302,10 @@ func RemovePlugin(ctx context.Context, db *sql.Conn, name string, expectedRevisi
 	if err := savePluginInventory(ctx, db, *info, false); err != nil {
 		return protocol.PluginSummary{}, err
 	}
-	return info.Summary, stopPluginContinuations(ctx, db, name)
+	if stopRunning {
+		err = stopPluginContinuations(ctx, db, name)
+	}
+	return info.Summary, err
 }
 
 func ResolvePluginInfo(ctx context.Context, db *sql.Conn, reference protocol.PluginReference) (protocol.PluginInfo, error) {

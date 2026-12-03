@@ -9,10 +9,10 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// DiscussionOnly retains the existing group policy and also covers Sailry Code
+// DiscussionOnly retains the existing group policy and also covers native
 // Bot conversations that are not group chats. It does not route recipients.
 func DiscussionOnly(session protocol.Session) bool {
-	if session.Association.IsSailryBotDiscussion() {
+	if session.Association.IsSailryBotDiscussionFor(session.Config.Silent) {
 		return session.IsSailryBotDiscussion()
 	}
 	return session.Association.IsGroupChat()
@@ -35,40 +35,46 @@ func IsDiscussionDocumentBinding(binding *ApprovalBinding) bool {
 
 // The saved session revision determines whether the turn has a plugin
 // assistant. An old turn override or a mutable roster is not a scope change.
-const discussionScopeColumns = `coalesce(a.namespace,''),coalesce(a.kind,''),coalesce(a.identity,''),coalesce(a.directory,''),a.group_members IS NOT NULL,
+const discussionScopeColumns = `coalesce(a.namespace,''),coalesce(a.kind,''),coalesce(a.identity,''),coalesce(a.directory,''),a.group_members IS NOT NULL,a.channel IS NOT NULL,
 	CASE WHEN a.namespace!='' AND a.namespace!='plugin' AND a.namespace NOT LIKE 'plugin:%' AND s.project IS NULL THEN
 		coalesce(json_type(r.config,'$.assistant')!='null',0)=0
 		AND NOT EXISTS(SELECT 1 FROM project_tasks pt WHERE pt.session=s.id)
 		AND NOT EXISTS(
 			SELECT 1 FROM agent_delegations d JOIN turns child ON child.id=d.turn WHERE child.session=s.id
-		) ELSE 0 END`
+		) ELSE 0 END,
+	coalesce(json_extract(r.config,'$.silent'),0)!=0`
 
 const discussionAssociationJoin = ` LEFT JOIN session_associations a ON a.session=s.id `
 
 type discussionScope struct {
 	association protocol.ConversationAssociation
 	memberList  bool
+	hasChannel  bool
 	global      bool
+	silent      bool
 }
 
 func (scope *discussionScope) scanTargets() []any {
-	return []any{&scope.association.Namespace, &scope.association.Kind, &scope.association.ID, &scope.association.Directory, &scope.memberList, &scope.global}
+	return []any{&scope.association.Namespace, &scope.association.Kind, &scope.association.ID, &scope.association.Directory, &scope.memberList, &scope.hasChannel, &scope.global, &scope.silent}
 }
 
-func (scope discussionScope) codeAssociation() bool {
-	// Identity checks only need to know whether a member list was captured.
+func (scope discussionScope) nativeBotAssociation() bool {
+	// Identity checks only need to know whether a member list or channel was captured.
 	if scope.memberList {
 		scope.association.Members = &protocol.GroupChatMembers{}
 	}
-	return scope.association.IsSailryBotDiscussion()
+	if scope.hasChannel {
+		scope.association.Channel = &protocol.ExternalRef{}
+	}
+	return scope.association.IsSailryBotDiscussionFor(scope.silent)
 }
 
 func (scope discussionScope) bot() bool {
-	return scope.global && scope.codeAssociation()
+	return scope.global && scope.nativeBotAssociation()
 }
 
 func (scope discussionScope) restricted() bool {
-	if scope.codeAssociation() {
+	if scope.nativeBotAssociation() {
 		return scope.global
 	}
 	return scope.association.IsGroupChat()
@@ -111,7 +117,13 @@ func projectDiscussionSession(session *protocol.Session) {
 // associated team's capture. A changed or incomplete roster cannot turn a
 // restricted recipient into a more powerful default Bot.
 func BotRecipientRoster(association *protocol.ConversationAssociation, roles protocol.RoleSnapshot) (*protocol.RoleProfile, bool) {
-	if !association.IsSailryBotDiscussion() || association.IsGroupChat() || association.ID == "sailry" {
+	return BotRecipientRosterFor(association, false, roles)
+}
+
+// BotRecipientRosterFor resolves a Bot recipient roster, including silent
+// internal module discussions when silent is true.
+func BotRecipientRosterFor(association *protocol.ConversationAssociation, silent bool, roles protocol.RoleSnapshot) (*protocol.RoleProfile, bool) {
+	if !association.IsSailryBotDiscussionFor(silent) || association.IsGroupChat() || association.ID == "sailry" {
 		return nil, true
 	}
 	if association.IsDirectoryDiscussion() {
@@ -132,7 +144,9 @@ func BotRecipientRoster(association *protocol.ConversationAssociation, roles pro
 		// An owner-created Bot always answers on the model itself.
 		return nil, roles.Execution == protocol.ConversationExecutionModel && roles.Team == nil && len(roles.Profiles) == 0
 	}
-	if association.Kind == protocol.ProjectLeadAssociationKind {
+	if association.Kind == protocol.ProjectLeadAssociationKind ||
+		(!association.IsSailryBotDiscussion() && silent && association.IsSilentNativeDiscussion() &&
+			!strings.HasPrefix(association.ID, "team:") && !strings.HasPrefix(association.ID, "role:")) {
 		switch roles.Execution {
 		case protocol.ConversationExecutionModel:
 			return nil, roles.Team == nil && len(roles.Profiles) == 0
@@ -166,7 +180,8 @@ func BotRecipientRoster(association *protocol.ConversationAssociation, roles pro
 // team roster).
 func IsTeamBotDiscussion(session protocol.Session) bool {
 	return session.IsSailryBotDiscussion() && !session.Association.IsGroupChat() &&
-		(strings.HasPrefix(session.Association.ID, "team:") || session.Association.Kind == protocol.ProjectLeadAssociationKind) &&
+		(strings.HasPrefix(session.Association.ID, "team:") || session.Association.Kind == protocol.ProjectLeadAssociationKind ||
+			(!session.Association.IsSailryBotDiscussion() && session.Config.Silent && session.Association.IsSilentNativeDiscussion())) &&
 		session.Roles.Team != nil
 }
 
@@ -174,12 +189,13 @@ func botTurnConfig(config protocol.SessionConfig, association *protocol.Conversa
 	config = discussionConfig(config)
 	// The saved mode belongs to independent project execution, not to this turn.
 	config.Mode = protocol.WorkModeCode
-	role, _ := BotRecipientRoster(association, roles)
+	role, _ := BotRecipientRosterFor(association, config.Silent, roles)
 	if role == nil && roles.ReplySpeaker != "" {
 		if association.IsGroupChat() && roles.Team == nil && len(roles.Profiles) == 1 && roles.ReplySpeaker == roles.Profiles[0].Name {
 			role = &roles.Profiles[0]
-		} else if association.IsSailryBotDiscussion() && !association.IsGroupChat() &&
-			(strings.HasPrefix(association.ID, "team:") || association.Kind == protocol.ProjectLeadAssociationKind) && roles.Team != nil {
+		} else if association.IsSailryBotDiscussionFor(config.Silent) && !association.IsGroupChat() &&
+			(strings.HasPrefix(association.ID, "team:") || association.Kind == protocol.ProjectLeadAssociationKind ||
+				(!association.IsSailryBotDiscussion() && config.Silent && association.IsSilentNativeDiscussion())) && roles.Team != nil {
 			for i := range roles.Profiles {
 				if roles.Profiles[i].Name == roles.ReplySpeaker {
 					role = &roles.Profiles[i]

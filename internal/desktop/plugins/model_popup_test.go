@@ -28,7 +28,7 @@ func TestModelPopup(t *testing.T) {
 	}
 	native := NewNativeBinding(t.Context())
 	native.Models = func() []kit.ModelOption {
-		return []kit.ModelOption{{ID: fast, Name: "GPT-5.5", Provider: "OpenAI", Score: 71.5}}
+		return []kit.ModelOption{{ID: fast, Name: "GPT-5.5", Provider: "OpenAI"}}
 	}
 	var failure error
 	tester := ui.NewTesterWith(func(view *ui.Context) {
@@ -77,9 +77,17 @@ func TestModelPopup(t *testing.T) {
 		}
 	}
 	open()
-	// The application's name where it knows the model, the catalog's model
-	// name where it does not, under the provider; no agent, no raw id.
-	for _, text := range []string{"GPT-5.5", "plain", "OpenAI", "71.5"} {
+	// With no model selected yet, provider groups start folded; expanding
+	// OpenAI reveals its models under the application's name where known and
+	// the catalog's name otherwise, with no agents or raw IDs.
+	group, listed := tester.AccessByRole(ui.RoleDisclosure, "OpenAI")
+	if !listed || group.Expanded {
+		t.Fatalf("expected folded OpenAI provider disclosure, got %+v: %q", group, tester.Texts())
+	}
+	tester.ClickAt(group.Bounds.X+group.Bounds.W/2, group.Bounds.Y+group.Bounds.H/2)
+	tester.Frame()
+	tester.Advance(time.Second)
+	for _, text := range []string{"GPT-5.5", "plain", "OpenAI"} {
 		if !tester.HasText(text) {
 			t.Errorf("the popover lacks %q: %q", text, tester.Texts())
 		}

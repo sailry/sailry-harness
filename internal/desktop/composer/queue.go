@@ -394,7 +394,12 @@ func (s *State) queueRow(c *ui.Context, ctx *Context, actions Actions, item Queu
 		default:
 			queueLead(c, false, icons.Chat)
 		}
-		ui.Text(c, label).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		if item.Marker != nil && strings.TrimSpace(item.Summary) != "" {
+			ui.Text(c.Key("label"), label).FontSize(14).FontWeight(500).SingleLine().Shrink(0)
+			ui.Text(c.Key("summary"), strings.TrimSpace(item.Summary)).FontSize(14).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+		} else {
+			ui.Text(c, label).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		}
 		if len(item.Attachments) > 0 {
 			ui.Icon(c, icons.File).FontSize(16).Shrink(0)
 		}

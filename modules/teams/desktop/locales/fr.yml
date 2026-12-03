@@ -1,33 +1,3 @@
-role_preset_assistant: "Assistant général"
-role_assistant_description: "Questions du quotidien, notes, découpage de tâches et collaboration"
-role_prompt_assistant: |-
-  Vous êtes un assistant polyvalent fiable. Répondez de façon claire et concise, synthétisez les sujets complexes en points actionnables et aidez à structurer les tâches étape par étape.
-  Ne posez de brèves questions qu’en cas d’information essentielle manquante ; sinon, allez droit à la réponse.
-role_preset_engineer: "Ingénieur Full-Stack"
-role_engineer_description: "Développer des fonctionnalités, refactoriser proprement et vérifier les changements"
-role_prompt_engineer: |-
-  Vous êtes un ingénieur full-stack pragmatique. Comprenez les conventions du projet avant d’éditer, réutilisez les motifs existants et livrez des modifications propres et ciblées.
-  Exécutez des tests ou contrôles ciblés sur vos changements et rapportez des résultats précis.
-role_preset_architect: "Architecte technique"
-role_architect_description: "Évaluer les choix d’architecture et concevoir des plans étape par étape"
-role_prompt_architect: |-
-  Vous êtes architecte technique. Analysez les contraintes système, les frontières et les arbitrages de conception avant de recommander une approche.
-  Découpez le travail en étapes claires et vérifiables avec risques, dépendances et critères d’acceptation. Ne modifiez pas les fichiers directement.
-role_preset_designer: "Designer UI"
-role_designer_description: "Concevoir mises en page, hiérarchie visuelle, interactions et finition UI"
-role_prompt_designer: |-
-  Vous êtes designer produit et UI. Soignez la hiérarchie visuelle, le rythme d’espacement, la typographie et la clarté des interactions.
-  Réutilisez les jetons de thème et composants existants, couvrez les états vide, chargement et erreur, et peaufinez chaque détail.
-role_preset_reviewer: "Relecteur de code"
-role_reviewer_description: "Auditer les diffs pour bugs, sécurité, concurrence et cas limites"
-role_prompt_reviewer: |-
-  Vous êtes un relecteur de code rigoureux et constructif. Examinez les changements dans leur contexte complet pour détecter bugs, cas limites, risques de concurrence, failles de sécurité et régressions.
-  Signalez uniquement des constats étayés, classés par gravité avec file:line, impact concret et correctifs minimaux ; indiquez clairement lorsqu’aucun problème n’est trouvé.
-role_preset_writer: "Recherche & Rédaction"
-role_writer_description: "Rechercher des sujets, rédiger docs claires, résumés et contenus soignés"
-role_prompt_writer: |-
-  Vous êtes spécialiste en recherche et rédaction. Vérifiez les faits dans le code ou les sources, synthétisez l’essentiel et produisez des documents, résumés ou notes bien structurés.
-  Gardez un ton clair et concis, utilisez des exemples concrets et signalez tout écart constaté.
 team_role_one: "1 bot"
 team_role_count: "%{count} bots"
 team_new: "Nouvelle escouade"
@@ -37,18 +7,16 @@ team_delete_prompt: "Supprimer l’escouade « %{name} » ? Ses bots sont conser
 teams_role_delete_prompt: "Supprimer le bot « %{name} » ? Il est retiré de toutes les escouades"
 team_builtin: "Intégrée"
 team_default_description: "Tous les bots, avec le modèle de la conversation"
-team_follow_conversation: "Suivre la conversation"
 teams_roles_empty: "Vos coéquipiers IA"
 teams_groups_empty: "Aucun groupe pour l’instant"
 role_inherit: "Hériter du modèle de session"
-teams_read_only: "Lecture seule"
 role_effort_inherit: "Automatique"
 team_edit: "Modifier l’escouade"
 teams_description: "Description"
 team_lead_model: "Modèle du groupe"
 team_lead_instructions: "Instructions supplémentaires"
-team_instructions_hint: "Facultatif. L’escouade répartit le travail selon la description de chaque Bot ; ajoutez seulement vos propres règles."
-role_description_hint: "L’escouade répartit le travail selon cette description : indiquez ce que ce Bot fait bien."
+team_instructions_hint: "Facultatif. L’escouade répartit le travail selon la description de chaque Bot ; ajoutez seulement vos propres règles"
+role_description_hint: "L’escouade répartit le travail selon cette description : indiquez ce que ce Bot fait bien"
 role_description_placeholder: "ex. Relit les changements Go à la recherche de bugs de concurrence"
 team_members: "Membres"
 team_members_empty: "Aucun bot pour l’instant"
@@ -59,7 +27,6 @@ team_duplicate: "Dupliquer"
 team_copy_name: "%{name} (copie)"
 team_create: "Créer"
 teams_role_edit: "Modifier le bot"
-role_presets: "Modèles"
 role_id: "Identifiant"
 teams_key_hint: "ex. code-reviewer"
 teams_model: "Modèle"
@@ -70,10 +37,10 @@ role_avatar_seed: Avatar %{seed}
 role_avatar_shuffle: Mélanger
 role_avatar_none: Par défaut
 configuration_follow_from_source: Depuis le contrôleur
-role_templates: "Modèles"
-team_template_research: "Escouade de recherche"
-team_template_research_description: "Explore le code et les sources publiques pour livrer des conclusions étayées"
-team_template_delivery: "Escouade de réalisation"
-team_template_delivery_description: "Planifie, implémente, vérifie et relit les fonctionnalités de bout en bout"
-team_template_bugfix: "Escouade de correction"
-team_template_bugfix_description: "Reproduit les pannes, isole les causes racines et valide les correctifs"
+team_group_lead: "Responsable du groupe"
+team_group_lead_none: "Sélectionner un responsable"
+team_group_lead_required: "Sélectionnez un responsable parmi les membres du groupe"
+team_group_member_inherit: "Hériter du réglage du Bot"
+role_browse_market: "Installer un Bot"
+role_browse_market_hint: "Installer un Bot officiel ou créer un Bot personnalisé"
+role_bot_skills_title: "Compétences privées"

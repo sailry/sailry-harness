@@ -186,14 +186,19 @@ func (node *Node) runConnectorLogin(ctx context.Context, capture *store.Connecto
 		identity, err := node.connectorIdentity(ctx, *capture, nil)
 		return nil, identity, err
 	case protocol.PluginConnectorKindLocalCli:
-		if capture.CLIIdentity != nil {
-			return nil, capture.CLIIdentity, nil
+		account := capture.CLIIdentity
+		if account == nil {
+			identity, err := node.connectorCLIIdentity(ctx, capture.Declaration)
+			if err != nil {
+				return nil, nil, err
+			}
+			account = &identity
 		}
-		identity, err := node.connectorCLIIdentity(ctx, capture.Declaration)
+		token, err := node.connectorCLIToken(ctx, capture.Declaration, account)
 		if err != nil {
 			return nil, nil, err
 		}
-		return nil, &identity, nil
+		return &authorization.Issued{Access: token.Expose()}, account, nil
 	case protocol.PluginConnectorKindMcpOauth:
 		return node.connectorMCPLogin(ctx, capture, callback, progress)
 	}
@@ -309,8 +314,13 @@ func (node *Node) probeConnector(ctx context.Context, id protocol.PluginConnecto
 	var record store.ConnectorRecord
 	var info protocol.PluginInfo
 	var declaration protocol.PluginConnectorDeclaration
+	var replica bool
 	err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
 		var err error
+		replica, err = store.ConfigurationReplica(ctx, db)
+		if err != nil {
+			return err
+		}
 		record, err = store.ReadConnectorRecord(ctx, db, id)
 		if err != nil {
 			return err
@@ -355,7 +365,11 @@ func (node *Node) probeConnector(ctx context.Context, id protocol.PluginConnecto
 	}
 	capture := store.ConnectorLoginCapture{Package: info, Declaration: declaration, Record: record, Attempt: protocol.PluginConnectorAttempt{Package: plugins.PackageReference(info)}}
 	var identity *protocol.PluginConnectorIdentity
-	if record.Method == protocol.PluginConnectorKindLocalCli {
+	if record.Method == protocol.PluginConnectorKindLocalCli && replica {
+		// The mirrored account is bound to the desktop CLI identity.
+		// connectorAccess already validated the executor's access grant.
+		identity = record.Identity
+	} else if record.Method == protocol.PluginConnectorKindLocalCli {
 		value, operationErr := node.connectorCLIIdentity(ctx, declaration)
 		identity, err = &value, operationErr
 	} else if path, ok := trackerIdentityPaths[record.Connector]; ok && store.IsNativeConnectorReference(capture.Attempt.Package) {

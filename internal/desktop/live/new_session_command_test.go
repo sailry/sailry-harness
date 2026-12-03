@@ -1,0 +1,300 @@
+package live
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/client"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/preferences"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
+	"github.com/sailry/sailry-harness/internal/protocol"
+)
+
+func TestMountedBotConversationSlashNewStartsFreshDraft(t *testing.T) {
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node = protocol.NodeID{1}
+	existing := protocol.DefaultSession()
+	existing.ID = protocol.SessionID{7}
+	existing.Revision = 1
+	existing.Activity.Title = "Old Bot history"
+	snapshot.Sessions = []protocol.Session{existing}
+
+	r, _, _ := newWindowServicesFixture(t, &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot}}, nil)
+	mounted := &windowDockedConversation{
+		runtime: r,
+		spec: view.ConversationSpec{
+			Draft:            &view.ConversationDraft{},
+			Match:            func(view.Session) bool { return true },
+			HideNewSession:   true,
+			HideHistory:      true,
+			HideModeControls: true,
+		},
+	}
+	defer mounted.close()
+
+	window := ui.NewTester(func(c *ui.Context) {
+		r.drain(c)
+		ui.Column(c).Fill().Children(func() { mounted.render(c) })
+		r.finishFrame()
+	}, 720, 480)
+	window.SetLocale("zh-CN")
+	window.Frame()
+	window.Frame()
+
+	if mounted.selectedSession() != existing.ID {
+		t.Fatalf("initial selectedSession = %v, want %v", mounted.selectedSession(), existing.ID)
+	}
+	comp := r.App.Composer(existing.ID.String())
+	comp.Draft = "/new"
+	comp.Focus()
+	window.Frame()
+	window.Key(0, ui.KeyEnter)
+	window.Frame()
+	window.Frame()
+
+	if mounted.selectedSession() != (protocol.SessionID{}) {
+		t.Fatalf("after /new, selectedSession = %v, want empty draft", mounted.selectedSession())
+	}
+	if mounted.draft == nil {
+		t.Fatal("after /new, expected a fresh draft conversation")
+	}
+	if got := r.App.Composer(mounted.draft.ID).Draft; got != "" {
+		t.Fatalf("fresh draft text = %q, want empty", got)
+	}
+}
+
+func TestReplacementGroupDraftPreservesItsDirectoryTeam(t *testing.T) {
+	session := protocol.DefaultSession()
+	team := protocol.TeamID{8}
+	session.Roles.Team = &protocol.TeamReference{ID: team}
+	session.Association = &protocol.ConversationAssociation{Namespace: "sample", Kind: protocol.GroupChatAssociationKind, ID: team.String()}
+	scope := replacementDraftScope(session)
+	if scope.Team != team || scope.Association == nil || scope.Association.RequestedDirectory != "team" {
+		t.Fatalf("directory group draft = %+v", scope)
+	}
+	session.Association.Members = &protocol.GroupChatMembers{}
+	scope = replacementDraftScope(session)
+	if scope.Team != (protocol.TeamID{}) || scope.Association == nil || scope.Association.RequestedDirectory != "" {
+		t.Fatalf("custom group draft = %+v", scope)
+	}
+}
+
+func TestPinnedMissingSessionRendersEditableDraft(t *testing.T) {
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node = protocol.NodeID{1}
+	r, _, _ := newWindowServicesFixture(t, &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot}}, nil)
+	missing := protocol.SessionID{99}
+	mounted := &windowDockedConversation{
+		runtime: r,
+		spec: view.ConversationSpec{
+			Session: missing,
+		},
+	}
+	defer mounted.close()
+
+	window := ui.NewTester(func(c *ui.Context) {
+		r.drain(c)
+		ui.Column(c).Fill().Children(func() { mounted.render(c) })
+		r.finishFrame()
+	}, 520, 360)
+	window.SetLocale("zh-CN")
+	window.Frame()
+	window.Frame()
+
+	if _, ok := window.AccessByRole(ui.RoleTextField, i18n.In("zh-CN", "composer")); !ok || mounted.draft == nil || mounted.selectedSession() != (protocol.SessionID{}) {
+		t.Fatalf("missing session did not render a fresh editor: %q", window.Texts())
+	}
+	draft := mounted.draft
+	r.App.Composer(draft.ID).Draft = "New work"
+	window.Frame()
+	if mounted.target() != draft || r.App.Composer(draft.ID).Draft != "New work" {
+		t.Fatal("the next frame replaced the unsent draft")
+	}
+}
+
+func TestPinnedReplacementKeepsFirstAdmissionBeforeInventory(t *testing.T) {
+	source := &conversationTestTransport{snapshot: conversationDefaultsSnapshot()}
+	controller := client.New(source)
+	if err := controller.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = controller.Close() })
+	r, err := NewWithAssembly(t.Context(), controller, preferences.Open(filepath.Join(t.TempDir(), "prefs.json")), shell.Assembly{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.workers.Wait(); _ = r.Close() })
+	mounted := (&windowViewHost{runtime: r}).mountConversation(view.ConversationSpec{Session: protocol.SessionID{99}})
+	t.Cleanup(mounted.Close)
+	window := ui.NewTester(func(c *ui.Context) { r.drain(c); mounted.RenderComposer(c) }, 640, 360)
+	window.SetLocale("en")
+	window.Frame()
+	if !mounted.FillPrompt("Start from the missing session") {
+		t.Fatal("could not edit the replacement draft")
+	}
+	window.Frame()
+	click(t, window, ui.RoleButton, i18n.In("en", "send"))
+	for range 6 {
+		r.workers.Wait()
+		window.Frame()
+	}
+	source.mu.Lock()
+	saved := source.sessions[protocol.SessionID{9}]
+	source.mu.Unlock()
+	if saved.ID == (protocol.SessionID{}) {
+		t.Fatal("first send did not create a session")
+	}
+	if exists, known := controller.SessionExists(saved.ID); !known || exists {
+		t.Fatal("the fixture must withhold the first inventory update")
+	}
+	if mounted.SelectedSession() != saved.ID || len(r.pluginViews.drafts) != 0 {
+		t.Fatalf("the missing inventory replaced the admitted session with a draft: selected=%s, drafts=%d", mounted.SelectedSession(), len(r.pluginViews.drafts))
+	}
+	if !mounted.FillPrompt("Continue") || r.App.Composer(saved.ID.String()).Draft != "Continue" {
+		t.Fatal("the editor lost its admission while the inventory lagged")
+	}
+}
+
+func TestWindowOpenDraftAtUsesOriginalNodeAndBranch(t *testing.T) {
+	project, branch := protocol.ProjectID{3}, protocol.WorktreeID{4}
+	source := func(node byte, path string) protocol.Snapshot {
+		snap := protocol.DefaultSnapshot()
+		snap.Node = protocol.NodeID{node}
+		snap.Projects = []protocol.Project{{ID: project, Name: "Shared name", Path: path}}
+		snap.Worktrees = []protocol.Worktree{{ID: branch, Project: &project, Path: path + "/topic"}}
+		return snap
+	}
+	local, remote := source(1, "/local"), source(2, "/executor")
+	r, services, _ := newWindowServicesFixture(t, &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: local}}, nil)
+	peer := r.newBinding(ownershipClient(t, remote))
+	t.Cleanup(func() { _ = peer.Close() })
+	r.bindings = map[string]*Runtime{remote.Node.String(): peer}
+	r.project()
+	localProject, _ := r.draftLocation(project, branch)
+	if localProject == nil {
+		t.Fatal("local project missing from the fixture")
+	}
+	existing := r.draftIn(localProject, local.Node.String())
+	r.App.Composer(existing.ID).Draft = "Independent draft"
+	window := ui.NewTester(func(c *ui.Context) { r.drain(c) }, 640, 480)
+	services.OpenDraftAt(remote.Node, project, branch)
+	window.Frame()
+	draft := r.App.SelectedConversation()
+	if draft == nil || !unsentDraft(draft) || draft.Node != remote.Node.String() {
+		t.Fatalf("draft opened on the wrong Node: %+v", draft)
+	}
+	comp := r.App.Composer(draft.ID)
+	if comp.Host != remote.Node.String() || comp.Project != project.String() || comp.Worktree != "/executor/topic" || comp.Draft != "" {
+		t.Fatalf("draft resolved to %q %q %q, text %q", comp.Host, comp.Project, comp.Worktree, comp.Draft)
+	}
+	if r.App.Composer(existing.ID).Draft != "Independent draft" {
+		t.Fatal("the new editor overwrote the independently owned draft")
+	}
+}
+
+func TestSlashNewKeepsExecutorAndWorktree(t *testing.T) {
+	local, remote := protocol.DefaultSnapshot(), protocol.DefaultSnapshot()
+	local.Node, remote.Node = protocol.NodeID{1}, protocol.NodeID{2}
+	project := protocol.Project{ID: protocol.NewProjectID(), Name: "Sample", Path: "/sample"}
+	remote.Projects = []protocol.Project{project}
+	main := protocol.Worktree{ID: protocol.NewWorktreeID(), Project: &project.ID, Path: "/sample", Main: true}
+	topic := protocol.Worktree{ID: protocol.NewWorktreeID(), Project: &project.ID, Path: "/topic"}
+	remote.Worktrees = []protocol.Worktree{main, topic}
+	projectSession, unassigned := protocol.DefaultSession(), protocol.DefaultSession()
+	projectSession.ID, projectSession.Project, projectSession.Worktree = protocol.NewSessionID(), &project.ID, topic.ID
+	unassigned.ID = protocol.NewSessionID()
+	remote.Sessions = []protocol.Session{projectSession, unassigned}
+	root := pluginViewFixture(t, &pluginViewTestNode{snapshot: local})
+	bound := root.newBinding(ownershipClient(t, remote))
+	t.Cleanup(func() { _ = bound.Close() })
+	root.bindings = map[string]*Runtime{remote.Node.String(): bound}
+	root.project()
+	other := root.draftIn(nil, local.Node.String())
+	root.App.Composer(other.ID).Draft = "Independent local draft"
+	for _, session := range remote.Sessions {
+		cv := root.App.Data.FindOn(remote.Node.String(), session.ID.String())
+		if cv == nil {
+			t.Fatal("remote session was not projected")
+		}
+		(&conversationActions{r: bound, cv: cv}).newSession()
+		draft := root.App.SelectedConversation()
+		if draft == nil || !unsentDraft(draft) || draft.Node != remote.Node.String() {
+			t.Fatalf("wrong draft on /new: %+v", draft)
+		}
+		comp := root.App.Composer(draft.ID)
+		if session.Project != nil && (comp.Project != project.ID.String() || comp.Worktree != topic.Path) {
+			t.Fatalf("/new lost the branch: project=%q, worktree=%q", comp.Project, comp.Worktree)
+		}
+		if comp.Host != remote.Node.String() || comp.Draft != "" || session.Project == nil && comp.Project != "" {
+			t.Fatalf("/new opened the wrong editor: host=%q, project=%q, draft=%q", comp.Host, comp.Project, comp.Draft)
+		}
+	}
+	if root.App.Composer(other.ID).Draft != "Independent local draft" {
+		t.Fatal("/new discarded the local draft")
+	}
+}
+
+func TestComposerPlaceholderOverridesDefaultAndPerMount(t *testing.T) {
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node = protocol.NodeID{1}
+	r, _, _ := newWindowServicesFixture(t, &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot}}, nil)
+	r.App.ComposerPlaceholder = func(*ui.Context) string {
+		return "Product default placeholder"
+	}
+
+	// Mount without its own placeholder inherits the product default.
+	inherited := &windowDockedConversation{
+		runtime: r,
+		spec: view.ConversationSpec{
+			Draft: &view.ConversationDraft{},
+			Match: func(view.Session) bool { return true },
+		},
+	}
+	defer inherited.close()
+	w1 := ui.NewTester(func(c *ui.Context) {
+		r.drain(c)
+		ui.Column(c).Fill().Children(func() { inherited.render(c) })
+		r.finishFrame()
+	}, 640, 360)
+	w1.SetLocale("en")
+	w1.Frame()
+	w1.Frame()
+	box1, ok := w1.AccessByRole(ui.RoleTextField, i18n.In("en", "composer"))
+	if !ok {
+		t.Fatalf("composer textbox not found: %v", w1.Texts())
+	}
+	if box1.Placeholder != "Product default placeholder" {
+		t.Fatalf("inherited placeholder = %q, want %q", box1.Placeholder, "Product default placeholder")
+	}
+
+	// Mount with its own ComposerPlaceholder overrides the product default.
+	custom := &windowDockedConversation{
+		runtime: r,
+		spec: view.ConversationSpec{
+			Draft: &view.ConversationDraft{},
+			Match: func(view.Session) bool { return true },
+			ComposerPlaceholder: func(*ui.Context) string {
+				return "Assign a task in Squad"
+			},
+		},
+	}
+	defer custom.close()
+	w2 := ui.NewTester(func(c *ui.Context) {
+		r.drain(c)
+		ui.Column(c).Fill().Children(func() { custom.render(c) })
+		r.finishFrame()
+	}, 640, 360)
+	w2.SetLocale("en")
+	w2.Frame()
+	w2.Frame()
+	box2, ok := w2.AccessByRole(ui.RoleTextField, i18n.In("en", "composer"))
+	if !ok {
+		t.Fatalf("custom composer textbox not found: %v", w2.Texts())
+	}
+	if box2.Placeholder != "Assign a task in Squad" {
+		t.Fatalf("custom placeholder = %q, want %q", box2.Placeholder, "Assign a task in Squad")
+	}
+}

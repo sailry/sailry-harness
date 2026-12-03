@@ -27,11 +27,12 @@ type GitCommandResult struct {
 }
 
 type WorkspaceOptions struct {
-	Context     context.Context
-	Profile     string
-	Environment []string
-	Lock        func(string) func()
-	Git         GitOptions
+	ProcessCredential ProcessCredentialLookup
+	Context           context.Context
+	Profile           string
+	Environment       []string
+	Lock              func(string) func()
+	Git               GitOptions
 }
 
 type WorkspaceBinder func(*WorkspaceRuntime) (WorkspaceBindings, error)

@@ -132,7 +132,7 @@ func New(options Options) *Control {
 	}
 	version := options.Version
 	if version == "" {
-		version = link.ProductVersion
+		version = link.CurrentProductVersion()
 	}
 	c.release = "sailry@" + version + "+" + revision
 	c.identityScope, c.cancelIdentity = context.WithCancel(context.Background())

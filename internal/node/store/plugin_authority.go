@@ -697,7 +697,7 @@ func checkPluginSessionDraft(ctx context.Context, db *sql.Conn, scope protocol.P
 		if err := bindDirectoryDraft(ctx, db, &draft); err != nil {
 			return err
 		}
-		if draft.Association.IsGroupChat() || draft.Project == nil && draft.Association.IsSailryBotDiscussion() {
+		if draft.Association.IsGroupChat() || draft.Project == nil && draft.Association.IsSailryBotDiscussionFor(draft.Silent) {
 			return fault(protocol.ErrorCodePermissionDenied, "discussion associations require a native controller")
 		}
 		if err := validateSessionAssociation(*draft.Association); err != nil {

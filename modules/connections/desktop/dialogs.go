@@ -61,15 +61,13 @@ func relayFields(c *ui.Context, relay *int, address *string, relays []string, ba
 	}
 }
 
-// addHost separates connecting an existing device from installing a Host. Only
-// installation chooses the new Host's network and SSH authentication.
+// addHost offers a desktop-issued invitation or the product's installer.
 func addHost(c *ui.Context, m *settings.Model) {
 	pr := m.ConnectionForm()
 	if !pr.AddOpen {
 		m.ConnectionFailure = nil
 		return
 	}
-	p := theme.Of(c)
 	width, _ := c.Size()
 	title := i18n.T(c, "host_add")
 	locked := m.ConnectionPending || pr.Status.Recovery
@@ -78,11 +76,11 @@ func addHost(c *ui.Context, m *settings.Model) {
 		if pr.Status.WSLUnavailable && pr.Method == settings.ByWSL || pr.Status.SSHUnavailable && pr.Method.SSH() {
 			pr.Method = settings.ByPairing
 		}
-		hint := "host_pairing_hint"
-		if pr.Method != settings.ByPairing {
-			hint = "host_install_hint"
+		if pr.Method == settings.ByPairing {
+			kit.DialogHeader(c, title)
+		} else {
+			kit.DialogHeader(c, title, i18n.T(c, "host_install_hint"))
 		}
-		kit.DialogHeader(c, title, i18n.T(c, hint))
 		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
 			modes := []settings.Method{settings.ByPairing}
 			names := []string{i18n.T(c, "host_pairing_mode")}
@@ -119,10 +117,8 @@ func addHost(c *ui.Context, m *settings.Model) {
 			}
 			switch method := pr.Method; {
 			case method == settings.ByPairing:
-				codePanel(c, func() {
-					kit.InputOTP(c, "input", &pr.Code, kit.InputOTPProps{Length: 6, Size: kit.SizeLarge, Fill: true}).Disabled(locked).Label(i18n.T(c, "host_pairing_mode"))
-					ui.Text(c, i18n.T(c, "pairing_pin_hint")).FontSize(13).TextColor(p.MutedForeground)
-				})
+				connectionRelayFields(c, &pr.Relay, &pr.Address, m.Relays, m.ConnectionRelays, locked, true)
+				invitation(c, m, false)
 			case method == settings.ByWSL:
 				connectionRelayFields(c, &pr.Relay, &pr.Address, m.Relays, m.ConnectionRelays, locked, false)
 				wslFields(c, pr, locked)
@@ -155,12 +151,12 @@ func addHost(c *ui.Context, m *settings.Model) {
 				kit.Alert(c, "failure", failure.Tone, text, nil)
 			}
 		})
-		action := i18n.T(c, "pairing_connect")
-		switch {
-		case pr.Status.Recovery:
+		if pr.Method == settings.ByPairing {
+			return
+		}
+		action := i18n.T(c, "host_install")
+		if pr.Status.Recovery {
 			action = i18n.T(c, "host_check_status")
-		case pr.Method != settings.ByPairing:
-			action = i18n.T(c, "host_install")
 		}
 		kit.DialogFooter(c, func() {
 			kit.Secondary(c.Key("cancel"), i18n.T(c, "settings_cancel")).OnClick(func() { pr.AddOpen = false })
@@ -298,7 +294,7 @@ func sshFields(c *ui.Context, pr *settings.ConnectionForm, m *settings.Model, lo
 			})
 		})
 	case settings.ByAgent:
-		ui.Text(c, i18n.T(c, "host_ssh_agent_hint")).FontSize(13).TextColor(p.MutedForeground)
+		ui.Text(c, i18n.T(c, "host_ssh_agent_hint")).FontSize(14).TextColor(p.MutedForeground)
 	}
 	if method := pr.Method; method == settings.ByPrivateKey || method == settings.ByKeyFile {
 		label := i18n.T(c, "ssh_passphrase")
@@ -360,67 +356,113 @@ func wslFields(c *ui.Context, pr *settings.ConnectionForm, locked bool) {
 	})
 }
 
-// shareCode is the share dialog: the title over how to use the code, the
-// network, and this computer's pairing code with its validity or progress,
-// as in Add host. The preview has no pairing service, so it shows no code.
-func shareCode(c *ui.Context, m *settings.Model) {
+func connectPhone(c *ui.Context, m *settings.Model) {
 	pr := m.ConnectionForm()
-	if !pr.ShareOpen {
+	if !pr.PhoneOpen {
 		return
 	}
-	p, t := theme.Of(c), c.Theme()
 	width, _ := c.Size()
-	title := i18n.T(c, "pairing_local_code")
-	kit.Dialog(c.Key("share"), &pr.ShareOpen, func() {
-		kit.DialogHeader(c, title, i18n.T(c, "pairing_share_hint"))
-		ui.Column(c.Key("body")).Gap(16).Children(func() {
+	title := i18n.T(c, "connections_connect_phone")
+	kit.Dialog(c.Key("phone"), &pr.PhoneOpen, func() {
+		kit.DialogHeader(c, title)
+		kit.DialogBody(c.Key("body")).Gap(16).Children(func() {
 			connectionRelayFields(c, &pr.Relay, &pr.Address, m.Relays, m.ConnectionRelays, false, true)
-			codePanel(c, func() {
-				ready := m.Live && len(m.Share.Code) == 6
-				// The cells of a large InputOTP, so the code reads as the one
-				// typed on the other device.
-				ui.Row(c.Key("digits")).AlignSelf(ui.Stretch).Gap(8).Children(func() {
+			invitation(c, m, true)
+		})
+	}).Width(min(pairingWidth, width-48)).Label(title)
+}
+
+func invitation(c *ui.Context, m *settings.Model, phone bool) {
+	p := theme.Of(c)
+	panel := func(children func()) {
+		if !phone {
+			codePanel(c, children)
+			return
+		}
+		ui.Column(c.Key("code")).FillWidth().Padding(20, 20, 18, 20).Gap(14).AlignItems(ui.Center).
+			Radius(p.RadiusLg).Background(p.Foreground.Alpha(0.03)).Border(1, p.Border).Children(children)
+	}
+	panel(func() {
+		ready := m.Live && m.Share.Kind == "ready" && len(m.Share.Code) == 6
+		if !phone {
+			ui.ButtonBase(c.Key("copy")).Label(i18n.T(c, "menu_copy")).Disabled(!ready).AlignSelf(ui.Stretch).Padding(0).
+				OnClick(func() { c.WriteClipboard(m.Share.Code) }).Children(func() {
+				ui.Row(c.Key("digits")).FillWidth().MinWidth(0).Gap(8).Children(func() {
 					for i := range 6 {
 						digit, color := "–", p.MutedForeground
 						if ready {
 							digit, color = m.Share.Code[i:i+1], p.Foreground
 						}
-						ui.Row(c.Key(i)).Grow(1).Basis(0).MinWidth(48).Height(56).AlignItems(ui.Center).Justify(ui.Center).Radius(p.RadiusLg).
-							Background(t.Surface).Border(1, p.Input).Children(func() {
+						// The original 48-wide cells share spare room and can shrink on narrow windows.
+						ui.Row(c.Key(i)).Grow(1).Basis(48).Shrink(1).MinWidth(0).Height(56).AlignItems(ui.Center).Justify(ui.Center).Radius(p.RadiusLg).
+							Background(c.Theme().Surface).Border(1, p.Input).Children(func() {
 							ui.Text(c, digit).FontSize(24).FontWeight(600).FontFeatures("tnum").TextColor(color)
 						})
 					}
 				})
-				status := func(key string) { ui.Text(c, i18n.T(c, key)).FontSize(13).TextColor(p.MutedForeground) }
-				switch {
-				case !m.Live:
-					status("pairing_preview_disabled")
-				case m.Share.Kind == "preparing" || m.Share.Kind == "retrying" || m.Share.Kind == "checking":
-					key := "pairing_preparing"
-					if m.Share.Kind == "checking" {
-						key = "pairing_relay_checking"
-					}
-					kit.Shimmer(c, i18n.T(c, key), 13, p.MutedForeground)
-				case m.Share.Kind == "failed":
-					kit.Secondary(c.Key("retry"), i18n.T(c, "update_retry")).OnClick(func() {
-						if m.ConnectionActions != nil && m.ConnectionActions.RetryShare != nil {
-							m.ConnectionActions.RetryShare()
-						}
-					})
-				case m.Share.Code != "":
-					status("pairing_refresh_hint")
+			})
+		}
+		switch {
+		case !m.Live:
+			ui.Text(c, i18n.T(c, "pairing_preview_disabled")).FontSize(14).TextColor(p.SecondaryInk()).TextAlign(ui.Center)
+		case m.Share.Kind == "failed":
+			kit.Secondary(c.Key("retry"), i18n.T(c, "update_retry")).OnClick(func() {
+				if m.ConnectionActions != nil && m.ConnectionActions.RetryShare != nil {
+					m.ConnectionActions.RetryShare()
 				}
+			})
+		case phone && m.Share.PhoneQR != "":
+			kit.QRCode(c, "phone-qr", m.Share.PhoneQR, 184)
+			ui.Column(c.Key("phone-caption")).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
+				ui.Text(c.Key("scan-hint"), i18n.T(c, "pairing_phone_scan_hint")).FontSize(14).FontWeight(500).TextColor(p.BodyInk()).TextAlign(ui.Center)
+				ui.Text(c.Key("refresh-hint"), i18n.T(c, "pairing_refresh_hint")).FontSize(14).TextColor(p.SecondaryInk()).TextAlign(ui.Center)
+			})
+		case !phone && ready:
+			ui.Text(c, i18n.T(c, "pairing_refresh_hint")).FontSize(14).TextColor(p.SecondaryInk())
+		default:
+			key := "pairing_preparing"
+			if m.Share.Kind == "checking" {
+				key = "pairing_relay_checking"
+			}
+			kit.Shimmer(c, i18n.T(c, key), 14, p.SecondaryInk())
+		}
+	})
+}
+
+func joinExecutor(c *ui.Context, m *settings.Model) {
+	pr := m.ConnectionForm()
+	if !pr.JoinOpen {
+		return
+	}
+	width, _ := c.Size()
+	title := i18n.T(c, "connections_join_executor")
+	kit.Dialog(c.Key("join-executor"), &pr.JoinOpen, func() {
+		kit.DialogHeader(c, title, i18n.T(c, "pairing_pin_hint"))
+		kit.DialogBody(c.Key("body")).Children(func() {
+			kit.InputOTP(c, "input", &pr.Code, kit.InputOTPProps{Length: 6, Size: kit.SizeLarge, Fill: true}).
+				Disabled(m.ConnectionPending).Label(i18n.T(c, "host_pairing_mode"))
+		})
+		kit.DialogFooter(c, func() {
+			kit.Secondary(c.Key("cancel"), i18n.T(c, "settings_cancel")).OnClick(func() { pr.JoinOpen = false })
+			kit.PrimaryBusy(c.Key("join"), i18n.T(c, "pairing_connect"), len(pr.Code) != 6, m.ConnectionPending).OnClick(func() {
+				if m.ConnectionActions == nil || m.ConnectionActions.Add == nil {
+					kit.Message(c, i18n.T(c, "preview_notice"))
+					return
+				}
+				generation := m.ConnectionGeneration()
+				m.ConnectionActions.Add(m.ConnectionDraft(), func(ok bool) {
+					if ok && generation == m.ConnectionGeneration() {
+						pr.JoinOpen = false
+					}
+				})
 			})
 		})
 	}).Width(min(pairingWidth, width-48)).Label(title)
 }
 
-// pairingWidth is the pairing dialogs' width: the code's cells span it
-// as the fields do, at about the cells' height.
 const pairingWidth = 440
 
-// codePanel holds a pairing code as wide as the dialog's fields, with its
-// status line centered below.
+// codePanel holds the code across the dialog with its status centered below.
 func codePanel(c *ui.Context, children func()) {
 	ui.Column(c.Key("code")).FillWidth().PaddingY(12).Gap(12).AlignItems(ui.Center).Children(children)
 }

@@ -323,6 +323,7 @@ Future<String?> showHostPicker(
   AppSession session, {
   required String? selected,
   List<Widget> rows = const [],
+  bool desktopsOnly = false,
 }) => showAppSheet<String>(
   context,
   context.tr('selectHost'),
@@ -332,11 +333,12 @@ Future<String?> showHostPicker(
       rows: [
         ...rows,
         for (final host in session.hosts)
-          HostRow(
-            host: host,
-            selected: host.id == selected,
-            onTap: () => Navigator.pop(context, host.id),
-          ),
+          if (!desktopsOnly || !host.routed)
+            HostRow(
+              host: host,
+              selected: host.id == selected,
+              onTap: () => Navigator.pop(context, host.id),
+            ),
       ],
     ),
   ),

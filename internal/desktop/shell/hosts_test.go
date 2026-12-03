@@ -251,8 +251,8 @@ func testHostLayout(t *testing.T) {
 		a.Navigate(SettingsPage)
 		a.Settings.Open(settings.Connections)
 		tt.Frame()
-		if _, ok := tt.AccessByRole(ui.RoleButton, en("settings_add")); !ok {
-			t.Fatal("Connections lost Add host")
+		if _, ok := tt.AccessByRole(ui.RoleButton, a.translations.In("en", "connections_add_executor")); !ok {
+			t.Fatalf("Connections lost its executor pairing action: %v", tt.Texts())
 		}
 		selected := a.Sidebar.Selected
 		a.Settings.ConnectionActions.Inspect(viewmodel.Device{ID: "remote", Execution: true})
@@ -308,14 +308,13 @@ func testHostMenu(t *testing.T) {
 	}
 	clickButton(t, tt, en("close"))
 	settle(tt)
-	edited := ""
-	a.Hooks.EditHost = func(id string) { edited = id }
+	a.Hooks.EditHost = func(string) { t.Fatal("the executor monitor opened a network editor") }
 	open()
-	clickItem(t, tt, en("connection_action_edit"))
-	settle(tt)
-	if edited != "remote" {
-		t.Fatalf("edit targeted %q", edited)
+	if _, shown := tt.AccessByRole(ui.RoleMenuItem, en("connection_action_edit")); shown {
+		t.Fatal("the executor monitor exposes network editing")
 	}
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
 	revoked := 0
 	a.Hooks.HostActions = func(id string) host.Actions {
 		if id != "remote" {

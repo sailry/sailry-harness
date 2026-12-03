@@ -141,7 +141,7 @@ func readTurnCapture(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (p
 	if executable && scope.bot() {
 		value.Config = botTurnConfig(value.Config, &scope.association, value.Roles)
 		value.Plugins = []protocol.PluginReference{}
-	} else if !scope.codeAssociation() && scope.association.IsGroupChat() {
+	} else if !scope.nativeBotAssociation() && scope.association.IsGroupChat() {
 		value.Config = discussionConfig(value.Config)
 		value.Plugins = []protocol.PluginReference{}
 	} else if err = json.Unmarshal(plugins, &value.Plugins); err != nil {
@@ -179,6 +179,7 @@ func captureTurnSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	value.Config = session.Config
 	value.Roles = session.Roles
 	value.Roles.ReplySpeaker = ""
+	value.Roles.GroupReplyTo, value.Roles.GroupObserver = nil, false
 	settings := turnSettings{turn: value}
 	// A forwarded session keeps the roles its source Node captured.
 	if session.Profile == nil {
@@ -204,7 +205,6 @@ func captureTurnSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	if err = bindTurnAssistant(&value); err != nil {
 		return settings, err
 	}
-	captureBuiltinHelpers(session, &value)
 	settings.turn = value
 	if session.IsSailryBotDiscussion() {
 		settings.configOverride, err = encode(value.Config)
@@ -334,11 +334,19 @@ func insertAgentTurn(ctx context.Context, db *sql.Conn, caller protocol.NodeID, 
 		return value, err
 	}
 	value.ID = protocol.NewTurnID()
+	if source := value.Roles.GroupReplyTo; source != nil && *source == (protocol.TurnID{}) {
+		value.Roles.GroupReplyTo = &value.ID
+	}
 	value.Session = session.ID
 	value.Request = request.ID
 	var count uint64
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE t.session=?1", session.ID.String()).Scan(&count); err != nil {
+	var stopped bool
+	if err := db.QueryRowContext(ctx, `SELECT count(*),EXISTS(SELECT 1 FROM project_task_work WHERE session=?1 AND execution_stopped=1)
+		FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE t.session=?1`, session.ID.String()).Scan(&count, &stopped); err != nil {
 		return value, err
+	}
+	if stopped {
+		return value, fault(protocol.ErrorCodeConflict, "project task execution has stopped")
 	}
 	if count >= 256 {
 		return value, fault(protocol.ErrorCodeBusy, "session queue is full")
@@ -397,6 +405,11 @@ func insertAgentTurn(ctx context.Context, db *sql.Conn, caller protocol.NodeID, 
 }
 func ClaimNext(ctx context.Context, db *sql.Conn, now time.Time, held ...protocol.SessionID) (*AgentInvocation, []protocol.Event, error) {
 	query := "SELECT a.turn FROM agent_runs a JOIN agent_pending p ON p.turn=a.turn JOIN turns t ON t.id=a.turn JOIN agent_queues q ON q.session=t.session WHERE a.ready=1 AND q.paused=0 AND p.recipient IS NULL AND NOT EXISTS(SELECT 1 FROM agent_delegations d WHERE d.turn=a.turn) AND json_extract(a.body,'$.status')='queued' AND NOT EXISTS(SELECT 1 FROM agent_runs active JOIN turns other ON other.id=active.turn WHERE other.session=t.session AND json_extract(active.body,'$.status') IN ('running','stopping'))"
+	query += " AND " + firstPendingReplySQL
+	query += ` AND (coalesce(json_extract(t.roles,'$.group_reply_to'),t.id)=t.id OR EXISTS(
+		SELECT 1 FROM agent_events e WHERE e.turn=json_extract(t.roles,'$.group_reply_to')
+		AND json_extract(e.body,'$.kind')='message' AND json_extract(e.body,'$.provenance.author')='user'))`
+
 	var bindings []any
 	if len(held) != 0 {
 		sessions, err := json.Marshal(held)
@@ -507,6 +520,15 @@ func claimAgentInvocation(ctx context.Context, db *sql.Conn, turn protocol.TurnI
 		if inv.ProjectTask != nil && (inv.ProjectTask.Project != *session.Project || inv.ProjectTask.Worktree != run.Worktree) {
 			inv.ProjectTask = nil
 		}
+		if inv.ProjectTask != nil {
+			taskText := "This session is executing delegated project task " + inv.ProjectTask.ID.String() + ". Focus on completing the task and verifying your work. When finished, end your reply with a concise summary of what was done, where to inspect it, what was verified versus unverified, and any remaining gaps. If missing information blocks correctness, safety, or acceptance, ask one specific question with concrete options and stop."
+			if inv.ProjectTask.ManagedWorktree && inv.ProjectTask.Branch != "" {
+				taskText += " You are working in an isolated task worktree on branch `" + inv.ProjectTask.Branch + "`. Commit your verified code changes cleanly on this branch so the coordinator can review and merge it back into the main branch; do not merge into main or push to a remote yourself."
+			}
+			inv.Instructions = append(inv.Instructions, AgentInstruction{
+				Text: taskText,
+			})
+		}
 	}
 	if err = captureAssistant(ctx, db, inv); err != nil {
 		return rejectInvocationCapture(ctx, db, turn, err, now)
@@ -612,7 +634,7 @@ func claimAgentInvocation(ctx context.Context, db *sql.Conn, turn protocol.TurnI
 	if err = putAgentRun(ctx, db, run); err != nil {
 		return nil, nil, err
 	}
-	if run.Kind == protocol.ConversationRunKindCompaction {
+	if source := queued.Turn.Roles.GroupReplyTo; run.Kind == protocol.ConversationRunKindCompaction || source != nil && *source != turn {
 		_, err = db.ExecContext(ctx, "DELETE FROM agent_pending WHERE turn=?1", turn.String())
 	}
 	if err != nil {
@@ -738,6 +760,14 @@ func FinishTurn(ctx context.Context, db *sql.Conn, turn protocol.TurnID, status 
 			return run, nil, err
 		}
 	}
+	// When a turn fails, is interrupted or is cancelled, drop stale unstarted
+	// module-queued turns (e.g. assistant follow-ups) while keeping user-typed
+	// queued messages.
+	if status == protocol.ConversationStatusFailed || status == protocol.ConversationStatusInterrupted || status == protocol.ConversationStatusCancelled {
+		if _, err = CancelQueuedModuleTurns(ctx, db, run.Session, "", now); err != nil {
+			return run, nil, err
+		}
+	}
 	// Attention marks a main task turn that ended without the user: completed,
 	// failed or interrupted. Stopped turns, compaction and child runs do not.
 	if origin == nil && run.Kind == protocol.ConversationRunKindTask && status != protocol.ConversationStatusCancelled {
@@ -760,6 +790,13 @@ func FinishTurn(ctx context.Context, db *sql.Conn, turn protocol.TurnID, status 
 	events, err := activityEvent(ctx, db, run.Session)
 	if err != nil {
 		return run, nil, err
+	}
+	if status == protocol.ConversationStatusFailed && run.Kind == protocol.ConversationRunKindTask && !run.Notice && run.Continuation == nil && origin == nil {
+		reports, err := recordProjectTaskFailure(ctx, db, run, now)
+		if err != nil {
+			return run, nil, err
+		}
+		events = append(events, reports...)
 	}
 	notice, err := runNotice(ctx, db, run)
 	if err != nil {

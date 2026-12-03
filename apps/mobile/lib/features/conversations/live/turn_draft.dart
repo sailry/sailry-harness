@@ -3,6 +3,8 @@ import 'package:flutter/widgets.dart';
 import '../../../runtime/session.dart';
 import '../../../runtime/json.dart';
 import 'attachments.dart';
+import 'member_mentions.dart';
+import 'team.dart';
 
 typedef PendingMessage = ({
   String request,
@@ -27,7 +29,7 @@ class TurnDraft extends ChangeNotifier {
     required this.session,
     String text = '',
     List<PickedAttachment> attachments = const [],
-  }) : input = TextEditingController(text: text),
+  }) : input = MemberMentionInput(text: text),
        attachments = List.of(attachments);
 
   static final _drafts = Expando<Map<String, TurnDraft>>();
@@ -56,9 +58,9 @@ class TurnDraft extends ChangeNotifier {
 
   final HostConnection host;
   final String session;
-  final TextEditingController input;
+  final MemberMentionInput input;
   final List<PickedAttachment> attachments;
-  final List<Map<String, dynamic>> references = [];
+  List<Map<String, dynamic>> get references => input.references;
   PendingMessage? _pending;
   GuidancePreview? _guidance;
   bool _sending = false;
@@ -69,49 +71,49 @@ class TurnDraft extends ChangeNotifier {
   bool get sending => _sending;
   GuidancePreview? get guidance => _guidance;
 
-  void addReference(Map<String, dynamic> reference) {
-    final targetId = object(object(reference['target'])['data'])['id'];
-    references.removeWhere(
-      (existing) =>
-          object(object(existing['target'])['data'])['id'] == targetId,
-    );
-    references.add(reference);
-    notifyListeners();
-  }
-
-  void removeReference(Map<String, dynamic> reference) {
-    references.remove(reference);
-    notifyListeners();
-  }
-
   Future<void> send(
     int revision, {
     String? message,
     String? question,
     ({String turn, int revision})? recipient,
     bool delegated = false,
+    bool busy = false,
+    SessionTeam? mentionTeam,
   }) async {
     final composer = message == null;
     final text = message ?? input.text;
     final files = composer ? List.of(attachments) : <PickedAttachment>[];
-    final refs = composer
-        ? List<Map<String, dynamic>>.of(references)
-        : const <Map<String, dynamic>>[];
     if (sending || pending != null || !host.connected) return;
     if (composer && text.trim().isEmpty && files.isEmpty) return;
+    final refs = !composer || references.isEmpty
+        ? const <Map<String, dynamic>>[]
+        : mentionTeam == null
+        ? references
+        : input.checkedReferences(
+            mentionTeam.mentionMembers(directory: mentionTeam.directoryGroup),
+          );
+    if (refs.length > 1 && mentionTeam?.directoryGroup == false) {
+      throw const CommandFailure('conflict');
+    }
+    final queue = refs.isNotEmpty && (busy || recipient != null);
     _sending = true;
-    _guidance = recipient == null
+    _guidance = recipient == null || queue
         ? null
         : (turn: null, text: text, attachments: files);
     notifyListeners();
     try {
       final output = await host.command(
-        recipient == null ? 'submit_turn' : 'guide_turn',
+        queue
+            ? 'queue_turn'
+            : recipient == null
+            ? 'submit_turn'
+            : 'guide_turn',
         {
-          if (recipient == null) 'session': session,
-          if (recipient != null) 'recipient': recipient.turn,
+          if (queue || recipient == null) 'session': session,
+          if (queue) 'auto_start': true,
+          if (recipient != null && !queue) 'recipient': recipient.turn,
           // Child guidance keeps its capture; ordinary input uses live config.
-          'expected_revision': delegated && recipient != null
+          'expected_revision': delegated && recipient != null && !queue
               ? recipient.revision
               : revision,
           'message': {
@@ -123,7 +125,7 @@ class TurnDraft extends ChangeNotifier {
       );
       if (!_disposed) {
         _admitted(output);
-        if (composer) _clear(text, files, refs);
+        if (composer) _clear(text, files);
       }
     } catch (error) {
       if (!_disposed && error is CommandFailure && error.retained) {
@@ -159,7 +161,7 @@ class TurnDraft extends ChangeNotifier {
       if (_disposed) return false;
       _admitted(output);
       if (captured.composer) {
-        _clear(captured.text, captured.attachments, captured.references);
+        _clear(captured.text, captured.attachments);
       }
       _pending = null;
       return true;
@@ -198,15 +200,10 @@ class TurnDraft extends ChangeNotifier {
     );
   }
 
-  void _clear(
-    String text,
-    List<PickedAttachment> files, [
-    List<Map<String, dynamic>> refs = const [],
-  ]) {
+  void _clear(String text, List<PickedAttachment> files) {
     // Preserve typing and files added while admission was pending.
     if (input.text == text) input.clear();
     attachments.removeWhere(files.contains);
-    references.removeWhere(refs.contains);
   }
 
   void release() {

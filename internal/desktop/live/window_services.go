@@ -8,12 +8,15 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
+	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
@@ -64,6 +67,8 @@ type windowViewHost struct {
 	netUnsub        func()
 	observedNet     *Network
 	watches         map[*usageWatchEntry]struct{}
+	panelTabs       map[panel.Tab]uint64
+	panelTabSeq     uint64
 }
 
 func (h *windowViewHost) services() view.Services {
@@ -95,6 +100,7 @@ func (h *windowViewHost) services() view.Services {
 		},
 		Nodes:            h.nodes,
 		NodeLabel:        h.nodeLabel,
+		NodeAvailability: h.nodeAvailability,
 		ModelOptions:     h.modelOptions,
 		PrepareOn:        h.prepareOn,
 		ExecuteOn:        h.executeOn,
@@ -102,14 +108,21 @@ func (h *windowViewHost) services() view.Services {
 		ResolveOn:        h.resolveOn,
 		OutcomeOn:        h.outcomeOn,
 		Snapshot:         h.snapshot,
+		SessionExists:    h.sessionExists,
 		ProviderAccount:  h.providerAccount,
 		Credentials:      h.credentials,
 		OpenSession:      h.openSession,
+		OpenDraftAt:      h.openDraftAt,
 		OpenRosterEditor: h.openRosterEditor,
 		ReadMemories:     h.readMemories,
 		OpenMemory:       func(node protocol.NodeID, filter view.MemoryFilter) bool { return h.openMemory(node, filter, false) },
 		NewMemory:        func(node protocol.NodeID, filter view.MemoryFilter) bool { return h.openMemory(node, filter, true) },
 		RevealDetails:    h.revealDetails,
+		OpenPanelTab:     h.openPanelTab,
+		UpdatePanelTab:   h.updatePanelTab,
+		ClosePanelTab:    h.closePanelTab,
+		SendMessage:      h.sendMessage,
+		FillSessionDraft: h.fillSessionDraft,
 		OpenPage:         h.openPage,
 		HTMLView:         h.htmlView,
 		Unread:           h.unread,
@@ -152,7 +165,20 @@ func (h *windowViewHost) close() {
 		watches = append(watches, entry)
 	}
 	h.watches = nil
+	panelTabs := make([]panel.Tab, 0, len(h.panelTabs))
+	for tab := range h.panelTabs {
+		panelTabs = append(panelTabs, tab)
+	}
+	h.panelTabs = nil
 	h.mu.Unlock()
+
+	if len(panelTabs) > 0 && h.runtime != nil {
+		if root := h.runtime.localRuntime(); root != nil && root.App != nil {
+			for _, tab := range panelTabs {
+				root.App.CloseModulePanelTab(tab)
+			}
+		}
+	}
 
 	if netUnsub != nil {
 		netUnsub()
@@ -407,6 +433,33 @@ func (h *windowViewHost) activeLocale() string {
 	return locale
 }
 
+func (h *windowViewHost) nodeAvailability(id protocol.NodeID) view.NodeAvailability {
+	result := view.NodeAvailability{Label: h.nodeLabel(id)}
+	root := h.runtime.localRuntime()
+	if id == root.controller.Target() || id == (protocol.NodeID{}) {
+		result.Online = root.controller.Connected()
+		return result
+	}
+	h.mu.Lock()
+	network := h.network
+	h.mu.Unlock()
+	if network != nil {
+		network.mu.Lock()
+		label, removed := network.removedNames[id]
+		network.mu.Unlock()
+		if removed {
+			result.Removed = true
+			if label != "" {
+				result.Label = label
+			}
+			return result
+		}
+	}
+	entry, ok := h.entryFor(id)
+	result.Online = ok && entry.client != nil && entry.client.Connected()
+	return result
+}
+
 func (h *windowViewHost) nodeLabel(node protocol.NodeID) string {
 	root := h.runtime.localRuntime()
 	localID := root.controller.Target()
@@ -650,6 +703,17 @@ func (h *windowViewHost) snapshot(node protocol.NodeID) (*protocol.Snapshot, boo
 	return &snap, true
 }
 
+func (h *windowViewHost) sessionExists(node protocol.NodeID, id protocol.SessionID) (bool, bool) {
+	if !h.open() {
+		return false, false
+	}
+	entry, ok := h.entryFor(node)
+	if !ok || entry.client == nil {
+		return false, false
+	}
+	return entry.client.SessionExists(id)
+}
+
 func (h *windowViewHost) providerAccount(node protocol.NodeID, provider protocol.ProviderID) (view.ProviderAccount, bool) {
 	if !h.open() {
 		return view.ProviderAccount{}, false
@@ -689,8 +753,9 @@ func (h *windowViewHost) openSession(node protocol.NodeID, id protocol.SessionID
 	if !h.open() {
 		return
 	}
-	h.post(func(*ui.Context) {
+	h.post(func(_ *ui.Context) {
 		root := h.runtime.localRuntime()
+		root.pendingSession, root.pendingSessionNode = "", ""
 		if node == (protocol.NodeID{}) {
 			node = root.controller.Target()
 		}
@@ -698,8 +763,33 @@ func (h *windowViewHost) openSession(node protocol.NodeID, id protocol.SessionID
 			root.openDraftOn(node.String())
 			return
 		}
+		exists, known := h.sessionExists(node, id)
+		if known && !exists {
+			root.openFreshDraft(node.String(), nil, "")
+			return
+		}
 		root.project()
 		root.App.OpenConversationOn(node.String(), id.String())
+		if !known && root.App.Data.FindOn(node.String(), id.String()) == nil {
+			root.pendingSession, root.pendingSessionNode, root.pendingSelected = id.String(), node.String(), root.App.Sidebar.Selected
+		}
+	})
+}
+
+func (h *windowViewHost) openDraftAt(node protocol.NodeID, project protocol.ProjectID, worktree protocol.WorktreeID) {
+	if !h.open() {
+		return
+	}
+	h.post(func(_ *ui.Context) {
+		root := h.runtime.localRuntime()
+		root.pendingSession, root.pendingSessionNode = "", ""
+		if node == (protocol.NodeID{}) {
+			node = h.runtime.controller.Target()
+		}
+		if owner := root.runtimeFor(node.String()); owner != nil {
+			p, path := owner.draftLocation(project, worktree)
+			owner.openFreshDraft(node.String(), p, path)
+		}
 	})
 }
 
@@ -731,6 +821,382 @@ func (h *windowViewHost) revealDetails() {
 			root.App.RevealDetails()
 		}
 	})
+}
+
+func modulePanelTabKey(kind, key string) panel.Tab {
+	return panel.Tab{Kind: panel.Kind("module:" + kind), ID: key}
+}
+
+func (h *windowViewHost) openPanelTab(spec view.PanelTabSpec) bool {
+	if !h.open() || strings.TrimSpace(spec.Kind) == "" || strings.TrimSpace(spec.Key) == "" {
+		return false
+	}
+	root := h.runtime.localRuntime()
+	if root == nil || root.App == nil {
+		return false
+	}
+	tab := modulePanelTabKey(spec.Kind, spec.Key)
+	h.mu.Lock()
+	if h.panelTabs == nil {
+		h.panelTabs = map[panel.Tab]uint64{}
+	}
+	h.panelTabSeq++
+	seq := h.panelTabSeq
+	h.panelTabs[tab] = seq
+	h.mu.Unlock()
+	onClose := spec.OnClose
+	ok := h.post(func(*ui.Context) {
+		root := h.runtime.localRuntime()
+		if root == nil || root.App == nil {
+			return
+		}
+		root.App.OpenModulePanelTab(tab, panel.ModuleTab{
+			Title:  spec.Title,
+			Icon:   spec.Icon,
+			Busy:   spec.Busy,
+			Render: spec.Render,
+			OnClose: func() {
+				h.mu.Lock()
+				if h.panelTabs[tab] == seq {
+					delete(h.panelTabs, tab)
+				}
+				h.mu.Unlock()
+				if onClose != nil {
+					onClose()
+				}
+			},
+		})
+	})
+	if !ok {
+		h.mu.Lock()
+		if h.panelTabs[tab] == seq {
+			delete(h.panelTabs, tab)
+		}
+		h.mu.Unlock()
+	}
+	return ok
+}
+
+func (h *windowViewHost) updatePanelTab(spec view.PanelTabSpec) bool {
+	if !h.open() || strings.TrimSpace(spec.Kind) == "" || strings.TrimSpace(spec.Key) == "" {
+		return false
+	}
+	root := h.runtime.localRuntime()
+	if root == nil || root.App == nil {
+		return false
+	}
+	tab := modulePanelTabKey(spec.Kind, spec.Key)
+	h.mu.Lock()
+	seq, tracked := h.panelTabs[tab]
+	h.mu.Unlock()
+	if !tracked {
+		return false
+	}
+	onClose := spec.OnClose
+	return h.post(func(*ui.Context) {
+		root := h.runtime.localRuntime()
+		if root == nil || root.App == nil {
+			return
+		}
+		root.App.Panel.UpdateModuleTab(tab, panel.ModuleTab{
+			Title:  spec.Title,
+			Icon:   spec.Icon,
+			Busy:   spec.Busy,
+			Render: spec.Render,
+			OnClose: func() {
+				h.mu.Lock()
+				if h.panelTabs[tab] == seq {
+					delete(h.panelTabs, tab)
+				}
+				h.mu.Unlock()
+				if onClose != nil {
+					onClose()
+				}
+			},
+		})
+	})
+}
+
+func (h *windowViewHost) closePanelTab(kind, key string) bool {
+	if !h.open() || strings.TrimSpace(kind) == "" || strings.TrimSpace(key) == "" {
+		return false
+	}
+	root := h.runtime.localRuntime()
+	if root == nil || root.App == nil {
+		return false
+	}
+	tab := modulePanelTabKey(kind, key)
+	h.mu.Lock()
+	_, tracked := h.panelTabs[tab]
+	delete(h.panelTabs, tab)
+	h.mu.Unlock()
+	if !tracked {
+		return false
+	}
+	return h.post(func(*ui.Context) {
+		root := h.runtime.localRuntime()
+		if root == nil || root.App == nil {
+			return
+		}
+		root.App.CloseModulePanelTab(tab)
+	})
+}
+
+const moduleMessageDraft = "\x00module-message"
+
+func moduleReferenceKind(kind string) (composer.ReferenceKind, bool) {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "role", "agent":
+		return composer.Agent, true
+	case "team":
+		return composer.TeamReference, true
+	case "project":
+		return composer.ProjectReference, true
+	case "entity":
+		return composer.Entity, true
+	case "session":
+		return composer.Session, true
+	default:
+		return 0, false
+	}
+}
+
+func resolveModuleMessageReference(owner *Runtime, sessionID string, ref view.MessageReference) (composer.Reference, bool) {
+	kind, ok := moduleReferenceKind(ref.Kind)
+	rawID := strings.TrimSpace(ref.ID)
+	if !ok || rawID == "" {
+		return composer.Reference{}, false
+	}
+	label := ref.Label
+	switch kind {
+	case composer.Agent:
+		lookup := rawID
+		if stripped, cut := strings.CutPrefix(lookup, "role:"); cut {
+			lookup = stripped
+		} else if stripped, cut := strings.CutPrefix(lookup, "agent:"); cut {
+			lookup = stripped
+		}
+		var matched *protocol.RoleProfile
+		snapshot := owner.snapshot()
+		for i := range snapshot.Roles {
+			role := &snapshot.Roles[i]
+			if role.ID.String() == rawID || role.ID.String() == lookup {
+				matched = role
+				break
+			}
+		}
+		if matched == nil {
+			if sess, exists := owner.session(sessionID); exists {
+				for i := range sess.Roles.Profiles {
+					role := &sess.Roles.Profiles[i]
+					if role.ID.String() == rawID || role.ID.String() == lookup {
+						matched = role
+						break
+					}
+				}
+			}
+		}
+		if matched == nil {
+			return composer.Reference{}, false
+		}
+		encoded, err := json.Marshal(protocol.RoleReference{ID: matched.ID, Revision: matched.Revision})
+		if err != nil {
+			return composer.Reference{}, false
+		}
+		if label == "" {
+			label = matched.Name
+			if label == "" {
+				label = matched.ID.String()
+			}
+		}
+		return composer.Reference{
+			Kind:   composer.Agent,
+			ID:     matched.ID.String(),
+			Label:  label,
+			Insert: string(encoded),
+		}, true
+	case composer.TeamReference:
+		lookup := strings.TrimPrefix(rawID, "team:")
+		var teamRef protocol.TeamReference
+		var teamName string
+		found := false
+		snapshot := owner.snapshot()
+		for i := range snapshot.Teams {
+			team := &snapshot.Teams[i]
+			if team.ID.String() == rawID || team.ID.String() == lookup {
+				teamRef = protocol.TeamReference{ID: team.ID, Revision: team.Revision}
+				teamName = team.Name
+				found = true
+				break
+			}
+		}
+		if !found {
+			if sess, exists := owner.session(sessionID); exists && sess.Roles.Team != nil {
+				if sess.Roles.Team.ID.String() == rawID || sess.Roles.Team.ID.String() == lookup {
+					teamRef = *sess.Roles.Team
+					found = true
+				}
+			}
+		}
+		if !found {
+			return composer.Reference{}, false
+		}
+		encoded, err := json.Marshal(teamRef)
+		if err != nil {
+			return composer.Reference{}, false
+		}
+		if label == "" {
+			label = teamName
+			if label == "" {
+				label = teamRef.ID.String()
+			}
+		}
+		return composer.Reference{
+			Kind:   composer.TeamReference,
+			ID:     teamRef.ID.String(),
+			Label:  label,
+			Insert: string(encoded),
+		}, true
+	case composer.Entity:
+		var payload protocol.ConversationReferenceTargetEntityPayload
+		id := rawID
+		if strings.HasPrefix(rawID, "{") && json.Unmarshal([]byte(rawID), &payload) == nil &&
+			strings.TrimSpace(payload.Type) != "" && strings.TrimSpace(payload.ID) != "" {
+			id = payload.Type + ":" + payload.ID
+		} else if typ, entID, cut := strings.Cut(rawID, ":"); cut && strings.TrimSpace(typ) != "" && strings.TrimSpace(entID) != "" {
+			payload = protocol.ConversationReferenceTargetEntityPayload{
+				Type: strings.TrimSpace(typ),
+				ID:   strings.TrimSpace(entID),
+			}
+			id = payload.Type + ":" + payload.ID
+		} else {
+			payload = protocol.ConversationReferenceTargetEntityPayload{
+				Type: "entity",
+				ID:   rawID,
+			}
+		}
+		encoded, err := json.Marshal(payload)
+		if err != nil {
+			return composer.Reference{}, false
+		}
+		if label == "" {
+			label = id
+		}
+		return composer.Reference{
+			Kind:   composer.Entity,
+			ID:     id,
+			Label:  label,
+			Insert: string(encoded),
+		}, true
+	case composer.ProjectReference:
+		id := strings.TrimPrefix(rawID, "project:")
+		if label == "" {
+			label = id
+		}
+		return composer.Reference{Kind: composer.ProjectReference, ID: id, Label: label}, true
+	case composer.Session:
+		id := strings.TrimPrefix(rawID, "session:")
+		if label == "" {
+			label = id
+		}
+		return composer.Reference{Kind: composer.Session, ID: id, Label: label}, true
+	default:
+		return composer.Reference{}, false
+	}
+}
+
+func (h *windowViewHost) sendMessage(node protocol.NodeID, session protocol.SessionID, req view.SendMessageRequest) bool {
+	if !h.open() || session == (protocol.SessionID{}) || strings.TrimSpace(req.Text) == "" {
+		return false
+	}
+	return h.post(func(c *ui.Context) {
+		root := h.runtime.localRuntime()
+		if root == nil || root.App == nil {
+			if req.OnSettled != nil {
+				req.OnSettled(false)
+			}
+			return
+		}
+		target := root
+		if node != (protocol.NodeID{}) && node != root.controller.Target() {
+			target = root.runtimeFor(node.String())
+		}
+		if target == nil || target.controller == nil {
+			if req.OnSettled != nil {
+				req.OnSettled(false)
+			}
+			return
+		}
+		root.project()
+		targetNode := target.controller.Target().String()
+		cv := root.App.Data.Resolve(targetNode, session.String())
+		if cv != nil && node != (protocol.NodeID{}) && cv.Node != "" && cv.Node != targetNode {
+			cv = nil
+		}
+		if cv == nil {
+			if req.OnSettled != nil {
+				req.OnSettled(false)
+			}
+			return
+		}
+		comp := root.App.Composer(cv.ID)
+		owner := root.conversationRuntime(cv, comp)
+		if owner == nil {
+			owner = target
+		}
+		if !owner.composerInitialized[cv.ID] {
+			if s, ok := owner.session(cv.ID); ok {
+				owner.applyComposer(comp, s.Config)
+				if isDiscussionOnlySession(s) {
+					comp.Mode, comp.Permission = composer.Code, composer.AskFirst
+				}
+				owner.composerObserved[cv.ID] = owner.composerKey(comp)
+				owner.composerRevisions[cv.ID] = s.Revision
+			} else {
+				owner.initializeDraftComposer(comp)
+			}
+			owner.composerInitialized[cv.ID] = true
+		}
+		if comp.Model == "" {
+			owner.defaultComposer(comp)
+		}
+		actions := &conversationActions{r: owner, c: c, cv: cv, comp: comp, settled: req.OnSettled}
+		message := comp.Reply(owner.models(), req.Text)
+		for _, ref := range req.References {
+			if resolved, ok := resolveModuleMessageReference(owner, cv.ID, ref); ok {
+				message.References = append(message.References, resolved)
+			}
+		}
+		_, running := actions.activeRun()
+		actions.submit(message, false, running, moduleMessageDraft)
+	})
+}
+
+func (h *windowViewHost) fillSessionDraft(node protocol.NodeID, session protocol.SessionID, text string) bool {
+	if !h.open() || session == (protocol.SessionID{}) {
+		return false
+	}
+	root := h.runtime.localRuntime()
+	if root == nil || root.App == nil {
+		return false
+	}
+	target := root
+	if node != (protocol.NodeID{}) && node != root.controller.Target() {
+		target = root.runtimeFor(node.String())
+	}
+	if target == nil || target.controller == nil || !target.controller.Connected() {
+		return false
+	}
+	sess, ok := target.session(session.String())
+	if !ok || sess.Archived {
+		return false
+	}
+	comp := root.App.Composer(session.String())
+	if !comp.FillPrompt(text) {
+		return false
+	}
+	root.wake()
+	return true
 }
 
 func (h *windowViewHost) usageSample() (*view.UsageSample, bool) {

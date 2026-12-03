@@ -247,8 +247,9 @@ func TestTranscriptDelegationBatchesReplayInPlace(t *testing.T) {
 	entry("tools", "assistant", transcriptTool("r", "read_fixture"), transcriptTool("s", "search_fixture"))
 	entry("results", "tool", transcriptResult("s", "search_fixture"), transcriptResult("r", "read_fixture"))
 	show()
-	// The returned batch folds into one group whose header shows its latest call.
-	order(count(10, 10), text.Data.(string), "search_fixture")
+	// The returned batch folds into one concise summary row in first-run order.
+	batchSummary := "read_fixture" + i18n.In("zh-CN", "tool_summary_separator") + "search_fixture"
+	order(count(10, 10), text.Data.(string), batchSummary)
 	transcriptActivityShot(t, tester, "transcript-child-batch-idle")
 	second := batch("reuse", 2, 12)
 	entry("after", "assistant", transcriptTool("last", "check_fixture"))
@@ -256,16 +257,8 @@ func TestTranscriptDelegationBatchesReplayInPlace(t *testing.T) {
 	second[1].Run.Status = "completed"
 	frame("child", second[1])
 	show()
-	toolGroup := "search_fixture"
-	order(count(10, 10), text.Data.(string), toolGroup, count(1, 2), "check_fixture")
-	if _, shown := tester.Find("read_fixture"); shown {
-		t.Fatal("settled tools did not collapse into their group")
-	}
-	if err := tester.Click(toolGroup); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	order(count(10, 10), text.Data.(string), "search_fixture", count(1, 2), "check_fixture")
+	// The settled tools keep their summary row above the reused children.
+	order(count(10, 10), text.Data.(string), batchSummary, count(1, 2), "check_fixture")
 	transcriptActivityShot(t, tester, "transcript-child-reuse")
 	if err := tester.Click(count(1, 2)); err != nil {
 		t.Fatal(err)

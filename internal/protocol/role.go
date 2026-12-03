@@ -44,16 +44,11 @@ type RoleSnapshot struct {
 	Models       map[RoleID]RoleModel `json:"models,omitempty"`
 	// ReplySpeaker is set on a turn capture, never on the session roster.
 	ReplySpeaker string `json:"reply_speaker,omitempty"`
-	// BuiltinHelpers is frozen on a delegating turn without a configured
-	// roster. Only Profiles can be selected or addressed by a user.
-	BuiltinHelpers []RoleProfile `json:"builtin_helpers,omitempty"`
-}
-
-func (value RoleSnapshot) DelegationProfiles() []RoleProfile {
-	if len(value.Profiles) == 0 && value.Team == nil {
-		return value.BuiltinHelpers
-	}
-	return value.Profiles
+	// GroupReplyTo identifies the turn carrying the shared user message when
+	// multiple explicitly addressed group members reply in the same discussion.
+	GroupReplyTo *TurnID `json:"group_reply_to,omitempty"`
+	// GroupObserver may contribute to this discussion without acting on project tasks.
+	GroupObserver bool `json:"group_observer,omitempty"`
 }
 
 func DefaultRoleSnapshot() RoleSnapshot {
@@ -152,6 +147,7 @@ func (value RoleModel) MarshalJSON() ([]byte, error) {
 
 type RoleProfile struct {
 	Source       *ConfigurationOrigin      `json:"source,omitempty"`
+	Catalog      *RoleCatalogOrigin        `json:"catalog,omitempty"`
 	ID           RoleID                    `json:"id"`
 	Revision     uint64                    `json:"revision"`
 	Key          string                    `json:"key"`
@@ -162,6 +158,7 @@ type RoleProfile struct {
 	Model        *RoleModel                `json:"model"`
 	MaxTurns     *uint32                   `json:"max_turns"`
 	Skills       []string                  `json:"skills"`
+	BotSkills    []RoleSkillSummary        `json:"bot_skills,omitempty"`
 	Tools        *[]PluginConversationTool `json:"tools,omitempty"`
 	Instructions string                    `json:"instructions"`
 }

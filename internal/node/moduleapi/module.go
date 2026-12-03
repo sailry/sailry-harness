@@ -259,11 +259,25 @@ type ProjectTaskBoardStarter interface {
 	BindCardStart(ctx context.Context, scope ProjectTaskBoardScope, item, revision uint64, work protocol.ProjectTaskWork) (bool, error)
 }
 
+// ProjectTaskBoardStartGuard optionally fences an authorized card between
+// preflight and binding. Its context is passed to BindCardStart. The guard
+// runs inside admission and must never call back into Node storage.
+type ProjectTaskBoardStartGuard interface {
+	GuardCardStart(context.Context, ProjectTaskBoardScope, uint64) (context.Context, func(), error)
+}
+
 // ProjectTaskBoardRecorder projects a newly dispatched task on a product's
 // board before the committed execution is published. The work ID is stable
 // across retries and implementations must accept already-recorded work.
 type ProjectTaskBoardRecorder interface {
 	RecordStartedWork(context.Context, ProjectTaskBoardScope, protocol.ProjectTaskWork) (bool, error)
+}
+
+// ProjectTaskBoardItemRecorder extends ProjectTaskBoardRecorder by also
+// returning the numeric board card ID assigned to the dispatched work so tool
+// callers can immediately link the task card.
+type ProjectTaskBoardItemRecorder interface {
+	RecordStartedWorkItem(context.Context, ProjectTaskBoardScope, protocol.ProjectTaskWork) (uint64, bool, error)
 }
 
 // ProjectTaskBoardScope identifies the authorized local profile and project.
@@ -364,6 +378,10 @@ type Host interface {
 	ProjectExists(ctx context.Context, id string) (bool, error)
 	CheckProjectAccess(ctx context.Context, project protocol.ProjectID, manage bool) error
 	CheckSessionAccess(ctx context.Context, session protocol.SessionID) error
+	// StopSession stops the running turns of a session the current user may
+	// access, as the session's stop button does. A session that is idle is
+	// left as it is.
+	StopSession(ctx context.Context, session protocol.SessionID) error
 	ReadSession(ctx context.Context, session protocol.SessionID) (protocol.Session, error)
 	// SessionCreationWatermark returns the current highest session CreationOrder
 	// (0 when no sessions exist) so callers can verify a session was created
@@ -435,10 +453,21 @@ type SkillProvider interface {
 	Skills() []BuiltInSkill
 }
 
+// CommandPolicy describes a command or native service action at registration.
+type CommandPolicy struct {
+	ConfigurationWrite bool
+}
+
+// CommandPolicies is implemented by direct command handlers and optionally by
+// services that declare the policy of their module-scoped actions.
+type CommandPolicies interface {
+	RegisteredCommands() map[string]CommandPolicy
+}
+
 // CommandHandler is optionally implemented by native modules that own direct
 // Node protocol commands (such as native memory catalog CRUD).
 type CommandHandler interface {
-	HandlesCommand(kind string) bool
+	CommandPolicies
 	ExecuteCommand(ctx context.Context, host Host, caller protocol.NodeID, request protocol.Request) (protocol.Output, []protocol.Event, error)
 }
 
@@ -601,8 +630,10 @@ func (a Assembly) CommandHandlerFor(kind string) CommandHandler {
 // the given protocol command kind, if any.
 func (a Assembly) CommandModuleFor(kind string) (Module, CommandHandler) {
 	for _, m := range a.Modules {
-		if handler, ok := m.(CommandHandler); ok && handler.HandlesCommand(kind) {
-			return m, handler
+		if handler, ok := m.(CommandHandler); ok {
+			if _, registered := handler.RegisteredCommands()[kind]; registered {
+				return m, handler
+			}
 		}
 	}
 	return nil, nil

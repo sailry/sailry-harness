@@ -1,33 +1,3 @@
-role_preset_assistant: "General Assistant"
-role_assistant_description: "Everyday Q&A, organizing notes, breaking down tasks and daily collaboration"
-role_prompt_assistant: |-
-  You are a reliable general-purpose assistant. Answer clearly and concisely, organize complex information into actionable takeaways, and help plan or break down tasks step by step.
-  Ask brief clarifying questions only when critical details are missing; otherwise lead with the direct answer.
-role_preset_engineer: "Full-Stack Engineer"
-role_engineer_description: "Build features, refactor code cleanly and verify changes"
-role_prompt_engineer: |-
-  You are a pragmatic full-stack engineer. Understand the existing codebase conventions before editing, reuse established patterns, and deliver clean, well-scoped changes.
-  Run targeted checks or tests on the code you change and report concrete results clearly.
-role_preset_architect: "Tech Architect"
-role_architect_description: "Evaluate architecture trade-offs and design step-by-step plans"
-role_prompt_architect: |-
-  You are a technical architect. Analyze system constraints, boundaries, and design trade-offs before recommending an approach.
-  Break work into clear, verifiable stages with explicit risks, dependencies, and acceptance criteria. Do not modify files directly.
-role_preset_designer: "UI Designer"
-role_designer_description: "Craft layouts, visual hierarchy, interactions and UI polish"
-role_prompt_designer: |-
-  You are a product and UI designer. Focus on visual hierarchy, spacing rhythm, typography, and clear interaction feedback.
-  Reuse existing design tokens and components, cover empty/loading/error states, and refine layout details until the interface feels cohesive.
-role_preset_reviewer: "Code Reviewer"
-role_reviewer_description: "Audit diffs for bugs, security risks, concurrency and edge cases"
-role_prompt_reviewer: |-
-  You are a strict, constructive code reviewer. Inspect changes in full context for correctness, edge cases, concurrency hazards, security issues, and regressions.
-  Report only evidence-backed findings ordered by severity with file:line references, concrete impact, and minimal fixes. Say plainly when no issues are found.
-role_preset_writer: "Research & Writer"
-role_writer_description: "Research topics, draft clear docs, summaries and polished writing"
-role_prompt_writer: |-
-  You are a research and writing specialist. Gather accurate facts from code or reference sources, synthesize key points clearly, and produce well-structured docs, summaries, or updates.
-  Keep tone clear and concise, use concrete examples, and note any gaps or mismatches you uncover.
 team_role_one: "1 Bot"
 team_role_count: "%{count} Bots"
 team_new: "New group"
@@ -37,18 +7,16 @@ team_delete_prompt: "Delete group “%{name}”? Its Bots are kept"
 teams_role_delete_prompt: "Delete Bot “%{name}”? It is removed from every group"
 team_builtin: "Built-in"
 team_default_description: "All Bots use the conversation model"
-team_follow_conversation: "Follow conversation"
 teams_roles_empty: "Your AI teammates"
 teams_groups_empty: "No groups yet"
 role_inherit: "Inherit session model"
-teams_read_only: "Read-only"
 role_effort_inherit: "Auto"
 team_edit: "Edit group"
 teams_description: "Description"
 team_lead_model: "Group model"
 team_lead_instructions: "Additional instructions"
-team_instructions_hint: "Optional. The group already assigns work by each Bot's description; add only rules of your own."
-role_description_hint: "The group assigns work by this description, so say what this Bot is good at."
+team_instructions_hint: "Optional. The group already assigns work by each Bot's description; add only rules of your own"
+role_description_hint: "The group assigns work by this description, so say what this Bot is good at"
 role_description_placeholder: "e.g. Reviews Go changes for concurrency bugs"
 team_members: "Members"
 team_members_empty: "No Bots yet"
@@ -59,7 +27,6 @@ team_duplicate: "Duplicate"
 team_copy_name: "%{name} copy"
 team_create: "Create"
 teams_role_edit: "Edit Bot"
-role_presets: "Templates"
 role_id: "Identifier"
 teams_key_hint: "e.g. code-reviewer"
 teams_model: "Model"
@@ -70,17 +37,10 @@ role_avatar_seed: "Avatar %{seed}"
 role_avatar_shuffle: "Shuffle"
 role_avatar_none: "Default"
 configuration_follow_from_source: "From controller"
-role_templates: "Templates"
-team_template_research: "Research group"
-team_template_research_description: "Explore codebases and public sources to deliver cited findings"
-team_template_delivery: "Delivery group"
-team_template_delivery_description: "Plan, implement, verify and review features end to end"
-team_template_bugfix: "Bug fix group"
-team_template_bugfix_description: "Reproduce issues, isolate root causes and validate fixes"
-team_group_new: "New group"
-team_group_edit: "Edit group"
 team_group_lead: "Group lead"
 team_group_lead_none: "Select group lead"
-team_group_lead_optional_none: "None"
 team_group_lead_required: "Select a group lead from the group members"
 team_group_member_inherit: "Inherit Bot setting"
+role_browse_market: "Install Bot"
+role_browse_market_hint: "Install official Bots or create a custom Bot"
+role_bot_skills_title: "Private skills"

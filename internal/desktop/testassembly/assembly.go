@@ -32,6 +32,9 @@ func Full() shell.Assembly {
 	return assembly
 }
 
+// RegisterLegacyTerminal forwards the historical terminal registration without plugin control replacements.
+func RegisterLegacyTerminal(assembly *shell.Assembly) { native.RegisterTerminal(assembly) }
+
 func RegisterTerminalFixture(assembly *shell.Assembly) {
 	assembly.RegisterWorkspacePane(native.TerminalWorkspacePane())
 	assembly.RegisterPanelResource(panel.Resource{

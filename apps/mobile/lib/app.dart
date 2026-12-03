@@ -62,7 +62,8 @@ class _SailryAppState extends State<SailryApp> {
     _updates =
         widget.updates ??
         (widget.session == null ? widget.assembly.createUpdates?.call() : null);
-    _session = widget.session ?? AppSession();
+    _session =
+        widget.session ?? AppSession(createDemo: widget.assembly.createDemo);
     if (widget.session == null) unawaited(_session.start());
     _preferences.addListener(_refreshPreferences);
     if (_persist) unawaited(_preferences.load());

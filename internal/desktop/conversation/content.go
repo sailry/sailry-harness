@@ -9,10 +9,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/markdown"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -393,9 +393,29 @@ func markerLabel(c *ui.Context, m *Marker) string {
 	return i18n.T(c, key)
 }
 
-// marker is the row of a turn a package continued or a native module
-// initiated, in the window's language: the label (with optional compact time)
-// between two lines, as a compaction's marker and one row high.
+// markerSummary strips a leading bracketed metadata header (such as
+// "[Rework requested for #T-16]") when body text follows and collapses
+// whitespace into a single-line preview for collapsed trigger rows.
+func markerSummary(detail string) string {
+	s := strings.TrimSpace(detail)
+	if s == "" {
+		return ""
+	}
+	if strings.HasPrefix(s, "[") {
+		if nl := strings.IndexByte(s, '\n'); nl > 0 {
+			head := strings.TrimSpace(s[:nl])
+			rest := strings.TrimSpace(s[nl+1:])
+			if strings.HasSuffix(head, "]") && rest != "" {
+				s = rest
+			}
+		}
+	}
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// marker renders an injected module/Bot guidance callout or a compact
+// continuation divider, keeping automated steering visually distinct from
+// user messages and readable at a glance.
 func marker(c *ui.Context, m *Marker) {
 	if m == nil {
 		return
@@ -406,10 +426,58 @@ func marker(c *ui.Context, m *Marker) {
 	if !m.Time.IsZero() {
 		label = label + " · " + m.Time.Format("15:04")
 	}
-	ui.Row(c.Key("marker")).FillWidth().Height(rowHeight(size)).Gap(8).AlignItems(ui.Center).TextColor(p.MutedForeground).Children(func() {
-		ui.Box(c).Height(1).Grow(1).Background(p.Border)
-		ui.Text(c, label).FontSize(size)
-		ui.Box(c).Height(1).Grow(1).Background(p.Border)
+	glyph := icons.ArrowRight
+	glyphTone := p.MutedForeground.Alpha(0.75)
+	if m.FallbackKey == "turn_origin_module" {
+		glyph = icons.Bot
+		glyphTone = p.Primary.Alpha(0.85)
+	}
+	detail := strings.TrimSpace(m.Detail)
+	preview := markerSummary(detail)
+	if detail == "" {
+		// Compact left-anchored pill + subtle divider hairline rather than an
+		// empty full-width bar.
+		ui.Row(c.Key("marker")).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Row(c.Key("row")).Shrink(0).AlignItems(ui.Center).Gap(6).
+				Padding(3, 10).Radius(999).Border(1, p.Border.Alpha(0.55)).Background(p.Foreground.Alpha(0.03)).Children(func() {
+				ui.Icon(c.Key("icon"), glyph).FontSize(12).TextColor(glyphTone).Shrink(0)
+				ui.Text(c.Key("label"), label).FontSize(max(12, size-1)).TextColor(p.MutedForeground).SingleLine()
+			})
+			ui.Box(c.Key("rule")).Height(1).Grow(1).Background(p.Border.Alpha(0.45))
+		})
+		return
+	}
+	// Injected Bot/module guidance card with a subtle left accent bar and an
+	// inline 2-line preview that expands in place on click.
+	card := ui.Row(c.Key("marker")).FillWidth().MinWidth(0).Radius(8).
+		Border(1, p.Border.Alpha(0.6)).Background(p.Foreground.Alpha(0.025)).Clip()
+	expanded := ui.Local(card, "expanded", func() bool { return false })
+	chevron := icons.ChevronRight
+	if *expanded {
+		chevron = icons.ChevronDown
+	}
+	card.Children(func() {
+		ui.Box(c.Key("accent")).Width(3).FillHeight().Shrink(0).Background(p.Primary.Alpha(0.55))
+		ui.Column(c.Key("body")).Grow(1).Shrink(1).MinWidth(0).Padding(8, 12).Gap(5).Children(func() {
+			head := ui.ButtonBase(c.Key("row")).Label(label).Expanded(*expanded).FillWidth().MinWidth(0).
+				Gap(6).Justify(ui.Start).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+				OnClick(func() { *expanded = !*expanded })
+			head.Children(func() {
+				ui.Icon(c.Key("icon"), glyph).FontSize(13).TextColor(glyphTone).Shrink(0)
+				ui.Text(c.Key("label"), label).FontSize(max(13, size-1)).FontWeight(500).TextColor(p.Foreground.Alpha(0.88)).SingleLine().Ellipsis("…")
+				ui.Spacer(c)
+				ui.Icon(c.Key("chevron"), chevron).FontSize(14).TextColor(p.MutedForeground.Alpha(0.75)).Shrink(0)
+			})
+			if *expanded {
+				ui.Text(c.Key("detail-text"), detail).FontSize(max(13, size-1)).LineHeight(1.55).TextColor(p.Foreground.Alpha(0.85)).FillWidth()
+			} else if preview != "" {
+				prevBtn := ui.ButtonBase(c.Key("preview-btn")).Label(preview).FillWidth().MinWidth(0).
+					Justify(ui.Start).Cursor(ui.CursorPointer).OnClick(func() { *expanded = true })
+				prevBtn.Children(func() {
+					ui.Text(c.Key("preview"), preview).FontSize(max(13, size-1)).LineHeight(1.5).TextColor(p.MutedForeground).FillWidth().MaxLines(2).Ellipsis("…")
+				})
+			}
+		})
 	})
 }
 

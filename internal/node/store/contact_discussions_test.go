@@ -211,7 +211,7 @@ func TestDirectoryDiscussionsRequireTheirRegisteredModule(t *testing.T) {
 
 func TestChannelCanRecordGroupMessagesWithoutStartingWork(t *testing.T) {
 	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
-	rule := DirectoryDiscussionRegistration{DirectoryDiscussion: DirectoryDiscussion{Namespace: "sailry-code", Kind: "squad_desk", Directory: DirectoryTeam}, Module: "assistant"}
+	rule := DirectoryDiscussionRegistration{DirectoryDiscussion: DirectoryDiscussion{Namespace: "example-product", Kind: "team_contact", Directory: DirectoryTeam}, Module: "assistant"}
 	ctx := WithDirectoryDiscussions(t.Context(), DirectoryDiscussions{{rule.Namespace, rule.Kind}: rule})
 	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
 		team, _, err := putGroupRecipient(ctx, db, "external", base.Config)

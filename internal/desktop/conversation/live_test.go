@@ -283,14 +283,16 @@ func checkTranscript(t *testing.T) {
 		t.Fatal("a disabled Edit acted")
 	}
 	r.turns[0].Controls = conversation.Controls{}
-	// The failed call folds with the call before it; the closed group shows the latest.
-	if !tt.HasText(T("tool_read_session")) || tt.HasText(T("tool_load_skill")) || tt.HasText(T("tool_denied")) {
-		t.Fatalf("the closed tool group: %q", tt.Texts())
+	// Consecutive groupable tools fold into one concise summary row; expanding
+	// it reveals each tool's built-in Chinese label, its denial still folded
+	// away, and clicking load_skill opens its output picture.
+	toolSummary := T("tool_load_skill") + T("tool_summary_separator") + T("tool_read_session")
+	if !tt.HasText(toolSummary) || tt.HasText(T("tool_denied")) || tt.HasText("load_skill") || tt.HasText("captured") {
+		t.Fatalf("core tool summary: %q", tt.Texts())
 	}
-	click(T("tool_read_session")) // the sequence opens on its calls
-	// The tool's label is its built-in key in Chinese; its picture shows under the output and opens the viewer.
-	if !tt.HasText(T("tool_load_skill")) || !tt.HasText(T("tool_read_session")) || tt.HasText(T("tool_denied")) || tt.HasText("load_skill") {
-		t.Fatalf("core tool labels: %q", tt.Texts())
+	click(toolSummary)
+	if !tt.HasText(T("tool_load_skill")) || !tt.HasText(T("tool_read_session")) || tt.HasText(T("tool_denied")) || tt.HasText("load_skill") || tt.HasText("captured") {
+		t.Fatalf("core tool rows: %q", tt.Texts())
 	}
 	click(T("tool_load_skill"))
 	tt.Frame()

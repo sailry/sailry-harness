@@ -16,13 +16,21 @@ import (
 // package itself is not carried: an import configures only packages that the
 // target already has.
 type ConfigurationPlugin struct {
-	Name    string                     `json:"name"`
-	Digest  string                     `json:"digest"`
-	Version *string                    `json:"version,omitempty"`
-	Enabled bool                       `json:"enabled"`
-	Pinned  bool                       `json:"pinned,omitempty"`
-	Values  map[string]json.RawMessage `json:"values,omitempty"`
-	Secrets map[string]protocol.Secret `json:"secrets,omitempty"`
+	Signature       []byte                                 `json:"signature,omitempty"`
+	Registry        *protocol.PluginSkillsRegistryResolved `json:"registry,omitempty"`
+	Repository      *protocol.PluginOriginOnlinePayload    `json:"repository,omitempty"`
+	RepositorySkill bool                                   `json:"repository_skill,omitempty"`
+	Market          bool                                   `json:"market,omitempty"`
+	MCPSource       *protocol.PluginMcpDefinition          `json:"mcp_source,omitempty"`
+	MCP             json.RawMessage                        `json:"mcp,omitempty"`
+	MCPAllowed      map[string]bool                        `json:"mcp_allowed,omitempty"`
+	Name            string                                 `json:"name"`
+	Digest          string                                 `json:"digest"`
+	Version         *string                                `json:"version,omitempty"`
+	Enabled         bool                                   `json:"enabled"`
+	Pinned          bool                                   `json:"pinned,omitempty"`
+	Values          map[string]json.RawMessage             `json:"values,omitempty"`
+	Secrets         map[string]protocol.Secret             `json:"secrets,omitempty"`
 }
 
 func exportPlugins(ctx context.Context, db *sql.Conn, _ protocol.NodeID, document *ConfigurationDocument) error {
@@ -32,12 +40,39 @@ func exportPlugins(ctx context.Context, db *sql.Conn, _ protocol.NodeID, documen
 	}
 	for _, summary := range summaries {
 		entry := ConfigurationPlugin{Name: summary.Name, Digest: summary.Digest, Version: summary.Version, Enabled: summary.Enabled, Pinned: summary.Pinned}
-		if summary.SettingsRevision != 0 {
+		if document.Mirror {
+			info, err := ReadPlugin(ctx, db, summary.Name)
+			if err != nil {
+				return err
+			}
+			if info == nil {
+				return invalid("installed package is unavailable")
+			}
+			entry.Market = info.UpdateSource != nil && info.UpdateSource.Kind == "official"
+			if info.Origin != nil {
+				switch info.Origin.Kind {
+				case "registry":
+					if origin, ok := dispatchValue[protocol.PluginOriginRegistryPayload](info.Origin.Data); ok {
+						entry.Registry = &origin.Source
+					}
+				case "online":
+					if origin, ok := dispatchValue[protocol.PluginOriginOnlinePayload](info.Origin.Data); ok {
+						entry.Repository = &origin
+						entry.RepositorySkill = info.Skill != nil
+					}
+				}
+			}
+			entry.MCPSource = info.McpSource
+		}
+		if summary.SettingsRevision != 0 || document.Mirror {
 			settings, err := ResolvePluginSettings(ctx, db, protocol.PluginReference{Name: summary.Name, Digest: summary.Digest, SettingsRevision: summary.SettingsRevision})
 			if err != nil {
 				return err
 			}
 			entry.Values = settings.Values
+			if document.Mirror {
+				entry.MCP, entry.MCPAllowed = settings.MCP, settings.MCPAllowed
+			}
 			if len(settings.Secrets) != 0 {
 				entry.Secrets = settings.Secrets
 			}
@@ -107,22 +142,7 @@ func (importer *configurationImporter) plugin(entry ConfigurationPlugin) error {
 		if current.Settings == nil {
 			return "", nil, nil, fault(protocol.ErrorCodeNotConfigured, "plugin has no valid settings form")
 		}
-		input := protocol.CommandSavePluginSettingsPayload{Package: plugins.PackageReference(*current), Values: map[string]json.RawMessage{}, Secrets: map[string]protocol.PluginSettingsSecretUpdate{}}
-		for name, value := range entry.Values {
-			if field, declared := current.Settings.Properties[name]; declared && field.Secret == nil {
-				input.Values[name] = value
-			}
-		}
-		for name, field := range current.Settings.Properties {
-			if field.Secret == nil {
-				continue
-			}
-			input.Secrets[name] = protocol.PluginSettingsSecretUpdate{Kind: "keep"}
-			if secret, present := entry.Secrets[name]; present {
-				input.Secrets[name] = protocol.PluginSettingsSecretUpdate{Kind: "replace", Data: secret}
-			}
-		}
-		state, err := SavePluginSettings(ctx, db, input, targets)
+		state, err := SavePluginSettings(ctx, db, pluginSettingsInput(*current, entry, "keep"), targets)
 		if err != nil {
 			return "", nil, nil, err
 		}
@@ -134,4 +154,23 @@ func (importer *configurationImporter) plugin(entry ConfigurationPlugin) error {
 		dispatch, err := DispatchSettingsChanged(ctx, db, state.Package, time.Now().UnixMilli())
 		return protocol.ConfigurationImportUpdated, nil, append(events, dispatch...), err
 	})
+}
+
+func pluginSettingsInput(info protocol.PluginInfo, entry ConfigurationPlugin, absentSecret string) protocol.CommandSavePluginSettingsPayload {
+	input := protocol.CommandSavePluginSettingsPayload{Package: plugins.PackageReference(info), Values: map[string]json.RawMessage{}, Secrets: map[string]protocol.PluginSettingsSecretUpdate{}}
+	for name, value := range entry.Values {
+		if field, declared := info.Settings.Properties[name]; declared && field.Secret == nil {
+			input.Values[name] = value
+		}
+	}
+	for name, field := range info.Settings.Properties {
+		if field.Secret != nil {
+			update := protocol.PluginSettingsSecretUpdate{Kind: absentSecret}
+			if secret, present := entry.Secrets[name]; present {
+				update = protocol.PluginSettingsSecretUpdate{Kind: "replace", Data: secret}
+			}
+			input.Secrets[name] = update
+		}
+	}
+	return input
 }

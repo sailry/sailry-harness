@@ -25,7 +25,17 @@ func providerCachedPresets(ctx context.Context, db *sql.Conn) (protocol.Conversa
 	}
 	return catalog, nil
 }
-func bindProviderPreset(ctx context.Context, db *sql.Conn, provider *protocol.ConversationProvider, previous *protocol.ConversationProvider, capture bool) error {
+
+type presetBindingMode uint8
+
+const (
+	bindSavedPreset presetBindingMode = iota
+	bindCapturedPreset
+	bindMirroredPreset
+)
+
+func bindProviderPreset(ctx context.Context, db *sql.Conn, provider *protocol.ConversationProvider, previous *protocol.ConversationProvider, mode presetBindingMode) error {
+	capture := mode == bindCapturedPreset
 	if !capture {
 		if err := providers.ValidateBinding(*provider); err != nil {
 			return err
@@ -36,7 +46,7 @@ func bindProviderPreset(ctx context.Context, db *sql.Conn, provider *protocol.Co
 	}
 	reference := provider.Preset
 	if reference.Source.Kind == "package" {
-		return bindPackageProvider(ctx, db, provider, previous, capture)
+		return bindPackageProvider(ctx, db, provider, previous, mode)
 	}
 	catalog := providers.Bundled()
 	presets := catalog.Builtin
@@ -138,7 +148,7 @@ func CaptureProvider(ctx context.Context, db *sql.Conn, provider protocol.Conver
 	if err := json.Unmarshal(raw, &captured); err != nil {
 		return captured, err
 	}
-	if err := bindProviderPreset(ctx, db, &captured, nil, true); err != nil {
+	if err := bindProviderPreset(ctx, db, &captured, nil, bindCapturedPreset); err != nil {
 		return captured, err
 	}
 	return captured, nil

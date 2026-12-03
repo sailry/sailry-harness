@@ -293,12 +293,12 @@ func TestPeerTolerance(t *testing.T) {
 				Message: "Ready",
 				Kind:    NotificationKindInfo,
 				Key:     "brief/1",
-				Target:  &NotificationTarget{Page: "page:code-assistant", Payload: json.RawMessage(`{"id":"1"}`)},
+				Target:  &NotificationTarget{Page: "page:example-assistant", Payload: json.RawMessage(`{"id":"1"}`)},
 			}, set("future_priority", 2), "target"),
 			target: func() any { return new(NotificationDraft) },
 			check: func(t *testing.T, value any) {
 				got := value.(*NotificationDraft)
-				if got.Key != "brief/1" || got.Target == nil || got.Target.Page != "page:code-assistant" || string(got.Target.Payload) != `{"id":"1"}` {
+				if got.Key != "brief/1" || got.Target == nil || got.Target.Page != "page:example-assistant" || string(got.Target.Payload) != `{"id":"1"}` {
 					t.Fatalf("draft = %+v", got)
 				}
 			},
@@ -306,14 +306,14 @@ func TestPeerTolerance(t *testing.T) {
 		{
 			name: "turn origin with an unknown member",
 			data: future(t, TurnOrigin{
-				Module:  "code/assistant",
+				Module:  "example/assistant",
 				Label:   "Daily brief",
 				Locales: map[string]string{"zh-CN": "每日简报"},
 			}, set("future_icon", "sparkle")),
 			target: func() any { return new(TurnOrigin) },
 			check: func(t *testing.T, value any) {
 				got := value.(*TurnOrigin)
-				if got.Module != "code/assistant" || got.Label != "Daily brief" || got.Locales["zh-CN"] != "每日简报" {
+				if got.Module != "example/assistant" || got.Label != "Daily brief" || got.Locales["zh-CN"] != "每日简报" {
 					t.Fatalf("origin = %+v", got)
 				}
 			},
@@ -656,7 +656,7 @@ func TestStandingApprovalsTolerance(t *testing.T) {
 	grant := StandingApproval{
 		ID:          grantID,
 		Revision:    1,
-		Module:      "code-assistant",
+		Module:      "example-assistant",
 		Operation:   ToolOperationStartProjectTask,
 		Scope:       StandingApprovalScope{Project: &proj},
 		Uses:        2,

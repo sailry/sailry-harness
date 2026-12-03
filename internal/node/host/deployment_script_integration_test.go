@@ -105,7 +105,7 @@ func TestFreshHostInstallRecovery(t *testing.T) {
 		t.Run(fixture.name, func(t *testing.T) {
 			directory, home, installer, tools := freshHostInstaller(t)
 			run := func(failure string, data, cleanup bool) ([]byte, error) {
-				command := exec.CommandContext(t.Context(), "/bin/bash", installer, "--version", link.ProductVersion)
+				command := exec.CommandContext(t.Context(), "/bin/bash", installer, "--version", link.CurrentProductVersion())
 				command.Env = append(os.Environ(),
 					"PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"),
 					"SAILRY_INSTALL_FIXTURE="+directory,
@@ -172,7 +172,7 @@ func TestFreshHostInstallRecovery(t *testing.T) {
 
 func TestPublishedHostInstallPassesRelayArguments(t *testing.T) {
 	directory, home, installer, tools := freshHostInstaller(t)
-	command := exec.CommandContext(t.Context(), "/bin/bash", installer, "--version", link.ProductVersion,
+	command := exec.CommandContext(t.Context(), "/bin/bash", installer, "--version", link.CurrentProductVersion(),
 		"--relay", deploymentTestTCPRelay, "--relay", deploymentTestQUICRelay)
 	command.Env = append(os.Environ(),
 		"PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"),
@@ -205,7 +205,7 @@ func TestPublishedHostInstallPassesRelayArguments(t *testing.T) {
 func TestFreshHostInstallSerializesConcurrentPublication(t *testing.T) {
 	directory, home, installer, tools := freshHostInstaller(t)
 	command := func() *exec.Cmd {
-		value := exec.CommandContext(t.Context(), "/bin/bash", installer, "--version", link.ProductVersion)
+		value := exec.CommandContext(t.Context(), "/bin/bash", installer, "--version", link.CurrentProductVersion())
 		value.Env = append(os.Environ(),
 			"PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"),
 			"SAILRY_INSTALL_FIXTURE="+directory,
@@ -245,7 +245,7 @@ exit 1
 	if err := os.WriteFile(commandPath, []byte(service), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	command := exec.CommandContext(t.Context(), "/bin/bash", installer, "--version", link.ProductVersion, "--update")
+	command := exec.CommandContext(t.Context(), "/bin/bash", installer, "--version", link.CurrentProductVersion(), "--update")
 	command.Env = append(os.Environ(),
 		"PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"SAILRY_INSTALL_FIXTURE="+directory,
@@ -315,7 +315,7 @@ exec /bin/mv "$@"
 
 func freshHostInstaller(t *testing.T) (directory, home, installer, tools string) {
 	t.Helper()
-	return freshHostInstallerForVersion(t, link.ProductVersion)
+	return freshHostInstallerForVersion(t, link.CurrentProductVersion())
 }
 
 func freshHostInstallerForVersion(t *testing.T, version string) (directory, home, installer, tools string) {

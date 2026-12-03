@@ -53,7 +53,7 @@ func TestEmbedPassesAltAndHandlesLinkedAndMixedImages(t *testing.T) {
 	}
 	turns := []conversation.Turn{answered("t", "Show remote images",
 		"![带 macOS 壁纸的 Sailry 桌面首页](https://cdn.example.test/home.webp)\n\n"+
-			"[![失败的链接图](https://cdn.example.test/broken.png)](https://github.com/sailry/sailry-code)\n\n"+
+			"[![失败的链接图](https://cdn.example.test/broken.png)](https://github.com/example/sample-repo)\n\n"+
 			"这是刚生成的配图：\n![海报](https://cdn.example.test/poster.png)\n详见 [仓库](https://example.test/repo)。")}
 
 	tt := ui.NewTester(func(c *ui.Context) {
@@ -75,11 +75,11 @@ func TestEmbedPassesAltAndHandlesLinkedAndMixedImages(t *testing.T) {
 		t.Fatalf("mixed paragraph text/link was lost: %q", tt.Texts())
 	}
 	// Linked image fallback opens its wrapping link destination.
-	if err := tt.Click("https://github.com/sailry/sailry-code"); err != nil {
+	if err := tt.Click("https://github.com/example/sample-repo"); err != nil {
 		t.Fatalf("clicking linked image fallback: %v (texts=%q)", err, tt.Texts())
 	}
 	tt.Frame()
-	if !slices.Equal(opened, []string{"https://github.com/sailry/sailry-code"}) {
+	if !slices.Equal(opened, []string{"https://github.com/example/sample-repo"}) {
 		t.Fatalf("opened links = %q", opened)
 	}
 	// Clicking the inline link in the mixed paragraph still works.
@@ -89,7 +89,7 @@ func TestEmbedPassesAltAndHandlesLinkedAndMixedImages(t *testing.T) {
 	}
 	tt.ClickAt(link.Bounds.X+link.Bounds.W/2, link.Bounds.Y+link.Bounds.H/2)
 	tt.Frame()
-	if !slices.Equal(opened, []string{"https://github.com/sailry/sailry-code", "https://example.test/repo"}) {
+	if !slices.Equal(opened, []string{"https://github.com/example/sample-repo", "https://example.test/repo"}) {
 		t.Fatalf("opened links after mixed text link = %q", opened)
 	}
 	// Alt text was forwarded to Embed resolver.

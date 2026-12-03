@@ -245,6 +245,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	ctx.References, ctx.Commands = r.scopedCatalogReferences(cv, comp, draft, projectMentions)
 	catalog := r.composerCatalog(cv.ID)
 	ctx.GroupChatTeams = catalog.groupTeams
+	ctx.GroupMemberMentions = r.groupMemberMentions(session, draft)
 	ctx.DiscussionOnly = catalog.referencesKey.recipientGroup
 	discussionSession := false
 	if s, exists := r.session(cv.ID); exists && isDiscussionOnlySession(s) {
@@ -302,7 +303,13 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	actions := &conversationActions{r: r, c: c, cv: cv, comp: comp, hideModeControls: ctx.HideModeControls}
 	r.projectComposerModes(c, cv, comp, ctx)
 	r.projectComposerQueue(actions, ctx)
+	if r.App != nil && r.App.ComposerPlaceholder != nil {
+		ctx.Placeholder = strings.TrimSpace(r.App.ComposerPlaceholder(c))
+	}
 	ctx.Compact = actions.compact
+	if s, ok := r.session(cv.ID); ok && !delegated(s) {
+		ctx.NewSession = actions.newSession
+	}
 	ctx.Stale = func(reference composer.Reference) bool { return staleReference(ctx, reference) }
 	r.bindComposerAttachments(actions)
 	ctx.AboveSlot = r.followUpSlot(cv, comp, ctx)
@@ -412,8 +419,24 @@ func (r *Runtime) references(cv *viewmodel.Conversation, comp *composer.State, o
 		}
 	}
 	refs := []composer.Reference{{ID: "context", Kind: composer.Page, Label: "reference_context", Key: true, Group: "reference_group_context", Icon: icons.Folder, Children: locations}}
-	if projectMentions && len(snapshot.Projects) != 0 {
-		refs = append(refs, projectMentionPage(snapshot.Projects))
+	if projectMentions {
+		page := projectMentionPage(snapshot.Projects)
+		if r.parent == nil && r.resourceCatalog != nil {
+			for _, source := range r.resourceCatalog.Sources {
+				if source.Node == r.controller.Target() || restrictedResourceSource(source) {
+					continue
+				}
+				for _, project := range source.Projects {
+					page.Children = append(page.Children, composer.Reference{
+						ID: source.Node.String() + "/" + project.ID.String(), Kind: composer.ProjectReference,
+						Label: project.Name, Description: r.canonicalHostName(source.Node, nil), Icon: icons.Folder,
+					})
+				}
+			}
+		}
+		if len(page.Children) > 0 {
+			refs = append(refs, page)
+		}
 	}
 	var sessions []composer.Reference
 	current, _ := protocol.ParseSessionID(cv.ID)
@@ -437,19 +460,22 @@ func (r *Runtime) references(cv *viewmodel.Conversation, comp *composer.State, o
 	}
 	var commands []composer.Reference
 	if len(models) > 0 {
-		commands = append(commands, composer.Reference{ID: "model", Kind: composer.Page, Label: "/model", Icon: icons.Bot, Children: models, Group: "composer_group_session"})
+		commands = append(commands, composer.Reference{ID: "model", Kind: composer.Page, Label: "/model", Description: "composer_select_model", Key: true, Icon: icons.Bot, Children: models, Group: "composer_group_session"})
 	}
 	if len(efforts) > 0 {
-		commands = append(commands, composer.Reference{ID: "reasoning", Kind: composer.Page, Label: "/reasoning", Icon: icons.Bot, Children: efforts, Group: "composer_group_session"})
+		commands = append(commands, composer.Reference{ID: "reasoning", Kind: composer.Page, Label: "/reasoning", Description: "composer_effort", Key: true, Icon: icons.Bot, Children: efforts, Group: "composer_group_session"})
 	}
-	if _, ok := r.session(cv.ID); ok {
-		commands = append(commands, composer.Reference{ID: "compact", Kind: composer.Compact, Label: "/compact", Icon: icons.Minimize, Group: "composer_group_session"})
+	if s, ok := r.session(cv.ID); ok {
+		if !delegated(s) {
+			commands = append(commands, composer.Reference{ID: "new", Kind: composer.NewSession, Label: "/new", Description: "chat_new", Key: true, Icon: icons.Plus, Group: "composer_group_session"})
+		}
+		commands = append(commands, composer.Reference{ID: "compact", Kind: composer.Compact, Label: "/compact", Description: "chat_compact", Key: true, Icon: icons.Minimize, Group: "composer_group_session"})
 	}
 	for _, mode := range []string{"code", "plan", "flagship"} {
-		commands = append(commands, composer.Reference{ID: "mode/" + mode, Kind: composer.ModeCommand, Label: "/" + mode, Insert: "composer_mode_" + mode, Icon: icons.Bot, Group: "composer_group_modes"})
+		commands = append(commands, composer.Reference{ID: "mode/" + mode, Kind: composer.ModeCommand, Label: "/" + mode, Description: "composer_mode_" + mode + "_description", Key: true, Insert: "composer_mode_" + mode, Icon: icons.Bot, Group: "composer_group_modes"})
 	}
 	for _, prompt := range []string{"review", "test", "explain"} {
-		commands = append(commands, composer.Reference{ID: prompt, Kind: composer.Prompt, Label: "/" + prompt, Insert: "composer_prompt_" + prompt, Icon: icons.Writing, Group: "composer_group_prompts"})
+		commands = append(commands, composer.Reference{ID: prompt, Kind: composer.Prompt, Label: "/" + prompt, Description: "composer_prompt_" + prompt, Key: true, Insert: "composer_prompt_" + prompt, Icon: icons.Writing, Group: "composer_group_prompts"})
 	}
 	refs = append(refs, r.teamReferences(cv, roster)...)
 	return refs, commands
@@ -536,6 +562,7 @@ func conversationInput(m composer.Message) protocol.ConversationInput {
 	}
 	for _, ref := range m.References {
 		target := protocol.ConversationReferenceTarget{}
+		var node *protocol.NodeID
 		switch ref.Kind {
 		case composer.File:
 			target = protocol.ConversationReferenceTarget{Kind: "file", Data: ref.ID}
@@ -546,7 +573,15 @@ func conversationInput(m composer.Message) protocol.ConversationInput {
 				target = protocol.ConversationReferenceTarget{Kind: "session", Data: id}
 			}
 		case composer.ProjectReference:
-			if id, err := protocol.ParseProjectID(ref.ID); err == nil {
+			key := ref.ID
+			if source, project, routed := strings.Cut(key, "/"); routed {
+				id, ok := parseNodeIDString(source)
+				if !ok || id == (protocol.NodeID{}) {
+					continue
+				}
+				node, key = &id, project
+			}
+			if id, err := protocol.ParseProjectID(key); err == nil {
 				target = protocol.ConversationReferenceTarget{Kind: "project_ref", Data: id}
 			}
 		case composer.TeamReference:
@@ -590,7 +625,7 @@ func conversationInput(m composer.Message) protocol.ConversationInput {
 			}
 		}
 		if target.Kind != "" {
-			input.References = append(input.References, protocol.ConversationReference{Target: target, Label: ref.Label})
+			input.References = append(input.References, protocol.ConversationReference{Node: node, Target: target, Label: ref.Label})
 		}
 	}
 	return input
@@ -620,6 +655,9 @@ func composerReference(ref protocol.ConversationReference) (composer.Reference, 
 			return value, false
 		}
 		value.ID, value.Kind, value.Icon = id.String(), composer.ProjectReference, icons.Folder
+		if ref.Node != nil {
+			value.ID = ref.Node.String() + "/" + value.ID
+		}
 	case "team":
 		team, ok := detail[protocol.TeamReference](ref.Target.Data)
 		if !ok {
@@ -741,7 +779,7 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 	}
 	draftSession := unsentDraft(x.cv)
 	session, exists := x.r.session(x.cv.ID)
-	if x.settled != nil && (draftSession || !exists) {
+	if (x.settled != nil || draft == moduleMessageDraft) && (draftSession || !exists) {
 		x.unavailable()
 		failed()
 		return
@@ -763,7 +801,10 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 		}
 	}
 	sender := *x
-	sender.restore, sender.restoreDraft = &m, draft
+	sender.restoreDraft = draft
+	if draft != moduleMessageDraft {
+		sender.restore = &m
+	}
 	x = &sender
 	input := conversationInput(m)
 	var guideRun protocol.ConversationRun
@@ -874,7 +915,10 @@ func (x *conversationActions) finishSubmission(output protocol.Output, draftSess
 	if !ok {
 		return
 	}
-	files := x.restore.Attachments
+	var files []*composer.Attachment
+	if x.restore != nil {
+		files = x.restore.Attachments
+	}
 	x.r.attachmentsCommitted(files)
 	if composerFingerprint(x.comp) == x.restoreDraft {
 		x.comp.Draft = ""
@@ -917,7 +961,7 @@ func acceptsGuidance(run protocol.ConversationRun) bool {
 }
 
 func isDiscussionOnlySession(s protocol.Session) bool {
-	if s.Association.IsSailryBotDiscussion() {
+	if s.Association.IsSailryBotDiscussionFor(s.Config.Silent) {
 		return s.IsSailryBotDiscussion()
 	}
 	return s.Association.IsGroupChat() && s.Project == nil && s.ProjectTask == nil && s.Delegation == nil && s.Config.Assistant == nil && s.Config.Resource == nil

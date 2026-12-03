@@ -427,14 +427,17 @@ func TestDemoMode(t *testing.T) {
 			if usage := cv.Session.Usage; composed && usage != nil {
 				speed := demoTPS(cv)
 				tokens := packageCount(usage.Tokens + subagentTokens(cv))
-				if !until(func() bool { return shows(tokens) && shows(speed) }) {
-					t.Errorf("%s: the context bar lacks the figures %s and %s: %q", cv.ID, tokens, speed, tester.Texts())
-				} else if cv == list[0] {
-					at, _ := tester.Find(speed)
-					tester.Move(at.X+at.W/2, at.Y+at.H/2)
-					tester.Advance(time.Second)
-					await(cv.ID, "speed card", "600.0 ms")
-					tester.Move(0, 0)
+				// They are the context meter's summary's, not the tray's.
+				if at, ok := contextPanel(locale); ok {
+					pressContextButton(at)
+					// The meter keeps its details open from the first tour.
+					if less, ok := tester.Access(in("meter_hide_details")); ok {
+						pressContextButton(less)
+					}
+					if !until(func() bool { return shows(tokens) && shows(speed) }) {
+						t.Errorf("%s: the context meter's summary lacks the figures %s and %s: %q", cv.ID, tokens, speed, tester.Texts())
+					}
+					tester.Key(0, ui.KeyEscape)
 					step()
 				}
 			}
@@ -819,6 +822,22 @@ func TestDemoMode(t *testing.T) {
 		}
 		figures := []string{packageCount(usage.Tokens + delegated), demoTPS(cv), price(micros + share),
 			fmt.Sprintf("%.0f%%", 100*float64(usage.Cached)/float64(input))}
+		// The turns, a bare number, are read where they are published.
+		published := r.demoPluginRegistry(cv).Entries(protocol.PluginUiSlotStatistics)
+		if len(published) != 5 || string(published[4].State.Value) != strconv.Quote(fmt.Sprint(usage.Turns)) ||
+			len(published[4].State.Details) != 1 || published[4].State.Details[0].Value != fmt.Sprint(usage.Turns) {
+			t.Errorf("the statistics slot over the demo publishes %+v", published)
+		}
+		panel, ok := contextPanel("en")
+		if !ok || panel.Disabled || panel.Expanded {
+			t.Fatalf("the composer's context meter: found %v, %+v", ok, panel)
+		}
+		pressContextButton(panel)
+		settle()
+		if opened, _ := contextPanel("en"); !opened.Expanded || opened.Disabled || !tester.HasText("Show details") {
+			t.Errorf("the context summary: open %v, disabled %v, texts %q", opened.Expanded, opened.Disabled, tester.Texts())
+		}
+		// The meter's summary lists the statistics package's figures.
 		checkMissing := func(figure string) bool { return !tester.HasText(figure) }
 		// The statistics package publishes when its contribution mounts. Draw
 		// the frames requested by that work without advancing demo playback.
@@ -839,48 +858,10 @@ func TestDemoMode(t *testing.T) {
 						t.Fatalf("the statistics plugin failed to mount for %s: %v", cv.ID, mount.failure)
 					}
 				}
-				t.Fatalf("the context bar lacks the figure %s of %q: %q", figure, figures, tester.Texts())
+				t.Fatalf("the context meter's summary lacks the figure %s of %q: %q", figure, figures, tester.Texts())
 			}
 		}
 		shot("demo-figures")
-		hover := func(figure string, rows ...string) {
-			t.Helper()
-			at, _ := tester.Find(figure)
-			tester.Move(at.X+at.W/2, at.Y+at.H/2)
-			tester.Advance(time.Second)
-			settle()
-			for _, row := range rows {
-				if !tester.HasText(row) {
-					t.Errorf("the card of %s lacks %q: %q", figure, row, tester.Texts())
-				}
-			}
-			if shown := marked(); shown != "" {
-				t.Errorf("the card of %s names the demo: %q", figure, shown)
-			}
-			shot("demo-card-" + strings.ReplaceAll(strings.ToLower(rows[0]), " ", "-"))
-			tester.Move(0, 0)
-			tester.Advance(time.Second)
-			settle()
-		}
-		hover(figures[0], "Tokens", "This session", packageCount(usage.Tokens), "Bots", packageCount(delegated))
-		hover(figures[1], "End-to-end TPS", "Average TTFT", "Latest end-to-end TPS", "Latest request TTFT", "600.0 ms")
-		hover(figures[2], "Cost", "This session", "$"+price(micros), "Bots", "$"+price(share))
-		hover(figures[3], "Cache", "Cached input", packageCount(usage.Cached), "Uncached input", "Input tokens", packageCount(input))
-		// The turns, a bare number, are read where they are published.
-		published := r.demoPluginRegistry(cv).Entries(protocol.PluginUiSlotStatistics)
-		if len(published) != 5 || string(published[4].State.Value) != strconv.Quote(fmt.Sprint(usage.Turns)) ||
-			len(published[4].State.Details) != 1 || published[4].State.Details[0].Value != fmt.Sprint(usage.Turns) {
-			t.Errorf("the statistics slot over the demo publishes %+v", published)
-		}
-		panel, ok := contextPanel("en")
-		if !ok || panel.Disabled || panel.Expanded {
-			t.Fatalf("the composer's context meter: found %v, %+v", ok, panel)
-		}
-		pressContextButton(panel)
-		settle()
-		if opened, _ := contextPanel("en"); !opened.Expanded || opened.Disabled || !tester.HasText("Show details") {
-			t.Errorf("the context summary: open %v, disabled %v, texts %q", opened.Expanded, opened.Disabled, tester.Texts())
-		}
 		shows := func(where string, rows ...string) {
 			t.Helper()
 			for _, row := range rows {
@@ -920,16 +901,14 @@ func TestDemoMode(t *testing.T) {
 		}
 		occupied := int(usage.Context * float64(usage.Window))
 		count := conversation.Count
-		shows("in the summary", r.App.Composer(cv.ID).Model,
-			"Tokens used", count(occupied), "Tokens remaining", count(usage.Window-occupied), "Window limit", count(usage.Window),
-			"Automatic compaction", count(usage.Window*4/5), "Last request cache hit", "86% · 38.8k / 45k",
-			"Session cache hit", fmt.Sprintf("%s · %s / %s", figures[3], count(usage.Cached), count(input)))
+		compacts := "Compacts at " + count(usage.Window*4/5) + " · Cache hit 86%"
+		shows("in the summary", count(occupied)+" / "+count(usage.Window), compacts, "TTFT", "600.0 ms", "TPS", "Turns", "Tokens")
 		if tester.HasText(contextPanelSection["en"]) {
 			t.Error("the context summary shows session usage details")
 		}
 		fold(t, "Show details")
-		if tester.HasText("Tokens remaining") || tester.HasText("Last request cache hit") {
-			t.Error("the expanded context panel shows the summary rows")
+		if tester.HasText(compacts) {
+			t.Error("the expanded context panel shows the summary")
 		}
 		if calls := demoTools(cv.Turns); len(calls) == 0 || !tester.HasText("Tool calls") {
 			t.Errorf("the context panel counts the tool calls %v: %q", calls, tester.Texts())

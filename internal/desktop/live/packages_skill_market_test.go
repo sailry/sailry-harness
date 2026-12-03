@@ -17,7 +17,7 @@ func TestSkillMarketLoadsSourcesIndependently(t *testing.T) {
 		r.App = shell.NewLiveWithAssembly(r.App.Data, desktop.Harness())
 		r.App.Navigate(shell.MarketPage)
 		m := r.App.Settings.Model
-		m.MarketKind = 1
+		m.MarketKind, m.MarketSkillSource = 1, settings.SkillMarketAll
 		m.PackageActions = &settings.PackageActions{Catalog: r.packageCatalogService()}
 		hubReady := make(chan struct{})
 		failPage := false

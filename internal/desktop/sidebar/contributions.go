@@ -23,6 +23,8 @@ type Section struct {
 	AddInPlace bool
 	// AddMenu replaces the header action with a menu of window-local actions.
 	AddMenu []SessionMenuEntry
+	// HeaderAction renders an optional icon button beside "+" in the section header.
+	HeaderAction func(*ui.Context)
 	// Empty renders the section body when it has no rows.
 	Empty func(*ui.Context)
 	// Limit caps visible rows before a Show more / Show less toggle; 0 shows all.
@@ -37,6 +39,7 @@ type SectionRow struct {
 	Leading  func(c *ui.Context) // a 16 DIP icon or avatar
 	Trailing func(c *ui.Context) // a count or status, optional
 	Selected bool
+	Unread   bool
 	Open     func()
 	Menu     []SessionMenuEntry // optional right-click context menu
 }
@@ -88,7 +91,7 @@ func (s *State) sections(c *ui.Context, sections []Section, top bool) {
 					if row.Trailing != nil {
 						trailing = func() { row.Trailing(c) }
 					}
-					el := kit.SidebarIconEntryTrailing(c, key+"/"+row.Key, row.Title, row.Selected, false, leading, trailing, func() {
+					el := kit.SidebarIconEntryTrailing(c, key+"/"+row.Key, row.Title, row.Selected, row.Unread, leading, trailing, func() {
 						if row.Open != nil {
 							row.Open()
 						}
@@ -125,8 +128,8 @@ func (s *State) sections(c *ui.Context, sections []Section, top bool) {
 			continue
 		}
 		var plus *add
-		if sec.Add != nil || len(sec.AddMenu) != 0 {
-			plus = &add{label: sec.AddLabel, run: sec.Add, menu: sec.AddMenu, localized: true}
+		if sec.Add != nil || len(sec.AddMenu) != 0 || sec.HeaderAction != nil {
+			plus = &add{label: sec.AddLabel, run: sec.Add, menu: sec.AddMenu, extra: sec.HeaderAction, localized: true}
 		}
 		section(c, s, key, sec.Title, plus, rows)
 	}

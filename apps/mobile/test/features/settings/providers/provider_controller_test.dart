@@ -1,8 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sailry_mobile/features/settings/providers/controller.dart';
+import 'package:sailry_mobile/features/settings/providers/provider_list.dart';
+import 'package:sailry_mobile/l10n/strings.dart';
+import 'package:sailry_mobile/runtime/local_store.dart';
+import 'package:sailry_mobile/runtime/query_cache.dart';
 import 'package:sailry_mobile/runtime/session.dart';
+import 'package:sailry_mobile/ui/kit.dart';
+import 'package:sailry_mobile/ui/theme.dart';
 
 Map<String, dynamic> provider() => {
   'id': 'fixture',
@@ -147,4 +156,190 @@ void main() {
       expect(await controller.save(provider()), isFalse);
     });
   });
+
+  group('SWR persistence', () {
+    test(
+      'editableEndpoint and references cache presets and model catalog by revision',
+      () async {
+        final cache = QueryCache(
+          store: LocalStore(NativeDatabase.memory()),
+          writeDelay: const Duration(milliseconds: 5),
+        );
+        addTearDown(cache.close);
+        var presetCalls = 0;
+        var catalogCalls = 0;
+        final host = HostConnection.test(
+          id: 'node',
+          label: 'Node',
+          snapshot: {
+            'model_catalog': {'revision': 1, 'updated_at_ms': 1000},
+          },
+          command: (kind, data) async {
+            if (kind == 'list_channel_presets') {
+              presetCalls++;
+              return {
+                'kind': 'channel_presets',
+                'data': {
+                  'entries': [
+                    {
+                      'source': {'kind': 'builtin'},
+                      'preset': {
+                        'id': 'custom-responses',
+                        'routes': [
+                          {'protocol': 'openai-responses', 'endpoint': ''},
+                        ],
+                      },
+                    },
+                  ],
+                },
+              };
+            }
+            if (kind == 'read_model_catalog') {
+              catalogCalls++;
+              return {
+                'data': {
+                  'revision': 1,
+                  'models': [
+                    {'id': 'gpt-5', 'context': 200000},
+                  ],
+                  'next': null,
+                },
+              };
+            }
+            return {'data': <String, dynamic>{}};
+          },
+        )..cache = cache;
+
+        final controller = ProviderController(host, {
+          ...provider(),
+          'endpoint': 'https://api.openai.com/v1',
+          'preset': {
+            'id': 'custom-responses',
+            'source': {'kind': 'builtin'},
+          },
+        });
+        addTearDown(controller.dispose);
+
+        // First call populates preset cache; second returns cached immediately.
+        expect(await controller.editableEndpoint(), isTrue);
+        expect(presetCalls, 1);
+        expect(await controller.editableEndpoint(), isTrue);
+        await Future<void>.delayed(Duration.zero);
+        expect(presetCalls, 2); // background SWR refresh ran
+
+        // First catalog lookup hits RPC; second reuses cached revision.
+        final first = await controller.references(['gpt-5', 'unknown-model']);
+        expect(first.keys, ['gpt-5']);
+        expect(catalogCalls, 1);
+        final second = await controller.references(['gpt-5', 'unknown-model']);
+        expect(second.keys, ['gpt-5']);
+        expect(catalogCalls, 1);
+
+        // Bumping model_catalog revision invalidates the cached catalog.
+        host.snapshot = {
+          'model_catalog': {'revision': 2, 'updated_at_ms': 2000},
+        };
+        final third = await controller.references(['gpt-5']);
+        expect(third.keys, ['gpt-5']);
+        expect(catalogCalls, 2);
+      },
+    );
+
+    testWidgets(
+      'ProvidersPage renders cached/snapshot providers immediately with zero spinner and strips secrets',
+      (tester) async {
+        final cache = _RecordedCache();
+        final pending = Completer<Map<String, dynamic>>();
+        final host = HostConnection.test(
+          id: 'node',
+          label: 'Node',
+          snapshot: {
+            'providers': [
+              {...provider(), 'name': 'Snapshot Provider'},
+            ],
+          },
+          command: (kind, _) {
+            expect(kind, 'list_providers');
+            return pending.future;
+          },
+        )..cache = cache;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: SailryTheme.of(Brightness.light),
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: ProvidersPage(host: host),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('Snapshot Provider'), findsOneWidget);
+        expect(
+          tester.widget<PageFrame>(find.byType(PageFrame)).loading,
+          isFalse,
+        );
+
+        pending.complete({
+          'data': [
+            {
+              ...provider(),
+              'name': 'Live Provider',
+              'secret': 'must-not-store',
+            },
+          ],
+        });
+        await tester.pumpAndSettle();
+        expect(find.text('Live Provider'), findsOneWidget);
+        final storedRaw =
+            cache.payloads['${host.cacheScope}settings/providers'];
+        expect(storedRaw, isNotNull);
+        expect(storedRaw, contains('Live Provider'));
+        expect(storedRaw, isNot(contains('must-not-store')));
+        final decoded = jsonDecode(storedRaw!) as List<dynamic>;
+        expect(decoded, hasLength(1));
+
+        // Reopening ProvidersPage with an empty snapshot seeds immediately from
+        // QueryCache without showing a loading blocker.
+        final secondPending = Completer<Map<String, dynamic>>();
+        final reopened = HostConnection.test(
+          id: 'node',
+          label: 'Node',
+          command: (kind, _) {
+            expect(kind, 'list_providers');
+            return secondPending.future;
+          },
+        )..cache = cache;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: SailryTheme.of(Brightness.light),
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: ProvidersPage(
+              key: const ValueKey('reopened'),
+              host: reopened,
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('Live Provider'), findsOneWidget);
+        expect(
+          tester.widget<PageFrame>(find.byType(PageFrame)).loading,
+          isFalse,
+        );
+        secondPending.complete({'data': <dynamic>[]});
+        await tester.pumpAndSettle();
+      },
+    );
+  });
+}
+
+class _RecordedCache extends QueryCache {
+  final payloads = <String, String>{};
+
+  @override
+  void put(String key, Object value, {String? raw, int? size}) {
+    super.put(key, value, raw: raw, size: size);
+    if (raw != null) payloads[key] = raw;
+  }
 }

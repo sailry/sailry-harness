@@ -78,7 +78,7 @@ func TestProjectReferenceModelReplayUsesVisibleNodeName(t *testing.T) {
 	}
 	for i, name := range []string{original, renamed} {
 		prompt := requestText(m.calls[i+1], false)
-		if !strings.Contains(prompt, `"label":"`+name+`"`) || !strings.Contains(prompt, project.ID.String()) || !strings.Contains(prompt, "project_ref targets name projects for context only") {
+		if !strings.Contains(prompt, `"label":"`+name+`"`) || !strings.Contains(prompt, project.ID.String()) || !strings.Contains(prompt, "project_ref targets identify projects by ID") {
 			t.Errorf("request %d lacks the current name and ID as context: %s", i+1, prompt)
 		}
 	}

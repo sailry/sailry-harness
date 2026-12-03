@@ -26,7 +26,7 @@ func APIKeyHeaderDefaults(api protocol.ConversationModelApi) map[string]string {
 			"x-app":             "cli",
 		}
 	}
-	return map[string]string{"User-Agent": "Sailry/" + link.ProductVersion}
+	return map[string]string{"User-Agent": "Sailry/" + link.CurrentProductVersion()}
 }
 
 // reservedHeaders carry credentials or message framing that the transport

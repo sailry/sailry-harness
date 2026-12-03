@@ -77,10 +77,11 @@ const (
 
 // App is the window's state.
 type App struct {
-	Data      *viewmodel.Data
-	Preview   bool
-	Hooks     Hooks
-	noticeTab int
+	Data                *viewmodel.Data
+	Preview             bool
+	Hooks               Hooks
+	ComposerPlaceholder func(*ui.Context) string
+	noticeTab           int
 	// noticeDetail is the ID of the notice whose details are open: the
 	// notices are projected anew when one is read, so it is not a pointer.
 	noticeDetail string
@@ -440,7 +441,7 @@ func (a *App) View(c *ui.Context) {
 			a.Composer(target.ID).Focus()
 		}
 	}
-	if a.Page == ConversationPage && (a.sampled() || a.panels.mounted == boundConversation) {
+	if (a.Page == ConversationPage && (a.sampled() || a.panels.mounted == boundConversation)) || a.hasModulePagePanel() {
 		a.syncPanel()
 	}
 	a.sweepOverviews()
@@ -585,7 +586,7 @@ func (a *App) frame(c *ui.Context, root ui.Element) frame {
 		f.panelW = a.clampPluginDetails(a.pluginWorkspacePrefs().Width, w, nav)
 	}
 	f.fitted = PanelFits(w, nav, f.panelW)
-	f.showsPanel = (a.Page == ConversationPage && a.PanelOpen || a.Page == HostPage && a.Metrics || a.extensionDetails() ||
+	f.showsPanel = (a.Page == ConversationPage && a.PanelOpen || a.nativePanelActive() || a.Page == HostPage && a.Metrics || a.extensionDetails() ||
 		a.workspaceDetails() && !a.pluginWorkspacePrefs().Folded) && f.fitted
 	target := float32(0)
 	if f.showsPanel {
@@ -739,7 +740,7 @@ func (a *App) details(c *ui.Context, f frame, fill ui.Color) {
 				host.MetricsPanel(c, st, h)
 				return
 			}
-			if a.Page == ConversationPage && a.PanelOpen {
+			if (a.Page == ConversationPage || a.nativePanelActive()) && a.PanelOpen {
 				panel.View(c, a.Panel, a.panels.project, kit.KeyText)
 			}
 		})
@@ -810,7 +811,7 @@ func resize(c *ui.Context, key, label string, dir float32, width *float32, reset
 // togglePanel handles the header button. Closing a conversation's panel here
 // removes its tabs, unlike the keyboard layout toggle.
 func (a *App) togglePanel() {
-	if a.togglePageDetails() || a.Page != ConversationPage || a.panelOwner() != a.panels.mounted {
+	if a.togglePageDetails() || (a.Page != ConversationPage && !a.hasNativePanel()) || a.panelOwner() != a.panels.mounted {
 		return
 	}
 	if a.PanelOpen {
@@ -819,6 +820,37 @@ func (a *App) togglePanel() {
 	} else {
 		a.PanelOpen = true
 	}
+}
+
+func (a *App) isModulePanelPage() bool {
+	return a.Page != ConversationPage && a.Page != HostPage && a.nativePage(a.Page) != nil && !a.workspaceDetails() && a.paged() == ""
+}
+
+// modulePanelKey owns the module panel of the page's shown scope.
+func (a *App) modulePanelKey() string {
+	key := "page/" + string(a.Page)
+	if scope := a.workspaceSlots().PanelScope; scope != nil {
+		if name := scope(); name != "" {
+			key += "#" + name
+		}
+	}
+	return key
+}
+
+func (a *App) hasModulePagePanel() bool {
+	if !a.isModulePanelPage() {
+		return false
+	}
+	key := a.modulePanelKey()
+	return (a.panels.mounted == key && len(a.Panel.Tabs) > 0) || a.panels.parked[key] != nil
+}
+
+func (a *App) hasNativePanel() bool {
+	return a.hasModulePagePanel() && (a.PanelOpen || len(a.Panel.Tabs) > 0)
+}
+
+func (a *App) nativePanelActive() bool {
+	return a.hasNativePanel() && a.PanelOpen && len(a.Panel.Tabs) > 0
 }
 
 // togglePageDetails handles pages with their own right column, not the
@@ -866,7 +898,7 @@ func (a *App) pane(c *ui.Context, e ui.Element, ref *ui.Handle, closes bool, clo
 // panel for the next, or the panel itself with none left, the focus then
 // going back to the conversation.
 func (a *App) closeTab(c *ui.Context) {
-	if a.Page != ConversationPage || !a.PanelOpen || a.panelOwner() != a.panels.mounted {
+	if (a.Page != ConversationPage && !a.nativePanelActive()) || !a.PanelOpen || a.panelOwner() != a.panels.mounted {
 		return
 	}
 	if a.Panel.Active != (panel.Tab{}) && a.Panel.Close(a.Panel.Active) {
@@ -906,7 +938,7 @@ func (a *App) page(c *ui.Context) {
 		a.notificationCenter(c)
 		return
 	case SettingsPage:
-		settings.Page(c, a.Settings, a.Data, settings.Look{Theme: &a.Theme, Mode: &a.Mode, Effects: &a.Effects, Surfaces: &a.Surfaces, Mark: &a.Messages.Mark, DefaultMark: a.Messages.DefaultMark})
+		settings.Page(c, a.Settings, a.Data, settings.Look{Theme: &a.Theme, Mode: &a.Mode, Effects: &a.Effects, Surfaces: &a.Surfaces, WelcomeCompact: &a.Messages.WelcomeCompact})
 		return
 	case PluginPage:
 		if a.Hooks.PluginPage != nil {
@@ -959,8 +991,8 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Han
 	// (Hooks.DemoConversation), read from the conversation's own usage.
 	comp.Metrics = nil
 	if a.sampled() {
-		comp.Metrics = func(c *ui.Context, compact bool, open *bool) {
-			conversation.UsageBar(c, nil, [][]conversation.Metric{conversation.Metrics(c, cv.Session.Usage)}, compact, open)
+		comp.Metrics = func(c *ui.Context) conversation.MetricSet {
+			return conversation.MetricSet{Groups: [][]conversation.Metric{conversation.Metrics(c, cv.Session.Usage)}}
 		}
 	}
 	// A sample conversation's context meter reads its own usage; the
@@ -1029,13 +1061,19 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Han
 			}
 		}
 	}
+	if ctx.Placeholder == "" && a.ComposerPlaceholder != nil {
+		ctx.Placeholder = strings.TrimSpace(a.ComposerPlaceholder(c))
+	}
 	if len(cv.Turns) == 0 && !cv.Session.Loading && cv.Session.Connection == conversation.Connected {
-		// A new session welcomes with the theme's hero and the mode
-		// cards, whose prompts go to the composer as drafts.
+		// A new session welcomes with the product's logo, the mode
+		// shortcuts over the composer, whose prompts go to it as drafts, and
+		// the sessions to resume.
+		if ctx.AboveSlot == nil {
+			ctx.AboveSlot = a.WelcomeShortcutSlot(func(prompt string) { comp.FillPrompt(prompt) })
+		}
+		a.Messages.Recent, a.Messages.OpenRecent = a.recentSessions(cv), a.openRecent
 		conversation.Welcome(c, a.Messages, func() {
 			composer.View(c, comp, ctx, act)
-		}, func(card conversation.WelcomeCard) {
-			a.ActivateWelcomeCard(c, card, func(prompt string) { comp.FillPrompt(prompt) })
 		})
 		return
 	}
@@ -1047,36 +1085,16 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Han
 	entry := a.overviewEntry(cv.ID)
 	entry.act = act
 	overview := a.conversationOverview(c, cv, act)
-	row := ui.Row(c.Key("activity-row")).FillWidth().Grow(1).MinHeight(0).AlignItems(ui.Stretch)
-	bounds := row.Bounds()
-	entry.state.Docked = a.overviewDocked(overview)
-	docked := entry.state.Docked && !a.OverviewHidden
-	var aside, right float32
-	if docked {
-		aside, right = overviewPlace(a.mainLayoutWidth)
-	}
-	row.Children(func() {
-		ui.Column(c.Key("transcript-column")).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
-			// The transcript's Aside is per call: other transcripts share
-			// the state.
-			a.Messages.Aside = aside
-			conversation.Docked(c, a.Messages, cv.ID, cv.Turns, &cv.Session, act, func() {
-				composer.View(c, comp, ctx, act)
-			})
-			a.Messages.Aside = 0
-			conversation.Navigation(c, a.Messages)
+	a.RenderOverviewLayout(c, cv.ID, overview, func(aside float32) {
+		// The transcript's Aside is per call: other transcripts share
+		// the state.
+		a.Messages.Aside = aside
+		conversation.Docked(c, a.Messages, cv.ID, cv.Turns, &cv.Session, act, func() {
+			composer.View(c, comp, ctx, act)
 		})
-		if docked {
-			ui.Column(c.Key("overview-column")).Absolute().Top(overviewCardInset).Right(right).
-				Translate(a.mainLayoutShift, 0).
-				Children(func() {
-					composer.OverviewCard(c, &entry.state, overview, min(bounds.H-2*overviewCardInset, overviewCardMax))
-				})
-		}
+		a.Messages.Aside = 0
+		conversation.Navigation(c, a.Messages)
 	})
-	if !docked {
-		composer.OverviewClosed(&entry.state, overview)
-	}
 }
 
 // actions carries out the page's actions on the preview data. Preview
@@ -1566,6 +1584,62 @@ func (x *actions) OpenFile(f conversation.File) {
 	}
 	x.a.RevealConversationPanel()
 	x.a.Panel.ShowArtifact(f)
+}
+
+// WelcomeShortcutSlot is the welcome page's mode shortcuts as a row over
+// the composer (its AboveSlot), where a conversation's prompts show; nil on
+// a compact welcome page. A shortcut runs as ActivateWelcomeCard.
+func (a *App) WelcomeShortcutSlot(fill func(string)) func(*ui.Context) {
+	if a.Messages.WelcomeCompact {
+		return nil
+	}
+	return func(c *ui.Context) {
+		shortcuts := conversation.WelcomeShortcuts(c, a.Messages)
+		capsules := make([]composer.Capsule, len(shortcuts))
+		for i, shortcut := range shortcuts {
+			capsules[i] = composer.Capsule{Label: shortcut.Card.Title,
+				Lead:    func(c *ui.Context) { shortcut.Icon(c, 16) },
+				OnClick: func() { a.ActivateWelcomeCard(c, shortcut.Card, fill) }}
+		}
+		composer.CapsuleStrip(c.Key("welcome-shortcuts"), capsules)
+	}
+}
+
+// recentSessions are the sessions the welcome page offers to resume: the
+// latest changed of the sidebar's, unarchived and titled, but the one shown.
+func (a *App) recentSessions(shown *viewmodel.Conversation) []conversation.RecentSession {
+	if a.Sidebar == nil || a.Sidebar.Data == nil {
+		return nil
+	}
+	var recent []conversation.RecentSession
+	add := func(cv *viewmodel.Conversation, project *viewmodel.Project) {
+		if cv.Archived || strings.TrimSpace(cv.Title) == "" || cv.ID == shown.ID && cv.Node == shown.Node {
+			return
+		}
+		r := conversation.RecentSession{ID: cv.ID, Node: cv.Node, Title: cv.Title, Updated: cv.Updated, Running: cv.Status == viewmodel.Running}
+		if project != nil {
+			r.Place, r.Icon, r.Color = project.Name, project.Icon, project.Color
+		}
+		recent = append(recent, r)
+	}
+	for _, project := range a.Sidebar.Data.Projects {
+		for _, cv := range project.Conversations {
+			add(cv, project)
+		}
+	}
+	for _, cv := range a.Sidebar.Data.Unassigned {
+		add(cv, nil)
+	}
+	slices.SortStableFunc(recent, func(x, y conversation.RecentSession) int { return y.Updated.Compare(x.Updated) })
+	return recent[:min(len(recent), 4)]
+}
+
+// openRecent opens a session the welcome page offers, as its sidebar row
+// does.
+func (a *App) openRecent(r conversation.RecentSession) {
+	if cv := a.Sidebar.Data.FindOn(r.Node, r.ID); cv != nil {
+		a.Sidebar.Show(cv)
+	}
 }
 
 // ActivateWelcomeCard runs a clicked welcome card: a prompt card hands its

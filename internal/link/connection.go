@@ -106,6 +106,30 @@ func (state *connectionTelemetry) close() {
 	}
 }
 
+func (state *connectionTelemetry) isClosed() bool {
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	return state.closed
+}
+
+func (link *Link) connChangedSignal() <-chan struct{} {
+	link.mu.Lock()
+	defer link.mu.Unlock()
+	if link.connChanged == nil {
+		link.connChanged = make(chan struct{})
+	}
+	return link.connChanged
+}
+
+func (link *Link) notifyConnChanged() {
+	link.mu.Lock()
+	if link.connChanged != nil {
+		close(link.connChanged)
+		link.connChanged = make(chan struct{})
+	}
+	link.mu.Unlock()
+}
+
 func (remote *Remote) WatchConnection(ctx context.Context, callback func(ConnectionInfo)) error {
 	if callback == nil {
 		return invalidLink("connection observer callback is required")
@@ -122,21 +146,44 @@ func (remote *Remote) WatchConnection(ctx context.Context, callback func(Connect
 	link := remote.link
 	scoped, cancel := link.operation(ctx, false)
 	defer cancel()
+	failures := 0
 	for {
 		if scoped.Err() != nil {
 			return scoped.Err()
 		}
-		if _, _, err := link.connection(scoped, remote.address, false); err == nil {
-			link.mu.RLock()
-			slot := link.outgoing[remote.address.ID]
-			link.mu.RUnlock()
-			var state *connectionTelemetry
-			if slot != nil {
-				slot.mu.Lock()
+		published := link.connChangedSignal()
+		var state *connectionTelemetry
+		dialing := false
+		link.mu.RLock()
+		slot := link.outgoing[remote.address.ID]
+		link.mu.RUnlock()
+		if slot != nil {
+			slot.mu.Lock()
+			if slot.telemetry != nil && !slot.telemetry.isClosed() {
 				state = slot.telemetry
-				slot.mu.Unlock()
 			}
-			for state != nil {
+			slot.mu.Unlock()
+			if state == nil {
+				dialing = len(slot.dial) == 0
+			}
+		}
+		if state == nil && !dialing {
+			if _, _, err := link.connection(scoped, remote.address, false); err == nil {
+				link.mu.RLock()
+				slot = link.outgoing[remote.address.ID]
+				link.mu.RUnlock()
+				if slot != nil {
+					slot.mu.Lock()
+					if slot.telemetry != nil && !slot.telemetry.isClosed() {
+						state = slot.telemetry
+					}
+					slot.mu.Unlock()
+				}
+			}
+		}
+		if state != nil {
+			failures = 0
+			for {
 				value, changed, closed := state.snapshot()
 				deliver(value)
 				if closed {
@@ -148,19 +195,24 @@ func (remote *Remote) WatchConnection(ctx context.Context, callback func(Connect
 				case <-changed:
 				}
 			}
+			deliver(ConnectionInfo{})
+			continue
 		}
 		deliver(ConnectionInfo{})
-		ticks := link.ticks
-		if ticks == nil {
-			ticks = connectionTicks
+		wait := time.Second
+		if !dialing {
+			wait = time.Second << min(failures, 3)
+			failures++
 		}
-		retry, stop := ticks()
+		timer := time.NewTimer(wait)
 		select {
 		case <-scoped.Done():
-			stop()
+			timer.Stop()
 			return scoped.Err()
-		case <-retry:
-			stop()
+		case <-published:
+			timer.Stop()
+			failures = 0
+		case <-timer.C:
 		}
 	}
 }

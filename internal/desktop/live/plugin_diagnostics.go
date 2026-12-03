@@ -24,7 +24,7 @@ func pluginDiagnostic(source protocol.NotificationSystemSystemSource, code proto
 		Incident: protocol.NewRequestID(), Source: source, Phase: phase,
 		Reason: protocol.NotificationSystemDiagnosticReasonFailure, Code: code,
 		Worktree: scope.Worktree, Session: scope.Session, Operation: &operation,
-		Version: link.ProductVersion, Platform: runtime.GOOS + "-" + runtime.GOARCH,
+		Version: link.CurrentProductVersion(), Platform: runtime.GOOS + "-" + runtime.GOARCH,
 	}
 	if version != nil && *version != "" {
 		report.Plugin = &protocol.NotificationSystemDiagnosticPlugin{Name: name, Version: *version}

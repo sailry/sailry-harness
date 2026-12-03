@@ -1,5 +1,5 @@
 settings_runtime: "Environnement d’exécution"
-settings_runtime_description: "Configurer ce Node"
+settings_runtime_description: "Environnement d’exécution du bureau"
 runtime_python: "Python"
 runtime_ocr_models: "Modèles OCR"
 model_library_ocr: "Modèles OCR"

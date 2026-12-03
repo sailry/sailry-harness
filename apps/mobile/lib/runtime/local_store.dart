@@ -5,6 +5,34 @@ import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
+/// Eviction tier for cached entries in [LocalStore].
+enum CacheTier { metadata, detail, transcript }
+
+/// Classifies a cache [key] into its eviction tier so large transcripts never
+/// evict lightweight host views, previews, settings, or boards.
+CacheTier classifyCacheKey(String key) {
+  if (key == 'address' ||
+      key.endsWith('/address') ||
+      key == 'view' ||
+      key.endsWith('/view') ||
+      key == 'previews' ||
+      key.endsWith('/previews') ||
+      key.startsWith('settings/') ||
+      key.contains('/settings/') ||
+      key == 'assistant/board' ||
+      key.endsWith('/assistant/board') ||
+      key.contains('/assistant/board/')) {
+    return CacheTier.metadata;
+  }
+  if (key.startsWith('assistant/task_report/') ||
+      key.contains('/assistant/task_report/') ||
+      key.startsWith('detail/') ||
+      key.contains('/detail/')) {
+    return CacheTier.detail;
+  }
+  return CacheTier.transcript;
+}
+
 /// Mobile's local database: the last views received from hosts and a
 /// full-text index of the messages seen in them.
 ///
@@ -122,16 +150,50 @@ class LocalStore extends GeneratedDatabase {
     notifyUpdates({const TableUpdate(_search)});
   }
 
+  static const _tieredMinBudget = 2 * 1024 * 1024;
+
   /// Removes the least recently written entries beyond [budget] characters.
-  Future<void> trim(int budget) async {
+  ///
+  /// For production budgets (>= 2MB) or explicit [tierBudgets], each
+  /// [CacheTier] is trimmed against its own quota (default 8MB metadata, 16MB
+  /// detail, 40MB transcript at 64MB, scaled proportionally) so large
+  /// transcripts cannot evict host views, previews, or settings.
+  Future<void> trim(int budget, {Map<CacheTier, int>? tierBudgets}) async {
     final rows = await customSelect(
       'SELECT key, size FROM $_entries ORDER BY touched_ms DESC',
     ).get();
-    var total = 0;
     final stale = <String>[];
-    for (final row in rows) {
-      total += row.read<int>('size');
-      if (total > budget) stale.add(row.read<String>('key'));
+    if (tierBudgets == null && budget < _tieredMinBudget) {
+      var total = 0;
+      for (final row in rows) {
+        total += row.read<int>('size');
+        if (total > budget) stale.add(row.read<String>('key'));
+      }
+    } else {
+      final metadataBudget =
+          tierBudgets?[CacheTier.metadata] ?? (budget * 8) ~/ 64;
+      final detailBudget =
+          tierBudgets?[CacheTier.detail] ?? (budget * 16) ~/ 64;
+      final remaining = budget - metadataBudget - detailBudget;
+      final transcriptBudget =
+          tierBudgets?[CacheTier.transcript] ?? (remaining > 0 ? remaining : 0);
+      final limits = <CacheTier, int>{
+        CacheTier.metadata: metadataBudget,
+        CacheTier.detail: detailBudget,
+        CacheTier.transcript: transcriptBudget,
+      };
+      final totals = <CacheTier, int>{
+        CacheTier.metadata: 0,
+        CacheTier.detail: 0,
+        CacheTier.transcript: 0,
+      };
+      for (final row in rows) {
+        final key = row.read<String>('key');
+        final tier = classifyCacheKey(key);
+        final next = totals[tier]! + row.read<int>('size');
+        totals[tier] = next;
+        if (next > limits[tier]!) stale.add(key);
+      }
     }
     if (stale.isEmpty) return;
     await transaction(() async {

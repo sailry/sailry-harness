@@ -204,7 +204,7 @@ func compactionNotice(ctx context.Context, db *sql.Conn, session protocol.Sessio
 		Details: &protocol.NotificationDetails{Kind: "diagnostic", Data: &protocol.NotificationDetailsDiagnostic{
 			Event: record.ID, Sequence: sequence, Turn: record.Turn,
 			Cause:   protocol.NotificationDetailsCause{Kind: "compaction", Data: record.Metadata.Compaction.Failure},
-			Version: link.ProductVersion, Platform: runtime.GOOS + "-" + runtime.GOARCH,
+			Version: link.CurrentProductVersion(), Platform: runtime.GOOS + "-" + runtime.GOARCH,
 		}},
 	}, record.Created.UnixMilli())
 	if err != nil {
@@ -302,7 +302,7 @@ func dispatchNotice(ctx context.Context, db *sql.Conn, job protocol.DispatchJob,
 		Incident: job.Request, Source: protocol.NotificationSystemSystemSourcePluginCallback,
 		Phase: protocol.NotificationSystemDiagnosticPhaseCallback, Reason: protocol.NotificationSystemDiagnosticReasonFailure,
 		Code: job.Error.Code, Request: &job.Request, Operation: &job.Handler,
-		Version: link.ProductVersion, Platform: runtime.GOOS + "-" + runtime.GOARCH,
+		Version: link.CurrentProductVersion(), Platform: runtime.GOOS + "-" + runtime.GOARCH,
 	}
 	if reference != nil {
 		version := "unknown"

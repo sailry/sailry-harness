@@ -14,7 +14,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// projectPluginMetrics makes the context bar's figures the packages' and
+// projectPluginMetrics makes the context meter's figures the packages' and
 // native metric contributions': lead figures first (provider account status),
 // then statistics figures grouped by contributor.
 func (r *Runtime) projectPluginMetrics(comp *composer.State, registry *plugins.Registry) {
@@ -23,7 +23,7 @@ func (r *Runtime) projectPluginMetrics(comp *composer.State, registry *plugins.R
 
 func (r *Runtime) projectComposerMetrics(comp *composer.State, registry *plugins.Registry, scope shell.ComposerMetricScope) {
 	root := r.localRuntime()
-	comp.Metrics = func(view *ui.Context, compact bool, open *bool) {
+	comp.Metrics = func(view *ui.Context) conversation.MetricSet {
 		var lead []conversation.Metric
 		if !scope.Demo && root.App != nil {
 			lead = append(lead, root.App.MetricLead(view, scope)...)
@@ -40,7 +40,7 @@ func (r *Runtime) projectComposerMetrics(comp *composer.State, registry *plugins
 		if registry != nil {
 			groups = append(groups, r.pluginMetrics(view, registry, protocol.PluginUiSlotStatistics)...)
 		}
-		conversation.UsageBar(view, lead, groups, compact, open)
+		return conversation.MetricSet{Lead: lead, Groups: groups}
 	}
 }
 

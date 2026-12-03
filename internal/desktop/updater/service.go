@@ -34,6 +34,7 @@ const (
 type State struct {
 	Kind     Kind
 	Version  string
+	Notes    string
 	Progress Progress
 }
 
@@ -168,7 +169,7 @@ func (s *Service) dropStaged() {
 // resting is the state an ended check or download returns to.
 func (s *Service) resting() State {
 	if s.selection != nil {
-		return State{Kind: Available, Version: s.selection.Release.Version}
+		return State{Kind: Available, Version: s.selection.Release.Version, Notes: s.selection.Notes}
 	}
 	return State{}
 }
@@ -311,7 +312,7 @@ func (s *Service) Download() {
 	s.operation++
 	operation := s.operation
 	config, selection := *s.config, s.selection
-	s.state = State{Kind: Downloading, Version: selection.Release.Version, Progress: Progress{Total: selection.Release.Size}}
+	s.state = State{Kind: Downloading, Version: selection.Release.Version, Notes: selection.Notes, Progress: Progress{Total: selection.Release.Size}}
 	s.work.Add(1)
 	go func() {
 		defer s.work.Done()
@@ -337,7 +338,7 @@ func (s *Service) Download() {
 			}
 		default:
 			version := result.selection.Release.Version
-			s.state = State{Kind: Ready, Version: version}
+			s.state = State{Kind: Ready, Version: version, Notes: result.selection.Notes}
 			s.staged = result
 			s.notices = append(s.notices, Notice{Key: "updates_ready", Version: version})
 		}
@@ -404,8 +405,9 @@ func (s *Service) beginInstall() error {
 		return err
 	}
 	release := update.selection.Release
+	notes := update.selection.Notes
 	s.failure = nil
-	s.state = State{Kind: Installing, Version: release.Version}
+	s.state = State{Kind: Installing, Version: release.Version, Notes: notes}
 	executable := filepath.Join(installed, filepath.FromSlash(release.Executable))
 	s.restart = &restart{executable: executable, arguments: os.Args[1:]}
 	s.work.Add(1)
@@ -419,9 +421,9 @@ func (s *Service) beginInstall() error {
 		s.mu.Lock()
 		if stopped {
 			// The local Node has drained; only a restart remains.
-			s.state = State{Kind: Stopped, Version: release.Version}
+			s.state = State{Kind: Stopped, Version: release.Version, Notes: notes}
 		} else {
-			s.state = State{Kind: Ready, Version: release.Version}
+			s.state = State{Kind: Ready, Version: release.Version, Notes: notes}
 		}
 		s.failed(err)
 		s.mu.Unlock()

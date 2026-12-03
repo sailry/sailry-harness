@@ -22,6 +22,8 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+const pluginCallbackCapacityMessage = "plugin callback workers are busy"
+
 type pluginInvocation struct {
 	caller      protocol.NodeID
 	request     protocol.RequestID
@@ -141,8 +143,12 @@ func (node *Node) initPluginInventory(ctx context.Context) error {
 		plans = append(plans, plan)
 	}
 	summariesByUser := make([][]protocol.PluginSummary, len(plans))
+	uninstalledAny := false
 	if err := node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
 		for index, plan := range plans {
+			if len(plan.retirements) != 0 || len(plan.moduleUninstalls) != 0 {
+				uninstalledAny = true
+			}
 			if plan.hasChanges() {
 				summaries, err := applyUserPluginPlan(ctx, db, plan)
 				if err != nil {
@@ -157,6 +163,9 @@ func (node *Node) initPluginInventory(ctx context.Context) error {
 		return err
 	}); err != nil {
 		return err
+	}
+	if uninstalledAny {
+		node.collectPlugins(ctx)
 	}
 	for index, plan := range plans {
 		if err := node.observeUserPluginInventory(plan.user, summariesByUser[index]); err != nil {
@@ -188,11 +197,41 @@ type userPluginPlan struct {
 	summaries        []protocol.PluginSummary
 	installs         []pendingPluginInstall
 	retirements      []string
+	moduleUninstalls []string
 	publishedDigests []string
 }
 
 func (plan userPluginPlan) hasChanges() bool {
-	return len(plan.installs) != 0 || len(plan.retirements) != 0
+	return len(plan.installs) != 0 || len(plan.retirements) != 0 || len(plan.moduleUninstalls) != 0
+}
+
+// moduleReplacedPlugins returns the plugin package names explicitly superseded
+// by active registered native modules on this Node.
+func (node *Node) moduleReplacedPlugins() map[string]bool {
+	if len(node.registeredModules) == 0 {
+		return nil
+	}
+	running := node.runningModuleServices() | moduleapi.ServiceCodeIndex
+	replaced := make(map[string]bool)
+	for _, mod := range node.registeredModules {
+		if mod.Services&^running != 0 {
+			continue
+		}
+		for _, name := range mod.ReplacesPlugins() {
+			if name != "" {
+				replaced[name] = true
+			}
+		}
+	}
+	return replaced
+}
+
+// These origins are recorded by the bundled and verified catalog installers.
+// A directory, uploaded archive or independently selected repository owns its
+// name even if a module also declares it.
+func moduleCanRetirePlugin(info protocol.PluginInfo) bool {
+	return info.Origin != nil && (info.Origin.Kind == "bundled" ||
+		info.Origin.Kind == "online" && info.UpdateSource != nil && info.UpdateSource.Kind == "official")
 }
 
 func (node *Node) initializeUserPlugins(ctx context.Context, user protocol.User, startup bool) error {
@@ -219,10 +258,15 @@ func (node *Node) prepareUserPlugins(ctx context.Context, user protocol.User, st
 	userCtx := store.WithCapturedUser(store.WithUser(node.pluginContext(ctx), user), user.ID)
 	var infos []protocol.PluginInfo
 	var recorded map[string]bool
+	var mirrored bool
 	if err := node.profile.Store.Node.Read(userCtx, func(db *sql.Conn) error {
 		var err error
 		infos, err = store.ReadPluginInfos(userCtx, db)
 		if err != nil {
+			return err
+		}
+		mirrored, err = store.HasConfigurationSource(userCtx, db, user)
+		if err != nil || mirrored {
 			return err
 		}
 		recorded, err = store.RecordedPluginNames(userCtx, db)
@@ -236,12 +280,20 @@ func (node *Node) prepareUserPlugins(ctx context.Context, user protocol.User, st
 		installed[info.Summary.Name] = info
 		plan.summaries = append(plan.summaries, info.Summary)
 	}
+	// Only the paired desktop decides which packages this user has.
+	if mirrored {
+		return plan, nil
+	}
 	defaults := node.modules.BundledDefaults
 	if defaults == nil {
 		defaults = plugins.BundledDefaults()
 	}
+	superseded := node.moduleReplacedPlugins()
 	defaultNames := make(map[string]bool, len(defaults))
 	for _, entry := range defaults {
+		if superseded[entry.Name] {
+			continue
+		}
 		defaultNames[entry.Name] = true
 		current, hasCurrent := installed[entry.Name]
 		if hasCurrent && current.Summary.Pinned {
@@ -291,6 +343,7 @@ func (node *Node) prepareUserPlugins(ctx context.Context, user protocol.User, st
 	}
 	retired := plugins.RetiredBundled()
 	retiredNames := make(map[string]bool, len(retired))
+	retiredPlanned := make(map[string]bool)
 	for _, name := range retired {
 		if defaultNames[name] {
 			continue
@@ -298,13 +351,20 @@ func (node *Node) prepareUserPlugins(ctx context.Context, user protocol.User, st
 		retiredNames[name] = true
 		if current, hasCurrent := installed[name]; hasCurrent && current.Origin != nil && current.Origin.Kind == "bundled" {
 			plan.retirements = append(plan.retirements, name)
+			retiredPlanned[name] = true
+		}
+	}
+	for _, current := range infos {
+		name := current.Summary.Name
+		if superseded[name] && !retiredPlanned[name] && moduleCanRetirePlugin(current) {
+			plan.moduleUninstalls = append(plan.moduleUninstalls, name)
 		}
 	}
 	// Upgrade already-installed unpinned optional bundled packages (for example,
 	// packages removed from BundledDefaults) without installing them on new profiles.
 	for _, current := range infos {
 		name := current.Summary.Name
-		if current.Summary.Pinned || retiredNames[name] || defaultNames[name] {
+		if current.Summary.Pinned || retiredNames[name] || superseded[name] || defaultNames[name] {
 			continue
 		}
 		if current.Origin == nil || current.Origin.Kind != "bundled" {
@@ -341,6 +401,13 @@ func (node *Node) prepareUserPlugins(ctx context.Context, user protocol.User, st
 
 func applyUserPluginPlan(ctx context.Context, db *sql.Conn, plan userPluginPlan) ([]protocol.PluginSummary, error) {
 	userCtx := store.WithCapturedUser(store.WithUser(ctx, plan.user), plan.user.ID)
+	mirrored, err := store.HasConfigurationSource(userCtx, db, plan.user)
+	if err != nil {
+		return nil, err
+	}
+	if mirrored {
+		return store.ReadPlugins(userCtx, db)
+	}
 	for _, item := range plan.installs {
 		if _, err := store.InstallPlugin(userCtx, db, item.info, item.revision, item.enabled); err != nil {
 			return nil, err
@@ -383,6 +450,19 @@ func applyUserPluginPlan(ctx context.Context, db *sql.Conn, plan userPluginPlan)
 		if _, err := store.RemovePlugin(userCtx, db, name, current.Summary.Revision); err != nil {
 			return nil, err
 		}
+	}
+	for _, name := range plan.moduleUninstalls {
+		current, err := store.ReadPlugin(userCtx, db, name)
+		if err != nil {
+			return nil, err
+		}
+		if current == nil || !moduleCanRetirePlugin(*current) {
+			continue
+		}
+		if _, err := store.RemovePlugin(userCtx, db, name, current.Summary.Revision); err != nil {
+			return nil, err
+		}
+		slog.Info("auto-uninstalled plugin superseded by native module", "plugin", name)
 	}
 	return store.ReadPlugins(userCtx, db)
 }
@@ -616,7 +696,7 @@ func (node *Node) runPluginHandler(ctx context.Context, caller protocol.NodeID, 
 	node.plugins.mu.Lock()
 	if len(node.plugins.invocations) >= 64 {
 		node.plugins.mu.Unlock()
-		return protocol.Output{}, &protocol.Fault{Code: protocol.ErrorCodeBusy, Message: "plugin callback workers are busy"}
+		return protocol.Output{}, &protocol.Fault{Code: protocol.ErrorCodeBusy, Message: pluginCallbackCapacityMessage}
 	}
 	node.plugins.invocations[identity] = invocation
 	node.plugins.mu.Unlock()
@@ -647,23 +727,23 @@ func (node *Node) beginPluginExecution(ctx context.Context, request protocol.Req
 	return operation, func() { stop(); stopOwner(); cancel(); finish() }, nil
 }
 
-func (node *Node) pluginCommitted(changes []protocol.Event, ctx context.Context, preservePrograms map[string]bool) {
+func (node *Node) pluginCommitted(changes []protocol.Event, ctx context.Context, preserveLeases bool) {
+	node.configurationSyncChanged(changes)
 	user, err := node.pluginRuntimeUser(ctx)
 	if err != nil {
 		return
 	}
 	packagesChanged := false
+	stopPrograms := node.plugins.programs.Invalidate
+	if preserveLeases {
+		stopPrograms = node.plugins.programs.Retire
+	}
 	for _, change := range changes {
 		if change.Kind == "plugin_changed" {
 			packagesChanged = true
 			if summary, ok := dispatchPayload[protocol.PluginSummary](change.Data); ok {
 				_ = node.plugins.mcp.Observe(summary, user.String())
-				// Captured launch identities already separate old and new code.
-				// A replacement must not kill a program serving an admitted turn;
-				// its existing lease and idle expiry still bound its lifetime.
-				if !preservePrograms[summary.Name] || !summary.Enabled || summary.Compatibility.Kind != "compatible" {
-					node.plugins.programs.Invalidate(pluginProgramOwner(user, summary.Name))
-				}
+				stopPrograms(pluginProgramOwner(user, summary.Name))
 				node.retainComputerOverlay(summary.Name, ctx)
 			}
 		}
@@ -671,7 +751,7 @@ func (node *Node) pluginCommitted(changes []protocol.Event, ctx context.Context,
 			packagesChanged = true
 			if removed, ok := dispatchPayload[protocol.EventPluginRemovedPayload](change.Data); ok {
 				_ = node.plugins.mcp.Invalidate(removed.Name, user.String())
-				node.plugins.programs.Invalidate(pluginProgramOwner(user, removed.Name))
+				stopPrograms(pluginProgramOwner(user, removed.Name))
 				node.retainComputerOverlay(removed.Name, ctx)
 			}
 		}

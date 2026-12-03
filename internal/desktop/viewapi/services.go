@@ -75,8 +75,9 @@ type ConversationSpec struct {
 	// It never falls back to another Node.
 	Node protocol.NodeID
 	// Session pins the mount to one existing session on this Node, including a
-	// listed delegated session. It has no draft or history picker. Match, if
-	// supplied, further limits the session; removal never opens a replacement.
+	// listed delegated session. Once a writable, unfiltered target disappears
+	// from the live inventory its mount offers an unsent draft in that location.
+	// ReadOnly and Match retain their explicit admission boundary.
 	Session protocol.SessionID
 	Match   func(Session) bool
 	// ReadOnly renders a pinned session as a transcript, without composer or
@@ -136,6 +137,9 @@ type ConversationSpec struct {
 	// the draft. History can be opened by ID and ResumeConversation returns
 	// to the current writable selection.
 	HideNewSession bool
+	// HideHistory omits the header history picker button for single-stream
+	// continuous chats such as Bot DMs and Group chats.
+	HideHistory bool
 	// HideModeControls removes the composer's mode and permission entries,
 	// including Shift+Tab and / mode commands; sends use the standard mode and
 	// ask first. Models, teams, attachments and references are unaffected.
@@ -171,6 +175,9 @@ type ConversationSpec struct {
 	// status tray stacked onto the top edge of the composer surface (sharing the
 	// queue tray's tucked layout).
 	ComposerNotice func(*ui.Context) *ComposerNotice
+	// ComposerPlaceholder, when non-nil and returning a non-empty string,
+	// overrides the composer input placeholder for this mounted conversation.
+	ComposerPlaceholder func(*ui.Context) string
 	// ComposerMaxWidth, if positive, lets RenderComposer's input surface span
 	// up to this width with no side gutter of its own, so a page that already
 	// pads its content can align the surface with its other content. Zero
@@ -186,6 +193,47 @@ type ConversationSpec struct {
 	// tucked onto the surface. It takes no room of the activity strip or the
 	// queue, and leaves the surface's own content as it is. Render ignores it.
 	ComposerAbove func(*ui.Context)
+	// Overview, if set, supplies a custom floating/popover overview card for
+	// this mounted conversation, reusing the shell's three-tier width layout.
+	Overview func(*ui.Context) *ConversationOverview
+}
+
+// ConversationOverview supplies custom content for a mounted conversation's
+// overview card (docked beside wide transcripts, or a header popover in narrow
+// panes).
+type ConversationOverview struct {
+	Title     string
+	Icon      *ui.SVG
+	Active    bool
+	Badge     int
+	Attention bool
+	Render    func(c *ui.Context, close func())
+	OnOpen    func(open bool)
+}
+
+// PanelTabSpec registers a dynamic module-owned tab in the window's right panel.
+type PanelTabSpec struct {
+	Kind    string
+	Key     string
+	Title   string
+	Icon    *ui.SVG
+	Busy    bool
+	Render  func(*ui.Context)
+	OnClose func()
+}
+
+// MessageReference attaches a structured @mention (role, team, project, entity,
+// or session) to a programmatically sent message.
+type MessageReference struct {
+	Kind, ID, Label string
+}
+
+// SendMessageRequest sends a message into an existing session through the
+// standard composer submission pipeline without overwriting the user's draft.
+type SendMessageRequest struct {
+	Text       string
+	References []MessageReference
+	OnSettled  func(bool)
 }
 
 // ComposerNotice describes a status strip stacked directly onto the top edge
@@ -253,12 +301,25 @@ type Conversation struct {
 	AppendPrompt func(string) bool
 	// InsertMention inserts or replaces a structured @mention chip (kind is
 	// "team" or "role", id is the bare team/role ID) in the current editor and
-	// focuses it. UI thread only.
+	// focuses it. Kind "entity" with id "<type>:<id>" instead adds the chip of
+	// an entity reference the conversation offers, after the draft. UI thread
+	// only.
 	InsertMention func(kind, id string) bool
+	// SendMessage submits a message into this mount's active session without
+	// overwriting the user's composer draft. UI thread only.
+	SendMessage func(SendMessageRequest) bool
 	// RenderComposer lays out only the native editor at its intrinsic height.
 	// Render either RenderComposer or Render once per mount per frame.
 	RenderComposer func(*ui.Context)
 	Close          func()
+}
+
+// NodeAvailability distinguishes a temporarily unavailable executor from an
+// explicitly removed relationship. Unknown devices are treated as offline.
+type NodeAvailability struct {
+	Label   string
+	Online  bool
+	Removed bool
 }
 
 // NodeInfo describes an execution Node visible to this window.
@@ -408,21 +469,28 @@ type Services struct {
 	// NodeLabel resolves the canonical localized display name for any Node ID:
 	// the local host name in the window's active locale, the peer's canonical
 	// name when known or remembered, or a consistent short ID fallback.
-	NodeLabel func(protocol.NodeID) string
+	NodeLabel        func(protocol.NodeID) string
+	NodeAvailability func(protocol.NodeID) NodeAvailability
 	// ModelOptions returns the canonical kit.ModelSelect options for enabled
 	// model channels on the given Node (zero NodeID selects the local Node),
 	// with Mark, Brand, BrandName, Efforts, DefaultEffort, and Score populated.
-	ModelOptions    func(protocol.NodeID) []kit.ModelOption
-	PrepareOn       func(protocol.NodeID, protocol.Command) (protocol.Request, error)
-	ExecuteOn       func(context.Context, protocol.NodeID, protocol.Request) (protocol.Output, error)
-	SettleOn        func(context.Context, protocol.NodeID, protocol.Request) (protocol.Output, error)
-	ResolveOn       func(context.Context, protocol.NodeID, protocol.Request) (Receipt, error)
-	OutcomeOn       func(context.Context, protocol.NodeID, protocol.Request) (protocol.RequestOutcome, error)
-	Snapshot        func(protocol.NodeID) (*protocol.Snapshot, bool)
+	ModelOptions func(protocol.NodeID) []kit.ModelOption
+	PrepareOn    func(protocol.NodeID, protocol.Command) (protocol.Request, error)
+	ExecuteOn    func(context.Context, protocol.NodeID, protocol.Request) (protocol.Output, error)
+	SettleOn     func(context.Context, protocol.NodeID, protocol.Request) (protocol.Output, error)
+	ResolveOn    func(context.Context, protocol.NodeID, protocol.Request) (Receipt, error)
+	OutcomeOn    func(context.Context, protocol.NodeID, protocol.Request) (protocol.RequestOutcome, error)
+	Snapshot     func(protocol.NodeID) (*protocol.Snapshot, bool)
+	// SessionExists queries the live session inventory without copying it.
+	// During initial load, disconnection or recovery it returns known=false.
+	SessionExists   func(node protocol.NodeID, session protocol.SessionID) (exists, known bool)
 	ProviderAccount func(protocol.NodeID, protocol.ProviderID) (ProviderAccount, bool)
 	Credentials     func(protocol.NodeID) map[protocol.CredentialID]protocol.Credential
 	// OpenSession opens a session or, when absent or zero, the Node's new conversation.
 	OpenSession func(protocol.NodeID, protocol.SessionID)
+	// OpenDraftAt opens an unsent conversation on this Node in the given
+	// project and worktree. Zero IDs select the Node's ordinary draft location.
+	OpenDraftAt func(protocol.NodeID, protocol.ProjectID, protocol.WorktreeID)
 	// OpenRosterEditor opens the selected Node's Bot or squad editor over
 	// the window's current page, or its templates in Settings, on the UI
 	// thread. Use "bot" or "squad" with an empty ID to create.
@@ -432,6 +500,19 @@ type Services struct {
 	OpenMemory    func(protocol.NodeID, MemoryFilter) bool
 	NewMemory     func(protocol.NodeID, MemoryFilter) bool
 	RevealDetails func()
+	// OpenPanelTab opens or focuses a dynamic module-owned tab in the window's
+	// right panel on the current page. UI thread only.
+	OpenPanelTab func(PanelTabSpec) bool
+	// UpdatePanelTab updates an open module-owned right-panel tab in place.
+	UpdatePanelTab func(PanelTabSpec) bool
+	// ClosePanelTab closes a module-owned right-panel tab by kind and key.
+	ClosePanelTab func(kind, key string) bool
+	// SendMessage sends a message into an existing session through the standard
+	// composer submission pipeline without disturbing the user's draft.
+	SendMessage func(node protocol.NodeID, session protocol.SessionID, req SendMessageRequest) bool
+	// FillSessionDraft replaces an existing session's composer draft text and
+	// focuses the editor with the caret at the end.
+	FillSessionDraft func(node protocol.NodeID, session protocol.SessionID, text string) bool
 	// OpenPage shows another page of this window: a page's ID, or
 	// "page#subview" for one of its registered subviews (as a welcome card
 	// links them), the page choosing what the subview opens. It runs on

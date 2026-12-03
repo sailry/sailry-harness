@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:pinput/pinput.dart';
 import 'package:sailry_bridge/bridge.dart';
+import '../../demo/connection.dart';
 import '../../l10n/strings.dart';
 import '../../runtime/session.dart';
 import '../../ui/form.dart';
@@ -14,33 +14,44 @@ class PairForm extends StatefulWidget {
 }
 
 class _PairFormState extends State<PairForm> {
-  final _form = GlobalKey<FormState>();
-  final _pin = TextEditingController();
+  static const _scanner = MethodChannel('sailry/pairing_scanner');
   bool _busy = false;
   String? _failure;
-  @override
-  void dispose() {
-    _pin.dispose();
-    super.dispose();
-  }
 
-  Future<void> _connect() async {
-    if (_busy || !_form.currentState!.validate()) return;
+  Future<void> _connect({bool demo = false}) async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _failure = null;
     });
     try {
-      final host = await widget.session.pairPin(_pin.text);
-      widget.session.selectHost(host.id);
-      if (mounted) Navigator.pop(context);
+      final HostConnection host;
+      if (demo) {
+        host = await widget.session.pairPin(DemoConnection.pairingCode);
+      } else {
+        final result = await _scanner.invokeMethod<String>(
+          'scan',
+          context.tr('pairTitle'),
+        );
+        if (result == null || !mounted) return;
+        host = await widget.session.pairDesktopQR(result);
+      }
+      if (mounted) {
+        widget.session.selectHost(host.id);
+        Navigator.pop(context);
+      }
     } catch (error) {
-      debugPrint('Pairing failed: $error');
       if (mounted) {
         setState(
-          () => _failure = error is BridgeFailure && error.code == 'not_found'
-              ? 'pairExpired'
-              : 'pairFailed',
+          () => _failure = switch (error) {
+            BridgeFailure(code: 'wrong_target') => 'pairWrongRole',
+            BridgeFailure(code: 'not_found') => 'pairExpired',
+            FormatException() => 'pairInvalid',
+            PlatformException(code: 'invalid_qr') => 'pairInvalid',
+            PlatformException() ||
+            MissingPluginException() => 'pairCameraFailed',
+            _ => 'pairFailed',
+          },
         );
       }
     } finally {
@@ -51,66 +62,30 @@ class _PairFormState extends State<PairForm> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.session,
-    builder: (context, _) => Form(
-      key: _form,
-      child: FormBody(
+    builder: (context, _) {
+      final enabled = !_busy && widget.session.ready;
+      return FormBody(
         children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final colors = Theme.of(context).colorScheme;
-              final pinTheme = PinTheme(
-                width: ((constraints.maxWidth - 30) / 6).clamp(28, 52),
-                height: 54,
-                textStyle: Theme.of(context).textTheme.titleLarge,
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainer,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: colors.outlineVariant),
-                ),
-              );
-              return Semantics(
-                label: context.tr('pairCode'),
-                child: Pinput(
-                  controller: _pin,
-                  length: 6,
-                  showErrorWhenFocused: true,
-                  defaultPinTheme: pinTheme,
-                  focusedPinTheme: pinTheme.copyDecorationWith(
-                    border: Border.all(color: colors.primary),
-                  ),
-                  errorPinTheme: pinTheme.copyDecorationWith(
-                    border: Border.all(color: colors.error),
-                  ),
-                  separatorBuilder: (_) => const SizedBox(width: 6),
-                  enabled: !_busy,
-                  autofocus: true,
-                  keyboardType: TextInputType.number,
-                  textInputAction: TextInputAction.done,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  validator: (value) => RegExp(r'^\d{6}$').hasMatch(value ?? '')
-                      ? null
-                      : context.tr('pairInvalid'),
-                  onSubmitted: (_) {
-                    if (widget.session.ready) _connect();
-                  },
-                ),
-              );
-            },
-          ),
+          Text(context.tr('pairHelp'), style: const TextStyle(fontSize: 14)),
           if (_failure != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text(
-                context.tr(_failure!),
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+            Text(
+              context.tr(_failure!),
+              style: TextStyle(
+                fontSize: 14,
+                color: Theme.of(context).colorScheme.error,
               ),
             ),
-          FilledButton(
-            onPressed: _busy || !widget.session.ready ? null : _connect,
-            child: Text(context.tr(_busy ? 'pairing' : 'pairAction')),
+          FilledButton.icon(
+            onPressed: enabled ? _connect : null,
+            icon: const Icon(Icons.qr_code_scanner, size: 18),
+            label: Text(context.tr(_busy ? 'pairing' : 'pairAction')),
+          ),
+          TextButton(
+            onPressed: enabled ? () => _connect(demo: true) : null,
+            child: Text(context.tr('pairDemo')),
           ),
         ],
-      ),
-    ),
+      );
+    },
   );
 }

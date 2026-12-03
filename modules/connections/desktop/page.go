@@ -20,19 +20,20 @@ func Page() settings.NativePage {
 	}
 }
 
-// render shows the hosts, with sharing and adding one, and the mobile
-// controllers.
 func render(c *ui.Context, s *settings.State) {
 	m := s.Model
 	pr := m.ConnectionForm()
-	kit.Group(c, "hosts", i18n.T(c, "connections_hosts"), "", func() {
-		kit.Secondary(c.Key("share"), i18n.T(c, "pairing_share")).OnClick(func() { pr.ShareOpen = true })
-		label := i18n.T(c, "settings_add")
+	kit.Group(c, "executors", i18n.T(c, "connections_hosts"), "", func() {
+		kit.Secondary(c.Key("join"), i18n.T(c, "connections_share_executor")).OnClick(s.JoinExecutor)
+		label := i18n.T(c, "connections_add_executor")
 		kit.Primary(c.Key("add"), label, false).Children(func() { ui.Text(c, label).FontSize(14) }).OnClick(s.AddHost)
 	}, func() { devices(c, m, true) })
-	kit.Group(c, "mobile", i18n.T(c, "connections_mobile"), "", nil, func() { devices(c, m, false) })
+	kit.Group(c, "phones", i18n.T(c, "connections_mobile"), "", func() {
+		kit.Secondary(c.Key("connect-phone"), i18n.T(c, "connections_connect_phone")).OnClick(s.ConnectPhone)
+	}, func() { devices(c, m, false) })
 	addHost(c, m)
-	shareCode(c, m)
+	joinExecutor(c, m)
+	connectPhone(c, m)
 	connectionDialogs(c, m)
 	if d := pr.Revoking; d != nil {
 		open := true
@@ -53,14 +54,13 @@ func render(c *ui.Context, s *settings.State) {
 
 // devices lists the hosts (execution) or the mobile controllers: each a media
 // row of its platform, name and short ID, then its latency, its status dot
-// and label, and revoking its pairing. A host's context menu edits its
-// network and opens its monitor.
+// and label, and revoking its pairing.
 func devices(c *ui.Context, m *settings.Model, execution bool) {
 	form := m.ConnectionForm()
 	p := theme.Of(c)
 	var list []viewmodel.Device
 	for _, d := range m.Devices {
-		if d.Execution == execution {
+		if !d.Local && !d.Controller && d.Execution == execution {
 			list = append(list, d)
 		}
 	}
@@ -75,44 +75,18 @@ func devices(c *ui.Context, m *settings.Model, execution bool) {
 				if execution && m.ConnectionActions != nil && m.ConnectionActions.Inspect != nil && menu.Item(i18n.T(c, "workspace_host")).Chosen() {
 					m.ConnectionActions.Inspect(d)
 				}
-				if !d.Local && d.Direction == "both" {
-					for _, choice := range []struct{ direction, key string }{{"host", "connections_only_host"}, {"controller", "connections_only_controller"}} {
-						if menu.Item(i18n.T(c, choice.key)).Disabled(form.Status.Narrowing[d.ID]).Chosen() && m.ConnectionActions != nil && m.ConnectionActions.Narrow != nil {
-							m.ConnectionActions.Narrow(d, choice.direction)
-						}
-					}
-				}
-				// Editing a host's network asks the host for it.
-				if execution && menu.Item(i18n.T(c, "connection_action_edit")).Chosen() {
-					if m.ConnectionActions != nil && m.ConnectionActions.EditNetwork != nil {
-						m.ConnectionActions.EditNetwork(d)
-					} else {
-						kit.Message(c, i18n.T(c, "preview_notice"))
-					}
-				}
 				if menu.Item(i18n.T(c, "connections_copy_id")).Chosen() {
 					c.WriteClipboard(d.ID)
 				}
 			})
 			row.Children(func() {
-				// The Sailry release, and for a host serving both ways that it
-				// does, are tags after the name; the line under it is the
-				// system. The Node ID stays in the row's menu (Copy ID).
 				system, release := deviceFacts(d)
-				var tags []string
-				if release != "" {
-					tags = append(tags, release)
-				}
-				if d.Direction == "both" {
-					key := "connections_bidirectional"
-					if d.Legacy {
-						key = "connections_legacy_bidirectional"
-					}
-					tags = append(tags, i18n.T(c, key))
-				}
 				var badge func()
-				if len(tags) > 0 {
-					badge = func() { kit.Tags(c, tags...) }
+				if release != "" {
+					badge = func() { kit.Tags(c, release) }
+				}
+				if execution {
+					system = syncSummary(c, d)
 				}
 				kit.MediaRow(c, deviceName(c, d), system, func() {
 					ui.Icon(c, platformIcon(d)).FontSize(20).TextColor(p.Foreground)
@@ -136,9 +110,6 @@ func devices(c *ui.Context, m *settings.Model, execution bool) {
 						ui.Text(c, text).FontSize(kit.RowFont)
 					})
 					ui.Row(c).Width(28).Justify(ui.End).Children(func() {
-						if d.Local && (!execution || m.ConnectionActions == nil || m.ConnectionActions.Inspect == nil) {
-							return
-						}
 						// A pairing being removed cannot be removed again.
 						if form.Status.Revoking[d.ID] {
 							ui.Row(c.Key("revoking")).Size(28, 28).Center().Children(func() {
@@ -152,17 +123,6 @@ func devices(c *ui.Context, m *settings.Model, execution bool) {
 							if execution && m.ConnectionActions != nil && m.ConnectionActions.Inspect != nil && menu.Item(i18n.T(c, "workspace_host")).Chosen() {
 								m.ConnectionActions.Inspect(d)
 							}
-							if d.Local {
-								return
-							}
-							// Editing a host's network asks the host for it.
-							if execution && menu.Item(i18n.T(c, "connection_action_edit")).Chosen() {
-								if m.ConnectionActions != nil && m.ConnectionActions.EditNetwork != nil {
-									m.ConnectionActions.EditNetwork(d)
-								} else {
-									kit.Message(c, i18n.T(c, "preview_notice"))
-								}
-							}
 							if menu.Item(i18n.T(c, "live_revoke")).Danger().Chosen() {
 								form.Revoking = &d
 							}
@@ -172,6 +132,21 @@ func devices(c *ui.Context, m *settings.Model, execution bool) {
 			})
 		}
 	})
+}
+
+func syncSummary(c *ui.Context, d viewmodel.Device) string {
+	var status string
+	switch d.SyncStatus {
+	case "failed":
+		status = i18n.T(c, "connections_sync_failed", "reason", d.SyncError)
+	case "syncing":
+		status = i18n.T(c, "connections_syncing")
+	case "synced":
+		status = i18n.T(c, "connections_synced")
+	default:
+		return i18n.T(c, "connections_sync_pending")
+	}
+	return status + " · " + i18n.T(c, "connections_cached_plugins", "count", d.CachedPlugins)
 }
 
 func deviceName(c *ui.Context, d viewmodel.Device) string {

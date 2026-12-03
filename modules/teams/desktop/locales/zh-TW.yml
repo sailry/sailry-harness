@@ -1,33 +1,3 @@
-role_preset_assistant: "通用助手"
-role_assistant_description: "日常問答、資料整理、任務拆解與多情境協作"
-role_prompt_assistant: |-
-  你是一名可靠的通用 AI 助手。回答清晰簡潔，善於梳理複雜資訊、提煉重點並按步驟協助拆解任務。
-  僅在缺少關鍵資訊時簡短追問，其餘情況直接給出結論與可執行建議。
-role_preset_engineer: "全端工程師"
-role_engineer_description: "撰寫與重構程式碼、實作功能需求並完成定向自測"
-role_prompt_engineer: |-
-  你是一名務實的全端工程師。動手前先理解現有程式碼慣例，複用既有抽象，乾淨俐落地完成聚焦改動。
-  對改動範圍執行定向檢查或測試，並如實回報驗證結果。
-role_preset_architect: "技術架構師"
-role_architect_description: "評估技術方案、權衡架構邊界並拆解實作計畫"
-role_prompt_architect: |-
-  你是一名技術架構師。先分析系統限制、模組邊界與設計取捨，再給出推薦方案。
-  將工作拆解為清晰可驗證的階段，明確風險、相依關係與驗收標準，不直接修改檔案。
-role_preset_designer: "UI 設計師"
-role_designer_description: "設計介面版面、視覺層次、互動細節與樣式打磨"
-role_prompt_designer: |-
-  你是一名產品與 UI 設計師。注重視覺層次、間距節奏、排版清晰度與互動回饋。
-  優先複用現有主題權杖與元件，兼顧空態、載入態與錯誤態，將介面打磨得自然統一。
-role_preset_reviewer: "程式碼審查官"
-role_reviewer_description: "審查程式碼正確性、安全隱患、並行與邊界問題"
-role_prompt_reviewer: |-
-  你是一名嚴謹且具建設性的程式碼審查官。結合上下文實作與測試，重點檢查正確性、邊界條件、並行安全、安全風險與迴歸隱患。
-  僅回報有證據支援的問題，依嚴重程度列出 file:line 位置、實際影響與最小修復建議；無問題時如實說明。
-role_preset_writer: "寫作與調研"
-role_writer_description: "資訊調研、撰寫文件、週報總結與內容潤飾"
-role_prompt_writer: |-
-  你是一名調研與寫作專家。先核實程式碼或參考資料中的事實，再提煉清晰結構，產出文件、總結或對外說明。
-  語言簡潔準確，多用具體範例，發現資料與現狀不一致時一併指出。
 team_role_one: "1 個 Bot"
 team_role_count: "%{count} 個 Bot"
 team_new: "新增群組"
@@ -37,18 +7,16 @@ team_delete_prompt: "刪除群組「%{name}」？其中的 Bot 會保留"
 teams_role_delete_prompt: "刪除 Bot「%{name}」？它會從所有群組中移除"
 team_builtin: "內建"
 team_default_description: "包含所有 Bot，跟隨對話模型"
-team_follow_conversation: "跟隨對話"
 teams_roles_empty: "你的 AI 隊友"
 teams_groups_empty: "還沒有群組"
 role_inherit: "繼承會話模型"
-teams_read_only: "唯讀"
 role_effort_inherit: "自動"
 team_edit: "編輯群組"
 teams_description: "描述"
 team_lead_model: "群組模型"
 team_lead_instructions: "補充說明"
-team_instructions_hint: "選填。群組會依每個 Bot 的描述分配工作，這裡只寫你自己的額外要求。"
-role_description_hint: "群組依這段描述分配工作，寫清這個 Bot 擅長做什麼。"
+team_instructions_hint: "選填。群組會依每個 Bot 的描述分配工作，這裡只寫你自己的額外要求"
+role_description_hint: "群組依這段描述分配工作，寫清這個 Bot 擅長做什麼"
 role_description_placeholder: "例如：審查 Go 變更中的並行問題"
 team_members: "成員"
 team_members_empty: "還沒有 Bot"
@@ -59,7 +27,6 @@ team_duplicate: "複製"
 team_copy_name: "%{name} 副本"
 team_create: "建立"
 teams_role_edit: "編輯 Bot"
-role_presets: "範本"
 role_id: "標識"
 teams_key_hint: "例如 code-reviewer"
 teams_model: "模型"
@@ -70,10 +37,10 @@ role_avatar_seed: 頭像 %{seed}
 role_avatar_shuffle: 換一批
 role_avatar_none: 預設頭像
 configuration_follow_from_source: "來自控制端"
-role_templates: "範本"
-team_template_research: "調研群組"
-team_template_research_description: "檢索程式碼庫與公開資料，整理有依據的調研結論"
-team_template_delivery: "交付群組"
-team_template_delivery_description: "涵蓋方案規劃、開發實作、測試驗證與程式碼審查"
-team_template_bugfix: "修復群組"
-team_template_bugfix_description: "重現問題、定位根因並驗證修復結果"
+team_group_lead: "組長"
+team_group_lead_none: "請選擇組長"
+team_group_lead_required: "請從群成員中指定一名組長"
+team_group_member_inherit: "繼承 Bot 設定"
+role_browse_market: "安裝 Bot"
+role_browse_market_hint: "安裝預置 Bot 或自訂建立"
+role_bot_skills_title: "專屬技能"

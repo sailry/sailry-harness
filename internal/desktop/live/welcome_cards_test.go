@@ -17,7 +17,7 @@ import (
 
 func TestWelcomeCardProductDefaults(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "prefs.json")
-	r, window := welcomeMarkWindow(t, path)
+	r, window := welcomeWindow(t, path)
 	r.App.Messages.DefaultCards = []preferences.WelcomeCard{{Title: "Studio", Navigate: string(shell.SettingsPage)}}
 	window.Frame()
 	if !window.HasText(i18n.In("en", "welcome_build")) {

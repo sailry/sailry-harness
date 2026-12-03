@@ -38,7 +38,7 @@ func (r *Runtime) applyPreferences() {
 	m.Language, m.MessageDisplay, m.SessionOrder = 0, 0, int(sidebar.SortUpdated)
 	version := m.Version
 	if version == "" {
-		version = link.ProductVersion
+		version = link.CurrentProductVersion()
 	}
 	m.Channel = updateChannel(d.UpdateChannel, version)
 	m.TextSize = settings.DefaultTextSize
@@ -83,10 +83,7 @@ func (r *Runtime) applyPreferences() {
 		m.ViewZoom = max(0, slices.Index(preferences.ViewZoomLevels, *d.ViewZoom))
 	}
 	a.Surfaces = d.Materials()
-	a.Messages.Mark = ""
-	if d.WelcomeMark != nil {
-		a.Messages.Mark = preferences.CleanWelcomeMark(*d.WelcomeMark)
-	}
+	a.Messages.WelcomeCompact = d.WelcomeCompact != nil && *d.WelcomeCompact
 	r.lastMaterials = [3]float32{a.Surfaces.Main, a.Surfaces.Sidebar, a.Surfaces.Blur}
 	m.Keys.SetOverrides(nil)
 	if d.Shortcuts != nil {
@@ -145,9 +142,10 @@ func (r *Runtime) savePreferences() {
 	}
 	// A profile that never chose keeps none and follows the running build,
 	// until About shows the channel: what was seen there stays.
-	if r.initialChannelVersion != link.ProductVersion {
-		r.initialChannel = updateChannels[updater.InitialChannel(link.ProductVersion)]
-		r.initialChannelVersion = link.ProductVersion
+	currentVersion := link.CurrentProductVersion()
+	if r.initialChannelVersion != currentVersion {
+		r.initialChannel = updateChannels[updater.InitialChannel(currentVersion)]
+		r.initialChannelVersion = currentVersion
 	}
 	initial := r.initialChannel
 	if a.Page == shell.SettingsPage && a.Settings.Section == settings.About {
@@ -162,12 +160,7 @@ func (r *Runtime) savePreferences() {
 	d.Appearance = preferences.Selection{Package: packageID, Mode: [3]string{"system", "light", "dark"}[min(max(int(a.Mode), 0), 2)]}
 	setChoice(&d.ThemeEffects, a.Effects, true)
 	setChoice(&d.WelcomeSeen, a.Welcome.Seen, true)
-	if mark := preferences.CleanWelcomeMark(a.Messages.Mark); mark == "" {
-		d.WelcomeMark = nil
-	} else if d.WelcomeMark == nil || *d.WelcomeMark != mark {
-		next := mark
-		d.WelcomeMark = &next
-	}
+	setChoice(&d.WelcomeCompact, a.Messages.WelcomeCompact, false)
 	// Every window of the profile shows the interface size last chosen in
 	// one of them.
 	levels := preferences.ViewZoomLevels

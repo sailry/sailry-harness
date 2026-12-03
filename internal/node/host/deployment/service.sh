@@ -89,7 +89,7 @@ import sys
 path, binary, profile = sys.argv[1:4]
 value = {
     'Label': 'ai.sailry.host',
-    'ProgramArguments': [binary, '--data-dir', profile] + sys.argv[4:] + ['--bootstrap'],
+    'ProgramArguments': [binary, '--data-dir', profile] + sys.argv[4:] + ['--bootstrap', '--tray'],
     'RunAtLoad': True,
     'KeepAlive': {'SuccessfulExit': False},
     'Umask': 63,

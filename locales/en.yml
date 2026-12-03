@@ -14,7 +14,6 @@ git_index_busy: Git is busy or the operation timed out, try again shortly
 git_index_denied: Cannot access the file or index, check permissions
 git_index_missing: The file or repository no longer exists, select again
 git_index_unknown: Staging outcome is unconfirmed, refresh and review
-welcome_name: " Sailry"
 tool_read_file: Read file
 skills_license: License
 skills_compatibility: Compatibility
@@ -30,7 +29,7 @@ settings_custom_prompt_conflict: "The custom prompt changed on this host. Your d
 settings_custom_prompt_unknown: "The custom prompt save could not be confirmed."
 settings_messages: Messages
 settings_message_display: Message display
-settings_message_display_description: Compact mode hides reasoning and groups adjacent tools
+settings_message_display_description: "Compact mode hides reasoning, shows one row per tool and opens no details"
 message_display_detailed: Detailed
 message_display_compact: Compact
 settings_sessions: Sessions
@@ -55,7 +54,7 @@ tool_apply_agents: "Apply agents"
 tool_guide_agent: "Guide subagent"
 tool_wait_agent: "Wait for subagent"
 tool_stop_agent: "Stop subagent"
-tool_list_subagents: "List Bots"
+tool_list_subagents: "List Agents"
 tool_list_teams: "List squads"
 tool_add_team: "Add squad"
 tool_edit_team: "Edit squad"
@@ -117,8 +116,6 @@ tool_list_worktrees: List worktrees
 tool_create_worktree: Create worktree
 tool_register_worktree: Add worktree
 tool_remove_worktree: Remove worktree
-tool_ssh_run: Run SSH command
-tool_ssh_transfer: Transfer SSH file
 tool_load_skill: Load skill
 tool_read_skill_resource: Read skill resource
 tool_list_sessions: "Find sessions"
@@ -128,9 +125,6 @@ tool_search_session: "Search session"
 tool_find_tools: "Find tools"
 tool_read_output: "Read tool output"
 tool_update_plan: Update plan
-tool_database_catalog: Browse database
-tool_database_query: Query database
-tool_database_execute: Execute database operation
 
 plugins_settings_input_hint: Enter %{field}
 
@@ -205,7 +199,7 @@ activity_no_project: Chats
 sessions_unassigned: Chats
 composer_no_project: Chats
 composer_workspace_no_project: No project
-composer_execution_host: Execution host
+composer_execution_host: Executor
 activity_waiting: Needs attention
 activity_completed: Completed
 activity_failed: Failed
@@ -285,9 +279,9 @@ files_reload: Reload
 files_overwrite: Overwrite
 workspace_completed: "Completed"
 workspace_restore_confirm: "Restore the previous file versions for this turn"
-subagent_stop: "Stop Bot"
+subagent_stop: "Stop Agent"
 subagent_stop_failed: "Stop failed; retry"
-subagent_stop_unknown: "Stop unconfirmed; check Bot status"
+subagent_stop_unknown: "Stop unconfirmed; check agent status"
 files_cancel_remaining: "Cancel remaining"
 content_preview: "Preview"
 files_block: "Text"
@@ -375,8 +369,9 @@ git_diff_side_by_side: Side by side
 git_diff_inline: Inline
 git_diff_needs_width: Side by side needs more width
 session_delete_private_files: Its private workspace files are deleted too
-session_delete_private_named: "Delete “%{name}”, its Bots and private workspace files permanently"
+session_delete_private_named: "Delete “%{name}”, its agents and private workspace files permanently"
 port_count: "%{count} ports"
 queue_messages_one: 1 queued message
 queue_messages_count: "%{count} queued messages"
 chat_compact_failed_paused: Compaction failed, automatic compaction paused
+chat_screen_wait: "“{owner}” is using the executor screen, waiting in line"

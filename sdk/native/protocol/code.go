@@ -41,6 +41,8 @@ type (
 	ProjectsDraft                       = protocol.ProjectsDraft
 	ProjectsSource                      = protocol.ProjectsSource
 	Request                             = protocol.Request
+	RequestOutcome                      = protocol.RequestOutcome
+	CompletedRequest                    = protocol.Result[protocol.Output, protocol.Fault]
 	RequestID                           = protocol.RequestID
 	SshID                               = protocol.SshID
 	ToolOperation                       = protocol.ToolOperation

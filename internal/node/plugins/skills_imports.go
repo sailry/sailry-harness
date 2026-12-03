@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -267,20 +268,40 @@ func (manager *Manager) InstallSkillImport(ctx context.Context, data []byte, for
 	return info, err
 }
 
+func skillSnapshotFault(err error, fallback string) error {
+	if err == nil {
+		return nil
+	}
+	var existing *protocol.Fault
+	if errors.As(err, &existing) {
+		return existing
+	}
+	if errors.Is(err, context.Canceled) {
+		return &protocol.Fault{Code: protocol.ErrorCodeCancelled, Message: "skill snapshot was cancelled"}
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "skill source path does not exist"}
+	}
+	if errors.Is(err, os.ErrPermission) {
+		return &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "skill source path cannot be read"}
+	}
+	return packageFault(fallback)
+}
+
 func (manager *Manager) SnapshotSkills(ctx context.Context, directory, workingDirectory string) ([]byte, protocol.PluginSkillsArchiveFormat, protocol.PluginUploadSource, error) {
 	source, err := manager.source(directory, workingDirectory)
 	if err != nil {
-		return nil, "", "", err
+		return nil, "", "", skillSnapshotFault(err, "invalid skill source path")
 	}
 	metadata, err := os.Lstat(source)
 	if err != nil {
-		return nil, "", "", err
+		return nil, "", "", skillSnapshotFault(err, "skill source path is invalid")
 	}
 	if !metadata.IsDir() && filepath.Base(source) == "SKILL.md" {
 		source = filepath.Dir(source)
 		metadata, err = os.Stat(source)
 		if err != nil {
-			return nil, "", "", err
+			return nil, "", "", skillSnapshotFault(err, "skill directory is invalid")
 		}
 	}
 	if !metadata.IsDir() {
@@ -297,17 +318,17 @@ func (manager *Manager) SnapshotSkills(ctx context.Context, directory, workingDi
 		}
 		confined, err := core.OpenFiles(filepath.Dir(source), core.ManualFiles)
 		if err != nil {
-			return nil, "", "", err
+			return nil, "", "", skillSnapshotFault(err, "skill archive directory is invalid")
 		}
 		defer confined.Close()
 		file, err := confined.Open(filepath.Base(source))
 		if err != nil {
-			return nil, "", "", err
+			return nil, "", "", skillSnapshotFault(err, "skill archive cannot be opened")
 		}
 		defer file.Close()
 		before, err := file.Stat()
 		if err != nil {
-			return nil, "", "", err
+			return nil, "", "", skillSnapshotFault(err, "skill archive cannot be inspected")
 		}
 		data, err := io.ReadAll(io.LimitReader(file, MaxPackageBytes+1))
 		if err != nil || len(data) > MaxPackageBytes {
@@ -315,7 +336,7 @@ func (manager *Manager) SnapshotSkills(ctx context.Context, directory, workingDi
 		}
 		after, err := file.Stat()
 		if err != nil {
-			return nil, "", "", err
+			return nil, "", "", skillSnapshotFault(err, "skill archive cannot be verified")
 		}
 		if int64(len(data)) != before.Size() || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
 			return nil, "", "", &protocol.Fault{Code: protocol.ErrorCodeRevisionConflict, Message: "skill archive changed while being captured"}
@@ -324,7 +345,7 @@ func (manager *Manager) SnapshotSkills(ctx context.Context, directory, workingDi
 	}
 	entries, issues, err := manager.capture(ctx, source, "", packageCaptureOptions{maximum: 10000, exclude: excludedSkillSnapshotPath})
 	if err != nil {
-		return nil, "", "", err
+		return nil, "", "", skillSnapshotFault(err, "skill directory could not be read")
 	}
 	if len(issues) != 0 {
 		return nil, "", "", packageFault("skill directory contains unsupported files")

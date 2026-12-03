@@ -19,10 +19,12 @@ func TestRunRequestObservation(t *testing.T) {
 		status     int
 		failure    FailureKind
 		retryAfter string
+		body       string
 	}
 	ok := reply{status: http.StatusOK}
 	unauthorized := reply{status: http.StatusUnauthorized, failure: Authentication}
 	busy := reply{status: http.StatusServiceUnavailable, failure: Unavailable}
+	busyWithEcho := reply{status: http.StatusBadGateway, failure: Unavailable, body: `{"error":{"code":"server_error","message":"Bad gateway"},"request":{"input":"context_length_exceeded"}}`}
 	limited := reply{status: http.StatusTooManyRequests, failure: RateLimited}
 	dial := reply{failure: Network}
 	storeErr := errors.New("fixture attempt storage failed")
@@ -56,6 +58,10 @@ func TestRunRequestObservation(t *testing.T) {
 		{
 			name: "attempts exhausted", script: slices.Repeat([]reply{busy}, MainRetries+1), waits: MainRetries, exhausted: true,
 			want: RequestObservation{Outcome: RequestFailed, Attempts: MainRetries + 1, Failure: Unavailable, Status: http.StatusServiceUnavailable},
+		},
+		{
+			name: "outage with context code in echoed input recovers", script: []reply{busyWithEcho, busyWithEcho, ok}, waits: 2,
+			want: RequestObservation{Outcome: RequestRecovered, Attempts: 3, Failure: Unavailable, Status: http.StatusBadGateway},
 		},
 		{
 			name: "wait exhausted", script: []reply{{status: http.StatusTooManyRequests, failure: RateLimited, retryAfter: "3600"}}, waitExhausted: true,
@@ -115,7 +121,10 @@ func TestRunRequestObservation(t *testing.T) {
 						}
 						return nil, fixtureTCPDialTimeout()
 					}
-					body, mediaType := `{"error":{"message":"scripted provider failure"}}`, "application/json"
+					body, mediaType := step.body, "application/json"
+					if body == "" {
+						body = `{"error":{"message":"scripted provider failure"}}`
+					}
 					if step.status == http.StatusOK {
 						body, mediaType = success, "text/event-stream"
 					}

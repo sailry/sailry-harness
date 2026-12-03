@@ -20,7 +20,7 @@ import (
 var updateProcThreadAttribute = encodingKernel.NewProc("UpdateProcThreadAttribute")
 
 func launchNative(launch Launch, environment Environment, _ func(string) (string, error)) (_ *nativeProcess, failure error) {
-	directory, err := commandDirectory(launch)
+	directory, err := launch.Directory()
 	if err != nil {
 		return nil, err
 	}
@@ -32,6 +32,9 @@ func launchNative(launch Launch, environment Environment, _ func(string) (string
 		values = map[string]string{}
 	}
 	maps.Copy(values, launch.Environment)
+	if launch.Binding != nil && launch.Binding.Environment != nil {
+		launch.Binding.Environment(values)
+	}
 	if launch.Inputs != "" {
 		values["SAILRY_ATTACHMENTS"] = launch.Inputs
 	}
@@ -52,11 +55,16 @@ func launchNative(launch Launch, environment Environment, _ func(string) (string
 		}
 		shell = filepath.Join(system, "cmd.exe")
 	}
+	commandLine := windows.EscapeArg(shell) + ` /D /S /C "` + launch.Command + `"`
+	if launch.Binding != nil && len(launch.Binding.Argv) != 0 {
+		shell = launch.Binding.Argv[0]
+		commandLine = windows.ComposeCommandLine(launch.Binding.Argv)
+	}
 	application, err := windows.UTF16PtrFromString(shell)
 	if err != nil {
 		return nil, err
 	}
-	line, err := windows.UTF16PtrFromString(windows.EscapeArg(shell) + ` /D /S /C "` + launch.Command + `"`)
+	line, err := windows.UTF16PtrFromString(commandLine)
 	if err != nil {
 		return nil, err
 	}
@@ -193,6 +201,9 @@ func launchNative(launch Launch, environment Environment, _ func(string) (string
 	if err = windows.AssignProcessToJobObject(job, information.Process); err != nil {
 		_ = windows.TerminateProcess(information.Process, 1)
 		return nil, err
+	}
+	if launch.Binding != nil && launch.Binding.Started != nil {
+		launch.Binding.Started(int(information.ProcessId))
 	}
 	if _, err = windows.ResumeThread(information.Thread); err != nil {
 		_ = windows.TerminateJobObject(job, 1)

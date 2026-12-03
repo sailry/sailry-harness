@@ -27,9 +27,18 @@ class HostState extends StatelessWidget {
     final reason = showFailureReason && failure != null && version == null
         ? connectionFailureKey(failure) ?? 'connectionFailureUnknown'
         : null;
+    final session = AppSession.maybeOf(context);
+    final selected = session?.selectedHost;
+    final executorOffline =
+        selected != null &&
+        selected.routed &&
+        session?.host(selected.entryId)?.connected == true;
     return FailureState(
       message: context.tr(
-        added ? version ?? 'hostDisconnected' : 'hostConnectPrompt',
+        added
+            ? version ??
+                  (executorOffline ? 'executorOffline' : 'desktopOffline')
+            : 'hostConnectPrompt',
       ),
       description: added && reason != null ? context.tr(reason) : null,
       action: action,

@@ -17,10 +17,10 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func TestCodeMarketingVersionRunsLegacyCapture(t *testing.T) {
-	previous := link.ProductVersion
-	link.ProductVersion = "0.1.0"
-	t.Cleanup(func() { link.ProductVersion = previous })
+func TestSuccessorMarketingVersionRunsLegacyCapture(t *testing.T) {
+	previous := link.CurrentProductVersion()
+	link.SetProductVersion("0.1.0")
+	t.Cleanup(func() { link.SetProductVersion(previous) })
 	m := &scriptedModel{scripts: []script{response(text("Legacy capture completed"), finish())}}
 	f := newFixture(t, m)
 	source := t.TempDir()

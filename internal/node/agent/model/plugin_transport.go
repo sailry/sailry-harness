@@ -117,7 +117,7 @@ func (model *pluginModel) send(ctx context.Context, prepared protocol.PluginMode
 		}
 	}
 	if !hasUserAgent {
-		headers.Set("User-Agent", "Sailry/"+link.ProductVersion)
+		headers.Set("User-Agent", "Sailry/"+link.CurrentProductVersion())
 	}
 	body := ""
 	if prepared.Body != nil {

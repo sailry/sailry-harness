@@ -74,6 +74,9 @@ class _HostsPageState extends State<HostsPage> {
       });
       if (mounted && _host == host && generation == _generation) {
         final metrics = object(response['data']);
+        // Report true end-to-end transport RTT from the link telemetry rather
+        // than timing read_host_metrics (which includes host-side CPU/GPU sampling).
+        final latency = linkLatency(host.transport);
         // Node only reports rates when its previous detailed read is under
         // five seconds old. After a pause, read again shortly instead of
         // charting a gap.
@@ -82,9 +85,7 @@ class _HostsPageState extends State<HostsPage> {
           setState(() {
             _metrics = metrics;
             if (!again) {
-              _history.add(
-                MetricSample.read(metrics, linkLatency(host.transport)),
-              );
+              _history.add(MetricSample.read(metrics, latency));
             }
             _error = null;
           });
@@ -211,7 +212,15 @@ class _HostsPageState extends State<HostsPage> {
             children: [
               HostBar(host: host, onTap: _select),
               const SizedBox(height: 14),
-              HostInfoCard(host: host, metrics: _metrics, history: _history),
+              ListenableBuilder(
+                listenable: host,
+                builder: (context, _) => HostInfoCard(
+                  host: host,
+                  metrics: _metrics,
+                  history: _history,
+                  latency: linkLatency(host.transport),
+                ),
+              ),
               gap,
               CountsCard(
                 host: host,

@@ -78,11 +78,10 @@ type State struct {
 	// Searching is set by the page while its search bar shows: Escape
 	// closes the bar before it reaches the composer.
 	Searching bool
-	// Metrics builds the context bar's figures at its end (conversation
-	// UsageBar), nil for none: a sample conversation's own usage, a live
-	// session's statistics and footer slots. Compact below compactWidth,
-	// its popover open while *open is true.
-	Metrics func(c *ui.Context, compact bool, open *bool)
+	// Metrics are the usage figures the context meter's summary lists, nil
+	// for none: a sample conversation's own usage, a live session's
+	// providers' quotas and its statistics and footer slots.
+	Metrics func(c *ui.Context) conversation.MetricSet
 	// Indicator builds the context meter left of the model chip
 	// (conversation ContextMeter), nil for none: a draft has no session.
 	// Packages' rings are Context.Indicators.
@@ -119,7 +118,7 @@ type State struct {
 	layer              layer
 	switchingExecution bool   // true when layerModels switches execution mode (model / Bot / group)
 	member             string // the team member whose model the controls set
-	family string // the picker's rail choice, "" for all
+	family             string // the picker's rail choice, "" for all
 	// open is the picker's groups by provider: true for one that shows its
 	// models, false for one the user folded, no entry for one not yet
 	// touched. It is kept while the picker's page shows, across the rail's
@@ -127,7 +126,6 @@ type State struct {
 	open     map[string]bool
 	efforts  effortState // the model picker's effort column
 	settings bool        // the compact settings popover
-	stats    bool        // the compact usage popover
 	page     settingsPage
 	width    float32 // the toolbar's width last frame
 
@@ -248,6 +246,18 @@ func (s *State) message(ctx *Context) Message {
 	if ctx.DiscussionOnly {
 		msg.Team = ""
 	}
+	if ctx.GroupMemberMentions && len(msg.References) > 1 {
+		// Roster shortcuts and mid-draft edits can insert a later choice before
+		// earlier ones. Send the selected identities in visible reading order.
+		first := make(map[rowKey]int, len(msg.References))
+		for _, span := range s.chipOccurrences() {
+			key := refKey(span.ref)
+			if _, seen := first[key]; !seen {
+				first[key] = span.start
+			}
+		}
+		slices.SortStableFunc(msg.References, func(a, b Reference) int { return first[refKey(a)] - first[refKey(b)] })
+	}
 	if ctx.ExecutorMentions {
 		// The @name stays in Text; nobody but the assistant is addressed.
 		msg.References = slices.DeleteFunc(msg.References, Reference.isRecipient)
@@ -308,6 +318,12 @@ func View(c *ui.Context, s *State, ctx *Context, actions Actions) {
 	// submit sends the draft, or guides the running reply with it
 	// (Delivery::enter), and reports whether it went.
 	submit := func() bool {
+		// A draft that is the /new command starts a fresh conversation session.
+		if isNewSessionCommand(s.Draft) && canStartNewSession(ctx) && !ctx.Readonly {
+			s.clear()
+			ctx.NewSession()
+			return true
+		}
 		// A draft that is the /compact command compacts, with the text
 		// after it as the focus, and is not a message (send_draft).
 		if focus, typed := compactFocus(s.Draft); typed && compacts(ctx) && !ctx.Readonly {
@@ -465,7 +481,11 @@ func placeholder(p *theme.Palette) ui.Color {
 // Enter and Escape while it shows.
 func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func() bool) {
 	p := theme.Of(c)
-	area := ui.TextAreaBase(c.Key("draft"), &s.Draft).Label(i18n.T(c, "composer")).Placeholder(i18n.T(c, "composer")).
+	placeholderText := strings.TrimSpace(ctx.Placeholder)
+	if placeholderText == "" {
+		placeholderText = i18n.T(c, "composer")
+	}
+	area := ui.TextAreaBase(c.Key("draft"), &s.Draft).Label(i18n.T(c, "composer")).Placeholder(placeholderText).
 		PlaceholderColor(placeholder(p)).Lines(2, 6).FontSize(14).LineHeight(1.5).PaddingX(4).TextColor(p.Foreground).
 		ReadOnly(ctx.Readonly).TrackLines(&s.draftLines)
 	if ctx.EditorMinHeight > 0 {
@@ -642,9 +662,6 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 			if !ctx.HideDevelopment {
 				s.renderPluginControls(c, "model", ControlStart)
 				s.indicators(c, ctx, false)
-				if s.Indicator != nil {
-					s.Indicator(c)
-				}
 			}
 			if ctx.SingleModel {
 				s.profileModelMenu(c, ctx)
@@ -690,10 +707,10 @@ func (s *State) sendButton(c *ui.Context, ctx *Context, submit func() bool, stop
 	b.Children(func() { ui.Icon(c, icons.ArrowUp).FontSize(16) }).OnClick(func() { submit() })
 }
 
-// contextBar is under the surface: the project and the worktree, then the
-// usage at its end. Wide, both wrap; compact, they stay on one line and the
-// usage is one button; below the icon width the execution location moves to
-// settings. A docked workspace picker stays here at every width.
+// contextBar is under the surface, inset to its controls: the project and
+// the worktree, then the context meter at its end. Wide, both wrap; compact, they stay on one line and the usage is one button;
+// below the icon width the execution location moves to settings. A docked
+// workspace picker stays here at every width.
 func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 	p := theme.Of(c)
 	compact := s.isCompact(ctx)
@@ -723,14 +740,12 @@ func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 			}
 			s.renderPluginControls(c, "context", ControlStart)
 		})
-		// The score is one of the figures: the usage's 12 DIP apart, not the
-		// bar's 4.
-		ui.Row(c.Key("figures")).Shrink(0).Gap(12).AlignItems(ui.Center).Children(func() {
-			s.scoreFigure(c, ctx)
-			if s.Metrics != nil {
-				s.Metrics(c, compact, &s.stats)
-			}
-		})
+		// The context meter, the usage's one figure; its summary lists the
+		// rest.
+		if s.Indicator != nil {
+			s.Meter.Metrics = s.Metrics
+			s.Indicator(c)
+		}
 	})
 }
 

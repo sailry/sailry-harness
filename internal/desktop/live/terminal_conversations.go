@@ -29,7 +29,7 @@ func (r *Runtime) conversationPanelsFrame() {
 	}
 	settled := r.terminalOwnersSettled()
 	for _, id := range app.PanelConversations() {
-		if id == app.Sidebar.Selected {
+		if id == app.Sidebar.Selected || strings.HasPrefix(id, "page/") {
 			continue
 		}
 		if strings.HasPrefix(id, "draft/") {

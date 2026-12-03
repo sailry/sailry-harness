@@ -1,0 +1,98 @@
+package node
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/sailry/sailry-harness/internal/node/store"
+	"github.com/sailry/sailry-harness/internal/protocol"
+)
+
+// Use the running task's own workspace grant before publishing its delivery.
+// A controller can receive the receipt long after the executor branch moves.
+func (n *Node) projectTaskDeliveryCommit(ctx context.Context, inv *store.AgentInvocation) string {
+	work := inv.ProjectTask
+	if work == nil || !work.ManagedWorktree || work.Worktree != inv.Run.Worktree || work.Branch == "" {
+		return ""
+	}
+	host := nodeModuleHost{node: n}
+	out, err := host.RunWorkspaceOperation(ctx, inv, protocol.ToolOperationInspectGit, []byte(`{"fresh":true}`))
+	if err != nil {
+		return ""
+	}
+	status, ok := dispatchPayload[protocol.GitStatus](out.Data)
+	if !ok {
+		return ""
+	}
+	return status.CleanBranchCommit(work.Branch)
+}
+
+// Admission first resolves authorization, card binding and stable-ID replay.
+// Only a new execution can request a checkout. Registration and queueing
+// commit in the same transaction when the request re-enters admission.
+func (n *Node) withTaskWorktree(ctx context.Context, input protocol.StartProjectTaskInput, run func(context.Context, error) (protocol.WorktreeID, error)) error {
+	_, err := run(ctx, nil)
+	need, ok := errors.AsType[*store.TaskWorktreeRequired](err)
+	if !ok {
+		return err
+	}
+	prepare := n.workspace.PrepareIsolatedWorktree
+	if prepare == nil {
+		_, err = run(ctx, &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "this executor cannot create an isolated task worktree"})
+		return err
+	}
+	if _, err := n.boundedProjectPath(need.Source.Project.Path); err != nil {
+		_, err = run(ctx, err)
+		return err
+	}
+	if _, err := n.boundedProjectPath(need.Source.Worktree.Path); err != nil {
+		_, err = run(ctx, err)
+		return err
+	}
+	id := protocol.NewWorktreeID()
+	unlock := n.locks.roots(need.Source.Project.Path, need.Source.Worktree.Path)
+	staged, prepareErr := prepare(ctx, need.Source, id, cmp.Or(strings.TrimSpace(input.Title), input.Message))
+	unlock()
+	if prepareErr != nil && ctx.Err() == nil {
+		if _, ok := errors.AsType[*protocol.Fault](prepareErr); !ok {
+			prepareErr = errors.Join(&protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "isolated task worktree could not be prepared"}, prepareErr)
+		}
+	}
+	if prepareErr == nil {
+		if staged.Discard == nil || staged.Path == "" || strings.TrimSpace(staged.Branch) == "" {
+			prepareErr = &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "workspace provider returned an incomplete isolated worktree"}
+		} else {
+			staged.Path, prepareErr = n.boundedProjectPath(staged.Path)
+		}
+	}
+	tree := protocol.Worktree{ID: id, Project: &need.Source.Project.ID, Path: staged.Path}
+	prepared := store.ProjectTaskIsolatedWorktree{Source: need.Source, Worktree: tree, Branch: staged.Branch}
+	used, err := run(store.WithProjectTaskIsolatedWorktree(ctx, prepared), prepareErr)
+	if staged.Discard == nil || used == id && err == nil {
+		return err
+	}
+	// A lost commit acknowledgement may still have registered our checkout.
+	// Re-read its exact identity before removing anything in that case.
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	var exists bool
+	check := n.profile.Store.Node.Read(cleanup, func(db *sql.Conn) error {
+		return db.QueryRowContext(cleanup, "SELECT EXISTS(SELECT 1 FROM worktrees WHERE id=?)", id.String()).Scan(&exists)
+	})
+	if check != nil {
+		return errors.Join(&protocol.Fault{Code: protocol.ErrorCodeOutcomeUnknown, Message: "isolated worktree registration could not be confirmed"}, err, check)
+	}
+	if exists {
+		return err
+	}
+	unlock = n.locks.roots(need.Source.Project.Path, need.Source.Worktree.Path)
+	defer unlock()
+	if discardErr := staged.Discard(cleanup); discardErr != nil {
+		return errors.Join(&protocol.Fault{Code: protocol.ErrorCodeOutcomeUnknown, Message: "unused isolated task worktree could not be removed"}, err, discardErr)
+	}
+	return err
+}

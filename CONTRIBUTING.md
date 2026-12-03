@@ -424,7 +424,8 @@ come from their native build on the target or the CI native job with
 leaves out the speech and capture libraries.
 
 The reference Desktop package is described by `cmd/sailry-desktop/mygo.json`;
-its version matches the executable's product version (`link.ProductVersion`).
+its version matches the executable's product version (`link.CurrentProductVersion()`,
+set from `Identity.Version` via `link.SetProductVersion`).
 Shipped files sit beside the executable, or in `Contents/Resources` of the macOS
 bundle, where every loader reads them.
 
@@ -679,7 +680,7 @@ accounts, downloaded models or external services remain separate.
 The Host entry point is `cmd/sailry-host`, built as `sailry-host`. It starts the
 same Node as Desktop and never opens an interactive Agent prompt. Service
 options are `--data-dir`, `--bind`, `--internet`, repeated `--relay`,
-`--pairing-service`, `--bootstrap` and `--telemetry on|off`. Network modes are
+`--bootstrap` and `--telemetry on|off`. Network modes are
 mutually exclusive; the default binds loopback and pairing is opt-in.
 The installed `sailry` wrapper with no arguments opens a numbered command menu
 on a terminal and prints help when input is redirected. Its `link`, `status`,
@@ -715,26 +716,13 @@ public/private PeerID allowlists), systemd/BaoTa supervision and `daemon update`
 instructions live in [docs/relays.md](docs/relays.md) (and
 [docs/relays.zh-CN.md](docs/relays.zh-CN.md)).
 
-`sailry link --data-dir <profile>` selects direct connections or a relay, saves
-the selection with a revision check, and publishes a private six-digit pairing
-code. The scriptable form is `sailry link --data-dir <profile> --relay
-<preset-id|direct|custom> [--address <relay address>] [--pairing-service <HTTPS origin>]`.
-Only Direct (LAN) and Custom relay are built in. Named relays come from the
-[official libp2p directory](https://sailry.dev/catalogs/network-presets-libp2p.json).
-For a custom relay, enter a hostname or IP from that directory, optionally with
-its port (e.g. `relay.example.com:4001`). A hostname outside the directory can
-publish `dnsaddr=<peer-addressed multiaddr>` at `_dnsaddr.<hostname>`. The input
-must identify one address. Without a loaded directory or a suitable DNS record,
-use the full libp2p multiaddr. Saved addresses do not depend on the directory.
-An optional `https://` prefix is input shorthand, not the relay transport.
-`sailry share --data-dir <profile>` remains an alias that publishes a code using
-the current network selection. The code display refreshes in place with its
-remaining lifetime. Pairing from a controller uses the relay route in the Host's
-invitation; it does not change the controller's own network selection. Keep PINs,
-invitation tickets, profile contents and private endpoint output out of logs
-intended for distribution.
+The desktop issues a one-minute executor PIN. Connect a running Host with
+`sailry link <code> --data-dir <profile>`. A custom service accepts
+`--pairing-service <HTTPS origin>`. A phone claims a separate desktop QR
+invitation. Both endpoints bind the authenticated claim to the invitation role.
+SSH and WSL installers use a private bootstrap ticket. Keep tickets and PINs
+out of shared logs.
 
-Pairing determines the peer's role from its authenticated `has_node` declaration.
 Mobile shells use the entry's local user; peers hosting a Node receive their own
 controller identity. Invitations do not select or merge users.
 `users list` and `devices list` inspect membership. `devices revoke <device id>

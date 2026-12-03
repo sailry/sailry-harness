@@ -104,6 +104,10 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 	size := textSize(c)
 	color := rowColor(p, call)
 	quiet := !call.Failed && !call.Pending && !flagged(call)
+	if call.Failed {
+		// The cross after the text says it failed; the row stays quiet.
+		color = p.MutedForeground.Alpha(0.65)
+	}
 
 	icon := icons.ByName(call.Icon)
 	if call.Pending {
@@ -111,7 +115,15 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 	} else if icon == nil {
 		icon = icons.Settings2
 	}
-	ic := ui.Icon(c, icon).FontSize(rowIcon(size)).Shrink(0).TextColor(color)
+	// The running mark and each icon are keyed apart and cross-fade
+	// (glyphFade): the one going fades where it was as the next fades in,
+	// so the slot is never empty as a row's calls start and settle.
+	var ic ui.Element
+	if call.Running && quiet {
+		ic = runningMark(c, size).Transition(glyphFade)
+	} else {
+		ic = ui.Icon(c.Key(fmt.Sprintf("icon-%s-%t", call.Icon, call.Pending)), icon).FontSize(rowIcon(size)).Shrink(0).TextColor(color).Transition(glyphFade)
+	}
 	if call.wrap {
 		ic.Margin((rowHeight(size)-rowIcon(size))/2, 0, 0, 0)
 	}
@@ -132,6 +144,11 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 	case call.wrap:
 		level(c, ui.Text(c, label).FontSize(size).Grow(1).Shrink(1).MinWidth(0).TextColor(color), size, true, label)
 	}
+	// A tool's count follows its label, which its calls share, so it stays
+	// put as the detail after it changes length with each call.
+	if call.count > 1 {
+		countMark(c, size, call.count)
+	}
 	detail, code := call.Detail, call.Code
 	if detail != "" {
 		span := ui.Span{Text: detail, Size: size, Color: color}
@@ -139,13 +156,33 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 			span.Font, span.Size = "monospace", size-1
 		}
 		// Laid out as the sweep draws it, on the label's baseline.
-		d := levelSpan(c, ui.RichText(c, span).SingleLine().Grow(1).Shrink(1).MinWidth(0), span, size, call.wrap)
+		// A row's new detail, keyed by its text, comes up from a dim start
+		// (detailEnter), under its sweep too; a steady one, a concise row's
+		// sum, updates in place as it counts.
+		fade := !call.steady
+		dc := c.Key("detail")
+		if fade {
+			dc = c.Key("detail-" + detail)
+		}
+		d := ui.RichText(dc, span).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		if fade {
+			d.Transition(detailEnter)
+		} else {
+			d.Transition(rowGlide)
+		}
+		d = levelSpan(c, d, span, size, call.wrap)
 		if code {
 			d.MaxWidth(detailMax)
 		}
 		if shimmer {
 			sw.Text(c, d, span)
 		}
+	}
+	if call.count <= 1 && !call.Running && !call.AwaitingModel {
+		metaMark(c, call, size)
+	}
+	if call.Failed {
+		failedMark(c, size)
 	}
 	if caret {
 		chevron := icons.ChevronRight
@@ -275,118 +312,109 @@ func (s *State) tools(c *ui.Context, calls []Call, shimmer bool) {
 			calls[index].Running, calls[index].AwaitingModel = false, false
 		}
 	}
-	render := func() {
-		for first := 0; first < len(calls); {
-			end := first + 1
-			if groupable(calls[first]) {
-				for end < len(calls) && groupable(calls[end]) {
-					end++
-				}
-				if end-first == 1 {
-					s.row(c, calls[first])
-				} else {
-					s.toolGroup(c, calls[first:end])
-				}
-			} else {
-				for end < len(calls) && !groupable(calls[end]) && sameCallDetail(calls[first], calls[end]) {
-					end++
-				}
-				if end-first == 1 {
-					s.row(c, calls[first])
-				} else {
-					s.subGroup(c, "tool-sub-"+calls[first].ID, calls[first:end])
-				}
-			}
-			first = end
-		}
-	}
-	// A single call or single merged group already sits inside the block's
-	// column, so avoid an extra wrapper node per tool block in long turns.
-	if len(calls) <= 1 || singleToolGroup(calls) {
-		render()
+	if s.CompactDisplay {
+		s.conciseTools(c, calls)
 		return
 	}
-	ui.Column(c).Gap(railGap).Children(render)
+	s.detailedTools(c, calls)
 }
 
-func singleToolGroup(calls []Call) bool {
-	if len(calls) <= 1 {
-		return true
-	}
-	if groupable(calls[0]) {
-		for i := 1; i < len(calls); i++ {
-			if !groupable(calls[i]) {
-				return false
+// detailedTools uses the same concise summary line per consecutive tool run
+// as CompactDisplay so both modes share one calm layout, while letting the
+// user expand any multi-call summary row to inspect its tools and outputs.
+func (s *State) detailedTools(c *ui.Context, calls []Call) {
+	runs := detailedSegments(calls)
+	s.linkedRows(c, len(runs), func(i int) string { return runs[i][0].ID }, func(i int) {
+		run := runs[i]
+		if len(run) == 1 {
+			s.row(c, run[0])
+			return
+		}
+		head := conciseSummary(c, run)
+		kinds := toolKindRuns(run)
+		s.wrapping(c, "tool-run-"+run[0].ID, false, func(hovered, open bool, sw *kit.Sweep) {
+			summary(c, head, hovered, true, open, sw)
+		}, 8, 8, func(rail ui.Element) {
+			// When a single-tool run grows to multiple tools while expanded,
+			// preserve any already-expanded call by opening its new kind group.
+			prevKinds := ui.Local(rail, "kind-count", func() int { return len(kinds) })
+			if *prevKinds == 1 && len(kinds) > 1 && len(kinds[0]) > 1 {
+				for _, call := range kinds[0] {
+					if s.opened("tools-" + call.ID) {
+						s.setOpen(s.renderSession, "tool-kind-"+kinds[0][0].ID, true)
+						break
+					}
+				}
 			}
-		}
-		return true
-	}
-	for i := 1; i < len(calls); i++ {
-		if groupable(calls[i]) || !sameCallDetail(calls[0], calls[i]) {
-			return false
-		}
-	}
-	return true
+			*prevKinds = len(kinds)
+			if len(kinds) == 1 {
+				s.callRows(c, rail, run)
+				return
+			}
+			kindKey := func(j int) string {
+				if len(kinds[j]) == 1 {
+					return "tools-" + kinds[j][0].ID
+				}
+				return "tool-kind-" + kinds[j][0].ID
+			}
+			s.rows(c, rail, len(kinds), kindKey, func(j int) {
+				if kindRun := kinds[j]; len(kindRun) == 1 {
+					s.row(c, kindRun[0])
+				} else {
+					s.kindGroup(c, kindRun)
+				}
+			})
+		})
+	})
 }
 
-// sameToolCall reports whether two adjacent calls belong to the same tool and
-// outcome bucket so consecutive calls of the same tool fold into a tree branch.
-// Status changes, errors, terminal prompts and background commands stay
-// distinct so failures are never buried inside a muted subtree.
-func sameToolCall(a, b Call) bool {
-	if a.Terminal || b.Terminal || a.Background != nil || b.Background != nil {
-		return false
-	}
-	return a.Name == b.Name &&
-		a.Icon == b.Icon &&
-		a.Label == b.Label &&
-		a.LabelKey == b.LabelKey &&
-		a.Failed == b.Failed &&
-		a.Warning == b.Warning &&
-		a.Pending == b.Pending &&
-		a.State == b.State
+// kindGroup is a tool's row of several calls: its latest call counting the
+// others (toolKindHead), opening to every call's own row.
+func (s *State) kindGroup(c *ui.Context, run []Call) {
+	head := toolKindHead(run)
+	s.wrapping(c, "tool-kind-"+run[0].ID, false, func(hovered, open bool, sw *kit.Sweep) {
+		summary(c, head, hovered, true, open, sw)
+	}, 8, 8, func(rail ui.Element) { s.callRows(c, rail, run) })
 }
 
-func sameCallDetail(a, b Call) bool {
-	return sameToolCall(a, b) && a.Detail == b.Detail && a.Code == b.Code
-}
-
-func allSameDetail(calls []Call) bool {
-	for i := 1; i < len(calls); i++ {
-		if calls[i].Detail != calls[0].Detail || calls[i].Code != calls[0].Code {
-			return false
-		}
-	}
-	return true
-}
-
-// groupSameToolCalls partitions consecutive calls into runs of the same tool
-// and status bucket while preserving original call order.
-func groupSameToolCalls(calls []Call) [][]Call {
+// toolKindRuns gathers calls by tool, whatever their inputs, in the order
+// each tool first ran: a growing turn adds to its rows rather than adding
+// rows. A terminal call (a question, a plan review) keeps a row of its own.
+func toolKindRuns(calls []Call) [][]Call {
 	var runs [][]Call
-	for i := 0; i < len(calls); {
-		end := i + 1
-		for end < len(calls) && sameToolCall(calls[i], calls[end]) {
-			end++
+	at := map[string]int{}
+	for _, call := range calls {
+		key := "\x00" + call.ID
+		if !call.Terminal {
+			key = strings.Join([]string{call.Name, call.Icon, call.Label, call.LabelKey}, "\x00")
 		}
-		runs = append(runs, calls[i:end])
-		i = end
+		if i, ok := at[key]; ok {
+			runs[i] = append(runs[i], call)
+			continue
+		}
+		at[key] = len(runs)
+		runs = append(runs, []Call{call})
 	}
 	return runs
 }
 
-func subGroupHead(run []Call) Call {
+// toolKindHead is a tool's row: its latest call, running while any call
+// runs, failed or flagged when any is, counting its distinct inputs, so a
+// file read four times counts once.
+func toolKindHead(run []Call) Call {
 	head := run[len(run)-1]
 	head.wrap = false
-	head.Running = slices.ContainsFunc(run, func(call Call) bool { return call.Running })
-	head.AwaitingModel = slices.ContainsFunc(run, func(call Call) bool { return call.AwaitingModel })
-	// When calls inside a same-tool branch target different inputs (for example
-	// reading multiple files), show the tool label alone as the branch heading
-	// rather than naming only one file.
-	if !allSameDetail(run) && (head.Label != "" || head.LabelKey != "") {
-		head.Detail = ""
-		head.Code = false
+	head.Output, head.Load, head.BackgroundDetail = nil, nil, nil
+	inputs := map[string]bool{}
+	for _, call := range run {
+		inputs[call.Detail] = true
+		head.Running = head.Running || call.Running
+		head.AwaitingModel = head.AwaitingModel || call.AwaitingModel
+		head.Failed = head.Failed || call.Failed
+		head.Warning = head.Warning || flagged(call)
+		head.Pending = head.Pending || call.Pending
 	}
+	head.count = len(inputs)
 	return head
 }
 
@@ -405,11 +433,13 @@ const (
 // already there. MyGo shows it in place while the system asks for less motion.
 // Only the entry moves: selecting Colors alone keeps later layout changes,
 // as a row above opening, instant like the disclosures themselves.
-var toolRowEnter = ui.ElementTransition{Duration: 180 * time.Millisecond, Ease: kit.EaseOut, Colors: true, Enter: &ui.Motion{Collapse: true}}
+var toolRowEnter = ui.ElementTransition{Duration: 480 * time.Millisecond, Ease: flowEaseInOut, Colors: true, Enter: &ui.Motion{Collapse: true, Blur: 2}}
 
 // rows keeps expanded rows mounted when new calls push them out of the
-// latest rows. The rail owns the page of earlier rows.
+// latest rows. The rail owns the page of earlier rows. Its rows join as a
+// top-level run's do, by a line between icons, in place of the rail's own.
 func (s *State) rows(c *ui.Context, rail ui.Element, n int, key func(int) string, render func(int)) {
+	rail.BorderWidth(0, 0, 0, 0)
 	more := ui.Local(rail, "earlier", func() int { return 0 })
 	first := max(0, n-shownRows-*more)
 	hidden, additional := 0, first
@@ -427,8 +457,16 @@ func (s *State) rows(c *ui.Context, rail ui.Element, n int, key func(int) string
 	if hidden > 0 {
 		s.revealRow(c, "earlier", "chevron-up", i18n.T(c, "tool_rows_earlier", "count", min(hidden, earlierPage)), func() { *more += additional })
 	}
+	linked := hidden > 0
 	draw := func(i int) {
-		ui.Column(c.Key("enter-" + key(i))).Shrink(0).Transition(toolRowEnter).Children(func() { render(i) })
+		joined := linked
+		linked = true
+		ui.Column(c.Key("enter-" + key(i))).Shrink(0).Transition(toolRowEnter).Children(func() {
+			if joined {
+				connector(c)
+			}
+			render(i)
+		})
 	}
 	for _, i := range slices.Backward(open) {
 		draw(i)
@@ -449,70 +487,8 @@ func (s *State) revealRow(c *ui.Context, key, icon, label string, click func()) 
 	row.Children(func() { summary(c, call, hovered, false, false, sw) }).OnClick(click)
 }
 
-// A group discloses call headers. Individual rows still own their outputs.
-// Every call of a run joins it whatever its state, so a call that starts,
-// settles or fails stays in its place. The group is keyed by its first
-// call, which a growing run keeps.
-func (s *State) toolGroup(c *ui.Context, calls []Call) {
-	runs := groupSameToolCalls(calls)
-	key := "tool-group-" + calls[0].ID
-	head := groupHead(calls)
-	if len(runs) == 1 && allSameDetail(calls) && !slices.ContainsFunc(calls, s.hasDisclosure) {
-		plain(c, key, head)
-		return
-	}
-	s.wrapping(c, key, false, func(hovered, open bool, sw *kit.Sweep) {
-		summary(c, head, hovered, true, open, sw)
-	}, 8, 8, func(rail ui.Element) {
-		if len(runs) == 1 {
-			// A newly appended tool may turn these flat rows into a subgroup.
-			if slices.ContainsFunc(calls, func(call Call) bool { return s.opened("tools-" + call.ID) }) {
-				s.setOpen(s.renderSession, "tool-sub-"+calls[0].ID, true)
-			}
-			s.callRows(c, rail, calls)
-			return
-		}
-		s.rows(c, rail, len(runs), func(i int) string {
-			if run := runs[i]; len(run) == 1 {
-				return "tools-" + run[0].ID
-			}
-			return "tool-sub-" + runs[i][0].ID
-		}, func(i int) {
-			if run := runs[i]; len(run) == 1 {
-				s.row(c, run[0])
-			} else {
-				s.subGroup(c, "tool-sub-"+run[0].ID, run)
-			}
-		})
-	})
-}
-
-// subGroup folds consecutive calls of the same tool into a collapsible tree
-// branch. Identical calls with no inspectable output stay a single plain row.
-func (s *State) subGroup(c *ui.Context, key string, run []Call) {
-	head := subGroupHead(run)
-	if allSameDetail(run) && !slices.ContainsFunc(run, s.hasDisclosure) {
-		plain(c, key, head)
-		return
-	}
-	s.wrapping(c, key, false, func(hovered, open bool, sw *kit.Sweep) {
-		summary(c, head, hovered, true, open, sw)
-	}, 8, 8, func(rail ui.Element) { s.callRows(c, rail, run) })
-}
-
 func (s *State) callRows(c *ui.Context, rail ui.Element, calls []Call) {
 	s.rows(c, rail, len(calls), func(i int) string { return "tools-" + calls[i].ID }, func(i int) { s.row(c, calls[i]) })
-}
-
-// groupHead is a group's header: its latest call, shown and coloured as
-// that call's own row, so the run reads as the work it is doing now.
-func groupHead(calls []Call) Call {
-	head := calls[len(calls)-1]
-	head.wrap = false
-	// The header sweeps while any call in the group still runs; its label,
-	// icon and colour stay the latest call's.
-	head.Running = head.Running || slices.ContainsFunc(calls, func(call Call) bool { return call.Running })
-	return head
 }
 
 func normalizeCallOutput(call Call) Call {
@@ -997,11 +973,7 @@ func (s *State) children(c *ui.Context, kids []Child, actions Actions) {
 	label := i18n.T(c, "subagent_count", "completed", done, "total", total)
 	s.disclosure(c, "children-"+cmp.Or(kids[0].Turn, kids[0].ID), func(hovered, open bool, sw *kit.Sweep) {
 		color := p.MutedForeground.Alpha(0.65)
-		ui.Row(c).Gap(4).Shrink(0).Children(func() {
-			for _, k := range kids {
-				kit.RoleIdenticon(c.Key(cmp.Or(k.Turn, k.ID)), k.ID, k.Avatar, !k.Unsynced && k.Status.Active(), rowIcon(size))
-			}
-		})
+		childStack(c, kids, size)
 		// Laid out as the sweep draws it, running or not (summary).
 		span := ui.Span{Text: label, Size: size, Color: color}
 		t := levelSpan(c, ui.RichText(c, span).SingleLine(), span, size, false)
@@ -1029,25 +1001,24 @@ func child(c *ui.Context, k Child, actions Actions) {
 	if title == "" {
 		title = i18n.T(c, "chat_child")
 	}
+	// A failed child keeps the quiet row; the cross after its title says it.
 	color := p.MutedForeground.Alpha(0.65)
-	if k.Status == ChildFailed || k.Status == ChildInterrupted {
-		color = p.Danger
-	}
 	b := ui.ButtonBase(c.Key("child-" + cmp.Or(k.Turn, k.ID))).Label(title).Height(rowHeight(size)).Gap(8).AlignSelf(ui.Start).Justify(ui.Start).Cursor(ui.CursorPointer)
 	hovered := b.Hovered()
 	b.Children(func() {
 		if k.Status == ChildContinued {
 			ui.Icon(c, icons.ArrowRight).FontSize(rowIcon(size)).TextColor(color)
 		} else {
-			kit.RoleIdenticon(c, k.ID, k.Avatar, !k.Unsynced && k.Status.Active(), rowIcon(size))
+			childAvatar(c, k, rowIcon(size))
 		}
 		if !k.Unsynced && k.Status.Active() {
 			levelSpan(c, kit.Shimmer(c, title, size, color), ui.Span{Text: title, Size: size}, size, false)
 		} else {
 			level(c, ui.Text(c, title).FontSize(size).SingleLine().TextColor(color), size, false, title)
 		}
-		model := strings.TrimSpace(k.Model + " " + k.Effort)
-		level(c, ui.Text(c, model).FontSize(size).SingleLine().TextColor(p.MutedForeground.Alpha(0.65)), size, false, model)
+		if k.Status == ChildFailed || k.Status == ChildInterrupted {
+			failedMark(c, size)
+		}
 		ch := ui.Icon(c, icons.ChevronRight).FontSize(caretSize(size)).TextColor(color)
 		if !hovered {
 			ch.Opacity(0)
@@ -1061,6 +1032,10 @@ func child(c *ui.Context, k Child, actions Actions) {
 		key = "chat_status_unsynced"
 	}
 	status := i18n.T(c, key)
+	// The model it runs on is the tooltip's, keeping the row to its task.
+	if model := strings.TrimSpace(k.Model + " " + k.Effort); model != "" {
+		status += "\n" + model
+	}
 	if k.Error != "" && (k.Status == ChildFailed || k.Status == ChildInterrupted) {
 		status += "\n" + k.Error
 	}

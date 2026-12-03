@@ -1,6 +1,8 @@
 package settings
 
 import (
+	"fmt"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -21,6 +23,7 @@ const (
 	DetailPlugin DetailKind = iota
 	DetailSkill
 	DetailTheme
+	DetailBot
 )
 
 // Detail is the details page shown: its kind, the item's ID and the tab
@@ -65,13 +68,22 @@ func (m *Model) theme(id string) *preview.MarketTheme {
 	return nil
 }
 
+func (m *Model) marketBot(id string) *preview.MarketBot {
+	for i := range m.MarketBots {
+		if m.MarketBots[i].ID == id {
+			return &m.MarketBots[i]
+		}
+	}
+	return nil
+}
+
 // DetailsTitle is the details page's title, which the window's header shows
 // over the right column; "" without details.
 func DetailsTitle(c *ui.Context, s *State) string {
 	if s.Details == nil {
 		return ""
 	}
-	return i18n.T(c, map[DetailKind]string{DetailPlugin: "market_plugin_details", DetailSkill: "market_skill_details", DetailTheme: "market_theme_details"}[s.Details.Kind])
+	return i18n.T(c, map[DetailKind]string{DetailPlugin: "market_plugin_details", DetailSkill: "market_skill_details", DetailTheme: "market_theme_details", DetailBot: "market_bot_details"}[s.Details.Kind])
 }
 
 // DetailsPanel draws the details page in the right column: the item's
@@ -113,10 +125,73 @@ func DetailsPanel(c *ui.Context, s *State) {
 						}
 						facts(c, [][2]string{{t("market_details_source"), t("market_local")}, {t("market_details_formats"), join(modes)}})
 					}
+				case DetailBot:
+					botDetails(c, s, d)
 				}
 			})
 		})
 	}).TextColor(p.Foreground)
+}
+
+func botDetails(c *ui.Context, s *State, d *Detail) {
+	bot := s.marketBot(d.ID)
+	if bot == nil {
+		return
+	}
+	p := theme.Of(c)
+	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
+	busy := s.Busy[BusyPackage+"bot:"+bot.ID]
+	action := func() {
+		install := func(duplicate bool) {
+			if s.PackageActions != nil && s.PackageActions.MarketBot != nil {
+				s.PackageActions.MarketBot(bot.ID, duplicate)
+				return
+			}
+			kit.PreviewNotice(c)
+		}
+		ui.Row(c.Key("bot-actions")).Gap(8).AlignItems(ui.Center).Children(func() {
+			switch {
+			case !bot.Installed:
+				kit.PrimaryBusy(c.Key("install"), t("market_bot_add"), busy, busy).OnClick(func() { install(false) })
+			case bot.Update:
+				kit.PrimaryBusy(c.Key("update"), t("market_update"), busy, busy).OnClick(func() { install(false) })
+				kit.Secondary(c.Key("copy"), t("market_bot_add_copy")).Disabled(busy).OnClick(func() { install(true) })
+			default:
+				kit.Secondary(c.Key("copy"), t("market_bot_add_copy")).Disabled(busy).OnClick(func() { install(true) })
+			}
+		})
+	}
+	summary(c, bot.Name, bot.Description, func() { kit.RoleAvatar(c, bot.ID, bot.Avatar, 44) }, action)
+	if d.Load.Loading {
+		detailsSkeleton(c)
+		return
+	}
+	facts(c, [][2]string{
+		{t("market_details_version"), "v" + bot.Version},
+		{t("market_bot_private_skills"), fmt.Sprintf("%d", len(bot.Skills))},
+	})
+	if bot.Instructions != "" {
+		ui.Column(c.Key("instructions-section")).FillWidth().Gap(8).Children(func() {
+			ui.Text(c, t("market_bot_prompt")).FontSize(14).FontWeight(500)
+			kit.Markdown(c.Key("instructions"), bot.Instructions, kit.MarkdownProps{})
+		})
+	}
+	if len(bot.Skills) > 0 {
+		ui.Column(c.Key("skills-section")).FillWidth().Gap(10).Children(func() {
+			ui.Text(c, t("market_bot_private_skills")).FontSize(14).FontWeight(500)
+			for _, sk := range bot.Skills {
+				ui.Column(c.Key(sk.ID)).FillWidth().Padding(12).Gap(6).Radius(p.Radius).Border(1, p.Border).Background(p.Surface).Children(func() {
+					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+						ui.Icon(c, icons.BookOpen).FontSize(14).TextColor(p.MutedForeground)
+						ui.Text(c, sk.Name).FontSize(14).FontWeight(500).SingleLine()
+					})
+					if sk.Description != "" {
+						ui.Text(c, sk.Description).FontSize(14).TextColor(p.MutedForeground).FillWidth()
+					}
+				})
+			}
+		})
+	}
 }
 
 func skillDetails(c *ui.Context, s *State, d *Detail) {

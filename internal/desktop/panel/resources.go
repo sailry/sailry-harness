@@ -133,6 +133,15 @@ const (
 )
 
 func (s *State) releaseTab(tab Tab, reason TabRelease) {
+	if s.moduleTabs != nil {
+		if mt, ok := s.moduleTabs[tab]; ok {
+			delete(s.moduleTabs, tab)
+			if mt != nil && mt.OnClose != nil {
+				mt.OnClose()
+			}
+			return
+		}
+	}
 	if resource, ok := s.resource(tab.Kind); ok && resource.Release != nil {
 		resource.Release(s, tab, reason)
 	}
@@ -155,6 +164,9 @@ func (s *State) Find() bool {
 // ValidTab also accepts kinds contributed by the current product, and rejects
 // tabs saved for optional resources the product does not mount.
 func (s *State) ValidTab(tab Tab) bool {
+	if s.IsModuleTab(tab) {
+		return true
+	}
 	switch tab.Kind {
 	case History, Documents, Artifact, Subagent:
 		return true

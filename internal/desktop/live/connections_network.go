@@ -32,26 +32,8 @@ type connectionNetworkChange struct {
 	request    protocol.Request
 }
 
-func (r *Runtime) connectionClient(device viewmodel.Device) (*client.Client, error) {
-	if device.ID == r.controller.Target().String() {
-		return r.controller, nil
-	}
-	if r.network != nil {
-		for _, peer := range r.network.snapshot() {
-			if peer.address.ID.String() != device.ID {
-				continue
-			}
-			if peer.controller != nil {
-				return peer.controller, nil
-			}
-			return client.New(r.network.endpoint.Remote(peer.address)), nil
-		}
-	}
-	return nil, connectionFault(protocol.ErrorCodeNotFound, "host is not paired")
-}
-
 func (r *Runtime) editConnectionNetwork(device viewmodel.Device) {
-	if !device.Execution || r.connections == nil {
+	if !device.Local || device.ID != r.controller.Target().String() || r.connections == nil {
 		return
 	}
 	if previous := r.connections.editor; previous != nil {
@@ -72,16 +54,7 @@ func (r *Runtime) loadConnectionNetwork(editor *connectionNetworkEditor) {
 		return
 	}
 	editor.model.Loading, editor.model.Retry = true, false
-	controller, err := r.connectionClient(editor.model.Device)
-	if err != nil {
-		editor.model.Loading, editor.model.Retry = false, true
-		r.enqueue(func(c *ui.Context) {
-			if r.App.Settings.NetworkEditor == editor.model {
-				kit.Toast(c, kit.Failed, i18n.T(c, "host_network_load_failed"))
-			}
-		})
-		return
-	}
+	controller := r.controller
 	editor.controller = controller
 	r.async(func() {
 		value, err := readConnectionNetwork(editor.ctx, controller)

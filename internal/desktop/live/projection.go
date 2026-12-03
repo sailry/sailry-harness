@@ -163,7 +163,7 @@ func Notices(list []client.Notice) []*viewmodel.Notice {
 					Session      *protocol.SessionID           `json:"session"`
 					Controller   map[string]string             `json:"controller"`
 					Details      *protocol.NotificationDetails `json:"details"`
-				}{1, technicalID(n.ID), n.TimestampMs, n.Session, map[string]string{"version": link.ProductVersion, "platform": runtime.GOOS + "-" + runtime.GOARCH}, n.Details}
+				}{1, technicalID(n.ID), n.TimestampMs, n.Session, map[string]string{"version": link.CurrentProductVersion(), "platform": runtime.GOOS + "-" + runtime.GOARCH}, n.Details}
 				if b, err := json.MarshalIndent(report, "", "  "); err == nil {
 					v.Report = string(b)
 				}

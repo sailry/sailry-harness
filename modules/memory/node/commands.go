@@ -14,13 +14,15 @@ import (
 
 var _ moduleapi.CommandHandler = module{}
 
-func (module) HandlesCommand(kind string) bool {
-	switch kind {
-	case "read_memory_catalog", "read_memory_entry", "save_memory_entry", "delete_memory_entry", "save_memory_settings":
-		return true
-	}
-	return false
+var registeredCommands = map[string]moduleapi.CommandPolicy{
+	"read_memory_catalog":  {},
+	"read_memory_entry":    {},
+	"save_memory_entry":    {ConfigurationWrite: true},
+	"delete_memory_entry":  {ConfigurationWrite: true},
+	"save_memory_settings": {ConfigurationWrite: true},
 }
+
+func (module) RegisteredCommands() map[string]moduleapi.CommandPolicy { return registeredCommands }
 
 func (module) ExecuteCommand(ctx context.Context, host moduleapi.Host, _ protocol.NodeID, request protocol.Request) (protocol.Output, []protocol.Event, error) {
 	client := storageClient{host: host}

@@ -1,0 +1,79 @@
+hostui_hosts_header: Hosts vinculados
+hostui_hosts_count: Hosts vinculados (%{count})
+hostui_no_hosts: No hay hosts vinculados
+hostui_unnamed_host: Dispositivo %{id}
+hostui_status_online: En línea
+hostui_status_offline: Sin conexión
+hostui_protocol_label: "Protocolo: %{value}"
+hostui_latency_label: "Latencia: %{value}"
+hostui_latency_value: "%{ms} ms"
+hostui_latency_unavailable: "—"
+hostui_route_p2p: P2P
+hostui_route_lan: LAN
+hostui_route_relay: Relé
+hostui_route_offline: Sin conexión
+hostui_remove_host: Quitar host
+hostui_menu_share: Compartir…
+hostui_menu_permissions: Permisos…
+hostui_menu_permissions_pending: Permisos (%{ready}/%{total})…
+hostui_menu_autostart: Abrir al iniciar sesión
+hostui_menu_quit: Salir de %{app}
+
+hostui_share_window_title: "%{app} — Compartir código de vinculación"
+hostui_share_hero_title: Compartir este host
+hostui_share_hero_subtitle: Selecciona una ruta de red e introduce el código de 6 dígitos en el controlador de escritorio
+hostui_share_node_title: Selección de nodo
+hostui_share_node_hint: Al cambiar de nodo se actualiza automáticamente el código de vinculación
+hostui_share_node_auto: Relé inteligente
+hostui_share_node_auto_desc: Mejor relé oficial para el acceso entre redes
+hostui_share_node_direct: LAN directa
+hostui_share_node_direct_desc: Ruta local más rápida en la misma red
+hostui_share_node_preset_desc: Nodo relé gestionado
+hostui_share_node_custom: Relé personalizado
+hostui_share_node_custom_desc: Usa tu propia multiaddr de relé Libp2p
+hostui_share_custom_placeholder: /ip4/203.0.113.10/tcp/4001/p2p/12D3KooW...
+hostui_share_custom_apply: Aplicar nodo
+hostui_share_loopback_notice: El modo solo loopback está activo; reinicia con --internet para cambiar de relé
+hostui_share_code_title: Código de vinculación del ejecutor
+hostui_share_state_preparing: Generando código de vinculación seguro…
+hostui_share_state_retrying: Conectando con el servicio de vinculación, reintentando…
+hostui_share_state_ready: Caduca en %{seconds} s · Introdúcelo en Ajustes de escritorio › Dispositivos
+hostui_share_state_paired: Vinculado — dispositivo añadido a la lista de hosts de la bandeja
+hostui_share_state_failed: No se pudo obtener el código de vinculación; comprueba la red y vuelve a intentarlo
+hostui_share_copy: Copiar código
+hostui_share_copied: Copiado
+hostui_share_refresh: Actualizar código
+hostui_share_new_code: Generar nuevo código
+hostui_share_flow_desktop: Controlador de escritorio
+hostui_share_flow_encrypted: Enlace cifrado
+hostui_share_flow_host: Este host
+
+hostui_perm_window_title: "%{app} — Guía de permisos"
+hostui_perm_hero_title: Conceder permisos de ejecución del host
+hostui_perm_hero_subtitle: Permite que %{app} acceda a los archivos del proyecto y automatice tareas de escritorio
+hostui_perm_hero_done_title: Todos los permisos del host están listos
+hostui_perm_hero_done_subtitle: "%{app} tiene capacidad completa de ejecución y funcionará discretamente en la barra de menús"
+hostui_perm_progress: "Listos %{ready} / %{total}"
+hostui_perm_step1_title: Pulsa Autorizar
+hostui_perm_step1_desc: Abre directamente el panel exacto de Privacidad
+hostui_perm_step2_title: Activa el interruptor
+hostui_perm_step2_desc: Activa %{app} o arrástralo a la lista
+hostui_perm_step3_title: Verificación automática
+hostui_perm_step3_desc: El estado pasa a verde en vivo sin reiniciar
+hostui_perm_full_disk_title: Acceso total al disco
+hostui_perm_full_disk_desc: Lee y compila espacios de trabajo en carpetas protegidas y volúmenes externos
+hostui_perm_accessibility_title: Accesibilidad
+hostui_perm_accessibility_desc: Ejecuta automatización de interfaz, atajos de teclado e interacciones de ventanas
+hostui_perm_screen_title: Grabación de pantalla
+hostui_perm_screen_desc: Captura el contexto de pantalla cuando se solicita inspección visual o uso del equipo
+hostui_perm_badge_granted: Concedido
+hostui_perm_badge_pending: Pendiente
+hostui_perm_action_authorize: Autorizar
+hostui_perm_action_settings: Ajustes del Sistema
+hostui_perm_action_granted: Configurado
+hostui_perm_finder_hint: "¿No ves %{app} en la lista de macOS? Muéstralo en el Finder y arrástralo a Ajustes del Sistema"
+hostui_perm_reveal_finder: Mostrar en el Finder
+hostui_perm_recheck: Volver a comprobar
+hostui_perm_later: Configurar más tarde
+hostui_perm_finish: Listo
+hostui_autostart_failed: No se pudo actualizar el inicio al abrir sesión

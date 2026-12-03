@@ -72,6 +72,11 @@ func ReadPluginValue(ctx context.Context, db *sql.Conn, reference protocol.Plugi
 }
 
 func WritePluginValue(ctx context.Context, db *sql.Conn, reference protocol.PluginReference, key string, value json.RawMessage, expectedRevision uint64, index *protocol.PluginStorageIndex) (protocol.PluginStorageEntry, error) {
+	if isNativeMemoryReference(reference) {
+		if err := checkMemoryWritable(ctx, db); err != nil {
+			return protocol.PluginStorageEntry{}, err
+		}
+	}
 	if err := pluginKey(key, false); err != nil {
 		return protocol.PluginStorageEntry{}, err
 	}
@@ -82,7 +87,11 @@ func WritePluginValue(ctx context.Context, db *sql.Conn, reference protocol.Plug
 	if pluginValueScope(ctx) == protocol.PluginStorageScopeProject && plugins.StorageCollection(info, protocol.PluginStorageScopeProject, key) == nil {
 		return protocol.PluginStorageEntry{}, fault(protocol.ErrorCodePermissionDenied, "plugin project storage is not declared")
 	}
-	current, err := readPluginValue(ctx, db, reference.Name, key)
+	return writePluginConfigurationValue(ctx, db, info, key, value, expectedRevision, index)
+}
+
+func writePluginConfigurationValue(ctx context.Context, db *sql.Conn, info protocol.PluginInfo, key string, value json.RawMessage, expectedRevision uint64, index *protocol.PluginStorageIndex) (protocol.PluginStorageEntry, error) {
+	current, err := readPluginValue(ctx, db, info.Summary.Name, key)
 	if err != nil {
 		return protocol.PluginStorageEntry{}, err
 	}
@@ -112,10 +121,10 @@ func WritePluginValue(ctx context.Context, db *sql.Conn, reference protocol.Plug
 	if err != nil {
 		return protocol.PluginStorageEntry{}, err
 	}
-	if err := db.QueryRowContext(ctx, "SELECT count(*),coalesce(sum(length(value)+coalesce(length(index_data),0)),0) FROM plugin_space_values WHERE name=?1 AND space=?2 AND value IS NOT NULL", reference.Name, space).Scan(&count, &total); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT count(*),coalesce(sum(length(value)+coalesce(length(index_data),0)),0) FROM plugin_space_values WHERE name=?1 AND space=?2 AND value IS NOT NULL", info.Summary.Name, space).Scan(&count, &total); err != nil {
 		return protocol.PluginStorageEntry{}, err
 	}
-	if err := db.QueryRowContext(ctx, "SELECT coalesce(sum(coalesce(length(value),0)+coalesce(length(index_data),0)),0) FROM plugin_space_values WHERE name=?1 AND key=?2 AND space=?3", reference.Name, key, space).Scan(&old); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT coalesce(sum(coalesce(length(value),0)+coalesce(length(index_data),0)),0) FROM plugin_space_values WHERE name=?1 AND key=?2 AND space=?3", info.Summary.Name, key, space).Scan(&old); err != nil {
 		return protocol.PluginStorageEntry{}, err
 	}
 	if !current.Present {
@@ -130,10 +139,10 @@ func WritePluginValue(ctx context.Context, db *sql.Conn, reference protocol.Plug
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO plugin_space_values(space,name,key,revision,value,index_data) VALUES(?6,?1,?2,?3,?4,?5)
 ON CONFLICT(space,name,key) DO UPDATE SET revision=excluded.revision,value=excluded.value,index_data=excluded.index_data`,
-		reference.Name, key, revision, []byte(value), indexData, space); err != nil {
+		info.Summary.Name, key, revision, []byte(value), indexData, space); err != nil {
 		return protocol.PluginStorageEntry{}, err
 	}
-	if err := replacePluginSearch(ctx, db, reference.Name, key, index); err != nil {
+	if err := replacePluginSearch(ctx, db, info.Summary.Name, key, index); err != nil {
 		return protocol.PluginStorageEntry{}, err
 	}
 	result := protocol.PluginStorageEntry{Key: key, Revision: revision, Value: value, Present: true}
@@ -141,6 +150,11 @@ ON CONFLICT(space,name,key) DO UPDATE SET revision=excluded.revision,value=exclu
 }
 
 func RemovePluginValue(ctx context.Context, db *sql.Conn, reference protocol.PluginReference, key string, expectedRevision uint64) (protocol.PluginStorageEntry, error) {
+	if isNativeMemoryReference(reference) {
+		if err := checkMemoryWritable(ctx, db); err != nil {
+			return protocol.PluginStorageEntry{}, err
+		}
+	}
 	if err := pluginKey(key, false); err != nil {
 		return protocol.PluginStorageEntry{}, err
 	}
@@ -151,7 +165,11 @@ func RemovePluginValue(ctx context.Context, db *sql.Conn, reference protocol.Plu
 	if pluginValueScope(ctx) == protocol.PluginStorageScopeProject && plugins.StorageCollection(info, protocol.PluginStorageScopeProject, key) == nil {
 		return protocol.PluginStorageEntry{}, fault(protocol.ErrorCodePermissionDenied, "plugin project storage is not declared")
 	}
-	current, err := readPluginValue(ctx, db, reference.Name, key)
+	return removePluginConfigurationValue(ctx, db, reference.Name, key, expectedRevision)
+}
+
+func removePluginConfigurationValue(ctx context.Context, db *sql.Conn, name, key string, expectedRevision uint64) (protocol.PluginStorageEntry, error) {
+	current, err := readPluginValue(ctx, db, name, key)
 	if err != nil {
 		return protocol.PluginStorageEntry{}, err
 	}
@@ -169,10 +187,10 @@ func RemovePluginValue(ctx context.Context, db *sql.Conn, reference protocol.Plu
 	if err != nil {
 		return protocol.PluginStorageEntry{}, err
 	}
-	if _, err := db.ExecContext(ctx, "UPDATE plugin_space_values SET revision=?1,value=NULL,index_data=NULL WHERE name=?2 AND key=?3 AND space=?4", revision, reference.Name, key, space); err != nil {
+	if _, err := db.ExecContext(ctx, "UPDATE plugin_space_values SET revision=?1,value=NULL,index_data=NULL WHERE name=?2 AND key=?3 AND space=?4", revision, name, key, space); err != nil {
 		return protocol.PluginStorageEntry{}, err
 	}
-	if err := replacePluginSearch(ctx, db, reference.Name, key, nil); err != nil {
+	if err := replacePluginSearch(ctx, db, name, key, nil); err != nil {
 		return protocol.PluginStorageEntry{}, err
 	}
 	result := protocol.PluginStorageEntry{Key: key, Revision: revision, Value: json.RawMessage("null")}

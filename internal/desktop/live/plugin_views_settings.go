@@ -51,18 +51,7 @@ func (r *Runtime) activeFailedPluginSettingsView() *pluginMountedView {
 func (r *Runtime) renderPluginSettings(view *ui.Context, entry pluginSettingsEntry) {
 	page := entry.info.Extension.SettingsPage
 	model := r.App.Settings.Model
-	changed := false
-	header := func() {
-		if localPluginSettings(entry.info) {
-			ui.Text(view, i18n.T(view, localHostNameKey)).FontSize(13).TextColor(theme.Of(view).MutedForeground)
-		} else {
-			changed = settings.ManagedNodeSelect(view, model)
-		}
-	}
 	render := func() {
-		if changed {
-			return
-		}
 		status := entry.status
 		if status == "" && (entry.owner == nil || !entry.owner.controller.Connected()) {
 			status = "plugins_view_offline"
@@ -78,19 +67,14 @@ func (r *Runtime) renderPluginSettings(view *ui.Context, entry pluginSettingsEnt
 		settings.PackageConfigurationDialog(view, model)
 	}
 	if page.FullWidth {
-		ui.Column(view).Fill().MinWidth(0).MinHeight(0).Children(func() {
-			ui.Box(view.Key("settings-scope")).FillWidth().Padding(8, 24).Children(func() {
-				kit.Group(view, "settings-header", "", "", header, func() {})
-			})
-			render()
-		})
+		render()
 		return
 	}
 	description := stringValue(entry.info.Summary.Description)
 	if entry.info.Extension.Description != nil {
 		description = pluginNavigation(*entry.info.Extension.Description, r.packageLocale())
 	}
-	kit.Page(view, entry.section, pluginNavigation(page.Navigation, r.packageLocale()), description, render, header)
+	kit.Page(view, entry.section, pluginNavigation(page.Navigation, r.packageLocale()), description, render, nil)
 }
 
 func (r *Runtime) renderPluginSettingsContent(view *ui.Context, entry pluginSettingsEntry) {

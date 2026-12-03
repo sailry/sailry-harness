@@ -5,7 +5,6 @@ package node
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -17,7 +16,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func TestConfigurationFollowKeepsModelProvidersOnTheirNodeIntegration(t *testing.T) {
+func TestConfigurationSyncMirrorsIntoPairedUserIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	scope := link.NetworkScope{Bind: "127.0.0.1:0"}
@@ -42,16 +41,9 @@ func TestConfigurationFollowKeepsModelProvidersOnTheirNodeIntegration(t *testing
 		t.Fatal(err)
 	}
 	provider := forwardingProvider(t, source, "https://configuration.invalid/v1")
-	invitation, err := target.Link().Invite(ctx)
+	pairDesktopFixture(t, ctx, source, target.Link(), link.PairingExecutor)
+	address, err := target.Link().Address(ctx)
 	if err != nil {
-		t.Fatal(err)
-	}
-	defer invitation.Close()
-	address, err := source.Link().Pair(ctx, invitation.Ticket())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := invitation.Paired(ctx); err != nil {
 		t.Fatal(err)
 	}
 	connect := func(transport link.Transport) *client.Client {
@@ -97,103 +89,34 @@ func TestConfigurationFollowKeepsModelProvidersOnTheirNodeIntegration(t *testing
 		}
 		return values
 	}
-	if values := list(remote); len(values) != 0 {
-		t.Fatalf("controller providers appeared on the execution Node: %+v", values)
-	}
-	if values := list(local); len(values) != 1 || values[0].ID != provider.ID {
-		t.Fatalf("source provider changed: %+v", values)
-	}
-	if provider.Credential == nil {
-		t.Fatal("source provider has no credential capture")
-	}
-	owner := store.WithUser(ctx, *follower.User)
-	// The authenticated controller can browse Host resources, while the
-	// obsolete configuration channel cannot accept or refresh a replica.
-	sourceID := source.ID()
-	manifest := protocol.ConfigurationManifest{Source: sourceID, Category: "runtime_credentials", Revision: 1}
-	_, err = remote.Do(ctx, protocol.Command{Kind: "configuration_follow", Data: protocol.ConfigurationFollowCommand{
-		Action: "apply", Manifest: &manifest,
-	}})
-	var retired *protocol.Fault
-	if !errors.As(err, &retired) || retired.Code != protocol.ErrorCodeInvalidRequest || retired.Message != "invalid command" {
-		t.Fatalf("configuration transfer was not retired: %v", err)
-	}
-	if err := target.profile.Store.Node.Read(owner, func(db *sql.Conn) error {
-		var copied bool
-		if err := db.QueryRowContext(owner, `SELECT EXISTS(SELECT 1 FROM configuration_cache WHERE user=?1)
-			OR EXISTS(SELECT 1 FROM configuration_follow_records WHERE user=?1 AND source=?2)
-			OR EXISTS(SELECT 1 FROM configuration_follow_packages)`, follower.User.ID.String(), sourceID[:]).Scan(&copied); err != nil {
-			return err
-		}
-		if copied {
-			return errors.New("a newly paired host received controller configuration or packages")
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	// The same stable ID identifies the user's selected channel, while each
-	// Node independently owns its endpoint, credential, revision and default.
-	localProvider := provider
-	localProvider.Owner, localProvider.Source, localProvider.Consent = nil, nil, nil
-	localProvider.Revision, localProvider.Shared = 0, false
-	localProvider.Name = "Execution Node channel"
-	localProvider.Endpoint = "https://execution.invalid/v1"
-	localProvider.Credential = nil
-	key := protocol.NewSecret("execution-node-key")
-	output, err := remote.Do(ctx, protocol.Command{Kind: "save_provider", Data: protocol.CommandSaveProviderPayload{
-		Provider: localProvider, ExpectedRevision: 0, Secret: &key,
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	saved, ok := dispatchPayload[protocol.ConversationProvider](output.Data)
-	if !ok || saved.Credential == nil || saved.Credential.Node != target.ID() || saved.ID != provider.ID || saved.Name != localProvider.Name {
-		t.Fatalf("execution Node did not save its own channel: %+v", output)
-	}
-	secretOutput, err := remote.Do(ctx, protocol.Command{Kind: "read_provider_key", Data: protocol.CommandReadProviderKeyPayload{Provider: saved.ID, ExpectedRevision: saved.Revision}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	secret, ok := dispatchPayload[*protocol.Secret](secretOutput.Data)
-	if !ok || secret == nil || secret.Expose() != key.Expose() {
-		t.Fatal("execution Node did not retain its own API key")
-	}
-	if err := target.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
-		var localRows, copiedRows int
-		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM providers WHERE id=?1 AND user=?2", saved.ID.String(), follower.User.ID.String()).Scan(&localRows); err != nil {
-			return err
-		}
-		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM configuration_cache WHERE user=?1 AND category='providers' AND id=?2", follower.User.ID.String(), saved.ID.String()).Scan(&copiedRows); err != nil {
-			return err
-		}
-		if localRows != 1 || copiedRows != 0 {
-			return errors.New("provider is not isolated as the paired user's local configuration")
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	local.Close()
-	remote.Close()
-	if err := source.Stop(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if err := target.profile.Store.Node.Read(owner, func(db *sql.Conn) error {
-		output, err := store.ReadProviderCommand(owner, db, target.ID(), protocol.Command{
-			Kind: "read_provider_key",
-			Data: protocol.CommandReadProviderKeyPayload{Provider: saved.ID, ExpectedRevision: saved.Revision},
-		})
+	wait("provider synchronization", func() bool {
+		status, err := local.ReadConfigurationFollow(ctx)
 		if err != nil {
-			return err
+			t.Fatal(err)
 		}
-		secret, ok := dispatchPayload[*protocol.Secret](output.Data)
-		if !ok || secret == nil || secret.Expose() != key.Expose() {
-			return errors.New("the execution Node lost its own provider key")
+		for _, report := range status.Targets {
+			if report.Host != target.ID() {
+				continue
+			}
+			if report.Status == "failed" {
+				t.Fatalf("initial sync failed: %v", report.Error)
+			}
+			if report.Status == "synced" && len(report.ConfigurationFingerprint) == 64 && len(report.PluginFingerprint) == 64 {
+				return true
+			}
 		}
-		return nil
-	}); err != nil {
+		return false
+	})
+	values := list(remote)
+	if len(values) != 1 || values[0].Name != provider.Name || values[0].Credential == nil || values[0].Credential.Node != target.ID() {
+		t.Fatalf("executor provider/credential ownership = %+v", values)
+	}
+	if got := list(connect(link.NewLocal(target.ID(), target.ID(), target))); len(got) != 0 {
+		t.Fatalf("executor local account contains mirrored providers: %+v", got)
+	}
+	_, err = local.Do(ctx, protocol.Command{Kind: "remove_provider", Data: &protocol.CommandRemoveProviderPayload{Provider: provider.ID, ExpectedRevision: provider.Revision}})
+	if err != nil {
 		t.Fatal(err)
 	}
+	wait("provider deletion broadcast", func() bool { return len(list(remote)) == 0 })
 }

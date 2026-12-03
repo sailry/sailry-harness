@@ -245,8 +245,14 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 		if r.Status == protocol.ConversationStatusRunning || r.Status == protocol.ConversationStatusStopping {
 			// The first running frame can precede its user entry. Carry the
 			// admitted preview across the handoff from the tray in that frame.
-			if item := waiting[r.Turn]; item != nil && message && len(inputs[r.Turn]) == 0 {
-				inputs[r.Turn] = []client.TranscriptInput{{Turn: r.Turn, Message: protocol.ConversationInput{Text: item.Preview}, Attachments: item.Attachments}}
+			if item := waiting[r.Turn]; item != nil && len(inputs[r.Turn]) == 0 {
+				if message {
+					inputs[r.Turn] = []client.TranscriptInput{{Turn: r.Turn, Message: protocol.ConversationInput{Text: item.Preview}, Attachments: item.Attachments}}
+				} else if turns[len(turns)-1].Marker != nil && turns[len(turns)-1].Marker.Detail == "" {
+					if preview := strings.TrimSpace(item.Preview); preview != "" {
+						turns[len(turns)-1].Marker.Detail = preview
+					}
+				}
 			}
 			delete(waiting, r.Turn)
 		}
@@ -299,6 +305,17 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 					t.Marker = originMarker(value.Origin, sent)
 				} else if t.Marker.Time.IsZero() && !sent.IsZero() {
 					t.Marker.Time = sent
+				}
+				detail := strings.TrimSpace(value.OriginDetail)
+				if detail == "" {
+					detail = strings.TrimSpace(value.Message.Text)
+				}
+				if detail != "" {
+					if t.Marker.Detail == "" {
+						t.Marker.Detail = detail
+					} else {
+						t.Marker.Detail += "\n\n" + detail
+					}
 				}
 				continue
 			}
@@ -499,6 +516,9 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 	for _, r := range runs {
 		if position, ok := positions[owners[r.Turn]]; ok && r.Error != nil {
 			t := &turns[position]
+			if owners[r.Turn] != r.Turn && t.Reply.Status.Active() {
+				continue
+			}
 			// The recovery that stopped says why on its last retry row.
 			if reason, stopped := recoveryStop(r.Error); stopped {
 				for index := len(t.Reply.Blocks) - 1; index >= 0; index-- {
@@ -713,7 +733,7 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 			if label == "" && len(locales) == 0 {
 				label = i18n.In(i18n.Match(language), "turn_origin_module")
 			}
-			q.Text, q.Notice, q.Marker = "", true, &composer.Text{Label: label, Locales: locales}
+			q.Text, q.Notice, q.Marker, q.Summary = "", true, &composer.Text{Label: label, Locales: locales}, queueOriginSummary(item.Preview)
 		}
 		for _, file := range item.Attachments {
 			q.Attachments = append(q.Attachments, &composer.Attachment{ID: file.ID.String(), Name: file.Spec.Name, Mime: file.Spec.MediaType, Size: int64(file.Spec.Size), Status: composer.Ready})
@@ -732,7 +752,7 @@ func continuationMarker(continuation *protocol.ConversationContinuation) *conver
 	return &conversation.Marker{Label: continuation.Marker.Label, Locales: continuation.Marker.Locales}
 }
 
-// originMarker is the compact system line for a module-initiated turn.
+// originMarker is the compact trigger row for a module-initiated turn.
 func originMarker(origin *protocol.TurnOrigin, sent time.Time) *conversation.Marker {
 	return &conversation.Marker{
 		Label:       origin.Label,
@@ -740,6 +760,23 @@ func originMarker(origin *protocol.TurnOrigin, sent time.Time) *conversation.Mar
 		FallbackKey: "turn_origin_module",
 		Time:        sent,
 	}
+}
+
+func queueOriginSummary(preview string) string {
+	s := strings.TrimSpace(preview)
+	if s == "" {
+		return ""
+	}
+	if strings.HasPrefix(s, "[") {
+		if nl := strings.IndexByte(s, '\n'); nl > 0 {
+			head := strings.TrimSpace(s[:nl])
+			rest := strings.TrimSpace(s[nl+1:])
+			if strings.HasSuffix(head, "]") && rest != "" {
+				s = rest
+			}
+		}
+	}
+	return strings.Join(strings.Fields(s), " ")
 }
 
 func waitingConversationChildren(snapshot protocol.ConversationSnapshot, turn protocol.TurnID) int {
@@ -1408,6 +1445,12 @@ func projectCall(name string, summary *protocol.ToolDetailSummary, language stri
 			call.Detail = resolved.Input.Summary.Text
 			call.Code = resolved.Input.Summary.Code
 		}
+		if output := resolved.Output; output != nil {
+			call.Hits = output.PathCount
+		}
+		if summary.Lines != nil && resolved.Command == nil {
+			call.Lines = *summary.Lines
+		}
 		if output := resolved.Output; summary.HasDetails && output != nil {
 			call.Output = &conversation.Output{Text: output.Preview, Paths: slices.Clone(output.Paths), Command: resolved.Command != nil}
 			if output.Body != nil {
@@ -1431,10 +1474,11 @@ func projectResource(reply *conversation.Reply, data any, compacting *time.Time)
 		return
 	}
 	var resource struct {
-		Kind string          `json:"kind"`
-		Type string          `json:"type"`
-		ID   string          `json:"id"`
-		Data json.RawMessage `json:"data"`
+		Kind  string          `json:"kind"`
+		Type  string          `json:"type"`
+		Owner string          `json:"owner"`
+		ID    string          `json:"id"`
+		Data  json.RawMessage `json:"data"`
 	}
 	if json.Unmarshal(raw, &resource) != nil {
 		return
@@ -1444,6 +1488,10 @@ func projectResource(reply *conversation.Reply, data any, compacting *time.Time)
 		kind = resource.Type
 	}
 	switch kind {
+	case "computer_screen_wait":
+		if resource.Owner != "" {
+			reply.Blocks = append(reply.Blocks, conversation.Block{Kind: conversation.ScreenWaitBlock, Text: resource.Owner})
+		}
 	case "model_retry":
 		var r protocol.ConversationRecoveryRetry
 		// The Node numbers its quiet first resend 0, which shows no row.

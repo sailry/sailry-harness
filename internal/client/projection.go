@@ -22,12 +22,14 @@ type Projection struct {
 	node       protocol.NodeID
 	generation uint64
 	snapshot   *protocol.Snapshot
+	sessionIDs map[protocol.SessionID]struct{}
 	recovery   bool
 	changes    pluginChangeCursors
 	admissions map[chan protocol.TurnSummary]protocol.RequestID
 	resources  uint64
 	directory  uint64
 	credential uint64
+	follow     uint64
 	providers  uint64
 	// A directory read can lead the event stream for providers and quotas only.
 	providerCursor uint64
@@ -63,6 +65,59 @@ func (projection *Projection) Reconnect(generation uint64) error {
 	return nil
 }
 
+// ReconnectResume advances the subscription generation while keeping the
+// existing snapshot eligible for incremental event catch-up from its cursor.
+func (projection *Projection) ReconnectResume(generation uint64) error {
+	if generation <= projection.generation {
+		return fault(protocol.ErrorCodeInvalidRequest, "connection generation must increase")
+	}
+	projection.generation = generation
+	projection.recovery = projection.snapshot == nil
+	return nil
+}
+
+// SeedSnapshot installs a locally persisted snapshot before the first live
+// subscription so a client can attempt cursor-based resume on cold startup.
+func (projection *Projection) SeedSnapshot(snapshot protocol.Snapshot) error {
+	if projection.snapshot != nil {
+		return nil
+	}
+	if snapshot.Node != projection.node {
+		return fault(protocol.ErrorCodeWrongTarget, "snapshot belongs to another Node")
+	}
+	if snapshot.Cursor == 0 {
+		return nil
+	}
+	cloned := copyValue(snapshot)
+	cloned.ProjectTaskWorkCursor = cloned.Cursor
+	cloned.Terminals = cowDeleteFunc(cloned.Terminals, terminalFinished)
+	retainQuotas(&cloned)
+	if err := projection.changes.reset(cloned); err != nil {
+		return err
+	}
+	projection.providerCursor = cloned.Cursor
+	projection.snapshot = &cloned
+	projection.recovery = false
+	projection.sessionIDs = make(map[protocol.SessionID]struct{}, len(cloned.Sessions))
+	for _, session := range cloned.Sessions {
+		projection.sessionIDs[session.ID] = struct{}{}
+	}
+	return nil
+}
+
+// ResumeState returns the snapshot cursor and user ID eligible for node_resume.
+func (projection *Projection) ResumeState() (uint64, *protocol.UserID, bool) {
+	if projection.snapshot == nil || projection.snapshot.Cursor == 0 {
+		return 0, nil, false
+	}
+	var user *protocol.UserID
+	if projection.snapshot.User != nil {
+		id := projection.snapshot.User.ID
+		user = &id
+	}
+	return projection.snapshot.Cursor, user, true
+}
+
 func (projection *Projection) Apply(generation uint64, update protocol.Update) (Apply, error) {
 	if generation != projection.generation {
 		return Ignored, nil
@@ -95,6 +150,7 @@ func (projection *Projection) Apply(generation uint64, update protocol.Update) (
 		if err := projection.changes.reset(snapshot); err != nil {
 			return Ignored, err
 		}
+		projection.follow++
 		if previous := projection.snapshot; previous == nil ||
 			!reflect.DeepEqual(previous.Projects, snapshot.Projects) ||
 			!reflect.DeepEqual(previous.Worktrees, snapshot.Worktrees) {
@@ -110,6 +166,10 @@ func (projection *Projection) Apply(generation uint64, update protocol.Update) (
 			projection.observeAdmission(turn)
 		}
 		projection.snapshot, projection.recovery = &snapshot, false
+		projection.sessionIDs = make(map[protocol.SessionID]struct{}, len(snapshot.Sessions))
+		for _, session := range snapshot.Sessions {
+			projection.sessionIDs[session.ID] = struct{}{}
+		}
 		projection.credential++
 		return Applied, nil
 	case "event":
@@ -117,66 +177,30 @@ func (projection *Projection) Apply(generation uint64, update protocol.Update) (
 		if err != nil {
 			return Ignored, err
 		}
-		if envelope.Node != projection.node {
-			return Ignored, fault(protocol.ErrorCodeWrongTarget, "update belongs to another Node")
+		return projection.applyEvent(envelope)
+	case "events":
+		batch, err := payload[protocol.UpdateEventsPayload](update.Data)
+		if err != nil {
+			return Ignored, err
 		}
-		if projection.snapshot == nil {
+		if projection.snapshot == nil || projection.recovery {
 			projection.recovery = true
 			return Recover, nil
 		}
-		if envelope.Cursor <= projection.snapshot.Cursor {
-			return Ignored, nil
+		if len(batch.Events) == 0 {
+			return Applied, nil
 		}
-		if projection.recovery || projection.snapshot.Cursor == ^uint64(0) || projection.snapshot.Cursor+1 != envelope.Cursor {
-			projection.recovery = true
-			return Recover, nil
-		}
-		switch envelope.Event.Kind {
-		case "provider_changed", "provider_removed", "provider_quota_changed":
-			if envelope.Cursor <= projection.providerCursor {
-				next := *projection.snapshot
-				next.Cursor = envelope.Cursor
-				projection.snapshot = &next
-				return Applied, nil
+		result := Ignored
+		for _, envelope := range batch.Events {
+			applied, err := projection.applyEvent(envelope)
+			if err != nil || applied == Recover {
+				return applied, err
+			}
+			if applied == Applied {
+				result = Applied
 			}
 		}
-		settled, removed, err := projection.settledChange(envelope.Event)
-		if err != nil {
-			return Ignored, err
-		}
-		next := *projection.snapshot
-		event := envelope.Event
-		if event.Kind == "project_task_work_changed" {
-			next.ProjectTaskWorkCursor = envelope.Cursor
-			event = protocol.Event{Kind: "cursor"}
-		}
-		recover, err := projection.reduce(&next, copyValue(event))
-		if err != nil {
-			return Ignored, err
-		}
-		switch envelope.Event.Kind {
-		case "projection_invalidated", "project_registered", "project_changed", "project_removed", "worktree_registered", "worktree_removed", "knowledge_collections_changed":
-			projection.resources++
-		case "resource_catalog_changed":
-			projection.directory++
-		}
-		if recover {
-			projection.recovery = true
-			return Recover, nil
-		}
-		if err := projection.changes.observe(envelope.Event, envelope.Cursor, settled, removed); err != nil {
-			projection.recovery = true
-			return Ignored, err
-		}
-		next.Cursor = envelope.Cursor
-		projection.snapshot = &next
-		switch envelope.Event.Kind {
-		case "credential_changed":
-			projection.credential++
-		case "provider_changed", "provider_removed":
-			projection.providers++
-		}
-		return Applied, nil
+		return result, nil
 	default:
 		// A kind of update this build does not declare carries nothing it
 		// projects.
@@ -185,6 +209,71 @@ func (projection *Projection) Apply(generation uint64, update protocol.Update) (
 		}
 		return Ignored, fault(protocol.ErrorCodeInvalidRequest, "resource update on Node subscription")
 	}
+}
+
+func (projection *Projection) applyEvent(envelope protocol.EventEnvelope) (Apply, error) {
+	if envelope.Node != projection.node {
+		return Ignored, fault(protocol.ErrorCodeWrongTarget, "update belongs to another Node")
+	}
+	if projection.snapshot == nil {
+		projection.recovery = true
+		return Recover, nil
+	}
+	if envelope.Cursor <= projection.snapshot.Cursor {
+		return Ignored, nil
+	}
+	if projection.recovery || projection.snapshot.Cursor == ^uint64(0) || projection.snapshot.Cursor+1 != envelope.Cursor {
+		projection.recovery = true
+		return Recover, nil
+	}
+	switch envelope.Event.Kind {
+	case "provider_changed", "provider_removed", "provider_quota_changed":
+		if envelope.Cursor <= projection.providerCursor {
+			next := *projection.snapshot
+			next.Cursor = envelope.Cursor
+			projection.snapshot = &next
+			return Applied, nil
+		}
+	}
+	settled, removed, err := projection.settledChange(envelope.Event)
+	if err != nil {
+		return Ignored, err
+	}
+	next := *projection.snapshot
+	event := envelope.Event
+	if event.Kind == "project_task_work_changed" {
+		next.ProjectTaskWorkCursor = envelope.Cursor
+		event = protocol.Event{Kind: "cursor"}
+	}
+	recover, err := projection.reduce(&next, copyValue(event))
+	if err != nil {
+		return Ignored, err
+	}
+	switch envelope.Event.Kind {
+	case "projection_invalidated", "project_registered", "project_changed", "project_removed", "worktree_registered", "worktree_removed", "knowledge_collections_changed":
+		projection.resources++
+	case "resource_catalog_changed":
+		projection.directory++
+	case "configuration_follow_changed":
+		projection.follow++
+	}
+	if recover {
+		projection.recovery = true
+		return Recover, nil
+	}
+	if err := projection.changes.observe(envelope.Event, envelope.Cursor, settled, removed); err != nil {
+		projection.recovery = true
+		return Ignored, err
+	}
+	next.Cursor = envelope.Cursor
+	projection.snapshot = &next
+	switch envelope.Event.Kind {
+	case "credential_changed":
+		projection.credential++
+	case "provider_changed", "provider_removed":
+		projection.providers++
+	}
+	return Applied, nil
 }
 
 func terminalFinished(terminal protocol.TerminalInfo) bool {
@@ -216,13 +305,16 @@ func (projection *Projection) reduce(snapshot *protocol.Snapshot, event protocol
 		if session.Project == nil && !slices.ContainsFunc(snapshot.Worktrees, func(worktree protocol.Worktree) bool { return worktree.ID == session.Worktree }) {
 			return true, nil
 		}
-		updateSession(snapshot, session)
+		projection.updateSession(snapshot, session)
 	case "sessions_removed":
 		ids, err := payload[[]protocol.SessionID](event.Data)
 		if err != nil {
 			return false, err
 		}
 		snapshot.Sessions = cowDeleteFunc(snapshot.Sessions, func(session protocol.Session) bool { return slices.Contains(ids, session.ID) })
+		for _, id := range ids {
+			delete(projection.sessionIDs, id)
+		}
 		snapshot.Turns = cowDeleteFunc(snapshot.Turns, func(turn protocol.TurnSummary) bool { return slices.Contains(ids, turn.Session) })
 		projection.removals += uint64(len(ids))
 		projection.removed = append(projection.removed, ids...)
@@ -257,9 +349,9 @@ func (projection *Projection) reduce(snapshot *protocol.Snapshot, event protocol
 		if change.Session == nil {
 			return false, fault(protocol.ErrorCodeInvalidRequest, "session update is missing its session")
 		}
-		updateSession(snapshot, *change.Session)
+		projection.updateSession(snapshot, *change.Session)
 		if change.Backup != nil && *change.Backup != nil {
-			updateSession(snapshot, **change.Backup)
+			projection.updateSession(snapshot, **change.Backup)
 		}
 	case "defaults_changed":
 		defaults, err := payload[protocol.Defaults](event.Data)
@@ -309,7 +401,7 @@ func (projection *Projection) reduce(snapshot *protocol.Snapshot, event protocol
 		if !slices.ContainsFunc(snapshot.Worktrees, func(item protocol.Worktree) bool { return item.ID == change.Session.Worktree }) {
 			return true, nil
 		}
-		updateSession(snapshot, *change.Session)
+		projection.updateSession(snapshot, *change.Session)
 		updateTurn(snapshot, change.Turn)
 	case "turn_queued":
 		change, err := payload[protocol.EventTurnQueuedPayload](event.Data)
@@ -339,7 +431,7 @@ func (projection *Projection) reduce(snapshot *protocol.Snapshot, event protocol
 			return false, err
 		}
 		projection.observeAdmission(turnSummary(change.Turn))
-		updateSession(snapshot, change.Session)
+		projection.updateSession(snapshot, change.Session)
 		updateTurn(snapshot, change.Turn)
 	case "notification_changed":
 		notice, err := payload[protocol.NotificationNotice](event.Data)
@@ -606,7 +698,7 @@ func (projection *Projection) reduce(snapshot *protocol.Snapshot, event protocol
 	return false, nil
 }
 
-func updateSession(snapshot *protocol.Snapshot, session protocol.Session) {
+func (projection *Projection) updateSession(snapshot *protocol.Snapshot, session protocol.Session) {
 	for index := range snapshot.Sessions {
 		if snapshot.Sessions[index].ID == session.ID {
 			snapshot.Sessions = cowSet(snapshot.Sessions, index, session)
@@ -614,6 +706,7 @@ func updateSession(snapshot *protocol.Snapshot, session protocol.Session) {
 		}
 	}
 	snapshot.Sessions = cowPrepend(session, snapshot.Sessions)
+	projection.sessionIDs[session.ID] = struct{}{}
 }
 
 func (projection *Projection) observeAdmission(turn protocol.TurnSummary) {

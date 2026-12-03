@@ -379,51 +379,22 @@ class _HostsPageState extends State<HostsPage> {
   }
 }
 
-class _PairForm extends StatefulWidget {
+class _PairForm extends StatelessWidget {
   const _PairForm();
 
   @override
-  State<_PairForm> createState() => _PairFormState();
-}
-
-class _PairFormState extends State<_PairForm> {
-  final _form = GlobalKey<FormState>();
-
-  @override
-  Widget build(BuildContext context) => Form(
-    key: _form,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(context.tr('pairDescription')),
-        const SizedBox(height: 16),
-        TextFormField(
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          maxLength: 6,
-          decoration: InputDecoration(
-            labelText: context.tr('pairCode'),
-            hintText: '000000',
-          ),
-          validator: (value) => RegExp(r'^\d{6}$').hasMatch(value ?? '')
-              ? null
-              : context.tr('pairInvalid'),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          context.tr('pairHint'),
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        const SizedBox(height: 16),
-        FilledButton(
-          onPressed: () {
-            if (_form.currentState!.validate()) Navigator.pop(context, true);
-          },
-          child: Text(context.tr('pairDemo')),
-        ),
-      ],
-    ),
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(context.tr('pairHelp')),
+      const SizedBox(height: 16),
+      FilledButton.icon(
+        onPressed: () => Navigator.pop(context, true),
+        icon: const Icon(Icons.qr_code_scanner),
+        label: Text(context.tr('pairDemo')),
+      ),
+    ],
   );
 }
 

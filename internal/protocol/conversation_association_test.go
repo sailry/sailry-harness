@@ -9,7 +9,7 @@ import (
 
 func TestSailryBotDiscussionScope(t *testing.T) {
 	t.Parallel()
-	const namespace = "sailry-code"
+	const namespace = "example-product"
 	const groupKey = "group:00112233445566778899aabbccddeeff"
 	const id = "00112233-4455-6677-8899-aabbccddeeff"
 	for _, test := range []struct {
@@ -63,8 +63,44 @@ func TestSailryBotDiscussionScope(t *testing.T) {
 	}
 }
 
+func TestSilentNativeModuleDiscussionScope(t *testing.T) {
+	t.Parallel()
+	const id = "00112233-4455-6677-8899-aabbccddeeff"
+	assoc := ConversationAssociation{
+		Namespace: "example-product",
+		Kind:      "module_hidden",
+		ID:        "team:" + id,
+	}
+	if assoc.IsSailryBotDiscussion() {
+		t.Fatal("non-silent custom module association must not be classified as Bot discussion")
+	}
+	if (Session{Association: &assoc}).IsSailryBotDiscussion() {
+		t.Fatal("session without Silent=true must not be classified as Bot discussion")
+	}
+	silent := Session{Association: &assoc, Config: SessionConfig{Silent: true}}
+	if !silent.IsSailryBotDiscussion() {
+		t.Fatal("silent native module discussion should be classified as Bot discussion")
+	}
+	project, origin := ProjectID{1}, &Delegation{}
+	for _, scoped := range []Session{
+		{Association: &assoc, Config: SessionConfig{Silent: true}, Project: &project},
+		{Association: &assoc, Config: SessionConfig{Silent: true}, ProjectTask: &ProjectTaskOrigin{}},
+		{Association: &assoc, Config: SessionConfig{Silent: true}, Delegation: &origin},
+		{Association: &assoc, Config: SessionConfig{Silent: true, Assistant: &PluginConversationBinding{}}},
+		{Association: &ConversationAssociation{Namespace: "plugin", Kind: "module_hidden", ID: "team:" + id}, Config: SessionConfig{Silent: true}},
+		{Association: &ConversationAssociation{Namespace: "example-product", Kind: "module_hidden", ID: "team:" + id, Members: &GroupChatMembers{}}, Config: SessionConfig{Silent: true}},
+		{Association: &ConversationAssociation{Namespace: "example-product", Kind: "module_hidden", ID: "team:" + id, Channel: &ExternalRef{Provider: "feishu", Kind: "chat", ID: "c1"}}, Config: SessionConfig{Silent: true}},
+		{Association: &ConversationAssociation{Namespace: "example-product", Kind: "", ID: "team:" + id}, Config: SessionConfig{Silent: true}},
+		{Association: &ConversationAssociation{Namespace: "example-product", Kind: "module_hidden", ID: "   "}, Config: SessionConfig{Silent: true}},
+	} {
+		if scoped.IsSailryBotDiscussion() {
+			t.Fatalf("scoped/invalid silent association should not be classified as Bot discussion: %+v", scoped)
+		}
+	}
+}
+
 func TestGroupChatAssociationMembersWireCompatibility(t *testing.T) {
-	legacyJSON := `{"namespace":"sailry-code","kind":"group_chat","id":"sailry"}`
+	legacyJSON := `{"namespace":"example-product","kind":"group_chat","id":"sailry"}`
 	var legacy ConversationAssociation
 	if err := json.Unmarshal([]byte(legacyJSON), &legacy); err != nil {
 		t.Fatal(err)
@@ -78,13 +114,13 @@ func TestGroupChatAssociationMembersWireCompatibility(t *testing.T) {
 	}
 
 	var empty ConversationAssociation
-	if err := json.Unmarshal([]byte(`{"namespace":"sailry-code","kind":"named_group_chat","id":"private","members":{}}`), &empty); err != nil {
+	if err := json.Unmarshal([]byte(`{"namespace":"example-product","kind":"named_group_chat","id":"private","members":{}}`), &empty); err != nil {
 		t.Fatal(err)
 	}
 	if !empty.IsGroupChat() || empty.Members == nil || empty.Members.AllowsTeam(team) || empty.Members.AllowsRole(role) {
 		t.Fatal("an explicit empty member list became an open group")
 	}
-	if encoded, err := json.Marshal(empty); err != nil || string(encoded) != `{"namespace":"sailry-code","kind":"named_group_chat","id":"private","members":{}}` {
+	if encoded, err := json.Marshal(empty); err != nil || string(encoded) != `{"namespace":"example-product","kind":"named_group_chat","id":"private","members":{}}` {
 		t.Fatalf("empty member list was not retained: %s (%v)", encoded, err)
 	}
 

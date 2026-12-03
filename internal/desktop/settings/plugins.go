@@ -113,12 +113,23 @@ var ownIcons sync.Map
 // IconTile is a record's icon on a size DIPs square tile, radius 11 at 36.
 // A glyph (a Phosphor or Reicon name, or the record's own SVG) is white,
 // 5/9 of the tile, on the gradient of the declared tint, or of the tint the
-// name hashes to. A brand mark ("ailogo:<slug>") is drawn on a neutral
-// tile, in the brand's colors where the collection has them and in the
-// foreground color otherwise. fallback is the glyph of a record declaring
+// name hashes to. A brand mark ("ailogo:<slug>") of one color is drawn in
+// one ink on the gradient of that color, so a dark mark stays legible on a
+// dark page. Another brand, and a name asking for a variant
+// ("ailogo:<slug>-color"), is drawn on a neutral tile, in the brand's
+// colors where the collection has them and in the foreground color
+// otherwise. fallback is the glyph of a record declaring
 // no icon and of a name nothing draws.
 func IconTile(c *ui.Context, name, icon, tint string, fallback *ui.SVG, size float32) {
 	tile := ui.Row(c).Size(size, size).Shrink(0).Radius(size * 11 / 36).Center()
+	if top, bottom, ink, branded := icons.PluginTint(icon); branded {
+		if mark, err := icons.Plugin(icon); err == nil {
+			tile.Gradient(top, bottom, 180).TextColor(ink).Children(func() {
+				ui.Icon(c, mark).FontSize(size * 5 / 9)
+			})
+			return
+		}
+	}
 	if mark, colored := icons.PluginBrand(icon); mark != nil {
 		pal := theme.Of(c)
 		tile.Background(pal.Hover).Border(1, pal.Border).TextColor(pal.Foreground).Children(func() {

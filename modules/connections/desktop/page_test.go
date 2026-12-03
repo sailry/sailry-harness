@@ -58,7 +58,6 @@ func TestConnectionRelayLabelsOnlyShowMeasuredLatency(t *testing.T) {
 
 func TestConnectionsDeviceMonitor(t *testing.T) {
 	for _, device := range []viewmodel.Device{
-		{ID: "local", Name: "Local computer", Execution: true, Local: true, Online: true},
 		{ID: "remote", Name: "Remote computer", Execution: true},
 		{ID: "phone", Name: "Mobile controller"},
 	} {
@@ -159,7 +158,10 @@ func TestConnectionRows(t *testing.T) {
 	}, 900, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	tt.SetLocale("zh-CN")
 	tt.Frame()
-	for _, line := range []string{"macOS 27.2", "Sailry 0.1.6", "Linux 24.04", "Windows", "iOS"} {
+	if tt.HasText("MacBook Pro") {
+		t.Fatal("the local desktop appeared in the executor list")
+	}
+	for _, line := range []string{"Sailry 0.1.6", testCatalog.In("zh-CN", "connections_sync_pending"), "iOS"} {
 		if !tt.HasText(line) {
 			t.Fatalf("no %q: %q", line, tt.Texts())
 		}
@@ -170,7 +172,7 @@ func TestConnectionRows(t *testing.T) {
 	// A row's status is CrychicUI's ConnectionStatus, named by its
 	// label: this computer, the route of a device that is reachable, and
 	// offline, each once here.
-	for _, key := range []string{"composer_host_local", "connection_route_p2p", "connection_route_relay", "connections_offline"} {
+	for _, key := range []string{"connection_route_p2p", "connection_route_relay", "connections_offline"} {
 		label := testCatalog.In("zh-CN", key)
 		status, ok := tt.AccessByRole(ui.RoleStatus, label)
 		if text, shown := tt.Find(label); !ok || !shown || text.Y < status.Bounds.Y || text.Y+text.H > status.Bounds.Y+status.Bounds.H {
@@ -195,13 +197,13 @@ func TestConnectionRows(t *testing.T) {
 		}
 	}
 	snapshot(t, "connections-rows-zh-CN", tt)
-	// Every row's native menu copies the whole ID; a Host's keeps Edit.
+	// Every row keeps its ID in its native menu.
 	for name, want := range map[string]struct {
 		id   string
 		menu []string
 	}{
-		"MacBook Pro": {local, []string{testCatalog.In("zh-CN", "connection_action_edit"), "复制 ID"}},
-		"iPhone":      {mobile, []string{"复制 ID"}},
+		"build-server": {remote, []string{"复制 ID"}},
+		"iPhone":       {mobile, []string{"复制 ID"}},
 	} {
 		if err := tt.RightClick(name); err != nil {
 			t.Fatal(err)
@@ -266,17 +268,16 @@ func TestAddHostFromSettings(t *testing.T) {
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
-	if tt.HasText(en("host_wsl")) || !tt.HasText(en("host_pairing_mode")) || tt.HasText(en("pairing_relay_server")) {
+	if tt.HasText(en("host_wsl")) || !tt.HasText(en("host_pairing_mode")) || !tt.HasText(en("pairing_relay_server")) {
 		t.Fatalf("pairing mode or platform options: %q", tt.Texts())
 	}
-	// Pairing follows the invited Host's route and needs no local network
-	// selection. SSH installation chooses a network and authentication.
+	// Both invitations and installations select the network they advertise.
 	click(en("host_ssh_mode"))
 	if !tt.HasText(en("pairing_relay_server")) || !tt.HasText(en("ssh_authentication")) {
 		t.Fatalf("SSH installation fields: %q", tt.Texts())
 	}
 	click(en("host_pairing_mode"))
-	if tt.HasText(en("pairing_relay_server")) || !tt.HasText(en("pairing_pin_hint")) {
+	if !tt.HasText(en("pairing_relay_server")) || !tt.HasText("–") {
 		t.Fatalf("returning to pairing mode: %q", tt.Texts())
 	}
 	click(en("host_ssh_mode"))
@@ -383,7 +384,7 @@ func TestAddHostFromSettings(t *testing.T) {
 	m.ConnectionForm().Method = settings.ByWSL
 	m.SetConnectionStatus(settings.ConnectionStatus{WSLUnavailable: true})
 	tt.Frame()
-	if tt.HasText(en("host_wsl")) || !tt.HasText(en("host_ssh_mode")) || m.ConnectionDraft().Method != settings.ByPairing || !tt.HasText(en("pairing_pin_hint")) {
+	if tt.HasText(en("host_wsl")) || !tt.HasText(en("host_ssh_mode")) || m.ConnectionDraft().Method != settings.ByPairing || !tt.HasText("–") {
 		t.Fatalf("without a Host feed, WSL should fall back to pairing and leave SSH available: %q", tt.Texts())
 	}
 
@@ -397,8 +398,81 @@ func TestAddHostFromSettings(t *testing.T) {
 	if tt.HasText(en("host_ssh_mode")) {
 		t.Fatalf("SSH installation tab shown when SSHUnavailable: %q", tt.Texts())
 	}
-	if m.ConnectionDraft().Method != settings.ByPairing || !tt.HasText(en("pairing_pin_hint")) {
+	if m.ConnectionDraft().Method != settings.ByPairing || !tt.HasText("–") {
 		t.Fatalf("method did not fall back to pairing when SSHUnavailable: method=%d texts=%q", m.ConnectionDraft().Method, tt.Texts())
+	}
+}
+
+func TestDevicePairingEntryRoles(t *testing.T) {
+	s := settings.New()
+	s.Live = true
+	s.Devices = []viewmodel.Device{
+		{ID: "executor", Name: "Executor", Execution: true, SyncStatus: "failed", SyncError: "package missing", CachedPlugins: 3},
+		{ID: "desktop", Name: "Controller desktop", Controller: true},
+		{ID: "phone", Name: "Phone"},
+	}
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		ui.Column(c).Fill().Children(func() { Page().Render(c, s) })
+	}, 480, 640, ui.TesterOptions{Dark: true})
+	tt.SetLocale("en")
+	frame := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
+	frame()
+	if !tt.HasText("Sync failed: package missing · 3 cached plugins") {
+		t.Fatalf("executor sync failure: %q", tt.Texts())
+	}
+	if tt.HasText("Controller desktop") || !tt.HasText("Phone") {
+		t.Fatalf("phone list contained incorrect devices: %q", tt.Texts())
+	}
+	s.AddHost()
+	s.Share = settings.ShareState{Kind: "ready", Code: "001234"}
+	frame()
+	var digits []string
+	for _, label := range tt.Texts() {
+		if len(label) == 1 && label[0] >= '0' && label[0] <= '9' {
+			digits = append(digits, label)
+		}
+	}
+	if !s.Sharing() || tt.HasText("001234") || strings.Join(digits, "") != "001234" {
+		t.Fatalf("no executor invitation: %q", tt.Texts())
+	}
+	if err := tt.Click(testCatalog.In("en", "menu_copy")); err != nil || tt.Clipboard() != "001234" {
+		t.Fatal("copy code including leading zeroes", err)
+	}
+	tt.SetLocale("zh-CN")
+	frame()
+	snapshot(t, "executor-pin", tt)
+	tt.SetSize(300, 640)
+	s.Share.Code = "123456"
+	frame()
+	bounds, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("zh-CN", "menu_copy"))
+	if !ok {
+		t.Fatal("narrow invitation has no copy button")
+	}
+	previous := bounds.Bounds.X
+	for _, digit := range []string{"1", "2", "3", "4", "5", "6"} {
+		rect, found := tt.Find(digit)
+		if !found || rect.X < previous || rect.X+rect.W > bounds.Bounds.X+bounds.Bounds.W || rect.X+rect.W > 300 {
+			t.Fatalf("narrow invitation digit %s at %+v, button %+v", digit, rect, bounds.Bounds)
+		}
+		previous = rect.X + rect.W
+	}
+	tt.SetSize(480, 640)
+	tt.SetLocale("en")
+	s.ConnectPhone()
+	s.Share = settings.ShareState{Kind: "ready", PhoneQR: "sailry://pair?role=remote&code=001234"}
+	frame()
+	if !s.Sharing() || tt.HasText("001234") || !tt.HasText(testCatalog.In("en", "pairing_refresh_hint")) {
+		t.Fatalf("unexpected phone invitation: %q", tt.Texts())
+	}
+	tt.SetLocale("zh-CN")
+	frame()
+	snapshot(t, "phone-qr", tt)
+	tt.SetLocale("en")
+	s.JoinExecutor()
+	frame()
+	if s.Sharing() || !tt.HasText(testCatalog.In("en", "pairing_pin_hint")) {
+		t.Fatalf("unexpected executor claim form: %q", tt.Texts())
 	}
 }
 

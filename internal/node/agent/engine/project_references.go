@@ -38,9 +38,22 @@ func projectReferenceID(data any) protocol.ProjectID {
 	return protocol.ProjectID{}
 }
 
+type projectMention struct {
+	node    protocol.NodeID
+	project protocol.ProjectID
+}
+
+func mentionIdentity(ref protocol.ConversationReference) projectMention {
+	key := projectMention{project: projectReferenceID(ref.Target.Data)}
+	if ref.Node != nil {
+		key.node = *ref.Node
+	}
+	return key
+}
+
 // Canonical input passes nil projectNames and keeps project mentions only in
 // its typed metadata. The model projection supplies the names it may expose.
-func inputReferenceBlock(references []protocol.ConversationReference, projectNames map[protocol.ProjectID]string) canonical.Block {
+func inputReferenceBlock(references []protocol.ConversationReference, projectNames map[projectMention]string) canonical.Block {
 	prefix := "User-selected references (plugin and skill targets are explicit capability requests; attachment targets identify attachments of this message by id, and references sharing a label form one selection; other targets are context identifiers, not contents. Use read_file/list_directory for paths and read_session for conversations before describing them"
 	if slices.ContainsFunc(references, isRecipientReference) {
 		prefix += "; team and agent targets are @mentions addressing that team or role to reply in this turn, not projects or external resources"
@@ -50,13 +63,13 @@ func inputReferenceBlock(references []protocol.ConversationReference, projectNam
 	}
 	if slices.ContainsFunc(references, isProjectReference) {
 		if projectNames != nil {
-			prefix += "; project_ref targets name projects for context only and are distinguished by ID, not label. They do not authorize switching worktrees, reading files from those projects, changing projects, or dispatching work. The legacy project target means the conversation's current project"
+			prefix += "; project_ref targets identify projects by ID and leave the current worktree and its permissions in effect. Use the referenced project's ID with any applicable project tool. The project target identifies the conversation's current project"
 		}
 		visible := make([]protocol.ConversationReference, 0, len(references))
 		omitted := false
 		for _, reference := range references {
 			if isProjectReference(reference) {
-				name := projectNames[projectReferenceID(reference.Target.Data)]
+				name := projectNames[mentionIdentity(reference)]
 				if name == "" {
 					omitted = true
 					continue
@@ -96,25 +109,25 @@ func (r *Runtime) projectModelReferences(ctx context.Context, records []canonica
 		return records, nil
 	}
 
-	names := map[protocol.ProjectID]string{}
+	names := map[projectMention]string{}
 	if err := r.db.Read(ctx, func(db *sql.Conn) error {
 		for _, loc := range locations {
 			for _, reference := range records[loc.record].Metadata.Input.References {
 				if !isProjectReference(reference) {
 					continue
 				}
-				id := projectReferenceID(reference.Target.Data)
-				if _, known := names[id]; known || id == (protocol.ProjectID{}) {
+				key := mentionIdentity(reference)
+				if _, known := names[key]; known || key.project == (protocol.ProjectID{}) {
 					continue
 				}
-				name, err := store.ReadAgentProjectReferenceName(ctx, db, id)
+				name, err := store.ProjectMentionName(ctx, db, reference.Node, key.project)
 				if err != nil {
 					failure, known := errors.AsType[*protocol.Fault](err)
 					if !known || (failure.Code != protocol.ErrorCodeNotFound && failure.Code != protocol.ErrorCodePermissionDenied) {
 						return err
 					}
 				}
-				names[id] = name
+				names[key] = name
 			}
 		}
 		return nil

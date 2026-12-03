@@ -56,7 +56,7 @@ settings_plugins_description: Gerenciar plugins instalados
 settings_skills: Habilidades
 settings_knowledge: Conhecimento
 settings_terminal: Terminal
-settings_connections: Conexões remotas
+settings_connections: Dispositivos
 settings_permissions: Permissões
 settings_backup: Dados
 settings_about: Sobre o Sailry
@@ -77,13 +77,14 @@ appearance_information: Informações
 appearance_format_version: Versão do formato
 appearance_author: Autor
 appearance_effects: Animação do tema
-appearance_welcome_mark: Título da sessão
+appearance_welcome_compact: Início compacto
+appearance_welcome_compact_detail: Uma nova sessão mostra só a saudação e a caixa de entrada
 settings_interface: Tema da interface
 settings_theme_builtin: Padrão
 settings_version: Versão
 settings_license: Licença
-welcome_name: Sailry
 welcome_title: O que você gostaria de fazer hoje
+welcome_subtitle: Descreva um objetivo e eu planejo e executo
 welcome_explore: Explore o projeto
 welcome_explore_detail: Entenda a estrutura e os pontos de entrada
 welcome_explore_prompt: Ajude-me a entender a estrutura deste projeto, módulos-chave e pontos de entrada
@@ -96,6 +97,9 @@ welcome_review_prompt: Revise as alterações atuais do projeto, com foco em pos
 welcome_plan: Faça um plano
 welcome_plan_detail: Esclarecer metas e etapas
 welcome_plan_prompt: Ajude-me a fazer um plano passo-a-passo para o próximo trabalho de desenvolvimento
+welcome_fix: Corrigir um erro
+welcome_fix_detail: Reproduzir, localizar e corrigir
+welcome_fix_prompt: 'Há um problema para investigar: reproduza primeiro, encontre a causa, corrija e explique o que mudou'
 settings_add: Adicionar
 settings_edit: Editar
 settings_delete: Excluir
@@ -156,17 +160,17 @@ chat_interrupted: Interrompido
 turn_failed: Falhou
 turn_generating: Respondendo
 turn_awaiting_response: Pensamento
-turn_waiting_child: Aguardando um bot
-turn_waiting_children: Aguardando %{count} bots
+turn_waiting_child: Aguardando um agente
+turn_waiting_children: Aguardando %{count} agentes
 turn_waiting_controller: Aguardando o login no controlador
 approval_rejected: Negado
 approval_reject: Negar
 approval_allow_once: Permitir
 approval_allow_session: Permitir nesta sessão
 approval_live_count: '%{count} aguardando aprovação'
-subagent_count: '%{completed}/%{total} bots'
-tool_list_subagents: Listar bots
-chat_child: Bot
+subagent_count: '%{completed}/%{total} agentes'
+tool_list_subagents: Listar agentes
+chat_child: Agente
 question_reply: À espera de resposta
 question_other: Outro
 question_decline: Recusar
@@ -246,10 +250,10 @@ knowledge_cells: '%{sheet} · %{start}:%{end}'
 knowledge_slide: Slide %{slide}
 workspace_archive: Arquivo de sessão
 session_delete: Excluir a sessão
-session_delete_named: Excluir sessão “%{name}” e seus bots permanentemente
+session_delete_named: Excluir sessão “%{name}” e seus agentes permanentemente
 session_delete_many_confirm: Permanently delete %{count} selected sessions, their Bots and any private workspace files?
 session_delete_private_files: Os arquivos do espaço de trabalho privado também são excluídos
-session_delete_private_named: Excluir “%{name}”, seus bots e arquivos do espaço de trabalho privado permanentemente
+session_delete_private_named: Excluir “%{name}”, seus agentes e arquivos do espaço de trabalho privado permanentemente
 session_delete_running_one: It is running and will be stopped first.
 session_delete_running_many: '%{count} of them are running and will be stopped first.'
 workspace_rename: Mudar o nome
@@ -846,7 +850,6 @@ configuration_read_failed: Não foi possível ler o arquivo
 configuration_area_search: Pesquisa na web
 configuration_area_compaction: Compactação de contexto
 files_upload_picker: Não foi possível abrir o seletor de arquivos
-connections_direction_saved: Acesso do dispositivo atualizado
 connections_offline: Off-line
 dictation_access: Acesso ao microfone
 dictation_access_granted: Permitido
@@ -866,7 +869,7 @@ hooks_conflict: Os hooks mudaram; recarregue antes de salvar
 hooks_failed: Não foi possível salvar os hooks
 hooks_saved: Hooks salvos
 hooks_settings: Hooks
-hooks_settings_description: Configurar scripts deste host de execução
+hooks_settings_description: Configurar scripts de hooks
 hooks_unknown: Salvamento do hook incerto; tente novamente a solicitação original
 connection: Conexão
 knowledge_downloading: Baixando
@@ -938,7 +941,7 @@ settings_backup_description: Gerenciar dados e backups
 settings_build: Tipo de construção
 settings_command_sandbox: Sandbox de comandos
 settings_command_sandbox_description: Aplica-se aos próximos comandos de todas as sessões
-settings_connections_description: Gerenciar dispositivos emparelhados e conexões remotas Node
+settings_connections_description: Gerenciar executores e telefones
 settings_connectors_description: Gerenciar conexões de serviços
 settings_conversation_description: Ajustar como as mensagens de conversa são exibidas
 settings_custom_prompt: Instruções personalizadas
@@ -981,7 +984,7 @@ settings_ocr: OCR
 settings_ocr_description: Configurar reconhecimento de texto
 settings_permissions_description: Acesso ao sistema de Sailry
 settings_runtime: Ambiente de execução
-settings_runtime_description: Configurar este Node
+settings_runtime_description: Ambiente de execução do desktop
 settings_save: Salvar
 settings_seconds: '%{count} segundos'
 settings_shortcuts_description: Ver comandos globais e atalhos de teclado
@@ -1389,7 +1392,8 @@ updates_restart_needed: Reiniciar é necessário
 updates_verifying: Verificação
 updates_restart: Reiniciar
 updates_details: Detalhes
-updates_available: '%{version} disponível'
+updates_available: Atualização para %{version} disponível
+updates_release_notes: Notas da versão
 updates_downloading: Baixando %{version}
 updates_ready_now: '%{version} está pronta'
 updates_restart_now: Reiniciar agora
@@ -1433,8 +1437,8 @@ reference_group_plugins: Plugins
 reference_group_attach: Anexos
 appearance_blur: Desfoque
 composer_todo_count: '%{completed}/%{total} tarefas'
-composer_subagent_one: 1 bot
-composer_subagent_count: '%{count} bots'
+composer_subagent_one: 1 agente
+composer_subagent_count: '%{count} agentes'
 background_one: 1 terminal
 background_count: '%{count} terminais'
 background_end: Parar
@@ -1513,9 +1517,9 @@ workspace_restore_confirm: Restaurar as versões anteriores dos arquivos deste t
 artifact_edit_prompt: 'Alterações solicitadas:'
 background_stop_failed: Parar falhou; tente novamente
 background_stop_unknown: Parar não confirmado; verificar o status do comando
-subagent_stop: Parar bot
+subagent_stop: Parar agente
 subagent_stop_failed: Falha ao parar; tente novamente
-subagent_stop_unknown: Parada não confirmada. Verifique o estado do bot
+subagent_stop_unknown: Parada não confirmada. Verifique o estado do agente
 background_unavailable: Não foi possível ler o terminal em segundo plano
 files_cancel_remaining: Cancelar restantes
 files_check_result: Verifique o resultado
@@ -2004,6 +2008,7 @@ queue_halt_unsent: Mensagem não enviada; mantida na fila
 usage_read_failed: Não foi possível carregar o uso, tente novamente
 usage_duration_ms: '%{value} ms'
 chat_output_limit: Resposta cortada no limite de saída
+chat_screen_wait: “{owner}” is using the executor screen, waiting in line
 chat_turn_limit: Parado no limite de ações
 start_failed: Não foi possível iniciar o %{app}
 start_profile_in_use: O %{app} já está em execução com esta pasta de dados
@@ -2048,6 +2053,8 @@ ram_plugins: Plugins (estimado)
 ram_plugins_partial: '%{bytes} · parcial'
 ram_plugins_error: Não foi possível ler a memória dos plugins
 meter_title: Contexto
+meter_used_percent: '%{value} usado'
+meter_compact_at: Compacta em %{value}
 meter_session_usage: Uso da sessão
 meter_session_time: Tempo ativo
 meter_connection: Médias de conexão
@@ -2106,11 +2113,6 @@ meter_state_near: Compactação em breve
 meter_state_unknown: Ainda não medido
 meter_left: Restam %{count}
 meter_tokens: Tokens
-meter_used_tokens: Tokens usados
-meter_available_tokens: Tokens disponíveis
-meter_window_limit: Limite da janela
-meter_last_cache: Acertos de cache da última solicitação
-meter_total_cache: Acertos de cache da sessão
 meter_speed: Velocidade
 meter_model: Modelo
 meter_show_details: Mostrar detalhes
@@ -2286,3 +2288,28 @@ composer_rail_groups: Grupos
 composer_edit_bot: Editar Bot
 composer_edit_group: Editar grupo
 teams_groups: Grupos
+tool_meta_lines: '%{count} linhas'
+tool_meta_hits: '%{count} resultados'
+tool_summary_exploring: Explorando
+tool_summary_explored: Explorado
+tool_summary_working: Executando
+tool_summary_worked: Executado
+tool_summary_read: 'Arquivos lidos: %{count}'
+tool_summary_search: 'Buscas: %{count}'
+tool_summary_list: 'Pastas listadas: %{count}'
+tool_summary_command: 'Comandos executados: %{count}'
+tool_summary_other: '%{label} ×%{count}'
+tool_summary_separator: ', '
+connections_phone_code: Este código é para um telefone. Leia-o com o telefone.
+connections_sync_error: 'Falha ao sincronizar o executor “%{name}”: %{reason}'
+market_bot_details: Detalhes do Bot
+market_bot_add: Adicionar Bot
+market_bot_added: Bot adicionado
+market_bot_updated: Bot atualizado
+market_bot_add_copy: Adicionar cópia
+market_bot_access: Acesso
+market_bot_access_standard: Padrão
+market_bot_access_readonly: Somente leitura
+market_bot_prompt: Prompt do papel
+market_bot_private_skills: Habilidades privadas
+market_bot_skills_count: '%{count} habilidades'

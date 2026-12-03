@@ -240,7 +240,8 @@ type overviewPopover struct {
 	// shown is whether this frame built its button.
 	shown bool
 	// opened is the owner callback that admitted the visible inventory read.
-	opened func(bool)
+	opened   func(bool)
+	observed *composer.Overview
 }
 
 func (o *overviewPopover) close() {
@@ -252,6 +253,9 @@ func (o *overviewPopover) close() {
 }
 
 func (o *overviewPopover) observe(value *composer.Overview) *composer.Overview {
+	if value == nil || value == o.observed {
+		return value
+	}
 	copy := *value
 	opened := value.Opened
 	copy.Opened = func(open bool) {
@@ -264,7 +268,8 @@ func (o *overviewPopover) observe(value *composer.Overview) *composer.Overview {
 			opened(true)
 		}
 	}
-	return &copy
+	o.observed = &copy
+	return o.observed
 }
 
 // overviewEntry is conversation id's overview popover: each conversation has
@@ -304,7 +309,8 @@ func (a *App) sessionOverview(c *ui.Context, cv *preview.Conversation) *composer
 	if !a.sampled() {
 		if a.Hooks.Overview != nil {
 			o = a.Hooks.Overview(c, cv)
-		} else {
+		}
+		if o == nil {
 			o = &composer.Overview{}
 		}
 		return a.overviewEntry(cv.ID).observe(o)
@@ -380,7 +386,7 @@ func (a *App) headerSide(c *ui.Context, f frame, end float32) {
 // the conversation's panel, the host's metrics, a selected extension's
 // details over Settings and the Market, or workspace resource details.
 func (a *App) hasDetails() bool {
-	return a.Page == ConversationPage || a.Page == HostPage || a.extensionDetails() || a.workspaceDetails()
+	return a.Page == ConversationPage || a.hasNativePanel() || a.Page == HostPage || a.extensionDetails() || a.workspaceDetails()
 }
 
 // panelHeader is the header segment over the right column, owned by what the
@@ -411,7 +417,7 @@ func (a *App) panelHeader(c *ui.Context, seg ui.Element) {
 		// actions together; do not repeat that title in the window band.
 		return
 	}
-	if a.Page != ConversationPage || !a.PanelOpen {
+	if (a.Page != ConversationPage && !a.nativePanelActive()) || !a.PanelOpen {
 		return
 	}
 	seg.PaddingStart(8)

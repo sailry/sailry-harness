@@ -118,7 +118,7 @@ func (images *marketImages) fetch(ctx context.Context, address string) (*ui.Bitm
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("User-Agent", "Sailry/"+link.ProductVersion)
+	request.Header.Set("User-Agent", "Sailry/"+link.CurrentProductVersion())
 	response, err := images.client.Do(request)
 	if err != nil {
 		return nil, err

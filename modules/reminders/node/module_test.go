@@ -274,8 +274,8 @@ func TestRemindersMetadataAndCatalog(t *testing.T) {
 	}
 	ch := m.(moduleapi.CommandHandler)
 	for _, cmd := range []string{"list_reminders", "read_reminder", "save_reminder", "remove_reminder", "read_reminder_history", "deliver_reminder"} {
-		if !ch.HandlesCommand(cmd) {
-			t.Errorf("HandlesCommand(%q) = false", cmd)
+		if _, ok := ch.RegisteredCommands()[cmd]; !ok {
+			t.Errorf("missing command %q", cmd)
 		}
 	}
 	catalog := m.Catalog()

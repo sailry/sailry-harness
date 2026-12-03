@@ -128,8 +128,8 @@ func TestMountedConversationPromptsOnlyWhileEmpty(t *testing.T) {
 	}
 }
 
-// HideNewSession leaves the mount's header with its history control alone;
-// without it, New shows beside history.
+// A fresh mount opens on a new draft: its header offers history and no New,
+// whether or not HideNewSession is set; New only leaves a saved session.
 func TestMountedConversationHideNewSession(t *testing.T) {
 	for _, hide := range []bool{false, true} {
 		r := newPromptsTestRuntime(t)
@@ -149,8 +149,8 @@ func TestMountedConversationHideNewSession(t *testing.T) {
 		if _, ok := window.AccessByRole(ui.RoleButton, i18n.In("en", "chat_connection_history")); !ok {
 			t.Errorf("hide %v: no history control: %v", hide, window.Texts())
 		}
-		if _, ok := window.AccessByRole(ui.RoleButton, i18n.In("en", "chat_new")); ok == hide {
-			t.Errorf("hide %v: New shows %v", hide, ok)
+		if _, ok := window.AccessByRole(ui.RoleButton, i18n.In("en", "chat_new")); ok {
+			t.Errorf("hide %v: a new draft offers New", hide)
 		}
 		mount.Close()
 	}

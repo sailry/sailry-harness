@@ -12,6 +12,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	desktopplugins "github.com/sailry/sailry-harness/internal/desktop/plugins"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
@@ -21,6 +22,20 @@ import (
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+func TestWindowRemovedNodeAvailability(t *testing.T) {
+	snap := protocol.DefaultSnapshot()
+	snap.Node = protocol.NodeID{1}
+	source := &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snap, updates: make(chan protocol.Update, 1)}}
+	r, services, _ := newWindowServicesFixture(t, source, nil)
+	removed := protocol.NodeID{2}
+	r.network = &Network{removedNames: map[protocol.NodeID]string{removed: "Former executor"}}
+	defer func() { r.network = nil }()
+	ui.NewTester(r.App.View, 960, 600).Frame()
+	if got := services.NodeAvailability(removed); got.Online || !got.Removed || got.Label != "Former executor" {
+		t.Fatalf("removed executor: %+v", got)
+	}
+}
 
 func TestWindowProviderAccountLookup(t *testing.T) {
 	snap := protocol.DefaultSnapshot()
@@ -179,7 +194,7 @@ func TestWindowServicesMultiNodeAndUsage(t *testing.T) {
 	if got := services.NodeLabel(unknownNodeID); got != unknownNodeID.String()[:8] {
 		t.Fatalf("NodeLabel(unknown) = %q, want %q", got, unknownNodeID.String()[:8])
 	}
-	// Remembered/named peer resolves identically across Nodes, NodeLabel, Usage.Sources, Usage.Inventory, providerHosts, composerHosts, and pluginUsageSources.
+	// Remembered/named peer resolves identically across Nodes, NodeLabel, Usage.Sources, Usage.Inventory, composerHosts, and pluginUsageSources.
 	offlinePeerID := protocol.NodeID{0x55, 0x66, 0x77, 0x88}
 	offlinePeerName := "Offline Lab"
 	devices := map[string]preferences.Device{
@@ -200,6 +215,12 @@ func TestWindowServicesMultiNodeAndUsage(t *testing.T) {
 	if got := services.NodeLabel(remoteNodeID); got != "Build Box" {
 		t.Fatalf("NodeLabel(named remote) = %q, want Build Box", got)
 	}
+	if got := services.NodeAvailability(remoteNodeID); !got.Online || got.Removed || got.Label != "Build Box" {
+		t.Fatalf("connected executor: %+v", got)
+	}
+	if got := services.NodeAvailability(offlinePeerID); got.Online || got.Removed || got.Label != offlinePeerName {
+		t.Fatalf("offline executor: %+v", got)
+	}
 	if nodes := services.Nodes(); len(nodes) != 2 || nodes[1].Label != "Build Box" {
 		t.Fatalf("Nodes() after peer rename = %+v", nodes)
 	}
@@ -219,7 +240,7 @@ func TestWindowServicesMultiNodeAndUsage(t *testing.T) {
 		!slices.Equal(opts[0].Efforts, []string{"low", "high"}) {
 		t.Fatalf("ModelOptions(remote) = %+v", opts)
 	}
-	if ph := r.providerHosts(); len(ph) != 2 || ph[0].Name != "local_host_name" || ph[1].Name != "Build Box" {
+	if ph := r.providerHosts(); len(ph) != 1 || ph[0].Name != "local_host_name" || !ph[0].Local {
 		t.Fatalf("providerHosts() = %+v", ph)
 	}
 	if ps := r.pluginUsageSources(); len(ps) != 2 || ps[0].Label != "Local" || ps[1].Label != "Build Box" {
@@ -525,7 +546,8 @@ func TestNativeMetricContributionsAndLegacyReplacement(t *testing.T) {
 	tester := ui.NewTester(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
 		open := false
-		comp.Metrics(c, false, &open)
+		set := comp.Metrics(c)
+		conversation.UsageBar(c, set.Lead, set.Groups, false, &open)
 	}, 960, 600)
 	tester.SetLocale("en")
 	tester.Frame()
@@ -547,6 +569,16 @@ func TestNativeMetricContributionsAndLegacyReplacement(t *testing.T) {
 	appTester := ui.NewTester(root.App.View, 960, 600)
 	appTester.SetLocale("en")
 	appTester.Frame()
+	// The figures are the context meter's summary's: open it.
+	for _, info := range appTester.AccessAll() {
+		if info.Role == ui.RoleButton && strings.HasPrefix(info.Name, i18n.In("en", "meter_title")+" · ") {
+			appTester.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+			appTester.Frame()
+			appTester.Advance(time.Second)
+			appTester.Frame()
+			break
+		}
+	}
 	if !slices.ContainsFunc(demoScopes, func(s shell.ComposerMetricScope) bool {
 		return s.Demo && s.Connected && s.HasMessages && s.Statistics != nil
 	}) {

@@ -3,6 +3,7 @@ package settings
 import (
 	"cmp"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -34,6 +35,7 @@ type UpdateFailure struct{ Key, Detail string }
 type Updater struct {
 	State         UpdateState
 	Version       string // the version available or ready
+	Notes         string // Markdown release notes of the selected release
 	Copied, Total int64
 	Verifying     bool
 	Failure       *UpdateFailure
@@ -43,6 +45,7 @@ type Updater struct {
 	details       bool      // the failure's details
 	shown         UpdateState
 	shownFailure  *UpdateFailure
+	notesScroll   ui.ScrollState
 }
 
 // UpdateActions are the real updater's actions. Its state arrives in Updater.
@@ -167,18 +170,49 @@ func updates(c *ui.Context, m *Model) {
 	}
 	busy := func(label string) { kit.SecondaryBusy(c.Key("busy"), label, true) }
 	mark := func(icon *ui.SVG, color ui.Color) func() {
-		return func() { ui.Icon(c, icon).FontSize(16).TextColor(color) }
+		return func() {
+			ui.Box(c.Key("badge")).Size(32, 32).Radius(8).Background(color.Alpha(0.12)).Center().Shrink(0).Children(func() {
+				ui.Icon(c, icon).FontSize(16).TextColor(color)
+			})
+		}
 	}
-	// row is the status: an optional mark, the title and a muted line, the
-	// actions, and what spans the row below it.
-	row := func(lead func(), title, description string, actions, below func()) {
-		ui.Column(c.Key("status")).Padding(kit.RowPad, 0).Gap(10).MinHeight(kit.RowMinHeight).Children(func() {
+	releaseNotes := func() {
+		notes := strings.TrimSpace(u.Notes)
+		if notes == "" {
+			return
+		}
+		ui.Column(c.Key("release-notes")).FillWidth().Gap(8).Padding(12, 14).Radius(p.Radius).Border(1, p.Border).Background(p.Muted.Alpha(0.45)).Children(func() {
+			ui.Row(c.Key("notes-head")).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, icons.FileText).FontSize(14).TextColor(p.HeadingInk())
+				ui.Text(c, i18n.T(c, "updates_release_notes")).FontSize(13).FontWeight(500).TextColor(p.HeadingInk()).SingleLine()
+			})
+			ui.Scroll(c.Key("notes-scroll")).MaxHeight(260).FillWidth().TrackScroll(&u.notesScroll).Children(func() {
+				kit.Markdown(c.Key("notes-md"), notes, kit.MarkdownProps{})
+			})
+		})
+	}
+	// row is the status: an optional mark, a single-line title (with an
+	// optional inline version pill or a secondary detail line), the actions,
+	// and what spans the row below it.
+	row := func(lead func(), title, badge, description string, actions, below func()) {
+		ui.Column(c.Key("status")).Padding(kit.RowPad, 0).Gap(12).MinHeight(kit.RowMinHeight).Children(func() {
 			ui.Row(c).Gap(16).MinHeight(kit.RowMinHeight - 2*kit.RowPad).AlignItems(ui.Center).Children(func() {
-				ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.RowIconGap).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
 					if lead != nil {
-						ui.Row(c.Key("lead")).Size(kit.RowIcon, kit.RowIcon).Shrink(0).Center().Children(lead)
+						lead()
 					}
-					kit.RowText(c, title, description).Grow(1).Shrink(1)
+					if description != "" {
+						kit.RowText(c, title, description).Grow(1).Shrink(1)
+					} else {
+						ui.Row(c.Key("headline")).Grow(1).Shrink(1).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, title).FontSize(14).FontWeight(500).SingleLine()
+							if strings.TrimSpace(badge) != "" {
+								ui.Row(c.Key("ver-pill")).Height(22).PaddingX(8).Radius(999).Background(p.Secondary).AlignItems(ui.Center).Shrink(0).Children(func() {
+									ui.Text(c, badge).FontSize(12).Font("monospace").TextColor(p.MutedForeground).SingleLine()
+								})
+							}
+						})
+					}
 				})
 				if actions != nil {
 					ui.Row(c).Shrink(0).Gap(8).Children(actions)
@@ -198,21 +232,21 @@ func updates(c *ui.Context, m *Model) {
 			version := u.Version
 			switch {
 			case u.Failure != nil && (u.State == UpdateIdle || u.State == UpdateAvailable):
-				row(mark(icons.TriangleAlert, p.Danger), i18n.T(c, u.Failure.Key, "app", name), m.Version, func() {
+				row(mark(icons.TriangleAlert, p.Danger), i18n.T(c, u.Failure.Key, "app", name), m.Version, "", func() {
 					kit.Secondary(c.Key("details"), i18n.T(c, "updates_details")).OnClick(func() { u.details = true })
 					kit.Secondary(c.Key("check"), i18n.T(c, "updates_check")).OnClick(check)
 				}, nil)
 			case u.State == UpdateIdle:
-				row(nil, i18n.T(c, "updates_version"), m.Version, func() {
+				row(nil, i18n.T(c, "updates_version"), m.Version, "", func() {
 					kit.Secondary(c.Key("check"), i18n.T(c, "updates_check")).OnClick(check)
 				}, nil)
 			case u.State == UpdateChecking:
-				row(nil, i18n.T(c, "updates_checking"), m.Version, cancel, nil)
+				row(nil, i18n.T(c, "updates_checking"), m.Version, "", cancel, nil)
 			case u.State == UpdateAvailable:
-				row(mark(icons.Download, p.Info), i18n.T(c, "updates_available", "version", version), m.Version, func() {
+				row(mark(icons.Download, p.Info), i18n.T(c, "updates_available", "version", version), m.Version, "", func() {
 					IconButton(c, "download", nil, i18n.T(c, "updates_download"), true, false).
 						OnClick(run(func(a *UpdateActions) func() { return a.Download }, func() { u.start(UpdateDownloading, c.Now()) }))
-				}, nil)
+				}, releaseNotes)
 			case u.State == UpdateDownloading:
 				title, detail := i18n.T(c, "updates_downloading", "version", version), ""
 				if u.Verifying {
@@ -220,12 +254,13 @@ func updates(c *ui.Context, m *Model) {
 				} else if u.Total > 0 {
 					detail = fmt.Sprintf("%s / %s · %.0f%%", megabytes(u.Copied), megabytes(u.Total), u.Percent())
 				}
-				row(nil, title, detail, cancel, func() {
+				row(mark(icons.Download, p.Info), title, "", detail, cancel, func() {
 					v := u.Percent() / 100
 					if u.Verifying {
 						v = -1
 					}
 					ui.Progress(c.Key("bar"), v).FillWidth().Height(6).Label(title)
+					releaseNotes()
 				})
 			case u.State == UpdateReady:
 				restart := func() {
@@ -233,20 +268,20 @@ func updates(c *ui.Context, m *Model) {
 						OnClick(run(func(a *UpdateActions) func() { return a.Install }, func() { u.start(UpdateInstalling, c.Now()) }))
 				}
 				if u.deferred == version {
-					row(mark(icons.CircleCheck, p.Success), i18n.T(c, "updates_ready_now", "version", version), "", restart, nil)
+					row(mark(icons.CircleCheck, p.Success), i18n.T(c, "updates_ready_now", "version", version), "", "", restart, nil)
 					break
 				}
-				row(mark(icons.CircleCheck, p.Success), i18n.T(c, "updates_ready_now", "version", version), i18n.T(c, "updates_restart_description"), func() {
+				row(mark(icons.CircleCheck, p.Success), i18n.T(c, "updates_ready_now", "version", version), "", i18n.T(c, "updates_restart_description"), func() {
 					kit.Secondary(c.Key("later"), i18n.T(c, "updates_later")).OnClick(func() { u.deferred = version })
 					restart()
-				}, nil)
+				}, releaseNotes)
 			case u.State == UpdateInstalling:
-				row(nil, i18n.T(c, "updates_installing"), version, func() { busy(i18n.T(c, "updates_installing")) }, nil)
+				row(nil, i18n.T(c, "updates_installing"), version, "", func() { busy(i18n.T(c, "updates_installing")) }, nil)
 			case u.State == UpdateRestarting:
-				row(nil, i18n.T(c, "updates_restarting"), version, func() { busy(i18n.T(c, "updates_restarting")) }, nil)
+				row(nil, i18n.T(c, "updates_restarting"), version, "", func() { busy(i18n.T(c, "updates_restarting")) }, nil)
 			case u.State == UpdateStopped:
 				// Relaunching leaves the preview.
-				row(mark(icons.CircleCheck, p.Success), i18n.T(c, "updates_restart_needed"), version, func() {
+				row(mark(icons.CircleCheck, p.Success), i18n.T(c, "updates_restart_needed"), version, "", func() {
 					IconButton(c, "restart", nil, i18n.T(c, "updates_restart"), true, false).OnClick(run(func(a *UpdateActions) func() { return a.Restart }, func() { notice(c) }))
 				}, nil)
 			}

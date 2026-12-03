@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -31,22 +30,6 @@ func DelegationAvailable(session protocol.Session, turn protocol.QueuedTurn) boo
 		(turn.Config.Resource == nil || turn.Config.Assistant != nil) &&
 		(turn.Roles.Execution == protocol.ConversationExecutionTeam ||
 			turn.Roles.Execution == protocol.ConversationExecutionModel && turn.Config.Mode == protocol.WorkModeFlagship)
-}
-
-// Only the admitted turn captures these helpers. A session roster continues
-// to name the Bots its user can select, mention or configure.
-func captureBuiltinHelpers(session protocol.Session, turn *protocol.QueuedTurn) {
-	turn.Roles.BuiltinHelpers = nil
-	if turn.Kind != protocol.ConversationRunKindTask || turn.Roles.Team != nil || len(turn.Roles.Profiles) != 0 || !DelegationAvailable(session, *turn) {
-		return
-	}
-	helpers := []protocol.RoleProfile{protocol.ExploreRoleTemplate(), protocol.ResearchRoleTemplate()}
-	for i := range helpers {
-		helper := &helpers[i]
-		helper.ID = protocol.RoleID(uuid.NewSHA1(uuid.NameSpaceURL, []byte("sailry-harness/builtin-agent/"+helper.Key)))
-		helper.Revision = 1
-	}
-	turn.Roles.BuiltinHelpers = helpers
 }
 
 func readDelegation(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (*protocol.Delegation, error) {
@@ -216,7 +199,7 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 			return empty, nil, invalid("selected input cannot be delegated to another worktree")
 		}
 		if args.Role != nil {
-			for _, candidate := range capture.Roles.DelegationProfiles() {
+			for _, candidate := range capture.Roles.Profiles {
 				if candidate.Key == *args.Role {
 					copy := candidate
 					role = &copy
@@ -293,7 +276,7 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 		if _, explicit := fields["role"]; explicit {
 			var chosen *protocol.RoleID
 			if args.Role != nil {
-				for _, candidate := range capture.Roles.DelegationProfiles() {
+				for _, candidate := range capture.Roles.Profiles {
 					if candidate.Key == *args.Role {
 						copy := candidate.ID
 						chosen = &copy
@@ -544,10 +527,12 @@ func roleFromDelegation(ctx context.Context, db *sql.Conn, origin protocol.Deleg
 	if err != nil {
 		return nil, err
 	}
-	for _, role := range parent.Roles.DelegationProfiles() {
+	for _, role := range parent.Roles.Profiles {
 		if role.ID == *origin.Role {
 			return &role, nil
 		}
 	}
-	return nil, invalid("frozen child role is missing")
+	// A child whose role its parent's roster no longer names runs, and reads,
+	// as a child of the turn's own model: a Bot is the only kind of role.
+	return nil, nil
 }

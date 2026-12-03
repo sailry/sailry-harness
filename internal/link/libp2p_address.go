@@ -6,14 +6,17 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"sort"
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/libp2p/go-libp2p/core/control"
 	lpcrypto "github.com/libp2p/go-libp2p/core/crypto"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
+	"github.com/libp2p/go-libp2p/p2p/net/swarm"
 	ma "github.com/multiformats/go-multiaddr"
 	manet "github.com/multiformats/go-multiaddr/net"
 
@@ -21,8 +24,45 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-const libp2pMaxHints = 16
-const libp2pMaxHintBytes = 512
+const (
+	libp2pMaxHints         = 16
+	libp2pMaxHintBytes     = 512
+	libp2pDialTimeoutLocal = 2 * time.Second
+	libp2pDialTimeout      = 5 * time.Second
+	libp2pRelayDialDelay   = 50 * time.Millisecond
+)
+
+// libp2pDialRanker lets top direct candidates race first on LAN while placing
+// circuit relays inside Swarm's DefaultPerPeerRateLimit (8) so unreachable
+// VPN/stale-port direct hints cannot starve relay fallback past ioTimeout.
+func libp2pDialRanker(addrs []ma.Multiaddr) []network.AddrDelay {
+	var relay, direct []ma.Multiaddr
+	for _, addr := range addrs {
+		if _, err := addr.ValueForProtocol(ma.P_CIRCUIT); err == nil {
+			relay = append(relay, addr)
+		} else {
+			direct = append(direct, addr)
+		}
+	}
+	ranked := swarm.DefaultDialRanker(direct)
+	const directHeadStart = 4
+	if len(relay) > 0 && len(ranked) > directHeadStart {
+		sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].Delay < ranked[j].Delay })
+		for i := directHeadStart; i < len(ranked); i++ {
+			if ranked[i].Delay <= libp2pRelayDialDelay {
+				ranked[i].Delay = libp2pRelayDialDelay + 30*time.Millisecond
+			}
+		}
+	}
+	relayDelay := time.Duration(0)
+	if len(ranked) > 0 {
+		relayDelay = libp2pRelayDialDelay
+	}
+	for _, addr := range relay {
+		ranked = append(ranked, network.AddrDelay{Addr: addr, Delay: relayDelay})
+	}
+	return ranked
+}
 
 func libp2pListeners(bind string) ([]ma.Multiaddr, error) {
 	if bind == "" {
@@ -390,14 +430,18 @@ func encodeLibp2pAddress(id protocol.NodeID, circuits, direct []ma.Multiaddr) pe
 	for _, addr := range circuits {
 		appendHint(addr)
 	}
+	hasNonLoopback := false
 	for _, addr := range direct {
 		if libp2pDirectAddr(addr, false) && !manet.IsIPLoopback(addr) {
+			hasNonLoopback = true
 			appendHint(addr)
 		}
 	}
-	for _, addr := range direct {
-		if libp2pDirectAddr(addr, false) && manet.IsIPLoopback(addr) {
-			appendHint(addr)
+	if !hasNonLoopback {
+		for _, addr := range direct {
+			if libp2pDirectAddr(addr, false) && manet.IsIPLoopback(addr) {
+				appendHint(addr)
+			}
 		}
 	}
 	return address

@@ -1,0 +1,79 @@
+hostui_hosts_header: ペアリング済みホスト
+hostui_hosts_count: ペアリング済みホスト (%{count})
+hostui_no_hosts: ペアリング済みのホストはありません
+hostui_unnamed_host: デバイス %{id}
+hostui_status_online: オンライン
+hostui_status_offline: オフライン
+hostui_protocol_label: "プロトコル: %{value}"
+hostui_latency_label: "レイテンシ: %{value}"
+hostui_latency_value: "%{ms} ms"
+hostui_latency_unavailable: "—"
+hostui_route_p2p: P2P
+hostui_route_lan: LAN
+hostui_route_relay: リレー
+hostui_route_offline: オフライン
+hostui_remove_host: ホストを削除
+hostui_menu_share: 共有…
+hostui_menu_permissions: 権限ガイド…
+hostui_menu_permissions_pending: 権限ガイド (%{ready}/%{total})…
+hostui_menu_autostart: ログイン時に起動
+hostui_menu_quit: "%{app} を終了"
+
+hostui_share_window_title: "%{app} — ペアリングコードの共有"
+hostui_share_hero_title: このホストを共有
+hostui_share_hero_subtitle: ネットワーク経路を選択し、デスクトップのコントローラーで 6 桁のコードを入力してください
+hostui_share_node_title: ノード選択
+hostui_share_node_hint: ノードを切り替えるとペアリングコードが自動更新されます
+hostui_share_node_auto: スマートリレー
+hostui_share_node_auto_desc: 異なるネットワーク間で最適な公式リレーを自動選択
+hostui_share_node_direct: LAN 直接接続
+hostui_share_node_direct_desc: 同一ネットワーク内で最速のローカル経路を使用
+hostui_share_node_preset_desc: 公式マネージドリレーノード
+hostui_share_node_custom: カスタムリレー
+hostui_share_node_custom_desc: 独自の Libp2p リレーマルチアドレスを使用
+hostui_share_custom_placeholder: /ip4/203.0.113.10/tcp/4001/p2p/12D3KooW...
+hostui_share_custom_apply: ノードを適用
+hostui_share_loopback_notice: ループバック専用モードが有効です。リレーを切り替えるには --internet を付けて再起動してください
+hostui_share_code_title: ペアリングコード
+hostui_share_state_preparing: 安全なペアリングコードを生成中…
+hostui_share_state_retrying: ペアリングサービスに接続中、再試行しています…
+hostui_share_state_ready: あと %{seconds} 秒有効 · デスクトップの「設定 › デバイス」で入力
+hostui_share_state_paired: ペアリング完了、トレイのホスト一覧に追加されました
+hostui_share_state_failed: ペアリングコードを取得できませんでした。ネットワークを確認して再試行してください
+hostui_share_copy: コードをコピー
+hostui_share_copied: コピーしました
+hostui_share_refresh: コードを更新
+hostui_share_new_code: 新しいコードを生成
+hostui_share_flow_desktop: デスクトップ制御端
+hostui_share_flow_encrypted: 暗号化リンク
+hostui_share_flow_host: このホスト
+
+hostui_perm_window_title: "%{app} — 権限ガイド"
+hostui_perm_hero_title: ホスト実行権限の許可
+hostui_perm_hero_subtitle: "%{app} がプロジェクトファイルにアクセスし、デスクトップ操作をスムーズに自動化できるようにします"
+hostui_perm_hero_done_title: すべてのホスト権限が有効です
+hostui_perm_hero_done_subtitle: "%{app} はすべての実行機能を備え、メニューバーで静かに常駐します"
+hostui_perm_progress: "準備完了 %{ready} / %{total}"
+hostui_perm_step1_title: 許可をクリック
+hostui_perm_step1_desc: 対応するプライバシー設定画面を直接開きます
+hostui_perm_step2_title: スイッチをオン
+hostui_perm_step2_desc: "%{app} をオンにするか一覧にドラッグします"
+hostui_perm_step3_title: 自動で確認
+hostui_perm_step3_desc: 再起動なしでステータスがリアルタイムに更新されます
+hostui_perm_full_disk_title: フルディスクアクセス
+hostui_perm_full_disk_desc: 保護されたフォルダや外部ボリューム内のワークスペースを読み書き・ビルドします
+hostui_perm_accessibility_title: アクセシビリティ
+hostui_perm_accessibility_desc: UI 自動化、キーボードショートカット、ウィンドウ操作を実行します
+hostui_perm_screen_title: 画面収録
+hostui_perm_screen_desc: 視覚的な確認やコンピュータ操作が求められた際に画面コンテキストを取得します
+hostui_perm_badge_granted: 許可済み
+hostui_perm_badge_pending: 未許可
+hostui_perm_action_authorize: 許可する
+hostui_perm_action_settings: システム設定
+hostui_perm_action_granted: 設定済み
+hostui_perm_finder_hint: "macOS の一覧に %{app} が表示されない場合は、Finder で表示してシステム設定にドラッグしてください"
+hostui_perm_reveal_finder: Finder に表示
+hostui_perm_recheck: 再確認
+hostui_perm_later: あとで設定
+hostui_perm_finish: 完了
+hostui_autostart_failed: ログイン時の起動設定を更新できませんでした

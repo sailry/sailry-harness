@@ -69,7 +69,7 @@ func TestPluginReplacementKeepsCapturedProgram(t *testing.T) {
 	summary := protocol.DefaultPluginSummary()
 	summary.Name, summary.Enabled, summary.Revision = "version-fixture", true, 1
 	change := []protocol.Event{{Kind: "plugin_changed", Data: summary}}
-	node.pluginCommitted(change, t.Context(), map[string]bool{summary.Name: true})
+	node.pluginCommitted(change, t.Context(), true)
 	select {
 	case <-entry.Process.Done():
 		t.Fatal("code replacement killed a program serving captured input")
@@ -77,7 +77,7 @@ func TestPluginReplacementKeepsCapturedProgram(t *testing.T) {
 	}
 	summary.Enabled, summary.Revision = false, 2
 	change[0].Data = summary
-	node.pluginCommitted(change, t.Context(), nil)
+	node.pluginCommitted(change, t.Context(), false)
 	select {
 	case <-entry.Process.Done():
 	case <-time.After(10 * time.Second):

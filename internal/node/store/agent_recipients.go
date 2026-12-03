@@ -175,15 +175,6 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 			return turnSettings{}, err
 		}
 	}
-	if (group || teamBot || directoryGroupLead) && addressed && request.Command.Kind == "queue_turn" {
-		active, err := hasRunningTurn(ctx, db, session.ID)
-		if err != nil {
-			return turnSettings{}, err
-		}
-		if active {
-			return turnSettings{}, fault(protocol.ErrorCodeBusy, "addressed input cannot be enqueued from a running group chat")
-		}
-	}
 	var team *protocol.TeamReference
 	var speaker string
 	if selection != nil {

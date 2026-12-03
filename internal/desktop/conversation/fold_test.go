@@ -55,8 +55,9 @@ func TestCompletedTurnOpensToolResultsOnlyOnRowClick(t *testing.T) {
 	const (
 		groupA      = "Read source"
 		groupB      = "Search fixtures"
-		failedRow   = "Inspect workspace"
-		warningRow  = "Check fixtures"
+		failedInput = "workspace.yml"
+		failedRow   = groupA + " " + failedInput
+		warningRow  = "fixtures.lock"
 		standalone  = "Validate patch"
 		failure     = "Workspace inspection failed"
 		warning     = "Fixture validation rejected"
@@ -75,17 +76,17 @@ func TestCompletedTurnOpensToolResultsOnlyOnRowClick(t *testing.T) {
 	tail := &turns[len(turns)-1]
 	*tail = Turn{ID: "tail", User: "Inspect the workspace", Reply: Reply{Status: Completed, Blocks: []Block{
 		{Kind: ToolsBlock, Calls: []Call{
-			{ID: "inspect", Label: failedRow, Failed: true, Output: &Output{}, Load: func(apply func(*Output)) func() {
+			{ID: "inspect", Label: groupA, Detail: failedInput, Failed: true, Output: &Output{}, Load: func(apply func(*Output)) func() {
 				loads++
 				apply(&Output{Failure: failure})
 				return nil
 			}},
-			{ID: "read", Label: groupA, Output: &Output{Text: outputA}},
+			{ID: "read", Label: groupA, Detail: "main.go", Output: &Output{Text: outputA}},
 		}},
 		{Kind: ReasoningBlock, Text: reasoning},
 		{Kind: ToolsBlock, Calls: []Call{
-			{ID: "check", Label: warningRow, Warning: true, Output: &Output{Failure: warning, ToolFailure: true}},
-			{ID: "search", Label: groupB, Output: &Output{Text: outputB}},
+			{ID: "check", Label: groupB, Detail: warningRow, Warning: true, Output: &Output{Failure: warning, ToolFailure: true}},
+			{ID: "search", Label: groupB, Detail: "fixtures/", Output: &Output{Text: outputB}},
 		}},
 		{Kind: ToolsBlock, Calls: []Call{{ID: "validate", Label: standalone, Standalone: true, Failed: true, Output: &Output{Failure: soloFailure}}}},
 		{Kind: TextBlock, Text: answer},
@@ -105,6 +106,9 @@ func TestCompletedTurnOpensToolResultsOnlyOnRowClick(t *testing.T) {
 	tester.Frame()
 
 	completed := i18n.In("en", "turn_completed")
+	worked := i18n.In("en", "tool_summary_worked")
+	groupASummary := worked + " " + i18n.In("en", "tool_summary_other", "label", groupA, "count", 2)
+	groupBSummary := worked + " " + i18n.In("en", "tool_summary_other", "label", groupB, "count", 2)
 	const (
 		folded = iota
 		summaries
@@ -130,24 +134,30 @@ func TestCompletedTurnOpensToolResultsOnlyOnRowClick(t *testing.T) {
 		}
 		rows(i18n.In("en", StatusKey(tail.Reply.Status)), depth >= summaries)
 		if depth == folded {
+			rows(groupASummary)
+			rows(groupBSummary)
 			rows(groupA)
 			rows(groupB)
 			rows(standalone)
 		} else {
-			rows(groupB, false)
+			rows(groupBSummary, false)
+			rows(groupB)
 			rows(standalone, false)
 			if depth >= groupARows {
-				rows(groupA, true, false)
+				// The summary row opens directly onto its two calls: the failed one, then the read.
+				rows(groupASummary, true)
+				rows(groupA, depth == failedResult, false)
 				rows(failedRow, depth == failedResult)
 			} else {
-				rows(groupA, false)
+				rows(groupASummary, false)
+				rows(groupA)
 			}
 		}
 		for _, item := range []struct {
 			text string
 			show bool
 		}{
-			{answer, true}, {failedRow, depth >= groupARows}, {failure, depth == failedResult},
+			{answer, true}, {failedInput, depth >= groupARows}, {failure, depth == failedResult},
 			{warningRow, false}, {warning, false}, {soloFailure, false},
 			{outputA, false}, {outputB, false}, {reasoning, false},
 		} {
@@ -171,7 +181,7 @@ func TestCompletedTurnOpensToolResultsOnlyOnRowClick(t *testing.T) {
 	check("initial mount", folded, 0)
 	click(completed)
 	check("opened Completed", summaries, 0)
-	click(groupA)
+	click(groupASummary)
 	check("opened group A", groupARows, 0)
 	click(failedRow)
 	check("opened failed result", failedResult, 1)
@@ -182,7 +192,7 @@ func TestCompletedTurnOpensToolResultsOnlyOnRowClick(t *testing.T) {
 	tail.Reply.Status = Running
 	remount(New())
 	check("mounted fresh running state", summaries, 2)
-	click(groupA)
+	click(groupASummary)
 	check("opened group A while running", groupARows, 2)
 	tail.Reply.Status = Completed
 	tester.Frame()

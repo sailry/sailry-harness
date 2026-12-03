@@ -39,6 +39,7 @@ type Client struct {
 	mu                      sync.RWMutex
 	project                 *Projection
 	revision                uint64
+	noResume                bool
 	feed                    activityFeed
 	connected               bool
 	connection              link.ConnectionInfo
@@ -269,7 +270,20 @@ func (client *Client) ProviderRevision() uint64 {
 func (client *Client) sessionKnown(id protocol.SessionID) bool {
 	client.mu.RLock()
 	defer client.mu.RUnlock()
-	return client.project.snapshot != nil && slices.ContainsFunc(client.project.snapshot.Sessions, func(session protocol.Session) bool { return session.ID == id })
+	_, ok := client.project.sessionIDs[id]
+	return ok
+}
+
+// SessionExists looks up a session in the authenticated inventory. A caller
+// can act on absence only after the live subscription has an authoritative view.
+func (client *Client) SessionExists(id protocol.SessionID) (exists, known bool) {
+	client.mu.RLock()
+	defer client.mu.RUnlock()
+	if !client.connected || client.project.snapshot == nil || client.project.recovery {
+		return false, false
+	}
+	_, exists = client.project.sessionIDs[id]
+	return exists, true
 }
 
 // RemovedSessions returns the sessions this Node's sessions_removed events

@@ -52,7 +52,7 @@ func catalogPackageView(entry protocol.PluginCatalogEntry, locale string, source
 
 func (r *Runtime) loadPackageDetails(kind settings.DetailKind, id string, done func(string, string)) {
 	switch kind {
-	case settings.DetailTheme:
+	case settings.DetailTheme, settings.DetailBot:
 		done("", "")
 	case settings.DetailSkill:
 		r.loadSkillDocument(id, done)

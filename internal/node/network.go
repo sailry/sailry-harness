@@ -70,11 +70,21 @@ func (peers nodePeerStore) SavePairing(ctx context.Context, address link.Endpoin
 	err := peers.handle.Write(ctx, func(db *sql.Conn) error {
 		var err error
 		if resume {
-			// Device revocation can commit before Link refreshes its live trust.
-			// Check the persisted inbound user in this same address write.
-			user, err = store.CallerUser(ctx, db, peers.node, address.ID)
+			// Revocation can commit before Link refreshes its live trust.
+			// Recheck the direction granted by this invitation in the same write.
+			var granted bool
+			err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM link_peers WHERE identity=?1 AND direction IN (?2, 'both'))", address.ID[:], string(direction)).Scan(&granted)
 			if err != nil {
 				return err
+			}
+			if !granted {
+				return &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "pairing invitation is unavailable"}
+			}
+			if direction.AllowsInbound() {
+				user, err = store.CallerUser(ctx, db, peers.node, address.ID)
+				if err != nil {
+					return err
+				}
 			}
 			return store.RememberLinkPeer(ctx, db, address)
 		}
@@ -85,6 +95,11 @@ func (peers nodePeerStore) SavePairing(ctx context.Context, address link.Endpoin
 		}
 		if err != nil {
 			return err
+		}
+		if scope.ConfigurationSync && hasNode != nil && *hasNode {
+			if err := store.GrantConfigurationSync(ctx, db, peers.node, address.ID, direction); err != nil {
+				return err
+			}
 		}
 		if err = store.RememberLinkPeer(ctx, db, address); err != nil || !initialize {
 			return err
@@ -190,6 +205,9 @@ func (node *Node) bindNetwork(ctx context.Context, scope link.NetworkScope, soft
 		Peers: nodePeerStore{handle: node.profile.Store.Node, node: node.ID(), owner: node}, Name: name,
 		Paired: node.reauthenticateResourceHost, SoftwareVersion: softwareVersion,
 	})
+	if err == nil {
+		err = node.startConfigurationSync()
+	}
 	if err == nil {
 		err = node.startResourceObservers()
 	}

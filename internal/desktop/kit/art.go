@@ -144,7 +144,7 @@ func Banner(c *ui.Context, slot string) {
 	radius, frame := p.Radius2xl(), v.Hero
 	strip := ui.Box(c.Key(slot)).FillWidth().Height(d.Height + rise).Shrink(0).PassThrough()
 	if card {
-		strip.Margin(0, 0, 12, 0) // a card keeps clear of the wordmark under it
+		strip.Margin(0, 0, 12, 0) // a card keeps clear of the logo under it
 	}
 	strip.Draw(func(pt *ui.Painter, r ui.Rect) {
 		band := ui.Rect{X: r.X, Y: r.Y + rise, W: r.W, H: d.Height}

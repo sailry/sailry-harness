@@ -16,13 +16,13 @@ void main() {
       final row = fixture.release('0.2.14');
       final asset = (row['assets'] as List).single as Map<String, dynamic>;
       asset['browser_download_url'] =
-          'https://github.com/sailry/sailry-code/releases/download/v0.2.14/Sailry-android-arm64.apk';
+          'https://github.com/example/example-product/releases/download/v0.2.14/Sailry-android-arm64.apk';
       expect(
         latestRelease(
           [row],
           current: precedence('0.2.13'),
           target: 'android-arm64',
-          repository: 'sailry/sailry-code',
+          repository: 'example/example-product',
         )?.version,
         precedence('0.2.14'),
       );
@@ -167,13 +167,13 @@ void main() {
     test('a Code desktop version reset cannot downgrade mobile', () async {
       final row = fixture.release('0.1.0');
       (row['assets'] as List).first['browser_download_url'] =
-          'https://github.com/sailry/sailry-code/releases/download/v0.1.0/Sailry-android-arm64.apk';
+          'https://github.com/example/example-product/releases/download/v0.1.0/Sailry-android-arm64.apk';
       final service = AppUpdates(
-        repository: 'sailry/sailry-code',
+        repository: 'example/example-product',
         target: 'android-arm64',
         readInfo: () async => fixture.info('0.2.13'),
         client: MockClient((request) async {
-          expect(request.url.path, '/repos/sailry/sailry-code/releases');
+          expect(request.url.path, '/repos/example/example-product/releases');
           return http.Response(jsonEncode([row]), 200);
         }),
       );

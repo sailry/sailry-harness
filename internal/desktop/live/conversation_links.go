@@ -162,6 +162,27 @@ func absoluteFileLinkDrive(name string) bool {
 		(len(name) == 3 || name[3] != '/' && name[3] != '\\')
 }
 
+// parseChatLinkURL parses a reply's link. An application scheme whose
+// authority is not a host (scheme://kind:id) still names its scheme, so it
+// reaches the scheme's handler instead of the file opener.
+func parseChatLinkURL(link string) (*url.URL, error) {
+	parsed, err := url.Parse(link)
+	if err == nil {
+		return parsed, nil
+	}
+	scheme, rest, ok := strings.Cut(link, ":")
+	if !ok || len(scheme) < 2 || !strings.HasPrefix(rest, "//") || strings.ContainsAny(link, " \t\r\n") {
+		return nil, err
+	}
+	for i, r := range scheme {
+		letter := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
+		if !letter && (i == 0 || !(r >= '0' && r <= '9' || r == '+' || r == '-' || r == '.')) {
+			return nil, err
+		}
+	}
+	return &url.URL{Scheme: strings.ToLower(scheme), Opaque: rest}, nil
+}
+
 // openChatLink opens a link of a reply: every link the application routes
 // itself; false leaves a heading anchor to the transcript.
 func (r *Runtime) openChatLink(c *ui.Context, session, link string) bool {
@@ -186,7 +207,7 @@ func (r *Runtime) routeChatLink(c *ui.Context, session, link string, turnOwner *
 			target.Worktree = current.Worktree
 		}
 	}
-	if parsed, err := url.Parse(link); err == nil && parsed.Scheme != "" && parsed.Scheme != "file" && !absoluteFileLinkDrive(link) {
+	if parsed, err := parseChatLinkURL(link); err == nil && parsed.Scheme != "" && parsed.Scheme != "file" && !absoluteFileLinkDrive(link) {
 		if !validLinkURL(parsed) {
 			return true
 		}

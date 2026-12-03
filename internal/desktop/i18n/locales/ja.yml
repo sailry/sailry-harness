@@ -56,7 +56,7 @@ settings_plugins_description: インストールされたプラグインの管�
 settings_skills: スキル
 settings_knowledge: ナレッジ
 settings_terminal: ターミナル
-settings_connections: リモート接続
+settings_connections: デバイス
 settings_permissions: 権限
 settings_backup: データ
 settings_about: Sailry について
@@ -77,13 +77,14 @@ appearance_information: 情報
 appearance_format_version: 形式バージョン
 appearance_author: 作成者
 appearance_effects: テーマのアニメーション
-appearance_welcome_mark: セッションのタイトル
+appearance_welcome_compact: シンプルなホーム
+appearance_welcome_compact_detail: 新しいセッションには挨拶と入力欄だけを表示します
 settings_interface: インターフェーステーマ
 settings_theme_builtin: デフォルト
 settings_version: バージョン
 settings_license: ライセンス
-welcome_name: Sailry
 welcome_title: 今日は何をしたい
+welcome_subtitle: 目標を伝えてください。計画して最後までやり遂げます
 welcome_explore: エクスプローラープロジェクト
 welcome_explore_detail: 構造と入り口を理解
 welcome_explore_prompt: このプロジェクトの構造、キーモジュール、入り口を理解するのに役立ててください
@@ -96,6 +97,9 @@ welcome_review_prompt: 現在のプロジェクトの変更を見直し、潜在
 welcome_plan: 計画を立てろ
 welcome_plan_detail: 目標とステップを明確にする
 welcome_plan_prompt: 次の開発作業の 段階的な計画を作る手伝いを
+welcome_fix: 問題を修正
+welcome_fix_detail: 再現・特定・修正
+welcome_fix_prompt: 調べてほしい問題があります。まず再現し、原因を特定して修正し、何を変えたか説明してください
 settings_add: 追加
 settings_edit: 編集
 settings_delete: 削除
@@ -156,17 +160,17 @@ chat_interrupted: 中断済み
 turn_failed: 失敗
 turn_generating: 応答
 turn_awaiting_response: 思考
-turn_waiting_child: 1 件の Bot を待機中
-turn_waiting_children: '%{count} 件の Bot を待機中'
+turn_waiting_child: 1 件のエージェントを待機中
+turn_waiting_children: '%{count} 件のエージェントを待機中'
 turn_waiting_controller: コントローラーのログイン更新を待機中
 approval_rejected: 拒否済み
 approval_reject: 拒否
 approval_allow_once: 許可
 approval_allow_session: このセッションで許可
 approval_live_count: '%{count} 承認中'
-subagent_count: Bot %{completed}/%{total}
-tool_list_subagents: Bot を一覧表示
-chat_child: Bot
+subagent_count: エージェント %{completed}/%{total}
+tool_list_subagents: エージェントを一覧表示
+chat_child: エージェント
 question_reply: 応答を待っています
 question_other: その他
 question_decline: 拒否
@@ -246,10 +250,10 @@ knowledge_cells: '%{sheet} · %{start}:%{end}'
 knowledge_slide: スライド %{slide}
 workspace_archive: セッションをアーカイブ
 session_delete: セッションを削除
-session_delete_named: セッション “%{name}” とその Bot を永久に削除
+session_delete_named: セッション “%{name}” とそのエージェントを永久に削除
 session_delete_many_confirm: Permanently delete %{count} selected sessions, their Bots and any private workspace files?
 session_delete_private_files: プライベートワークスペースのファイルも削除されます
-session_delete_private_named: 「%{name}」、その Bot とプライベートワークスペースのファイルを完全に削除
+session_delete_private_named: 「%{name}」、そのエージェントとプライベートワークスペースのファイルを完全に削除
 session_delete_running_one: It is running and will be stopped first.
 session_delete_running_many: '%{count} of them are running and will be stopped first.'
 workspace_rename: 名前を変更
@@ -846,7 +850,6 @@ configuration_read_failed: ファイルを読み取れません
 configuration_area_search: ウェブ検索
 configuration_area_compaction: コンテキスト圧縮
 files_upload_picker: ファイル選択ツールを開けませんでした
-connections_direction_saved: デバイスのアクセス方向を更新しました
 connections_offline: オフライン
 dictation_access: マイクアクセス
 dictation_access_granted: 許可
@@ -866,7 +869,7 @@ hooks_conflict: Hook が変更されました。再読み込みして保存し�
 hooks_failed: Hook を保存できませんでした
 hooks_saved: Hook を保存しました
 hooks_settings: Hook
-hooks_settings_description: この実行ホストのスクリプトを設定
+hooks_settings_description: フックスクリプトを設定
 hooks_unknown: 保存結果が不明です。元の要求を再試行してください
 connection: コネクション
 knowledge_downloading: ダウンロード中
@@ -938,7 +941,7 @@ settings_backup_description: データとバックアップを管理
 settings_build: ビルドタイプ
 settings_command_sandbox: コマンドサンドボックス
 settings_command_sandbox_description: すべてのセッションの次のコマンドに適用
-settings_connections_description: ペアリング済みのデバイスとリモート Node 接続を管理
+settings_connections_description: 実行端末とスマートフォンを管理
 settings_connectors_description: サービスへの接続を管理
 settings_conversation_description: 会話メッセージの表示方法を調整します
 settings_custom_prompt: カスタム指示
@@ -968,7 +971,7 @@ settings_language_spanish: Español
 settings_language_system: システムに従う
 settings_language_traditional_chinese: 繁體中文
 settings_message_display: メッセージ表示
-settings_message_display_description: コンパクトモードは推論を隠し、隣接するツールをグループ化します
+settings_message_display_description: コンパクトモードは推論を隠し、同じツールを1行にまとめ、詳細を開きません
 settings_message_text_size: 文字サイズ
 settings_messages: メッセージ
 settings_name: 名前
@@ -981,7 +984,7 @@ settings_ocr: OCR
 settings_ocr_description: 文字認識を設定
 settings_permissions_description: Sailryのシステムアクセス
 settings_runtime: 実行環境
-settings_runtime_description: この Node を設定
+settings_runtime_description: デスクトップの実行環境
 settings_save: 保存
 settings_seconds: '%{count}秒'
 settings_shortcuts_description: グローバルコマンドとキーボードショートカットを表示Name
@@ -1389,7 +1392,8 @@ updates_restart_needed: 再起動を必要とします
 updates_verifying: 検証中
 updates_restart: 再起動
 updates_details: 詳細
-updates_available: '%{version} を利用できます'
+updates_available: '%{version} に更新可能'
+updates_release_notes: 更新内容
 updates_downloading: '%{version} をダウンロード中'
 updates_ready_now: '%{version} の準備ができました'
 updates_restart_now: 今すぐ再起動
@@ -1433,8 +1437,8 @@ reference_group_plugins: プラグイン
 reference_group_attach: 添付ファイル
 appearance_blur: ぼかし
 composer_todo_count: タスク %{completed}/%{total}
-composer_subagent_one: 1 件の Bot
-composer_subagent_count: '%{count} 件の Bot'
+composer_subagent_one: 1 件のエージェント
+composer_subagent_count: '%{count} 件のエージェント'
 background_one: 1 個のターミナル
 background_count: '%{count} 個のターミナル'
 background_end: 停止
@@ -1513,9 +1517,9 @@ workspace_restore_confirm: このターンの前のファイルバージョン�
 artifact_edit_prompt: '要求された変更:'
 background_stop_failed: 停止に失敗しました。やり直します
 background_stop_unknown: 確認なしに停止;コマンドの状態を確認
-subagent_stop: Bot を停止
+subagent_stop: エージェントを停止
 subagent_stop_failed: 停止に失敗しました。再試行してください
-subagent_stop_unknown: 停止が確認できません。 Bot の状態を確認してください
+subagent_stop_unknown: 停止が確認できません。エージェントの状態を確認してください
 background_unavailable: バックグラウンドのターミナルを読み込めませんでした
 files_cancel_remaining: 残りをキャンセル
 files_check_result: チェック結果
@@ -2004,6 +2008,7 @@ queue_halt_unsent: メッセージは送信されず、キューに保持され�
 usage_read_failed: 使用状況を読み込めませんでした。もう一度試してください
 usage_duration_ms: '%{value} ms'
 chat_output_limit: 出力上限で返信が途切れました
+chat_screen_wait: “{owner}” is using the executor screen, waiting in line
 chat_turn_limit: 操作回数の上限で停止しました
 start_failed: '%{app} を起動できませんでした'
 start_profile_in_use: '%{app} はこのデータフォルダで既に実行中です'
@@ -2048,6 +2053,8 @@ ram_plugins: プラグイン（推定）
 ram_plugins_partial: '%{bytes} · 一部'
 ram_plugins_error: プラグインのメモリを読み込めませんでした
 meter_title: コンテキスト
+meter_used_percent: '%{value} 使用'
+meter_compact_at: '%{value} で自動圧縮'
 meter_session_usage: セッション使用量
 meter_session_time: 稼働時間
 meter_connection: 接続平均
@@ -2106,11 +2113,6 @@ meter_state_near: まもなく圧縮
 meter_state_unknown: 未計測
 meter_left: 残り %{count}
 meter_tokens: Token
-meter_used_tokens: 使用済みトークン
-meter_available_tokens: 残りトークン
-meter_window_limit: ウィンドウ上限
-meter_last_cache: 直近のキャッシュヒット
-meter_total_cache: 累計キャッシュヒット
 meter_speed: 速度
 meter_model: モデル
 meter_show_details: 詳細を表示
@@ -2286,3 +2288,28 @@ composer_rail_groups: グループ
 composer_edit_bot: Bot を編集
 composer_edit_group: グループを編集
 teams_groups: グループ
+tool_meta_lines: '%{count} 行'
+tool_meta_hits: '%{count} 件'
+tool_summary_exploring: 探索中
+tool_summary_explored: 探索済み
+tool_summary_working: 実行中
+tool_summary_worked: 実行済み
+tool_summary_read: '%{count} 件のファイルを読み取り'
+tool_summary_search: '%{count} 回検索'
+tool_summary_list: '%{count} 件のフォルダを表示'
+tool_summary_command: '%{count} 件のコマンドを実行'
+tool_summary_other: '%{label} %{count} 回'
+tool_summary_separator: 、
+connections_phone_code: これはスマートフォン用のコードです。スマートフォンで読み取ってください。
+connections_sync_error: 実行端末「%{name}」の同期に失敗しました：%{reason}
+market_bot_details: Bot 詳細
+market_bot_add: Bot を追加
+market_bot_added: Bot を追加しました
+market_bot_updated: Bot を更新しました
+market_bot_add_copy: コピーを追加
+market_bot_access: アクセス権限
+market_bot_access_standard: 標準
+market_bot_access_readonly: 読み取り専用
+market_bot_prompt: ロールプロンプト
+market_bot_private_skills: 専用スキル
+market_bot_skills_count: '%{count} 件のスキル'

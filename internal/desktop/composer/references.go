@@ -344,6 +344,14 @@ func (s *State) drawInlineChipPills(c *ui.Context, area ui.Element, selStart, se
 				}
 				layout := ui.ShapeRichText(rich, font, contentW)
 				paraTop := s.draftLines.Top(pi)
+				type paintedPill struct {
+					rect     ui.Rect
+					fill     ui.Color
+					selected bool
+				}
+				var pills []paintedPill
+				const pillPadX = float32(3)
+				const minPillGap = float32(3)
 				for _, sp := range local {
 					ls := max(sp.start-paraStart, 0)
 					le := min(sp.end-paraStart, paraRunes)
@@ -359,8 +367,8 @@ func (s *State) drawInlineChipPills(c *ui.Context, area ui.Element, selStart, se
 						fill = p.Primary.Alpha(0.24)
 					}
 					for _, sr := range rects {
-						x0 := max(r.X, r.X+padX+sr.X-padX)
-						x1 := min(r.X+r.W, r.X+padX+sr.X+sr.W+padX)
+						x0 := max(r.X, r.X+padX+sr.X-pillPadX)
+						x1 := min(r.X+r.W, r.X+padX+sr.X+sr.W+pillPadX)
 						pillRect := ui.Rect{
 							X: x0,
 							Y: r.Y + paraTop + sr.Y + 1,
@@ -370,10 +378,35 @@ func (s *State) drawInlineChipPills(c *ui.Context, area ui.Element, selStart, se
 						if pillRect.W <= 0 || pillRect.H <= 0 {
 							continue
 						}
-						pt.Fill(pillRect, fill, 6)
-						if selected {
-							pt.Stroke(pillRect, p.Primary.Alpha(0.55), 6, 1)
-						}
+						pills = append(pills, paintedPill{rect: pillRect, fill: fill, selected: selected})
+					}
+				}
+				// Prevent adjacent inline @mention pills on the same line from
+				// overlapping across a single space and keep a clean visual gap.
+				for i := 0; i+1 < len(pills); i++ {
+					a, b := &pills[i].rect, &pills[i+1].rect
+					if a.Y+a.H <= b.Y || b.Y+b.H <= a.Y {
+						continue
+					}
+					aRight := a.X + a.W
+					if gap := b.X - aRight; gap < minPillGap {
+						mid := (aRight + b.X) / 2
+						half := minPillGap / 2
+						newARight := max(a.X+2, mid-half)
+						newBLeft := min(b.X+b.W-2, mid+half)
+						a.W = max(newARight-a.X, 0)
+						bRight := b.X + b.W
+						b.X = newBLeft
+						b.W = max(bRight-b.X, 0)
+					}
+				}
+				for _, pill := range pills {
+					if pill.rect.W <= 0 || pill.rect.H <= 0 {
+						continue
+					}
+					pt.Fill(pill.rect, pill.fill, 6)
+					if pill.selected {
+						pt.Stroke(pill.rect, p.Primary.Alpha(0.55), 6, 1)
 					}
 				}
 			}
@@ -611,7 +644,7 @@ func matchesReference(c *ui.Context, r Reference, q string) bool {
 }
 
 func label(c *ui.Context, r Reference) string {
-	if r.Key {
+	if r.Key && !strings.HasPrefix(r.Label, "/") {
 		return i18n.T(c, r.Label)
 	}
 	return r.Label
@@ -620,6 +653,9 @@ func label(c *ui.Context, r Reference) string {
 func description(c *ui.Context, r Reference) string {
 	if r.Key && r.Description != "" {
 		return i18n.T(c, r.Description)
+	}
+	if r.Description == "" && r.Kind == NewSession {
+		return i18n.T(c, "chat_new")
 	}
 	return r.Description
 }
@@ -712,7 +748,7 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 	trackChips := s.referenceDraft != "" || r.Kind == ProjectReference || r.Kind == Entity ||
 		slices.ContainsFunc(ctx.References, isProjectsPage) || slices.ContainsFunc(ctx.References, isEntityPage)
 	if scoped {
-		s.chip(c, r, trackChips, ctx.ExecutorMentions)
+		s.chip(c, ctx, r, trackChips || ctx.GroupMemberMentions)
 		st.path = nil
 		return
 	}
@@ -727,7 +763,7 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 	case Page, Folder:
 		if r.Kind == Folder && r.Insert != "" {
 			// Select current: the folder itself.
-			s.chip(c, Reference{ID: r.ID, Kind: Folder, Label: r.Insert, Icon: icons.Folder}, trackChips, false)
+			s.chip(c, ctx, Reference{ID: r.ID, Kind: Folder, Label: r.Insert, Icon: icons.Folder}, trackChips)
 			break
 		}
 		// Enter the page: the query starts over after the marker.
@@ -760,6 +796,12 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 			s.Effort = float64(i)
 		}
 		s.replace("")
+	case NewSession:
+		s.clear()
+		s.caret, s.focus = 0, true
+		if ctx.NewSession != nil {
+			ctx.NewSession()
+		}
 	case Compact:
 		// The focus is what the draft already says after /compact.
 		focus, typed := compactFocus(s.Draft)
@@ -778,7 +820,7 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 			// Select current: the database page itself.
 			r.Label, r.Description, r.Key = r.Insert, "", false
 		}
-		s.chip(c, r, trackChips, ctx.ExecutorMentions)
+		s.chip(c, ctx, r, trackChips || ctx.GroupMemberMentions)
 	}
 	st.path = nil
 }
@@ -798,6 +840,16 @@ func compactFocus(draft string) (focus string, typed bool) {
 	return strings.TrimSpace(text[end:]), true
 }
 
+// isNewSessionCommand reports whether the draft is the /new command alone.
+func isNewSessionCommand(draft string) bool {
+	return strings.TrimSpace(draft) == "/new"
+}
+
+// canStartNewSession reports whether the conversation offers /new.
+func canStartNewSession(ctx *Context) bool {
+	return ctx.NewSession != nil && slices.ContainsFunc(ctx.Commands, func(r Reference) bool { return r.Kind == NewSession })
+}
+
 // compacts reports whether the conversation offers /compact.
 func compacts(ctx *Context) bool {
 	return slices.ContainsFunc(ctx.Commands, func(r Reference) bool { return r.Kind == Compact })
@@ -812,12 +864,14 @@ func (s *State) compact(ctx *Context, actions Actions, focus string) {
 	actions.Compact()
 }
 
-// chip puts a reference in the draft as "@label ", with at most one
-// recipient (a role or a team) per message.
-func (s *State) chip(c *ui.Context, r Reference, track, many bool) {
-	if r.isRecipient() && !many {
+// chip inserts an offered reference and enforces the recipient scope of the conversation.
+func (s *State) chip(c *ui.Context, ctx *Context, r Reference, track bool) {
+	if r.isRecipient() && !ctx.ExecutorMentions {
 		s.syncReferences()
 		for _, x := range s.References {
+			if ctx.GroupMemberMentions && x.Kind == Agent && r.Kind == Agent {
+				continue
+			}
 			if x.isRecipient() && (x.Kind != r.Kind || x.ID != r.ID) {
 				s.inFrame(c, func(c *ui.Context) { kit.Toast(c, kit.Failed, i18n.T(c, "reference_one_recipient")) })
 				return
@@ -841,9 +895,8 @@ func (s *State) chip(c *ui.Context, r Reference, track, many bool) {
 	}
 }
 
-// InsertMention inserts or replaces a structured @mention chip (team or role)
-// at the start of the draft and focuses the editor without submitting a turn.
-func (s *State) InsertMention(r Reference) bool {
+// InsertMention places a recipient with the leading mentions and focuses the draft.
+func (s *State) InsertMention(r Reference, groupMembers bool) bool {
 	if s.pluginEdit.composing || !r.isRecipient() || strings.TrimSpace(r.Label) == "" {
 		return false
 	}
@@ -859,7 +912,7 @@ func (s *State) InsertMention(r Reference) bool {
 	// and non-recipient references (such as @project chips).
 	for i := len(s.References) - 1; i >= 0; i-- {
 		x := s.References[i]
-		if !x.isRecipient() {
+		if !x.isRecipient() || groupMembers && r.Kind == Agent && x.Kind == Agent {
 			continue
 		}
 		width := 1 + utf8.RuneCountInString(strings.TrimPrefix(x.Label, "@"))
@@ -891,9 +944,61 @@ func (s *State) InsertMention(r Reference) bool {
 	r.Key, r.Children, r.chipStarts = false, nil, nil
 	insert := token(r) + " "
 	size := utf8.RuneCountInString(insert)
-	s.Draft = insert + s.Draft
-	s.editChipPositions(0, 0, size)
-	r.chipStarts = []int{0}
+	rs := []rune(s.Draft)
+	at := 0
+	if groupMembers && r.Kind == Agent {
+		for _, span := range s.chipOccurrences() {
+			if span.start != at || span.ref.Kind != Agent {
+				break
+			}
+			at = span.end
+			for at < len(rs) && unicode.IsSpace(rs[at]) {
+				at++
+			}
+		}
+	}
+	if at > 0 && !unicode.IsSpace(rs[at-1]) {
+		insert = " " + insert
+		size++
+	}
+	s.Draft = string(rs[:at]) + insert + string(rs[at:])
+	s.editChipPositions(at, at, size)
+	chipAt := at
+	if strings.HasPrefix(insert, " ") {
+		chipAt++
+	}
+	r.chipStarts = []int{chipAt}
+	s.References = append(s.References, r)
+	s.referenceDraft = s.Draft
+	s.ref = refState{}
+	s.pluginEdit.pending = nil
+	s.caret = utf8.RuneCountInString(s.Draft)
+	s.Focus()
+	return true
+}
+
+// InsertReference places a reference that is not a recipient, as a
+// module's entity, at the draft's end and focuses the draft. A reference
+// already in the draft keeps its place.
+func (s *State) InsertReference(r Reference) bool {
+	if s.pluginEdit.composing || r.isRecipient() || strings.TrimSpace(r.Label) == "" {
+		return false
+	}
+	s.syncReferences()
+	for _, x := range s.References {
+		if x.Kind == r.Kind && x.ID == r.ID {
+			s.ref = refState{}
+			s.Focus()
+			return true
+		}
+	}
+	r.Key, r.Children, r.chipStarts = false, nil, nil
+	if s.Draft != "" && !strings.HasSuffix(s.Draft, " ") && !strings.HasSuffix(s.Draft, "\n") {
+		s.Draft += " "
+	}
+	at := utf8.RuneCountInString(s.Draft)
+	s.Draft += token(r) + " "
+	r.chipStarts = []int{at}
 	s.References = append(s.References, r)
 	s.referenceDraft = s.Draft
 	s.ref = refState{}
@@ -989,7 +1094,13 @@ func (s *State) referencePicker(c *ui.Context, ctx *Context, actions Actions, su
 					h += 28
 				}
 			}
-			ui.Scroll(c.Key(len(st.path))).Height(min(h, 320)).Children(func() {
+			list := ui.Scroll(c.Key(len(st.path))).Height(min(h, 320))
+			// An edge fades while rows lie past it, so a row that happens to
+			// end at the bottom does not read as the list's last.
+			scroll := ui.Local(list, "scroll", func() *ui.ScrollState { return &ui.ScrollState{} })
+			list.TrackScroll(*scroll)
+			kit.ScrollFadeMask(list, (*scroll).Y, (*scroll).MaxY, 180, 0.1)
+			list.Children(func() {
 				if len(rows) == 0 {
 					ui.Text(c, i18n.T(c, "reference_empty")).FontSize(14).Padding(12).TextColor(p.MutedForeground)
 					return

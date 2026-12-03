@@ -53,7 +53,15 @@ class HostStatusBar extends StatelessWidget {
         ? context.tr(switch (status) {
             HostStatus.online => 'hostConnected',
             HostStatus.connecting => 'hostConnecting',
-            HostStatus.offline => 'hostNotConnected',
+            HostStatus.offline =>
+              hosts.length == 1 &&
+                      hosts.single.routed &&
+                      AppSession.maybeOf(
+                            context,
+                          )?.host(hosts.single.entryId)?.connected ==
+                          true
+                  ? 'executorOffline'
+                  : 'desktopOffline',
           })
         : null;
     final duration = MediaQuery.disableAnimationsOf(context)

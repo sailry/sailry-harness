@@ -41,12 +41,12 @@ func TestHostRemovalNotifiesRemoteAndAlwaysForgetsLocally(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = endpoint.Close() }()
-			offer, err := host.Link().Invite(ctx)
+			offer, err := host.Link().InviteForRole(ctx, link.PairingRemote)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer offer.Close()
-			address, err := endpoint.Pair(ctx, offer.Ticket())
+			address, err := endpoint.PairRemoteTicket(ctx, offer.Ticket())
 			if err != nil {
 				t.Fatal(err)
 			}

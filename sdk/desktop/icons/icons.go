@@ -16,6 +16,8 @@ var (
 	Terminal      = icons.Terminal
 	Command       = icons.Command
 	Inbox         = icons.Inbox
+	Bot           = icons.Bot
+	Users         = icons.Users
 	Settings2     = icons.Settings2
 	CircleX       = icons.CircleX
 	CircleUser    = icons.CircleUser

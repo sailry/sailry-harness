@@ -80,14 +80,15 @@ appearance_information
 appearance_format_version
 appearance_author
 appearance_effects
-appearance_welcome_mark
+appearance_welcome_compact
+appearance_welcome_compact_detail
 settings_interface
 settings_theme_builtin
 settings_version
 settings_license
 # Welcome
-welcome_name
 welcome_title
+welcome_subtitle
 welcome_explore
 welcome_explore_detail
 welcome_explore_prompt
@@ -100,6 +101,9 @@ welcome_review_prompt
 welcome_plan
 welcome_plan_detail
 welcome_plan_prompt
+welcome_fix
+welcome_fix_detail
+welcome_fix_prompt
 # Providers
 settings_add
 settings_edit
@@ -865,7 +869,6 @@ configuration_read_failed
 configuration_area_search
 configuration_area_compaction
 files_upload_picker
-connections_direction_saved
 connections_offline
 dictation_access
 dictation_access_granted
@@ -1410,6 +1413,7 @@ updates_verifying
 updates_restart
 updates_details
 updates_available
+updates_release_notes
 updates_downloading
 updates_ready_now
 updates_restart_now
@@ -2024,6 +2028,7 @@ queue_halt_unsent
 usage_read_failed
 usage_duration_ms
 chat_output_limit
+chat_screen_wait
 chat_turn_limit
 start_failed
 start_profile_in_use
@@ -2069,6 +2074,8 @@ ram_plugins_partial
 ram_plugins_error
 # Context meter
 meter_title
+meter_used_percent
+meter_compact_at
 meter_session_usage
 meter_session_time
 meter_connection
@@ -2127,11 +2134,6 @@ meter_state_near
 meter_state_unknown
 meter_left
 meter_tokens
-meter_used_tokens
-meter_available_tokens
-meter_window_limit
-meter_last_cache
-meter_total_cache
 meter_speed
 meter_model
 meter_show_details
@@ -2313,3 +2315,28 @@ composer_rail_groups
 composer_edit_bot
 composer_edit_group
 teams_groups
+tool_meta_lines
+tool_meta_hits
+tool_summary_exploring
+tool_summary_explored
+tool_summary_working
+tool_summary_worked
+tool_summary_read
+tool_summary_search
+tool_summary_list
+tool_summary_command
+tool_summary_other
+tool_summary_separator
+connections_phone_code
+connections_sync_error
+market_bot_details
+market_bot_add
+market_bot_added
+market_bot_updated
+market_bot_add_copy
+market_bot_access
+market_bot_access_standard
+market_bot_access_readonly
+market_bot_prompt
+market_bot_private_skills
+market_bot_skills_count

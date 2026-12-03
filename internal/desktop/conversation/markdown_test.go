@@ -115,9 +115,13 @@ func checkMarkdown(t *testing.T) {
 		if n, checked := roles(tt, ui.RoleCheckBox); n != 2 || checked != 1 {
 			t.Errorf("%d task boxes, %d checked, want 2 and 1", n, checked)
 		}
+		plainTexts := make([]string, len(texts))
+		for i, s := range texts {
+			plainTexts[i] = strings.ReplaceAll(strings.ReplaceAll(s, "\uFFFC\u2060", ""), "\u2060\uFFFC", "")
+		}
 		for _, want := range []string{"open task", "done task", "gone kept", "quoted", "nested", "deeper", "The footnote.", "An alert.",
 			"See https://example.com/page and https://example.org.", "Note[1].", "Inline \uFFFC here."} {
-			if !slices.Contains(texts, want) {
+			if !slices.Contains(texts, want) && !slices.Contains(plainTexts, want) {
 				t.Errorf("no text %q: %q", want, texts)
 			}
 		}

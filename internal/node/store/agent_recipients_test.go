@@ -297,9 +297,6 @@ func TestGroupChatRecipientsCannotJoinRunningTurn(t *testing.T) {
 			if _, err = command("guide_turn", &protocol.CommandGuideTurnPayload{Recipient: first.ID, ExpectedRevision: first.Revision, Message: input}); !providerFixtureFault(err, protocol.ErrorCodePermissionDenied) {
 				return fmt.Errorf("addressed guidance: %v", err)
 			}
-			if _, err = command("queue_turn", &protocol.CommandQueueTurnPayload{Session: first.Session, ExpectedRevision: first.Revision, Message: input}); !providerFixtureFault(err, protocol.ErrorCodeBusy) {
-				return fmt.Errorf("addressed running enqueue: %v", err)
-			}
 		}
 		queued, err := readQueuedMessage(ctx, db, waiting.ID)
 		if err != nil {
@@ -314,6 +311,16 @@ func TestGroupChatRecipientsCannotJoinRunningTurn(t *testing.T) {
 		after, err := ReadQueue(ctx, db, first.Session)
 		if err != nil || !reflect.DeepEqual(queue, after) {
 			return fmt.Errorf("refused commands changed the queue: %+v (%v)", after, err)
+		}
+		for _, input := range []protocol.ConversationInput{teamRef, roleRef} {
+			out, err := command("queue_turn", &protocol.CommandQueueTurnPayload{Session: first.Session, ExpectedRevision: first.Revision, Message: input, AutoStart: true})
+			if err != nil {
+				return err
+			}
+			replied := out.Data.(protocol.QueuedTurn)
+			if replied.ID == first.ID || "@"+replied.Roles.ReplySpeaker != input.References[0].Label {
+				return fmt.Errorf("addressed queue lost its independent speaker: %+v", replied)
+			}
 		}
 		return nil
 	}); err != nil {

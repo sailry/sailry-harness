@@ -15,6 +15,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/p2p/metricshelper"
+	"github.com/libp2p/go-libp2p/p2p/net/swarm"
 	"github.com/libp2p/go-libp2p/p2p/protocol/holepunch"
 	quic "github.com/libp2p/go-libp2p/p2p/transport/quic"
 	"github.com/libp2p/go-libp2p/p2p/transport/tcp"
@@ -101,6 +102,11 @@ func newLibp2pEndpoint(ctx context.Context, secret [32]byte, bind string, relays
 		libp2p.Transport(tcp.NewTCPTransport), libp2p.Transport(quic.NewTransport),
 		libp2p.EnableRelay(), libp2p.ConnectionGater(&endpoint.gater),
 		libp2p.DisableMetrics(), libp2p.EnableHolePunching(holepunch.WithMetricsTracer(libp2pHolePunchMetrics{})),
+		libp2p.SwarmOpts(
+			swarm.WithDialTimeoutLocal(libp2pDialTimeoutLocal),
+			swarm.WithDialTimeout(libp2pDialTimeout),
+			swarm.WithDialRanker(libp2pDialRanker),
+		),
 	)
 	if err != nil {
 		cancel()
@@ -157,12 +163,42 @@ func (endpoint *libp2pEndpoint) Address(ctx context.Context) (peertransport.Addr
 	}
 	relays := liveLibp2pRelays(endpoint.activeRelays)
 	endpoint.mu.Unlock()
-	// Resolve wildcard listeners against current interfaces, rather than
-	// waiting for the host's periodic address update after a network change.
-	local, _ := manet.ResolveUnspecifiedAddresses(endpoint.host.Network().ListenAddresses(), nil)
+	// Resolve wildcard listeners against current interfaces via lanInterfaces
+	// (anet on Android, avoiding blocked netlink_route_socket bind calls),
+	// rather than waiting for the host's periodic address update.
+	var local []ma.Multiaddr
+	if ifaces := endpoint.interfaceMultiaddrs(); len(ifaces) != 0 {
+		local, _ = manet.ResolveUnspecifiedAddresses(endpoint.host.Network().ListenAddresses(), ifaces)
+	}
 	direct := append(local, endpoint.host.Addrs()...)
 	slices.SortFunc(direct, ma.Multiaddr.Compare)
 	return encodeLibp2pAddress(endpoint.id, relays, direct), nil
+}
+
+func (endpoint *libp2pEndpoint) interfaceMultiaddrs() []ma.Multiaddr {
+	addrs, err := endpoint.lanInterfaces()
+	if err != nil {
+		return nil
+	}
+	out := make([]ma.Multiaddr, 0, len(addrs))
+	for _, addr := range addrs {
+		if maddr, err := manet.FromNetAddr(addr); err == nil {
+			out = append(out, maddr)
+		}
+	}
+	return out
+}
+
+func (endpoint *libp2pEndpoint) clearDialBackoff(peers ...peer.ID) {
+	sw, ok := endpoint.host.Network().(*swarm.Swarm)
+	if !ok {
+		return
+	}
+	for _, p := range peers {
+		if p != "" {
+			sw.Backoff().Clear(p)
+		}
+	}
 }
 
 func (endpoint *libp2pEndpoint) Online(ctx context.Context) error {

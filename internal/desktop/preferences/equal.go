@@ -46,7 +46,7 @@ func EqualData(a, b *Data) bool {
 		equalPtr(a.WelcomeSeen, b.WelcomeSeen) &&
 		a.SidebarMetrics == b.SidebarMetrics &&
 		equalPtr(a.ViewZoom, b.ViewZoom) &&
-		equalPtr(a.WelcomeMark, b.WelcomeMark) &&
+		equalPtr(a.WelcomeCompact, b.WelcomeCompact) &&
 		a.DemoMode == b.DemoMode &&
 		a.TestMode == b.TestMode
 }

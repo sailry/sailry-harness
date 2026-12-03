@@ -26,13 +26,13 @@ import (
 )
 
 // Product inputs are explicit here: Harness must not import its downstream
-// application. Code's own tests bind these values to its real Desktop identity.
-func codeUpdateProductFixture() identity.Desktop {
+// application. Product tests bind these values to their own Desktop identity.
+func productUpdateFixture() identity.Desktop {
 	return identity.Desktop{
-		ID: "code", Name: "Sailry Code", Version: "0.1.0", DefaultProfile: "~/.sailry",
+		ID: "example-product", Name: "Example Product", Version: "0.1.0", DefaultProfile: "~/.sailry",
 		Release: identity.DesktopRelease{
-			Source:    "https://api.github.com/repos/sailry/sailry-code/releases",
-			Downloads: "https://github.com/sailry/sailry-code/releases/download",
+			Source:    "https://api.github.com/repos/example/example-product/releases",
+			Downloads: "https://github.com/example/example-product/releases/download",
 			Package:   identity.DesktopPackage{Name: "Sailry", ID: "ai.sailry.desktop", Executable: "sailry-desktop"},
 		},
 	}

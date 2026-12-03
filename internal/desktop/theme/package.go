@@ -50,7 +50,6 @@ type Variant struct {
 	Composer Composer               `json:"composer"`
 	Cards    map[string]Card        `json:"cards"`
 	Messages map[string]Message     `json:"messages"`
-	Wordmark Wordmark               `json:"wordmark"`
 	Effects  map[string][]Effect    `json:"effects"`
 	// NewSession colors the sidebar's New Conversation button, nil for
 	// Kit's primary button.
@@ -159,21 +158,6 @@ type Message struct {
 	Border      Color    `json:"border"`
 	BorderWidth float32  `json:"border_width"`
 	Radius      *float32 `json:"radius"`
-}
-
-// WordmarkBase is the wordmark's strength at rest when a package leaves it.
-const WordmarkBase = 0.18
-
-// Wordmark colors the welcome wordmark and its glow.
-type Wordmark struct {
-	Foreground Color `json:"foreground"`
-	Glow       Color `json:"glow"`
-	// Gradient, when set, shades the lettering from Foreground at its left
-	// to it at its right.
-	Gradient Color `json:"gradient"`
-	// Base is the lettering's strength at rest, from 0 to 1, before the
-	// light passing over it.
-	Base float32 `json:"base"`
 }
 
 // Fit is how a decoration fills its box.

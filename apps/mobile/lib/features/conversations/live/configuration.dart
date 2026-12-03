@@ -62,6 +62,15 @@ class _ConversationConfigurationState extends State<ConversationConfiguration> {
     widget.host.addListener(_hostChanged);
   }
 
+  @override
+  void didUpdateWidget(covariant ConversationConfiguration oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.host, widget.host)) {
+      oldWidget.host.removeListener(_hostChanged);
+      widget.host.addListener(_hostChanged);
+    }
+  }
+
   void _hostChanged() {
     if (!mounted || _saving || _commands.pending || _hasDraft) return;
     final current = objects(

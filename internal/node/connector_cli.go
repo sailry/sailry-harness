@@ -3,7 +3,9 @@ package node
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"os/exec"
 	"slices"
@@ -12,8 +14,62 @@ import (
 
 	"github.com/kaptinlin/jsonpointer"
 	"github.com/sailry/sailry-harness/internal/node/program"
+	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+func (node *Node) refreshSyncCLIGrants(ctx context.Context, peer protocol.NodeID) error {
+	type candidate struct {
+		record      store.ConnectorRecord
+		declaration protocol.PluginConnectorDeclaration
+	}
+	var pending []candidate
+	var owner context.Context
+	err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		pair, err := store.SyncPeer(ctx, db, node.ID(), peer, "executor")
+		if err != nil {
+			return err
+		}
+		owner = store.WithUser(ctx, pair.User)
+		records, err := store.SyncCLIAccounts(owner, db)
+		if err != nil {
+			return err
+		}
+		for _, record := range records {
+			projection, err := store.ConnectionProjection(owner, db, record)
+			if err != nil {
+				return err
+			}
+			if projection.State != protocol.PluginConnectorStateConnected {
+				continue
+			}
+			_, declaration, err := store.ConnectorDeclaration(owner, db, projection.Package, record.Connector)
+			if err != nil {
+				return err
+			}
+			pending = append(pending, candidate{record, declaration})
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, c := range pending {
+		// If the CLI is signed out, export this connection as disconnected
+		// and continue mirroring the user's other settings.
+		_, err := node.loadConnectorAccess(owner, c.record, c.declaration, true)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			var fault *protocol.Fault
+			if !errors.As(err, &fault) || (fault.Code != protocol.ErrorCodeExpired && fault.Code != protocol.ErrorCodeNotConfigured && fault.Code != protocol.ErrorCodeRevisionConflict && fault.Code != protocol.ErrorCodeNotFound) {
+				return err
+			}
+		}
+	}
+	return nil
+}
 
 type connectorOutput struct {
 	bytes.Buffer

@@ -69,20 +69,6 @@ func pageFor(m *settings.Model) *page {
 // CloseDialogs detaches the previous Node's drafts from pending callbacks.
 func (s *pageState) CloseDialogs() { s.editors = &editors{} }
 
-type rolePreset struct {
-	key, label, description, prompt, avatar string
-	readOnly                                bool
-}
-
-var rolePresets = []rolePreset{
-	{"assistant", "role_preset_assistant", "role_assistant_description", "role_prompt_assistant", "ow-bear-panda", false},
-	{"engineer", "role_preset_engineer", "role_engineer_description", "role_prompt_engineer", "ow-fox-orange", false},
-	{"architect", "role_preset_architect", "role_architect_description", "role_prompt_architect", "ow-owl-barn", true},
-	{"designer", "role_preset_designer", "role_designer_description", "role_prompt_designer", "ow-cat-siamese", false},
-	{"reviewer", "role_preset_reviewer", "role_reviewer_description", "role_prompt_reviewer", "ow-dog-husky", true},
-	{"writer", "role_preset_writer", "role_writer_description", "role_prompt_writer", "ow-rabbit-lop", false},
-}
-
 // teamEditor edits a team: the Default team (default), a new one
 // (team.ID == "") or a saved one.
 type teamEditor struct {
@@ -99,8 +85,6 @@ type teamEditor struct {
 type roleEditor struct {
 	open            bool
 	role            viewmodel.Role
-	preset          rolePreset
-	readOnlyEdited  bool
 	pending, locked bool
 	request         *bool
 }
@@ -193,6 +177,16 @@ func (m *page) openRosterEditor(kind, id string) bool {
 		}
 		m.CloseDialogs()
 		m.tab, m.openTemplates = tabGroups, true
+	case "market-bots":
+		if id != "" {
+			return false
+		}
+		m.CloseDialogs()
+		if m.TeamActions != nil && m.TeamActions.OpenMarketBots != nil {
+			m.TeamActions.OpenMarketBots()
+			return true
+		}
+		return false
 	case "bot":
 		bot := viewmodel.Role{}
 		if id != "" {
@@ -261,8 +255,17 @@ func (m *page) render(c *ui.Context, showDialogs bool) {
 				if botsEmpty {
 					return
 				}
-				settings.IconButton(c, "new", icons.Plus, t("role_new"), true, false).OnClick(func() {
-					m.roleEdit = roleEditor{open: true}
+				ui.Row(c.Key("bot-actions")).Gap(8).AlignItems(ui.Center).Children(func() {
+					kit.Secondary(c.Key("market-bots"), t("role_browse_market")).OnClick(func() {
+						if m.TeamActions != nil && m.TeamActions.OpenMarketBots != nil {
+							m.TeamActions.OpenMarketBots()
+							return
+						}
+						kit.PreviewNotice(c)
+					})
+					settings.IconButton(c, "new", icons.Plus, t("role_new"), true, false).OnClick(func() {
+						m.roleEdit = roleEditor{open: true}
+					})
 				})
 				return
 			}
@@ -276,7 +279,16 @@ func (m *page) render(c *ui.Context, showDialogs bool) {
 		if m.tab == tabBots {
 			if botsEmpty {
 				kit.Result(c, kit.ResultProps{Icon: icons.Bot, Title: t("teams_roles_empty"), Card: true, Extra: func() {
-					kit.PrimaryBusy(c.Key("new-bot"), t("role_new"), false, false).OnClick(func() { m.roleEdit = roleEditor{open: true} })
+					ui.Row(c.Key("empty-bot-actions")).Gap(8).AlignItems(ui.Center).Children(func() {
+						kit.PrimaryBusy(c.Key("market-bots"), t("role_browse_market"), false, false).OnClick(func() {
+							if m.TeamActions != nil && m.TeamActions.OpenMarketBots != nil {
+								m.TeamActions.OpenMarketBots()
+								return
+							}
+							kit.PreviewNotice(c)
+						})
+						kit.Secondary(c.Key("new-bot"), t("role_new")).OnClick(func() { m.roleEdit = roleEditor{open: true} })
+					})
 				}})
 			} else {
 				roleRows(c, m)
@@ -484,8 +496,8 @@ func roleRows(c *ui.Context, m *page) {
 			r := m.Roles[i]
 			busy := m.roleDeleting == r.ID
 			var tags []string
-			if r.ReadOnly {
-				tags = append(tags, t("teams_read_only"))
+			if len(r.BotSkills) > 0 {
+				tags = append(tags, t("market_bot_skills_count", "count", len(r.BotSkills)))
 			}
 			if r.ConfigurationReadOnly {
 				tags = append(tags, t("configuration_follow_from_source"))
@@ -730,9 +742,6 @@ func teamDialog(c *ui.Context, m *page) {
 					if id == e.team.GroupLead {
 						row.Tags = append(row.Tags, t("team_group_lead"))
 					}
-					if r.ReadOnly {
-						row.Tags = append(row.Tags, t("teams_read_only"))
-					}
 					if !e.def {
 						row.Remove, row.RemoveLabel = func() { removeSquadMember(&e.team, i) }, t("team_member_remove")
 						mm := e.team.MemberModels[id]
@@ -947,59 +956,19 @@ func roleDialog(c *ui.Context, m *page) {
 		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
 			if e.role.ID == "" {
 				p := theme.Of(c)
-				kit.Field(c, "presets", t("role_presets"), "", func() {
-					ui.Column(c).FillWidth().Gap(8).Children(func() {
-						for row := 0; row < len(rolePresets); row += 2 {
-							ui.Row(c.Key(row)).FillWidth().Gap(8).Children(func() {
-								for col := 0; col < 2 && row+col < len(rolePresets); col++ {
-									pr := rolePresets[row+col]
-									selected := e.preset.key == pr.key
-									card := ui.ButtonBase(c.Key(pr.key)).
-										Label(t(pr.label)).
-										Grow(1).Basis(0).MinWidth(0).
-										Padding(10, 12).
-										Radius(p.Radius).
-										Gap(10).
-										AlignItems(ui.Center).
-										Justify(ui.Start).
-										Cursor(ui.CursorPointer).
-										Disabled(locked).
-										OnClick(func() {
-											e.role.Name, e.role.Description, e.role.Instructions = t(pr.label), t(pr.description), t(pr.prompt)
-											if e.role.Key == "" || e.role.Key == e.preset.key {
-												e.role.Key = pr.key
-											}
-											if e.role.Avatar == "" || e.role.Avatar == e.preset.avatar {
-												e.role.Avatar = pr.avatar
-											}
-											if !e.readOnlyEdited {
-												e.role.ReadOnly = pr.readOnly
-											}
-											e.preset = pr
-										})
-									switch {
-									case selected:
-										card.Background(p.Hover).Border(1, p.Primary)
-									case card.Hovered():
-										card.Background(p.Hover).Border(1, p.Border)
-									default:
-										card.Background(p.Surface).Border(1, p.Border)
-									}
-									card.Children(func() {
-										kit.RoleAvatar(c, pr.key, pr.avatar, 32)
-										ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-											ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-												ui.Text(c, t(pr.label)).FontSize(kit.RowFont).TextColor(p.SurfaceForeground).SingleLine().Ellipsis("...")
-												if pr.readOnly {
-													kit.Tag(c, t("teams_read_only"))
-												}
-											})
-											ui.Text(c, t(pr.description)).FontSize(kit.CaptionFont).TextColor(p.MutedForeground).SingleLine().Ellipsis("...")
-										})
-									})
-								}
-							})
+				ui.Row(c.Key("market-banner")).FillWidth().Padding(12, 14).Gap(12).AlignItems(ui.Center).Radius(p.Radius).Border(1, p.Border).Background(p.Surface).Children(func() {
+					ui.Icon(c, icons.Bot).FontSize(18).TextColor(p.MutedForeground)
+					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+						ui.Text(c, t("role_browse_market")).FontSize(14).FontWeight(500).SingleLine()
+						ui.Text(c, t("role_browse_market_hint")).FontSize(14).TextColor(p.MutedForeground).FillWidth()
+					})
+					kit.Secondary(c.Key("open-market"), t("role_browse_market")).Disabled(locked).OnClick(func() {
+						e.open = false
+						if m.TeamActions != nil && m.TeamActions.OpenMarketBots != nil {
+							m.TeamActions.OpenMarketBots()
+							return
 						}
+						kit.PreviewNotice(c)
 					})
 				})
 			}
@@ -1027,15 +996,27 @@ func roleDialog(c *ui.Context, m *page) {
 			ui.Column(c.Key("model-wrap")).Disabled(locked).Children(func() {
 				modelField(c, m, "model", t("teams_model"), "role_inherit", &e.role.Model, &e.role.Effort, &e.role.Features)
 			})
-			ui.Row(c.Key("read-only")).Gap(8).Children(func() {
-				ui.Text(c, t("teams_read_only")).FontSize(14).Grow(1)
-				if ui.Switch(c.Key("switch"), &e.role.ReadOnly).Label(t("teams_read_only")).Disabled(locked).Changed() {
-					e.readOnlyEdited = true
-				}
-			})
 			kit.Field(c, "instructions", t("role_instructions"), "", func() {
 				ui.TextArea(c.Key("input"), &e.role.Instructions).Label(t("role_instructions")).FillWidth().MinHeight(120).Disabled(locked)
 			})
+			if len(e.role.BotSkills) > 0 {
+				p := theme.Of(c)
+				kit.Field(c, "bot-skills", t("role_bot_skills_title"), "", func() {
+					ui.Column(c).FillWidth().Gap(6).Children(func() {
+						for _, sk := range e.role.BotSkills {
+							ui.Row(c.Key(sk.ID)).FillWidth().Padding(10, 12).Gap(10).AlignItems(ui.Center).Radius(p.Radius).Border(1, p.Border).Background(p.Surface).Children(func() {
+								ui.Icon(c, icons.BookOpen).FontSize(14).TextColor(p.MutedForeground).Shrink(0)
+								ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
+									ui.Text(c, sk.Name).FontSize(14).FontWeight(500).SingleLine()
+									if sk.Description != "" {
+										ui.Text(c, sk.Description).FontSize(14).TextColor(p.MutedForeground).FillWidth()
+									}
+								})
+							})
+						}
+					})
+				})
+			}
 		})
 		teamFooter(c, t("role_save"), e.pending, e.locked, func() { e.open = false }, func() {
 			m.submitRole(c)
@@ -1051,6 +1032,7 @@ func (m *page) submitRole(c *ui.Context) {
 	if e.pending {
 		return
 	}
+	e.role.ReadOnly = false
 	if m.Live && m.TeamActions != nil {
 		e.pending = true
 		token := new(bool)

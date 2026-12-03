@@ -90,12 +90,15 @@ func TestRestoredUnfinishedTurnExpandsOnlyProcess(t *testing.T) {
 				}
 			}
 			children := i18n.In("en", "subagent_count", "completed", 2, "total", 2)
+			reads := i18n.In("en", "tool_summary_read", "count", 2)
 			show()
-			visible(true, group, command, children)
-			visible(false, failed, failure, commandFail, "First worker", "Second worker")
+			// The two reads fold into one closed concise summary row beside the
+			// standalone command and the subagent group.
+			visible(true, reads, command, children)
+			visible(false, group, failed, failure, commandFail, "First worker", "Second worker")
 
-			click(group)
-			visible(true, failed)
+			click(reads)
+			visible(true, group, failed)
 			visible(false, failure)
 			click(failed)
 			visible(true, failure)
@@ -107,7 +110,7 @@ func TestRestoredUnfinishedTurnExpandsOnlyProcess(t *testing.T) {
 			if status == protocol.ConversationStatusInterrupted {
 				process := i18n.In("en", conversation.StatusKey(conversation.Interrupted))
 				click(process)
-				visible(false, group, command, children)
+				visible(false, reads, group, failed, command, children)
 				click(process)
 				visible(true, failure, commandFail, "First worker", "Second worker")
 				return

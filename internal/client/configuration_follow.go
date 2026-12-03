@@ -24,3 +24,10 @@ func (client *Client) ConfigurationFollow(ctx context.Context, command protocol.
 func (client *Client) ReadConfigurationFollow(ctx context.Context) (protocol.ConfigurationFollowStatus, error) {
 	return client.ConfigurationFollow(ctx, protocol.ConfigurationFollowCommand{Action: "read"})
 }
+
+// ConfigurationFollowRevision advances on snapshots and changes to sync status.
+func (client *Client) ConfigurationFollowRevision() uint64 {
+	client.mu.RLock()
+	defer client.mu.RUnlock()
+	return client.project.follow
+}

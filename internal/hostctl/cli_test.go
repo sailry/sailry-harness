@@ -36,6 +36,21 @@ func TestHostCLIHelpVersionAndServiceFlags(t *testing.T) {
 	if err != nil || code != 0 || serviceCalls != 1 {
 		t.Fatalf("service flags = %d, %v; calls=%d", code, err, serviceCalls)
 	}
+
+	var trayReceived []string
+	trayService := func(_ context.Context, args []string) (int, error) {
+		trayReceived = append([]string(nil), args...)
+		return 0, nil
+	}
+	code, err = RunCLI(t.Context(), []string{"tray", "--data-dir", "/fixture"}, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{}, CLIHandlers{Service: trayService})
+	if err != nil || code != 0 || strings.Join(trayReceived, " ") != "--tray --data-dir /fixture" {
+		t.Fatalf("tray command = %d, %v, args=%q", code, err, trayReceived)
+	}
+	trayReceived = nil
+	code, err = RunCLI(t.Context(), nil, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{}, CLIHandlers{AutoTray: true, Service: trayService})
+	if err != nil || code != 0 || strings.Join(trayReceived, " ") != "--internet --tray" {
+		t.Fatalf("AutoTray zero-arg launch = %d, %v, args=%q", code, err, trayReceived)
+	}
 }
 
 func TestRunMenuSelectsDefaultAndNamedCommands(t *testing.T) {
@@ -43,7 +58,7 @@ func TestRunMenuSelectsDefaultAndNamedCommands(t *testing.T) {
 	for _, row := range []struct{ input, want string }{{"\n", "link"}, {"restart\n", "restart"}, {"0\n", ""}} {
 		var output bytes.Buffer
 		selected, err := RunMenu(t.Context(), bufio.NewReader(strings.NewReader(row.input)), &output)
-		if err != nil || selected != row.want || !strings.Contains(output.String(), "Connect a device") {
+		if err != nil || selected != row.want || !strings.Contains(output.String(), "Join a desktop") {
 			t.Fatalf("RunMenu(%q) = %q, %v", row.input, selected, err)
 		}
 	}
@@ -53,11 +68,21 @@ func TestLinkDispatcherPreservesTerminalStateAcrossBufferedInput(t *testing.T) {
 	t.Parallel()
 	arguments := []string{"link", "--data-dir", t.TempDir()}
 	_, err := runCLI(t.Context(), arguments, bufio.NewReader(strings.NewReader("")), nil, true, &bytes.Buffer{}, &bytes.Buffer{}, CLIHandlers{})
-	if err == nil || strings.Contains(err.Error(), "requires a terminal") {
+	if err == nil || strings.Contains(err.Error(), LinkUsage) {
 		t.Fatalf("interactive link was treated as redirected input: %v", err)
 	}
 	_, err = runCLI(t.Context(), arguments, bufio.NewReader(strings.NewReader("")), nil, false, &bytes.Buffer{}, &bytes.Buffer{}, CLIHandlers{})
-	if err == nil || !strings.Contains(err.Error(), "requires a terminal") {
-		t.Fatalf("noninteractive link did not require explicit relay flags: %v", err)
+	if err == nil || !strings.Contains(err.Error(), LinkUsage) {
+		t.Fatalf("noninteractive link did not require an explicit pairing code: %v", err)
+	}
+}
+
+func TestExecutorCLIRejectsLocalTaskCommands(t *testing.T) {
+	for _, command := range []string{"submit", "wait", "share"} {
+		var output bytes.Buffer
+		code, err := RunCLI(t.Context(), []string{command}, strings.NewReader(""), &output, &output, CLIHandlers{})
+		if code == 0 || err == nil || !strings.Contains(err.Error(), "unknown command") {
+			t.Fatalf("removed command %q: code %d, error %v", command, code, err)
+		}
 	}
 }

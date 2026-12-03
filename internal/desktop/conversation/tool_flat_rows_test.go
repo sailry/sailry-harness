@@ -62,6 +62,17 @@ func clickRow(t *testing.T, tt *ui.Tester, label string) {
 	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 }
 
+// inOrder reports whether texts holds want in that order, other texts
+// between them allowed.
+func inOrder(texts []string, want ...string) bool {
+	for _, text := range texts {
+		if len(want) > 0 && text == want[0] {
+			want = want[1:]
+		}
+	}
+	return len(want) == 0
+}
+
 func textCount(tt *ui.Tester, text string) int {
 	n := 0
 	for _, s := range tt.Texts() {
@@ -72,20 +83,25 @@ func textCount(tt *ui.Tester, text string) int {
 	return n
 }
 
-// A group initially hides the individual headers, whatever their calls'
-// states: a running call and a failure fold with the settled ones, and the
-// header shows the run's latest call. Opening it reveals the original call
-// order and each row still opens straight onto its own result.
+// Calls fold by tool, wherever they sit in the run: a tool used several
+// times is one closed row showing its latest call, the running one, and
+// counting the rest, in the order the tool first ran; another tool, and a
+// failed call, keep rows of their own. Opening the tool's row reveals its
+// calls in order, and each still opens straight onto its own result.
 func TestConsecutiveToolRowsFold(t *testing.T) {
+	read := func(id, path string) Call {
+		return Call{ID: id, Name: "read", Label: "Read file", Icon: "file-text", Detail: path, Code: true, Output: &Output{Text: "out " + path}}
+	}
+	current := read("r4", "current.go")
+	current.Running, current.Output = true, nil
 	calls := []Call{
-		{ID: "r1", Name: "read", Label: "Read file", Icon: "file-text", Detail: "a.go", Code: true, Output: &Output{Text: "out a"}},
-		{ID: "r2", Name: "read", Label: "Read file", Icon: "file-text", Detail: "b.go", Code: true, Output: &Output{Text: "out b"}},
-		{ID: "g1", Name: "grep", Label: "Search", Icon: "search", Detail: "c.go", Code: true, Output: &Output{Text: "out c"}},
-		runningCall("r4", "read", "current.go", false),
+		read("r1", "a.go"),
+		read("r2", "b.go"),
+		{ID: "g1", Name: "grep", Label: "Search", Icon: "search", Detail: "c.go", Code: true, Output: &Output{Text: "out c.go"}},
+		current,
 		{ID: "err", Name: "command", Label: "Command", Code: true, Failed: true, Error: "Command failed"},
 	}
-	details := []string{"a.go", "b.go", "c.go", "current.go"}
-	const label = "Command"
+	const label = "Read file"
 	for _, size := range []uint8{12, 14, 18} {
 		for _, width := range []int{480, 900} {
 			t.Run(fmt.Sprintf("size_%d_width_%d", size, width), func(t *testing.T) {
@@ -94,7 +110,7 @@ func TestConsecutiveToolRowsFold(t *testing.T) {
 				loads := 0
 				running[1].Load = func(apply func(*Output)) func() {
 					loads++
-					apply(&Output{Text: "out b"})
+					apply(&Output{Text: "out b.go"})
 					return nil
 				}
 				turns := []Turn{{ID: "turn", User: "Inspect", Reply: Reply{Status: Running, Phase: ExecutingTool, Blocks: callBlocks(running...)}}}
@@ -106,82 +122,82 @@ func TestConsecutiveToolRowsFold(t *testing.T) {
 				tt.SetLocale("en")
 				tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 				tt.Frame()
-				groups := rowButtons(tt, label)
-				if len(groups) != 1 || groups[0].Expanded || textCount(tt, label) != 1 || tt.HasText("Command failed") {
-					t.Fatalf("every call of the run, active and failed ones included, should fold into one group: %q", tt.Texts())
+				summaryDetail := "Read file ×3, Search, Command"
+				groups := rowButtons(tt, i18n.In("en", "tool_summary_working")+" "+summaryDetail)
+				if len(groups) != 1 || groups[0].Expanded || !tt.HasText(summaryDetail) || tt.HasText("Command failed") {
+					t.Fatalf("the run should fold into one closed concise summary row: %q", tt.Texts())
 				}
-				if tt.HasText("5") {
-					t.Fatalf("the folded group shows its call count: %q", tt.Texts())
-				}
-				for _, detail := range details {
+				for _, detail := range []string{"a.go", "b.go", "c.go", "current.go"} {
 					if tt.HasText(detail) {
-						t.Fatalf("the folded group displays %q: %q", detail, tt.Texts())
+						t.Fatalf("the folded summary row displays %q: %q", detail, tt.Texts())
 					}
 				}
 				flatRowsShot(t, tt, fmt.Sprintf("closed-%d-%d", size, width))
+				if err := tt.Click(summaryDetail); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				if loads != 0 {
+					t.Fatal("opening the run's summary row fetched a call's details")
+				}
+				// Opened, the run lists each tool in first-run order: the read
+				// kind row (showing its latest call and count), then Search and
+				// the failed Command.
+				readGroups := rowButtons(tt, label)
+				if len(readGroups) != 1 || readGroups[0].Expanded || textCount(tt, label) != 1 || !tt.HasText("current.go") || !tt.HasText("×3") {
+					t.Fatalf("the read calls, the running one included, should fold into one closed row showing the latest: %q", tt.Texts())
+				}
+				for _, detail := range []string{"a.go", "b.go"} {
+					if tt.HasText(detail) {
+						t.Fatalf("the folded read row displays %q: %q", detail, tt.Texts())
+					}
+				}
+				search := rowButtons(tt, "Search")
+				command, ok := tt.Find("Command")
+				if len(search) != 1 || search[0].Expanded || !ok || textCount(tt, "Command") != 1 || tt.HasText("Command failed") ||
+					!(readGroups[0].Bounds.Y < search[0].Bounds.Y && search[0].Bounds.Y < command.Y) {
+					t.Fatalf("the other tools' rows are not in first-run order after the read row: %q", tt.Texts())
+				}
 				if err := tt.Click(label); err != nil {
 					t.Fatal(err)
 				}
 				tt.Frame()
 				if loads != 0 {
-					t.Fatal("opening a group fetched a call's details")
+					t.Fatal("opening a tool's row fetched a call's details")
 				}
-				// Consecutive Read file calls (a.go, b.go) fold into a tree branch
-				// inside the open group, keeping Search, running read, and Command
-				// on the outer rail until the branch is opened.
-				if tt.HasText("a.go") || tt.HasText("b.go") {
-					t.Fatalf("consecutive same-tool calls were not grouped into a branch: %q", tt.Texts())
+				// Opened, the header stays and each read call is a row of its
+				// own, in order, indented on the rail, the running call (no
+				// output yet, so a plain row) last; Search stays level with
+				// the header.
+				readButtons := rowButtons(tt, label)
+				if len(readButtons) != 3 || !readButtons[0].Expanded || textCount(tt, "a.go") != 1 || textCount(tt, "b.go") != 1 || textCount(tt, "current.go") != 2 {
+					t.Fatalf("expected the expanded read row over its three calls: %+v %q", readButtons, tt.Texts())
 				}
-				if err := tt.Click("Read file"); err != nil {
-					t.Fatal(err)
-				}
-				tt.Frame()
-				if loads != 0 {
-					t.Fatal("opening a same-tool branch fetched a call's details")
-				}
-				var rows []ui.Rect
-				for i, detail := range details {
-					if n := textCount(tt, detail); n != 1 {
-						t.Fatalf("%q shows %d times, want once: %q", detail, n, tt.Texts())
+				for i, r := range readButtons[1:] {
+					if r.Expanded || r.Bounds.X <= readButtons[0].Bounds.X || r.Bounds.X != readButtons[1].Bounds.X || r.Bounds.Y <= readButtons[i].Bounds.Y {
+						t.Fatalf("read call %d is not an indented closed row below the one before: %+v", i, readButtons)
 					}
-					r, _ := tt.Find(detail)
-					if i > 0 && r.Y <= rows[i-1].Y {
-						t.Fatalf("%q at %v is not below the call before it at %v", detail, r, rows[i-1])
-					}
-					rows = append(rows, r)
 				}
-				// The failure is the run's last row, in its place after the
-				// running call; the header above repeats it.
-				texts := tt.Texts()
-				at := slices.Index(texts, "current.go")
-				if textCount(tt, label) != 2 || slices.Index(texts, label) > slices.Index(texts, "a.go") || at < 0 || !slices.Contains(texts[at:], label) {
-					t.Fatalf("the failed call is not the last row of the open group: %q", tt.Texts())
+				if !inOrder(tt.Texts(), "×3", "current.go", "a.go", "b.go", "current.go", "Search", "c.go", "Command") {
+					t.Fatalf("the read calls are out of order: %q", tt.Texts())
 				}
-				// Opening the Read file branch reveals both leaf rows indented
-				// together, while Search stays at the outer rail level.
-				readButtons := rowButtons(tt, "Read file")
-				if len(readButtons) != 3 || !readButtons[0].Expanded || readButtons[1].Expanded || readButtons[2].Expanded || readButtons[1].Bounds.X != readButtons[2].Bounds.X || readButtons[1].Bounds.X <= readButtons[0].Bounds.X {
-					t.Fatalf("expected one expanded Read file branch with two indented leaves: %+v", readButtons)
-				}
-				searchButtons := rowButtons(tt, "Search")
-				if len(searchButtons) != 1 || searchButtons[0].Expanded || searchButtons[0].Bounds.X != readButtons[0].Bounds.X {
-					t.Fatalf("expected Search on the outer rail level %v, got %+v", readButtons[0].Bounds, searchButtons)
+				if search = rowButtons(tt, "Search"); len(search) != 1 || search[0].Expanded || search[0].Bounds.X != readButtons[0].Bounds.X {
+					t.Fatalf("expected Search level with the read row %v, got %+v", readButtons[0].Bounds, search)
 				}
 				if err := tt.Click("b.go"); err != nil {
 					t.Fatal(err)
 				}
 				tt.Frame()
-				if !tt.HasText("out b") || tt.HasText("out a") || tt.HasText("out c") || loads != 1 {
+				if !tt.HasText("out b.go") || tt.HasText("out a.go") || tt.HasText("out c.go") || loads != 1 {
 					t.Fatalf("one click did not open its own result alone: %q, %d detail loads", tt.Texts(), loads)
 				}
-				for _, detail := range details {
-					if n := textCount(tt, detail); n != 1 {
-						t.Fatalf("opened, %q shows %d times: %q", detail, n, tt.Texts())
-					}
+				result, _ := tt.Find("out b.go")
+				rows := rowButtons(tt, label)
+				if row, next := rows[2].Bounds, rowButtons(tt, "Search")[0].Bounds; result.Y <= row.Y || result.Y+result.H > next.Y {
+					t.Fatalf("the result %v is not between its row %v and the next tool's %v", result, row, next)
 				}
-				result, _ := tt.Find("out b")
-				if next, _ := tt.Find("c.go"); result.Y <= rows[1].Y || result.Y+result.H > next.Y {
-					t.Fatalf("the result %v is not between its row %v and the next %v", result, rows[1], next)
+				if !inOrder(tt.Texts(), "a.go", "b.go", "out b.go", "current.go", "Search") {
+					t.Fatalf("the result is not right under its own row: %q", tt.Texts())
 				}
 				flatRowsShot(t, tt, fmt.Sprintf("open-%d-%d", size, width))
 			})
@@ -189,13 +205,15 @@ func TestConsecutiveToolRowsFold(t *testing.T) {
 	}
 }
 
+// A tool's row whose earlier call fails stays closed when the run fails:
+// the failure is not loaded or shown until that call's own row is opened.
 func TestFailedToolGroupRequiresManualDisclosure(t *testing.T) {
 	const failure = "the plugin could not read the changes\nCode: changes_unavailable"
 	s := New()
 	loads := 0
 	calls := []Call{
-		{ID: "review", Name: "review_scope", Label: "Review scope", Running: true},
-		{ID: "read", Name: "read_file", Label: "Read file", Output: &Output{Text: "successful output"}},
+		{ID: "review", Name: "review_scope", Label: "Review scope", Detail: "src/", Running: true},
+		{ID: "review2", Name: "review_scope", Label: "Review scope", Detail: "docs/", Output: &Output{Text: "successful output"}},
 	}
 	turns := []Turn{{ID: "run", User: "Review", Reply: Reply{Status: Running, Phase: ExecutingTool,
 		Blocks: []Block{{Kind: ToolsBlock, Calls: calls}}}}}
@@ -206,8 +224,9 @@ func TestFailedToolGroupRequiresManualDisclosure(t *testing.T) {
 	tt.SetLocale("en")
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
-	if !tt.HasText("Read file") || tt.HasText("Review scope") {
-		t.Fatalf("consecutive calls were not folded: %q", tt.Texts())
+	summaryDetail := "Review scope ×2"
+	if !tt.HasText(summaryDetail) || tt.HasText("docs/") || tt.HasText("src/") {
+		t.Fatalf("the tool's calls were not folded into a concise summary: %q", tt.Texts())
 	}
 	calls[0].Running, calls[0].Failed = false, true
 	calls[0].Output = &Output{}
@@ -218,43 +237,20 @@ func TestFailedToolGroupRequiresManualDisclosure(t *testing.T) {
 	}
 	turns[0].Reply.Status, turns[0].Reply.Phase = Failed, PhaseNone
 	tt.Frame()
-	if !tt.HasText("Read file") || tt.HasText("Review scope") || tt.HasText(failure) || loads != 0 {
-		t.Fatalf("the failed run did not keep the group folded: %q, %d detail loads", tt.Texts(), loads)
+	if rows := rowButtons(tt, i18n.In("en", "tool_summary_worked")); len(rows) != 1 || rows[0].Expanded || tt.HasText("src/") || tt.HasText(failure) || loads != 0 {
+		t.Fatalf("the failed run did not keep the summary row folded: %q, %d detail loads", tt.Texts(), loads)
 	}
-	if err := tt.Click("Read file"); err != nil {
+	if err := tt.Click(summaryDetail); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Review scope") || tt.HasText(failure) || loads != 0 {
-		t.Fatalf("opening the group did not leave the tool result folded: %q, %d detail loads", tt.Texts(), loads)
+	if !tt.HasText("src/") || tt.HasText(failure) || loads != 0 {
+		t.Fatalf("opening the summary row did not leave the call's result folded: %q, %d detail loads", tt.Texts(), loads)
 	}
-	if err := tt.Click("Review scope"); err != nil {
-		t.Fatal(err)
-	}
+	clickRow(t, tt, "Review scope src/")
 	tt.Frame()
 	if !tt.HasText(failure) || tt.HasText("successful output") || loads != 1 {
-		t.Fatalf("opening the failed tool did not reveal just its result: %q, %d detail loads", tt.Texts(), loads)
-	}
-}
-
-// A group's header is its latest call, in that call's own state and colour,
-// even while an earlier call of the run is still going or has failed.
-func TestToolGroupHeadFollowsLatestCall(t *testing.T) {
-	calls := []Call{
-		{ID: "build", Name: "run_command", Label: "Run command", Running: true},
-		{ID: "read", Name: "read_file", Label: "Read file", Output: &Output{Text: "done"}},
-	}
-	if head := groupHead(calls); head.ID != "read" || !head.Running || head.Failed {
-		t.Fatalf("the header did not show the latest call sweeping for a running group: %+v", head)
-	}
-	calls[1].Running, calls[1].Output = true, nil
-	if head := groupHead(calls); !head.Running {
-		t.Fatalf("the header lost the latest call's running state: %+v", head)
-	}
-	calls[0].Running, calls[0].Failed = false, true
-	calls[1].Running, calls[1].Output = false, &Output{Text: "done"}
-	if head := groupHead(calls); head.Running || head.Failed {
-		t.Fatalf("the header took an earlier call's state: %+v", head)
+		t.Fatalf("opening the failed call did not reveal just its result: %q, %d detail loads", tt.Texts(), loads)
 	}
 }
 
@@ -276,16 +272,17 @@ func TestToolRowPathList(t *testing.T) {
 	tt.SetLocale("en")
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
-	// The two calls fold together, the failure included, under one header.
-	if textCount(tt, "Find files") != 0 || tt.HasText("b/three.go") || textCount(tt, "Find more") != 1 {
-		t.Fatalf("the calls did not fold into one group: %q", tt.Texts())
-	}
-	if err := tt.Click("Find more"); err != nil {
+	// Both calls start folded under one concise summary row; expanding it
+	// reveals each call as a closed row of its own, the failure included.
+	if err := tt.Click("Find files, Find more"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	if a, b := rowButtons(tt, "Find files"), rowButtons(tt, "Find more"); len(a) != 1 || len(b) != 1 || a[0].Expanded || b[0].Expanded {
+		t.Fatalf("each call should be a closed row of its own: %q", tt.Texts())
+	}
 	if tt.HasText("a/one.go") || tt.HasText("aggregate") || tt.HasText("b/three.go") || tt.HasText("partial listing") {
-		t.Fatalf("opening the group exposed results from closed rows: %q", tt.Texts())
+		t.Fatalf("closed rows exposed their results: %q", tt.Texts())
 	}
 	clickRow(t, tt, "Find more")
 	tt.Frame()
@@ -320,7 +317,8 @@ func TestToolRowPathList(t *testing.T) {
 // A command's row opens from the keyboard onto the last lines of its
 // retained 100, which Show all reveals in place without a note of the
 // lines left out; Copy takes the whole original output, and the keyboard
-// closes the row again.
+// closes the row again. Two calls of the tool fold into one row, which the
+// keyboard opens first to reach each call's own.
 func TestToolRowCommandKeyboard(t *testing.T) {
 	var lines []string
 	for i := range 130 {
@@ -329,8 +327,8 @@ func TestToolRowCommandKeyboard(t *testing.T) {
 	text := strings.Join(lines, "\n")
 	s := New()
 	calls := []Call{
-		{ID: "cmd", Name: "command", Label: "Run", Icon: "square-terminal", Detail: "make", Code: true, Standalone: true, Output: &Output{Text: text, Command: true}},
-		{ID: "cmd2", Name: "command", Label: "Run", Icon: "square-terminal", Detail: "make test", Code: true, Standalone: true, Output: &Output{Text: "ok", Command: true}},
+		{ID: "cmd", Name: "command", Label: "Run", Icon: "square-terminal", Detail: "make", Code: true, Output: &Output{Text: text, Command: true}},
+		{ID: "cmd2", Name: "command", Label: "Run", Icon: "square-terminal", Detail: "make test", Code: true, Output: &Output{Text: "ok", Command: true}},
 	}
 	tt := ui.NewTester(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
@@ -338,12 +336,21 @@ func TestToolRowCommandKeyboard(t *testing.T) {
 	}, 900, 2400)
 	tt.SetLocale("en")
 	tt.Frame()
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	summaryRows := rowButtons(tt, i18n.In("en", "tool_summary_worked"))
+	if len(summaryRows) != 1 || !summaryRows[0].Focused || !strings.Contains(summaryRows[0].Name, "×2") {
+		t.Fatalf("Tab did not focus the summary row: %+v", summaryRows)
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
 	before := tt.Texts()
 	tt.Key(0, ui.KeyTab)
 	tt.Frame()
+	summaryRows = rowButtons(tt, i18n.In("en", "tool_summary_worked"))
 	rows := rowButtons(tt, "Run")
-	if len(rows) != 2 || !rows[0].Focused || rows[1].Focused {
-		t.Fatalf("Tab did not focus the first row: %+v", rows)
+	if len(summaryRows) != 1 || !summaryRows[0].Expanded || len(rows) != 2 || !rows[0].Focused || rows[1].Focused || !strings.HasSuffix(rows[0].Name, "make") {
+		t.Fatalf("Tab did not move from the open summary row to its first call: summary=%+v rows=%+v", summaryRows, rows)
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
@@ -448,13 +455,17 @@ func TestPendingToolCopyYieldsToLaterCopy(t *testing.T) {
 func TestHistoryToolRowsStill(t *testing.T) {
 	calls := []Call{runningCall("a", "read", "a.go", false), settledCall("b", "grep", "b.go", false, true)}
 	turns := []Turn{{ID: "turn", User: "Inspect", Reply: Reply{Status: Completed, Blocks: []Block{{Kind: ToolsBlock, Calls: calls}, {Kind: TextBlock, Text: "Done"}}}}}
-	lit := sweeps(t, turns, []string{i18n.In("en", "turn_completed"), "b.go"}, "a.go", "b.go")
+	completed := i18n.In("en", "turn_completed")
+	expectSweeps(t, sweeps(t, turns, []string{completed}, "read, grep"), map[string]bool{"read, grep": false})
+	lit := sweeps(t, turns, []string{completed, "read, grep"}, "a.go", "b.go")
 	expectSweeps(t, lit, map[string]bool{"a.go": false, "b.go": false})
 }
 
-// While a run streams, its calls start, settle and fail in one closed group
-// whose header, showing the latest call, stays where it first appeared; the
-// task's progress card keeps its place below it instead of splitting the run.
+// While a run streams, its calls start, settle and fail on rows by tool:
+// the read row, closed and showing its latest call, stays where it first
+// appeared as later reads fold into it, a new tool's row joins below it,
+// and the task's progress card keeps below the rows instead of splitting
+// the run.
 func TestStreamingToolRunKeepsItsPlace(t *testing.T) {
 	read := func(id, path string) Call {
 		return Call{ID: id, Name: "read_file", Label: "Read file", Icon: "file-text", Detail: path, Code: true, Output: &Output{Text: "out " + path}}
@@ -472,7 +483,15 @@ func TestStreamingToolRunKeepsItsPlace(t *testing.T) {
 		append(append(callBlocks(a, b), progress), callBlocks(awaiting(c), failed(d))...),
 	}
 	plan := i18n.In("en", "task_progress")
-	latest := []Call{b, b, c, d}
+	exploring := i18n.In("en", "tool_summary_exploring")
+	working := i18n.In("en", "tool_summary_working")
+	wantLabels := []string{exploring, exploring, exploring, working}
+	wantDetails := []string{
+		i18n.In("en", "tool_summary_read", "count", 2),
+		i18n.In("en", "tool_summary_read", "count", 2),
+		i18n.In("en", "tool_summary_read", "count", 3),
+		i18n.In("en", "tool_summary_read", "count", 3) + i18n.In("en", "tool_summary_separator") + "Command",
+	}
 	s := New()
 	turns := sweepTurn(ExecutingTool, steps[0]...)
 	tt := ui.NewTester(func(c *ui.Context) {
@@ -485,26 +504,26 @@ func TestStreamingToolRunKeepsItsPlace(t *testing.T) {
 	for i, blocks := range steps {
 		turns[0].Reply.Blocks = blocks
 		tt.Frame()
-		groups := rowButtons(tt, latest[i].Label)
-		if len(groups) != 1 || groups[0].Expanded {
-			t.Fatalf("step %d: want one closed group, got %+v: %q", i, groups, tt.Texts())
+		groups := rowButtons(tt, wantLabels[i]+" "+wantDetails[i])
+		if len(groups) != 1 || groups[0].Expanded || !tt.HasText(wantDetails[i]) {
+			t.Fatalf("step %d: want one closed summary row %q %q, got %+v: %q", i, wantLabels[i], wantDetails[i], groups, tt.Texts())
 		}
-		for _, path := range []string{"a.go", "b.go", "c.go", "make"} {
-			if tt.HasText(path) != (path == latest[i].Detail) {
-				t.Fatalf("step %d: %q shows outside the closed group: %q", i, path, tt.Texts())
+		for _, hidden := range []string{"a.go", "b.go", "c.go", "make"} {
+			if tt.HasText(hidden) {
+				t.Fatalf("step %d: %q shows outside the closed summary row: %q", i, hidden, tt.Texts())
 			}
 		}
 		if i == 0 {
 			header = groups[0].Bounds
 			continue
 		}
-		// Its width follows the latest call's summary.
+		// Its position and height stay put as calls stream into the summary.
 		if g := groups[0].Bounds; g.X != header.X || g.Y != header.Y || g.H != header.H {
-			t.Fatalf("step %d: the group moved from %v to %v", i, header, g)
+			t.Fatalf("step %d: the summary row moved from %v to %v", i, header, g)
 		}
 		r, ok := tt.Find(plan)
-		if !ok || r.Y <= header.Y {
-			t.Fatalf("step %d: the progress card is not below the group: %q", i, tt.Texts())
+		if !ok || r.Y <= header.Y+header.H {
+			t.Fatalf("step %d: the progress card is not below the summary row: %q", i, tt.Texts())
 		}
 		if card.H == 0 {
 			card = r
@@ -513,7 +532,7 @@ func TestStreamingToolRunKeepsItsPlace(t *testing.T) {
 		}
 	}
 	flatRowsShot(t, tt, "streaming-closed")
-	if err := tt.Click("make"); err != nil {
+	if err := tt.Click(wantDetails[len(wantDetails)-1]); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -521,16 +540,10 @@ func TestStreamingToolRunKeepsItsPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	// Below the header, which repeats the latest call, the rows keep the run's order.
-	texts := tt.Texts()
-	rows := texts[slices.Index(texts, "make")+1:]
-	last := -1
-	for _, path := range []string{"a.go", "b.go", "c.go", "make"} {
-		at := slices.Index(rows, path)
-		if at <= last {
-			t.Fatalf("%q is missing or out of order in the open group: %q", path, texts)
-		}
-		last = at
+	// Inside the open summary and read group, the read rows keep the run's
+	// order, and the command's row follows them before the progress card.
+	if texts := tt.Texts(); !inOrder(texts, "×3", "c.go", "a.go", "b.go", "c.go", "make", plan) || textCount(tt, "a.go") != 1 || textCount(tt, "b.go") != 1 {
+		t.Fatalf("the reads are missing or out of order in the open row: %q", texts)
 	}
 	flatRowsShot(t, tt, "streaming-open")
 }
@@ -551,7 +564,7 @@ func TestToolJoiningOpenGroupEnters(t *testing.T) {
 		tt.SetLocale("en")
 		tt.SetPreferences(ui.Preferences{ReduceMotion: reduce})
 		tt.Frame()
-		if err := tt.Click("b.go"); err != nil {
+		if err := tt.Click("Read file, List dir"); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
@@ -601,13 +614,13 @@ func TestToolGroupShowsLatestRowsWithoutInnerScroll(t *testing.T) {
 		})
 	}, 600, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.SetLocale("en")
-	if err := tt.Click("tool-10"); err != nil {
+	if err := tt.Click("Read file ×10"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	latest := func(stage string) {
 		t.Helper()
-		for i, call := range calls[:len(calls)-1] {
+		for i, call := range calls {
 			if shown := tt.HasText(call.Detail); shown != (i >= len(calls)-shownRows) {
 				t.Fatalf("%s: %q shown %v, want the latest %d rows: %q", stage, call.Detail, shown, shownRows, tt.Texts())
 			}
@@ -653,7 +666,7 @@ func TestToolGroupKeepsExpandedCallVisibleWhenAppending(t *testing.T) {
 	}, 700, 640)
 	tt.SetLocale("en")
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	if err := tt.Click("read-10.txt"); err != nil {
+	if err := tt.Click("Read file ×10"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -771,9 +784,9 @@ func TestToolGroupExpandNoHoverJitter(t *testing.T) {
 				tt.SetLocale("en")
 				tt.Frame()
 
-				// Click the folded group header to expand it (single frame after click).
-				latest := fmt.Sprintf("dir-%02d", count)
-				if err := tt.Click(latest); err != nil {
+				// Click the folded summary header to expand it (single frame after click).
+				summaryDetail := i18n.In("en", "tool_summary_list", "count", count)
+				if err := tt.Click(summaryDetail); err != nil {
 					t.Fatal(err)
 				}
 				tt.Frame()
@@ -848,15 +861,16 @@ func TestTreeToolGroupsAndScrollReveal(t *testing.T) {
 		tt.SetLocale("en")
 		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 		tt.Frame()
-		if textCount(tt, "Read review change") != 1 || tt.HasText("×5") {
-			t.Fatalf("5 identical calls should collapse into a single row without count suffix: %q", tt.Texts())
+		summaryDetail := "Read review change ×5"
+		if !tt.HasText(summaryDetail) || textCount(tt, "Read review change") != 0 {
+			t.Fatalf("5 identical calls should collapse into a single summary row: %q", tt.Texts())
 		}
-		if err := tt.Click("Read review change"); err != nil {
+		if err := tt.Click(summaryDetail); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if got := textCount(tt, "Read review change"); got != 6 {
-			t.Fatalf("opening group showed %d headers, want 6: %q", got, tt.Texts())
+		if got := textCount(tt, "Read review change"); got != 5 {
+			t.Fatalf("opening summary showed %d call rows (no double nesting), want 5: %q", got, tt.Texts())
 		}
 		clickRow(t, tt, "Read review change")
 		tt.Frame()
@@ -865,7 +879,7 @@ func TestTreeToolGroupsAndScrollReveal(t *testing.T) {
 		}
 	})
 
-	t.Run("all-bare identical calls stay a single plain row without count", func(t *testing.T) {
+	t.Run("all-bare identical calls stay a single row without count", func(t *testing.T) {
 		s := New()
 		calls := make([]Call, 4)
 		for i := range calls {
@@ -876,13 +890,23 @@ func TestTreeToolGroupsAndScrollReveal(t *testing.T) {
 			s.tools(c, calls, false)
 		}, 700, 400)
 		tt.SetLocale("en")
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 		tt.Frame()
-		if textCount(tt, "Check status") != 1 || tt.HasText("×4") || len(rowButtons(tt, "Check status")) != 0 {
-			t.Fatalf("bare identical calls should render a single plain row without count: %q", tt.Texts())
+		summaryDetail := "Check status ×4"
+		if !tt.HasText(summaryDetail) || len(rowButtons(tt, i18n.In("en", "tool_summary_worked"))) != 1 {
+			t.Fatalf("bare identical calls should render a single summary row: %q", tt.Texts())
+		}
+		// Opened, each call is a plain row: with nothing to show, none opens.
+		if err := tt.Click(summaryDetail); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if textCount(tt, "Check status") != 4 || len(rowButtons(tt, "Check status")) != 0 {
+			t.Fatalf("the summary row did not open onto its four plain calls: %q", tt.Texts())
 		}
 	})
 
-	t.Run("consecutive same-tool calls form tree branches and keep warnings distinct", func(t *testing.T) {
+	t.Run("same-tool calls fold into one row that keeps its warning", func(t *testing.T) {
 		s := New()
 		calls := []Call{
 			{ID: "ls", Name: "list_dir", Label: "List directory", Icon: "folder", Output: &Output{Text: "dir"}},
@@ -898,40 +922,50 @@ func TestTreeToolGroupsAndScrollReveal(t *testing.T) {
 		tt.SetLocale("en")
 		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 		tt.Frame()
-		if err := tt.Click("pwd && ls"); err != nil {
+		summaryDetail := "List directory, " + i18n.In("en", "tool_summary_read", "count", 3) + ", " + i18n.In("en", "tool_summary_command", "count", 1)
+		if !tt.HasText(summaryDetail) || tt.HasText("ARCHITECTURE.md") || tt.HasText("go.mod") {
+			t.Fatalf("the run did not fold into one concise summary row: %q", tt.Texts())
+		}
+		if err := tt.Click(summaryDetail); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		// Consecutive Read file calls collapse into a single "Read file" branch
-		// without naming only one file or showing ×2; the warning read stays distinct.
-		if tt.HasText("ARCHITECTURE.md") || tt.HasText("go.mod") || tt.HasText("×2") {
-			t.Fatalf("same-tool calls did not fold cleanly into a tree branch: %q", tt.Texts())
+		// Inside the open summary, the Read file calls fold into one row naming
+		// the latest, the warning read, and counting three files; the other
+		// tools keep rows of their own.
+		if tt.HasText("ARCHITECTURE.md") || tt.HasText("go.mod") || !tt.HasText("×3") {
+			t.Fatalf("same-tool calls did not fold into one row: %q", tt.Texts())
 		}
-		if !tt.HasText("missing.go") || !tt.HasText("List directory") {
+		if !tt.HasText("missing.go") || !tt.HasText("List directory") || !tt.HasText("pwd && ls") {
 			t.Fatalf("warning call or sibling tool was hidden: %q", tt.Texts())
 		}
 		branch := rowButtons(tt, "Read file")
-		if len(branch) != 2 {
-			t.Fatalf("expected 1 Read file branch and 1 distinct warning Read file row, got %+v", branch)
+		if len(branch) != 1 || branch[0].Expanded {
+			t.Fatalf("expected one closed Read file row, got %+v", branch)
 		}
 		tt.ClickAt(branch[0].Bounds.X+branch[0].Bounds.W/2, branch[0].Bounds.Y+branch[0].Bounds.H/2)
 		tt.Frame()
-		if !tt.HasText("ARCHITECTURE.md") || !tt.HasText("go.mod") {
-			t.Fatalf("opening Read file branch did not reveal its leaf files: %q", tt.Texts())
+		if !tt.HasText("ARCHITECTURE.md") || !tt.HasText("go.mod") || textCount(tt, "missing.go") != 2 || len(rowButtons(tt, "Read file")) != 4 {
+			t.Fatalf("opening the Read file row did not reveal each of its calls: %q", tt.Texts())
+		}
+		if !inOrder(tt.Texts(), "List directory", "Read file", "ARCHITECTURE.md", "go.mod", "missing.go", "pwd && ls") {
+			t.Fatalf("the rows are out of order: %q", tt.Texts())
 		}
 	})
 
 	t.Run("expanding bottom command reveals full output in short and virtualized groups", func(t *testing.T) {
 		const cmdOutput = "line-1\nline-2\nline-3\nline-4\nline-5-tail"
-		for _, total := range []int{4, 8} {
+		// The commands fold into one summary row; 12 of them page their
+		// earliest behind Show earlier (shownRows).
+		for _, total := range []int{4, 12} {
 			t.Run(fmt.Sprintf("rows_%d", total), func(t *testing.T) {
 				s := New()
 				calls := make([]Call, total)
 				for i := range total - 1 {
 					calls[i] = Call{
-						ID: fmt.Sprintf("t-%d", i), Name: fmt.Sprintf("tool_%d", i),
-						Label: fmt.Sprintf("Step %d", i), Icon: "settings-2",
-						Output: &Output{Text: fmt.Sprintf("out %d", i)},
+						ID: fmt.Sprintf("t-%d", i), Name: "run_command", Label: "Command", Icon: "square-terminal",
+						Detail: fmt.Sprintf("step %d", i), Code: true,
+						Output: &Output{Text: fmt.Sprintf("out %d", i), Command: true},
 					}
 				}
 				var applyAsync func(*Output)
@@ -952,10 +986,20 @@ func TestTreeToolGroupsAndScrollReveal(t *testing.T) {
 				tt.SetLocale("en")
 				tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 				tt.Frame()
-				if err := tt.Click("pwd && ls"); err != nil {
+				summaryDetail := i18n.In("en", "tool_summary_command", "count", total)
+				if head := rowButtons(tt, i18n.In("en", "tool_summary_worked")); len(head) != 1 || !strings.Contains(head[0].Name, summaryDetail) {
+					t.Fatalf("the commands did not fold into one summary row: %+v %q", head, tt.Texts())
+				}
+				if err := tt.Click(summaryDetail); err != nil {
 					t.Fatal(err)
 				}
 				tt.Frame()
+				if applyAsync != nil {
+					t.Fatal("opening the tool's row loaded a call's output")
+				}
+				if tt.HasText("step 0") != (total <= shownRows) {
+					t.Fatalf("the earliest call should show only when the group fits %d rows: %q", shownRows, tt.Texts())
+				}
 				clickRow(t, tt, "Command")
 				tt.Frame()
 				if applyAsync == nil {

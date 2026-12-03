@@ -20,6 +20,10 @@ type PackageSourceProvider = moduleapi.PackageSourceProvider
 
 type Host = moduleapi.Host
 
+type CommandPolicy = moduleapi.CommandPolicy
+type CommandPolicies = moduleapi.CommandPolicies
+type CommandHandler = moduleapi.CommandHandler
+
 type ModuleService = moduleapi.ModuleService
 type ModuleServiceProvider = moduleapi.ModuleServiceProvider
 type ProfileModuleService = moduleapi.ProfileModuleService

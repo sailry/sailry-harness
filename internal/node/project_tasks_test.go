@@ -192,10 +192,12 @@ func TestProjectTaskScopedToolArguments(t *testing.T) {
 		{protocol.ToolOperationStartProjectTask, false, true, false,
 			[]string{fmt.Sprintf(`{"project":%q,"message":"Run this task"}`, project)},
 			[]string{`{"message":"Run this task"}`, fmt.Sprintf(`{"project":%q,"message":"Run this task","source_session":%q}`, project, session),
+				fmt.Sprintf(`{"project":%q,"message":"Run this task","source_model":{"provider":%q,"model":"selected"}}`, project, protocol.NewProviderID()),
 				fmt.Sprintf(`{"project":%q,"message":"Run this task","owner":%q}`, project, session)}},
 		{protocol.ToolOperationCreateProjectTodo, false, true, false,
 			[]string{`{"message":"Keep this for later"}`, fmt.Sprintf(`{"project":%q,"message":"Keep this for later"}`, project)},
-			[]string{fmt.Sprintf(`{"worktree":%q,"message":"Worktree without a project"}`, protocol.NewWorktreeID()), `{"owner":"another user","message":"not allowed"}`}},
+			[]string{fmt.Sprintf(`{"worktree":%q,"message":"Worktree without a project"}`, protocol.NewWorktreeID()), `{"owner":"another user","message":"not allowed"}`,
+				fmt.Sprintf(`{"message":"Keep this for later","source_model":{"provider":%q,"model":"selected"}}`, protocol.NewProviderID())}},
 		{protocol.ToolOperationCreateProjectTodo, false, false, true,
 			[]string{fmt.Sprintf(`{"project":%q,"title":"Todo","message":"Keep this for later","human":true}`, project)},
 			[]string{`{"title":"Todo","message":"Missing project"}`,
@@ -217,7 +219,7 @@ func TestProjectTaskScopedToolArguments(t *testing.T) {
 	} {
 		cfg := moduleapi.ScopedToolConfig{Spec: moduleapi.ToolSpec{Name: "fixture_project_task", Operation: test.operation}}
 		if test.board {
-			inv.Session.Association = &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: protocol.GroupChatAssociationKind, ID: "sailry"}
+			inv.Session.Association = &protocol.ConversationAssociation{Namespace: "example-product", Kind: protocol.GroupChatAssociationKind, ID: "sailry"}
 			host.discussionProject = true
 			cfg.ProjectTaskBoard = struct{ moduleapi.ProjectTaskBoard }{}
 		} else {
@@ -251,7 +253,7 @@ func TestMatchesTaskBoardProjectLeadScopeAndCustomToolBinding(t *testing.T) {
 	leadProject := protocol.NewProjectID()
 	otherProject := protocol.NewProjectID()
 	leadAssoc := &protocol.ConversationAssociation{
-		Namespace: "sailry-code",
+		Namespace: "example-product",
 		Kind:      protocol.ProjectLeadAssociationKind,
 		ID:        "project:" + leadProject.String(),
 	}

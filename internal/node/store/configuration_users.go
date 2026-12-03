@@ -28,7 +28,7 @@ func configurationTable(table string) bool {
 }
 
 func configurationOwner(ctx context.Context, db *sql.Conn, table, id string) (protocol.UserID, bool, error) {
-	if !configurationTable(table) && table != "providers" {
+	if !configurationTable(table) && table != "providers" && table != "plugin_connections" {
 		return protocol.UserID{}, false, errors.New("invalid configuration table")
 	}
 	var owner string

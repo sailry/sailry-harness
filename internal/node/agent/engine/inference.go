@@ -176,7 +176,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 	// A callback is evidence in history, not a new user instruction or the
 	// assistant prefill that some providers would infer from a final text part.
 	if x.callbackPending && len(parts) == 0 && len(ownedParts) == 0 {
-		ownedParts = []string{"<sailry-runtime-continuation>Process the separately supplied runtime evidence within the current task.</sailry-runtime-continuation>"}
+		ownedParts = []string{"<runtime-continuation>Process the separately supplied runtime evidence within the current task.</runtime-continuation>"}
 	}
 	if contextRecord := prompt.ContextMessage(x.inv.Run.Turn, parts, ownedParts, r.clock.Now()); contextRecord != nil {
 		if err := r.save(x.ctx, x.inv.Session.ID, *contextRecord); err != nil {
@@ -188,6 +188,11 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 	request, err := r.mainRequest(x, binding, state, instruction, true)
 	if err != nil {
 		return err
+	}
+	speaker := capturedReplySpeaker(x.inv)
+	speakerRole := capturedReplySpeakerRole(x.inv)
+	if speaker != "" {
+		request.ReplySpeaker = &canonical.Presentation{Speaker: speaker, SpeakerRole: speakerRole}
 	}
 	system, projected := request.System, request.Records
 	if finalHandoff {
@@ -220,8 +225,6 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 	// Source empty-response recovery is separate from transient HTTP recovery.
 	// Every retry reuses this exact request without prompt rewriting.
 	purpose := canonical.PurposeMain
-	speaker := capturedReplySpeaker(x.inv)
-	speakerRole := capturedReplySpeakerRole(x.inv)
 	newOutput := func() streamOutput {
 		out := streamOutput{record: canonical.NewRecord(x.inv.Run.Turn, "message", canonical.NewMessage(canonical.Assistant), r.clock.Now()), slots: map[string]int{}, calls: map[string]bool{}}
 		out.record.Provenance.Author = "assistant"
@@ -352,7 +355,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 					continue
 				}
 				if tc, ok := out.blocks[i].Data.(*canonical.TextContent); ok && tc != nil {
-					tc.Text = stripLeadingSpeakerTag(tc.Text)
+					tc.Text = canonical.StripSpeakerTag(tc.Text)
 					break
 				}
 			}
@@ -783,7 +786,6 @@ func (r *Runtime) mainRequest(x *execution, binding model.Binding, state store.A
 	if err != nil {
 		return model.Request{}, err
 	}
-	projected = projectGroupChatSpeakers(x.inv, projected)
 	if err := r.hydrateModelToolResults(x.ctx, projected); err != nil {
 		return model.Request{}, err
 	}
@@ -807,5 +809,5 @@ func (r *Runtime) mainRequest(x *execution, binding model.Binding, state store.A
 	if err = r.toolMediaAssets(x.ctx, binding, projected, assets); err != nil {
 		return model.Request{}, err
 	}
-	return model.Request{System: system, Records: projected, Tools: tools, ToolSchemas: schemas, Assets: assets, Delegated: x.inv.Session.Delegation != nil}, nil
+	return model.Request{System: system, Records: projected, SpeakerLabels: groupChatSpeakerLabels(x.inv, projected), Tools: tools, ToolSchemas: schemas, Assets: assets, Delegated: x.inv.Session.Delegation != nil}, nil
 }

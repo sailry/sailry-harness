@@ -13,7 +13,14 @@ import (
 )
 
 func ReadRoles(ctx context.Context, db *sql.Conn) ([]protocol.RoleProfile, error) {
-	return listUserConfiguration[protocol.RoleProfile](ctx, db, "roles")
+	roles, err := listUserConfiguration[protocol.RoleProfile](ctx, db, "roles")
+	if err != nil {
+		return nil, err
+	}
+	if err := attachRoleSkillSummaries(ctx, db, roles); err != nil {
+		return nil, err
+	}
+	return roles, nil
 }
 func ReadTeams(ctx context.Context, db *sql.Conn) ([]protocol.TeamProfile, error) {
 	return listUserConfiguration[protocol.TeamProfile](ctx, db, "teams")
@@ -195,16 +202,28 @@ func putRole(ctx context.Context, db *sql.Conn, role protocol.RoleProfile, expec
 	if role.Appearance == nil {
 		role.Appearance = defaultBotAppearance(role.ID)
 	}
+	if current != nil && role.Catalog == nil && current.Catalog != nil {
+		role.Catalog = current.Catalog
+	}
 	role.Revision, err = nextRevision(revision)
 	if err != nil {
 		return role, err
 	}
+	role.BotSkills = nil
 	body, err := encode(role)
 	if err != nil {
 		return role, err
 	}
 	_, err = db.ExecContext(ctx, "INSERT INTO roles(id,user,key,body) VALUES(?1,?2,?3,?4) ON CONFLICT(id) DO UPDATE SET key=excluded.key,body=excluded.body", role.ID.String(), user.ID.String(), configurationKey(user, role.Key), body)
-	return role, err
+	if err != nil {
+		return role, err
+	}
+	summaries, err := ReadRoleSkillSummaries(ctx, db, []protocol.RoleID{role.ID})
+	if err != nil {
+		return role, err
+	}
+	role.BotSkills = summaries[role.ID]
+	return role, nil
 }
 
 // ValidateTeam reports what a team definition alone makes invalid, before

@@ -200,4 +200,28 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets(
+    'lazy language loader highlights common aliases and uncommon fallback languages',
+    (tester) async {
+      for (final sample in const [
+        (lang: 'dart', code: 'void main() { final x = 42; }'),
+        (lang: 'ts', code: 'const count: number = 1;'),
+        (lang: 'py', code: 'def greet(name):\n  return name'),
+        (lang: 'haskell', code: 'main :: IO ()\nmain = putStrLn "hi"'),
+      ]) {
+        await pumpContent(tester, CodeText(sample.code, language: sample.lang));
+        expect(displayedCode(tester), sample.code);
+        final widget = tester.widget(codeText);
+        final span = switch (widget) {
+          SelectableText(:final textSpan) => textSpan!,
+          Text(:final textSpan) => textSpan! as TextSpan,
+          _ => throw StateError('missing span'),
+        };
+        expect(span.children, isNotEmpty);
+        expect(tester.takeException(), isNull);
+      }
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

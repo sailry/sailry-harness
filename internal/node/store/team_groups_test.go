@@ -114,9 +114,9 @@ func TestBotSingleChatSessionMemberModelOverrideAndClear(t *testing.T) {
 	t.Parallel()
 	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
 	rule := DirectoryDiscussionRegistration{
-		Module: "code",
+		Module: "example",
 		DirectoryDiscussion: DirectoryDiscussion{
-			Namespace: "sailry-code", Kind: "bot_desk", Directory: DirectoryRole,
+			Namespace: "example-product", Kind: "role_contact", Directory: DirectoryRole,
 			ResolveTaskOwner: func(participant, requested protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error) {
 				return participant, nil
 			},
@@ -226,9 +226,9 @@ func TestCoordinatorGroupRoutingModelsAndTaskPolicy(t *testing.T) {
 	t.Parallel()
 	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
 	rule := DirectoryDiscussionRegistration{
-		Module: "code",
+		Module: "example",
 		DirectoryDiscussion: DirectoryDiscussion{
-			Namespace: "sailry-code", Kind: "squad_desk", Directory: DirectoryTeam,
+			Namespace: "example-product", Kind: "team_contact", Directory: DirectoryTeam,
 			ResolveTaskOwner: func(participant, requested protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error) {
 				return participant, nil
 			},
@@ -345,16 +345,18 @@ func TestCoordinatorGroupRoutingModelsAndTaskPolicy(t *testing.T) {
 			return fmt.Errorf("single mention turn: roles=%+v provider=%v", t2.Roles, t2.Config.Provider)
 		}
 
-		// 3. Multi-member @mention routes to coordinator.
+		// 3. Multiple distinct group members reply in mention order. Each turn
+		// keeps the same user input and the selected member's own model.
 		multiMsg := protocol.ConversationInput{
-			Text: "@Coordinator @Dev split this work",
+			Text: "@Dev @Coordinator @Dev give your views",
 			References: []protocol.ConversationReference{
+				{Label: "@Dev", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: member.ID, Revision: member.Revision}}},
 				{Label: "@Coordinator", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: lead.ID, Revision: lead.Revision}}},
 				{Label: "@Dev", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: member.ID, Revision: member.Revision}}},
 			},
 		}
-		if p, err := TaskInputProvider(ctx, db, sess, multiMsg); err != nil || p != leadProv {
-			return fmt.Errorf("multi mention TaskInputProvider = %v (%v), want %v", p, err, leadProv)
+		if p, err := TaskInputProvider(ctx, db, sess, multiMsg); err != nil || p != memberProv {
+			return fmt.Errorf("multi mention first provider = %v (%v), want %v", p, err, memberProv)
 		}
 		out3, err := queueFixtureCommand(ctx, db, storage, node, "submit_turn", &protocol.CommandSubmitTurnPayload{
 			Session: sess.ID, ExpectedRevision: t2.Revision, Message: multiMsg,
@@ -363,8 +365,93 @@ func TestCoordinatorGroupRoutingModelsAndTaskPolicy(t *testing.T) {
 			return err
 		}
 		t3 := out3.Data.(protocol.QueuedTurn)
-		if t3.Roles.SelectedRole != lead.ID || t3.Roles.ReplySpeaker != lead.Name || t3.Config.Provider != leadProv {
-			return fmt.Errorf("multi mention turn: roles=%+v provider=%v", t3.Roles, t3.Config.Provider)
+		replies, err := pendingTurns(ctx, db, "SELECT id FROM turns WHERE session=?1 AND request=?2 ORDER BY rowid", sess.ID.String(), t3.Request.String())
+		if err != nil || len(replies) != 2 || replies[0] != t3.ID {
+			return fmt.Errorf("group reply turns = %v, %v", replies, err)
+		}
+		for i, id := range replies {
+			queued, err := readQueuedMessage(ctx, db, id)
+			if err != nil {
+				return err
+			}
+			expected := []protocol.RoleProfile{member, lead}[i]
+			capture := queued.Turn.Roles
+			if capture.SelectedRole != expected.ID || capture.ReplySpeaker != expected.Name || capture.GroupReplyTo == nil || *capture.GroupReplyTo != t3.ID || capture.GroupObserver != (i == 0) ||
+				queued.Message.Text != multiMsg.Text || len(queued.Message.References) != len(multiMsg.References) {
+				return fmt.Errorf("group member %d got unexpected capture %v or shared input %v", i, capture, queued.Message)
+			}
+		}
+
+		// The queue exposes one editable owner input. Move, edit and remove
+		// operate on the whole group, even while later members are pending.
+		queue, err := ReadQueue(ctx, db, sess.ID)
+		if err != nil || len(queue.Items) != 3 || queue.Items[2].Turn != t3.ID {
+			return fmt.Errorf("expected one pending item for the multi-mention: %+v, %v", queue.Items, err)
+		}
+		if _, err := queueFixtureCommand(ctx, db, storage, node, "move_queued_turn", &protocol.CommandMoveQueuedTurnPayload{
+			Session: sess.ID, Turn: t3.ID, Before: &t1.ID, ExpectedRevision: queue.Revision,
+		}, now); err != nil {
+			return err
+		}
+		edited := multiMsg
+		edited.Text += " with examples"
+		if _, err := queueFixtureCommand(ctx, db, storage, node, "edit_queued_turn", &protocol.CommandEditQueuedTurnPayload{
+			Turn: t3.ID, ExpectedRevision: queue.Items[2].Revision, Message: edited,
+		}, now); err != nil {
+			return err
+		}
+		for _, id := range replies {
+			updated, err := readQueuedMessage(ctx, db, id)
+			if err != nil || updated.Message.Text != edited.Text {
+				return fmt.Errorf("queued edit not shared by %s: %q, %v", id, updated.Message.Text, err)
+			}
+		}
+		first, _, err := ClaimNext(ctx, db, now)
+		if err != nil || first == nil || first.Turn.ID != t3.ID {
+			return fmt.Errorf("moved reply group did not start first: %v, %v", first, err)
+		}
+		// An interruption before saving input retains the whole group; a retry
+		// must complete its first input before any follower can start.
+		if _, _, err := FinishTurn(ctx, db, t3.ID, protocol.ConversationStatusInterrupted, nil, now); err != nil {
+			return err
+		}
+		if pending, _, err := ClaimNext(ctx, db, now); err != nil || pending != nil {
+			return fmt.Errorf("interrupted group started a follower: %v, %v", pending, err)
+		}
+		if _, err := startQueued(ctx, db, t3.ID); err != nil {
+			return err
+		}
+		first, _, err = ClaimNext(ctx, db, now)
+		if err != nil || first == nil || first.Turn.ID != t3.ID {
+			return fmt.Errorf("group did not resume at the original first speaker: %v, %v", first, err)
+		}
+		if err := queueFixtureInput(ctx, db, sess.ID, t3.ID, now); err != nil {
+			return err
+		}
+		if _, _, err := FinishTurn(ctx, db, t3.ID, protocol.ConversationStatusCompleted, nil, now); err != nil {
+			return err
+		}
+		next, _, err := ClaimNext(ctx, db, now)
+		if err != nil || next == nil || next.Turn.ID != replies[1] || next.Message.Text != edited.Text {
+			return fmt.Errorf("second speaker did not follow the shared input: %v, %v", next, err)
+		}
+		// A new addressed message may arrive while the prior speaker is replying.
+		cancelled, err := queueFixtureCommand(ctx, db, storage, node, "queue_turn", &protocol.CommandQueueTurnPayload{
+			Session: sess.ID, ExpectedRevision: t3.Revision, Message: multiMsg, AutoStart: true,
+		}, now)
+		if err != nil {
+			return err
+		}
+		toCancel := cancelled.Data.(protocol.QueuedTurn)
+		if _, err := queueFixtureCommand(ctx, db, storage, node, "remove_queued_turn", &protocol.CommandRemoveQueuedTurnPayload{Turn: toCancel.ID, ExpectedRevision: 1}, now); err != nil {
+			return err
+		}
+		remaining, err := pendingTurns(ctx, db, queuedInputTurnsSQL, toCancel.ID.String())
+		if err != nil || len(remaining) != 0 {
+			return fmt.Errorf("removed group still has queued replies %v, %v", remaining, err)
+		}
+		if _, _, err := FinishTurn(ctx, db, next.Turn.ID, protocol.ConversationStatusCompleted, nil, now); err != nil {
+			return err
 		}
 
 		// 4. Outsider @mention is stripped and routes to coordinator.
@@ -746,6 +833,147 @@ func TestStartSessionConfigAllowsTeamAndExplicitModelWithoutNodeDefaults(t *test
 		}
 		if gotTeamCfg.Provider != validModel.Provider || gotTeamCfg.Model != validModel.Model {
 			return fmt.Errorf("team config = %+v, want %+v", gotTeamCfg, validModel)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestModuleSessionCoordinatorGroupCaptureAndMultiMentionQueue(t *testing.T) {
+	t.Parallel()
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	rule := DirectoryDiscussionRegistration{
+		Module:              "example",
+		DirectoryDiscussion: DirectoryDiscussion{Namespace: "example-product", Kind: "team_contact", Directory: DirectoryTeam},
+	}
+	ctx := WithDirectoryDiscussions(t.Context(), DirectoryDiscussions{{rule.Namespace, rule.Kind}: rule})
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		leadProv, leadModel, err := addFixtureProviderModel(ctx, db, base.Config, "lead-model")
+		if err != nil {
+			return err
+		}
+		memberProv, memberModel, err := addFixtureProviderModel(ctx, db, base.Config, "member-model")
+		if err != nil {
+			return err
+		}
+		lead := protocol.DefaultRoleProfile()
+		lead.ID, lead.Key, lead.Name = protocol.NewRoleID(), "coord", "Coordinator"
+		lead.Model = &protocol.RoleModel{Provider: leadProv, Model: leadModel}
+		lead, err = putRole(ctx, db, lead, 0)
+		if err != nil {
+			return err
+		}
+		member := protocol.DefaultRoleProfile()
+		member.ID, member.Key, member.Name = protocol.NewRoleID(), "dev", "Developer"
+		member.Model = &protocol.RoleModel{Provider: memberProv, Model: memberModel}
+		member, err = putRole(ctx, db, member, 0)
+		if err != nil {
+			return err
+		}
+		team := protocol.DefaultTeamProfile()
+		team.ID, team.Key, team.Name = protocol.NewTeamID(), "squad", "Squad"
+		team.Members = []protocol.RoleID{lead.ID, member.ID}
+		team.Lead = &lead.ID
+		team, err = putTeam(ctx, db, team, 0)
+		if err != nil {
+			return err
+		}
+
+		draft := protocol.DefaultConversationStart()
+		draft.Association = &protocol.ConversationAssociation{Namespace: rule.Namespace, Kind: rule.Kind, ID: team.ID.String()}
+		draft.Config = &base.Config
+		sessID, _, err := StartModuleSession(ctx, db, node, storage.Profile, rule.Module, draft, "group-start", now)
+		if err != nil {
+			return err
+		}
+		sess, err := ReadSession(ctx, db, sessID)
+		if err != nil {
+			return err
+		}
+		if sess.Roles.SelectedRole != lead.ID || len(sess.Roles.Profiles) != 2 || len(sess.Roles.Providers) != 1 || sess.Roles.Providers[0].ID != leadProv {
+			return fmt.Errorf("StartModuleSession did not capture coordinator group speaker roles: %+v", sess.Roles)
+		}
+
+		multiMsg := protocol.ConversationInput{
+			Text:           "@Developer @Coordinator @Developer review this",
+			ExternalSender: &protocol.ConversationExternalSender{Channel: "Room", ExternalID: "ext-1", Name: "Pat"},
+			References: []protocol.ConversationReference{
+				{Label: "@Developer", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: member.ID, Revision: member.Revision}}},
+				{Label: "@Coordinator", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: lead.ID, Revision: lead.Revision}}},
+				{Label: "@Developer", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: member.ID, Revision: member.Revision}}},
+			},
+		}
+		firstTurn, events, err := QueueModuleTurn(ctx, db, node, rule.Module, sessID, multiMsg, protocol.TurnOrigin{Label: "Room"}, "msg-1", false, now)
+		if err != nil {
+			return err
+		}
+		if len(events) != 1 || events[0].Kind != "turn_queued" {
+			return fmt.Errorf("unexpected QueueModuleTurn events: %+v", events)
+		}
+		var reqIDStr string
+		if err := db.QueryRowContext(ctx, "SELECT request FROM turns WHERE id=?1", firstTurn.String()).Scan(&reqIDStr); err != nil {
+			return err
+		}
+		replies, err := pendingTurns(ctx, db, "SELECT id FROM turns WHERE session=?1 AND request=?2 ORDER BY rowid", sessID.String(), reqIDStr)
+		if err != nil || len(replies) != 2 || replies[0] != firstTurn {
+			return fmt.Errorf("module multi-mention turns = %v, %v", replies, err)
+		}
+		for i, id := range replies {
+			queued, err := readQueuedMessage(ctx, db, id)
+			if err != nil {
+				return err
+			}
+			expected := []protocol.RoleProfile{member, lead}[i]
+			capture := queued.Turn.Roles
+			if capture.SelectedRole != expected.ID || capture.ReplySpeaker != expected.Name || capture.GroupReplyTo == nil || *capture.GroupReplyTo != firstTurn || capture.GroupObserver != (i == 0) {
+				return fmt.Errorf("module group member %d capture = %+v", i, capture)
+			}
+			run, err := ReadAgentRun(ctx, db, id)
+			if err != nil || run.TurnOrigin == nil || run.TurnOrigin.Module != rule.Module || run.TurnOrigin.Label != "Room" {
+				return fmt.Errorf("module group member %d run origin = %+v, %v", i, run, err)
+			}
+		}
+
+		// Two non-lead members addressed without the coordinator route a single
+		// orchestration turn directly to the coordinator while retaining both refs.
+		peer := protocol.DefaultRoleProfile()
+		peer.ID, peer.Key, peer.Name = protocol.NewRoleID(), "security", "Security"
+		peer.Model = &protocol.RoleModel{Provider: leadProv, Model: leadModel}
+		peer, err = putRole(ctx, db, peer, 0)
+		if err != nil {
+			return err
+		}
+		team.Members = []protocol.RoleID{lead.ID, member.ID, peer.ID}
+		team, err = putTeam(ctx, db, team, team.Revision)
+		if err != nil {
+			return err
+		}
+		twoNonLead := protocol.ConversationInput{
+			Text: "@Developer @Security review together and cross-check",
+			References: []protocol.ConversationReference{
+				{Label: "@Developer", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: member.ID, Revision: member.Revision}}},
+				{Label: "@Security", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: peer.ID, Revision: peer.Revision}}},
+			},
+		}
+		coordTurn, _, err := QueueModuleTurn(ctx, db, node, rule.Module, sessID, twoNonLead, protocol.TurnOrigin{Label: "Room"}, "msg-2", false, now)
+		if err != nil {
+			return err
+		}
+		var coordReqStr string
+		if err := db.QueryRowContext(ctx, "SELECT request FROM turns WHERE id=?1", coordTurn.String()).Scan(&coordReqStr); err != nil {
+			return err
+		}
+		coordReplies, err := pendingTurns(ctx, db, "SELECT id FROM turns WHERE session=?1 AND request=?2 ORDER BY rowid", sessID.String(), coordReqStr)
+		if err != nil || len(coordReplies) != 1 || coordReplies[0] != coordTurn {
+			return fmt.Errorf("expected single coordinator turn for two non-lead mentions, got %v (%v)", coordReplies, err)
+		}
+		coordQueued, err := readQueuedMessage(ctx, db, coordTurn)
+		if err != nil {
+			return err
+		}
+		if coordQueued.Turn.Roles.SelectedRole != lead.ID || coordQueued.Turn.Roles.GroupObserver || coordQueued.Turn.Roles.GroupReplyTo != nil || len(coordQueued.Message.References) != 2 {
+			return fmt.Errorf("two non-lead mentions routed unexpectedly: roles=%+v refs=%d", coordQueued.Turn.Roles, len(coordQueued.Message.References))
 		}
 		return nil
 	}); err != nil {

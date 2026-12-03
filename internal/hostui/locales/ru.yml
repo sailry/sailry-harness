@@ -1,0 +1,79 @@
+hostui_hosts_header: Подключённые хосты
+hostui_hosts_count: Подключённые хосты (%{count})
+hostui_no_hosts: Нет подключённых хостов
+hostui_unnamed_host: Устройство %{id}
+hostui_status_online: В сети
+hostui_status_offline: Не в сети
+hostui_protocol_label: "Протокол: %{value}"
+hostui_latency_label: "Задержка: %{value}"
+hostui_latency_value: "%{ms} мс"
+hostui_latency_unavailable: "—"
+hostui_route_p2p: P2P
+hostui_route_lan: LAN
+hostui_route_relay: Ретранслятор
+hostui_route_offline: Не в сети
+hostui_remove_host: Удалить хост
+hostui_menu_share: Поделиться…
+hostui_menu_permissions: Разрешения…
+hostui_menu_permissions_pending: Разрешения (%{ready}/%{total})…
+hostui_menu_autostart: Запускать при входе
+hostui_menu_quit: Выйти из %{app}
+
+hostui_share_window_title: "%{app} — Код сопряжения"
+hostui_share_hero_title: Поделиться этим хостом
+hostui_share_hero_subtitle: Выберите сетевой маршрут и введите 6-значный код в контроллере на компьютере
+hostui_share_node_title: Выбор узла
+hostui_share_node_hint: При смене узла код сопряжения обновляется автоматически
+hostui_share_node_auto: Умный ретранслятор
+hostui_share_node_auto_desc: Лучший официальный ретранслятор для межсетевого доступа
+hostui_share_node_direct: Прямое подключение LAN
+hostui_share_node_direct_desc: Самый быстрый локальный маршрут в одной сети
+hostui_share_node_preset_desc: Управляемый узел-ретранслятор
+hostui_share_node_custom: Свой ретранслятор
+hostui_share_node_custom_desc: Использовать собственный multiaddr ретранслятора Libp2p
+hostui_share_custom_placeholder: /ip4/203.0.113.10/tcp/4001/p2p/12D3KooW...
+hostui_share_custom_apply: Применить узел
+hostui_share_loopback_notice: Включён локальный режим loopback; перезапустите с флагом --internet для смены ретранслятора
+hostui_share_code_title: Код сопряжения исполнителя
+hostui_share_state_preparing: Создание защищённого кода сопряжения…
+hostui_share_state_retrying: Подключение к службе сопряжения, повторная попытка…
+hostui_share_state_ready: Истекает через %{seconds} с · Введите в «Настройки › Устройства» на компьютере
+hostui_share_state_paired: Сопряжение выполнено — устройство добавлено в список хостов в меню
+hostui_share_state_failed: Не удалось получить код сопряжения; проверьте сеть и повторите попытку
+hostui_share_copy: Копировать код
+hostui_share_copied: Скопировано
+hostui_share_refresh: Обновить код
+hostui_share_new_code: Создать новый код
+hostui_share_flow_desktop: Контроллер ПК
+hostui_share_flow_encrypted: Зашифрованный канал
+hostui_share_flow_host: Этот хост
+
+hostui_perm_window_title: "%{app} — Настройка разрешений"
+hostui_perm_hero_title: Выдайте разрешения для работы хоста
+hostui_perm_hero_subtitle: Разрешите %{app} доступ к файлам проектов и автоматизацию действий на рабочем столе
+hostui_perm_hero_done_title: Все разрешения хоста готовы
+hostui_perm_hero_done_subtitle: "%{app} готов к работе и будет тихо работать в строке меню"
+hostui_perm_progress: "Готово %{ready} / %{total}"
+hostui_perm_step1_title: Нажмите «Разрешить»
+hostui_perm_step1_desc: Переход сразу к нужному разделу конфиденциальности
+hostui_perm_step2_title: Включите переключатель
+hostui_perm_step2_desc: Включите %{app} или перетащите его в список
+hostui_perm_step3_title: Автопроверка
+hostui_perm_step3_desc: Статус обновится сразу без перезапуска
+hostui_perm_full_disk_title: Полный доступ к диску
+hostui_perm_full_disk_desc: Чтение и сборка рабочих областей в защищённых папках и на внешних дисках
+hostui_perm_accessibility_title: Универсальный доступ
+hostui_perm_accessibility_desc: Автоматизация интерфейса, сочетаний клавиш и управления окнами для задач
+hostui_perm_screen_title: Запись экрана
+hostui_perm_screen_desc: Захват контекста экрана для визуальной проверки и управления компьютером
+hostui_perm_badge_granted: Выдано
+hostui_perm_badge_pending: Ожидается
+hostui_perm_action_authorize: Разрешить
+hostui_perm_action_settings: Системные настройки
+hostui_perm_action_granted: Настроено
+hostui_perm_finder_hint: "Нет %{app} в списке macOS? Покажите приложение в Finder и перетащите в Системные настройки"
+hostui_perm_reveal_finder: Показать в Finder
+hostui_perm_recheck: Проверить снова
+hostui_perm_later: Настроить позже
+hostui_perm_finish: Готово
+hostui_autostart_failed: Не удалось обновить настройку автозапуска при входе

@@ -691,15 +691,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get tool_handle_alert => 'Alerta de página de manejo';
 
   @override
-  String get tool_database_catalog => 'Explorar la base de datos';
-
-  @override
-  String get tool_database_query => 'Base de datos de consultas';
-
-  @override
-  String get tool_database_execute => 'Ejecutar operación de base de datos';
-
-  @override
   String get tool_search_memory => 'Memoria de búsqueda';
 
   @override
@@ -782,12 +773,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get tool_browser_screenshot => 'Página de captura';
-
-  @override
-  String get tool_ssh_run => 'Ejecute el comando SSH';
-
-  @override
-  String get tool_ssh_transfer => 'Transferir archivo SSH';
 
   @override
   String get tool_list_worktrees => 'Listar árboles de trabajo';
@@ -992,7 +977,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get chat => 'Chat';
 
   @override
-  String get hosts => 'Hosts';
+  String get hosts => 'Dispositivos';
 
   @override
   String get resources => 'Recursos humanos';
@@ -1049,7 +1034,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get worktree => 'Árbol de trabajo';
 
   @override
-  String get allHosts => 'Todos los hosts';
+  String get allHosts => 'Todos los dispositivos';
 
   @override
   String get all => 'Todo';
@@ -1230,7 +1215,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get stoppedStatus => 'Detenido';
 
   @override
-  String get pair => 'Conectar el host';
+  String get pair => 'Escanear para conectar al escritorio';
 
   @override
   String get online => 'En línea';
@@ -1263,19 +1248,16 @@ class AppLocalizationsEs extends AppLocalizations {
   String get retry => 'Reintentar';
 
   @override
-  String get pairTitle => 'Conectar un host';
+  String get pairTitle => 'Escanear para conectar al escritorio';
 
   @override
-  String get pairCode => 'Código de emparejamiento';
-
-  @override
-  String get pairInvalid => 'Ingrese 6 dígitos';
+  String get pairInvalid => 'Escanea el QR de enlace del escritorio.';
 
   @override
   String get workspace => 'Espacio de trabajo';
 
   @override
-  String get selectHost => 'Elige un host';
+  String get selectHost => 'Elegir dispositivo';
 
   @override
   String get confirm => 'Confirmar';
@@ -1547,7 +1529,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get required => 'Describa su tarea primero';
 
   @override
-  String get hostConnectPrompt => 'Conectar un host';
+  String get hostConnectPrompt => 'Conectar al escritorio';
 
   @override
   String get hostDisconnected => 'El host está sin conexión';
@@ -1619,7 +1601,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get startupFailed => 'Falló el inicio';
 
   @override
-  String get pairAction => 'Conectar';
+  String get pairAction => 'Escanear QR';
 
   @override
   String get pairFailed => 'Falló la conexión; vuelva a intentarlo';
@@ -2079,6 +2061,46 @@ class AppLocalizationsEs extends AppLocalizations {
   String get conversationStep => '1 paso';
 
   @override
+  String get conversationExploring => 'Explorando';
+
+  @override
+  String get conversationExplored => 'Explorado';
+
+  @override
+  String get conversationWorking => 'Ejecutando';
+
+  @override
+  String get conversationWorked => 'Ejecutado';
+
+  @override
+  String conversationSummaryRead(String count) {
+    return 'Archivos leídos: $count';
+  }
+
+  @override
+  String conversationSummarySearch(String count) {
+    return 'Búsquedas: $count';
+  }
+
+  @override
+  String conversationSummaryList(String count) {
+    return 'Carpetas listadas: $count';
+  }
+
+  @override
+  String conversationSummaryCommand(String count) {
+    return 'Comandos ejecutados: $count';
+  }
+
+  @override
+  String conversationSummaryOther(String label, String count) {
+    return '$label ×$count';
+  }
+
+  @override
+  String get conversationSummarySeparator => ', ';
+
+  @override
   String conversationEarlierSteps(String count) {
     return 'Mostrar $count anteriores';
   }
@@ -2111,7 +2133,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String hostsConnected(String connected, String total) {
-    return '$connected/$total hosts conectados';
+    return '$connected/$total dispositivos conectados';
   }
 
   @override
@@ -2397,4 +2419,72 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get groupChatSave => 'Guardar grupo';
+
+  @override
+  String get pairHelp =>
+      'Abre Ajustes › Dispositivos en el escritorio y escanea el QR del teléfono.';
+
+  @override
+  String get pairDemo => 'Probar demo';
+
+  @override
+  String get pairWrongRole =>
+      'Este código es para un ejecutor. Introdúcelo allí.';
+
+  @override
+  String get pairCameraFailed => 'Cámara no disponible. Revisa sus permisos.';
+
+  @override
+  String get desktopOffline => 'El escritorio está desconectado';
+
+  @override
+  String get executorOffline => 'El ejecutor está desconectado';
+
+  @override
+  String computerScreenWait(String owner) {
+    return '«$owner» está usando la pantalla del ejecutor. En cola.';
+  }
+
+  @override
+  String get roleName => 'Nombre del Bot';
+
+  @override
+  String get roleNameHint => 'p. ej. Revisor de código';
+
+  @override
+  String get roleDescription => 'Descripción';
+
+  @override
+  String get roleDescriptionHint => 'En qué se enfoca este Bot';
+
+  @override
+  String get roleInstructions => 'Instrucciones';
+
+  @override
+  String get roleInstructionsHint =>
+      'Prompt del sistema y reglas de comportamiento';
+
+  @override
+  String get roleDefaultModel => 'Modelo predeterminado';
+
+  @override
+  String get roleInheritModel => 'Seguir modelo predeterminado';
+
+  @override
+  String get groupChatMembersAndLead => 'Miembros y coordinador';
+
+  @override
+  String groupChatSelectedCount(String count) {
+    return '$count seleccionados';
+  }
+
+  @override
+  String get groupChatSetLead => 'Elegir líder';
+
+  @override
+  String get generalAssistant => 'Asistente general';
+
+  @override
+  String get generalAssistantWelcome =>
+      'Envía un mensaje para asignar tareas o menciona con @ un proyecto o grupo';
 }

@@ -8,9 +8,9 @@ import (
 )
 
 func TestCompatibilityUsesHarnessPlatformVersion(t *testing.T) {
-	previous := link.ProductVersion
-	link.ProductVersion = "0.1.0"
-	t.Cleanup(func() { link.ProductVersion = previous })
+	previous := link.CurrentProductVersion()
+	link.SetProductVersion("0.1.0")
+	t.Cleanup(func() { link.SetProductVersion(previous) })
 	minimum := "0.2.14"
 	info := protocol.DefaultPluginInfo()
 	info.Requirements = &protocol.PluginRequirements{APIVersion: "v1", MinSailryVersion: &minimum}

@@ -173,7 +173,7 @@ func (node *Node) importConfiguration(ctx context.Context, caller protocol.NodeI
 		return node.unapplied(caller, request.ID, err)
 	}
 	if operationErr == nil && !preview {
-		node.configurationCommitted(ctx, changes, result.Python)
+		node.configurationCommitted(ctx, changes, result.Python, false)
 	}
 	if !writeInstructions {
 		return response(configurationReport(preview, result), operationErr)
@@ -197,13 +197,20 @@ func configurationReport(preview bool, result store.ConfigurationImport) protoco
 // commands do after a commit: package programs, authentication and indexing
 // follow plugin changes, model clients follow provider changes, and Python follows
 // its package index.
-func (node *Node) configurationCommitted(ctx context.Context, changes []protocol.Event, python *protocol.PythonSettings) {
+func (node *Node) configurationCommitted(ctx context.Context, changes []protocol.Event, python *protocol.PythonSettings, preserveLeases bool) {
 	plugin := false
+	knowledgeChanged := false
+	connectionsChanged := false
 	for _, change := range changes {
-		plugin = plugin || change.Kind == "plugin_changed"
+		plugin = plugin || change.Kind == "plugin_changed" || change.Kind == "plugin_removed"
+		knowledgeChanged = knowledgeChanged || change.Kind == "knowledge_collections_changed"
+		connectionsChanged = connectionsChanged || change.Kind == "connections_changed"
+	}
+	if connectionsChanged && node.auth != nil {
+		node.authChanged()
 	}
 	if plugin {
-		node.pluginCommitted(changes, ctx, nil)
+		node.pluginCommitted(changes, ctx, preserveLeases)
 		node.knowledge.Refresh()
 	} else {
 		for _, change := range changes {
@@ -211,6 +218,9 @@ func (node *Node) configurationCommitted(ctx context.Context, changes []protocol
 				node.RuntimeCredentialsChanged()
 				break
 			}
+		}
+		if knowledgeChanged && node.knowledge != nil {
+			node.knowledge.Refresh()
 		}
 		node.wakeDispatch()
 		node.publish()

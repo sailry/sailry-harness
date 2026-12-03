@@ -12,7 +12,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-const IdentityUsage = "Usage: sailry-host users list [--data-dir <profile>]\n       sailry-host devices list|revoke <device id> [--confirm-last] [--data-dir <profile>] [--request-id <id>]"
+const IdentityUsage = "Usage: sailry users list [--data-dir <profile>]\n       sailry devices list|revoke <device id> [--confirm-last] [--data-dir <profile>] [--request-id <id>]"
 
 type identityOptions struct {
 	profile string

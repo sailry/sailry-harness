@@ -186,6 +186,33 @@ func ReadAgentProjectReferenceName(ctx context.Context, db *sql.Conn, id protoco
 	return name, err
 }
 
+// Project mention labels are resolved from the authenticated user's current
+// catalog. A remote ID has meaning only together with its paired executor.
+func ProjectMentionName(ctx context.Context, db *sql.Conn, peer *protocol.NodeID, id protocol.ProjectID) (string, error) {
+	if peer == nil {
+		return ReadAgentProjectReferenceName(ctx, db, id)
+	}
+	if id == (protocol.ProjectID{}) || *peer == (protocol.NodeID{}) {
+		return "", invalid("invalid project reference")
+	}
+	user, err := CurrentUser(ctx, db)
+	if err != nil {
+		return "", err
+	}
+	if !user.Local {
+		return "", projectTaskDenied()
+	}
+	if _, err = SyncPeer(ctx, db, protocol.NodeID{}, *peer, "executor"); err != nil {
+		return "", err
+	}
+	var name string
+	err = db.QueryRowContext(ctx, `SELECT json_extract(p.value,'$.name') FROM resource_catalog_sources s, json_each(s.body,'$.projects') p WHERE s.user=? AND s.source=? AND json_extract(p.value,'$.id')=?`, user.ID.String(), peer[:], id.String()).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fault(protocol.ErrorCodeNotFound, "referenced executor project is unavailable")
+	}
+	return name, err
+}
+
 // validateAgentReferences checks every reference of an input before its turn
 // is admitted. captured names the packages of an already admitted turn, whose
 // config and roster the session then carries; a new turn resolves the current
@@ -217,6 +244,12 @@ func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol
 		target, err := encode(reference.Target)
 		if err != nil {
 			return err
+		}
+		if reference.Node != nil {
+			if kind != "project_ref" {
+				return invalid("only project references can specify an executor")
+			}
+			target = append(target, reference.Node[:]...)
 		}
 		if strings.TrimSpace(reference.Label) == "" || len(reference.Label) > 512 || slices.Contains(targets, string(target)) {
 			return invalid("references require distinct targets and bounded labels")
@@ -261,7 +294,7 @@ func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol
 			}
 		case "project_ref":
 			id, _ := dispatchValue[protocol.ProjectID](reference.Target.Data)
-			if _, err = ReadAgentProjectReferenceName(ctx, db, id); err != nil {
+			if _, err = ProjectMentionName(ctx, db, reference.Node, id); err != nil {
 				return err
 			}
 		case "entity":

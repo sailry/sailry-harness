@@ -26,7 +26,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	filesnode "github.com/sailry/sailry-harness/modules/files/node"
-	"github.com/sailry/sailry-harness/sdk/desktop/native"
 )
 
 func TestPluginConversationLinkIntegration(t *testing.T) {
@@ -212,14 +211,14 @@ export default class LinkFixture extends View {
 		t.Fatal(err)
 	}
 
-	route := native.LinkRoute{Kind: native.LinkScheme, Name: scheme}
-	var calls, defaultCalls []native.LinkTarget
+	route := shell.LinkRoute{Kind: shell.LinkScheme, Name: scheme}
+	var calls, defaultCalls []shell.LinkTarget
 	nativeDenial := &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "native fixture denied the link"}
-	nativeHandler := func(_ *ui.Context, target native.LinkTarget, _ native.LinkActions) error {
+	nativeHandler := func(_ *ui.Context, target shell.LinkTarget, _ shell.LinkActions) error {
 		calls = append(calls, target)
 		return nativeDenial
 	}
-	defaultHandler := func(_ *ui.Context, target native.LinkTarget, _ native.LinkActions) error {
+	defaultHandler := func(_ *ui.Context, target shell.LinkTarget, _ shell.LinkActions) error {
 		defaultCalls = append(defaultCalls, target)
 		return nil
 	}

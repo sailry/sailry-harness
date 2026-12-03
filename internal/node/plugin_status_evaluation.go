@@ -79,7 +79,7 @@ func (node *Node) reportPluginStatusFailure(ctx context.Context, err error, info
 	}
 	report.Plugin = &protocol.NotificationSystemDiagnosticPlugin{Name: info.Summary.Name, Version: version}
 	if report.Version == "" {
-		report.Version = link.ProductVersion
+		report.Version = link.CurrentProductVersion()
 	}
 	if report.Platform == "" {
 		report.Platform = runtime.GOOS + "-" + runtime.GOARCH

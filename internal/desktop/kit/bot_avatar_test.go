@@ -99,9 +99,19 @@ func TestStoredBotAndLegacyRolePortraits(t *testing.T) {
 	} {
 		want := picture(tc.want)
 		got := picture(func(c *ui.Context) { RoleAvatar(c, "owner", tc.icon, 64) })
-		mark := picture(func(c *ui.Context) { RoleIdenticon(c, "owner", tc.icon, false, 64) })
-		if !bytes.Equal(got, want) || !bytes.Equal(mark, want) {
+		if !bytes.Equal(got, want) {
 			t.Errorf("portrait differs for %q", tc.icon)
 		}
+		if tc.icon == "" {
+			continue
+		}
+		if mark := picture(func(c *ui.Context) { ChildAvatar(c, "owner", tc.icon, 64) }); !bytes.Equal(mark, want) {
+			t.Errorf("a subagent's portrait differs for %q", tc.icon)
+		}
+	}
+	// A subagent without a Bot shows its generated mark, not a portrait.
+	mark := picture(func(c *ui.Context) { ChildAvatar(c, "owner", "", 64) })
+	if want := picture(func(c *ui.Context) { BauhausAvatar(c, "child:owner", 64) }); !bytes.Equal(mark, want) {
+		t.Error("a subagent without a Bot does not show its generated mark")
 	}
 }

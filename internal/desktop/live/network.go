@@ -27,17 +27,18 @@ type networkPeer struct {
 }
 
 type Network struct {
-	local     *client.Client
-	endpoint  *link.Link
-	ctx       context.Context
-	cancel    context.CancelFunc
-	mu        sync.Mutex
-	peers     map[protocol.NodeID]*networkPeer
-	revision  uint64
-	callbacks map[uint64]func()
-	callback  uint64
-	workers   sync.WaitGroup
-	closed    bool
+	local        *client.Client
+	endpoint     *link.Link
+	ctx          context.Context
+	cancel       context.CancelFunc
+	mu           sync.Mutex
+	removedNames map[protocol.NodeID]string
+	peers        map[protocol.NodeID]*networkPeer
+	revision     uint64
+	callbacks    map[uint64]func()
+	callback     uint64
+	workers      sync.WaitGroup
+	closed       bool
 }
 
 func NewNetwork(ctx context.Context, local *client.Client, endpoint *link.Link) *Network {
@@ -128,9 +129,13 @@ func (network *Network) discover() {
 	if err != nil {
 		return
 	}
+	removedNames := map[protocol.NodeID]string{}
 	names := map[protocol.NodeID]string{}
 	direct := map[protocol.NodeID]bool{}
 	for _, relationship := range relationships {
+		if relationship.Removed {
+			removedNames[relationship.ID] = relationship.Name
+		}
 		names[relationship.ID] = relationship.Name
 		direct[relationship.ID] = relationship.Direct && !relationship.Removed
 	}
@@ -147,6 +152,7 @@ func (network *Network) discover() {
 		network.mu.Unlock()
 		return
 	}
+	network.removedNames = removedNames
 	for _, address := range addresses {
 		present[address.ID] = true
 		if network.peers[address.ID] == nil {

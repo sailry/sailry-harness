@@ -13,7 +13,7 @@ import (
 )
 
 var topicPolicies = map[string]accessPolicy{
-	"node": accessCollection, "conversation": accessResource, "terminal": accessResource, "files": accessResource, "repository": accessResource, "commands": accessResource,
+	"node": accessCollection, "node_resume": accessCollection, "conversation": accessResource, "terminal": accessResource, "files": accessResource, "repository": accessResource, "commands": accessResource,
 	"status": accessPersonal, "installations": accessDevice, "scoped_installations": accessPersonal, "browser": accessDevice, "connector_login": accessDevice, "provider_login": accessDevice, "connections": accessPersonal, "python": accessMachine,
 }
 

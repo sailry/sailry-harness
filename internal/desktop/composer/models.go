@@ -306,6 +306,9 @@ func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 					ui.Text(c, effort).FontSize(14).SingleLine().Shrink(0).TextColor(p.MutedForeground)
 				}
 			}
+			if sc := measuredAt(m, effort); sc != nil && !narrow {
+				scoreHelp(c, sc)
+			}
 		}
 		if team == nil && unscopedRole == nil {
 			for _, f := range other {
@@ -719,7 +722,7 @@ func (s *State) teamCard(c *ui.Context, ctx *Context, team Team, scoped bool) {
 				for _, m := range members {
 					id := m.ID
 					selected := active != nil && active.ID == id
-					b := ui.ButtonBase(c.Key("member-" + id)).Label(m.Name).
+					b := ui.ButtonBase(c.Key("member-"+id)).Label(m.Name).
 						Size(42, 42).Shrink(0).Radius(21).Center().Cursor(ui.CursorPointer).AccessSelected(selected)
 					if selected {
 						b.Border(2, p.Primary)

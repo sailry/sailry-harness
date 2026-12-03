@@ -2,24 +2,34 @@ package identity
 
 import "testing"
 
-func TestCodeHostRetainsOfficialNamespaceWithItsOwnFeed(t *testing.T) {
+func TestSuccessorHostRetainsOfficialNamespaceWithItsOwnFeed(t *testing.T) {
 	t.Parallel()
-	release := CodeHost()
+	release := SuccessorHost("example/successor")
 	if !release.Published() || release.Independent() || release.Package() != OfficialHost().Package() {
-		t.Fatalf("Code Host did not retain the official installation namespace: %+v", release)
+		t.Fatalf("successor Host did not retain the official installation namespace: %+v", release)
 	}
-	if release.Releases() != "https://api.github.com/repos/sailry/sailry-code/releases" ||
-		release.Downloads() != "https://github.com/sailry/sailry-code/releases/download" {
-		t.Fatalf("Code Host source = %q, %q", release.Releases(), release.Downloads())
+	if release.Releases() != "https://api.github.com/repos/example/successor/releases" ||
+		release.Downloads() != "https://github.com/example/successor/releases/download" {
+		t.Fatalf("successor Host source = %q, %q", release.Releases(), release.Downloads())
 	}
 	if pkg := release.Package(); pkg.Name() != "sailry" || pkg.Binary() != "sailry-host" || pkg.Profile() != ".sailry-host" || pkg.LaunchAgent() != "ai.sailry.host" {
-		t.Fatalf("Code Host package = %+v", pkg)
+		t.Fatalf("successor Host package = %+v", pkg)
+	}
+	for _, invalid := range []string{"", "invalid", OfficialRepository, "SAILRY/SAILRY-HARNESS"} {
+		panicked := false
+		func() {
+			defer func() { panicked = recover() != nil }()
+			_ = SuccessorHost(invalid)
+		}()
+		if !panicked {
+			t.Fatalf("SuccessorHost(%q) did not panic", invalid)
+		}
 	}
 }
 
 func TestIndependentHostCannotClaimOfficialProducts(t *testing.T) {
 	t.Parallel()
-	for _, repository := range []string{OfficialRepository, "SAILRY/SAILRY-HARNESS", codeHostRepository, "SAILRY/SAILRY-CODE"} {
+	for _, repository := range []string{OfficialRepository, "SAILRY/SAILRY-HARNESS"} {
 		if _, err := IndependentHost(repository, "fixture", "org.fixture.host"); err == nil {
 			t.Fatalf("independent Host claimed official repository %q", repository)
 		}

@@ -79,7 +79,8 @@ func TestWorkRegionFoldsOnlyAfterSuccessfulCompletion(t *testing.T) {
 			tester.SetLocale("en")
 			tester.SetPreferences(ui.Preferences{ReduceMotion: true})
 			tester.Frame()
-			if got := tester.HasText("make check"); got != row.open {
+			// Concise display sums the run up rather than naming its command.
+			if got := tester.HasText("Command"); got != row.open {
 				t.Fatalf("work visible = %v, want %v: %q", got, row.open, tester.Texts())
 			}
 		})

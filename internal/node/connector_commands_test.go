@@ -24,6 +24,7 @@ func TestConnectorBindChecksSelectedCLIAccount(t *testing.T) {
 	}
 	directory := t.TempDir()
 	script := `#!/bin/sh
+if test "$2" = token; then printf '%s' 'fixture-cli-access'; exit 0; fi
 printf '%s' '{"hosts":{"github.com":[{"login":"current-account","active":true}]}}'
 `
 	if err := os.WriteFile(filepath.Join(directory, "gh"), []byte(script), 0o700); err != nil {
@@ -97,6 +98,41 @@ printf '%s' '{"hosts":{"github.com":[{"login":"current-account","active":true}]}
 			break
 		}
 	}
+	verifyGrant := func() {
+		t.Helper()
+		if err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+			record, err := store.ReadConnectorRecord(ctx, db, previous.ID)
+			if err == nil && (record.Grant == nil || record.Grant.Access != "fixture-cli-access") {
+				t.Error("CLI login did not persist the verified account's grant")
+			}
+			previous.Revision = record.Revision
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	verifyGrant()
+	input.ExpectedRevision, input.ExpectedCLIAccount = &previous.Revision, nil
+	attempt = commandFixture(t, node, command).Data.(protocol.PluginConnectorAttempt)
+	follow, err := node.Subscribe(ctx, node.ID(), protocol.Topic{Kind: "connector_login", Data: attempt.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer follow.Close()
+	for {
+		update, err := follow.Next(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		login, _ := dispatchPayload[protocol.PluginConnectorLoginUpdate](update.Data)
+		if login.State.Kind == "failed" || login.State.Kind == "cancelled" {
+			t.Fatalf("CLI login without an account hint: %s", login.State.Kind)
+		}
+		if login.State.Kind == "connected" {
+			break
+		}
+	}
+	verifyGrant()
 }
 
 // Over 1 s: the Node start installs and verifies the bundled packages.

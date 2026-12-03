@@ -28,7 +28,7 @@ if test "$task_update" = 1 && test -n "$task_network_mode"; then
   exit 1
 fi
 task_select_update=0
-if test -z "$task_version" && test "$task_update" = 1 && test "$task_repository" = https://github.com/sailry/sailry-code; then
+if test -z "$task_version" && test "$task_update" = 1 && test "$task_package/$task_label" = sailry/ai.sailry.host && test "$task_repository" != https://github.com/sailry/sailry-harness; then
   task_select_update=1
 else
   task_version="${task_version:-$task_default_version}"

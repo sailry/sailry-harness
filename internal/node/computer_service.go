@@ -3,10 +3,14 @@ package node
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"unicode"
 
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/computer"
@@ -19,6 +23,34 @@ const nativeComputerOverlayOwner = "\x00native-computer"
 
 func computerCommand(kind string) bool {
 	return kind == "read_computer_permissions" || kind == "request_computer_permission"
+}
+
+func computerTaskLabel(inv *store.AgentInvocation) string {
+	title := strings.Join(strings.FieldsFunc(inv.Session.Activity.Title, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r)
+	}), " ")
+	if title == "" {
+		title = inv.Session.ID.String()[:8]
+	}
+	label := []rune(title)
+	if len(label) > 48 {
+		title = string(label[:48]) + "…"
+	}
+	return fmt.Sprintf("%s #%d", title, inv.Run.Sequence)
+}
+
+// computerWait publishes only in the waiting turn. Its draft survives a client
+// reconnect while queued and is removed as soon as the wait ends.
+func (node *Node) computerWait(inv *store.AgentInvocation, owner string) func() {
+	id := protocol.NewRequestID().String()
+	data, _ := json.Marshal(map[string]string{"type": "computer_screen_wait", "owner": owner})
+	draft := protocol.ConversationDraft{ID: id, Turn: inv.Run.Turn, Author: "sailry", Parts: []protocol.ConversationPart{{Kind: "resource", Data: json.RawMessage(data)}}}
+	if err := node.feed.Delta(inv.Session.ID, draft); err != nil {
+		return nil
+	}
+	return func() {
+		node.feed.Publish(inv.Session.ID, protocol.ConversationChange{Kind: "hidden", Data: protocol.ConversationChangeHiddenPayload{Turn: inv.Run.Turn, ID: id}})
+	}
 }
 
 // dispatchComputer reads or requests the computer helper's system grants.

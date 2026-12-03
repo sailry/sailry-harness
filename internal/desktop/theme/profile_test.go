@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -177,10 +178,17 @@ func TestThemeProfilePublication(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "installed theme broken") || !strings.Contains(err.Error(), "installed theme renamed") {
 		t.Fatalf("invalid themes not named: %v", err)
 	}
-	for _, name := range []string{"broken", "renamed"} {
-		if err := os.RemoveAll(filepath.Join(profile.Root, name)); err != nil {
-			t.Fatal(err)
-		}
+	// PruneInvalid auto-uninstalls incompatible/broken themes while preserving valid ones.
+	removed, err := profile.PruneInvalid(ctx)
+	if err != nil {
+		t.Fatalf("PruneInvalid: %v", err)
+	}
+	if len(removed) != 2 || !slices.Contains(removed, "broken") || !slices.Contains(removed, "renamed") {
+		t.Fatalf("PruneInvalid removed = %v, want [broken renamed]", removed)
+	}
+	installed, err = profile.Installed(ctx)
+	if err != nil || len(installed) != 1 || installed[0].Package.ID != "forest" {
+		t.Fatalf("after PruneInvalid installed = %d, err = %v", len(installed), err)
 	}
 	if runtime.GOOS != "windows" {
 		outside := filepath.Join(t.TempDir(), "outside")

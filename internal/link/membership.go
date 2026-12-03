@@ -13,8 +13,9 @@ import (
 // InvitationScope is captured by the endpoint sharing the invitation. User is
 // meaningful only on a Node; it is never accepted from a pairing claimant.
 type InvitationScope struct {
-	Kind protocol.InvitationKind
-	User *protocol.UserID
+	Kind              protocol.InvitationKind
+	ConfigurationSync bool
+	User              *protocol.UserID
 }
 
 type PeerRelationship struct {

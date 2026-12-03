@@ -56,7 +56,7 @@ settings_plugins_description: 管理已安裝外掛
 settings_skills: 技能
 settings_knowledge: 知識庫
 settings_terminal: 終端
-settings_connections: 遠端連線
+settings_connections: 裝置
 settings_permissions: 權限
 settings_backup: 資料
 settings_about: 關於
@@ -77,13 +77,14 @@ appearance_information: 資訊
 appearance_format_version: 格式版本
 appearance_author: 作者
 appearance_effects: 主題動畫
-appearance_welcome_mark: 會話標題
+appearance_welcome_compact: 簡潔首頁
+appearance_welcome_compact_detail: 新會話頁只顯示問候和輸入框
 settings_interface: 介面主題
 settings_theme_builtin: 預設
 settings_version: 版本
 settings_license: 許可證
-welcome_name: Sailry
 welcome_title: 今天，想一起做點什麼
+welcome_subtitle: 描述目標，我會規劃並一步步完成
 welcome_explore: 探索專案
 welcome_explore_detail: 瞭解結構與關鍵入口
 welcome_explore_prompt: 請幫我梳理這個專案的結構，說明關鍵模組和入口
@@ -96,6 +97,9 @@ welcome_review_prompt: 請審查當前專案的改動，重點檢查潛在問題
 welcome_plan: 制定計劃
 welcome_plan_detail: 理清目標與步驟
 welcome_plan_prompt: 請幫我為接下來的開發工作制定分步驟的計劃
+welcome_fix: 修復問題
+welcome_fix_detail: 重現、定位並修復
+welcome_fix_prompt: 這裡有個問題需要排查：請先重現，再定位原因並修復，最後說明改了什麼
 settings_add: 新增
 settings_edit: 編輯
 settings_delete: 刪除
@@ -156,17 +160,17 @@ chat_interrupted: 已中斷
 turn_failed: 處理失敗
 turn_generating: 正在回覆
 turn_awaiting_response: 正在思考
-turn_waiting_child: 等待 1 個 Bot
-turn_waiting_children: 等待 %{count} 個 Bot
+turn_waiting_child: 等待 1 個智能體
+turn_waiting_children: 等待 %{count} 個智能體
 turn_waiting_controller: 等待控制端更新登入
 approval_rejected: 已拒絕
 approval_reject: 拒絕
 approval_allow_once: 允許
 approval_allow_session: 本會話允許
 approval_live_count: 待審批 %{count} 項
-subagent_count: '%{completed}/%{total} Bot'
-tool_list_subagents: 檢視 Bot
-chat_child: Bot
+subagent_count: '%{completed}/%{total} 個智能體'
+tool_list_subagents: 檢視智能體
+chat_child: 智能體
 question_reply: 等待回答
 question_other: 其他
 question_decline: 拒絕回答
@@ -246,10 +250,10 @@ knowledge_cells: '%{sheet} · %{start}:%{end}'
 knowledge_slide: 第 %{slide} 張
 workspace_archive: 歸檔會話
 session_delete: 刪除會話
-session_delete_named: 確認刪除會話“%{name}”及其 Bot？無法恢復
+session_delete_named: 確認刪除會話“%{name}”及其智能體？無法恢復
 session_delete_many_confirm: Permanently delete %{count} selected sessions, their Bots and any private workspace files?
 session_delete_private_files: 其私有工作區中的檔案也會一併刪除
-session_delete_private_named: 刪除「%{name}」、其 Bot 和私有工作區檔案，無法復原
+session_delete_private_named: 刪除「%{name}」、其智能體和私有工作區檔案，無法復原
 session_delete_running_one: It is running and will be stopped first.
 session_delete_running_many: '%{count} of them are running and will be stopped first.'
 workspace_rename: 重新命名
@@ -322,7 +326,7 @@ git_index_missing: 檔案或儲存庫已不存在，請重新選擇
 git_index_unknown: 暫存結果未確認，請重新整理後檢查
 git_index_conflict: Git 狀態已變更，請重新整理
 git_branch_revision: Git 狀態已變化，請核對後重新選擇分支
-git_identity_missing: 請先在執行主機配置 Git user.name 和 user.email，提交說明已保留
+git_identity_missing: 請先在執行端配置 Git user.name 和 user.email，提交說明已保留
 git_commit_unavailable: 提交未完成，請檢視 Git 輸出；提交說明已保留
 git_commit_failed: 提交失敗，請檢查衝突、暫存內容與 Git 鎖；提交說明已保留
 git_commit_unknown: 提交結果未確認，可能已經完成。請核對提交歷史後再操作，不會自動重試。
@@ -344,7 +348,7 @@ git_branch_create_unknown: 建立結果未確認，請先檢查分支列表
 git_action_conflict: Git 狀態已變更，請重新整理
 git_action_failed: Git 操作失敗，請檢查儲存庫狀態和遠端配置
 git_action_unknown: Git 操作結果未確認，請重新整理檢查後再繼續
-git_auth_failed: 遠端認證失敗，請檢查執行主機的 Git 憑據
+git_auth_failed: 遠端認證失敗，請檢查執行端的 Git 憑據
 workspace_memory_only: 僅修改示例
 workspace_confirm: 確認
 project_remove_named: 確認移除專案“%{name}”？將關閉其終端，檔案和會話會保留
@@ -655,7 +659,7 @@ composer_permission_full_description: 自動修改檔案和執行命令，可影
 composer_host_local: 本地
 composer_no_project: 對話
 composer_workspace_no_project: 無專案
-composer_execution_host: 執行主機
+composer_execution_host: 執行端
 composer_branch_none: 無分支
 composer_settings: 會話設定
 composer_back: 返回
@@ -846,7 +850,6 @@ configuration_read_failed: 無法讀取檔案
 configuration_area_search: 網頁搜尋
 configuration_area_compaction: 上下文壓縮
 files_upload_picker: 無法開啟檔案選擇視窗
-connections_direction_saved: 已更新裝置存取方向
 connections_offline: 離線
 dictation_access: 麥克風權限
 dictation_access_granted: 已授權
@@ -866,7 +869,7 @@ hooks_conflict: Hook 已變更，請重新載入後儲存
 hooks_failed: 無法儲存 Hook
 hooks_saved: Hook 已儲存
 hooks_settings: Hook
-hooks_settings_description: 設定此執行主機的指令碼
+hooks_settings_description: 設定掛鉤指令碼
 hooks_unknown: 儲存結果不確定，請重試原請求
 connection: 主機管理
 knowledge_downloading: 下載中
@@ -938,7 +941,7 @@ settings_backup_description: 管理資料與備份
 settings_build: 構建型別
 settings_command_sandbox: 命令沙箱
 settings_command_sandbox_description: 套用至所有會話的後續命令
-settings_connections_description: 管理配對裝置和遠端 Node 連線
+settings_connections_description: 管理執行端和手機
 settings_connectors_description: 管理服務連線
 settings_conversation_description: 調整會話訊息的顯示方式
 settings_custom_prompt: 自訂提示詞
@@ -968,7 +971,7 @@ settings_language_spanish: Español
 settings_language_system: 跟隨系統
 settings_language_traditional_chinese: 繁體中文
 settings_message_display: 訊息顯示
-settings_message_display_description: 簡潔模式隱藏思考過程併合並相鄰工具
+settings_message_display_description: 簡潔模式隱藏思考過程，同類工具合併為一行且不再展開
 settings_message_text_size: 文字大小
 settings_messages: 訊息
 settings_name: 名稱
@@ -981,7 +984,7 @@ settings_ocr: OCR
 settings_ocr_description: 設定文字辨識
 settings_permissions_description: Sailry 的系統訪問權限
 settings_runtime: 執行環境
-settings_runtime_description: 設定目前 Node
+settings_runtime_description: 桌面執行環境
 settings_save: 儲存
 settings_seconds: '%{count} 秒'
 settings_shortcuts_description: 檢視應用全域性命令與鍵盤快捷鍵
@@ -1389,7 +1392,8 @@ updates_restart_needed: 需要重啟
 updates_verifying: 正在驗證
 updates_restart: 重啟
 updates_details: 詳情
-updates_available: '%{version} 可用'
+updates_available: 可更新至 %{version}
+updates_release_notes: 更新內容
 updates_downloading: 正在下載 %{version}
 updates_ready_now: '%{version} 已就緒'
 updates_restart_now: 立即重新啟動
@@ -1433,8 +1437,8 @@ reference_group_plugins: 外掛
 reference_group_attach: 附件
 appearance_blur: 模糊
 composer_todo_count: '%{completed}/%{total} 項任務'
-composer_subagent_one: 1 個 Bot
-composer_subagent_count: '%{count} 個 Bot'
+composer_subagent_one: 1 個智能體
+composer_subagent_count: '%{count} 個智能體'
 background_one: 1 個終端
 background_count: '%{count} 個終端'
 background_end: 結束
@@ -1513,9 +1517,9 @@ workspace_restore_confirm: 還原此輪操作前的檔案版本
 artifact_edit_prompt: 修改要求：
 background_stop_failed: 停止失敗，請重試
 background_stop_unknown: 停止結果未確認，請檢視命令狀態
-subagent_stop: 停止 Bot
+subagent_stop: 停止智能體
 subagent_stop_failed: 停止失敗，請重試
-subagent_stop_unknown: 停止結果未確認，請查看 Bot 狀態
+subagent_stop_unknown: 停止結果未確認，請查看智能體狀態
 background_unavailable: 暫時無法讀取後臺終端
 files_cancel_remaining: 取消其餘項目
 files_check_result: 檢查結果
@@ -2004,6 +2008,7 @@ queue_halt_unsent: 訊息未送出，已保留在佇列中
 usage_read_failed: 無法讀取用量，請重試
 usage_duration_ms: '%{value} ms'
 chat_output_limit: 回覆已達輸出上限
+chat_screen_wait: “{owner}” is using the executor screen, waiting in line
 chat_turn_limit: 已達操作次數上限，已停止
 start_failed: '%{app} 無法啟動'
 start_profile_in_use: '%{app} 已在使用此資料資料夾執行'
@@ -2048,10 +2053,12 @@ ram_plugins: 外掛（估計）
 ram_plugins_partial: '%{bytes} · 部分樣本'
 ram_plugins_error: 無法讀取外掛記憶體
 meter_title: 上下文
+meter_used_percent: 已用 %{value}
+meter_compact_at: 達到 %{value} 時自動壓縮
 meter_session_usage: 會話用量
 meter_session_time: 會話耗時
 meter_connection: 連線平均值
-meter_execution_node: 執行主機
+meter_execution_node: 執行端
 meter_first_output: 首次輸出
 meter_details: 明細
 meter_compactions: 壓縮 %{count} 次
@@ -2106,11 +2113,6 @@ meter_state_near: 即將壓縮
 meter_state_unknown: 尚未統計
 meter_left: 剩餘 %{count}
 meter_tokens: Token
-meter_used_tokens: 已用 Token
-meter_available_tokens: 剩餘可用
-meter_window_limit: 視窗上限
-meter_last_cache: 本次快取命中
-meter_total_cache: 累計快取命中
 meter_speed: 速度
 meter_model: 模型
 meter_show_details: 顯示詳情
@@ -2286,3 +2288,28 @@ composer_rail_groups: 群組
 composer_edit_bot: 編輯 Bot
 composer_edit_group: 編輯群組
 teams_groups: 群組
+tool_meta_lines: '%{count} 行'
+tool_meta_hits: '%{count} 處'
+tool_summary_exploring: 探索中
+tool_summary_explored: 已探索
+tool_summary_working: 執行中
+tool_summary_worked: 已執行
+tool_summary_read: 讀取 %{count} 個檔案
+tool_summary_search: 搜尋 %{count} 次
+tool_summary_list: 瀏覽 %{count} 個目錄
+tool_summary_command: 執行 %{count} 條命令
+tool_summary_other: '%{label} %{count} 次'
+tool_summary_separator: ，
+connections_phone_code: 這是手機連接碼，請在手機上掃碼
+connections_sync_error: 執行端「%{name}」同步失敗：%{reason}
+market_bot_details: Bot 詳情
+market_bot_add: 新增 Bot
+market_bot_added: 已新增 Bot
+market_bot_updated: 已更新 Bot
+market_bot_add_copy: 新增副本
+market_bot_access: 權限邊界
+market_bot_access_standard: 標準
+market_bot_access_readonly: 唯讀
+market_bot_prompt: 角色提示詞
+market_bot_private_skills: 專屬技能
+market_bot_skills_count: '%{count} 個技能'

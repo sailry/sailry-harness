@@ -17,9 +17,8 @@ type HostPackage struct {
 }
 
 const (
-	officialHostName   = "sailry"
-	officialHostAgent  = "ai.sailry.host"
-	codeHostRepository = "sailry/sailry-code"
+	officialHostName  = "sailry"
+	officialHostAgent = "ai.sailry.host"
 )
 
 func (pkg HostPackage) Name() string        { return pkg.name }
@@ -37,15 +36,20 @@ var (
 // of the controller build. The zero value retains the bundled Harness version.
 func OfficialHost() HostRelease { return HostRelease{repository: OfficialRepository} }
 
-// CodeHost selects the official successor's Host feed while retaining installed
-// Sailry profiles, commands and services. This trusted binding is not available
-// to independent products through IndependentHost.
-func CodeHost() HostRelease { return HostRelease{repository: codeHostRepository} }
+// SuccessorHost selects a compatible successor product's Host feed while
+// retaining installed Sailry profiles, commands and services. This trusted
+// binding is not available to independent products through IndependentHost.
+func SuccessorHost(repository string) HostRelease {
+	if !hostRepository.MatchString(repository) || strings.EqualFold(repository, OfficialRepository) {
+		panic("invalid successor Host repository: " + repository)
+	}
+	return HostRelease{repository: repository}
+}
 
 // IndependentHost selects the fork's published installer and the namespace its
 // package uses for the program, command, profile and services.
 func IndependentHost(repository, name, launchAgent string) (HostRelease, error) {
-	if !hostRepository.MatchString(repository) || strings.EqualFold(repository, OfficialRepository) || strings.EqualFold(repository, codeHostRepository) {
+	if !hostRepository.MatchString(repository) || strings.EqualFold(repository, OfficialRepository) {
 		return HostRelease{}, errors.New("independent Host requires its own GitHub repository")
 	}
 	if !hostName.MatchString(name) || name == officialHostName || !hostLaunch.MatchString(launchAgent) || launchAgent == officialHostAgent {

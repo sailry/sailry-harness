@@ -165,11 +165,14 @@ func TestStartProjectWorkConfigUsesProjectExecutorModelBelowBoundModels(t *testi
 		}
 		model := &protocol.RoleModel{Provider: providers[0], Model: "fixture"}
 		draft := protocol.DefaultConversationStart()
+		// A captured desktop model may have been removed before delivery. An
+		// explicitly configured model must not depend on resolving that fallback.
+		missingSource := &protocol.RoleModel{Provider: protocol.NewProviderID(), Model: "removed"}
 		// Without Node defaults, only the executor model makes the work runnable.
-		if _, err := startProjectWorkConfig(ctx, db, draft, protocol.DefaultRoleSnapshot()); err == nil {
+		if _, err := startProjectWorkConfig(ctx, db, draft, protocol.DefaultRoleSnapshot(), nil); err == nil {
 			return fmt.Errorf("project work started without any model")
 		}
-		withModel, err := startProjectWorkConfig(WithProjectExecutorModel(ctx, model), db, draft, protocol.DefaultRoleSnapshot())
+		withModel, err := startProjectWorkConfig(WithProjectExecutorModel(ctx, model), db, draft, protocol.DefaultRoleSnapshot(), missingSource)
 		if err != nil {
 			return err
 		}
@@ -181,7 +184,7 @@ func TestStartProjectWorkConfigUsesProjectExecutorModelBelowBoundModels(t *testi
 		}
 		for _, perm := range []protocol.Permission{protocol.PermissionAsk, protocol.PermissionProject, protocol.PermissionFull} {
 			p := perm
-			withPerm, err := startProjectWorkConfig(WithProjectExecutorPermission(WithProjectExecutorModel(ctx, model), &p), db, draft, protocol.DefaultRoleSnapshot())
+			withPerm, err := startProjectWorkConfig(WithProjectExecutorPermission(WithProjectExecutorModel(ctx, model), &p), db, draft, protocol.DefaultRoleSnapshot(), nil)
 			if err != nil {
 				return err
 			}
@@ -206,7 +209,7 @@ func TestStartProjectWorkConfigUsesProjectExecutorModelBelowBoundModels(t *testi
 		fallbackCfg := protocol.DefaultSessionConfig()
 		fallbackCfg.Provider, fallbackCfg.Model = providers[0], "source-model"
 		roleDraft.Config = &fallbackCfg
-		inherited, err := startProjectWorkConfig(ctx, db, roleDraft, roleSnap)
+		inherited, err := startProjectWorkConfig(ctx, db, roleDraft, roleSnap, nil)
 		if err != nil {
 			return fmt.Errorf("role without model did not inherit draft.Config: %v", err)
 		}
@@ -214,7 +217,7 @@ func TestStartProjectWorkConfigUsesProjectExecutorModelBelowBoundModels(t *testi
 			return fmt.Errorf("inherited config = %+v, want source-model", inherited)
 		}
 		roleDraft.Model = &protocol.RoleModel{Provider: providers[0], Model: "fixture"}
-		overridden, err := startProjectWorkConfig(ctx, db, roleDraft, roleSnap)
+		overridden, err := startProjectWorkConfig(ctx, db, roleDraft, roleSnap, missingSource)
 		if err != nil {
 			return fmt.Errorf("group member model override failed: %v", err)
 		}
@@ -233,7 +236,7 @@ func TestStartProjectWorkConfigUsesProjectExecutorModelBelowBoundModels(t *testi
 			if err != nil || mode != tc.want || len(opts) != 0 {
 				return fmt.Errorf("resolveProjectTaskMode(%q) = (%q, %v, %v), want %q", tc.input, mode, opts, err, tc.want)
 			}
-			withMode, err := startProjectWorkConfig(WithProjectExecutorMode(WithProjectExecutorModel(ctx, model), mode, opts), db, draft, protocol.DefaultRoleSnapshot())
+			withMode, err := startProjectWorkConfig(WithProjectExecutorMode(WithProjectExecutorModel(ctx, model), mode, opts), db, draft, protocol.DefaultRoleSnapshot(), nil)
 			if err != nil || withMode.Mode != tc.want {
 				return fmt.Errorf("executor mode(%q) = (%q, %v), want %q", tc.input, withMode.Mode, err, tc.want)
 			}
@@ -241,13 +244,13 @@ func TestStartProjectWorkConfigUsesProjectExecutorModelBelowBoundModels(t *testi
 		roSnap := roleSnap
 		roSnap.Profiles = append([]protocol.RoleProfile(nil), roleSnap.Profiles...)
 		roSnap.Profiles[0].ReadOnly = true
-		roConfig, err := startProjectWorkConfig(ctx, db, roleDraft, roSnap)
+		roConfig, err := startProjectWorkConfig(ctx, db, roleDraft, roSnap, nil)
 		if err != nil || roConfig.Mode != protocol.WorkModeCode {
 			return fmt.Errorf("read-only role project task mode = (%q, %v), want %q", roConfig.Mode, err, protocol.WorkModeCode)
 		}
 		silentDraft := draft
 		silentDraft.Silent = true
-		silentConfig, err := startProjectWorkConfig(WithProjectExecutorModel(ctx, model), db, silentDraft, protocol.DefaultRoleSnapshot())
+		silentConfig, err := startProjectWorkConfig(WithProjectExecutorModel(ctx, model), db, silentDraft, protocol.DefaultRoleSnapshot(), nil)
 		if err != nil || !silentConfig.Silent {
 			return fmt.Errorf("silent project task config = (%+v, %v), want Silent=true", silentConfig, err)
 		}

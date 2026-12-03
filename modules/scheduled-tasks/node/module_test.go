@@ -377,12 +377,12 @@ func TestModuleMetadataAndCatalog(t *testing.T) {
 		"remove_scheduled_task", "run_scheduled_task", "read_scheduled_task_runtime",
 		"read_scheduled_task_history", "cancel_scheduled_task_job", "stop_scheduled_task_job",
 	} {
-		if !ch.HandlesCommand(cmd) {
-			t.Errorf("HandlesCommand(%q) = false", cmd)
+		if _, ok := ch.RegisteredCommands()[cmd]; !ok {
+			t.Errorf("missing command %q", cmd)
 		}
 	}
-	if ch.HandlesCommand("unknown_cmd") {
-		t.Error("HandlesCommand(unknown_cmd) = true")
+	if _, ok := ch.RegisteredCommands()["unknown_cmd"]; ok {
+		t.Error("unknown command is registered")
 	}
 	catalog := m.Catalog()
 	if len(catalog) != 1 || catalog[0].Name != "scheduled_tasks" || catalog[0].LegacyAlias() != operations.Alias("scheduled-tasks", "scheduled_tasks") {

@@ -20,8 +20,10 @@ class AppUpdates extends ChangeNotifier {
     String repository = releaseRepository,
     this._tagPrefix = 'v',
     this._requireBuildNumber = false,
+    this.maxPages = 1,
     this.timeout = const Duration(seconds: 20),
-  }) : _client = client ?? http.Client(),
+  }) : assert(maxPages >= 1),
+       _client = client ?? http.Client(),
        _readInfo = readInfo ?? PackageInfo.fromPlatform,
        _target = target ?? (Platform.isAndroid ? 'android-arm64' : 'ios'),
        _repository = repository,
@@ -38,6 +40,7 @@ class AppUpdates extends ChangeNotifier {
   final String _tagPrefix;
   final bool _requireBuildNumber;
   final Uri _source;
+  final int maxPages;
   final Duration timeout;
   PackageInfo? _info;
   bool _closed = false;
@@ -64,11 +67,10 @@ class AppUpdates extends ChangeNotifier {
       if (_closed) return null;
       _info = info;
       if (_target != 'android-arm64') return UpdateResult.unpublished;
-      final code = _repository == 'sailry/sailry-code';
+      final paginated = maxPages > 1;
       final candidates = <Release>[];
-      final pageLimit = code ? 10 : 1;
-      for (var page = 1; page <= pageLimit; page++) {
-        final source = code
+      for (var page = 1; page <= maxPages; page++) {
+        final source = paginated
             ? _source.replace(
                 queryParameters: {
                   ..._source.queryParameters,
@@ -80,7 +82,7 @@ class AppUpdates extends ChangeNotifier {
         final metadata = await _releasePage(source, {
           'accept': 'application/vnd.github+json',
           'user-agent': '${info.appName}/${info.version}',
-        }, code: code);
+        }, paginated: paginated);
         if (_closed) return null;
         final candidate = latestRelease(
           metadata,
@@ -91,8 +93,8 @@ class AppUpdates extends ChangeNotifier {
           currentBuildNumber: currentBuildNumber,
         );
         if (candidate != null) candidates.add(candidate);
-        if (!code || metadata is List && metadata.length < 100) break;
-        if (page == pageLimit) {
+        if (!paginated || metadata is List && metadata.length < 100) break;
+        if (page == maxPages) {
           throw const FormatException(
             'Release discovery exceeds its page limit',
           );
@@ -128,9 +130,9 @@ class AppUpdates extends ChangeNotifier {
   Future<Object?> _releasePage(
     Uri source,
     Map<String, String> headers, {
-    required bool code,
+    required bool paginated,
   }) async {
-    if (!code) {
+    if (!paginated) {
       final response = await _client
           .get(source, headers: headers)
           .timeout(timeout);

@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/engine"
 	"github.com/sailry/sailry-harness/internal/node/logging"
@@ -52,17 +54,44 @@ func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation
 			}{m.Module, obs})
 		}
 	}
+	trackProjectTask := inv.ProjectTask != nil && !discussion
 	notifyModules := func(obsCtx context.Context, run protocol.ConversationRun) {
-		if len(observers) == 0 {
+		if len(observers) == 0 && !trackProjectTask {
 			return
 		}
 		userCtx := store.WithCapturedUser(store.WithUser(obsCtx, inv.User), inv.StorageUser)
 		replyText := node.readTurnFinalReply(userCtx, inv.Session.ID, run.Turn)
+		if trackProjectTask && run.Status == protocol.ConversationStatusCompleted {
+			node.completeProjectTaskTurn(userCtx, inv, run, replyText)
+		} else if trackProjectTask && run.Status == protocol.ConversationStatusFailed {
+			var work protocol.ProjectTaskWorkPage
+			err := node.profile.Store.Node.Read(userCtx, func(db *sql.Conn) (err error) {
+				work, err = store.ListProjectTaskWork(userCtx, db, protocol.ListProjectTaskWorkInput{Task: &inv.ProjectTask.ID}, nil)
+				return err
+			})
+			if err == nil && len(work.Tasks) == 1 {
+				report := work.Tasks[0]
+				if report.State == protocol.ProjectTaskWorkFailed && report.ReportTurn != nil && *report.ReportTurn == run.Turn {
+					node.notifyProjectTaskWorkReported(userCtx, report)
+				}
+			}
+		}
+		if len(observers) == 0 {
+			return
+		}
+		errMsg := ""
+		if run.Error != nil {
+			errMsg = strings.TrimSpace(run.Error.Message)
+			if errMsg == "" {
+				errMsg = string(run.Error.Code)
+			}
+		}
 		ev := moduleapi.TurnCompletionEvent{
 			Session:   inv.Session.ID,
 			Turn:      run.Turn,
 			Status:    run.Status,
 			ReplyText: replyText,
+			Error:     errMsg,
 		}
 		for _, entry := range observers {
 			entry.obs.OnTurnCompleted(userCtx, node.moduleHostFor(entry.mod), ev)
@@ -71,8 +100,9 @@ func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation
 			_ = node.plugins.events.Emit(userCtx, moduleapi.EventTurnCompleted, ev)
 		}
 	}
+	shouldObserve := len(observers) > 0 || trackProjectTask
 	if discussion || len(inv.Turn.Plugins) == 0 {
-		if len(observers) == 0 {
+		if !shouldObserve {
 			return engine.TurnCompletion{}
 		}
 		return engine.TurnCompletion{
@@ -111,7 +141,7 @@ func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation
 		return nil
 	}); err != nil {
 		logging.Emit(slog.LevelWarn, slog.String("area", "plugins"), slog.String("phase", logging.Failed), slog.String("operation", "after_turn"), slog.String("exception", err.Error()))
-		if len(observers) > 0 {
+		if shouldObserve {
 			return engine.TurnCompletion{
 				Observe: func(obsCtx context.Context, run protocol.ConversationRun, _ engine.TurnObservation) {
 					notifyModules(obsCtx, run)
@@ -120,7 +150,54 @@ func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation
 		}
 		return engine.TurnCompletion{}
 	}
-	return engine.TurnCompletion{Settle: bind(settle, false), Observe: bind(observe, len(observers) > 0)}
+	return engine.TurnCompletion{Settle: bind(settle, false), Observe: bind(observe, shouldObserve)}
+}
+
+func (node *Node) completeProjectTaskTurn(ctx context.Context, inv *store.AgentInvocation, run protocol.ConversationRun, replyText string) {
+	if node == nil || inv == nil || inv.ProjectTask == nil {
+		return
+	}
+	var value *protocol.ProjectTaskWork
+	var changed bool
+	commit := node.projectTaskDeliveryCommit(ctx, inv)
+	release := node.agent.LockPublication()
+	err := node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
+		var events []protocol.Event
+		var err error
+		value, events, err = store.CompleteProjectTaskTurn(ctx, db, inv.Session.ID, run, replyText, commit, time.Now())
+		if err != nil || len(events) == 0 || value == nil {
+			return err
+		}
+		_, err = store.RecordEvents(ctx, db, node.ID(), events)
+		changed = err == nil
+		return err
+	})
+	release()
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Warn("complete project task turn failed", "session", inv.Session.ID, "turn", run.Turn, "err", err)
+		}
+		return
+	}
+	if !changed || value == nil {
+		return
+	}
+	obsCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	handled := node.notifyProjectTaskWorkReported(obsCtx, *value)
+	if !handled && value.State == protocol.ProjectTaskWorkSubmitted {
+		release := node.agent.LockPublication()
+		_ = node.profile.Store.Node.Write(obsCtx, func(db *sql.Conn) error {
+			notices, err := store.ProjectTaskReportNotice(obsCtx, db, *value, time.Now())
+			if err != nil || len(notices) == 0 {
+				return err
+			}
+			_, err = store.RecordEvents(obsCtx, db, node.ID(), notices)
+			return err
+		})
+		release()
+	}
+	node.publish()
 }
 
 func (node *Node) readTurnFinalReply(ctx context.Context, session protocol.SessionID, turn protocol.TurnID) string {

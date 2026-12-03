@@ -1,0 +1,79 @@
+hostui_hosts_header: Paired Hosts
+hostui_hosts_count: Paired Hosts (%{count})
+hostui_no_hosts: No paired hosts
+hostui_unnamed_host: Device %{id}
+hostui_status_online: Online
+hostui_status_offline: Offline
+hostui_protocol_label: "Protocol: %{value}"
+hostui_latency_label: "Latency: %{value}"
+hostui_latency_value: "%{ms} ms"
+hostui_latency_unavailable: "—"
+hostui_route_p2p: P2P
+hostui_route_lan: LAN
+hostui_route_relay: Relay
+hostui_route_offline: Offline
+hostui_remove_host: Remove Host
+hostui_menu_share: Share…
+hostui_menu_permissions: Permissions…
+hostui_menu_permissions_pending: Permissions (%{ready}/%{total})…
+hostui_menu_autostart: Launch at Login
+hostui_menu_quit: Quit %{app}
+
+hostui_share_window_title: "%{app} — Share Pairing Code"
+hostui_share_hero_title: Share This Host
+hostui_share_hero_subtitle: Select a network route and enter the 6-digit code on your Desktop controller
+hostui_share_node_title: Node Selection
+hostui_share_node_hint: Switching nodes refreshes the pairing code automatically
+hostui_share_node_auto: Smart Relay
+hostui_share_node_auto_desc: Best official relay for cross-network access
+hostui_share_node_direct: LAN Direct
+hostui_share_node_direct_desc: Fastest local route on the same network
+hostui_share_node_preset_desc: Managed relay node
+hostui_share_node_custom: Custom Relay
+hostui_share_node_custom_desc: Use your own Libp2p relay multiaddr
+hostui_share_custom_placeholder: /ip4/203.0.113.10/tcp/4001/p2p/12D3KooW...
+hostui_share_custom_apply: Apply Node
+hostui_share_loopback_notice: Loopback-only mode is active; restart with --internet to switch relays
+hostui_share_code_title: Executor Pairing Code
+hostui_share_state_preparing: Generating secure pairing code…
+hostui_share_state_retrying: Connecting to pairing service, retrying…
+hostui_share_state_ready: Expires in %{seconds}s · Enter in Desktop Settings › Devices
+hostui_share_state_paired: Paired! Peer added to the tray host list
+hostui_share_state_failed: Could not obtain a pairing code; check network and retry
+hostui_share_copy: Copy Code
+hostui_share_copied: Copied
+hostui_share_refresh: Refresh Code
+hostui_share_new_code: Generate New Code
+hostui_share_flow_desktop: Desktop Brain
+hostui_share_flow_encrypted: Encrypted Link
+hostui_share_flow_host: This Host
+
+hostui_perm_window_title: "%{app} — Permission Guide"
+hostui_perm_hero_title: Grant Host Execution Permissions
+hostui_perm_hero_subtitle: Allow %{app} to access project files and automate desktop tasks smoothly
+hostui_perm_hero_done_title: All Host Permissions Ready
+hostui_perm_hero_done_subtitle: "%{app} has full execution capability and will run quietly in the menu bar"
+hostui_perm_progress: "Ready %{ready} / %{total}"
+hostui_perm_step1_title: Click Authorize
+hostui_perm_step1_desc: Jump straight to the exact Privacy pane
+hostui_perm_step2_title: Enable Toggle
+hostui_perm_step2_desc: Turn on %{app} or drag it into the list
+hostui_perm_step3_title: Auto Verified
+hostui_perm_step3_desc: Status turns green live with no restart
+hostui_perm_full_disk_title: Full Disk Access
+hostui_perm_full_disk_desc: Read and build workspaces across protected folders and external volumes
+hostui_perm_accessibility_title: Accessibility
+hostui_perm_accessibility_desc: Drive UI automation, keyboard shortcuts, and window interactions for tasks
+hostui_perm_screen_title: Screen Recording
+hostui_perm_screen_desc: Capture screen context when visual inspection or computer use is requested
+hostui_perm_badge_granted: Granted
+hostui_perm_badge_pending: Pending
+hostui_perm_action_authorize: Authorize
+hostui_perm_action_settings: System Settings
+hostui_perm_action_granted: Configured
+hostui_perm_finder_hint: Not seeing %{app} in the macOS list? Reveal it and drag it into System Settings
+hostui_perm_reveal_finder: Reveal in Finder
+hostui_perm_recheck: Recheck
+hostui_perm_later: Set Up Later
+hostui_perm_finish: Done
+hostui_autostart_failed: Could not update login startup setting

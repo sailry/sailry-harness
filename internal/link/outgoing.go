@@ -307,6 +307,7 @@ func (link *Link) publishConnection(slot *outgoingSlot, address EndpointAddress,
 	previous, previousTelemetry := slot.connection, slot.telemetry
 	slot.connection, slot.address, slot.info, slot.telemetry = connection, cloneAddress(address), info, telemetry
 	slot.mu.Unlock()
+	link.notifyConnChanged()
 	if previousTelemetry != nil {
 		previousTelemetry.close()
 		<-previousTelemetry.done

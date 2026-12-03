@@ -140,6 +140,19 @@ class Connection extends NativeHandle {
   }
 }
 
+extension ConnectionSnapshotSeed on Connection {
+  /// Installs a locally cached snapshot before [watch] connects so the native
+  /// Client can attempt cursor-based incremental resume (`node_resume`).
+  Future<void> seedSnapshot(Map<String, dynamic> snapshot) async {
+    if (snapshot.isEmpty) return;
+    try {
+      await invoke('seed_snapshot', {'snapshot': snapshot});
+    } catch (_) {
+      // Test doubles or older native builds fall back cleanly to full sync.
+    }
+  }
+}
+
 class Updates extends NativeHandle {
   Updates.internal(super.bridge, super.handle);
 

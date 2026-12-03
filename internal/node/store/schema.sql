@@ -171,10 +171,18 @@ CREATE TABLE IF NOT EXISTS project_task_work (
     session TEXT UNIQUE,
     turn TEXT,
     input BLOB NOT NULL,
-    body BLOB NOT NULL
+    body BLOB NOT NULL,
+    execution_stopped INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS project_task_work_owner ON project_task_work(owner,project);
 CREATE INDEX IF NOT EXISTS project_task_work_source ON project_task_work(source,owner);
+CREATE TABLE IF NOT EXISTS project_task_followups (
+    task TEXT NOT NULL REFERENCES project_task_work(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    fingerprint BLOB NOT NULL,
+    turn TEXT NOT NULL REFERENCES turns(id) ON DELETE CASCADE,
+    PRIMARY KEY(task,revision)
+);
 CREATE TABLE IF NOT EXISTS events (
     cursor INTEGER PRIMARY KEY,
     audience BLOB,
@@ -185,6 +193,8 @@ WHERE json_extract(body,'$.kind') IN (
     'project_registered','project_changed','project_removed',
     'ssh_changed','ssh_removed','database_changed','database_removed',
     'session_changed','sessions_removed','session_rewound');
+CREATE INDEX IF NOT EXISTS task_work_events ON events(CASE WHEN json_valid(audience) THEN json_extract(audience,'$.owner') END,cursor)
+WHERE json_extract(body,'$.kind')='project_task_work_changed';
 CREATE TABLE IF NOT EXISTS agent_delegations (
     turn TEXT PRIMARY KEY REFERENCES turns(id),
     parent_turn TEXT NOT NULL REFERENCES turns(id),
@@ -238,6 +248,12 @@ CREATE TABLE plugin_connections (
 );
 CREATE INDEX plugin_connections_owner ON plugin_connections(plugin,connector);
 CREATE INDEX plugin_connections_user ON plugin_connections(user,plugin,connector);
+CREATE TABLE local_oauth_grants (
+    provider TEXT UNIQUE REFERENCES providers(id) ON DELETE CASCADE,
+    connection TEXT UNIQUE REFERENCES plugin_connections(id) ON DELETE CASCADE,
+    body BLOB NOT NULL,
+    CHECK ((provider IS NULL) != (connection IS NULL))
+);
 CREATE TABLE plugin_connection_captures (
     connection TEXT NOT NULL REFERENCES plugin_connections(id) ON DELETE CASCADE,
     user TEXT NOT NULL REFERENCES users(id),
@@ -333,6 +349,18 @@ CREATE TABLE IF NOT EXISTS bot_notes (
     text TEXT NOT NULL,
     undo BLOB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS role_skills (
+    role TEXT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+    skill_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL,
+    content TEXT NOT NULL,
+    resources BLOB,
+    digest TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (role, skill_id)
+);
+CREATE INDEX IF NOT EXISTS role_skills_role ON role_skills(role);
 CREATE TABLE IF NOT EXISTS teams (
     id TEXT PRIMARY KEY,
     user TEXT REFERENCES users(id),
@@ -838,6 +866,17 @@ CREATE TABLE resource_catalog_sources (
     body BLOB NOT NULL,
     PRIMARY KEY(user,source)
 );
+CREATE TABLE configuration_sync_peers (
+ peer BLOB NOT NULL REFERENCES link_peers(identity) ON DELETE CASCADE,
+ side TEXT NOT NULL CHECK(side IN ('source','executor')),
+ user TEXT NOT NULL REFERENCES users(id),
+ config TEXT NOT NULL DEFAULT '',
+ packages TEXT NOT NULL DEFAULT '',
+ cached INTEGER NOT NULL DEFAULT 0,
+ status TEXT NOT NULL DEFAULT 'pending',
+ failure TEXT NOT NULL DEFAULT '',
+ PRIMARY KEY(peer,side)
+);
 CREATE TABLE IF NOT EXISTS configuration_follow_sources (
  user TEXT PRIMARY KEY REFERENCES users(id),
  source BLOB CHECK(source IS NULL OR length(source)=32),
@@ -1030,3 +1069,28 @@ CREATE TABLE IF NOT EXISTS module_daily_turns (
  PRIMARY KEY(user,module,day)
 );
 CREATE INDEX IF NOT EXISTS module_daily_turns_day ON module_daily_turns(day);
+
+-- Durable controller intent. Acknowledged summaries live in project_task_work
+-- without local project/session foreign keys (those IDs belong to the executor).
+CREATE TABLE IF NOT EXISTS project_task_routes (
+    id TEXT PRIMARY KEY,
+    owner TEXT NOT NULL REFERENCES users(id),
+    peer BLOB NOT NULL CHECK(length(peer)=32),
+    name TEXT NOT NULL,
+    input BLOB NOT NULL,
+    outbound BLOB NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 0,
+    source TEXT,
+    source_turn TEXT,
+    tracking TEXT NOT NULL DEFAULT 'active',
+    stop_id TEXT,
+    stop_session TEXT
+);
+CREATE INDEX IF NOT EXISTS project_task_routes_peer ON project_task_routes(owner,peer);
+CREATE INDEX IF NOT EXISTS project_task_routes_tracking ON project_task_routes(owner,peer,tracking);
+CREATE TABLE IF NOT EXISTS project_task_report_cursors (
+    owner TEXT NOT NULL REFERENCES users(id),
+    peer BLOB NOT NULL CHECK(length(peer)=32),
+    cursor INTEGER NOT NULL,
+    PRIMARY KEY(owner,peer)
+);

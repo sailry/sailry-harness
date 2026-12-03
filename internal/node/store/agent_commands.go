@@ -10,7 +10,7 @@ import (
 
 func SupportsAgentCommand(kind string) bool {
 	switch kind {
-	case "resume_controller_login", "retry_child_turn", "start_project_task", "list_project_task_work", "list_standing_approvals", "create_standing_approval", "revoke_standing_approval":
+	case "resume_controller_login", "retry_child_turn", "start_project_task", "stop_project_task", "list_project_task_work", "list_standing_approvals", "create_standing_approval", "revoke_standing_approval":
 		return true
 	case "start_session", "submit_task", "set_session_roles", "set_session_team", "set_session_member_model", "create_session_at", "set_session_config", "submit_turn", "queue_turn", "guide_turn", "stop_turn", "start_queued_turn", "compact_context", "read_conversation", "read_conversation_runs", "read_conversation_run", "read_turn", "read_turn_capture", "read_tool_detail", "read_tool_output", "list_conversation_assets", "read_usage", "search_conversation", "fork_conversation", "fork_conversation_at", "move_conversation", "rewind_conversation", "replace_turn", "resolve_approval", "resolve_question", "read_queued_turn", "edit_queued_turn", "remove_queued_turn", "send_queued_turn", "guide_queued_turn", "withdraw_guidance", "move_queued_turn", "set_queue_paused", "read_compaction_settings", "save_compaction_settings":
 		return true
@@ -27,6 +27,8 @@ func ExecuteAgentCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		return startSession(ctx, db, node, profile, caller, request)
 	case "start_project_task":
 		return startBoardProjectTask(ctx, db, node, profile, caller, request, now)
+	case "stop_project_task":
+		return stopProjectTask(ctx, db, *request.Command.Data.(*protocol.StopProjectTaskInput), now)
 	case "submit_task":
 		return submitTask(ctx, db, node, caller, request)
 	case "set_session_roles", "set_session_team", "set_session_member_model":
@@ -101,15 +103,8 @@ func ExecuteAgentCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		if err = validateAgentInput(message); err != nil {
 			return protocol.Output{}, nil, err
 		}
-		settings, err := captureTaskSettings(ctx, db, node, request, session, message)
+		turn, err := insertTaskReplies(ctx, db, node, caller, request, session, message, ready)
 		if err != nil {
-			return protocol.Output{}, nil, err
-		}
-		turn, err := insertAgentTurn(ctx, db, caller, request, session, settings, ready)
-		if err != nil {
-			return protocol.Output{}, nil, err
-		}
-		if err = bindAgentAttachments(ctx, db, turn.ID, session.Worktree, message.Attachments); err != nil {
 			return protocol.Output{}, nil, err
 		}
 		activity, err := readActivity(ctx, db, id)
@@ -163,6 +158,8 @@ func ExecuteAgentCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
+		// The guidance has its own user input if its recipient ends before it can join.
+		settings.turn.Roles.GroupReplyTo, settings.turn.Roles.GroupObserver = nil, false
 		frozen := session
 		frozen.Config, frozen.Roles = settings.turn.Config, settings.turn.Roles
 		if err = validateAgentReferences(ctx, db, frozen, v.Message, settings.turn.Plugins, nil); err != nil {
@@ -290,32 +287,41 @@ func executeQueueCommand(ctx context.Context, db *sql.Conn, caller protocol.Node
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
-		recipient, err := readInputRecipient(queued.Message)
-		if err != nil {
-			return protocol.Output{}, nil, err
-		}
 		owner, err := ReadSession(ctx, db, queued.Turn.Session)
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
-		var team *protocol.TeamReference
-		if recipient.team.Revision != 0 {
-			team = &recipient.team
-		}
-		if owner.Association.IsGroupChat() {
-			selected, err := readInputRecipient(v.Message)
+		turns := []protocol.TurnID{v.Turn}
+		if group := queued.Turn.Roles.GroupReplyTo; group != nil {
+			if *group != v.Turn || request.Plugin != nil {
+				return protocol.Output{}, nil, new(queueInputNotEditable)
+			}
+			turns, err = pendingTurns(ctx, db, queuedInputTurnsSQL, v.Turn.String())
 			if err != nil {
 				return protocol.Output{}, nil, err
 			}
-			if selected != recipient {
-				return protocol.Output{}, nil, invalid("queued input cannot change its group chat recipient")
+			inputs, _, err := contactReplyInputs(ctx, db, owner.Association, v.Message)
+			if err != nil {
+				return protocol.Output{}, nil, err
 			}
-			if request.Plugin != nil && selected != (inputRecipient{}) {
-				return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "group chat recipients require a native controller")
+			if len(inputs) != len(turns) {
+				return protocol.Output{}, nil, invalid("queued input cannot change its group chat recipients")
 			}
-		}
-		owner.Config, owner.Roles = queued.Turn.Config, queued.Turn.Roles
-		if err = validateAgentReferences(ctx, db, owner, v.Message, queued.Turn.Plugins, team); err != nil {
+			for i, id := range turns {
+				capture, err := readTurnCapture(ctx, db, id)
+				if err != nil {
+					return protocol.Output{}, nil, err
+				}
+				member, err := readInputRecipient(inputs[i])
+				if err != nil || member.role.ID != capture.Roles.SelectedRole {
+					return protocol.Output{}, nil, invalid("queued input cannot change its group chat recipients")
+				}
+				owner.Config, owner.Roles = capture.Config, capture.Roles
+				if err := validateAgentReferences(ctx, db, owner, inputs[i], capture.Plugins, nil); err != nil {
+					return protocol.Output{}, nil, err
+				}
+			}
+		} else if err = validateQueuedEdit(ctx, db, owner, queued, v.Message, request.Plugin != nil); err != nil {
 			return protocol.Output{}, nil, err
 		}
 		if run.Guidance != nil {
@@ -326,20 +332,21 @@ func executeQueueCommand(ctx context.Context, db *sql.Conn, caller protocol.Node
 		if run.Notice || run.Kind != protocol.ConversationRunKindTask {
 			return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "queued maintenance input is read-only")
 		}
-		if err = bindAgentAttachments(ctx, db, v.Turn, run.Worktree, v.Message.Attachments); err != nil {
-			return protocol.Output{}, nil, err
-		}
 		message, err := encode(v.Message)
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
-		// Capturing input before execution does not consume it. Keep the run's
-		// authoritative copy in sync without rewriting the admission ledger.
-		if _, err = db.ExecContext(ctx, "UPDATE agent_runs SET input=?2 WHERE turn=?1 AND input IS NOT NULL", v.Turn.String(), message); err != nil {
-			return protocol.Output{}, nil, err
-		}
-		if _, err = db.ExecContext(ctx, "UPDATE agent_pending SET revision=revision+1,request=?2,caller=?3,recipient=NULL WHERE turn=?1", v.Turn.String(), request.ID.String(), caller[:]); err != nil {
-			return protocol.Output{}, nil, err
+		for _, id := range turns {
+			if err = bindAgentAttachments(ctx, db, id, run.Worktree, v.Message.Attachments); err != nil {
+				return protocol.Output{}, nil, err
+			}
+			// Retained inputs already have a run copy; other turns read the edited request ledger.
+			if _, err = db.ExecContext(ctx, "UPDATE agent_runs SET input=?2 WHERE turn=?1 AND input IS NOT NULL", id.String(), message); err != nil {
+				return protocol.Output{}, nil, err
+			}
+			if _, err = db.ExecContext(ctx, "UPDATE agent_pending SET revision=revision+1,request=?2,caller=?3,recipient=NULL WHERE turn=?1", id.String(), request.ID.String(), caller[:]); err != nil {
+				return protocol.Output{}, nil, err
+			}
 		}
 		session = run.Session
 		run.Revision = queued.Turn.Revision

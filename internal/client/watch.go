@@ -104,7 +104,7 @@ func (client *Client) Refresh(ctx context.Context) error {
 		return err
 	}
 	client.stopObservation()
-	watch, err := client.initializeObservation(scoped, subscription)
+	watch, err := client.initializeObservation(scoped, subscription, false)
 	if err != nil {
 		client.mu.Lock()
 		client.connected, client.err = false, err
@@ -197,15 +197,60 @@ func (client *Client) stopObservation() error {
 	return err
 }
 
-func (client *Client) openObservation(ctx context.Context) (*observation, error) {
-	subscription, err := client.transport.Subscribe(ctx, protocol.Topic{Kind: "node"})
-	if err != nil {
-		return nil, err
+const initialObservationTimeout = 12 * time.Second
+
+// SeedSnapshot installs a cached snapshot before observation connects so the
+// first subscription can resume incrementally from its cursor.
+func (client *Client) SeedSnapshot(snapshot protocol.Snapshot) error {
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	if client.connected {
+		return nil
 	}
-	return client.initializeObservation(ctx, subscription)
+	return client.project.SeedSnapshot(snapshot)
 }
 
-func (client *Client) initializeObservation(ctx context.Context, subscription link.Subscription) (*observation, error) {
+func (client *Client) openObservation(ctx context.Context) (*observation, error) {
+	// Bound the entire connect + inspect + subscribe + initial snapshot handshake
+	// so stacked transport timeouts cannot stall startup for 30+ seconds.
+	attemptCtx, cancel := context.WithTimeout(ctx, initialObservationTimeout)
+	defer cancel()
+	client.mu.RLock()
+	cursor, user, canResume := client.project.ResumeState()
+	skipResume := client.noResume
+	client.mu.RUnlock()
+	var subscription link.Subscription
+	var err error
+	resuming := false
+	if canResume && !skipResume {
+		subscription, err = client.transport.Subscribe(attemptCtx, protocol.Topic{
+			Kind: "node_resume",
+			Data: protocol.NodeResumeTopic{Cursor: cursor, User: user},
+		})
+		if err == nil {
+			resuming = true
+		} else {
+			code := faultCode(err)
+			if code == protocol.ErrorCodeNotConfigured || code == protocol.ErrorCodeInvalidRequest || code == protocol.ErrorCodePermissionDenied {
+				client.mu.Lock()
+				client.noResume = true
+				client.mu.Unlock()
+				subscription, err = client.transport.Subscribe(attemptCtx, protocol.Topic{Kind: "node"})
+			}
+		}
+	} else {
+		subscription, err = client.transport.Subscribe(attemptCtx, protocol.Topic{Kind: "node"})
+	}
+	if err != nil {
+		if attemptCtx.Err() != nil && ctx.Err() == nil {
+			return nil, fault(protocol.ErrorCodeUnavailable, "observation handshake timed out")
+		}
+		return nil, err
+	}
+	return client.initializeObservation(attemptCtx, subscription, resuming)
+}
+
+func (client *Client) initializeObservation(ctx context.Context, subscription link.Subscription, resuming bool) (*observation, error) {
 	client.mu.Lock()
 	if client.project.generation == ^uint64(0) {
 		client.mu.Unlock()
@@ -213,16 +258,26 @@ func (client *Client) initializeObservation(ctx context.Context, subscription li
 		return nil, fault(protocol.ErrorCodeInternal, "subscription generation exhausted")
 	}
 	generation := client.project.generation + 1
-	err := client.project.Reconnect(generation)
+	var err error
+	if resuming {
+		err = client.project.ReconnectResume(generation)
+	} else {
+		err = client.project.Reconnect(generation)
+	}
 	client.mu.Unlock()
 	if err != nil {
 		subscription.Close()
 		return nil, err
 	}
-	update, err := subscription.Next(ctx)
+	initialCtx, cancelInitial := context.WithTimeout(ctx, initialObservationTimeout)
+	update, err := subscription.Next(initialCtx)
 	if err == nil {
-		_, err = client.apply(ctx, generation, update)
+		_, err = client.apply(initialCtx, generation, update)
 	}
+	if err != nil && initialCtx.Err() != nil && ctx.Err() == nil {
+		err = fault(protocol.ErrorCodeUnavailable, "initial snapshot timed out")
+	}
+	cancelInitial()
 	if err != nil {
 		subscription.Close()
 		return nil, err
@@ -301,7 +356,7 @@ func (client *Client) observe(watch *observation) {
 				timer.Stop()
 				delay = 250 * time.Millisecond
 			case <-timer.C:
-				delay = min(delay*2, 5*time.Second)
+				delay = min(delay*2, 3*time.Second)
 			}
 			wake = client.retried()
 			var reconnected *observation

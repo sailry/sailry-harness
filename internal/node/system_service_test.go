@@ -186,7 +186,7 @@ func TestTelemetryOffSendsNothing(t *testing.T) {
 			t.Fatalf("tags = %v", tags)
 		}
 		if string(event["message"]) != `"runtime.diagnostics:requested"` || string(event["level"]) != `"info"` ||
-			string(event["release"]) != `"sailry@`+link.ProductVersion+`+unknown"` || string(event["sdk"]) != `{"name":"Sailry","version":"1"}` {
+			string(event["release"]) != `"sailry@`+link.CurrentProductVersion()+`+unknown"` || string(event["sdk"]) != `{"name":"Sailry","version":"1"}` {
 			t.Fatalf("event = %s", lines[2])
 		}
 		var attachment struct {

@@ -110,9 +110,13 @@ func (r *Runtime) projectWorkspaceComposer(cv *viewmodel.Conversation, comp *com
 			kind = composer.Directory
 		}
 		ctx.Repository = composer.Repository{Kind: kind, Branch: branchLabel(p.status.Branch, p.status.Head)}
-		if p.git.Badge != nil {
+		// A new conversation's start page shows no status strip: the
+		// worktree's changes belong to the conversations working in it.
+		switch {
+		case unsentDraft(cv):
+		case p.git.Badge != nil:
 			ctx.Activity.ResourceBadge = p.git.Badge()
-		} else if p.git.Changes != nil {
+		case p.git.Changes != nil:
 			ctx.Activity.Changes = p.git.Changes()
 		}
 		if kind == composer.Git && p.git.Checkout != nil && session.Project != nil {

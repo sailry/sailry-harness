@@ -75,6 +75,14 @@ func (owner *connection) invoke(ctx context.Context, runtime *Runtime, handle ui
 			return encode(map[string]any{"Err": failed})
 		}
 		return encode(map[string]any{"Ok": output})
+	case "seed_snapshot":
+		var payload struct {
+			Snapshot protocol.Snapshot `json:"snapshot"`
+		}
+		if err := json.Unmarshal(data, &payload); err != nil {
+			return nil, invalid("invalid snapshot payload")
+		}
+		return nil, owner.client.SeedSnapshot(payload.Snapshot)
 	case "prepare_status":
 		request, err := owner.client.PrepareStatusJSON(json.RawMessage(values.Scope), json.RawMessage(values.Entry))
 		if err != nil {
@@ -245,12 +253,13 @@ func (owner *observation) invoke(ctx context.Context, _ *Runtime, _ uint64, meth
 		}
 		if owner.notices && owner.connection != nil && owner.connection.controller != nil {
 			var state struct {
-				Snapshot *json.RawMessage `json:"snapshot"`
+				Snapshot          *json.RawMessage `json:"snapshot"`
+				SnapshotUnchanged bool             `json:"snapshot_unchanged"`
 			}
 			if err := json.Unmarshal(view, &state); err != nil {
 				return nil, err
 			}
-			if state.Snapshot != nil {
+			if state.Snapshot != nil || state.SnapshotUnchanged {
 				owner.connection.controller.inbox(owner.connection.client.Route()).Merge(owner.connection.client.Target(), owner.connection.client.Notices())
 			}
 		}

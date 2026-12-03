@@ -70,12 +70,16 @@ func saveProviderConfiguration(ctx context.Context, db *sql.Conn, saved provider
 	if saved.Provider != nil {
 		saved.Provider.Owner, saved.Provider.Shared = &owner, false
 	}
+	grants := splitProviderGrants(&saved)
 	body, err := encode(saved)
 	if err != nil {
 		return err
 	}
 	_, err = db.ExecContext(ctx, "INSERT INTO providers(id,user,shared,body) VALUES(?1,?2,0,?3) ON CONFLICT(id) DO UPDATE SET shared=excluded.shared,body=excluded.body", saved.ID.String(), owner.String(), body)
-	return err
+	if err != nil {
+		return err
+	}
+	return providerGrants.replace(ctx, db, saved.ID.String(), grants)
 }
 func providerList(ctx context.Context, db *sql.Conn) ([]protocol.ConversationProvider, error) {
 	saved, err := providerConfigurations(ctx, db)
@@ -163,7 +167,7 @@ func PrepareProviderCommand(ctx context.Context, db *sql.Conn, node protocol.Nod
 		return nil, nil
 	}
 	if work.Provider != nil {
-		if err := bindProviderPreset(ctx, db, work.Provider, nil, true); err != nil {
+		if err := bindProviderPreset(ctx, db, work.Provider, nil, bindCapturedPreset); err != nil {
 			return nil, err
 		}
 		if err := providers.ValidateHeaders(*work.Provider); err != nil {
@@ -179,7 +183,11 @@ func PrepareProviderCommand(ctx context.Context, db *sql.Conn, node protocol.Nod
 	}
 	return work, nil
 }
-func ExecuteProviderCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID, request protocol.Request, prepared *providers.Prepared) (output protocol.Output, changes []protocol.Event, resultErr error) {
+func ExecuteProviderCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID, request protocol.Request, prepared *providers.Prepared) (protocol.Output, []protocol.Event, error) {
+	return executeProviderCommand(ctx, db, node, request, prepared, bindSavedPreset)
+}
+
+func executeProviderCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID, request protocol.Request, prepared *providers.Prepared, mode presetBindingMode) (output protocol.Output, changes []protocol.Event, resultErr error) {
 	defer func() {
 		if resultErr != nil {
 			return
@@ -259,7 +267,7 @@ func ExecuteProviderCommand(ctx context.Context, db *sql.Conn, node protocol.Nod
 			saved.Authorizations[id] = providerAuthorization{Authentication: protocol.AuthenticationApiKey, Revision: 1, Key: secret}
 			provider.Credential = &protocol.CredentialRef{Node: node, ID: id}
 		}
-		if err := bindProviderPreset(ctx, db, &provider, previous, false); err != nil {
+		if err := bindProviderPreset(ctx, db, &provider, previous, mode); err != nil {
 			return protocol.Output{}, nil, err
 		}
 		// Older clients and edits of unrelated settings may leave the rate out.
@@ -356,7 +364,7 @@ func ExecuteProviderCommand(ctx context.Context, db *sql.Conn, node protocol.Nod
 				return protocol.Output{}, nil, err
 			}
 			draft := draftProvider(input)
-			if err := bindProviderPreset(ctx, db, &draft, nil, true); err != nil {
+			if err := bindProviderPreset(ctx, db, &draft, nil, bindCapturedPreset); err != nil {
 				return protocol.Output{}, nil, err
 			}
 			if prepared.Provider != nil && !reflect.DeepEqual(draft.Binding, prepared.Provider.Binding) {

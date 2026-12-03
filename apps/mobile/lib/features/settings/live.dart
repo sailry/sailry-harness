@@ -20,9 +20,12 @@ Future<void> pickSettingsHost(BuildContext context, AppSession session) async {
   final selected = await showHostPicker(
     context,
     session,
-    selected: session.selectedHost?.id,
+    selected: session.selectedDesktop?.id,
+    desktopsOnly: true,
   );
-  if (selected != null) session.selectHost(selected);
+  if (selected != null && selected != session.selectedDesktop?.id) {
+    session.selectHost(selected);
+  }
 }
 
 Widget settingsError(String? error) => error == null

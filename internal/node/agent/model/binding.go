@@ -27,9 +27,22 @@ type Binding struct {
 	Discussion bool
 }
 type Tool = fantasy.FunctionTool
+
+// SpeakerLabel attributes one text block in the model's view of a discussion.
+type SpeakerLabel struct {
+	Block uint64
+	Name  string
+}
+
+func (label SpeakerLabel) text(content string) string {
+	return "[Speaker: " + label.Name + "]\n" + content
+}
+
 type Request struct {
 	System          string
 	Records         []canonical.Record
+	SpeakerLabels   map[string]SpeakerLabel
+	ReplySpeaker    *canonical.Presentation
 	Tools           []Tool
 	ToolSchemas     map[string]json.RawMessage
 	MaxOutputTokens *int64
@@ -332,7 +345,7 @@ func transportBinding(binding Binding) (transportConfig, error) {
 		headers = providers.APIKeyHeaderDefaults(provider.Api)
 	} else {
 		// Account authentication can supply its own client identity.
-		headers = map[string]string{"User-Agent": "Sailry/" + link.ProductVersion}
+		headers = map[string]string{"User-Agent": "Sailry/" + link.CurrentProductVersion()}
 	}
 	config := transportConfig{Model: binding.Config.Model, Endpoint: u.String(), Headers: headers, Query: map[string]string{}, JSON: map[string]any{}, Remove: []string{"tool_choice"}, RemoveHeaders: []string{"Authorization", "X-Api-Key", "X-Goog-Api-Key", "Api-Key"}}
 	if binding.Secret != nil {

@@ -12,13 +12,16 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/sailry/sailry-harness/internal/identity"
 )
 
 func TestPublishedInstallerDefaultVersion(t *testing.T) {
 	const builtVersion = "4.5.6-rc.1"
 	const selectedVersion = "7.8.9"
 	const triple = "x86_64-unknown-linux-gnu"
-	for _, repository := range []string{"", "https://github.com/sailry/sailry-harness", "https://github.com/sailry/sailry-code"} {
+	successorHost := identity.SuccessorHost("example/successor")
+	for _, repository := range []string{"", strings.TrimSuffix(identity.OfficialHost().Downloads(), "/releases/download"), strings.TrimSuffix(successorHost.Downloads(), "/releases/download")} {
 		name := filepath.Base(repository)
 		if repository == "" {
 			name = "default-harness"
@@ -26,9 +29,9 @@ func TestPublishedInstallerDefaultVersion(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			directory, stage, environment := hostArchiveFixture(t, repository, builtVersion)
 			installer := filepath.Join(stage, "host", "install-host.sh")
-			code := repository == "https://github.com/sailry/sailry-code"
+			successor := repository == strings.TrimSuffix(successorHost.Downloads(), "/releases/download")
 			if repository == "" {
-				repository = "https://github.com/sailry/sailry-harness"
+				repository = strings.TrimSuffix(identity.OfficialHost().Downloads(), "/releases/download")
 			}
 			releases := filepath.Join(directory, strings.TrimPrefix(repository, "https://github.com/"), "releases", "download")
 			asset := "sailry-host-" + triple + ".tar.gz"
@@ -47,7 +50,7 @@ func TestPublishedInstallerDefaultVersion(t *testing.T) {
 			}
 			publish(selectedVersion, readInstallerFixture(t, other))
 			latest := "v" + selectedVersion
-			if code {
+			if successor {
 				latest = "mobile-v99.0.0"
 			}
 			writeInstallerFixture(t, filepath.Join(directory, "releases.json"), fmt.Appendf(nil, "[\n  {\"tag_name\": \"%s\"}\n]\n", latest))
@@ -56,7 +59,7 @@ func TestPublishedInstallerDefaultVersion(t *testing.T) {
 				args []string
 				want string
 			}{
-				{"no-version", nil, map[bool]string{true: builtVersion, false: selectedVersion}[code]},
+				{"no-version", nil, map[bool]string{true: builtVersion, false: selectedVersion}[successor]},
 				{"explicit-version", []string{"--version", "v" + selectedVersion}, selectedVersion},
 			} {
 				t.Run(fixture.name, func(t *testing.T) {
@@ -69,7 +72,7 @@ func TestPublishedInstallerDefaultVersion(t *testing.T) {
 					install := exec.CommandContext(t.Context(), "/bin/bash", append([]string{installer}, fixture.args...)...)
 					install.Env = append(slices.Clone(environment), "HOME="+home)
 					output, err := install.CombinedOutput()
-					if !code && len(fixture.args) == 0 {
+					if !successor && len(fixture.args) == 0 {
 						assertNoHarnessReleaseDownload(t, directory, output, err)
 						return
 					}
@@ -106,8 +109,9 @@ func assertNoHarnessReleaseDownload(t *testing.T, directory string, output []byt
 	}
 }
 
-func TestInstalledCodeWrapperUpdate(t *testing.T) {
-	const repository = "https://github.com/sailry/sailry-code"
+func TestInstalledSuccessorWrapperUpdate(t *testing.T) {
+	successorHost := identity.SuccessorHost("example/successor")
+	repository := strings.TrimSuffix(successorHost.Downloads(), "/releases/download")
 	const triple = "x86_64-unknown-linux-gnu"
 	const asset = "sailry-host-" + triple + ".tar.gz"
 	directory, stage, environment := hostArchiveFixture(t, repository, "0.1.0")
@@ -152,7 +156,7 @@ func TestInstalledCodeWrapperUpdate(t *testing.T) {
 		first = append(first, release(fmt.Sprintf("mobile-v1.0.%d", len(first))))
 	}
 	pages(first, []map[string]any{release("v0.1.1")})
-	api := "https://api.github.com/repos/sailry/sailry-code/releases?per_page=100&page="
+	api := successorHost.Releases() + "?per_page=100&page="
 	assertVersion := func(want string) {
 		t.Helper()
 		version := exec.CommandContext(t.Context(), command, "version")
@@ -216,9 +220,9 @@ func TestInstalledWrapperVersionCompatibility(t *testing.T) {
 		name, repository string
 		args             []string
 	}{
-		{"harness-default", "https://github.com/sailry/sailry-harness", nil},
-		{"harness-explicit", "https://github.com/sailry/sailry-harness", []string{"--version", "v0.1.1"}},
-		{"code-explicit", "https://github.com/sailry/sailry-code", []string{"--version", "v0.1.1"}},
+		{"harness-default", strings.TrimSuffix(identity.OfficialHost().Downloads(), "/releases/download"), nil},
+		{"harness-explicit", strings.TrimSuffix(identity.OfficialHost().Downloads(), "/releases/download"), []string{"--version", "v0.1.1"}},
+		{"successor-explicit", strings.TrimSuffix(identity.SuccessorHost("example/successor").Downloads(), "/releases/download"), []string{"--version", "v0.1.1"}},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
 			directory, stage, environment := hostArchiveFixture(t, fixture.repository, "0.1.0")

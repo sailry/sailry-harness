@@ -17,11 +17,11 @@ func TestLegacyGroupChatEnforcesScopedProjectTasksAtNode(t *testing.T) {
 		checkLegacyDiscussionPolicy(t, protocol.ConversationAssociation{Namespace: "fixture", Kind: protocol.GroupChatAssociationKind, ID: "legacy"}, protocol.WorkModeFlagship)
 	})
 	t.Run("Sailry Bot named group", func(t *testing.T) {
-		checkLegacyDiscussionPolicy(t, protocol.ConversationAssociation{Namespace: "sailry-code", Kind: protocol.NamedGroupChatAssociationKind,
+		checkLegacyDiscussionPolicy(t, protocol.ConversationAssociation{Namespace: "example-product", Kind: protocol.NamedGroupChatAssociationKind,
 			ID: "group:00112233445566778899aabbccddeeff", Members: &protocol.GroupChatMembers{}}, protocol.WorkModeCode)
 	})
 	t.Run("Sailry Bot legacy direct association", func(t *testing.T) {
-		checkLegacyDiscussionPolicy(t, protocol.ConversationAssociation{Namespace: "sailry-code", Kind: "assistant", ID: "sailry"}, protocol.WorkModeCode)
+		checkLegacyDiscussionPolicy(t, protocol.ConversationAssociation{Namespace: "example-product", Kind: "assistant", ID: "sailry"}, protocol.WorkModeCode)
 	})
 }
 

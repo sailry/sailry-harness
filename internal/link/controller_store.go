@@ -242,7 +242,11 @@ func (store *controllerStore) Directions(ctx context.Context) ([]PeerTrust, erro
 	values := make([]PeerTrust, 0, len(store.peers))
 	for _, peer := range store.peers {
 		if !peer.Removed && !peer.DirectoryOnly {
-			values = append(values, PeerTrust{ID: peer.ID, Direction: peer.Direction})
+			trust := PeerTrust{ID: peer.ID, Direction: peer.Direction}
+			if peer.HasNode != nil {
+				trust.HasNode = new(*peer.HasNode)
+			}
+			values = append(values, trust)
 		}
 	}
 	return values, nil
@@ -289,7 +293,7 @@ func (store *controllerStore) pair(ctx context.Context, id protocol.NodeID, dire
 				continue
 			}
 			if resume {
-				if peer.Removed || peer.DirectoryOnly || !peer.Direction.AllowsInbound() {
+				if peer.Removed || peer.DirectoryOnly || (peer.Direction != DirectionBoth && peer.Direction != direction) {
 					return pairingRejected()
 				}
 				peer.Address = address

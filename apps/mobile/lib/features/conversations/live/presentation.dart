@@ -88,6 +88,8 @@ String title(Map<String, dynamic> session, {Translator translate = tr}) {
 bool ordinarySession(Map<String, dynamic> session) {
   final config = object(session['config']);
   return session['delegation'] == null &&
+      session['silent'] != true &&
+      config['silent'] != true &&
       config['assistant'] == null &&
       config['resource'] == null;
 }

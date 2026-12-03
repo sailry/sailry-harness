@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
+	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/live"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
@@ -121,27 +122,26 @@ func TestDesktopProductPresentation(t *testing.T) {
 	}
 }
 
-func TestDesktopProductDefaultWelcomeMark(t *testing.T) {
+func TestDesktopProductWelcomeLogo(t *testing.T) {
+	custom := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 20"><rect width="10" height="20" fill="#f00"/></svg>`)
 	for _, tc := range []struct {
 		name    string
 		product identity.Desktop
-		want    string
+		want    *ui.SVG
 	}{
-		{name: "default harness", product: identity.DefaultDesktop(), want: "SAILRY HARNESS"},
-		{name: "harness id fallback", product: identity.Desktop{ID: "harness"}, want: "SAILRY HARNESS"},
-		{name: "code id fallback", product: identity.Desktop{ID: "code"}, want: "SAILRY CODE"},
-		{name: "explicit override", product: identity.Desktop{ID: "code", WelcomeMark: "CUSTOM CODE"}, want: "CUSTOM CODE"},
-		{name: "cleaned override", product: identity.Desktop{ID: "custom", WelcomeMark: "Caf\u00e9!"}, want: "Caf!"},
-		{name: "unknown fork keeps DefaultWordmark fallback", product: identity.Desktop{ID: "custom"}, want: ""},
+		{name: "Sailry's ribbon by default", product: identity.DefaultDesktop(), want: icons.Logo(nil)},
+		{name: "a product's own logo", product: identity.Desktop{ID: "code", WelcomeLogo: custom}, want: icons.Logo(custom)},
+		{name: "an unreadable logo falls back", product: identity.Desktop{ID: "code", WelcomeLogo: []byte("not svg")}, want: icons.Logo(nil)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app := shell.NewWithAssembly(preview.Load(), shell.Assemble(providers.Register))
 			applyProduct(app, tc.product, "Sailry")
-			if app.Messages.DefaultMark != tc.want {
-				t.Fatalf("DefaultMark = %q, want %q", app.Messages.DefaultMark, tc.want)
+			if app.Messages.Logo == nil {
+				t.Fatal("no welcome logo")
 			}
-			if app.Messages.Mark != "" {
-				t.Fatalf("applyProduct mutated user Mark = %q", app.Messages.Mark)
+			w, h := app.Messages.Logo.Size()
+			if ww, wh := tc.want.Size(); w != ww || h != wh {
+				t.Fatalf("logo is %vx%v, want %vx%v", w, h, ww, wh)
 			}
 		})
 	}

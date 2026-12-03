@@ -15,13 +15,16 @@ var reminderNotificationPresentation = &protocol.NotificationPresentation{
 	Persistent: true,
 }
 
-func (module) HandlesCommand(kind string) bool {
-	switch kind {
-	case "list_reminders", "read_reminder", "save_reminder", "remove_reminder", "read_reminder_history", "deliver_reminder":
-		return true
-	}
-	return false
+var registeredCommands = map[string]moduleapi.CommandPolicy{
+	"list_reminders":        {},
+	"read_reminder":         {},
+	"save_reminder":         {},
+	"remove_reminder":       {},
+	"read_reminder_history": {},
+	"deliver_reminder":      {},
 }
+
+func (module) RegisteredCommands() map[string]moduleapi.CommandPolicy { return registeredCommands }
 
 func (module) ExecuteCommand(ctx context.Context, host moduleapi.Host, _ protocol.NodeID, request protocol.Request) (protocol.Output, []protocol.Event, error) {
 	client := storageClient{host: host}

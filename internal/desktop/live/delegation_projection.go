@@ -84,6 +84,14 @@ func (r *Runtime) projectChildComposer(cv *viewmodel.Conversation, comp *compose
 		}
 	}
 	enrichChildModels(cv, models)
+	// Every child in the transcript shows its Bot's portrait, loaded or not.
+	avatars := map[string]string{}
+	for _, child := range state.Snapshot.Page.Children {
+		if avatar := childAvatar(snapshot.Roles, child); avatar != "" {
+			avatars[child.Run.Session.String()] = avatar
+		}
+	}
+	enrichChildAvatars(cv, avatars)
 	if read := r.overviews[session.ID]; r.conversationCopies != nil && read != nil {
 		read.childModels = nil
 		if len(models) > 0 && len(models) <= liveChildProjectionLimit {
@@ -212,6 +220,23 @@ func transcriptChild(page *protocol.ConversationPage, child protocol.Conversatio
 		view.Error = child.Run.Error.Message
 	}
 	return view
+}
+
+// enrichChildAvatars sets the transcript's children's avatars, by session.
+func enrichChildAvatars(cv *viewmodel.Conversation, avatars map[string]string) {
+	if len(avatars) == 0 {
+		return
+	}
+	for ti := range cv.Turns {
+		for bi := range cv.Turns[ti].Reply.Blocks {
+			for ci := range cv.Turns[ti].Reply.Blocks[bi].Children {
+				child := &cv.Turns[ti].Reply.Blocks[bi].Children[ci]
+				if avatar, ok := avatars[child.ID]; ok {
+					child.Avatar = avatar
+				}
+			}
+		}
+	}
 }
 
 type childModel struct{ model, effort, avatar string }

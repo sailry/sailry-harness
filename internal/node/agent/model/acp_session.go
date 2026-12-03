@@ -31,6 +31,7 @@ import (
 type acpKeptSession struct {
 	Session string     `json:"session"`
 	System  string     `json:"system"`
+	Tools   string     `json:"tools,omitempty"`
 	Seen    []string   `json:"seen"`
 	Offers  []acpOffer `json:"offers"`
 	Thought acpThought `json:"thought"`
@@ -79,7 +80,7 @@ func (model *acpModel) keep(agent *acpAgent, slot *acpSlot) {
 		_ = os.Remove(path)
 		return
 	}
-	raw, err := json.Marshal(acpKeptSession{Session: slot.session, System: acpDigest(slot.system), Seen: slot.seen,
+	raw, err := json.Marshal(acpKeptSession{Session: slot.session, System: acpDigest(slot.policy), Tools: slot.tools, Seen: slot.seen,
 		Offers: slot.offers, Thought: slot.thought, Compact: compact})
 	if err != nil || os.MkdirAll(model.capture.Sessions, 0700) != nil {
 		return
@@ -122,9 +123,19 @@ func (model *acpModel) prune() {
 // it, else, or when that fails, by `session/load`. The agent's replay of a
 // loaded session is not forwarded, because no prompt is in flight. It reports
 // false when neither succeeded; the caller then replays into a new session.
-func (model *acpModel) resume(ctx context.Context, agent *acpAgent, slot *acpSlot, system string, digests []string, messages []protocol.PluginModelAdapterWireMessage) bool {
+func (model *acpModel) resume(ctx context.Context, agent *acpAgent, slot *acpSlot, system acpInstructions, digests []string, messages []protocol.PluginModelAdapterWireMessage, carrier *pluginCallRequest) bool {
 	kept := model.recall(agent.identity, slot.owner)
-	if kept == nil || kept.Session == slot.session || kept.System != acpDigest(system) || !acpExtends(kept.Seen, digests, messages) {
+	if kept == nil || kept.Session == slot.session || !carrier.acpExtends(kept.Seen, digests, messages) {
+		return false
+	}
+	if kept.Tools == "" {
+		// Earlier records hashed the complete system prompt. Restore one
+		// only when its original policy and tool list both match.
+		if kept.System != acpDigest(system.text()) {
+			return false
+		}
+		kept.Tools = acpDigest(system.catalog)
+	} else if kept.System != acpDigest(system.policy) {
 		return false
 	}
 	params := map[string]any{"sessionId": kept.Session, "cwd": model.capture.Dir, "mcpServers": []any{}}
@@ -150,7 +161,8 @@ func (model *acpModel) resume(ctx context.Context, agent *acpAgent, slot *acpSlo
 	}
 	slot.session, slot.offers, slot.thought = kept.Session, offers, thought
 	// The session was told its system text when it was created.
-	slot.system, slot.seen, slot.prefixed, slot.selected, slot.level = system, slices.Clone(kept.Seen), true, "", ""
+	slot.policy, slot.tools = system.policy, kept.Tools
+	slot.seen, slot.prefixed, slot.selected, slot.level = slices.Clone(kept.Seen), true, "", ""
 	return true
 }
 
@@ -168,28 +180,36 @@ func (agent *acpAgent) advertise(session, command string) {
 
 // acpExtends reports whether a session that has seen seen can continue to
 // messages, identified by digests, by receiving only the messages after it.
-// An assistant message among those is a reply another model or program
-// wrote; the session would read it as user text, so that history is replayed.
-func acpExtends(seen, digests []string, messages []protocol.PluginModelAdapterWireMessage) bool {
+// Host actions and results can arrive as new input. An unseen assistant
+// reply from another model or program requires replay with its original role.
+func (carrier *pluginCallRequest) acpExtends(seen, digests []string, messages []protocol.PluginModelAdapterWireMessage) bool {
 	if len(seen) == 0 || len(seen) >= len(digests) || !slices.Equal(seen, digests[:len(seen)]) {
 		return false
 	}
-	return !slices.ContainsFunc(messages[len(seen):], func(message protocol.PluginModelAdapterWireMessage) bool {
-		_, assistant := message.Data.(*protocol.PluginModelAdapterWireMessageAssistantPayload)
-		return assistant
-	})
+	for index := len(seen); index < len(messages); index++ {
+		if messages[index].Kind == "assistant" && !carrier.runtimeMessages[index] {
+			return false
+		}
+	}
+	return true
 }
 
 // acpHistory is the system text of a request and the digests that identify
 // its messages to a session.
-func acpHistory(request protocol.PluginModelAdapterWireRequest) (string, []string, error) {
+func (carrier *pluginCallRequest) acpHistory(request protocol.PluginModelAdapterWireRequest) (acpInstructions, []string, error) {
 	system, err := acpSystem(request)
 	if err != nil {
-		return "", nil, err
+		return system, nil, err
 	}
 	digests := make([]string, len(request.Messages))
 	for index, message := range request.Messages {
-		if reply, assistant := acpStoredReply(message); assistant {
+		if carrier.runtimeMessages[index] {
+			// A host call includes its arguments and a host report includes its
+			// whole payload. Neither is a reply produced by the agent.
+			digests[index] = acpDigest([]any{"runtime", message})
+		} else if original, ok := carrier.replies[index]; ok {
+			digests[index] = original
+		} else if reply, assistant := acpStoredReply(message); assistant {
 			digests[index] = reply
 		} else {
 			digests[index] = acpDigest(message)
@@ -241,7 +261,7 @@ func CompactSession(ctx context.Context, languageModel fantasy.LanguageModel, ca
 	if err != nil {
 		return err
 	}
-	system, digests, err := acpHistory(request)
+	system, digests, err := call.ProviderOptions[pluginRequestKey].(*pluginCallRequest).acpHistory(request)
 	if err != nil {
 		return err
 	}
@@ -253,7 +273,7 @@ func CompactSession(ctx context.Context, languageModel fantasy.LanguageModel, ca
 	defer func() { model.capture.Pool.Release(entry, keep) }()
 	slot := model.reserve(ctx, agent)
 	defer agent.give(slot)
-	if slot.owner == (protocol.SessionID{}) || slot.session == "" || slot.system != system || len(slot.seen) == 0 {
+	if slot.owner == (protocol.SessionID{}) || slot.session == "" || slot.policy != system.policy || len(slot.seen) == 0 {
 		return nil
 	}
 	agent.mu.Lock()

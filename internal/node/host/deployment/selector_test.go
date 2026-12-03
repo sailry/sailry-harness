@@ -11,10 +11,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/sailry/sailry-harness/internal/identity"
 )
 
-func TestInstalledCodeWrapperDiscoveryBounds(t *testing.T) {
-	const repository = "https://github.com/sailry/sailry-code"
+func TestInstalledSuccessorWrapperDiscoveryBounds(t *testing.T) {
+	successorHost := identity.SuccessorHost("example/successor")
+	repository := strings.TrimSuffix(successorHost.Downloads(), "/releases/download")
 	const maxBytes = 8 * 1024 * 1024
 	directory, stage, environment := hostArchiveFixture(t, repository, "0.1.0")
 	_, nextStage, _ := hostArchiveFixture(t, repository, "0.1.1")
@@ -96,7 +99,7 @@ func TestInstalledCodeWrapperDiscoveryBounds(t *testing.T) {
 			}
 			var downloads strings.Builder
 			for page := 1; page <= fixture.pages; page++ {
-				fmt.Fprintf(&downloads, "https://api.github.com/repos/sailry/sailry-code/releases?per_page=100&page=%d\n", page)
+				fmt.Fprintf(&downloads, successorHost.Releases()+"?per_page=100&page=%d\n", page)
 			}
 			if fixture.version != "0.1.0" {
 				fmt.Fprintf(&downloads, "%s/releases/download/v%s/sailry-host-x86_64-unknown-linux-gnu.tar.gz\n", repository, fixture.version)
@@ -123,7 +126,7 @@ func TestInstalledCodeWrapperDiscoveryBounds(t *testing.T) {
 }
 
 func TestPublishedInstallerBootstrapDoesNotUseSystemPython(t *testing.T) {
-	const repository = "https://github.com/sailry/sailry-code"
+	repository := strings.TrimSuffix(identity.SuccessorHost("example/successor").Downloads(), "/releases/download")
 	directory, stage, environment := hostArchiveFixture(t, repository, "0.1.0")
 	publishInstallerArchive(t, directory, repository, "0.1.0", stage)
 	tools := filepath.Join(directory, "bin")

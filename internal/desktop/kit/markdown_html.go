@@ -6,7 +6,7 @@ import (
 
 	htmltomarkdown "github.com/JohannesKaufmann/html-to-markdown/v2"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
+	"github.com/sailry/sailry-harness/internal/desktop/markdown"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 )

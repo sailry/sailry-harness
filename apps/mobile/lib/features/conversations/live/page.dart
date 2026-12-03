@@ -10,6 +10,7 @@ import 'package:sailry_bridge/bridge.dart';
 import '../../../l10n/strings.dart';
 import '../../../runtime/json.dart';
 import '../../../runtime/session.dart';
+import '../../../shell/assembly.dart';
 import '../../../ui/connection_status.dart';
 import '../../../ui/kit.dart';
 import '../../../ui/loading.dart';
@@ -25,11 +26,12 @@ import 'connection_status.dart';
 import 'draft_attachments.dart';
 import 'glass_chip.dart' show ComposerChipRow;
 import 'team.dart';
+import 'member_mentions.dart';
 import 'turn_draft.dart';
 import 'queue.dart';
 import 'guidance.dart';
-import 'children.dart';
 import 'history_write.dart';
+import 'linked_page.dart';
 import 'presentation.dart';
 import 'tool_output.dart';
 import 'timeline.dart';
@@ -51,10 +53,14 @@ class LiveConversationPage extends StatefulWidget {
     required this.host,
     required this.sessionId,
     required this.initialSession,
+    this.onSessionMissing,
+    this.clock,
   });
   final HostConnection host;
   final String sessionId;
   final Map<String, dynamic> initialSession;
+  final VoidCallback? onSessionMissing;
+  final DateTime Function()? clock;
 
   @override
   State<LiveConversationPage> createState() => _LiveConversationPageState();
@@ -132,101 +138,41 @@ class _LiveConversationPageState extends State<LiveConversationPage>
         _route?.isCurrent != false,
   );
   Animation<double>? _entrance;
+  Animation<double>? _coverAnimation;
+  AnimationStatusListener? _coverListener;
 
   /// Whether the push transition has finished. A fetched transcript is held
   /// until then so its first build never stalls the route animation; one
   /// already in memory renders with the route.
   bool _settled = false;
 
+  /// Whether the route's entrance animation is still running. Live view
+  /// replacements of an already-shown cached transcript and search indexing
+  /// wait until after the final transition frame paints.
+  bool _animating = false;
+  bool _entranceObserved = false;
+  bool _pendingIndex = false;
+  bool _olderCheckScheduled = false;
+  ({String payload, TranscriptIndex transcript})? _deferredLive;
+
   /// The transcript is the last one seen, shown until the live observation
   /// replaces it. It never enables writes or reports a connection.
   bool _cached = false;
 
-  /// The newest observed payload, persisted when the page leaves.
+  /// The newest observed payload, persisted periodically during live updates,
+  /// when an active turn settles, and when the page leaves.
   String? _payload;
 
-  List<Map<String, dynamic>> get _groupMembers {
-    final sessionTeam = SessionTeam(
-      _session,
-      objects(widget.host.snapshot['teams']),
-      catalog: objects(widget.host.snapshot['roles']),
-    );
-    if (sessionTeam.team == null) return const [];
-    return sessionTeam.liveMembers;
-  }
+  static const _persistInterval = Duration(seconds: 10);
+  DateTime? _lastPersisted;
 
-  void _insertMemberMention(Map<String, dynamic> role) {
-    final name = text(role['name']);
-    if (name.isEmpty) return;
-    final current = _draft.text;
-    final at = current.lastIndexOf('@');
-    final prefix = at >= 0 && !current.substring(at).contains(' ')
-        ? current.substring(0, at)
-        : current.isEmpty || current.endsWith(' ')
-        ? current
-        : '$current ';
-    final next = '$prefix@$name ';
-    _draft.value = TextEditingValue(
-      text: next,
-      selection: TextSelection.collapsed(offset: next.length),
-    );
-    _submission.addReference(agentMentionReference(role));
-  }
+  DateTime _now() => (widget.clock ?? DateTime.now)();
 
-  Widget? _composerReferencesBar(BuildContext context, bool enabled) {
-    final members = _groupMembers;
-    final chosen = _submission.references;
-    if (members.isEmpty && chosen.isEmpty) return null;
-    return ValueListenableBuilder<TextEditingValue>(
-      valueListenable: _draft,
-      builder: (context, value, _) {
-        final raw = value.text;
-        final at = raw.lastIndexOf('@');
-        final query = at >= 0 && !raw.substring(at + 1).contains(' ')
-            ? raw.substring(at + 1).toLowerCase()
-            : null;
-        final suggestions = query == null
-            ? const <Map<String, dynamic>>[]
-            : members
-                  .where(
-                    (role) =>
-                        text(role['name']).toLowerCase().contains(query) ||
-                        text(role['key']).toLowerCase().contains(query),
-                  )
-                  .toList();
-        if (suggestions.isEmpty && chosen.isEmpty) {
-          return const SizedBox.shrink();
-        }
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              spacing: 6,
-              children: [
-                for (final role in suggestions)
-                  ActionChip(
-                    key: ValueKey('mention-member-${role['id']}'),
-                    label: Text('@${text(role['name'])}'),
-                    onPressed: enabled ? () => _insertMemberMention(role) : null,
-                  ),
-                for (final ref in chosen)
-                  InputChip(
-                    key: ValueKey(
-                      'selected-mention-${object(object(ref['target'])['data'])['id']}',
-                    ),
-                    label: Text('@${text(ref['label'])}'),
-                    onDeleted: enabled
-                        ? () => _submission.removeReference(ref)
-                        : null,
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
+  SessionTeam get _mentionTeam => SessionTeam(
+    _session,
+    objects(widget.host.snapshot['teams']),
+    catalog: objects(widget.host.snapshot['roles']),
+  );
 
   String get _cacheKey =>
       '${widget.host.cacheScope}conversation/${widget.sessionId}';
@@ -270,7 +216,7 @@ class _LiveConversationPageState extends State<LiveConversationPage>
       cache.read(_cacheKey, transcriptIndex).then((stored) {
         if (stored == null || !mounted || _covered || _ownerEnded) return;
         if (_snapshot.isNotEmpty) return;
-        setState(() => _showCached(stored));
+        _showCached(stored);
       }),
     );
   }
@@ -290,11 +236,12 @@ class _LiveConversationPageState extends State<LiveConversationPage>
   }
 
   /// Keeps the newest transcript for the next visit, on disk as well when
-  /// the page closes or the app is suspended.
-  void _keep({required bool persist}) {
+  /// periodic persistence fires, a turn settles, or the page closes/pauses.
+  void _keep({required bool persist, bool immediateIndex = false}) {
     final payload = _payload;
     final cache = widget.host.cache;
     if (payload == null || _ownerEnded || _cached || cache == null) return;
+    if (persist) _lastPersisted = _now();
     cache.put(
       _cacheKey,
       _transcript,
@@ -302,15 +249,35 @@ class _LiveConversationPageState extends State<LiveConversationPage>
       size: payload.length,
     );
     if (persist) {
-      unawaited(
-        cache.index(
-          widget.host.cacheScope,
-          widget.sessionId,
-          'transcript',
-          messageBodies(objects(_page['entries'])),
-        ),
-      );
+      if (_animating && !immediateIndex) {
+        _pendingIndex = true;
+      } else {
+        _pendingIndex = false;
+        unawaited(
+          cache.index(
+            widget.host.cacheScope,
+            widget.sessionId,
+            'transcript',
+            messageBodies(objects(_page['entries'])),
+          ),
+        );
+      }
     }
+  }
+
+  void _flushDeferredIndex() {
+    if (!_pendingIndex || _ownerEnded || _cached || _closed) return;
+    final cache = widget.host.cache;
+    if (cache == null) return;
+    _pendingIndex = false;
+    unawaited(
+      cache.index(
+        widget.host.cacheScope,
+        widget.sessionId,
+        'transcript',
+        messageBodies(objects(_page['entries'])),
+      ),
+    );
   }
 
   @override
@@ -333,23 +300,62 @@ class _LiveConversationPageState extends State<LiveConversationPage>
       _current = current;
       _acknowledge();
     }
-    if (_settled) return;
+    if (_entranceObserved) return;
     final animation = route?.animation;
     if (identical(animation, _entrance)) return;
     _entrance?.removeStatusListener(_entered);
     _entrance = animation;
-    if (animation == null || animation.isCompleted) {
+    if (animation == null ||
+        (animation.isCompleted && route?.offstage != true)) {
+      _entranceObserved = true;
+      _animating = false;
       _settled = true;
     } else {
+      _animating = true;
       animation.addStatusListener(_entered);
+      if (animation.isCompleted) {
+        // Hero lays out the incoming route offstage with a completed proxy
+        // before restoring the real entrance animation at the end of the frame.
+        // Re-check once onstage in case the route has a zero-duration push.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _closed || _entranceObserved) return;
+          if (!identical(animation, _entrance)) return;
+          if (route?.offstage != true && animation.isCompleted) {
+            _entered(animation.status);
+          }
+        });
+      }
     }
   }
 
   void _entered(AnimationStatus status) {
-    if (!status.isCompleted || !mounted) return;
+    if (!status.isCompleted || !mounted || _route?.offstage == true) return;
     _entrance?.removeStatusListener(_entered);
     _entrance = null;
-    setState(() => _settled = true);
+    _entranceObserved = true;
+    // Defer mounting the timeline and applying cached->live replacements until
+    // after the final transition frame has painted, avoiding animation-end jank.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _closed) return;
+      final becameSettled = !_settled;
+      _animating = false;
+      _settled = true;
+      final deferred = _deferredLive;
+      _deferredLive = null;
+      if (deferred != null && !_covered && !_ownerEnded && _updates != null) {
+        _applyLiveUpdate(deferred.payload, deferred.transcript);
+      } else if (becameSettled) {
+        setState(() {});
+        if (_reveal != null) {
+          _revealMessage();
+        } else if (_cached || _returnOffset != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && !_closed) _restoreScroll(true);
+          });
+        }
+      }
+      _flushDeferredIndex();
+    });
   }
 
   @override
@@ -394,10 +400,36 @@ class _LiveConversationPageState extends State<LiveConversationPage>
   }
 
   static bool _terminalFault(Object? fault) {
-    final code = fault is BridgeFailure ? fault.code : object(fault)['code'];
+    final code = _faultCode(fault);
     // Local close first retires the observation, so its cancellation is ignored.
     return fault is BridgeFailure && code == 'cancelled' ||
         const {'permission_denied', 'not_found', 'expired'}.contains(code);
+  }
+
+  static Object? _faultCode(Object? fault) => switch (fault) {
+    BridgeFailure() => fault.code,
+    CommandFailure() => fault.code,
+    _ => object(fault)['code'],
+  };
+
+  void _endObservation(Object? fault, {bool removed = false}) {
+    _endOwner(fault);
+    final directory = _directory;
+    final missing = widget.onSessionMissing;
+    if (missing != null &&
+        (_faultCode(fault) == 'not_found' || removed && fault == null) &&
+        widget.host.connected &&
+        !_terminalFault(widget.host.error) &&
+        (directory == null ||
+            identical(directory.host(widget.host.id), widget.host) &&
+                !directory.isRemovingHost(widget.host))) {
+      missing();
+      return;
+    }
+    final route = _route;
+    if (removed && route != null && route.isActive) {
+      Navigator.of(context).removeRoute(route);
+    }
   }
 
   void _endOwner([Object? fault]) {
@@ -423,6 +455,8 @@ class _LiveConversationPageState extends State<LiveConversationPage>
   void _discardView() {
     _dismissStatistics(_statisticsRoute);
     _stopWatching();
+    _deferredLive = null;
+    _pendingIndex = false;
     _turnKeys.clear();
     _reveal = null;
     _transcript = TranscriptIndex(const {});
@@ -485,15 +519,11 @@ class _LiveConversationPageState extends State<LiveConversationPage>
         final value = transcript.view;
         final fault = value['error'];
         if (value['removed'] == true) {
-          _endOwner(fault);
-          final route = _route;
-          if (route != null && route.isActive) {
-            Navigator.of(context).removeRoute(route);
-          }
+          _endObservation(fault, removed: true);
           return;
         }
         if (_terminalFault(fault)) {
-          _endOwner(fault);
+          _endObservation(fault);
           return;
         }
         _error = null;
@@ -505,49 +535,20 @@ class _LiveConversationPageState extends State<LiveConversationPage>
           _artifactActions.changed();
           continue;
         }
-        final following =
-            _returnOffset == null &&
-            (!_scroll.hasClients ||
-                (_scroll.position.extentBefore == 0 &&
-                    !_scroll.position.isScrollingNotifier.value));
-        _cached = !live;
-        _payload = live ? payload : null;
-        final statisticsError = value['statistics_error'];
-        final previousStatisticsError = _view.value['statistics_error'];
-        final detailErrors = newDetailErrors(_view.value, value).toList();
-        _transcript = transcript;
-        _keep(persist: false);
-        _view.value = mergeToolDetails(_view.value, value);
-        _updateStatistics();
-        _submission.observe(object(_view.value['guidance']));
-        if (_statisticsSheet == null &&
-            statisticsError != null &&
-            jsonEncode(statisticsError) !=
-                jsonEncode(previousStatisticsError)) {
-          showToast(
-            context,
-            '${context.tr('conversationStats')}: ${context.tr('settingsLoadFailed')}',
-          );
+        // When a cached transcript is already sliding in during the push
+        // animation, hold live replacement until the final frame finishes so
+        // LiveTimeline does not clear and rebuild all turns mid-transition.
+        if (live && _settled && _animating && _cached) {
+          _deferredLive = (payload: payload, transcript: transcript);
+          continue;
         }
-        for (final fault in detailErrors) {
-          showToast(
-            context,
-            failureLabel(fault['message'], translate: context.tr),
-          );
-        }
-        _artifactActions.changed();
-        _turnKeys.removeWhere((turn, _) => !transcript.containsTurn(turn));
-        _revealMessage();
-        if ((following || _returnOffset != null) && _reveal == null) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (ownsObservation()) _restoreScroll(following);
-          });
-        }
+        _deferredLive = null;
+        _applyLiveUpdate(payload, transcript, ownsObservation: ownsObservation);
       }
     } catch (error) {
       if (!mounted || !ownsObservation()) return;
       if (_terminalFault(error)) {
-        _endOwner(error);
+        _endObservation(error);
       } else {
         setState(() => _error = error);
         _updateStatistics();
@@ -555,6 +556,61 @@ class _LiveConversationPageState extends State<LiveConversationPage>
       }
     } finally {
       if (ownsObservation()) _stopWatching();
+    }
+  }
+
+  void _applyLiveUpdate(
+    String payload,
+    TranscriptIndex transcript, {
+    bool Function()? ownsObservation,
+  }) {
+    final value = transcript.view;
+    final live = value['connected'] == true;
+    final following =
+        _returnOffset == null &&
+        (!_scroll.hasClients ||
+            (_scroll.position.extentBefore == 0 &&
+                !_scroll.position.isScrollingNotifier.value));
+    final wasActive = !_cached && _transcript.active.isNotEmpty;
+    _cached = !live;
+    _payload = live ? payload : null;
+    final statisticsError = value['statistics_error'];
+    final previousStatisticsError = _view.value['statistics_error'];
+    final detailErrors = newDetailErrors(_view.value, value).toList();
+    _transcript = transcript;
+    final isActive = transcript.active.isNotEmpty;
+    final settledTurn = wasActive && !isActive;
+    final lastPersisted = _lastPersisted;
+    final duePersist =
+        live &&
+        (settledTurn ||
+            lastPersisted == null ||
+            _now().difference(lastPersisted) >= _persistInterval);
+    _keep(persist: duePersist);
+    _view.value = mergeToolDetails(_view.value, value);
+    _updateStatistics();
+    _submission.observe(object(_view.value['guidance']));
+    if (_statisticsSheet == null &&
+        statisticsError != null &&
+        jsonEncode(statisticsError) != jsonEncode(previousStatisticsError)) {
+      showToast(
+        context,
+        '${context.tr('conversationStats')}: ${context.tr('settingsLoadFailed')}',
+      );
+    }
+    for (final fault in detailErrors) {
+      showToast(context, failureLabel(fault['message'], translate: context.tr));
+    }
+    _artifactActions.changed();
+    _turnKeys.removeWhere((turn, _) => !transcript.containsTurn(turn));
+    _revealMessage();
+    if ((following || _returnOffset != null) && _reveal == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _closed) return;
+        if (ownsObservation == null || ownsObservation()) {
+          _restoreScroll(following);
+        }
+      });
     }
   }
 
@@ -687,14 +743,18 @@ class _LiveConversationPageState extends State<LiveConversationPage>
 
   @override
   void dispose() {
-    _keep(persist: true);
+    _keep(persist: true, immediateIndex: true);
     _closed = true;
+    _deferredLive = null;
+    _pendingIndex = false;
     _dismissStatistics(_statisticsRoute);
     WidgetsBinding.instance.removeObserver(this);
     widget.host.removeListener(_hostChanged);
     _directory?.removeListener(_directoryChanged);
     _attention.dispose();
     _entrance?.removeStatusListener(_entered);
+    _entrance = null;
+    _clearCoverObserver();
     _stopWatching();
     _submission.removeListener(_rebuild);
     _submission.release();
@@ -725,7 +785,9 @@ class _LiveConversationPageState extends State<LiveConversationPage>
     try {
       await _submission.send(
         _session['revision'] as int,
+        mentionTeam: _mentionTeam,
         delegated: _session['delegation'] != null,
+        busy: _transcript.latestActive != null,
         recipient: recipient == null
             ? null
             : (
@@ -820,38 +882,44 @@ class _LiveConversationPageState extends State<LiveConversationPage>
   }
 
   void _openChild(Map<String, dynamic> reference) {
-    final session = childSession(widget.host, reference);
-    if (session == null) {
-      _failure(context.tr('conversationUnavailable'));
-      return;
-    }
-    unawaited(_openSession(session));
+    final id = widget.host.childTargets[reference['target']];
+    unawaited(_openLinkedID(id is String ? id : null));
   }
 
   Future<void> _openSession(Map<String, dynamic> session) async {
     final id = session['id'];
-    if (id is! String || _closed || _ownerEnded || _pushingConversation) return;
+    if (id is String) await _openLinkedID(id, initialSession: session);
+  }
+
+  Future<void> _openLinkedID(
+    String? id, {
+    Map<String, dynamic>? initialSession,
+  }) async {
+    if (_closed || _ownerEnded || _pushingConversation) return;
     _pushingConversation = true;
-    final page = LiveConversationPage(
-      host: widget.host,
-      sessionId: id,
-      initialSession: session,
-    );
     PageRoute<dynamic>? covering;
     try {
-      await pushPage<void>(
+      await openLinkedConversation(
         context,
-        Builder(
-          builder: (context) {
-            final route = ModalRoute.of(context);
-            if (covering == null &&
-                route is PageRoute<dynamic> &&
-                route.opaque) {
-              covering = route;
-              _observeCover(route);
-            }
-            return page;
-          },
+        widget.host,
+        id,
+        initialSession: initialSession,
+        project: _session['project'] as String?,
+        worktree: _session['worktree'] as String?,
+        present: (page) => pushPage<void>(
+          context,
+          Builder(
+            builder: (context) {
+              final route = ModalRoute.of(context);
+              if (covering == null &&
+                  route is PageRoute<dynamic> &&
+                  route.opaque) {
+                covering = route;
+                _observeCover(route);
+              }
+              return page;
+            },
+          ),
         ),
       );
       // pushPage completes on pop, before the covering route stops painting.
@@ -865,23 +933,53 @@ class _LiveConversationPageState extends State<LiveConversationPage>
     }
   }
 
+  void _clearCoverObserver() {
+    final animation = _coverAnimation;
+    final listener = _coverListener;
+    _coverAnimation = null;
+    _coverListener = null;
+    if (animation != null && listener != null) {
+      animation.removeStatusListener(listener);
+    }
+  }
+
   void _observeCover(PageRoute<dynamic> route) {
+    _clearCoverObserver();
     final animation = route.animation;
     if (animation == null) return;
     void covered(AnimationStatus status) {
+      if (status.isDismissed) {
+        _clearCoverObserver();
+        return;
+      }
       if (!status.isCompleted || route.offstage || _covered) return;
-      animation.removeStatusListener(covered);
+      _clearCoverObserver();
       if (_closed || _ownerEnded || !route.isActive) return;
-      final distance = _scroll.hasClients ? _scroll.position.extentBefore : 0.0;
-      _returnOffset ??= distance < _followDistance ? 0 : distance;
-      _covered = true;
-      _error = null;
-      _keep(persist: true);
-      _payload = null;
-      _cached = false;
-      _discardView();
+      // Defer view teardown and transcript indexing until after the covering
+      // route's final transition frame has painted.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_closed ||
+            _ownerEnded ||
+            _covered ||
+            !route.isActive ||
+            route.offstage) {
+          return;
+        }
+        final distance = _scroll.hasClients
+            ? _scroll.position.extentBefore
+            : 0.0;
+        _returnOffset ??= distance < _followDistance ? 0 : distance;
+        _covered = true;
+        _error = null;
+        _keep(persist: true, immediateIndex: true);
+        _payload = null;
+        _cached = false;
+        _discardView();
+      });
     }
 
+    _coverAnimation = animation;
+    _coverListener = covered;
     // Hero lays out the incoming route offstage with a completed proxy before
     // restoring the real entrance animation at the end of the frame.
     animation.addStatusListener(covered);
@@ -906,14 +1004,7 @@ class _LiveConversationPageState extends State<LiveConversationPage>
       _openChild(child);
       return true;
     }
-    final session = objects(
-      widget.host.snapshot['sessions'],
-    ).where((session) => session['id'] == linked.id).firstOrNull;
-    if (session == null) {
-      _failure(context.tr('conversationUnavailable'));
-    } else {
-      unawaited(_openSession(session));
-    }
+    unawaited(_openLinkedID(linked.id));
     return true;
   }
 
@@ -1006,18 +1097,32 @@ class _LiveConversationPageState extends State<LiveConversationPage>
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  void _configuration() => showAppSheet(
-    context,
-    context.tr('modelPicker'),
-    child: ConversationConfiguration(host: widget.host, session: _session),
-  );
+  void _configuration() {
+    final custom = MobileAssemblyScope.maybeOf(
+      context,
+    )?.conversationSettings?.call(context, widget.host, _session);
+    showAppSheet(
+      context,
+      context.tr('modelPicker'),
+      child:
+          custom ??
+          ConversationConfiguration(host: widget.host, session: _session),
+    );
+  }
+
+  void _scheduleOlderCheck() {
+    if (_olderCheckScheduled || !_settled || !_hasOlder) return;
+    _olderCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _olderCheckScheduled = false;
+      if (mounted && _settled) _loadOlderNearTop();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     // A transcript shorter than the viewport cannot be scrolled to load more.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _loadOlderNearTop();
-    });
+    _scheduleOlderCheck();
     return ValueListenableBuilder(
       valueListenable: _view,
       builder: (context, view, _) {
@@ -1075,6 +1180,16 @@ class _LiveConversationPageState extends State<LiveConversationPage>
         final recovering = !_ownerEnded && (reconnecting || retry == null);
         final hasBanner =
             _historyPending != null || _backup != null || _pendingSend != null;
+        final roster = _mentionTeam;
+        final directoryGroup = roster.directoryGroup;
+        final hasProjectResources =
+            _session['project'] != null &&
+            text(_session['worktree']).isNotEmpty;
+        final extraActions =
+            MobileAssemblyScope.maybeOf(
+              context,
+            )?.conversationActions?.call(context, widget.host, _session) ??
+            const <Widget>[];
         return ConversationFrame(
           title: null,
           semanticTitle: text(_session['title'], context.tr('chat')),
@@ -1093,18 +1208,20 @@ class _LiveConversationPageState extends State<LiveConversationPage>
                     tooltip: context.tr('conversationStats'),
                     onPressed: _ownerEnded ? null : _showStatistics,
                   ),
-                  IconButton(
-                    style: actionStyle,
-                    icon: const AppIcon('folder', size: 18),
-                    tooltip: context.tr('resources'),
-                    onPressed: () => pushPage(
-                      context,
-                      ResourcesPage(
-                        hostId: widget.host.id,
-                        worktreeId: _session['worktree'] as String,
+                  if (hasProjectResources)
+                    IconButton(
+                      style: actionStyle,
+                      icon: const AppIcon('folder', size: 18),
+                      tooltip: context.tr('resources'),
+                      onPressed: () => pushPage(
+                        context,
+                        ResourcesPage(
+                          hostId: widget.host.id,
+                          worktreeId: _session['worktree'] as String,
+                        ),
                       ),
                     ),
-                  ),
+                  ...extraActions,
                   if (!delegated)
                     IconButton(
                       key: const ValueKey('conversation-settings'),
@@ -1299,20 +1416,18 @@ class _LiveConversationPageState extends State<LiveConversationPage>
                 else if (queue != null)
                   ComposerChipRow(children: [queue]),
                 if (!delegated) ...[
-                  if (_composerReferencesBar(
-                        context,
+                  MemberMentionBar(
+                    input: _submission.input,
+                    members: roster.mentionMembers(directory: directoryGroup),
+                    multiple: directoryGroup,
+                    enabled:
                         connected &&
-                            !_historyBusy &&
-                            _historyPending == null &&
-                            !_sending &&
-                            _pendingSend == null &&
-                            _session['archived'] != true,
-                      )
-                      case final mentionsBar?)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: mentionsBar,
-                    ),
+                        !_historyBusy &&
+                        _historyPending == null &&
+                        !_sending &&
+                        _pendingSend == null &&
+                        _session['archived'] != true,
+                  ),
                   MessageComposer(
                     controller: _draft,
                     attachments: _attachments.isEmpty

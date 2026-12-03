@@ -1,5 +1,5 @@
 hooks_settings: "Hook"
-hooks_settings_description: "設定此執行主機的指令碼"
+hooks_settings_description: "設定掛鉤指令碼"
 hooks_disabled: "停用"
 hooks_reload: "重新載入"
 hooks_retry: "重試"

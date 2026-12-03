@@ -11,9 +11,10 @@ type TurnOrigin = protocol.TurnOrigin
 // the existing session ID without creating a duplicate.
 type ModuleSessionStart struct {
 	Start protocol.ConversationStart
-	// ReuseActiveAssociations selects an existing standalone model discussion
-	// owned by the local user before creating an empty session. Entries are
-	// checked in order and must use the draft association's namespace.
+	// ReuseActiveAssociations selects an active standalone discussion owned by
+	// the local user before creating an empty session. Model discussions may
+	// try associations in order within their namespace. A silent role or team
+	// discussion requires its exact association and current roster selection.
 	ReuseActiveAssociations []protocol.ConversationAssociation
 	IdempotencyKey          string
 }

@@ -89,9 +89,9 @@ void main() {
     await show(tester, [
       host('Studio', connected: false, route: 'p2p', rtt: 5, error: 'closed'),
     ]);
-    expect(bar('Disconnected'), findsOneWidget);
+    expect(bar('Desktop is offline'), findsOneWidget);
     expect(bar('P2P'), findsNothing);
-    expect(label(tester), 'Studio, Disconnected');
+    expect(label(tester), 'Studio, Desktop is offline');
   });
 
   testWidgets('all projects summarize hosts with the fastest route', (
@@ -103,10 +103,10 @@ void main() {
       host('Server', connected: false, error: 'closed'),
     ]);
     // Names stay in the semantic label, not on the line.
-    expect(bar('2/3 hosts connected'), findsNothing);
+    expect(bar('2/3 devices connected'), findsNothing);
     expect(bar('P2P'), findsOneWidget);
     expect(bar('12 ms'), findsOneWidget);
-    expect(label(tester), '2/3 hosts connected, P2P, 12 ms');
+    expect(label(tester), '2/3 devices connected, P2P, 12 ms');
   });
 
   testWidgets('a selected project shows only its host', (tester) async {
@@ -133,7 +133,10 @@ void main() {
     await show(tester, []);
     expect(find.byType(LiveTasksPage), findsOneWidget);
     expect(find.byType(HostStatusBar), findsNothing);
-    expect(find.widgetWithText(FilledButton, 'Connect host'), findsOneWidget);
+    expect(
+      find.widgetWithText(FilledButton, 'Scan to connect to desktop'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('offline paired host shows a safe reason without pairing', (
@@ -146,9 +149,9 @@ void main() {
           'message': 'dial tcp 192.0.2.24:42: i/o timeout',
         },
     ]);
-    expect(find.text('Host is offline'), findsOneWidget);
+    expect(find.text('Desktop is offline'), findsWidgets);
     expect(find.text('The host did not respond in time'), findsOneWidget);
-    expect(find.text('Connect host'), findsNothing);
+    expect(find.text('Scan to connect to desktop'), findsNothing);
     expect(find.textContaining('192.0.2.24'), findsNothing);
     expect(find.byType(HostStatusBar), findsOneWidget);
   });

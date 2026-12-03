@@ -5,8 +5,10 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 
+	"github.com/sailry/sailry-harness/internal/hostui"
 	"github.com/sailry/sailry-harness/internal/identity"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/computer"
@@ -25,20 +27,21 @@ type Options struct {
 // Run owns process signal handling and runs the Host CLI until shutdown.
 func Run(args []string, config Options) (int, error) {
 	computer.Trampoline()
+	allowGUI := config.Stdin == nil && config.Stdout == nil && config.Stderr == nil
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	return run(ctx, args, config, cancel)
+	return run(ctx, args, config, allowGUI, cancel)
 }
 
 // RunContext leaves cancellation and signal handling with the caller.
 func RunContext(ctx context.Context, args []string, config Options) (int, error) {
 	computer.Trampoline()
-	return run(ctx, args, config, func() {})
+	return run(ctx, args, config, false, func() {})
 }
 
-func run(ctx context.Context, args []string, config Options, restoreSignals func()) (int, error) {
+func run(ctx context.Context, args []string, config Options, allowGUI bool, restoreSignals func()) (int, error) {
 	if config.Identity.Version != "" {
-		link.ProductVersion = config.Identity.Version
+		link.SetProductVersion(config.Identity.Version)
 	}
 	if config.Stdin == nil {
 		config.Stdin = os.Stdin
@@ -49,11 +52,27 @@ func run(ctx context.Context, args []string, config Options, restoreSignals func
 	if config.Stderr == nil {
 		config.Stderr = os.Stderr
 	}
+	autoTray := allowGUI && (runtime.GOOS == "darwin" || runtime.GOOS == "windows") &&
+		nonInteractiveGUIStdin(config.Stdin) && hostui.Available(runtime.GOOS, os.Getenv)
 	return RunCLI(ctx, args, config.Stdin, config.Stdout, config.Stderr, CLIHandlers{
 		Identity: config.Identity,
+		AutoTray: autoTray,
 		Service: func(ctx context.Context, args []string) (int, error) {
-			return runHostService(ctx, args, config, restoreSignals)
+			return runHostService(ctx, args, config, allowGUI, restoreSignals)
 		},
 		Acceptance: config.Acceptance,
 	})
+}
+
+func nonInteractiveGUIStdin(stdin io.Reader) bool {
+	file, ok := stdin.(*os.File)
+	if !ok || terminal(file) {
+		return false
+	}
+	info, err := file.Stat()
+	if err != nil {
+		// Windows GUI launches without a console often have an invalid stdin handle.
+		return true
+	}
+	return info.Mode()&os.ModeNamedPipe == 0 && !info.Mode().IsRegular()
 }

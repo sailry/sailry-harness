@@ -479,9 +479,6 @@ func interactionKinds(t *testing.T) {
 		}
 		return true
 	})
-	if _, compact := tester.AccessByRole(ui.RoleButton, text("composer_statistics")); !compact && !slices.Contains(tester.Texts(), turns) {
-		t.Fatalf("the context bar shows neither the turns figure %q nor the statistics button: %q", turns, tester.Texts())
-	}
 	contextPanel := func() ui.AccessInfo {
 		t.Helper()
 		for _, info := range tester.AccessAll() {

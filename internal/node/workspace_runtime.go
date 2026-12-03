@@ -22,7 +22,8 @@ func (node *Node) initWorkspace(ctx context.Context, options Options, services m
 	}
 	if len(services.Workspace) != 0 {
 		node.workspaceRuntime = moduleapi.NewWorkspaceRuntime(moduleapi.WorkspaceOptions{
-			Context: node.ctx, Environment: node.environment.TerminalValues(), Profile: node.profile.Ownership.Path,
+			ProcessCredential: node.processCredential,
+			Context:           node.ctx, Environment: node.environment.TerminalValues(), Profile: node.profile.Ownership.Path,
 			Lock: func(root string) func() { return node.locks.roots(root) }, Git: options.Git,
 		})
 		if err := node.bindWorkspace(services.Workspace); err != nil {
@@ -79,6 +80,12 @@ func (node *Node) bindWorkspace(providers []moduleapi.WorkspaceBinder) error {
 		if err != nil {
 			return err
 		}
+		if bindings.PrepareProcess != nil {
+			if workspace.PrepareProcess != nil {
+				return errors.New("workspace process binding already registered")
+			}
+			workspace.PrepareProcess = bindings.PrepareProcess
+		}
 		for kind, handler := range bindings.Commands {
 			if workspace.Commands[kind].Run == nil {
 				workspace.Commands[kind] = handler
@@ -100,6 +107,9 @@ func (node *Node) bindWorkspace(providers []moduleapi.WorkspaceBinder) error {
 		}
 		if workspace.RemoveUnusedWorktree == nil {
 			workspace.RemoveUnusedWorktree = bindings.RemoveUnusedWorktree
+		}
+		if workspace.PrepareIsolatedWorktree == nil {
+			workspace.PrepareIsolatedWorktree = bindings.PrepareIsolatedWorktree
 		}
 	}
 	node.workspace = workspace

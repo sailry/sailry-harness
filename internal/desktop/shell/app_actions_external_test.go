@@ -10,19 +10,18 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
-	"github.com/sailry/sailry-harness/sdk/desktop/native"
 )
 
 func TestAppActionFromAnotherModule(t *testing.T) {
-	const id native.AppActionID = "fixture.schedule"
-	const page native.Page = "fixture:schedule-controls"
+	const id shell.AppActionID = "fixture.schedule"
+	const page shell.Page = "fixture:schedule-controls"
 	const button = "Schedule fixture"
 	const input = `{"hour":9}`
 	denied := &protocol.Fault{Code: protocol.ErrorCodePermissionDenied}
-	scope := native.AppActionScope{Node: protocol.NodeID{1}, Worktree: protocol.WorktreeID{2}, Session: protocol.SessionID{3}}
+	scope := shell.AppActionScope{Node: protocol.NodeID{1}, Worktree: protocol.WorktreeID{2}, Session: protocol.SessionID{3}}
 	var attempts, executed, fallback int
 	var refusal bool
-	action := native.AppAction{ID: id, Run: func(_ *ui.Context, _ *native.App, source native.AppActionContext, data json.RawMessage) error {
+	action := shell.AppAction{ID: id, Run: func(_ *ui.Context, _ *shell.App, source shell.AppActionContext, data json.RawMessage) error {
 		attempts++
 		var value struct{ Hour int }
 		if !source.Current() || source.AppActionScope != scope || json.Unmarshal(data, &value) != nil || value.Hour != 9 {
@@ -35,10 +34,10 @@ func TestAppActionFromAnotherModule(t *testing.T) {
 		return nil
 	}}
 	var result error
-	controls := func(assembly *native.Assembly) {
-		assembly.WorkspacePages = append(assembly.WorkspacePages, native.NativePage{
-			Page: page, Feature: native.Feature{ID: string(page), Icon: icons.Grid, Label: "Schedule controls"},
-			Render: func(c *ui.Context, app *native.App) {
+	controls := func(assembly *shell.Assembly) {
+		assembly.WorkspacePages = append(assembly.WorkspacePages, shell.NativePage{
+			Page: page, Feature: shell.Feature{ID: string(page), Icon: icons.Grid, Label: "Schedule controls"},
+			Render: func(c *ui.Context, app *shell.App) {
 				ui.Button(c, button).OnClick(func() {
 					source := app.BindAppActions(scope, func() bool { return app.Page == page })
 					defer source.Close()
@@ -47,12 +46,12 @@ func TestAppActionFromAnotherModule(t *testing.T) {
 			},
 		})
 	}
-	register := func(assembly *native.Assembly) {
+	register := func(assembly *shell.Assembly) {
 		if err := assembly.RegisterAppAction(action); err != nil {
 			t.Fatal(err)
 		}
 	}
-	open := func(assembly native.Assembly) (*shell.App, func()) {
+	open := func(assembly shell.Assembly) (*shell.App, func()) {
 		app := shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, assembly)
 		if err := app.RegisterDefaultLinkHandler(shell.LinkRoute{Kind: shell.LinkReference, Name: string(id)}, func(*ui.Context, shell.LinkTarget, shell.LinkActions) error {
 			fallback++
@@ -78,7 +77,7 @@ func TestAppActionFromAnotherModule(t *testing.T) {
 			t.Fatalf("wanted %s, %d executions and no fallback; got %v, %d and %d", code, runs, err, executed, fallback)
 		}
 	}
-	app, click := open(native.Assemble(controls, register))
+	app, click := open(shell.Assemble(controls, register))
 	click()
 	if result != nil || attempts != 1 || executed != 1 || fallback != 0 {
 		t.Fatalf("the other module did not execute exactly once: %v, %d/%d/%d", result, attempts, executed, fallback)
@@ -90,7 +89,7 @@ func TestAppActionFromAnotherModule(t *testing.T) {
 		t.Fatal("handler refusal was not final")
 	}
 	refusal = false
-	_, clickMissing := open(native.Assemble(controls))
+	_, clickMissing := open(shell.Assemble(controls))
 	clickMissing()
 	assert(result, protocol.ErrorCodeUnavailable, 1)
 	private := app.BindAppNavigation(scope, func() bool { return true }, nil)
@@ -108,13 +107,13 @@ func TestAppActionFromAnotherModule(t *testing.T) {
 }
 
 func TestAppActionReleasesExactWindowAndSource(t *testing.T) {
-	const id native.AppActionID = "fixture.open"
+	const id shell.AppActionID = "fixture.open"
 	app := shell.NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}})
 	defer app.CloseWindowBindings()
 	var calls, replacements int
-	var deferred native.AppActionContext
-	action := native.AppAction{ID: id, PublicNavigation: true, PluginPermission: protocol.PluginActionReadFiles,
-		Run: func(_ *ui.Context, _ *native.App, source native.AppActionContext, _ json.RawMessage) error {
+	var deferred shell.AppActionContext
+	action := shell.AppAction{ID: id, PublicNavigation: true, PluginPermission: protocol.PluginActionReadFiles,
+		Run: func(_ *ui.Context, _ *shell.App, source shell.AppActionContext, _ json.RawMessage) error {
 			calls++
 			deferred = source
 			return nil
@@ -125,7 +124,7 @@ func TestAppActionReleasesExactWindowAndSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := action
-	other.Run = func(*ui.Context, *native.App, native.AppActionContext, json.RawMessage) error {
+	other.Run = func(*ui.Context, *shell.App, shell.AppActionContext, json.RawMessage) error {
 		replacements++
 		return nil
 	}
@@ -133,7 +132,7 @@ func TestAppActionReleasesExactWindowAndSource(t *testing.T) {
 		t.Fatalf("duplicate registration was not rejected: %v", err)
 	}
 	permits, active := true, true
-	caller := app.BindAppNavigation(native.AppActionScope{Node: protocol.NodeID{1}}, func() bool { return active }, func(permission protocol.PluginAction) bool {
+	caller := app.BindAppNavigation(shell.AppActionScope{Node: protocol.NodeID{1}}, func() bool { return active }, func(permission protocol.PluginAction) bool {
 		return permits && permission == protocol.PluginActionReadFiles
 	})
 	defer caller.Close()

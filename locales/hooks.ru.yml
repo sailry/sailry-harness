@@ -1,5 +1,5 @@
 hooks_settings: "Hooks"
-hooks_settings_description: "Настроить скрипты для этого хоста выполнения"
+hooks_settings_description: "Настройка скриптов хуков"
 hooks_disabled: "Отключено"
 hooks_reload: "Перезагрузить"
 hooks_retry: "Повторить"

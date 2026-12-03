@@ -3,6 +3,7 @@ package live
 import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -51,6 +52,10 @@ func (r *Runtime) BindTeamSettings() settings.WindowBinding {
 					} else {
 						done(kit.Failed)
 					}
+				},
+				OpenMarketBots: func() {
+					r.App.Settings.MarketKind = 3
+					r.App.Navigate(shell.MarketPage)
 				},
 			}
 			var projected bool

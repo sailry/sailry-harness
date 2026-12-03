@@ -62,13 +62,12 @@ func TestReplyContentSpacing(t *testing.T) {
 				}, 900, 700)
 				tester.SetLocale("en")
 				tester.Frame()
-				if err := tester.Click("Command"); err != nil {
+				if err := tester.Click("Read scope, Review scope, Update plan, Command"); err != nil {
 					t.Fatal(err)
 				}
 				tester.Frame()
 				var rows []ui.Rect
-				// The header repeats the latest call, so its row is left out.
-				for index, call := range calls[:len(calls)-1] {
+				for index, call := range calls {
 					row := spacingRow(t, tester, call.Label)
 					rows = append(rows, row)
 					if row.X != rows[0].X {

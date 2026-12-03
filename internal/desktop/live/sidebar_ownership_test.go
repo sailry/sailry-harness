@@ -168,13 +168,13 @@ func TestSidebarExcludesAssociatedBotAndGroupChats(t *testing.T) {
 	groupChat := protocol.DefaultSession()
 	groupChat.ID = protocol.SessionID{1}
 	groupChat.Activity.Title = "Sailry group chat"
-	groupChat.Association = &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: protocol.GroupChatAssociationKind, ID: "sailry"}
+	groupChat.Association = &protocol.ConversationAssociation{Namespace: "example-product", Kind: protocol.GroupChatAssociationKind, ID: "sailry"}
 
 	namedGroup := protocol.DefaultSession()
 	namedGroup.ID = protocol.SessionID{2}
 	namedGroup.Activity.Title = "Release room"
 	namedGroup.Association = &protocol.ConversationAssociation{
-		Namespace: "sailry-code",
+		Namespace: "example-product",
 		Kind:      protocol.NamedGroupChatAssociationKind,
 		ID:        "group:0123456789abcdef0123456789abcdef",
 		Members:   &protocol.GroupChatMembers{},
@@ -184,7 +184,7 @@ func TestSidebarExcludesAssociatedBotAndGroupChats(t *testing.T) {
 	projectBot.ID = protocol.SessionID{3}
 	projectBot.Project = &project.ID
 	projectBot.Activity.Title = "Legacy project bot"
-	projectBot.Association = &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: "assistant", ID: "sailry"}
+	projectBot.Association = &protocol.ConversationAssociation{Namespace: "example-product", Kind: "assistant", ID: "sailry"}
 
 	ordinary := protocol.DefaultSession()
 	ordinary.ID = protocol.SessionID{4}

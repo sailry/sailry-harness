@@ -17,6 +17,7 @@ class SessionServices extends ValueNotifier<Map<String, dynamic>> {
   final HostConnection host;
   final String session;
   CommandUpdates? _updates;
+  String? _lastRaw;
   bool _watching = false;
   bool _closed = false;
 
@@ -29,11 +30,14 @@ class SessionServices extends ValueNotifier<Map<String, dynamic>> {
       if (_closed) return;
       _updates = updates;
       while (!_closed) {
-        final view = object(jsonDecode(await updates.next()));
+        final raw = await updates.next();
         if (_closed) return;
-        value = view;
+        if (raw == _lastRaw) continue;
+        _lastRaw = raw;
+        value = object(jsonDecode(raw));
       }
     } catch (_) {
+      _lastRaw = null;
       if (!_closed) value = {'connected': false};
     } finally {
       _watching = false;

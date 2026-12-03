@@ -40,6 +40,81 @@ TranscriptIndex _running(Map<String, dynamic> retry) => TranscriptIndex({
 });
 
 void main() {
+  testWidgets(
+    'screen queue names the holder on the phone until the draft clears',
+    (tester) async {
+      final host = HostConnection.test(
+        id: 'entry',
+        label: 'Desktop',
+        connected: true,
+      );
+      final scroll = ScrollController();
+      addTearDown(host.dispose);
+      addTearDown(scroll.dispose);
+      final row = {'type': 'computer_screen_wait', 'owner': 'Workspace #42'};
+      Future<void> pump(bool queued) async {
+        final transcript = TranscriptIndex({
+          'connected': true,
+          'timeline': ['t1'],
+          'snapshot': {
+            'page': {
+              'runs': [
+                {'turn': 't1', 'kind': 'task', 'status': 'running'},
+              ],
+              'entries': [],
+            },
+            'drafts': [
+              if (queued)
+                {
+                  'id': 'queue',
+                  'turn': 't1',
+                  'author': 'sailry',
+                  'parts': [
+                    {'kind': 'resource', 'data': row},
+                  ],
+                },
+            ],
+          },
+          'segments': {
+            't1': [
+              {
+                'rows': [
+                  if (queued)
+                    {
+                      'draft': true,
+                      'source': {'entry': 'queue', 'index': 0},
+                      'end': 1,
+                    },
+                ],
+              },
+            ],
+          },
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: LiveTimeline(
+                transcript: transcript,
+                connected: true,
+                controller: scroll,
+                padding: EdgeInsets.zero,
+                session: const {'id': 'session'},
+                host: host,
+                command: (kind, _) async => fail('Unexpected command: $kind'),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      await pump(true);
+      expect(find.textContaining('Workspace #42'), findsOneWidget);
+      await pump(false);
+      expect(find.textContaining('Workspace #42'), findsNothing);
+    },
+  );
+
   for (final (retry, thinking) in [
     ({'type': 'model_retry', 'attempt': 0, 'limit': 9}, true),
     ({'type': 'model_retry', 'attempt': 0, 'limit': 9, 'delay_ms': 5000}, true),

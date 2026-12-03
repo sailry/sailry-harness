@@ -269,7 +269,7 @@ func (script *reviewScript) Stream(_ context.Context, call fantasy.Call) (fantas
 	case 1:
 		name, args = "tool_search", `{"query":"select:`+delegate+","+guide+`"}`
 	case 2:
-		encoded, _ := json.Marshal(map[string]any{"scope": "source.go", "role": "explore", "title": "Review evidence"})
+		encoded, _ := json.Marshal(map[string]any{"scope": "source.go", "title": "Review evidence"})
 		name, args = delegate, string(encoded)
 	case 3:
 		child := childSession.FindStringSubmatch(script.results["delegate"])
@@ -304,7 +304,7 @@ func installGuideFixture(t *testing.T, node *Node) {
 	source := t.TempDir()
 	entry := "dev.sailry.platform/main.js"
 	for name, body := range map[string]string{
-		"plugin.json": `{"$schema":"` + plugins.ManifestSchema + `","name":"guide-fixture","version":"0.1.0","extensions":{"dev.sailry.platform":{"api_version":"v1","scope":"host","actions":["agents.delegate"],"host":{"entry":"` + entry + `","resources":["` + entry + `"],"handlers":["delegate","prepare"],"read_only":["delegate","prepare"]},"tools":[{"name":"delegate_review","description":"Delegate a scoped review","handler":{"name":"delegate","operation":"agents.delegate","parameters":{"type":"object","required":["scope","role","title"],"properties":{"scope":{"type":"string"},"role":{"type":"string"},"title":{"type":"string"}},"additionalProperties":false}}},{"name":"guide_review","description":"Guide a delegated reviewer","handler":{"name":"prepare","operation":"agents.guide","parameters":{"type":"object","required":["session","note"],"properties":{"session":{"type":"string"},"note":{"type":"string"}},"additionalProperties":false}}}]}}}`,
+		"plugin.json": `{"$schema":"` + plugins.ManifestSchema + `","name":"guide-fixture","version":"0.1.0","extensions":{"dev.sailry.platform":{"api_version":"v1","scope":"host","actions":["agents.delegate"],"host":{"entry":"` + entry + `","resources":["` + entry + `"],"handlers":["delegate","prepare"],"read_only":["delegate","prepare"]},"tools":[{"name":"delegate_review","description":"Delegate a scoped review","handler":{"name":"delegate","operation":"agents.delegate","parameters":{"type":"object","required":["scope","title"],"properties":{"scope":{"type":"string"},"role":{"type":"string"},"title":{"type":"string"}},"additionalProperties":false}}},{"name":"guide_review","description":"Guide a delegated reviewer","handler":{"name":"prepare","operation":"agents.guide","parameters":{"type":"object","required":["session","note"],"properties":{"session":{"type":"string"},"note":{"type":"string"}},"additionalProperties":false}}}]}}}`,
 		entry:         `export function delegate(input){return {task:"prepared-delegation:"+input.scope,role:input.role,title:input.title,background:false};} export function prepare(input){return {session:input.session,message:"prepared:"+input.note};}`,
 	} {
 		filename := filepath.Join(source, filepath.FromSlash(name))
@@ -398,7 +398,7 @@ func reviewDelegation(t *testing.T) {
 	}
 	// The guided turn continues the delegated child's session and originates
 	// from the guiding call.
-	if children := history.Page.Children; len(children) != 2 || children[0].Origin.Role == nil || children[0].Run.Status != protocol.ConversationStatusCompleted || children[0].Origin.Session != session.ID ||
+	if children := history.Page.Children; len(children) != 2 || children[0].Origin.Role != nil || children[0].Run.Status != protocol.ConversationStatusCompleted || children[0].Origin.Session != session.ID ||
 		children[1].Run.Session != children[0].Run.Session || children[1].Run.Turn == children[0].Run.Turn || children[1].Origin.Session != session.ID || children[1].Origin.Entry == children[0].Origin.Entry {
 		t.Fatalf("children = %+v", history.Page.Children)
 	}

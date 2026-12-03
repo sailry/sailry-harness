@@ -3,6 +3,7 @@ package moduleapi
 import (
 	"context"
 
+	"github.com/sailry/sailry-harness/internal/node/process"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -49,11 +50,23 @@ type RepositoryWatch struct {
 	Invalidate func(string)
 }
 
+// PreparedWorktree is a newly created checkout. Node registers it together
+// with the execution session, and calls Discard if that transaction fails.
+type PreparedWorktree struct {
+	Path    string
+	Branch  string
+	Discard func(context.Context) error
+}
+
 type WorkspaceBindings struct {
-	Commands             map[string]WorkspaceCommand
-	ProjectSources       map[string]ProjectSourcePreparer
-	RepositoryWatch      *RepositoryWatch
-	CaptureBoundary      func(root string) (string, error)
-	StageTurnHunk        func(context.Context, string, protocol.ConversationCheckpointHunkSelection, func(string) (string, error)) (protocol.Output, error)
-	RemoveUnusedWorktree func(context.Context, store.ProjectWorktree, func()) (bool, error)
+	// PrepareProcess binds an admitted network-capable command to its user.
+	// A nil binding preserves the ordinary shell and environment.
+	PrepareProcess          func(ctx context.Context, directory, command string) (*process.CommandBinding, error)
+	Commands                map[string]WorkspaceCommand
+	ProjectSources          map[string]ProjectSourcePreparer
+	RepositoryWatch         *RepositoryWatch
+	CaptureBoundary         func(root string) (string, error)
+	StageTurnHunk           func(context.Context, string, protocol.ConversationCheckpointHunkSelection, func(string) (string, error)) (protocol.Output, error)
+	RemoveUnusedWorktree    func(context.Context, store.ProjectWorktree, func()) (bool, error)
+	PrepareIsolatedWorktree func(context.Context, store.ProjectWorktree, protocol.WorktreeID, string) (PreparedWorktree, error)
 }

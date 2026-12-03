@@ -1,5 +1,5 @@
 hooks_settings: "Hooks"
-hooks_settings_description: "Skripte für diesen Ausführungshost konfigurieren"
+hooks_settings_description: "Hook-Skripte konfigurieren"
 hooks_disabled: "Deaktiviert"
 hooks_reload: "Neu laden"
 hooks_retry: "Erneut versuchen"

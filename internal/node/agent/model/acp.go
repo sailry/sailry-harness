@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 
 	"charm.land/fantasy"
 	acp "github.com/coder/acp-go-sdk"
+	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/program"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -97,7 +99,7 @@ func (model *acpModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.S
 		return nil, err
 	}
 	return func(yield func(fantasy.StreamPart) bool) {
-		if err := model.stream(ctx, request, yield); err != nil {
+		if err := model.stream(ctx, request, call.ProviderOptions[pluginRequestKey].(*pluginCallRequest), yield); err != nil {
 			failure := Classify(err, model.secrets()...)
 			if ctx.Err() != nil {
 				failure = &Failure{Kind: Cancelled, Message: "model request was cancelled"}
@@ -161,8 +163,9 @@ type acpSlot struct {
 	session string
 	offers  []acpOffer
 	thought acpThought
-	// system and seen identify what the session has been told.
-	system   string
+	// policy is fixed. tools identifies the last catalog sent to the agent.
+	policy   string
+	tools    string
 	seen     []string
 	prefixed bool
 	selected string
@@ -507,22 +510,65 @@ func (model *acpModel) failure(ctx context.Context, agent *acpAgent, err error) 
 	if !errors.As(err, &failed) {
 		return &Failure{Kind: Unavailable, Message: command + " did not answer"}
 	}
-	detail := failed.Message
-	if data, _ := json.Marshal(failed.Data); len(data) > 0 && string(data) != "null" {
-		detail += " " + string(data)
-	}
-	lower := strings.ToLower(detail)
+	diagnostics := acpDiagnostics(failed)
 	switch {
 	case failed.Code == -32000:
 		return &Failure{Kind: Authentication, Message: model.capture.Adapter.Acp.SignIn}
-	case errors.Is(err, context.DeadlineExceeded) || strings.Contains(lower, "deadline exceeded"):
+	case slices.ContainsFunc(diagnostics, contextOverflowMessage):
+		return &Failure{Kind: ContextOverflow, Message: command + ": " + failed.Message}
+	case errors.Is(err, context.DeadlineExceeded) || slices.ContainsFunc(diagnostics, func(text string) bool {
+		return text == "deadline_exceeded" || strings.Contains(text, "deadline exceeded")
+	}):
 		return &Failure{Kind: Unavailable, Message: command + " did not answer"}
-	case strings.Contains(lower, "429") || strings.Contains(lower, "exhausted") || strings.Contains(lower, "rate limit"):
+	case failed.Code == 429 || slices.ContainsFunc(diagnostics, acpRateLimit):
 		return &Failure{Kind: RateLimited, Message: command + ": " + failed.Message}
 	case failed.Code == -32602:
 		return &Failure{Kind: InvalidRequest, Message: command + ": " + failed.Message}
 	}
 	return &Failure{Kind: Other, Message: command + ": " + failed.Message}
+}
+
+// ACP agents can return an entire request beside the upstream diagnostic.
+// Inspect only the error envelope; prompt text must never choose a retry policy.
+func acpDiagnostics(failed *acp.RequestError) []string {
+	values := []string{strings.ToLower(failed.Message)}
+	data := failed.Data
+	if text, ok := data.(string); ok && strings.HasPrefix(strings.TrimSpace(text), "{") {
+		var envelope map[string]any
+		if json.Unmarshal([]byte(text), &envelope) != nil {
+			return values
+		}
+		data = envelope
+	}
+	fields, _ := data.(map[string]any)
+	for _, entry := range []any{data, fields["error"]} {
+		if text, ok := entry.(string); ok {
+			values = append(values, strings.ToLower(text))
+			continue
+		}
+		for _, key := range []string{"code", "type", "status", "status_code", "statusCode", "message", "reason"} {
+			var text string
+			switch fields := entry.(type) {
+			case map[string]any:
+				text = jsonCode(fields, key)
+			case map[string]string:
+				text = fields[key]
+			}
+			if text != "" {
+				values = append(values, strings.ToLower(strings.TrimSpace(text)))
+			}
+		}
+	}
+	return values
+}
+
+var acpHTTP429 = regexp.MustCompile(`^429\b|\b(http(/[0-9.]+)?( status)?|status([ _-]?code)?|code)\s*[:=]?\s*429\b`)
+
+func acpRateLimit(text string) bool {
+	return acpHTTP429.MatchString(text) || containsCode(text, rateLimitCodes...) ||
+		strings.Contains(text, "rate limit") || strings.Contains(text, "too many requests") ||
+		strings.Contains(text, "resource exhausted") || strings.Contains(text, "resource_exhausted") ||
+		strings.Contains(text, "resourceexhausted") || strings.Contains(text, "quota exhausted")
 }
 
 // open starts an agent session for slot and reads the models it offers. An
@@ -552,7 +598,7 @@ func (model *acpModel) open(ctx context.Context, agent *acpAgent, slot *acpSlot,
 	}
 	slot.session = session.SessionID
 	slot.offers, slot.thought = acpOffers(session)
-	slot.system, slot.seen, slot.prefixed, slot.selected, slot.level = system, nil, false, "", ""
+	slot.policy, slot.tools, slot.seen, slot.prefixed, slot.selected, slot.level = "", "", nil, false, "", ""
 	return nil
 }
 
@@ -742,9 +788,9 @@ type acpEvent struct {
 	text      string
 }
 
-func (model *acpModel) stream(ctx context.Context, request protocol.PluginModelAdapterWireRequest, yield func(fantasy.StreamPart) bool) (result error) {
+func (model *acpModel) stream(ctx context.Context, request protocol.PluginModelAdapterWireRequest, carrier *pluginCallRequest, yield func(fantasy.StreamPart) bool) (result error) {
 	settings := model.capture.Adapter.Acp
-	system, digests, err := acpHistory(request)
+	system, digests, err := carrier.acpHistory(request)
 	if err != nil {
 		return err
 	}
@@ -771,14 +817,15 @@ func (model *acpModel) stream(ctx context.Context, request protocol.PluginModelA
 	// replayed into a new session.
 	sent := 0
 	switch {
-	case slot.session != "" && slot.system == system && acpExtends(slot.seen, digests, request.Messages):
+	case slot.session != "" && slot.policy == system.policy && carrier.acpExtends(slot.seen, digests, request.Messages):
 		sent = len(slot.seen)
-	case model.resume(ctx, agent, slot, system, digests, request.Messages):
+	case model.resume(ctx, agent, slot, system, digests, request.Messages, carrier):
 		sent = len(slot.seen)
 	default:
-		if err := model.open(ctx, agent, slot, system); err != nil {
+		if err := model.open(ctx, agent, slot, system.text()); err != nil {
 			return err
 		}
+		slot.policy = system.policy
 	}
 	if previous != slot.session {
 		// The replaced session's context is no longer used; the agent may
@@ -789,12 +836,17 @@ func (model *acpModel) stream(ctx context.Context, request protocol.PluginModelA
 	if err := model.choose(ctx, agent, slot, request.Reasoning.Effort.Kind); err != nil {
 		return err
 	}
-	text, images, err := acpPrompt(request.Messages[sent:], sent == 0)
+	text, images, err := carrier.acpPrompt(request.Messages, sent)
 	if err != nil {
 		return err
 	}
+	tools := acpDigest(system.catalog)
 	if !agent.metaSystem && !slot.prefixed {
-		text = acpSystemPrefix + system + acpSystemSuffix + text
+		text = acpSystemPrefix + system.text() + acpSystemSuffix + text
+	} else if sent > 0 && slot.tools != tools {
+		text = acpSystemPrefix + system.toolUpdate() + acpSystemSuffix + text
+	} else if sent > 0 && len(request.Tools) > 0 {
+		text = acpSystemPrefix + acpToolReminder(request.Tools) + acpSystemSuffix + text
 	}
 	// The bound applies to a replay. A session that continues receives only
 	// new messages, whatever its history has grown to.
@@ -813,7 +865,7 @@ func (model *acpModel) stream(ctx context.Context, request protocol.PluginModelA
 	capturePrepared(ctx, []byte(text), false)
 
 	// From here the session's content is uncertain until the reply is whole.
-	slot.seen, slot.prefixed = nil, true
+	slot.seen, slot.prefixed, slot.tools = nil, true, tools
 	model.keep(agent, slot)
 	// One SDK goroutine delivers the notifications of every session in the
 	// program, so the sink only queues: a slow consumer of this reply must not
@@ -870,6 +922,7 @@ func (model *acpModel) stream(ctx context.Context, request protocol.PluginModelA
 
 	// Without tools no reply contains a call: a summary may quote the tags.
 	parser, accumulator := &acpParser{plain: len(request.Tools) == 0}, pluginAccumulator{secrets: model.secrets(), completeCalls: true}
+	var firstTextID string
 	emit := func(deltas ...protocol.PluginModelAdapterWireDelta) (bool, error) {
 		parts, err := accumulator.push(deltas)
 		if err != nil {
@@ -883,6 +936,10 @@ func (model *acpModel) stream(ctx context.Context, request protocol.PluginModelA
 			parts = append(parts, ended...)
 		}
 		for _, part := range parts {
+			if part.Type == fantasy.StreamPartTypeTextDelta && (firstTextID == "" || firstTextID == part.ID) {
+				firstTextID = part.ID
+				parser.firstTextBytes += len(part.Delta)
+			}
 			if !yield(part) {
 				return false, nil
 			}
@@ -963,14 +1020,14 @@ func (model *acpModel) stream(ctx context.Context, request protocol.PluginModelA
 				finished.prompted.last = finished.prompted.Usage
 			}
 			finished.prompted.Usage = spent.plus(finished.prompted.Usage)
-			return model.finish(agent, slot, digests, parser, finished.prompted, emit)
+			return model.finish(agent, slot, digests, carrier.speaker, parser, finished.prompted, emit)
 		}
 	}
 }
 
 // finish ends the reply: its stop reason, its usage and what the session
 // now holds.
-func (model *acpModel) finish(agent *acpAgent, slot *acpSlot, digests []string, parser *acpParser, prompted acpPrompted, emit func(...protocol.PluginModelAdapterWireDelta) (bool, error)) error {
+func (model *acpModel) finish(agent *acpAgent, slot *acpSlot, digests []string, speaker *canonical.Presentation, parser *acpParser, prompted acpPrompted, emit func(...protocol.PluginModelAdapterWireDelta) (bool, error)) error {
 	command := model.capture.Program.Command
 	reason := protocol.PluginModelAdapterWireFinishStop
 	switch prompted.StopReason {
@@ -1046,7 +1103,16 @@ func (model *acpModel) finish(agent *acpAgent, slot *acpSlot, digests []string, 
 	// A reply that is whole extends what the session holds; one that ended
 	// early leaves it unknown, and the next step replays.
 	if reason == protocol.PluginModelAdapterWireFinishStop || reason == protocol.PluginModelAdapterWireFinishToolCalls {
-		slot.seen = append(slices.Clone(digests), acpReply(parser.text.String(), parser.calls))
+		text := parser.text.String()
+		if speaker != nil && speaker.Speaker != "" {
+			// The engine strips only the first text block. Later blocks can
+			// begin with text that would complete a tag in the first block.
+			first := text[:parser.firstTextBytes]
+			removed := len(first) - len(canonical.StripSpeakerTag(first))
+			text = text[removed:]
+		}
+		source := Scope(model.binding)
+		slot.seen = append(slices.Clone(digests), acpAuthoredReply(acpReply(text, parser.calls), speaker, &source))
 		model.keep(agent, slot)
 	}
 	return nil

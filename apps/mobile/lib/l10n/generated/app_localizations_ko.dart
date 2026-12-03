@@ -668,15 +668,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get tool_handle_alert => '페이지 알림 처리';
 
   @override
-  String get tool_database_catalog => '데이터베이스 탐색';
-
-  @override
-  String get tool_database_query => '데이터베이스 쿼리';
-
-  @override
-  String get tool_database_execute => '데이터베이스 작업 실행';
-
-  @override
   String get tool_search_memory => '검색 메모리';
 
   @override
@@ -759,12 +750,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get tool_browser_screenshot => '페이지 캡처';
-
-  @override
-  String get tool_ssh_run => 'SSH 명령 실행';
-
-  @override
-  String get tool_ssh_transfer => '전송 SSH 파일';
 
   @override
   String get tool_list_worktrees => '작업 트리 목록';
@@ -968,7 +953,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get chat => '채팅';
 
   @override
-  String get hosts => '호스트';
+  String get hosts => '기기';
 
   @override
   String get resources => '자원';
@@ -1024,7 +1009,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get worktree => '작업 트리';
 
   @override
-  String get allHosts => '모든 호스트';
+  String get allHosts => '모든 기기';
 
   @override
   String get all => '모두';
@@ -1204,7 +1189,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get stoppedStatus => '중지됨';
 
   @override
-  String get pair => '호스트 연결';
+  String get pair => '스캔하여 데스크톱 연결';
 
   @override
   String get online => '온라인';
@@ -1237,19 +1222,16 @@ class AppLocalizationsKo extends AppLocalizations {
   String get retry => '다시 시도';
 
   @override
-  String get pairTitle => '호스트 연결';
+  String get pairTitle => '스캔하여 데스크톱 연결';
 
   @override
-  String get pairCode => '연결 코드';
-
-  @override
-  String get pairInvalid => '6자리를 입력하십시오';
+  String get pairInvalid => '데스크톱의 연결 QR 코드를 스캔하세요.';
 
   @override
   String get workspace => '작업 공간';
 
   @override
-  String get selectHost => '호스트 선택';
+  String get selectHost => '기기 선택';
 
   @override
   String get confirm => '확인';
@@ -1521,7 +1503,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get required => '먼저 작업을 설명하십시오';
 
   @override
-  String get hostConnectPrompt => '호스트 연결';
+  String get hostConnectPrompt => '데스크톱 연결';
 
   @override
   String get hostDisconnected => '호스트가 오프라인입니다';
@@ -1590,7 +1572,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get startupFailed => '시작 실패';
 
   @override
-  String get pairAction => '연결';
+  String get pairAction => 'QR 코드 스캔';
 
   @override
   String get pairFailed => '연결에 실패했습니다. 다시 시도하십시오';
@@ -2041,6 +2023,46 @@ class AppLocalizationsKo extends AppLocalizations {
   String get conversationStep => '1단계';
 
   @override
+  String get conversationExploring => '탐색 중';
+
+  @override
+  String get conversationExplored => '탐색 완료';
+
+  @override
+  String get conversationWorking => '실행 중';
+
+  @override
+  String get conversationWorked => '실행 완료';
+
+  @override
+  String conversationSummaryRead(String count) {
+    return '파일 $count개 읽음';
+  }
+
+  @override
+  String conversationSummarySearch(String count) {
+    return '$count회 검색';
+  }
+
+  @override
+  String conversationSummaryList(String count) {
+    return '폴더 $count개 탐색';
+  }
+
+  @override
+  String conversationSummaryCommand(String count) {
+    return '명령 $count개 실행';
+  }
+
+  @override
+  String conversationSummaryOther(String label, String count) {
+    return '$label $count회';
+  }
+
+  @override
+  String get conversationSummarySeparator => ', ';
+
+  @override
   String conversationEarlierSteps(String count) {
     return '이전 $count개 표시';
   }
@@ -2073,7 +2095,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String hostsConnected(String connected, String total) {
-    return '호스트 $connected/$total대 연결됨';
+    return '기기 $total대 중 $connected대 연결됨';
   }
 
   @override
@@ -2351,4 +2373,68 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get groupChatSave => '그룹 저장';
+
+  @override
+  String get pairHelp => '데스크톱의 설정 › 기기에서 휴대폰용 QR 코드를 스캔하세요.';
+
+  @override
+  String get pairDemo => '데모 체험';
+
+  @override
+  String get pairWrongRole => '실행 기기용 코드입니다. 실행 기기에서 입력하세요.';
+
+  @override
+  String get pairCameraFailed => '카메라를 사용할 수 없습니다. 카메라 권한을 확인하세요.';
+
+  @override
+  String get desktopOffline => '데스크톱이 오프라인입니다';
+
+  @override
+  String get executorOffline => '실행 기기가 오프라인입니다';
+
+  @override
+  String computerScreenWait(String owner) {
+    return '실행 기기의 화면을 ‘$owner’에서 사용 중입니다. 대기 중입니다.';
+  }
+
+  @override
+  String get roleName => 'Bot 이름';
+
+  @override
+  String get roleNameHint => '예: 코드 리뷰어';
+
+  @override
+  String get roleDescription => '설명';
+
+  @override
+  String get roleDescriptionHint => '이 Bot의 역할 설명';
+
+  @override
+  String get roleInstructions => '프롬프트';
+
+  @override
+  String get roleInstructionsHint => '작업 원칙, 출력 스타일 및 규칙 정의';
+
+  @override
+  String get roleDefaultModel => '기본 모델';
+
+  @override
+  String get roleInheritModel => '기본 모델 따르기';
+
+  @override
+  String get groupChatMembersAndLead => '멤버 · 코디네이터';
+
+  @override
+  String groupChatSelectedCount(String count) {
+    return '$count개 선택됨';
+  }
+
+  @override
+  String get groupChatSetLead => '리더 지정';
+
+  @override
+  String get generalAssistant => '범용 어시스턴트';
+
+  @override
+  String get generalAssistantWelcome => '메시지로 작업을 맡기고 @로 프로젝트 참조나 그룹 조율이 가능합니다';
 }

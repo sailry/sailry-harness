@@ -208,6 +208,7 @@ func commands(list []Model) []composer.Reference {
 			Alias: "model", Children: models, Group: "composer_group_session"},
 		composer.Reference{ID: "reasoning", Kind: composer.Page, Label: "/reasoning", Description: "composer_effort", Key: true, Icon: icons.Bot,
 			Alias: "reasoning", Children: efforts, Group: "composer_group_session"},
+		composer.Reference{ID: "new", Kind: composer.NewSession, Label: "/new", Description: "chat_new", Key: true, Icon: icons.Plus, Group: "composer_group_session"},
 		composer.Reference{ID: "compact", Kind: composer.Compact, Label: "/compact", Description: "chat_compact", Key: true, Icon: icons.Minimize, Group: "composer_group_session"})
 }
 

@@ -49,7 +49,7 @@ func TestHasPluginSettingsContent(t *testing.T) {
 	}
 }
 
-func TestPluginSettingsUseSelectedHost(t *testing.T) {
+func TestPluginSettingsUseDesktop(t *testing.T) {
 	const path = "dev.sailry.platform/desktop/settings.js"
 	plugin := func(name, digest string, scope protocol.PluginScope) protocol.PluginInfo {
 		info := protocol.DefaultPluginInfo()
@@ -110,7 +110,7 @@ func TestPluginSettingsUseSelectedHost(t *testing.T) {
 			{Node: beta.controller.Target().String(), Name: "Beta", Connected: true},
 		}
 	}
-	if !root.openPluginSettings(alpha, alphaVersion) || root.App.Page != shell.SettingsPage || root.App.Settings.Section != section {
+	if root.openPluginSettings(alpha, alphaVersion) || !root.openPluginSettings(root, localVersion) || root.App.Page != shell.SettingsPage || root.App.Settings.Section != section {
 		t.Fatalf("opening the plugin settings selected page %v and section %q", root.App.Page, root.App.Settings.Section)
 	}
 	tester := ui.NewTester(func(view *ui.Context) {
@@ -133,17 +133,6 @@ func TestPluginSettingsUseSelectedHost(t *testing.T) {
 		})
 	}, 976, 460)
 	tester.SetLocale("en")
-	selectHost := func(name string) {
-		t.Helper()
-		if err := tester.Click(i18n.In("en", "project_host")); err != nil {
-			t.Fatal(err)
-		}
-		tester.Frame()
-		if err := tester.Click(name); err != nil {
-			t.Fatal(err)
-		}
-		tester.Frame()
-	}
 	checkNavigation := func(owner *Runtime, info protocol.PluginInfo, want bool) {
 		t.Helper()
 		entry := pluginSettingsSection(owner, info)
@@ -155,9 +144,6 @@ func TestPluginSettingsUseSelectedHost(t *testing.T) {
 	}
 	renderFrom := func(owner *Runtime, source *pluginViewTestNode, expected protocol.PluginInfo, text string) {
 		t.Helper()
-		if root.App.Settings.ManagedNode != owner.controller.Target().String() {
-			selectHost("Beta")
-		}
 		tester.Frame()
 		select {
 		case request := <-source.reads:
@@ -170,7 +156,7 @@ func TestPluginSettingsUseSelectedHost(t *testing.T) {
 		}
 		owner.workers.Wait()
 		tester.Frame()
-		if !tester.HasText(text) || tester.HasText("Local search view") || root.App.Settings.Section != section {
+		if !tester.HasText(text) || tester.HasText("Alpha search view") || root.App.Settings.Section != section {
 			t.Fatalf("active settings view did not follow its owner: %v", tester.Texts())
 		}
 		checkNavigation(root, localGame, true)
@@ -210,42 +196,11 @@ func TestPluginSettingsUseSelectedHost(t *testing.T) {
 			}
 		}
 	}
-	renderFrom(alpha, alphaSource, alphaVersion, "Alpha search view")
-	checkNavigation(alpha, alphaOnly, true)
-	checkNavigation(beta, betaOnly, false)
-	renderFrom(beta, betaSource, betaVersion, "Beta search view")
-	checkNavigation(alpha, alphaOnly, false)
-	checkNavigation(beta, betaOnly, true)
-	if len(localSource.reads) != 0 {
-		t.Fatal("the local client was asked for a remote view")
-	}
-
-	root.App.Settings.Open(settings.General)
-	root.App.Settings.ManagedNode = alpha.controller.Target().String()
-	tester.Frame()
-	if err := tester.Click("alpha-only"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	selectHost("Beta")
-	if entry := root.pluginViews.settings["plugin:alpha-only"]; entry.owner != nil || entry.status != "plugins_not_installed_on_host" ||
-		root.App.Settings.Section != "plugin:alpha-only" || !tester.HasText("Not installed on this host") {
-		t.Fatalf("switching away from an installed-only page did not preserve its unavailable view: %+v, %v", entry, tester.Texts())
-	}
-	checkNavigation(alpha, alphaOnly, false)
-	checkNavigation(beta, betaOnly, true)
-	root.App.Settings.ManagedNode = (protocol.NodeID{4}).String()
-	tester.Frame()
-	if entry := root.pluginViews.settings["plugin:alpha-only"]; entry.owner != nil || entry.status != "plugins_view_offline" ||
-		!tester.HasText("Host disconnected") {
-		t.Fatalf("missing host did not show the offline view: %+v, %v", entry, tester.Texts())
-	}
+	renderFrom(root, localSource, localVersion, "Local search view")
 	checkNavigation(alpha, alphaOnly, false)
 	checkNavigation(beta, betaOnly, false)
-	checkNavigation(root, localGame, true)
-	selectHost("Alpha")
-	checkNavigation(alpha, alphaOnly, true)
-	if entry := root.pluginViews.settings["plugin:alpha-only"]; entry.owner != alpha || entry.status != "" || !tester.HasText(i18n.In("en", "plugins_enabled")) {
-		t.Fatalf("switching back did not restore the installed page: %+v, %v", entry, tester.Texts())
+	if _, exists := tester.AccessByRole(ui.RoleButton, i18n.In("en", "project_host")); exists ||
+		len(alphaSource.reads) != 0 || len(betaSource.reads) != 0 {
+		t.Fatal("plugin settings exposed an executor target or requested its bundle")
 	}
 }

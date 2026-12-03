@@ -298,6 +298,57 @@ func (profile *Profile) Installed(ctx context.Context) ([]Snapshot, error) {
 	return snapshots, errors.Join(invalid...)
 }
 
+// PruneInvalid removes installed theme directories whose manifests no longer
+// satisfy the current theme schema or directory ID contract so incompatible
+// themes are automatically uninstalled on startup instead of failing every run.
+func (profile *Profile) PruneInvalid(ctx context.Context) ([]string, error) {
+	profile.mu.Lock()
+	changed := false
+	defer func() {
+		profile.mu.Unlock()
+		if changed {
+			profile.notify()
+		}
+	}()
+	entries, err := os.ReadDir(profile.Root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(profile.Root)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	var removed []string
+	var errs []error
+	for _, entry := range entries {
+		if !validThemeID(entry.Name()) {
+			continue
+		}
+		dir := filepath.Join(profile.Root, entry.Name())
+		snapshot, readErr := ReadSnapshot(ctx, dir)
+		if err := ctx.Err(); err != nil {
+			return removed, err
+		}
+		if readErr == nil && snapshot.Package.ID != entry.Name() {
+			readErr = errors.New("ID does not match its directory")
+		}
+		if readErr == nil {
+			continue
+		}
+		if rmErr := root.RemoveAll(entry.Name()); rmErr != nil {
+			errs = append(errs, fmt.Errorf("remove invalid theme %s: %w", entry.Name(), rmErr))
+			continue
+		}
+		removed = append(removed, entry.Name())
+		changed = true
+	}
+	return removed, errors.Join(errs...)
+}
+
 func (profile *Profile) Install(ctx context.Context, snapshot Snapshot, expected *string) error {
 	profile.mu.Lock()
 	changed := false

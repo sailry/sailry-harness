@@ -1,6 +1,8 @@
 package wire
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"math"
 	"unicode/utf8"
@@ -10,8 +12,7 @@ import (
 
 const PageBytes = protocol.MAX_FRAME_BYTES / 16
 
-// MaxSnapshotBytes bounds what a receiver buffers for one paged snapshot or directory: 256
-// pages, twice the protocol's largest single payload (MAX_CHANGE_BYTES).
+// MaxSnapshotBytes bounds what a receiver buffers for a paged output.
 const MaxSnapshotBytes = 16 * protocol.MAX_FRAME_BYTES
 
 type Delivery string
@@ -39,6 +40,9 @@ type SnapshotHeader struct {
 	Cursor   uint64          `json:"cursor"`
 	Bytes    uint64          `json:"bytes"`
 	Output   string          `json:"output,omitempty"`
+	// Configuration sync carries an opaque document and its two fingerprints.
+	// Bind all pages of that reply to the frozen bytes of this transfer.
+	Digest string `json:"digest,omitempty"`
 }
 
 func (header *SnapshotHeader) UnmarshalJSON(data []byte) error {
@@ -67,7 +71,7 @@ func (page *SnapshotPage) UnmarshalJSON(data []byte) error {
 }
 
 // WriteReply passes the reply itself, or a header and bounded pages. A
-// snapshot or large resource directory can outlast one frame deadline.
+// paged output can outlast one frame deadline.
 func WriteReply(reply Reply, write func(Reply) error) error {
 	snapshot, delivery := replySnapshot(reply)
 	var header SnapshotHeader
@@ -76,22 +80,26 @@ func WriteReply(reply Reply, write func(Reply) error) error {
 	if snapshot != nil {
 		header = SnapshotHeader{Delivery: delivery, Node: snapshot.Node, Cursor: snapshot.Cursor}
 		data, err = json.Marshal(snapshot)
-	} else if directory, info := replyDirectory(reply); directory != nil {
+	} else if value, info := replyPagedOutput(reply); value != nil {
 		header = info
-		data, err = json.Marshal(directory)
-		// Leave room for the completed reply envelope. Small catalogs use
-		// the original single-frame reply.
+		data, err = json.Marshal(value)
+		// Leave room for the completed reply envelope.
 		if err == nil && len(data) <= protocol.MAX_FRAME_BYTES-4096 {
+			clear(data)
 			return write(reply)
 		}
 	} else {
 		return write(reply)
 	}
+	defer clear(data)
 	if err != nil || len(data) > MaxSnapshotBytes {
 		return invalid()
 	}
-	defer clear(data)
 	header.Bytes = uint64(len(data))
+	if header.Output == "configuration_sync" {
+		digest := sha256.Sum256(data)
+		header.Digest = hex.EncodeToString(digest[:])
+	}
 	if err := write(Reply{Kind: ReplySnapshotStart, SnapshotStart: &header}); err != nil {
 		return err
 	}
@@ -110,24 +118,28 @@ func WriteReply(reply Reply, write func(Reply) error) error {
 	return nil
 }
 
-func replyDirectory(reply Reply) (any, SnapshotHeader) {
+func replyPagedOutput(reply Reply) (any, SnapshotHeader) {
 	if reply.Kind == ReplyCompleted && reply.Completed != nil && reply.Completed.Output != nil {
 		out := reply.Completed.Output
 		switch out.Kind {
 		case "resource_catalog":
-			if catalog := directoryValue[protocol.ResourceCatalog](out.Data); catalog != nil {
+			if catalog := payloadValue[protocol.ResourceCatalog](out.Data); catalog != nil {
 				return catalog, SnapshotHeader{Delivery: DeliveryCompleted, Node: catalog.Entry, Output: out.Kind}
 			}
 		case "provider_directory":
-			if providers := directoryValue[protocol.ProviderDirectory](out.Data); providers != nil {
+			if providers := payloadValue[protocol.ProviderDirectory](out.Data); providers != nil {
 				return providers, SnapshotHeader{Delivery: DeliveryCompleted, Node: providers.Node, Cursor: providers.Cursor, Output: out.Kind}
+			}
+		case "configuration_sync":
+			if sync := payloadValue[protocol.ConfigurationSyncReply](out.Data); sync != nil && len(sync.Document) != 0 {
+				return sync, SnapshotHeader{Delivery: DeliveryCompleted, Output: out.Kind}
 			}
 		}
 	}
 	return nil, SnapshotHeader{}
 }
 
-func directoryValue[T any](data any) *T {
+func payloadValue[T any](data any) *T {
 	switch value := data.(type) {
 	case *T:
 		return value
@@ -139,23 +151,12 @@ func directoryValue[T any](data any) *T {
 
 func replySnapshot(reply Reply) (*protocol.Snapshot, Delivery) {
 	if reply.Kind == ReplyCompleted && reply.Completed != nil && reply.Completed.Output != nil && reply.Completed.Output.Kind == "snapshot" {
-		return snapshotValue(reply.Completed.Output.Data), DeliveryCompleted
+		return payloadValue[protocol.Snapshot](reply.Completed.Output.Data), DeliveryCompleted
 	}
 	if reply.Kind == ReplyUpdate && reply.Update != nil && reply.Update.Kind == "snapshot" {
-		return snapshotValue(reply.Update.Data), DeliveryUpdate
+		return payloadValue[protocol.Snapshot](reply.Update.Data), DeliveryUpdate
 	}
 	return nil, ""
-}
-
-func snapshotValue(value any) *protocol.Snapshot {
-	switch snapshot := value.(type) {
-	case *protocol.Snapshot:
-		return snapshot
-	case protocol.Snapshot:
-		return &snapshot
-	default:
-		return nil
-	}
 }
 
 type Assembly struct {
@@ -174,10 +175,9 @@ func (assembly *Assembly) Accept(reply Reply) (*Reply, error) {
 		if assembly.pending != nil || reply.SnapshotStart == nil || reply.SnapshotStart.Bytes == 0 || reply.SnapshotStart.Bytes > MaxSnapshotBytes {
 			return nil, invalid()
 		}
-		if header := reply.SnapshotStart; header.Output != "" {
-			if header.Delivery != DeliveryCompleted || (header.Output != "provider_directory" && (header.Output != "resource_catalog" || header.Cursor != 0)) {
-				return nil, invalid()
-			}
+		header := reply.SnapshotStart
+		if !header.validOutput() {
+			return nil, invalid()
 		}
 		assembly.pending = &pendingSnapshot{header: *reply.SnapshotStart}
 		return nil, nil
@@ -200,6 +200,18 @@ func (assembly *Assembly) Accept(reply Reply) (*Reply, error) {
 		}
 		assembly.pending = nil
 		defer clear(pending.data)
+		if pending.header.Output == "configuration_sync" {
+			digest := sha256.Sum256(pending.data)
+			if hex.EncodeToString(digest[:]) != pending.header.Digest {
+				return nil, invalid()
+			}
+			var sync protocol.ConfigurationSyncReply
+			if err := protocol.DecodeAs(protocol.PeerData, pending.data, &sync); err != nil || len(sync.Document) == 0 {
+				return nil, invalid()
+			}
+			output := protocol.Output{Kind: "configuration_sync", Data: &sync}
+			return &Reply{Kind: ReplyCompleted, Completed: &Response{Output: &output}}, nil
+		}
 		if pending.header.Output == "provider_directory" {
 			var directory protocol.ProviderDirectory
 			if err := protocol.DecodeAs(protocol.PeerData, pending.data, &directory); err != nil || directory.Node != pending.header.Node || directory.Cursor != pending.header.Cursor {
@@ -235,4 +247,20 @@ func (assembly *Assembly) Accept(reply Reply) (*Reply, error) {
 		}
 		return &reply, nil
 	}
+}
+
+func (header SnapshotHeader) validOutput() bool {
+	if header.Output == "configuration_sync" {
+		if len(header.Digest) != hex.EncodedLen(sha256.Size) {
+			return false
+		}
+		_, err := hex.DecodeString(header.Digest)
+		return header.Delivery == DeliveryCompleted && header.Node == (protocol.NodeID{}) && header.Cursor == 0 &&
+			err == nil
+	}
+	if header.Digest != "" {
+		return false
+	}
+	return header.Output == "" || header.Delivery == DeliveryCompleted &&
+		(header.Output == "provider_directory" || header.Output == "resource_catalog" && header.Cursor == 0)
 }

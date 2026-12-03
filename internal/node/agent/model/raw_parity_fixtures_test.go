@@ -258,7 +258,7 @@ func rawRustCases(t *testing.T) []rawRustCase {
 func rawRustConfig(row rawRustCase, server string) transportConfig {
 	config := transportConfig{
 		Kind: row.kind, Model: row.model, Endpoint: server + row.suffix, Key: "fixed-access",
-		Headers: map[string]string{"user-agent": "Sailry/" + link.ProductVersion},
+		Headers: map[string]string{"user-agent": "Sailry/" + link.CurrentProductVersion()},
 		JSON:    row.extra, Order: row.order, Remove: []string{"tool_choice"},
 	}
 	switch row.kind {
@@ -372,7 +372,7 @@ func checkRawRustCapture(t *testing.T, golden rawRustCapture, actual capturedReq
 		want := metadata.Headers[name]
 		if name == "user-agent" && want == recordedProductUserAgent {
 			// The capture records the product identity of its release, not request shape.
-			want = "Sailry/" + link.ProductVersion
+			want = "Sailry/" + link.CurrentProductVersion()
 		}
 		if received := actual.Headers.Get(name); received != want {
 			t.Errorf("request %s header %s = %q; Rust received %q", stem, name, received, want)

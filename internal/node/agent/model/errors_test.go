@@ -125,13 +125,42 @@ func TestContextOverflowWithoutPrimaryErrorCode(t *testing.T) {
 		kind FailureKind
 	}{
 		{"message", `{"error":{"message":"Your input exceeds the context window of this model. Please adjust your input and try again."}}`, ContextOverflow},
+		{"detail", `{"detail":"This model's maximum context length is 8192 tokens."}`, ContextOverflow},
+		{"string error", `{"error":"This model's maximum context length is 8192 tokens."}`, ContextOverflow},
+		{"JSON string", `"maximum context length exceeded"`, ContextOverflow},
+		{"JSON request array", `[{"input":"maximum context length exceeded"}]`, InvalidRequest},
+		{"plain text", `This model's maximum context length is 8192 tokens.`, ContextOverflow},
 		{"nested type", `{"response":{"error":{"code":"invalid_request","type":"context_window_exceeded"}}}`, ContextOverflow},
+		{"echoed request", `{"error":{"message":"Invalid options"},"request":{"input":"What is the maximum context length?"}}`, InvalidRequest},
 		{"generic bad request", `{"error":{"message":"The request could not be processed. Please check the request parameters."}}`, InvalidRequest},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			failure := Classify(&fantasy.ProviderError{StatusCode: 400, ResponseBody: []byte(test.body)})
 			if failure.Kind != test.kind || failure.Retryable() {
 				t.Fatalf("classification: kind=%s retryable=%t", failure.Kind, failure.Retryable())
+			}
+		})
+	}
+}
+
+func TestHTTPRetryClassificationUsesOnlyTheDiagnostic(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name, body string
+		kind       FailureKind
+	}{
+		{"echoed concurrency", `{"error":{"code":"invalid_input","message":"Invalid options"},"request":{"input":"Too many concurrent requests"}}`, InvalidRequest},
+		{"echoed quota", `{"error":{"code":"invalid_input","message":"Invalid options"},"request":{"input":"All available accounts exhausted"}}`, InvalidRequest},
+		{"echoed array", `[{"input":"Too many concurrent requests"}]`, InvalidRequest},
+		{"plain concurrency", `Too many concurrent requests`, RateLimited},
+		{"plain quota", `All available accounts exhausted`, Quota},
+		{"JSON string", `"Too many concurrent requests"`, RateLimited},
+		{"nested error", `{"response":{"error":{"message":"All available accounts exhausted"}}}`, Quota},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := Classify(&fantasy.ProviderError{StatusCode: http.StatusBadRequest, ResponseBody: []byte(test.body)})
+			if f.Kind != test.kind || f.Retryable() != (test.kind != InvalidRequest) || f.ConcurrencyLimited() != (test.kind == RateLimited) {
+				t.Fatalf("kind=%s retryable=%v concurrency limited=%v", f.Kind, f.Retryable(), f.ConcurrencyLimited())
 			}
 		})
 	}

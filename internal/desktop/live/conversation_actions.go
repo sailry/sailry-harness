@@ -130,6 +130,22 @@ func (x *conversationActions) SaveQueued(id, text string) {
 }
 func (x *conversationActions) Compact() { x.compact("") }
 
+// newSession opens a fresh unsent draft in the same project/location as the
+// current conversation (/new).
+func (x *conversationActions) newSession() {
+	if x.readonly() {
+		return
+	}
+	if session, ok := x.r.session(x.cv.ID); ok {
+		var projectID protocol.ProjectID
+		if session.Project != nil {
+			projectID = *session.Project
+		}
+		project, path := x.r.draftLocation(projectID, session.Worktree)
+		x.r.openFreshDraft(x.cv.Node, project, path)
+	}
+}
+
 // compact compacts the conversation's context, keeping focus in view when
 // the user wrote one after /compact.
 func (x *conversationActions) compact(focus string) {

@@ -129,11 +129,36 @@ func hasConversationInputContent(input protocol.ConversationInput) bool {
 	return strings.TrimSpace(input.Text) != "" || len(input.Attachments) > 0 || len(input.References) > 0
 }
 
-// ActiveModuleDiscussion finds the current user's ongoing model conversation
-// when a module delivers a scheduled message to a continuous discussion.
+// ActiveModuleDiscussion finds the current user's ongoing module discussion.
 func ActiveModuleDiscussion(ctx context.Context, db *sql.Conn, draft protocol.ConversationStart, associations []protocol.ConversationAssociation) (protocol.SessionID, error) {
-	if draft.Association == nil || draft.Project != nil || draft.Worktree != nil || draft.Team != nil || draft.Role != nil || draft.Execution != protocol.ConversationExecutionModel || hasConversationInputContent(draft.Message) {
-		return protocol.SessionID{}, invalid("association reuse requires an empty standalone model conversation")
+	if draft.Association == nil || draft.Project != nil || draft.Worktree != nil || hasConversationInputContent(draft.Message) {
+		return protocol.SessionID{}, invalid("association reuse requires an empty standalone discussion")
+	}
+	switch {
+	case draft.Execution == protocol.ConversationExecutionModel && draft.Role == nil && draft.Team == nil:
+	case draft.Execution == protocol.ConversationExecutionTeam && draft.Silent && draft.Association.IsSilentNativeDiscussion() &&
+		draft.Association.RequestedDirectory == "" && !draft.Association.IsDirectoryDiscussion() &&
+		len(associations) == 1 && draft.Association.SameIdentity(associations[0]) && (draft.Role == nil) != (draft.Team == nil):
+		if err := bindDirectoryDraft(ctx, db, &draft); err != nil {
+			return protocol.SessionID{}, err
+		}
+		if draft.Association.IsDirectoryDiscussion() {
+			return protocol.SessionID{}, invalid("reusable role or team discussion requires an internal association")
+		}
+		if draft.Role != nil {
+			if _, err := readSelectedRole(ctx, db, *draft.Role); err != nil {
+				return protocol.SessionID{}, err
+			}
+		} else {
+			if draft.Team.Revision == nil {
+				return protocol.SessionID{}, invalid("reusable team discussion requires a team revision")
+			}
+			if _, err := readSelectedTeam(ctx, db, *draft.Team); err != nil {
+				return protocol.SessionID{}, err
+			}
+		}
+	default:
+		return protocol.SessionID{}, invalid("association reuse requires a model discussion or a silent discussion with a selected role or team")
 	}
 	for _, a := range associations {
 		if a.Namespace != draft.Association.Namespace || a.Members != nil || a.Channel != nil {
@@ -150,8 +175,9 @@ func ActiveModuleDiscussion(ctx context.Context, db *sql.Conn, draft protocol.Co
 			}
 			for _, session := range page.Sessions {
 				if !session.Archived && session.Project == nil && session.ProjectTask == nil && session.Delegation == nil &&
-					session.Config.Resource == nil && session.Config.Assistant == nil && session.Roles.Execution == protocol.ConversationExecutionModel &&
-					session.Roles.Team == nil && len(session.Roles.Profiles) == 0 && session.Association != nil && session.Association.Members == nil {
+					session.Config.Resource == nil && session.Config.Assistant == nil && session.Association != nil &&
+					session.Association.Members == nil && session.Association.Channel == nil && session.Config.Silent == draft.Silent &&
+					reusableDiscussionRoster(draft, session.Roles) {
 					return session.ID, nil
 				}
 			}
@@ -162,6 +188,21 @@ func ActiveModuleDiscussion(ctx context.Context, db *sql.Conn, draft protocol.Co
 		}
 	}
 	return protocol.SessionID{}, nil
+}
+
+func reusableDiscussionRoster(draft protocol.ConversationStart, roles protocol.RoleSnapshot) bool {
+	if roles.Execution != draft.Execution {
+		return false
+	}
+	if draft.Role != nil {
+		return roles.Team == nil && roles.SelectedRole == draft.Role.ID && len(roles.Profiles) == 1 &&
+			roles.Profiles[0].ID == draft.Role.ID && roles.Profiles[0].Revision == draft.Role.Revision
+	}
+	if draft.Team != nil {
+		return roles.SelectedRole == (protocol.RoleID{}) && roles.Team != nil &&
+			roles.Team.ID == draft.Team.ID && roles.Team.Revision == *draft.Team.Revision
+	}
+	return roles.Team == nil && len(roles.Profiles) == 0
 }
 
 // StartModuleSession creates a session on a native module's behalf under the
@@ -238,23 +279,7 @@ func StartModuleSession(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 				return protocol.SessionID{}, nil, err
 			}
 		}
-		var roles protocol.RoleSnapshot
-		if draft.Role != nil {
-			if draft.Execution != protocol.ConversationExecutionTeam || draft.Team != nil {
-				return protocol.SessionID{}, nil, invalid("role selection requires team execution without a selected team")
-			}
-			for id := range draft.Models {
-				if id != draft.Role.ID {
-					return protocol.SessionID{}, nil, invalid("member model requires a role in the session roster")
-				}
-			}
-			initial := protocol.DefaultRoleSnapshot()
-			initial.Models = draft.Models
-			roles, err = SelectSessionRoles(ctx, db, node, initial, []protocol.RoleReference{*draft.Role})
-			roles.SelectedRole = draft.Role.ID
-		} else {
-			roles, err = CaptureSessionRoles(ctx, db, node, draft.Execution, draft.Team, draft.Models)
-		}
+		roles, err := captureStartSessionRoles(ctx, db, node, draft)
 		if err != nil {
 			return protocol.SessionID{}, nil, err
 		}
@@ -265,7 +290,7 @@ func StartModuleSession(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 		if draft.Silent {
 			effective.Silent = true
 		}
-		if draft.Association.IsGroupChat() && !draft.Association.IsSailryBotDiscussion() {
+		if draft.Association.IsGroupChat() && !draft.Association.IsSailryBotDiscussionFor(draft.Silent) {
 			effective = discussionConfig(effective)
 		}
 		output, _, err := createSession(ctx, db, node, profile, protocol.CommandCreateSessionPayload{Project: draft.Project, Worktree: draft.Worktree, Config: &effective}, roles)
@@ -427,9 +452,16 @@ func QueueModuleTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, mo
 		Message:          message,
 		AutoStart:        autoStart,
 	}})
-	settings, err := captureTaskSettings(ctx, db, node, request, session, message)
+	inputs, ownerIndex, err := contactReplyInputs(ctx, db, session.Association, message)
 	if err != nil {
 		return protocol.TurnID{}, nil, err
+	}
+	settingsList := make([]turnSettings, len(inputs))
+	for i, input := range inputs {
+		settingsList[i], err = captureTaskSettings(ctx, db, node, request, session, input)
+		if err != nil {
+			return protocol.TurnID{}, nil, err
+		}
 	}
 	if err := checkAndConsumeModuleTurnBudget(ctx, db, local.ID, moduleID, now); err != nil {
 		return protocol.TurnID{}, nil, err
@@ -441,31 +473,57 @@ func QueueModuleTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, mo
 	if _, err := db.ExecContext(ctx, "INSERT INTO requests(caller,id,body,status) VALUES(?1,?2,?3,'completed')", node[:], request.ID.String(), reqBody); err != nil {
 		return protocol.TurnID{}, nil, err
 	}
-	turn, err := insertAgentTurn(ctx, db, node, request, session, settings, autoStart)
-	if err != nil {
-		return protocol.TurnID{}, nil, err
-	}
 	inputBody, err := encode(message)
 	if err != nil {
 		return protocol.TurnID{}, nil, err
 	}
-	if _, err := db.ExecContext(ctx, "UPDATE agent_runs SET input=?2 WHERE turn=?1", turn.ID.String(), inputBody); err != nil {
-		return protocol.TurnID{}, nil, err
+	if autoStart {
+		// Supersede any stale unstarted queued turns from the same module so
+		// repeated continuation requests do not pile up in the session queue.
+		if _, err := CancelQueuedModuleTurns(ctx, db, session.ID, moduleID, now); err != nil {
+			return protocol.TurnID{}, nil, err
+		}
 	}
-	run, err := ReadAgentRun(ctx, db, turn.ID)
-	if err != nil {
-		return protocol.TurnID{}, nil, err
+	var first protocol.QueuedTurn
+	for i := range inputs {
+		settings := settingsList[i]
+		if len(inputs) > 1 {
+			settings.turn.Roles.GroupReplyTo = &first.ID
+			settings.turn.Roles.GroupObserver = i != ownerIndex
+		}
+		turn, err := insertAgentTurn(ctx, db, node, request, session, settings, autoStart)
+		if err != nil {
+			return protocol.TurnID{}, nil, err
+		}
+		if _, err := db.ExecContext(ctx, "UPDATE agent_runs SET input=?2 WHERE turn=?1", turn.ID.String(), inputBody); err != nil {
+			return protocol.TurnID{}, nil, err
+		}
+		run, err := ReadAgentRun(ctx, db, turn.ID)
+		if err != nil {
+			return protocol.TurnID{}, nil, err
+		}
+		originCopy := normalizedOrigin
+		originCopy.Locales = maps.Clone(normalizedOrigin.Locales)
+		run.TurnOrigin = &originCopy
+		if err := putAgentRun(ctx, db, run); err != nil {
+			return protocol.TurnID{}, nil, err
+		}
+		if err := bindAgentAttachments(ctx, db, turn.ID, session.Worktree, message.Attachments); err != nil {
+			return protocol.TurnID{}, nil, err
+		}
+		if i == 0 {
+			first = turn
+		}
 	}
-	originCopy := normalizedOrigin
-	originCopy.Locales = maps.Clone(normalizedOrigin.Locales)
-	run.TurnOrigin = &originCopy
-	if err := putAgentRun(ctx, db, run); err != nil {
-		return protocol.TurnID{}, nil, err
+	if autoStart {
+		// An auto-starting module turn (such as an owner rework/continuation
+		// after an interrupted execution run) must clear any paused queue state
+		// so ClaimNext can pick it up immediately, matching submit_turn.
+		if err := setQueuePaused(ctx, db, session.ID, false); err != nil {
+			return protocol.TurnID{}, nil, err
+		}
 	}
-	if err := bindAgentAttachments(ctx, db, turn.ID, session.Worktree, message.Attachments); err != nil {
-		return protocol.TurnID{}, nil, err
-	}
-	output := protocol.Output{Kind: "queued_turn", Data: turn}
+	output := protocol.Output{Kind: "queued_turn", Data: first}
 	resultBody, err := encode(protocol.Result[protocol.Output, protocol.Fault]{Ok: &output})
 	if err != nil {
 		return protocol.TurnID{}, nil, err
@@ -475,7 +533,7 @@ func QueueModuleTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, mo
 	}
 	if idempotencyKey != "" {
 		expiresMs := now.Add(moduleIdempotencyTTL).UnixMilli()
-		if _, err := db.ExecContext(ctx, "INSERT INTO module_turn_idempotency(user,module,session,key,turn,expires_ms) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(user,module,session,key) DO UPDATE SET turn=excluded.turn,expires_ms=excluded.expires_ms", local.ID.String(), moduleID, sessionID.String(), idempotencyKey, turn.ID.String(), expiresMs); err != nil {
+		if _, err := db.ExecContext(ctx, "INSERT INTO module_turn_idempotency(user,module,session,key,turn,expires_ms) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(user,module,session,key) DO UPDATE SET turn=excluded.turn,expires_ms=excluded.expires_ms", local.ID.String(), moduleID, sessionID.String(), idempotencyKey, first.ID.String(), expiresMs); err != nil {
 			return protocol.TurnID{}, nil, err
 		}
 	}
@@ -483,5 +541,5 @@ func QueueModuleTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, mo
 	if err != nil {
 		return protocol.TurnID{}, nil, err
 	}
-	return turn.ID, []protocol.Event{{Kind: "turn_queued", Data: protocol.EventTurnQueuedPayload{Activity: &activity, Turn: turn}}}, nil
+	return first.ID, []protocol.Event{{Kind: "turn_queued", Data: protocol.EventTurnQueuedPayload{Activity: &activity, Turn: first}}}, nil
 }

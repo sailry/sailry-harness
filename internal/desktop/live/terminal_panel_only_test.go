@@ -12,7 +12,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
-	"github.com/sailry/sailry-harness/sdk/desktop/native"
 )
 
 // An assembly with the terminal panel and no workspace terminal pane, as an
@@ -29,7 +28,7 @@ func TestPanelOnlyTerminalAssemblyKeepsSurfaces(t *testing.T) {
 		snapshot.Worktrees = []protocol.Worktree{{ID: worktree, Project: &project.ID, Path: project.Path, Main: true}}
 		snapshot.Terminals = []protocol.TerminalInfo{running}
 		root, source := snapshotFixture(t, snapshot, func(a *shell.Assembly) {
-			a.RegisterPanelResource(panel.Resource{Kind: panel.Terminal, Label: "terminal", Icon: icons.Terminal, Render: native.RenderTerminalTab})
+			a.RegisterPanelResource(panel.Resource{Kind: panel.Terminal, Label: "terminal", Icon: icons.Terminal, Render: panel.RenderTerminalTab})
 		})
 		source.respond = func(request protocol.Request) link.Response {
 			launch, _ := detail[protocol.TerminalLaunch](request.Command.Data)

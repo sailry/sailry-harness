@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../../../l10n/strings.dart';
@@ -13,6 +16,19 @@ import 'provider_page.dart';
 import 'rules.dart';
 import '../../../ui/theme.dart';
 
+List<Json> _decodeProviders(String raw) {
+  final decoded = jsonDecode(raw);
+  if (decoded is! List) {
+    throw const FormatException('cached providers are not a list');
+  }
+  return objects(decoded);
+}
+
+List<Json> _sanitizeProviders(List<Json> providers) => [
+  for (final provider in providers)
+    Map<String, dynamic>.of(provider)..remove('secret'),
+];
+
 /// Model services of one Node, including Desktop presets and logins.
 class ProvidersPage extends StatefulWidget {
   const ProvidersPage({super.key, required this.host});
@@ -26,17 +42,56 @@ class _ProvidersPageState extends State<ProvidersPage> {
   List<Json>? _providers;
   Object? _error;
   bool _loading = false;
+  bool _liveLoaded = false;
+
+  String get _cacheKey => '${widget.host.cacheScope}settings/providers';
 
   @override
   void initState() {
     super.initState();
+    _seedCached();
     _load();
+  }
+
+  void _seedCached() {
+    final cache = widget.host.cache;
+    if (!widget.host.isDemo && cache != null) {
+      final cached = cache.peek<List<Json>>(_cacheKey);
+      if (cached != null) {
+        _providers = cached;
+        return;
+      }
+    }
+    final snapshotProviders = objects(widget.host.snapshot['providers']);
+    if (snapshotProviders.isNotEmpty) {
+      _providers = snapshotProviders;
+      return;
+    }
+    if (!widget.host.isDemo && cache != null) {
+      unawaited(
+        cache.read(_cacheKey, _decodeProviders).then((stored) {
+          if (stored == null || !mounted || _liveLoaded || _providers != null) {
+            return;
+          }
+          setState(() => _providers = stored);
+        }),
+      );
+    }
   }
 
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
       final providers = await ProviderController.list(widget.host);
+      _liveLoaded = true;
+      if (!widget.host.isDemo) {
+        final sanitized = _sanitizeProviders(providers);
+        widget.host.cache?.put(
+          _cacheKey,
+          sanitized,
+          raw: jsonEncode(sanitized),
+        );
+      }
       if (mounted) {
         setState(() {
           _providers = providers;
@@ -85,7 +140,8 @@ class _ProvidersPageState extends State<ProvidersPage> {
     final providers = _providers;
     return PageFrame(
       title: context.tr('providers'),
-      loading: _loading,
+      loading: _loading && providers == null,
+      onRefresh: _load,
       actions: [
         if (providers != null)
           RoundButton(

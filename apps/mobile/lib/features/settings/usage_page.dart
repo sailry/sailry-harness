@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import '../../l10n/strings.dart';
+import '../../runtime/query_cache.dart';
 import '../../runtime/session.dart';
 import '../../ui/kit.dart';
 import '../../ui/project_icon.dart';
@@ -69,6 +71,62 @@ class _UsagePageState extends State<UsagePage> {
     super.dispose();
   }
 
+  String? _usageCacheKey(
+    AppSession? session,
+    HostConnection? host,
+    UsageRange range,
+    String dimension,
+  ) {
+    if (session == null) return null;
+    if (host?.isDemo == true ||
+        (_host == null && session.selectedHost?.isDemo == true)) {
+      return null;
+    }
+    final queryKey = '${range.name}/$dimension/${_project ?? ''}';
+    return host != null
+        ? '${host.cacheScope}settings/usage/$queryKey'
+        : 'settings/usage/all/$queryKey';
+  }
+
+  List<String>? _expectedAllHosts(AppSession? session, HostConnection? host) {
+    if (session == null || host != null) return null;
+    return [
+      for (final item in session.hosts)
+        if (!item.isDemo) item.id,
+    ]..sort();
+  }
+
+  ({Map<String, dynamic> report, Map<String, dynamic> query, UsageRange range})?
+  _decodeCachedUsage(
+    Map<String, dynamic>? stored,
+    List<String>? expectedHosts,
+    UsageRange fallbackRange,
+  ) {
+    if (stored == null) return null;
+    if (expectedHosts != null) {
+      final cachedHosts = stored['hosts'];
+      if (cachedHosts is! List ||
+          !listEquals(
+            cachedHosts.whereType<String>().toList(),
+            expectedHosts,
+          )) {
+        return null;
+      }
+    }
+    final report = stored['report'];
+    final shown = stored['query'];
+    if (report is! Map || shown is! Map) return null;
+    final rangeName = stored['range'];
+    final range =
+        UsageRange.values.where((item) => item.name == rangeName).firstOrNull ??
+        fallbackRange;
+    return (
+      report: Map<String, dynamic>.from(report),
+      query: Map<String, dynamic>.from(shown),
+      range: range,
+    );
+  }
+
   /// Opens a subscription for the current choices. [keep] retains the shown
   /// report until the new one arrives, for range and grouping changes.
   Future<void> _load({bool keep = false}) async {
@@ -81,21 +139,52 @@ class _UsagePageState extends State<UsagePage> {
     final session = _session;
     if (!mounted || generation != _generation) return;
     final range = _range;
+    final dimension = usageDimension(_breakdown);
     final query = usageQuery(
       range,
       DateTime.now(),
-      dimension: usageDimension(_breakdown),
+      dimension: dimension,
       project: _project,
     );
+    final host = session?.host(_host);
+    final cache = host?.cache ?? session?.cache;
+    final cacheKey = _usageCacheKey(session, host, range, dimension);
+    final expectedHosts = _expectedAllHosts(session, host);
+    final inMemory = cache != null && cacheKey != null
+        ? _decodeCachedUsage(
+            cache.peek<Map<String, dynamic>>(cacheKey),
+            expectedHosts,
+            range,
+          )
+        : null;
     setState(() {
       _query = query;
-      if (!keep) {
+      if (inMemory != null) {
+        _report = inMemory.report;
+        _shown = inMemory.query;
+        _shownRange = inMemory.range;
+      } else if (!keep) {
         _report = null;
         _shown = null;
       }
       _error = null;
       _partial = false;
     });
+    var liveDelivered = false;
+    if (inMemory == null && cache != null && cacheKey != null) {
+      unawaited(
+        cache.read(cacheKey, jsonObject).then((stored) {
+          if (!mounted || generation != _generation || liveDelivered) return;
+          final restored = _decodeCachedUsage(stored, expectedHosts, range);
+          if (restored == null) return;
+          setState(() {
+            _report = restored.report;
+            _shown = restored.query;
+            _shownRange = restored.range;
+          });
+        }),
+      );
+    }
     if (session == null ||
         session.hosts.isEmpty ||
         (_host == null
@@ -104,7 +193,6 @@ class _UsagePageState extends State<UsagePage> {
       return;
     }
     try {
-      final host = session.host(_host);
       final watch = await widget.watch(session, host, query);
       if (!mounted || generation != _generation) {
         await watch.close();
@@ -117,6 +205,7 @@ class _UsagePageState extends State<UsagePage> {
         final report = view[host == null ? 'summary' : 'report'];
         setState(() {
           if (report is Map<String, dynamic>) {
+            liveDelivered = true;
             _report = report;
             _shown = query;
             _shownRange = range;
@@ -125,6 +214,18 @@ class _UsagePageState extends State<UsagePage> {
               ? null
               : context.tr('settingsLoadFailed');
         });
+        if (report is Map<String, dynamic> &&
+            cache != null &&
+            cacheKey != null &&
+            (host != null || view['complete'] != false)) {
+          final payload = <String, dynamic>{
+            'report': report,
+            'query': query,
+            'range': range.name,
+            'hosts': ?expectedHosts,
+          };
+          cache.put(cacheKey, payload, raw: jsonEncode(payload));
+        }
         if (host == null) _settle(view['complete'] != false, generation);
       }
     } catch (error) {

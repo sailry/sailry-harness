@@ -27,8 +27,8 @@ func TestPythonPreparations(t *testing.T) {
 	}, 900, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	tt.SetLocale("en")
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleMenuButton, testCatalog.In("en", "project_host")); !ok {
-		t.Fatalf("no target Node picker: %q", tt.Texts())
+	if _, ok := tt.AccessByRole(ui.RoleMenuButton, testCatalog.In("en", "project_host")); ok {
+		t.Fatalf("runtime settings exposed an executor picker: %q", tt.Texts())
 	}
 	title := testCatalog.In("en", "runtime_python_preparing")
 	if tt.HasText(title) {

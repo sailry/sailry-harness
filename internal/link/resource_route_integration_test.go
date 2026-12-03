@@ -127,12 +127,16 @@ func TestMultiHostRoutesCommandsSubscriptionsBytesAndReverseKnowledge(t *testing
 	c := bind(cIdentity, fixtureHandler{})
 	phone := bind(phoneIdentity, nil)
 	pair := func(host, client *Link) EndpointAddress {
-		offer, err := host.Invite(ctx)
+		role := pairingBootstrap
+		if client.handler == nil {
+			role = PairingRemote
+		}
+		offer, err := host.invite(ctx, InvitationScope{Kind: protocol.InvitationOtherUser}, role)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer offer.Close()
-		address, err := client.Pair(ctx, offer.Ticket())
+		address, err := client.pairSelected(ctx, offer.Ticket(), nil, role)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -152,6 +156,14 @@ func TestMultiHostRoutesCommandsSubscriptionsBytesAndReverseKnowledge(t *testing
 	}
 	if result := <-admission.Completion; result.Fault != nil {
 		t.Fatal(result.Fault)
+	}
+	task := protocol.StartProjectTaskInput{
+		ExecutionNode: &bAddress.ID, Project: protocol.NewProjectID(), Message: "Start task",
+		SourcePermission: new(protocol.PermissionAsk),
+	}
+	request = protocol.NewRequest(bAddress.ID, protocol.Command{Kind: "start_project_task", Data: &task})
+	if _, err := remote.Dispatch(ctx, request); err == nil || faultValue(err).Code != protocol.ErrorCodePermissionDenied {
+		t.Fatalf("phone supplied desktop task settings across the relay: %v", err)
 	}
 	subscription, err := remote.Subscribe(ctx, protocol.Topic{Kind: "node"})
 	if err != nil {

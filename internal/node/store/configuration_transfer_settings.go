@@ -45,8 +45,16 @@ func importSearch(importer *configurationImporter, document ConfigurationDocumen
 		}
 		update := protocol.SearchUpdate{Settings: document.Search.Settings, Credentials: map[protocol.SearchDriver]protocol.SearchCredentials{}}
 		update.Settings.Revision = current.Settings.Revision
+		if importer.mirror {
+			for driver := range current.Credentials {
+				update.Credentials[driver] = protocol.SearchCredentials{Key: protocol.PluginSettingsSecretUpdate{Kind: "clear"}, Basic: protocol.PluginSettingsSecretUpdate{Kind: "clear"}}
+			}
+		}
 		for driver, auth := range document.Search.Credentials {
 			credentials := protocol.DefaultSearchCredentials()
+			if importer.mirror {
+				credentials = protocol.SearchCredentials{Key: protocol.PluginSettingsSecretUpdate{Kind: "clear"}, Basic: protocol.PluginSettingsSecretUpdate{Kind: "clear"}}
+			}
 			if auth.Key != nil {
 				credentials.Key = protocol.PluginSettingsSecretUpdate{Kind: "replace", Data: *auth.Key}
 			}
@@ -82,7 +90,7 @@ func importMedia(importer *configurationImporter, document ConfigurationDocument
 			return "", nil, nil, err
 		}
 		bindings := maps.Clone(current.Bindings)
-		if bindings == nil {
+		if bindings == nil || importer.mirror {
 			bindings = map[protocol.MediaKind]*protocol.MediaBinding{}
 		}
 		maps.Copy(bindings, document.Media.Bindings)

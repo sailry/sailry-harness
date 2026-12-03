@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../l10n/strings.dart';
 import '../../../runtime/notices.dart';
+import '../../../ui/brand_icons.dart';
 import '../../../ui/kit.dart';
 import '../../../ui/theme.dart';
 import '../../../ui/toast.dart';
@@ -248,17 +249,15 @@ class DefaultTag extends StatelessWidget {
   }
 }
 
-/// Round initial-letter avatar of a provider.
+/// Round brand-mark or initial avatar of a provider.
 class ProviderAvatar extends StatelessWidget {
-  const ProviderAvatar(this.name, {super.key});
+  const ProviderAvatar(this.name, {super.key, this.slug});
   final String name;
+  final String? slug;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final initial = name.trim().isEmpty
-        ? '?'
-        : String.fromCharCode(name.trim().runes.first).toUpperCase();
     return Container(
       width: 34,
       height: 34,
@@ -267,12 +266,11 @@ class ProviderAvatar extends StatelessWidget {
         color: colors.surfaceContainerHigh,
         shape: BoxShape.circle,
       ),
-      child: Text(
-        initial,
-        style: const TextStyle(
-          fontSize: TypeScale.body,
-          fontWeight: FontWeight.w600,
-        ),
+      child: BrandIcon(
+        name: name,
+        slug: slug,
+        size: 18,
+        color: colors.onSurface,
       ),
     );
   }

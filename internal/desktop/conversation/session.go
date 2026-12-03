@@ -30,7 +30,11 @@ func (s *State) older(c *ui.Context, id, turn string, sess *Session) {
 		return
 	}
 	p := theme.Of(c)
-	l := s.listOf(id)
+	slot := s.renderSlot
+	if slot == "" {
+		slot = id
+	}
+	l := s.listOf(slot)
 	l.olderTurn = turn
 	ui.Row(c.Key("older")).Bind(&l.olderMarker).Height(32).Gap(8).Justify(ui.Center).AlignItems(ui.Center).TextColor(p.MutedForeground).Children(func() {
 		if sess.OlderFailed {
@@ -212,7 +216,11 @@ const selectionGap = 8
 // nearest box's edge. A selection made with the keyboard takes the boxes
 // themselves.
 func (s *State) selection(c *ui.Context, session string, turn ui.Element, readonly bool, actions Actions) {
-	button := s.pressOf(session)
+	slot := s.renderSlot
+	if slot == "" {
+		slot = session
+	}
+	button := s.pressOf(slot)
 	at := ui.Local(turn, selectionKey{}, func() selectionAt { return selectionAt{downs: button.downs, ups: button.ups} })
 	turn.ObserveInput(func(ev ui.InputEvent) {
 		if ev.Kind != ui.InputKeyDown {
@@ -263,7 +271,7 @@ func (s *State) selection(c *ui.Context, session string, turn ui.Element, readon
 		x, y, _ := turn.PointerPosition()
 		at.release = ui.Point{X: x, Y: y}
 	}
-	box, area := turn.Bounds(), s.area[session]
+	box, area := turn.Bounds(), s.area[slot]
 	if box.W <= 0 || box.H <= 0 {
 		return
 	}

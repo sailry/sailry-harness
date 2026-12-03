@@ -259,10 +259,6 @@ func replaceConversationTurn(ctx context.Context, db *sql.Conn, node, caller pro
 	if err = validateAgentInput(input.Message); err != nil {
 		return protocol.Output{}, nil, err
 	}
-	settings, err := captureTaskSettings(ctx, db, node, request, current, input.Message)
-	if err != nil {
-		return protocol.Output{}, nil, err
-	}
 	target, err := visibleAgentRun(ctx, db, input.Session, input.Turn)
 	if err != nil {
 		return protocol.Output{}, nil, err
@@ -295,11 +291,8 @@ func replaceConversationTurn(ctx context.Context, db *sql.Conn, node, caller pro
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}
-	turn, err := insertAgentTurn(ctx, db, caller, request, current, settings, true)
+	turn, err := insertTaskReplies(ctx, db, node, caller, request, current, input.Message, true)
 	if err != nil {
-		return protocol.Output{}, nil, err
-	}
-	if err = bindAgentAttachments(ctx, db, turn.ID, current.Worktree, input.Message.Attachments); err != nil {
 		return protocol.Output{}, nil, err
 	}
 	current, err = ReadSession(ctx, db, input.Session)

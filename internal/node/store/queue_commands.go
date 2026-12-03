@@ -100,6 +100,31 @@ func validateAgentInputOptions(message protocol.ConversationInput, allowExternal
 	}
 	return nil
 }
+func validateQueuedEdit(ctx context.Context, db *sql.Conn, owner protocol.Session, queued protocol.ConversationQueuedMessage, message protocol.ConversationInput, plugin bool) error {
+	recipient, err := readInputRecipient(queued.Message)
+	if err != nil {
+		return err
+	}
+	var team *protocol.TeamReference
+	if recipient.team.Revision != 0 {
+		team = &recipient.team
+	}
+	if owner.Association.IsGroupChat() {
+		selected, err := readInputRecipient(message)
+		if err != nil {
+			return err
+		}
+		if selected != recipient {
+			return invalid("queued input cannot change its group chat recipient")
+		}
+		if plugin && selected != (inputRecipient{}) {
+			return fault(protocol.ErrorCodePermissionDenied, "group chat recipients require a native controller")
+		}
+	}
+	owner.Config, owner.Roles = queued.Turn.Config, queued.Turn.Roles
+	return validateAgentReferences(ctx, db, owner, message, queued.Turn.Plugins, team)
+}
+
 func bumpQueue(ctx context.Context, db *sql.Conn, session protocol.SessionID) error {
 	_, err := db.ExecContext(ctx, "INSERT INTO agent_queues(session,revision,paused) VALUES(?1,1,0) ON CONFLICT(session) DO UPDATE SET revision=revision+1", session.String())
 	return err
@@ -157,6 +182,20 @@ func decodeQueuedInput(captured, requestBody []byte) (protocol.ConversationInput
 	return agentInput(request.Command)
 }
 
+// An addressed group message is a single queue item. Its member turns share
+// the immutable submission request; the active queue can edit or move them together.
+const queuedInputTurnsSQL = `SELECT t.id FROM turns anchor JOIN turns t
+	ON t.session=anchor.session AND t.caller=anchor.caller AND t.request=anchor.request
+	JOIN agent_pending p ON p.turn=t.id
+	WHERE anchor.id=?1 AND (t.id=anchor.id OR
+		json_extract(t.roles,'$.group_reply_to')=json_extract(anchor.roles,'$.group_reply_to'))
+	ORDER BY t.rowid`
+
+const firstPendingReplySQL = `(json_extract(t.roles,'$.group_reply_to') IS NULL OR NOT EXISTS (
+	SELECT 1 FROM turns prior JOIN agent_pending pending ON pending.turn=prior.id
+	WHERE prior.session=t.session AND prior.caller=t.caller AND prior.request=t.request
+	AND prior.rowid<t.rowid AND json_extract(prior.roles,'$.group_reply_to')=json_extract(t.roles,'$.group_reply_to')))`
+
 func ReadQueue(ctx context.Context, db *sql.Conn, session protocol.SessionID) (protocol.ConversationQueue, error) {
 	value := protocol.DefaultConversationQueue()
 	if err := requireSession(ctx, db, session); err != nil {
@@ -171,7 +210,7 @@ func ReadQueue(ctx context.Context, db *sql.Conn, session protocol.SessionID) (p
 	if value.Paused && reason.Valid {
 		value.PauseReason = new(protocol.ConversationQueuePause(reason.String))
 	}
-	rows, err := db.QueryContext(ctx, "SELECT a.body,p.revision,a.ready,r.body,p.recipient,a.input,p.request FROM agent_pending p JOIN turns t ON t.id=p.turn JOIN agent_runs a ON a.turn=p.turn JOIN requests r ON r.id=p.request AND r.caller=p.caller WHERE t.session=?1 AND (json_extract(a.body,'$.status')='queued' OR (json_extract(a.body,'$.status') IN ('failed','cancelled','interrupted') AND NOT EXISTS(SELECT 1 FROM agent_events e WHERE e.turn=p.turn AND json_extract(e.body,'$.provenance.author')='user'))) ORDER BY p.position,t.rowid", session.String())
+	rows, err := db.QueryContext(ctx, "SELECT a.body,p.revision,a.ready,r.body,p.recipient,a.input,p.request FROM agent_pending p JOIN turns t ON t.id=p.turn JOIN agent_runs a ON a.turn=p.turn JOIN requests r ON r.id=p.request AND r.caller=p.caller WHERE t.session=?1 AND "+firstPendingReplySQL+" AND (json_extract(a.body,'$.status')='queued' OR (json_extract(a.body,'$.status') IN ('failed','cancelled','interrupted') AND NOT EXISTS(SELECT 1 FROM agent_events e WHERE e.turn=p.turn AND json_extract(e.body,'$.provenance.author')='user'))) ORDER BY p.position,t.rowid", session.String())
 	if err != nil {
 		return value, err
 	}
@@ -270,7 +309,7 @@ func startQueued(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (proto
 			return run, err
 		}
 	}
-	if _, err = db.ExecContext(ctx, "UPDATE agent_runs SET ready=1 WHERE turn=?1", turn.String()); err != nil {
+	if _, err = db.ExecContext(ctx, "UPDATE agent_runs SET ready=1 WHERE turn IN ("+queuedInputTurnsSQL+")", turn.String()); err != nil {
 		return run, err
 	}
 	return run, setQueuePaused(ctx, db, run.Session, false)
@@ -289,6 +328,31 @@ func stopAgentTurn(ctx context.Context, db *sql.Conn, turn protocol.TurnID, now 
 		return run, err
 	}
 	if run.Status == protocol.ConversationStatusQueued || retained {
+		turns, err := pendingTurns(ctx, db, queuedInputTurnsSQL, turn.String())
+		if err != nil {
+			return run, err
+		}
+		for _, sibling := range turns {
+			if sibling == turn {
+				continue
+			}
+			member, err := ReadAgentRun(ctx, db, sibling)
+			if err != nil {
+				return run, err
+			}
+			if member.Status != protocol.ConversationStatusQueued {
+				continue
+			}
+			member.Status = protocol.ConversationStatusCancelled
+			ended := now.UnixMilli()
+			member.FinishedMs = &ended
+			if err = putAgentRun(ctx, db, member); err != nil {
+				return run, err
+			}
+			if _, err = db.ExecContext(ctx, "DELETE FROM agent_pending WHERE turn=?1", sibling.String()); err != nil {
+				return run, err
+			}
+		}
 		if _, err = ReleaseBackground(ctx, db, turn, new(protocol.ConversationBackgroundHoldStopped), true); err != nil {
 			return run, err
 		}
@@ -390,7 +454,7 @@ func reorderQueue(ctx context.Context, db *sql.Conn, session protocol.SessionID,
 	copy(ids[index+1:], ids[index:])
 	ids[index] = turn
 	for i, id := range ids {
-		if _, err = db.ExecContext(ctx, "UPDATE agent_pending SET position=?2 WHERE turn=?1", id.String(), i+1); err != nil {
+		if _, err = db.ExecContext(ctx, "UPDATE agent_pending SET position=?2 WHERE turn IN ("+queuedInputTurnsSQL+")", id.String(), i+1); err != nil {
 			return err
 		}
 	}
@@ -479,6 +543,7 @@ func addressGuidance(ctx context.Context, db *sql.Conn, turn, recipient protocol
 		if err != nil {
 			return nil, err
 		}
+		targetSettings.turn.Roles.GroupReplyTo, targetSettings.turn.Roles.GroupObserver = nil, false
 		session, err := ReadSession(ctx, db, source.Session)
 		if err != nil {
 			return nil, err
@@ -530,6 +595,90 @@ func addressGuidance(ctx context.Context, db *sql.Conn, turn, recipient protocol
 		before = &others[last+1]
 	}
 	return nil, reorderQueue(ctx, db, source.Session, turn, before)
+}
+
+// RunningSessionTurns lists the session's turns that are running.
+func RunningSessionTurns(ctx context.Context, db *sql.Conn, session protocol.SessionID) ([]protocol.TurnID, error) {
+	rows, err := db.QueryContext(ctx, `SELECT a.turn FROM agent_runs a JOIN turns t ON t.id=a.turn
+		WHERE t.session=?1 AND json_extract(a.body,'$.status')='running' ORDER BY a.rowid`, session.String())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var turns []protocol.TurnID
+	for rows.Next() {
+		var text string
+		if err := rows.Scan(&text); err != nil {
+			return nil, err
+		}
+		turn, err := protocol.ParseTurnID(text)
+		if err != nil {
+			return nil, err
+		}
+		turns = append(turns, turn)
+	}
+	return turns, rows.Err()
+}
+
+// QueuedModuleTurns lists unstarted queued turns in session created by a native
+// module (filtered to moduleID when non-empty).
+func QueuedModuleTurns(ctx context.Context, db *sql.Conn, session protocol.SessionID, moduleID string) ([]protocol.TurnID, error) {
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if moduleID != "" {
+		rows, err = db.QueryContext(ctx, `SELECT p.turn FROM agent_pending p
+			JOIN turns t ON t.id=p.turn
+			JOIN agent_runs a ON a.turn=p.turn
+			WHERE t.session=?1 AND json_extract(a.body,'$.status')='queued'
+			AND json_extract(a.body,'$.turn_origin.module')=?2
+			ORDER BY p.position, t.rowid`, session.String(), moduleID)
+	} else {
+		rows, err = db.QueryContext(ctx, `SELECT p.turn FROM agent_pending p
+			JOIN turns t ON t.id=p.turn
+			JOIN agent_runs a ON a.turn=p.turn
+			WHERE t.session=?1 AND json_extract(a.body,'$.status')='queued'
+			AND coalesce(json_extract(a.body,'$.turn_origin.module'),'')<>''
+			ORDER BY p.position, t.rowid`, session.String())
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var turns []protocol.TurnID
+	for rows.Next() {
+		var text string
+		if err := rows.Scan(&text); err != nil {
+			return nil, err
+		}
+		turn, err := protocol.ParseTurnID(text)
+		if err != nil {
+			return nil, err
+		}
+		turns = append(turns, turn)
+	}
+	return turns, rows.Err()
+}
+
+// CancelQueuedModuleTurns cancels unstarted queued module-origin turns on
+// session (preserving ordinary user-queued turns).
+func CancelQueuedModuleTurns(ctx context.Context, db *sql.Conn, session protocol.SessionID, moduleID string, now time.Time) (int, error) {
+	turns, err := QueuedModuleTurns(ctx, db, session, moduleID)
+	if err != nil {
+		return 0, err
+	}
+	cancelled := 0
+	for _, turn := range turns {
+		if _, err := stopAgentTurn(ctx, db, turn, now); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			return cancelled, err
+		}
+		cancelled++
+	}
+	return cancelled, nil
 }
 
 func hasRunningTurn(ctx context.Context, db *sql.Conn, session protocol.SessionID) (bool, error) {

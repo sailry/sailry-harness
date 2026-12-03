@@ -1,5 +1,5 @@
 hooks_settings: "钩子"
-hooks_settings_description: "配置此执行主机的脚本"
+hooks_settings_description: "配置钩子脚本"
 hooks_disabled: "停用"
 hooks_reload: "重新加载"
 hooks_retry: "重试"

@@ -9,10 +9,10 @@ import (
 	harness "github.com/sailry/sailry-harness/internal/assembly/desktop"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
+	"github.com/sailry/sailry-harness/internal/desktop/testassembly"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
-	"github.com/sailry/sailry-harness/sdk/desktop/native"
 )
 
 func TestNativeTerminalEntriesUseBoundNode(t *testing.T) {
@@ -51,7 +51,7 @@ func TestNativeTerminalEntriesUseBoundNode(t *testing.T) {
 		}
 
 		assembly := harness.Harness()
-		native.RegisterTerminal(&assembly)
+		testassembly.RegisterLegacyTerminal(&assembly)
 		root, err := NewWithAssembly(t.Context(), localFixture.controller, localFixture.Preferences, assembly)
 		if err != nil {
 			t.Fatal(err)

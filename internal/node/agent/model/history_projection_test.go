@@ -79,7 +79,7 @@ func TestToolFailureRequestIncludesReadableDiagnosticsAndKeepsRawFallback(t *tes
 					t.Fatalf("tool result = %q, want %q", got, row.want)
 				}
 			}
-			projected, err := pluginRequest(binding, Request{Records: records})
+			projected, err := new(pluginCallRequest).build(binding, Request{Records: records})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -159,11 +159,11 @@ func TestRollingSummaryRetainsTailAndResetsReadProjection(t *testing.T) {
 	selection.Adapter = &protocol.PluginModelAdapterBinding{Capabilities: protocol.PluginModelAdapterCapabilities{Tools: true}}
 	captured := &selection
 	binding.Provider.Api, binding.Provider.Binding = protocol.ConversationModelApiPlugin, &captured
-	fullPlugin, err := pluginRequest(binding, Request{Records: records})
+	fullPlugin, err := new(pluginCallRequest).build(binding, Request{Records: records})
 	if err != nil {
 		t.Fatal(err)
 	}
-	tailPlugin, err := pluginRequest(binding, Request{Records: visible})
+	tailPlugin, err := new(pluginCallRequest).build(binding, Request{Records: visible})
 	if err != nil {
 		t.Fatal(err)
 	}

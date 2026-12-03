@@ -396,22 +396,26 @@ func walkDictation(t *testing.T) {
 		t.Fatalf("edited draft = %q, %v", comp.Draft, toasts)
 	}
 
-	// Each failure is its own message and leaves the draft alone.
+	// Each failure is its own message and leaves the draft alone; setup
+	// failures (unavailable runtime, denied permission, invalid model) also
+	// navigate to Settings › Dictation.
 	for _, failure := range []struct {
-		key     string
-		arrange func()
-		feed    int
+		key          string
+		arrange      func()
+		feed         int
+		openSettings bool
 	}{
-		{"dictation_permission", func() { fake.granted = false }, 0},
-		{"dictation_unavailable", func() { fake.loading = speech.ErrUnavailable }, 0},
-		{"dictation_model_invalid", func() { fake.loading = speech.ErrInvalidModel }, 0},
-		{"dictation_microphone", func() { fake.opening = errors.New("no device") }, 0},
-		{"dictation_no_audio", nil, 0},
-		{"dictation_silent", func() { fake.amplitude = 0 }, 6_400},
-		{"dictation_empty", nil, 6_400},
-		{"dictation_failed", func() { fake.decode = func([]float32) (string, error) { return "", speech.ErrRecognition } }, 6_400},
+		{"dictation_permission", func() { fake.granted = false }, 0, true},
+		{"dictation_unavailable", func() { fake.loading = speech.ErrUnavailable }, 0, true},
+		{"dictation_model_invalid", func() { fake.loading = speech.ErrInvalidModel }, 0, true},
+		{"dictation_microphone", func() { fake.opening = errors.New("no device") }, 0, false},
+		{"dictation_no_audio", nil, 0, false},
+		{"dictation_silent", func() { fake.amplitude = 0 }, 6_400, false},
+		{"dictation_empty", nil, 6_400, false},
+		{"dictation_failed", func() { fake.decode = func([]float32) (string, error) { return "", speech.ErrRecognition } }, 6_400, false},
 	} {
 		reset()
+		r.App.Navigate(shell.ConversationPage)
 		comp.Draft = "kept"
 		if failure.arrange != nil {
 			fake.mu.Lock()
@@ -433,6 +437,9 @@ func walkDictation(t *testing.T) {
 		})
 		if comp.Draft != "kept" || !told(failure.key) {
 			t.Fatalf("%s: draft %q, toasts %v", failure.key, comp.Draft, toasts)
+		}
+		if failure.openSettings && (r.App.Page != shell.SettingsPage || r.App.Settings.Section != settings.Dictation) {
+			t.Fatalf("%s: expected Settings › Dictation, got page=%v section=%v", failure.key, r.App.Page, r.App.Settings.Section)
 		}
 	}
 	reset()

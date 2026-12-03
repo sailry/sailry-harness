@@ -75,6 +75,21 @@ class _ArtifactPageState extends State<ArtifactPage> {
     unawaited(_list());
   }
 
+  @override
+  void didUpdateWidget(covariant ArtifactPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.host, widget.host)) {
+      oldWidget.host.removeListener(_hostChanged);
+      widget.host.addListener(_hostChanged);
+      _connected = widget.host.connected;
+    }
+    if (!identical(oldWidget.changes, widget.changes)) {
+      oldWidget.changes?.removeListener(_changed);
+      widget.changes?.addListener(_changed);
+      _cursor = widget.changes?.value['artifact_cursor'];
+    }
+  }
+
   void _hostChanged() {
     if (mounted) setState(() {});
     final connected = widget.host.connected;

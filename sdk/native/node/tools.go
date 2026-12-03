@@ -35,7 +35,9 @@ type ScopedToolConfig = moduleapi.ScopedToolConfig
 type ProjectTaskBoard = moduleapi.ProjectTaskBoard
 type ProjectWorkDefaultsProvider = moduleapi.ProjectWorkDefaultsProvider
 type ProjectTaskBoardStarter = moduleapi.ProjectTaskBoardStarter
+type ProjectTaskBoardStartGuard = moduleapi.ProjectTaskBoardStartGuard
 type ProjectTaskBoardRecorder = moduleapi.ProjectTaskBoardRecorder
+type ProjectTaskBoardItemRecorder = moduleapi.ProjectTaskBoardItemRecorder
 type ProjectTaskBoardScope = moduleapi.ProjectTaskBoardScope
 type ProjectTaskOwnerChoice = moduleapi.ProjectTaskOwnerChoice
 

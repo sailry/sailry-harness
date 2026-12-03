@@ -18,4 +18,5 @@ type TeamActions struct {
 	SaveRole            func(viewmodel.Role, func(kit.Outcome))
 	RemoveTeam          func(viewmodel.Team, func(kit.Outcome))
 	RemoveRole          func(viewmodel.Role, func(kit.Outcome))
+	OpenMarketBots      func()
 }

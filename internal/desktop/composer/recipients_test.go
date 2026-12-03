@@ -251,19 +251,19 @@ func TestGroupAndTeamComposerListsRolesAndTeamsWithInsertMention(t *testing.T) {
 	// a previous recipient cleanly, and sends the exact structured payload.
 	s.Draft = "Please check this"
 	s.References = nil
-	if !s.InsertMention(team) {
+	if !s.InsertMention(team, false) {
 		t.Fatal("InsertMention(team) failed")
 	}
 	if s.Draft != "@FastDev Please check this" || len(s.References) != 1 || s.References[0].Kind != composer.TeamReference || s.References[0].ID != team.ID {
 		t.Fatalf("after InsertMention(team): draft=%q refs=%+v", s.Draft, s.References)
 	}
-	if !s.InsertMention(roleA) {
+	if !s.InsertMention(roleA, false) {
 		t.Fatal("InsertMention(roleA) failed")
 	}
 	if s.Draft != "@Maya Please check this" || len(s.References) != 1 || s.References[0].Kind != composer.Agent || s.References[0].ID != roleA.ID {
 		t.Fatalf("after replacing with roleA: draft=%q refs=%+v", s.Draft, s.References)
 	}
-	if !s.InsertMention(roleA) || s.Draft != "@Maya Please check this" {
+	if !s.InsertMention(roleA, false) || s.Draft != "@Maya Please check this" {
 		t.Fatalf("re-inserting same role mutated draft: %q", s.Draft)
 	}
 	tt.Frame()
@@ -324,5 +324,37 @@ func TestExecutorMentionsStayTextForTheAssistant(t *testing.T) {
 	sent := actions.sent[0]
 	if sent.Text != "Let @Builder and @Frontend read @notes.txt" || len(sent.References) != 1 || sent.References[0].Kind != composer.File {
 		t.Fatalf("executor mentions were sent as recipients or lost their text: %+v", sent)
+	}
+}
+
+func TestGroupMembersShareOneAddressedMessage(t *testing.T) {
+	uitest.Parallel(t)
+	alex := composer.Reference{ID: "a", Kind: composer.Agent, Label: "Alex"}
+	bob := composer.Reference{ID: "b", Kind: composer.Agent, Label: "Bob"}
+	zoe := composer.Reference{ID: "z", Kind: composer.Agent, Label: "Zoe"}
+	ctx := &composer.Context{GroupMemberMentions: true, References: []composer.Reference{recipientRoster(alex, bob, zoe)}}
+	tt, s, actions := recipientComposer(t, ctx)
+	for _, query := range []string{"Discuss @Alex", "@Bob"} {
+		tt.Type(query)
+		tt.Frame()
+		recipientKey(tt, ui.KeyEnter)
+	}
+	if !s.InsertMention(zoe, true) || !s.InsertMention(bob, true) {
+		t.Fatal("member shortcut failed")
+	}
+	tt.Frame()
+	if err := tt.Click(i18n.In("en", "send")); err != nil {
+		t.Fatal(err)
+	}
+	if len(actions.sent) != 1 {
+		t.Fatalf("sent %d messages, draft %q", len(actions.sent), s.Draft)
+	}
+	message := actions.sent[0]
+	var ids []string
+	for _, ref := range message.References {
+		ids = append(ids, ref.ID)
+	}
+	if message.Text != "@Zoe Discuss @Alex @Bob" || !slices.Equal(ids, []string{"z", "a", "b"}) {
+		t.Fatalf("group message %q addressed %v", message.Text, ids)
 	}
 }

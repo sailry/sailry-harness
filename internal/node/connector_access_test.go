@@ -21,12 +21,8 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// TestConnectorRenewal renews an expired OAuth grant against a token
-// endpoint that cannot be reached, refuses, answers nothing definite, and
-// finally issues a new grant.
-func TestConnectorRenewal(t *testing.T) {
-	t.Parallel()
-	node := systemNodeFixture(t, Options{DispatchClock: clockwork.NewFakeClockAt(time.Unix(0, 0)), MCP: fixtureMCPOptions()})
+func installRenewalFixture(t *testing.T, node *Node) protocol.PluginInfo {
+	t.Helper()
 	ctx := t.Context()
 	source := t.TempDir()
 	if err := os.WriteFile(filepath.Join(source, "plugin.json"), []byte(`{"$schema":"`+plugins.ManifestSchema+`","name":"renewal-fixture","version":"0.1.0","extensions":{"dev.sailry.platform":{"api_version":"v1","actions":[],"connectors":[{"id":"account","display":{"label":"Fixture account"},"accounts":"single","origins":["https://fixture.test"],"auth":[{"kind":"oauth2","flow":"pkce","authorize":"https://fixture.test/authorize","token":"https://fixture.test/token","client":{"fields":{"client_id":"client_id"}},"scopes":["read"],"refresh":true}],"fields":[{"name":"client_id","title":"Client ID","secret":false}],"inject":[{"origin":"https://fixture.test","header":"Authorization","prefix":"Bearer "}]}]}}}`), 0o600); err != nil {
@@ -36,6 +32,18 @@ func TestConnectorRenewal(t *testing.T) {
 	if err != nil || len(info.Issues) != 0 {
 		t.Fatalf("renewal fixture package: %v, %+v", err, info.Issues)
 	}
+	return info
+}
+
+// TestConnectorRenewal renews an expired OAuth grant against a token
+// endpoint that cannot be reached, refuses, answers nothing definite, and
+// finally issues a new grant.
+func TestConnectorRenewal(t *testing.T) {
+	t.Parallel()
+	node := systemNodeFixture(t, Options{DispatchClock: clockwork.NewFakeClockAt(time.Unix(0, 0)), MCP: fixtureMCPOptions()})
+	ctx := t.Context()
+	info := installRenewalFixture(t, node)
+	var err error
 	var record store.ConnectorRecord
 	var declaration protocol.PluginConnectorDeclaration
 	refresh, expired := "refresh-one", uint64(time.Now().Add(-time.Hour).UnixMilli())

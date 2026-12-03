@@ -381,6 +381,122 @@ func NextEvent(ctx context.Context, db *sql.Conn, node protocol.NodeID, after, t
 	return through, &event, nil
 }
 
+// NextEvents reads up to limit contiguous events after cursor in a single read
+// transaction, filtering each against the caller's current access scope.
+func NextEvents(ctx context.Context, db *sql.Conn, node protocol.NodeID, after, through uint64, limit int) (uint64, []protocol.EventEnvelope, error) {
+	if limit <= 0 {
+		limit = 1
+	}
+	if after >= through {
+		err := db.QueryRowContext(ctx, "SELECT cursor FROM events WHERE cursor>?1 ORDER BY cursor DESC LIMIT 1", after).Scan(&through)
+		if errors.Is(err, sql.ErrNoRows) {
+			return after, nil, nil
+		}
+		if err != nil {
+			return through, nil, err
+		}
+	}
+	user, err := CurrentUser(ctx, db)
+	if err != nil {
+		return through, nil, err
+	}
+	var local *protocol.User
+	rows, err := db.QueryContext(ctx, "SELECT cursor,body,audience FROM events WHERE cursor>?1 AND cursor<=?2 ORDER BY cursor LIMIT ?3", after, through, limit)
+	if err != nil {
+		return through, nil, err
+	}
+	defer rows.Close()
+	expected := after + 1
+	values := make([]protocol.EventEnvelope, 0, min(limit, int(min(through-after, uint64(limit)))))
+	size := 0
+	for rows.Next() {
+		var cursor uint64
+		var body, scope []byte
+		if err := rows.Scan(&cursor, &body, &scope); err != nil {
+			return through, nil, err
+		}
+		if cursor != expected {
+			if len(values) > 0 {
+				return through, values, nil
+			}
+			return through, nil, sql.ErrNoRows
+		}
+		if len(values) > 0 && size+len(body) > 2*1024*1024 {
+			break
+		}
+		event := protocol.EventEnvelope{Node: node, Cursor: cursor}
+		if err := json.Unmarshal(body, &event.Event); err != nil {
+			return through, nil, err
+		}
+		var audience eventAudience
+		if scope == nil {
+			if local == nil {
+				resolved, err := LocalUser(ctx, db)
+				if err != nil {
+					return through, nil, err
+				}
+				local = &resolved
+			}
+			audience = eventAudience{Kind: "user", Owner: &local.ID}
+		} else if err := json.Unmarshal(scope, &audience); err != nil {
+			return through, nil, err
+		}
+		filtered, err := filterEvent(ctx, db, event.Event, audience, user)
+		if err != nil {
+			return through, nil, err
+		}
+		event.Event = filtered
+		if event.Event.Kind == "projection_invalidated" {
+			if len(values) > 0 {
+				return through, values, nil
+			}
+			return through, []protocol.EventEnvelope{event}, nil
+		}
+		values = append(values, event)
+		size += len(body)
+		expected++
+	}
+	if err := rows.Err(); err != nil {
+		return through, nil, err
+	}
+	if len(values) == 0 {
+		return through, nil, sql.ErrNoRows
+	}
+	return through, values, nil
+}
+
+// CheckResumeCursor reports whether the event log still contains a contiguous
+// sequence from cursor to the current head within maxGap events.
+func CheckResumeCursor(ctx context.Context, db *sql.Conn, cursor, maxGap uint64) (head uint64, ok bool, err error) {
+	if cursor == 0 {
+		return 0, false, nil
+	}
+	head, err = EventCursor(ctx, db)
+	if err != nil {
+		return 0, false, err
+	}
+	if cursor > head || head-cursor > maxGap {
+		return head, false, nil
+	}
+	var present int
+	if err := db.QueryRowContext(ctx, "SELECT 1 FROM events WHERE cursor=?1", cursor).Scan(&present); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return head, false, nil
+		}
+		return head, false, err
+	}
+	if cursor < head {
+		var nextCursor sql.NullInt64
+		if err := db.QueryRowContext(ctx, "SELECT min(cursor) FROM events WHERE cursor>?1", cursor).Scan(&nextCursor); err != nil {
+			return head, false, err
+		}
+		if !nextCursor.Valid || uint64(nextCursor.Int64) != cursor+1 {
+			return head, false, nil
+		}
+	}
+	return head, true, nil
+}
+
 // RefreshEventAccess reads the canonical row by cursor and filters it for the current recipient.
 func RefreshEventAccess(ctx context.Context, db *sql.Conn, event protocol.EventEnvelope) (protocol.EventEnvelope, error) {
 	var body, scope []byte

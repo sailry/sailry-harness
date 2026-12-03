@@ -56,7 +56,7 @@ settings_plugins_description: Управление установленными 
 settings_skills: Навыки
 settings_knowledge: Знания
 settings_terminal: Терминал
-settings_connections: Удаленные соединения
+settings_connections: Устройства
 settings_permissions: Разрешения
 settings_backup: Данные
 settings_about: О Sailry
@@ -77,13 +77,14 @@ appearance_information: Информация
 appearance_format_version: Версия формата
 appearance_author: Автор
 appearance_effects: Анимация темы
-appearance_welcome_mark: Название сеанса
+appearance_welcome_compact: Компактная главная
+appearance_welcome_compact_detail: В новом сеансе только приветствие и поле ввода
 settings_interface: Тема интерфейса
 settings_theme_builtin: По умолчанию
 settings_version: Версия
 settings_license: Лицензия
-welcome_name: Sailry - 123450002 - 123450003 - 123450004
 welcome_title: Что бы вы хотели сделать сегодня
+welcome_subtitle: Опишите цель, я спланирую и выполню её
 welcome_explore: Исследовать проект
 welcome_explore_detail: Понимание структуры и входных точек
 welcome_explore_prompt: Помогите мне понять структуру этого проекта, ключевые модули и точки входа
@@ -96,6 +97,9 @@ welcome_review_prompt: Обзор текущих изменений в прое�
 welcome_plan: Составьте план
 welcome_plan_detail: Уточнение целей и шагов
 welcome_plan_prompt: Помогите мне составить поэтапный план для предстоящей работы по разработке
+welcome_fix: Исправить ошибку
+welcome_fix_detail: Воспроизвести, найти и исправить
+welcome_fix_prompt: 'Есть проблема: сначала воспроизведи её, найди причину, исправь и объясни, что изменилось'
 settings_add: Добавить
 settings_edit: Изменить
 settings_delete: Удалить
@@ -156,17 +160,17 @@ chat_interrupted: Прервано
 turn_failed: Ошибка
 turn_generating: Реагирование
 turn_awaiting_response: Мысли
-turn_waiting_child: Ожидание бота
-turn_waiting_children: 'Ожидание ботов: %{count}'
+turn_waiting_child: Ожидание агента
+turn_waiting_children: 'Ожидание агентов: %{count}'
 turn_waiting_controller: Ожидание входа на контроллере
 approval_rejected: Отклонено
 approval_reject: Отклонить
 approval_allow_once: Разрешить
 approval_allow_session: Разрешить для этого сеанса
 approval_live_count: '%{count} ожидает утверждения'
-subagent_count: 'Боты: %{completed}/%{total}'
-tool_list_subagents: Список ботов
-chat_child: Бот
+subagent_count: 'Агенты: %{completed}/%{total}'
+tool_list_subagents: Список агентов
+chat_child: Агент
 question_reply: Ожидание ответа
 question_other: Другое
 question_decline: Отклонить
@@ -246,10 +250,10 @@ knowledge_cells: '%{sheet} · %{start}:%{end}'
 knowledge_slide: Слайд %{slide}
 workspace_archive: Архивировать сеанс
 session_delete: Удалить сеанс
-session_delete_named: Навсегда удалить сеанс “%{name}” и его ботов
+session_delete_named: Навсегда удалить сеанс “%{name}” и его агентов
 session_delete_many_confirm: Permanently delete %{count} selected sessions, their Bots and any private workspace files?
 session_delete_private_files: Файлы его личной рабочей области также будут удалены
-session_delete_private_named: Безвозвратно удалить «%{name}», его ботов и файлы личной рабочей области
+session_delete_private_named: Безвозвратно удалить «%{name}», его агентов и файлы личной рабочей области
 session_delete_running_one: It is running and will be stopped first.
 session_delete_running_many: '%{count} of them are running and will be stopped first.'
 workspace_rename: Переименовать
@@ -846,7 +850,6 @@ configuration_read_failed: Не удалось прочитать файл
 configuration_area_search: Веб-поиск
 configuration_area_compaction: Сжатие контекста
 files_upload_picker: Не удалось открыть инструмент выбора файлов
-connections_direction_saved: Доступ устройства обновлён
 connections_offline: Не в сети
 dictation_access: Доступ к микрофону
 dictation_access_granted: Разрешено
@@ -866,7 +869,7 @@ hooks_conflict: Hooks изменились; перезагрузите пере�
 hooks_failed: Не удалось сохранить Hooks
 hooks_saved: Hooks сохранены
 hooks_settings: Hooks
-hooks_settings_description: Настроить скрипты для этого хоста выполнения
+hooks_settings_description: Настройка скриптов хуков
 hooks_unknown: Результат сохранения Hook неизвестен; повторите исходный запрос
 connection: Соединение
 knowledge_downloading: Загрузка
@@ -938,7 +941,7 @@ settings_backup_description: Управление данными и резерв
 settings_build: Тип постройки
 settings_command_sandbox: Песочница команд
 settings_command_sandbox_description: Применяется к следующим командам во всех сеансах
-settings_connections_description: Управление сопряженными устройствами и удаленными подключениями Node
+settings_connections_description: Управление исполнителями и телефонами
 settings_connectors_description: Управление подключениями к сервисам
 settings_conversation_description: Настройка отображения сообщений в разговоре
 settings_custom_prompt: Пользовательские инструкции
@@ -981,7 +984,7 @@ settings_ocr: OCR
 settings_ocr_description: Настройка распознавания текста
 settings_permissions_description: Системный доступ Sailry
 settings_runtime: Среда выполнения
-settings_runtime_description: Настройка этого Node
+settings_runtime_description: Среда выполнения компьютера
 settings_save: Сохранить
 settings_seconds: '%{count} секунд'
 settings_shortcuts_description: Просмотр глобальных команд и сочетаний клавиш
@@ -1389,7 +1392,8 @@ updates_restart_needed: Требуется перезагрузка
 updates_verifying: Проверка
 updates_restart: Перезагрузка
 updates_details: Подробности
-updates_available: Доступна %{version}
+updates_available: Доступно обновление до %{version}
+updates_release_notes: Примечания к выпуску
 updates_downloading: Загрузка %{version}
 updates_ready_now: '%{version} готова'
 updates_restart_now: Перезапустить сейчас
@@ -1433,8 +1437,8 @@ reference_group_plugins: Плагины
 reference_group_attach: Вложения
 appearance_blur: Размытие
 composer_todo_count: 'Задачи: %{completed}/%{total}'
-composer_subagent_one: 1 бот
-composer_subagent_count: 'Ботов: %{count}'
+composer_subagent_one: 1 агент
+composer_subagent_count: 'Агентов: %{count}'
 background_one: 1 терминал
 background_count: 'Терминалов: %{count}'
 background_end: Остановить
@@ -1513,9 +1517,9 @@ workspace_restore_confirm: Восстановить версии файлов д
 artifact_edit_prompt: 'Испрашиваемые изменения:'
 background_stop_failed: Остановка не удалась; повторите попытку
 background_stop_unknown: Остановка не подтверждена; проверить статус команды
-subagent_stop: Остановить бота
+subagent_stop: Остановить агента
 subagent_stop_failed: Не удалось остановить; повторите
-subagent_stop_unknown: Остановка не подтверждена; проверьте состояние бота
+subagent_stop_unknown: Остановка не подтверждена; проверьте состояние агента
 background_unavailable: Не удалось прочитать фоновый терминал
 files_cancel_remaining: Отменить оставшиеся
 files_check_result: Результат проверки
@@ -2004,6 +2008,7 @@ queue_halt_unsent: Сообщение не отправлено; оставле�
 usage_read_failed: Не удалось загрузить использование, попробуйте еще раз
 usage_duration_ms: '%{value} ms'
 chat_output_limit: Ответ обрезан по лимиту вывода
+chat_screen_wait: “{owner}” is using the executor screen, waiting in line
 chat_turn_limit: Остановлено на лимите действий
 start_failed: Не удалось запустить %{app}
 start_profile_in_use: '%{app} уже запущен с этой папкой данных'
@@ -2048,6 +2053,8 @@ ram_plugins: Плагины (оценка)
 ram_plugins_partial: '%{bytes} · частично'
 ram_plugins_error: Не удалось прочитать память плагинов
 meter_title: Контекст
+meter_used_percent: Занято %{value}
+meter_compact_at: Сжатие при %{value}
 meter_session_usage: Использование сеанса
 meter_session_time: Активное время
 meter_connection: Средние показатели соединения
@@ -2106,11 +2113,6 @@ meter_state_near: Скоро сжатие
 meter_state_unknown: Ещё не измерено
 meter_left: Осталось %{count}
 meter_tokens: Tokens
-meter_used_tokens: Использовано токенов
-meter_available_tokens: Доступно токенов
-meter_window_limit: Размер окна
-meter_last_cache: Попадания в кеш за запрос
-meter_total_cache: Попадания в кеш за сессию
 meter_speed: Скорость
 meter_model: Модель
 meter_show_details: Показать подробности
@@ -2286,3 +2288,28 @@ composer_rail_groups: Группы
 composer_edit_bot: Редактировать Bot
 composer_edit_group: Редактировать группу
 teams_groups: Группы
+tool_meta_lines: 'Строк: %{count}'
+tool_meta_hits: 'Совпадений: %{count}'
+tool_summary_exploring: Изучение
+tool_summary_explored: Изучено
+tool_summary_working: Выполнение
+tool_summary_worked: Выполнено
+tool_summary_read: 'Прочитано файлов: %{count}'
+tool_summary_search: 'Поисков: %{count}'
+tool_summary_list: 'Просмотрено папок: %{count}'
+tool_summary_command: 'Выполнено команд: %{count}'
+tool_summary_other: '%{label} ×%{count}'
+tool_summary_separator: ', '
+connections_phone_code: Это код для телефона. Отсканируйте его телефоном.
+connections_sync_error: 'Не удалось синхронизировать исполнитель «%{name}»: %{reason}'
+market_bot_details: Сведения о боте
+market_bot_add: Добавить бота
+market_bot_added: Бот добавлен
+market_bot_updated: Бот обновлён
+market_bot_add_copy: Добавить копию
+market_bot_access: Доступ
+market_bot_access_standard: Стандартный
+market_bot_access_readonly: Только чтение
+market_bot_prompt: Системный промпт роли
+market_bot_private_skills: Приватные навыки
+market_bot_skills_count: 'Навыков: %{count}'

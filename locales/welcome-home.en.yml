@@ -1,0 +1,6 @@
+appearance_welcome_compact: "Compact new session page"
+appearance_welcome_compact_detail: "Show only the greeting and composer on a new session"
+welcome_subtitle: "Describe a goal, and I'll plan it and see it through"
+welcome_fix: "Fix a bug"
+welcome_fix_detail: "Reproduce, locate and fix"
+welcome_fix_prompt: "There's a problem to look into: reproduce it first, find the cause, fix it, and explain what changed"

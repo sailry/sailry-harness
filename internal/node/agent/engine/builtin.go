@@ -107,6 +107,9 @@ func (r *Runtime) builtins(x *execution) []Tool {
 	values = append(values, readOutput)
 	values = append(values, r.delegationTools(x)...)
 	values = append(values, r.skillTools(x)...)
+	if len(x.botSkills) > 0 {
+		values = append(values, r.botSkillTools(x)...)
+	}
 	return values
 }
 

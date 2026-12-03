@@ -327,6 +327,8 @@ func TestSelectionPillInToolOutput(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 
+	// Standalone commands keep rows of their own, so clicking echo ok opens
+	// its output directly.
 	if err := tt.Click("echo ok"); err != nil {
 		t.Fatal(err)
 	}

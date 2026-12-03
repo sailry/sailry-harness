@@ -13,8 +13,8 @@ func TestDecodeMarkdownCard(t *testing.T) {
 		"status": "In review",
 		"tone": "info",
 		"description": "Signed build ready.",
-		"rows": [{"code": "#T-2", "title": "Focus audit", "url": "sailry-task://2"}],
-		"buttons": [{"label": "Open", "url": "sailry-task://5", "primary": true}]
+		"rows": [{"code": "#T-2", "title": "Focus audit", "url": "example-product://2"}],
+		"buttons": [{"label": "Open", "url": "example-product://5", "primary": true}]
 	}`)
 	if !ok {
 		t.Fatal("expected valid card spec")
@@ -42,8 +42,8 @@ func TestDecodeMarkdownCard(t *testing.T) {
 			t.Fatalf("unsafe card URL %q must be rejected", bad)
 		}
 	}
-	if safeCardURL("sailry-task://5") != "sailry-task://5" {
-		t.Fatal("custom sailry-task scheme should be allowed")
+	if safeCardURL("example-product://5") != "example-product://5" {
+		t.Fatal("registered product scheme should be allowed")
 	}
 	oversized := `{"title":"` + strings.Repeat("a", maxMarkdownCardBytes) + `"}`
 	if _, ok := decodeMarkdownCard(oversized); ok {

@@ -97,7 +97,7 @@ func TestRuntimeEvidenceProviderProjection(t *testing.T) {
 	part := wire.Messages[3].Data.(*protocol.PluginModelAdapterWireMessageAssistantPayload).Parts[0]
 	checkEvidence(part.Data.(*protocol.PluginModelAdapterWirePartTextPayload).Text)
 	for _, from := range []int{0, 3} {
-		text, _, err := acpPrompt(wire.Messages[from:], from == 0)
+		text, _, err := call.ProviderOptions[pluginRequestKey].(*pluginCallRequest).acpPrompt(wire.Messages, from)
 		if err != nil || strings.Count(text, canonical.BackgroundLabel) != 1 {
 			t.Fatalf("ACP replay from %d lost the runtime label: %q %v", from, text, err)
 		}

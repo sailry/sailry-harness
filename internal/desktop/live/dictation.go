@@ -168,13 +168,19 @@ func dictationKey(err error) string {
 }
 
 // dictationNotice shows a dictation's outcome. A missing model opens
-// Settings › Dictation instead; what is not a failure is a plain message.
+// Settings › Dictation instead; unavailable runtime, denied permission or an
+// invalid model also jump to Settings › Dictation alongside the toast so the
+// user can inspect or fix voice settings immediately.
 func (r *Runtime) dictationNotice(c *ui.Context, key string) {
 	root := r.localRuntime()
 	switch key {
 	case "dictation_model_missing":
 		root.App.Settings.Open(settings.Dictation)
 		root.App.Navigate(shell.SettingsPage)
+	case "dictation_unavailable", "dictation_permission", "dictation_model_invalid":
+		root.App.Settings.Open(settings.Dictation)
+		root.App.Navigate(shell.SettingsPage)
+		kit.Toast(c, kit.Failed, i18n.T(c, key))
 	case "dictation_empty", "dictation_draft_changed":
 		kit.Message(c, i18n.T(c, key))
 	default:

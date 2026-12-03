@@ -2,13 +2,167 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:re_highlight/re_highlight.dart';
 import 'package:re_highlight/languages/all.dart';
+import 'package:re_highlight/languages/bash.dart';
+import 'package:re_highlight/languages/c.dart';
+import 'package:re_highlight/languages/cpp.dart';
+import 'package:re_highlight/languages/csharp.dart';
+import 'package:re_highlight/languages/css.dart';
+import 'package:re_highlight/languages/dart.dart';
+import 'package:re_highlight/languages/diff.dart';
+import 'package:re_highlight/languages/dockerfile.dart';
+import 'package:re_highlight/languages/go.dart';
+import 'package:re_highlight/languages/graphql.dart';
+import 'package:re_highlight/languages/ini.dart';
+import 'package:re_highlight/languages/java.dart';
+import 'package:re_highlight/languages/javascript.dart';
+import 'package:re_highlight/languages/json.dart';
+import 'package:re_highlight/languages/kotlin.dart';
+import 'package:re_highlight/languages/lua.dart';
+import 'package:re_highlight/languages/makefile.dart';
+import 'package:re_highlight/languages/markdown.dart';
+import 'package:re_highlight/languages/php.dart';
+import 'package:re_highlight/languages/plaintext.dart';
+import 'package:re_highlight/languages/python.dart';
+import 'package:re_highlight/languages/ruby.dart';
+import 'package:re_highlight/languages/rust.dart';
+import 'package:re_highlight/languages/scss.dart';
+import 'package:re_highlight/languages/shell.dart';
+import 'package:re_highlight/languages/sql.dart';
+import 'package:re_highlight/languages/swift.dart';
+import 'package:re_highlight/languages/typescript.dart';
+import 'package:re_highlight/languages/xml.dart';
+import 'package:re_highlight/languages/yaml.dart';
 
 import '../l10n/strings.dart';
 import '../ui/kit.dart';
 import '../ui/toast.dart';
 import '../ui/theme.dart';
 
-final _highlight = Highlight()..registerLanguages(builtinAllLanguages);
+final _highlight = Highlight();
+var _allLanguagesLoaded = false;
+
+/// Common developer languages registered lazily one at a time so the first
+/// rendered code block never instantiates all ~190 grammars on the UI thread.
+final Map<String, Mode Function()> _commonLanguages = {
+  'bash': () => langBash,
+  'c': () => langC,
+  'cpp': () => langCpp,
+  'csharp': () => langCsharp,
+  'css': () => langCss,
+  'dart': () => langDart,
+  'diff': () => langDiff,
+  'dockerfile': () => langDockerfile,
+  'go': () => langGo,
+  'graphql': () => langGraphql,
+  'ini': () => langIni,
+  'java': () => langJava,
+  'javascript': () => langJavascript,
+  'json': () => langJson,
+  'kotlin': () => langKotlin,
+  'lua': () => langLua,
+  'makefile': () => langMakefile,
+  'markdown': () => langMarkdown,
+  'php': () => langPhp,
+  'plaintext': () => langPlaintext,
+  'python': () => langPython,
+  'ruby': () => langRuby,
+  'rust': () => langRust,
+  'scss': () => langScss,
+  'shell': () => langShell,
+  'sql': () => langSql,
+  'swift': () => langSwift,
+  'typescript': () => langTypescript,
+  'xml': () => langXml,
+  'yaml': () => langYaml,
+};
+
+const Map<String, String> _commonAliases = {
+  'sh': 'bash',
+  'zsh': 'bash',
+  'h': 'c',
+  'c++': 'cpp',
+  'cc': 'cpp',
+  'cxx': 'cpp',
+  'h++': 'cpp',
+  'hh': 'cpp',
+  'hpp': 'cpp',
+  'hxx': 'cpp',
+  'cs': 'csharp',
+  'c#': 'csharp',
+  'patch': 'diff',
+  'docker': 'dockerfile',
+  'golang': 'go',
+  'gql': 'graphql',
+  'toml': 'ini',
+  'jsp': 'java',
+  'js': 'javascript',
+  'jsx': 'javascript',
+  'mjs': 'javascript',
+  'cjs': 'javascript',
+  'kt': 'kotlin',
+  'kts': 'kotlin',
+  'mk': 'makefile',
+  'mak': 'makefile',
+  'make': 'makefile',
+  'md': 'markdown',
+  'mkdown': 'markdown',
+  'mkd': 'markdown',
+  'txt': 'plaintext',
+  'text': 'plaintext',
+  'py': 'python',
+  'gyp': 'python',
+  'rb': 'ruby',
+  'gemspec': 'ruby',
+  'podspec': 'ruby',
+  'rs': 'rust',
+  'console': 'shell',
+  'shellsession': 'shell',
+  'ts': 'typescript',
+  'tsx': 'typescript',
+  'mts': 'typescript',
+  'cts': 'typescript',
+  'html': 'xml',
+  'xhtml': 'xml',
+  'rss': 'xml',
+  'atom': 'xml',
+  'xjb': 'xml',
+  'xsd': 'xml',
+  'xsl': 'xml',
+  'plist': 'xml',
+  'svg': 'xml',
+  'yml': 'yaml',
+};
+
+const Map<String, List<String>> _companionLanguages = {
+  'xml': ['css', 'javascript'],
+  'markdown': ['xml'],
+  'php': ['xml'],
+};
+
+bool _ensureLanguage(String language) {
+  final normalized = language.toLowerCase();
+  if (_highlight.getLanguage(normalized) != null) return true;
+  final canonical = _commonAliases[normalized] ?? normalized;
+  final loader = _commonLanguages[canonical];
+  if (loader != null) {
+    _highlight.registerLanguage(canonical, loader());
+    for (final companion
+        in _companionLanguages[canonical] ?? const <String>[]) {
+      if (_highlight.getLanguage(companion) == null) {
+        final companionLoader = _commonLanguages[companion];
+        if (companionLoader != null) {
+          _highlight.registerLanguage(companion, companionLoader());
+        }
+      }
+    }
+    return _highlight.getLanguage(normalized) != null;
+  }
+  if (!_allLanguagesLoaded) {
+    _allLanguagesLoaded = true;
+    _highlight.registerLanguages(builtinAllLanguages);
+  }
+  return _highlight.getLanguage(normalized) != null;
+}
 
 /// Highlighted blocks by language and text, so reopening a transcript or
 /// rebuilding a block reuses the result instead of tokenizing again on the
@@ -80,7 +234,7 @@ class _CodeTextState extends State<CodeText> {
   void _parse() {
     _result = null;
     final language = widget.language;
-    if (language != null && _highlight.getLanguage(language) != null) {
+    if (language != null && _ensureLanguage(language)) {
       _result = _highlightCode(widget.text, language);
     }
   }

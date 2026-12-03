@@ -103,7 +103,7 @@ func TestOriginTurnConversationProjectionAndQueuedTray(t *testing.T) {
 func TestNoticesProjectionAndOpenNoticeDeepLinkRouting(t *testing.T) {
 	node := protocol.NodeID{9}
 	nid := protocol.NewNotificationID()
-	targetPage := shell.Page("page:code-assistant")
+	targetPage := shell.Page("page:fixture-assistant")
 	rawPayload := json.RawMessage(`{"brief":"morning-1"}`)
 
 	projected := Notices([]client.Notice{

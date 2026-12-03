@@ -28,7 +28,7 @@ func TestCommandDirectoryUsesAdmittedRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, cwd := range []string{"", "subdir"} {
-		directory, err := commandDirectory(Launch{Root: root, Cwd: cwd, Access: protocol.ProcessAccessWorkspace})
+		directory, err := (Launch{Root: root, Cwd: cwd, Access: protocol.ProcessAccessWorkspace}).Directory()
 		if want := filepath.Join(resolved, cwd); err != nil || directory != want {
 			t.Errorf("command directory with cwd %q = %q, %v, want %q", cwd, directory, err, want)
 		}

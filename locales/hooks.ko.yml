@@ -1,5 +1,5 @@
 hooks_settings: "Hook"
-hooks_settings_description: "이 실행 호스트의 스크립트 설정"
+hooks_settings_description: "훅 스크립트 설정"
 hooks_disabled: "비활성화"
 hooks_reload: "다시 불러오기"
 hooks_retry: "재시도"

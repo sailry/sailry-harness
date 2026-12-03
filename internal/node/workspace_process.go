@@ -178,6 +178,28 @@ func (node *Node) launchWorkspaceCommand(ctx context.Context, caller protocol.No
 			}
 		}
 	}
+	if prepare := node.workspace.PrepareProcess; prepare != nil && launch.Access == protocol.ProcessAccessUnrestricted && !planMode {
+		var directory string
+		directory, err = launch.Directory()
+		if err == nil {
+			launch.Binding, err = prepare(ctx, directory, launch.Command)
+		}
+		if err != nil {
+			if launch.Release != nil {
+				launch.Release()
+			}
+			return protocol.Output{}, err
+		}
+		if launch.Binding != nil && launch.Binding.Close != nil {
+			closeBinding, release := launch.Binding.Close, launch.Release
+			launch.Release = func() {
+				closeBinding()
+				if release != nil {
+					release()
+				}
+			}
+		}
+	}
 	if launch.Release != nil {
 		release := launch.Release
 		var once sync.Once

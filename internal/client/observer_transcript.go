@@ -21,6 +21,9 @@ type TranscriptInput struct {
 	// Origin marks an agent-initiated module turn so clients render a compact
 	// system line instead of a plain user message bubble.
 	Origin *protocol.TurnOrigin `json:"origin,omitempty"`
+	// OriginDetail carries the raw text of an origin-tagged turn for optional
+	// collapsible inspection in Desktop without leaking it into Message.Text.
+	OriginDetail string `json:"-"`
 	// ImageIDs preserves the canonical part kind for native attachment views.
 	ImageIDs []protocol.AttachmentID `json:"-"`
 }
@@ -234,14 +237,26 @@ func turnInputs(entries []protocol.ConversationEntry, run protocol.ConversationR
 					}
 				}
 			}
+		} else {
+			for _, part := range entry.Parts {
+				if part.Kind == "text" {
+					if text, err := payload[string](part.Data); err == nil {
+						input.OriginDetail += text
+					}
+				}
+			}
 		}
 		value = append(value, input)
 	}
 	if len(value) == 0 && !run.Notice && (run.Input != nil || run.TurnOrigin != nil) {
 		input := TranscriptInput{Turn: run.Turn, Message: protocol.DefaultConversationInput(), Attachments: []protocol.Attachment{}, Sequence: run.Sequence, Origin: run.TurnOrigin}
-		if run.Input != nil && (run.TurnOrigin == nil || run.Input.Message.ExternalSender != nil) {
-			input.Message = run.Input.Message
-			input.Attachments = run.Input.Attachments
+		if run.Input != nil {
+			if run.TurnOrigin == nil || run.Input.Message.ExternalSender != nil {
+				input.Message = run.Input.Message
+				input.Attachments = run.Input.Attachments
+			} else {
+				input.OriginDetail = run.Input.Message.Text
+			}
 		}
 		if run.StartedMs != nil {
 			input.TimestampMs = *run.StartedMs

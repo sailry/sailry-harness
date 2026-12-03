@@ -42,6 +42,7 @@ type Selection struct {
 	Manifest []byte
 	Channel  Channel
 	Release  Release
+	Notes    string
 }
 
 type candidate struct {

@@ -22,7 +22,7 @@ func main() {
 
 func run(args []string) (int, error) {
 	product := identity.DefaultDesktop()
-	product.Version = link.ProductVersion
+	product.Version = link.CurrentProductVersion()
 	return host.Run(args, host.Options{
 		Identity: product,
 		Assembly: hostassembly.Harness(),

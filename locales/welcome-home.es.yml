@@ -1,0 +1,6 @@
+appearance_welcome_compact: "Inicio compacto"
+appearance_welcome_compact_detail: "Una sesión nueva solo muestra el saludo y el cuadro de entrada"
+welcome_subtitle: "Describe un objetivo y lo planificaré y llevaré a cabo"
+welcome_fix: "Corregir un error"
+welcome_fix_detail: "Reproducir, localizar y corregir"
+welcome_fix_prompt: "Hay un problema que revisar: reprodúcelo primero, encuentra la causa, corrígelo y explica qué cambió"

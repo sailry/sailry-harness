@@ -6,19 +6,7 @@
 
 ## 选择中继
 
-中继由发布地址的一端决定，通常是 Host。与它配对的设备沿用邀请里的中继，不会改变自己的选择。
-
-在 Host 上运行 `sailry link`，选择网络：
-
-- **直连（局域网）**：不使用中继。
-- **具名中继**：来自[官方目录](https://sailry.dev/catalogs/network-presets-libp2p.json)。刷新失败时，Host 使用上次加载的目录。
-- **自定义**：填写目录中的主机名或 IP，可带端口（`relay.example.com:4001`），或填写自建中继打印出的完整 libp2p multiaddr。
-
-脚本中可以这样写：
-
-```sh
-sailry link --data-dir <profile> --relay <preset-id|direct|custom> [--address <中继地址>]
-```
+桌面通过选定的网络发布邀请。执行端输入 `sailry link <配对码>`。使用自建配对服务时，追加 `--pairing-service <HTTPS 地址>`。
 
 目录之外的主机名，可以在 `_dnsaddr.<主机名>` 发布 `dnsaddr=<带 PeerID 的 multiaddr>` 记录，这样也能用短地址。已保存的地址不依赖目录。`https://` 前缀只是输入简写，中继本身不走 HTTPS。
 

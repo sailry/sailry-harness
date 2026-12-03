@@ -1,0 +1,79 @@
+hostui_hosts_header: 페어링된 호스트
+hostui_hosts_count: 페어링된 호스트 (%{count})
+hostui_no_hosts: 페어링된 호스트 없음
+hostui_unnamed_host: 기기 %{id}
+hostui_status_online: 온라인
+hostui_status_offline: 오프라인
+hostui_protocol_label: "프로토콜: %{value}"
+hostui_latency_label: "지연 시간: %{value}"
+hostui_latency_value: "%{ms} ms"
+hostui_latency_unavailable: "—"
+hostui_route_p2p: P2P
+hostui_route_lan: LAN
+hostui_route_relay: 릴레이
+hostui_route_offline: 오프라인
+hostui_remove_host: 호스트 제거
+hostui_menu_share: 공유…
+hostui_menu_permissions: 권한 안내…
+hostui_menu_permissions_pending: 권한 안내 (%{ready}/%{total})…
+hostui_menu_autostart: 로그인 시 실행
+hostui_menu_quit: "%{app} 종료"
+
+hostui_share_window_title: "%{app} — 페어링 코드 공유"
+hostui_share_hero_title: 이 호스트 공유
+hostui_share_hero_subtitle: 네트워크 경로를 선택하고 데스크톱 컨트롤러에서 6자리 코드를 입력하세요
+hostui_share_node_title: 노드 선택
+hostui_share_node_hint: 노드를 전환하면 페어링 코드가 자동으로 새로 고쳐집니다
+hostui_share_node_auto: 스마트 릴레이
+hostui_share_node_auto_desc: 외부 네트워크 연결에 가장 적합한 공식 릴레이 선택
+hostui_share_node_direct: LAN 직접 연결
+hostui_share_node_direct_desc: 같은 네트워크에서 가장 빠른 로컬 경로 사용
+hostui_share_node_preset_desc: 공식 관리형 릴레이 노드
+hostui_share_node_custom: 사용자 지정 릴레이
+hostui_share_node_custom_desc: 직접 구성한 Libp2p 릴레이 멀티주소 사용
+hostui_share_custom_placeholder: /ip4/203.0.113.10/tcp/4001/p2p/12D3KooW...
+hostui_share_custom_apply: 노드 적용
+hostui_share_loopback_notice: 루프백 전용 모드가 활성화되어 있습니다. 릴레이를 전환하려면 --internet 옵션으로 다시 시작하세요
+hostui_share_code_title: 실행기 페어링 코드
+hostui_share_state_preparing: 보안 페어링 코드 생성 중…
+hostui_share_state_retrying: 페어링 서비스에 연결 중, 다시 시도하는 중…
+hostui_share_state_ready: "%{seconds}초 후 만료 · 데스크톱 ‘설정 › 기기’에서 입력"
+hostui_share_state_paired: 페어링 완료, 트레이 호스트 목록에 기기가 추가되었습니다
+hostui_share_state_failed: 페어링 코드를 가져올 수 없습니다. 네트워크를 확인한 뒤 다시 시도하세요
+hostui_share_copy: 코드 복사
+hostui_share_copied: 복사됨
+hostui_share_refresh: 코드 새로 고침
+hostui_share_new_code: 새 코드 생성
+hostui_share_flow_desktop: 데스크톱 제어단
+hostui_share_flow_encrypted: 암호화 링크
+hostui_share_flow_host: 이 호스트
+
+hostui_perm_window_title: "%{app} — 권한 안내"
+hostui_perm_hero_title: 호스트 실행 권한 허용
+hostui_perm_hero_subtitle: "%{app} 앱이 프로젝트 파일에 접근하고 데스크톱 작업을 원활히 자동화할 수 있도록 허용합니다"
+hostui_perm_hero_done_title: 모든 호스트 권한 준비 완료
+hostui_perm_hero_done_subtitle: "%{app} 앱이 모든 실행 권한을 갖추었으며 메뉴 막대에서 조용히 실행됩니다"
+hostui_perm_progress: "준비됨 %{ready} / %{total}"
+hostui_perm_step1_title: 권한 허용 클릭
+hostui_perm_step1_desc: 해당 개인정보 보호 설정 화면으로 바로 이동합니다
+hostui_perm_step2_title: 스위치 켜기
+hostui_perm_step2_desc: "%{app} 항목을 켜거나 목록으로 끌어다 놓습니다"
+hostui_perm_step3_title: 실시간 자동 확인
+hostui_perm_step3_desc: 재시작 없이 상태가 즉시 녹색으로 전환됩니다
+hostui_perm_full_disk_title: 전체 디스크 접근 권한
+hostui_perm_full_disk_desc: 보호된 폴더와 외장 볼륨에 있는 작업 공간을 읽고 빌드합니다
+hostui_perm_accessibility_title: 손쉬운 사용
+hostui_perm_accessibility_desc: UI 자동화, 키보드 단축키 및 창 상호작용 작업을 수행합니다
+hostui_perm_screen_title: 화면 기록
+hostui_perm_screen_desc: 시각적 확인이나 컴퓨터 제어가 필요할 때 화면 컨텍스트를 캡처합니다
+hostui_perm_badge_granted: 허용됨
+hostui_perm_badge_pending: 대기 중
+hostui_perm_action_authorize: 권한 허용
+hostui_perm_action_settings: 시스템 설정
+hostui_perm_action_granted: 설정됨
+hostui_perm_finder_hint: "macOS 목록에 %{app} 앱이 보이지 않나요? Finder에서 표시한 뒤 시스템 설정으로 끌어다 놓으세요"
+hostui_perm_reveal_finder: Finder에서 보기
+hostui_perm_recheck: 다시 확인
+hostui_perm_later: 나중에 설정
+hostui_perm_finish: 완료
+hostui_autostart_failed: 로그인 시작 설정을 업데이트할 수 없습니다

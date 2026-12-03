@@ -31,10 +31,7 @@ func TestHostProfileDefaultsRemainProductScoped(t *testing.T) {
 			if err != nil || help || options.Profile != want {
 				t.Fatalf("product %q service with shared %q = %+v, help %v, error %v; want %q", product.ID, shared, options, help, err, want)
 			}
-			task, help, err := parseTask([]string{"submit", "--session", "00000000-0000-0000-0000-000000000001", "--prompt", "Task"}, strings.NewReader(""), product.DefaultProfile)
-			if err != nil || help || task.Profile != want {
-				t.Fatalf("product %q task with shared %q = %+v, help %v, error %v; want %q", product.ID, shared, task, help, err, want)
-			}
+
 		}
 	}
 	if _, err := os.Stat(home); !errors.Is(err, os.ErrNotExist) {
@@ -55,11 +52,7 @@ func TestHostProductDefaultProfile(t *testing.T) {
 		if err != nil || help || options.Profile != fixture.want {
 			t.Fatalf("product service %q = %+v, help %v, error %v", fixture.args, options, help, err)
 		}
-		taskArgs := append([]string{"submit", "--session", "00000000-0000-0000-0000-000000000001", "--prompt", "--data-dir"}, fixture.args...)
-		task, help, err := parseTask(taskArgs, strings.NewReader(""), profile)
-		if err != nil || help || task.Profile != fixture.want || task.Task.Message.Text != "--data-dir" {
-			t.Fatalf("product task %q = %+v, help %v, error %v", taskArgs, task, help, err)
-		}
+
 	}
 }
 

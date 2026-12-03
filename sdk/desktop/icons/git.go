@@ -6,6 +6,7 @@ var (
 	Check            = icons.Check
 	ChevronDown      = icons.ChevronDown
 	ChevronRight     = icons.ChevronRight
+	ChevronUp        = icons.ChevronUp
 	Clock            = icons.Clock
 	Copy             = icons.Copy
 	Ellipsis         = icons.Ellipsis

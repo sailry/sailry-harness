@@ -15,8 +15,19 @@ import (
 func (value *providerAuthorization) UnmarshalJSON(data []byte) error {
 	type plain providerAuthorization
 	decoded := plain{Authentication: protocol.AuthenticationApiKey, Revision: 1}
-	if err := json.Unmarshal(data, &decoded); err != nil {
+	// The original local format omitted the kind or represented it as
+	// an empty string. All such entries are ordinary API keys.
+	wire := struct {
+		*plain
+		Authentication json.RawMessage `json:"authentication"`
+	}{plain: &decoded}
+	if err := json.Unmarshal(data, &wire); err != nil {
 		return err
+	}
+	if len(wire.Authentication) != 0 && string(wire.Authentication) != `""` && string(wire.Authentication) != "null" {
+		if err := json.Unmarshal(wire.Authentication, &decoded.Authentication); err != nil {
+			return err
+		}
 	}
 	*value = providerAuthorization(decoded)
 	return nil
@@ -82,7 +93,7 @@ func providerCredentialCapacity(ctx context.Context, db *sql.Conn, replacing pro
 	var count int
 	err = db.QueryRowContext(ctx, `SELECT count(*) FROM providers p JOIN json_each(p.body,'$.authorizations') a
  ON a.key=json_extract(p.body,'$.provider.credential.id')
- WHERE p.id!=?1 AND COALESCE(p.user,(SELECT id FROM users WHERE local=1))=?2 AND json_extract(a.value,'$.key') IS NOT NULL
+ WHERE p.id!=?1 AND COALESCE(p.user,(SELECT id FROM users WHERE local=1))=?2 AND (json_extract(a.value,'$.key') IS NOT NULL OR EXISTS(SELECT 1 FROM local_oauth_grants g JOIN json_each(g.body) slot ON slot.key=a.key WHERE g.provider=p.id))
  AND (json_extract(p.body,'$.listed') OR EXISTS(
  SELECT 1 FROM sessions s JOIN session_revisions r ON r.session=s.id AND r.revision=s.revision
  WHERE s.state!='removed' AND (json_extract(r.config,'$.provider')=p.id

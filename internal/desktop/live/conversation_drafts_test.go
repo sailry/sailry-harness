@@ -187,3 +187,30 @@ func TestDraftPruningRetainsHiddenSplit(t *testing.T) {
 		t.Fatal("hiding the split discarded its untouched draft or layout")
 	}
 }
+
+func TestStartNewConversationOverridesExistingSessionAndSurvivesSync(t *testing.T) {
+	snapshot := selectionSnapshot("Existing conversation")
+	existing := snapshot.Sessions[0].ID.String()
+	f := selectionWindow(t, snapshot)
+	r, app := f.r, f.r.App
+	r.OpenSession(existing)
+	f.window.Frame()
+	if got := app.SelectedConversation(); got == nil || got.ID != existing {
+		t.Fatalf("expected existing session selected first, got %+v", got)
+	}
+
+	r.StartNewConversation()
+	f.window.Frame()
+	draft := app.SelectedConversation()
+	if draft == nil || !unsentDraft(draft) {
+		t.Fatalf("StartNewConversation selected %+v, want unsent draft", draft)
+	}
+
+	// Re-applying snapshot data must keep the fresh draft selected instead of
+	// jumping back to the last historical session.
+	r.applyConversationData(app.Data)
+	f.window.Frame()
+	if got := app.SelectedConversation(); got == nil || got.ID != draft.ID {
+		t.Fatalf("after sync selected %+v, want draft %q", got, draft.ID)
+	}
+}

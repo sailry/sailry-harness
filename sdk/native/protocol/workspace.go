@@ -55,6 +55,7 @@ type (
 	Session                             = protocol.Session
 	SessionID                           = protocol.SessionID
 	Worktree                            = protocol.Worktree
+	ProjectsCatalog                     = protocol.ProjectsCatalog
 )
 
 const (

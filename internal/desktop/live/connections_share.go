@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -29,7 +32,22 @@ func (r *Runtime) connectionShareDraft() (protocol.NetworkSelection, string, err
 	if err != nil {
 		return selected, draft.Address, err
 	}
-	return selected, encoded(selected), nil
+	return selected, string(r.connectionShareRole()) + "/" + encoded(selected), nil
+}
+
+func (r *Runtime) connectionShareRole() link.PairingRole {
+	if r.App.Settings.ConnectionForm().PhoneOpen {
+		return link.PairingRemote
+	}
+	return link.PairingExecutor
+}
+
+func phonePairingQR(code, origin string) string {
+	query := url.Values{"role": {string(link.PairingRemote)}, "code": {code}}
+	if origin = strings.TrimSpace(origin); origin != "" {
+		query.Set("origin", origin)
+	}
+	return (&url.URL{Scheme: "sailry", Host: "pair", RawQuery: query.Encode()}).String()
 }
 
 func (r *Runtime) startConnectionShare(delay time.Duration, retry bool) {
@@ -75,7 +93,11 @@ func (r *Runtime) startConnectionShare(delay time.Duration, retry bool) {
 			r.App.Settings.Share = settings.ShareState{Kind: "failed"}
 			r.enqueue(func(c *ui.Context) {
 				if current() {
-					r.reportConnection(c, err, connectionRelayFailureKey(err))
+					if key := connectionRelayFailureKey(err); key == "pairing_relay_invalid" {
+						kit.Toast(c, kit.Failed, i18n.T(c, key))
+					} else {
+						r.reportConnection(c, err, key)
+					}
 				}
 			})
 			return
@@ -91,7 +113,7 @@ func (r *Runtime) startConnectionShare(delay time.Duration, retry bool) {
 func (r *Runtime) shareOnNetwork(ctx context.Context, selected protocol.NetworkSelection, previous *connectionNetworkChange, delay time.Duration, current func() bool) {
 	state := r.connections
 	cancel, draftKey := state.shareCancel, state.shareSelection
-	origin, endpoint := r.Preferences.Data.Pairing, state.endpoint
+	origin, endpoint, role := r.Preferences.Data.Pairing, state.endpoint, r.connectionShareRole()
 	r.async(func() {
 		defer cancel()
 		if delay > 0 {
@@ -139,7 +161,7 @@ func (r *Runtime) shareOnNetwork(ctx context.Context, selected protocol.NetworkS
 				}
 			}
 		})
-		session, err := endpoint.Share(ctx, origin)
+		session, err := endpoint.ShareForRole(ctx, origin, role)
 		if err != nil {
 			r.enqueue(func(c *ui.Context) {
 				if current() {
@@ -174,7 +196,14 @@ func (r *Runtime) shareOnNetwork(ctx context.Context, selected protocol.NetworkS
 				}
 				model := r.App.Settings.Model
 				previous := model.Share.Kind
-				model.Share = settings.ShareState{Kind: value.Kind, Code: value.Code}
+				model.Share = settings.ShareState{Kind: value.Kind}
+				if value.Kind == "ready" {
+					if role == link.PairingRemote {
+						model.Share.PhoneQR = phonePairingQR(value.Code, origin)
+					} else {
+						model.Share.Code = value.Code
+					}
+				}
 				switch value.Kind {
 				case "retrying":
 					if previous != "retrying" {

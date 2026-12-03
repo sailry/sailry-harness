@@ -15,21 +15,20 @@ const (
 	configurationVersion = 1
 )
 
-// ConfigurationDocument is one user's portable configuration. It is the unit a
-// file export carries today and a later sync or backup could carry; it knows
-// nothing of its transport. Every section is optional: an absent section is not
-// included and leaves that area unchanged on import, so a document may be
-// partial. Secrets are plaintext. Machine-bound settings (hooks, terminals,
-// local models, code indexes, network relays and MCP servers) and credentials
-// minted by sign-in are never part of it. Sandbox, power, Python and the
-// personal instructions are machine settings, present only in an
-// administrator's export.
+// ConfigurationDocument carries one user's configuration. A manual import
+// merges the supplied sections. A desktop mirror replaces the user's personal
+// configuration, including model defaults and execution grants. Only an
+// administrator's manual export can include machine settings.
 type ConfigurationDocument struct {
+	Connections  []ConfigurationConnection                `json:"connections,omitempty"`
+	Modules      map[string]json.RawMessage               `json:"modules,omitempty"`
+	Mirror       bool                                     `json:"mirror,omitempty"`
 	Format       string                                   `json:"format"`
 	Version      int                                      `json:"version"`
 	ExportedAt   string                                   `json:"exported_at"`
 	Node         protocol.NodeID                          `json:"node"`
 	Providers    []ConfigurationProvider                  `json:"providers,omitempty"`
+	Defaults     *protocol.SessionConfig                  `json:"defaults,omitempty"`
 	Search       *ConfigurationSearch                     `json:"search,omitempty"`
 	Media        *protocol.MediaSettings                  `json:"media,omitempty"`
 	Compaction   *protocol.ConversationCompactionSettings `json:"compaction,omitempty"`
@@ -111,12 +110,15 @@ const PersonalInstructionsArea = "instructions"
 type ConfigurationTargets struct {
 	Instructions *string
 	Plugins      map[string]map[string]string
+	// A mirror can install these verified packages before binding model presets.
+	Packages map[string]protocol.PluginInfo
 }
 
 type configurationImporter struct {
 	ctx           context.Context
 	db            *sql.Conn
 	node          protocol.NodeID
+	mirror        bool
 	administrator bool
 	targets       ConfigurationTargets
 	// roles maps document role IDs to the target's roles matched by key.
@@ -156,7 +158,7 @@ func (importer *configurationImporter) entry(area, name string, apply func() (pr
 	action, reason, events, err := apply()
 	if err != nil {
 		var failure *protocol.Fault
-		if !errors.As(err, &failure) || failure.Code == protocol.ErrorCodeInternal {
+		if importer.mirror || !errors.As(err, &failure) || failure.Code == protocol.ErrorCodeInternal {
 			return err
 		}
 		if _, err := importer.db.ExecContext(importer.ctx, "ROLLBACK TO sailry_configuration_entry"); err != nil {
@@ -166,6 +168,9 @@ func (importer *configurationImporter) entry(area, name string, apply func() (pr
 	}
 	if _, err := importer.db.ExecContext(importer.ctx, "RELEASE sailry_configuration_entry"); err != nil {
 		return err
+	}
+	if action == "" {
+		return nil
 	}
 	importer.result.Items = append(importer.result.Items, protocol.ConfigurationImportItem{Area: area, Name: name, Action: action, Reason: reason})
 	importer.result.Events = append(importer.result.Events, events...)

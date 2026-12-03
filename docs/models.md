@@ -1,11 +1,10 @@
 # Models
 
-Sailry uses your model providers and accounts. Configure the host where you want
-to run tasks; a remote host does not automatically receive your local credentials.
+Configure providers on Desktop. Paired executors receive personal provider settings and explicitly supplied API keys. Account sign-ins are available on the desktop where you completed them.
 
 ## Add a provider
 
-1. Select the target host, then open **Settings → Models**.
+1. On Desktop, open **Settings → Models**.
 2. Choose **Add provider** and the provider type.
 3. For an API provider, enter its **API endpoint** and **API Key**. Use the
    provider's documented endpoint and matching protocol. OpenAI-compatible
@@ -26,8 +25,7 @@ Use the model selector in the conversation composer. A model change applies to
 subsequent tasks in that conversation; tasks already sent or queued retain their
 captured configuration. Existing sessions keep their model selection when resumed.
 
-Provider settings opened from a conversation can belong to that model's original
-configuration host. Check the selected host before editing shared credentials.
+Desktop applies provider edits to its configuration and notifies paired executors. **Settings → Devices** shows each executor’s sync status.
 
 Model picker scores come from [ModelDial](https://modeldial.com/radar) under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), matched to model names and rounded
@@ -36,7 +34,7 @@ for display.
 ## If a model is unavailable
 
 - Check the endpoint, protocol and exact model ID against your provider's settings.
-- For rejected API credentials, update the key on the execution host.
+- For rejected API credentials, update the key on Desktop and check the executor's sync status.
 - For an expired account connection, use **Sign in again**.
 - If sign-in succeeds but no models appear, retry **Update models** or add the
   supported model ID manually. A saved configuration does not establish account access.

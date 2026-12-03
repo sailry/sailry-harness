@@ -1,5 +1,16 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sailry_mobile/features/settings/usage_data.dart';
+import 'package:sailry_mobile/features/settings/usage_page.dart';
+import 'package:sailry_mobile/features/settings/usage_watch.dart';
+import 'package:sailry_mobile/l10n/strings.dart';
+import 'package:sailry_mobile/runtime/query_cache.dart';
+import 'package:sailry_mobile/runtime/session.dart';
+import 'package:sailry_mobile/ui/kit.dart';
+import 'package:sailry_mobile/ui/theme.dart';
 
 const _hour = 3600000;
 
@@ -445,4 +456,138 @@ void main() {
       }
     });
   });
+
+  group('UsagePage SWR cache', () {
+    testWidgets(
+      'restores cached usage report immediately with zero spinner and updates on live delivery',
+      (tester) async {
+        final cache = _RecordedUsageCache();
+        final host = HostConnection.test(id: 'node', label: 'Node')
+          ..cache = cache;
+        final session = AppSession.test(hosts: [host], cache: cache);
+
+        Map<String, dynamic> reportWith(String modelName, int responses) => {
+          'totals': {'responses': responses, 'tokens': usage(100, 20, 40)},
+          'points': <dynamic>[],
+          'groups': [
+            modelGroup(
+              'openai',
+              modelName,
+              name: modelName,
+              responses: responses,
+              tokens: usage(100, 20, 40),
+            ),
+          ],
+        };
+
+        // First open delivers live summary and persists to QueryCache.
+        final firstGate = Completer<String>();
+        await tester.pumpWidget(
+          SessionScope(
+            session: session,
+            child: MaterialApp(
+              theme: SailryTheme.of(Brightness.light),
+              locale: const Locale('en'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: UsagePage(
+                watch: (_, _, _) async {
+                  var delivered = false;
+                  return UsageWatch(
+                    next: () async {
+                      if (!delivered) {
+                        delivered = true;
+                        return jsonEncode({
+                          'complete': true,
+                          'summary': reportWith('Cached-Model', 3),
+                        });
+                      }
+                      return firstGate.future;
+                    },
+                    close: () async {
+                      if (!firstGate.isCompleted) {
+                        firstGate.completeError('closed');
+                      }
+                    },
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.textContaining('Cached-Model'), findsOneWidget);
+        expect(
+          cache.payloads.keys,
+          contains('settings/usage/all/month/model/'),
+        );
+
+        // Reopen with a pending live stream: cached report renders immediately
+        // with zero spinner, then updates seamlessly when live view arrives.
+        final secondGate = Completer<String>();
+        final secondHold = Completer<String>();
+        await tester.pumpWidget(
+          SessionScope(
+            session: session,
+            child: MaterialApp(
+              theme: SailryTheme.of(Brightness.light),
+              locale: const Locale('en'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: UsagePage(
+                key: const ValueKey('reopened'),
+                watch: (_, _, _) async {
+                  var count = 0;
+                  return UsageWatch(
+                    next: () =>
+                        ++count == 1 ? secondGate.future : secondHold.future,
+                    close: () async {
+                      if (!secondGate.isCompleted) {
+                        secondGate.completeError('closed');
+                      }
+                      if (!secondHold.isCompleted) {
+                        secondHold.completeError('closed');
+                      }
+                    },
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(find.textContaining('Cached-Model'), findsOneWidget);
+        expect(
+          tester.widget<PageFrame>(find.byType(PageFrame)).loading,
+          isFalse,
+        );
+
+        secondGate.complete(
+          jsonEncode({
+            'complete': true,
+            'summary': reportWith('Live-Model', 5),
+          }),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.textContaining('Live-Model'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await session.close();
+        session.dispose();
+      },
+    );
+  });
+}
+
+class _RecordedUsageCache extends QueryCache {
+  final payloads = <String, String>{};
+
+  @override
+  void put(String key, Object value, {String? raw, int? size}) {
+    super.put(key, value, raw: raw, size: size);
+    if (raw != null) payloads[key] = raw;
+  }
 }

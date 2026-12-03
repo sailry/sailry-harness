@@ -101,6 +101,7 @@ type Runtime struct {
 	standingApprovals   standingApprovalsState
 	knowledgeWanted     string // the citation the knowledge viewer was last asked for
 	pendingSession      string
+	pendingSessionNode  string
 	pendingSelected     string // the selection pendingSession waits behind
 	transferDialogOwner *Runtime
 	admittedSessions    map[string]protocol.Session
@@ -1641,7 +1642,7 @@ func (r *Runtime) savePinOrder(source, target *viewmodel.Conversation, after boo
 func (r *Runtime) OpenSession(id string) {
 	// The window's root projects the shared data, so it resolves the request.
 	r = r.localRuntime()
-	r.pendingSession = ""
+	r.pendingSession, r.pendingSessionNode = "", ""
 	if id == "" {
 		return
 	}
@@ -1659,14 +1660,25 @@ func (r *Runtime) selectPendingSession() {
 	}
 	if r.App.Page != shell.ConversationPage || r.App.Sidebar.Selected != r.pendingSelected ||
 		draftHasInput(r.App.DraftComposer(r.pendingSelected)) {
-		r.pendingSession = ""
+		r.pendingSession, r.pendingSessionNode = "", ""
 		return
 	}
-	if r.App.Data.Find(r.pendingSession) == nil {
+	if r.pendingSessionNode != "" {
+		if r.App.Data.FindOn(r.pendingSessionNode, r.pendingSession) == nil {
+			if id, err := protocol.ParseSessionID(r.pendingSession); err == nil {
+				if bound := r.runtimeFor(r.pendingSessionNode); bound != nil {
+					if exists, known := bound.controller.SessionExists(id); known && !exists {
+						r.pendingSession, r.pendingSessionNode = "", ""
+					}
+				}
+			}
+			return
+		}
+	} else if r.App.Data.Find(r.pendingSession) == nil {
 		return
 	}
-	r.App.OpenConversation(r.pendingSession)
-	r.pendingSession = ""
+	r.App.OpenConversationOn(r.pendingSessionNode, r.pendingSession)
+	r.pendingSession, r.pendingSessionNode = "", ""
 }
 
 // fallBackSelection keeps a pending OpenSession across a selection the runtime

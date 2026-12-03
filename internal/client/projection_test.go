@@ -32,6 +32,39 @@ func mustApply(t *testing.T, projection *Projection, generation uint64, update p
 	}
 }
 
+func TestSessionExistsTracksAuthoritativeInventory(t *testing.T) {
+	p := NewProjection(protocol.NodeID{1}, 1)
+	c := &Client{project: p, connected: true}
+	s := projectionSession(2, 1)
+	check := func(exists, known bool) {
+		t.Helper()
+		if got, ready := c.SessionExists(s.ID); got != exists || ready != known {
+			t.Fatalf("SessionExists = (%v, %v), want (%v, %v)", got, ready, exists, known)
+		}
+	}
+	check(false, false)
+	snapshot := projectionSnapshot(1)
+	snapshot.Worktrees = []protocol.Worktree{{ID: s.Worktree}}
+	mustApply(t, p, 1, protocol.Update{Kind: "snapshot", Data: snapshot}, Applied)
+	check(false, true)
+	mustApply(t, p, 1, projectionEvent(2, "session_changed", s), Applied)
+	check(true, true)
+	if n := testing.AllocsPerRun(100, func() { c.SessionExists(s.ID) }); n != 0 {
+		t.Fatalf("session inventory lookup allocated %v objects", n)
+	}
+	mustApply(t, p, 1, projectionEvent(3, "sessions_removed", []protocol.SessionID{s.ID}), Applied)
+	check(false, true)
+	if err := p.Reconnect(2); err != nil {
+		t.Fatal(err)
+	}
+	check(false, false)
+	snapshot.Sessions = []protocol.Session{s}
+	mustApply(t, p, 2, protocol.Update{Kind: "snapshot", Data: snapshot}, Applied)
+	check(true, true)
+	c.connected = false
+	check(false, false)
+}
+
 func TestCredentialMetadataRevision(t *testing.T) {
 	t.Parallel()
 	projection := NewProjection(protocol.NodeID{1}, 1)

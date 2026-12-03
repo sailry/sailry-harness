@@ -66,6 +66,26 @@ func (node *Node) followKnowledgeStorage(ctx context.Context, db *sql.Conn, requ
 			return changes, err
 		}
 		changed = changed || advanced
+	} else {
+		for _, change := range changes {
+			var moduleName string
+			switch change.Kind {
+			case "memory_changed":
+				moduleName = store.NativeMemoryNamespace
+			case "plugin_values_changed":
+				if payload, ok := dispatchPayload[protocol.EventPluginValuesChangedPayload](change.Data); ok && payload.Project == nil {
+					moduleName = payload.Name
+				}
+			}
+			if moduleName == "" {
+				continue
+			}
+			advanced, err := store.KnowledgeModuleChanged(ctx, db, moduleName)
+			if err != nil {
+				return changes, err
+			}
+			changed = changed || advanced
+		}
 	}
 	if changed {
 		changes = append(changes, protocol.Event{Kind: "knowledge_collections_changed"})

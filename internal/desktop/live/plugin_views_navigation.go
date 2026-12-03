@@ -281,13 +281,10 @@ func (r *Runtime) selectPluginView(id string) bool {
 
 func (r *Runtime) openPluginSettings(owner *Runtime, info protocol.PluginInfo) bool {
 	root := r.localRuntime()
-	if !hasPluginSettingsContent(info) || !owner.controller.Connected() || info.Summary.Compatibility.Kind != "compatible" ||
-		localPluginSettings(info) && owner != root {
+	if owner != root || !hasPluginSettingsContent(info) || !owner.controller.Connected() || info.Summary.Compatibility.Kind != "compatible" {
 		return false
 	}
-	if !localPluginSettings(info) {
-		root.selectPackageSettingsNode(owner)
-	}
+	root.App.Settings.ManagedNode = ""
 	section := pluginSettingsSection(owner, info)
 	root.projectPluginSettings(nil)
 	if root.pluginViews.settings[section].owner != owner {

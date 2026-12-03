@@ -1,5 +1,5 @@
 settings_runtime: "运行时"
-settings_runtime_description: "配置当前节点"
+settings_runtime_description: "桌面运行环境"
 runtime_python: "Python"
 runtime_ocr_models: "OCR 模型"
 model_library_ocr: "OCR 模型"

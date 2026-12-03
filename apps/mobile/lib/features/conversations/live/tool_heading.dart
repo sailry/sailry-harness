@@ -28,7 +28,8 @@ String? toolStateLabel(Object? state) => switch (state) {
   _ => null,
 };
 
-String _title(BuildContext context, Map<String, dynamic> call) {
+/// A call's tool name: its row's declared label, else the core tool's.
+String toolTitle(BuildContext context, Map<String, dynamic> call) {
   final label = object(call['row'])['label'];
   final name = text(call['name']);
   return label != null
@@ -101,7 +102,7 @@ class ToolHeading extends StatelessWidget {
       value: failed && state == null ? context.tr('toolFailed') : null,
       child: ToolRow(
         leading: (color) => toolIcon(call, color),
-        label: line.isNotEmpty ? line : _title(context, call),
+        label: line.isNotEmpty ? line : toolTitle(context, call),
         detail: command || detail.isEmpty ? null : detail,
         state: state,
         tone: tone,

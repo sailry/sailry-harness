@@ -2,6 +2,8 @@
 package controls
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -49,6 +51,28 @@ const (
 // Alert is Kit's inline tonal message with an optional trailing action.
 func Alert(c *ui.Context, key any, tone Tone, text string, action func()) ui.Element {
 	return kit.Alert(c, key, tone, text, action)
+}
+
+// FormatTimestamp renders t as a compact standard wall-clock timestamp relative
+// to the current local calendar: "15:04" today, "01-02 15:04" this year, or
+// "2006-01-02 15:04" across years.
+func FormatTimestamp(t time.Time) string {
+	return kit.FormatTimestamp(t, time.Now())
+}
+
+// FormatTimestampAt renders t relative to now using FormatTimestamp's rules.
+func FormatTimestampAt(t, now time.Time) string {
+	return kit.FormatTimestamp(t, now)
+}
+
+// FormatTimestampMs formats a Unix millisecond timestamp using FormatTimestamp.
+func FormatTimestampMs(unixMs int64) string {
+	return kit.FormatTimestampMs(unixMs, time.Now())
+}
+
+// FormatDuration formats an elapsed run duration (e.g. "9s", "1m05s", "1h02m05s").
+func FormatDuration(d time.Duration) string {
+	return kit.FormatDuration(d)
 }
 
 // QRCode renders a scannable QR code for payload inside a white frame.
@@ -220,6 +244,12 @@ func BotAvatarMoving(c *ui.Context, avatar string, size float32, motion BotMotio
 // BotAvatarRadius is the corner radius of a portrait drawn at size, for a
 // ring or frame that follows its circle.
 func BotAvatarRadius(size float32) float32 { return kit.BotAvatarRadius(size) }
+
+// ReplyingRing circles an avatar of diameter while its speaker is actively
+// replying, without shifting surrounding layout.
+func ReplyingRing(c *ui.Context, diameter float32, child func()) {
+	kit.ReplyingRing(c, diameter, child)
+}
 
 // BotAvatarID is the avatar identifier of a shape in a color.
 func BotAvatarID(shape, color string) string { return kit.BotAvatarID(shape, color) }

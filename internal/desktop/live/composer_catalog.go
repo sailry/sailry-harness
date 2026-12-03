@@ -92,6 +92,7 @@ type composerReferencesKey struct {
 	recipientRole        protocol.RoleID
 	recipientMembersHash uint64
 	projectMentions      bool
+	projectCatalog       *protocol.ResourceCatalog
 	pluginsHash          uint64
 	skillsHash           uint64
 }
@@ -420,11 +421,20 @@ func (r *Runtime) scopedCatalogReferences(cv *viewmodel.Conversation, comp *comp
 	key := r.composerReferencesKey(cv, comp, catalog.modelsGen)
 	session, exists := r.session(cv.ID)
 	recipients := mentionScope(session, exists, comp.Team, draft)
+	if isDirectoryTeamSession(session) || draft != nil && draft.Association != nil && draft.Association.RequestedDirectory == "team" {
+		if !r.groupMemberMentions(session, draft) {
+			// A group with no lead has no individually addressable speakers.
+			recipients.members = &protocol.GroupChatMembers{}
+		}
+	}
 	key.recipientGroup = recipients.group
 	key.recipientTeam = recipients.team
 	key.recipientRole = recipients.role
 	key.recipientMembersHash = hashGroupChatMembers(recipients.members)
 	key.projectMentions = projectMentions
+	if projectMentions && r.parent == nil {
+		key.projectCatalog = r.resourceCatalog
+	}
 	if catalog.referencesKey != key {
 		catalog.referencesKey = key
 		catalog.referencesGen++

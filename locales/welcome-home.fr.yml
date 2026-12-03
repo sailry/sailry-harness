@@ -1,0 +1,6 @@
+appearance_welcome_compact: "Accueil compact"
+appearance_welcome_compact_detail: "Une nouvelle session n’affiche que l’accueil et la zone de saisie"
+welcome_subtitle: "Décrivez un objectif, je le planifie et le mène à bien"
+welcome_fix: "Corriger un bug"
+welcome_fix_detail: "Reproduire, localiser, corriger"
+welcome_fix_prompt: "Voici un problème à examiner : reproduis-le d’abord, trouve la cause, corrige-le et explique ce qui a changé"

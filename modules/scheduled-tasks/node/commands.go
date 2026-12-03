@@ -7,21 +7,19 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func (module) HandlesCommand(kind string) bool {
-	switch kind {
-	case "list_scheduled_tasks",
-		"read_scheduled_task",
-		"save_scheduled_task",
-		"remove_scheduled_task",
-		"run_scheduled_task",
-		"read_scheduled_task_runtime",
-		"read_scheduled_task_history",
-		"cancel_scheduled_task_job",
-		"stop_scheduled_task_job":
-		return true
-	}
-	return false
+var registeredCommands = map[string]moduleapi.CommandPolicy{
+	"list_scheduled_tasks":        {},
+	"read_scheduled_task":         {},
+	"save_scheduled_task":         {},
+	"remove_scheduled_task":       {},
+	"run_scheduled_task":          {},
+	"read_scheduled_task_runtime": {},
+	"read_scheduled_task_history": {},
+	"cancel_scheduled_task_job":   {},
+	"stop_scheduled_task_job":     {},
 }
+
+func (module) RegisteredCommands() map[string]moduleapi.CommandPolicy { return registeredCommands }
 
 func (module) ExecuteCommand(ctx context.Context, host moduleapi.Host, _ protocol.NodeID, request protocol.Request) (protocol.Output, []protocol.Event, error) {
 	client := storageClient{host: host}

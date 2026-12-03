@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show protected;
 import 'package:sailry_bridge/api/commands.dart';
 import 'package:sailry_bridge/api/connection.dart';
 import 'package:sailry_bridge/api/conversation.dart';
@@ -10,6 +11,9 @@ import 'package:sailry_bridge/api/usage.dart';
 
 import '../l10n/strings.dart';
 import '../runtime/json.dart';
+
+typedef DemoConnectionFactory =
+    DemoConnection Function({required Translator translate});
 
 /// An explicitly local fixture source for the review host. It implements the
 /// presentation side of the Dart adapter without opening an FFI handle, Link,
@@ -28,20 +32,20 @@ class DemoConnection implements Connection {
         '    <button className="login-button">Sign in</button>\n'
         '  </form>;\n}\n';
     _files['docs/review.md'] = translate('demoReviewNotes');
-    final session = _newSession(
+    final session = addDemoSession(
       id: 'demo-login',
       project: 'demo-lumen',
       worktree: 'demo-lumen-main',
       title: translate('demoConversationTitle'),
     );
-    _appendTurn(session, translate('demoUserMessage'), translate('demoReply'));
-    final notes = _newSession(
+    addDemoTurn(session, translate('demoUserMessage'), translate('demoReply'));
+    final notes = addDemoSession(
       id: 'demo-notes',
       project: 'demo-notes',
       worktree: 'demo-notes-main',
       title: translate('demoNotesTitle'),
     );
-    _appendTurn(
+    addDemoTurn(
       notes,
       translate('demoNotesPrompt'),
       translate('demoReviewNotes'),
@@ -57,6 +61,8 @@ class DemoConnection implements Connection {
   final Translator translate;
   final _feeds = <_DemoUpdates>{};
   final _sessions = <Map<String, dynamic>>[];
+  final _roles = <Map<String, dynamic>>[];
+  final _teams = <Map<String, dynamic>>[];
   final _sessionLanes = <String, String>{};
   final _pages = <String, Map<String, dynamic>>{};
   final _files = <String, String>{};
@@ -96,13 +102,92 @@ class DemoConnection implements Connection {
   Map<String, dynamic> get _provider => {
     'id': 'openai',
     'name': 'OpenAI',
+    'preset': {'id': 'openai'},
+    'api': 'responses',
     'enabled': true,
     'revision': 1,
     'default_model': 'gpt-6.1-sol',
     'models': [
-      {'id': 'gpt-6.1-sol', 'name': 'GPT-6.1 Sol', 'default_effort': 'default'},
+      {
+        'id': 'gpt-6.1-sol',
+        'display_name': 'GPT-6.1 Sol',
+        'default_effort': 'default',
+        'efforts': ['low', 'default', 'high'],
+        'capabilities': {
+          'features': [
+            {
+              'id': 'speed',
+              'name': 'Speed',
+              'options': [
+                {'id': 'fast', 'name': 'Fast'},
+              ],
+            },
+          ],
+        },
+      },
+      {
+        'id': 'gpt-5.4-mini',
+        'display_name': 'GPT-5.4 Mini',
+        'default_effort': 'default',
+        'capabilities': {
+          'features': [
+            {
+              'id': 'speed',
+              'name': 'Speed',
+              'options': [
+                {'id': 'fast', 'name': 'Fast'},
+              ],
+            },
+          ],
+        },
+      },
     ],
   };
+
+  List<Map<String, dynamic>> get _providers => [
+    _provider,
+    {
+      'id': 'anthropic',
+      'name': 'Anthropic',
+      'preset': {'id': 'anthropic'},
+      'enabled': true,
+      'revision': 1,
+      'default_model': 'claude-sonnet-4-5',
+      'models': [
+        {
+          'id': 'claude-sonnet-4-5',
+          'display_name': 'Claude Sonnet 4.5',
+          'default_effort': 'default',
+          'efforts': ['low', 'default', 'high'],
+        },
+        {
+          'id': 'claude-opus-4-1',
+          'display_name': 'Claude Opus 4.1',
+          'default_effort': 'high',
+        },
+      ],
+    },
+    {
+      'id': 'deepseek',
+      'name': 'DeepSeek',
+      'preset': {'id': 'deepseek'},
+      'enabled': true,
+      'revision': 1,
+      'default_model': 'deepseek-reasoner',
+      'models': [
+        {
+          'id': 'deepseek-reasoner',
+          'display_name': 'DeepSeek Reasoner',
+          'default_effort': 'default',
+        },
+        {
+          'id': 'deepseek-chat',
+          'display_name': 'DeepSeek Chat',
+          'default_effort': 'default',
+        },
+      ],
+    },
+  ];
 
   Map<String, dynamic> get info => {
     'name': translate('demoHost'),
@@ -160,19 +245,47 @@ class DemoConnection implements Connection {
       },
     ],
     'sessions': _sessions,
-    'providers': [_provider],
+    'providers': _providers,
     'terminals': [if (_terminalRunning) _terminal],
-    'roles': <dynamic>[],
-    'teams': <dynamic>[],
+    'roles': _roles,
+    'teams': _teams,
     'defaults': {'revision': 1, 'config': _config},
   };
 
-  Map<String, dynamic> _newSession({
+  @protected
+  void seedDirectory({
+    required List<Map<String, dynamic>> roles,
+    required List<Map<String, dynamic>> teams,
+  }) {
+    _roles.addAll(roles);
+    _teams.addAll(teams);
+  }
+
+  @protected
+  void setDemoLane(String session, String lane) {
+    _sessionLanes[session] = lane;
+    _publish();
+  }
+
+  /// Returns the local fixture response for a product-registered module.
+  @protected
+  Map<String, dynamic> callDemoModule(
+    String module,
+    String action,
+    Map<String, dynamic> input,
+  ) {
+    throw UnsupportedError('Unsupported demo module');
+  }
+
+  @protected
+  Map<String, dynamic> addDemoSession({
     required String id,
     String? project,
     String worktree = 'demo-workspace',
     String? title,
     Map<String, dynamic>? config,
+    Map<String, dynamic>? association,
+    Map<String, dynamic>? roles,
   }) {
     final session = <String, dynamic>{
       'id': id,
@@ -181,6 +294,8 @@ class DemoConnection implements Connection {
       'revision': 1,
       'archived': false,
       'config': config ?? _config,
+      'association': ?association,
+      'roles': ?roles,
       'activity': {'title': title ?? translate('demoConversationTitle')},
     };
     _sessions.add(session);
@@ -197,7 +312,8 @@ class DemoConnection implements Connection {
     orElse: () => throw StateError('Unknown demo conversation'),
   );
 
-  Map<String, dynamic> _appendTurn(
+  @protected
+  Map<String, dynamic> addDemoTurn(
     Map<String, dynamic> session,
     String input,
     String reply, {
@@ -448,6 +564,7 @@ class DemoConnection implements Connection {
           'kind': switch (kind) {
             'start_session' => 'queued_turn',
             'read_session' => 'session',
+            'call_native_module' => 'native_module_result',
             _ => 'demo',
           },
           'data': result,
@@ -512,17 +629,35 @@ class DemoConnection implements Connection {
         }
         final session = kind == 'submit_turn'
             ? _session(data['session'])
-            : _newSession(
+            : addDemoSession(
                 id: 'demo-session-${++_sequence}',
                 project: data['project'] as String?,
                 worktree: text(data['worktree'], 'demo-workspace'),
                 config: object(data['config']),
+                association: data['association'] is Map
+                    ? object(data['association'])
+                    : null,
+                roles: data['team'] != null || data['role'] != null
+                    ? {
+                        'execution': 'team',
+                        'team': data['team'],
+                        'profiles': data['role'] is Map
+                            ? _roles
+                                  .where(
+                                    (r) =>
+                                        r['id'] == object(data['role'])['id'],
+                                  )
+                                  .toList()
+                            : List<Map<String, dynamic>>.from(_roles),
+                        'models': <String, dynamic>{},
+                      }
+                    : null,
               );
         if (kind == 'create_session') {
           _publish();
           return session;
         }
-        final run = _appendTurn(session, input, '', running: true);
+        final run = addDemoTurn(session, input, '', running: true);
         _publish();
         final answer = translate('demoSimulatedReply');
         var length = 0;
@@ -571,14 +706,78 @@ class DemoConnection implements Connection {
       case 'set_session_config':
       case 'set_session_archived':
       case 'set_session_read':
+      case 'set_session_team':
+      case 'set_session_member_model':
         final session = _session(data['session']);
         if (kind == 'set_session_config') session['config'] = data['config'];
         if (kind == 'set_session_archived') {
           session['archived'] = data['archived'];
         }
+        if (kind == 'set_session_read') {
+          object(session['activity'])['attention'] = {'unread': false};
+        }
+        if (kind == 'set_session_team') {
+          final roles = Map<String, dynamic>.from(object(session['roles']));
+          roles['team'] = data['team'];
+          session['roles'] = roles;
+        }
+        if (kind == 'set_session_member_model') {
+          final roles = Map<String, dynamic>.from(object(session['roles']));
+          final models = Map<String, dynamic>.from(object(roles['models']));
+          final roleId = text(data['role']);
+          if (data['model'] == null) {
+            models.remove(roleId);
+          } else {
+            models[roleId] = object(data['model']);
+          }
+          roles['models'] = models;
+          session['roles'] = roles;
+        }
         session['revision'] = number(session['revision']).toInt() + 1;
         _publish();
         return session;
+      case 'put_role':
+        final incoming = Map<String, dynamic>.from(object(data['role']));
+        final roleId = text(incoming['id']);
+        incoming['revision'] = number(incoming['revision']).toInt() + 1;
+        final existingIdx = _roles.indexWhere((r) => text(r['id']) == roleId);
+        if (existingIdx >= 0) {
+          _roles[existingIdx] = incoming;
+        } else {
+          _roles.add(incoming);
+        }
+        _publish();
+        return incoming;
+      case 'remove_role':
+        final roleId = text(data['role']);
+        _roles.removeWhere((r) => text(r['id']) == roleId);
+        _publish();
+        return <String, dynamic>{};
+      case 'put_team':
+        final incoming = Map<String, dynamic>.from(object(data['team']));
+        final teamId = text(incoming['id']);
+        incoming['revision'] = number(incoming['revision']).toInt() + 1;
+        final existingIdx = _teams.indexWhere((t) => text(t['id']) == teamId);
+        if (existingIdx >= 0) {
+          _teams[existingIdx] = incoming;
+        } else {
+          _teams.add(incoming);
+        }
+        _publish();
+        return incoming;
+      case 'remove_team':
+        final teamId = text(data['team']);
+        _teams.removeWhere((t) => text(t['id']) == teamId);
+        _publish();
+        return <String, dynamic>{};
+      case 'call_native_module':
+        return {
+          'output': callDemoModule(
+            text(data['module']),
+            text(data['action']),
+            object(data['input']),
+          ),
+        };
       case 'search_files':
         final query = text(object(data['options'])['query']).toLowerCase();
         return {
@@ -696,9 +895,12 @@ class DemoConnection implements Connection {
         _branch = text(data['name'], 'main');
         return <String, dynamic>{};
       case 'list_providers':
-        return [_provider];
+        return _providers;
       case 'read_provider':
-        return _provider;
+        return _providers
+                .where((p) => p['id'] == data['provider'])
+                .firstOrNull ??
+            _provider;
       case 'list_channel_presets':
       case 'read_model_catalog':
         return <dynamic>[];

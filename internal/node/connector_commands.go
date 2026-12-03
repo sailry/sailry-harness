@@ -137,6 +137,12 @@ func (node *Node) beginConnectorLogin(ctx context.Context, caller protocol.NodeI
 	if err != nil {
 		return protocol.Output{}, err
 	}
+	if input.Method == protocol.PluginConnectorKindLocalCli {
+		user, ok := store.UserFromContext(ctx)
+		if !ok || !user.Local || caller != node.ID() {
+			return protocol.Output{}, permissionDenied()
+		}
+	}
 	if expected := input.ExpectedCLIAccount; expected != nil {
 		if input.Method != protocol.PluginConnectorKindLocalCli || *expected == "" || len(*expected) > 128 {
 			return protocol.Output{}, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "invalid local CLI account selection"}
@@ -189,7 +195,9 @@ func (node *Node) beginConnectorLogin(ctx context.Context, caller protocol.NodeI
 			if err == nil {
 				err = saveErr
 			}
-			node.authChanged()
+			if saveErr == nil {
+				node.connectionsCommitted()
+			}
 			if err != nil {
 				state := protocol.PluginConnectorLoginState{Kind: "failed", Data: pluginFailure(err)}
 				if operation.Err() != nil {

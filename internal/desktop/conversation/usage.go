@@ -31,6 +31,13 @@ type Metric struct {
 	Panel func(c *ui.Context)
 }
 
+// MetricSet is a composer's usage figures: the providers' (lead) and each
+// owner's (groups), as the context meter's summary lists them.
+type MetricSet struct {
+	Lead   []Metric
+	Groups [][]Metric
+}
+
 // Row is a line of a metric's card: a label and its value, and with Meter a
 // bar filled to Progress, 0 to 100.
 type Row struct {

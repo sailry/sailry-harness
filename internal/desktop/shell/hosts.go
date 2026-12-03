@@ -142,7 +142,7 @@ func (a *App) hostMenu(c *ui.Context, m *kit.Menu) {
 		return
 	}
 	actions := a.hostActions()
-	if a.Settings.HasSection(settings.Connections) && (a.Hooks.EditHost != nil || !a.Demo()) && m.Item(i18n.T(c, "connection_action_edit")).Chosen() {
+	if h.Local && a.Settings.HasSection(settings.Connections) && (a.Hooks.EditHost != nil || !a.Demo()) && m.Item(i18n.T(c, "connection_action_edit")).Chosen() {
 		if a.Hooks.EditHost != nil {
 			a.Hooks.EditHost(a.Host)
 		} else {

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../features/conversations/live/links.dart';
 import '../l10n/strings.dart';
 import '../runtime/json.dart';
 import '../runtime/session.dart';
@@ -90,8 +91,10 @@ class _AttachmentViewState extends State<AttachmentView> {
       (_spec['media_type'] as String? ?? '').startsWith('image/');
 
   void _hostChanged() {
-    final reconnected = !_connected && widget.host.connected;
-    setState(() => _connected = widget.host.connected);
+    final connected = widget.host.connected;
+    if (connected == _connected) return;
+    final reconnected = !_connected && connected;
+    setState(() => _connected = connected);
     if (reconnected && _isImage) _load();
   }
 
@@ -181,6 +184,11 @@ class _AttachmentViewState extends State<AttachmentView> {
         name: name,
         mime: mime,
         source: widget.documentSource,
+        onOpenLink: ConversationLinks(
+          widget.host,
+          text(spec['worktree']),
+          session: widget.session,
+        ).openUri,
       ),
     );
   }
@@ -250,7 +258,9 @@ class _AttachmentDocument extends StatefulWidget {
     required this.name,
     required this.mime,
     required this.source,
+    required this.onOpenLink,
   });
+  final Future<void> Function(BuildContext, Uri) onOpenLink;
   final Uint8List bytes;
   final String name;
   final String mime;
@@ -277,6 +287,7 @@ class _AttachmentDocumentState extends State<_AttachmentDocument> {
         MarkdownContent(
           utf8.decode(widget.bytes, allowMalformed: true),
           imageBuilder: _images.image,
+          onOpenLink: widget.onOpenLink,
         )
       else if (widget.mime.startsWith('text/') ||
           widget.mime == 'application/json')

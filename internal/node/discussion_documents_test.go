@@ -70,7 +70,7 @@ func TestSailryBotDiscussionDocuments(t *testing.T) {
 		t.Fatalf("missing source document: %+v", other)
 	}
 
-	start.Association = &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: protocol.GroupChatAssociationKind, ID: "sailry"}
+	start.Association = &protocol.ConversationAssociation{Namespace: "example-product", Kind: protocol.GroupChatAssociationKind, ID: "sailry"}
 	var first protocol.ArtifactSummary
 	script.reset(func(step int, results map[string]string) [][3]string {
 		switch step {

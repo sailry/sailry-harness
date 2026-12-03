@@ -37,6 +37,8 @@ type Record struct {
 type Provenance struct {
 	Author string `json:"author"`
 	Branch string `json:"branch"`
+	// HostInitiated marks a tool call the runtime issued on the user's behalf.
+	HostInitiated bool `json:"host_initiated,omitempty"`
 }
 type Message struct {
 	Role      Role           `json:"role"`

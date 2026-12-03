@@ -1,0 +1,79 @@
+hostui_hosts_header: Gekoppelte Hosts
+hostui_hosts_count: Gekoppelte Hosts (%{count})
+hostui_no_hosts: Keine gekoppelten Hosts
+hostui_unnamed_host: Gerät %{id}
+hostui_status_online: Online
+hostui_status_offline: Offline
+hostui_protocol_label: "Protokoll: %{value}"
+hostui_latency_label: "Latenz: %{value}"
+hostui_latency_value: "%{ms} ms"
+hostui_latency_unavailable: "—"
+hostui_route_p2p: P2P
+hostui_route_lan: LAN
+hostui_route_relay: Relay
+hostui_route_offline: Offline
+hostui_remove_host: Host entfernen
+hostui_menu_share: Teilen…
+hostui_menu_permissions: Berechtigungen…
+hostui_menu_permissions_pending: Berechtigungen (%{ready}/%{total})…
+hostui_menu_autostart: Bei Anmeldung starten
+hostui_menu_quit: "%{app} beenden"
+
+hostui_share_window_title: "%{app} — Kopplungscode teilen"
+hostui_share_hero_title: Diesen Host teilen
+hostui_share_hero_subtitle: Netzwerkroute wählen und den 6-stelligen Code am Desktop-Controller eingeben
+hostui_share_node_title: Knotenauswahl
+hostui_share_node_hint: Beim Wechsel des Knotens wird der Kopplungscode automatisch erneuert
+hostui_share_node_auto: Smart-Relay
+hostui_share_node_auto_desc: Bestes offizielles Relay für netzwerkübergreifenden Zugriff
+hostui_share_node_direct: LAN-Direktverbindung
+hostui_share_node_direct_desc: Schnellste lokale Route im selben Netzwerk
+hostui_share_node_preset_desc: Verwalteter Relay-Knoten
+hostui_share_node_custom: Eigenes Relay
+hostui_share_node_custom_desc: Eigene Libp2p-Relay-Multiadresse verwenden
+hostui_share_custom_placeholder: /ip4/203.0.113.10/tcp/4001/p2p/12D3KooW...
+hostui_share_custom_apply: Knoten anwenden
+hostui_share_loopback_notice: Nur-Loopback-Modus ist aktiv; mit --internet neu starten, um Relays zu wechseln
+hostui_share_code_title: Executor-Kopplungscode
+hostui_share_state_preparing: Sicherer Kopplungscode wird erstellt…
+hostui_share_state_retrying: Verbindung zum Kopplungsdienst, erneuter Versuch…
+hostui_share_state_ready: Läuft in %{seconds} s ab · Unter Desktop-Einstellungen › Geräte eingeben
+hostui_share_state_paired: Gekoppelt — Gerät zur Hostliste im Tray hinzugefügt
+hostui_share_state_failed: Kopplungscode konnte nicht abgerufen werden; Netzwerk prüfen und erneut versuchen
+hostui_share_copy: Code kopieren
+hostui_share_copied: Kopiert
+hostui_share_refresh: Code aktualisieren
+hostui_share_new_code: Neuen Code erstellen
+hostui_share_flow_desktop: Desktop-Steuerung
+hostui_share_flow_encrypted: Verschlüsselte Verbindung
+hostui_share_flow_host: Dieser Host
+
+hostui_perm_window_title: "%{app} — Berechtigungen"
+hostui_perm_hero_title: Host-Ausführungsberechtigungen erteilen
+hostui_perm_hero_subtitle: "%{app} Zugriff auf Projektdateien und reibungslose Desktop-Automatisierung erlauben"
+hostui_perm_hero_done_title: Alle Host-Berechtigungen bereit
+hostui_perm_hero_done_subtitle: "%{app} ist vollständig einsatzbereit und läuft ruhig in der Menüleiste"
+hostui_perm_progress: "Bereit %{ready} / %{total}"
+hostui_perm_step1_title: Autorisieren klicken
+hostui_perm_step1_desc: Direkt zum passenden Datenschutzbereich springen
+hostui_perm_step2_title: Schalter aktivieren
+hostui_perm_step2_desc: "%{app} aktivieren oder in die Liste ziehen"
+hostui_perm_step3_title: Automatisch geprüft
+hostui_perm_step3_desc: Status wird ohne Neustart sofort grün
+hostui_perm_full_disk_title: Festplattenvollzugriff
+hostui_perm_full_disk_desc: Arbeitsbereiche in geschützten Ordnern und auf externen Laufwerken lesen und bauen
+hostui_perm_accessibility_title: Bedienungshilfen
+hostui_perm_accessibility_desc: UI-Automatisierung, Tastaturkürzel und Fensterinteraktionen ausführen
+hostui_perm_screen_title: Bildschirmaufnahme
+hostui_perm_screen_desc: Bildschirminhalte für visuelle Prüfungen und Computersteuerung erfassen
+hostui_perm_badge_granted: Erteilt
+hostui_perm_badge_pending: Ausstehend
+hostui_perm_action_authorize: Autorisieren
+hostui_perm_action_settings: Systemeinstellungen
+hostui_perm_action_granted: Eingerichtet
+hostui_perm_finder_hint: "%{app} fehlt in der macOS-Liste? Im Finder anzeigen und in die Systemeinstellungen ziehen"
+hostui_perm_reveal_finder: Im Finder anzeigen
+hostui_perm_recheck: Erneut prüfen
+hostui_perm_later: Später einrichten
+hostui_perm_finish: Fertig
+hostui_autostart_failed: Anmeldestart-Einstellung konnte nicht aktualisiert werden

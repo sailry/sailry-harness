@@ -6,6 +6,7 @@ import 'package:html/dom.dart' as html;
 import 'package:html/parser.dart' as html_parser;
 import 'package:markdown/markdown.dart' as md;
 
+import '../features/resources/contributions.dart';
 import '../l10n/strings.dart';
 import '../ui/theme.dart';
 import '../ui/toast.dart';
@@ -66,7 +67,7 @@ class MarkdownContent extends StatelessWidget {
       fitContent: false,
       styleSheet: contentStyleSheet(Theme.of(context), muted: muted),
       onTapLink: (_, href, _) async {
-        final uri = parseContentLink(href);
+        final uri = ProjectResourcesScope.parseLink(context, href);
         try {
           if (uri != null) {
             if (isContentAnchor(uri)) return;

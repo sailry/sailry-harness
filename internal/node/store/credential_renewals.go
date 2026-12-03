@@ -48,6 +48,13 @@ func ReadCredentialRenewals(ctx context.Context, db *sql.Conn, node protocol.Nod
 			continue
 		}
 		owner := WithUser(ctx, user)
+		replica, err := ConfigurationReplica(owner, db)
+		if err != nil {
+			return nil, err
+		}
+		if replica {
+			continue
+		}
 		configurations, err := providerConfigurations(owner, db)
 		if err != nil {
 			return nil, err

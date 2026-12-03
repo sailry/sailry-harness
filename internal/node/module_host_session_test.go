@@ -89,7 +89,7 @@ func TestReadSession(t *testing.T) {
 
 	cfg := sessionConfigFixture(t, n)
 	assoc := protocol.ConversationAssociation{
-		Namespace: "sailry-code",
+		Namespace: "example-product",
 		Kind:      protocol.ProjectLeadAssociationKind,
 		ID:        "project:" + protocol.NewProjectID().String(),
 	}

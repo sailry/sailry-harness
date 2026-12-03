@@ -97,6 +97,7 @@ class MessageReferences extends StatelessWidget {
                               child: AttachmentView(
                                 host: host,
                                 attachment: attachment,
+                                session: session,
                               ),
                             ),
                         ],

@@ -16,14 +16,14 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func TestHarnessHostPreservesExplicitPluginChoices(t *testing.T) {
+func TestHarnessDesktopPreservesExplicitPluginChoices(t *testing.T) {
 	t.Parallel()
 	profile := filepath.Join(t.TempDir(), "profile")
 	environment := process.NewEnvironment([]string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir()})
 	start := func() *Node {
 		t.Helper()
 		owner, err := StartWithOptions(t.Context(), profile, Options{
-			ProductID: "harness", Headless: true, Assembly: hostassembly.Harness(),
+			ProductID: "harness", Assembly: hostassembly.Harness(),
 			Environment: &environment, MCP: fixtureMCPOptions(),
 		})
 		if err != nil {
@@ -35,18 +35,18 @@ func TestHarnessHostPreservesExplicitPluginChoices(t *testing.T) {
 			}
 		})
 		if runtime := owner.pluginRuntime(); runtime.ProductID != "harness" || !slices.Contains(runtime.Modules, "files") {
-			t.Fatalf("Harness Host lost its native files service: %+v", runtime)
+			t.Fatalf("Harness assembly lost its native files service: %+v", runtime)
 		}
 		for _, name := range []string{"read_file", "write_file", "list_directory", "find_files", "search_files"} {
 			if _, ok := owner.modules.LookupTool(name); !ok {
-				t.Errorf("Harness Host has no native %s tool", name)
+				t.Errorf("Harness assembly has no native %s tool", name)
 			}
 		}
 		return owner
 	}
 	owner := start()
 	if inventory := snapshotFixture(t, owner).Plugins; len(inventory) != 0 {
-		t.Fatalf("a fresh Harness Host installed plugins: %+v", inventory)
+		t.Fatalf("a fresh Harness assembly installed plugins: %+v", inventory)
 	}
 
 	selected := installPluginFixture(t, owner, "goals")
@@ -77,18 +77,18 @@ func TestHarnessHostPreservesExplicitPluginChoices(t *testing.T) {
 
 	restarted := start()
 	if after := snapshotFixture(t, restarted).Plugins; !reflect.DeepEqual(after, before) {
-		t.Fatalf("Harness Host restart changed explicit plugin choices: before %+v, after %+v", before, after)
+		t.Fatalf("Harness assembly restart changed explicit plugin choices: before %+v, after %+v", before, after)
 	}
 	retained := commandFixture(t, restarted, protocol.Command{Kind: "read_plugin_settings", Data: protocol.CommandReadPluginSettingsPayload{
 		Package: plugins.PackageReference(selected),
 	}}).Data.(protocol.PluginSettingsState)
 	if !reflect.DeepEqual(retained, settings) {
-		t.Fatalf("Harness Host restart changed plugin settings: before %+v, after %+v", settings, retained)
+		t.Fatalf("Harness assembly restart changed plugin settings: before %+v, after %+v", settings, retained)
 	}
 	if err := restarted.profile.Store.Node.Read(t.Context(), func(db *sql.Conn) error {
 		recorded, err := store.PluginRecorded(t.Context(), db, removed.Summary.Name)
 		if err == nil && !recorded {
-			t.Error("Harness Host restart lost the explicit plugin removal record")
+			t.Error("Harness assembly restart lost the explicit plugin removal record")
 		}
 		return err
 	}); err != nil {

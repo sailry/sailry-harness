@@ -212,14 +212,22 @@ func (client *Client) startObserver(ctx context.Context, fresh bool) error {
 func (client *Client) watchView(ctx context.Context) *Observer {
 	observer := newObserver(ctx)
 	var initial error
+	var lastRevision uint64
+	var sentSnapshot bool
 	observer.read = func() (any, error) {
 		client.mu.RLock()
-		snapshot := client.project.Snapshot()
-		connected, failure := client.connected, client.err
-		client.mu.RUnlock()
+		revision := client.revision
+		hasSnapshot := client.project.snapshot != nil
 		observer.mu.Lock()
 		startup := initial
+		unchanged := sentSnapshot && hasSnapshot && revision == lastRevision
 		observer.mu.Unlock()
+		var snapshot *protocol.Snapshot
+		if !unchanged {
+			snapshot = client.project.Snapshot()
+		}
+		connected, failure := client.connected, client.err
+		client.mu.RUnlock()
 		telemetry := client.Connection()
 		// The startup failure stands only until an observation connects.
 		if failure == nil && !connected {
@@ -228,6 +236,16 @@ func (client *Client) watchView(ctx context.Context) *Observer {
 		if !connected {
 			telemetry = link.ConnectionInfo{}
 		}
+		if unchanged {
+			return map[string]any{
+				"snapshot_unchanged": true, "connected": connected, "connection": telemetry,
+				"error": observerFault(failure), "notifications": client.Notices(),
+			}, nil
+		}
+		observer.mu.Lock()
+		lastRevision = revision
+		sentSnapshot = snapshot != nil
+		observer.mu.Unlock()
 		targets := map[string]protocol.SessionID{}
 		lanes := map[string]ActivityLane{}
 		if snapshot != nil {

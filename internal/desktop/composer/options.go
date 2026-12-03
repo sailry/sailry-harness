@@ -256,6 +256,17 @@ func ContextButton(c *ui.Context, b ui.Element, icon *ui.SVG, label string, sele
 	})
 }
 
+// ContextLabel is a fixed location on the context bar: a ContextButton's
+// icon and label without its button, as an admitted session shows where it
+// runs.
+func ContextLabel(c *ui.Context, icon *ui.SVG, label string) ui.Element {
+	return ui.Row(c).Height(24).PaddingX(8).Gap(4).MaxWidth(192).MinWidth(0).Shrink(1).AlignItems(ui.Center).
+		TextColor(theme.Of(c).MutedForeground).Children(func() {
+		ui.Icon(c, icon).FontSize(14).Shrink(0)
+		kit.Level(c, ui.Text(c, label).FontSize(14).SingleLine().Shrink(1).MinWidth(0), 14, label)
+	})
+}
+
 // contextButton is a location control: on the context bar a ContextButton
 // with a caret, in the settings popover a menu row.
 func contextButton(c *ui.Context, b ui.Element, icon *ui.SVG, label string, form controlForm) ui.Element {
@@ -293,6 +304,11 @@ func (s *State) projectButton(c *ui.Context, ctx *Context, actions Actions, form
 		icon, label = icons.Folder, pr.Name
 	}
 	locked := ctx.Readonly || ctx.LocationLocked || len(s.Attachments) > 0
+	if ctx.LocationLocked && form == toolbarForm {
+		s.projectPicker = false
+		ContextLabel(c.Key("project"), icon, label)
+		return
+	}
 	if s.projectPicker {
 		s.projectPicker = false
 		if !locked {
@@ -367,6 +383,10 @@ func (s *State) hostButton(c *ui.Context, ctx *Context, form controlForm) {
 		}
 	}
 	locked := ctx.Readonly || ctx.LocationLocked || len(s.Attachments) > 0
+	if ctx.LocationLocked && form == toolbarForm {
+		kit.Tooltip(c, ContextLabel(c.Key("host"), icons.Platform(platform), label), i18n.T(c, "composer_execution_host"))
+		return
+	}
 	kit.MenuButton(c.Key("host"), s.menuID("host"), func(b ui.Element) {
 		button := contextButton(c, b.Disabled(locked), icons.Platform(platform), label, form)
 		kit.Tooltip(c, button, i18n.T(c, "composer_execution_host"))
@@ -417,6 +437,10 @@ func (s *State) worktreeMenu(c *ui.Context, ctx *Context, actions Actions, form 
 	disabled := ctx.Readonly || ctx.LocationLocked
 	if s.ActivityCallbacks != nil && s.ActivityCallbacks.WorktreeEnabled != nil {
 		disabled = ctx.Readonly || !s.ActivityCallbacks.WorktreeEnabled()
+	}
+	if disabled && !ctx.Readonly && form == toolbarForm {
+		ContextLabel(c.Key("worktree"), icon, label)
+		return
 	}
 	kit.MenuButton(c.Key("worktree"), s.menuID("worktree"), func(b ui.Element) {
 		contextButton(c, b.Disabled(disabled), icon, label, form)

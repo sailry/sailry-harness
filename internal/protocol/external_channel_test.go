@@ -41,7 +41,7 @@ func TestExternalRefAndChannelContracts(t *testing.T) {
 
 	// ConversationAssociation with optional Channel round-trips cleanly.
 	assoc := ConversationAssociation{
-		Namespace: "sailry-code",
+		Namespace: "example-product",
 		Kind:      NamedGroupChatAssociationKind,
 		ID:        "group:0123456789abcdef0123456789abcdef",
 		Members:   &GroupChatMembers{},
@@ -60,7 +60,7 @@ func TestExternalRefAndChannelContracts(t *testing.T) {
 	}
 
 	// Invalid Channel inside ConversationAssociation must fail decode.
-	badAssocJSON := `{"namespace":"sailry-code","kind":"group_chat","id":"sailry","channel":{"provider":"BAD!","kind":"chat","id":"1"}}`
+	badAssocJSON := `{"namespace":"example-product","kind":"group_chat","id":"sailry","channel":{"provider":"BAD!","kind":"chat","id":"1"}}`
 	if err := json.Unmarshal([]byte(badAssocJSON), new(ConversationAssociation)); err == nil {
 		t.Fatal("expected ConversationAssociation with invalid channel to fail decode")
 	}

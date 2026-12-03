@@ -70,8 +70,12 @@ func TeamAvatar(c *ui.Context, id, avatar string, size float32) ui.Element {
 	return BauhausAvatar(c, id, size)
 }
 
-// RoleIdenticon draws the delegated Bot using the same portrait as its settings.
-func RoleIdenticon(c *ui.Context, id, avatar string, running bool, size float32) ui.Element {
+// ChildAvatar is how a subagent shows everywhere: its Bot's portrait, or,
+// for one that runs as the turn's own model, the mark its ID generates.
+func ChildAvatar(c *ui.Context, id, avatar string, size float32) ui.Element {
+	if avatar == "" {
+		return BauhausAvatar(c, "child:"+id, size)
+	}
 	return RoleAvatar(c, id, avatar, size)
 }
 

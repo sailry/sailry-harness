@@ -120,3 +120,49 @@ func TestOriginMarker(t *testing.T) {
 		})
 	}
 }
+
+func TestOriginMarkerDetailCollapsesAndExpandsOnClick(t *testing.T) {
+	at := time.Date(2026, 11, 28, 14, 36, 0, 0, time.UTC)
+	turns := []conversation.Turn{{
+		ID: "rework",
+		Marker: &conversation.Marker{
+			Label:       "Task follow-up",
+			Locales:     map[string]string{"zh-CN": "任务指令"},
+			FallbackKey: "turn_origin_module",
+			Time:        at,
+			Detail:      "[Rework requested for #T-16]\n\nContinue the read-only audit from existing findings.",
+		},
+		Reply: conversation.Reply{
+			Status: conversation.Completed,
+			Blocks: []conversation.Block{{Kind: conversation.TextBlock, Text: "Continuing now."}},
+		},
+	}}
+	s := conversation.New()
+	sess := &conversation.Session{}
+	r := &recorder{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		ui.Column(c).Fill().Children(func() { conversation.View(c, s, "detail-session", turns, sess, r) })
+	}, 1024, 900)
+	tt.SetLocale("zh-CN")
+	tt.Frame()
+	tt.Frame()
+
+	texts := tt.Texts()
+	if !slices.Contains(texts, "任务指令 · 14:36") {
+		t.Fatalf("missing origin label in %v", texts)
+	}
+	if !slices.Contains(texts, "Continue the read-only audit from existing findings.") {
+		t.Fatalf("missing inline preview in %v", texts)
+	}
+	if slices.Contains(texts, "[Rework requested for #T-16]\n\nContinue the read-only audit from existing findings.") {
+		t.Fatalf("full detail should start collapsed in %v", texts)
+	}
+	if err := tt.Click("任务指令 · 14:36"); err != nil {
+		t.Fatalf("click trigger row: %v", err)
+	}
+	tt.Frame()
+	if !slices.Contains(tt.Texts(), "[Rework requested for #T-16]\n\nContinue the read-only audit from existing findings.") {
+		t.Fatalf("full detail not shown after clicking trigger row: %v", tt.Texts())
+	}
+}

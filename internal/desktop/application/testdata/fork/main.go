@@ -14,7 +14,7 @@ func main() {
 		Identity: product.Desktop{
 			Version:        "1.0.0",
 			DefaultProfile: "~/.example-desktop",
-			HostRelease:    product.CodeHost(),
+			HostRelease:    product.SuccessorHost("example/successor"),
 			Release: product.Release{
 				Package: product.Package{Name: "ExampleDesktop", ID: "test.example.desktop", Executable: "example-desktop"},
 			},

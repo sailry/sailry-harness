@@ -35,21 +35,6 @@ var loadExternalCatalog = sync.OnceValues(func() (moduleapi.CatalogSpec, error) 
 	return moduleapi.LoadCatalog(externalCatalogJSON)
 })
 
-var browserCaptions = map[string]protocol.PluginDesktopNavigation{
-	"browser tab is empty; navigate to a URL before reading or interacting": {
-		Label:   "The tab is empty; open a page first",
-		Locales: map[string]string{"zh-CN": "标签页为空，请先打开网页"},
-	},
-	"browser page is unavailable": {
-		Label:   "Page unavailable",
-		Locales: map[string]string{"zh-CN": "网页不可用"},
-	},
-	"browser page failed to load": {
-		Label:   "Page failed to load",
-		Locales: map[string]string{"zh-CN": "网页加载失败"},
-	},
-}
-
 type builtinModule struct{}
 
 // Builtin returns the native Node module for the initiating controller's
@@ -162,18 +147,6 @@ func uint32Positive(v any) (uint32, bool) {
 
 func formatBuiltinResult(_ context.Context, res engine.ToolResult) engine.ToolResult {
 	if res.Failure != nil {
-		if msg, ok := browserCaptions[res.Failure.Message]; ok {
-			return engine.ToolResult{
-				Value: map[string]any{
-					"sailry_content": protocol.ToolContent{
-						Version: 1,
-						Blocks: []protocol.ToolContentBlock{
-							{Kind: "notice", Data: map[string]any{"message": msg}},
-						},
-					},
-				},
-			}
-		}
 		return res
 	}
 	if m, ok := res.Value.(map[string]any); ok {

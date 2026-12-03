@@ -16,6 +16,7 @@ import '../../runtime/session.dart';
 import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import '../../ui/toast.dart';
+import '../conversations/live/links.dart';
 import 'file_draft.dart';
 import 'files/code_view.dart';
 
@@ -484,7 +485,13 @@ class _ResourceFilePageState extends State<ResourceFilePage> {
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
         child: MarkdownContent(
           _draft!.text,
-          onOpenFile: _openLink,
+          onOpenLink: (context, uri) {
+            if (!uri.hasScheme || uri.scheme == 'file') return _openLink(uri);
+            return ConversationLinks(
+              widget.host,
+              widget.worktree,
+            ).openUri(context, uri);
+          },
           imageBuilder: _images.image,
         ),
       );

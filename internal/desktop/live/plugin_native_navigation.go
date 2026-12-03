@@ -134,7 +134,10 @@ func (state *pluginNativeState) navigationOperations() {
 			return nil, pluginNativeFault(protocol.ErrorCodePermissionDenied, "settings host selection requires a settings view")
 		}
 		owner := state.runtime.runtimeFor(id.String())
-		if owner == nil || !owner.controller.Connected() {
+		if owner != state.runtime.localRuntime() {
+			return nil, pluginNativeFault(protocol.ErrorCodePermissionDenied, "executor settings are read-only")
+		}
+		if !owner.controller.Connected() {
 			return nil, pluginNativeFault(protocol.ErrorCodeUnavailable, "settings host is unavailable")
 		}
 		return state.effect(func(view *ui.Context) {

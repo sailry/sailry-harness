@@ -7,9 +7,11 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -39,6 +41,7 @@ type browserPlan struct {
 	result *protocol.BrowserResult
 	tab    *browserTab
 	view   *mygo.WebView
+	opened bool
 }
 
 func browserFailure(code protocol.ErrorCode, message string) protocol.BrowserResult {
@@ -146,6 +149,17 @@ func (r *Runtime) executeBrowserCall(ctx context.Context, owner *Runtime, call p
 		}
 	}
 	if failure := browserLoaded(ctx, plan, deadline); failure != nil {
+		if plan.opened {
+			if ctx.Err() == nil {
+				browserMain(ctx, func() struct{} {
+					r.dropBrowserTab(plan.tab.id)
+					r.wake()
+					return struct{}{}
+				})
+			} else {
+				r.enqueue(func(*ui.Context) { r.dropBrowserTab(plan.tab.id) })
+			}
+		}
 		return *failure
 	}
 	for request.Action == "wait" {
@@ -229,9 +243,11 @@ func (r *Runtime) planBrowserCall(node protocol.NodeID, session string, request 
 	if (request.Action == "navigate" || request.Action == "open") && !browserAddress(request.URL) {
 		return settled(browserFailure(protocol.ErrorCodeInvalidRequest, "browser URL must use HTTP or HTTPS without embedded credentials"))
 	}
+	opened := false
 	if request.Action == "open" {
 		tab := add(!request.Background)
 		request.Action, request.Tab = "navigate", &tab.id
+		opened = true
 	}
 	if len(tabs) == 0 {
 		add(false)
@@ -283,31 +299,58 @@ func (r *Runtime) planBrowserCall(node protocol.NodeID, session string, request 
 	}
 	if !loaded {
 		if err := r.browserLoad(target, address); err != nil {
-			return settled(browserUnavailable())
+			if opened {
+				r.dropBrowserTab(target.id)
+			}
+			msg := "browser page is unavailable"
+			if detail := strings.TrimSpace(err.Error()); detail != "" {
+				msg += ": " + detail
+			}
+			return settled(browserFailure(protocol.ErrorCodeUnavailable, msg))
 		}
 	}
 	if request.Action == "wait" && request.TimeoutMs == 0 {
 		return settled(browserFailure(protocol.ErrorCodeInvalidRequest, "browser wait timeout must be positive"))
 	}
-	return browserPlan{tab: target, view: target.view}
+	return browserPlan{tab: target, view: target.view, opened: opened}
+}
+
+func (r *Runtime) dropBrowserTab(id uint64) {
+	tab := panel.Tab{Kind: panel.Browser, ID: strconv.FormatUint(id, 10)}
+	if slices.Contains(r.App.Panel.Tabs, tab) {
+		r.App.Panel.Close(tab)
+	} else {
+		r.App.DropPanelTab(tab)
+	}
 }
 
 // browserLoaded waits until the tab finishes loading or reports a failure.
 func browserLoaded(ctx context.Context, plan browserPlan, deadline time.Time) *protocol.BrowserResult {
 	for {
-		type progress struct{ failed, loading bool }
+		type progress struct {
+			failed  bool
+			detail  string
+			loading bool
+		}
 		current, ran := browserMain(ctx, func() progress {
 			if plan.view.IsDestroyed() {
-				return progress{failed: true}
+				return progress{failed: true, detail: "browser view was closed"}
 			}
-			return progress{failed: plan.tab.failed(), loading: plan.view.Page().IsLoading()}
+			// Give a newly initiated navigation time to enter provisional loading in WebKit
+			// before treating IsLoading()==false as ready and evaluating page scripts.
+			loading := plan.view.Page().IsLoading() || (plan.tab.loading && time.Since(plan.tab.started) <= 2*time.Second)
+			return progress{failed: plan.tab.failed(), detail: plan.tab.failureDetail, loading: loading}
 		})
 		var failure protocol.BrowserResult
 		switch {
 		case !ran:
 			failure = browserEnded(ctx)
 		case current.failed:
-			failure = browserFailure(protocol.ErrorCodeUnavailable, "browser page failed to load")
+			msg := "browser page failed to load"
+			if current.detail != "" {
+				msg += ": " + current.detail
+			}
+			failure = browserFailure(protocol.ErrorCodeUnavailable, msg)
 		case !current.loading:
 			return nil
 		case !time.Now().Before(deadline):
@@ -340,12 +383,22 @@ func browserEvaluate(ctx context.Context, view *mygo.WebView, request []byte) (m
 	select {
 	case result := <-done:
 		text, ok := result.value.(string)
-		if result.err != nil || !ok {
+		if result.err != nil {
+			msg := "browser page script evaluation failed"
+			if detail := strings.TrimSpace(result.err.Error()); detail != "" {
+				msg += ": " + detail
+			}
+			return fail(browserFailure(protocol.ErrorCodeUnavailable, msg))
+		}
+		if !ok {
 			return fail(browserUnavailable())
 		}
 		raw = text
 	case <-ctx.Done():
-		return fail(browserUnavailable())
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return fail(browserFailure(protocol.ErrorCodeUnavailable, "browser page script evaluation timed out"))
+		}
+		return fail(browserEnded(ctx))
 	}
 	var value map[string]any
 	if json.Unmarshal([]byte(raw), &value) != nil || value == nil {

@@ -56,8 +56,10 @@ type Options struct {
 	AfterTurn         func(context.Context, *store.AgentInvocation, protocol.ConversationRun, TurnObservation)
 	TurnCompletion    func(context.Context, *store.AgentInvocation) TurnCompletion
 	OnApprovalPending func(context.Context, *store.AgentInvocation, protocol.ConversationApproval, string, json.RawMessage)
-	Telemetry       *telemetry.Control
-	RequestObserver func(model.RequestObservation)
+	// ClaimTaskChanged observes task receipts after the queue commits its claim and releases publication.
+	ClaimTaskChanged func(context.Context, protocol.RequestID)
+	Telemetry        *telemetry.Control
+	RequestObserver  func(model.RequestObservation)
 	// Working, when set, brackets every running turn.
 	Working func() func()
 	// StopCommands, when set, stops a session's background commands. The
@@ -90,6 +92,7 @@ type Runtime struct {
 	hooksForTurn        func(context.Context, *store.AgentInvocation) *hooks.Binding
 	afterTurn           func(context.Context, *store.AgentInvocation, protocol.ConversationRun, TurnObservation)
 	turnCompletion      func(context.Context, *store.AgentInvocation) TurnCompletion
+	claimTaskChanged    func(context.Context, protocol.RequestID)
 	onApprovalPending   func(context.Context, *store.AgentInvocation, protocol.ConversationApproval, string, json.RawMessage)
 	telemetry           *telemetry.Control
 	working             func() func()
@@ -165,6 +168,8 @@ type execution struct {
 	assistantContext string
 
 	rolePolicy        string
+	botSkills         []protocol.RoleSkillSummary
+	botSkillCatalog   string
 	modelContext      []string
 	privateArguments  map[string]json.RawMessage
 	privateResults    map[string]*canonical.ToolResponse
@@ -234,6 +239,7 @@ func New(db *store.Handle, node protocol.NodeID, profile string, frames *feed.Hu
 	base = model.WithRequestObserver(base, options.RequestObserver)
 	ctx, cancel := context.WithCancel(base)
 	r := &Runtime{systemPrompt: strings.TrimSpace(options.SystemPrompt), telemetry: options.Telemetry, working: options.Working, stopCommands: options.StopCommands, stopTransient: options.StopTransient, maxModelSteps: maxSteps, followUps: options.FollowUps, nativeSkills: options.NativeSkills, python: options.Python, validateWorktree: options.ValidateWorktree, attachment: options.Attachment, attachmentBytes: options.AttachmentBytes, db: db, node: node, profile: profile, feed: frames, publish: publish, clock: options.Clock, model: options.Model, cooldowns: options.Cooldowns, authorizeProvider: options.AuthorizeProvider, tools: options.Tools, toolsForTurn: options.ToolsForTurn, modelContextForTurn: options.ModelContextForTurn, hooksForTurn: options.HooksForTurn, afterTurn: options.AfterTurn, turnCompletion: options.TurnCompletion, onApprovalPending: options.OnApprovalPending, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), active: map[protocol.TurnID]*execution{}, children: map[protocol.TurnID]*delegatedChild{}, activity: make(chan struct{}), statistics: map[protocol.SessionID]statisticsFlight{}, stateIndex: map[protocol.SessionID]*list.Element{}}
+	r.claimTaskChanged = options.ClaimTaskChanged
 	weakRuntime := weak.Make(r)
 	r.stopMemory = memory.Default().Register("engine.agent_states", func(level memory.Level) {
 		if owner := weakRuntime.Value(); owner != nil {
@@ -371,6 +377,7 @@ func (r *Runtime) run() {
 					r.Wake()
 				}
 				unlock()
+				r.notifyClaimTaskChanges(changes)
 				break
 			}
 			parent, parentTools := r.startClaimedChild(inv)
@@ -411,6 +418,7 @@ func (r *Runtime) run() {
 				defer r.workers.Done()
 				defer cancel()
 				defer trace.Clear()
+				r.notifyClaimTaskChanges(changes)
 				if previous == nil || r.succeed(x, previous) {
 					r.executeOwned(x)
 				}
@@ -424,6 +432,17 @@ func (r *Runtime) run() {
 				close(x.done)
 				r.Wake()
 			}()
+		}
+	}
+}
+
+func (r *Runtime) notifyClaimTaskChanges(changes []protocol.Event) {
+	if r.claimTaskChanged == nil {
+		return
+	}
+	for _, change := range changes {
+		if payload, ok := change.Data.(protocol.EventProjectTaskWorkChangedPayload); ok && payload.Task != (protocol.RequestID{}) {
+			r.claimTaskChanged(r.ctx, payload.Task)
 		}
 	}
 }

@@ -18,8 +18,9 @@ func readActivity(ctx context.Context, db *sql.Conn, session protocol.SessionID)
 		coalesce((SELECT revision FROM session_attention WHERE session=?1),0),
 		coalesce((SELECT unread FROM session_attention WHERE session=?1),0),
 		(SELECT body FROM agent_state WHERE owner=?1 AND key=?2),
-		EXISTS(SELECT 1 FROM agent_background WHERE session=?1 AND state IN ('running','pending'))`,
-		sessionText, sessionTitleKey).Scan(&value.Attention.Revision, &value.Attention.Unread, &titleBody, &hasBackground)
+		EXISTS(SELECT 1 FROM agent_background WHERE session=?1 AND state IN ('running','pending')),
+		EXISTS(SELECT 1 FROM agent_queues WHERE session=?1 AND paused=1)`,
+		sessionText, sessionTitleKey).Scan(&value.Attention.Revision, &value.Attention.Unread, &titleBody, &hasBackground, &value.QueuePaused)
 	if err != nil {
 		return value, err
 	}
@@ -71,7 +72,7 @@ func readActivity(ctx context.Context, db *sql.Conn, session protocol.SessionID)
 		err := db.QueryRowContext(ctx, `SELECT
 			EXISTS(SELECT 1 FROM agent_approvals WHERE turn=?1 AND json_extract(body,'$.state')='pending'),
 			EXISTS(SELECT 1 FROM agent_questions WHERE turn=?1 AND json_extract(body,'$.state.kind')='pending'),
-			(SELECT count(*) FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE t.session=?2)`,
+			(SELECT count(*) FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE t.session=?2 AND `+firstPendingReplySQL+`)`,
 			run.Turn.String(), sessionText).Scan(&approval, &question, &value.Queued)
 		if err != nil {
 			return value, err
@@ -85,7 +86,7 @@ func readActivity(ctx context.Context, db *sql.Conn, session protocol.SessionID)
 		}
 		return value, nil
 	}
-	err = db.QueryRowContext(ctx, "SELECT count(*) FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE t.session=?1", sessionText).Scan(&value.Queued)
+	err = db.QueryRowContext(ctx, "SELECT count(*) FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE t.session=?1 AND "+firstPendingReplySQL, sessionText).Scan(&value.Queued)
 	return value, err
 }
 
@@ -313,6 +314,24 @@ func readActivitiesBatch(ctx context.Context, db *sql.Conn, sessionTexts []strin
 		return nil, err
 	}
 
+	pausedRows, err := db.QueryContext(ctx, "SELECT session FROM agent_queues WHERE session IN (SELECT value FROM json_each(?1)) AND paused=1", sessionsJSON)
+	if err != nil {
+		return nil, err
+	}
+	for pausedRows.Next() {
+		var sessionText string
+		if err = pausedRows.Scan(&sessionText); err != nil {
+			_ = pausedRows.Close()
+			return nil, err
+		}
+		a := out[sessionText]
+		a.QueuePaused = true
+		out[sessionText] = a
+	}
+	if err = errors.Join(pausedRows.Err(), pausedRows.Close()); err != nil {
+		return nil, err
+	}
+
 	runRows, err := db.QueryContext(ctx, `SELECT session,body FROM (
 		SELECT h.session AS session,a.body AS body,
 			ROW_NUMBER() OVER (
@@ -427,7 +446,7 @@ func readActivitiesBatch(ctx context.Context, db *sql.Conn, sessionTexts []strin
 		if err != nil {
 			return nil, err
 		}
-		pendRows, err := db.QueryContext(ctx, "SELECT t.session, count(*) FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE t.session IN (SELECT value FROM json_each(?1)) GROUP BY t.session", string(withRunJSON))
+		pendRows, err := db.QueryContext(ctx, "SELECT t.session, count(*) FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE t.session IN (SELECT value FROM json_each(?1)) AND "+firstPendingReplySQL+" GROUP BY t.session", string(withRunJSON))
 		if err != nil {
 			return nil, err
 		}

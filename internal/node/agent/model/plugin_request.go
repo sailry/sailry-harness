@@ -15,9 +15,22 @@ import (
 
 const pluginRequestKey = "sailry.plugin.request"
 
-type pluginCallRequest struct{ Body json.RawMessage }
+type pluginCallRequest struct {
+	Body json.RawMessage
+	// Local ACP state. The plugin receives only Body, with attributed text.
+	replies         map[int]string
+	runtimeMessages map[int]bool
+	speaker         *canonical.Presentation
+}
 
 func (*pluginCallRequest) Options() {}
+
+func (carrier *pluginCallRequest) markRuntime(index int) {
+	if carrier.runtimeMessages == nil {
+		carrier.runtimeMessages = make(map[int]bool)
+	}
+	carrier.runtimeMessages[index] = true
+}
 
 func (value pluginCallRequest) MarshalJSON() ([]byte, error) {
 	type plain pluginCallRequest
@@ -30,7 +43,8 @@ func (value *pluginCallRequest) UnmarshalJSON(raw []byte) error {
 }
 
 func BuildPluginCall(binding Binding, request Request) (fantasy.Call, error) {
-	input, err := pluginRequest(binding, request)
+	carrier := &pluginCallRequest{speaker: request.ReplySpeaker}
+	input, err := carrier.build(binding, request)
 	if err != nil {
 		return fantasy.Call{}, err
 	}
@@ -38,8 +52,9 @@ func BuildPluginCall(binding Binding, request Request) (fantasy.Call, error) {
 	if err != nil {
 		return fantasy.Call{}, &Failure{Kind: InvalidRequest, Message: "invalid model adapter request"}
 	}
+	carrier.Body = raw
 	call := fantasy.Call{MaxOutputTokens: request.MaxOutputTokens, Temperature: request.Temperature, Headers: maps.Clone(request.Headers),
-		ProviderOptions: fantasy.ProviderOptions{pluginRequestKey: &pluginCallRequest{Body: raw}}}
+		ProviderOptions: fantasy.ProviderOptions{pluginRequestKey: carrier}}
 	for _, tool := range request.Tools {
 		call.Tools = append(call.Tools, tool)
 	}
@@ -72,7 +87,7 @@ func (model *pluginModel) request(call fantasy.Call) (protocol.PluginModelAdapte
 	return request, nil
 }
 
-func pluginRequest(binding Binding, request Request) (protocol.PluginModelAdapterWireRequest, error) {
+func (carrier *pluginCallRequest) build(binding Binding, request Request) (protocol.PluginModelAdapterWireRequest, error) {
 	input := protocol.DefaultPluginModelAdapterWireRequest()
 	input.Version, input.Model, input.Stream, input.Session, input.Endpoint = "v1", binding.Config.Model, true, binding.Session.String(), binding.Provider.Endpoint
 	input.Features = maps.Clone(binding.Config.Features)
@@ -149,6 +164,7 @@ func pluginRequest(binding Binding, request Request) (protocol.PluginModelAdapte
 	appendBackground := func(text string) {
 		if text != "" {
 			parts := []protocol.PluginModelAdapterWirePart{{Kind: "text", Data: &protocol.PluginModelAdapterWirePartTextPayload{Text: text}}}
+			carrier.markRuntime(len(input.Messages))
 			input.Messages = append(input.Messages, protocol.PluginModelAdapterWireMessage{Kind: "assistant", Data: &protocol.PluginModelAdapterWireMessageAssistantPayload{Parts: parts}})
 		}
 	}
@@ -166,14 +182,36 @@ func pluginRequest(binding Binding, request Request) (protocol.PluginModelAdapte
 		if message.Role == canonical.Assistant {
 			role = "assistant"
 		}
+		label, labeled := request.SpeakerLabels[record.ID]
+		var labelText *protocol.PluginModelAdapterWirePartTextPayload
 		parts := []protocol.PluginModelAdapterWirePart{}
 		flush := func() {
 			if len(parts) != 0 {
 				var data any = &protocol.PluginModelAdapterWireMessageUserPayload{Parts: parts}
 				if role == "assistant" {
 					data = &protocol.PluginModelAdapterWireMessageAssistantPayload{Parts: parts}
+					if record.Provenance.HostInitiated {
+						carrier.markRuntime(len(input.Messages))
+					}
 				}
-				input.Messages = append(input.Messages, protocol.PluginModelAdapterWireMessage{Kind: role, Data: data})
+				wire := protocol.PluginModelAdapterWireMessage{Kind: role, Data: data}
+				speaker := record.Metadata.Presentation
+				if role == "assistant" && (labelText != nil || speaker != nil && speaker.Speaker != "") {
+					var source *canonical.ModelSource
+					if record.Metadata.Execution != nil {
+						source = record.Metadata.Execution.Source
+					}
+					digest, _ := acpStoredReply(wire)
+					if carrier.replies == nil {
+						carrier.replies = make(map[int]string)
+					}
+					carrier.replies[len(input.Messages)] = acpAuthoredReply(digest, speaker, source)
+				}
+				if labelText != nil {
+					labelText.Text = label.text(labelText.Text)
+					labelText = nil
+				}
+				input.Messages = append(input.Messages, wire)
 				parts = []protocol.PluginModelAdapterWirePart{}
 			}
 		}
@@ -207,7 +245,11 @@ func pluginRequest(binding Binding, request Request) (protocol.PluginModelAdapte
 			}
 			switch content := block.Data.(type) {
 			case *canonical.TextContent:
-				parts = append(parts, protocol.PluginModelAdapterWirePart{Kind: "text", Data: &protocol.PluginModelAdapterWirePartTextPayload{Text: content.Text}})
+				text := &protocol.PluginModelAdapterWirePartTextPayload{Text: content.Text}
+				parts = append(parts, protocol.PluginModelAdapterWirePart{Kind: "text", Data: text})
+				if labeled && block.Index == label.Block {
+					labelText = text
+				}
 			case *canonical.Thinking:
 				if !keepReasoning(binding, record) {
 					continue

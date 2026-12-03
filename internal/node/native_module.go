@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
+	"slices"
 	"sync"
 
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
@@ -82,6 +84,9 @@ func (host nodeModuleHost) ModuleService(module string) (moduleapi.ModuleService
 }
 
 func (n *Node) notifyProjectTaskWorkReported(ctx context.Context, work protocol.ProjectTaskWork) bool {
+	if work.ExecutionNode != nil && *work.ExecutionNode == n.ID() && !userFromContext(ctx).Local {
+		return true
+	}
 	n.profileServices.mu.RLock()
 	entries := append([]profileModuleServiceEntry(nil), n.profileServices.order...)
 	n.profileServices.mu.RUnlock()
@@ -95,6 +100,51 @@ func (n *Node) notifyProjectTaskWorkReported(ctx context.Context, work protocol.
 		}
 	}
 	return handled
+}
+
+func (n *Node) hasProjectTaskObserver() bool {
+	return slices.ContainsFunc(n.profileServices.order, func(entry profileModuleServiceEntry) bool {
+		_, ok := entry.service.(moduleapi.ProjectTaskWorkObserver)
+		return ok
+	})
+}
+
+func (n *Node) notifyClaimTaskChanged(ctx context.Context, id protocol.RequestID) {
+	if n.hasProjectTaskObserver() {
+		if err := n.observeOwnerTaskWork(ctx, &id); err != nil && ctx.Err() == nil {
+			slog.Warn("read claimed project task receipt", "task", id, "error", err)
+		}
+	}
+}
+
+// The queue can commit a task start or failure without a subsequent model
+// report. On startup the same read recovers receipts committed before a crash.
+func (n *Node) observeOwnerTaskWork(ctx context.Context, task *protocol.RequestID) error {
+	var owner protocol.User
+	if err := n.profile.Store.Node.Read(ctx, func(db *sql.Conn) (err error) {
+		owner, err = store.LocalUser(ctx, db)
+		return err
+	}); err != nil {
+		return err
+	}
+	ctx = store.WithUser(ctx, owner)
+	input := protocol.ListProjectTaskWorkInput{Task: task}
+	for {
+		var page protocol.ProjectTaskWorkPage
+		if err := n.profile.Store.Node.Read(ctx, func(db *sql.Conn) (err error) {
+			page, err = store.ListProjectTaskWork(ctx, db, input, nil)
+			return err
+		}); err != nil {
+			return err
+		}
+		for _, work := range page.Tasks {
+			n.notifyProjectTaskWorkReported(ctx, work)
+		}
+		if page.NextBefore == nil {
+			return nil
+		}
+		input.Before = page.NextBefore
+	}
 }
 
 // Local controllers also need a live project before invoking an opaque service.
@@ -112,7 +162,13 @@ func moduleProjectPath(ctx context.Context, db *sql.Conn, id protocol.ProjectID)
 
 type nativeModuleHandler struct{ node *Node }
 
-func (nativeModuleHandler) HandlesCommand(kind string) bool { return kind == protocol.CallNativeModule }
+var nativeModuleCommands = map[string]moduleapi.CommandPolicy{
+	protocol.CallNativeModule: {},
+}
+
+func (nativeModuleHandler) RegisteredCommands() map[string]moduleapi.CommandPolicy {
+	return nativeModuleCommands
+}
 func (h nativeModuleHandler) ExecuteCommand(ctx context.Context, host moduleapi.Host, caller protocol.NodeID, request protocol.Request) (protocol.Output, []protocol.Event, error) {
 	call := request.Command.Data.(*protocol.NativeModuleCall)
 	svc, ok := host.(interface {
@@ -167,7 +223,7 @@ func (h nativeModuleHandler) ExecuteCommand(ctx context.Context, host moduleapi.
 	}
 	result := protocol.NativeModuleResult{Output: bytes.Clone(data)}
 	if err := result.Validate(); err != nil {
-		return protocol.Output{}, nil, err
+		return protocol.Output{}, nil, &protocol.Fault{Code: protocol.ErrorCodeInternal, Message: err.Error()}
 	}
 	return protocol.Output{Kind: protocol.NativeModuleResultKind, Data: &result}, events, nil
 }

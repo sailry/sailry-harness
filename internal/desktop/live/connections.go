@@ -21,6 +21,10 @@ import (
 )
 
 type connectionState struct {
+	syncRevision    uint64
+	syncReading     bool
+	syncTargets     map[string]protocol.ConfigurationFollowTarget
+	syncRetry       time.Time
 	endpoint        *link.Link
 	claim           link.PairingClaim
 	pairCancel      context.CancelFunc
@@ -37,7 +41,6 @@ type connectionState struct {
 	localName       string
 	revoking        map[string]bool
 	revocations     map[protocol.NodeID]protocol.Request
-	narrowing       map[string]bool
 	wsl             wslDistributions
 }
 
@@ -67,8 +70,6 @@ func (r *Runtime) initConnectionActions() {
 		Add:         r.addConnection,
 		CheckStatus: r.checkSSHHost,
 		Revoke:      r.revokeConnection,
-		Narrow:      r.narrowConnection,
-		EditNetwork: r.editConnectionNetwork,
 		SaveNetwork: r.saveConnectionNetwork,
 		RetryShare:  func() { r.startConnectionShare(0, true) },
 		BrowseKey: func(selected func(string)) {
@@ -88,7 +89,7 @@ func (r *Runtime) initConnectionActions() {
 			return
 		}
 		for _, device := range r.projectDevices() {
-			if device.ID == id && device.Execution {
+			if device.ID == id && device.Local {
 				r.App.Page = shell.SettingsPage
 				r.App.Settings.Open(settings.Connections)
 				r.editConnectionNetwork(device)
@@ -126,6 +127,7 @@ func (r *Runtime) connectionsFrame(c *ui.Context) {
 		}
 	}
 	model.SetConnectionStatus(r.connectionStatus())
+	r.connectionSyncFrame(c)
 	visible := model.Sharing() || model.Adding() && model.ConnectionDraft().Method != settings.ByPairing
 	if visible != state.visible {
 		state.visible = visible
@@ -141,7 +143,7 @@ func (r *Runtime) connectionsFrame(c *ui.Context) {
 			state.picker = nil
 		}
 	}
-	if !model.Adding() && state.pairCancel != nil {
+	if !model.ConnectionForm().JoinOpen && state.pairCancel != nil {
 		state.pairCancel()
 		state.pairCancel = nil
 		state.pairGeneration++
@@ -187,7 +189,7 @@ func (r *Runtime) connectionStatus() settings.ConnectionStatus {
 	status := settings.ConnectionStatus{
 		SSHUnavailable: r.App != nil && r.App.Settings.HasSection(settings.Connections) && !r.App.NativePageEnabled("page:ssh"),
 		WSLUnavailable: !r.hostRelease().Published(),
-		Revoking:       state.revoking, Narrowing: state.narrowing, Distributions: state.wsl.names,
+		Revoking:       state.revoking, Distributions: state.wsl.names,
 		DistributionsLoading: state.wsl.loading, DistributionsLoaded: state.wsl.loaded,
 	}
 	if !r.App.Settings.Adding() {
@@ -300,7 +302,7 @@ func (r *Runtime) addConnection(draft settings.ConnectionDraft, completed func(b
 		defer cancel()
 		// The invitation carries the existing Host's route. Selecting a
 		// network belongs to installing or sharing a Host, not claiming it.
-		_, err := endpoint.PairPIN(ctx, origin, draft.Code, &state.claim)
+		_, err := endpoint.PairPINForRole(ctx, origin, draft.Code, &state.claim, link.PairingExecutor)
 		r.enqueue(func(c *ui.Context) {
 			if state.pairGeneration != generation {
 				return
@@ -309,14 +311,14 @@ func (r *Runtime) addConnection(draft settings.ConnectionDraft, completed func(b
 			r.App.Settings.ConnectionPending = false
 			if err != nil {
 				outcome, key := kit.Failed, "pairing_failed"
-				if faultCode(err) == protocol.ErrorCodeOutcomeUnknown {
+				if faultCode(err) == protocol.ErrorCodeWrongTarget {
+					key = "connections_phone_code"
+				} else if faultCode(err) == protocol.ErrorCodeOutcomeUnknown {
 					outcome, key = kit.Uncertain, "chat_action_unknown"
 				} else if faultCode(err) == protocol.ErrorCodeConflict {
 					outcome = kit.Conflict
 				}
-				if !r.addFailed(outcome, key, err) {
-					kit.Toast(c, outcome, i18n.T(c, key))
-				}
+				kit.Toast(c, outcome, i18n.T(c, key))
 			} else {
 				kit.Toast(c, kit.Done, i18n.T(c, "pairing_success"))
 			}
@@ -403,7 +405,7 @@ func (r *Runtime) projectDevices() []viewmodel.Device {
 		return ""
 	}
 	devices := []viewmodel.Device{{ID: localID.String(), Name: name, Platform: platform, Execution: true, Local: true, Online: r.controller.Connected(),
-		OS: system(localID.String()), Version: link.ProductVersion}}
+		OS: system(localID.String()), Version: link.CurrentProductVersion()}}
 	known := map[string]preferences.Device{}
 	if r.Preferences.Data.Devices != nil {
 		known = *r.Preferences.Data.Devices
@@ -412,7 +414,12 @@ func (r *Runtime) projectDevices() []viewmodel.Device {
 		for _, peer := range r.network.snapshot() {
 			id := peer.address.ID.String()
 			remembered, exists := known[id]
-			device := viewmodel.Device{ID: id, Execution: true, Online: peer.online, Direction: string(peer.trust.Direction), Legacy: peer.trust.Legacy}
+			device := viewmodel.Device{ID: id, Execution: true, Online: peer.online}
+			if peer.trust.Direction == link.DirectionController {
+				// Only an authenticated shell is a phone. A desktop that uses
+				// this machine as its executor has a separate owner here.
+				device.Controller = peer.trust.HasNode == nil || *peer.trust.HasNode
+			}
 			if exists {
 				device.Execution = remembered.Execution
 				if remembered.Name != nil {
@@ -440,6 +447,14 @@ func (r *Runtime) projectDevices() []viewmodel.Device {
 			}
 			if peer.trust.Direction.Valid() {
 				device.Execution = peer.trust.Direction.AllowsOutbound() && device.Execution
+			}
+			if r.connections != nil {
+				if target, ok := r.connections.syncTargets[id]; ok {
+					device.SyncStatus, device.CachedPlugins = target.Status, target.CachedPlugins
+					if target.Error != nil {
+						device.SyncError = target.Error.Message
+					}
+				}
 			}
 			devices = append(devices, device)
 		}

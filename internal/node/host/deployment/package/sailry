@@ -74,6 +74,7 @@ case "$task_command" in
     exec "$task_root/$task_binary" menu --data-dir "$HOME/.$task_binary"
     ;;
   serve) exec "$task_root/$task_binary" serve "$@" ;;
+  tray) exec "$task_root/$task_binary" tray "$@" ;;
   help|--help|-h) exec "$task_root/$task_binary" help ;;
   *) printf 'Unknown command; use %s help\n' "$task_package" >&2; exit 1 ;;
 esac

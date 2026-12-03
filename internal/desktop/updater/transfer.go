@@ -94,6 +94,7 @@ func check(ctx context.Context, client *http.Client, config *Config) (*Selection
 			return nil, err
 		}
 		if found.selection != nil {
+			found.selection.Notes = release.notes
 			combined.selection = prefer(combined.selection, found.selection)
 		}
 		combined.hasRelease = combined.hasRelease || found.hasRelease

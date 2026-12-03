@@ -54,6 +54,9 @@ func scopeBody(ctx context.Context, request protocol.Request) []byte {
 	if command, ok := request.Command.Data.(*protocol.CommandCreateSessionAtPayload); ok {
 		value.Remote = command.Target != request.Target
 	}
+	if input, ok := request.Command.Data.(*protocol.StartProjectTaskInput); ok && input.ExecutionNode != nil {
+		value.Remote = *input.ExecutionNode != request.Target
+	}
 	if !value.Remote && !value.DraftAttachment {
 		scopeResources(reflect.ValueOf(request.Command.Data), &value.Resources)
 	}

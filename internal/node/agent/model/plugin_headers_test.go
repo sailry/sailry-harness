@@ -130,7 +130,7 @@ func TestPluginDefaultUserAgent(t *testing.T) {
 	}
 	response.Body.Close()
 
-	if len(seen) != 2 || seen[0] != "Sailry/"+link.ProductVersion || seen[1] != "plugin-custom/1" {
+	if len(seen) != 2 || seen[0] != "Sailry/"+link.CurrentProductVersion() || seen[1] != "plugin-custom/1" {
 		t.Fatalf("plugin User-Agent values = %q", seen)
 	}
 }

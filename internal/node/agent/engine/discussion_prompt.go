@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
+	"github.com/sailry/sailry-harness/internal/node/agent/model"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -16,13 +17,28 @@ func discussionPolicy() string {
 	return strings.Join([]string{
 		"This is a discussion. Reply naturally in this conversation and use only the available discussion tools.",
 		"Adopt the active participant identity from <turn-context> (Current discussion participant). When the user @mentions your own team or role, they are addressing you directly—reply in first person as that participant, never refer to yourself in the third person, never mistake your own @mention for a project name or external target, and do not prefix your reply with your own name or brackets (the UI displays your speaker badge automatically).",
-		"Keep five actions distinct: discussing/querying, recording a todo, changing a task's primary owner, starting project execution, and writing discussion HTML documents. Never treat a project mention, @mention, recipient choice, or plan selection as authorization to create or start a task; if a request is ambiguous between changing ownership and starting work now, ask that specific question instead of choosing the larger side effect.",
-		"When asked about project or task status without an @-selected project reference, check list_project_tasks for work started in this conversation first; if no project is selected and no matching conversation work exists, ask the user naturally to @mention the project in the composer—never ask a human user to type an internal project ID or UUID.",
-		"State actual outcomes honestly, never claim unexecuted work or invent progress/ETAs, and treat discussion documents as proposals rather than board tasks or deliveries.",
+		"Answer questions, brainstorm, draft content, review pasted material, and consult your loaded private skills directly here whenever no repository files or host commands are needed. Whenever a request requires reading or modifying a project repository, running commands, or verifying code changes, use the project task tools to dispatch the work to the target project instead of claiming to run commands here.",
+		"Use the registered tools for actions the user requested. A status question calls for a read. When the project is unclear, ask for a project mention; never ask a human user to type an internal project ID or UUID. Report only observed outcomes.",
 	}, " ")
 }
 
 func (r *Runtime) discussionIdentity(x *execution) string {
+	base := r.discussionIdentityBase(x)
+	if base == "" || !isMultiSpeakerDiscussion(x.inv) {
+		return base
+	}
+	role := activeBotRole(x)
+	if role == nil {
+		return base
+	}
+	extra := appendRolePolicyBlock(role.Instructions, x.botSkillCatalog)
+	if extra == "" {
+		return base
+	}
+	return base + "\n\nRole instructions\n" + extra
+}
+
+func (r *Runtime) discussionIdentityBase(x *execution) string {
 	inv := x.inv
 	if !store.DiscussionOnly(inv.Session) {
 		return ""
@@ -33,7 +49,7 @@ func (r *Runtime) discussionIdentity(x *execution) string {
 	var lines []string
 	lines = append(lines, "Current discussion participant")
 	if group {
-		lines = append(lines, "Conversation: Sailry group chat (multi-participant).")
+		lines = append(lines, "Conversation: group chat with multiple participants.")
 		if role := inv.GroupChatReplyRole(); role != nil {
 			lines = append(lines, fmt.Sprintf("You are replying in this turn as role %q (key: %s).", role.Name, role.Key))
 			if desc := strings.TrimSpace(role.Description); desc != "" {
@@ -50,7 +66,7 @@ func (r *Runtime) discussionIdentity(x *execution) string {
 			lines = append(lines, fmt.Sprintf("The user's @mention of %q in this message addresses YOU directly. Reply in first person as %q, and do not prefix your reply with your name.", speaker, speaker))
 			return strings.Join(lines, "\n")
 		}
-		lines = append(lines, "You are replying in this turn as Sailry, the default assistant (no team or role was selected to reply in this turn).")
+		lines = append(lines, "You are replying in this turn as the default assistant.")
 		lines = append(lines, "A team or role @mentioned in the message text is an executor for you to assign work to; it does not reply here. Answer the user yourself and hand the work over only through your available tools.")
 		lines = append(lines, "Do not prefix your reply with your name.")
 		return strings.Join(lines, "\n")
@@ -61,6 +77,10 @@ func (r *Runtime) discussionIdentity(x *execution) string {
 			name, desc, instructions, leadID := r.readDiscussionTeamDetails(x.ctx, inv.Turn.Roles.Team.ID)
 			if name == "" {
 				name = inv.Turn.Roles.Team.ID.String()
+			}
+			if inv.Turn.Roles.GroupReplyTo != nil {
+				lines = append(lines, "Addressed members: "+strings.Join(addressedGroupMemberNames(inv), ", "))
+				lines = append(lines, "Each addressed member has a separate reply to this same user message. Give your own contribution once, using the preceding replies as context.")
 			}
 			if inv.Turn.Roles.SelectedRole == leadID {
 				lines = append(lines, fmt.Sprintf("Conversation: group chat %q.", name))
@@ -74,8 +94,11 @@ func (r *Runtime) discussionIdentity(x *execution) string {
 				if roster := formatDiscussionTeamMembers(inv.Turn.Roles.Profiles); roster != "" {
 					lines = append(lines, "Group members: "+roster)
 				}
-				if addressed := addressedGroupMemberNames(inv); len(addressed) >= 2 {
-					lines = append(lines, "Addressed members: "+strings.Join(addressed, ", "))
+				if inv.Turn.Roles.GroupReplyTo == nil {
+					if mentioned := addressedGroupMemberNames(inv); len(mentioned) >= 2 {
+						lines = append(lines, "Owner explicitly requested multiple members: "+strings.Join(mentioned, ", "))
+						lines = append(lines, "Interpret the owner's intent as group coordinator: for repository work, parallel reviews, or competing proposals, batch-dispatch separate project tasks to each requested member with a shared batch_id so they run in parallel and you synthesize one unified report once all finish; for serial implement-then-review requests, dispatch with reviewer_role; for pure lightweight chat needing no repo access, use request_member_opinions or answer directly.")
+					}
 				}
 				lines = append(lines, "As coordinator, identify the user's goal, answer directly when you can, hand off or assign project work to suitable group members when needed, coordinate dependencies and collect results, and do not paraphrase or repeat a member's own delivery.")
 				lines = append(lines, "Do not prefix your reply with your name.")
@@ -155,11 +178,10 @@ func (r *Runtime) discussionIdentity(x *execution) string {
 	}
 	if projectLead {
 		lines = append(lines, "Conversation: project lead discussion.")
-		lines = append(lines, "You are replying as Sailry.")
+		lines = append(lines, "You are the project lead.")
 		return strings.Join(lines, "\n")
 	}
-	lines = append(lines, "Conversation: direct Sailry Bot discussion.")
-	lines = append(lines, "You are replying as Sailry.")
+	lines = append(lines, "Conversation: direct chat with the default assistant.")
 	return strings.Join(lines, "\n")
 }
 
@@ -240,13 +262,12 @@ func formatDiscussionTeamMembers(profiles []protocol.RoleProfile) string {
 	return strings.Join(parts, "; ")
 }
 
-// projectGroupChatSpeakers annotates prior assistant messages in a group chat
-// with their recorded speaker name for model context only, without mutating
-// canonical history or affecting single-speaker conversations.
-func projectGroupChatSpeakers(inv *store.AgentInvocation, records []canonical.Record) []canonical.Record {
+// groupChatSpeakerLabels identifies the text blocks that need attribution when
+// the model reads the transcript. The history itself keeps the original reply.
+func groupChatSpeakerLabels(inv *store.AgentInvocation, records []canonical.Record) map[string]model.SpeakerLabel {
 	isDirectoryGroup := inv.Session.Association.IsDirectoryDiscussion() && inv.Session.Association.Directory == store.DirectoryTeam
 	if (!inv.Session.Association.IsGroupChat() && !store.IsTeamBotDiscussion(inv.Session) && !isDirectoryGroup) || len(records) == 0 {
-		return records
+		return nil
 	}
 	hasNamedSpeaker := false
 	for _, record := range records {
@@ -257,16 +278,15 @@ func projectGroupChatSpeakers(inv *store.AgentInvocation, records []canonical.Re
 		}
 	}
 	if !hasNamedSpeaker {
-		return records
+		return nil
 	}
-	projected := slices.Clone(records)
-	for i := range projected {
-		record := &projected[i]
+	labels := make(map[string]model.SpeakerLabel)
+	for _, record := range records {
 		msg := record.Message()
 		if msg == nil || msg.Role != canonical.Assistant {
 			continue
 		}
-		speaker := "Sailry"
+		speaker := "Default assistant"
 		if record.Metadata.Presentation != nil {
 			if named := strings.TrimSpace(record.Metadata.Presentation.Speaker); named != "" {
 				speaker = named
@@ -282,41 +302,12 @@ func projectGroupChatSpeakers(inv *store.AgentInvocation, records []canonical.Re
 		if textIdx < 0 {
 			continue
 		}
-		clonedMsg := *msg
-		clonedMsg.Content = slices.Clone(msg.Content)
-		tc := *clonedMsg.Content[textIdx].Data.(*canonical.TextContent)
-		tc.Text = "[Speaker: " + speaker + "]\n" + tc.Text
-		clonedMsg.Content[textIdx].Data = &tc
-		record.Data = &clonedMsg
+		labels[record.ID] = model.SpeakerLabel{Block: msg.Content[textIdx].Index, Name: speaker}
 	}
-	return projected
+	return labels
 }
 
-const speakerTagPrefix = "[Speaker:"
-
-// stripLeadingSpeakerTag removes a model-mimicked "[Speaker: ...]" prefix
-// from the beginning of a group-chat assistant reply.
-func stripLeadingSpeakerTag(text string) string {
-	if !strings.HasPrefix(text, speakerTagPrefix) {
-		return text
-	}
-	closeIdx := strings.IndexByte(text[len(speakerTagPrefix):], ']')
-	if closeIdx <= 0 || closeIdx > 120 {
-		return text
-	}
-	closeIdx += len(speakerTagPrefix)
-	if strings.ContainsAny(text[len(speakerTagPrefix):closeIdx], "\r\n") {
-		return text
-	}
-	rest := strings.TrimLeft(text[closeIdx+1:], " \t")
-	if strings.HasPrefix(rest, "\r\n") {
-		return rest[2:]
-	}
-	if strings.HasPrefix(rest, "\n") {
-		return rest[1:]
-	}
-	return rest
-}
+const speakerTagPrefix = canonical.SpeakerTagPrefix
 
 // speakerPrefixFilter strips a leading "[Speaker: ...]" prefix from streamed
 // text deltas on the first assistant text block with zero latency for normal

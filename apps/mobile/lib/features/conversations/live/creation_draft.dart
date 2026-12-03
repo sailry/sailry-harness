@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show TextEditingController;
 import 'package:sailry_bridge/api/connection.dart';
 import 'package:sailry_bridge/bridge.dart';
 
@@ -10,11 +9,19 @@ import '../../../runtime/json.dart';
 import '../../../runtime/session.dart';
 import 'attachments.dart';
 import 'team.dart';
+import 'member_mentions.dart';
 
 /// Captures a new session's resources until Node admission is resolved.
 class CreationDraft extends ChangeNotifier {
-  CreationDraft(this.host, {String? initialProject, String? initialWorktree})
-    : _projectId = initialProject == '' ? null : initialProject {
+  CreationDraft(
+    this.host, {
+    String? initialProject,
+    String? initialWorktree,
+    Map<String, dynamic>? initialTeam,
+    Map<String, dynamic>? initialRole,
+  }) : _projectId = initialProject == '' ? null : initialProject,
+       _team = initialTeam == null ? null : Map.of(initialTeam),
+       _role = initialRole == null ? null : Map.of(initialRole) {
     worktree = worktrees
         .where((tree) => tree['id'] == initialWorktree)
         .firstOrNull;
@@ -22,25 +29,45 @@ class CreationDraft extends ChangeNotifier {
     host.addListener(_changed);
   }
 
-  static final _drafts = Expando<CreationDraft>();
+  static final _drafts =
+      Expando<Map<(String, String, String), CreationDraft>>();
 
   static CreationDraft retain(
     HostConnection host, {
     String? initialProject,
     String? initialWorktree,
+    Map<String, dynamic>? initialTeam,
+    Map<String, dynamic>? initialRole,
+    Map<String, dynamic>? initialAssociation,
   }) {
-    final draft = _drafts[host] ??= CreationDraft(
-      host,
-      initialProject: initialProject,
-      initialWorktree: initialWorktree,
+    final key = initialAssociation != null
+        ? (
+            text(initialAssociation['namespace']),
+            text(initialAssociation['kind']),
+            text(initialAssociation['id']),
+          )
+        : initialRole != null
+        ? ('', 'role', text(initialRole['id']))
+        : initialTeam != null
+        ? ('', 'team', text(initialTeam['id']))
+        : ('', '', '');
+    final drafts = _drafts[host] ??= {};
+    final draft = drafts.putIfAbsent(
+      key,
+      () => CreationDraft(
+        host,
+        initialProject: initialProject,
+        initialWorktree: initialWorktree,
+        initialTeam: initialTeam,
+        initialRole: initialRole,
+      ).._retentionKey = key,
     );
-    draft._retained = true;
     draft._views++;
     return draft;
   }
 
   final HostConnection host;
-  final input = TextEditingController();
+  final input = MemberMentionInput();
   final _attachments = <String, List<PickedAttachment>>{};
 
   List<PickedAttachment> get files =>
@@ -62,6 +89,7 @@ class CreationDraft extends ChangeNotifier {
 
   set project(Map<String, dynamic>? value) {
     if (!locationEditable) return;
+    input.clearReferences();
     _projectId = value?['id'] as String?;
     worktree = worktrees.firstOrNull;
     notifyListeners();
@@ -72,6 +100,7 @@ class CreationDraft extends ChangeNotifier {
   Map<String, dynamic>? _created;
   ({String id, int revision})? _admitted;
   Map<String, dynamic>? _team;
+  final Map<String, dynamic>? _role;
   final _models = <String, dynamic>{};
   bool _leadChosen = false;
   String? _pendingRequest;
@@ -83,7 +112,7 @@ class CreationDraft extends ChangeNotifier {
   bool _defaultsCaptured = false;
   bool _configChosen = false;
   bool _disposed = false;
-  bool _retained = false;
+  (String, String, String)? _retentionKey;
   bool _presented = false;
   int _views = 0;
 
@@ -184,11 +213,14 @@ class CreationDraft extends ChangeNotifier {
   }
 
   Map<String, dynamic>? get selectedTeam => _team;
+  Map<String, dynamic>? get selectedRole => _role;
 
   SessionTeam get team {
     final teams = objects(host.snapshot['teams']);
     final roles = objects(host.snapshot['roles']);
-    final members = _team == null
+    final members = _role != null
+        ? [_role]
+        : _team == null
         ? roles
         : [
             for (final id in _team!['members'] as List? ?? [])
@@ -198,7 +230,9 @@ class CreationDraft extends ChangeNotifier {
       {
         'config': config,
         'roles': {
-          'execution': _team != null || roles.isNotEmpty ? 'team' : 'model',
+          'execution': _team != null || _role != null || roles.isNotEmpty
+              ? 'team'
+              : 'model',
           'team': _team,
           'profiles': members,
           'models': _models,
@@ -216,6 +250,7 @@ class CreationDraft extends ChangeNotifier {
         _team?['revision'] == value?['revision']) {
       return;
     }
+    if (_team?['id'] != value?['id']) input.clearReferences();
     _team = value == null ? null : Map.of(value);
     _models.clear();
     _leadChosen = false;
@@ -389,11 +424,17 @@ class CreationDraft extends ChangeNotifier {
                     'message': {
                       'text': message,
                       'attachments': List.of(attachments),
+                      if (association != null && input.references.isNotEmpty)
+                        'references': input.checkedReferences(
+                          team.mentionMembers(directory: true),
+                        ),
                     },
                     'execution': team.execution,
-                    'team': teamSelection(_team),
+                    'team': _role == null ? teamSelection(_team) : null,
+                    if (_role != null) 'role': roleReference(_role),
                     'association': ?association,
-                    if (association == null) 'models': Map.of(_models),
+                    if (association == null && _role == null)
+                      'models': Map.of(_models),
                     if (_leadChosen) 'use_explicit_config': true,
                   },
                   (prepared) {
@@ -471,7 +512,7 @@ class CreationDraft extends ChangeNotifier {
   void presented() {
     if (created == null) return;
     _presented = true;
-    if (identical(_drafts[host], this)) _drafts[host] = null;
+    _forget();
   }
 
   void release() {
@@ -480,7 +521,7 @@ class CreationDraft extends ChangeNotifier {
   }
 
   void _releaseIfSettled() {
-    if (!_retained ||
+    if (_retentionKey == null ||
         _views != 0 ||
         busy ||
         uncertain ||
@@ -490,11 +531,16 @@ class CreationDraft extends ChangeNotifier {
     dispose();
   }
 
+  void _forget() {
+    final drafts = _drafts[host];
+    if (identical(drafts?[_retentionKey], this)) drafts!.remove(_retentionKey);
+  }
+
   @override
   void dispose() {
     _disposed = true;
     _closeAdmission();
-    if (identical(_drafts[host], this)) _drafts[host] = null;
+    _forget();
     host.removeListener(_changed);
     input.dispose();
     super.dispose();

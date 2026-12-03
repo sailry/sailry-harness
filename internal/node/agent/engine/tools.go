@@ -193,7 +193,7 @@ func (r *Runtime) captureTools(x *execution) error {
 			return &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "role references an unavailable tool"}
 		}
 		x.tools = slices.DeleteFunc(x.tools, func(tool Tool) bool {
-			return tool.Definition.Name != "read_tool_output" && !projectTaskReport(x.inv, &tool) && !slices.ContainsFunc(*role.Tools, func(selection protocol.PluginConversationTool) bool {
+			return tool.Definition.Name != "read_tool_output" && !isBotSkillToolName(tool.Definition.Name) && !projectTaskReport(x.inv, &tool) && !slices.ContainsFunc(*role.Tools, func(selection protocol.PluginConversationTool) bool {
 				return roleToolMatches(selection, tool, legacy)
 			})
 		})
@@ -234,35 +234,48 @@ func (r *Runtime) captureTools(x *execution) error {
 // operation binding, not a tool's name or a model argument, supplies authority.
 func (r *Runtime) captureGroupChatTools(x *execution) error {
 	role, rosterOK := x.inv.DiscussionRole()
-	if r.toolsForTurn == nil || x.inv.Run.Kind != protocol.ConversationRunKindTask || !rosterOK || x.inv.Session.Archived {
+	if x.inv.Run.Kind != protocol.ConversationRunKindTask || !rosterOK || x.inv.Session.Archived {
 		return nil
 	}
-	tools, err := r.toolsForTurn(x.ctx, x.inv)
-	if err != nil {
-		return err
-	}
-	for _, tool := range tools {
-		if tool.Close != nil {
-			x.toolCleanup = append(x.toolCleanup, tool.Close)
-		}
-	}
-	bot := x.inv.Session.IsSailryBotDiscussion()
-	contact := x.inv.Session.Association.IsDirectoryDiscussion()
-	readOnly := role != nil && role.ReadOnly && !contact || !bot && x.inv.Turn.Config.Mode == protocol.WorkModePlan
-	tools = slices.DeleteFunc(tools, func(tool Tool) bool { return !discussionToolAllowed(tool, bot, readOnly) })
-	legacy := legacyToolAliases(tools)
-	for _, tool := range tools {
-		if !contact && role != nil && role.Tools != nil && !slices.ContainsFunc(*role.Tools, func(selection protocol.PluginConversationTool) bool {
-			return roleToolMatches(selection, tool, legacy)
-		}) {
-			continue
-		}
-		tool.Deferred = false
-		tool.schema, err = compileToolSchema(tool.Definition.Name, tool.SchemaJSON, tool.Definition.InputSchema)
+	if r.toolsForTurn != nil {
+		tools, err := r.toolsForTurn(x.ctx, x.inv)
 		if err != nil {
 			return err
 		}
-		x.tools = append(x.tools, tool)
+		for _, tool := range tools {
+			if tool.Close != nil {
+				x.toolCleanup = append(x.toolCleanup, tool.Close)
+			}
+		}
+		bot := x.inv.Session.IsSailryBotDiscussion()
+		contact := x.inv.Session.Association.IsDirectoryDiscussion()
+		readOnly := x.inv.Turn.Roles.GroupObserver || role != nil && role.ReadOnly && !contact || !bot && x.inv.Turn.Config.Mode == protocol.WorkModePlan
+		tools = slices.DeleteFunc(tools, func(tool Tool) bool { return !discussionToolAllowed(tool, bot, readOnly) })
+		legacy := legacyToolAliases(tools)
+		for _, tool := range tools {
+			if !contact && role != nil && role.Tools != nil && !slices.ContainsFunc(*role.Tools, func(selection protocol.PluginConversationTool) bool {
+				return roleToolMatches(selection, tool, legacy)
+			}) {
+				continue
+			}
+			tool.Deferred = false
+			tool.schema, err = compileToolSchema(tool.Definition.Name, tool.SchemaJSON, tool.Definition.InputSchema)
+			if err != nil {
+				return err
+			}
+			x.tools = append(x.tools, tool)
+		}
+	}
+	if r.discussionHasBotSkills(x) {
+		for _, tool := range r.botSkillTools(x) {
+			var err error
+			tool.Deferred = false
+			tool.schema, err = compileToolSchema(tool.Definition.Name, tool.SchemaJSON, tool.Definition.InputSchema)
+			if err != nil {
+				return err
+			}
+			x.tools = append(x.tools, tool)
+		}
 	}
 	return nil
 }
@@ -992,7 +1005,7 @@ func (r *Runtime) runToolBatch(x *execution, step context.Context, state store.A
 		}
 	}
 	if doomAborted {
-		return &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: fmt.Sprintf("turn stopped after %d consecutive identical failing tool calls", x.doomStreak)}
+		return &doomLoopAbortError{fault: &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: fmt.Sprintf("turn stopped after %d consecutive identical failing tool calls", x.doomStreak)}}
 	}
 	return batchErr
 }
@@ -1068,6 +1081,13 @@ func batchFailureSignature(calls []canonical.ToolRequest, results []ToolResult) 
 	}
 	return b.String(), true
 }
+
+type doomLoopAbortError struct {
+	fault *protocol.Fault
+}
+
+func (e *doomLoopAbortError) Error() string { return e.fault.Error() }
+func (e *doomLoopAbortError) Unwrap() error { return e.fault }
 
 // trackDoomLoop detects repeated consecutive identical failing tool batches.
 // At doomLoopWarnAt it appends recovery guidance to the last failing result;

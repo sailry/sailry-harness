@@ -1,6 +1,7 @@
 package process
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -38,7 +39,7 @@ type nativeProcess struct {
 	group int
 }
 
-func commandDirectory(launch Launch) (string, error) {
+func (launch Launch) Directory() (string, error) {
 	root, err := filepath.EvalSymlinks(launch.Root)
 	if err != nil {
 		return "", processFailure(err)
@@ -102,10 +103,14 @@ func (s *Service) executeNative(ctx context.Context, launch Launch, emit func(pr
 			defer drains.Done()
 			defer drained[index].Store(true)
 			buffer := make([]byte, 32*1024)
+			var redactor commandRedactor
+			if launch.Binding != nil {
+				redactor.secrets = launch.Binding.Redactions
+			}
 			for {
 				count, err := stream.reader.Read(buffer)
-				if count > 0 {
-					emit(stream.kind, buffer[:count])
+				if text := redactor.write(buffer[:count], err != nil); len(text) > 0 {
+					emit(stream.kind, text)
 				}
 				if err != nil {
 					if !errors.Is(err, io.EOF) && !nativeReadEnd(err, launch.Pty) {
@@ -260,6 +265,55 @@ running:
 	}
 	completion.ElapsedMs = uint64(time.Since(started).Milliseconds())
 	return completion, nil
+}
+
+// Hold a possible prefix between reads so a split credential cannot enter
+// either a live output update or the retained completion.
+type commandRedactor struct {
+	secrets [][]byte
+	tail    []byte
+}
+
+func (r *commandRedactor) write(chunk []byte, final bool) []byte {
+	if len(r.secrets) == 0 {
+		return chunk
+	}
+	data := append(r.tail, chunk...)
+	var out []byte
+	for len(data) > 0 {
+		next := len(data)
+		for _, key := range r.secrets {
+			if len(key) > 0 {
+				if i := bytes.IndexByte(data[:next], key[0]); i >= 0 {
+					next = i
+				}
+			}
+		}
+		out = append(out, data[:next]...)
+		data = data[next:]
+		if len(data) == 0 {
+			break
+		}
+		matched := 0
+		for _, key := range r.secrets {
+			if !final && len(data) < len(key) && bytes.HasPrefix(key, data) {
+				r.tail = append(r.tail[:0], data...)
+				return out
+			}
+			if len(key) > matched && bytes.HasPrefix(data, key) {
+				matched = len(key)
+			}
+		}
+		if matched != 0 {
+			out = append(out, "<redacted>"...)
+			data = data[matched:]
+		} else {
+			out = append(out, data[0])
+			data = data[1:]
+		}
+	}
+	r.tail = r.tail[:0]
+	return out
 }
 
 func unknownOutcome(message string, failure error) protocol.ProcessOutcome {

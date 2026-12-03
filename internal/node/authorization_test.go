@@ -18,7 +18,7 @@ func TestCommandAuthorizationCoverage(t *testing.T) {
 	registered := map[string]bool{}
 	for _, kind := range protocol.CommandKinds() {
 		registered[kind] = true
-		if commandPolicies[kind] == 0 {
+		if commandPolicies[kind].access == 0 {
 			t.Errorf("command %s has no authorization policy", kind)
 		}
 	}
@@ -181,5 +181,66 @@ func TestProjectUsersAndSubscriptionRevocation(t *testing.T) {
 	admin := send(other, protocol.Command{Kind: "save_power_settings", Data: protocol.PowerSettings{}})
 	if admin.Fault == nil || admin.Fault.Code != protocol.ErrorCodePermissionDenied {
 		t.Fatalf("non-admin host mutation: %+v", admin)
+	}
+}
+
+func TestHeadlessAndManagedNodesAllowMachineSettingsWhileRejectingConfigurationWrites(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	headless := nodeFixture(t)
+	headless.headless = true
+	managed := nodeFixture(t)
+	controllerPeer := protocol.NodeID{41}
+	firstPeer := protocol.NodeID{42}
+	otherPeer := protocol.NodeID{43}
+	if err := headless.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
+		if err := store.PairLinkPeer(ctx, db, firstPeer, link.DirectionController); err != nil {
+			return err
+		}
+		return store.PairLinkPeer(ctx, db, otherPeer, link.DirectionController)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := managed.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
+		if err := store.PairPeerIdentity(ctx, db, managed.ID(), controllerPeer, link.DirectionController, true); err != nil {
+			return err
+		}
+		user, err := store.CallerUser(ctx, db, managed.ID(), controllerPeer)
+		if err != nil {
+			return err
+		}
+		if _, err := db.ExecContext(ctx, "UPDATE users SET administrator=1 WHERE id=?1", user.ID.String()); err != nil {
+			return err
+		}
+		return store.GrantConfigurationSync(ctx, db, managed.ID(), controllerPeer, link.DirectionController)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name        string
+		node        *Node
+		adminCaller protocol.NodeID
+	}{
+		{"headless", headless, headless.ID()},
+		{"managed", managed, controllerPeer},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, allowed := range []string{"save_network_settings", "save_power_settings", "save_sandbox_settings", "save_telemetry_settings"} {
+				if _, err := tc.node.authorizeCommand(ctx, tc.adminCaller, protocol.NewRequest(tc.node.ID(), protocol.Command{Kind: allowed})); err != nil {
+					t.Fatalf("administrator %s rejected on %s Node: %v", allowed, tc.name, err)
+				}
+			}
+			for _, denied := range []string{"save_provider", "put_role", "put_team", "import_configuration", "install_plugin"} {
+				_, err := tc.node.authorizeCommand(ctx, tc.adminCaller, protocol.NewRequest(tc.node.ID(), protocol.Command{Kind: denied}))
+				fault, ok := err.(*protocol.Fault)
+				if !ok || fault.Code != protocol.ErrorCodePermissionDenied || fault.Message != "change executor settings on the paired desktop" {
+					t.Fatalf("configurationWrite %s on %s Node = %v", denied, tc.name, err)
+				}
+			}
+		})
+	}
+	if _, err := headless.authorizeCommand(ctx, otherPeer, protocol.NewRequest(headless.ID(), protocol.Command{Kind: "save_network_settings"})); err == nil {
+		t.Fatal("non-administrator save_network_settings was permitted on headless Node")
 	}
 }

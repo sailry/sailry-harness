@@ -118,6 +118,7 @@ func (value *ConversationReferenceTarget) UnmarshalJSON(data []byte) error {
 }
 
 type ConversationReference struct {
+	Node   *NodeID                     `json:"node,omitempty"`
 	Target ConversationReferenceTarget `json:"target"`
 	Label  string                      `json:"label"`
 }

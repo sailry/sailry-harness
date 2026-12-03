@@ -24,9 +24,9 @@ func modelSelectFixture() []ModelOption {
 	levels := []string{"low", "medium", "high", "xhigh"}
 	openai, anthropic := icons.Brand("openai"), icons.Brand("anthropic")
 	return []ModelOption{
-		{ID: "e5d94674-2f9e-4b43-a92b-8674da01268c/gpt-5.5", Name: "GPT-5.5", Provider: "OpenAI", Mark: openai, Efforts: levels, DefaultEffort: "medium", Score: 71.2},
-		{ID: "e5d94674-2f9e-4b43-a92b-8674da01268c/gpt-6-luna", Name: "GPT-6 Luna", Provider: "OpenAI", Mark: openai, Efforts: levels, DefaultEffort: "medium", Score: 47.9},
-		{ID: "e5d94674-2f9e-4b43-a92b-8674da01268c/gpt-6-sol", Name: "GPT-6 Sol", Provider: "OpenAI", Mark: openai, Efforts: levels, DefaultEffort: "medium", Score: 69.2},
+		{ID: "e5d94674-2f9e-4b43-a92b-8674da01268c/gpt-5.5", Name: "GPT-5.5", Provider: "OpenAI", Mark: openai, Efforts: levels, DefaultEffort: "medium"},
+		{ID: "e5d94674-2f9e-4b43-a92b-8674da01268c/gpt-6-luna", Name: "GPT-6 Luna", Provider: "OpenAI", Mark: openai, Efforts: levels, DefaultEffort: "medium"},
+		{ID: "e5d94674-2f9e-4b43-a92b-8674da01268c/gpt-6-sol", Name: "GPT-6 Sol", Provider: "OpenAI", Mark: openai, Efforts: levels, DefaultEffort: "medium"},
 		{ID: "0b1c/claude-opus-5-5", Name: "Claude Opus 5.5", Provider: "Anthropic", Mark: anthropic, Efforts: []string{"low", "high"}, DefaultEffort: "high"},
 		{ID: "0b1c/claude-haiku-5-5", Name: "Claude Haiku 5.5", Provider: "Anthropic", Mark: anthropic},
 		{ID: "77aa/qwen-max", Name: "Qwen Max", Provider: "Team gateway"},
@@ -186,7 +186,7 @@ func TestModelSelect(t *testing.T) {
 			previous = max(previous, heading.Y)
 		}
 		// The chosen row is selected and filled; none is checked; a row is
-		// 32 high and ends with its score alone.
+		// 32 high and shows no score.
 		var fills = map[string]ui.Color{}
 		for _, x := range list {
 			if x.Checked || x.Selected != (x.Name == "Qwen Max") || x.Bounds.H != modelRowHeight {
@@ -198,8 +198,8 @@ func TestModelSelect(t *testing.T) {
 		if fills["Qwen Max"] == fills["GLM-5"] || fills["GLM-5"] != fills["GPT-6 Sol"] {
 			t.Errorf("fills: chosen %v, others %v and %v", fills["Qwen Max"], fills["GLM-5"], fills["GPT-6 Sol"])
 		}
-		if !tt.HasText("71.2") || !tt.HasText("47.9") {
-			t.Errorf("no scores: %q", tt.Texts())
+		if tt.HasText("71.2") || tt.HasText("47.9") {
+			t.Errorf("a row shows a score: %q", tt.Texts())
 		}
 		// The chosen model takes no effort: no second column.
 		if _, ok := tt.AccessByRole(ui.RoleListBox, efforts); ok {
@@ -427,45 +427,52 @@ func TestModelSelect(t *testing.T) {
 		}
 	})
 
-	t.Run("speed options in right column", func(t *testing.T) {
+	// A model with speed options ends its row with a bolt that steps off,
+	// Fast, Ultrafast and back to off; the efforts' column lists none of
+	// them, and a model without them has no bolt.
+	t.Run("speed bolt cycles", func(t *testing.T) {
 		uitest.Parallel(t)
 		models := modelSelectFixture()
 		models[0].SpeedOptions = []ModelFeatureOption{{ID: "fast", Name: "Fast"}, {ID: "ultrafast", Name: "Ultrafast"}}
-		var speedChanges []string
 		var props *ModelSelectProps
 		props = &ModelSelectProps{
-			Label:  "Model",
-			Models: models,
-			Model:  models[0].ID,
-			Effort: "high",
-			OnSpeedChange: func(speed string) {
-				props.Speed = speed
-				speedChanges = append(speedChanges, speed)
-			},
+			Label:         "Model",
+			Models:        models,
+			Model:         models[0].ID,
+			Effort:        "high",
+			OnSpeedChange: func(speed string) { props.Speed = speed },
 		}
 		tt := modelSelectTester(props, theme.Dark, 1, nil)
 		open(t, tt)
-		if !tt.HasText("Fast") || !tt.HasText("Ultrafast") {
-			t.Fatalf("missing speed options in right column: %q", tt.Texts())
+		if _, ok := tt.AccessByRole(ui.RoleOption, "Ultrafast"); ok {
+			t.Fatalf("the efforts' column lists the speeds: %q", tt.Texts())
 		}
-		fastBtn, ok := tt.AccessByRole(ui.RoleOption, "Fast")
-		if !ok {
-			t.Fatalf("missing Fast option: %q", tt.Texts())
+		bolts := 0
+		for _, x := range tt.AccessAll() {
+			if strings.HasPrefix(x.Name, i18n.In("en", "composer_feature_fast")+" · ") {
+				bolts++
+			}
 		}
-		tt.ClickAt(fastBtn.Bounds.X+fastBtn.Bounds.W/2, fastBtn.Bounds.Y+fastBtn.Bounds.H/2)
-		tt.Frame()
-		if props.Speed != "fast" || len(speedChanges) != 1 || speedChanges[0] != "fast" {
-			t.Fatalf("after clicking Fast: speed=%q changes=%v", props.Speed, speedChanges)
+		if bolts != 1 {
+			t.Fatalf("%d bolts, want the one model with speeds'", bolts)
 		}
-		ultraBtn, ok := tt.AccessByRole(ui.RoleOption, "Ultrafast")
-		if !ok {
-			t.Fatalf("missing Ultrafast option: %q", tt.Texts())
+		press := func(want string) {
+			t.Helper()
+			for _, x := range tt.AccessAll() {
+				if strings.HasPrefix(x.Name, i18n.In("en", "composer_feature_fast")+" · ") {
+					tt.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+					tt.Frame()
+					if props.Speed != want {
+						t.Fatalf("the bolt set %q, want %q", props.Speed, want)
+					}
+					return
+				}
+			}
+			t.Fatal("no bolt")
 		}
-		tt.ClickAt(ultraBtn.Bounds.X+ultraBtn.Bounds.W/2, ultraBtn.Bounds.Y+ultraBtn.Bounds.H/2)
-		tt.Frame()
-		if props.Speed != "ultrafast" {
-			t.Fatalf("after clicking Ultrafast: speed=%q", props.Speed)
-		}
+		press("fast")
+		press("ultrafast")
+		press("")
 	})
 
 	t.Run("states", func(t *testing.T) {

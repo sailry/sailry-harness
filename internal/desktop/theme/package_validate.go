@@ -87,9 +87,6 @@ func (value *Package) validate() error {
 				return fmt.Errorf("invalid message dimensions: %s", key)
 			}
 		}
-		if !themeRange(variant.Wordmark.Base, 0, 1) {
-			return errors.New("invalid theme wordmark base")
-		}
 		if !themeInteger(variant.Composer.BorderWidth, 0, 4) {
 			return errors.New("invalid composer border width")
 		}

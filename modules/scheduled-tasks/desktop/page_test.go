@@ -678,7 +678,7 @@ func TestCanonicalNodeLabelAndModelOptionsDelegation(t *testing.T) {
 	bare.mu.Unlock()
 
 	// Delegates to canonical services.NodeLabel and services.ModelOptions when present.
-	wantOpt := kit.ModelOption{ID: "p/m", Name: "Canonical Model", Provider: "OpenAI", Brand: "openai", BrandName: "OpenAI", Score: 9.2}
+	wantOpt := kit.ModelOption{ID: "p/m", Name: "Canonical Model", Provider: "OpenAI", Brand: "openai", BrandName: "OpenAI"}
 	svc := viewapi.Services{
 		Node: local,
 		NodeLabel: func(id protocol.NodeID) string {
@@ -704,7 +704,7 @@ func TestCanonicalNodeLabelAndModelOptionsDelegation(t *testing.T) {
 		t.Fatalf("NodeLabel(unknown) = %q, want Remote Box", got)
 	}
 	opts := ctrl.modelOptionsLocked(local)
-	if len(opts) != 1 || opts[0].Name != wantOpt.Name || opts[0].BrandName != wantOpt.BrandName || opts[0].Score != wantOpt.Score {
+	if len(opts) != 1 || opts[0].Name != wantOpt.Name || opts[0].BrandName != wantOpt.BrandName {
 		t.Fatalf("modelOptionsLocked = %+v, want %+v", opts, wantOpt)
 	}
 	ctrl.mu.Unlock()

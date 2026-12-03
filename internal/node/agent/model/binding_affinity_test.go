@@ -368,7 +368,7 @@ func TestAPIKeyAffinityHeadersAcrossProtocols(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			userAgent := "Sailry/" + link.ProductVersion
+			userAgent := "Sailry/" + link.CurrentProductVersion()
 			if api == protocol.ConversationModelApiAnthropic {
 				userAgent = expectedAnthropicAPIKeyUserAgent
 			}
@@ -438,7 +438,7 @@ func TestAPIKeyIdentityHeadersOnTheWire(t *testing.T) {
 				t.Fatalf("requests = %d, want 1", len(requests))
 			}
 			headers := requests[0].Headers
-			userAgent := "Sailry/" + link.ProductVersion
+			userAgent := "Sailry/" + link.CurrentProductVersion()
 			if row.api == protocol.ConversationModelApiAnthropic {
 				userAgent = expectedAnthropicAPIKeyUserAgent
 				if requests[0].Path != "/v1/messages?beta=true" || headers.Get("anthropic-version") != "2023-06-01" ||

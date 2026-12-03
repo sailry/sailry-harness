@@ -695,15 +695,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get tool_handle_alert => 'Handle-Seite Alarm';
 
   @override
-  String get tool_database_catalog => 'Datenbank durchsuchen';
-
-  @override
-  String get tool_database_query => 'Abfragedatenbank';
-
-  @override
-  String get tool_database_execute => 'Datenbankoperation ausführen';
-
-  @override
   String get tool_search_memory => 'Suchspeicher';
 
   @override
@@ -786,12 +777,6 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get tool_browser_screenshot => 'Seite aufnehmen';
-
-  @override
-  String get tool_ssh_run => 'Befehl SSH ausführen';
-
-  @override
-  String get tool_ssh_transfer => 'Datei SSH übertragen';
 
   @override
   String get tool_list_worktrees => 'Worktrees auflisten';
@@ -996,7 +981,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get chat => 'Chat';
 
   @override
-  String get hosts => 'Hosts';
+  String get hosts => 'Geräte';
 
   @override
   String get resources => 'Ressource';
@@ -1053,7 +1038,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get worktree => 'Worktree';
 
   @override
-  String get allHosts => 'Alle Hosts anzeigen';
+  String get allHosts => 'Alle Geräte';
 
   @override
   String get all => 'Alle';
@@ -1234,7 +1219,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get stoppedStatus => 'Gestoppt';
 
   @override
-  String get pair => 'Host verbinden';
+  String get pair => 'Desktop per QR-Code verbinden';
 
   @override
   String get online => 'Online';
@@ -1267,19 +1252,16 @@ class AppLocalizationsDe extends AppLocalizations {
   String get retry => 'Erneut versuchen';
 
   @override
-  String get pairTitle => 'Einen Host verbinden';
+  String get pairTitle => 'Desktop per QR-Code verbinden';
 
   @override
-  String get pairCode => 'Pairing Code';
-
-  @override
-  String get pairInvalid => '6 Ziffern eingeben';
+  String get pairInvalid => 'Scanne einen Desktop-Kopplungscode.';
 
   @override
   String get workspace => 'Arbeitsbereich';
 
   @override
-  String get selectHost => 'Host auswählen';
+  String get selectHost => 'Gerät auswählen';
 
   @override
   String get confirm => 'Bestätigen';
@@ -1551,7 +1533,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get required => 'Beschreiben Sie zuerst Ihre Aufgabe';
 
   @override
-  String get hostConnectPrompt => 'Einen Host verbinden';
+  String get hostConnectPrompt => 'Desktop verbinden';
 
   @override
   String get hostDisconnected => 'Host ist offline';
@@ -1622,7 +1604,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get startupFailed => 'Start fehlgeschlagen';
 
   @override
-  String get pairAction => 'Verbinden';
+  String get pairAction => 'QR-Code scannen';
 
   @override
   String get pairFailed => 'Verbindung fehlgeschlagen; versuchen Sie es erneut';
@@ -2083,6 +2065,46 @@ class AppLocalizationsDe extends AppLocalizations {
   String get conversationStep => '1 Schritt';
 
   @override
+  String get conversationExploring => 'Wird erkundet';
+
+  @override
+  String get conversationExplored => 'Erkundet';
+
+  @override
+  String get conversationWorking => 'Wird ausgeführt';
+
+  @override
+  String get conversationWorked => 'Ausgeführt';
+
+  @override
+  String conversationSummaryRead(String count) {
+    return 'Gelesene Dateien: $count';
+  }
+
+  @override
+  String conversationSummarySearch(String count) {
+    return 'Suchen: $count';
+  }
+
+  @override
+  String conversationSummaryList(String count) {
+    return 'Angezeigte Ordner: $count';
+  }
+
+  @override
+  String conversationSummaryCommand(String count) {
+    return 'Ausgeführte Befehle: $count';
+  }
+
+  @override
+  String conversationSummaryOther(String label, String count) {
+    return '$label ×$count';
+  }
+
+  @override
+  String get conversationSummarySeparator => ', ';
+
+  @override
   String conversationEarlierSteps(String count) {
     return '$count frühere anzeigen';
   }
@@ -2115,7 +2137,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String hostsConnected(String connected, String total) {
-    return '$connected/$total Hosts verbunden';
+    return '$connected/$total Geräte verbunden';
   }
 
   @override
@@ -2403,4 +2425,72 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get groupChatSave => 'Gruppe speichern';
+
+  @override
+  String get pairHelp =>
+      'Öffne Einstellungen › Geräte auf dem Desktop und scanne den QR-Code für das Smartphone.';
+
+  @override
+  String get pairDemo => 'Demo öffnen';
+
+  @override
+  String get pairWrongRole =>
+      'Dieser Code gehört zu einem Ausführungsgerät. Gib ihn dort ein.';
+
+  @override
+  String get pairCameraFailed =>
+      'Kamera nicht verfügbar. Prüfe den Kamerazugriff.';
+
+  @override
+  String get desktopOffline => 'Desktop ist offline';
+
+  @override
+  String get executorOffline => 'Ausführungsgerät ist offline';
+
+  @override
+  String computerScreenWait(String owner) {
+    return '„$owner“ verwendet den Bildschirm. In der Warteschlange.';
+  }
+
+  @override
+  String get roleName => 'Bot-Name';
+
+  @override
+  String get roleNameHint => 'z. B. Code-Reviewer';
+
+  @override
+  String get roleDescription => 'Beschreibung';
+
+  @override
+  String get roleDescriptionHint => 'Aufgabenbereich dieses Bots';
+
+  @override
+  String get roleInstructions => 'Anweisungen';
+
+  @override
+  String get roleInstructionsHint => 'System-Prompt und Verhaltensregeln';
+
+  @override
+  String get roleDefaultModel => 'Standardmodell';
+
+  @override
+  String get roleInheritModel => 'Standardmodell verwenden';
+
+  @override
+  String get groupChatMembersAndLead => 'Mitglieder & Koordinator';
+
+  @override
+  String groupChatSelectedCount(String count) {
+    return '$count ausgewählt';
+  }
+
+  @override
+  String get groupChatSetLead => 'Als Leiter festlegen';
+
+  @override
+  String get generalAssistant => 'Allgemeiner Assistent';
+
+  @override
+  String get generalAssistantWelcome =>
+      'Nachricht senden, um Aufgaben zuzuweisen oder per @ Projekte und Gruppen einzubinden';
 }

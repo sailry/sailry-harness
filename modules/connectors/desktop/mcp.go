@@ -220,7 +220,6 @@ func mcpDialog(c *ui.Context, m *page) {
 				ui.Column(c).Gap(6).Children(func() {
 					for i := range e.slots {
 						ui.Column(c.Key([2]int{e.removed, i})).Gap(4).Children(func() {
-							shown := e.mark(i).shown
 							ui.Row(c).Gap(4).Children(func() {
 								ui.TextInput(c.Key("name"), &e.slots[i].Key).Label(t("mcp_slot_name")).Placeholder(t("mcp_slot_name")).Width(160).Disabled(locked)
 								// A saved value stays unless typed over; the row's
@@ -229,13 +228,9 @@ func mcpDialog(c *ui.Context, m *page) {
 								if e.kept(i) {
 									hint = "mcp_secret_saved"
 								}
-								value := ui.TextInput(c.Key("value"), &e.slots[i].Value).Label(t("mcp_slot_value")).Placeholder(t(hint)).Grow(1).Disabled(locked)
-								mask := "mcp_hide_secret"
-								if !shown {
-									value.Password()
-									mask = "mcp_show_secret"
-								}
-								kit.IconButton(c.Key("mask"), icons.Eye, t(mask), 28, shown).OnClick(func() { e.mark(i).shown = !shown })
+								ui.Box(c.Key("value")).Grow(1).MinWidth(0).Children(func() {
+									kit.SecretInput(c, &e.slots[i].Value, &e.mark(i).shown, kit.SecretInputProps{Label: t("mcp_slot_value"), Placeholder: t(hint), Disabled: locked})
+								})
 								kit.Action(c.Key("remove"), icons.Close, t("mcp_remove_slot"), locked).OnClick(func() {
 									e.mark(i)
 									e.slots, e.marks = slices.Delete(e.slots, i, i+1), slices.Delete(e.marks, i, i+1)

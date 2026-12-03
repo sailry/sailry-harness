@@ -175,7 +175,8 @@ class ConversationLinks {
           (!host.connected &&
               (handler.scope != null ||
                   uri == null ||
-                  !isExternalContentLink(uri)))) {
+                  !handler.allowOfflineOrigin &&
+                      !isExternalContentLink(uri)))) {
         _unavailable(context);
         return;
       }

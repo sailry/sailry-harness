@@ -3,7 +3,6 @@ package settings
 import (
 	"fmt"
 	"strconv"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -31,18 +30,17 @@ type Look struct {
 	// Surfaces are the window materials' opacities the transparency
 	// sliders set.
 	Surfaces *theme.Surfaces
-	// Mark is the new session page's custom lettering; blank falls back to
-	// DefaultMark or the default welcome lettering. Nil hides its row.
-	Mark        *string
-	DefaultMark string
+	// WelcomeCompact keeps the new session page to its greeting and
+	// composer. Nil hides its row.
+	WelcomeCompact *bool
 }
 
 // ThemePreviewHeight is a theme card's preview (h_24).
 const ThemePreviewHeight = 96
 
 // appearance shows interface sizing, color mode and effects, transparency,
-// installed themes with their update and import actions, and the new
-// session page's lettering.
+// installed themes with their update and import actions, and whether the
+// new session page is compact.
 func appearance(c *ui.Context, look Look, m *Model) {
 	kit.Group(c, "interface", i18n.T(c, "settings_interface"), "", nil, func() {
 		kit.Card(c, func() {
@@ -61,7 +59,9 @@ func appearance(c *ui.Context, look Look, m *Model) {
 				ui.StepSlider(c.Key("slider"), &m.TextSize, MinTextSize, MaxTextSize, 1).Label(title).Grow(1).Shrink(1).MinWidth(0)
 			})
 			kit.SwitchRow(c, "effects", i18n.T(c, "appearance_effects"), "", look.Effects)
-			welcomeMark(c, look.Mark, look.DefaultMark)
+			if look.WelcomeCompact != nil {
+				kit.SwitchRow(c, "welcome-compact", i18n.T(c, "appearance_welcome_compact"), i18n.T(c, "appearance_welcome_compact_detail"), look.WelcomeCompact)
+			}
 		})
 	})
 	transparency(c, look.Surfaces)
@@ -121,23 +121,6 @@ func appearance(c *ui.Context, look Look, m *Model) {
 			if !imported.Open {
 				look.Actions.Preview = nil
 			}
-		}
-	})
-}
-
-func welcomeMark(c *ui.Context, mark *string, fallback string) {
-	if mark == nil {
-		return
-	}
-	placeholder := strings.TrimSpace(fallback)
-	if placeholder == "" {
-		placeholder = i18n.T(c, "welcome_name")
-	}
-	title := i18n.T(c, "appearance_welcome_mark")
-	kit.WideRow(c, "welcome-mark", title, "", func() {
-		if ui.TextInput(c.Key("input"), mark).Label(title).Placeholder(placeholder).
-			MaxLength(preferences.WelcomeMarkMax).FillWidth().Changed() {
-			*mark = preferences.CleanWelcomeMark(*mark)
 		}
 	})
 }

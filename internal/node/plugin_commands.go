@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io"
 	"slices"
 	"time"
@@ -296,6 +297,12 @@ func (node *Node) executePlugin(ctx context.Context, caller protocol.NodeID, req
 			changes, operationErr = node.followKnowledgeStorage(recording, db, request, changes)
 		}
 		if operationErr != nil {
+			if request.Plugin != nil {
+				var typed *protocol.Fault
+				if !errors.As(operationErr, &typed) && !errors.Is(operationErr, context.Canceled) && !errors.Is(operationErr, context.DeadlineExceeded) {
+					operationErr = &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "plugin command failed"}
+				}
+			}
 			changes = nil
 			if _, err := db.ExecContext(recording, "ROLLBACK TO sailry_plugin_command"); err != nil {
 				return err
@@ -325,13 +332,10 @@ func (node *Node) executePlugin(ctx context.Context, caller protocol.NodeID, req
 	node.authCommitted(caller, request, operationErr)
 	if request.Command.Kind == "set_plugin_pinned" {
 		// Update preferences do not restart package programs or authentication.
+		node.configurationSyncChanged(changes)
 		node.publish()
 	} else {
-		var preservePrograms map[string]bool
-		if prepared.info != nil {
-			preservePrograms = map[string]bool{prepared.info.Summary.Name: true}
-		}
-		node.pluginCommitted(changes, ctx, preservePrograms)
+		node.pluginCommitted(changes, ctx, prepared.info != nil)
 	}
 	if operationErr == nil {
 		node.refreshKnowledgeStorage(request.Command, changes)

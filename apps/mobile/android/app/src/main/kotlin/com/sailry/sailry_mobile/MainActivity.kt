@@ -1,5 +1,5 @@
 package com.sailry.sailry_mobile
 
-import io.flutter.embedding.android.FlutterActivity
+import com.sailry.mobile.pairing.PairingScannerActivity
 
-class MainActivity : FlutterActivity()
+class MainActivity : PairingScannerActivity()

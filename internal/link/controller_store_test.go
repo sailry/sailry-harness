@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"testing"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -87,12 +86,12 @@ func TestPairingResumeRequiresPersistedInboundAccess(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = store.Close() })
 			link.store = store
-			offer := &pairingOffer{scope: InvitationScope{Kind: protocol.InvitationOtherUser}, token: pairingToken{7},
+			offer := &pairingOffer{role: pairingBootstrap, scope: InvitationScope{Kind: protocol.InvitationOtherUser}, token: pairingToken{7},
 				deadline: link.now().Add(invitationLifetime), stop: make(chan struct{}), paired: make(chan struct{})}
 			link.offer = offer
 			peer := EndpointAddress{ID: protocol.NodeID{8}}
 			hasNode := true
-			if _, accepted, err := link.acceptPairingIdentity(ctx, offer.token, peer.ID, peer, &hasNode); err != nil || accepted != offer || channelClosed(offer.paired) {
+			if _, accepted, err := link.acceptPairingIdentity(ctx, offer.token, peer.ID, peer, &hasNode, pairingBootstrap); err != nil || accepted != offer || channelClosed(offer.paired) {
 				t.Fatalf("initial pairing was not awaiting confirmation: %v", err)
 			}
 
@@ -105,15 +104,15 @@ func TestPairingResumeRequiresPersistedInboundAccess(t *testing.T) {
 			if err != nil || !link.Direction(peer.ID).AllowsInbound() {
 				t.Fatalf("revocation did not leave the expected stale Link state: %v", err)
 			}
-			if _, _, err := link.acceptPairingIdentity(ctx, offer.token, peer.ID, peer, &hasNode); faultValue(err).Code != protocol.ErrorCodePermissionDenied {
+			if _, _, err := link.acceptPairingIdentity(ctx, offer.token, peer.ID, peer, &hasNode, pairingBootstrap); faultValue(err).Code != protocol.ErrorCodePermissionDenied {
 				t.Fatalf("revoked invitation did not fail with permission denied: %v", err)
 			}
 			var want []PeerTrust
 			if outbound {
-				want = []PeerTrust{{ID: peer.ID, Direction: DirectionHost}}
+				want = []PeerTrust{{ID: peer.ID, Direction: DirectionHost, HasNode: &hasNode}}
 			}
 			stored, err := store.Directions(ctx)
-			if err != nil || !slices.Equal(stored, want) {
+			if err != nil || len(stored) != len(want) || len(want) > 0 && !reflect.DeepEqual(stored, want) {
 				t.Fatalf("old invitation changed persisted access: %v, %v", stored, err)
 			}
 		})

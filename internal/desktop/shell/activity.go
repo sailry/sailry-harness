@@ -3,6 +3,7 @@ package shell
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -14,29 +15,38 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// NoticeAge is a notice's age as the activity centre writes it: an i18n key
-// and its count.
-func NoticeAge(d time.Duration) (key string, count int) {
-	switch {
-	case d < time.Minute:
-		return "notifications_time_now", 0
-	case d < time.Hour:
-		return "notifications_time_minutes", int(d / time.Minute)
-	case d < 24*time.Hour:
-		return "notifications_time_hours", int(d / time.Hour)
-	}
-	return "notifications_time_days", int(d / (24 * time.Hour))
-}
-
-// noticeAge writes a notice's age for the bell and the centre; the preview
-// counts from its own fixed time.
+// noticeAge writes a compact relative age (e.g. 1s, 5m, 1h, 2d) for the bell
+// popover and the notification centre; the preview counts from its fixed time.
 func (a *App) noticeAge(c *ui.Context, n *preview.Notice) string {
 	now := c.Now()
 	if a.Preview {
 		now = preview.Now
 	}
-	key, count := NoticeAge(now.Sub(n.Time))
-	return i18n.T(c, key, "count", count)
+	return compactNoticeAge(n.Time, now)
+}
+
+func compactNoticeAge(at, now time.Time) string {
+	if at.IsZero() {
+		return ""
+	}
+	d := now.Sub(at)
+	if d < time.Second {
+		return "1s"
+	}
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d/time.Second))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d/time.Minute))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh", int(d/time.Hour))
+	case d < 30*24*time.Hour:
+		return fmt.Sprintf("%dd", int(d/(24*time.Hour)))
+	case d < 365*24*time.Hour:
+		return fmt.Sprintf("%dmo", int(d/(30*24*time.Hour)))
+	default:
+		return fmt.Sprintf("%dy", int(d/(365*24*time.Hour)))
+	}
 }
 
 // SortNotices orders notices newest first.
@@ -117,16 +127,17 @@ func (a *App) bell(c *ui.Context) {
 		})
 	})
 	if panel != (ui.Element{}) {
-		panel.AttachTo(b, ui.AnchorRight, ui.AnchorLeft).MarginStart(8).Width(min(320, w-32)).Gap(4)
+		panel.AttachTo(b, ui.AnchorRight, ui.AnchorLeft).MarginStart(8).Width(min(360, w-32)).Gap(4)
 	}
 }
 
 // noticeRow is a row padded 8 on every side: the kind's glyph, the title (medium while
-// unread), the age and the unread dot. A click reads it and opens what it
-// is about.
+// unread) followed by a muted one-line description, the compact age and the
+// unread dot. A click reads it and opens what it is about.
 func (a *App) noticeRow(c *ui.Context, n *preview.Notice) {
 	p := theme.Of(c)
 	title := noticeTitle(c, n)
+	summary := strings.Join(strings.Fields(n.Message), " ")
 	glyph, color, kind := noticeLook(p, n.Kind)
 	age := a.noticeAge(c, n)
 	row := ui.ButtonBase(c.Key(n.ID)).Padding(8).Gap(8).Radius(p.Radius).Cursor(ui.CursorPointer).
@@ -140,11 +151,19 @@ func (a *App) noticeRow(c *ui.Context, n *preview.Notice) {
 	}
 	row.TextColor(text).Children(func() {
 		ui.Icon(c, glyph).FontSize(16).TextColor(color).Shrink(0)
-		t := ui.Text(c, title).FontSize(14).SingleLine().Grow(1).Shrink(1)
-		if !n.Read {
-			t.FontWeight(500)
-		}
-		ui.Text(c, age).FontSize(12).SingleLine().TextColor(p.MutedForeground).Shrink(0)
+		ui.Row(c.Key("content")).Grow(1).Shrink(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+			t := ui.Text(c.Key("title"), title).FontSize(14).SingleLine().Ellipsis("…")
+			if !n.Read {
+				t.FontWeight(500)
+			}
+			if summary != "" {
+				t.Shrink(0).MaxWidth(120)
+				ui.Text(c.Key("desc"), summary).FontSize(14).SingleLine().Ellipsis("…").TextColor(p.MutedForeground).Grow(1).Shrink(1).MinWidth(0)
+			} else {
+				t.Grow(1).Shrink(1).MinWidth(0)
+			}
+		})
+		ui.Text(c.Key("age"), age).FontSize(12).FontFeatures("tnum").SingleLine().TextColor(p.MutedForeground).Shrink(0)
 		// The dot's room stays when read, so the ages line up.
 		dot := ui.Box(c).Size(6, 6).Radius(3).Shrink(0)
 		if !n.Read {

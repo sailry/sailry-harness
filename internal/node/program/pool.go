@@ -226,6 +226,18 @@ func (pool *Pool) Invalidate(owner string) {
 	pool.stop(func(entry *Entry) bool { return entry.owner == owner }, false)
 }
 
+// Retire closes idle programs now and lets each admitted request, including a
+// launch in progress, finish before its program is closed.
+func (pool *Pool) Retire(owner string) {
+	pool.stop(func(entry *Entry) bool {
+		if entry.owner != owner {
+			return false
+		}
+		entry.retired = true
+		return entry.leases == 0
+	}, false)
+}
+
 // Close kills every program and refuses new ones.
 func (pool *Pool) Close() { pool.stop(func(*Entry) bool { return true }, true) }
 

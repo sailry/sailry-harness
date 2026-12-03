@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -31,31 +30,8 @@ func ReadConfigurationFollow(ctx context.Context, db *sql.Conn) (protocol.Config
 	if !user.Local && user.Controller != nil {
 		status.Source = user.Controller
 	}
-	rows, err := db.QueryContext(ctx, "SELECT host,revision,configuration,secrets,failure FROM configuration_follow_targets WHERE user=?1 ORDER BY host", user.ID.String())
+	status.Targets, err = ReadSyncTargets(ctx, db, user.ID)
 	if err != nil {
-		return status, err
-	}
-	for rows.Next() {
-		var target protocol.ConfigurationFollowTarget
-		var host, body []byte
-		if err := rows.Scan(&host, &target.Revision, &target.Configuration, &target.Secrets, &body); err != nil {
-			rows.Close()
-			return status, err
-		}
-		if len(host) != 32 {
-			rows.Close()
-			return status, errors.New("invalid follow target")
-		}
-		target.Host = protocol.NodeID(host)
-		if len(body) > 0 {
-			if err := json.Unmarshal(body, &target.Error); err != nil {
-				rows.Close()
-				return status, err
-			}
-		}
-		status.Targets = append(status.Targets, target)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return status, err
 	}
 	if !user.Local && user.Controller != nil {
@@ -63,7 +39,7 @@ func ReadConfigurationFollow(ctx context.Context, db *sql.Conn) (protocol.Config
 		// copies. The controller cache uses its own revision and failure state.
 		return status, nil
 	}
-	rows, err = db.QueryContext(ctx, "SELECT category,CASE WHEN local_id='' THEN id ELSE local_id END,state,message FROM configuration_follow_records WHERE user=?1 AND state!='applied' ORDER BY category,id", user.ID.String())
+	rows, err := db.QueryContext(ctx, "SELECT category,CASE WHEN local_id='' THEN id ELSE local_id END,state,message FROM configuration_follow_records WHERE user=?1 AND state!='applied' ORDER BY category,id", user.ID.String())
 	if err != nil {
 		return status, err
 	}

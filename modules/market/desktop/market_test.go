@@ -13,7 +13,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 )
 
-func TestMarketPageUsesSelectedNode(t *testing.T) {
+func TestMarketPageUsesDesktop(t *testing.T) {
 	s := settings.NewLive()
 	s.ProviderActions.Hosts = func() []settings.ProviderHost {
 		return []settings.ProviderHost{
@@ -49,27 +49,11 @@ func TestMarketPageUsesSelectedNode(t *testing.T) {
 	if s.Details == nil || s.Details.ID != "local-plugin" {
 		t.Fatal("the local plugin did not open its details")
 	}
-	host, found := tt.AccessByRole(ui.RoleMenuButton, testCatalog.In("en", "project_host"))
-	if !found {
-		t.Fatal("the plugin market has no Host selector")
+	if _, found := tt.AccessByRole(ui.RoleMenuButton, testCatalog.In("en", "project_host")); found {
+		t.Fatal("market offered executor configuration")
 	}
-	tt.ClickAt(host.Bounds.X+host.Bounds.W/2, host.Bounds.Y+host.Bounds.H/2)
-	tt.Frame()
-	tt.Advance(time.Second)
-	choice, found := tt.Access("Build Host")
-	if !found {
-		t.Fatal("the selected Node menu has no remote choice")
-	}
-	tt.ClickAt(choice.Bounds.X+choice.Bounds.W/2, choice.Bounds.Y+choice.Bounds.H/2)
-	tt.Frame()
-	tt.Advance(time.Second)
-	tt.Frame()
-	if s.ManagedNode != "remote" || s.Details != nil || tt.HasText("Local Plugin") {
-		t.Fatalf("the Host change retained the old scope: node=%q details=%v text=%q", s.ManagedNode, s.Details, tt.Texts())
-	}
-	clickButton(t, tt, "Remote Plugin")
 	clickButton(t, tt, testCatalog.In("en", "market_install"))
-	if !slices.Equal(details, []string{"/local-plugin", "remote/remote-plugin"}) || !slices.Equal(installs, []string{"remote/remote-plugin"}) {
+	if !slices.Equal(details, []string{"/local-plugin"}) || !slices.Equal(installs, []string{"/local-plugin"}) {
 		t.Fatalf("market actions reached the wrong scope: details=%q installs=%q", details, installs)
 	}
 }
@@ -273,7 +257,7 @@ func TestPreviewSkillMarketFiltersLocally(t *testing.T) {
 	s := settings.New()
 	r := &renderer{}
 	s.MarketKind, s.MarketQuery, s.MarketLoad = 1, "pdf", preview.Fetch{Loaded: true}
-	s.MarketSkills = []preview.Skill{{ID: "a", Name: "PDF tools", Origin: "Hub"}, {ID: "b", Name: "Zeta", Description: "Reads documents", Origin: "Hub"}}
+	s.MarketSkills = []preview.Skill{{ID: "a", Name: "PDF tools", Origin: "skillhub.cn/hub"}, {ID: "b", Name: "Zeta", Description: "Reads documents", Origin: "skillhub.cn/hub"}}
 	s.MarketMore, s.MarketFailed = true, true
 	tt := ui.NewTesterWith(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
@@ -301,8 +285,8 @@ func TestSkillMarketSourceSelector(t *testing.T) {
 	}, 640, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	tt.SetLocale("en")
 	tt.Frame()
-	if s.MarketSkillSource != settings.SkillMarketAll || !tt.HasText("changelog") || !tt.HasText("pr-describe") {
-		t.Fatalf("default skill source does not show both catalogs: %q", tt.Texts())
+	if s.MarketSkillSource != settings.SkillMarketSkillhub || !tt.HasText("pr-describe") || tt.HasText("changelog") {
+		t.Fatalf("default skill source does not show skillhub catalog: %q", tt.Texts())
 	}
 	label := func(key string) string { return testCatalog.In("en", key) }
 	search, found := tt.Access(label("market_search_skills"))
@@ -367,6 +351,75 @@ func TestCompactCount(t *testing.T) {
 				t.Errorf("compactCount(%q, %d) = %q; want %q", test.locale, n, got, want)
 			}
 		}
+	}
+}
+
+func TestMarketBotsTabAndDetails(t *testing.T) {
+	s := settings.NewLive()
+	s.MarketKind, s.MarketLoad = 3, preview.Fetch{Loaded: true}
+	var added []string
+	s.PackageActions = &settings.PackageActions{
+		MarketBot: func(id string, dup bool) { added = append(added, fmt.Sprintf("%s:%v", id, dup)) },
+		LoadDetails: func(kind settings.DetailKind, id string, done func(string, string)) {
+			if kind != settings.DetailBot {
+				t.Fatalf("expected DetailBot, got %v", kind)
+			}
+			done("", "")
+		},
+	}
+	s.MarketBots = []preview.MarketBot{
+		{
+			ID:           "code-reviewer",
+			Version:      "1.0.0",
+			Category:     "review",
+			Avatar:       "ow-dog-husky",
+			Name:         "Code Reviewer",
+			Description:  "Evidence-driven code review.",
+			Instructions: "Review diffs carefully.",
+			ReadOnly:     true,
+			Skills:       []preview.MarketBotSkill{{ID: "evidence-review", Name: "Evidence Review", Description: "Severity-ranked findings."}},
+		},
+		{
+			ID:          "fullstack-engineer",
+			Version:     "1.0.0",
+			Category:    "development",
+			Avatar:      "ow-fox-orange",
+			Name:        "Full-Stack Engineer",
+			Description: "Ship maintainable features.",
+		},
+	}
+	r := &renderer{}
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		if s.Details != nil {
+			settings.DetailsPanel(c, s)
+			return
+		}
+		r.render(c, s.MarketScope())
+	}, 960, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tt.SetLocale("en")
+	tt.Frame()
+
+	if !tt.HasText("Code Reviewer") || !tt.HasText("Full-Stack Engineer") || !tt.HasText("1 skills") {
+		t.Fatalf("Bots tab missing expected cards: %q", tt.Texts())
+	}
+	// Filter by review category.
+	clickButton(t, tt, testCatalog.In("en", "market_bot_category_review"))
+	if !tt.HasText("Code Reviewer") || tt.HasText("Full-Stack Engineer") {
+		t.Fatalf("category filter did not narrow Bot cards: %q", tt.Texts())
+	}
+	// Open Bot details and add Bot.
+	clickButton(t, tt, testCatalog.In("en", "market_details"))
+	if s.Details == nil || s.Details.Kind != settings.DetailBot || s.Details.ID != "code-reviewer" {
+		t.Fatalf("expected DetailBot open for code-reviewer, got %+v", s.Details)
+	}
+	tt.Frame()
+	if !tt.HasText("Evidence Review") || !tt.HasText("Review diffs carefully.") {
+		t.Fatalf("DetailBot missing prompt or private skills: %q", tt.Texts())
+	}
+	clickButton(t, tt, testCatalog.In("en", "market_bot_add"))
+	if !slices.Equal(added, []string{"code-reviewer:false"}) {
+		t.Fatalf("unexpected bot add calls: %v", added)
 	}
 }
 

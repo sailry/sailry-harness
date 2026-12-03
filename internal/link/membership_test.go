@@ -30,10 +30,10 @@ func TestMyDeviceProofComesFromCapturedOfferAndAuthenticatedAcknowledgment(t *te
 	store := &membershipFixtureStore{fixturePeerStore: link.store.(*fixturePeerStore)}
 	link.store = store
 	user := protocol.NewUserID()
-	offer := &pairingOffer{scope: InvitationScope{Kind: protocol.InvitationMyDevice, User: &user}, token: pairingToken{9}, deadline: link.now().Add(invitationLifetime), stop: make(chan struct{}), paired: make(chan struct{})}
+	offer := &pairingOffer{role: pairingBootstrap, scope: InvitationScope{Kind: protocol.InvitationMyDevice, User: &user}, token: pairingToken{9}, deadline: link.now().Add(invitationLifetime), stop: make(chan struct{}), paired: make(chan struct{})}
 	link.offer = offer
 	device := protocol.NodeID{2}
-	acknowledged, _, err := link.acceptPairingIdentity(t.Context(), offer.token, device, EndpointAddress{ID: device}, nil)
+	acknowledged, _, err := link.acceptPairingIdentity(t.Context(), offer.token, device, EndpointAddress{ID: device}, nil, pairingBootstrap)
 	if err != nil || acknowledged.Kind != protocol.InvitationMyDevice || store.scope.User == nil || *store.scope.User != user {
 		t.Fatalf("captured scope lost: %#v %v", acknowledged, err)
 	}

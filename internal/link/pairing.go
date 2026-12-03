@@ -21,6 +21,36 @@ import (
 
 const invitationLifetime = time.Minute
 
+// PairingRole identifies the intended claimant. The private bootstrap ticket
+// travels over the installation channel and is never published as a PIN.
+type PairingRole string
+
+const (
+	PairingExecutor  PairingRole = "executor"
+	PairingRemote    PairingRole = "remote"
+	pairingBootstrap PairingRole = "bootstrap"
+)
+
+func (r PairingRole) public() bool { return r == PairingExecutor || r == PairingRemote }
+
+func (r PairingRole) directions() (inviter, claimant PeerDirection) {
+	if r == PairingExecutor {
+		return DirectionHost, DirectionController
+	}
+	return DirectionController, DirectionHost
+}
+
+func (r PairingRole) mismatch() error {
+	switch r {
+	case PairingRemote:
+		return &protocol.Fault{Code: protocol.ErrorCodeWrongTarget, Message: "this is a phone connection code; scan it on your phone"}
+	case PairingExecutor:
+		return &protocol.Fault{Code: protocol.ErrorCodeWrongTarget, Message: "this is an executor pairing code; enter it on the executor"}
+	default:
+		return pairingRejected()
+	}
+}
+
 type pairingToken [32]byte
 
 func (token *pairingToken) UnmarshalJSON(encoded []byte) error {
@@ -41,6 +71,7 @@ func (token *pairingToken) UnmarshalJSON(encoded []byte) error {
 }
 
 type pairingTicket struct {
+	Role        PairingRole     `json:"role"`
 	Version     uint8           `json:"version"`
 	Address     EndpointAddress `json:"address"`
 	Token       pairingToken    `json:"token"`
@@ -50,7 +81,7 @@ type pairingTicket struct {
 func (ticket *pairingTicket) UnmarshalJSON(encoded []byte) error {
 	type plain pairingTicket
 	var decoded plain
-	if err := protocol.DecodeObject(encoded, &decoded, []string{"version", "address", "token", "expires_at_ms"}, true); err != nil {
+	if err := protocol.DecodeObject(encoded, &decoded, []string{"version", "address", "token", "expires_at_ms", "role"}, true); err != nil {
 		return pairingRejected()
 	}
 	*ticket = pairingTicket(decoded)
@@ -58,6 +89,7 @@ func (ticket *pairingTicket) UnmarshalJSON(encoded []byte) error {
 }
 
 type pairingClaim struct {
+	Role    PairingRole     `json:"role"`
 	Token   pairingToken    `json:"token"`
 	Address EndpointAddress `json:"address"`
 	HasNode *bool           `json:"has_node,omitempty"`
@@ -66,7 +98,7 @@ type pairingClaim struct {
 func (claim *pairingClaim) UnmarshalJSON(encoded []byte) error {
 	type plain pairingClaim
 	var decoded plain
-	if err := protocol.DecodeObject(encoded, &decoded, []string{"token", "address"}, true); err != nil {
+	if err := protocol.DecodeObject(encoded, &decoded, []string{"role", "token", "address", "has_node"}, true); err != nil {
 		return pairingRejected()
 	}
 	*claim = pairingClaim(decoded)
@@ -127,6 +159,7 @@ func (result *pairingResult) UnmarshalJSON(encoded []byte) error {
 }
 
 type pairingOffer struct {
+	role        PairingRole
 	scope       InvitationScope
 	token       pairingToken
 	deadline    time.Time
@@ -182,11 +215,25 @@ func (invitation *Invitation) Paired(ctx context.Context) error {
 	}
 }
 
+func (link *Link) InviteForRole(ctx context.Context, role PairingRole) (*Invitation, error) {
+	if !role.public() || link.handler == nil {
+		return nil, invalidLink("only a desktop can invite a phone or executor")
+	}
+	return link.invite(ctx, InvitationScope{Kind: protocol.InvitationOtherUser}, role)
+}
+
 func (link *Link) Invite(ctx context.Context) (*Invitation, error) {
 	return link.InviteFor(ctx, InvitationScope{Kind: protocol.InvitationOtherUser})
 }
 
 func (link *Link) InviteFor(ctx context.Context, scope InvitationScope) (*Invitation, error) {
+	return link.invite(ctx, scope, pairingBootstrap)
+}
+
+func (link *Link) invite(ctx context.Context, scope InvitationScope, role PairingRole) (*Invitation, error) {
+	if !role.public() && role != pairingBootstrap {
+		return nil, invalidLink("invalid pairing role")
+	}
 	if !scope.Kind.Valid() {
 		return nil, invalidLink("invalid invitation kind")
 	}
@@ -217,11 +264,11 @@ func (link *Link) InviteFor(ctx context.Context, scope InvitationScope) (*Invita
 	}
 	deadline := now.Add(invitationLifetime)
 	expires := uint64(deadline.UnixMilli())
-	encoded, err := json.Marshal(pairingTicket{Version: 1, Address: address, Token: token, ExpiresAtMS: expires})
+	encoded, err := json.Marshal(pairingTicket{Role: role, Version: 1, Address: address, Token: token, ExpiresAtMS: expires})
 	if err != nil {
 		return nil, linkNetwork(err)
 	}
-	offer := &pairingOffer{scope: scope, token: token, deadline: deadline, stop: make(chan struct{}), paired: make(chan struct{})}
+	offer := &pairingOffer{role: role, scope: scope, token: token, deadline: deadline, stop: make(chan struct{}), paired: make(chan struct{})}
 	link.offerMu.Lock()
 	if link.offer != nil {
 		link.offer.cancel()
@@ -241,20 +288,30 @@ func decodePairingTicket(encoded string, local protocol.NodeID) (pairingTicket, 
 	if len(encoded) > 8192 || json.Unmarshal([]byte(encoded), &ticket) != nil {
 		return pairingTicket{}, pairingRejected()
 	}
-	if ticket.Version != 1 || ticket.ExpiresAtMS == 0 || ticket.Address.ID == local || len(ticket.Address.Addrs) > 16 {
+	if (!ticket.Role.public() && ticket.Role != pairingBootstrap) || ticket.Version != 1 || ticket.ExpiresAtMS == 0 || ticket.Address.ID == local || len(ticket.Address.Addrs) > 16 {
 		return pairingTicket{}, pairingRejected()
 	}
 	return ticket, nil
 }
 
 func (link *Link) Pair(ctx context.Context, encoded string) (EndpointAddress, error) {
-	return link.pairSelected(ctx, encoded, nil)
+	return link.pairSelected(ctx, encoded, nil, pairingBootstrap)
 }
 
-func (link *Link) pairSelected(ctx context.Context, encoded string, relays []string) (EndpointAddress, error) {
+func (link *Link) PairRemoteTicket(ctx context.Context, encoded string) (EndpointAddress, error) {
+	return link.pairSelected(ctx, encoded, nil, PairingRemote)
+}
+
+func (link *Link) pairSelected(ctx context.Context, encoded string, relays []string, expected PairingRole) (EndpointAddress, error) {
 	ticket, err := decodePairingTicket(encoded, link.nodeID)
 	if err != nil {
 		return EndpointAddress{}, err
+	}
+	if ticket.Role != expected {
+		return EndpointAddress{}, ticket.Role.mismatch()
+	}
+	if (expected != PairingRemote) != (link.handler != nil) {
+		return EndpointAddress{}, pairingRejected()
 	}
 	var selected []libp2pRelaySpec
 	if relays != nil {
@@ -309,7 +366,7 @@ func (link *Link) pairSelected(ctx context.Context, encoded string, relays []str
 	}
 	link.cancelHostRemoval(ticket.Address.ID)
 	hasNode := link.handler != nil
-	if err := link.writeFrame(ctx, stream, pairingClaim{Token: ticket.Token, Address: address, HasNode: &hasNode}); err != nil {
+	if err := link.writeFrame(ctx, stream, pairingClaim{Role: expected, Token: ticket.Token, Address: address, HasNode: &hasNode}); err != nil {
 		return EndpointAddress{}, err
 	}
 	var accepted pairingResult
@@ -322,12 +379,17 @@ func (link *Link) pairSelected(ctx context.Context, encoded string, relays []str
 		}
 		return EndpointAddress{}, accepted.Fault
 	}
+	if accepted.HasNode == nil || !*accepted.HasNode {
+		return EndpointAddress{}, pairingRejected()
+	}
+	_, direction := expected.directions()
 	scope := InvitationScope{Kind: protocol.InvitationOtherUser}
 	if accepted.HasNode == nil && accepted.MyDevice {
 		scope.Kind = protocol.InvitationMyDevice
 	}
 	save, release := link.operation(context.WithoutCancel(ctx), true)
-	err = link.savePairing(save, ticket.Address, DirectionHost, scope, accepted.HasNode)
+	scope.ConfigurationSync = expected != PairingRemote
+	err = link.savePairing(save, ticket.Address, direction, scope, accepted.HasNode)
 	release()
 	if err != nil {
 		// Closing an unfinished send stream resets it. The sharer keeps the
@@ -427,10 +489,10 @@ func (link *Link) servePairing(connection peertransport.Connection, peer protoco
 	var accepted error
 	var scope InvitationScope
 	var saved *pairingOffer
-	if protocol.VERSION >= 2 && claim.HasNode == nil {
+	if claim.HasNode == nil || (!claim.Role.public() && claim.Role != pairingBootstrap) || claim.Role == pairingBootstrap && !*claim.HasNode {
 		accepted = pairingRejected()
 	} else {
-		scope, saved, accepted = link.acceptPairingIdentity(link.ctx, claim.Token, peer, claim.Address, claim.HasNode)
+		scope, saved, accepted = link.acceptPairingIdentity(link.ctx, claim.Token, peer, claim.Address, claim.HasNode, claim.Role)
 	}
 	result := pairingResult{}
 	hasNode := link.handler != nil
@@ -462,7 +524,7 @@ func (link *Link) servePairing(connection peertransport.Connection, peer protoco
 	cancel()
 }
 
-func (link *Link) acceptPairingIdentity(ctx context.Context, token pairingToken, peer protocol.NodeID, address EndpointAddress, hasNode *bool) (InvitationScope, *pairingOffer, error) {
+func (link *Link) acceptPairingIdentity(ctx context.Context, token pairingToken, peer protocol.NodeID, address EndpointAddress, hasNode *bool, role PairingRole) (InvitationScope, *pairingOffer, error) {
 	if address.ID != peer || len(address.Addrs) > 16 {
 		return InvitationScope{}, nil, pairingRejected()
 	}
@@ -477,6 +539,10 @@ func (link *Link) acceptPairingIdentity(ctx context.Context, token pairingToken,
 		offer.peer != nil && *offer.peer != peer {
 		link.offerMu.Unlock()
 		return InvitationScope{}, nil, pairingRejected()
+	}
+	if offer.role != role || role.public() && hasNode == nil || hasNode != nil && *hasNode != (role != PairingRemote) {
+		link.offerMu.Unlock()
+		return InvitationScope{}, nil, offer.role.mismatch()
 	}
 	resume := offer.peer != nil
 	if resume && ((offer.peerHasNode == nil) != (hasNode == nil) || hasNode != nil && *offer.peerHasNode != *hasNode) {
@@ -494,7 +560,9 @@ func (link *Link) acceptPairingIdentity(ctx context.Context, token pairingToken,
 	if hasNode != nil {
 		scope = InvitationScope{Kind: protocol.InvitationOtherUser}
 	}
-	if err := link.savePairingLocked(ctx, address, DirectionController, scope, hasNode, resume); err != nil {
+	scope.ConfigurationSync = role != PairingRemote
+	inviterDirection, _ := role.directions()
+	if err := link.savePairingLocked(ctx, address, inviterDirection, scope, hasNode, resume); err != nil {
 		if !resume && faultValue(err).Code != protocol.ErrorCodeOutcomeUnknown {
 			link.offerMu.Lock()
 			offer.peer = nil
@@ -508,9 +576,20 @@ func (link *Link) acceptPairingIdentity(ctx context.Context, token pairingToken,
 
 func (link *Link) confirmPairing(offer *pairingOffer) {
 	link.offerMu.Lock()
-	defer link.offerMu.Unlock()
+	var host *protocol.NodeID
 	if link.offer == offer {
-		offer.accept.Do(func() { close(offer.paired) })
+		offer.accept.Do(func() {
+			close(offer.paired)
+			if offer.role == PairingExecutor {
+				host = offer.peer
+			}
+		})
+	}
+	link.offerMu.Unlock()
+	// The first observation may have raced the executor's user commit.
+	// Its acknowledgement is the point at which a rejected observer can retry.
+	if host != nil && link.paired != nil {
+		link.paired(*host)
 	}
 }
 

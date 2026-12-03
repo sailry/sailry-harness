@@ -236,6 +236,79 @@ void main() {
       await session.close();
     },
   );
+
+  test(
+    'tiered cache quotas protect metadata and details from transcript eviction',
+    () async {
+      expect(classifyCacheKey('host:n/address'), CacheTier.metadata);
+      expect(classifyCacheKey('host:n/view'), CacheTier.metadata);
+      expect(classifyCacheKey('host:n/previews'), CacheTier.metadata);
+      expect(classifyCacheKey('host:n/settings/providers'), CacheTier.metadata);
+      expect(
+        classifyCacheKey('settings/usage/all/month/model/'),
+        CacheTier.metadata,
+      );
+      expect(classifyCacheKey('host:n/assistant/board'), CacheTier.metadata);
+      expect(
+        classifyCacheKey('host:n/assistant/task_report/t1'),
+        CacheTier.detail,
+      );
+      expect(classifyCacheKey('host:n/detail/item1'), CacheTier.detail);
+      expect(classifyCacheKey('host:n/conversation/s1'), CacheTier.transcript);
+
+      final store = reopen();
+      addTearDown(store.close);
+      final scope = hostCacheScope('node');
+      await store.write({
+        '${scope}address': 'addr',
+        '${scope}view': '{"ok":true}',
+        '${scope}previews': '{"s1":["1","hi"]}',
+        '${scope}settings/providers': '[]',
+        '${scope}assistant/board': '{}',
+        '${scope}detail/d1': 'd' * 12,
+        '${scope}assistant/task_report/r1': 'r' * 12,
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+      await store.write({'${scope}conversation/old': 'a' * 40});
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+      await store.write({'${scope}conversation/new': 'b' * 40});
+
+      await store.trim(
+        128,
+        tierBudgets: const {
+          CacheTier.metadata: 100,
+          CacheTier.detail: 30,
+          CacheTier.transcript: 50,
+        },
+      );
+
+      final remaining = (await store.keys('')).toSet();
+      expect(
+        remaining,
+        containsAll([
+          '${scope}address',
+          '${scope}view',
+          '${scope}previews',
+          '${scope}settings/providers',
+          '${scope}assistant/board',
+          '${scope}detail/d1',
+          '${scope}assistant/task_report/r1',
+          '${scope}conversation/new',
+        ]),
+      );
+      expect(remaining, isNot(contains('${scope}conversation/old')));
+    },
+  );
+
+  test('putRaw persists payload and invalidates stale memory entry', () async {
+    final cache = useCache();
+    final key = '${hostCacheScope('node')}conversation/s1';
+    cache.put(key, {'stale': true}, raw: '{"stale":true}');
+    await cache.flush();
+    cache.putRaw(key, '{"fresh":true}');
+    expect(cache.peek<Map<String, dynamic>>(key), isNull);
+    expect(await cache.read(key, jsonObject), {'fresh': true});
+  });
 }
 
 class _PendingReadStore extends LocalStore {

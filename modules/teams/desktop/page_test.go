@@ -61,54 +61,73 @@ func TestTeams(t *testing.T) {
 		openModel := func() {
 			t.Helper()
 			tt.Frame()
-			var trigger ui.AccessInfo
-			for _, x := range tt.AccessAll() {
-				if x.Name == "Model" && x.Bounds.H > trigger.Bounds.H {
-					trigger = x
-				}
+			trigger, ok := tt.AccessByRole(ui.RoleButton, "Model")
+			if !ok {
+				t.Fatalf("no Model trigger button: %q", tt.Texts())
 			}
 			tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
 			tt.Frame()
 			tt.Advance(time.Second)
 		}
-		choose := func(option string) {
+		fastPrefix := testCatalog.In("en", "composer_feature_fast") + " · "
+		fastOn := fastPrefix + testCatalog.In("en", "composer_feature_fast")
+		fastOff := fastPrefix + testCatalog.In("en", "composer_feature_off")
+		speedBolt := func() *ui.AccessInfo {
 			t.Helper()
 			tt.Frame()
-			var match *ui.AccessInfo
 			for _, x := range tt.AccessAll() {
-				if x.Name == option && x.Role == ui.RoleOption {
+				if x.Role == ui.RoleButton && strings.HasPrefix(x.Name, fastPrefix) {
 					cp := x
-					match = &cp
+					return &cp
 				}
 			}
-			if match == nil {
-				t.Fatalf("no %q option: %q", option, tt.Texts())
+			return nil
+		}
+		clickBolt := func(wantName string) {
+			t.Helper()
+			bolt := speedBolt()
+			if bolt == nil || bolt.Name != wantName {
+				t.Fatalf("speed bolt = %+v, want %q: %q", bolt, wantName, tt.Texts())
 			}
-			tt.ClickAt(match.Bounds.X+match.Bounds.W/2, match.Bounds.Y+match.Bounds.H/2)
+			tt.ClickAt(bolt.Bounds.X+bolt.Bounds.W/2, bolt.Bounds.Y+bolt.Bounds.H/2)
 			tt.Frame()
 			tt.Advance(time.Second)
 		}
 		openModel()
-		choose(testCatalog.In("en", "composer_feature_fast"))
+		// Toggle Fast on via the inline speed bolt.
+		clickBolt(fastOff)
 		if features["speed"] != "fast" {
 			t.Fatalf("Fast set %v", features)
 		}
-		choose(testCatalog.In("en", "composer_feature_off"))
+		// Close and reopen to confirm the Fast selection persists.
+		openModel()
+		openModel()
+		if bolt := speedBolt(); bolt == nil || bolt.Name != fastOn || !bolt.Checked {
+			t.Fatalf("reopened speed bolt = %+v, want checked %q", bolt, fastOn)
+		}
+		// Toggle Fast back off.
+		clickBolt(fastOn)
 		if features == nil || len(features) != 0 {
 			t.Fatalf("Off set %v", features)
 		}
-		choose(testCatalog.In("en", "role_effort_inherit"))
-		if features != nil {
-			t.Fatalf("Auto set %v", features)
-		}
-		// Close popover, switch to model without features, reopen and ensure Fast is absent.
+		// Close popover, switch to a model without speed features, reopen and ensure
+		// that model's row has no speed bolt and Fast is not shown as active.
 		openModel()
 		features = map[string]string{"speed": "fast"}
 		model = ch.ID + "/" + ch.Models[1].ID
 		openModel()
+		otherRow, ok := tt.AccessByRole(ui.RoleOption, ch.Models[1].Name)
+		if !ok {
+			t.Fatalf("missing option %q: %q", ch.Models[1].Name, tt.Texts())
+		}
 		for _, x := range tt.AccessAll() {
-			if x.Name == testCatalog.In("en", "composer_feature_fast") {
-				t.Error("a model without features offers Fast")
+			if x.Role == ui.RoleButton && strings.HasPrefix(x.Name, fastPrefix) {
+				if x.Checked {
+					t.Errorf("a model without features shows active speed bolt %q", x.Name)
+				}
+				if x.Bounds.Y >= otherRow.Bounds.Y && x.Bounds.Y < otherRow.Bounds.Y+otherRow.Bounds.H {
+					t.Errorf("a model without features offers speed bolt %q on its own row", x.Name)
+				}
 			}
 		}
 	})

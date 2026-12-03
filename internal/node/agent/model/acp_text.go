@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -21,45 +22,80 @@ const (
 	acpCallClose = "</tool_call>"
 )
 
-const acpDiscipline = "You are used as a plain language model. Never call built-in tools, never read or change files and never run commands."
+const acpDiscipline = "Your built-in tools are disabled."
 
-const acpToolProtocol = `To call a tool from <available_tools>, write a block of this exact form, with valid JSON and no code fence:
-<tool_call>
-{"name":"tool_name","arguments":{}}
-</tool_call>
-For several calls, write the blocks one after another. After the last block stop writing and wait: each result arrives as a <tool_response> block. Never write a <tool_response> block yourself.`
+const acpCallExample = `<tool_call>{"name":"tool_name","arguments":{}}</tool_call>`
 
-// acpSystem is the system text of one session: the discipline, the tool
-// convention with the tool list, then the caller's system text.
-func acpSystem(request protocol.PluginModelAdapterWireRequest) (string, error) {
+const acpToolProtocol = `The host provides the tools listed in <available_tools>. When a task needs one, request it in your reply. This includes file and terminal operations when a suitable tool is available.
+Use the tool's listed name and arguments in a block of this form, with valid JSON and no code fence:
+` + acpCallExample + `
+For several calls, write one block per call, then stop. The host executes the requests and returns each result in a <tool_response> block. Wait for those results before continuing.`
+
+// A continuing session already has the schemas. Repeat the names and the
+// call format so later steps can still request a tool after a long exchange.
+func acpToolReminder(tools []protocol.PluginModelAdapterWireTool) string {
+	names := make([]string, len(tools))
+	for i, tool := range tools {
+		names[i] = tool.Name
+	}
+	return "Available host tools: " + strings.Join(names, ", ") + ". When needed, request one as " + acpCallExample + " and wait for the result."
+}
+
+// The caller's instructions are fixed for the session. The host's available
+// tools can change within a turn as the model discovers or finishes a tool.
+type acpInstructions struct {
+	policy  string
+	catalog string
+}
+
+func (system acpInstructions) text() string {
 	blocks := []string{acpDiscipline}
-	if len(request.Tools) > 0 {
-		type tool struct {
-			Name        string          `json:"name"`
-			Description *string         `json:"description,omitempty"`
-			Parameters  json.RawMessage `json:"parameters"`
-		}
-		tools := make([]tool, 0, len(request.Tools))
-		for _, declared := range request.Tools {
-			tools = append(tools, tool{declared.Name, declared.Description, declared.Parameters})
-		}
-		list, err := json.Marshal(tools)
-		if err != nil {
-			return "", &Failure{Kind: InvalidRequest, Message: "model tool schema is invalid"}
-		}
-		blocks = append(blocks, acpToolProtocol, "<available_tools>\n"+string(list)+"\n</available_tools>")
+	if system.catalog != "" {
+		blocks = append(blocks, acpToolProtocol, system.catalog)
 	}
-	if request.System != nil && *request.System != "" {
-		blocks = append(blocks, *request.System)
+	if system.policy != "" {
+		blocks = append(blocks, system.policy)
 	}
-	return strings.Join(blocks, "\n\n"), nil
+	return strings.Join(blocks, "\n\n")
+}
+
+func (system acpInstructions) toolUpdate() string {
+	if system.catalog == "" {
+		return "No host tools are available for this step. Reply without calling any tools."
+	}
+	return "This list replaces the previous host tools for this step.\n" + acpToolProtocol + "\n\n" + system.catalog
+}
+
+func acpSystem(request protocol.PluginModelAdapterWireRequest) (acpInstructions, error) {
+	var system acpInstructions
+	if request.System != nil {
+		system.policy = *request.System
+	}
+	if len(request.Tools) == 0 {
+		return system, nil
+	}
+	type tool struct {
+		Name        string          `json:"name"`
+		Description *string         `json:"description,omitempty"`
+		Parameters  json.RawMessage `json:"parameters"`
+	}
+	tools := make([]tool, 0, len(request.Tools))
+	for _, declared := range request.Tools {
+		tools = append(tools, tool{declared.Name, declared.Description, declared.Parameters})
+	}
+	list, err := json.Marshal(tools)
+	if err != nil {
+		return system, &Failure{Kind: InvalidRequest, Message: "model tool schema is invalid"}
+	}
+	system.catalog = "<available_tools>\n" + string(list) + "\n</available_tools>"
+	return system, nil
 }
 
 type acpImage struct{ MediaType, Data string }
 
 // acpMessage renders one message of the history as text. Images it carries
 // are appended to images and named in the text by their number.
-func acpMessage(message protocol.PluginModelAdapterWireMessage, images *[]acpImage) (role, text string, err error) {
+func acpMessage(message protocol.PluginModelAdapterWireMessage, images *[]acpImage, fromHost bool) (role, text string, err error) {
 	var lines []string
 	image := func(mediaType, data string) {
 		*images = append(*images, acpImage{mediaType, data})
@@ -71,11 +107,19 @@ func acpMessage(message protocol.PluginModelAdapterWireMessage, images *[]acpIma
 			case *protocol.PluginModelAdapterWirePartTextPayload:
 				lines = append(lines, value.Text)
 			case *protocol.PluginModelAdapterWirePartToolCallPayload:
-				call, err := json.Marshal(map[string]any{"name": value.Name, "arguments": value.Arguments})
+				fields := map[string]any{"name": value.Name, "arguments": value.Arguments}
+				if fromHost {
+					fields["id"] = value.ID
+				}
+				call, err := json.Marshal(fields)
 				if err != nil {
 					return &Failure{Kind: InvalidRequest, Message: "model history has an invalid tool call"}
 				}
-				lines = append(lines, "<tool_call>\n"+string(call)+"\n</tool_call>")
+				if fromHost {
+					lines = append(lines, "The host issued this tool call:\n"+string(call))
+				} else {
+					lines = append(lines, "<tool_call>\n"+string(call)+"\n</tool_call>")
+				}
 			case *protocol.PluginModelAdapterWirePartImagePayload:
 				inline, ok := value.Data.Data.(*protocol.PluginModelAdapterWireImageInlinePayload)
 				if !ok {
@@ -137,15 +181,18 @@ func acpMessage(message protocol.PluginModelAdapterWireMessage, images *[]acpIma
 // acpPrompt renders messages as one prompt. A session that has seen the
 // history before them receives them as they are; a new session receives the
 // whole history as a transcript whose last user message stands alone.
-func acpPrompt(messages []protocol.PluginModelAdapterWireMessage, transcript bool) (string, []acpImage, error) {
+func (carrier *pluginCallRequest) acpPrompt(messages []protocol.PluginModelAdapterWireMessage, sent int) (string, []acpImage, error) {
 	var images []acpImage
-	blocks := make([]string, 0, len(messages))
-	for index, message := range messages {
-		role, text, err := acpMessage(message, &images)
+	blocks := make([]string, 0, len(messages)-sent)
+	for index := sent; index < len(messages); index++ {
+		fromHost := carrier.runtimeMessages[index]
+		role, text, err := acpMessage(messages[index], &images, fromHost)
 		if err != nil {
 			return "", nil, err
 		}
-		if transcript && len(messages) > 1 && !(index == len(messages)-1 && role == "USER") {
+		if fromHost {
+			text = "[RUNTIME]\n" + text
+		} else if sent == 0 && len(messages) > 1 && !(index == len(messages)-1 && role == "USER") {
 			text = "[" + role + "]\n" + text
 		}
 		blocks = append(blocks, text)
@@ -167,6 +214,20 @@ func acpReply(text string, calls []string) string {
 		calls = []string{}
 	}
 	return acpDigest([]any{strings.TrimSpace(text), calls})
+}
+
+// A named reply belongs to the captured speaker and model even if another
+// participant returns identical text. Only the digest is kept by the session.
+func acpAuthoredReply(digest string, speaker *canonical.Presentation, source *canonical.ModelSource) string {
+	if speaker == nil || speaker.Speaker == "" {
+		return digest
+	}
+	var provider protocol.ProviderID
+	var model string
+	if source != nil {
+		provider, model = source.ID, source.Model
+	}
+	return acpDigest([]any{digest, speaker.Speaker, speaker.SpeakerRole, provider, model})
 }
 
 func acpStoredReply(message protocol.PluginModelAdapterWireMessage) (string, bool) {
@@ -203,6 +264,9 @@ type acpParser struct {
 	called bool
 	text   strings.Builder
 	calls  []string
+	// firstTextBytes is the length of the first text block emitted by the
+	// accumulator. Reasoning can separate adjacent pieces of the reply.
+	firstTextBytes int
 	// failed is the call this reply could not read; nothing after it
 	// counts. attempt counts the calls read from the reply in progress, and
 	// asked is the call a correction asked the agent to write again.

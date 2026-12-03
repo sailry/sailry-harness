@@ -35,6 +35,7 @@ void main() {
         };
         expect(ordinarySession(session), isTrue);
         for (final config in [
+          {'silent': true},
           {
             'assistant': {'plugin': 'databases', 'id': 'database'},
           },
@@ -44,6 +45,7 @@ void main() {
         ]) {
           expect(ordinarySession({...session, 'config': config}), isFalse);
         }
+        expect(ordinarySession({...session, 'silent': true}), isFalse);
         expect(
           ordinarySession({
             ...session,

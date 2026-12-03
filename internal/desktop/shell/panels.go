@@ -50,10 +50,24 @@ func panePanelTarget(key string) (panes.Target, bool) {
 }
 
 func (a *App) panelOwner() string {
+	if a.hasModulePagePanel() {
+		return a.modulePanelKey()
+	}
 	if t := a.panes.Active; a.HasWorkspacePane(t.Kind) {
 		return panePanelKey(t)
 	}
 	return a.Sidebar.Selected
+}
+
+// RevealPanel opens the right panel on the current page without navigating away
+// from native module pages.
+func (a *App) RevealPanel() {
+	a.MountPanel()
+	a.syncPanel()
+	if a.Page == ConversationPage {
+		a.Panel.Sync(a.panels.project)
+	}
+	a.PanelOpen = true
 }
 
 // RevealConversationPanel shows the active pane's right panel.
@@ -322,10 +336,64 @@ func (a *App) MovePanelTab(t panel.Tab, id string) {
 	}
 }
 
+// OpenModulePanelTab opens or activates a dynamic module-owned tab in the
+// active owner's right panel, stealing it from any parked owner first so a
+// single module tab key never lives in two strips simultaneously.
+func (a *App) OpenModulePanelTab(t panel.Tab, mt panel.ModuleTab) {
+	if a.isModulePanelPage() {
+		key := a.modulePanelKey()
+		if a.panels.mounted != key && a.panels.parked[key] == nil {
+			a.park(key, &ConversationPanel{})
+		}
+	}
+	a.MountPanel()
+	for id, kept := range a.panels.parked {
+		if slices.Contains(kept.Tabs, t) {
+			a.foldPanelOf(id, t)
+			kept.Tabs, kept.Active = panel.Closed(kept.Tabs, t, kept.Active)
+			if len(kept.Tabs) == 0 && !kept.Open {
+				delete(a.panels.parked, id)
+			}
+		}
+	}
+	a.CancelPanelClose(t)
+	// The tab goes in before the reveal: a module page owns the panel only
+	// while it holds tabs, so an empty one would hand it back to the
+	// conversation the reveal mounts.
+	a.Panel.OpenModuleTab(t, mt)
+	a.RevealPanel()
+}
+
+// CloseModulePanelTab removes a dynamic module-owned tab across both the
+// active and parked panels, folding any owner whose sole tab it was and
+// releasing its registered closure.
+func (a *App) CloseModulePanelTab(t panel.Tab) bool {
+	if !a.Panel.IsModuleTab(t) && !a.HasPanelTab(t) {
+		return false
+	}
+	if slices.Contains(a.Panel.Tabs, t) {
+		a.foldPanelOf(a.panels.mounted, t)
+	}
+	for id, kept := range a.panels.parked {
+		if slices.Contains(kept.Tabs, t) {
+			a.foldPanelOf(id, t)
+		}
+	}
+	a.CancelPanelClose(t)
+	a.dropPanelTab(t)
+	for id, kept := range a.panels.parked {
+		if len(kept.Tabs) == 0 && !kept.Open {
+			delete(a.panels.parked, id)
+		}
+	}
+	a.Panel.DiscardTabChrome(t)
+	return true
+}
+
 // DropPanel forgets a conversation's panel, as when the conversation is
 // deleted or archived. The owner of what its tabs show closes that first.
 func (a *App) DropPanel(id string) {
-	tabs := a.ConversationTabs(id)
+	tabs := slices.Clone(a.ConversationTabs(id))
 	delete(a.panels.parked, id)
 	if id == a.panels.mounted {
 		a.Panel.Mount(nil, panel.Tab{})
@@ -371,6 +439,9 @@ func (a *App) savedPanels() map[string]ConversationPanel {
 
 // keepsPanel reports whether a conversation's panel is saved.
 func (a *App) keepsPanel(id string) bool {
+	if strings.HasPrefix(id, "page/") {
+		return false
+	}
 	if t, ok := panePanelTarget(id); ok {
 		return a.paneExists(t)
 	}

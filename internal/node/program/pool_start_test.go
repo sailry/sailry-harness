@@ -8,7 +8,7 @@ import (
 )
 
 func TestPoolInvalidationDuringStart(t *testing.T) {
-	for _, operation := range []string{"invalidate", "close", "another owner"} {
+	for _, operation := range []string{"invalidate", "retire", "close", "another owner"} {
 		t.Run(operation, func(t *testing.T) {
 			pool := NewPool(1, time.Minute)
 			defer pool.Close()
@@ -35,6 +35,8 @@ func TestPoolInvalidationDuringStart(t *testing.T) {
 			switch operation {
 			case "invalidate":
 				pool.Invalidate("owner")
+			case "retire":
+				pool.Retire("owner")
 			case "close":
 				pool.Close()
 			case "another owner":
@@ -46,11 +48,11 @@ func TestPoolInvalidationDuringStart(t *testing.T) {
 				t.Fatalf("fixture failed to start: %v", got.err)
 			}
 			defer got.process.Kill()
-			if operation == "another owner" {
+			if operation == "another owner" || operation == "retire" {
 				if got.err != nil || got.entry == nil {
-					t.Fatalf("unrelated invalidation rejected the lease: %v", got.err)
+					t.Fatalf("admitted launch lost its lease: %v", got.err)
 				}
-				pool.Release(got.entry, false)
+				pool.Release(got.entry, operation == "retire")
 			} else if got.err == nil || got.entry != nil {
 				t.Fatalf("invalidated launch escaped the pool: %v, %v", got.entry, got.err)
 			}
@@ -71,6 +73,45 @@ func TestPoolInvalidationDuringStart(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRetiredProgramFinishesEveryLease(t *testing.T) {
+	pool := NewPool(2, time.Minute)
+	defer pool.Close()
+	spec := fixtureSpec(t, "serve")
+	acquire := func() *Entry {
+		t.Helper()
+		entry, err := pool.Lease(t.Context(), "fixture", 2, func(*Entry) int { return 1 }, func() (*Process, any, error) {
+			process, err := Start(spec)
+			return process, nil, err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return entry
+	}
+	first, second := acquire(), acquire()
+	if first != second {
+		t.Fatal("fixture leases did not share their program")
+	}
+	pool.Retire("fixture")
+	current := acquire()
+	if current == first {
+		t.Fatal("new work reused the retired program")
+	}
+	pool.Release(first, true)
+	select {
+	case <-second.Process.Done():
+		t.Fatal("program ended with a lease still active")
+	default:
+	}
+	pool.Release(second, true)
+	select {
+	case <-second.Process.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("retired program remained after its last lease")
+	}
+	pool.Release(current, false)
 }
 
 func TestPoolLeaseAfterCancellation(t *testing.T) {

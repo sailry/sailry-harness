@@ -1,8 +1,12 @@
 package live
 
 import (
+	"context"
 	"errors"
+	"log"
+	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -16,7 +20,14 @@ import (
 func (r *Runtime) readInstalledThemes() {
 	generation := r.packages.themeGeneration.Add(1)
 	r.async(func() {
+		pruned, pruneErr := r.packages.profile.PruneInvalid(r.ctx)
+		if len(pruned) > 0 {
+			log.Printf("desktop themes: auto-uninstalled incompatible installed theme(s): %v", pruned)
+		}
 		installed, err := r.packages.profile.Installed(r.ctx)
+		if err == nil && pruneErr != nil {
+			err = pruneErr
+		}
 		r.enqueue(func(c *ui.Context) {
 			if generation != r.packages.themeGeneration.Load() {
 				return
@@ -39,6 +50,9 @@ func (r *Runtime) readInstalledThemes() {
 				packages = append(packages, snapshot.Package)
 			}
 			theme.SetInstalled(packages)
+			if r.App.Theme != "" && slices.Contains(pruned, r.App.Theme) {
+				r.App.Theme = ""
+			}
 		})
 	})
 }
@@ -152,7 +166,11 @@ func (r *Runtime) installMarketTheme(id string) {
 	}
 	root.async(func() {
 		snapshot, err := state.market.Download(root.ctx, *selection)
-		if err == nil {
+		if err != nil {
+			if !errors.Is(err, context.Canceled) {
+				err = fileActionFault(protocol.ErrorCodeUnavailable, err.Error())
+			}
+		} else {
 			err = state.profile.Install(root.ctx, snapshot, expected)
 		}
 		root.enqueue(func(c *ui.Context) {
@@ -261,10 +279,19 @@ func (r *Runtime) themeReport(c *ui.Context, err error, succeeded, failed, unkno
 		kit.Toast(c, kit.Done, i18n.T(c, succeeded))
 		return
 	}
-	if errors.Is(err, theme.ErrConflict) {
+	var existing *protocol.Fault
+	switch {
+	case errors.As(err, &existing) || errors.Is(err, context.Canceled):
+	case errors.Is(err, theme.ErrConflict):
 		err = fileActionFault(protocol.ErrorCodeRevisionConflict, "the installed theme changed")
-	} else if errors.Is(err, theme.ErrPublication) {
+	case errors.Is(err, theme.ErrPublication):
 		err = fileActionFault(protocol.ErrorCodeOutcomeUnknown, "theme publication could not be confirmed")
+	case errors.Is(err, os.ErrPermission):
+		err = fileActionFault(protocol.ErrorCodePermissionDenied, "theme directory permission denied")
+	case errors.Is(err, os.ErrNotExist):
+		err = fileActionFault(protocol.ErrorCodeNotFound, "theme files do not exist")
+	default:
+		err = fileActionFault(protocol.ErrorCodeInvalidRequest, err.Error())
 	}
 	r.reportKeys(c, err, failed, failed, unknown)
 }

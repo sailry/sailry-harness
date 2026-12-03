@@ -17,6 +17,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
 	"github.com/sailry/sailry-harness/internal/node/agent/model/acpfixture"
 	"github.com/sailry/sailry-harness/internal/node/program"
+	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -38,6 +39,11 @@ type acpEngine struct {
 // acpEngineFixture runs the engine over the fake agent as a plugin-bound
 // model with a 1,000,000-token window and a 64 KiB replay bound.
 func acpEngineFixture(t *testing.T, scenario string, script []acpfixture.Reply, tools ...Tool) *acpEngine {
+	t.Helper()
+	return acpEngineFixtureWithReplayLimit(t, 64*1024, scenario, script, tools...)
+}
+
+func acpEngineFixtureWithReplayLimit(t *testing.T, limit uint32, scenario string, script []acpfixture.Reply, tools ...Tool) *acpEngine {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the fixture agent is linked by a symbolic link")
@@ -70,7 +76,7 @@ func acpEngineFixture(t *testing.T, scenario string, script []acpfixture.Reply, 
 	meta := "vendor.systemPrompt.append"
 	declaration := protocol.DefaultPluginModelAdapterDeclaration()
 	declaration.ID, declaration.Framing, declaration.Capabilities = "fixture", protocol.PluginModelAdapterFramingNdjson, capabilities
-	declaration.Acp = &protocol.PluginModelAdapterAcp{Program: "agent", SystemMeta: &meta, ReplayBytes: 64 * 1024, SignIn: "Sign in", ModelArgument: true}
+	declaration.Acp = &protocol.PluginModelAdapterAcp{Program: "agent", SystemMeta: &meta, ReplayBytes: limit, SignIn: "Sign in", ModelArgument: true}
 	pool := program.NewPool(2, time.Minute)
 	t.Cleanup(pool.Close)
 	capture := model.ACPCapture{Adapter: declaration, Owner: "fixture", Dir: dir, Sessions: filepath.Join(t.TempDir(), "sessions"), Version: "0.0.0", Pool: pool,
@@ -180,6 +186,13 @@ func TestACPRouteSendsDeltasAcrossStepsAndTurns(t *testing.T) {
 		if prompt.replay != (index == 0) || prompt.session != sent[0].session {
 			t.Fatalf("prompt %d replay = %v in %s", index, prompt.replay, prompt.session)
 		}
+		if index > 0 {
+			reminder, _, ok := strings.Cut(prompt.text, "</system>")
+			if !ok || !strings.Contains(reminder, "read") || !strings.Contains(reminder, "<tool_call>") ||
+				strings.Contains(reminder, "<available_tools>") || strings.Contains(strings.ToLower(reminder), "sailry") {
+				t.Fatalf("prompt %d missing a concise tool reminder", index)
+			}
+		}
 	}
 	if total <= 64*1024 {
 		t.Fatalf("the history (%d bytes) must exceed the replay bound", total)
@@ -187,6 +200,101 @@ func TestACPRouteSendsDeltasAcrossStepsAndTurns(t *testing.T) {
 	records := f.state().Records
 	if compactions(records) != 0 || overflowed(records) != 0 {
 		t.Fatalf("compactions = %d, overflows = %d", compactions(records), overflowed(records))
+	}
+}
+
+func TestACPRouteGroupChatSpeakerHistory(t *testing.T) {
+	t.Parallel()
+	const finding = "The first review found an issue."
+	const speakerTag = "[Speaker: Reviewer]\n"
+	// This reply alone exceeds the fixture's 64 KiB replay bound.
+	longReply := strings.Repeat(finding+"\n", 2400)
+	for _, tc := range []struct {
+		name, agent, reply string
+		restart, replay    bool
+	}{
+		{name: "continue", agent: "meta", reply: longReply},
+		{name: "resume", agent: "meta,resume", reply: longReply, restart: true},
+		{name: "echoed speaker", agent: "meta", reply: speakerTag + longReply},
+		{name: "replay", agent: "meta", reply: finding, restart: true, replay: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := acpEngineFixture(t, tc.agent, []acpfixture.Reply{
+				{Chunks: []string{tc.reply}, Usage: map[string]any{"inputTokens": 210000, "outputTokens": 20000}},
+				{Chunks: []string{acpHandoff}},
+			})
+			role := protocol.DefaultRoleProfile()
+			role.ID, role.Key, role.Name = protocol.NewRoleID(), "reviewer", "Reviewer"
+			projectPath := t.TempDir()
+			var project protocol.Project
+			if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+				request := protocol.NewRequest(f.node, protocol.Command{Kind: "register_project", Data: &protocol.CommandRegisterProjectPayload{
+					Name: "Review project", Path: projectPath,
+				}})
+				out, _, err := store.ExecuteCommand(f.ctx, db, f.node, f.node, f.db.Profile, request, store.PreparedPaths{Path: projectPath})
+				if err != nil {
+					return err
+				}
+				project = out.Data.(protocol.Project)
+				out, _, err = store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: role}})
+				if err == nil {
+					role = out.Data.(protocol.RoleProfile)
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			draft := protocol.DefaultConversationStart()
+			draft.Project, draft.Config, draft.Execution = &project.ID, &f.session.Config, protocol.ConversationExecutionModel
+			// Project-scoped group turns use an open group association. A native
+			// named group has no project or external agent model.
+			draft.Association = &protocol.ConversationAssociation{
+				Namespace: "example-product", Kind: protocol.GroupChatAssociationKind, ID: "group:0123456789abcdef0123456789abcdef",
+			}
+			draft.Message = protocol.ConversationInput{Text: "Review the change.", References: []protocol.ConversationReference{{
+				Label: "@Reviewer", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: role.ID, Revision: role.Revision}},
+			}}}
+			first := f.command("start_session", &draft).Data.(protocol.QueuedTurn)
+			f.start()
+			f.waitRun(first.ID, protocol.ConversationStatusCompleted)
+			if tc.restart {
+				f.pool.Invalidate("fixture")
+			}
+			next := protocol.ConversationInput{Text: "Summarize the findings.", References: draft.Message.References}
+			second := f.command("submit_turn", &protocol.CommandSubmitTurnPayload{
+				Session: first.Session, ExpectedRevision: first.Revision, Message: next,
+			}).Data.(protocol.QueuedTurn)
+			f.waitRun(second.ID, protocol.ConversationStatusCompleted)
+
+			state, err := f.r.load(f.ctx, first.Session)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state.Session.Project == nil || *state.Session.Project != project.ID || state.Session.IsSailryBotDiscussion() {
+				t.Fatal("expected an external-agent conversation in the registered project")
+			}
+			sent := f.prompts()
+			if len(sent) != 2 || compactions(state.Records) != 0 || overflowed(state.Records) != 0 {
+				t.Fatalf("prompts = %d, sessions = %d, compactions = %d, overflows = %d",
+					len(sent), len(f.received("session/new")), compactions(state.Records), overflowed(state.Records))
+			}
+			if !strings.Contains(sent[1].text, next.Text) {
+				t.Fatal("the second prompt lost the follow-up question")
+			}
+			if tc.replay {
+				if !sent[1].replay || sent[1].session == sent[0].session || !strings.Contains(sent[1].text, speakerTag+finding) {
+					t.Fatal("a fresh session must receive the previous reply with its speaker")
+				}
+				return
+			}
+			if tc.restart && len(f.received("session/resume")) != 1 {
+				t.Fatal("the restarted process must resume the conversation")
+			}
+			if sent[1].replay || sent[1].session != sent[0].session || strings.Contains(sent[1].text, finding) || strings.Contains(sent[1].text, draft.Message.Text) {
+				t.Fatal("the continuing session must receive only the new input")
+			}
+		})
 	}
 }
 

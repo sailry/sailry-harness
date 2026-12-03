@@ -164,6 +164,7 @@ var (
 	// Phase 6: installations, the host page and the welcome guide's mark
 	// (assets/branding/sailry-mark-white.svg).
 	Clock          = load("clock")
+	History        = load("history")
 	Package        = load("package")
 	CircleAlert    = load("circle-alert")
 	CircleQuestion = load("circle-question-mark")

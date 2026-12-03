@@ -11,24 +11,9 @@ one-minute code for an invitation and carries no application traffic.
 
 ## Choose a relay
 
-Relay selection belongs to the Node whose address is published, usually the Host.
-A device that pairs with it follows the relay in its invitation and keeps its own
-selection.
-
-On a Host, run `sailry link` and choose a network:
-
-- **Direct (LAN)** uses no relay.
-- A **named relay** comes from the
-  [official directory](https://sailry.dev/catalogs/network-presets-libp2p.json).
-  A Host uses the last directory it loaded if a refresh fails.
-- **Custom** takes a hostname or IP from that directory, optionally with a port
-  (`relay.example.com:4001`), or the full libp2p multiaddr printed by your own relay.
-
-The scriptable form is:
-
-```sh
-sailry link --data-dir <profile> --relay <preset-id|direct|custom> [--address <relay address>]
-```
+The controlling desktop publishes the invitation using its selected network.
+On the executor, enter the code with `sailry link <code>`. For an explicitly
+configured service use `sailry link <code> --pairing-service <HTTPS origin>`.
 
 A hostname outside the directory can publish `dnsaddr=<peer-addressed multiaddr>`
 at `_dnsaddr.<hostname>` so that the short form resolves. Saved addresses do not

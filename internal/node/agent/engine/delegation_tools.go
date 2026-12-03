@@ -25,7 +25,7 @@ func delegationAvailable(x *execution) bool {
 
 func (r *Runtime) usableRoles(x *execution) []protocol.RoleProfile {
 	var usable []protocol.RoleProfile
-	for _, role := range x.inv.Turn.Roles.DelegationProfiles() {
+	for _, role := range x.inv.Turn.Roles.Profiles {
 		missing := r.missingRoleRequirements(x, role)
 		if len(missing.skills) == 0 && len(missing.tools) == 0 {
 			usable = append(usable, role)
@@ -57,7 +57,7 @@ func spawnDescriptionFor(x *execution, usable []protocol.RoleProfile) string {
 	roleSentence := "No team roles are configured for this turn; omit role so new children run with this turn's model."
 	if x.inv.Turn.Roles.Team != nil || strings.TrimSpace(x.inv.Turn.Roles.Instructions) != "" {
 		roleSentence = "No roles from the captured team are available for new children in this turn; omit role to use this turn's model only if the team instructions allow delegation without a role."
-	} else if len(x.inv.Turn.Roles.DelegationProfiles()) > 0 {
+	} else if len(x.inv.Turn.Roles.Profiles) > 0 {
 		roleSentence = "No roles from the captured team are available for new children in this turn; omit role to use this turn's model."
 	}
 	paragraph2 := "Give each child its goal, disjoint scope, known path:line facts, expected output, and stop condition. " +
@@ -250,6 +250,7 @@ func (r *Runtime) selectedAgent(x *execution, state store.AgentState) (bool, err
 	arguments, _ := json.Marshal(map[string]any{"role": role.Key, "task": task})
 	record := canonical.NewRecord(x.inv.Run.Turn, "message", canonical.NewMessage(canonical.Assistant, canonical.Block{Index: 0, Kind: "tool_request", Data: &canonical.ToolRequest{ID: id, Name: "spawn_agent", Arguments: arguments}}), r.clock.Now())
 	record.Provenance.Author = "assistant"
+	record.Provenance.HostInitiated = true
 	return true, r.save(x.ctx, x.inv.Session.ID, record)
 }
 
@@ -259,7 +260,7 @@ func (r *Runtime) delegationRoster(x *execution, state store.AgentState) string 
 	}
 	var roster []string
 	var unavailableSkills, unavailableTools []string
-	profiles := x.inv.Turn.Roles.DelegationProfiles()
+	profiles := x.inv.Turn.Roles.Profiles
 	for _, role := range profiles {
 		missing := r.missingRoleRequirements(x, role)
 		if len(missing.skills) == 0 && len(missing.tools) == 0 {
@@ -343,7 +344,7 @@ func (r *Runtime) spawnChild(x *execution, call canonical.ToolRequest, arguments
 		args.Role = nil
 	}
 	if args.Role != nil {
-		profiles := x.inv.Turn.Roles.DelegationProfiles()
+		profiles := x.inv.Turn.Roles.Profiles
 		if index := slices.IndexFunc(profiles, func(role protocol.RoleProfile) bool { return role.Key == *args.Role }); index >= 0 {
 			role := profiles[index]
 			if reason := r.missingRoleRequirements(x, role).reason(); reason != "" {

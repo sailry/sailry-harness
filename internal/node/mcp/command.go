@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -23,7 +24,25 @@ func stdioCommand(launch Launch) (*exec.Cmd, error) {
 	if environment == nil {
 		environment = os.Environ()
 	}
-	executable := launch.Command
+	executable, err := ResolveStdioExecutable(launch.Command, environment)
+	if err != nil {
+		return nil, err
+	}
+	command := exec.Command(executable, launch.Args...)
+	command.Args[0], command.Dir, command.Stderr = launch.Command, launch.Directory, io.Discard
+	for _, name := range slices.Sorted(maps.Keys(launch.Env)) {
+		environment = append(environment, name+"="+launch.Env[name])
+	}
+	command.Env = environment
+	if err := configureCommand(command); err != nil {
+		return nil, err
+	}
+	return command, nil
+}
+
+// ResolveStdioExecutable checks a command using the same captured search path
+// used by the server launch. Package-relative executables are resolved by Node.
+func ResolveStdioExecutable(executable string, environment []string) (string, error) {
 	if !strings.ContainsAny(executable, `/\`) {
 		// The Node's captured shell environment owns executable lookup.
 		// A server's environment overrides are passed to the child only.
@@ -48,20 +67,11 @@ func stdioCommand(launch Launch) (*exec.Cmd, error) {
 		}
 		path, err := program.Resolve(executable, search)
 		if err != nil {
-			return nil, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "MCP executable was not found in the Node's PATH"}
+			return "", &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: fmt.Sprintf("MCP executable %q was not found in the Node's PATH", executable)}
 		}
 		executable = path
 	}
-	command := exec.Command(executable, launch.Args...)
-	command.Args[0], command.Dir, command.Stderr = launch.Command, launch.Directory, io.Discard
-	for _, name := range slices.Sorted(maps.Keys(launch.Env)) {
-		environment = append(environment, name+"="+launch.Env[name])
-	}
-	command.Env = environment
-	if err := configureCommand(command); err != nil {
-		return nil, err
-	}
-	return command, nil
+	return executable, nil
 }
 
 type commandTransport struct{ command *exec.Cmd }

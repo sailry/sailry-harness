@@ -1,9 +1,13 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sailry_mobile/features/conversations/live/create.dart';
+import 'package:sailry_mobile/features/notifications/delivery.dart';
 import 'package:sailry_mobile/features/notifications/presentation.dart';
 import 'package:sailry_mobile/features/notifications/system.dart';
+import 'package:sailry_mobile/runtime/session.dart';
 
 class _NotificationPlugin extends Fake
     implements FlutterLocalNotificationsPlugin {
@@ -67,6 +71,59 @@ Map<String, dynamic> _notice(int entry, {int cursor = 1, bool read = false}) =>
 String _route(String entry) => '${entry * 32}/${'09' * 32}';
 
 void main() {
+  testWidgets(
+    'tapping a system notice for a deleted session opens a fresh draft on the same route',
+    (tester) async {
+      final plugin = _NotificationPlugin();
+      final reads = <String>[];
+      final host = HostConnection.test(
+        id: _route('01'),
+        label: 'Worker',
+        command: (kind, data) async {
+          expect(kind, 'read_session');
+          reads.add(data!['session'] as String);
+          throw const CommandFailure('not_found');
+        },
+      );
+      final session = AppSession.test(hosts: [host]);
+      await tester.pumpWidget(
+        SessionScope(
+          session: session,
+          child: MaterialApp(
+            home: NotificationDelivery(
+              session: session,
+              enabled: false,
+              alerts: SystemAlerts(supported: true, plugin: plugin),
+              child: const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      plugin.onTap!(
+        NotificationResponse(
+          notificationResponseType:
+              NotificationResponseType.selectedNotification,
+          payload: jsonEncode({'host': host.id, 'session': 'deleted'}),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(reads, ['deleted']);
+      expect(
+        tester
+            .widget<NewConversationPage>(find.byType(NewConversationPage))
+            .host,
+        same(host),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await session.close();
+      session.dispose();
+    },
+  );
+
   test(
     'each host route primes its inbox after its first confirmed snapshot',
     () {

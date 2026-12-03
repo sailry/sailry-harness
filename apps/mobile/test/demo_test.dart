@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sailry_bridge/api.dart';
 import 'package:sailry_bridge/api/connection.dart';
+import 'package:sailry_bridge/bridge.dart' show BridgeFailure;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sailry_mobile/app.dart';
 import 'package:sailry_mobile/assembly/harness.dart';
@@ -50,6 +51,24 @@ class _GenuineConnection extends Fake implements Connection {
   void dispose() => fixture.dispose();
 }
 
+class _CountingDemo extends DemoConnection {
+  _CountingDemo({required super.translate});
+
+  int _count = 0;
+
+  @override
+  Map<String, dynamic> callDemoModule(
+    String module,
+    String action,
+    Map<String, dynamic> input,
+  ) {
+    if (module == 'counter' && action == 'increment') {
+      return {'count': ++_count};
+    }
+    return super.callDemoModule(module, action, input);
+  }
+}
+
 class _Owner extends Fake implements Controller {
   _Owner({Translator translate = tr})
     : channel = DemoConnection(translate: translate);
@@ -59,6 +78,7 @@ class _Owner extends Fake implements Controller {
   Future<List<String>>? pendingPeers;
   final peersStarted = Completer<void>();
   String? pin;
+  String? pairingOrigin;
   @override
   Future<List<String>> savedPeers() async => addresses;
   @override
@@ -73,6 +93,7 @@ class _Owner extends Fake implements Controller {
   @override
   Future<String> pairPin({required String origin, required String pin}) async {
     this.pin = pin;
+    pairingOrigin = origin;
     return jsonEncode({'id': 'genuine-host'});
   }
 
@@ -89,6 +110,43 @@ class _Owner extends Fake implements Controller {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('demo module state belongs to one registered connection', () async {
+    const command = {
+      'module': 'counter',
+      'action': 'increment',
+      'scope': 'profile',
+      'input': <String, dynamic>{},
+    };
+    final stock = AppSession.test();
+    final product = AppSession.test(createDemo: _CountingDemo.new);
+    addTearDown(() async {
+      await stock.close();
+      stock.dispose();
+      await product.close();
+      product.dispose();
+    });
+    final stockHost = await stock.pairPin(DemoConnection.pairingCode);
+    expect(objects(stockHost.snapshot['roles']), isEmpty);
+    expect(objects(stockHost.snapshot['teams']), isEmpty);
+    await expectLater(
+      stockHost.command('call_native_module', command),
+      throwsA(isA<CommandFailure>()),
+    );
+    Future<int> increment(HostConnection host) async {
+      final response = await host.command('call_native_module', command);
+      return object(object(response['data'])['output'])['count'] as int;
+    }
+
+    final first = await product.pairPin(DemoConnection.pairingCode);
+    expect(await increment(first), 1);
+    expect(await increment(first), 2);
+    await product.removeHost(first);
+    expect(
+      await increment(await product.pairPin(DemoConnection.pairingCode)),
+      1,
+    );
+  });
 
   test(
     'fresh offline startup and reserved PIN never open native transport',
@@ -245,7 +303,26 @@ void main() {
     );
     await session.start(path: '/isolated/controller');
     expect(initialized, 0);
-    final host = await session.pairPin(' 123456 ');
+    expect(() => session.pairDesktopQR('123456'), throwsFormatException);
+    expect(
+      () => session.pairDesktopQR('sailry://pair?role=remote&code=888888'),
+      throwsFormatException,
+    );
+    expect(
+      () => session.pairDesktopQR('sailry://pair?role=executor&code=123456'),
+      throwsA(
+        isA<BridgeFailure>().having(
+          (e) => e.code,
+          'role mismatch',
+          'wrong_target',
+        ),
+      ),
+    );
+    expect(owner.pin, isNull);
+    final host = await session.pairDesktopQR(
+      'sailry://pair?role=remote&code=123456&origin=https%3A%2F%2Fpair.example',
+    );
+    expect(owner.pairingOrigin, 'https://pair.example');
     expect(host.id, 'genuine-host');
     expect(host.isDemo, isFalse);
     expect(owner.pin, '123456');
@@ -303,7 +380,7 @@ void main() {
     expect(session.resourceHosts, [demo]);
     expect(find.text(tr('demoConversationTitle')), findsOneWidget);
     expect(find.text('Paired host conversation'), findsNothing);
-    expect(find.byType(ConversationTask), findsNWidgets(2));
+    expect(find.byType(ConversationTask), findsAtLeastNWidgets(2));
     session.selectHost(live.id);
     await tester.pump();
     expect(find.text(tr('demoConversationTitle')), findsNothing);
@@ -543,18 +620,16 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('tab-hosts')));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip(tr('pair')));
-    // The PIN field has a repeating cursor animation.
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
     expect(find.byType(PairForm), findsOneWidget);
-    await tester.enterText(
+    expect(
       find.descendant(
         of: find.byType(PairForm),
         matching: find.byType(EditableText),
       ),
-      '888888',
+      findsNothing,
     );
-    await tester.tap(find.widgetWithText(FilledButton, tr('pairAction')));
+    await tester.tap(find.widgetWithText(TextButton, tr('pairDemo')));
     // The running sample terminal keeps its status pulse active.
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));

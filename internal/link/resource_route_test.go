@@ -19,6 +19,45 @@ type resourceFixtureHandler struct {
 	resource func(context.Context, protocol.NodeID, protocol.ResourceCall) (Admission, error)
 }
 
+func TestRelayRequiresDesktopToOriginateTaskSourceSettings(t *testing.T) {
+	target := protocol.NodeID{4}
+	ordinary := protocol.StartProjectTaskInput{ExecutionNode: &target, Project: protocol.NewProjectID(), Message: "Start task"}
+	model, policy := ordinary, ordinary
+	model.SourceModel = &protocol.RoleModel{Provider: protocol.NewProviderID(), Model: "fixture"}
+	policy.SourcePermission = new(protocol.PermissionFull)
+	for _, input := range []protocol.StartProjectTaskInput{ordinary, model, policy} {
+		request := protocol.NewRequest(target, protocol.Command{Kind: "start_project_task", Data: &input})
+		envelope := wire.Envelope{Call: wire.Call{Kind: wire.CallCommand, Request: &request}}
+		fault := validateRelayedRequest(envelope, target)
+		if input.HasSourceSettings() {
+			if fault == nil || fault.Code != protocol.ErrorCodePermissionDenied {
+				t.Fatalf("relayed task source settings got %v", fault)
+			}
+		} else if fault != nil {
+			t.Fatalf("ordinary project task: %v", fault)
+		}
+	}
+	for _, kind := range []string{"start_project_task", "future_read"} {
+		targetJSON, err := json.Marshal(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw := fmt.Sprintf(`{"kind":"command","data":{"version":%d,"id":%q,"target":%s,"command":{"kind":%q,"data":{}}}}`, protocol.VERSION, protocol.NewRequestID(), targetJSON, kind)
+		var envelope wire.Envelope
+		if err := protocol.DecodeAs(protocol.PeerCommand, []byte(raw), &envelope); err != nil || envelope.Undecoded == nil {
+			t.Fatalf("unrecognized command %s: %v", kind, err)
+		}
+		fault := validateRelayedRequest(envelope, target)
+		if kind == "start_project_task" {
+			if fault == nil || fault.Code != protocol.ErrorCodePermissionDenied {
+				t.Fatalf("unreadable task was admitted: %v", fault)
+			}
+		} else if fault != nil {
+			t.Fatalf("unrecognized read command: %v", fault)
+		}
+	}
+}
+
 func (handler resourceFixtureHandler) Resource(ctx context.Context, peer protocol.NodeID, call protocol.ResourceCall) (Admission, error) {
 	return handler.resource(ctx, peer, call)
 }

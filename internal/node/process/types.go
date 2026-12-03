@@ -39,6 +39,7 @@ type Launch struct {
 	Scratch        string
 	Inputs         string
 	Environment    map[string]string
+	Binding        *CommandBinding
 	Release        func()
 	CompletionGate <-chan struct{}
 	// promoted closes when a foreground command moves to session ownership.
@@ -46,6 +47,16 @@ type Launch struct {
 	// expired, when set, replaces the runner's own TimeoutMs timer: the
 	// service closes it when a timed-out command cannot move to the session.
 	expired <-chan struct{}
+}
+
+// CommandBinding supplies process-local settings for a module's recognized
+// command. Its executable and redaction terms never enter command history.
+type CommandBinding struct {
+	Argv        []string
+	Environment func(map[string]string)
+	Started     func(pid int)
+	Close       func()
+	Redactions  [][]byte
 }
 
 // Finished is persisted by the existing Node writer before completion publishes.

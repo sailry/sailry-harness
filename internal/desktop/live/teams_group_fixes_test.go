@@ -56,8 +56,8 @@ func TestIsDirectoryTeamSessionMatchesOnlyGroupChats(t *testing.T) {
 	projectID := protocol.NewProjectID()
 	dirSession := protocol.Session{
 		Association: &protocol.ConversationAssociation{
-			Namespace: "sailry-code",
-			Kind:      "squad_desk",
+			Namespace: "example-product",
+			Kind:      protocol.GroupChatAssociationKind,
 			ID:        teamID.String(),
 		},
 		Roles: protocol.RoleSnapshot{
@@ -65,7 +65,7 @@ func TestIsDirectoryTeamSessionMatchesOnlyGroupChats(t *testing.T) {
 		},
 	}
 	if !isDirectoryTeamSession(dirSession) {
-		t.Fatal("expected squad_desk session to be detected as directory team session")
+		t.Fatal("expected group_chat session to be detected as directory team session")
 	}
 	projSession := dirSession
 	projSession.Project = &projectID
@@ -172,8 +172,8 @@ func TestDirectoryGroupComposerSyncsSettingsModelEdits(t *testing.T) {
 			ID:       sessionID,
 			Revision: 1,
 			Association: &protocol.ConversationAssociation{
-				Namespace: "sailry-code",
-				Kind:      "squad_desk",
+				Namespace: "example-product",
+				Kind:      protocol.GroupChatAssociationKind,
 				ID:        teamID.String(),
 			},
 			Roles: protocol.RoleSnapshot{

@@ -91,6 +91,9 @@ func (module) ToolsForTurn(ctx context.Context, host moduleapi.Host, inv *store.
 	if err != nil {
 		return nil, err
 	}
+	if inv.User.Controller != nil && !inv.User.Local {
+		settings.AutoWrite = false
+	}
 	if !settings.Enabled {
 		return nil, nil
 	}

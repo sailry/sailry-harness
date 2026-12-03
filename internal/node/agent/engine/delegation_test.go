@@ -1300,7 +1300,6 @@ func TestSpawnSchemaAndRoleValidation(t *testing.T) {
 		x.inv.Turn.Config.Mode = protocol.WorkModeFlagship
 		x.inv.Turn.Roles.Execution = protocol.ConversationExecutionModel
 		x.inv.Turn.Roles.Profiles = nil
-		x.inv.Turn.Roles.BuiltinHelpers = nil
 		if err := f.r.captureTools(x); err != nil {
 			t.Fatal(err)
 		}

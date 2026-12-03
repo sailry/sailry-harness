@@ -41,7 +41,7 @@ func TestForkSelectsPublishedOfficialHost(t *testing.T) {
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(fixture.body))}, nil
 			})}
 			version, err := resolveRelease(t.Context(), identity.HostRelease{}, client)
-			if err != nil || version != link.ProductVersion || requested {
+			if err != nil || version != link.CurrentProductVersion() || requested {
 				t.Fatalf("bundled setup changed: version %q, requested %v, %v", version, requested, err)
 			}
 			version, err = resolveRelease(t.Context(), fork.HostRelease, client)
@@ -84,15 +84,15 @@ func TestIndependentHostSelectsItsRelease(t *testing.T) {
 	}
 }
 
-func TestCodeHostSelectsItsFeedWithTheExistingNamespace(t *testing.T) {
+func TestSuccessorHostSelectsItsFeedWithTheExistingNamespace(t *testing.T) {
 	t.Parallel()
 	product := identity.Desktop{
-		Version: "9.0.0", HostRelease: identity.CodeHost(),
+		Version: "9.0.0", HostRelease: identity.SuccessorHost("example/successor"),
 		Release: identity.DesktopRelease{Source: "https://desktop.example/feed", Downloads: "https://desktop.example/download"},
 	}
 	client := &http.Client{Transport: releaseTransport(func(request *http.Request) (*http.Response, error) {
-		if request.Method != http.MethodGet || request.URL.String() != "https://api.github.com/repos/sailry/sailry-code/releases?page=1&per_page=100" {
-			t.Fatalf("wrong Code Host release request: %s %s", request.Method, request.URL)
+		if request.Method != http.MethodGet || request.URL.String() != product.HostRelease.Releases()+"?page=1&per_page=100" {
+			t.Fatalf("wrong successor Host release request: %s %s", request.Method, request.URL)
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`[
 			{"tag_name":"mobile-v8.0.0+40"},
@@ -104,22 +104,23 @@ func TestCodeHostSelectsItsFeedWithTheExistingNamespace(t *testing.T) {
 	})}
 	version, err := resolveRelease(t.Context(), product.HostRelease, client)
 	if err != nil || version != "4.5.6" {
-		t.Fatalf("Code Host release = %q, %v", version, err)
+		t.Fatalf("successor Host release = %q, %v", version, err)
 	}
 	for _, update := range []bool{false, true} {
 		script, err := ReleaseScriptFor(product.HostRelease, version, update, nil)
-		if err != nil || !strings.Contains(script, "install_downloads='https://github.com/sailry/sailry-code/releases/download'") ||
+		if err != nil || !strings.Contains(script, "install_downloads='"+product.HostRelease.Downloads()+"'") ||
 			strings.Contains(script, "sailry-harness") || strings.Contains(script, "desktop.example") || strings.Contains(script, product.Version) {
-			t.Fatalf("Code Host bootstrap used another product feed or version: %q, %v", script, err)
+			t.Fatalf("successor Host bootstrap used another product feed or version: %q, %v", script, err)
 		}
 	}
 	preflight := PreflightScript(product.HostRelease)
 	if !strings.HasPrefix(preflight, "wsl_name='sailry'\n") {
-		t.Fatalf("Code Host preflight changed the installed namespace: %q", preflight)
+		t.Fatalf("successor Host preflight changed the installed namespace: %q", preflight)
 	}
 }
 
-func TestCodeHostDoesNotUseMobileOrUnpublishedReleases(t *testing.T) {
+func TestSuccessorHostDoesNotUseMobileOrUnpublishedReleases(t *testing.T) {
+	successorHost := identity.SuccessorHost("example/successor")
 	for _, body := range []string{
 		`[]`,
 		`[{"tag_name":"mobile-v0.2.14+32"}]`,
@@ -132,42 +133,44 @@ func TestCodeHostDoesNotUseMobileOrUnpublishedReleases(t *testing.T) {
 			}
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 		})}
-		if version, err := resolveRelease(t.Context(), identity.CodeHost(), client); err == nil || version != "" {
-			t.Errorf("unpublished Code Host selected %q from %s: %v", version, body, err)
+		if version, err := resolveRelease(t.Context(), successorHost, client); err == nil || version != "" {
+			t.Errorf("unpublished successor Host selected %q from %s: %v", version, body, err)
 		}
 	}
 }
 
-func TestCodeHostReleaseListFollowsPages(t *testing.T) {
+func TestSuccessorHostReleaseListFollowsPages(t *testing.T) {
+	successorHost := identity.SuccessorHost("example/successor")
 	first := "[" + strings.TrimSuffix(strings.Repeat(`{"tag_name":"mobile-v0.2.14+32"},`, 100), ",") + "]"
 	requests := 0
 	client := &http.Client{Transport: releaseTransport(func(request *http.Request) (*http.Response, error) {
 		requests++
-		if request.URL.Scheme != "https" || request.URL.Host != "api.github.com" || request.URL.Path != "/repos/sailry/sailry-code/releases" || request.URL.Query().Get("per_page") != "100" {
-			t.Fatalf("Code pagination left its release source: %s", request.URL)
+		if request.URL.Scheme != "https" || request.URL.Host != "api.github.com" || request.URL.Path != strings.TrimPrefix(successorHost.Releases(), "https://api.github.com") || request.URL.Query().Get("per_page") != "100" {
+			t.Fatalf("successor pagination left its release source: %s", request.URL)
 		}
 		body := first
 		if requests == 2 {
 			if request.URL.Query().Get("page") != "2" {
-				t.Fatalf("Code pagination did not advance: %s", request.URL)
+				t.Fatalf("successor pagination did not advance: %s", request.URL)
 			}
 			body = `[{"tag_name":"v0.1.1"}]`
 		} else if requests > 2 {
-			t.Fatalf("Code pagination did not stop at the short page: %s", request.URL)
+			t.Fatalf("successor pagination did not stop at the short page: %s", request.URL)
 		}
 		return &http.Response{
 			StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)),
 			Header: http.Header{"Link": {`<https://other.example/releases?page=2>; rel="next"`}},
 		}, nil
 	})}
-	version, err := resolveRelease(t.Context(), identity.CodeHost(), client)
+	version, err := resolveRelease(t.Context(), successorHost, client)
 	if err != nil || version != "0.1.1" || requests != 2 {
-		t.Fatalf("Code Host behind a mobile-only page = %q, %d requests: %v", version, requests, err)
+		t.Fatalf("successor Host behind a mobile-only page = %q, %d requests: %v", version, requests, err)
 	}
 }
 
-func TestCodeHostReleaseListAcceptsMultiAssetPages(t *testing.T) {
-	asset := `{"name":"sailry-host.zip","browser_download_url":"https://github.com/sailry/sailry-code/releases/download/v0.1.1/sailry-host.zip","label":"` + strings.Repeat("a", 600) + `"}`
+func TestSuccessorHostReleaseListAcceptsMultiAssetPages(t *testing.T) {
+	successorHost := identity.SuccessorHost("example/successor")
+	asset := `{"name":"sailry-host.zip","browser_download_url":"` + successorHost.Downloads() + `/v0.1.1/sailry-host.zip","label":"` + strings.Repeat("a", 600) + `"}`
 	release := `{"tag_name":"v0.1.1","assets":[` + strings.TrimSuffix(strings.Repeat(asset+",", 20), ",") + `]}`
 	body := "[" + strings.TrimSuffix(strings.Repeat(release+",", 100), ",") + "]"
 	if len(body) <= 1024*1024 || len(body) > 8*1024*1024 {
@@ -180,28 +183,29 @@ func TestCodeHostReleaseListAcceptsMultiAssetPages(t *testing.T) {
 		if requests == 2 {
 			page = "[]"
 		} else if requests > 2 {
-			t.Fatal("Code pagination did not stop at the empty page")
+			t.Fatal("successor pagination did not stop at the empty page")
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(page))}, nil
 	})}
-	version, err := resolveRelease(t.Context(), identity.CodeHost(), client)
+	version, err := resolveRelease(t.Context(), successorHost, client)
 	if err != nil || version != "0.1.1" || requests != 2 {
-		t.Fatalf("Code multi-asset release page = %q, %d requests: %v", version, requests, err)
+		t.Fatalf("successor multi-asset release page = %q, %d requests: %v", version, requests, err)
 	}
 }
 
 func TestHostReleaseMetadataLimits(t *testing.T) {
+	successorHost := identity.SuccessorHost("example/successor")
 	for _, row := range []struct {
 		name    string
 		release identity.HostRelease
 		limit   int
 	}{
-		{"Code release page", identity.CodeHost(), 8 * 1024 * 1024},
+		{"Successor release page", successorHost, 8 * 1024 * 1024},
 		{"Harness single latest", identity.OfficialHost(), 1024 * 1024},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			body := `{"tag_name":"v0.1.1","body":"` + strings.Repeat("a", row.limit) + `"}`
-			if row.release == identity.CodeHost() {
+			if row.release == successorHost {
 				body = "[" + body + "]"
 			}
 			reader := &io.LimitedReader{R: strings.NewReader(body), N: int64(len(body))}
@@ -224,17 +228,18 @@ func TestHostReleaseMetadataLimits(t *testing.T) {
 	}
 }
 
-func TestCodeHostReleaseListPageLimit(t *testing.T) {
+func TestSuccessorHostReleaseListPageLimit(t *testing.T) {
+	successorHost := identity.SuccessorHost("example/successor")
 	body := "[" + strings.TrimSuffix(strings.Repeat(`{"tag_name":"v0.1.1"},`, 100), ",") + "]"
 	requests := 0
 	client := &http.Client{Transport: releaseTransport(func(request *http.Request) (*http.Response, error) {
 		requests++
 		if page := request.URL.Query().Get("page"); requests > 1 && page != strconv.Itoa(requests) {
-			t.Fatalf("Code pagination did not advance: %s", request.URL)
+			t.Fatalf("successor pagination did not advance: %s", request.URL)
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
-	version, err := resolveRelease(t.Context(), identity.CodeHost(), client)
+	version, err := resolveRelease(t.Context(), successorHost, client)
 	if err == nil || version != "" || requests != 10 || !strings.Contains(err.Error(), "page limit") {
 		t.Fatalf("unbounded or partial discovery = %q, %d requests: %v", version, requests, err)
 	}

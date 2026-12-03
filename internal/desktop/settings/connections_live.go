@@ -18,15 +18,13 @@ type ConnectionActions struct {
 	Add         func(ConnectionDraft, func(bool))
 	CheckStatus func(func(bool))
 	Revoke      func(viewmodel.Device)
-	Narrow      func(viewmodel.Device, string)
-	EditNetwork func(viewmodel.Device)
 	SaveNetwork func(*NetworkEditor)
 	BrowseKey   func(func(string))
 	RetryShare  func()
 }
 
 type ShareState struct {
-	Kind, Code string
+	Kind, Code, PhoneQR string
 }
 
 type RelayChoice struct {
@@ -64,14 +62,18 @@ func (m *Model) ConnectionDraft() ConnectionDraft {
 	}
 }
 
-func (m *Model) Sharing() bool { return m.pairing.ShareOpen }
+func (m *Model) Sharing() bool {
+	return m.pairing.PhoneOpen || m.pairing.AddOpen && m.pairing.Method == ByPairing
+}
 
 func (m *Model) Adding() bool { return m.pairing.AddOpen }
 
-func (m *Model) CloseShare() { m.pairing.ShareOpen = false }
+func (m *Model) CloseShare() {
+	m.pairing.PhoneOpen, m.pairing.AddOpen = false, false
+}
 
 func (m *Model) CloseConnectionDialogs() {
-	m.pairing.AddOpen, m.pairing.ShareOpen = false, false
+	m.pairing.AddOpen, m.pairing.JoinOpen, m.pairing.PhoneOpen = false, false, false
 	m.NetworkEditor = nil
 }
 

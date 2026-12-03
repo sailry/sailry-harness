@@ -16,7 +16,7 @@ import (
 func TestPairingTicketMatchesRustAndBounds(t *testing.T) {
 	t.Parallel()
 	now := time.Unix(100, 0)
-	ticket := pairingTicket{
+	ticket := pairingTicket{Role: pairingBootstrap,
 		Version: 1, Address: EndpointAddress{ID: protocol.NodeID{1}},
 		Token: pairingToken{1, 2, 3}, ExpiresAtMS: uint64(now.Add(invitationLifetime).UnixMilli()),
 	}
@@ -57,6 +57,8 @@ func TestPairingTicketMatchesRustAndBounds(t *testing.T) {
 	}{
 		{"no_expiry", "expires_at_ms", 0},
 		{"wrong_version", "version", 2},
+		{"unknown_role", "role", "other"},
+		{"null_role", "role", nil},
 		{"base64_token", "token", "AQID"},
 		{"short_token", "token", make([]uint16, 31)},
 		{"long_token", "token", make([]uint16, 33)},
@@ -158,6 +160,7 @@ func TestInviteRequiresReadyAddress(t *testing.T) {
 
 func TestPairingReplacesLegacyHintsWithoutChangingSelection(t *testing.T) {
 	ctx, service := t.Context(), newFixtureLink(t)
+	service.handler = fixtureHandler{}
 	service.nodeID = protocol.NodeID{1}
 	selection := fixtureRelaySelection(fixtureRelayTCP)
 	service.selection = &selection
@@ -170,7 +173,7 @@ func TestPairingReplacesLegacyHintsWithoutChangingSelection(t *testing.T) {
 	}
 	ticket := func(address EndpointAddress) string {
 		t.Helper()
-		encoded, err := json.Marshal(pairingTicket{Version: 1, Address: address, Token: pairingToken{1}, ExpiresAtMS: 1})
+		encoded, err := json.Marshal(pairingTicket{Role: pairingBootstrap, Version: 1, Address: address, Token: pairingToken{1}, ExpiresAtMS: 1})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -219,7 +222,7 @@ func TestPairingReplacesLegacyHintsWithoutChangingSelection(t *testing.T) {
 func TestPairingHasOneCertifiedClaimant(t *testing.T) {
 	t.Parallel()
 	link := newFixtureLink(t)
-	offer := &pairingOffer{
+	offer := &pairingOffer{role: pairingBootstrap,
 		token: pairingToken{7}, deadline: link.now().Add(invitationLifetime),
 		stop: make(chan struct{}), paired: make(chan struct{}),
 	}
@@ -271,7 +274,7 @@ func TestPairingHasOneCertifiedClaimant(t *testing.T) {
 		if link.admitPairing() != nil {
 			t.Fatal("pairing connection admitted without an invitation")
 		}
-		offer := &pairingOffer{
+		offer := &pairingOffer{role: pairingBootstrap,
 			token: pairingToken{7}, deadline: link.now().Add(invitationLifetime),
 			stop: make(chan struct{}), paired: make(chan struct{}),
 		}
@@ -302,7 +305,7 @@ func TestPairingHasOneCertifiedClaimant(t *testing.T) {
 	t.Run("claimant_without_trust_frees_the_invitation", func(t *testing.T) {
 		link := newFixtureLink(t)
 		store := link.store.(*fixturePeerStore)
-		offer := &pairingOffer{
+		offer := &pairingOffer{role: pairingBootstrap,
 			token: pairingToken{7}, deadline: link.now().Add(invitationLifetime),
 			stop: make(chan struct{}), paired: make(chan struct{}),
 		}
@@ -381,7 +384,7 @@ func TestPairingResultRetainsRustUnit(t *testing.T) {
 // has a Node, as claimants before protocol version 2 sent it.
 func acceptLegacyPairing(t *testing.T, link *Link, token pairingToken, peer protocol.NodeID) error {
 	t.Helper()
-	_, offer, err := link.acceptPairingIdentity(t.Context(), token, peer, EndpointAddress{ID: peer}, nil)
+	_, offer, err := link.acceptPairingIdentity(t.Context(), token, peer, EndpointAddress{ID: peer}, nil, pairingBootstrap)
 	if err == nil {
 		link.confirmPairing(offer)
 	}
@@ -392,13 +395,13 @@ func TestPairingKeepsClaimAvailableUntilConfirmed(t *testing.T) {
 	t.Parallel()
 	link := newFixtureLink(t)
 	store := link.store.(*fixturePeerStore)
-	offer := &pairingOffer{scope: InvitationScope{Kind: protocol.InvitationOtherUser}, token: pairingToken{7},
+	offer := &pairingOffer{role: pairingBootstrap, scope: InvitationScope{Kind: protocol.InvitationOtherUser}, token: pairingToken{7},
 		deadline: link.now().Add(invitationLifetime), stop: make(chan struct{}), paired: make(chan struct{})}
 	link.offer = offer
 	peer := EndpointAddress{ID: protocol.NodeID{2}}
 	hasNode := true
 	store.rememberOutcome = &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "fixture address storage unavailable"}
-	if _, _, err := link.acceptPairingIdentity(t.Context(), offer.token, peer.ID, peer, &hasNode); err == nil {
+	if _, _, err := link.acceptPairingIdentity(t.Context(), offer.token, peer.ID, peer, &hasNode, pairingBootstrap); err == nil {
 		t.Fatal("address storage failure did not fail pairing")
 	}
 	if store.trusted[peer.ID] || link.isTrusted(peer.ID) || offer.peer != nil {
@@ -406,7 +409,7 @@ func TestPairingKeepsClaimAvailableUntilConfirmed(t *testing.T) {
 	}
 	store.rememberOutcome = nil
 	for range 2 {
-		_, saved, err := link.acceptPairingIdentity(t.Context(), offer.token, peer.ID, peer, &hasNode)
+		_, saved, err := link.acceptPairingIdentity(t.Context(), offer.token, peer.ID, peer, &hasNode, pairingBootstrap)
 		if err != nil || saved != offer || channelClosed(offer.paired) {
 			t.Fatalf("claim retry = %p, %v", saved, err)
 		}
@@ -418,5 +421,62 @@ func TestPairingKeepsClaimAvailableUntilConfirmed(t *testing.T) {
 	link.confirmPairing(offer)
 	if !channelClosed(offer.paired) {
 		t.Fatal("acknowledged pairing did not finish")
+	}
+}
+
+func TestInvitationRoleBindsClaimAndTrust(t *testing.T) {
+	for _, role := range []PairingRole{PairingExecutor, PairingRemote, pairingBootstrap} {
+		t.Run(string(role), func(t *testing.T) {
+			endpoint := newFixtureLink(t)
+			peer := EndpointAddress{ID: protocol.NodeID{9}}
+			offer := &pairingOffer{role: role, scope: InvitationScope{Kind: protocol.InvitationOtherUser}, token: pairingToken{7}, deadline: endpoint.now().Add(invitationLifetime), stop: make(chan struct{}), paired: make(chan struct{})}
+			endpoint.offer = offer
+			hasNode := role != PairingRemote
+			wrongType := !hasNode
+			if _, _, err := endpoint.acceptPairingIdentity(t.Context(), offer.token, peer.ID, peer, &wrongType, role); err == nil || offer.peer != nil || endpoint.isTrusted(peer.ID) {
+				t.Fatal("a claimant of the wrong kind gained trust or occupied the invitation")
+			}
+			for _, other := range []PairingRole{PairingExecutor, PairingRemote, pairingBootstrap} {
+				if role == other {
+					continue
+				}
+				if _, _, err := endpoint.acceptPairingIdentity(t.Context(), offer.token, peer.ID, peer, &hasNode, other); err == nil || offer.peer != nil || endpoint.isTrusted(peer.ID) {
+					t.Fatal("a claim naming another role gained trust or occupied the invitation")
+				}
+			}
+			for range 2 {
+				if _, _, err := endpoint.acceptPairingIdentity(t.Context(), offer.token, peer.ID, peer, &hasNode, role); err != nil {
+					t.Fatalf("could not confirm original role: %v", err)
+				}
+			}
+			want := DirectionController
+			if role == PairingExecutor {
+				want = DirectionHost
+			}
+			if got := endpoint.Direction(peer.ID); got != want {
+				t.Fatalf("inviter retained %s, want %s", got, want)
+			}
+		})
+	}
+}
+
+func TestWrongPairingRoleFailsBeforeDial(t *testing.T) {
+	for _, test := range []struct {
+		ticket, expected PairingRole
+		code             protocol.ErrorCode
+	}{
+		{PairingRemote, PairingExecutor, protocol.ErrorCodeWrongTarget},
+		{PairingExecutor, PairingRemote, protocol.ErrorCodeWrongTarget},
+		{pairingBootstrap, PairingRemote, protocol.ErrorCodePermissionDenied},
+		{pairingBootstrap, pairingBootstrap, protocol.ErrorCodePermissionDenied},
+	} {
+		service := newFixtureLink(t)
+		ticket, err := json.Marshal(pairingTicket{Version: 1, Role: test.ticket, Address: EndpointAddress{ID: protocol.NodeID{4}}, Token: pairingToken{1}, ExpiresAtMS: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = service.pairSelected(t.Context(), string(ticket), nil, test.expected); faultValue(err).Code != test.code {
+			t.Fatalf("ticket %s at %s entry: %v", test.ticket, test.expected, err)
+		}
 	}
 }

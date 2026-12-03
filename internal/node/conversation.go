@@ -10,6 +10,7 @@ import (
 )
 
 func (node *Node) conversationEvents(changes []protocol.Event) {
+	node.configurationSyncChanged(changes)
 	node.externalBrowserEvents(changes)
 	node.processSessionEvents(changes, node.removeSessionWorkspaces)
 	node.removedSessionFiles(changes)

@@ -58,7 +58,7 @@ func TestAddressedTeamUsesLeadModelAndInstructions(t *testing.T) {
 	draft := protocol.DefaultConversationStart()
 	draft.Config, draft.Execution = &f.session.Config, protocol.ConversationExecutionModel
 	draft.Association = &protocol.ConversationAssociation{
-		Namespace: "sailry-code", Kind: protocol.NamedGroupChatAssociationKind, ID: "review-room",
+		Namespace: "example-product", Kind: protocol.NamedGroupChatAssociationKind, ID: "review-room",
 		Members: &protocol.GroupChatMembers{Teams: []protocol.TeamID{team.ID}},
 	}
 	draft.Message = protocol.ConversationInput{Text: "Review the plan", References: []protocol.ConversationReference{{
@@ -195,7 +195,7 @@ func TestAddressedRoleExecutesUnderCapturedPermissions(t *testing.T) {
 			if group {
 				draft := protocol.DefaultConversationStart()
 				draft.Config, draft.Execution, draft.Message = &initial.Config, protocol.ConversationExecutionModel, message
-				draft.Association = &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: protocol.GroupChatAssociationKind, ID: "sailry"}
+				draft.Association = &protocol.ConversationAssociation{Namespace: "example-product", Kind: protocol.GroupChatAssociationKind, ID: "sailry"}
 				if scope == "named group" {
 					draft.Association.Kind = protocol.NamedGroupChatAssociationKind
 					draft.Association.Members = &protocol.GroupChatMembers{Roles: []protocol.RoleID{role.ID}}

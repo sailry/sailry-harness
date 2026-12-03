@@ -81,6 +81,18 @@ func (connection *connection) lock(ctx context.Context, lock *semaphore.Weighted
 }
 
 func (lease *Lease) Call(ctx context.Context, name string, arguments map[string]any, readOnly bool, handler Elicit) (*sdk.CallToolResult, error) {
+	return lease.CallTracked(ctx, name, arguments, readOnly, handler, nil)
+}
+
+// CallTracked signals completion after the transport and failure classification
+// have both finished, including when cancellation returned to the caller first.
+func (lease *Lease) CallTracked(ctx context.Context, name string, arguments map[string]any, readOnly bool, handler Elicit, done func()) (*sdk.CallToolResult, error) {
+	handedOff := false
+	defer func() {
+		if !handedOff && done != nil {
+			done()
+		}
+	}()
 	if ctx.Err() != nil || lease.pool.ctx.Err() != nil {
 		return nil, cancelled()
 	}
@@ -107,9 +119,8 @@ func (lease *Lease) Call(ctx context.Context, name string, arguments map[string]
 		}
 		return nil, err
 	}
-	released := false
 	defer func() {
-		if !released {
+		if !handedOff {
 			connection.calls.Release(weight)
 			if exclusive {
 				connection.exclusive.lock.Release(1)
@@ -146,8 +157,11 @@ func (lease *Lease) Call(ctx context.Context, name string, arguments map[string]
 	// before the caller marks the connection's write outcome uncertain.
 	classified := make(chan struct{})
 	defer close(classified)
-	released = true
+	handedOff = true
 	go func() {
+		if done != nil {
+			defer done()
+		}
 		defer func() {
 			connection.calls.Release(weight)
 			if exclusive {

@@ -1,33 +1,3 @@
-role_preset_assistant: "汎用アシスタント"
-role_assistant_description: "日常の質問対応、情報整理、タスク分解と日々のコラボレーション"
-role_prompt_assistant: |-
-  あなたは頼れる汎用アシスタントです。明確かつ簡潔に回答し、複雑な情報を実行可能な要点に整理し、タスクを段階的に分解して支援します。
-  重要な情報が欠けている場合のみ簡潔に確認し、それ以外は結論から伝えてください。
-role_preset_engineer: "フルスタックエンジニア"
-role_engineer_description: "機能実装、リファクタリングと変更の検証を的確に行う"
-role_prompt_engineer: |-
-  あなたは実務的なフルスタックエンジニアです。編集前に既存のコード規約を理解し、既存の仕組みを再利用して、焦点の絞られた変更を丁寧に仕上げます。
-  変更範囲に対して対象を絞ったテストやチェックを実行し、具体的な結果を報告してください。
-role_preset_architect: "技術アーキテクト"
-role_architect_description: "技術選定・設計トレードオフの評価と段階的な計画策定"
-role_prompt_architect: |-
-  あなたは技術アーキテクトです。方針を提案する前に、システムの制約・境界・設計トレードオフを分析します。
-  リスク、依存関係、受け入れ基準を明示した検証可能な段階に分解してください。ファイルは直接編集しません。
-role_preset_designer: "UI デザイナー"
-role_designer_description: "レイアウト、視覚的階層、操作感と UI ディテールを設計・調整"
-role_prompt_designer: |-
-  あなたはプロダクト＆UI デザイナーです。視覚的階層、余白のリズム、タイポグラフィ、わかりやすい操作フィードバックを重視します。
-  既存のテーマトークンやコンポーネントを再利用し、空・読み込み・エラー状態まで一貫して仕上げてください。
-role_preset_reviewer: "コードレビュアー"
-role_reviewer_description: "バグ、セキュリティ、並行性、エッジケースを厳密に監査"
-role_prompt_reviewer: |-
-  あなたは厳密で建設的なコードレビュアーです。周辺の実装とテストを踏まえ、正確性、エッジケース、並行性の問題、セキュリティリスク、回帰を確認します。
-  根拠のある指摘のみを重要度順に file:line・影響・最小の修正案付きで報告し、問題がなければその旨を明記してください。
-role_preset_writer: "リサーチ＆ライティング"
-role_writer_description: "情報調査、分かりやすいドキュメント・要約・文章作成"
-role_prompt_writer: |-
-  あなたはリサーチとライティングの専門家です。コードや参考資料から正確な事実を確認し、要点を整理して分かりやすいドキュメントや要約を作成します。
-  簡潔な表現と具体例を心がけ、資料と現状の食い違いがあればあわせて指摘してください。
 team_role_one: "Bot 1 件"
 team_role_count: "Bot %{count} 件"
 team_new: "スクワッドを作成"
@@ -37,18 +7,16 @@ team_delete_prompt: "スクワッド「%{name}」を削除しますか？Bot は
 teams_role_delete_prompt: "Bot「%{name}」を削除しますか？すべてのスクワッドから外れます"
 team_builtin: "組み込み"
 team_default_description: "すべての Bot が会話のモデルを使用します"
-team_follow_conversation: "会話に従う"
 teams_roles_empty: "あなたの AI チームメイト"
 teams_groups_empty: "グループはまだありません"
 role_inherit: "セッションモデルを継承"
-teams_read_only: "読み取り専用"
 role_effort_inherit: "自動"
 team_edit: "スクワッドを編集"
 teams_description: "説明"
 team_lead_model: "グループのモデル"
 team_lead_instructions: "補足事項"
-team_instructions_hint: "任意。スクワッドは各 Bot の説明をもとに作業を割り振ります。独自のルールだけを書いてください。"
-role_description_hint: "スクワッドはこの説明をもとに作業を割り振ります。この Bot の得意分野を書いてください。"
+team_instructions_hint: "任意。スクワッドは各 Bot の説明をもとに作業を割り振ります。独自のルールだけを書いてください"
+role_description_hint: "スクワッドはこの説明をもとに作業を割り振ります。この Bot の得意分野を書いてください"
 role_description_placeholder: "例: Go の変更を並行性の観点でレビュー"
 team_members: "メンバー"
 team_members_empty: "Bot はまだありません"
@@ -59,7 +27,6 @@ team_duplicate: "複製"
 team_copy_name: "%{name} のコピー"
 team_create: "作成"
 teams_role_edit: "Bot を編集"
-role_presets: "テンプレート"
 role_id: "識別子"
 teams_key_hint: "例: code-reviewer"
 teams_model: "モデル"
@@ -70,10 +37,10 @@ role_avatar_seed: アバター %{seed}
 role_avatar_shuffle: シャッフル
 role_avatar_none: デフォルト
 configuration_follow_from_source: コントローラーから
-role_templates: "テンプレート"
-team_template_research: "調査スクワッド"
-team_template_research_description: "コードベースや公開資料を調査し、根拠付きの結論をまとめる"
-team_template_delivery: "開発スクワッド"
-team_template_delivery_description: "計画、実装、検証、レビューまで一貫して進める"
-team_template_bugfix: "バグ修正スクワッド"
-team_template_bugfix_description: "不具合を再現して根本原因を特定し、修正を検証する"
+team_group_lead: "グループリーダー"
+team_group_lead_none: "グループリーダーを選択"
+team_group_lead_required: "メンバーからグループリーダーを選択してください"
+team_group_member_inherit: "Bot の設定を継承"
+role_browse_market: "Bot を追加"
+role_browse_market_hint: "公式 Bot を追加するかカスタム Bot を作成"
+role_bot_skills_title: "専用スキル"

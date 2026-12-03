@@ -136,7 +136,7 @@ func (node *Node) captureAgentModel(ctx context.Context, binding model.Binding) 
 				}
 				data := filepath.Join(node.profile.Ownership.Path, filepath.FromSlash(directory))
 				return model.ACPCapture{
-					Adapter: declaration, Program: declared, Owner: pluginProgramOwner(user, info.Summary.Name), Version: link.ProductVersion,
+					Adapter: declaration, Program: declared, Owner: pluginProgramOwner(user, info.Summary.Name), Version: link.CurrentProductVersion(),
 					Dir: filepath.Join(data, "programs", declared.ID),
 					// The agent's working directory never holds the Node's session records.
 					Sessions: filepath.Join(data, "program-sessions", declared.ID),

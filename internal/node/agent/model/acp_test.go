@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"charm.land/fantasy"
+	acp "github.com/coder/acp-go-sdk"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/compact"
 	"github.com/sailry/sailry-harness/internal/node/agent/model/acpfixture"
@@ -32,6 +33,45 @@ func TestMain(suite *testing.M) {
 }
 
 type acpFixtureReply = acpfixture.Reply
+
+func TestACPClassifiesContextErrors(t *testing.T) {
+	fixture := acpFixtureModel(t, "", nil, nil)
+	m := fixture.model
+	process, agent, err := m.start(t.Context(), m.specification(""), "error classification")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer process.Kill()
+	for _, tt := range []struct {
+		message string
+		data    any
+		want    FailureKind
+	}{
+		{"maximum context length exceeded", nil, ContextOverflow},
+		{"context_length_exceeded", nil, ContextOverflow},
+		{"context window exhausted", nil, ContextOverflow},
+		{"upstream error", map[string]any{"error": map[string]string{"code": "prompt_too_long"}}, ContextOverflow},
+		{"upstream error", map[string]any{"error": map[string]any{"type": "context_window_exceeded", "message": "Bad request"}}, ContextOverflow},
+		{"invalid parameter", `{"request":{"type":"context_window_exceeded"},"error":{"message":"Bad request"}}`, InvalidRequest},
+		{"invalid parameter", map[string]any{"request": map[string]string{"input": "context_length_exceeded"}}, InvalidRequest},
+		{"context_length_exceeded", map[string]any{"request": map[string]string{"input": "diagnose deadline exceeded"}}, ContextOverflow},
+		{"invalid parameter", map[string]any{"request": map[string]string{"input": "private prompt: check ticket 4291 and rate limit errors"}}, InvalidRequest},
+		{"invalid parameter", `{"request":{"input":"private prompt: deadline exceeded"}}`, InvalidRequest},
+		{"ticket 4291 is invalid", nil, InvalidRequest},
+		{"upstream error", map[string]any{"error": map[string]any{"status": float64(429)}}, RateLimited},
+		{"upstream error", map[string]any{"error": map[string]string{"reason": "RESOURCE_EXHAUSTED"}}, RateLimited},
+		{"upstream error", map[string]any{"error": map[string]string{"code": "DEADLINE_EXCEEDED"}}, Unavailable},
+		{"upstream error", "HTTP/1.1 429", RateLimited},
+		{"rate limit exceeded", nil, RateLimited},
+	} {
+		got := Classify(m.failure(t.Context(), agent, &acp.RequestError{Code: -32602, Message: tt.message, Data: tt.data}))
+		if got == nil || got.Kind != tt.want {
+			t.Errorf("%q returned %v, want %s", tt.message, got, tt.want)
+		} else if strings.Contains(got.Message, "private prompt") {
+			t.Error("error presentation included echoed request data")
+		}
+	}
+}
 
 func mustJSON(t *testing.T, value any) json.RawMessage {
 	t.Helper()
@@ -122,7 +162,7 @@ func acpRequest(t *testing.T, system, messages string, tools ...string) protocol
 func (fixture *acpFixture) run(ctx context.Context, request protocol.PluginModelAdapterWireRequest, each func(fantasy.StreamPart)) acpResult {
 	fixture.t.Helper()
 	var result acpResult
-	err := fixture.model.stream(ctx, request, func(part fantasy.StreamPart) bool {
+	err := fixture.model.stream(ctx, request, &pluginCallRequest{}, func(part fantasy.StreamPart) bool {
 		switch part.Type {
 		case fantasy.StreamPartTypeTextDelta:
 			result.text += part.Delta
@@ -242,7 +282,8 @@ func TestACPRoute(t *testing.T) {
 			{"role":"tool","call_id":%q,"name":"read","is_error":false,"parts":[{"kind":"json","value":"first"}]},
 			{"role":"tool","call_id":%q,"name":"read","is_error":true,"parts":[{"kind":"json","value":{"content":[{"type":"text","text":"second"}]}}]}]`,
 			first.calls[0].ID, first.calls[1].ID, first.calls[0].ID, first.calls[1].ID)
-		second := fixture.run(t.Context(), acpRequest(t, "", history, "read"), nil)
+		request := acpRequest(t, "", history, "read")
+		second := fixture.run(t.Context(), request, nil)
 		if second.failure != nil || second.text != "done" || second.finish != fantasy.FinishReasonStop {
 			t.Fatalf("reply = %#v", second)
 		}
@@ -250,7 +291,7 @@ func TestACPRoute(t *testing.T) {
 			t.Fatalf("the session was not reused: %d sessions", len(sessions))
 		}
 		want := fmt.Sprintf("<tool_response id=%q name=\"read\">\nfirst\n</tool_response>\n\n<tool_response id=%q name=\"read\" error=\"true\">\nsecond\n</tool_response>", first.calls[0].ID, first.calls[1].ID)
-		if fixture.prompt(1) != want {
+		if fixture.prompt(1) != acpSystemPrefix+acpToolReminder(request.Tools)+acpSystemSuffix+want {
 			t.Fatalf("prompt = %q", fixture.prompt(1))
 		}
 	})
@@ -722,7 +763,7 @@ func TestACPSessionContinuation(t *testing.T) {
 			t.Fatalf("reply = %#v", result)
 		}
 		want := fmt.Sprintf("<tool_response id=%q name=\"read\">\ncontent\n</tool_response>\n\nhi", id)
-		if len(fixture.received("session/new")) != 1 || fixture.prompt(1) != acpfixture.Compact || fixture.prompt(2) != want {
+		if len(fixture.received("session/new")) != 1 || fixture.prompt(1) != acpfixture.Compact || fixture.prompt(2) != acpSystemPrefix+acpToolReminder(request.Tools)+acpSystemSuffix+want {
 			t.Fatalf("sessions = %d, prompt = %q", len(fixture.received("session/new")), fixture.prompt(2))
 		}
 	})

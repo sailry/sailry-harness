@@ -41,7 +41,7 @@ func (r *Runtime) hostUpdateAvailable(state *liveHost) bool {
 	}
 	target := state.view.Update.Target
 	if target == "" && !r.hostRelease().Published() {
-		target = link.ProductVersion
+		target = link.CurrentProductVersion()
 	}
 	return hostUpdateAvailable(state.view.Runtime.Version, target)
 }

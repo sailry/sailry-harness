@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../demo/connection.dart';
 import '../features/resources/contributions.dart';
 import '../features/updates/service.dart';
 import '../runtime/preferences.dart';
@@ -14,7 +15,11 @@ class MobileAssembly {
     Map<String, String> legacyBotPortraits = const {},
     this.draftWorkspace,
     this.conversationConfiguration,
+    this.conversationSettings,
+    this.conversationActions,
     this.groupChatAssociation,
+    this.hideSession,
+    this.createDemo = DemoConnection.new,
     this.createUpdates,
   }) : pages = List.unmodifiable(pages),
        legacyBotPortraits = Map.unmodifiable(legacyBotPortraits),
@@ -39,8 +44,30 @@ class MobileAssembly {
   final Widget Function(DraftWorkspaceContext)? draftWorkspace;
   final Widget Function(ConversationConfigurationContext)?
   conversationConfiguration;
+
+  /// Optional product-owned settings sheet for specialized sessions (such as
+  /// Bot DMs or Group chats). Returning null falls back to the generic sheet.
+  final Widget? Function(
+    BuildContext context,
+    HostConnection host,
+    Map<String, dynamic> session,
+  )?
+  conversationSettings;
+
+  /// Optional extra top-right action buttons for specialized sessions.
+  final List<Widget> Function(
+    BuildContext context,
+    HostConnection host,
+    Map<String, dynamic> session,
+  )?
+  conversationActions;
   final Map<String, dynamic>? Function(Map<String, dynamic> team)?
   groupChatAssociation;
+
+  /// Returns true for product-internal sessions (such as silent automated
+  /// pre-review or approval sessions) that should stay hidden from task lists.
+  final bool Function(Map<String, dynamic> session)? hideSession;
+  final DemoConnectionFactory createDemo;
   final AppUpdates Function()? createUpdates;
 
   MobilePage? page(String? id) =>

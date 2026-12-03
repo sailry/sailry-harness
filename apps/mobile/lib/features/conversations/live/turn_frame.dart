@@ -30,6 +30,7 @@ class TurnFrame extends StatefulWidget {
     required this.connected,
     required this.steps,
     required this.count,
+    this.summary,
     required this.answer,
     this.current,
     this.phase,
@@ -44,6 +45,10 @@ class TurnFrame extends StatefulWidget {
 
   /// Tool calls among [steps]; without any, the steps stay inline.
   final int count;
+
+  /// The steps' work in a line ([toolSummary]), shown on their collapsed
+  /// row in place of a bare step count.
+  final ({String label, String detail})? summary;
   final List<Widget> answer;
   final Widget? current;
   final String? phase;
@@ -64,11 +69,22 @@ class TurnFrame extends StatefulWidget {
 
 class _TurnFrameState extends State<TurnFrame> {
   Timer? _timer;
+  bool _ticking = true;
 
   @override
   void initState() {
     super.initState();
     _syncTimer();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final ticking = TickerMode.valuesOf(context).enabled;
+    if (ticking != _ticking) {
+      _ticking = ticking;
+      _syncTimer();
+    }
   }
 
   @override
@@ -79,6 +95,7 @@ class _TurnFrameState extends State<TurnFrame> {
 
   void _syncTimer() {
     final ticking =
+        _ticking &&
         !widget.settled &&
         widget.connected &&
         activeRun(widget.run) &&
@@ -116,6 +133,14 @@ class _TurnFrameState extends State<TurnFrame> {
               ));
     final waiting = widget.waiting;
     final turn = widget.run['turn'];
+    // The summary of the work, then how long it has run.
+    final detail = [
+      if (widget.summary?.detail case final String summary
+          when summary.isNotEmpty)
+        summary,
+      if (!widget.settled && (!active || widget.connected))
+        ?elapsed(widget.run, DateTime.now().millisecondsSinceEpoch),
+    ].join(' · ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -126,16 +151,14 @@ class _TurnFrameState extends State<TurnFrame> {
                   ? 'work-$turn'
                   : 'work-$turn-${widget.segment}',
             ),
-            label: widget.count == 1
-                ? context.tr('conversationStep')
-                : context
-                      .tr('conversationSteps')
-                      .replaceAll('{count}', '${widget.count}'),
-            detail: widget.settled
-                ? null
-                : !active || widget.connected
-                ? elapsed(widget.run, DateTime.now().millisecondsSinceEpoch)
-                : null,
+            label:
+                widget.summary?.label ??
+                (widget.count == 1
+                    ? context.tr('conversationStep')
+                    : context
+                          .tr('conversationSteps')
+                          .replaceAll('{count}', '${widget.count}')),
+            detail: detail.isEmpty ? null : detail,
             children: widget.steps,
           ),
           const SizedBox(height: 10),
@@ -143,7 +166,24 @@ class _TurnFrameState extends State<TurnFrame> {
           ...widget.steps,
         ...widget.answer,
         if (live && current != null)
-          Padding(padding: const EdgeInsets.only(bottom: 16), child: current),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            // The step running now replaces the last at once, so the two
+            // never overlap, and comes up from a dim start, as the desktop's
+            // row details do.
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 240),
+              reverseDuration: Duration.zero,
+              switchInCurve: Curves.easeOut,
+              layoutBuilder: (current, previous) =>
+                  current ?? const SizedBox.shrink(),
+              transitionBuilder: (child, animation) => FadeTransition(
+                opacity: Tween(begin: .3, end: 1.0).animate(animation),
+                child: child,
+              ),
+              child: current,
+            ),
+          ),
         if (live && waiting != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 16),

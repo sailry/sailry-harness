@@ -18,11 +18,15 @@ type (
 	Destination             = viewapi.Destination
 	Terminal                = viewapi.Terminal
 	ConversationSpec        = viewapi.ConversationSpec
+	ConversationOverview    = viewapi.ConversationOverview
 	ConversationDraft       = viewapi.ConversationDraft
 	ConversationAssociation = viewapi.ConversationAssociation
 	GroupChatMembers        = protocol.GroupChatMembers
 	ConversationIdentity    = viewapi.ConversationIdentity
 	ConversationPrompt      = viewapi.ConversationPrompt
+	PanelTabSpec            = viewapi.PanelTabSpec
+	MessageReference        = viewapi.MessageReference
+	SendMessageRequest      = viewapi.SendMessageRequest
 	ComposerProfile         = viewapi.ComposerProfile
 	ComposerModel           = viewapi.ComposerModel
 	ComposerNotice          = viewapi.ComposerNotice
@@ -43,7 +47,9 @@ type (
 	UsageServices           = viewapi.UsageServices
 	MemoryFilter            = viewapi.MemoryFilter
 	MemorySummary           = protocol.MemorySummary
+	NodeAvailability        = viewapi.NodeAvailability
 	Services                = viewapi.Services
+	ProjectActions          = viewapi.ProjectActions
 	NodeInfo                = viewapi.NodeInfo // one entry of Services.Nodes
 	FileTypes               = viewapi.FileTypes
 	DirectoryOptions        = viewapi.DirectoryOptions

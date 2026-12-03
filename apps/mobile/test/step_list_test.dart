@@ -12,7 +12,9 @@ String _earlier(int count) =>
     tr('conversationEarlierSteps').replaceAll('{count}', '$count');
 
 Future<void> _show(WidgetTester tester, Widget child) => tester.pumpWidget(
-  MaterialApp(home: Scaffold(body: SingleChildScrollView(child: child))),
+  MaterialApp(
+    home: Scaffold(body: SingleChildScrollView(child: child)),
+  ),
 );
 
 void main() {

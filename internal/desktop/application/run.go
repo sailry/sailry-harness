@@ -8,7 +8,6 @@ import (
 	"os"
 	"runtime"
 	"slices"
-	"strings"
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/ja"
@@ -16,9 +15,11 @@ import (
 	_ "github.com/egoist/mygo/locales/zh-Hant"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/kit/crychic"
 	"github.com/sailry/sailry-harness/internal/desktop/live"
+	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/picker"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
@@ -37,8 +38,11 @@ type Options struct {
 	// WelcomeCards replaces the built-in shortcuts by position. Omitted slots
 	// keep their localized defaults. The product defaults are never persisted.
 	WelcomeCards []preferences.WelcomeCard
-	Identity     identity.Desktop
-	Assembly     shell.Assembly
+	// ComposerPlaceholder optionally overrides the default composer input
+	// placeholder across conversations (empty return falls back to Harness default).
+	ComposerPlaceholder func(*ui.Context) string
+	Identity            identity.Desktop
+	Assembly            shell.Assembly
 	// AssemblyForProfile optionally builds the live Desktop assembly from the
 	// actual opened profile directory (including isolated --demo profiles).
 	// When omitted or outside a live Node profile, Assembly is used instead.
@@ -73,7 +77,7 @@ func Run(args []string, config Options) (failure error) {
 	}
 	computer.Trampoline()
 	if config.Identity.Version != "" {
-		link.ProductVersion = config.Identity.Version
+		link.SetProductVersion(config.Identity.Version)
 	}
 	options, err := prepareStartup(args, config)
 	if err != nil {
@@ -254,11 +258,26 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 		app := entry.app
 		applyProduct(app, product, name)
 		app.Messages.DefaultCards = slices.Clone(config.WelcomeCards)
+		app.ComposerPlaceholder = config.ComposerPlaceholder
 		app.OnMode = func(mode theme.Mode) {
 			mygo.Theme.SetSource(map[theme.Mode]mygo.ThemeSource{theme.System: mygo.ThemeSystem, theme.Light: mygo.ThemeLight, theme.Dark: mygo.ThemeDark}[mode])
 		}
+		freshLaunch := sessionID == "" && len(windows) == 0
 		if windowPrefs.directory != "" {
-			app.SetPrefs(windowPrefs.load())
+			prefs := windowPrefs.load()
+			if freshLaunch {
+				// Start relaunched desktop windows cleanly on a fresh New
+				// conversation instead of reopening stale historical tabs.
+				prefs.Panes = nil
+				prefs.Tabs = nil
+				prefs.TabOrder = nil
+				prefs.WorkspaceTerminals = nil
+				prefs.PanelOf = ""
+				prefs.PanelTabs = nil
+				prefs.PanelTab = panel.Tab{}
+				prefs.PanelOpen = false
+			}
+			app.SetPrefs(prefs)
 		}
 		if sessionID == "" && product.DefaultEntry != "" {
 			app.Navigate(shell.Page(product.DefaultEntry))
@@ -353,6 +372,8 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 
 			if sessionID != "" {
 				runtime.OpenSession(sessionID)
+			} else if freshLaunch && (product.DefaultEntry == "" || product.DefaultEntry == string(shell.ConversationPage)) {
+				runtime.StartNewConversation()
 			}
 		}
 		windows = append(windows, entry)
@@ -526,24 +547,10 @@ func configureMyGo(app *mygo.Application, config Options) {
 	app.SetVersion(config.Identity.Version)
 }
 
-func defaultWelcomeMark(product identity.Desktop) string {
-	if mark := strings.TrimSpace(preferences.CleanWelcomeMark(product.WelcomeMark)); mark != "" {
-		return mark
-	}
-	switch product.ID {
-	case "harness":
-		return "SAILRY HARNESS"
-	case "code":
-		return "SAILRY CODE"
-	default:
-		return ""
-	}
-}
-
 func applyProduct(app *shell.App, product identity.Desktop, name string) {
 	app.Settings.ProductName, app.Settings.Version = name, product.Version
 	app.Website, app.Feedback = product.Website, product.Feedback
-	app.Messages.DefaultMark = defaultWelcomeMark(product)
+	app.Messages.Logo = icons.Logo(product.WelcomeLogo)
 }
 
 func preferenceLocale(language *string) string {

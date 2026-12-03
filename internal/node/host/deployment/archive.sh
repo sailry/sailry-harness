@@ -28,10 +28,11 @@ if test "${1:-}" = -artifacts; then
   shift 2
 fi
 test $# -eq 0 || { echo 'usage: archive.sh [-artifacts <dir>]' >&2; exit 1; }
-case "${SAILRY_RELEASE_REPOSITORY:-https://github.com/sailry/sailry-harness}" in
-  https://github.com/sailry/sailry-harness | https://github.com/sailry/sailry-code) ;;
-  *) echo 'Official Host packages only support Harness and Code release repositories; forks need an independent package identity' >&2; exit 1 ;;
-esac
+release_repository=${SAILRY_RELEASE_REPOSITORY:-https://github.com/sailry/sailry-harness}
+if ! [[ "$release_repository" =~ ^https://github\.com/[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then
+  echo 'Host packages require a https://github.com/<owner>/<repo> release repository' >&2
+  exit 1
+fi
 
 unset GOROOT
 export GOTOOLCHAIN=go1.27.3 CGO_ENABLED=0
@@ -105,7 +106,7 @@ previous = "task_repository=https://github.com/sailry/sailry-harness\n"
 if source.count(previous) != 1:
     raise SystemExit("Host installer repository declaration is missing or ambiguous")
 source = source.replace(previous, f"task_repository={repository}\n", 1)
-if repository == "https://github.com/sailry/sailry-code":
+if repository != "https://github.com/sailry/sailry-harness":
     previous = 'task_default_version=""\n'
     if source.count(previous) != 1:
         raise SystemExit("Host installer default version declaration is missing or ambiguous")

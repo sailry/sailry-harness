@@ -8,7 +8,28 @@ import (
 	"testing"
 
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
+	"github.com/sailry/sailry-harness/internal/node/process"
 )
+
+func TestWorkspaceProcessBindingRegistration(t *testing.T) {
+	var n Node
+	if err := n.bindWorkspace(nil); err != nil || n.workspace.PrepareProcess != nil {
+		t.Fatal("empty assembly installed a process binding", err)
+	}
+	fixture := &process.CommandBinding{Argv: []string{"fixture"}}
+	bind := func(*moduleapi.WorkspaceRuntime) (moduleapi.WorkspaceBindings, error) {
+		return moduleapi.WorkspaceBindings{PrepareProcess: func(context.Context, string, string) (*process.CommandBinding, error) { return fixture, nil }}, nil
+	}
+	if err := n.bindWorkspace([]moduleapi.WorkspaceBinder{bind}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := n.workspace.PrepareProcess(t.Context(), t.TempDir(), "fixture"); err != nil || got != fixture {
+		t.Fatal("registered process binding unavailable", err)
+	}
+	if err := n.bindWorkspace([]moduleapi.WorkspaceBinder{bind, bind}); err == nil {
+		t.Fatal("ambiguous process ownership was accepted")
+	}
+}
 
 func TestWorkspaceFactoryLifecycle(t *testing.T) {
 	type service struct{ profile string }

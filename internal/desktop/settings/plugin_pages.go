@@ -32,12 +32,6 @@ type PluginPage struct {
 	Render      func(*ui.Context)
 }
 
-// ManagedNodeSelect renders the same setting target on built-in and mounted
-// settings pages.
-func ManagedNodeSelect(c *ui.Context, m *Model) bool {
-	return managedNodeSelect(c, m, &m.ManagedNode)
-}
-
 func (m *Model) packageTargetOffline() bool {
 	if node := m.managedNodeID(); node != "" {
 		return !slices.ContainsFunc(m.managedHosts(), func(host ProviderHost) bool {

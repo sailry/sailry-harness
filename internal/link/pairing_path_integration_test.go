@@ -50,7 +50,7 @@ func TestExplicitRelayPairingPreservesLiveStreams(t *testing.T) {
 			if _, err := direct.WriteContext(ctx, []byte("before:")); err != nil {
 				t.Fatal(err)
 			}
-			offer, err := node.Invite(ctx)
+			offer, err := node.InviteForRole(ctx, PairingRemote)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -62,7 +62,7 @@ func TestExplicitRelayPairingPreservesLiveStreams(t *testing.T) {
 				ep.receive(raw)
 			})
 			priorCircuits := counter.connects.Load()
-			_, err = controller.pairSelected(ctx, offer.Ticket(), []string{relay})
+			_, err = controller.pairSelected(ctx, offer.Ticket(), []string{relay}, PairingRemote)
 			if circuit == nil {
 				if err == nil || faultValue(err).Code != protocol.ErrorCodeUnavailable || offer.IsPaired() {
 					t.Fatalf("pairing without a matching physical path: %v, paired=%t", err, offer.IsPaired())

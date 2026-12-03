@@ -14,8 +14,12 @@ and the official plugin/theme repositories have their own guides.
   new implementation or authorize restoring removed UI.
 - The Go module is `github.com/sailry/sailry-harness`. It owns the core agent
   runtime, Client/Link/Protocol, shared Desktop/Mobile shell, general Harness
-  modules under `modules/`, and public `sdk/*` facades. It does not import
-  downstream product code or bundle official plugin/theme catalogs.
+  modules under `modules/`, and public `sdk/*` facades. It never imports
+  downstream product code, bundles official plugin/theme catalogs, or hardcodes
+  downstream repository slugs, association kinds, page IDs or product-only
+  locale keys in runtime, mobile or test code; downstream specialization uses
+  generic contracts (`sdk/product.SuccessorHost`, `Silent` module discussions,
+  `sdk/native/node`, `sdk/desktop/*`, `MobileAssembly`, `AppUpdates(maxPages)`).
 - Developer-specific workbenches and services (`code-index`, `files` workbench,
   `git`, `worktrees`, `terminal` UI/service, `databases`, `ssh`) belong in
   `sailry-code`, while Harness retains shared protocol/storage/runtime contracts
@@ -31,8 +35,15 @@ and the official plugin/theme repositories have their own guides.
   `internal/desktop/live` connects Client state and actions to the UI.
 - Modules register compile-time feature contributions through `internal/node/moduleapi`,
   Desktop shell registration, or Mobile `MobileAssembly`, with concrete selection
-  isolated to `internal/assembly/*` and downstream `sdk/*` callers. `internal/*`
-  packages must not import `sdk/*` (except `internal/desktop/testassembly`).
+  isolated to `internal/assembly/*` and downstream `sdk/*` callers. Preserve the
+  one-way internal package DAG (`internal/protocol` → `internal/link` →
+  `internal/client` / `internal/node/store` → `internal/node` / `internal/desktop`):
+  `internal/link` never imports `internal/node` (multi-component executables such
+  as `cmd/link-interop` live under `cmd/`), `modules/*/node` and `modules/*/desktop`
+  never cross-import, and neither production nor test code under `internal/*`
+  imports `sdk/*` (except `internal/desktop/testassembly`). Read and set the
+  process product version through `link.CurrentProductVersion()` and
+  `link.SetProductVersion`.
 - Plugins own their feature workflows and UI; core provides shared scoped
   services. Native components belong at reusable framework or platform boundaries.
 - Use pinned libraries and existing infrastructure. Avoid speculative interfaces,
@@ -145,7 +156,11 @@ and the official plugin/theme repositories have their own guides.
 
 - Keep safeguards at real boundaries: authenticated access, path confinement,
   credential protection, revision conflicts and destructive-action confirmation.
-  Do not add redundant approvals or speculative permission systems.
+  Do not add redundant approvals or speculative permission systems. On headless
+  and paired-executor Nodes, mark only mirrored Desktop-owned personal
+  configuration commands as `configurationWrite` (`moduleWritesConfiguration`);
+  machine-scoped settings (`accessMachine`) and non-mirrored Node-local settings
+  stay `ordinaryCommand`.
 - Preserve user projects, sessions, credentials and databases. Unknown outcomes
   require inspection of the original request; do not repeat effects under a new ID.
 - Do not use user profiles or external services as routine test fixtures.

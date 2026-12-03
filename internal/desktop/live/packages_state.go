@@ -39,6 +39,7 @@ type packageState struct {
 	catalogInfos       map[string]protocol.PluginInfo
 	catalogWaiters     map[string][]func()
 	skillCatalog       map[string]protocol.PluginSkillcatalogEntry
+	botCatalog         map[string]protocol.BotCatalogEntry
 	catalogNode        *settings.PackageCatalogNode
 	catalogRevisions   map[string]uint64
 	catalogProjection  uint64
@@ -76,7 +77,7 @@ func newPackageState() *packageState {
 	return &packageState{
 		infos: map[string]protocol.PluginInfo{}, removed: map[string]uint64{}, reads: map[string]bool{}, failures: map[string]string{},
 		updates: map[string]protocol.PluginUpdatesReport{}, directories: map[string]*localPackage{},
-		catalog: map[string]protocol.PluginCatalogEntry{}, catalogSources: map[string]protocol.PluginCatalogSource{}, catalogInfos: map[string]protocol.PluginInfo{}, catalogWaiters: map[string][]func(){}, catalogRevisions: map[string]uint64{}, skillCatalog: map[string]protocol.PluginSkillcatalogEntry{}, updateChecks: map[string]string{},
+		catalog: map[string]protocol.PluginCatalogEntry{}, catalogSources: map[string]protocol.PluginCatalogSource{}, catalogInfos: map[string]protocol.PluginInfo{}, catalogWaiters: map[string][]func(){}, catalogRevisions: map[string]uint64{}, skillCatalog: map[string]protocol.PluginSkillcatalogEntry{}, botCatalog: map[string]protocol.BotCatalogEntry{}, updateChecks: map[string]string{},
 		documents: map[string]string{}, requests: map[string]protocol.Request{}, pending: map[string]protocol.Request{},
 		themes: map[string]theme.Snapshot{}, themeBusy: map[string]bool{},
 	}
@@ -207,7 +208,11 @@ func (r *Runtime) packageOwner() *Runtime {
 // openPackageDetails opens a package on the Node that supplied the link.
 func (r *Runtime) openPackageDetails(c *ui.Context, name string) {
 	root := r.localRuntime()
-	root.selectPackageSettingsNode(r)
+	if r != root {
+		r.openNodeSettings(settings.Plugins)
+		return
+	}
+	root.App.Settings.ManagedNode = ""
 	root.App.Settings.Open(settings.Plugins)
 	root.App.Navigate(shell.SettingsPage)
 	root.packagesFrame(c)

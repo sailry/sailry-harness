@@ -282,7 +282,7 @@ func TestPluginModelWireParity(t *testing.T) {
 		for index := range 128 {
 			request.Tools = append(request.Tools, Tool{Name: fmt.Sprintf("tool_%d", index), InputSchema: map[string]any{"type": "object"}})
 		}
-		wire, err := pluginRequest(binding, request)
+		wire, err := new(pluginCallRequest).build(binding, request)
 		if err != nil {
 			t.Fatal(err)
 		}

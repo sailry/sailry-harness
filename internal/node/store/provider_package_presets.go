@@ -89,13 +89,13 @@ func appendPackagePresets(ctx context.Context, db *sql.Conn, listing protocol.Co
 	return listing, nil
 }
 
-func bindPackageProvider(ctx context.Context, db *sql.Conn, provider *protocol.ConversationProvider, previous *protocol.ConversationProvider, capture bool) error {
+func bindPackageProvider(ctx context.Context, db *sql.Conn, provider *protocol.ConversationProvider, previous *protocol.ConversationProvider, mode presetBindingMode) error {
 	var source protocol.ConversationPresetsSourcePackagePayload
 	body, err := json.Marshal(provider.Preset.Source.Data)
 	if err != nil || json.Unmarshal(body, &source) != nil {
 		return invalid("channel package source is invalid")
 	}
-	if capture && provider.Binding != nil && *provider.Binding != nil {
+	if mode == bindCapturedPreset && provider.Binding != nil && *provider.Binding != nil {
 		binding := **provider.Binding
 		if binding.Package == nil || binding.Package.Name != source.Name || binding.Origin == nil {
 			return invalid("channel package does not match its capture")
@@ -107,7 +107,9 @@ func bindPackageProvider(ctx context.Context, db *sql.Conn, provider *protocol.C
 	if err != nil {
 		return err
 	}
-	if info == nil || !info.Summary.Enabled || info.Summary.Compatibility.Kind != "compatible" || info.Extension == nil || !slices.Contains(info.Extension.Actions, protocol.PluginActionProvideModels) {
+	// A desktop may retain a provider after disabling its package. A mirror
+	// binds the installed declaration while preserving the disabled choice.
+	if info == nil || (!info.Summary.Enabled && mode != bindMirroredPreset) || info.Summary.Compatibility.Kind != "compatible" || info.Extension == nil || !slices.Contains(info.Extension.Actions, protocol.PluginActionProvideModels) {
 		if previous != nil && reflect.DeepEqual(previous.Preset, provider.Preset) && reflect.DeepEqual(previous.Binding, provider.Binding) {
 			return nil
 		}

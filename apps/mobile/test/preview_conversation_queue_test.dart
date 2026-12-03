@@ -27,14 +27,18 @@ void main() {
     await tester.pumpAndSettle();
 
     final priority = find.byKey(const ValueKey('composer-priority'));
-    final allow = find.descendant(
-      of: priority,
-      matching: find.widgetWithText(FilledButton, tr('allowShort')),
-    ).hitTestable();
-    final deny = find.descendant(
-      of: priority,
-      matching: find.widgetWithText(TextButton, tr('deny')),
-    ).hitTestable();
+    final allow = find
+        .descendant(
+          of: priority,
+          matching: find.widgetWithText(FilledButton, tr('allowShort')),
+        )
+        .hitTestable();
+    final deny = find
+        .descendant(
+          of: priority,
+          matching: find.widgetWithText(TextButton, tr('deny')),
+        )
+        .hitTestable();
     void expectApprovalActions() {
       expect(allow, findsOneWidget);
       expect(deny, findsOneWidget);
@@ -57,7 +61,10 @@ void main() {
     );
     await tester.tap(find.widgetWithText(OutlinedButton, tr('pauseQueue')));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(OutlinedButton, tr('resumeQueue')), findsOneWidget);
+    expect(
+      find.widgetWithText(OutlinedButton, tr('resumeQueue')),
+      findsOneWidget,
+    );
 
     Navigator.of(tester.element(sheet)).pop();
     await tester.pumpAndSettle();

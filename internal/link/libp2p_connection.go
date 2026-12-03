@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
+	"github.com/libp2p/go-libp2p/core/peerstore"
 	lpprotocol "github.com/libp2p/go-libp2p/core/protocol"
+	"github.com/libp2p/go-libp2p/p2p/protocol/ping"
 	ma "github.com/multiformats/go-multiaddr"
 	multistream "github.com/multiformats/go-multistream"
 
@@ -22,6 +25,9 @@ const (
 	libp2pPairALPN        = wire.PairALPN
 	libp2pMaxOpenStreams  = 2 * maxConnections * maxStreams
 	libp2pMaxIncomingNode = maxConnections - maxPairings
+	libp2pConnectTimeout  = 6 * time.Second
+	libp2pRTTProbePeriod  = 3 * time.Second
+	libp2pRTTProbeTimeout = 3 * time.Second
 )
 
 func libp2pProtocol(alpn string) lpprotocol.ID { return lpprotocol.ID("/" + alpn) }
@@ -39,13 +45,17 @@ type libp2pConnection struct {
 	accepts  chan peertransport.Stream
 
 	// Protected by endpoint.mu.
-	path    network.Conn // A Pair connection is pinned once its only stream opens.
-	route   string
-	changed chan struct{}
-	closed  *peertransport.CloseReason
-	opened  bool
-	streams int
-	lanWake chan []string // nil requests fresh listeners over the circuit
+	path       network.Conn // A Pair connection is pinned once its only stream opens.
+	route      string
+	rttMS      *uint64
+	rttRoute   string
+	rttAt      time.Time
+	rttProbing bool
+	changed    chan struct{}
+	closed     *peertransport.CloseReason
+	opened     bool
+	streams    int
+	lanWake    chan []string // nil requests fresh listeners over the circuit
 }
 
 var _ peertransport.Connection = (*libp2pConnection)(nil)
@@ -85,11 +95,27 @@ func (endpoint *libp2pEndpoint) connect(ctx context.Context, address peertranspo
 	}()
 	revokeDial := endpoint.gater.authorizeDial(info)
 	defer revokeDial()
-	dial, cancel := context.WithTimeout(ctx, ioTimeout)
+	// Sailry owns reconnect pacing in client.observe; clear Swarm's quadratic
+	// dial backoff so transient failures never lock out retries for minutes.
+	endpoint.clearDialBackoff(info.ID)
+	for _, addr := range info.Addrs {
+		if relayID, ok := libp2pCircuitRelay(addr); ok {
+			endpoint.clearDialBackoff(relayID)
+		}
+	}
+	dial, cancel := context.WithTimeout(ctx, libp2pConnectTimeout)
 	stop := context.AfterFunc(endpoint.ctx, cancel)
 	defer func() { stop(); cancel() }()
-	if err := endpoint.host.Connect(network.WithAllowLimitedConn(dial, "Sailry Link relay fallback"), info); err != nil {
-		return nil, fmt.Errorf("connect libp2p peer: %w", err)
+	// Add candidate addresses and dial via Swarm directly instead of
+	// BasicHost.Connect so Sailry does not stall up to 5s waiting on libp2p
+	// IdentifyWait before running its own CallInspect handshake.
+	endpoint.host.Peerstore().AddAddrs(info.ID, info.Addrs, peerstore.TempAddrTTL)
+	dialCtx := network.WithAllowLimitedConn(dial, "Sailry Link relay fallback")
+	connectedness := endpoint.host.Network().Connectedness(info.ID)
+	if connectedness != network.Connected && connectedness != network.Limited {
+		if _, err := endpoint.host.Network().DialPeer(dialCtx, info.ID); err != nil {
+			return nil, fmt.Errorf("connect libp2p peer: %w", err)
+		}
 	}
 	if err := dial.Err(); err != nil {
 		return nil, err
@@ -424,6 +450,10 @@ func (conn *libp2pConnection) refreshPathLocked() {
 	}
 	if conn.route != route {
 		conn.route = route
+		// Never carry a previous route's RTT (e.g. relay latency) onto the new path.
+		conn.rttMS = nil
+		conn.rttRoute = ""
+		conn.rttAt = time.Time{}
 		if route == "relay" {
 			conn.wakeLANLocked(nil)
 		}
@@ -456,14 +486,63 @@ func (conn *libp2pConnection) Info(ctx context.Context) (peertransport.Connectio
 		return peertransport.ConnectionInfo{}, err
 	}
 	conn.endpoint.mu.Lock()
-	defer conn.endpoint.mu.Unlock()
 	conn.refreshPathLocked()
 	info := peertransport.ConnectionInfo{RemoteID: conn.id, ALPN: conn.alpn, Route: conn.route}
+	if conn.rttMS != nil && conn.rttRoute == conn.route {
+		rtt := *conn.rttMS
+		info.RTTMS = &rtt
+	}
 	if conn.closed != nil {
 		reason := *conn.closed
 		info.Closed = &reason
 	}
+	shouldProbe := conn.closed == nil && conn.alpn == libp2pNodeALPN && !conn.rttProbing &&
+		(conn.route == "p2p" || conn.route == "relay") &&
+		(conn.rttMS == nil || conn.rttRoute != conn.route || time.Since(conn.rttAt) >= libp2pRTTProbePeriod)
+	probeRoute := conn.route
+	if shouldProbe {
+		conn.rttProbing = true
+	}
+	conn.endpoint.mu.Unlock()
+	if shouldProbe {
+		go conn.probeRTT(probeRoute)
+	}
 	return info, nil
+}
+
+// probeRTT measures end-to-end libp2p ping RTT over the active route without
+// dialing new connections: direct P2P probes disallow limited relay streams so
+// a P2P badge never displays relay latency.
+func (conn *libp2pConnection) probeRTT(expectedRoute string) {
+	defer func() {
+		conn.endpoint.mu.Lock()
+		conn.rttProbing = false
+		conn.endpoint.mu.Unlock()
+	}()
+	probeCtx, cancel := context.WithTimeout(conn.ctx, libp2pRTTProbeTimeout)
+	defer cancel()
+	probeCtx = network.WithNoDial(probeCtx, "rtt-probe")
+	if expectedRoute == "relay" {
+		probeCtx = network.WithAllowLimitedConn(probeCtx, "ping")
+	}
+	results := ping.Ping(probeCtx, conn.endpoint.host, conn.peer)
+	select {
+	case <-probeCtx.Done():
+		return
+	case res, ok := <-results:
+		cancel()
+		if !ok || res.Error != nil || res.RTT < 0 {
+			return
+		}
+		ms := uint64((res.RTT + 500*time.Microsecond) / time.Millisecond)
+		conn.endpoint.mu.Lock()
+		if conn.closed == nil && conn.route == expectedRoute {
+			conn.rttMS = &ms
+			conn.rttRoute = expectedRoute
+			conn.rttAt = time.Now()
+		}
+		conn.endpoint.mu.Unlock()
+	}
 }
 
 func (conn *libp2pConnection) WaitPath(ctx context.Context) error {

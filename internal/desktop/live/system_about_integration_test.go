@@ -63,7 +63,7 @@ func TestSystemAboutUI(t *testing.T) {
 	const older, stable, experience, damaged = "0.0.9", "9.1.0", "9.2.0-beta.1", "9.3.0-beta.2"
 	feed.Publish(older, false)
 	installed := filepath.Join(root, "Applications", "Sailry.app")
-	if err := updater.WriteFixtureBundle(installed, link.ProductVersion); err != nil {
+	if err := updater.WriteFixtureBundle(installed, link.CurrentProductVersion()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -110,7 +110,7 @@ func TestSystemAboutUI(t *testing.T) {
 	untouched := func(label string) {
 		t.Helper()
 		version, err := updater.FixtureBundleVersion(installed)
-		if stops, quits, launched := done(); err != nil || version != link.ProductVersion || stops != 0 || quits != 0 || len(launched) != 0 {
+		if stops, quits, launched := done(); err != nil || version != link.CurrentProductVersion() || stops != 0 || quits != 0 || len(launched) != 0 {
 			t.Fatalf("%s: the installed bundle is %q (%v), %d Node stops, %d quits, relaunched %v", label, version, err, stops, quits, launched)
 		}
 	}
@@ -132,7 +132,7 @@ func TestSystemAboutUI(t *testing.T) {
 
 	// (1) SABOUT-001: the running build.
 	settle(window, "the About page", systemUIWait, func() bool { return shown(window, "Check for updates") > 0 })
-	for text, count := range map[string]int{"Version": 2, link.ProductVersion: 2, "Build type": 1, "Development": 1, "License": 1, "Apache-2.0": 1, "Update channel": 1} {
+	for text, count := range map[string]int{"Version": 2, link.CurrentProductVersion(): 2, "Build type": 1, "Development": 1, "License": 1, "Apache-2.0": 1, "Update channel": 1} {
 		if shown(window, text) < count {
 			t.Fatalf("the About page shows %q %d times, want %d; visible text: %q", text, shown(window, text), count, window.tester.Texts())
 		}
@@ -140,7 +140,7 @@ func TestSystemAboutUI(t *testing.T) {
 	if feed.Hits("/releases") != 0 || u.State != settings.UpdateIdle {
 		t.Fatalf("opening the page asked the feed %d times, state %v", feed.Hits("/releases"), u.State)
 	}
-	t.Logf("step 1 passed: About shows version %s, the Development build type and the license; opening it asks no feed", link.ProductVersion)
+	t.Logf("step 1 passed: About shows version %s, the Development build type and the license; opening it asks no feed", link.CurrentProductVersion())
 
 	// (2) SABOUT-002, SABOUT-003, SABOUT-011: Check, Cancel while checking,
 	// and the up-to-date outcome.
@@ -163,7 +163,7 @@ func TestSystemAboutUI(t *testing.T) {
 	}
 	press(window, "Check for updates")
 	toast(window, "Sailry is up to date")
-	if hits := feed.Hits("/releases"); hits != 2 || u.State != settings.UpdateIdle || shown(window, link.ProductVersion) < 2 {
+	if hits := feed.Hits("/releases"); hits != 2 || u.State != settings.UpdateIdle || shown(window, link.CurrentProductVersion()) < 2 {
 		t.Fatalf("after an up-to-date check: %d feed requests, state %v", hits, u.State)
 	}
 	t.Logf("step 2 passed: Check showed Checking with Cancel and a locked channel; Cancel returned to idle without a toast; with only %s published the next Check toasted Sailry is up to date", older)
@@ -260,7 +260,7 @@ func TestSystemAboutUI(t *testing.T) {
 	window.tester.Key(0, ui.KeyEscape)
 	settle(window, "the details close", systemUIWait, func() bool { return !visible(window, detail) })
 	untouched("after a failed download")
-	t.Logf("step 7 passed: the damaged archive of %s showed a failure toast and the page's Details showed %q; the installed bundle remained %s", damaged, detail, link.ProductVersion)
+	t.Logf("step 7 passed: the damaged archive of %s showed a failure toast and the page's Details showed %q; the installed bundle remained %s", damaged, detail, link.CurrentProductVersion())
 
 	// (8) SABOUT-006, SABOUT-008, SABOUT-009 as far as a fixture bundle
 	// goes: Restart now installs. While it runs the page shows the
@@ -307,7 +307,7 @@ func TestSystemAboutUI(t *testing.T) {
 		return u.State == settings.UpdateStopped && shown(window, "Restart required") == 1 && len(window.buttons("Restart")) == 1 && len(window.buttons("Installing")) == 0 &&
 			shown(window, "Could not stop the local Node; restart Sailry") == 1 && channel().Disabled
 	})
-	if version, err := updater.FixtureBundleVersion(installed); err != nil || version != link.ProductVersion {
+	if version, err := updater.FixtureBundleVersion(installed); err != nil || version != link.CurrentProductVersion() {
 		t.Fatalf("an installation whose Node did not stop left the bundle at %q (%v)", version, err)
 	}
 	press(window, "Restart")
@@ -322,7 +322,7 @@ func TestSystemAboutUI(t *testing.T) {
 	if !strings.HasPrefix(launches[0], installed+string(filepath.Separator)) || u.State != settings.UpdateRestarting || !busy("Restarting")() {
 		t.Fatalf("Restart relaunched %v and left the page in state %v", launches, u.State)
 	}
-	t.Logf("step 8a passed: the installation showed the disabled Installing button while the Node stopped. The Node's refusal left %s installed and offered Restart, which showed Restarting, relaunched %s and quit once", link.ProductVersion, launches[0])
+	t.Logf("step 8a passed: the installation showed the disabled Installing button while the Node stopped. The Node's refusal left %s installed and offered Restart, which showed Restarting, relaunched %s and quit once", link.CurrentProductVersion(), launches[0])
 
 	// A new process's service installs for real into the fixture bundle.
 	effects.Lock()

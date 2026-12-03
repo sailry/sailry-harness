@@ -1,0 +1,79 @@
+hostui_hosts_header: Hôtes associés
+hostui_hosts_count: Hôtes associés (%{count})
+hostui_no_hosts: Aucun hôte associé
+hostui_unnamed_host: Appareil %{id}
+hostui_status_online: En ligne
+hostui_status_offline: Hors ligne
+hostui_protocol_label: "Protocole : %{value}"
+hostui_latency_label: "Latence : %{value}"
+hostui_latency_value: "%{ms} ms"
+hostui_latency_unavailable: "—"
+hostui_route_p2p: P2P
+hostui_route_lan: LAN
+hostui_route_relay: Relais
+hostui_route_offline: Hors ligne
+hostui_remove_host: Retirer l’hôte
+hostui_menu_share: Partager…
+hostui_menu_permissions: Autorisations…
+hostui_menu_permissions_pending: Autorisations (%{ready}/%{total})…
+hostui_menu_autostart: Ouvrir à la connexion
+hostui_menu_quit: Quitter %{app}
+
+hostui_share_window_title: "%{app} — Partager le code d’association"
+hostui_share_hero_title: Partager cet hôte
+hostui_share_hero_subtitle: Choisissez une route réseau et saisissez le code à 6 chiffres sur le contrôleur de bureau
+hostui_share_node_title: Sélection du nœud
+hostui_share_node_hint: Changer de nœud actualise automatiquement le code d’association
+hostui_share_node_auto: Relais intelligent
+hostui_share_node_auto_desc: Meilleur relais officiel pour l’accès inter-réseaux
+hostui_share_node_direct: LAN direct
+hostui_share_node_direct_desc: Route locale la plus rapide sur le même réseau
+hostui_share_node_preset_desc: Nœud relais géré
+hostui_share_node_custom: Relais personnalisé
+hostui_share_node_custom_desc: Utiliser votre propre multiadresse relais Libp2p
+hostui_share_custom_placeholder: /ip4/203.0.113.10/tcp/4001/p2p/12D3KooW...
+hostui_share_custom_apply: Appliquer le nœud
+hostui_share_loopback_notice: Le mode boucle locale est actif ; redémarrez avec --internet pour changer de relais
+hostui_share_code_title: Code d’association de l’exécuteur
+hostui_share_state_preparing: Génération du code d’association sécurisé…
+hostui_share_state_retrying: Connexion au service d’association, nouvelle tentative…
+hostui_share_state_ready: Expire dans %{seconds} s · Saisissez-le dans Réglages › Appareils sur le bureau
+hostui_share_state_paired: Associé — appareil ajouté à la liste des hôtes de la barre des menus
+hostui_share_state_failed: Impossible d’obtenir un code d’association ; vérifiez le réseau et réessayez
+hostui_share_copy: Copier le code
+hostui_share_copied: Copié
+hostui_share_refresh: Actualiser le code
+hostui_share_new_code: Générer un nouveau code
+hostui_share_flow_desktop: Bureau contrôleur
+hostui_share_flow_encrypted: Lien chiffré
+hostui_share_flow_host: Cet hôte
+
+hostui_perm_window_title: "%{app} — Guide des autorisations"
+hostui_perm_hero_title: Accorder les autorisations d’exécution
+hostui_perm_hero_subtitle: Autorisez %{app} à accéder aux fichiers de projet et à automatiser les tâches de bureau
+hostui_perm_hero_done_title: Toutes les autorisations sont prêtes
+hostui_perm_hero_done_subtitle: "%{app} dispose de toutes les capacités d’exécution et reste discret dans la barre des menus"
+hostui_perm_progress: "Prêt %{ready} / %{total}"
+hostui_perm_step1_title: Cliquer sur Autoriser
+hostui_perm_step1_desc: Ouvrez directement le volet Confidentialité correspondant
+hostui_perm_step2_title: Activer l’interrupteur
+hostui_perm_step2_desc: Activez %{app} ou glissez-le dans la liste
+hostui_perm_step3_title: Vérification automatique
+hostui_perm_step3_desc: L’état passe au vert en direct sans redémarrage
+hostui_perm_full_disk_title: Accès complet au disque
+hostui_perm_full_disk_desc: Lire et compiler les espaces de travail dans les dossiers protégés et volumes externes
+hostui_perm_accessibility_title: Accessibilité
+hostui_perm_accessibility_desc: Piloter l’automatisation UI, les raccourcis clavier et les fenêtres pour les tâches
+hostui_perm_screen_title: Enregistrement de l’écran
+hostui_perm_screen_desc: Capturer le contexte visuel lors de l’inspection d’écran ou du contrôle de l’ordinateur
+hostui_perm_badge_granted: Accordée
+hostui_perm_badge_pending: En attente
+hostui_perm_action_authorize: Autoriser
+hostui_perm_action_settings: Réglages Système
+hostui_perm_action_granted: Configuré
+hostui_perm_finder_hint: "%{app} n’apparaît pas dans la liste macOS ? Affichez-le dans le Finder et glissez-le dans Réglages Système"
+hostui_perm_reveal_finder: Afficher dans le Finder
+hostui_perm_recheck: Revérifier
+hostui_perm_later: Configurer plus tard
+hostui_perm_finish: Terminé
+hostui_autostart_failed: Impossible de mettre à jour le lancement à l’ouverture de session

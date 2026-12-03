@@ -119,7 +119,7 @@ func TestSidebarProjection(t *testing.T) {
 		}
 		r := &Runtime{ctx: t.Context(), App: shell.NewLive(Sidebar(snapshot, preferences.Default())), Preferences: preferences.Open(filepath.Join(t.TempDir(), "preferences.json"))}
 		r.applyPreferences()
-		initial := updateChannel(nil, link.ProductVersion)
+		initial := updateChannel(nil, link.CurrentProductVersion())
 		r.savePreferences()
 		r.workers.Wait()
 		if r.App.Settings.Model.Channel != initial || r.Preferences.Data.UpdateChannel != nil {

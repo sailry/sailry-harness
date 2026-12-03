@@ -5,11 +5,11 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/markdown"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -48,7 +48,11 @@ func (s *State) replyMarkdown(c *ui.Context, row ui.Element, turn, text string, 
 		m.open, m.block = m.openLink, m.embedBlock
 		return m
 	})
-	binding.list, binding.turn = s.lists[s.renderSession], turn
+	listKey := s.renderSlot
+	if listKey == "" {
+		listKey = s.renderSession
+	}
+	binding.list, binding.turn = s.lists[listKey], turn
 	bindReplyOptions(&binding.options, &s.md)
 	binding.bindCodeBlocks(s)
 	binding.options.OnLink = binding.open
@@ -108,7 +112,7 @@ func bindReplyOptions(dst, src *markdown.Options) {
 func (m *replyMarkup) openLink(dest string) {
 	if m.list != nil && m.list.frame.state != nil {
 		f := &m.list.frame
-		f.state.followTurn(f.c, f.id, m.turn, dest)
+		f.state.followTurn(f.c, m.list.slotKey, f.id, m.turn, dest)
 	}
 }
 

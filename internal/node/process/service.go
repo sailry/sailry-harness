@@ -273,6 +273,7 @@ func (s *Service) run(ctx context.Context, entry *commandEntry) {
 	s.mu.Lock()
 	release := entry.launch.Release
 	entry.input, entry.launch.Stdin, entry.launch.Environment, entry.launch.Release = nil, "", nil, nil
+	entry.launch.Binding = nil
 	// Once the runner has stopped producing output, choose the final capture
 	// mode before a competing foreground-to-background promotion can enter.
 	entry.settling = true

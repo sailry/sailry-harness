@@ -88,7 +88,10 @@ func cloneMetadata(src canonical.Metadata) canonical.Metadata {
 		dst.Input = in
 	}
 	if src.Presentation != nil {
-		pres := &canonical.Presentation{}
+		pres := &canonical.Presentation{
+			Speaker:     src.Presentation.Speaker,
+			SpeakerRole: clonePtr(src.Presentation.SpeakerRole),
+		}
 		if len(src.Presentation.Groupings) != 0 {
 			pres.Groupings = clone(src.Presentation.Groupings)
 		}

@@ -15,7 +15,7 @@ func TestStandingApprovalsWireAndActive(t *testing.T) {
 	grant := StandingApproval{
 		ID:          grantID,
 		Revision:    3,
-		Module:      "code-assistant",
+		Module:      "example-assistant",
 		Operation:   ToolOperationStartProjectTask,
 		Scope:       StandingApprovalScope{Project: &proj},
 		MaxUses:     &maxUses,
@@ -55,12 +55,12 @@ func TestStandingApprovalsWireAndActive(t *testing.T) {
 	}
 
 	// Commands: list (read-only), create (durable), revoke (durable).
-	listCmd := Command{Kind: "list_standing_approvals", Data: CommandListStandingApprovalsPayload{Module: "code-assistant", Project: &proj, IncludeHistory: true}}
+	listCmd := Command{Kind: "list_standing_approvals", Data: CommandListStandingApprovalsPayload{Module: "example-assistant", Project: &proj, IncludeHistory: true}}
 	if listCmd.Durable() {
 		t.Fatal("list_standing_approvals must be read-only (non-durable)")
 	}
 	createCmd := Command{Kind: "create_standing_approval", Data: StandingApprovalDraft{
-		Module:      "code-assistant",
+		Module:      "example-assistant",
 		Operation:   ToolOperationStartProjectTask,
 		Scope:       StandingApprovalScope{Project: &proj},
 		MaxUses:     &maxUses,

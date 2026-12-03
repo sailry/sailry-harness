@@ -103,6 +103,10 @@ type ContextMeterState struct {
 	Open, Expanded bool
 	Selected       string
 	folds          map[string]bool
+	// Metrics are the usage figures the summary lists under the context:
+	// the providers' quotas as bars, then each owner's figures; nil for
+	// none. The composer sets it each frame.
+	Metrics func(c *ui.Context) MetricSet
 	// The summary opens as the pointer rests on the meter and closes as it
 	// leaves the meter and the popover, unless a click pinned it or the
 	// details were opened: rest and left are when those began, pinned that
@@ -213,9 +217,10 @@ func (d *ContextStats) remaining(limit uint64) *uint64 {
 
 const contextUnknown = "—"
 
-// ContextMeter is the composer's context indicator left of the model chip.
-// It opens a summary of the window and input cache, with session details on
-// demand. The toolbar ring is muted until compaction is near.
+// ContextMeter is the composer's usage at the end of its context bar: a
+// ring and the share of the window used. It opens a summary of the window,
+// the session's pace and the usage figures, with session details on demand.
+// The ring is muted until compaction is near.
 func ContextMeter(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 	if d == nil {
 		return
@@ -228,11 +233,20 @@ func ContextMeter(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 	percent := max(d.percent(), 0)
 	// The ring needs no hover background or tooltip: resting on it shows
 	// the summary itself, and a click pins it open.
-	b := ui.ButtonBase(c.Key("context-meter")).Label(hint).Height(24).PaddingX(4).Radius(12).Shrink(0).
-		Center().Cursor(ui.CursorPointer)
+	b := ui.ButtonBase(c.Key("context-meter")).Label(hint).Height(24).PaddingX(8).Gap(6).Radius(12).Shrink(0).
+		AlignItems(ui.Center).Cursor(ui.CursorPointer)
+	if b.Hovered() || s.Open {
+		b.Background(theme.Of(c).Hover)
+	}
 	s.hover(c, b.Hovered() || s.over)
 	b.HasPopup(ui.PopupDialog).Expanded(s.Open).
-		Children(func() { kit.Ring(c, percent, d.Compacting, tone, "") }).
+		Children(func() {
+			kit.Ring(c, percent, d.Compacting, tone, "")
+			if d.percent() >= 0 {
+				ui.Text(c, percentLabel(d.percent())).FontSize(13).FontFeatures("tnum").SingleLine().
+					TextColor(theme.Of(c).MutedForeground)
+			}
+		}).
 		OnClick(func() {
 			if s.Open && !s.pinned {
 				s.pinned = true
@@ -248,7 +262,7 @@ func ContextMeter(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 		_, window := c.Size()
 		ui.Scroll(c.Key("summary-scroll")).FillWidth().MaxHeight(min(usagePanelHeight, max(window-usagePanelRoom, usagePanelLeast))).
 			PaddingX(16).Children(func() {
-			contextSummary(c, d)
+			contextSummary(c, s, d)
 		})
 		contextToggle(c, s)
 	})
@@ -262,51 +276,151 @@ func ContextMeter(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 	s.over = panel != (ui.Element{}) && panel.Hovered()
 }
 
-func contextSummary(c *ui.Context, d *ContextStats) {
+// contextSummary is the meter's card: the window's share used over its bar
+// with the compaction line and the cache's hit rate, the session's pace in
+// four tiles, then the usage figures (ContextMeterState.Metrics).
+func contextSummary(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 	p := theme.Of(c)
-	key, tone := d.State()
-	percent, percentText := d.percent(), contextUnknown
-	if percent >= 0 {
-		percentText = percentLabel(percent)
-	}
-	basis := ""
-	if d.Tokens != nil {
-		basis = i18n.T(c, "meter_basis_observed")
-		if d.Estimated {
-			basis = i18n.T(c, "meter_basis_estimate")
-		}
-	}
-	model := d.Model
-	if model == "" {
-		model = contextUnknown
-	}
-	ui.Column(c.Key("summary")).FillWidth().Padding(14, 0).Gap(6).Children(func() {
-		ui.Row(c.Key("window")).FillWidth().Gap(14).AlignItems(ui.Center).Children(func() {
-			kit.RingSized(c.Key("ring"), 64, 5, max(percent, 0), d.Compacting, tone, i18n.T(c, key)).
-				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, percentText).FontSize(14).FontWeight(500).FontFeatures("tnum").SingleLine()
+	key, _ := d.State()
+	percent := d.percent()
+	ui.Column(c.Key("summary")).FillWidth().Padding(14, 0).Gap(12).Children(func() {
+		ui.Column(c.Key("window")).FillWidth().Gap(8).Children(func() {
+			ui.Row(c.Key("share")).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+				share := i18n.T(c, key)
+				if percent >= 0 && !d.Compacting {
+					share = strings.ReplaceAll(i18n.T(c, "meter_used_percent"), "%{value}", percentLabel(percent))
+				}
+				ui.Text(c, share).FontSize(14).FontWeight(500).Grow(1).MinWidth(0).SingleLine()
+				ui.Text(c, tokenLabel(d.Tokens, d.Estimated)+" / "+contextBoundLabel(d.Limit)).FontSize(13).
+					FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.MutedForeground)
 			})
-			ui.Column(c.Key("counts")).Grow(1).MinWidth(0).Children(func() {
-				contextRow(c.Key("used"), i18n.T(c, "meter_used_tokens"), tokenLabel(d.Tokens, d.Estimated), 0, basis)
-				contextRow(c.Key("remaining"), i18n.T(c, "meter_available_tokens"), tokenLabel(d.remaining(d.Limit), d.Estimated), 0, "")
-				contextRow(c.Key("limit"), i18n.T(c, "meter_window_limit"), contextBoundLabel(d.Limit), 0, "")
-			})
+			ui.Progress(c.Key("bar"), max(percent, 0)/100).FillWidth().Height(4).Label(i18n.T(c, "meter_title"))
+			var notes []string
+			if d.Threshold > 0 {
+				notes = append(notes, strings.ReplaceAll(i18n.T(c, "meter_compact_at"), "%{value}", contextBoundLabel(d.Threshold)))
+			}
+			if rate := contextHitRate(d.CurrentInput, d.CurrentCached); rate != "" {
+				notes = append(notes, i18n.T(c, "meter_cache_hit")+" "+rate)
+			}
+			if len(notes) > 0 {
+				ui.Text(c.Key("notes"), strings.Join(notes, " · ")).FontSize(12).TextColor(p.MutedForeground)
+			}
 		})
-		if d.Compacting {
-			ui.Text(c.Key("compacting"), i18n.T(c, key)).FontSize(12).TextColor(p.MutedForeground).SingleLine()
+		contextPace(c, d)
+		if s.Metrics != nil {
+			meterFigures(c, s.Metrics(c))
 		}
-		ui.Divider(c.Key("window-divider")).Background(p.Border)
-		ui.Column(c.Key("model")).FillWidth().Children(func() {
-			contextRow(c.Key("threshold"), i18n.T(c, "meter_threshold"), contextBoundLabel(d.Threshold), 0, "")
-			contextRow(c.Key("name"), i18n.T(c, "meter_model"), model, 0, d.Model)
-		})
-		ui.Divider(c.Key("cache-divider")).Background(p.Border)
-		ui.Column(c.Key("cache")).FillWidth().Children(func() {
-			note := i18n.T(c, "meter_cache_read") + " / " + i18n.T(c, "meter_input")
-			contextRow(c.Key("current"), i18n.T(c, "meter_last_cache"), contextCacheLabel(d.CurrentInput, d.CurrentCached), 0, note)
-			contextRow(c.Key("total"), i18n.T(c, "meter_total_cache"), contextCacheLabel(d.Input, d.Cached), 0, note)
-		})
 	})
+}
+
+// contextPace is the session's pace in a 2×2 grid: the last first token,
+// the output speed, the turns and the tokens.
+func contextPace(c *ui.Context, d *ContextStats) {
+	p := theme.Of(c)
+	first, speed, turns, tokens := contextUnknown, contextUnknown, contextUnknown, contextUnknown
+	if d.FirstToken != nil {
+		first = contextDuration(c, *d.FirstToken)
+	}
+	if d.Speed != nil {
+		speed = fmt.Sprintf("%.0f/s", *d.Speed)
+	}
+	if d.Turns != nil {
+		turns = fmt.Sprint(*d.Turns)
+	}
+	if d.Input != nil || d.Output != nil {
+		var n uint64
+		if d.Input != nil {
+			n += *d.Input
+		}
+		if d.Output != nil {
+			n += *d.Output
+		}
+		tokens = Count(int(n))
+	}
+	tiles := [4][2]string{
+		{i18n.T(c, "meter_first_response"), first}, {contextTPSLabel, speed},
+		{i18n.T(c, "composer_turns"), turns}, {i18n.T(c, "composer_tokens"), tokens},
+	}
+	ui.Column(c.Key("pace")).FillWidth().Gap(8).Children(func() {
+		for row := 0; row < 4; row += 2 {
+			ui.Row(c.Key(row)).FillWidth().Gap(8).Children(func() {
+				for _, tile := range tiles[row : row+2] {
+					ui.Column(c.Key(tile[0])).Grow(1).Basis(0).MinWidth(0).Padding(8, 10).Gap(2).Radius(10).
+						Background(p.Foreground.Alpha(0.04)).Children(func() {
+						ui.Text(c, tile[0]).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+						ui.Text(c, tile[1]).FontSize(14).FontWeight(500).FontFeatures("tnum").SingleLine()
+					})
+				}
+			})
+		}
+	})
+}
+
+// meterFigures are the usage figures under the pace: each meter of the
+// providers' figures (a plan's quota) as a bar, then each owner's figures
+// as rows, owner after owner with a divider between.
+func meterFigures(c *ui.Context, set MetricSet) {
+	p := theme.Of(c)
+	var quotas []Row
+	var plain [][]Metric
+	var lead []Metric
+	for _, m := range set.Lead {
+		meters := false
+		for _, row := range m.Rows {
+			if row.Meter {
+				quotas, meters = append(quotas, row), true
+			}
+		}
+		if !meters {
+			lead = append(lead, m)
+		}
+	}
+	if len(lead) > 0 {
+		plain = append(plain, lead)
+	}
+	for _, group := range set.Groups {
+		if len(group) > 0 {
+			plain = append(plain, group)
+		}
+	}
+	if len(quotas) > 0 {
+		ui.Column(c.Key("quotas")).FillWidth().Gap(10).Children(func() {
+			for i, row := range quotas {
+				ui.Column(c.Key(i)).FillWidth().MinWidth(0).Gap(6).Children(func() {
+					ui.Row(c).FillWidth().MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, row.Label).FontSize(13).SingleLine().Grow(1).MinWidth(0)
+						ui.Text(c, row.Value).FontSize(12).SingleLine().Shrink(0).FontFeatures("tnum").TextColor(p.MutedForeground)
+					})
+					ui.Progress(c, math.Max(0, math.Min(100, row.Progress))/100).FillWidth().Height(4).Label(row.Label)
+				})
+			}
+		})
+	}
+	for i, group := range plain {
+		if i > 0 || len(quotas) > 0 {
+			ui.Divider(c.Key(fmt.Sprint("figures-divider/", i))).Background(p.Border)
+		}
+		ui.Column(c.Key(fmt.Sprint("figures/", i))).FillWidth().Children(func() {
+			for _, m := range group {
+				ui.Row(c.Key(m.ID)).FillWidth().MinWidth(0).Height(26).Gap(8).AlignItems(ui.Center).Children(func() {
+					if m.Icon != nil {
+						ui.Icon(c, m.Icon).FontSize(14).Shrink(0).TextColor(p.MutedForeground)
+					}
+					ui.Text(c, m.Label).FontSize(13).Grow(1).MinWidth(0).SingleLine().TextColor(p.MutedForeground)
+					ui.Text(c, m.Value).FontSize(13).Shrink(0).FontFeatures("tnum").SingleLine()
+				})
+			}
+		})
+	}
+}
+
+// contextHitRate is the share of a request's input read from the cache, ""
+// where unknown.
+func contextHitRate(input, cached *uint64) string {
+	if input == nil || *input == 0 || cached == nil || *cached > *input {
+		return ""
+	}
+	return percentLabel(float64(*cached) * 100 / float64(*input))
 }
 
 func contextBoundLabel(n uint64) string {

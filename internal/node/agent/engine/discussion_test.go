@@ -21,9 +21,9 @@ func TestLegacyBotPlanAndFullDoNotControlTools(t *testing.T) {
 		response(call("shell", "run_command", `{}`), call("file", "read_file", `{}`),
 			call("spawn", "spawn_agent", `{}`), call("load", "load_skill", `{}`),
 			call("discover", "tool_search", `{}`), call("by_name", "call_tool", `{}`),
-			call("spoof", "counterfeit", `{}`), call("read", "list_project_tasks", `{}`),
-			call("create", "create_project_todo", `{}`), call("assign", "assign_project_task_owner", `{}`),
-			call("dispatch", "dispatch_project_task", `{}`), finish()),
+			call("spoof", "counterfeit", `{}`), call("read", "fixture_list", `{}`),
+			call("create", "fixture_create", `{}`), call("assign", "fixture_assign", `{}`),
+			call("dispatch", "fixture_dispatch", `{}`), finish()),
 		response(text("Discussion is complete."), finish()),
 	}}
 	var forbidden, admitted, boundHooks atomic.Int32
@@ -56,10 +56,10 @@ func TestLegacyBotPlanAndFullDoNotControlTools(t *testing.T) {
 			t.Errorf("legacy capture was not normalized: %+v", inv.Turn.Config)
 		}
 		return []Tool{
-			discussionProjectFixture("list_project_tasks", protocol.ToolOperationReadProjectTask, true, false, allowed),
-			discussionProjectFixture("create_project_todo", protocol.ToolOperationCreateProjectTodo, false, false, allowed),
-			discussionProjectFixture("assign_project_task_owner", protocol.ToolOperationAssignProjectTaskOwner, false, false, allowed),
-			discussionProjectFixture("dispatch_project_task", protocol.ToolOperationStartProjectTask, false, true, blocked),
+			discussionProjectFixture("fixture_list", protocol.ToolOperationReadProjectTask, true, false, allowed),
+			discussionProjectFixture("fixture_create", protocol.ToolOperationCreateProjectTodo, false, false, allowed),
+			discussionProjectFixture("fixture_assign", protocol.ToolOperationAssignProjectTaskOwner, false, false, allowed),
+			discussionProjectFixture("fixture_dispatch", protocol.ToolOperationStartProjectTask, false, true, blocked),
 			discussionProjectFixture("read_file", protocol.ToolOperationReadFile, true, false, blocked),
 			{Definition: FunctionTool("counterfeit", "Wrong binding", nil), ReadOnly: true, Execute: blocked,
 				Binding: &store.ApprovalBinding{Tool: "counterfeit", Operation: &readOp}},
@@ -68,7 +68,7 @@ func TestLegacyBotPlanAndFullDoNotControlTools(t *testing.T) {
 	config := f.session.Config
 	config.Mode, config.Permission = protocol.WorkModePlan, protocol.PermissionFull
 	draft := protocol.DefaultConversationStart()
-	draft.Association = &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: "assistant", ID: "sailry"}
+	draft.Association = &protocol.ConversationAssociation{Namespace: "example-product", Kind: "assistant", ID: "sailry"}
 	draft.Config, draft.Execution, draft.Message.Text = &config, protocol.ConversationExecutionModel, "Discuss project work."
 	turn := f.command("start_session", &draft).Data.(protocol.QueuedTurn)
 	// Simulate a queue created before the discussion policy. The revised capture
@@ -100,7 +100,7 @@ func TestLegacyBotPlanAndFullDoNotControlTools(t *testing.T) {
 	for _, request := range m.calls {
 		names := offeredNames(request)
 		slices.Sort(names)
-		if !slices.Equal(names, []string{"assign_project_task_owner", "create_project_todo", "dispatch_project_task", "list_project_tasks"}) {
+		if !slices.Equal(names, []string{"fixture_assign", "fixture_create", "fixture_dispatch", "fixture_list"}) {
 			t.Fatalf("wrong discussion catalog: %v", names)
 		}
 	}
@@ -119,16 +119,16 @@ func TestBotRoleToolsRemainAnUpperBound(t *testing.T) {
 			callbacks := func(context.Context, canonical.ToolRequest) ToolResult { return ToolResult{} }
 			f.r.toolsForTurn = func(context.Context, *store.AgentInvocation) ([]Tool, error) {
 				return []Tool{
-					discussionProjectFixture("list_project_tasks", protocol.ToolOperationReadProjectTask, true, false, callbacks),
-					discussionProjectFixture("assign_project_task_owner", protocol.ToolOperationAssignProjectTaskOwner, false, false, callbacks),
-					discussionProjectFixture("create_project_todo", protocol.ToolOperationCreateProjectTodo, false, false, callbacks),
+					discussionProjectFixture("fixture_list", protocol.ToolOperationReadProjectTask, true, false, callbacks),
+					discussionProjectFixture("fixture_assign", protocol.ToolOperationAssignProjectTaskOwner, false, false, callbacks),
+					discussionProjectFixture("fixture_create", protocol.ToolOperationCreateProjectTodo, false, false, callbacks),
 				}, nil
 			}
 			role := protocol.DefaultRoleProfile()
 			role.ID, role.Key, role.Name, role.ReadOnly = protocol.NewRoleID(), "reviewer", "Reviewer", readOnly
 			role.Tools = &[]protocol.PluginConversationTool{
-				{Kind: "builtin", Data: &protocol.PluginConversationToolBuiltinPayload{Name: "list_project_tasks"}},
-				{Kind: "builtin", Data: &protocol.PluginConversationToolBuiltinPayload{Name: "assign_project_task_owner"}},
+				{Kind: "builtin", Data: &protocol.PluginConversationToolBuiltinPayload{Name: "fixture_list"}},
+				{Kind: "builtin", Data: &protocol.PluginConversationToolBuiltinPayload{Name: "fixture_assign"}},
 			}
 			if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
 				out, _, err := store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: role}})
@@ -140,7 +140,7 @@ func TestBotRoleToolsRemainAnUpperBound(t *testing.T) {
 				t.Fatal(err)
 			}
 			draft := protocol.DefaultConversationStart()
-			draft.Association = &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: "assistant", ID: "role:" + role.ID.String()}
+			draft.Association = &protocol.ConversationAssociation{Namespace: "example-product", Kind: "assistant", ID: "role:" + role.ID.String()}
 			draft.Config, draft.Message.Text, draft.Execution = &f.session.Config, "Review project work.", protocol.ConversationExecutionTeam
 			draft.Role = &protocol.RoleReference{ID: role.ID, Revision: role.Revision}
 			turn := f.command("start_session", &draft).Data.(protocol.QueuedTurn)
@@ -149,9 +149,9 @@ func TestBotRoleToolsRemainAnUpperBound(t *testing.T) {
 			if m.count() != 1 {
 				t.Fatalf("role Bot should reply directly, got %d calls", m.count())
 			}
-			want := []string{"list_project_tasks"}
+			want := []string{"fixture_list"}
 			if !readOnly {
-				want = append(want, "assign_project_task_owner")
+				want = append(want, "fixture_assign")
 			}
 			got := offeredNames(m.calls[0])
 			slices.Sort(got)
@@ -213,7 +213,7 @@ func TestGroupChatSelfIdentityAndMultiSpeakerProjection(t *testing.T) {
 
 	// Turn 1: Unaddressed Sailry group chat turn.
 	draft := protocol.DefaultConversationStart()
-	draft.Association = &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: protocol.GroupChatAssociationKind, ID: "sailry"}
+	draft.Association = &protocol.ConversationAssociation{Namespace: "example-product", Kind: protocol.GroupChatAssociationKind, ID: "sailry"}
 	draft.Config, draft.Execution, draft.Message.Text = &f.session.Config, protocol.ConversationExecutionModel, "你好"
 	turn1 := f.command("start_session", &draft).Data.(protocol.QueuedTurn)
 	f.start()
@@ -269,7 +269,7 @@ func TestGroupChatSelfIdentityAndMultiSpeakerProjection(t *testing.T) {
 		`You are replying in this turn as role "Maya" (key: ux_designer).`,
 		`Role description: Desktop UX specialist`,
 		`The user's @mention of "Maya" in this message addresses YOU directly.`,
-		`[Speaker: Sailry]`,
+		`[Speaker: Default assistant]`,
 		`[Speaker: 快速开发]`,
 	} {
 		if !strings.Contains(req3, want) {
@@ -349,7 +349,7 @@ func TestTeamBotAllowsAddressingMemberRoleDirectly(t *testing.T) {
 	}
 	// Start a direct Team Bot chat with 快速开发.
 	draft := protocol.DefaultConversationStart()
-	draft.Association = &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: "assistant", ID: "team:" + team.ID.String()}
+	draft.Association = &protocol.ConversationAssociation{Namespace: "example-product", Kind: "assistant", ID: "team:" + team.ID.String()}
 	draft.Team = &protocol.TeamSelection{ID: team.ID, Revision: &team.Revision}
 	draft.Config, draft.Execution, draft.Message.Text = &f.session.Config, protocol.ConversationExecutionTeam, "大家好"
 	turn1 := f.command("start_session", &draft).Data.(protocol.QueuedTurn)
@@ -505,7 +505,7 @@ func TestProjectLeadDiscussionIdentity(t *testing.T) {
 	t.Parallel()
 	projectID := protocol.NewProjectID()
 	leadAssoc := &protocol.ConversationAssociation{
-		Namespace: "sailry-code",
+		Namespace: "example-product",
 		Kind:      protocol.ProjectLeadAssociationKind,
 		ID:        "project:" + projectID.String(),
 	}
@@ -520,7 +520,7 @@ func TestProjectLeadDiscussionIdentity(t *testing.T) {
 	f.start()
 	f.waitRun(turn.ID, protocol.ConversationStatusCompleted)
 	p := promptText(m.calls[0])
-	if !strings.Contains(p, "Conversation: project lead discussion.") || !strings.Contains(p, "You are replying as Sailry.") || strings.Contains(p, "group chat") {
+	if !strings.Contains(p, "Conversation: project lead discussion.") || !strings.Contains(p, "You are the project lead.") || strings.Contains(p, "group chat") {
 		t.Fatalf("unexpected bot project lead prompt:\n%s", p)
 	}
 
@@ -581,11 +581,13 @@ func TestCoordinatorGroupDiscussionPrompts(t *testing.T) {
 	m := &scriptedModel{scripts: []script{
 		response(text("Coordinator direct reply."), finish()),
 		response(text("Alice replying directly."), finish()),
-		response(text("Coordinator delegating both."), finish()),
+		response(text("Alice recommends keyboard testing."), finish()),
+		response(text("Coord recommends a rollout check."), finish()),
+		response(text("Coord can still reply."), finish()),
 	}}
 	f := newFixture(t, m)
 	rule := store.DirectoryDiscussionRegistration{
-		Module: "code", DirectoryDiscussion: store.DirectoryDiscussion{Namespace: "sailry-code", Kind: "squad_desk", Directory: store.DirectoryTeam},
+		Module: "example", DirectoryDiscussion: store.DirectoryDiscussion{Namespace: "example-product", Kind: "team_contact", Directory: store.DirectoryTeam},
 	}
 	rules := store.DirectoryDiscussions{{rule.Namespace, rule.Kind}: rule}
 	f.ctx = store.WithDirectoryDiscussions(f.ctx, rules)
@@ -599,6 +601,13 @@ func TestCoordinatorGroupDiscussionPrompts(t *testing.T) {
 	alice.ID, alice.Key, alice.Name = protocol.NewRoleID(), "alice", "Alice"
 	alice.Description = "Frontend specialist"
 	alice.Instructions = "ALICE_ROLE_INSTRUCTION"
+	const offlineMessage = "@Alice @Coord give another opinion"
+	f.r.authorizeProvider = func(_ context.Context, inv *store.AgentInvocation) error {
+		if inv.Message.Text == offlineMessage && inv.Turn.Roles.SelectedRole == alice.ID {
+			return &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "member account unavailable"}
+		}
+		return nil
+	}
 
 	team := protocol.DefaultTeamProfile()
 	team.ID, team.Key, team.Name = protocol.NewTeamID(), "web_group", "Web Group"
@@ -648,17 +657,36 @@ func TestCoordinatorGroupDiscussionPrompts(t *testing.T) {
 	}).Data.(protocol.QueuedTurn)
 	f.waitRun(turn2.ID, protocol.ConversationStatusCompleted)
 
-	turn3 := f.command("submit_turn", &protocol.CommandSubmitTurnPayload{
-		Session: turn1.Session, ExpectedRevision: turn2.Revision,
-		Message: protocol.ConversationInput{
-			Text: "@Coord @Alice coordinate release",
-			References: []protocol.ConversationReference{
-				{Label: "@Coord", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: lead.ID, Revision: lead.Revision}}},
-				{Label: "@Alice", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: alice.ID, Revision: alice.Revision}}},
-			},
+	groupMessage := protocol.ConversationInput{
+		Text: "@Alice @Coord give one release risk each",
+		References: []protocol.ConversationReference{
+			{Label: "@Alice", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: alice.ID, Revision: alice.Revision}}},
+			{Label: "@Coord", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: lead.ID, Revision: lead.Revision}}},
 		},
+	}
+	turn3 := f.command("submit_turn", &protocol.CommandSubmitTurnPayload{
+		Session: turn1.Session, ExpectedRevision: turn2.Revision, Message: groupMessage,
 	}).Data.(protocol.QueuedTurn)
 	f.waitRun(turn3.ID, protocol.ConversationStatusCompleted)
+	waitSecond := func(first protocol.QueuedTurn) protocol.ConversationRun {
+		t.Helper()
+		var next string
+		if err := f.db.Node.Read(f.ctx, func(db *sql.Conn) error {
+			return db.QueryRowContext(f.ctx, "SELECT id FROM turns WHERE session=?1 AND request=?2 AND id<>?3",
+				first.Session.String(), first.Request.String(), first.ID.String()).Scan(&next)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		id, err := protocol.ParseTurnID(next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.waitRun(id, protocol.ConversationStatusCompleted)
+	}
+	last := waitSecond(turn3)
+	if calls := m.count(); calls != 4 {
+		t.Fatalf("four addressed replies called the model %d times", calls)
+	}
 
 	req1 := promptText(m.calls[0])
 	for _, want := range []string{
@@ -686,12 +714,47 @@ func TestCoordinatorGroupDiscussionPrompts(t *testing.T) {
 	}
 	req3 := promptText(m.calls[2])
 	for _, want := range []string{
-		`Addressed members: Coord, Alice`,
-		`[Speaker: Alice]`,
+		`You are replying in this turn as "Alice"`,
+		`Addressed members: Alice, Coord`,
 	} {
 		if !strings.Contains(req3, want) {
 			t.Errorf("turn 3 prompt missing %q:\n%s", want, req3)
 		}
+	}
+	req4 := promptText(m.calls[3])
+	for _, want := range []string{`You are replying in this turn as "Coord"`, "Alice recommends keyboard testing.", "[Speaker: Alice]"} {
+		if !strings.Contains(req4, want) {
+			t.Errorf("final group member prompt missing %q:\n%s", want, req4)
+		}
+	}
+	state, err := f.r.load(f.ctx, turn1.Session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inputs int
+	var speakers []string
+	for _, rec := range state.Records {
+		if rec.Turn != turn3.ID && rec.Turn != last.Turn {
+			continue
+		}
+		if rec.Metadata.Input != nil && rec.Provenance.Author == "user" {
+			inputs++
+		}
+		if rec.Metadata.Presentation != nil && rec.Metadata.Presentation.Speaker != "" {
+			speakers = append(speakers, rec.Metadata.Presentation.Speaker)
+		}
+	}
+	if inputs != 1 || !slices.Equal(speakers, []string{"Alice", "Coord"}) {
+		t.Errorf("multi-mention produced %d user inputs and replies from %v", inputs, speakers)
+	}
+	groupMessage.Text = offlineMessage
+	first := f.command("submit_turn", &protocol.CommandSubmitTurnPayload{
+		Session: turn1.Session, ExpectedRevision: state.Session.Revision, Message: groupMessage,
+	}).Data.(protocol.QueuedTurn)
+	f.waitRun(first.ID, protocol.ConversationStatusFailed)
+	waitSecond(first)
+	if m.count() != 5 || !strings.Contains(promptText(m.calls[4]), offlineMessage) {
+		t.Fatal("the second member did not receive the original message after the first member's failure")
 	}
 }
 
@@ -719,7 +782,7 @@ func TestGroupChatStripsLeakedSpeakerPrefix(t *testing.T) {
 			if streamed.String() != tc.want {
 				t.Fatalf("streamed = %q, want %q", streamed.String(), tc.want)
 			}
-			if got := stripLeadingSpeakerTag(strings.Join(tc.chunks, "")); got != tc.want {
+			if got := canonical.StripSpeakerTag(strings.Join(tc.chunks, "")); got != tc.want {
 				t.Fatalf("stripLeadingSpeakerTag = %q, want %q", got, tc.want)
 			}
 		})

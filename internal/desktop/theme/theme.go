@@ -427,7 +427,15 @@ func (p *Palette) Floating() ui.Color { return p.Popover.Alpha(1) }
 func (p *Palette) Backdrop() ui.Color { return ui.RGBA(0, 0, 0, 0.4) }
 
 // Description is the receding secondary text of media rows and the sidebar.
-func (p *Palette) Description() ui.Color { return p.MutedForeground.Alpha(0.7) }
+func (p *Palette) Description() ui.Color {
+	if p == nil {
+		return ui.Color{}
+	}
+	if p.Dark {
+		return p.MutedForeground.Alpha(0.82)
+	}
+	return p.MutedForeground.Alpha(0.88)
+}
 
 // Separator is the hairline between a card's rows: fainter than the border
 // around them in light mode, the border itself in dark mode, where the
@@ -478,6 +486,52 @@ func build(p *Palette) *ui.Theme {
 		t.Inverse, t.InverseText = p.Popover.Over(p.Background), p.PopoverForeground
 	}
 	return &t
+}
+
+// BodyInk is tier 1 of the three-tier text grayscale: primary body prose and
+// item titles.
+func (p *Palette) BodyInk() ui.Color {
+	if p == nil {
+		return ui.Color{}
+	}
+	return p.Foreground
+}
+
+// HeadingInk is tier 2 of the three-tier text grayscale: section and group
+// titles (e.g. sidebar groups, card headings, and panel sections).
+func (p *Palette) HeadingInk() ui.Color {
+	if p == nil {
+		return ui.Color{}
+	}
+	if p.Dark {
+		return p.MutedForeground.Alpha(0.85)
+	}
+	return p.MutedForeground.Alpha(0.92)
+}
+
+// SecondaryInk is tier 3 of the three-tier text grayscale: quiet metadata,
+// subtitles, captions, and timestamps.
+func (p *Palette) SecondaryInk() ui.Color {
+	if p == nil {
+		return ui.Color{}
+	}
+	if p.Dark {
+		return p.MutedForeground.Alpha(0.74)
+	}
+	return p.MutedForeground.Alpha(0.82)
+}
+
+// LinkInk returns a unified, readable foreground ink for links, entity mentions,
+// and inline reference highlights. In dark mode it lifts Link toward Foreground
+// (~38% lighter/whiter) for crisp contrast; in light mode it keeps Link crisp.
+func (p *Palette) LinkInk() ui.Color {
+	if p == nil {
+		return ui.Color{}
+	}
+	if p.Dark {
+		return p.Link.Mix(p.Foreground, 0.38)
+	}
+	return p.Link
 }
 
 // ContentWidth is the transcript's and the composer's maximum width.

@@ -1,11 +1,11 @@
 # Remote hosts
 
 A Host runs tasks on another machine. Disconnecting Desktop does not stop tasks
-already accepted by that Host. Its projects, models and credentials stay there.
+already accepted by that Host. Each paired desktop supplies its own user configuration. Projects and execution sessions stay on the executor.
 
 ## Prevent sleep
 
-**Settings → General → Prevent sleep** controls the selected execution Node and
+**Settings → General → Prevent sleep** controls the local desktop and
 is enabled by default. While enabled, that device stays awake for as long as
 work runs on it: a task, a command, an installation, knowledge indexing, a backup,
 or product-supplied work such as a code index query in Sailry Code. An idle
@@ -28,14 +28,14 @@ on the target, or [run Desktop from source](../README.md#run-from-source) on a
 remote Windows/macOS machine. Then connect with a six-digit pairing code.
 Harness library releases do not provide Host or Desktop packages.
 
-One-click remote SSH installation (**Add host → Install and connect**) requires
+One-click remote SSH installation (**Add executor → Install and connect**) requires
 a product that assembles the SSH module, such as
 [Sailry Code](https://github.com/sailry/sailry-code) (stock Sailry Harness
 hides the SSH installation tab and pairs over libp2p pairing codes):
 
 - Use macOS 13+ on Apple silicon or Intel, or Linux with glibc 2.34+ on ARM64 or
   x64 for SSH installation. On Windows, install and open Desktop on the target
-  machine, then add it using its pairing code. SSH installation does not install
+  machine, then enter the code from the controlling desktop. SSH installation does not install
   a native Windows Host; WSL remains a separate Linux installation.
 - Sailry Code resolves a stable Host version from its own releases, independently
   of the Desktop version and update channel. That release must include the
@@ -62,18 +62,19 @@ after installing native dependencies so its cached availability is checked again
 
 ## Install and pair
 
-- **Pair an existing Host or Desktop**: publish a six-digit pairing code on the
-  remote machine (`sailry-host link --data-dir <profile>` for a source build,
-  `sailry link` for an installed Host, or **Connections** in Desktop). Then
-  choose **Add host** and enter the code.
+- On the controlling desktop, open **Settings → Devices → Add executor**. Enter
+  the displayed code on the target machine with `sailry link <code>` (installed
+  Host) or `sailry-host link <code> --data-dir <profile>` (source build).
+  A second desktop can enter the code under **Join as executor**.
+- To connect a phone, use **Connect phone** on the desktop and scan its QR code
+  in the mobile app.
 - **Install and pair over SSH (Sailry Code)**:
-  1. Choose **Add host**, open the SSH installation view, and enter the SSH host,
+  1. Choose **Add executor**, open the SSH installation view, and enter the SSH host,
      port, username and authentication. Private keys can be pasted or loaded from
      a key file; supply its passphrase if needed.
   2. Choose **Install and connect**. Verify the SSH host-key fingerprint before
      trusting a new host, especially if a previously saved key has changed.
-  3. Wait for installation and pairing, then select the added host in the sidebar.
-     [Configure its model provider](models.md) and [add a project](projects.md) there.
+  3. Wait for **Synced** in the executor list. Configure the provider on Desktop, then add a project on the executor. [Models](models.md) · [Projects](projects.md)
 
 ## If installation fails
 

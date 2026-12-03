@@ -6,6 +6,7 @@ import (
 
 	"github.com/sailry/sailry-harness/internal/core"
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
+	"github.com/sailry/sailry-harness/internal/node/process"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/node/terminal"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -37,6 +38,20 @@ type WorkspaceServices = moduleapi.WorkspaceServices
 
 type WorkspaceServiceProvider = moduleapi.WorkspaceServiceProvider
 
+// IsLocalProcessOwner reports whether the verified execution principal owns
+// this Node. A retained operation keeps the identity under which it was admitted.
+func IsLocalProcessOwner(ctx context.Context) bool {
+	user, ok := store.UserFromContext(ctx)
+	if !ok || !user.Local || user.State != "active" {
+		return false
+	}
+	captured, present := store.CapturedUserFromContext(ctx)
+	return !present || captured == user.ID
+}
+
+type ProcessCredential = moduleapi.ProcessCredential
+type ProcessCommandBinding = process.CommandBinding
+type ProcessCredentialLookup = moduleapi.ProcessCredentialLookup
 type GitOptions = moduleapi.GitOptions
 type GitRunner = moduleapi.GitRunner
 type GitCommandResult = moduleapi.GitCommandResult
@@ -45,6 +60,7 @@ type WorkspaceRuntime = moduleapi.WorkspaceRuntime
 type WorkspaceBinder = moduleapi.WorkspaceBinder
 type WorkspaceFactory[T any] = moduleapi.WorkspaceFactory[T]
 type WorkspaceBindings = moduleapi.WorkspaceBindings
+type PreparedWorktree = moduleapi.PreparedWorktree
 type WorkspaceCommand = moduleapi.WorkspaceCommand
 type WorkspaceLock = moduleapi.WorkspaceLock
 type WorkspaceCommandScope = moduleapi.WorkspaceCommandScope

@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../../content/links.dart';
 import '../../l10n/strings.dart';
 import '../../runtime/session.dart';
 import 'file_draft.dart';
@@ -51,18 +52,29 @@ class ProjectLinkContribution {
     this.open, {
     this.priority = 0,
     this.scope,
-  }) : scheme = null;
+  }) : scheme = null,
+       normalize = null,
+       allowOfflineOrigin = false;
   const ProjectLinkContribution.scheme(
     String this.scheme,
     this.open, {
     this.priority = 0,
     this.scope,
+    this.allowOfflineOrigin = false,
+    this.normalize,
   }) : kind = null;
 
   final String? kind;
   final String? scheme;
   final OpenProjectResourceLink open;
+
+  /// Converts a historical spelling of this scheme to a valid URI.
+  final Uri? Function(String)? normalize;
   final int priority;
+
+  /// A global scheme can resolve its destination on another registered route
+  /// while the originating host is offline. Removal still invalidates the link.
+  final bool allowOfflineOrigin;
 
   /// Null is the assembly's global scope and overlaps every origin.
   final ProjectLinkScope? scope;
@@ -285,6 +297,19 @@ class ProjectResourcesScope extends InheritedWidget {
     Uri? uri,
     ProjectLinkScope? scope,
   }) => resolveLink(context, kind: kind, uri: uri, scope: scope)?.open;
+
+  static Uri? parseLink(BuildContext context, String? link) => parseContentLink(
+    link,
+    normalize: (value) {
+      final colon = value.indexOf(':');
+      if (colon <= 0) return null;
+      final scheme = value.substring(0, colon).toLowerCase();
+      final resources = context
+          .getInheritedWidgetOfExactType<ProjectResourcesScope>()
+          ?.resources;
+      return resources?._handler(null, scheme, null)?.normalize?.call(value);
+    },
+  );
 
   static ProjectLinkContribution? resolveLink(
     BuildContext context, {

@@ -53,6 +53,12 @@ func View(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 	}
 	t := s.Active
 	ui.Column(c.Key(t)).Grow(1).MinHeight(0).Children(func() {
+		if mt := s.moduleTabs[t]; mt != nil {
+			if mt.Render != nil {
+				mt.Render(c)
+			}
+			return
+		}
 		if resource, exists := s.resource(t.Kind); exists && resource.Render != nil {
 			resource.Render(c, s, t)
 			return
@@ -80,6 +86,13 @@ func View(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 
 // look is a tab's icon and title.
 func (s *State) look(c *ui.Context, t Tab) (*ui.SVG, string) {
+	if mt := s.moduleTabs[t]; mt != nil {
+		icon := mt.Icon
+		if icon == nil {
+			icon = icons.FileText
+		}
+		return icon, mt.Title
+	}
 	switch t.Kind {
 	case Artifact:
 		if f, ok := s.artifacts[t.ID]; ok {
@@ -123,6 +136,9 @@ func (s *State) look(c *ui.Context, t Tab) (*ui.SVG, string) {
 }
 
 func (s *State) busy(t Tab) bool {
+	if mt := s.moduleTabs[t]; mt != nil {
+		return mt.Busy
+	}
 	resource, ok := s.resource(t.Kind)
 	return ok && resource.Busy != nil && resource.Busy(s, t)
 }
@@ -735,19 +751,8 @@ func (s *State) history(c *ui.Context) {
 	}
 }
 
-// ago is the activity centre's age: just now, minutes, hours, days.
-func ago(c *ui.Context, t, now time.Time) string {
-	d := now.Unix() - t.Unix()
-	switch {
-	case d < 60:
-		return i18n.T(c, "notifications_time_now")
-	case d < 3600:
-		return i18n.T(c, "notifications_time_minutes", "count", d/60)
-	case d < 86400:
-		return i18n.T(c, "notifications_time_hours", "count", d/3600)
-	}
-	return i18n.T(c, "notifications_time_days", "count", d/86400)
-}
+// ago is a checkpoint's age: just now, minutes, hours, days.
+func ago(c *ui.Context, t, now time.Time) string { return i18n.Ago(c, t, now) }
 
 // document is a session document's tab: the rendered document over its
 // path.

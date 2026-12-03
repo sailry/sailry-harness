@@ -14,7 +14,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func TestWindowPinnedConversationDoesNotFallBackOrSelectAnotherSession(t *testing.T) {
+func TestWindowPinnedConversationKeepsFiltersAndWindowSelection(t *testing.T) {
 	snapshot, _ := liveChildFixture()
 	child := snapshot.Sessions[1].ID
 	r, services, _ := newWindowServicesFixture(t, &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot}}, nil)
@@ -41,9 +41,19 @@ func TestWindowPinnedConversationDoesNotFallBackOrSelectAnotherSession(t *testin
 		t.Fatal("stale association was still visible")
 	}
 	m.spec = view.ConversationSpec{Session: protocol.SessionID{99}}
-	if m.target() != nil || m.draft != nil || r.App.SelectedConversation() != before {
-		t.Fatal("missing session created a draft or changed the selected conversation")
+	m.spec.ReadOnly = true
+	if m.target() != nil || m.draft != nil {
+		t.Fatal("missing read-only history admitted a writable draft")
 	}
+	m.spec.ReadOnly, m.spec.Match = false, func(view.Session) bool { return true }
+	if m.target() != nil || m.draft != nil {
+		t.Fatal("missing filtered history admitted an unrestricted draft")
+	}
+	m.spec.Match = nil
+	if draft := m.target(); draft == nil || draft != m.draft || !unsentDraft(draft) || r.App.SelectedConversation() != before {
+		t.Fatal("missing writable session did not open a draft inside its own mount")
+	}
+	m.close()
 	if handle := services.MountConversation(view.ConversationSpec{Session: child, Draft: &view.ConversationDraft{}}); handle.Render != nil {
 		t.Fatal("pinned mount offered a draft")
 	}

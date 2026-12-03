@@ -174,6 +174,62 @@ type State struct {
 	OnTerminalClose func(Tab)
 	// SharedItem reports whether another panel still uses a project item.
 	SharedItem func(*Project, Tab) bool
+	moduleTabs map[Tab]*ModuleTab
+}
+
+// ModuleTab is a dynamic tab registered by a native desktop module.
+type ModuleTab struct {
+	Title   string
+	Icon    *ui.SVG
+	Busy    bool
+	Render  func(*ui.Context)
+	OnClose func()
+}
+
+// OpenModuleTab registers or updates a module-owned tab and activates it.
+func (s *State) OpenModuleTab(t Tab, mt ModuleTab) {
+	if s.moduleTabs == nil {
+		s.moduleTabs = map[Tab]*ModuleTab{}
+	}
+	copyTab := mt
+	s.moduleTabs[t] = &copyTab
+	s.Show(t)
+}
+
+// UpdateModuleTab updates an already-registered module tab in place.
+func (s *State) UpdateModuleTab(t Tab, mt ModuleTab) bool {
+	if s.moduleTabs == nil || s.moduleTabs[t] == nil {
+		return false
+	}
+	copyTab := mt
+	s.moduleTabs[t] = &copyTab
+	return true
+}
+
+// CloseModuleTab closes and unregisters a module-owned tab.
+func (s *State) CloseModuleTab(t Tab) bool {
+	if s.moduleTabs == nil {
+		return false
+	}
+	_, registered := s.moduleTabs[t]
+	if !registered && !slices.Contains(s.Tabs, t) {
+		return false
+	}
+	if slices.Contains(s.Tabs, t) {
+		s.remove(t)
+	} else {
+		mt := s.moduleTabs[t]
+		delete(s.moduleTabs, t)
+		if mt != nil && mt.OnClose != nil {
+			mt.OnClose()
+		}
+	}
+	return true
+}
+
+// IsModuleTab reports whether t is a dynamic module-owned tab.
+func (s *State) IsModuleTab(t Tab) bool {
+	return s.moduleTabs != nil && s.moduleTabs[t] != nil
 }
 
 func New(w *preview.Workspace) *State {

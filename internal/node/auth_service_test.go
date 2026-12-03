@@ -246,11 +246,11 @@ func TestProviderAuthorizationAdmissionAndCancellation(t *testing.T) {
 			if err := json.Unmarshal(configuration["authorizations"], &authorizations); err != nil {
 				return err
 			}
-			var secret protocol.Secret
-			if err := json.Unmarshal(authorizations[reference.ID]["key"], &secret); err != nil {
+			secret, err := store.ReadProviderAuthorization(ctx, db, node.ID(), captured, reference)
+			if err != nil {
 				return err
 			}
-			grant, err := providers.DecodeAccount(&secret, captured.Authentication)
+			grant, err := providers.DecodeAccount(secret, captured.Authentication)
 			if err != nil {
 				return err
 			}
@@ -263,8 +263,8 @@ func TestProviderAuthorizationAdmissionAndCancellation(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				entry["key"], err = json.Marshal(protocol.NewSecret(string(body)))
-				if err != nil {
+				path := `$."` + id.String() + `"`
+				if _, err = db.ExecContext(ctx, "UPDATE local_oauth_grants SET body=json_set(body,?2,?3) WHERE provider=?1", captured.ID.String(), path, string(body)); err != nil {
 					return err
 				}
 				entry["expires_at_ms"], err = json.Marshal(grant.ExpiresAtMs)
@@ -543,10 +543,10 @@ func TestCopilotSignIn(t *testing.T) {
 	}
 	advanceGrant := func() {
 		t.Helper()
-		path := `$.authorizations."` + provider.Credential.ID.String() + `".key`
+		path := `$."` + provider.Credential.ID.String() + `"`
 		err := node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
 			var body string
-			if err := db.QueryRowContext(ctx, "SELECT json_extract(body,?2) FROM providers WHERE id=?1", provider.ID.String(), path).Scan(&body); err != nil {
+			if err := db.QueryRowContext(ctx, "SELECT json_extract(body,?2) FROM local_oauth_grants WHERE provider=?1", provider.ID.String(), path).Scan(&body); err != nil {
 				return err
 			}
 			secret := protocol.NewSecret(body)
@@ -560,7 +560,7 @@ func TestCopilotSignIn(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			_, err = db.ExecContext(ctx, "UPDATE providers SET body=json_set(body,?2,?3) WHERE id=?1", provider.ID.String(), path, string(encoded))
+			_, err = db.ExecContext(ctx, "UPDATE local_oauth_grants SET body=json_set(body,?2,?3) WHERE provider=?1", provider.ID.String(), path, string(encoded))
 			return err
 		})
 		if err != nil {

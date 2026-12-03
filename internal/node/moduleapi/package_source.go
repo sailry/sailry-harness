@@ -56,12 +56,46 @@ type ProjectTaskWorkPublisher interface {
 	NotifyProjectTaskWorkChanged(context.Context) error
 }
 
+// ProjectTaskFollowUpHost lets a native module submit a controller message
+// for a routed task's delivery revision. Repeating the exact message returns
+// the original execution turn.
+type ProjectTaskFollowUpHost interface {
+	SubmitProjectTaskFollowUp(ctx context.Context, task protocol.RequestID, revision uint64, text string) (protocol.TurnID, error)
+}
+
+// ProjectTaskStopHost queues a durable stop for a desktop-owned execution receipt.
+type ProjectTaskStopHost interface {
+	QueueProjectTaskStop(context.Context, protocol.RequestID, protocol.SessionID) error
+}
+
 // TurnCompletionEvent carries the outcome and final assistant reply of an ended turn.
 type TurnCompletionEvent struct {
 	Session   protocol.SessionID
 	Turn      protocol.TurnID
 	Status    protocol.ConversationStatus
 	ReplyText string
+	Error     string
+}
+
+// SessionTranscriptEntry is a bounded, read-only excerpt of one visible
+// conversation entry (author text and tool call summaries).
+type SessionTranscriptEntry struct {
+	Sequence uint64   `json:"sequence"`
+	Author   string   `json:"author"`
+	Text     string   `json:"text,omitempty"`
+	Tools    []string `json:"tools,omitempty"`
+}
+
+// SessionTranscriptHost is an optional Host capability allowing trusted native
+// modules to read bounded recent visible entries from an authorized session.
+type SessionTranscriptHost interface {
+	ReadSessionTranscript(ctx context.Context, session protocol.SessionID, limit int) ([]SessionTranscriptEntry, error)
+}
+
+// ProjectTaskTranscriptHost reads visible entries from the execution session
+// bound to a desktop-owned routed task under the current executor grant.
+type ProjectTaskTranscriptHost interface {
+	ReadProjectTaskTranscript(ctx context.Context, task protocol.RequestID, session protocol.SessionID, limit int) ([]SessionTranscriptEntry, error)
 }
 
 // TurnCompletionObserver is an optional module interface notified after a turn ends.
@@ -113,4 +147,19 @@ type ConversationModeInfo struct {
 // conversation modes so coordinators can choose among built-in and plugin modes.
 type ConversationModeHost interface {
 	ListConversationModes(ctx context.Context) ([]ConversationModeInfo, error)
+}
+
+// WorkspaceCommandHost is an optional Host capability allowing trusted local
+// native modules (such as Assistant) to inspect, merge, and clean up project
+// worktrees through the Node's sanctioned workspace command pipeline.
+type WorkspaceCommandHost interface {
+	MainWorktreeID(ctx context.Context, project protocol.ProjectID) (protocol.WorktreeID, error)
+	RunLocalWorkspaceCommand(ctx context.Context, command protocol.Command) (protocol.Output, error)
+}
+
+// WorkspaceRequestHost lets a local controller persist a durable workspace
+// request and inspect its original admission on the owning Node after a disconnect.
+type WorkspaceRequestHost interface {
+	RunWorkspaceRequest(context.Context, protocol.Request) (protocol.Output, error)
+	InspectWorkspaceRequest(context.Context, protocol.Request) (protocol.RequestOutcome, error)
 }

@@ -119,7 +119,7 @@ func (owner *controller) invoke(ctx context.Context, runtime *Runtime, handle ui
 	case "pair":
 		owner.beginTopologyChange()
 		defer owner.endTopologyChange()
-		address, err := owner.endpoint.Pair(ctx, values.Ticket)
+		address, err := owner.endpoint.PairRemoteTicket(ctx, values.Ticket)
 		if err != nil {
 			return nil, err
 		}

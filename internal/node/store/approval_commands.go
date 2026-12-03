@@ -123,6 +123,9 @@ func BeginApproval(ctx context.Context, db *sql.Conn, turn protocol.TurnID, iden
 	if err != nil {
 		return value, nil, err
 	}
+	if capture.Roles.GroupObserver {
+		return value, nil, fault(protocol.ErrorCodePermissionDenied, "this group participant cannot approve actions for this message")
+	}
 	if binding != nil {
 		if binding.Tool != identity.Name || !approvalOwnerAdmitted(capture.Plugins, binding.Owner) {
 			return value, nil, fault(protocol.ErrorCodePermissionDenied, "approval owner is outside the admitted tool catalog")
@@ -378,6 +381,7 @@ func ExpireApproval(ctx context.Context, db *sql.Conn, id protocol.ApprovalID) (
 	events, err := activityEvent(ctx, db, value.Session)
 	return value, events, err
 }
+
 // PendingSessionApprovalRow pairs a pending approval with its tool request.
 type PendingSessionApprovalRow struct {
 	Approval  protocol.ConversationApproval

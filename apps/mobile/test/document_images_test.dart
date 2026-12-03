@@ -10,6 +10,8 @@ import 'package:sailry_mobile/content/attachment.dart';
 import 'package:sailry_mobile/content/code.dart';
 import 'package:sailry_mobile/content/document_images.dart';
 import 'package:sailry_mobile/content/visuals.dart';
+import 'package:sailry_mobile/features/resources/contributions.dart';
+import 'package:sailry_mobile/features/resources/file_page.dart';
 import 'package:sailry_mobile/l10n/strings.dart';
 import 'package:sailry_mobile/runtime/session.dart';
 
@@ -185,6 +187,88 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  for (final attachment in [false, true]) {
+    final surface = attachment ? 'attachment' : 'resource file';
+    testWidgets('a Markdown $surface opens product links from its origin', (
+      tester,
+    ) async {
+      const markdown = '[Open record](sample-product://record)';
+      final bytes = utf8.encode(markdown);
+      final document = {
+        'id': 'doc',
+        'spec': {
+          'worktree': 'tree',
+          'name': 'guide.md',
+          'media_type': 'text/markdown',
+          'revision': 'r1',
+          'size': bytes.length,
+        },
+      };
+      final host = HostConnection.test(
+        id: 'desktop/node',
+        label: 'Node',
+        connection: _Connection(bytes),
+        command: (kind, data) async {
+          expect(kind, attachment ? 'download_attachment' : 'read_file');
+          return {
+            'data': attachment
+                ? {'attachment': document, 'stream': 'stream'}
+                : {'text': markdown, 'revision': 'r1'},
+          };
+        },
+      );
+      addTearDown(host.dispose);
+      final opened = <ProjectResourceLink>[];
+      await tester.pumpWidget(
+        ProjectResourcesScope(
+          features: [
+            ProjectResourceFeature(
+              links: [
+                ProjectLinkContribution.scheme('sample-product', (
+                  _,
+                  link,
+                ) async {
+                  opened.add(link);
+                }),
+              ],
+            ),
+          ],
+          child: MaterialApp(
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            home: Scaffold(
+              body: attachment
+                  ? AttachmentView(
+                      host: host,
+                      attachment: document,
+                      session: 'session',
+                    )
+                  : ResourceFilePage(
+                      host: host,
+                      worktree: 'tree',
+                      path: 'guide.md',
+                      document: FileDocument(),
+                      onOpenFile: (_) async => fail('unexpected file link'),
+                    ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      if (attachment) {
+        await tester.tap(find.text('guide.md'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tapOnText(find.textRange.ofSubstring('Open record'));
+      await tester.pumpAndSettle();
+      final link = opened.single;
+      expect(link.uri.toString(), 'sample-product://record');
+      expect(link.host, same(host));
+      expect(link.worktree, 'tree');
+      expect(link.session, attachment ? 'session' : null);
+    });
+  }
 
   for (final format in ['png', 'svg']) {
     testWidgets('a cached Markdown $format image can be saved while offline', (

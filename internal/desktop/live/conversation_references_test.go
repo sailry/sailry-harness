@@ -11,7 +11,7 @@ import (
 	marketdesktop "github.com/sailry/sailry-harness/modules/market/desktop"
 )
 
-func TestPluginReferenceOpensOwningHostDetails(t *testing.T) {
+func TestExecutorPluginReferenceOpensDesktopSettings(t *testing.T) {
 	localSnapshot := protocol.DefaultSnapshot()
 	localSnapshot.Node = protocol.NodeID{1}
 	root := pluginViewFixture(t, &pluginViewTestNode{snapshot: localSnapshot})
@@ -36,7 +36,7 @@ func TestPluginReferenceOpensOwningHostDetails(t *testing.T) {
 	loaded := false
 	root.App.Settings.PackageActions = &settings.PackageActions{LoadDetails: func(kind settings.DetailKind, id string, done func(string, string)) {
 		rows := root.App.Settings.Packages
-		if root.packageOwner() != host || kind != settings.DetailPlugin || id != info.Summary.Name ||
+		if root.packageOwner() != root || kind != settings.DetailPlugin || id != info.Summary.Name ||
 			len(rows) != 1 || rows[0].ID != id {
 			t.Fatalf("details loaded before projecting the owning host: %v, %v", kind, rows)
 		}
@@ -48,9 +48,9 @@ func TestPluginReferenceOpensOwningHostDetails(t *testing.T) {
 	})
 	pluginViewRunQueue(root)
 
-	if !loaded || root.App.Page != shell.SettingsPage || root.App.Settings.Section != settings.Plugins ||
-		root.App.Settings.ManagedNode != hostID || root.App.Settings.Details == nil || root.App.Host != localSnapshot.Node.String() {
-		t.Fatalf("plugin reference did not open the owner without changing the monitor: %v, %v", root.App.Settings.Details, root.App.Host)
+	if loaded || root.App.Page != shell.SettingsPage || root.App.Settings.Section != settings.Plugins ||
+		root.App.Settings.ManagedNode != "" || root.App.Settings.Details != nil || root.App.Host != localSnapshot.Node.String() {
+		t.Fatal("an executor-only package opened a writable detail page")
 	}
 }
 

@@ -298,10 +298,50 @@ func chipLook(c *ui.Context, b ui.Element, open bool, children func()) ui.Elemen
 	case b.Hovered():
 		fill = p.Hover.Over(fill)
 	}
-	b = kit.GhostLook(c, b, open).Height(28).PaddingX(12).Gap(6).Radius(14).Border(1, p.Border).
+	// A faint outline: the fill already sets a chip apart from the page.
+	b = kit.GhostLook(c, b, open).Height(28).PaddingX(12).Gap(6).Radius(14).Border(1, p.Border.Alpha(0.55)).
 		TextColor(p.MutedForeground).Shrink(0)
 	return kit.Frost(c, b, fill, kit.SurfaceTint).Children(children)
 }
+
+// ChipLook gives b the look of the strip's capsules, for a host's own
+// capsules over the composer (a conversation's follow-up prompts).
+func ChipLook(c *ui.Context, b ui.Element, children func()) ui.Element {
+	return chipLook(c, b, false, children)
+}
+
+// Capsule is one of a host's capsules over the composer: its text, what
+// leads it (an icon, a muted hash), and what a click does.
+type Capsule struct {
+	Label   string
+	Lead    func(c *ui.Context)
+	OnClick func()
+}
+
+// CapsuleStrip lays a host's capsules over the composer on one line, inset
+// 16 to the input's text: wider than the composer, it scrolls sideways
+// without a bar, and fades out at an edge with more past it.
+func CapsuleStrip(c *ui.Context, capsules []Capsule) ui.Element {
+	row := ui.ScrollHorizontal(c.Key("capsules")).FillWidth().MinWidth(0).PaddingX(16).Gap(8).Scrollbars(false)
+	scroll := ui.Local(row, "scroll", func() *ui.ScrollState { return &ui.ScrollState{} })
+	row.TrackScroll(*scroll)
+	kit.ScrollFadeMask(row, (*scroll).X, (*scroll).MaxX, 90, 0.06)
+	row.Children(func() {
+		for i, capsule := range capsules {
+			b := ui.ButtonBase(c.Key(i)).Label(capsule.Label).Cursor(ui.CursorPointer).OnClick(capsule.OnClick)
+			chipLook(c, b, false, func() {
+				if capsule.Lead != nil {
+					capsule.Lead(c)
+				}
+				chipText(c, capsule.Label)
+			})
+		}
+	})
+	return row
+}
+
+// ChipText is a capsule's text, as the strip's capsules set theirs.
+func ChipText(c *ui.Context, text string) ui.Element { return chipText(c, text) }
 
 // chipText is a chip's text, 14 DIPs on one line, level with the chip's
 // icon (kit.Level).

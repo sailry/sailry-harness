@@ -1,0 +1,6 @@
+appearance_welcome_compact: "Компактная главная"
+appearance_welcome_compact_detail: "В новом сеансе только приветствие и поле ввода"
+welcome_subtitle: "Опишите цель, я спланирую и выполню её"
+welcome_fix: "Исправить ошибку"
+welcome_fix_detail: "Воспроизвести, найти и исправить"
+welcome_fix_prompt: "Есть проблема: сначала воспроизведи её, найди причину, исправь и объясни, что изменилось"

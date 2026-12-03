@@ -135,14 +135,29 @@ func TestProviderSaveWhileSwitchingSession(t *testing.T) {
 						return
 					}
 				}
-				t.Fatalf("missing control %q", name)
+				t.Fatalf("missing control %q: %q", name, window.Texts())
 			}
 			if test.settings {
 				click(ui.RoleButton, i18n.In("en", "composer_settings")+" · ", true)
 			} else {
 				click(ui.RoleButton, i18n.In("en", "composer_model_settings")+": ", true)
 			}
-			click(ui.RoleButton, r.App.Composer(second).Chosen(r.App.Data.Models).Name, false)
+			chosen := r.App.Composer(second).Chosen(r.App.Data.Models).Name
+			if _, ok := window.AccessByRole(ui.RoleButton, chosen); ok {
+				click(ui.RoleButton, chosen, false)
+			} else {
+				// Default sessions open onto the Default group card; enter the
+				// unified picker and switch to the saved model's provider family.
+				click(ui.RoleButton, i18n.In("en", "team_default"), false)
+				familyLabel := i18n.In("en", "provider_other")
+				for _, m := range r.App.Data.Models {
+					if m.Name == "new-model" && m.Family != "" {
+						familyLabel = i18n.In("en", "provider_"+m.Family)
+						break
+					}
+				}
+				click(ui.RoleButton, familyLabel, false)
+			}
 			if _, ok := window.AccessByRole(ui.RoleButton, "new-model"); !ok {
 				click(ui.RoleDisclosure, "New channel", false)
 			}

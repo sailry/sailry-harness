@@ -36,8 +36,10 @@ func TestProviderStatusModuleAndCommands(t *testing.T) {
 		t.Fatalf("ToolsForTurn = %v, %v", tools, err)
 	}
 	ch := m.(moduleapi.CommandHandler)
-	if !ch.HandlesCommand("read_provider_account_usage") || ch.HandlesCommand("other") {
-		t.Fatal("HandlesCommand mismatch")
+	_, known := ch.RegisteredCommands()["read_provider_account_usage"]
+	_, unknown := ch.RegisteredCommands()["other"]
+	if !known || unknown {
+		t.Fatal("unexpected command registration")
 	}
 
 	var local protocol.NodeID

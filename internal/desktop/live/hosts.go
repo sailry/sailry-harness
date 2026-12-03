@@ -214,7 +214,7 @@ func (r *Runtime) projectHosts(d *viewmodel.Data) {
 	}
 	localID := r.hostIDString()
 	local := r.ensureHost(localID, r, true)
-	local.view.Runtime.Version = link.ProductVersion
+	local.view.Runtime.Version = link.CurrentProductVersion()
 	local.view.Runtime.ProtocolMin, local.view.Runtime.ProtocolMax = int(protocol.VERSION), int(protocol.VERSION)
 	if local.view.OS == "" {
 		local.view.OS = hostOS(runtime.GOOS)

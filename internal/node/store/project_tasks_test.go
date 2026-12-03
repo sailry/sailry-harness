@@ -14,6 +14,46 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func TestGroupObserverCanReadButCannotWriteProjectTasks(t *testing.T) {
+	t.Parallel()
+	storage, _, session, turn, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		user, err := LocalUser(ctx, db)
+		if err != nil {
+			return err
+		}
+		ctx := WithUser(ctx, user)
+		project, err := projectTaskFixtureProject(t, ctx, db, user, protocol.ProjectVisibilityPrivate)
+		if err != nil {
+			return err
+		}
+		capture, err := readTurnSettings(ctx, db, turn)
+		if err != nil {
+			return err
+		}
+		capture.turn.Roles.GroupObserver = true
+		if err := saveTurnSettings(ctx, db, turn, capture); err != nil {
+			return err
+		}
+		if _, err := AuthorizeProjectTaskBoard(ctx, db, session.ID, turn, project.ID, nil, false); err != nil {
+			return fmt.Errorf("observer cannot read: %w", err)
+		}
+		owner := protocol.ProjectTaskOwnerSelection{Human: true}
+		if _, err := AuthorizeProjectTaskBoard(ctx, db, session.ID, turn, project.ID, &owner, false); !projectTaskFaultCode(err, protocol.ErrorCodePermissionDenied) {
+			return fmt.Errorf("observer board write: %v", err)
+		}
+		input := protocol.StartProjectTaskInput{Project: project.ID, Message: "Run the checks"}
+		_, _, err = projectTaskFixtureApproval(ctx, db, session.ID, turn, input, "observer", now)
+		if !projectTaskFaultCode(err, protocol.ErrorCodePermissionDenied) {
+			return fmt.Errorf("observer dispatch: %v", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestProjectTaskAdmissionAndRecovery(t *testing.T) {
 	t.Parallel()
 	storage, node, source, parent, now := agentHistoryFixture(t, protocol.WorkModeCode)
@@ -277,8 +317,11 @@ func projectTaskFixtureOperationApproval(ctx context.Context, db *sql.Conn, sour
 		return protocol.ApprovalID{}, protocol.RequestID{}, err
 	}
 	approval, _, err := BeginApproval(ctx, db, parent, canonical.ToolIdentity{ID: &callID, Name: tool, Arguments: args}, &ApprovalBinding{Tool: tool, Operation: &op, DiscussionProject: true}, now)
-	if err != nil || approval.State != protocol.ConversationApprovalStatePending || approval.Source != protocol.ConversationApprovalSourceUser || approval.CanRemember {
-		return approval.ID, protocol.RequestID{}, fmt.Errorf("project task approval: %s, %v", approval.State, err)
+	if err != nil {
+		return approval.ID, protocol.RequestID{}, err
+	}
+	if approval.State != protocol.ConversationApprovalStatePending || approval.Source != protocol.ConversationApprovalSourceUser || approval.CanRemember {
+		return approval.ID, protocol.RequestID{}, fmt.Errorf("unexpected project task approval: %+v", approval)
 	}
 	if err = PrepareProjectTaskApproval(ctx, db, approval, draft); err != nil {
 		return approval.ID, protocol.RequestID{}, err

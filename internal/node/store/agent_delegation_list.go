@@ -130,10 +130,9 @@ func ListSubagents(ctx context.Context, db *sql.Conn, parent protocol.TurnID, op
 			return page, err
 		}
 		summary.Paused = paused && summary.Status == protocol.ConversationStatusQueued
-		if role.Valid {
-			if roleBody == nil {
-				return page, invalid("frozen child role is missing")
-			}
+		// A role the parent's roster no longer names lists as the turn's own
+		// model, as roleFromDelegation reads it.
+		if role.Valid && roleBody != nil {
 			id, err := protocol.ParseRoleID(role.String)
 			if err != nil {
 				return page, err

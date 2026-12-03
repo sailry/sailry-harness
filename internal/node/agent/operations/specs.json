@@ -10,6 +10,8 @@
         "revision": {"type": "integer", "minimum": 1},
         "project": {"type": "string"},
         "worktree": {"type": "string"},
+        "isolation": {"type": "string", "enum": ["main", "worktree"]},
+        "parent_task": {"type": "string"},
         "team": {"type": "object", "properties": {"id": {"type": "string"}, "revision": {"type": "integer", "minimum": 1}}, "required": ["id", "revision"], "additionalProperties": false},
         "role": {"type": "object", "properties": {"id": {"type": "string"}, "revision": {"type": "integer", "minimum": 1}}, "required": ["id", "revision"], "additionalProperties": false},
         "mode": {"type": "string"},

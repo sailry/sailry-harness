@@ -47,6 +47,9 @@ func PrepareProjectTaskApproval(ctx context.Context, db *sql.Conn, approval prot
 	if err != nil {
 		return err
 	}
+	if settings.Roles.GroupObserver {
+		return projectTaskDenied()
+	}
 	if settings.Config.Mode == protocol.WorkModePlan {
 		return fault(protocol.ErrorCodePermissionDenied, "planning turns cannot start project tasks")
 	}
@@ -77,7 +80,14 @@ func PrepareProjectTaskApproval(ctx context.Context, db *sql.Conn, approval prot
 		}
 	}
 	var worktree protocol.WorktreeID
-	if input.Project != (protocol.ProjectID{}) {
+	if input.ExecutionNode != nil {
+		if todo || input.Item != nil {
+			return invalid("routed starts use stable task IDs")
+		}
+		if _, err = ProjectMentionName(ctx, db, input.ExecutionNode, input.Project); err != nil {
+			return err
+		}
+	} else if input.Project != (protocol.ProjectID{}) {
 		worktree, err = projectTaskTarget(ctx, db, input.Project, input.Worktree)
 		if err != nil {
 			return err
@@ -104,12 +114,22 @@ func displayedProjectTask(ctx context.Context, db *sql.Conn, approval protocol.C
 	if err = protocol.DecodeObject(call.Arguments, &input, []string{"message"}, true); err != nil {
 		return input, invalid("invalid project task arguments")
 	}
+	queued, err := queuedInvocationInput(ctx, db, approval.Turn)
+	if err != nil {
+		return input, err
+	}
+	if err = ResolveMentionedTaskProject(&input, queued.Message.References); err != nil {
+		return input, err
+	}
 	if a, _ := ctx.Value(directoryTaskSourceKey{}).(*protocol.ConversationAssociation); a != nil {
 		var speaker *protocol.RoleReference
 		if approval.Turn != (protocol.TurnID{}) {
 			captured, err := readTurnCapture(ctx, db, approval.Turn)
 			if err != nil {
 				return input, err
+			}
+			if captured.Roles.GroupObserver {
+				return input, projectTaskDenied()
 			}
 			speaker = turnSpeakerReference(captured.Roles)
 		}
@@ -123,6 +143,54 @@ func displayedProjectTask(ctx context.Context, db *sql.Conn, approval protocol.C
 		input.Team, input.Role = owner.Team, owner.Role
 	}
 	return input, nil
+}
+
+// ResolveMentionedTaskProject preserves the user's selected route throughout
+// tool preparation and approval, even if the model supplies only a project ID.
+func ResolveMentionedTaskProject(input *protocol.StartProjectTaskInput, refs []protocol.ConversationReference) error {
+	var found bool
+	var route *protocol.NodeID
+	for _, ref := range refs {
+		if ref.Target.Kind != "project_ref" {
+			continue
+		}
+		id, ok := dispatchValue[protocol.ProjectID](ref.Target.Data)
+		if !ok || id != input.Project {
+			continue
+		}
+		if found && !sameTaskPointer(route, ref.Node) {
+			return invalid("project mention has more than one executor")
+		}
+		found = true
+		route = ref.Node
+	}
+	if input.ExecutionNode != nil && (!found || !sameTaskPointer(input.ExecutionNode, route)) {
+		return projectTaskDenied()
+	}
+	if found {
+		input.ExecutionNode = route
+	}
+	return nil
+}
+
+// ApprovedRoutedTaskTurn supplies the frozen source selection only after the
+// desktop validates the approval for this exact dispatch.
+func ApprovedRoutedTaskTurn(ctx context.Context, db *sql.Conn, source protocol.SessionID, turn protocol.TurnID, approval protocol.ApprovalID, request protocol.RequestID, input protocol.StartProjectTaskInput) (protocol.QueuedTurn, error) {
+	ctx, err := projectTaskSource(ctx, db, source, turn)
+	if err != nil {
+		return protocol.QueuedTurn{}, err
+	}
+	user, err := CurrentUser(ctx, db)
+	if err != nil {
+		return protocol.QueuedTurn{}, err
+	}
+	if !user.Local || input.ExecutionNode == nil || input.HasSourceSettings() {
+		return protocol.QueuedTurn{}, projectTaskDenied()
+	}
+	if _, err := approvedProjectTask(ctx, db, turn, approval, protocol.Request{ID: request}, input, protocol.ToolOperationStartProjectTask); err != nil {
+		return protocol.QueuedTurn{}, err
+	}
+	return readTurnCapture(ctx, db, turn)
 }
 
 func checkProjectLeadScope(ctx context.Context, db *sql.Conn, session protocol.SessionID, project protocol.ProjectID) error {
@@ -146,10 +214,10 @@ func checkProjectLeadScope(ctx context.Context, db *sql.Conn, session protocol.S
 }
 
 func sameProjectTaskInput(a, b protocol.StartProjectTaskInput) bool {
-	return a.Project == b.Project && a.Title == b.Title && a.Message == b.Message && a.Mode == b.Mode && sameTaskPointer(a.Task, b.Task) &&
+	return sameTaskPointer(a.ExecutionNode, b.ExecutionNode) && a.Project == b.Project && a.Title == b.Title && a.Message == b.Message && a.Mode == b.Mode && a.Isolation == b.Isolation && sameTaskPointer(a.Task, b.Task) &&
 		sameTaskPointer(a.Item, b.Item) && sameTaskPointer(a.Revision, b.Revision) &&
 		sameTaskPointer(a.Worktree, b.Worktree) && sameTaskPointer(a.Role, b.Role) &&
-		sameTaskPointer(a.ParentTask, b.ParentTask) && sameTaskPointer(a.SourceGroup, b.SourceGroup) &&
+		sameTaskPointer(a.ParentTask, b.ParentTask) && sameTaskPointer(a.SourceGroup, b.SourceGroup) && reflect.DeepEqual(a.SourceModel, b.SourceModel) && sameTaskPointer(a.SourcePermission, b.SourcePermission) &&
 		(a.Team == nil && b.Team == nil || a.Team != nil && b.Team != nil && a.Team.ID == b.Team.ID && sameTaskPointer(a.Team.Revision, b.Team.Revision))
 }
 
@@ -176,7 +244,7 @@ func AuthorizeProjectTaskBoard(ctx context.Context, db *sql.Conn, source protoco
 		if err != nil {
 			return ctx, err
 		}
-		if turn.Config.Mode == protocol.WorkModePlan {
+		if turn.Config.Mode == protocol.WorkModePlan || turn.Roles.GroupObserver {
 			return ctx, projectTaskDenied()
 		}
 		return ctx, validateProjectTaskOwner(ctx, db, *owner, requireOwner)
@@ -207,6 +275,42 @@ func checkProjectTaskProject(ctx context.Context, db *sql.Conn, project protocol
 		return fault(protocol.ErrorCodeNotFound, "project is unavailable")
 	}
 	return nil
+}
+
+type projectTaskIsolatedWorktreeKey struct{}
+
+// ProjectTaskIsolatedWorktree identifies a freshly provisioned managed worktree
+// and Git branch bound to a newly dispatched project task.
+type ProjectTaskIsolatedWorktree struct {
+	Source   ProjectWorktree
+	Worktree protocol.Worktree
+	Branch   string
+}
+
+// TaskWorktreeRequired asks the caller to prepare a checkout outside the SQL
+// writer, then re-enter admission to recheck the same request and register it.
+type TaskWorktreeRequired struct{ Source ProjectWorktree }
+
+func (*TaskWorktreeRequired) Error() string { return "isolated worktree is required" }
+
+func WithProjectTaskIsolatedWorktree(ctx context.Context, value ProjectTaskIsolatedWorktree) context.Context {
+	return context.WithValue(ctx, projectTaskIsolatedWorktreeKey{}, value)
+}
+
+func projectTaskIsolatedWorktree(ctx context.Context) (ProjectTaskIsolatedWorktree, bool) {
+	v, ok := ctx.Value(projectTaskIsolatedWorktreeKey{}).(ProjectTaskIsolatedWorktree)
+	return v, ok
+}
+
+func TaskWorktreeRegistrationEvents(ctx context.Context, id protocol.WorktreeID, changes []protocol.Event) []protocol.Event {
+	if prepared, ok := projectTaskIsolatedWorktree(ctx); ok && prepared.Worktree.ID == id && len(changes) != 0 {
+		return append([]protocol.Event{{Kind: "worktree_registered", Data: prepared.Worktree}}, changes...)
+	}
+	return changes
+}
+
+func ProjectMainWorktreeID(ctx context.Context, db *sql.Conn, project protocol.ProjectID) (protocol.WorktreeID, error) {
+	return projectTaskTarget(ctx, db, project, nil)
 }
 
 func projectTaskTarget(ctx context.Context, db *sql.Conn, project protocol.ProjectID, worktree *protocol.WorktreeID) (protocol.WorktreeID, error) {
@@ -430,6 +534,9 @@ func StartProjectTaskBound(ctx context.Context, db *sql.Conn, node protocol.Node
 		result, err = projectTaskProgress(ctx, db, source, *work.Session, nil)
 		return result, nil, err
 	}
+	if input.Item != nil && resolveBound != nil {
+		work.BoardItem, work.BoardRevision = *input.Item, *input.Revision
+	}
 	settings, err := readTurnSettings(ctx, db, parent)
 	if err != nil {
 		return result, nil, err
@@ -439,7 +546,7 @@ func StartProjectTaskBound(ctx context.Context, db *sql.Conn, node protocol.Node
 		return result, nil, projectTaskDenied()
 	}
 	config = projectWorkConfig(config)
-	if perm := projectExecutorPermission(ctx); perm != nil {
+	if perm := ProjectExecutorPermission(ctx); perm != nil {
 		config.Permission = *perm
 	}
 	workCtx := ctx
@@ -513,7 +620,8 @@ func StartProjectTaskBound(ctx context.Context, db *sql.Conn, node protocol.Node
 	}
 	roles := settings.turn.Roles
 	roles.ReplySpeaker = "" // The new prompt is not an addressed team message.
-	sessionInput := protocol.CommandCreateSessionPayload{Project: draft.Project, Worktree: &snapshot.Worktree}
+	roles.GroupReplyTo, roles.GroupObserver = nil, false
+	sessionInput := protocol.CommandCreateSessionPayload{Project: draft.Project, Worktree: &work.Worktree}
 	output, _, err := insertProfiledSession(ctx, db, node, profile, sessionInput, config, nil, &roles)
 	if err != nil {
 		return result, nil, err
@@ -560,6 +668,7 @@ func StartProjectTaskBound(ctx context.Context, db *sql.Conn, node protocol.Node
 	}
 	result = protocol.ProjectTaskProgress{
 		Session: session.ID, Turn: queued.ID, Project: input.Project, Worktree: session.Worktree,
+		Branch: work.Branch, ManagedWorktree: work.ManagedWorktree,
 		Source: source, SourceTurn: origin, Status: protocol.ConversationStatusQueued, Title: session.Activity.Title, Work: &work,
 	}
 	session.ProjectTask = nil // Project events attach the origin only for the recipient who owns it.
@@ -754,6 +863,10 @@ func projectTaskProgress(ctx context.Context, db *sql.Conn, source, session prot
 	result.Work, err = readProjectTaskWorkForSession(ctx, db, user.ID, session)
 	if err != nil {
 		return result, err
+	}
+	if result.Work != nil {
+		result.Branch = result.Work.Branch
+		result.ManagedWorktree = result.Work.ManagedWorktree
 	}
 	// Reuse the bounded public reply projection, excluding hidden messages,
 	// thinking, tool outputs and later turns of the target conversation.

@@ -7,7 +7,12 @@ import (
 
 // ModelOption is one model a ModelSelect lists, as view.Services.ModelOptions
 // returns them for a Node.
-type ModelOption = kit.ModelOption
+type (
+	ModelOption        = kit.ModelOption
+	ModelFeatureOption = kit.ModelFeatureOption
+	RoleOption         = kit.RoleOption
+	TeamOption         = kit.TeamOption
+)
 
 // ModelSelectProps configures a ModelSelect.
 type ModelSelectProps = kit.ModelSelectProps

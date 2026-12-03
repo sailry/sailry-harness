@@ -476,7 +476,7 @@ func blocksSignature(blocks []Block) uint64 {
 // interactions alone.
 func work(b Block) bool {
 	switch b.Kind {
-	case TextBlock, QuestionBlock, ImagesBlock, FilesBlock, VisualBlock, ErrorBlock, LimitBlock:
+	case TextBlock, QuestionBlock, ImagesBlock, FilesBlock, VisualBlock, ErrorBlock, LimitBlock, ScreenWaitBlock:
 		return false
 	case ToolsBlock:
 		for _, c := range b.Calls {

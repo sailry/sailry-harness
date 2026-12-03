@@ -22,7 +22,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/node"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	computer "github.com/sailry/sailry-harness/modules/computer/desktop"
-	"github.com/sailry/sailry-harness/sdk/desktop/native"
 )
 
 func TestComputerPermissionsAssemblyLive(t *testing.T) {
@@ -65,11 +64,11 @@ func TestComputerPermissionsAssemblyLive(t *testing.T) {
 	}
 	for _, test := range []struct {
 		name     string
-		assembly native.Assembly
+		assembly shell.Assembly
 		wantRows int
 	}{
-		{"absent", native.Assemble(), 0},
-		{"installed", native.Assemble(computer.Register), 2},
+		{"absent", shell.Assemble(), 0},
+		{"installed", shell.Assemble(computer.Register), 2},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			trace := &permissionCommandTrace{Transport: transport()}

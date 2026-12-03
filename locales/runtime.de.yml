@@ -1,5 +1,5 @@
 settings_runtime: "Laufzeit"
-settings_runtime_description: "Diesen Node konfigurieren"
+settings_runtime_description: "Laufzeitumgebung des Desktops"
 runtime_python: "Python"
 runtime_ocr_models: "OCR-Modelle"
 model_library_ocr: "OCR-Modelle"

@@ -61,7 +61,7 @@ func populatedData() Data {
 	d.WelcomeSeen = boolPtr(true)
 	d.SidebarMetrics = true
 	d.ViewZoom = u16Ptr(110)
-	d.WelcomeMark = strPtr("SAILRY")
+	d.WelcomeCompact = boolPtr(true)
 	return d
 }
 
@@ -120,7 +120,7 @@ func TestEqualDataMatchesDeepEqualAndAllocatesZero(t *testing.T) {
 		"WelcomeSeen":     func(d *Data) { d.WelcomeSeen = boolPtr(false) },
 		"SidebarMetrics":  func(d *Data) { d.SidebarMetrics = false },
 		"ViewZoom":        func(d *Data) { d.ViewZoom = u16Ptr(125) },
-		"WelcomeMark":     func(d *Data) { d.WelcomeMark = strPtr("OTHER") },
+		"WelcomeCompact":  func(d *Data) { d.WelcomeCompact = boolPtr(false) },
 		"DemoMode":        func(d *Data) { d.DemoMode = true },
 		"TestMode":        func(d *Data) { d.TestMode = true },
 	}

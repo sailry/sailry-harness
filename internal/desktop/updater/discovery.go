@@ -21,6 +21,7 @@ const (
 
 type listedRelease struct {
 	TagName    string        `json:"tag_name"`
+	Body       string        `json:"body"`
 	Draft      bool          `json:"draft"`
 	Prerelease bool          `json:"prerelease"`
 	Assets     []listedAsset `json:"assets"`
@@ -37,6 +38,7 @@ type published struct {
 	version   *semver.Version
 	catalog   string
 	downloads string
+	notes     string
 }
 
 func invalid(message string) *Failure { return failure("updates_manifest_invalid", message) }
@@ -158,5 +160,5 @@ func (r listedRelease) published(config *Config) (*published, error) {
 			return nil, invalid("the published signed catalog exceeds its size limit")
 		}
 	}
-	return &published{version: version, catalog: downloads + "/" + catalog, downloads: downloads}, nil
+	return &published{version: version, catalog: downloads + "/" + catalog, downloads: downloads, notes: strings.TrimSpace(r.Body)}, nil
 }

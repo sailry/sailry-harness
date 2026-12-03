@@ -1,0 +1,6 @@
+appearance_welcome_compact: "簡潔首頁"
+appearance_welcome_compact_detail: "新會話頁只顯示問候和輸入框"
+welcome_subtitle: "描述目標，我會規劃並一步步完成"
+welcome_fix: "修復問題"
+welcome_fix_detail: "重現、定位並修復"
+welcome_fix_prompt: "這裡有個問題需要排查：請先重現，再定位原因並修復，最後說明改了什麼"

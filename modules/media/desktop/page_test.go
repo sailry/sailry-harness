@@ -49,6 +49,12 @@ func TestMediaModelRows(t *testing.T) {
 		t.Helper()
 		click(t, tt, ui.RoleButton, row)
 		for _, x := range tt.AccessAll() {
+			if x.Role == ui.RoleDisclosure && !x.Expanded {
+				tt.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+				tt.Frame()
+			}
+		}
+		for _, x := range tt.AccessAll() {
 			if x.Role == ui.RoleOption {
 				labels = append(labels, x.Name)
 			}

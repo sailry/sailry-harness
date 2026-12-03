@@ -126,21 +126,3 @@ func scoreHelp(c *ui.Context, sc *Score) {
 		kit.Attach(card, mark, kit.Top, 6).Transition(kit.TipMotion(kit.Top))
 	})
 }
-
-// scoreFigure is the context bar's score: the chosen model's overall at its
-// effort, as the usage figures look, with the gauge in its hover card.
-func (s *State) scoreFigure(c *ui.Context, ctx *Context) {
-	m := s.Chosen(ctx.Models)
-	sc := measuredAt(m, s.EffortName(c, m))
-	if sc == nil {
-		return
-	}
-	item := ui.Row(c.Key("score")).Gap(4).AlignItems(ui.Center).Shrink(0).Label(i18n.T(c, "model_score_overall"))
-	item.Children(func() {
-		ui.Icon(c, icons.Target).FontSize(14)
-		ui.Text(c, fmt.Sprintf("%.1f", sc.Overall)).FontSize(14).FontFeatures("tnum").SingleLine()
-	})
-	scoreCard(c, item, sc, func(card ui.Element) {
-		card.AttachTo(item, ui.AnchorTopEnd, ui.AnchorBottomEnd).Margin(0, 0, 6, 0).AttachedOrigin().Transition(kit.TipMotion(kit.Top))
-	})
-}

@@ -25,7 +25,7 @@ func TestHostCLIUsesSuppliedProduct(t *testing.T) {
 	} {
 		var stdout, stderr bytes.Buffer
 		code, err := host.RunContext(t.Context(), test.args, host.Options{
-			Identity: product.Desktop{Version: "9.8.7", DefaultProfile: profile, HostRelease: product.CodeHost()},
+			Identity: product.Desktop{Version: "9.8.7", DefaultProfile: profile, HostRelease: product.SuccessorHost("example/successor")},
 			Stdin:    strings.NewReader(""), Stdout: &stdout, Stderr: &stderr,
 		})
 		if code != 0 || err != nil || !strings.Contains(stdout.String(), test.want) || stderr.Len() != 0 {
@@ -41,7 +41,7 @@ func TestHostCLIProfileHelpRemainsProductScoped(t *testing.T) {
 	}{
 		{product.Desktop{}, "~/.sailry-go"},
 		{identity.OfficialDesktop(), "~/.sailry-harness"},
-		{product.Desktop{ID: "code", DefaultProfile: "~/.sailry"}, "~/.sailry"},
+		{product.Desktop{ID: "successor", DefaultProfile: "~/.sailry"}, "~/.sailry"},
 	} {
 		var output bytes.Buffer
 		code, err := host.RunContext(t.Context(), []string{"serve", "--help"}, host.Options{

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/widgets.dart';
 import 'package:device_info_plus/device_info_plus.dart';
@@ -8,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:sailry_bridge/api.dart';
 import 'package:sailry_bridge/api/connection.dart';
+import 'package:sailry_bridge/api/conversation.dart';
 import 'package:sailry_bridge/bridge.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -33,7 +35,7 @@ String _addressRouteKey(Map<String, dynamic> address) {
 
 /// Presentation lifetime only. Client and Link own trust and projections.
 class AppSession extends ChangeNotifier with WidgetsBindingObserver {
-  AppSession()
+  AppSession({this.createDemo = DemoConnection.new})
     : _initialize = initializeBridge,
       _openController = _open,
       _savedPeers = _hasSavedPeers,
@@ -43,6 +45,7 @@ class AppSession extends ChangeNotifier with WidgetsBindingObserver {
   @visibleForTesting
   AppSession.test({
     List<HostConnection> hosts = const [],
+    this.createDemo = DemoConnection.new,
     this.controller,
     this.ready = true,
     Future<void> Function()? initialize,
@@ -65,6 +68,7 @@ class AppSession extends ChangeNotifier with WidgetsBindingObserver {
   final Future<void> Function() _initialize;
   final Future<Controller> Function(String, bool) _openController;
   final Future<bool> Function(String) _savedPeers;
+  final DemoConnectionFactory createDemo;
   final SharedPreferencesAsync? _demoPreferences;
   static const _demoEnabledKey = 'hosts.demo.enabled';
   static const _demoSelectedKey = 'hosts.demo.selected';
@@ -145,6 +149,7 @@ class AppSession extends ChangeNotifier with WidgetsBindingObserver {
 
   List<HostConnection> get hosts => List.unmodifiable(_hosts);
   HostConnection? get selectedHost => host(_selected);
+  HostConnection? get selectedDesktop => host(selectedHost?.entryId);
   // null selects all projects on the current host; the empty string selects
   // unassigned conversations. Explicit detail routes retain their own owner.
   String? get selectedProjectId => _project;
@@ -253,6 +258,7 @@ class AppSession extends ChangeNotifier with WidgetsBindingObserver {
       }
       final restored = HostConnection._(id, address, null)
         ..cache = store
+        .._prefetchConversations = _persistCache
         .._restored = true
         .._applyPeerMetadata(decoded);
       if (restored._nativeInvalid) {
@@ -280,7 +286,11 @@ class AppSession extends ChangeNotifier with WidgetsBindingObserver {
     if (_closed) throw StateError('controller is closed');
     await background.initialize();
     if (_closed) throw StateError('controller is closed');
+    final bootWatch = Stopwatch()..start();
     final opened = await _openController(profilePath, _internet);
+    debugPrint(
+      'Sailry startup: openController ${bootWatch.elapsedMilliseconds}ms',
+    );
     var registered = false;
     try {
       if (_closed) {
@@ -291,6 +301,9 @@ class AppSession extends ChangeNotifier with WidgetsBindingObserver {
       // Saved direct hosts are available without waiting for their networks.
       // Resource routes arrive through the normal background directory refresh.
       final addresses = await opened.savedPeers();
+      debugPrint(
+        'Sailry startup: savedPeers(${addresses.length}) ${bootWatch.elapsedMilliseconds}ms',
+      );
       if (_closed || controller != opened) {
         throw StateError('controller is closed');
       }
@@ -348,7 +361,37 @@ class AppSession extends ChangeNotifier with WidgetsBindingObserver {
     return owner.id();
   }
 
-  Future<HostConnection> pairPin(String pin) async {
+  Future<HostConnection> pairDesktopQR(String payload) {
+    if (payload.length > 2048) throw const FormatException();
+    final uri = Uri.parse(payload);
+    final fields = uri.queryParametersAll;
+    if (uri.scheme != 'sailry' ||
+        uri.authority != 'pair' ||
+        uri.path.isNotEmpty ||
+        uri.hasFragment ||
+        fields.keys.any(
+          (key) => !const {'role', 'code', 'origin'}.contains(key),
+        ) ||
+        fields.values.any((values) => values.length != 1)) {
+      throw const FormatException();
+    }
+    final role = fields['role']?.single;
+    if (role == 'executor') {
+      throw const BridgeFailure(
+        code: 'wrong_target',
+        message: 'Executor invitation',
+      );
+    }
+    final pin = fields['code']?.single ?? '';
+    if (role != 'remote' ||
+        !RegExp(r'^[0-9]{6}$').hasMatch(pin) ||
+        pin == DemoConnection.pairingCode) {
+      throw const FormatException();
+    }
+    return pairPin(pin, origin: fields['origin']?.single ?? '');
+  }
+
+  Future<HostConnection> pairPin(String pin, {String origin = ''}) async {
     if (_closed || !ready) {
       throw StateError('controller is not ready');
     }
@@ -365,7 +408,7 @@ class AppSession extends ChangeNotifier with WidgetsBindingObserver {
     }
     final owner = await _ensureController();
     return _change(owner, () async {
-      final address = await owner.pairPin(origin: '', pin: pin.trim());
+      final address = await owner.pairPin(origin: origin, pin: pin.trim());
       return _connect(address, owner, replaceDisconnected: true);
     });
   }
@@ -373,7 +416,7 @@ class AppSession extends ChangeNotifier with WidgetsBindingObserver {
   HostConnection _addDemo() {
     final existing = host(DemoConnection.hostId);
     if (existing != null) return existing;
-    final connection = DemoConnection(translate: (key) => _translate(key));
+    final connection = createDemo(translate: (key) => _translate(key));
     final demo = HostConnection._(DemoConnection.hostId, '', connection)
       .._label = _translate('demoHost')
       ..snapshot = connection.snapshot
@@ -448,7 +491,9 @@ class AppSession extends ChangeNotifier with WidgetsBindingObserver {
                 for (final address in addresses) {
                   if (_closed || controller != owner) return;
                   final target = await _connect(address, owner, select: false);
-                  if (refreshConnections && !target.connected) {
+                  if (refreshConnections &&
+                      !target.connected &&
+                      !target._watching) {
                     unawaited(target.refresh());
                   }
                 }
@@ -521,6 +566,7 @@ class AppSession extends ChangeNotifier with WidgetsBindingObserver {
     }
     final connected = HostConnection._(id, address, connection)
       ..cache = cache
+      .._prefetchConversations = _persistCache
       .._applyPeerMetadata(decoded)
       .._rememberAddress();
     connected.addListener(_changed);
@@ -801,7 +847,10 @@ class SessionScope extends InheritedNotifier<AppSession> {
 }
 
 class HostConnection extends ChangeNotifier {
-  HostConnection._(this.id, this.address, this._connection);
+  HostConnection._(this.id, this.address, this._connection)
+    : _batchPreviews = true,
+      _prefetchConversations = false,
+      _prefetchDelay = _defaultPrefetchDelay;
 
   @visibleForTesting
   // Public test arguments keep widget fixtures independent of native handles.
@@ -816,6 +865,9 @@ class HostConnection extends ChangeNotifier {
     this._connection,
     this.address = '',
     Map<String, dynamic> metadata = const {},
+    this._batchPreviews = false,
+    this._prefetchConversations = false,
+    this._prefetchDelay = _defaultPrefetchDelay,
   }) : _handler = command {
     _applyPeerMetadata(metadata);
   }
@@ -954,7 +1006,27 @@ class HostConnection extends ChangeNotifier {
   bool _closed = false;
   bool _watching = false;
   bool _restarting = false;
+  bool _seededNative = false;
   Completer<void>? _fresh;
+  final bool _batchPreviews;
+  bool _readActivityUnsupported = false;
+  bool _prefetchConversations;
+  final Duration _prefetchDelay;
+
+  static const _defaultPrefetchDelay = Duration(milliseconds: 1500);
+  static const _previewSaveDelay = Duration(milliseconds: 300);
+  static const _previewBatchWindow = Duration(milliseconds: 35);
+  static const _maxPreviewBatchSize = 24;
+  static const _maxPreviewFallbacks = 3;
+  static const _maxPrefetchSessions = 3;
+  static const _prefetchTimeout = Duration(seconds: 5);
+
+  /// Whether this host should batch session previews via `read_activity`.
+  bool get supportsBatchPreviews =>
+      _batchPreviews && !isDemo && !_readActivityUnsupported;
+
+  /// Whether fallback `read_conversation` preview reads should be throttled.
+  bool get usesPreviewFallbackLimit => _batchPreviews && !isDemo;
 
   /// Resubscribes for a fresh snapshot; the platform may stall the update
   /// stream while the app is in the background. Completes on the first view.
@@ -984,6 +1056,7 @@ class HostConnection extends ChangeNotifier {
     transport = connected ? object(view['connection']) : {};
     error = live ? view['error'] ?? (_sourceUnavailable ? error : null) : null;
     notifications = live ? objects(view['notifications']) : [];
+    if (view['snapshot_unchanged'] == true && snapshot.isNotEmpty) return;
     // A Client that has not reached the Node yet reports no snapshot; the
     // catalog last seen stays listed, as offline, until one arrives.
     if (view['snapshot'] == null && snapshot.isNotEmpty) return;
@@ -993,6 +1066,12 @@ class HostConnection extends ChangeNotifier {
       object(view['session_lanes']).map((id, lane) => MapEntry(id, text(lane))),
     );
   }
+
+  // Kept static so the isolate closure captures only the raw JSON payload.
+  static Future<Map<String, dynamic>> _decodeView(String raw) =>
+      raw.length < 32 * 1024
+      ? Future.sync(() => object(jsonDecode(raw)))
+      : Isolate.run(() => object(jsonDecode(raw)));
 
   // A busy host sends views many times a second and each holds the whole
   // catalog, so the stored copy follows at most every [_viewSaveInterval]
@@ -1016,8 +1095,10 @@ class HostConnection extends ChangeNotifier {
 
   /// Stores the newest confirmed view now, for example before suspension.
   void saveView() {
+    if (_closed) return;
+    _flushPreviews();
     final unsaved = _unsavedView;
-    if (unsaved == null || _closed) return;
+    if (unsaved == null) return;
     _unsavedView = null;
     _viewSaved = DateTime.now();
     cache?.put('${cacheScope}view', unsaved.$1, raw: unsaved.$2);
@@ -1030,11 +1111,29 @@ class HostConnection extends ChangeNotifier {
   }
 
   final _previews = <String, List<String>>{};
+  Timer? _previewSaveTimer;
+  bool _previewsDirty = false;
+
+  final _pendingPreviews = <String, List<Completer<String?>>>{};
+  Timer? _previewBatchTimer;
+  int _activePreviewFallbacks = 0;
+  final _previewFallbackWaiters = <Completer<void>>[];
+
+  Timer? _prefetchTimer;
+  int _prefetchGeneration = 0;
+  bool _prefetchRunning = false;
+  ConversationUpdates? _prefetchUpdates;
+  final _prefetchedStamps = <String, String>{};
 
   void _clearCachedViews() {
     _viewSaved = null;
     _unsavedView = null;
+    _previewSaveTimer?.cancel();
+    _previewSaveTimer = null;
+    _previewsDirty = false;
     _previews.clear();
+    _prefetchedStamps.clear();
+    _cancelPrefetch();
   }
 
   static bool _accessEnded(String code) =>
@@ -1065,13 +1164,295 @@ class HostConnection extends ChangeNotifier {
     final current = _previews[session];
     if (current != null && current[0] == stamp && current[1] == text) return;
     _previews[session] = [stamp, text];
-    if (!isDemo) {
+    if (!isDemo && cache != null) {
       unawaited(cache?.index(cacheScope, session, 'preview', [text]));
-      cache?.put(
-        '${cacheScope}previews',
-        _previews,
-        raw: jsonEncode(_previews),
-      );
+      cache?.put('${cacheScope}previews', _previews);
+      _previewsDirty = true;
+      _previewSaveTimer ??= Timer(_previewSaveDelay, _flushPreviews);
+    }
+  }
+
+  void _flushPreviews() {
+    _previewSaveTimer?.cancel();
+    _previewSaveTimer = null;
+    if (!_previewsDirty || _closed || _nativeInvalid || isDemo) return;
+    _previewsDirty = false;
+    final snapshot = Map<String, List<String>>.of(_previews);
+    cache?.put('${cacheScope}previews', snapshot, raw: jsonEncode(snapshot));
+  }
+
+  /// Requests a session preview through a coalesced `read_activity` batch.
+  ///
+  /// Returns `null` when the session has no assistant text preview or when the
+  /// Node does not support `read_activity`, signaling the caller to fall back
+  /// to `read_conversation`.
+  Future<String?> fetchSessionPreview(String sessionId) {
+    if (_closed) return Future.error(StateError('connection is closed'));
+    if (!supportsBatchPreviews) return Future.value(null);
+    final completer = Completer<String?>();
+    (_pendingPreviews[sessionId] ??= []).add(completer);
+    if (_pendingPreviews.length >= _maxPreviewBatchSize) {
+      _previewBatchTimer?.cancel();
+      _previewBatchTimer = null;
+      unawaited(_flushPreviewBatch());
+    } else {
+      _previewBatchTimer ??= Timer(_previewBatchWindow, () {
+        _previewBatchTimer = null;
+        unawaited(_flushPreviewBatch());
+      });
+    }
+    return completer.future;
+  }
+
+  Future<void> _flushPreviewBatch() async {
+    if (_pendingPreviews.isEmpty) return;
+    final batch = <String, List<Completer<String?>>>{};
+    final keys = _pendingPreviews.keys.take(_maxPreviewBatchSize).toList();
+    for (final key in keys) {
+      batch[key] = _pendingPreviews.remove(key)!;
+    }
+    if (_pendingPreviews.isNotEmpty) {
+      _previewBatchTimer ??= Timer(_previewBatchWindow, () {
+        _previewBatchTimer = null;
+        unawaited(_flushPreviewBatch());
+      });
+    }
+    if (_closed) {
+      final error = StateError('connection is closed');
+      for (final list in batch.values) {
+        for (final completer in list) {
+          if (!completer.isCompleted) completer.completeError(error);
+        }
+      }
+      return;
+    }
+    if (!supportsBatchPreviews) {
+      for (final list in batch.values) {
+        for (final completer in list) {
+          if (!completer.isCompleted) completer.complete(null);
+        }
+      }
+      return;
+    }
+    try {
+      final result = await command('read_activity', {'sessions': keys});
+      final found = <String, String?>{};
+      for (final item in objects(result['data'])) {
+        final id = text(item['session']);
+        final value = text(item['text']);
+        if (id.isNotEmpty) {
+          found[id] = value.trim().isEmpty ? null : value;
+        }
+      }
+      for (final MapEntry(:key, :value) in batch.entries) {
+        final previewText = found[key];
+        for (final completer in value) {
+          if (!completer.isCompleted) completer.complete(previewText);
+        }
+      }
+    } on CommandFailure catch (failure) {
+      if (failure.code == 'not_configured' ||
+          failure.code == 'invalid_request') {
+        _readActivityUnsupported = true;
+        for (final list in batch.values) {
+          for (final completer in list) {
+            if (!completer.isCompleted) completer.complete(null);
+          }
+        }
+      } else if (failure.code == 'not_found') {
+        for (final list in batch.values) {
+          for (final completer in list) {
+            if (!completer.isCompleted) completer.complete(null);
+          }
+        }
+      } else {
+        for (final list in batch.values) {
+          for (final completer in list) {
+            if (!completer.isCompleted) completer.completeError(failure);
+          }
+        }
+      }
+    } catch (error) {
+      for (final list in batch.values) {
+        for (final completer in list) {
+          if (!completer.isCompleted) completer.completeError(error);
+        }
+      }
+    }
+  }
+
+  /// Bounds concurrent fallback `read_conversation` preview fetches.
+  Future<T> withPreviewFallbackSlot<T>(Future<T> Function() action) async {
+    if (!usesPreviewFallbackLimit) return action();
+    while (_activePreviewFallbacks >= _maxPreviewFallbacks) {
+      if (_closed) throw StateError('connection is closed');
+      final gate = Completer<void>();
+      _previewFallbackWaiters.add(gate);
+      await gate.future;
+      if (_closed) throw StateError('connection is closed');
+    }
+    _activePreviewFallbacks++;
+    try {
+      return await action();
+    } finally {
+      _activePreviewFallbacks--;
+      if (_previewFallbackWaiters.isNotEmpty) {
+        _previewFallbackWaiters.removeAt(0).complete();
+      }
+    }
+  }
+
+  void _schedulePrefetch() {
+    if (!_prefetchConversations ||
+        _closed ||
+        _nativeInvalid ||
+        !connected ||
+        isDemo ||
+        cache == null ||
+        _connection == null) {
+      return;
+    }
+    if (_prefetchRunning || _prefetchTimer != null) return;
+    final generation = _prefetchGeneration;
+    _prefetchTimer = Timer(_prefetchDelay, () {
+      _prefetchTimer = null;
+      unawaited(_runPrefetch(generation));
+    });
+  }
+
+  void _cancelPrefetch() {
+    _prefetchGeneration++;
+    _prefetchTimer?.cancel();
+    _prefetchTimer = null;
+    final updates = _prefetchUpdates;
+    _prefetchUpdates = null;
+    if (updates != null) unawaited(updates.close());
+  }
+
+  static String _sessionCommittedStamp(Map<String, dynamic> session) {
+    final activity = object(session['activity']);
+    final run = object(activity['run']);
+    return jsonEncode([
+      run['turn'],
+      run['sequence'],
+      run['revision'],
+      run['status'],
+      run['finished_ms'],
+      activity['waiting'],
+      activity['queued'],
+    ]);
+  }
+
+  static int _sessionRecencyMs(Map<String, dynamic> session) {
+    final activity = object(session['activity']);
+    final run = object(activity['run']);
+    final value =
+        run['finished_ms'] ??
+        run['started_ms'] ??
+        session['updated_at_ms'] ??
+        session['created_at_ms'];
+    return value is num ? value.toInt() : 0;
+  }
+
+  Future<void> _runPrefetch(int generation) async {
+    if (_prefetchRunning ||
+        generation != _prefetchGeneration ||
+        _closed ||
+        _nativeInvalid ||
+        !connected ||
+        isDemo ||
+        cache == null ||
+        _connection == null) {
+      return;
+    }
+    _prefetchRunning = true;
+    try {
+      final store = cache;
+      final conn = _connection;
+      if (store == null || conn == null) return;
+      final candidates =
+          <({String id, bool unread, int recency, String stamp})>[];
+      for (final session in objects(snapshot['sessions'])) {
+        if (session['archived'] == true || session['delegation'] != null) {
+          continue;
+        }
+        final id = text(session['id']);
+        if (id.isEmpty) continue;
+        final activity = object(session['activity']);
+        final unread = object(activity['attention'])['unread'] == true;
+        candidates.add((
+          id: id,
+          unread: unread,
+          recency: _sessionRecencyMs(session),
+          stamp: _sessionCommittedStamp(session),
+        ));
+      }
+      candidates.sort((a, b) {
+        if (a.unread != b.unread) return a.unread ? -1 : 1;
+        return b.recency.compareTo(a.recency);
+      });
+      final top = candidates.take(_maxPrefetchSessions).toList();
+      for (final candidate in top) {
+        if (_closed ||
+            _nativeInvalid ||
+            !connected ||
+            generation != _prefetchGeneration) {
+          return;
+        }
+        if (_prefetchedStamps[candidate.id] == candidate.stamp) continue;
+        final key = '${cacheScope}conversation/${candidate.id}';
+        if (!_prefetchedStamps.containsKey(candidate.id) &&
+            store.peek<Object>(key) != null) {
+          _prefetchedStamps[candidate.id] = candidate.stamp;
+          continue;
+        }
+        ConversationUpdates? updates;
+        try {
+          updates = await conn.watchConversation(
+            session: candidate.id,
+            referenceRows: true,
+            recent: true,
+          );
+          if (_closed ||
+              _nativeInvalid ||
+              !connected ||
+              generation != _prefetchGeneration) {
+            return;
+          }
+          _prefetchUpdates = updates;
+          for (var attempt = 0; attempt < 4; attempt++) {
+            final raw = await updates.next().timeout(_prefetchTimeout);
+            if (_closed ||
+                _nativeInvalid ||
+                !connected ||
+                generation != _prefetchGeneration) {
+              return;
+            }
+            final view = await _decodeView(raw);
+            if (_closed || generation != _prefetchGeneration) return;
+            if (view['connected'] == true &&
+                object(view['snapshot']).isNotEmpty) {
+              store.putRaw(key, raw);
+              _prefetchedStamps[candidate.id] = candidate.stamp;
+              break;
+            }
+          }
+        } catch (_) {
+          // Best-effort silent prefetch; never surface errors to the UI.
+        } finally {
+          if (updates != null) {
+            if (identical(_prefetchUpdates, updates)) _prefetchUpdates = null;
+            try {
+              await updates.close();
+            } catch (_) {
+            } finally {
+              updates.dispose();
+            }
+          }
+        }
+      }
+    } finally {
+      _prefetchRunning = false;
     }
   }
 
@@ -1097,6 +1478,14 @@ class HostConnection extends ChangeNotifier {
     Updates? owned;
     Object? observedError;
     try {
+      if (!_seededNative &&
+          !isDemo &&
+          snapshot.isNotEmpty &&
+          number(snapshot['cursor']) > 0) {
+        _seededNative = true;
+        await connection.seedSnapshot(snapshot);
+        if (_closed) return;
+      }
       final updates = await connection.watch();
       if (_closed) {
         try {
@@ -1108,11 +1497,26 @@ class HostConnection extends ChangeNotifier {
       }
       owned = updates;
       _updates = updates;
+      final watchClock = Stopwatch()..start();
+      var loggedFirst = false;
       while (!_closed) {
         final raw = await updates.next();
-        final view = object(jsonDecode(raw));
+        final view = raw.length < 32 * 1024
+            ? object(jsonDecode(raw))
+            : await _decodeView(raw);
         if (_closed) break;
+        final wasConnected = connected;
         _applyView(view, live: true);
+        if (!loggedFirst) {
+          loggedFirst = true;
+          debugPrint(
+            'Sailry connect($id): firstView ${watchClock.elapsedMilliseconds}ms connected=$connected error=${view['error']}',
+          );
+        } else if (!wasConnected && connected) {
+          debugPrint(
+            'Sailry connect($id): connected at ${watchClock.elapsedMilliseconds}ms route=${transport['route']}',
+          );
+        }
         final fault = view['error'];
         observedError = fault is Map ? fault : null;
         final code = text(object(fault)['code'], _sourceFaultCode);
@@ -1121,12 +1525,18 @@ class HostConnection extends ChangeNotifier {
         } else {
           _applyDirectorySnapshot();
           // Only a confirmed view is worth showing at the next start.
-          if (connected && !isDemo && view['snapshot'] != null) {
+          if (connected &&
+              !isDemo &&
+              view['snapshot_unchanged'] != true &&
+              view['snapshot'] != null) {
             if (_nativeInvalid) {
               _nativeInvalid = false;
               _rememberAddress();
             }
             _keepView(view, raw);
+            _schedulePrefetch();
+          } else if (!connected) {
+            _cancelPrefetch();
           }
         }
         notifyListeners();
@@ -1254,7 +1664,27 @@ class HostConnection extends ChangeNotifier {
 
   Future<void> close() async {
     if (_closed) return;
+    _flushPreviews();
     _closed = true;
+    _previewSaveTimer?.cancel();
+    _previewSaveTimer = null;
+    _previewBatchTimer?.cancel();
+    _previewBatchTimer = null;
+    if (_pendingPreviews.isNotEmpty) {
+      for (final list in _pendingPreviews.values) {
+        for (final completer in list) {
+          if (!completer.isCompleted) completer.complete(null);
+        }
+      }
+      _pendingPreviews.clear();
+    }
+    if (_previewFallbackWaiters.isNotEmpty) {
+      for (final gate in _previewFallbackWaiters) {
+        if (!gate.isCompleted) gate.complete();
+      }
+      _previewFallbackWaiters.clear();
+    }
+    _cancelPrefetch();
     connected = false;
     transport = {};
     notifyListeners();
@@ -1279,6 +1709,17 @@ class HostConnection extends ChangeNotifier {
         }
       }
     }
+  }
+
+  @override
+  void dispose() {
+    _flushPreviews();
+    _previewSaveTimer?.cancel();
+    _previewSaveTimer = null;
+    _previewBatchTimer?.cancel();
+    _previewBatchTimer = null;
+    _cancelPrefetch();
+    super.dispose();
   }
 }
 

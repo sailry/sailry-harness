@@ -14,12 +14,12 @@ import (
 	"testing"
 )
 
-// TestCodeDesktopUpdate010To011 covers a complete macOS update with a local TLS
+// TestProductDesktopUpdate010To011 covers a complete macOS update with a local TLS
 // GitHub fixture and a non-production publisher key. unsignedBundles disables
 // only OS codesign verification; catalog/ZIP signatures, digest, package checks,
 // same-volume extraction and Darwin's atomic exchange remain real. Relaunch and
 // Node shutdown are recorded callbacks, not real processes or signed acceptance.
-func TestCodeDesktopUpdate010To011(t *testing.T) {
+func TestProductDesktopUpdate010To011(t *testing.T) {
 	unsignedBundles(t)
 	for _, target := range []string{"aarch64-apple-darwin", "x86_64-apple-darwin"} {
 		for _, override := range []bool{false, true} {
@@ -28,7 +28,7 @@ func TestCodeDesktopUpdate010To011(t *testing.T) {
 				profile = "explicit-data-directory"
 			}
 			t.Run(target+"/"+profile, func(t *testing.T) {
-				r := newProductUpdateRun(t, codeUpdateProductFixture(), target, override)
+				r := newProductUpdateRun(t, productUpdateFixture(), target, override)
 				checkProductUpdateAvailable(t, r)
 				config := r.service.config
 				if config.Source != r.feed.product.Release.Source || config.Downloads != r.feed.product.Release.Downloads ||
@@ -99,7 +99,7 @@ func TestCodeDesktopUpdate010To011(t *testing.T) {
 				}
 				if r.feed.hit(r.feed.sourcePath()) != 1 || r.feed.hit(r.feed.assetPath("update-v1.json")) != 1 ||
 					r.feed.hit(r.feed.assetPath("Sailry-"+target+".zip")) != 1 {
-					t.Fatal("check/download did not use the expected Code GitHub paths exactly once")
+					t.Fatal("check/download did not use the expected product GitHub paths exactly once")
 				}
 				r.service.Close()
 				r.assertDataUnchanged(t)
@@ -108,7 +108,7 @@ func TestCodeDesktopUpdate010To011(t *testing.T) {
 	}
 }
 
-func TestCodeDesktopUpdateRejectsUnauthenticatedOrMismatched011(t *testing.T) {
+func TestProductDesktopUpdateRejectsUnauthenticatedOrMismatched011(t *testing.T) {
 	unsignedBundles(t)
 	foreign := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{62}, ed25519.SeedSize))
 	for _, test := range []struct {
@@ -139,12 +139,12 @@ func TestCodeDesktopUpdateRejectsUnauthenticatedOrMismatched011(t *testing.T) {
 		}},
 		{"trusted archive for another bundle identifier", "updates_package_invalid", false, func(t *testing.T, r *productUpdateRun) {
 			other := r.feed.product.Release.Package
-			other.ID = "test.fixture.not-code"
+			other.ID = "test.fixture.other-product"
 			r.feed.prepare(t, r.feed.private, other)
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			r := newProductUpdateRun(t, codeUpdateProductFixture(), fixtureTarget, true)
+			r := newProductUpdateRun(t, productUpdateFixture(), fixtureTarget, true)
 			test.mutate(t, r)
 			r.service.Check()
 			state, failure, notices := settle(r.service)
@@ -180,9 +180,9 @@ func TestCodeDesktopUpdateRejectsUnauthenticatedOrMismatched011(t *testing.T) {
 	}
 }
 
-func TestCodeDesktopUpdateRevalidatesStaged011BeforeStopping(t *testing.T) {
+func TestProductDesktopUpdateRevalidatesStaged011BeforeStopping(t *testing.T) {
 	unsignedBundles(t)
-	r := newProductUpdateRun(t, codeUpdateProductFixture(), fixtureTarget, true)
+	r := newProductUpdateRun(t, productUpdateFixture(), fixtureTarget, true)
 	checkProductUpdateAvailable(t, r)
 	downloadProductUpdate(t, r)
 	archive := r.service.staged.archive
