@@ -9,7 +9,10 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/panel"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -23,10 +26,17 @@ type documentSource struct {
 	// page names a worktree HTML file's preview, which shows as written in
 	// the same sandbox and takes no answers; "" for a session document.
 	page string
+	// viewID isolates a scoped host's document WebView from unrelated host tabs.
+	viewID string
+	// resource binds a scoped preview to its host's liveness and permissions.
+	resource *conversationResourceSource
 }
 
 // id is the key the source's WebView is kept under.
 func (s documentSource) id() string {
+	if s.viewID != "" {
+		return s.viewID
+	}
 	if s.page != "" {
 		return s.page
 	}
@@ -35,8 +45,51 @@ func (s documentSource) id() string {
 
 // same reports whether two sources show the same page.
 func (s documentSource) same(other documentSource) bool {
-	return s.page == other.page && s.owner == other.owner && s.conversation == other.conversation && s.content.Artifact == other.content.Artifact &&
+	return s.viewID == other.viewID && s.page == other.page && s.owner == other.owner && s.conversation == other.conversation &&
+		s.resource == other.resource && s.content.Artifact == other.content.Artifact &&
 		s.content.LatestRevision == other.content.LatestRevision && s.content.Html == other.content.Html && (s.content.View == nil) == (other.content.View == nil)
+}
+
+func documentSourceAlive(source documentSource) bool {
+	if source.resource == nil {
+		return true
+	}
+	if !source.resource.alive() || source.resource.owner == nil || source.resource.session == "" {
+		return false
+	}
+	if source.page == "" {
+		return source.owner == source.resource.owner && source.conversation.String() == source.resource.session
+	}
+	return true
+}
+
+// scopedDocumentTabValid reports whether a scoped document's panel tab and
+// preview generation are still live.
+func (r *Runtime) scopedDocumentTabValid(source documentSource) bool {
+	if source.resource == nil {
+		return true
+	}
+	if !documentSourceAlive(source) {
+		return false
+	}
+	if source.resource.host == (shell.PanelHost{}) {
+		return true
+	}
+	pageID := source.id()
+	tab := panel.Tab{Kind: panel.Artifact, ID: pageID}
+	if _, tracked := source.resource.tabs[tab]; !tracked {
+		return false
+	}
+	root := r.localRuntime()
+	if root.App == nil || !root.App.HasPanelTab(tab) {
+		return false
+	}
+	if owner := source.owner; owner != nil && owner.attachments != nil {
+		if preview := owner.attachments.previewDocuments[pageID]; preview == nil || preview.source != source.resource {
+			return false
+		}
+	}
+	return true
 }
 
 // documentView is one session document's sandboxed page.
@@ -92,6 +145,10 @@ type documentDraftKey struct {
 // conversation shows its latest revision while the Node is connected.
 func documentWritable(source documentSource) bool {
 	content := source.content
+	if source.resource != nil && (source.resource.readOnly || !documentSourceAlive(source) ||
+		source.resource.canWrite != nil && !source.resource.canWrite()) {
+		return false
+	}
 	return source.owner != nil && source.conversation == content.Artifact.Session && content.Artifact.Revision == content.LatestRevision &&
 		source.owner.controller.Connected()
 }
@@ -115,7 +172,7 @@ func (r *Runtime) documentMount(c *ui.Context, source documentSource) documentMo
 func (r *Runtime) documentFrame() {
 	if state := r.browser; state != nil {
 		for id, document := range state.documents {
-			if !document.shown {
+			if !document.shown || !documentSourceAlive(document.source) {
 				document.close()
 				delete(state.documents, id)
 				continue
@@ -128,6 +185,9 @@ func (r *Runtime) documentFrame() {
 // documentView renders a session document, or a worktree page, in its sandbox. It reports false
 // where no WebView can show it, and the caller keeps its fallback.
 func (r *Runtime) documentView(c *ui.Context, source documentSource) bool {
+	if !documentSourceAlive(source) {
+		return false
+	}
 	root := r.localRuntime()
 	state := root.browser
 	if state == nil || !state.available {
@@ -141,6 +201,9 @@ func (r *Runtime) documentView(c *ui.Context, source documentSource) bool {
 		// The WebView is made, or loads the new revision, before the next
 		// frame builds.
 		root.enqueue(func(*ui.Context) {
+			if !documentSourceAlive(source) {
+				return
+			}
 			document := state.documents[id]
 			if document != nil && !document.view.IsDestroyed() {
 				if document.stale(source, dark) {
@@ -296,6 +359,9 @@ func (r *Runtime) postDocument(document *documentView, message any) {
 // The page is untrusted: Desktop decodes and checks everything it uses.
 func (r *Runtime) documentEvent(c *ui.Context, document *documentView, raw string) {
 	source := document.source
+	if !documentSourceAlive(source) {
+		return
+	}
 	event, ok := decodeDocumentEvent(raw, source.content.Artifact)
 	if !ok {
 		return
@@ -303,6 +369,9 @@ func (r *Runtime) documentEvent(c *ui.Context, document *documentView, raw strin
 	key := documentDraftKey{source.content.Artifact.ID, source.content.Artifact.Revision}
 	switch event.Kind {
 	case "draft":
+		if source.resource != nil && source.resource.readOnly {
+			return
+		}
 		draft, err := documentFormDraft(event)
 		if err != nil {
 			return
@@ -338,7 +407,8 @@ func (r *Runtime) submitDocumentForm(c *ui.Context, document *documentView, even
 	form := event.Form
 	acknowledge := func(accepted bool) {
 		current := r.browser.documents[pageID]
-		if current == nil || current.source.owner != owner || current.source.conversation != session {
+		if current == nil || current.source.owner != owner || current.source.conversation != session ||
+			current.source.resource != source.resource || !r.scopedDocumentTabValid(current.source) {
 			return
 		}
 		artifact := current.source.content.Artifact
@@ -351,7 +421,7 @@ func (r *Runtime) submitDocumentForm(c *ui.Context, document *documentView, even
 		acknowledge(false)
 		return
 	}
-	if !documentWritable(source) {
+	if !documentWritable(source) || !r.scopedDocumentTabValid(source) {
 		kit.Toast(c, kit.Failed, i18n.T(c, "unavailable"))
 		acknowledge(false)
 		return
@@ -393,13 +463,20 @@ func (r *Runtime) submitDocumentForm(c *ui.Context, document *documentView, even
 	// The revision read may have been replaced since; the Node's latest
 	// visible revision decides.
 	artifact := content.Artifact
+	ctx := owner.ctx
+	if ctx == nil {
+		ctx = r.ctx
+	}
 	if !owner.async(func() {
-		output, err := owner.controller.Do(r.ctx, protocol.Command{Kind: "list_artifact_revisions", Data: protocol.CommandListArtifactRevisionsPayload{
+		output, err := owner.controller.Do(ctx, protocol.Command{Kind: "list_artifact_revisions", Data: protocol.CommandListArtifactRevisionsPayload{
 			ID: artifact.ID, Limit: 1, Session: &session,
 		}})
 		page, valid := detail[protocol.ArtifactRevisionPage](output.Data)
 		r.enqueue(func(c *ui.Context) {
 			switch {
+			case !documentWritable(source) || !r.scopedDocumentTabValid(source):
+				kit.Toast(c, kit.Failed, i18n.T(c, "unavailable"))
+				settle(false)
 			case err != nil || output.Kind != "artifact_revisions" || !valid || len(page.Items) == 0:
 				if err == nil {
 					err = errors.New("unexpected artifact revisions response")
@@ -410,7 +487,7 @@ func (r *Runtime) submitDocumentForm(c *ui.Context, document *documentView, even
 				kit.Toast(c, kit.Failed, i18n.T(c, "artifact_form_stale"))
 				settle(false)
 			default:
-				r.sendDocumentReply(c, session, reply, settle)
+				r.sendDocumentReply(c, source, reply, settle)
 			}
 		})
 	}) {
@@ -431,9 +508,52 @@ const documentReplyDraft = "\x00document-reply"
 // sendDocumentReply sends text to a conversation as its composer sends a
 // message with the composer's current model and mode, queued behind an
 // active run. done hears whether the Node admitted it.
-func (r *Runtime) sendDocumentReply(c *ui.Context, session protocol.SessionID, text string, done func(bool)) {
+func (r *Runtime) sendDocumentReply(c *ui.Context, source documentSource, text string, done func(bool)) {
 	root := r.localRuntime()
-	cv := root.App.Data.Find(session.String())
+	session := source.conversation
+	capturedOwner := source.owner
+	if source.resource != nil {
+		if !documentWritable(source) || !r.scopedDocumentTabValid(source) || capturedOwner == nil || capturedOwner.controller == nil {
+			kit.Toast(c, kit.Failed, i18n.T(c, "unavailable"))
+			done(false)
+			return
+		}
+		node := capturedOwner.controller.Target().String()
+		cv := source.resource.target
+		if current := root.App.Data.FindOn(node, session.String()); current != nil {
+			cv = current
+		}
+		if cv == nil || cv.ID != session.String() || cv.Node != node || root.runtimeFor(node) != capturedOwner {
+			kit.Toast(c, kit.Failed, i18n.T(c, "unavailable"))
+			done(false)
+			return
+		}
+		comp := root.App.Composer(cv.ID)
+		actions := &conversationActions{
+			r:               capturedOwner,
+			c:               c,
+			cv:              cv,
+			comp:            comp,
+			settled:         done,
+			admitSubmission: func() bool { return documentWritable(source) && r.scopedDocumentTabValid(source) },
+		}
+		message := comp.Reply(capturedOwner.models(), text)
+		_, running := actions.activeRun()
+		actions.submit(message, false, running, documentReplyDraft)
+		return
+	}
+	var cv *viewmodel.Conversation
+	if capturedOwner != nil && capturedOwner.controller != nil {
+		node := capturedOwner.controller.Target().String()
+		if root.runtimeFor(node) != capturedOwner {
+			kit.Toast(c, kit.Failed, i18n.T(c, "unavailable"))
+			done(false)
+			return
+		}
+		cv = root.App.Data.FindOn(node, session.String())
+	} else {
+		cv = root.App.Data.Find(session.String())
+	}
 	if cv == nil {
 		kit.Toast(c, kit.Failed, i18n.T(c, "unavailable"))
 		done(false)
@@ -441,7 +561,7 @@ func (r *Runtime) sendDocumentReply(c *ui.Context, session protocol.SessionID, t
 	}
 	comp := root.App.Composer(cv.ID)
 	owner := root.conversationRuntime(cv, comp)
-	if owner == nil {
+	if owner == nil || capturedOwner != nil && owner != capturedOwner {
 		kit.Toast(c, kit.Failed, i18n.T(c, "unavailable"))
 		done(false)
 		return

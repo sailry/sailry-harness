@@ -30,9 +30,49 @@ type attachmentDocumentImage struct {
 
 type documentPreview struct {
 	shown, loading *documentImages
+	source         *conversationResourceSource
 }
 
-func (r *Runtime) openCapturedFilePreview(session string, file conversation.File, descriptor attachmentDescriptor) {
+func optionalResourceSource(sources []*conversationResourceSource) *conversationResourceSource {
+	if len(sources) == 0 {
+		return nil
+	}
+	return sources[0]
+}
+
+func (r *Runtime) resourceSourceAlive(source *conversationResourceSource) bool {
+	if source == nil {
+		return true
+	}
+	return source.alive() && source.owner == r && source.session != ""
+}
+
+func scopedPreviewID(node, session, id string, source *conversationResourceSource) string {
+	base := "preview/" + node + "/" + session + "/" + id
+	if source == nil {
+		return base
+	}
+	if source.id != "" {
+		return "scoped/" + source.id + "/" + base
+	}
+	return fmt.Sprintf("scoped/%p/%s", source, base)
+}
+
+func scopedDocumentViewID(fileID string, source *conversationResourceSource) string {
+	if source == nil {
+		return ""
+	}
+	if source.id != "" && !strings.HasPrefix(fileID, "scoped/"+source.id+"/") {
+		return "scoped/" + source.id + "/" + fileID
+	}
+	return fileID
+}
+
+func (r *Runtime) openCapturedFilePreview(session string, file conversation.File, descriptor attachmentDescriptor, sources ...*conversationResourceSource) {
+	source := optionalResourceSource(sources)
+	if source != nil && (!r.resourceSourceAlive(source) || source.session != session) {
+		return
+	}
 	if descriptor.artifact == nil {
 		file.Kind = attachmentFileKind(file.Path, descriptor.mime)
 	}
@@ -40,13 +80,17 @@ func (r *Runtime) openCapturedFilePreview(session string, file conversation.File
 		r.openExternalAttachment(descriptor, false)
 		return
 	}
-	file.ID = "preview/" + r.controller.Target().String() + "/" + session + "/" + file.ID
-	r.showCapturedPreview(file, descriptor)
+	file.ID = scopedPreviewID(r.controller.Target().String(), session, file.ID, source)
+	r.showCapturedPreview(file, descriptor, source)
 }
 
 // showCapturedPreview loads a captured file into its preview, as it opens or
 // as its document shows another version.
-func (r *Runtime) showCapturedPreview(file conversation.File, descriptor attachmentDescriptor) {
+func (r *Runtime) showCapturedPreview(file conversation.File, descriptor attachmentDescriptor, sources ...*conversationResourceSource) {
+	source := optionalResourceSource(sources)
+	if source != nil && (!r.resourceSourceAlive(source) || descriptor.session != (protocol.SessionID{}) && source.session != descriptor.session.String()) {
+		return
+	}
 	file.State = conversation.PreviewLoading
 	ctx := r.attachments.ctx
 	var preview *filePreview
@@ -54,7 +98,12 @@ func (r *Runtime) showCapturedPreview(file conversation.File, descriptor attachm
 	var document *documentImages
 	if file.Kind == conversation.ImageFile {
 		preview, ctx = r.beginFilePreview(file, fileview.Callbacks{Image: func(action kit.ImageAction, _ conversation.Image) {
-			r.enqueue(func(c *ui.Context) { r.attachmentImageDescriptorAction(c, action, descriptor) })
+			r.enqueue(func(c *ui.Context) {
+				if !r.resourceSourceAlive(source) {
+					return
+				}
+				r.attachmentImageDescriptorAction(c, action, descriptor)
+			})
 		}})
 		preview.worktree = descriptor.worktree
 	} else {
@@ -63,10 +112,23 @@ func (r *Runtime) showCapturedPreview(file conversation.File, descriptor attachm
 		}
 		tab = r.attachments.previewDocuments[file.ID]
 		if tab == nil {
-			tab = &documentPreview{}
+			tab = &documentPreview{source: source}
 			r.attachments.previewDocuments[file.ID] = tab
-		} else if tab.loading != nil {
-			tab.loading.cancel()
+		} else {
+			if tab.loading != nil {
+				tab.loading.cancel()
+			}
+			if source != nil {
+				tab.source = source
+			} else {
+				source = tab.source
+			}
+		}
+		if !r.resourceSourceAlive(source) {
+			if tab.shown == nil {
+				r.forgetDocumentPreview(file.ID)
+			}
+			return
 		}
 		var version string
 		if descriptor.revision != nil {
@@ -79,12 +141,33 @@ func (r *Runtime) showCapturedPreview(file conversation.File, descriptor attachm
 		document = newDocumentImages(ctx, r, descriptor, version)
 		tab.loading = document
 		ctx = document.ctx
-		r.App.RevealConversationPanel()
-		if tab.shown == nil {
-			r.attachments.previews[file.ID] = descriptor
-			r.App.Panel.ShowArtifact(file)
+		panelTab := panel.Tab{Kind: panel.Artifact, ID: file.ID}
+		if source != nil {
+			opened := r.App.OpenScopedPanel(source.host, func(p *panel.State) {
+				if tab.shown == nil {
+					r.attachments.previews[file.ID] = descriptor
+					p.ShowArtifact(file)
+				} else {
+					p.Show(panelTab)
+				}
+			})
+			if !opened {
+				tab.loading = nil
+				document.cancel()
+				if tab.shown == nil {
+					r.forgetDocumentPreview(file.ID)
+				}
+				return
+			}
+			source.track(panelTab)
 		} else {
-			r.App.Panel.Show(panel.Tab{Kind: panel.Artifact, ID: file.ID})
+			r.App.RevealConversationPanel()
+			if tab.shown == nil {
+				r.attachments.previews[file.ID] = descriptor
+				r.App.Panel.ShowArtifact(file)
+			} else {
+				r.App.Panel.Show(panelTab)
+			}
 		}
 	}
 	r.async(func() {
@@ -95,9 +178,12 @@ func (r *Runtime) showCapturedPreview(file conversation.File, descriptor attachm
 		r.enqueue(func(c *ui.Context) {
 			if preview != nil {
 				root := r.localRuntime()
-				if root.filePreview != preview || !preview.open || ctx.Err() != nil {
+				if root.filePreview != preview || !preview.open || ctx.Err() != nil || !r.resourceSourceAlive(source) {
 					if loaded.Image != file.Image {
 						releasePreviewImage(loaded.Image)
+					}
+					if !r.resourceSourceAlive(source) && root.filePreview == preview {
+						root.invalidateFilePreview(nil)
 					}
 					return
 				}
@@ -113,6 +199,11 @@ func (r *Runtime) showCapturedPreview(file conversation.File, descriptor attachm
 				return
 			}
 			tab.loading = nil
+			if !r.resourceSourceAlive(tab.source) {
+				document.cancel()
+				r.forgetDocumentPreview(file.ID)
+				return
+			}
 			if err != nil || loaded.State == conversation.PreviewLarge {
 				if err != nil {
 					r.downloadOutcome(c, err)
@@ -151,7 +242,7 @@ func (r *Runtime) artifactMarkdown(file conversation.File) *markdown.Options {
 	if owner == nil || owner.attachments == nil {
 		return nil
 	}
-	if tab := owner.attachments.previewDocuments[file.ID]; tab != nil && tab.shown != nil {
+	if tab := owner.attachments.previewDocuments[file.ID]; tab != nil && tab.shown != nil && owner.resourceSourceAlive(tab.source) {
 		return tab.shown.options()
 	}
 	return nil
@@ -177,8 +268,8 @@ func (r *Runtime) pruneDocumentPreviews() {
 			open[tab.ID] = true
 		}
 	}
-	for id := range r.attachments.previewDocuments {
-		if !open[id] {
+	for id, tab := range r.attachments.previewDocuments {
+		if !open[id] || tab != nil && !r.resourceSourceAlive(tab.source) {
 			r.forgetDocumentPreview(id)
 		}
 	}
@@ -291,6 +382,10 @@ func (r *Runtime) OpenArtifactExternal(file conversation.File) {
 			r.downloadOutcome(c, fileActionFault(protocol.ErrorCodeNotFound, "file preview source is unavailable"))
 			return
 		}
+		if tab := owner.attachments.previewDocuments[file.ID]; tab != nil && !owner.resourceSourceAlive(tab.source) {
+			r.downloadOutcome(c, fileActionFault(protocol.ErrorCodeNotFound, "file preview source is unavailable"))
+			return
+		}
 		descriptor, ok := owner.attachments.previews[file.ID]
 		if !ok {
 			r.downloadOutcome(c, fileActionFault(protocol.ErrorCodeNotFound, "file preview source is unavailable"))
@@ -307,6 +402,10 @@ func (r *Runtime) ArtifactImageAction(action kit.ImageAction, image conversation
 	r.enqueue(func(c *ui.Context) {
 		owner := r.artifactRuntime(image.ID)
 		if owner == nil {
+			r.downloadOutcome(c, fileActionFault(protocol.ErrorCodeNotFound, "image preview source is unavailable"))
+			return
+		}
+		if tab := owner.attachments.previewDocuments[image.ID]; tab != nil && !owner.resourceSourceAlive(tab.source) {
 			r.downloadOutcome(c, fileActionFault(protocol.ErrorCodeNotFound, "image preview source is unavailable"))
 			return
 		}
@@ -472,13 +571,26 @@ func (r *Runtime) renderArtifactPreview(c *ui.Context, file conversation.File) b
 	if !ok || !loaded {
 		return false
 	}
+	var source *conversationResourceSource
+	if tab := r.attachments.previewDocuments[file.ID]; tab != nil {
+		source = tab.source
+		if !r.resourceSourceAlive(source) {
+			return false
+		}
+	}
 	if descriptor.artifact == nil {
 		if !htmlFile(descriptor.path) {
 			return false
 		}
-		return r.documentView(c, documentSource{content: content, page: file.ID})
+		return r.documentView(c, documentSource{content: content, page: file.ID, viewID: scopedDocumentViewID(file.ID, source), resource: source})
 	}
-	return r.attachments.native.DocumentView(c, documentSource{content: content, owner: r, conversation: descriptor.session})
+	return r.attachments.native.DocumentView(c, documentSource{
+		content:      content,
+		owner:        r,
+		conversation: descriptor.session,
+		viewID:       scopedDocumentViewID(file.ID, source),
+		resource:     source,
+	})
 }
 
 // htmlFile reports a worktree page the preview renders.
@@ -513,6 +625,9 @@ func (r *Runtime) artifactVersions(file conversation.File) (uint32, uint32) {
 	if r.attachments == nil || r.attachments.previews[file.ID].artifact == nil {
 		return 0, 0
 	}
+	if tab := r.attachments.previewDocuments[file.ID]; tab != nil && !r.resourceSourceAlive(tab.source) {
+		return 0, 0
+	}
 	content, loaded := r.attachments.previewContent[file.ID]
 	if !loaded {
 		return 0, 0
@@ -528,6 +643,13 @@ func (r *Runtime) showArtifactVersion(file conversation.File, revision uint32) {
 		if owner == nil || owner.attachments == nil {
 			return
 		}
+		var source *conversationResourceSource
+		if tab := owner.attachments.previewDocuments[file.ID]; tab != nil {
+			source = tab.source
+			if !owner.resourceSourceAlive(source) {
+				return
+			}
+		}
 		descriptor, ok := owner.attachments.previews[file.ID]
 		if !ok || descriptor.artifact == nil {
 			return
@@ -535,6 +657,6 @@ func (r *Runtime) showArtifactVersion(file conversation.File, revision uint32) {
 		artifact := *descriptor.artifact
 		artifact.Revision = revision
 		descriptor.artifact = &artifact
-		owner.showCapturedPreview(file, descriptor)
+		owner.showCapturedPreview(file, descriptor, source)
 	})
 }

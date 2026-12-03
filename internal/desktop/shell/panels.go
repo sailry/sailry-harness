@@ -59,6 +59,51 @@ func (a *App) panelOwner() string {
 	return a.Sidebar.Selected
 }
 
+// PanelHost identifies the page and scope of a shared right panel.
+type PanelHost struct {
+	page Page
+	key  string
+}
+
+// CapturePanelHost captures the shown module panel if it matches scope.
+func (a *App) CapturePanelHost(scope string) PanelHost {
+	if scope == "" || !a.isModulePanelPage() {
+		return PanelHost{}
+	}
+	key := a.modulePanelKey()
+	if key != "page/"+string(a.Page)+"#"+scope {
+		return PanelHost{}
+	}
+	return PanelHost{page: a.Page, key: key}
+}
+
+func (a *App) ShowsPanelHost(host PanelHost) bool {
+	return host.key != "" && a.Page == host.page && a.isModulePanelPage() && a.modulePanelKey() == host.key
+}
+
+// PanelHostOwnsTab checks that the shown tab actually belongs to the captured host.
+func (a *App) PanelHostOwnsTab(host PanelHost, tab panel.Tab) bool {
+	return a.ShowsPanelHost(host) && a.panels.mounted == host.key && slices.Contains(a.Panel.Tabs, tab)
+}
+
+// OpenScopedPanel adds a shared resource to the captured host without navigating.
+func (a *App) OpenScopedPanel(host PanelHost, show func(*panel.State)) bool {
+	if !a.ShowsPanelHost(host) {
+		return false
+	}
+	a.mountModulePanel(host.key)
+	show(a.Panel)
+	a.RevealPanel()
+	return true
+}
+
+func (a *App) mountModulePanel(key string) {
+	if a.panels.parked[key] == nil && (a.panels.mounted != key || len(a.Panel.Tabs) == 0) {
+		a.park(key, &ConversationPanel{})
+	}
+	a.MountPanel()
+}
+
 // RevealPanel opens the right panel on the current page without navigating away
 // from native module pages.
 func (a *App) RevealPanel() {
@@ -341,12 +386,10 @@ func (a *App) MovePanelTab(t panel.Tab, id string) {
 // single module tab key never lives in two strips simultaneously.
 func (a *App) OpenModulePanelTab(t panel.Tab, mt panel.ModuleTab) {
 	if a.isModulePanelPage() {
-		key := a.modulePanelKey()
-		if a.panels.mounted != key && a.panels.parked[key] == nil {
-			a.park(key, &ConversationPanel{})
-		}
+		a.mountModulePanel(a.modulePanelKey())
+	} else {
+		a.MountPanel()
 	}
-	a.MountPanel()
 	for id, kept := range a.panels.parked {
 		if slices.Contains(kept.Tabs, t) {
 			a.foldPanelOf(id, t)

@@ -55,3 +55,38 @@ func TestModulePanelTabsBelongToTheirPageScope(t *testing.T) {
 		t.Fatalf("Records did not get its own panel back: open=%v tabs=%v", a.PanelOpen, a.Panel.Tabs)
 	}
 }
+
+func TestSharedResourceOpensInCapturedModulePanel(t *testing.T) {
+	const route Page = "example.com/review"
+	scope := "review/first"
+	a := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, NativePage{
+		Page: route, Feature: Feature{ID: string(route), Label: "Review", Icon: icons.Terminal},
+		BindWindow: func(WindowContext) WindowBinding {
+			return WindowBinding{Render: func(*ui.Context) {}, Slots: func() WorkspaceSlots {
+				return WorkspaceSlots{PanelScope: func() string { return scope }}
+			}}
+		},
+	})
+	a.BindWindow(t.Context())
+	a.Navigate(route)
+	a.SyncNativePages()
+	a.syncNativeWorkspace()
+	host := a.CapturePanelHost(scope)
+	tab := panel.Tab{Kind: panel.Artifact, ID: "review/preview"}
+	show := func(p *panel.State) { p.Show(tab) }
+	if host == (PanelHost{}) || !a.OpenScopedPanel(host, show) || a.Page != route || !a.PanelOpen || a.Panel.Active != tab {
+		t.Fatalf("shared tab did not open on its host: page=%q open=%v active=%v", a.Page, a.PanelOpen, a.Panel.Active)
+	}
+	scope = "review/second"
+	a.MountPanel()
+	if a.OpenScopedPanel(host, show) || slices.Contains(a.Panel.Tabs, tab) {
+		t.Fatalf("stale host opened in a different scope: %v", a.Panel.Tabs)
+	}
+	a.TakePanelTab(tab)
+	a.DropPanelTab(tab)
+	scope = "review/first"
+	a.MountPanel()
+	if a.HasPanelTab(tab) {
+		t.Fatalf("the retired shared tab returned: %v", a.Panel.Tabs)
+	}
+}

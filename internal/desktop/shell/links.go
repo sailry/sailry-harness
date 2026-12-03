@@ -65,6 +65,7 @@ type LinkActions struct {
 	OpenWorkspaceFile      func(LinkFileDestination) error
 	ShowWorkspaceDirectory func(Page, func(*panel.Project, string)) error
 	OpenSession            func() error
+	OpenBrowser            func() error
 }
 
 // LinkHandler owns the attempted open. An error never selects another handler.

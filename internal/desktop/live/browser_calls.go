@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -38,10 +39,11 @@ type browserRequest struct {
 // browserPlan is what the main thread decided for a call: its settled result,
 // or the tab and page the adapter goes on with.
 type browserPlan struct {
-	result *protocol.BrowserResult
-	tab    *browserTab
-	view   *mygo.WebView
-	opened bool
+	result  *protocol.BrowserResult
+	runtime *Runtime
+	tab     *browserTab
+	view    *mygo.WebView
+	opened  bool
 }
 
 func browserFailure(code protocol.ErrorCode, message string) protocol.BrowserResult {
@@ -194,8 +196,14 @@ func (r *Runtime) planBrowserCall(node protocol.NodeID, session string, request 
 	if !r.panelBrowserAvailable() {
 		return settled(browserUnavailable())
 	}
-	selected := r.App.Sidebar.Selected == session
+	selected := r.App.Page == shell.ConversationPage && r.App.ActiveWorkspacePane().Kind == "" && r.App.Sidebar.Selected == session
 	var tabs []*browserTab
+	var activeSource *conversationResourceSource
+	var activeSourceTab panel.Tab
+	if current := r.activeConversationResourceSource(node, session); current != nil &&
+		!current.readOnly && current.alive() && current.host != (shell.PanelHost{}) && r.App.ShowsPanelHost(current.host) {
+		activeSource = current
+	}
 	// The session's tabs are in its own panel, shown or not.
 	for _, open := range r.App.AllPanelTabs() {
 		if open.Kind != panel.Browser {
@@ -210,24 +218,71 @@ func (r *Runtime) planBrowserCall(node protocol.NodeID, session string, request 
 			if !slices.Contains(r.App.ConversationTabs(session), open) {
 				continue
 			}
-			if tab = r.browserTabFor(open.ID); tab == nil {
+			if tab = r.bindBrowserTab(open.ID, node, session, nil); tab == nil {
 				continue
 			}
-			tab.node, tab.conversation = node, session
 		}
-		if tab.node != node {
+		if tab.node != node || tab.conversation != session {
 			continue
+		}
+		if tab.source != nil {
+			if tab.source.readOnly || !tab.source.alive() || tab.source.host == (shell.PanelHost{}) || !r.App.ShowsPanelHost(tab.source.host) {
+				continue
+			}
+			if activeSource == nil {
+				activeSource, activeSourceTab = tab.source, open
+			} else if tab.source == activeSource && activeSourceTab == (panel.Tab{}) {
+				activeSourceTab = open
+			}
 		}
 		// A tab opened in the draft that became this session is already its
 		// own (browserAdopt); another conversation's tab never is.
-		if tab.conversation == session {
-			tabs = append(tabs, tab)
-		}
+		tabs = append(tabs, tab)
 	}
 	add := func(show bool) *browserTab {
+		if activeSource != nil && activeSource.alive() && r.App.ShowsPanelHost(activeSource.host) {
+			var open panel.Tab
+			if show {
+				r.App.OpenScopedPanel(activeSource.host, func(s *panel.State) {
+					open = s.AddBrowser(true)
+				})
+			} else if activeSourceTab != (panel.Tab{}) {
+				r.App.MountPanel()
+				if slices.Contains(r.App.Panel.Tabs, activeSourceTab) {
+					open = r.App.Panel.AddBrowser(false)
+				}
+			} else {
+				wasOpen := r.App.PanelOpen
+				if r.App.OpenScopedPanel(activeSource.host, func(s *panel.State) {
+					open = s.AddBrowser(false)
+				}) && !wasOpen {
+					r.App.PanelOpen = false
+				}
+			}
+			if open.ID == "" {
+				return nil
+			}
+			tab := r.bindBrowserTab(open.ID, node, session, activeSource)
+			if tab == nil {
+				r.dropBrowserTabID(open.ID)
+				return nil
+			}
+			activeSource.track(open)
+			if activeSourceTab == (panel.Tab{}) {
+				activeSourceTab = open
+			}
+			tabs = append(tabs, tab)
+			return tab
+		}
 		open := r.App.Panel.AddBrowser(show && selected)
-		tab := r.browserTabFor(open.ID)
-		tab.node, tab.conversation = node, session
+		if open.ID == "" {
+			return nil
+		}
+		tab := r.bindBrowserTab(open.ID, node, session, nil)
+		if tab == nil {
+			r.dropBrowserTabID(open.ID)
+			return nil
+		}
 		r.App.MovePanelTab(open, session)
 		tabs = append(tabs, tab)
 		return tab
@@ -246,23 +301,14 @@ func (r *Runtime) planBrowserCall(node protocol.NodeID, session string, request 
 	opened := false
 	if request.Action == "open" {
 		tab := add(!request.Background)
+		if tab == nil {
+			return settled(browserUnavailable())
+		}
 		request.Action, request.Tab = "navigate", &tab.id
 		opened = true
 	}
-	if len(tabs) == 0 {
-		add(false)
-	}
-	// Without a tab named, the one the session's own panel shows.
-	target := tabs[0]
-	if active := r.App.ConversationActiveTab(session); active.Kind == panel.Browser {
-		for _, tab := range tabs {
-			if strconv.FormatUint(tab.id, 10) == active.ID {
-				target = tab
-			}
-		}
-	}
+	var target *browserTab
 	if request.Tab != nil {
-		target = nil
 		for _, tab := range tabs {
 			if tab.id == *request.Tab {
 				target = tab
@@ -271,16 +317,33 @@ func (r *Runtime) planBrowserCall(node protocol.NodeID, session string, request 
 		if target == nil {
 			return settled(browserFailure(protocol.ErrorCodeNotFound, "browser tab is closed"))
 		}
+	} else {
+		if len(tabs) == 0 {
+			if request.Action == "close" {
+				return settled(browserFailure(protocol.ErrorCodeNotFound, "browser tab is closed"))
+			}
+			if add(false) == nil {
+				return settled(browserUnavailable())
+			}
+		}
+		// Without a tab named, the one the session's own panel shows.
+		target = tabs[0]
+		active := r.App.ConversationActiveTab(session)
+		if activeSource != nil && r.App.Panel.Active.Kind == panel.Browser {
+			active = r.App.Panel.Active
+		}
+		if active.Kind == panel.Browser {
+			for _, tab := range tabs {
+				if strconv.FormatUint(tab.id, 10) == active.ID {
+					target = tab
+				}
+			}
+		}
 	}
 	loaded := target.view != nil && !target.view.IsDestroyed()
 	switch {
 	case request.Action == "close":
-		tab := panel.Tab{Kind: panel.Browser, ID: strconv.FormatUint(target.id, 10)}
-		if slices.Contains(r.App.Panel.Tabs, tab) {
-			r.App.Panel.Close(tab)
-		} else {
-			r.App.DropPanelTab(tab)
-		}
+		r.dropBrowserTab(target.id)
 		return settled(browserValue(map[string]any{"closed": target.id}))
 	case request.Action == "focus" && target.url == "":
 		r.browserReveal(target)
@@ -312,16 +375,21 @@ func (r *Runtime) planBrowserCall(node protocol.NodeID, session string, request 
 	if request.Action == "wait" && request.TimeoutMs == 0 {
 		return settled(browserFailure(protocol.ErrorCodeInvalidRequest, "browser wait timeout must be positive"))
 	}
-	return browserPlan{tab: target, view: target.view, opened: opened}
+	return browserPlan{runtime: r, tab: target, view: target.view, opened: opened}
 }
 
 func (r *Runtime) dropBrowserTab(id uint64) {
-	tab := panel.Tab{Kind: panel.Browser, ID: strconv.FormatUint(id, 10)}
+	r.dropBrowserTabID(strconv.FormatUint(id, 10))
+}
+
+func (r *Runtime) dropBrowserTabID(id string) {
+	tab := panel.Tab{Kind: panel.Browser, ID: id}
 	if slices.Contains(r.App.Panel.Tabs, tab) {
 		r.App.Panel.Close(tab)
 	} else {
 		r.App.DropPanelTab(tab)
 	}
+	r.releaseBrowserTab(id)
 }
 
 // browserLoaded waits until the tab finishes loading or reports a failure.
@@ -333,7 +401,7 @@ func browserLoaded(ctx context.Context, plan browserPlan, deadline time.Time) *p
 			loading bool
 		}
 		current, ran := browserMain(ctx, func() progress {
-			if plan.view.IsDestroyed() {
+			if (plan.runtime != nil && !plan.runtime.browserTabAlive(plan.tab)) || plan.view.IsDestroyed() {
 				return progress{failed: true, detail: "browser view was closed"}
 			}
 			// Give a newly initiated navigation time to enter provisional loading in WebKit

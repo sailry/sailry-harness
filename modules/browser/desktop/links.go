@@ -9,10 +9,13 @@ import (
 
 func registerLinks(host shell.PanelResourceHost) {
 	app, navigation := host.App, host.BrowserNavigation
-	open := func(c *ui.Context, target native.LinkTarget, _ native.LinkActions) error {
+	open := func(c *ui.Context, target native.LinkTarget, actions native.LinkActions) error {
 		if target.External || navigation.Available == nil || navigation.Navigate == nil || !navigation.Available() {
 			c.OpenURL(target.URL)
 			return nil
+		}
+		if actions.OpenBrowser != nil {
+			return actions.OpenBrowser()
 		}
 		app.RevealConversationPanel()
 		tab := app.Panel.AddBrowser(true)

@@ -150,7 +150,7 @@ func (r *Runtime) openAttachmentFile(x *conversationActions, file conversation.F
 	if descriptor.path != "" {
 		file.Editable = file.Editable && descriptor.artifact == nil
 	}
-	r.openCapturedFilePreview(x.cv.ID, file, descriptor)
+	r.openCapturedFilePreview(x.cv.ID, file, descriptor, x.resourceSource)
 }
 func (r *Runtime) prepareAttachmentDownload(ctx context.Context, descriptor attachmentDescriptor) (protocol.StreamID, uint64, string, error) {
 	download, err := r.prepareAttachmentTransfer(ctx, descriptor, 0)

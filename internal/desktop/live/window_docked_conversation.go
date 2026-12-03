@@ -36,6 +36,7 @@ type windowDockedConversation struct {
 	node            protocol.NodeID
 	spec            view.ConversationSpec
 	resource        *protocol.ConnectionResource
+	resourceSource  *conversationResourceSource
 	project         *protocol.ProjectID
 	session, viewed protocol.SessionID
 	readOnlyHistory bool
@@ -136,6 +137,9 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 		Render: mounted.render, Header: mounted.header, HasDraft: mounted.hasDraft, SelectedSession: mounted.selectedSession,
 		Close: h.trackMount(nativeWindowResource{
 			afterFrame: func() {
+				if mounted.resourceSource != nil && !mounted.resourceSource.alive() {
+					mounted.retireResources()
+				}
 				if !mounted.rebind() {
 					return // the peer is away: keep the draft for its return
 				}
@@ -154,6 +158,7 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 		result.FocusSession = mounted.focusSession
 		result.ResumeConversation = func() {
 			if mounted.available() && mounted.readOnlyHistory {
+				mounted.retireResources()
 				mounted.session, mounted.viewed = protocol.SessionID{}, protocol.SessionID{}
 				mounted.readOnlyHistory = false
 				mounted.selectTarget()
@@ -486,6 +491,7 @@ func (mounted *windowDockedConversation) showSession(id protocol.SessionID, read
 	if id == mounted.session && readOnlyHistory == mounted.readOnlyHistory {
 		return
 	}
+	mounted.retireResources()
 	if !mounted.keepDraft() {
 		mounted.releaseDraft()
 	}
@@ -712,7 +718,12 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 				}
 			}
 		}
+		var resourceSource *conversationResourceSource
 		if live, valid := actions.(*conversationActions); valid {
+			if !composerOnly {
+				resourceSource = mounted.bindResources(target, false)
+				live.resourceSource = resourceSource
+			}
 			if mounted.spec.Draft != nil {
 				live.fixedRole = mounted.spec.Draft.Role
 			}
@@ -819,6 +830,9 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 		}
 		if mounted.spec.HideTurnMenus {
 			ensureLocal().Session.HideTurnMenus = true
+		}
+		if resourceSource != nil {
+			ensureLocal().Session.OpenTurnLink = resourceSource.openTurnLink
 		}
 		slot := fmt.Sprintf("docked/%p/%s", mounted, display.ID)
 		renderWithOverview(func() {
@@ -942,8 +956,12 @@ func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context) {
 			} else {
 				cv.Session.RenderTurnResult = nil
 			}
+			resourceSource := mounted.bindResources(cv, true)
+			if resourceSource != nil {
+				cv.Session.OpenTurnLink = resourceSource.openTurnLink
+			}
 			actions := dockedHistoryActions{
-				live: &conversationActions{r: r, c: c, cv: cv},
+				live: &conversationActions{r: r, c: c, cv: cv, resourceSource: resourceSource},
 				current: func() bool {
 					return history.ctx.Err() == nil && mounted.readOnlyHistory && mounted.selectedSession() == id
 				},
@@ -1360,6 +1378,7 @@ func (mounted *windowDockedConversation) close() {
 		mounted.pickCancel()
 	}
 	mounted.closed = true
+	mounted.retireResources()
 	mounted.results = nil
 	if mounted.tools != nil {
 		mounted.tools.close()

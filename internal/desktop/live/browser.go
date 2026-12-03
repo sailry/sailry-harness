@@ -18,6 +18,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -47,11 +48,13 @@ type browserState struct {
 }
 
 // browserTab is a panel browser tab's page. node and conversation name the
-// conversation the tab was opened in, whose agent may drive it.
+// conversation the tab was opened in, whose agent may drive it. source, when
+// non-nil, binds the tab to a mounted conversation's scoped panel.
 type browserTab struct {
 	id           uint64
 	node         protocol.NodeID
 	conversation string
+	source       *conversationResourceSource
 	url, title   string
 	// loading is set from the start of a navigation until it finishes, fails
 	// or is stopped; failure is the i18n key of what failed, "" otherwise.
@@ -225,7 +228,9 @@ func (r *Runtime) browserFrame() {
 		case !r.App.HasPanelTab(open):
 			// A page stays with its tab in any conversation's panel.
 			r.releaseBrowserTab(id)
-		case !slices.Contains(r.App.Panel.Tabs, open):
+		case tab.source != nil && tab.source.retired:
+			r.dropBrowserTab(tab.id)
+		case !slices.Contains(r.App.Panel.Tabs, open), tab.source != nil && !tab.source.alive():
 			// Its conversation left the screen and keeps the page: the
 			// selection ends, as the reference's does with its browser's view.
 			tab.endPick()
@@ -306,23 +311,174 @@ func (r *Runtime) closePanelBrowser() {
 	}
 }
 
+// bindBrowserTab assigns the explicit owner of a newly created browser tab
+// before navigation starts. Once assigned, the tab keeps its first owner.
+func (r *Runtime) bindBrowserTab(id string, node protocol.NodeID, conversation string, source *conversationResourceSource) *browserTab {
+	state := r.browser
+	if state == nil {
+		return nil
+	}
+	if existing := state.tabs[id]; existing != nil {
+		if existing.node != node || existing.conversation != conversation || existing.source != source {
+			return nil
+		}
+		return existing
+	}
+	number, err := strconv.ParseUint(id, 10, 64)
+	if err != nil {
+		return nil
+	}
+	if state.tabs == nil {
+		state.tabs = make(map[string]*browserTab)
+	}
+	tab := &browserTab{id: number, node: node, conversation: conversation, source: source}
+	state.tabs[id] = tab
+	return tab
+}
+
 // browserTabFor is a panel browser tab's page state, made on first use for
 // the conversation selected then.
 func (r *Runtime) browserTabFor(id string) *browserTab {
 	state := r.browser
+	if state == nil {
+		return nil
+	}
 	if tab := state.tabs[id]; tab != nil {
+		return tab
+	}
+	if r.App.Page != shell.ConversationPage {
+		open := panel.Tab{Kind: panel.Browser, ID: id}
+		if !slices.Contains(r.App.Panel.Tabs, open) {
+			return nil
+		}
+		var source *conversationResourceSource
+		for candidate := range r.localRuntime().conversationResourceSources {
+			if !candidate.alive() || !r.App.PanelHostOwnsTab(candidate.host, open) {
+				continue
+			}
+			if source != nil {
+				return nil
+			}
+			source = candidate
+		}
+		if source == nil {
+			return nil
+		}
+		tab := r.bindBrowserTab(id, source.owner.controller.Target(), source.session, source)
+		if tab != nil {
+			source.track(open)
+		}
 		return tab
 	}
 	number, err := strconv.ParseUint(id, 10, 64)
 	if err != nil {
 		return nil
 	}
-	tab := &browserTab{id: number, node: r.controller.Target(), conversation: r.App.Sidebar.Selected}
-	if owner := r.selectedRuntime(); owner != nil {
-		tab.node = owner.controller.Target()
+	var node protocol.NodeID
+	if owner := r.selectedRuntime(); owner != nil && owner.controller != nil {
+		node = owner.controller.Target()
+	} else if r.controller != nil {
+		node = r.controller.Target()
 	}
+	if state.tabs == nil {
+		state.tabs = make(map[string]*browserTab)
+	}
+	tab := &browserTab{id: number, node: node, conversation: r.App.Sidebar.Selected}
 	state.tabs[id] = tab
 	return tab
+}
+
+func (r *Runtime) browserTabAlive(tab *browserTab) bool {
+	if tab == nil || r.browser == nil {
+		return false
+	}
+	id := strconv.FormatUint(tab.id, 10)
+	if r.browser.tabs[id] != tab || !r.App.HasPanelTab(panel.Tab{Kind: panel.Browser, ID: id}) {
+		return false
+	}
+	if tab.source != nil && !tab.source.alive() {
+		return false
+	}
+	return true
+}
+
+func browserTabCount(tabs []panel.Tab) int {
+	pages := 0
+	for _, tab := range tabs {
+		if tab.Kind == panel.Browser {
+			pages++
+		}
+	}
+	return pages
+}
+
+func (r *Runtime) openChatBrowserLink(c *ui.Context, source *conversationResourceSource, owner *Runtime, cv *viewmodel.Conversation, session, link string) error {
+	external := func() error {
+		if c != nil {
+			c.OpenURL(link)
+			return nil
+		}
+		return unavailableLink()
+	}
+	if r.staleConversationSource(source, session) {
+		return unavailableLink()
+	}
+	if !r.panelBrowserAvailable() {
+		return external()
+	}
+	if source != nil {
+		if !source.alive() || source.host == (shell.PanelHost{}) || owner == nil || owner != source.owner || owner.controller == nil ||
+			session == "" || (r.controller != nil && r.runtimeFor(owner.controller.Target().String()) != owner) {
+			return external()
+		}
+		var open panel.Tab
+		if !r.App.OpenScopedPanel(source.host, func(state *panel.State) {
+			open = state.AddBrowser(true)
+		}) {
+			return unavailableLink()
+		}
+		if open.ID == "" {
+			return pluginNativeFault(protocol.ErrorCodeUnavailable, "browser tab is unavailable")
+		}
+		tab := r.bindBrowserTab(open.ID, owner.controller.Target(), session, source)
+		if tab == nil {
+			r.dropBrowserTabID(open.ID)
+			return pluginNativeFault(protocol.ErrorCodeUnavailable, "browser tab is unavailable")
+		}
+		source.track(open)
+		if !r.browserNavigate(open.ID, link) {
+			r.dropBrowserTab(tab.id)
+			return pluginNativeFault(protocol.ErrorCodeUnavailable, "browser tab is unavailable")
+		}
+		return nil
+	}
+	if session == "" || owner == nil || owner.controller == nil ||
+		(r.controller != nil && r.runtimeFor(owner.controller.Target().String()) != owner) {
+		return external()
+	}
+	_, admittedSession := owner.session(session)
+	admittedDraft := cv != nil && unsentDraft(cv)
+	if !admittedSession && !admittedDraft {
+		return external()
+	}
+	if cv != nil && (r.App.Page != shell.ConversationPage || r.App.Sidebar.Selected != cv.ID || r.App.ActiveWorkspacePane().Kind != "") {
+		r.App.OpenConversationOn(cv.Node, cv.ID)
+	}
+	r.App.RevealConversationPanel()
+	open := r.App.Panel.AddBrowser(true)
+	if open.ID == "" {
+		return pluginNativeFault(protocol.ErrorCodeUnavailable, "browser tab is unavailable")
+	}
+	tab := r.bindBrowserTab(open.ID, owner.controller.Target(), session, nil)
+	if tab == nil {
+		r.dropBrowserTabID(open.ID)
+		return pluginNativeFault(protocol.ErrorCodeUnavailable, "browser tab is unavailable")
+	}
+	if !r.browserNavigate(open.ID, link) {
+		r.dropBrowserTab(tab.id)
+		return pluginNativeFault(protocol.ErrorCodeUnavailable, "browser tab is unavailable")
+	}
+	return nil
 }
 
 // browserAdopt gives the tabs opened in a draft to the session that draft
@@ -334,7 +490,7 @@ func (r *Runtime) browserAdopt(draft, session string) {
 		return
 	}
 	for _, tab := range state.tabs {
-		if tab.conversation == draft {
+		if tab.source == nil && tab.conversation == draft {
 			tab.node, tab.conversation = r.controller.Target(), session
 		}
 	}
@@ -357,9 +513,43 @@ const browserPopupTabs = 8
 // without a user's gesture, as the agent's click or a script's own, adds no
 // tab once the conversation has browserPopupTabs. Main thread only.
 func (r *Runtime) browserPopup(source *browserTab, address string, gesture bool) *browserTab {
+	if source == nil || !r.panelBrowserAvailable() {
+		return nil
+	}
 	origin := panel.Tab{Kind: panel.Browser, ID: strconv.FormatUint(source.id, 10)}
 	if !browserAddress(address) || r.browser.tabs[origin.ID] != source || !r.App.HasPanelTab(origin) {
 		return nil
+	}
+	if source.source != nil {
+		if !source.source.alive() || source.source.host == (shell.PanelHost{}) || !r.App.ShowsPanelHost(source.source.host) {
+			return nil
+		}
+		r.App.MountPanel()
+		if !slices.Contains(r.App.Panel.Tabs, origin) {
+			return nil
+		}
+		if !gesture && browserTabCount(r.App.Panel.Tabs) >= browserPopupTabs {
+			return nil
+		}
+		var open panel.Tab
+		if source.background {
+			open = r.App.Panel.AddBrowser(false)
+		} else if !r.App.OpenScopedPanel(source.source.host, func(state *panel.State) {
+			open = state.AddBrowser(true)
+		}) {
+			return nil
+		}
+		if open.ID == "" {
+			return nil
+		}
+		tab := r.bindBrowserTab(open.ID, source.node, source.conversation, source.source)
+		if tab == nil {
+			r.dropBrowserTabID(open.ID)
+			return nil
+		}
+		tab.background = source.background
+		source.source.track(open)
+		return tab
 	}
 	shown := slices.Contains(r.App.Panel.Tabs, origin)
 	siblings := r.App.Panel.Tabs
@@ -369,23 +559,19 @@ func (r *Runtime) browserPopup(source *browserTab, address string, gesture bool)
 			return nil
 		}
 	}
-	if !gesture {
-		pages := 0
-		for _, sibling := range siblings {
-			if sibling.Kind == panel.Browser {
-				pages++
-			}
-		}
-		if pages >= browserPopupTabs {
-			return nil
-		}
+	if !gesture && browserTabCount(siblings) >= browserPopupTabs {
+		return nil
 	}
 	open := r.App.Panel.AddBrowser(shown && !source.background)
 	if open.ID == "" {
 		return nil
 	}
-	tab := r.browserTabFor(open.ID)
-	tab.node, tab.conversation, tab.background = source.node, source.conversation, source.background
+	tab := r.bindBrowserTab(open.ID, source.node, source.conversation, nil)
+	if tab == nil {
+		r.dropBrowserTabID(open.ID)
+		return nil
+	}
+	tab.background = source.background
 	if !shown {
 		r.App.MovePanelTab(open, source.conversation)
 	}
@@ -545,12 +731,21 @@ func (r *Runtime) browserNavigate(id, address string) bool {
 		r.Report(pluginNativeFault(protocol.ErrorCodeInvalidRequest, "browser URL must use HTTP or HTTPS without embedded credentials"))
 		return false
 	}
+	expected := r.browser.tabs[id]
 	// The WebView is made before the next frame builds, not inside this one.
 	r.enqueue(func(*ui.Context) {
-		if !r.App.Panel.RegisteredResource(panel.Browser) || !r.App.HasPanelTab(panel.Tab{Kind: panel.Browser, ID: id}) {
+		if !r.panelBrowserAvailable() || !r.App.HasPanelTab(panel.Tab{Kind: panel.Browser, ID: id}) {
 			return
 		}
+		if expected != nil {
+			if r.browser.tabs[id] != expected || (expected.source != nil && !expected.source.alive()) {
+				return
+			}
+		}
 		if tab := r.browserTabFor(id); tab != nil {
+			if tab.source != nil && !tab.source.alive() {
+				return
+			}
 			// A page that cannot be made is the tab's failed state, which
 			// its body shows: no toast repeats it.
 			_ = r.browserLoad(tab, address)
@@ -601,7 +796,7 @@ func (r *Runtime) browserStep(id string, step int) {
 		return
 	}
 	tab := r.browser.tabs[id]
-	if tab == nil || tab.url == "" {
+	if tab == nil || tab.url == "" || (tab.source != nil && !tab.source.alive()) {
 		return
 	}
 	if tab.view == nil || tab.view.IsDestroyed() {
@@ -624,13 +819,29 @@ func (r *Runtime) browserStep(id string, step int) {
 }
 
 // browserReveal shows a tab the agent brought forward, when its conversation
-// is the one on screen.
+// or scoped host is the one on screen.
 func (r *Runtime) browserReveal(tab *browserTab) {
-	if r.App.Sidebar.Selected != tab.conversation {
+	open := panel.Tab{Kind: panel.Browser, ID: strconv.FormatUint(tab.id, 10)}
+	if tab.source != nil {
+		if !tab.source.alive() || !r.App.HasPanelTab(open) {
+			return
+		}
+		r.App.OpenScopedPanel(tab.source.host, func(s *panel.State) {
+			if slices.Contains(s.Tabs, open) {
+				s.Show(open)
+			}
+		})
+		return
+	}
+	if r.App.Sidebar.Selected != tab.conversation || r.App.ActiveWorkspacePane().Kind != "" {
 		return
 	}
 	if r.App.Page == shell.ConversationPage {
 		r.App.RevealConversationPanel()
+		r.App.Panel.Show(open)
+		return
 	}
-	r.App.Panel.Show(panel.Tab{Kind: panel.Browser, ID: strconv.FormatUint(tab.id, 10)})
+	if slices.Contains(r.App.Panel.Tabs, open) {
+		r.App.Panel.Show(open)
+	}
 }

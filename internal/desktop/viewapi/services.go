@@ -65,6 +65,11 @@ type ConversationIdentity struct {
 }
 
 type ConversationSpec struct {
+	// ResourcePanelScope opts this transcript into its module page's shared
+	// right panel. It returns the expected WorkspaceSlots.PanelScope on the
+	// UI thread. An empty or mismatched scope does not admit scoped resources.
+	// Nil keeps the ordinary conversation open behavior.
+	ResourcePanelScope func() string
 	// Node selects the execution Node whose sessions the mount opens and
 	// drives: its history and Match, draft and first send, sends, Header,
 	// FocusSession, SelectedSession and Identity's sessions. Zero keeps the

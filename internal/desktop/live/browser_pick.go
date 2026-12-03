@@ -23,6 +23,9 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 // browserPickScript is the element selection a page runs: hover highlights,
@@ -355,6 +358,14 @@ func (r *Runtime) browserPickToggle(id string) {
 	if tab.view == nil || tab.view.IsDestroyed() || tab.loading || tab.failed() || !browserAddress(tab.url) {
 		return
 	}
+	if tab.source != nil {
+		root := r.localRuntime()
+		if !tab.source.alive() || tab.source.readOnly || tab.source.owner == nil || tab.source.target == nil ||
+			tab.source.target.ID != tab.conversation || (tab.source.canWrite != nil && !tab.source.canWrite()) ||
+			(root.controller != nil && tab.source.owner.controller != nil && root.runtimeFor(tab.source.owner.controller.Target().String()) != tab.source.owner) {
+			return
+		}
+	}
 	var seed [16]byte
 	_, _ = rand.Read(seed[:])
 	ctx, cancel := context.WithCancel(r.ctx)
@@ -469,15 +480,46 @@ func browserCaptureWithin(ctx context.Context, view *mygo.WebView, limit time.Du
 // other conversation's composer takes it.
 func (r *Runtime) browserAttachElement(c *ui.Context, tab *browserTab, element *browserElement, picture []byte) bool {
 	root := r.localRuntime()
-	cv := root.App.Data.Find(tab.conversation)
-	if cv == nil || cv.ID != root.App.FocusedConversation() {
-		tab.endPick()
-		kit.Toast(c, kit.Failed, i18n.T(c, "browser_annotation_stale"))
-		return false
+	var cv *viewmodel.Conversation
+	var owner *Runtime
+	if tab.source != nil {
+		if !tab.source.alive() || tab.source.owner == nil || tab.source.target == nil || tab.source.target.ID != tab.conversation ||
+			(root.controller != nil && tab.source.owner.controller != nil && root.runtimeFor(tab.source.owner.controller.Target().String()) != tab.source.owner) {
+			tab.endPick()
+			kit.Toast(c, kit.Failed, i18n.T(c, "browser_annotation_stale"))
+			return false
+		}
+		if tab.source.readOnly || (tab.source.canWrite != nil && !tab.source.canWrite()) {
+			tab.endPick()
+			kit.Toast(c, kit.Failed, i18n.T(c, "unavailable"))
+			return false
+		}
+		cv, owner = tab.source.target, tab.source.owner
+	} else {
+		if tab.node != (protocol.NodeID{}) {
+			cv = root.App.Data.FindOn(tab.node.String(), tab.conversation)
+		}
+		if cv == nil {
+			if candidate := root.App.Data.Find(tab.conversation); candidate != nil && (candidate.Node == "" || tab.node == (protocol.NodeID{}) || candidate.Node == tab.node.String()) {
+				cv = candidate
+			}
+		}
+		if cv == nil || root.App.Page != shell.ConversationPage || root.App.ActiveWorkspacePane().Kind != "" || cv.ID != root.App.FocusedConversation() {
+			tab.endPick()
+			kit.Toast(c, kit.Failed, i18n.T(c, "browser_annotation_stale"))
+			return false
+		}
+		owner = root.conversationRuntime(cv, root.App.Composer(cv.ID))
 	}
 	comp := root.App.Composer(cv.ID)
-	actions := &conversationActions{r: root.conversationRuntime(cv, comp), c: c, cv: cv, comp: comp}
+	actions := &conversationActions{r: owner, c: c, cv: cv, comp: comp, resourceSource: tab.source}
+	if tab.source != nil && tab.source.canWrite != nil {
+		actions.canSend = tab.source.canWrite
+	}
 	if actions.readonly() {
+		if tab.source != nil {
+			tab.endPick()
+		}
 		actions.unavailable()
 		return false
 	}

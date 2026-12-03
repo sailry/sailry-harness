@@ -194,12 +194,75 @@ func (r *Runtime) openTurnChatLink(c *ui.Context, session, turn, link string) bo
 	return r.localRuntime().routeChatLink(c, session, link, r, turn)
 }
 
-func (r *Runtime) routeChatLink(c *ui.Context, session, link string, turnOwner *Runtime, turn string) bool {
+// staleConversationSource reports whether an explicit resource source must be
+// rejected rather than falling back to external link handling: a mismatched
+// session or a previously admitted source that is now retired, expired, or
+// detached from its owning runtime. A fresh unadmitted context (such as a
+// mounted draft or uncaptured host) returns false.
+func (r *Runtime) staleConversationSource(source *conversationResourceSource, session string) bool {
+	if source == nil {
+		return false
+	}
+	if source.session != "" && session != "" && source.session != session {
+		return true
+	}
+	previouslyAdmitted := source.retired || source.valid != nil || source.id != ""
+	if !previouslyAdmitted {
+		return false
+	}
+	if !source.alive() || source.host == (shell.PanelHost{}) || source.owner == nil || source.owner.controller == nil {
+		return true
+	}
+	if r.controller != nil && r.runtimeFor(source.owner.controller.Target().String()) != source.owner {
+		return true
+	}
+	return false
+}
+
+func (r *Runtime) routeChatLink(c *ui.Context, session, link string, turnOwner *Runtime, turn string, sources ...*conversationResourceSource) bool {
 	if strings.HasPrefix(strings.TrimSpace(link), "#") {
 		return false
 	}
 	link = normalizeLink(link)
-	owner, cv := r.conversationLinkOwner(session)
+	var source *conversationResourceSource
+	for _, candidate := range sources {
+		if candidate != nil {
+			source = candidate
+			break
+		}
+	}
+	if r.staleConversationSource(source, session) {
+		r.reportLink(c, unavailableLink(), "unavailable")
+		return true
+	}
+	var owner *Runtime
+	var cv *viewmodel.Conversation
+	if source != nil {
+		if source.alive() {
+			if session == "" {
+				session = source.session
+			}
+			if source.owner != nil && source.owner.controller != nil &&
+				(r.controller == nil || r.runtimeFor(source.owner.controller.Target().String()) == source.owner) {
+				owner = source.owner
+				if session != "" && r.App != nil && r.App.Data != nil {
+					cv = r.App.Data.FindOn(owner.controller.Target().String(), session)
+				}
+			}
+		}
+	} else {
+		owner, cv = r.conversationLinkOwner(session)
+		if turnOwner != nil {
+			if turnOwner.controller != nil && turnOwner.ownsLinkConversation(session) {
+				owner = turnOwner
+				if r.App != nil && r.App.Data != nil {
+					cv = r.App.Data.FindOn(turnOwner.controller.Target().String(), session)
+				}
+			} else {
+				owner, cv = nil, nil
+			}
+		}
+	}
 	target := shell.LinkTarget{Session: session, URL: link, External: conversation.External(c)}
 	if owner != nil && owner.controller != nil {
 		target.Node = owner.controller.Target()
@@ -230,6 +293,14 @@ func (r *Runtime) routeChatLink(c *ui.Context, session, link string, turnOwner *
 			}
 			return unavailableLink()
 		}}
+		if parsed.Scheme == "http" || parsed.Scheme == "https" {
+			actions.OpenBrowser = func() error {
+				if !active.Load() {
+					return unavailableLink()
+				}
+				return r.openChatBrowserLink(c, source, owner, cv, session, link)
+			}
+		}
 		handled, err := r.dispatchConversationLink(c, owner, target, actions)
 		active.Store(false)
 		if handled {
@@ -247,7 +318,13 @@ func (r *Runtime) routeChatLink(c *ui.Context, session, link string, turnOwner *
 	}
 	if turnOwner != nil {
 		id, err := protocol.ParseTurnID(turn)
-		if err != nil || id == (protocol.TurnID{}) || !turnOwner.ownsLinkConversation(session) {
+		validOwner := false
+		if source != nil {
+			validOwner = owner != nil && owner == turnOwner
+		} else {
+			validOwner = turnOwner.ownsLinkConversation(session)
+		}
+		if err != nil || id == (protocol.TurnID{}) || !validOwner {
 			r.reportLink(c, unavailableLink(), "files_open_failed")
 			return true
 		}

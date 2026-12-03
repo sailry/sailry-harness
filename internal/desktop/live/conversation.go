@@ -724,13 +724,14 @@ func composerReference(ref protocol.ConversationReference) (composer.Reference, 
 }
 
 type conversationActions struct {
-	r            *Runtime
-	c            *ui.Context
-	cv           *viewmodel.Conversation
-	comp         *composer.State
-	created      func(protocol.Session)
-	association  *protocol.ConversationAssociation
-	mountedDraft *windowDockedConversation
+	r              *Runtime
+	c              *ui.Context
+	cv             *viewmodel.Conversation
+	comp           *composer.State
+	created        func(protocol.Session)
+	association    *protocol.ConversationAssociation
+	mountedDraft   *windowDockedConversation
+	resourceSource *conversationResourceSource
 	// restore is the submission a failed send offers to put back.
 	restore          *composer.Message
 	restoreDraft     string // the composer's fingerprint when it was captured
@@ -738,6 +739,7 @@ type conversationActions struct {
 	fixedRole        protocol.RoleID
 	hideModeControls bool
 	canSend          func() bool
+	admitSubmission  func() bool
 	// settled hears whether a send from another surface was admitted.
 	settled func(bool)
 }
@@ -772,7 +774,7 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 			x.settled(false)
 		}
 	}
-	if x.readonly() {
+	if x.readonly() || x.admitSubmission != nil && !x.admitSubmission() {
 		x.unavailable()
 		failed()
 		return
@@ -892,7 +894,18 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 	}
 	if exists {
 		autoStart := queue && x.comp.Running
+		admitted := func() bool {
+			if x.admitSubmission == nil || x.admitSubmission() {
+				return true
+			}
+			x.r.discardCapturedOutgoing(x.cv.ID, pending)
+			failed()
+			return false
+		}
 		submit := func(session protocol.Session) {
+			if !admitted() {
+				return
+			}
 			kind := "submit_turn"
 			var data any = protocol.CommandSubmitTurnPayload{Session: session.ID, ExpectedRevision: session.Revision, Message: input}
 			if queue {
@@ -902,7 +915,9 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 			x.submitTurn(protocol.Command{Kind: kind, Data: data}, pending, finish)
 		}
 		x.r.withComposerConfig(session, config, func(session protocol.Session) {
-			x.r.withComposerTeam(session, x.comp, submit, failed)
+			if admitted() {
+				x.r.withComposerTeam(session, x.comp, submit, failed)
+			}
 		}, failed)
 		return
 	}

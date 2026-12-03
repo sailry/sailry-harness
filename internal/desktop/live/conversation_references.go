@@ -80,18 +80,37 @@ func (r *Runtime) openReference(session string, turn protocol.TurnID, ref protoc
 	})
 }
 
-func (r *Runtime) dispatchReference(c *ui.Context, session string, turn protocol.TurnID, ref protocol.ConversationReference) {
+func (r *Runtime) dispatchReference(c *ui.Context, session string, turn protocol.TurnID, ref protocol.ConversationReference, sources ...*conversationResourceSource) {
+	source := optionalResourceSource(sources)
+	if source != nil && (!r.resourceSourceAlive(source) || source.session != session) {
+		r.reportLink(c, unavailableLink(), "unavailable")
+		return
+	}
 	target := shell.LinkTarget{
 		Route: shell.LinkRoute{Kind: shell.LinkReference, Name: ref.Target.Kind}, Node: r.controller.Target(),
 		Session: session, Turn: turn, Reference: ref,
 	}
 	if session != "" {
 		current, found := r.session(session)
-		if !r.ownsLinkConversation(session) || !found {
+		if (source == nil && !r.ownsLinkConversation(session)) || !found {
 			r.reportLink(c, unavailableLink(), "unavailable")
 			return
 		}
 		target.Worktree = current.Worktree
+	}
+	if source != nil && ref.Target.Kind == "attachment" {
+		id, ok := detail[protocol.AttachmentID](ref.Target.Data)
+		if !ok || session == "" {
+			r.reportLink(c, unavailableLink(), "unavailable")
+			return
+		}
+		descriptor, ok := r.attachmentDescriptor(session, id.String())
+		if !ok || descriptor.attachment == nil {
+			r.reportLink(c, unavailableLink(), "unavailable")
+			return
+		}
+		r.openCapturedFilePreview(session, conversation.File{ID: id.String(), Path: descriptor.name}, descriptor, source)
+		return
 	}
 	if r.openFileReference(c, session, turn, ref) {
 		return

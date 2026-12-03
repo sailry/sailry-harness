@@ -32,7 +32,8 @@ import (
 )
 
 type Runtime struct {
-	nativeWindowResources []nativeWindowResource
+	nativeWindowResources       []nativeWindowResource
+	conversationResourceSources map[*conversationResourceSource]struct{}
 
 	executionSettingFactories []settings.ExecutionSettingFactory
 	executionSettings         []settings.ExecutionSetting
