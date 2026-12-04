@@ -78,7 +78,7 @@ func TestProviderPluginSlot(t *testing.T) {
 	})
 
 	t.Run("a package is told its own channels and their scopes", func(t *testing.T) {
-		value, scopes := providerPluginContexts(true, providers, credentials, status)
+		value, scopes := providerPluginContexts(node, true, providers, credentials, status)
 		want := protocol.PluginUiProviderScope{Provider: account.ID, Revision: "3:7", Credential: *account.Credential}
 		if !reflect.DeepEqual(scopes, []protocol.PluginUiProviderScope{want}) || !want.Valid() {
 			t.Fatalf("declared sign-in scopes = %+v", scopes)
@@ -108,18 +108,18 @@ func TestProviderPluginSlot(t *testing.T) {
 			t.Fatalf("provider contexts carry the endpoint: %s", body)
 		}
 
-		_, scopes = providerPluginContexts(true, providers, credentials, owner)
+		_, scopes = providerPluginContexts(node, true, providers, credentials, owner)
 		if len(scopes) != 1 || scopes[0].Provider != preset.ID || scopes[0].Revision != "5:7" {
 			t.Fatalf("own preset scopes = %+v", scopes)
 		}
 
 		// A package that declares neither the sign-in nor the preset, and a
 		// Node that is away, are told of no channel.
-		value, scopes = providerPluginContexts(true, providers, credentials, info("other"))
+		value, scopes = providerPluginContexts(node, true, providers, credentials, info("other"))
 		if body, _ := json.Marshal(value["providers"]); string(body) != "[]" || len(scopes) != 0 {
 			t.Fatalf("another package is told of %s", body)
 		}
-		value, scopes = providerPluginContexts(false, providers, credentials, status)
+		value, scopes = providerPluginContexts(node, false, providers, credentials, status)
 		if body, _ := json.Marshal(value); string(body) != `{"connected":false,"providers":[]}` || len(scopes) != 0 {
 			t.Fatalf("disconnected contexts = %s", body)
 		}
@@ -127,14 +127,14 @@ func TestProviderPluginSlot(t *testing.T) {
 		// A renewed credential is a new scope: the old account's figure goes.
 		renewed := credentials[account.Credential.ID]
 		renewed.Revision++
-		scope, scoped := providerPluginScope(account, map[protocol.CredentialID]protocol.Credential{renewed.ID: renewed})
+		scope, scoped := providerPluginScope(node, account, map[protocol.CredentialID]protocol.Credential{renewed.ID: renewed})
 		if !scoped || scope.Revision != "3:8" || scope == want {
 			t.Fatalf("renewed scope = %+v", scope)
 		}
 	})
 
 	t.Run("a figure shows on the row of the channel it was published for", func(t *testing.T) {
-		value, scopes := providerPluginContexts(true, providers, credentials, status)
+		value, scopes := providerPluginContexts(node, true, providers, credentials, status)
 		registry := desktopplugins.NewRegistry(desktopplugins.RegistryOptions{
 			Node: node, Context: protocol.PluginContext{Surface: protocol.PluginDesktopSurface{Kind: "provider"}},
 		})
@@ -180,7 +180,7 @@ func TestProviderPluginSlot(t *testing.T) {
 		}
 		// Another channel, and a channel the package was not told of, show
 		// nothing.
-		other, _ := providerPluginScope(preset, credentials)
+		other, _ := providerPluginScope(node, preset, credentials)
 		if entries := registry.ProviderEntries(other); len(entries) != 0 {
 			t.Fatalf("another channel shows %+v", entries)
 		}
@@ -197,6 +197,61 @@ func TestProviderPluginSlot(t *testing.T) {
 		}
 		if entries := registry.ProviderEntries(scopes[0]); len(entries) != 0 {
 			t.Fatalf("a hidden figure shows %+v", entries)
+		}
+	})
+
+	t.Run("credential-less plugin provider scope round-trips and publishes entries", func(t *testing.T) {
+		pluginProvider := protocol.ConversationProvider{
+			ID: protocol.NewProviderID(), Revision: 2, Name: "Antigravity",
+			Api: protocol.ConversationModelApiPlugin, Authentication: protocol.Authentication("none"),
+			Enabled: true, DefaultModel: "gemini-4-hydrogen",
+			Preset: &protocol.ConversationPresetsPresetRef{
+				Source: protocol.ConversationPresetsSource{Kind: "package", Data: protocol.ConversationPresetsSourcePackagePayload{Name: "owner"}},
+				ID:     "antigravity",
+			},
+		}
+		value, scopes := providerPluginContexts(node, true, []protocol.ConversationProvider{pluginProvider}, nil, owner)
+		if len(scopes) != 1 || scopes[0].Credential.Node != node || scopes[0].Credential.ID != protocol.CredentialID(pluginProvider.ID) || scopes[0].Revision != "2:0" {
+			t.Fatalf("credential-less plugin scopes = %+v", scopes)
+		}
+		registry := desktopplugins.NewRegistry(desktopplugins.RegistryOptions{
+			Node: node, Context: protocol.PluginContext{Surface: protocol.PluginDesktopSurface{Kind: "provider"}},
+		})
+		t.Cleanup(func() { _ = registry.Close() })
+		reference := protocol.PluginReference{Name: "owner", Digest: strings.Repeat("b", 64)}
+		hooks, err := registry.Hooks(reference, pluginViewDeclarations(declarations, "provider"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := registry.SetProviderScopes(reference, scopes); err != nil {
+			t.Fatal(err)
+		}
+		if err := registry.SetActivity(reference, true, false); err != nil {
+			t.Fatal(err)
+		}
+		contexts, err := json.Marshal(value["providers"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var read []struct {
+			Scope json.RawMessage `json:"scope"`
+		}
+		if err := json.Unmarshal(contexts, &read); err != nil || len(read) != 1 {
+			t.Fatalf("provider contexts = %s (%v)", contexts, err)
+		}
+		state, err := json.Marshal([]map[string]any{{
+			"id": "provider_usage", "scope": read[0].Scope, "visible": true, "value": "80%",
+			"details": []map[string]any{{"label": map[string]any{"label": "Gemini 5h"}, "value": "80%", "progress": 80}},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := hooks.Publish(state); err != nil {
+			t.Fatalf("hooks.Publish failed: %v", err)
+		}
+		entries := registry.ProviderEntries(scopes[0])
+		if len(entries) != 1 || entries[0].Key.ID != "provider_usage" || len(entries[0].State.Details) != 1 {
+			t.Fatalf("credential-less provider entries = %+v", entries)
 		}
 	})
 

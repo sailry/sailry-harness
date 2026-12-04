@@ -53,7 +53,7 @@ func (r *Runtime) providerUsage(view *ui.Context, node, channel string) *setting
 		if provider.ID.String() != channel {
 			continue
 		}
-		scope, scoped := providerPluginScope(provider, owner.authorizations.credentials)
+		scope, scoped := providerPluginScope(owner.controller.Target(), provider, owner.authorizations.credentials)
 		if !scoped {
 			return nil
 		}
@@ -131,13 +131,13 @@ func providerUsageLines(figure conversation.Metric) []settings.UsageLine {
 // both, so a figure of an account signed out or replaced is never shown
 // (plugins/providers.rs Source::scope). A channel without a current
 // credential has none.
-func providerPluginScope(provider protocol.ConversationProvider, credentials map[protocol.CredentialID]protocol.Credential) (protocol.PluginUiProviderScope, bool) {
+func providerPluginScope(node protocol.NodeID, provider protocol.ConversationProvider, credentials map[protocol.CredentialID]protocol.Credential) (protocol.PluginUiProviderScope, bool) {
 	if provider.Credential == nil {
 		if provider.Preset != nil && provider.Preset.Source.Kind == "package" && provider.Api == protocol.ConversationModelApiPlugin {
 			return protocol.PluginUiProviderScope{
 				Provider:   provider.ID,
 				Revision:   strconv.FormatUint(provider.Revision, 10) + ":0",
-				Credential: protocol.DefaultCredentialRef(),
+				Credential: protocol.CredentialRef{Node: node, ID: protocol.CredentialID(provider.ID)},
 			}, true
 		}
 		return protocol.PluginUiProviderScope{}, false
@@ -158,11 +158,11 @@ func providerPluginScope(provider protocol.ConversationProvider, credentials map
 // the package's own and have a current credential, none while the Node is
 // away (plugins/providers.rs Source::read). The channel's endpoint and
 // account stay out.
-func providerPluginContexts(connected bool, providers []protocol.ConversationProvider, credentials map[protocol.CredentialID]protocol.Credential, info protocol.PluginInfo) (map[string]any, []protocol.PluginUiProviderScope) {
+func providerPluginContexts(node protocol.NodeID, connected bool, providers []protocol.ConversationProvider, credentials map[protocol.CredentialID]protocol.Credential, info protocol.PluginInfo) (map[string]any, []protocol.PluginUiProviderScope) {
 	contexts, scopes := []map[string]any{}, []protocol.PluginUiProviderScope{}
 	if connected {
 		for _, provider := range providers {
-			scope, scoped := providerPluginScope(provider, credentials)
+			scope, scoped := providerPluginScope(node, provider, credentials)
 			if !scoped {
 				continue
 			}
@@ -242,7 +242,7 @@ func (state *pluginNativeState) refreshProviders() {
 	if runtime.authorizations != nil {
 		credentials = runtime.authorizations.credentials
 	}
-	value, scopes := providerPluginContexts(available && runtime.controller.Connected(), runtime.snapshot().Providers, credentials, info)
+	value, scopes := providerPluginContexts(runtime.controller.Target(), available && runtime.controller.Connected(), runtime.snapshot().Providers, credentials, info)
 	if !owner.set || !slices.Equal(owner.scopes, scopes) {
 		var registry *pluginContributionOwner
 		if root := runtime.localRuntime(); root.pluginViews != nil {
