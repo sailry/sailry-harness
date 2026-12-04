@@ -706,6 +706,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			}
 		}
 		context.LocationLocked, context.Docked, context.HideExecutionLocation = true, true, true
+		context.HideModelPicker = mounted.spec.HideModelControls
 		context.ExecutorMentions = mounted.spec.ExecutorMentions
 		if mounted.spec.ComposerPlaceholder != nil {
 			if ph := strings.TrimSpace(mounted.spec.ComposerPlaceholder(c)); ph != "" {

@@ -143,6 +143,7 @@ func (p *controller) mountConversation(ct ContactView) viewapi.Conversation {
 		HideNewSession:       true,
 		HideHistory:          true,
 		HideModeControls:     true,
+		HideModelControls:    true,
 		HideTurnMenus:        true,
 		HideTurnChanges:      true,
 		ExecutorMentions:     assoc.Kind != bot.SquadDeskAssociation,

@@ -150,6 +150,9 @@ type ConversationSpec struct {
 	// ask first (or Permission when provided). Models, teams, attachments and
 	// references are unaffected.
 	HideModeControls bool
+	// HideModelControls removes the composer's model/role selector chip for
+	// surfaces whose model or roster is already owned by the active Bot or Group.
+	HideModelControls bool
 	// Permission, when non-nil, supplies the live permission level for this
 	// mounted conversation (e.g. synced from a Bot or Group contact permission
 	// picker) instead of clamping discussion turns to AskFirst.

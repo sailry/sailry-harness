@@ -15,7 +15,7 @@ import (
 // from the backend's data. The composer reads it and changes none of it;
 // conversation changes go to State and the backend through Actions.
 type Context struct {
-	SingleModel, HideDevelopment bool
+	SingleModel, HideDevelopment, HideModelPicker bool
 	TopSlot, ToolbarSlot         func(*ui.Context)
 	ToolbarCompactSlot           func(*ui.Context)
 	Models                       []Model

@@ -653,12 +653,14 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 				s.renderPluginControls(c, "model", ControlStart)
 				s.indicators(c, ctx, false)
 			}
-			if ctx.SingleModel {
-				s.profileModelMenu(c, ctx)
-			} else if !compact {
-				s.modelChip(c, ctx, actions)
-			} else if !ctx.HideDevelopment && ctx.modeHidden() {
-				s.settingsButton(c, ctx, actions)
+			if !ctx.HideModelPicker {
+				if ctx.SingleModel {
+					s.profileModelMenu(c, ctx)
+				} else if !compact {
+					s.modelChip(c, ctx, actions)
+				} else if !ctx.HideDevelopment && ctx.modeHidden() {
+					s.settingsButton(c, ctx, actions)
+				}
 			}
 			s.dictation(c, ctx, actions)
 			if s.Running || s.Dictation.Phase == Idle {

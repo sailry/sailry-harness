@@ -372,6 +372,39 @@ func (p *controller) sync() {
 	p.syncContactMemories()
 }
 
+func resolveModelDisplayName(snap *protocol.Snapshot, rm *protocol.RoleModel) string {
+	if rm == nil {
+		return ""
+	}
+	modelID := strings.TrimSpace(rm.Model)
+	if modelID == "" {
+		return ""
+	}
+	if snap != nil {
+		for _, prov := range snap.Providers {
+			if prov.ID != rm.Provider {
+				continue
+			}
+			for _, m := range prov.Models {
+				if m.ID == modelID && m.DisplayName != nil && strings.TrimSpace(*m.DisplayName) != "" {
+					return strings.TrimSpace(*m.DisplayName)
+				}
+			}
+		}
+		for _, prov := range snap.Providers {
+			for _, m := range prov.Models {
+				if m.ID == modelID && m.DisplayName != nil && strings.TrimSpace(*m.DisplayName) != "" {
+					return strings.TrimSpace(*m.DisplayName)
+				}
+			}
+		}
+	}
+	if _, rest, ok := strings.Cut(modelID, "/"); ok && strings.TrimSpace(rest) != "" {
+		return strings.TrimSpace(rest)
+	}
+	return modelID
+}
+
 func (p *controller) rebuildCatalog() {
 	nodeID := p.activeNode()
 	var snap *protocol.Snapshot
@@ -448,6 +481,7 @@ func (p *controller) rebuildCatalog() {
 			ID:          r.ID.String(),
 			Kind:        "bot",
 			Name:        strings.TrimSpace(r.Name),
+			ModelName:   resolveModelDisplayName(snap, r.Model),
 			Icon:        icon,
 			Description: strings.TrimSpace(r.Description),
 			Node:        nodeID,

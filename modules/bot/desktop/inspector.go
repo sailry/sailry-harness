@@ -248,29 +248,35 @@ func (p *controller) renderInspectorCard(c *ui.Context, ct ContactView, extra []
 	st := ui.Local(root, "tab", func() cardTabState { return cardTabState{} })
 
 	root.Children(func() {
-		// Header: avatar, name, optional add-IM button (for 1-on-1 Bots), settings button, description.
+		// Header: avatar, name + optional model name, overflow "..." menu, description.
 		ui.Column(c.Key("head")).FillWidth().Shrink(0).Padding(14, 12, 10, cardPadX).Gap(2).Children(func() {
 			ui.Row(c.Key("line")).FillWidth().Gap(cardAvatarGap).AlignItems(ui.Center).Children(func() {
 				renderContactAvatar(c, ct, cardAvatarSize, kit.BotIdle)
-				ui.Text(c.Key("name"), ct.Name).FontSize(14).FontWeight(600).TextColor(pal.Foreground).
-					SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-				ui.Box(c.Key("gap")).Grow(1)
-				ui.Row(c.Key("actions")).Shrink(0).Gap(2).AlignItems(ui.Center).Children(func() {
-					if !isGroup {
-						kit.IconButton(c.Key("add-im"), icons.Network, i18n.T(c, "bot_channel_add"), 28, false).
-							TextColor(pal.HeadingInk()).Disabled(!p.connected()).OnClick(closeThen(func() {
-							dlg.openNew(ct.Key)
-						}))
+				ui.Row(c.Key("title-row")).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Text(c.Key("name"), ct.Name).FontSize(14).FontWeight(600).TextColor(pal.Foreground).
+						SingleLine().Ellipsis("…").Shrink(0)
+					if ct.ModelName != "" {
+						ui.Text(c.Key("model"), ct.ModelName).FontSize(14).TextColor(pal.MutedForeground).
+							SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+					}
+				})
+				menuID := "bot-card-menu-" + ct.Key
+				kit.MenuButton(c.Key("actions"), menuID, func(b ui.Element) {
+					open := kit.MenuOpen(c, menuID)
+					kit.IconLook(c, b, icons.Ellipsis, i18n.T(c, "more"), "", 28, open)
+					b.TextColor(pal.HeadingInk())
+				}, func(m *kit.Menu) {
+					if m.Item(i18n.T(c, "bot_channel_add")).Icon(icons.Network).Disabled(!p.connected()).Chosen() {
+						closeThen(func() { dlg.openNew(ct.Key) })()
 					}
 					if ct.ID != "" && p.services.OpenRosterEditor != nil {
 						labelKey, editKind := "bot_card_bot_settings", "bot"
 						if isGroup {
 							labelKey, editKind = "bot_card_group_settings", "group"
 						}
-						kit.IconButton(c.Key("settings"), icons.Settings2, i18n.T(c, labelKey), 28, false).
-							TextColor(pal.HeadingInk()).OnClick(closeThen(func() {
-							p.services.OpenRosterEditor(ct.Node, editKind, ct.ID)
-						}))
+						if m.Item(i18n.T(c, labelKey)).Icon(icons.Settings2).Chosen() {
+							closeThen(func() { p.services.OpenRosterEditor(ct.Node, editKind, ct.ID) })()
+						}
 					}
 				})
 			})
@@ -386,19 +392,11 @@ func (p *controller) renderBotInspectorBody(c *ui.Context, ct ContactView, extra
 
 func (p *controller) renderGroupMembersAndChannels(c *ui.Context, ct ContactView, closePopover func()) {
 	pal := theme.Of(c)
-	dlg := channelDialogOf(c)
 	bound := p.boundChannelsFor(ct.Key)
 
 	ui.Column(c.Key("members-section")).FillWidth().Gap(4).Padding(4, 8).Children(func() {
 		ui.Row(c.Key("hdr")).FillWidth().AlignItems(ui.Center).Children(func() {
 			ui.Text(c.Key("t"), i18n.T(c, "bot_contact_members")).FontSize(14).FontWeight(500).TextColor(pal.HeadingInk()).Grow(1)
-			kit.IconButton(c.Key("add-ch"), icons.Plus, i18n.T(c, "bot_channel_add"), 20, false).
-				TextColor(pal.HeadingInk()).Disabled(!p.connected()).OnClick(func() {
-				if closePopover != nil {
-					closePopover()
-				}
-				dlg.openNew(ct.Key)
-			})
 		})
 		for _, mem := range ct.Members {
 			m := mem

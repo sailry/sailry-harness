@@ -96,6 +96,29 @@ func TestDraftLocationMenuEmptyProjects(t *testing.T) {
 	}
 }
 
+func TestHideModelPickerHidesModelChipOnlyWhenSet(t *testing.T) {
+	uitest.Parallel(t)
+	for _, hide := range []bool{false, true} {
+		state := New("p/gpt")
+		ctx := &Context{
+			Models:          []Model{{ID: "p/gpt", Name: "GPT-6.2 Astra"}},
+			HideModelPicker: hide,
+		}
+		actions := &pastedImageActions{}
+		tt := uitest.Fast(func(c *ui.Context) {
+			theme.Apply(c, "", theme.Light)
+			View(c, state, ctx, actions)
+		}, 700, 200, "en")
+		hasModel := tt.HasText("GPT-6.2 Astra")
+		if hide && hasModel {
+			t.Fatalf("HideModelPicker=true still rendered model chip: %v", tt.Texts())
+		}
+		if !hide && !hasModel {
+			t.Fatalf("HideModelPicker=false did not render model chip: %v", tt.Texts())
+		}
+	}
+}
+
 func TestDockedWorkspaceProjectMenu(t *testing.T) {
 	uitest.Parallel(t)
 	state := New("model")

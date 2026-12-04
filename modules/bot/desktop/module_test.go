@@ -182,19 +182,41 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 	nodeID := protocol.NodeID{1}
 	roleID := protocol.NewRoleID()
 	teamID := protocol.NewTeamID()
+	providerID := protocol.NewProviderID()
+	modelDisplay := "GPT-6.2 Astra"
+	var mountedSpec viewapi.ConversationSpec
 	snap := &protocol.Snapshot{
 		Node: nodeID,
+		Providers: []protocol.ConversationProvider{
+			{
+				ID:   providerID,
+				Name: "OpenAI",
+				Models: []protocol.ConversationModel{
+					{ID: "gpt-6.2-astra", DisplayName: &modelDisplay},
+				},
+			},
+		},
 		Roles: []protocol.RoleProfile{
-			{ID: roleID, Name: "Alpha", Description: "Helper bot"},
+			{
+				ID:          roleID,
+				Name:        "Alpha",
+				Description: "Helper bot",
+				Model:       &protocol.RoleModel{Provider: providerID, Model: "gpt-6.2-astra"},
+			},
 		},
 		Teams: []protocol.TeamProfile{
 			{ID: teamID, Name: "Core Group", Members: []protocol.RoleID{roleID}, Lead: &roleID},
 		},
 	}
 	services := viewapi.Services{
-		Node:      nodeID,
-		Connected: func() bool { return true },
-		Snapshot:  func(protocol.NodeID) (*protocol.Snapshot, bool) { return snap, true },
+		Node:             nodeID,
+		Connected:        func() bool { return true },
+		Snapshot:         func(protocol.NodeID) (*protocol.Snapshot, bool) { return snap, true },
+		OpenRosterEditor: func(protocol.NodeID, string, string) bool { return true },
+		MountConversation: func(spec viewapi.ConversationSpec) viewapi.Conversation {
+			mountedSpec = spec
+			return viewapi.Conversation{}
+		},
 	}
 	cfg := defaultConfig()
 	WithInspectorSections(func(_ *ui.Context, _ SlotContext) []InspectorSection {
@@ -240,6 +262,29 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("暂无任务") {
 		t.Fatal("1-on-1 Bot empty card missing centered empty state text")
+	}
+	if !tt.HasText("GPT-6.2 Astra") {
+		t.Fatalf("1-on-1 Bot card missing model display name beside title: %v", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Add IM channel"); ok {
+		t.Fatal("1-on-1 Bot card should consolidate flat add-IM button into overflow menu")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Bot settings"); ok {
+		t.Fatal("1-on-1 Bot card should consolidate flat settings button into overflow menu")
+	}
+	if err := tt.Click(i18n.In("en", "more")); err != nil {
+		t.Fatalf("click overflow menu button: %v (texts=%v)", err, tt.Texts())
+	}
+	tt.Frame()
+	if !tt.HasText("Add IM channel") {
+		t.Fatalf("overflow menu missing Add IM channel: %v", tt.Texts())
+	}
+	if !tt.HasText("Bot settings") {
+		t.Fatalf("overflow menu missing Bot settings: %v", tt.Texts())
+	}
+	ctrl.mountConversation(botContact)
+	if !mountedSpec.HideModelControls {
+		t.Fatal("Bot conversation should set HideModelControls=true")
 	}
 	if tt.HasText("Projects Tab Body") || tt.HasText("External IM") {
 		t.Fatal("1-on-1 Bot empty card should not show group-only Projects or empty External IM section")

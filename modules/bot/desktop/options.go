@@ -26,6 +26,7 @@ type ContactView struct {
 	ID            string // bare role or team UUID
 	Kind          string // "bot" or "group"
 	Name          string
+	ModelName     string
 	Icon          string
 	Description   string
 	MemberAvatars []string
