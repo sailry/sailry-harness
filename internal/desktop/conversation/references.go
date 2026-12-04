@@ -163,7 +163,7 @@ func referenceText(c *ui.Context, text string, marks []ui.Span, references []Ref
 					ui.RichText(c.Key(referenceKey{Index: -1 - i*2}), ui.Span{Text: "\uFFFC", ObjectWidth: 4})
 				}
 				linkColor := palette.LinkInk()
-				bg := linkColor.Alpha(0.14)
+				bg := linkColor.Alpha(0.12)
 				if hoveredRefs[key] {
 					if palette.Dark {
 						linkColor = linkColor.Mix(palette.Foreground, 0.42)
@@ -228,7 +228,7 @@ func detachedReferenceLinks(c *ui.Context, references []*Reference, palette *the
 			Text:       name,
 			Color:      linkColor,
 			Weight:     500,
-			Background: linkColor.Alpha(0.14),
+			Background: linkColor.Alpha(0.12),
 			Radius:     6,
 			PaddingX:   5,
 			PaddingY:   1,

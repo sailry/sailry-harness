@@ -130,12 +130,15 @@ type State struct {
 	resultMD        *markdown.Options // its answer's Markdown
 }
 
-// LinkDecoration describes an inline leading icon and optional hover tooltip
-// for a custom Markdown link scheme.
+// LinkDecoration describes an inline leading icon or custom artwork, optional
+// hover tooltip, and interactivity flag for a custom Markdown link scheme.
 type LinkDecoration struct {
-	Icon    *ui.SVG
-	Color   ui.Color
-	Tooltip string
+	Icon           *ui.SVG
+	Color          ui.Color
+	Draw           func(p *ui.Painter, r ui.Rect)
+	Tooltip        string
+	HideTooltip    bool
+	NonInteractive bool
 }
 
 // External reports whether the click being handled opens its target with
@@ -380,7 +383,7 @@ func docked(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Sessio
 	kit.BindMermaid(&s.md, drawMermaidChart)
 	s.bindDataCards(&s.md)
 	bindMath(&s.md)
-	s.md.LinkIcon, s.md.Preview = nil, nil
+	s.md.LinkIcon, s.md.Preview, s.md.LinkInteractive, s.md.LinkSuppressDefaultTooltip = nil, nil, nil, nil
 	sessionLink := s.SessionLink
 	decorations := s.LinkDecorations
 	resolveDecoration := func(c *ui.Context, dest string) (LinkDecoration, bool) {
@@ -410,15 +413,23 @@ func docked(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Sessio
 			}
 		}
 		if len(decorations) > 0 {
-			if dec, ok := resolveDecoration(c, dest); ok && dec.Icon != nil {
-				color := dec.Color
-				if color == (ui.Color{}) {
-					color = defaultColor
+			if dec, ok := resolveDecoration(c, dest); ok {
+				if dec.Draw != nil {
+					drawFn := dec.Draw
+					return markdown.InlineObject{Width: size + 4, Height: size * 0.85, Depth: size * 0.15, Draw: func(p *ui.Painter, r ui.Rect) {
+						drawFn(p, ui.Rect{X: r.X, Y: r.Y, W: size, H: size})
+					}}, true
 				}
-				icon := dec.Icon
-				return markdown.InlineObject{Width: size + 4, Height: size * 0.85, Depth: size * 0.15, Draw: func(p *ui.Painter, r ui.Rect) {
-					p.Icon(icon, ui.Rect{X: r.X, Y: r.Y, W: size, H: size}, color)
-				}}, true
+				if dec.Icon != nil {
+					color := dec.Color
+					if color == (ui.Color{}) {
+						color = defaultColor
+					}
+					icon := dec.Icon
+					return markdown.InlineObject{Width: size + 4, Height: size * 0.85, Depth: size * 0.15, Draw: func(p *ui.Painter, r ui.Rect) {
+						p.Icon(icon, ui.Rect{X: r.X, Y: r.Y, W: size, H: size}, color)
+					}}, true
+				}
 			}
 		}
 		if obj, ok := kit.DefaultLinkObject(dest, size, pal); ok {
@@ -426,12 +437,25 @@ func docked(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Sessio
 		}
 		return markdown.InlineObject{}, false
 	}
+	if len(decorations) > 0 {
+		s.md.LinkInteractive = func(dest string) bool {
+			dec, ok := resolveDecoration(c, dest)
+			return !(ok && dec.NonInteractive)
+		}
+	}
 	if sessionLink != nil || len(decorations) > 0 {
+		s.md.LinkSuppressDefaultTooltip = func(dest string) bool {
+			if sessionLink != nil && sessionLink(dest) {
+				return true
+			}
+			_, ok := resolveDecoration(c, dest)
+			return ok
+		}
 		s.md.Preview = func(c *ui.Context, dest string) func(ui.Element) {
 			var tipText string
 			if sessionLink != nil && sessionLink(dest) {
 				tipText = i18n.T(c, "notification_open_conversation")
-			} else if dec, ok := resolveDecoration(c, dest); ok && strings.TrimSpace(dec.Tooltip) != "" {
+			} else if dec, ok := resolveDecoration(c, dest); ok && !dec.HideTooltip && strings.TrimSpace(dec.Tooltip) != "" {
 				tipText = strings.TrimSpace(dec.Tooltip)
 			}
 			if tipText == "" {

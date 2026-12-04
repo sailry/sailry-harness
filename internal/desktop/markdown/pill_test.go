@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -374,5 +375,69 @@ func TestFileLinkSplitsLineSuffixAndSkipsNestedCodePill(t *testing.T) {
 	}
 	if !foundAuthBase || !foundAuthLine || !foundPyBase || !foundPyLine {
 		t.Fatalf("missing expected split file spans: authBase=%v authLine=%v pyBase=%v pyLine=%v", foundAuthBase, foundAuthLine, foundPyBase, foundPyLine)
+	}
+}
+
+func TestLinkInteractiveFalseAndSuppressDefaultTooltip(t *testing.T) {
+	clicked := 0
+	drew := false
+	o := &Options{
+		Theme: &Theme{
+			FontSize:            14,
+			Link:                ui.Hex("#60a5fa"),
+			LinkHover:           ui.Hex("#bfdbfe"),
+			LinkBackground:      ui.Hex("#60a5fa").Alpha(0.12),
+			LinkHoverBackground: ui.Hex("#60a5fa").Alpha(0.24),
+			LinkRadius:          6,
+			LinkPaddingX:        5,
+			LinkPaddingY:        1,
+			LinkMarginX:         4,
+		},
+		LinkIcon: func(dest string, size float32) (InlineObject, bool) {
+			return InlineObject{
+				Width:  size + 4,
+				Height: size * 0.85,
+				Depth:  size * 0.15,
+				Draw: func(_ *ui.Painter, _ ui.Rect) {
+					drew = true
+				},
+			}, true
+		},
+		LinkInteractive: func(dest string) bool {
+			return !strings.HasPrefix(dest, "sailry-bot://")
+		},
+		LinkSuppressDefaultTooltip: func(dest string) bool {
+			return strings.HasPrefix(dest, "sailry-task://")
+		},
+		OnLink: func(string) { clicked++ },
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		View(c, "协调 [后端工程师](sailry-bot://role/abc-123) 与 [#T-9](sailry-task://9)", o)
+	}, 600, 120)
+	tt.Frame()
+	tt.Frame()
+
+	if !drew {
+		t.Fatal("expected leading LinkIcon Draw to run")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleLink, "后端工程师"); ok {
+		t.Fatal("non-interactive sailry-bot link must not expose RoleLink")
+	}
+	taskLink, ok := tt.AccessByRole(ui.RoleLink, "#T-9")
+	if !ok {
+		t.Fatal("interactive sailry-task link not found")
+	}
+	if taskLink.Description == "sailry-task://9" {
+		t.Fatalf("suppressed default tooltip leaked raw URI: %q", taskLink.Description)
+	}
+	tt.Click("#T-9")
+	tt.Frame()
+	if clicked != 1 {
+		t.Fatalf("clicking interactive link triggered OnLink %d times, want 1", clicked)
+	}
+	tt.Click("后端工程师")
+	tt.Frame()
+	if clicked != 1 {
+		t.Fatalf("clicking non-interactive link triggered OnLink (%d), want 1", clicked)
 	}
 }

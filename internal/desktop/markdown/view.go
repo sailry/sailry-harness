@@ -42,6 +42,14 @@ type Options struct {
 	// the link has none; a link still being written has none yet. It is
 	// asked again whenever the paragraph changes: keep what it makes.
 	LinkIcon func(dest string, size float32) (InlineObject, bool)
+	// LinkInteractive, when set, reports whether a link to dest is clickable.
+	// Returning false renders it as a static inline badge (no pointer cursor,
+	// hover highlight, click handler, context menu, or raw-URL tooltip).
+	LinkInteractive func(dest string) bool
+	// LinkSuppressDefaultTooltip, when set, suppresses falling back to raw dest
+	// as the hover tooltip when a link has no explicit Markdown title and
+	// Preview returns nil.
+	LinkSuppressDefaultTooltip func(dest string) bool
 	// Anchor scrolls to the heading of this slug, with or without its "#",
 	// or to the block AnchorBlock finds for it, when the document first
 	// shows, when another document replaces it, and when Anchor changes:
@@ -751,8 +759,12 @@ func linkPlainLabel(spans []ui.Span) string {
 // underlines, brightening text and chip background on hover instead.
 func (st *viewState) link(c *ui.Context, block, inlineIdx int, in *parser.Inline, label string, spans []ui.Span, iconPill, filePill bool, pills *[]linkPill) {
 	dest := in.Dest
+	interactive := true
+	if st.o.LinkInteractive != nil && !in.Pending && dest != "" {
+		interactive = st.o.LinkInteractive(dest)
+	}
 	hoverKey := (uint64(uint32(block)) << 32) | uint64(uint32(inlineIdx))
-	hovered := !in.Pending && st.hovered[hoverKey]
+	hovered := interactive && !in.Pending && st.hovered[hoverKey]
 	wrapped := iconPill && st.wrapped[hoverKey]
 	pillSize := st.th.FontSize
 	for _, sp := range spans {
@@ -797,18 +809,22 @@ func (st *viewState) link(c *ui.Context, block, inlineIdx int, in *parser.Inline
 			}
 		}
 	}
-	l := ui.RichText(c, rendered...).Role(ui.RoleLink).Focusable().Cursor(ui.CursorPointer)
-	nowHovered := !in.Pending && (l.Hovered() || l.FocusVisible())
-	if nowHovered != hovered {
-		if st.hovered == nil {
-			st.hovered = make(map[uint64]bool)
+	l := ui.RichText(c, rendered...)
+	nowHovered := false
+	if interactive {
+		l.Role(ui.RoleLink).Focusable().Cursor(ui.CursorPointer)
+		nowHovered = !in.Pending && (l.Hovered() || l.FocusVisible())
+		if nowHovered != hovered {
+			if st.hovered == nil {
+				st.hovered = make(map[uint64]bool)
+			}
+			if nowHovered {
+				st.hovered[hoverKey] = true
+			} else {
+				delete(st.hovered, hoverKey)
+			}
+			c.Invalidate()
 		}
-		if nowHovered {
-			st.hovered[hoverKey] = true
-		} else {
-			delete(st.hovered, hoverKey)
-		}
-		c.Invalidate()
 	}
 	if iconPill && baseBg.A > 0 {
 		lb := l.LayoutBounds()
@@ -845,7 +861,7 @@ func (st *viewState) link(c *ui.Context, block, inlineIdx int, in *parser.Inline
 			})
 		}
 	}
-	if !in.Pending {
+	if interactive && !in.Pending {
 		switch {
 		case st.o.OnLink != nil:
 			l.OnClick(func() { st.o.OnLink(dest) })
@@ -861,7 +877,7 @@ func (st *viewState) link(c *ui.Context, block, inlineIdx int, in *parser.Inline
 			})
 		}
 	}
-	if st.o.LinkMenu != nil && !in.Pending && dest != "" && !strings.HasPrefix(dest, "#") {
+	if interactive && st.o.LinkMenu != nil && !in.Pending && dest != "" && !strings.HasPrefix(dest, "#") {
 		l.ContextMenu(func(m *ui.Menu) { st.o.LinkMenu(m, dest) })
 	}
 	ink := st.th.Link
@@ -876,7 +892,8 @@ func (st *viewState) link(c *ui.Context, block, inlineIdx int, in *parser.Inline
 	}
 	// What the tip says, which describes the link to assistive technology.
 	tip := in.Title
-	if tip == "" && !in.Auto && !in.Pending && dest != "" && !strings.HasPrefix(dest, "#") {
+	suppressDefaultTip := !interactive || (st.o.LinkSuppressDefaultTooltip != nil && dest != "" && st.o.LinkSuppressDefaultTooltip(dest))
+	if !suppressDefaultTip && tip == "" && !in.Auto && !in.Pending && dest != "" && !strings.HasPrefix(dest, "#") {
 		tip = dest
 	}
 	if st.o.Preview != nil && !in.Pending && dest != "" {

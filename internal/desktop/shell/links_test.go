@@ -134,3 +134,50 @@ func TestLinkRegistryPriorityAndReleaseAreIndependentOfRegistrationOrder(t *test
 		})
 	}
 }
+
+func TestRegisterLinkSchemeAndPriority(t *testing.T) {
+	var assembly Assembly
+	handledTask := 0
+	assembly.RegisterLinkScheme(LinkSchemeSpec{
+		Scheme:    "sailry-task",
+		Clickable: true,
+		Handler: func(*ui.Context, LinkTarget, LinkActions) error {
+			handledTask++
+			return nil
+		},
+		Decorate: func(*ui.Context, protocol.NodeID, string) (LinkDecoration, bool) {
+			return LinkDecoration{Tooltip: "Task details"}, true
+		},
+	})
+	assembly.RegisterLinkSchemeWithPriority(0, LinkSchemeSpec{
+		Scheme:    "sailry-bot",
+		Clickable: false,
+		Decorate: func(*ui.Context, protocol.NodeID, string) (LinkDecoration, bool) {
+			return LinkDecoration{Tooltip: "base"}, true
+		},
+	})
+	assembly.RegisterLinkSchemeWithPriority(1, LinkSchemeSpec{
+		Scheme:    "sailry-bot",
+		Clickable: false,
+		Decorate: func(*ui.Context, protocol.NodeID, string) (LinkDecoration, bool) {
+			return LinkDecoration{Tooltip: "override"}, true
+		},
+	})
+
+	app := NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, assembly)
+
+	if handled, err := app.DispatchLink(nil, LinkTarget{Route: LinkRoute{Kind: LinkScheme, Name: "sailry-task"}}, LinkActions{}); !handled || err != nil || handledTask != 1 {
+		t.Fatalf("clickable sailry-task dispatch: handled=%v err=%v calls=%d", handled, err, handledTask)
+	}
+	if handled, err := app.DispatchLink(nil, LinkTarget{Route: LinkRoute{Kind: LinkScheme, Name: "sailry-bot"}}, LinkActions{}); handled || err != nil {
+		t.Fatalf("non-clickable sailry-bot should not register click handler: handled=%v err=%v", handled, err)
+	}
+	botDecFn := app.LinkDecorationFor("sailry-bot")
+	if botDecFn == nil {
+		t.Fatal("missing sailry-bot link decoration")
+	}
+	dec, ok := botDecFn(nil, protocol.NodeID{}, "sailry-bot://role/1")
+	if !ok || !dec.NonInteractive || dec.Tooltip != "override" {
+		t.Fatalf("sailry-bot decoration = %+v (ok=%v), want NonInteractive=true Tooltip=override", dec, ok)
+	}
+}

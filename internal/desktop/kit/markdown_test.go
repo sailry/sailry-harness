@@ -244,3 +244,23 @@ func TestMarkdownStreamingFence(t *testing.T) {
 		})
 	}
 }
+
+func TestChatThemeUnifiesStrongAndLinkPalette(t *testing.T) {
+	for _, appearance := range []theme.Mode{theme.Dark, theme.Light} {
+		var th *markdown.Theme
+		tt := uitest.New(func(c *ui.Context) {
+			theme.Apply(c, "", appearance)
+			th = MarkdownTheme(c, Chat)
+		}, 320, 120, uitest.Scale, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		tt.Frame()
+		if th == nil {
+			t.Fatalf("chat theme nil for %v", appearance)
+		}
+		if th.Strong != th.Link {
+			t.Fatalf("appearance=%v: Strong %+v != Link %+v", appearance, th.Strong, th.Link)
+		}
+		if th.StrongBackground != th.LinkBackground {
+			t.Fatalf("appearance=%v: StrongBackground %+v != LinkBackground %+v", appearance, th.StrongBackground, th.LinkBackground)
+		}
+	}
+}

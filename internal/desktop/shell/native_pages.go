@@ -46,7 +46,7 @@ type Assembly struct {
 	composerReferences        map[ComposerReference]bool
 	entityReferences          []EntityReferenceProvider
 	markdownBlocks            map[string]MarkdownBlockRenderer
-	linkDecorations           map[string]LinkDecorationFunc
+	linkDecorations           map[string]linkDecorationEntry
 	linkHandlers              linkHandlers
 	appActions                appActionRegistry
 }

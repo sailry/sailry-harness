@@ -13,6 +13,7 @@ type LinkContribution = shell.LinkContribution
 type LinkContributionOptions = shell.LinkContributionOptions
 type LinkDecoration = shell.LinkDecoration
 type LinkDecorationFunc = shell.LinkDecorationFunc
+type LinkSchemeSpec = shell.LinkSchemeSpec
 
 const (
 	LinkScheme          = shell.LinkScheme

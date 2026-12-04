@@ -107,3 +107,52 @@ func BotAvatarMoving(c *ui.Context, avatar string, size float32, motion BotMotio
 
 // BotAvatarRadius is the corner radius of an avatar frame drawn at size.
 func BotAvatarRadius(size float32) float32 { return size / 2 }
+
+// DrawBotAvatar paints a static Runeglow Flat bot avatar directly into r.
+func DrawBotAvatar(pt *ui.Painter, r ui.Rect, avatar string) {
+	if pt == nil || r.W <= 0 || r.H <= 0 {
+		return
+	}
+	shape, colorSpec, _ := resolveBotAvatarSpec(avatar)
+	preset, ok := runeglowPresets[shape]
+	if !ok {
+		shape = "clover"
+		preset = runeglowPresets[shape]
+	}
+	bodyColor := resolveRuneglowColor(shape, colorSpec)
+	ink := runeglowAutoInk(bodyColor)
+	var sim botSim
+	drawRuneglowFlat(pt, r, &sim, restBotPose(BotStateDefault), shape, bodyColor, ink, preset.Face, 0.65, 0.35)
+}
+
+// DrawSquadAvatar paints a static Runeglow Flat squad avatar cluster directly into r.
+func DrawSquadAvatar(pt *ui.Painter, r ui.Rect, id string, members []string) {
+	if pt == nil || r.W <= 0 || r.H <= 0 {
+		return
+	}
+	switch len(members) {
+	case 0:
+		DrawBotAvatar(pt, r, BotAvatarFor(id))
+		return
+	case 1:
+		DrawBotAvatar(pt, r, members[0])
+		return
+	}
+	size := min(r.W, r.H)
+	originX := r.X + (r.W-size)/2
+	originY := r.Y + (r.H-size)/2
+	member := size * 0.56
+	offset := size - member
+	at := [3]ui.Point{{X: 0, Y: 0}, {X: offset, Y: offset}}
+	if len(members) > 2 {
+		at = [3]ui.Point{{X: 0, Y: 0}, {X: offset, Y: 0}, {X: offset / 2, Y: offset}}
+	}
+	for i, a := range members[:min(len(members), 3)] {
+		DrawBotAvatar(pt, ui.Rect{
+			X: originX + at[i].X,
+			Y: originY + at[i].Y,
+			W: member,
+			H: member,
+		}, a)
+	}
+}

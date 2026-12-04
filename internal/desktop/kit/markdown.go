@@ -271,7 +271,7 @@ func chatTheme(p *theme.Palette) *markdown.Theme {
 		FileLinkHoverBorder:     p.Foreground.Alpha(0.24),
 		Strong:                  strong,
 		StrongWeight:            400,
-		StrongBackground:        strong.Alpha(0.11),
+		StrongBackground:        strong.Alpha(0.12),
 		StrongRadius:            5,
 		StrongPaddingX:          4,
 		StrongPaddingY:          0.5,
@@ -351,10 +351,7 @@ func strongInk(p *theme.Palette) ui.Color {
 	if p == nil {
 		return ui.Color{}
 	}
-	if p.Dark {
-		return p.Primary.Mix(p.Foreground, 0.38)
-	}
-	return p.Primary.Alpha(0.9)
+	return p.LinkInk()
 }
 
 func linkHoverInk(p *theme.Palette, base ui.Color) ui.Color {

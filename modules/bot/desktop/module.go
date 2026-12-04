@@ -88,22 +88,114 @@ type botLinkRouter struct {
 	ctrls []*controller
 }
 
+func parseBotSchemeKey(rawURL string) (kind, id, key string, ok bool) {
+	trimmed := strings.TrimSpace(rawURL)
+	scheme, rest, hasScheme := strings.Cut(trimmed, "://")
+	if !hasScheme || !strings.EqualFold(scheme, "sailry-bot") {
+		return "", "", "", false
+	}
+	rest = strings.TrimPrefix(rest, "/")
+	kind, id, ok = strings.Cut(rest, "/")
+	if !ok {
+		return "", "", "", false
+	}
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	id = strings.TrimSpace(id)
+	if slash := strings.IndexByte(id, '/'); slash >= 0 {
+		id = id[:slash]
+	}
+	if kind == "" || id == "" {
+		return "", "", "", false
+	}
+	key = bot.NormalizeContactKey(kind + ":" + id)
+	if key == "" {
+		return "", "", "", false
+	}
+	return kind, id, key, true
+}
+
+func (r *botLinkRouter) lookupContact(node protocol.NodeID, key string) (ContactView, bool) {
+	r.mu.RLock()
+	ctrls := slices.Clone(r.ctrls)
+	r.mu.RUnlock()
+	if len(ctrls) == 0 {
+		return ContactView{}, false
+	}
+	for i := len(ctrls) - 1; i >= 0; i-- {
+		ctrl := ctrls[i]
+		if ctrl == nil {
+			continue
+		}
+		if node != (protocol.NodeID{}) && ctrl.activeNode() != node {
+			continue
+		}
+		if ct, ok := ctrl.contactByKey[key]; ok {
+			return ct, true
+		}
+	}
+	for i := len(ctrls) - 1; i >= 0; i-- {
+		ctrl := ctrls[i]
+		if ctrl == nil {
+			continue
+		}
+		if ct, ok := ctrl.contactByKey[key]; ok {
+			return ct, true
+		}
+	}
+	return ContactView{}, false
+}
+
 func (r *botLinkRouter) register(assembly *shell.Assembly, priority int) {
 	if assembly == nil {
 		return
 	}
-	assembly.RegisterLinkHandlerWithPriority(shell.LinkRoute{Kind: shell.LinkScheme, Name: "sailry-bot"}, priority, func(_ *ui.Context, target shell.LinkTarget, _ shell.LinkActions) error {
-		r.mu.RLock()
-		var active *controller
-		if len(r.ctrls) > 0 {
-			active = r.ctrls[len(r.ctrls)-1]
-		}
-		r.mu.RUnlock()
-		if active == nil {
-			return nil
-		}
-		active.handleDeepLink(target.URL)
-		return nil
+	assembly.RegisterLinkSchemeWithPriority(priority, shell.LinkSchemeSpec{
+		Scheme:    "sailry-bot",
+		Clickable: false,
+		Decorate: func(_ *ui.Context, node protocol.NodeID, dest string) (shell.LinkDecoration, bool) {
+			kind, id, key, ok := parseBotSchemeKey(dest)
+			if !ok {
+				return shell.LinkDecoration{NonInteractive: true, HideTooltip: true}, true
+			}
+			ct, found := r.lookupContact(node, key)
+			var draw func(p *ui.Painter, rect ui.Rect)
+			switch {
+			case found && ct.Kind == "group":
+				teamID := ct.ID
+				members := slices.Clone(ct.MemberAvatars)
+				draw = func(p *ui.Painter, rect ui.Rect) {
+					kit.DrawSquadAvatar(p, rect, teamID, members)
+				}
+			case found:
+				avatar := ct.Icon
+				if avatar == "" {
+					avatar = kit.BotAvatarFor(ct.ID)
+				}
+				draw = func(p *ui.Painter, rect ui.Rect) {
+					kit.DrawBotAvatar(p, rect, avatar)
+				}
+			case kind == "team":
+				teamID := id
+				draw = func(p *ui.Painter, rect ui.Rect) {
+					kit.DrawSquadAvatar(p, rect, teamID, nil)
+				}
+			default:
+				avatar := kit.BotAvatarFor(id)
+				draw = func(p *ui.Painter, rect ui.Rect) {
+					kit.DrawBotAvatar(p, rect, avatar)
+				}
+			}
+			tip := ""
+			if found {
+				tip = strings.TrimSpace(ct.Description)
+			}
+			return shell.LinkDecoration{
+				Draw:           draw,
+				Tooltip:        tip,
+				HideTooltip:    tip == "",
+				NonInteractive: true,
+			}, true
+		},
 	})
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	bot "github.com/sailry/sailry-harness/modules/bot/service"
 )
@@ -279,5 +280,61 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 		if !ttDlg.HasText(want) {
 			t.Fatalf("Channel dialog missing visible text %q", want)
 		}
+	}
+}
+
+func TestBotLinkSchemeNonInteractiveAvatarAndLayeredRegistration(t *testing.T) {
+	var assembly shell.Assembly
+	Register()(&assembly)
+	Register(WithAssociationNamespace("sailry-code"))(&assembly)
+
+	app := shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, assembly)
+	if handled, err := app.DispatchLink(nil, shell.LinkTarget{
+		Route: shell.LinkRoute{Kind: shell.LinkScheme, Name: "sailry-bot"},
+		URL:   "sailry-bot://role/fc399817-a0c9-41e5-8c84-4b95630c9159",
+	}, shell.LinkActions{}); handled || err != nil {
+		t.Fatalf("sailry-bot link should be non-clickable: handled=%v err=%v", handled, err)
+	}
+
+	decFn := app.LinkDecorationFor("sailry-bot")
+	if decFn == nil {
+		t.Fatal("sailry-bot link decoration not registered")
+	}
+	dec, ok := decFn(nil, protocol.NodeID{}, "sailry-bot://role/fc399817-a0c9-41e5-8c84-4b95630c9159")
+	if !ok {
+		t.Fatal("sailry-bot link decoration returned ok=false")
+	}
+	if !dec.NonInteractive {
+		t.Fatal("sailry-bot link decoration must set NonInteractive=true")
+	}
+	if dec.Draw == nil {
+		t.Fatal("sailry-bot link decoration must provide custom Bot avatar Draw")
+	}
+	if dec.Tooltip != "" || !dec.HideTooltip {
+		t.Fatalf("unknown bot without description should hide tooltip, got Tooltip=%q HideTooltip=%v", dec.Tooltip, dec.HideTooltip)
+	}
+
+	// Verify router lookup attaches real Bot description when controller is active.
+	roleID := protocol.NewRoleID()
+	router := &botLinkRouter{}
+	ctrl := &controller{
+		contactByKey: map[string]ContactView{
+			"role:" + roleID.String(): {
+				Key:         "role:" + roleID.String(),
+				Kind:        "bot",
+				ID:          roleID.String(),
+				Name:        "后端与数据工程师",
+				Description: "设计稳健 API 与安全数据库迁移",
+				Icon:        "bot-clover-emerald",
+			},
+		},
+	}
+	router.attach(ctrl)
+	var a2 shell.Assembly
+	router.register(&a2, 0)
+	app2 := shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, a2)
+	dec2, ok := app2.LinkDecorationFor("sailry-bot")(nil, protocol.NodeID{}, "sailry-bot://role/"+roleID.String())
+	if !ok || !dec2.NonInteractive || dec2.Draw == nil || dec2.HideTooltip || dec2.Tooltip != "设计稳健 API 与安全数据库迁移" {
+		t.Fatalf("active bot decoration = %+v (ok=%v)", dec2, ok)
 	}
 }

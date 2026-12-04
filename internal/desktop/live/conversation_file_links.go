@@ -82,7 +82,14 @@ func (r *Runtime) linkDecorations() map[string]func(*ui.Context, string, string)
 			if !ok {
 				return conversation.LinkDecoration{}, false
 			}
-			return conversation.LinkDecoration{Icon: dec.Icon, Color: dec.Color, Tooltip: dec.Tooltip}, true
+			return conversation.LinkDecoration{
+				Icon:           dec.Icon,
+				Color:          dec.Color,
+				Draw:           dec.Draw,
+				Tooltip:        dec.Tooltip,
+				HideTooltip:    dec.HideTooltip,
+				NonInteractive: dec.NonInteractive,
+			}, true
 		}
 	}
 	return out
