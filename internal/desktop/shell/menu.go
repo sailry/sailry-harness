@@ -92,6 +92,21 @@ func (a *App) Menu(lang string, send func(id string)) []*mygo.MenuItem {
 	if a.hasWelcome() {
 		help = append(help, sep(), item("onboarding_title", "app.welcome"))
 	}
+	var file []*mygo.MenuItem
+	if a.projectsEnabled {
+		file = append(file,
+			item("menu_new_conversation", "conversation.new"),
+			item("menu_new_project", "project.new"),
+			item("menu_open_folder", "folder.open"),
+			sep(),
+		)
+	}
+	file = append(file,
+		save,
+		sep(),
+		item("menu_close_tab", CloseFocused.ID),
+		role("menu_close_window", mygo.RoleClose, ui.Super|ui.Shift, ui.KeyW),
+	)
 	return []*mygo.MenuItem{
 		{Label: name, Submenu: []*mygo.MenuItem{
 			item("menu_about", "app.about"),
@@ -106,16 +121,7 @@ func (a *App) Menu(lang string, send func(id string)) []*mygo.MenuItem {
 			sep(),
 			role("menu_quit", mygo.RoleQuit, ui.Cmd, ui.KeyQ),
 		}},
-		{Label: t("menu_file"), Submenu: []*mygo.MenuItem{
-			item("menu_new_conversation", "conversation.new"),
-			item("menu_new_project", "project.new"),
-			item("menu_open_folder", "folder.open"),
-			sep(),
-			save,
-			sep(),
-			item("menu_close_tab", CloseFocused.ID),
-			role("menu_close_window", mygo.RoleClose, ui.Super|ui.Shift, ui.KeyW),
-		}},
+		{Label: t("menu_file"), Submenu: file},
 		{Label: t("menu_edit"), Submenu: []*mygo.MenuItem{
 			role("menu_undo", mygo.RoleUndo, ui.Cmd, ui.KeyZ),
 			role("menu_redo", mygo.RoleRedo, ui.Cmd|ui.Shift, ui.KeyZ),

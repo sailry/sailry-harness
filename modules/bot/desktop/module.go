@@ -1,0 +1,629 @@
+package botdesktop
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
+	"github.com/sailry/sailry-harness/internal/protocol"
+	bot "github.com/sailry/sailry-harness/modules/bot/service"
+)
+
+// PageID is the stable navigation ID for the Harness Bot & Group workspace.
+const PageID shell.Page = "page:bot"
+
+// botIcon identifies the Bot workspace using Lucide's bot-message-square icon (ISC).
+var botIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6V2H8"/><path d="M15 11v2"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="M20 16a2 2 0 0 1-2 2H8.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 4 20.286V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/><path d="M9 11v2"/></svg>`))
+
+var linkPrioritySeq atomic.Int64
+
+// Register returns a shell.Module that installs the native Bot & Group
+// workspace page, its embedded locales, and the sailry-bot:// deep-link scheme.
+// Calling Register again on the same Assembly (for example when a product
+// layers options on top of desktop.HarnessModules()) replaces the prior PageID
+// entry cleanly without duplicating locales or panicking on link registration.
+func Register(opts ...Option) shell.Module {
+	cfg := defaultConfig()
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+	return func(assembly *shell.Assembly) {
+		router := &botLinkRouter{cfg: cfg}
+		page := shell.NativePage{
+			Page: PageID,
+			Feature: shell.Feature{
+				ID:            string(PageID),
+				Icon:          botIcon,
+				Label:         "bot_page_title",
+				DefaultPinned: true,
+			},
+			BindWindow: func(window shell.WindowContext) shell.WindowBinding {
+				services, ok := viewapi.WindowServices(window.Context)
+				if !ok {
+					return shell.WindowBinding{}
+				}
+				ctrl := newController(window.Context, services, window.Visible, cfg, router)
+				return shell.WindowBinding{
+					Render: ctrl.render,
+					Slots:  ctrl.slots,
+					Sync:   ctrl.sync,
+					Close:  ctrl.close,
+				}
+			},
+			Render: func(c *ui.Context, _ *shell.App) {
+				kit.Result(c, kit.ResultProps{
+					Icon:     botIcon,
+					Title:    i18n.T(c, "bot_page_title"),
+					SubTitle: i18n.T(c, "bot_sidebar_empty_hint"),
+				}).Grow(1).Justify(ui.Center)
+			},
+		}
+		if idx := slices.IndexFunc(assembly.WorkspacePages, func(p shell.NativePage) bool { return p.Page == PageID }); idx >= 0 {
+			router.register(assembly, int(linkPrioritySeq.Add(1)))
+			assembly.WorkspacePages[idx] = page
+			return
+		}
+		router.register(assembly, 0)
+		assembly.WorkspacePages = append(assembly.WorkspacePages, page)
+		assembly.Locales = append(assembly.Locales, Locales)
+	}
+}
+
+type botLinkRouter struct {
+	cfg   config
+	mu    sync.RWMutex
+	ctrls []*controller
+}
+
+func (r *botLinkRouter) register(assembly *shell.Assembly, priority int) {
+	if assembly == nil {
+		return
+	}
+	assembly.RegisterLinkHandlerWithPriority(shell.LinkRoute{Kind: shell.LinkScheme, Name: "sailry-bot"}, priority, func(_ *ui.Context, target shell.LinkTarget, _ shell.LinkActions) error {
+		r.mu.RLock()
+		var active *controller
+		if len(r.ctrls) > 0 {
+			active = r.ctrls[len(r.ctrls)-1]
+		}
+		r.mu.RUnlock()
+		if active == nil {
+			return nil
+		}
+		active.handleDeepLink(target.URL)
+		return nil
+	})
+}
+
+func (r *botLinkRouter) attach(ctrl *controller) {
+	r.mu.Lock()
+	r.ctrls = append(r.ctrls, ctrl)
+	r.mu.Unlock()
+}
+
+func (r *botLinkRouter) detach(ctrl *controller) {
+	r.mu.Lock()
+	if idx := slices.Index(r.ctrls, ctrl); idx >= 0 {
+		r.ctrls = slices.Delete(r.ctrls, idx, idx+1)
+	}
+	r.mu.Unlock()
+}
+
+type convKey struct {
+	node protocol.NodeID
+	key  string
+}
+
+type roleMeta struct {
+	Model       string
+	Description string
+}
+
+type teamMeta struct {
+	Model        string
+	Description  string
+	Lead         *protocol.RoleID
+	Members      []protocol.RoleID
+	MemberModels map[protocol.RoleID]string
+}
+
+type sessionPreviewEntry struct {
+	fp   string
+	text string
+}
+
+type contactMemoryRead struct {
+	node     protocol.NodeID
+	target   string
+	revision uint64
+	cancel   context.CancelFunc
+	done     bool
+	failed   bool
+	entries  []viewapi.MemorySummary
+}
+
+type controller struct {
+	ctx         context.Context
+	cancel      context.CancelFunc
+	services    viewapi.Services
+	visible     func() bool
+	cfg         config
+	router      *botLinkRouter
+	unsubscribe func()
+	closed      bool
+
+	sidebarQuery string
+	selectedNode protocol.NodeID
+	selectedKey  string
+	profileKey   string
+
+	contacts     []ContactView
+	contactByKey map[string]ContactView
+	sessions     map[protocol.SessionID]viewapi.Session
+	roleDetails  map[string]roleMeta
+	teamDetails  map[string]teamMeta
+	memoryRev    uint64
+
+	// Node-backed bot module state (permissions + IM channels + statuses).
+	stateLoaded        bool
+	stateLoading       bool
+	contactPermissions map[string]protocol.Permission
+	channels           []bot.ChannelConfig
+	channelStatuses    []bot.IMChannelStatus
+	builtinDrivers     []bot.ChannelDriver
+
+	conversations   map[convKey]viewapi.Conversation
+	sessionPreviews map[protocol.SessionID]sessionPreviewEntry
+	contactMemories *contactMemoryRead
+	pageLifetime    uint64
+}
+
+func newController(parent context.Context, services viewapi.Services, visible func() bool, cfg config, router *botLinkRouter) *controller {
+	ctx, cancel := context.WithCancel(parent)
+	ctrl := &controller{
+		ctx:                ctx,
+		cancel:             cancel,
+		services:           services,
+		visible:            visible,
+		cfg:                cfg,
+		router:             router,
+		selectedNode:       services.Node,
+		contactByKey:       make(map[string]ContactView),
+		sessions:           make(map[protocol.SessionID]viewapi.Session),
+		roleDetails:        make(map[string]roleMeta),
+		teamDetails:        make(map[string]teamMeta),
+		contactPermissions: make(map[string]protocol.Permission),
+		builtinDrivers:     slices.Clone(bot.ChannelDrivers),
+		conversations:      make(map[convKey]viewapi.Conversation),
+		sessionPreviews:    make(map[protocol.SessionID]sessionPreviewEntry),
+	}
+	if router != nil {
+		router.attach(ctrl)
+	}
+	if services.OnChange != nil {
+		ctrl.unsubscribe = services.OnChange(func() {
+			ctrl.invalidate()
+		})
+	}
+	return ctrl
+}
+
+func (p *controller) invalidate() {
+	if p.services.Wake != nil {
+		p.services.Wake()
+	}
+}
+
+func (p *controller) close() {
+	if p.closed {
+		return
+	}
+	p.closed = true
+	if p.router != nil {
+		p.router.detach(p)
+	}
+	if p.unsubscribe != nil {
+		p.unsubscribe()
+		p.unsubscribe = nil
+	}
+	p.clearContactMemories()
+	for _, conv := range p.conversations {
+		if conv.Close != nil {
+			conv.Close()
+		}
+	}
+	clear(p.conversations)
+	p.cancel()
+}
+
+func (p *controller) activeNode() protocol.NodeID {
+	if p.selectedNode != (protocol.NodeID{}) {
+		return p.selectedNode
+	}
+	return p.services.Node
+}
+
+func (p *controller) connected() bool {
+	return p.services.Connected != nil && p.services.Connected()
+}
+
+func (p *controller) sync() {
+	if p.closed {
+		return
+	}
+	p.rebuildCatalog()
+	if !p.stateLoaded && !p.stateLoading && p.connected() {
+		p.refreshBotState()
+	}
+	if p.selectedKey == "" && len(p.contacts) > 0 {
+		p.selectedNode = p.contacts[0].Node
+		p.selectedKey = p.contacts[0].Key
+	} else if p.selectedKey != "" {
+		if _, ok := p.contactByKey[p.selectedKey]; !ok && len(p.contacts) > 0 {
+			p.selectedNode = p.contacts[0].Node
+			p.selectedKey = p.contacts[0].Key
+		}
+	}
+	p.refreshSessionPreviews()
+	p.syncContactMemories()
+}
+
+func (p *controller) rebuildCatalog() {
+	nodeID := p.activeNode()
+	var snap *protocol.Snapshot
+	if p.services.Snapshot != nil {
+		snap, _ = p.services.Snapshot(nodeID)
+	}
+	p.contacts = p.contacts[:0]
+	clear(p.contactByKey)
+	clear(p.sessions)
+	clear(p.roleDetails)
+	clear(p.teamDetails)
+	if snap == nil {
+		return
+	}
+	p.memoryRev = snap.MemoryRevision
+
+	roleByID := make(map[protocol.RoleID]protocol.RoleProfile, len(snap.Roles))
+	for _, r := range snap.Roles {
+		roleByID[r.ID] = r
+		key := "role:" + r.ID.String()
+		model := ""
+		if r.Model != nil {
+			model = r.Model.Model
+		}
+		p.roleDetails[key] = roleMeta{
+			Model:       model,
+			Description: strings.TrimSpace(r.Description),
+		}
+	}
+
+	latestByContact := make(map[string]viewapi.Session)
+	for _, s := range snap.Sessions {
+		p.sessions[s.ID] = s
+		if s.Archived || s.Project != nil || s.Delegation != nil {
+			continue
+		}
+		target := p.deskRecipient(s)
+		if target == "" {
+			continue
+		}
+		prev, exists := latestByContact[target]
+		if !exists || s.CreationOrder > prev.CreationOrder {
+			latestByContact[target] = s
+		}
+	}
+
+	for _, r := range snap.Roles {
+		key := "role:" + r.ID.String()
+		icon := ""
+		if r.Appearance != nil {
+			icon = r.Appearance.Icon
+		}
+		c := ContactView{
+			Key:         key,
+			ID:          r.ID.String(),
+			Kind:        "bot",
+			Name:        strings.TrimSpace(r.Name),
+			Icon:        icon,
+			Description: strings.TrimSpace(r.Description),
+			Node:        nodeID,
+		}
+		p.applySessionMeta(&c, latestByContact[key])
+		p.contacts = append(p.contacts, c)
+		p.contactByKey[key] = c
+	}
+
+	for _, t := range snap.Teams {
+		key := "team:" + t.ID.String()
+		meta := teamMeta{
+			Description:  strings.TrimSpace(t.Description),
+			Lead:         t.Lead,
+			Members:      slices.Clone(t.Members),
+			MemberModels: make(map[protocol.RoleID]string, len(t.Members)),
+		}
+		var avatars []string
+		var members []MemberView
+		for _, mid := range t.Members {
+			role, ok := roleByID[mid]
+			if !ok {
+				continue
+			}
+			icon := ""
+			if role.Appearance != nil {
+				icon = role.Appearance.Icon
+			}
+			if icon == "" {
+				icon = kit.BotAvatarFor(role.ID.String())
+			}
+			avatars = append(avatars, icon)
+			if role.Model != nil && role.Model.Model != "" {
+				meta.MemberModels[mid] = role.Model.Model
+			}
+			members = append(members, MemberView{
+				Key:         "role:" + role.ID.String(),
+				ID:          role.ID.String(),
+				Name:        strings.TrimSpace(role.Name),
+				Icon:        icon,
+				Description: strings.TrimSpace(role.Description),
+			})
+		}
+		p.teamDetails[key] = meta
+		c := ContactView{
+			Key:           key,
+			ID:            t.ID.String(),
+			Kind:          "group",
+			Name:          strings.TrimSpace(t.Name),
+			Description:   strings.TrimSpace(t.Description),
+			MemberAvatars: avatars,
+			Members:       members,
+			Node:          nodeID,
+		}
+		p.applySessionMeta(&c, latestByContact[key])
+		p.contacts = append(p.contacts, c)
+		p.contactByKey[key] = c
+	}
+
+	slices.SortFunc(p.contacts, func(a, b ContactView) int {
+		if c := cmp.Compare(b.LastActivity, a.LastActivity); c != 0 {
+			return c
+		}
+		if a.Kind != b.Kind {
+			if a.Kind == "bot" {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+}
+
+func (p *controller) applySessionMeta(c *ContactView, s viewapi.Session) {
+	if s.ID == (protocol.SessionID{}) {
+		return
+	}
+	c.SessionID = s.ID
+	c.SessionTitle = strings.TrimSpace(s.Activity.Title)
+	c.LastActivity = int64(s.CreationOrder)
+	c.Replying = s.Activity.Run != nil
+	if p.services.Unread != nil {
+		c.Unread = p.services.Unread(s.ID.String()) > 0
+	}
+	c.SessionFP = fmt.Sprintf("%s:%d:%t", s.ID.String(), s.Revision, c.Replying)
+}
+
+func (p *controller) deskRecipient(s viewapi.Session) string {
+	a := s.Association
+	if a == nil || a.Namespace != p.cfg.namespace || a.Members != nil || s.Project != nil ||
+		s.Delegation != nil || s.Config.Resource != nil || s.Config.Assistant != nil {
+		return ""
+	}
+	switch a.Kind {
+	case bot.BotDeskAssociation:
+		if len(s.Roles.Profiles) == 1 && s.Roles.Team == nil && s.Roles.Profiles[0].ID.String() == a.ID {
+			return "role:" + a.ID
+		}
+	case bot.SquadDeskAssociation:
+		if s.Roles.Team != nil && s.Roles.Team.ID.String() == a.ID {
+			return "team:" + a.ID
+		}
+	}
+	return ""
+}
+
+func (p *controller) selectedContact() (ContactView, bool) {
+	if p.selectedKey == "" {
+		return ContactView{}, false
+	}
+	c, ok := p.contactByKey[p.selectedKey]
+	return c, ok
+}
+
+func (p *controller) selectContact(node protocol.NodeID, key string) {
+	if node != (protocol.NodeID{}) {
+		p.selectedNode = node
+	}
+	p.selectedKey = key
+	if p.visible != nil && !p.visible() && p.services.OpenPage != nil {
+		p.services.OpenPage(string(PageID))
+	}
+	p.invalidate()
+}
+
+func (p *controller) slotContext(contact ContactView) SlotContext {
+	return SlotContext{
+		Node:          p.activeNode(),
+		CanWrite:      p.connected(),
+		Contact:       contact,
+		SelectContact: p.selectContact,
+		OpenProfile:   p.showContactProfile,
+		Mention: func(kind, id string) {
+			if conv, ok := p.conversations[convKey{node: contact.Node, key: contact.Key}]; ok && conv.InsertMention != nil {
+				conv.InsertMention(kind, id)
+			}
+		},
+		OpenMemory: p.services.OpenMemory,
+		Invalidate: p.invalidate,
+	}
+}
+
+func (p *controller) handleDeepLink(rawURL string) {
+	contact, _ := p.selectedContact()
+	ctx := p.slotContext(contact)
+	for _, fn := range p.cfg.deepLinkHandlers {
+		if fn(ctx, rawURL) {
+			return
+		}
+	}
+	trimmed := strings.TrimPrefix(rawURL, "sailry-bot://")
+	trimmed = strings.TrimPrefix(trimmed, "/")
+	kind, id, ok := strings.Cut(trimmed, "/")
+	if !ok {
+		return
+	}
+	key := bot.NormalizeContactKey(kind + ":" + id)
+	if key != "" {
+		p.showContactProfile(key)
+	}
+}
+
+func (p *controller) slots() shell.WorkspaceSlots {
+	contact, hasContact := p.selectedContact()
+	return shell.WorkspaceSlots{
+		PreferenceKey:      "bot-workspace",
+		MinNavigationWidth: 260,
+		Navigation: func(c *ui.Context) {
+			p.renderSidebar(c)
+		},
+		Header: func(c *ui.Context) {
+			if !hasContact {
+				return
+			}
+			ui.Row(c.Key("bot-header")).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				if conv, ok := p.conversations[convKey{node: contact.Node, key: contact.Key}]; ok && conv.Header != nil {
+					conv.Header(c, contact.Name)
+				} else {
+					ui.Text(c.Key("title"), contact.Name).FontSize(14).FontWeight(600).TextColor(theme.Of(c).Foreground).SingleLine().Ellipsis("…")
+				}
+				ui.Box(c.Key("spacer")).Grow(1)
+				sctx := p.slotContext(contact)
+				for _, action := range p.cfg.headerActions {
+					action(c, sctx)
+				}
+			})
+		},
+	}
+}
+
+func (p *controller) render(c *ui.Context) {
+	contact, ok := p.selectedContact()
+	ui.Column(c.Key("bot-page")).Fill().Children(func() {
+		if !ok {
+			kit.Result(c, kit.ResultProps{
+				Icon:     botIcon,
+				Title:    i18n.T(c, "bot_sidebar_empty"),
+				SubTitle: i18n.T(c, "bot_sidebar_empty_hint"),
+			}).Grow(1).Justify(ui.Center)
+		} else {
+			sctx := p.slotContext(contact)
+			for _, above := range p.cfg.aboveChatSlots {
+				above(c, sctx)
+			}
+			conv := p.mountConversation(contact)
+			if conv.Render != nil {
+				conv.Render(c)
+			}
+		}
+		p.renderContactProfile(c)
+		p.renderChannelDialog(c)
+	})
+}
+
+func (p *controller) callBotAction(action string, input any, done func(json.RawMessage, error)) {
+	if p.services.PrepareOn == nil || p.services.ExecuteOn == nil || p.services.Async == nil || p.services.Post == nil {
+		return
+	}
+	rawInput := json.RawMessage(`{}`)
+	if input != nil {
+		b, err := json.Marshal(input)
+		if err != nil {
+			if done != nil {
+				done(nil, err)
+			}
+			return
+		}
+		rawInput = b
+	}
+	nodeID := p.activeNode()
+	services := p.services
+	ctx := p.ctx
+	services.Async(func() {
+		req, err := services.PrepareOn(nodeID, protocol.Command{
+			Kind: "call_native_module",
+			Data: &protocol.NativeModuleCall{
+				Module:   bot.ModuleID,
+				Action:   action,
+				Input:    rawInput,
+				ReadOnly: action == "get_state" || action == "start_channel_qr" || action == "poll_channel_qr",
+			},
+		})
+		if err != nil {
+			services.Post(func(*ui.Context) {
+				if !p.closed && done != nil {
+					done(nil, err)
+				}
+			})
+			return
+		}
+		out, err := services.ExecuteOn(ctx, nodeID, req)
+		var payload json.RawMessage
+		if err == nil && out.Data != nil {
+			if raw, ok := out.Data.(json.RawMessage); ok {
+				payload = raw
+			} else if b, merr := json.Marshal(out.Data); merr == nil {
+				payload = b
+			}
+		}
+		services.Post(func(*ui.Context) {
+			if !p.closed && done != nil {
+				done(payload, err)
+			}
+		})
+	})
+}
+
+func (p *controller) refreshBotState() {
+	p.stateLoading = true
+	p.callBotAction("get_state", nil, func(raw json.RawMessage, err error) {
+		p.stateLoading = false
+		if err != nil {
+			return
+		}
+		var snap bot.StateSnapshot
+		if json.Unmarshal(raw, &snap) != nil {
+			return
+		}
+		p.stateLoaded = true
+		if snap.ContactPermissions != nil {
+			p.contactPermissions = snap.ContactPermissions
+		}
+		p.channels = snap.Channels
+		p.channelStatuses = snap.ChannelStatuses
+		if len(snap.BuiltinDrivers) > 0 {
+			p.builtinDrivers = snap.BuiltinDrivers
+		}
+		p.invalidate()
+	})
+}

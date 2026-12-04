@@ -225,18 +225,19 @@ func TestPanelLauncherCentred(t *testing.T) {
 	}
 }
 
-// sessionsShown reports whether the session sidebar shows: its New session
-// button and the "+" of its Chats group, in the column beside the rail.
+// sessionsShown reports whether the session sidebar shows: its Add project
+// header button and Projects section in the column beside the rail.
 func sessionsShown(tt *ui.Tester) bool {
-	var button, plus bool
+	addButtons := 0
 	for _, info := range tt.AccessAll() {
 		if info.Role != ui.RoleButton || info.Bounds.X < RailWidth || info.Bounds.X >= RailWidth+NavMax {
 			continue
 		}
-		button = button || info.Name == i18n.In("en", "conversation")
-		plus = plus || info.Name == i18n.In("en", "workspace_new_session")
+		if info.Name == i18n.In("en", "project_add") {
+			addButtons++
+		}
 	}
-	return button && plus
+	return addButtons >= 2
 }
 
 // headerButton finds a button of the header's band by its name, apart from
@@ -436,6 +437,7 @@ func TestSidebarToggleAndPrefs(t *testing.T) {
 		newApp := func() *App {
 			side := float32(panel.WorkspaceSideWidth)
 			assembly := Assemble(func(a *Assembly) {
+				a.EnableProjects = true
 				a.RegisterPanelResource(panel.Resource{
 					Kind: kind, Label: "Stacked fixture", Icon: panel.ResourceOf(panel.Files).Icon,
 					Render: func(c *ui.Context, _ *panel.State, _ panel.Tab) {
@@ -664,7 +666,7 @@ func TestSidebarToggleAndPrefs(t *testing.T) {
 		stale.Features = []string{"page:git", "page:gone", "page:conversation"}
 		b = NewWithAssembly(preview.Load(), TestHarnessAssembly())
 		b.SetPrefs(stale)
-		if want := []string{"page:conversation", "page:git", "page:gone", "page:activity", "page:files", "page:scheduled_tasks", "page:reminders", "page:usage", "page:settings_plugins"}; !slices.Equal(b.features, want) {
+		if want := []string{"page:conversation", "page:git", "page:gone", "page:activity", "page:files", "page:bot", "page:scheduled_tasks", "page:reminders", "page:usage", "page:settings_plugins"}; !slices.Equal(b.features, want) {
 			t.Errorf("stale order merged to %v, want %v", b.features, want)
 		}
 
@@ -693,14 +695,14 @@ func testSearchOpensConversation(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
 	tt.Frame()
-	tt.Key(0, ui.KeyEnter) // Chats, the first folder
+	tt.Key(0, ui.KeyEnter) // Sessions, the first folder
 	tt.Frame()
-	tt.Type("weeknight")
+	tt.Type("neutral theme")
 	tt.Frame()
 	snapshot(t, tt, "search")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if a.Sidebar.Selected != "chat/recipe" || a.search.open {
+	if a.Sidebar.Selected != "sailry-go/theme" || a.search.open {
 		t.Errorf("search chose %q, open %v", a.Sidebar.Selected, a.search.open)
 	}
 	// The search opens anew: not in the folder and query it closed with.
@@ -843,7 +845,7 @@ func testSearchRules(t *testing.T) {
 func TestMoreDragShowsInsertionLine(t *testing.T) {
 	a, tt := newTester(t)
 	// Off the rail, so their names are the popover's rows alone.
-	for _, id := range []string{"page:activity", "page:files", "page:git", "page:scheduled_tasks", "page:reminders", "page:usage", "page:settings_plugins"} {
+	for _, id := range []string{"page:activity", "page:files", "page:git", "page:bot", "page:scheduled_tasks", "page:reminders", "page:usage", "page:settings_plugins"} {
 		a.unpinned[id] = true
 	}
 	a.more = true
@@ -857,7 +859,7 @@ func TestMoreDragShowsInsertionLine(t *testing.T) {
 		}
 		return r
 	}
-	activity, files, git, scheduled := row("activity"), row("files"), row("git"), row("scheduled_tasks_title")
+	activity, files, git, scheduled, reminders := row("activity"), row("files"), row("git"), row("scheduled_tasks_title"), row("reminders_page_title")
 	center := func(r ui.Rect) float32 { return r.Y + r.H/2 }
 	gap := func(upper, lower ui.Rect) float32 { return (upper.Y + upper.H + lower.Y) / 2 }
 	x := files.X + 10 // over the row's start, left of the dragged copy
@@ -884,13 +886,13 @@ func TestMoreDragShowsInsertionLine(t *testing.T) {
 	if !dark(gap(files, git)) {
 		t.Error("no line between Files and Git")
 	}
-	if dark(gap(activity, files)) || dark(gap(git, scheduled)) {
+	if dark(gap(activity, files)) || dark(gap(scheduled, reminders)) {
 		t.Error("a line shows away from the pointer")
 	}
 	tt.Release(px+160, center(files)+10)
 	tt.Frame()
 	tt.Frame()
-	want := []string{"page:conversation", "page:files", "page:activity", "page:git", "page:scheduled_tasks", "page:reminders", "page:usage", "page:settings_plugins"}
+	want := []string{"page:conversation", "page:files", "page:activity", "page:git", "page:bot", "page:scheduled_tasks", "page:reminders", "page:usage", "page:settings_plugins"}
 	if !slices.Equal(a.features, want) {
 		t.Errorf("order %v, want %v", a.features, want)
 	}

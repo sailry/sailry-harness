@@ -135,6 +135,9 @@ func (a *App) RevealPanel() {
 // RevealConversationPanel shows the active pane's right panel.
 // Explicit open actions call it before changing the mounted panel's tabs.
 func (a *App) RevealConversationPanel() {
+	if !a.projectsEnabled {
+		return
+	}
 	a.MountPanel()
 	if a.Page != ConversationPage {
 		a.Navigate(ConversationPage)

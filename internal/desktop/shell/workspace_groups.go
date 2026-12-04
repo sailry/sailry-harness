@@ -148,6 +148,9 @@ func (a *App) headerTabs(c *ui.Context) []headerTab {
 
 // OpenWorkspacePane focuses an existing surface supplied by a module.
 func (a *App) OpenWorkspacePane(kind panes.Kind, id string) bool {
+	if !a.projectsEnabled {
+		return false
+	}
 	pane := a.workspacePane(kind)
 	if pane == nil || id == "" || !pane.Exists(a, id) {
 		return false
@@ -181,6 +184,9 @@ func (a *App) OpenConversation(id string) {
 // OpenConversationOn resolves an explicit session on its source Node. Stale
 // links open the same editable draft as the sidebar's New session button.
 func (a *App) OpenConversationOn(node, id string) {
+	if !a.projectsEnabled {
+		return
+	}
 	a.Page = ConversationPage
 	if cv := a.Data.Resolve(node, id); cv == nil || node != "" && cv.Node != node {
 		if node != "" && a.Hooks.OpenDraftOn != nil {

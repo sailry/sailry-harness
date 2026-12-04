@@ -10,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/protocol"
+	botdesktop "github.com/sailry/sailry-harness/modules/bot/desktop"
 	remindersdesktop "github.com/sailry/sailry-harness/modules/reminders/desktop"
 	scheduledtasksdesktop "github.com/sailry/sailry-harness/modules/scheduled-tasks/desktop"
 	statisticsdesktop "github.com/sailry/sailry-harness/modules/statistics/desktop"
@@ -33,8 +34,14 @@ func TestHarnessOmitsCodePages(t *testing.T) {
 	for _, page := range assembly.WorkspacePages {
 		pages[page.Page] = true
 	}
+	if assembly.EnableProjects {
+		t.Fatal("Harness default assembly must not enable Projects")
+	}
+	if assembly.DefaultPage != botdesktop.PageID {
+		t.Fatalf("Harness DefaultPage = %q, want %q", assembly.DefaultPage, botdesktop.PageID)
+	}
 	if pages[shell.GitPage] || pages[shell.FilesPage] ||
-		!pages[shell.MarketPage] || !pages[scheduledtasksdesktop.PageID] ||
+		!pages[botdesktop.PageID] || !pages[shell.MarketPage] || !pages[scheduledtasksdesktop.PageID] ||
 		!pages[remindersdesktop.PageID] || !pages[statisticsdesktop.UsagePage] {
 		t.Fatalf("Harness workspace pages = %v", pages)
 	}

@@ -154,9 +154,5 @@ func (s *State) visibleSessionRows() []sessionRow {
 			}
 		}
 	}
-	// The chats group follows the projects, as View draws them.
-	if *s.opened("unassigned") {
-		add("unassigned", rowPlain, s.sessions(s.Data.Unassigned))
-	}
 	return rows
 }

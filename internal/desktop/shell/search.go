@@ -72,6 +72,9 @@ func (a *App) catalog(c *ui.Context, folder string) []Group {
 	t := func(key string) string { return i18n.T(c, key) }
 	switch folder {
 	case "sessions":
+		if !a.projectsEnabled {
+			return nil
+		}
 		var list []Choice
 		for _, id := range a.Sidebar.Order() {
 			cv := a.Data.Find(id)
@@ -86,6 +89,9 @@ func (a *App) catalog(c *ui.Context, folder string) []Group {
 		}
 		return []Group{{Choices: list}}
 	case "projects":
+		if !a.projectsEnabled {
+			return nil
+		}
 		var list []Choice
 		for _, pr := range a.Data.Projects {
 			// A project opens its page, as the sidebar's Project does; the
@@ -138,12 +144,17 @@ func (a *App) catalog(c *ui.Context, folder string) []Group {
 		}
 		return []Group{{Heading: t("settings"), Choices: list}}
 	}
-	root := []Choice{
-		{ID: "sessions", Label: t("shell_sessions"), Icon: icons.Chat, Folder: "sessions"},
-		{ID: "projects", Label: t("projects"), Icon: icons.Folder, Folder: "projects"},
-		{ID: "hosts", Label: t("hosts"), Icon: icons.Cpu, Folder: "hosts"},
-		{ID: "settings", Label: t("settings"), Icon: icons.Settings, Folder: "settings"},
+	var root []Choice
+	if a.projectsEnabled {
+		root = append(root,
+			Choice{ID: "sessions", Label: t("shell_sessions"), Icon: icons.Chat, Folder: "sessions"},
+			Choice{ID: "projects", Label: t("projects"), Icon: icons.Folder, Folder: "projects"},
+		)
 	}
+	root = append(root,
+		Choice{ID: "hosts", Label: t("hosts"), Icon: icons.Cpu, Folder: "hosts"},
+		Choice{ID: "settings", Label: t("settings"), Icon: icons.Settings, Folder: "settings"},
+	)
 	for _, id := range a.features {
 		f, exists := a.lookupFeature(id)
 		if !exists {

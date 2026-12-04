@@ -1,6 +1,5 @@
-// Package sidebar is the conversation navigation beside the rail: pinned
-// conversations, chats without a project, and projects with their
-// conversations as a tree.
+// Package sidebar is the Projects conversation navigation beside the rail:
+// pinned conversations and projects with their conversations as a tree.
 package sidebar
 
 import (
@@ -56,9 +55,8 @@ type State struct {
 	// selected instead of a conversation's; the shell sets it.
 	Terminal     string
 	terminalName string // localized fallback used by display and range selection
-	Preview             bool
-	Archived            bool // show archived sessions across the sidebar, without changing selection
-	HideStandaloneChats bool // hide projectless standalone chats and replace New session with Add project
+	Preview  bool
+	Archived bool // show archived sessions across the sidebar, without changing selection
 	// Sort is the order of the projects and of the conversations in the
 	// chats and in each project, as a Sort: the session order preference,
 	// which the sort menu sets. New gives the sidebar its own, SortUpdated;
@@ -162,14 +160,8 @@ func (s *State) pinned() []*preview.Conversation {
 	})
 }
 
-// each runs fn on every conversation: those without a project, then each
-// project's.
+// each runs fn on every project conversation.
 func (s *State) each(fn func(cv *preview.Conversation)) {
-	if !s.HideStandaloneChats {
-		for _, cv := range s.Data.Unassigned {
-			fn(cv)
-		}
-	}
 	for _, p := range s.Data.Projects {
 		for _, cv := range p.Conversations {
 			fn(cv)
@@ -217,8 +209,8 @@ func (s *State) projects() []*preview.Project {
 	return SortedFunc(list, s.sort(), func(pr *preview.Project) Entry { return entries[pr] })
 }
 
-// Order is the order of next and previous conversation: pinned, chats, then
-// each project's, as the sidebar lists them, without repeats.
+// Order is the order of next and previous conversation: pinned, then each
+// project's, as the sidebar lists them, without repeats.
 func (s *State) Order() []string {
 	seen := map[string]bool{}
 	var ids []string
@@ -234,9 +226,6 @@ func (s *State) Order() []string {
 	for _, p := range s.projects() {
 		add(s.sessions(p.Conversations))
 	}
-	if !s.HideStandaloneChats {
-		add(s.sessions(s.Data.Unassigned))
-	}
 	return ids
 }
 
@@ -251,11 +240,7 @@ func View(c *ui.Context, s *State) {
 	kit.SidebarPane{
 		Key: "sessions",
 		Header: func() {
-			if s.HideStandaloneChats {
-				kit.NewSessionButton(c, "add-project", i18n.T(c, "project_add")).OnClick(func() { s.OpenEditor(nil) })
-				return
-			}
-			s.newSessionButton(c, i18n.T(c, "conversation"))
+			s.newSessionButton(c, i18n.T(c, "project_add"))
 		},
 		Footer: func() {
 			s.footer(c)
@@ -285,15 +270,6 @@ func View(c *ui.Context, s *State) {
 				}
 			})
 		})
-		if !s.HideStandaloneChats {
-			section(c, s, "unassigned", i18n.T(c, "sessions_unassigned"), &add{label: "workspace_new_session", run: s.NewChat}, func() {
-				ui.Column(c).Gap(rowGap).Children(func() {
-					limited(c, s, "unassigned", s.sessions(s.Data.Unassigned), func(cv *preview.Conversation) {
-						s.conversation(c, cv, rowPlain)
-					})
-				})
-			})
-		}
 	})
 	s.dialogs(c)
 }

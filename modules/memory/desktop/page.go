@@ -28,10 +28,22 @@ func Page() settings.NativePage {
 
 var (
 	memoryViews   = []string{"active", "archived", "review"}
-	memoryKinds   = []string{"user", "feedback", "project", "reference"}
 	memoryBudgets = []uint32{2, 4, 8, 16, 32, 64}
 	memoryAges    = []uint32{30, 90, 180, 365}
 )
+
+func kindLabel(c *ui.Context, kind string) string {
+	key := "memory_" + kind
+	if label := i18n.T(c, key); label != "" && label != key {
+		return label
+	}
+	if kind == "" {
+		return ""
+	}
+	runes := []rune(kind)
+	runes[0] = unicode.ToUpper(runes[0])
+	return string(runes)
+}
 
 type pageState struct {
 	generation     uint64
@@ -96,7 +108,7 @@ func openSettingsMemory(m *settings.Model, kind, id string) bool {
 }
 
 func selectedProject(m *settings.MemorySettingsState) string {
-	if m.Scope == "all" || m.Scope == "global" {
+	if !IsScopeRegistered("project") || m.Scope == "all" || m.Scope == "global" {
 		return ""
 	}
 	return m.Scope
@@ -107,10 +119,14 @@ func startMemoryDraft(st *pageState, m *settings.MemorySettingsState) {
 	st.editorOpen = true
 	st.editingID, st.editingRev, st.originalBot = "", 0, ""
 	st.editingProject, st.editingBot = selectedProject(m), ""
-	if slices.ContainsFunc(m.Bots, func(bot settings.MemoryBotOption) bool { return bot.ID == m.Bot }) {
+	if IsScopeRegistered("bot") && slices.ContainsFunc(m.Bots, func(bot settings.MemoryBotOption) bool { return bot.ID == m.Bot }) {
 		st.editingBot = m.Bot
 	}
-	st.title, st.body, st.kind = "", "", "user"
+	defaultKind := "user"
+	if kinds := RegisteredKinds(); len(kinds) > 0 && !slices.Contains(kinds, defaultKind) {
+		defaultKind = kinds[0]
+	}
+	st.title, st.body, st.kind = "", "", defaultKind
 	st.archived = false
 }
 
@@ -267,36 +283,40 @@ func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.
 					act.Refresh()
 				}
 			}
-			scopeOpts := make([]kit.SelectOption, 0, len(m.Projects)+2)
-			scopeOpts = append(scopeOpts,
-				kit.SelectOption{Value: "all", Label: t("memory_all")},
-				kit.SelectOption{Value: "global", Label: t("memory_global")},
-			)
-			for _, project := range m.Projects {
-				scopeOpts = append(scopeOpts, kit.SelectOption{Value: project.ID, Label: project.Name})
-			}
-			scope := m.Scope
-			el, changed := kit.SelectField(c, "memory-scope", &scope, kit.SelectProps{
-				Label:       t("memory_scope"),
-				Placeholder: t("memory_all"),
-				Options:     scopeOpts,
-			})
-			el.Width(180).Shrink(0)
-			if changed {
-				m.Scope = scope
-				if act != nil && act.Refresh != nil {
-					act.Refresh()
+			if IsScopeRegistered("project") {
+				scopeOpts := make([]kit.SelectOption, 0, len(m.Projects)+2)
+				scopeOpts = append(scopeOpts,
+					kit.SelectOption{Value: "all", Label: t("memory_all")},
+					kit.SelectOption{Value: "global", Label: t("memory_global")},
+				)
+				for _, project := range m.Projects {
+					scopeOpts = append(scopeOpts, kit.SelectOption{Value: project.ID, Label: project.Name})
+				}
+				scope := m.Scope
+				el, changed := kit.SelectField(c, "memory-scope", &scope, kit.SelectProps{
+					Label:       t("memory_scope"),
+					Placeholder: t("memory_all"),
+					Options:     scopeOpts,
+				})
+				el.Width(180).Shrink(0)
+				if changed {
+					m.Scope = scope
+					if act != nil && act.Refresh != nil {
+						act.Refresh()
+					}
 				}
 			}
-			bot := m.Bot
-			botField, changed := kit.SelectField(c, "memory-bot-filter", &bot, kit.SelectProps{
-				Label: t("memory_bot"), Options: botOptions(c, m, bot, "memory_all_bots"),
-			})
-			botField.Width(180).Shrink(0)
-			if changed {
-				m.Bot = bot
-				if act != nil && act.Refresh != nil {
-					act.Refresh()
+			if IsScopeRegistered("bot") {
+				bot := m.Bot
+				botField, changed := kit.SelectField(c, "memory-bot-filter", &bot, kit.SelectProps{
+					Label: t("memory_bot"), Options: botOptions(c, m, bot, "memory_all_bots"),
+				})
+				botField.Width(180).Shrink(0)
+				if changed {
+					m.Bot = bot
+					if act != nil && act.Refresh != nil {
+						act.Refresh()
+					}
 				}
 			}
 		})
@@ -386,7 +406,7 @@ func renderCatalog(c *ui.Context, s *settings.State, st *pageState, m *settings.
 							ui.Text(c, t(reviewKey)).FontSize(12).TextColor(p.MutedForeground)
 						}
 						ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-							ui.Text(c, t("memory_"+entry.Kind)).FontSize(12).TextColor(p.MutedForeground)
+							ui.Text(c, kindLabel(c, entry.Kind)).FontSize(12).TextColor(p.MutedForeground)
 							if entry.Project != "" || entry.Bot == "" {
 								kit.Tag(c, projectLabel(entry.Project))
 							}
@@ -479,30 +499,41 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState, m *settings.M
 			kit.Field(c, "title", t("memory_title"), "", func() {
 				ui.TextInput(c.Key("input"), &st.title).Label(t("memory_title")).Placeholder(t("memory_title_hint")).Disabled(locked).FillWidth()
 			})
-			kindIdx := max(slices.Index(memoryKinds, st.kind), 0)
-			kindLabels := []string{t("memory_user"), t("memory_feedback"), t("memory_project"), t("memory_reference")}
+			kinds := RegisteredKinds()
+			if st.kind != "" && !slices.Contains(kinds, st.kind) {
+				kinds = append(kinds, st.kind)
+			}
+			kindIdx := max(slices.Index(kinds, st.kind), 0)
+			kindLabels := make([]string, len(kinds))
+			for i, k := range kinds {
+				kindLabels[i] = kindLabel(c, k)
+			}
 			kit.Field(c, "kind", t("memory_kind"), "", func() {
 				if kit.Segmented(c, "kind-tabs", &kindIdx, kindLabels, kit.SegmentedProps{Block: true, Disabled: locked}).Label(t("memory_kind")).Changed() {
-					st.kind = memoryKinds[kindIdx]
+					st.kind = kinds[kindIdx]
 				}
 			})
-			projects := []kit.SelectOption{{Value: "", Label: t("memory_no_project")}}
-			for _, project := range m.Projects {
-				projects = append(projects, kit.SelectOption{Value: project.ID, Label: project.Name})
+			if IsScopeRegistered("project") || st.editingProject != "" {
+				projects := []kit.SelectOption{{Value: "", Label: t("memory_no_project")}}
+				for _, project := range m.Projects {
+					projects = append(projects, kit.SelectOption{Value: project.ID, Label: project.Name})
+				}
+				if st.editingProject != "" && !slices.ContainsFunc(m.Projects, func(p settings.MemoryProjectOption) bool { return p.ID == st.editingProject }) {
+					projects = append(projects, kit.SelectOption{Value: st.editingProject, Label: t("memory_project_unavailable")})
+				}
+				kit.Field(c, "project", t("memory_project"), "", func() {
+					field, _ := kit.SelectField(c, "memory-owner-project", &st.editingProject, kit.SelectProps{Label: t("memory_project"),
+						Options: projects, Disabled: locked || len(st.sources) > 0})
+					field.FillWidth()
+				})
 			}
-			if st.editingProject != "" && !slices.ContainsFunc(m.Projects, func(p settings.MemoryProjectOption) bool { return p.ID == st.editingProject }) {
-				projects = append(projects, kit.SelectOption{Value: st.editingProject, Label: t("memory_project_unavailable")})
+			if IsScopeRegistered("bot") || st.editingBot != "" {
+				kit.Field(c, "bot", t("memory_bot"), "", func() {
+					field, _ := kit.SelectField(c, "memory-owner-bot", &st.editingBot, kit.SelectProps{Label: t("memory_bot"),
+						Options: botOptions(c, m, st.editingBot, "memory_no_bot"), Disabled: locked || len(st.sources) > 0})
+					field.FillWidth()
+				})
 			}
-			kit.Field(c, "project", t("memory_project"), "", func() {
-				field, _ := kit.SelectField(c, "memory-owner-project", &st.editingProject, kit.SelectProps{Label: t("memory_project"),
-					Options: projects, Disabled: locked || len(st.sources) > 0})
-				field.FillWidth()
-			})
-			kit.Field(c, "bot", t("memory_bot"), "", func() {
-				field, _ := kit.SelectField(c, "memory-owner-bot", &st.editingBot, kit.SelectProps{Label: t("memory_bot"),
-					Options: botOptions(c, m, st.editingBot, "memory_no_bot"), Disabled: locked || len(st.sources) > 0})
-				field.FillWidth()
-			})
 			kit.Field(c, "body", t("memory_body"), "", func() {
 				ui.TextArea(c.Key("textarea"), &st.body).Label(t("memory_body")).Placeholder(t("memory_body_hint")).Disabled(locked).FillWidth().MinHeight(140)
 			})

@@ -89,8 +89,9 @@ type App struct {
 	Effects bool // the theme's animated effects
 	// Surfaces are the window materials' opacities (Appearance).
 	Surfaces    theme.Surfaces
-	Page        Page
-	defaultPage Page
+	Page            Page
+	defaultPage     Page
+	projectsEnabled bool
 	// NavOpen and NavWidth are the side column's saved choice, shared by the
 	// pages that have one (HasNavigation); a page without one hides the
 	// column and leaves the choice as it is.
@@ -273,7 +274,7 @@ type App struct {
 
 // New makes a standalone sample window with the supplied workspace pages.
 func New(d *preview.Data, pages ...NativePage) *App {
-	a := newPreview(d, Assembly{WorkspacePages: pages})
+	a := newPreview(d, Assembly{EnableProjects: true, WorkspacePages: pages})
 	a.Panel = panel.NewSample(d.Workspace)
 	a.Panel.ShortcutBinding = a.panelShortcutBinding
 	a.Sidebar.Sample.NewTerminal = a.sampleTerminalAction(a.Panel)
@@ -318,7 +319,7 @@ func newPreview(d *preview.Data, assembly Assembly) *App {
 
 // NewLive creates an unseeded live window with the supplied workspace pages.
 func NewLive(d *viewmodel.Data, pages ...NativePage) *App {
-	return NewLiveWithAssembly(d, Assembly{WorkspacePages: pages})
+	return NewLiveWithAssembly(d, Assembly{EnableProjects: true, WorkspacePages: pages})
 }
 
 // NewLiveWithAssembly creates an unseeded live window with the supplied contributions.
@@ -530,7 +531,9 @@ func (a *App) HasNavigation() bool {
 		return true
 	}
 	switch a.Page {
-	case ConversationPage, HostPage, ProjectPage, SettingsPage:
+	case ConversationPage, HostPage, ProjectPage:
+		return a.projectsEnabled
+	case SettingsPage:
 		return true
 	}
 	return a.workspaceSlots().Navigation != nil

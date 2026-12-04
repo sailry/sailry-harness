@@ -107,7 +107,7 @@ func normalizeID(value string) (string, error) {
 	return strings.ToLower(value), nil
 }
 
-func validateSummary(s memorySummary) error {
+func validateSummaryFields(s memorySummary, requireRegisteredKind bool) error {
 	if normalizedText(s.Title) == "" {
 		return failFault(protocol.ErrorCodeInvalidRequest, "invalid memory entry")
 	}
@@ -116,10 +116,19 @@ func validateSummary(s memorySummary) error {
 			return failFault(protocol.ErrorCodeInvalidRequest, "invalid memory entry")
 		}
 	}
-	switch s.Kind {
-	case "user", "feedback", "project", "reference":
-	default:
-		return failFault(protocol.ErrorCodeInvalidRequest, "invalid memory entry")
+	if requireRegisteredKind {
+		if !IsKindRegistered(s.Kind) {
+			return failFault(protocol.ErrorCodeInvalidRequest, "invalid memory entry")
+		}
+	} else {
+		if normalizedText(s.Kind) == "" {
+			return failFault(protocol.ErrorCodeInvalidRequest, "invalid memory entry")
+		}
+		for _, r := range s.Kind {
+			if unicode.Is(unicode.Cc, r) {
+				return failFault(protocol.ErrorCodeInvalidRequest, "invalid memory entry")
+			}
+		}
 	}
 	if s.UpdatedAtMs < 0 || s.UpdatedAtMs > maxSafeInt || s.Revision < 0 || s.Revision > maxSafeInt {
 		return failFault(protocol.ErrorCodeInvalidRequest, "invalid memory entry")
@@ -137,8 +146,26 @@ func validateSummary(s memorySummary) error {
 	return nil
 }
 
+func validateSummary(s memorySummary) error {
+	return validateSummaryFields(s, true)
+}
+
+func validateStoredSummary(s memorySummary) error {
+	return validateSummaryFields(s, false)
+}
+
 func validateEntry(e memoryEntry) error {
 	if err := validateSummary(e.Summary); err != nil {
+		return err
+	}
+	if normalizedText(e.Body) == "" || strings.ContainsRune(e.Body, 0) {
+		return failFault(protocol.ErrorCodeInvalidRequest, "invalid memory entry")
+	}
+	return nil
+}
+
+func validateStoredEntry(e memoryEntry) error {
+	if err := validateStoredSummary(e.Summary); err != nil {
 		return err
 	}
 	if normalizedText(e.Body) == "" || strings.ContainsRune(e.Body, 0) {

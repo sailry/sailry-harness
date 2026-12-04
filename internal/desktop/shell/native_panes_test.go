@@ -15,7 +15,7 @@ func TestModuleOwnsSplitContent(t *testing.T) {
 	const kind panes.Kind = "notes"
 	target := panes.Target{Kind: kind, ID: preview.Big}
 	open, closed := true, 0
-	var assembly Assembly
+	assembly := Assembly{EnableProjects: true}
 	assembly.RegisterWorkspacePane(WorkspacePane{
 		Kind: kind, Icon: icons.Folder,
 		Exists: func(_ *App, id string) bool { return open && id == target.ID },

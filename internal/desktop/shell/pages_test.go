@@ -49,7 +49,7 @@ func TestRailOpensPages(t *testing.T) {
 	for _, f := range []struct {
 		label string
 		page  Page
-	}{{"activity", ActivityPage}, {"market_title", MarketPage}, {"shell_sessions", ConversationPage}} {
+	}{{"activity", ActivityPage}, {"market_title", MarketPage}, {"projects", ConversationPage}} {
 		clickButton(t, tt, a.translations.In("en", f.label))
 		tt.Frame()
 		if a.Page != f.page {
@@ -64,7 +64,7 @@ func TestRailOpensPages(t *testing.T) {
 	if a.Sidebar.Selected == "sailry-go/theme" {
 		t.Fatal("the fixture already selects the session")
 	}
-	a.Sidebar.Selected = "sailry-go/theme"
+	a.OpenConversation("sailry-go/theme")
 	tt.Frame()
 	if a.Page != ConversationPage {
 		t.Errorf("selecting a conversation kept page %q", a.Page)
@@ -328,8 +328,8 @@ func testLiveProjectPages(t *testing.T) {
 
 func testLivePluginNavigation(t *testing.T) {
 	app := NewLive(&viewmodel.Data{
-		Unassigned: []*viewmodel.Conversation{{ID: "session", Title: "Listed session"}},
-		Workspace:  &viewmodel.Workspace{},
+		Projects:  []*viewmodel.Project{{ID: "proj", Name: "Project", Conversations: []*viewmodel.Conversation{{ID: "session", Title: "Listed session"}}}},
+		Workspace: &viewmodel.Workspace{},
 	})
 	features := []Feature{
 		{ID: "plugin/local/fixture", Label: "Scheduled tasks", DefaultPinned: true},

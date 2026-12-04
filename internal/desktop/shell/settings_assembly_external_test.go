@@ -10,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	botdesktop "github.com/sailry/sailry-harness/modules/bot/desktop"
 	browser "github.com/sailry/sailry-harness/modules/browser/desktop"
 	computer "github.com/sailry/sailry-harness/modules/computer/desktop"
 	connections "github.com/sailry/sailry-harness/modules/connections/desktop"
@@ -51,7 +52,7 @@ func TestNativeSettingsPageAssembly(t *testing.T) {
 	} {
 		t.Run(window.name, func(t *testing.T) {
 			full := desktop.Harness()
-			workspaceOnly := shell.Assemble(scheduledtasksdesktop.Register, remindersdesktop.Register, statisticsdesktop.Register, market.Register)
+			workspaceOnly := shell.Assemble(botdesktop.Register(), scheduledtasksdesktop.Register, remindersdesktop.Register, statisticsdesktop.Register, market.Register)
 			settingsOnly := shell.Assemble(providers.Register, connectors.Register, teams.Register, skills.Register,
 				knowledge.Module(), memory.Register, media.Register, decision.Register, websearch.Register,
 				browser.Register, computer.Register, connections.Register,

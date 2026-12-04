@@ -41,6 +41,29 @@ func Module() moduleapi.Module { return module{} }
 func (module) ID() string                { return "memory" }
 func (module) ReplacesPlugins() []string { return []string{"memory"} }
 
+func withRegisteredKindEnum(spec moduleapi.ToolSpec) moduleapi.ToolSpec {
+	if spec.Name != "save_memory" || len(spec.Parameters) == 0 {
+		return spec
+	}
+	var schema map[string]any
+	if err := json.Unmarshal(spec.Parameters, &schema); err != nil {
+		return spec
+	}
+	props, ok := schema["properties"].(map[string]any)
+	if !ok {
+		return spec
+	}
+	kindProp, ok := props["kind"].(map[string]any)
+	if !ok {
+		return spec
+	}
+	kindProp["enum"] = RegisteredKinds()
+	if updated, err := json.Marshal(schema); err == nil {
+		spec.Parameters = updated
+	}
+	return spec
+}
+
 func (module) Catalog() []moduleapi.ToolMeta {
 	catalog, err := loadCatalog()
 	if err != nil {
@@ -162,6 +185,7 @@ func (module) ToolsForTurn(ctx context.Context, host moduleapi.Host, inv *store.
 				return result
 			}
 		}
+		spec = withRegisteredKindEnum(spec)
 		tool, err := moduleapi.BuildCustomTool(spec, catalog.Instructions, exec)
 		if err != nil {
 			return nil, err
@@ -294,7 +318,7 @@ func decodeArgs(raw json.RawMessage, allowed, required []string) (map[string]any
 	}
 	if v, exists := obj["kind"]; exists {
 		ks, ok := v.(string)
-		if !ok || (ks != "user" && ks != "feedback" && ks != "project" && ks != "reference") {
+		if !ok || !IsKindRegistered(ks) {
 			return nil, failFault(protocol.ErrorCodeInvalidRequest, "invalid memory arguments")
 		}
 	}

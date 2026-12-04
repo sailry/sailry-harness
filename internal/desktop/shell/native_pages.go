@@ -23,12 +23,14 @@ import (
 // Assembly selects the optional pages, services, and translations for each window.
 type Assembly struct {
 	// DefaultPage selects the window's initial landing page (and pins it first
-	// on the rail when registered as a visible workspace page). Empty defaults
-	// to ConversationPage.
+	// on the rail when registered as a visible workspace page). When empty,
+	// HomePage falls back to ConversationPage when EnableProjects is true, or
+	// the first registered visible workspace page.
 	DefaultPage Page
-	// DisableStandaloneChats hides projectless standalone conversations from
-	// ConversationPage so it acts strictly as a Projects workspace.
-	DisableStandaloneChats    bool
+	// EnableProjects enables the built-in Projects workspace (ConversationPage)
+	// in the rail, navigation, search, and shortcuts. Opt-in via
+	// modules/projects/desktop.Register.
+	EnableProjects            bool
 	WorkspacePages            []NativePage
 	SettingsPages             []settings.NativePage
 	ExecutionSettings         []settings.ExecutionSettingFactory
@@ -392,15 +394,14 @@ func (a *App) installPages(assembly Assembly) {
 	if assembly.ProviderUI != nil && a.Settings.HasSection(settings.Providers) {
 		a.ProviderUI = assembly.ProviderUI(a.Settings)
 	}
-	convFeature := Feature{
-		ID: string(ConversationPage), Icon: icons.Chat, Label: "shell_sessions", Fixed: true, DefaultPinned: true,
+	a.projectsEnabled = assembly.EnableProjects
+	a.nativePages = nil
+	if assembly.EnableProjects {
+		convFeature := Feature{
+			ID: string(ConversationPage), Icon: icons.Folder, Label: "projects", Fixed: true, DefaultPinned: true,
+		}
+		a.nativePages = append(a.nativePages, NativePage{Page: ConversationPage, Feature: convFeature})
 	}
-	if assembly.DisableStandaloneChats {
-		a.Sidebar.HideStandaloneChats = true
-		convFeature.Icon = icons.Folder
-		convFeature.Label = "projects"
-	}
-	a.nativePages = []NativePage{{Page: ConversationPage, Feature: convFeature}}
 	if a.Preview {
 		activity := Feature{ID: string(ActivityPage), Icon: icons.Grid, Label: "activity", DefaultPinned: true}
 		a.nativePages = append(a.nativePages, NativePage{Page: ActivityPage, Feature: activity, Render: func(c *ui.Context, _ *App) {
@@ -424,7 +425,7 @@ func (a *App) installPages(assembly Assembly) {
 			}
 		}
 	}
-	a.defaultPage = ConversationPage
+	a.defaultPage = ""
 	if assembly.DefaultPage != "" && assembly.DefaultPage != ConversationPage {
 		for i := range a.nativePages {
 			if a.nativePages[i].Page == assembly.DefaultPage && !a.nativePages[i].HideRail {
@@ -434,6 +435,16 @@ func (a *App) installPages(assembly Assembly) {
 				a.nativePages = slices.Delete(a.nativePages, i, i+1)
 				a.nativePages = slices.Insert(a.nativePages, 0, p)
 				a.defaultPage = p.Page
+				break
+			}
+		}
+	} else if assembly.DefaultPage == ConversationPage && assembly.EnableProjects {
+		a.defaultPage = ConversationPage
+	}
+	if a.defaultPage == "" {
+		for i := range a.nativePages {
+			if !a.nativePages[i].HideRail {
+				a.defaultPage = a.nativePages[i].Page
 				break
 			}
 		}
@@ -630,9 +641,14 @@ func (a *App) ResourceCheckpointHistory() bool {
 	return page != nil && page.Resource != "" && page.CheckpointHistory
 }
 
+// ProjectsEnabled reports whether the assembly registered the Projects workspace.
+func (a *App) ProjectsEnabled() bool { return a.projectsEnabled }
+
 func (a *App) hasPage(p Page) bool {
 	switch p {
-	case ConversationPage, SettingsPage, HostPage, ProjectPage, PluginPage:
+	case ConversationPage, ProjectPage:
+		return a.projectsEnabled
+	case SettingsPage, HostPage, PluginPage:
 		return true
 	default:
 		return a.nativePage(p) != nil

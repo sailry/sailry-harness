@@ -1,0 +1,52 @@
+// Package bot exposes Harness's native Desktop Bot & Group workspace page
+// and its UI extension slots for product assemblies such as Sailry Work and
+// Sailry Code.
+package bot
+
+import (
+	botdesktop "github.com/sailry/sailry-harness/modules/bot/desktop"
+	"github.com/sailry/sailry-harness/sdk/desktop"
+)
+
+// PageID is the stable navigation ID for the Harness Bot & Group workspace ("page:bot").
+const PageID desktop.Page = botdesktop.PageID
+
+// Public UI slot and view types re-exported for product modules.
+type (
+	MemberView                  = botdesktop.MemberView
+	ContactView                 = botdesktop.ContactView
+	SlotContext                 = botdesktop.SlotContext
+	SidebarBadge                = botdesktop.SidebarBadge
+	SidebarItemDecorator        = botdesktop.SidebarItemDecorator
+	CreateMenuItem              = botdesktop.CreateMenuItem
+	CreateMenuContributor       = botdesktop.CreateMenuContributor
+	HeaderActionContributor     = botdesktop.HeaderActionContributor
+	AboveChatContributor        = botdesktop.AboveChatContributor
+	InspectorSection            = botdesktop.InspectorSection
+	InspectorSectionContributor = botdesktop.InspectorSectionContributor
+	ProfileStat                 = botdesktop.ProfileStat
+	ProfileStatContributor      = botdesktop.ProfileStatContributor
+	PromptStarterContributor    = botdesktop.PromptStarterContributor
+	DeepLinkHandler             = botdesktop.DeepLinkHandler
+	Option                      = botdesktop.Option
+)
+
+// Register returns a desktop.Module that installs the native Bot & Group
+// workspace page, its embedded locales, and the sailry-bot:// deep-link scheme.
+func Register(opts ...Option) desktop.Module {
+	return botdesktop.Register(opts...)
+}
+
+// Option constructors.
+var (
+	WithAssociationNamespace = botdesktop.WithAssociationNamespace
+	WithProjectMentions      = botdesktop.WithProjectMentions
+	WithSidebarItemDecorator = botdesktop.WithSidebarItemDecorator
+	WithCreateMenuItems      = botdesktop.WithCreateMenuItems
+	WithHeaderActions        = botdesktop.WithHeaderActions
+	WithAboveChatSlot        = botdesktop.WithAboveChatSlot
+	WithInspectorSections    = botdesktop.WithInspectorSections
+	WithProfileStats         = botdesktop.WithProfileStats
+	WithPromptStarters       = botdesktop.WithPromptStarters
+	WithDeepLinkHandler      = botdesktop.WithDeepLinkHandler
+)

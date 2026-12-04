@@ -3,6 +3,7 @@ package desktop
 
 import (
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	botdesktop "github.com/sailry/sailry-harness/modules/bot/desktop"
 	browser "github.com/sailry/sailry-harness/modules/browser/desktop"
 	computer "github.com/sailry/sailry-harness/modules/computer/desktop"
 	connections "github.com/sailry/sailry-harness/modules/connections/desktop"
@@ -26,8 +27,12 @@ import (
 )
 
 // HarnessModules returns the ordered desktop modules shipped with Harness.
+// It defaults to Bot without Projects so products such as Sailry Work assemble
+// with zero Projects UI, while Sailry Code explicitly adds modules/projects.
 func HarnessModules() []shell.Module {
 	return []shell.Module{
+		func(a *shell.Assembly) { a.DefaultPage = botdesktop.PageID },
+		botdesktop.Register(),
 		scheduledtasksdesktop.Register, remindersdesktop.Register, statisticsdesktop.Register,
 		market.Register,
 		providerstatusdesktop.Register,

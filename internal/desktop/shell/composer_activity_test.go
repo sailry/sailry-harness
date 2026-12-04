@@ -125,11 +125,12 @@ func TestActivityStrip(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	draft, _ := tt.AccessByRole(ui.RoleTextField, i18n.In("en", "composer"))
-	// A chat outside a project has no capsule, but the row stays.
-	clickSidebarRow(t, tt, "Regex for semantic versions")
+	// Switching to a project conversation without git changes keeps the composer row height steady.
+	a.Data.Workspace.Changes = nil
+	clickSidebarRow(t, tt, "Outline for the trip report")
 	tt.Frame()
 	if tt.HasText(git[0]) {
-		t.Fatalf("a chat outside a project shows Git changes")
+		t.Fatalf("a conversation without changes shows Git changes")
 	}
 	if empty, _ := tt.AccessByRole(ui.RoleTextField, i18n.In("en", "composer")); empty.Bounds.Y != draft.Bounds.Y {
 		t.Errorf("the empty strip moves the composer: %v then %v", draft.Bounds.Y, empty.Bounds.Y)

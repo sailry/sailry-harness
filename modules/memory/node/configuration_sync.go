@@ -152,7 +152,7 @@ func (module) ApplyConfiguration(ctx context.Context, target moduleapi.Configura
 			head.Next++
 			page := storedBodyPage{V: 1, Bodies: map[string]storedBody{}}
 			for _, note := range doc.Entries[offset:min(offset+pageLimit, len(doc.Entries))] {
-				if err := validateEntry(note); err != nil {
+				if err := validateStoredEntry(note); err != nil {
 					return err
 				}
 				rec := protocol.PluginStorageEntry{Key: entryKey(note.Summary.ID)}

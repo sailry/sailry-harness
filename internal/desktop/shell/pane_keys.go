@@ -75,6 +75,9 @@ func (a *App) paneKeys(c *ui.Context, e ui.Element, t panes.Target) {
 // preview keeps it in memory as the sidebar's New session does. False when
 // none was created.
 func (a *App) newConversationFrom(from panes.Target) (panes.Target, bool) {
+	if !a.projectsEnabled {
+		return panes.Target{}, false
+	}
 	pr := a.Data.ProjectOf(from.ID)
 	before := a.Sidebar.Selected
 	switch {

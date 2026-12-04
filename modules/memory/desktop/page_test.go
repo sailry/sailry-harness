@@ -145,6 +145,8 @@ func TestMemoryBotFilterAndOwnershipLabels(t *testing.T) {
 }
 
 func TestMemoryDestinationsPrefillAndRetainTheRequestedEntry(t *testing.T) {
+	RegisterScope("project")
+	t.Cleanup(resetRegistryForTest)
 	m := settings.NewLive().Model
 	m.MemorySettings.Scope, m.MemorySettings.Bot = "project", "reviewer"
 	m.MemorySettings.Bots = []settings.MemoryBotOption{{ID: "reviewer", Name: "Reviewer"}}

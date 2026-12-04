@@ -1,0 +1,330 @@
+package botdesktop
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/icons"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
+	"github.com/sailry/sailry-harness/internal/protocol"
+	bot "github.com/sailry/sailry-harness/modules/bot/service"
+)
+
+func (p *controller) contactPermission(target string) protocol.Permission {
+	if perm, ok := p.contactPermissions[target]; ok &&
+		(perm == protocol.PermissionAsk || perm == protocol.PermissionSmart || perm == protocol.PermissionFull) {
+		return perm
+	}
+	return protocol.PermissionSmart
+}
+
+func (p *controller) setContactPermission(target string, perm protocol.Permission) {
+	if p.contactPermissions == nil {
+		p.contactPermissions = make(map[string]protocol.Permission)
+	}
+	p.contactPermissions[target] = perm
+	p.invalidate()
+	p.callBotAction("set_permission", map[string]any{
+		"target":     target,
+		"permission": perm,
+	}, func(_ json.RawMessage, err error) {
+		if err != nil {
+			p.refreshBotState()
+		}
+	})
+}
+
+func (p *controller) teamHasModel(meta teamMeta) bool {
+	if strings.TrimSpace(meta.Model) != "" {
+		return true
+	}
+	var speaker protocol.RoleID
+	if meta.Lead != nil {
+		speaker = *meta.Lead
+	} else if len(meta.Members) == 1 {
+		speaker = meta.Members[0]
+	}
+	if speaker == (protocol.RoleID{}) {
+		return false
+	}
+	if strings.TrimSpace(meta.MemberModels[speaker]) != "" {
+		return true
+	}
+	if role, ok := p.roleDetails["role:"+speaker.String()]; ok && strings.TrimSpace(role.Model) != "" {
+		return true
+	}
+	return false
+}
+
+func (p *controller) contactReadiness(ct ContactView) (bool, string, string, string) {
+	if ct.Kind == "bot" {
+		meta, ok := p.roleDetails[ct.Key]
+		if !ok {
+			return true, "", "", ""
+		}
+		if strings.TrimSpace(meta.Model) == "" {
+			return false, "bot_model_needed", "bot_choose_model", "bot"
+		}
+		return true, "", "", ""
+	}
+	meta, ok := p.teamDetails[ct.Key]
+	if !ok {
+		return true, "", "", ""
+	}
+	if len(meta.Members) == 0 {
+		return false, "bot_group_members_needed", "bot_card_group_settings", "group"
+	}
+	if len(meta.Members) > 1 && meta.Lead == nil {
+		return false, "bot_group_lead_needed", "bot_group_choose_lead", "group"
+	}
+	if !p.teamHasModel(meta) {
+		return false, "bot_group_model_needed", "bot_choose_model", "group"
+	}
+	return true, "", "", ""
+}
+
+func (p *controller) deskAssociation(ct ContactView) (*viewapi.ConversationAssociation, viewapi.ConversationDraft) {
+	assoc := &viewapi.ConversationAssociation{Namespace: p.cfg.namespace}
+	var draft viewapi.ConversationDraft
+	if ct.Kind == "group" {
+		teamID, err := protocol.ParseTeamID(ct.ID)
+		if err != nil {
+			return nil, draft
+		}
+		assoc.Kind = bot.SquadDeskAssociation
+		assoc.ID = teamID.String()
+		assoc.RequestedDirectory = "team"
+		draft.Team = teamID
+		draft.Association = assoc
+		return assoc, draft
+	}
+	roleID, err := protocol.ParseRoleID(ct.ID)
+	if err != nil {
+		return nil, draft
+	}
+	assoc.Kind = bot.BotDeskAssociation
+	assoc.ID = roleID.String()
+	assoc.RequestedDirectory = "role"
+	draft.Role = roleID
+	draft.Association = assoc
+	return assoc, draft
+}
+
+func (p *controller) mountConversation(ct ContactView) viewapi.Conversation {
+	key := convKey{node: ct.Node, key: ct.Key}
+	if mounted, ok := p.conversations[key]; ok {
+		return mounted
+	}
+	if p.services.MountConversation == nil {
+		return viewapi.Conversation{}
+	}
+	assoc, draft := p.deskAssociation(ct)
+	if assoc == nil {
+		return viewapi.Conversation{}
+	}
+	var renderCtx *ui.Context
+	spec := viewapi.ConversationSpec{
+		Node: ct.Node,
+		Match: func(s viewapi.Session) bool {
+			return !s.Archived && p.deskRecipient(s) == ct.Key
+		},
+		Config:               func(c viewapi.SessionConfig) viewapi.SessionConfig { return c },
+		Draft:                &draft,
+		Association:          assoc,
+		ProjectMentions:      p.cfg.projectMentions,
+		HideWelcomeShortcuts: true,
+		HideNewSession:       true,
+		HideHistory:          true,
+		HideModeControls:     true,
+		HideTurnMenus:        true,
+		ExecutorMentions:     assoc.Kind != bot.SquadDeskAssociation,
+		Prompts: func() []viewapi.ConversationPrompt {
+			if renderCtx == nil {
+				return nil
+			}
+			current, ok := p.contactByKey[ct.Key]
+			if !ok {
+				current = ct
+			}
+			for _, fn := range p.cfg.promptStarters {
+				if prompts := fn(renderCtx, current); len(prompts) > 0 {
+					return prompts
+				}
+			}
+			return []viewapi.ConversationPrompt{
+				{Label: i18n.T(renderCtx, "bot_prompt_summarize")},
+				{Label: i18n.T(renderCtx, "bot_prompt_research")},
+				{Label: i18n.T(renderCtx, "bot_prompt_plan")},
+			}
+		},
+		Overview: func(c *ui.Context) *viewapi.ConversationOverview {
+			current, ok := p.contactByKey[ct.Key]
+			if !ok {
+				current = ct
+			}
+			return p.contactOverview(c, current)
+		},
+		Identity: func() viewapi.ConversationIdentity {
+			current, ok := p.contactByKey[ct.Key]
+			if !ok {
+				current = ct
+			}
+			return viewapi.ConversationIdentity{
+				Name:        current.Name,
+				Description: current.Description,
+				Avatar:      func(c *ui.Context, size float32) { renderContactAvatar(c, current, size, kit.BotIdle) },
+			}
+		},
+		DefaultSpeaker: func() viewapi.ConversationIdentity {
+			current, ok := p.contactByKey[ct.Key]
+			if !ok {
+				current = ct
+			}
+			return viewapi.ConversationIdentity{
+				Name:   current.Name,
+				Avatar: func(c *ui.Context, size float32) { renderContactAvatar(c, current, size, kit.BotIdle) },
+			}
+		},
+		CanSend: func() bool {
+			if p.closed || !p.connected() || p.selectedKey != ct.Key {
+				return false
+			}
+			ready, _, _, _ := p.contactReadiness(ct)
+			return ready
+		},
+		ComposerNotice: func(c *ui.Context) *viewapi.ComposerNotice {
+			ready, msgKey, actionKey, editorKind := p.contactReadiness(ct)
+			if ready || msgKey == "" {
+				return nil
+			}
+			notice := &viewapi.ComposerNotice{
+				Text:    i18n.T(c, msgKey),
+				Warning: true,
+			}
+			if p.services.OpenRosterEditor != nil && ct.ID != "" && actionKey != "" {
+				notice.ActionLabel = i18n.T(c, actionKey)
+				notice.OnAction = func() {
+					p.services.OpenRosterEditor(ct.Node, editorKind, ct.ID)
+				}
+			}
+			return notice
+		},
+		Permission: func() protocol.Permission {
+			return p.contactPermission(ct.Key)
+		},
+		ComposerToolbar: func(c *ui.Context) {
+			p.renderPermissionPicker(c, ct)
+		},
+		ComposerToolbarCompact: func(c *ui.Context) {
+			p.renderPermissionPicker(c, ct)
+		},
+		ComposerPlaceholder: func(c *ui.Context) string {
+			current, ok := p.contactByKey[ct.Key]
+			if !ok {
+				current = ct
+			}
+			name := strings.TrimSpace(current.Name)
+			if name == "" {
+				return ""
+			}
+			if current.Kind == "group" {
+				return i18n.T(c, "bot_composer_placeholder_group", "name", name)
+			}
+			return i18n.T(c, "bot_composer_placeholder_bot", "name", name)
+		},
+	}
+
+	mounted := p.services.MountConversation(spec)
+	if mounted.Render != nil && mounted.Close != nil {
+		render := mounted.Render
+		mounted.Render = func(c *ui.Context) {
+			renderCtx = c
+			defer func() { renderCtx = nil }()
+			render(c)
+		}
+		p.conversations[key] = mounted
+	}
+	return mounted
+}
+
+type permissionOption struct {
+	value    protocol.Permission
+	labelKey string
+	descKey  string
+	icon     *ui.SVG
+	tint     [2]ui.Color
+	warning  bool
+}
+
+var permissionOptions = []permissionOption{
+	{
+		value:    protocol.PermissionAsk,
+		labelKey: "composer_permission_ask",
+		descKey:  "composer_permission_ask_description",
+		icon:     icons.ShieldQuestion,
+	},
+	{
+		value:    protocol.PermissionSmart,
+		labelKey: "composer_permission_smart",
+		descKey:  "composer_permission_smart_description",
+		icon:     icons.ShieldCheck,
+		tint:     theme.Tints[0],
+	},
+	{
+		value:    protocol.PermissionFull,
+		labelKey: "composer_permission_full",
+		descKey:  "composer_permission_full_description",
+		icon:     icons.ShieldAlert,
+		tint:     theme.Tints[3],
+		warning:  true,
+	},
+}
+
+func (p *controller) renderPermissionPicker(c *ui.Context, ct ContactView) {
+	current := p.contactPermission(ct.Key)
+	active := permissionOptions[1]
+	for _, opt := range permissionOptions {
+		if opt.value == current {
+			active = opt
+			break
+		}
+	}
+	pal := theme.Of(c)
+	label := i18n.T(c, active.labelKey)
+	ink := pal.Foreground
+	if active.warning {
+		ink = pal.Warning
+	}
+	disabled := !p.connected()
+	menuID := fmt.Sprintf("bot-permission-%p-%s-%s", p, ct.Node.String(), ct.Key)
+	if disabled && kit.MenuOpen(c, menuID) {
+		kit.OpenMenu(c, menuID, false)
+	}
+	kit.MenuButton(c.Key("bot-permission"), menuID, func(b ui.Element) {
+		kit.Tooltip(c, kit.GhostLook(c, b.Disabled(disabled), kit.MenuOpen(c, menuID)).
+			Label(label).Size(32, 32).Radius(16).TextColor(ink).Shrink(0).
+			Children(func() {
+				ui.Icon(c, active.icon).FontSize(16)
+			}), label)
+	}, func(menu *kit.Menu) {
+		for _, opt := range permissionOptions {
+			item := menu.Item(i18n.T(c, opt.labelKey)).
+				Description(i18n.T(c, opt.descKey)).
+				Icon(opt.icon).
+				Tint(opt.tint).
+				Checked(opt.value == current).
+				Disabled(disabled)
+			if opt.warning {
+				item.Warning()
+			}
+			if item.Chosen() {
+				p.setContactPermission(ct.Key, opt.value)
+			}
+		}
+	}, kit.MenuOptions{At: ui.AnchorTopStart, Self: ui.AnchorBottomStart, CheckRight: true})
+}

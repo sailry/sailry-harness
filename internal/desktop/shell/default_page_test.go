@@ -12,7 +12,8 @@ func TestAssemblyDefaultPage(t *testing.T) {
 	const botPage Page = "page:bots"
 	const extraPage Page = "page:extra"
 	assembly := Assembly{
-		DefaultPage: botPage,
+		DefaultPage:    botPage,
+		EnableProjects: true,
 		WorkspacePages: []NativePage{
 			{
 				Page:    botPage,
@@ -55,4 +56,113 @@ func TestAssemblyDefaultPage(t *testing.T) {
 	if a.Page != botPage {
 		t.Fatalf("after ApplyData + followSelection: Page = %q, want %q", a.Page, botPage)
 	}
+}
+
+func TestProjectsOptInDisabled(t *testing.T) {
+	const botPage Page = "page:bots"
+	const extraPage Page = "page:extra"
+	pages := []NativePage{
+		{
+			Page:    botPage,
+			Feature: Feature{ID: string(botPage), Icon: icons.Chat, Label: "bots", DefaultPinned: true},
+			Render:  func(c *ui.Context, _ *App) { ui.Box(c).Fill() },
+		},
+		{
+			Page:    extraPage,
+			Feature: Feature{ID: string(extraPage), Icon: icons.Grid, Label: "extra", DefaultPinned: true},
+			Render:  func(c *ui.Context, _ *App) { ui.Box(c).Fill() },
+		},
+	}
+
+	t.Run("falls back to first visible workspace page without DefaultPage", func(t *testing.T) {
+		a := NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, Assembly{WorkspacePages: pages})
+		if a.ProjectsEnabled() {
+			t.Fatal("ProjectsEnabled() = true, want false")
+		}
+		if a.HomePage() != botPage || a.Page != botPage {
+			t.Fatalf("HomePage=%q Page=%q, want %q", a.HomePage(), a.Page, botPage)
+		}
+		if len(a.features) != 2 || a.features[0] != string(botPage) || a.features[1] != string(extraPage) {
+			t.Fatalf("rail features = %v, want [%q %q] (no ConversationPage)", a.features, botPage, extraPage)
+		}
+	})
+
+	t.Run("falls back to SettingsPage when no workspace pages registered", func(t *testing.T) {
+		a := NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, Assembly{})
+		if a.HomePage() != SettingsPage || a.Page != SettingsPage {
+			t.Fatalf("HomePage=%q Page=%q, want %q", a.HomePage(), a.Page, SettingsPage)
+		}
+		if len(a.features) != 0 {
+			t.Fatalf("rail features = %v, want empty", a.features)
+		}
+	})
+
+	t.Run("omits project views from navigation, search, menu, and shortcuts", func(t *testing.T) {
+		project := &viewmodel.Project{
+			ID: "proj-1", Host: "local", Name: "Demo",
+			Conversations: []*viewmodel.Conversation{{ID: "s-1", Node: "local", Title: "Session 1"}},
+		}
+		a := NewLiveWithAssembly(&viewmodel.Data{
+			Workspace: &viewmodel.Workspace{},
+			Projects:  []*viewmodel.Project{project},
+		}, Assembly{DefaultPage: botPage, WorkspacePages: pages})
+
+		// Navigation & OpenConversation skip project views.
+		a.Navigate(ConversationPage)
+		if a.Page != botPage {
+			t.Fatalf("Navigate(ConversationPage) changed Page to %q", a.Page)
+		}
+		a.Navigate(ProjectPage)
+		if a.Page != botPage {
+			t.Fatalf("Navigate(ProjectPage) changed Page to %q", a.Page)
+		}
+		a.OpenConversation("s-1")
+		if a.Page != botPage {
+			t.Fatalf("OpenConversation changed Page to %q", a.Page)
+		}
+
+		// File menu omits conversation.new / project.new / folder.open.
+		for _, group := range a.Menu("en", a.Do) {
+			for _, item := range group.Submenu {
+				switch item.ID {
+				case "conversation.new", "project.new", "folder.open", string(ConversationPage):
+					t.Errorf("disabled Projects exposed menu item %q", item.ID)
+				}
+			}
+		}
+
+		// Search catalog omits sessions and projects folders; shortcuts are no-ops.
+		var rootIDs []string
+		var sessionsCount, projectsCount int
+		checked := false
+		tt := ui.NewTesterWith(func(c *ui.Context) {
+			a.View(c)
+			if !checked {
+				checked = true
+				for _, g := range a.catalog(c, "") {
+					for _, ch := range g.Choices {
+						rootIDs = append(rootIDs, ch.ID)
+					}
+				}
+				sessionsCount = len(a.catalog(c, "sessions"))
+				projectsCount = len(a.catalog(c, "projects"))
+				for _, cmd := range []string{"conversation.new", "project.new", "folder.open", "conversation.next", "conversation.previous"} {
+					a.run(c, cmd)
+				}
+			}
+		}, 1000, 700, opaque)
+		tt.SetLocale("en")
+		tt.Frame()
+		if sessionsCount != 0 || projectsCount != 0 {
+			t.Errorf("search returned sessions=%d projects=%d when Projects disabled", sessionsCount, projectsCount)
+		}
+		for _, id := range rootIDs {
+			if id == "sessions" || id == "projects" {
+				t.Errorf("search root included %q when Projects disabled", id)
+			}
+		}
+		if a.Page != botPage || a.Sidebar.Editing() {
+			t.Fatalf("project shortcuts affected disabled-Projects app: page=%q editing=%v", a.Page, a.Sidebar.Editing())
+		}
+	})
 }

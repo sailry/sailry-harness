@@ -15,7 +15,14 @@ import (
 	market "github.com/sailry/sailry-harness/modules/market/desktop"
 )
 
-func init() { shell.TestHarnessAssembly = testassembly.Full }
+func init() {
+	shell.TestHarnessAssembly = func() shell.Assembly {
+		a := testassembly.Full()
+		a.EnableProjects = true
+		a.DefaultPage = shell.ConversationPage
+		return a
+	}
+}
 
 func TestNativePageAssembly(t *testing.T) {
 	for _, mode := range []struct {
@@ -23,10 +30,10 @@ func TestNativePageAssembly(t *testing.T) {
 		open func(shell.Assembly) *shell.App
 		core []string
 	}{
-		{"preview", func(assembly shell.Assembly) *shell.App { return shell.NewWithAssembly(preview.Load(), assembly) }, []string{string(shell.ConversationPage), string(shell.ActivityPage)}},
+		{"preview", func(assembly shell.Assembly) *shell.App { return shell.NewWithAssembly(preview.Load(), assembly) }, []string{string(shell.ActivityPage)}},
 		{"live", func(assembly shell.Assembly) *shell.App {
 			return shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, assembly)
-		}, []string{string(shell.ConversationPage)}},
+		}, nil},
 	} {
 		t.Run(mode.name, func(t *testing.T) {
 			assembly := shell.Assemble(testassembly.RegisterFilesFixture, testassembly.Register, market.Register)
@@ -79,7 +86,7 @@ func TestNativePageAssembly(t *testing.T) {
 				without.Navigate(feature.Page)
 				without.Do(feature.Feature.ID)
 				tester.Frame()
-				if without.Page != shell.ConversationPage {
+				if without.Page != without.HomePage() {
 					t.Fatalf("absent page %q changed navigation to %q", feature.Page, without.Page)
 				}
 				label := catalog.In("en", feature.Feature.Label)

@@ -20,7 +20,7 @@ func TestNativeSectionsAndNewSessionMenu(t *testing.T) {
 	}}, "")
 	s.Data.Workspace = &viewmodel.Workspace{Hosts: []viewmodel.Host{{ID: "node", Name: "Example host"}}}
 	tt := selectionTester(s)
-	more := i18n.In("en", "conversation")
+	more := i18n.In("en", "project_add")
 	countNamed := func(name string) int {
 		n := 0
 		for _, info := range tt.AccessAll() {
@@ -30,8 +30,9 @@ func TestNativeSectionsAndNewSessionMenu(t *testing.T) {
 		}
 		return n
 	}
-	if countNamed(more) != 1 {
-		t.Fatalf("without entries New session is not a single button: %d", countNamed(more))
+	if countNamed(more) != 2 {
+		// One header Add project button and one Projects section + button.
+		t.Fatalf("without entries Add project buttons = %d, want 2", countNamed(more))
 	}
 
 	var opened, added, ran string
@@ -62,7 +63,7 @@ func TestNativeSectionsAndNewSessionMenu(t *testing.T) {
 		}
 		order = slices.DeleteFunc(order, func(label string) bool { return label == "Example host" })
 	}
-	if want := []string{"Summary", i18n.In("en", "sidebar_pinned"), "Bots", i18n.In("en", "projects"), i18n.In("en", "sessions_unassigned")}; !slices.Equal(order, want) {
+	if want := []string{"Summary", i18n.In("en", "sidebar_pinned"), "Bots", i18n.In("en", "projects")}; !slices.Equal(order, want) {
 		t.Fatalf("groups are %q, want %q", order, want)
 	}
 	if err := tt.Click("Frontend lead"); err != nil {
@@ -75,8 +76,8 @@ func TestNativeSectionsAndNewSessionMenu(t *testing.T) {
 		t.Fatalf("row opened %q, add ran %q", opened, added)
 	}
 
-	if countNamed(more) != 1 || countNamed(i18n.In("en", "more")) != 1 {
-		t.Fatalf("with entries New session is not split: %d, %d", countNamed(more), countNamed(i18n.In("en", "more")))
+	if countNamed(more) != 2 || countNamed(i18n.In("en", "more")) != 1 {
+		t.Fatalf("with entries Add project is not split: %d, %d", countNamed(more), countNamed(i18n.In("en", "more")))
 	}
 	if err := tt.Click(i18n.In("en", "more")); err != nil {
 		t.Fatal(err)

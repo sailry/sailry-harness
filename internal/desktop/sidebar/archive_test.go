@@ -56,10 +56,15 @@ func TestSidebarArchiveMode(t *testing.T) {
 			t.Fatal("filtering changed selection or project ownership")
 		}
 		order := s.Order()
-		for _, cv := range []*viewmodel.Conversation{chat, oldChat, first, oldFirst, second, oldSecond} {
+		for _, cv := range []*viewmodel.Conversation{first, oldFirst, second, oldSecond} {
 			want := cv.Archived == archived
 			if slices.Contains(order, cv.ID) != want || tt.HasText(cv.Title) != want {
 				t.Fatalf("archive mode %t has wrong session %q: %v", archived, cv.ID, order)
+			}
+		}
+		for _, cv := range []*viewmodel.Conversation{chat, oldChat} {
+			if slices.Contains(order, cv.ID) || tt.HasText(cv.Title) {
+				t.Fatalf("archive mode %t should omit standalone unassigned chat %q", archived, cv.ID)
 			}
 		}
 	}

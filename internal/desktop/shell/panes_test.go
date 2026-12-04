@@ -279,7 +279,7 @@ func TestPanesRender(t *testing.T) {
 		t.Errorf("%d drag handles", n)
 	}
 	// The band names the page; the terminal is a marked preview.
-	if !tt.HasText("Chats") || !tt.HasText("Terminal UI preview with project and worktree ownership; no PTY or shell is started") {
+	if !tt.HasText("Projects") || !tt.HasText("Terminal UI preview with project and worktree ownership; no PTY or shell is started") {
 		t.Errorf("header or terminal preview: %q", tt.Texts())
 	}
 	// The focused pane is the sidebar's selection.
@@ -288,7 +288,7 @@ func TestPanesRender(t *testing.T) {
 	}
 	// Another session chosen in the sidebar stands alone, the split
 	// coming back with one of its panes.
-	clickSidebarRow(t, tt, "Weeknight dinner ideas")
+	clickSidebarRow(t, tt, "Outline for the trip report")
 	if a.panes.Displayed() != nil || tt.HasText("Drag to split") {
 		t.Fatal("the split still shows")
 	}
@@ -450,7 +450,7 @@ func testDragSessionSplits(t *testing.T) {
 		t.Fatalf("focus %q", a.Sidebar.Selected)
 	}
 	// Then another below the first pane, by its left half's lower part.
-	row = visibleSidebarRow(t, tt, "Weeknight dinner ideas")
+	row = visibleSidebarRow(t, tt, "Outline for the trip report")
 	dragTo(t, tt, row, 520, 700, nil)
 	if got := len(a.panes.Displayed().Targets()); got != 3 || a.panes.Displayed().Children[0].Axis != panes.Column {
 		t.Fatalf("%d panes: %+v", got, a.panes.Displayed().Children[0])

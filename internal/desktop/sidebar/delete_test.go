@@ -131,16 +131,17 @@ func TestPreviewBatchDeletePreservesRemainingHost(t *testing.T) {
 	selected := &viewmodel.Conversation{Node: "local", ID: "shared"}
 	remaining := &viewmodel.Conversation{Node: "remote", ID: "shared"}
 	projectRow := &viewmodel.Conversation{Node: "local", ID: "project-session"}
-	project := &viewmodel.Project{ID: "project", Conversations: []*viewmodel.Conversation{projectRow}}
-	s := New(&viewmodel.Data{Unassigned: []*viewmodel.Conversation{selected, remaining}, Projects: []*viewmodel.Project{project}}, "")
+	localProject := &viewmodel.Project{ID: "local-project", Host: "local", Conversations: []*viewmodel.Conversation{selected, projectRow}}
+	remoteProject := &viewmodel.Project{ID: "remote-project", Host: "remote", Conversations: []*viewmodel.Conversation{remaining}}
+	s := New(&viewmodel.Data{Projects: []*viewmodel.Project{localProject, remoteProject}}, "")
 	s.SelectOn(selected.Node, selected.ID)
 	tt := ui.NewTester(func(c *ui.Context) { s.confirmDelete(c, selected, projectRow) }, 300, 200)
 	tt.Frame()
-	if s.Current() != selected || len(project.Conversations) != 1 || len(s.Data.Unassigned) != 2 {
+	if s.Current() != selected || len(localProject.Conversations) != 2 || len(remoteProject.Conversations) != 1 {
 		t.Fatal("prompt changed the preview before confirmation")
 	}
 	s.confirm.run()
-	if s.Current() != remaining || len(project.Conversations) != 0 || !slices.Equal(s.Data.Unassigned, []*viewmodel.Conversation{remaining}) {
+	if s.Current() != remaining || len(localProject.Conversations) != 0 || !slices.Equal(remoteProject.Conversations, []*viewmodel.Conversation{remaining}) {
 		t.Fatal("confirming the batch did not preserve the remaining host's session")
 	}
 }

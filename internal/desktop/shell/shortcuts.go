@@ -235,17 +235,32 @@ func (a *App) run(c *ui.Context, id string) {
 			a.keyed = id
 		}
 	case "conversation.new":
+		if !a.projectsEnabled {
+			return
+		}
 		// From the focused conversation the new one splits off to its
-		// right; from anywhere else it opens alone, without a project.
+		// right; otherwise open a new session in the active project, or
+		// open Add project when none is selected.
 		if t, ok := a.focusedConversationPane(c); ok {
 			a.newConversationBeside(c, t, panes.Right)
 			return
 		}
+		if pr := a.Data.ProjectOf(a.Sidebar.Selected); pr != nil {
+			a.Page = ConversationPage
+			a.Sidebar.NewSession(pr)
+			return
+		}
 		a.Page = ConversationPage
-		a.Sidebar.NewChat()
+		a.Sidebar.OpenEditor(nil)
 	case "project.new":
+		if !a.projectsEnabled {
+			return
+		}
 		a.Sidebar.OpenEditor(nil)
 	case "folder.open":
+		if !a.projectsEnabled {
+			return
+		}
 		a.Sidebar.OpenFolder(c, a.Host)
 	case "host.refresh":
 		if a.Hooks.Refresh != nil {
@@ -268,6 +283,9 @@ func (a *App) run(c *ui.Context, id string) {
 			a.PanelOpen = !a.PanelOpen
 		}
 	case "conversation.previous", "conversation.next":
+		if !a.projectsEnabled {
+			return
+		}
 		if next := adjacent(a, id == "conversation.next"); next != "" {
 			a.OpenConversation(next)
 		}

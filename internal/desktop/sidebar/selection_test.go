@@ -18,7 +18,9 @@ func TestSidebarSelectionGestures(t *testing.T) {
 			local := &viewmodel.Conversation{ID: "shared", Node: "local", Title: "Local session", Archived: archived}
 			remote := &viewmodel.Conversation{ID: "shared", Node: "remote", Title: "Remote session", Archived: archived}
 			other := &viewmodel.Conversation{ID: "other", Node: "local", Title: "Other session", Archived: archived}
-			s := New(&viewmodel.Data{Unassigned: []*viewmodel.Conversation{local, remote, other}}, "")
+			s := New(&viewmodel.Data{Projects: []*viewmodel.Project{
+				{ID: "proj", Name: "Project", Conversations: []*viewmodel.Conversation{local, remote, other}},
+			}}, "")
 			s.Archived = archived
 			*s.Sort = int(SortCreated)
 			tt := selectionTester(s)
@@ -76,10 +78,9 @@ func TestSidebarSelectionFollowsVisibleOrder(t *testing.T) {
 	for _, title := range []string{"Echo", "Delta", "Charlie", "Alpha", "Foxtrot", "Bravo"} {
 		project.Conversations = append(project.Conversations, &viewmodel.Conversation{ID: title, Title: title})
 	}
-	chat := &viewmodel.Conversation{ID: "chat", Title: "Top session"}
 	end := &viewmodel.Conversation{ID: "bottom", Title: "Bottom session"}
 	old := &viewmodel.Conversation{ID: "archived", Title: "Archived session", Archived: true}
-	s := New(&viewmodel.Data{Unassigned: []*viewmodel.Conversation{chat}, Projects: []*viewmodel.Project{
+	s := New(&viewmodel.Data{Projects: []*viewmodel.Project{
 		project,
 		{ID: "hidden", Name: "Hidden project", Conversations: []*viewmodel.Conversation{{ID: "hidden", Title: "Hidden session"}}},
 		{ID: "end", Name: "ZZ Last project", Conversations: []*viewmodel.Conversation{end, old}},
@@ -87,16 +88,15 @@ func TestSidebarSelectionFollowsVisibleOrder(t *testing.T) {
 	*s.Sort = int(SortName)
 	s.SetCollapsed([]string{"hidden"})
 	tt := selectionTester(s)
-	// Projects come before the unassigned chats.
 	clickSelectionRow(t, tt, "Alpha", 0)
-	clickSelectionRow(t, tt, chat.Title, ui.Shift)
-	assertSelectedRows(t, tt, "Alpha", "Bravo", "Charlie", "Delta", "Echo", end.Title, chat.Title)
-	if targets := s.menuTargets(end); len(targets) != Initial+2 {
+	clickSelectionRow(t, tt, end.Title, ui.Shift)
+	assertSelectedRows(t, tt, "Alpha", "Bravo", "Charlie", "Delta", "Echo", end.Title)
+	if targets := s.menuTargets(end); len(targets) != Initial+1 {
 		t.Fatalf("context menu has %d targets from the collapsed and limited order", len(targets))
 	}
 	clickSelectionRow(t, tt, i18n.In("en", "sidebar_sessions_more"), 0)
-	clickSelectionRow(t, tt, chat.Title, ui.Shift)
-	assertSelectedRows(t, tt, "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", end.Title, chat.Title)
+	clickSelectionRow(t, tt, end.Title, ui.Shift)
+	assertSelectedRows(t, tt, "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", end.Title)
 
 	s.Archived = true
 	tt.Frame()

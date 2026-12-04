@@ -108,7 +108,7 @@ func TestViewZoomAdaptsSidebar(t *testing.T) {
 		if seen[0] != z || !near(seen[1], 1280/z) {
 			t.Fatalf("%d%%: zoom %v, content %v wide", level, seen[0], seen[1])
 		}
-		button, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "shell_sessions"))
+		button, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "projects"))
 		wantRail := float32(RailWidth)
 		if level == 150 {
 			wantRail = 72

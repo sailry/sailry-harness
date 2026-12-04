@@ -5,6 +5,7 @@ package host
 import (
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
+	botnode "github.com/sailry/sailry-harness/modules/bot/node"
 	briefnode "github.com/sailry/sailry-harness/modules/brief/node"
 	browsernode "github.com/sailry/sailry-harness/modules/browser/node"
 	computernode "github.com/sailry/sailry-harness/modules/computer/node"
@@ -22,6 +23,7 @@ func Harness() moduleapi.Assembly {
 	return moduleapi.Assembly{
 		BundledDefaults: []plugins.DefaultPackage{},
 		Modules: []moduleapi.Module{
+			botnode.Module(),
 			filesnode.Module(),
 			briefnode.Module(),
 			ocrnode.Module(),

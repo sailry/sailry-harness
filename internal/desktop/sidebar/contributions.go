@@ -135,7 +135,7 @@ func (s *State) sections(c *ui.Context, sections []Section, top bool) {
 	}
 }
 
-// newSessionButton is New session, split by a menu chevron when native
+// newSessionButton is Add project, split by a menu chevron when native
 // pages contribute entries; without them it is the plain button.
 func (s *State) newSessionButton(c *ui.Context, label string) {
 	var entries []NewSessionEntry
@@ -143,12 +143,12 @@ func (s *State) newSessionButton(c *ui.Context, label string) {
 		entries = s.NewSessionEntries(c)
 	}
 	if len(entries) == 0 {
-		kit.NewSessionButton(c, "new", label).OnClick(s.NewChat)
+		kit.NewSessionButton(c, "add-project", label).OnClick(func() { s.OpenEditor(nil) })
 		return
 	}
 	p := theme.Of(c)
 	ui.Row(c.Key("new-split")).FillWidth().Gap(4).Children(func() {
-		kit.NewSessionButton(c, "new", label).Grow(1).Shrink(1).MinWidth(0).OnClick(s.NewChat)
+		kit.NewSessionButton(c, "add-project", label).Grow(1).Shrink(1).MinWidth(0).OnClick(func() { s.OpenEditor(nil) })
 		kit.MenuButton(c.Key("new-more"), "sidebar-new-more", func(b ui.Element) {
 			kit.PrimaryLook(c, b, false)
 			if v := p.Variant; v != nil {

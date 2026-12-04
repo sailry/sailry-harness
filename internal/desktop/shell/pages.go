@@ -132,16 +132,26 @@ func (a *App) ToggleSettings() {
 }
 
 // HomePage returns the assembly's configured default landing page when
-// available, falling back to ConversationPage.
+// available, falling back to ConversationPage when Projects are enabled or
+// the first registered visible workspace page.
 func (a *App) HomePage() Page { return a.homePage() }
 
 // homePage returns the assembly's configured default page when available,
-// falling back to ConversationPage.
+// falling back to ConversationPage when Projects are enabled, the first
+// registered visible workspace page, or SettingsPage.
 func (a *App) homePage() Page {
 	if a.defaultPage != "" && a.hasPage(a.defaultPage) {
 		return a.defaultPage
 	}
-	return ConversationPage
+	if a.projectsEnabled {
+		return ConversationPage
+	}
+	for _, p := range a.nativePages {
+		if !p.HideRail {
+			return p.Page
+		}
+	}
+	return SettingsPage
 }
 
 // ClosePage closes the independent page shown, back to the home page.
@@ -183,6 +193,10 @@ func (a *App) closable() bool {
 // the selected session's row, or New session reusing the unsent chat, leaves
 // the selection as it is: the sidebar marks those, so they go back too.
 func (a *App) followSelection() {
+	if !a.projectsEnabled {
+		a.shown = a.Sidebar.Selected
+		return
+	}
 	opened := a.Sidebar.TakeShown()
 	if a.Sidebar.TakeDraft() {
 		opened = true

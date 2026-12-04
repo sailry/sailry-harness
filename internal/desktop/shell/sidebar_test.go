@@ -127,24 +127,29 @@ func testSidebarGroups(t *testing.T) {
 		}
 		return false
 	}
-	actions := func(tt *ui.Tester) (chat, sort, add ui.AccessInfo) {
+	actions := func(tt *ui.Tester) (sort, add ui.AccessInfo) {
 		t.Helper()
-		found := sidebarNamed(tt, zh("workspace_new_session"), zh("sidebar_sort"), zh("project_add"))
-		if len(found) != 3 {
-			t.Fatalf("the header actions are %+v", found)
+		found := sidebarNamed(tt, zh("sidebar_sort"), zh("project_add"))
+		var header []ui.AccessInfo
+		for _, info := range found {
+			if info.Bounds.W == 20 && info.Bounds.H == 20 {
+				header = append(header, info)
+			}
 		}
-		// The projects' header is above the chats'; in it, sort is left of add.
-		sort, add, chat = found[0], found[1], found[2]
+		if len(header) != 2 {
+			t.Fatalf("the header actions are %+v", header)
+		}
+		sort, add = header[0], header[1]
 		if sort.Bounds.X > add.Bounds.X {
 			sort, add = add, sort
 		}
-		if chat.Name != zh("workspace_new_session") || sort.Name != zh("sidebar_sort") || add.Name != zh("project_add") {
-			t.Fatalf("the header actions are %q, %q, %q", chat.Name, sort.Name, add.Name)
+		if sort.Name != zh("sidebar_sort") || add.Name != zh("project_add") {
+			t.Fatalf("the header actions are %q, %q", sort.Name, add.Name)
 		}
-		return chat, sort, add
+		return sort, add
 	}
 
-	// A fresh profile: both groups are their headers alone.
+	// A fresh profile: Projects is its header alone.
 	empty := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}})
 	tt := open(empty)
 	snapshot(t, tt, "sidebar-empty")
@@ -153,19 +158,17 @@ func testSidebarGroups(t *testing.T) {
 			t.Errorf("the empty sidebar shows %q: %q", zh(key), tt.Texts())
 		}
 	}
-	// The groups are named in full: a third group, as the Recent one that
-	// is gone, fails here whatever its title.
-	if got, want := sidebarGroups(tt, empty), []string{zh("projects"), zh("sessions_unassigned")}; !slices.Equal(got, want) {
+	if got, want := sidebarGroups(tt, empty), []string{zh("projects")}; !slices.Equal(got, want) {
 		t.Fatalf("the empty sidebar's groups are %q, want %q", got, want)
 	}
-	chat, sort, add := actions(tt)
-	for _, b := range []ui.AccessInfo{chat, sort, add} {
+	sort, add := actions(tt)
+	for _, b := range []ui.AccessInfo{sort, add} {
 		if b.Bounds.W != 20 || b.Bounds.H != 20 || !drawn(tt, b) {
 			t.Errorf("%q is %vx%v, drawn %v, without the pointer", b.Name, b.Bounds.W, b.Bounds.H, drawn(tt, b))
 		}
 	}
-	if chat.Bounds.X != add.Bounds.X || add.Bounds.X-sort.Bounds.X-sort.Bounds.W != 8 || sort.Bounds.Y != add.Bounds.Y {
-		t.Errorf("the header actions are not in line: chat %+v, sort %+v, add %+v", chat.Bounds, sort.Bounds, add.Bounds)
+	if add.Bounds.X-sort.Bounds.X-sort.Bounds.W != 8 || sort.Bounds.Y != add.Bounds.Y {
+		t.Errorf("the header actions are not in line: sort %+v, add %+v", sort.Bounds, add.Bounds)
 	}
 
 	// Two projects with sessions, for the look.
@@ -174,24 +177,22 @@ func testSidebarGroups(t *testing.T) {
 	withTwo := NewLive(two)
 	tt = open(withTwo)
 	snapshot(t, tt, "sidebar-projects")
-	if got, want := sidebarGroups(tt, withTwo), []string{zh("sidebar_pinned"), zh("projects"), zh("sessions_unassigned")}; !slices.Equal(got, want) {
+	if got, want := sidebarGroups(tt, withTwo), []string{zh("sidebar_pinned"), zh("projects")}; !slices.Equal(got, want) {
 		t.Errorf("the groups are %q, want %q", got, want)
 	}
 	// The header actions' glyphs end where a row's marks do, 8 from its
 	// edge: the 20 DIP button 3 past its centered 14 DIP glyph.
-	chat, _, add = actions(tt)
-	row := sidebarNamed(tt, "Apple review")[0].Bounds
-	for _, b := range []ui.AccessInfo{chat, add} {
-		if b.Bounds.X+b.Bounds.W != row.X+row.W-8+3 || b.Bounds.W != 20 || b.Bounds.H != 20 || !drawn(tt, b) {
-			t.Errorf("%q %+v does not end its glyph 8 from the row's edge %+v", b.Name, b.Bounds, row)
-		}
+	_, add = actions(tt)
+	row := sidebarNamed(tt, "Keel survey")[0].Bounds
+	if add.Bounds.X+add.Bounds.W != row.X+row.W-8+3 || add.Bounds.W != 20 || add.Bounds.H != 20 || !drawn(tt, add) {
+		t.Errorf("%q %+v does not end its glyph 8 from the row's edge %+v", add.Name, add.Bounds, row)
 	}
 
 	// Each order, chosen in the menu: the pinned session stays first, then
-	// each project with its sessions, then the chats.
+	// each project with its sessions.
 	a := NewLive(groupsData())
 	tt = open(a)
-	names := []string{"Keel survey", "harbor", "Rigging", "Ballast", "deck plan", "Atlas", "Index maps", "contour lines", "cedar", "Grain", "mango notes", "Apple review", "banana split"}
+	names := []string{"Keel survey", "harbor", "Rigging", "Ballast", "deck plan", "Atlas", "Index maps", "contour lines", "cedar", "Grain"}
 	rows := func() []string {
 		var out []string
 		for _, info := range sidebarNamed(tt, names...) {
@@ -202,7 +203,7 @@ func testSidebarGroups(t *testing.T) {
 	choose := func(key string) {
 		t.Helper()
 		tt.Move(900, 600)
-		_, sort, _ := actions(tt)
+		sort, _ := actions(tt)
 		tt.ClickAt(sort.Bounds.X+sort.Bounds.W/2, sort.Bounds.Y+sort.Bounds.H/2)
 		settle(tt)
 		if key == "" {
@@ -211,7 +212,7 @@ func testSidebarGroups(t *testing.T) {
 		clickItem(t, tt, zh(key))
 		settle(tt)
 	}
-	updated := []string{"Keel survey", "cedar", "Grain", "harbor", "Rigging", "deck plan", "Ballast", "Keel survey", "Atlas", "Index maps", "contour lines", "Apple review", "mango notes", "banana split"}
+	updated := []string{"Keel survey", "cedar", "Grain", "harbor", "Rigging", "deck plan", "Ballast", "Keel survey", "Atlas", "Index maps", "contour lines"}
 	if got := rows(); !slices.Equal(got, updated) || a.Settings.Model.SessionOrder != int(sidebar.SortUpdated) {
 		t.Fatalf("the default order, recently updated, is %d: %q", a.Settings.Model.SessionOrder, got)
 	}
@@ -235,8 +236,8 @@ func testSidebarGroups(t *testing.T) {
 		sort sidebar.Sort
 		want []string
 	}{
-		{"session_order_created", sidebar.SortCreated, []string{"Keel survey", "cedar", "Grain", "Atlas", "Index maps", "contour lines", "harbor", "Rigging", "Ballast", "deck plan", "Keel survey", "mango notes", "Apple review", "banana split"}},
-		{"session_order_name", sidebar.SortName, []string{"Keel survey", "Atlas", "contour lines", "Index maps", "cedar", "Grain", "harbor", "Ballast", "deck plan", "Keel survey", "Rigging", "Apple review", "banana split", "mango notes"}},
+		{"session_order_created", sidebar.SortCreated, []string{"Keel survey", "cedar", "Grain", "Atlas", "Index maps", "contour lines", "harbor", "Rigging", "Ballast", "deck plan", "Keel survey"}},
+		{"session_order_name", sidebar.SortName, []string{"Keel survey", "Atlas", "contour lines", "Index maps", "cedar", "Grain", "harbor", "Ballast", "deck plan", "Keel survey", "Rigging"}},
 		{"session_order_recent", sidebar.SortUpdated, updated},
 	} {
 		choose(c.key)
@@ -245,9 +246,9 @@ func testSidebarGroups(t *testing.T) {
 		}
 		// Next and previous conversation follow the rows.
 		if got, want := a.Sidebar.Order(), map[sidebar.Sort][]string{
-			sidebar.SortCreated: {"keel", "grain", "index", "contour", "rigging", "ballast", "deck", "mango", "apple", "banana"},
-			sidebar.SortName:    {"keel", "contour", "index", "grain", "ballast", "deck", "rigging", "apple", "banana", "mango"},
-			sidebar.SortUpdated: {"keel", "grain", "rigging", "deck", "ballast", "index", "contour", "apple", "mango", "banana"},
+			sidebar.SortCreated: {"keel", "grain", "index", "contour", "rigging", "ballast", "deck"},
+			sidebar.SortName:    {"keel", "contour", "index", "grain", "ballast", "deck", "rigging"},
+			sidebar.SortUpdated: {"keel", "grain", "rigging", "deck", "ballast", "index", "contour"},
 		}[c.sort]; !slices.Equal(got, want) {
 			t.Errorf("%s: next and previous go %q, want %q", c.key, got, want)
 		}
@@ -295,7 +296,7 @@ func testSidebarGroups(t *testing.T) {
 	if got := b.Sidebar.Collapsed(); !slices.Equal(got, []string{"notes"}) {
 		t.Errorf("the old UI state collapsed %q", got)
 	}
-	if got, want := sidebarGroups(bt, b), []string{i18n.In("en", "sidebar_pinned"), i18n.In("en", "projects"), i18n.In("en", "sessions_unassigned")}; !slices.Equal(got, want) {
+	if got, want := sidebarGroups(bt, b), []string{i18n.In("en", "sidebar_pinned"), i18n.In("en", "projects")}; !slices.Equal(got, want) {
 		t.Errorf("the old UI state shows the groups %q, want %q", got, want)
 	}
 }
@@ -329,79 +330,38 @@ func newSession(t *testing.T, tt *ui.Tester) (button, plus ui.AccessInfo) {
 // focus back in the draft's editor.
 func testSidebarNewSession(t *testing.T) {
 	a, tt := newTester(t)
-	press := func() {
-		t.Helper()
-		b, _ := newSession(t, tt)
-		tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
-		settle(tt)
-	}
-	disabled := func() (bool, bool) {
-		t.Helper()
-		b, plus := newSession(t, tt)
-		return b.Disabled, plus.Disabled
-	}
-	count := func() int { return len(a.Data.Unassigned) }
-	before, selected := count(), a.Sidebar.Selected
-	if b, plus := disabled(); b || plus {
-		t.Fatalf("New session starts disabled: %v %v", b, plus)
-	}
-	press()
+	pr := a.Data.Projects[0]
+	before, selected := len(pr.Conversations), a.Sidebar.Selected
+	a.Sidebar.NewSession(pr)
+	settle(tt)
 	draft := a.Sidebar.Selected
-	if draft == selected || count() != before+1 || !tt.HasText(i18n.In("en", "welcome_title")) {
-		t.Fatalf("New session opened %q among %d chats", draft, count())
+	if draft == selected || len(pr.Conversations) != before+1 || !tt.HasText(i18n.In("en", "welcome_title")) {
+		t.Fatalf("NewSession opened %q among %d project conversations", draft, len(pr.Conversations))
 	}
 	editor := i18n.In("en", "composer")
-	if b, plus := disabled(); b || plus || !tt.Focused(editor) {
-		t.Fatalf("over the unsent chat New session is disabled %v, its + %v, the editor focused %v", b, plus, tt.Focused(editor))
+	if !tt.Focused(editor) {
+		t.Fatalf("over the unsent draft, the editor is not focused")
 	}
-	// The focus leaves the editor; New session over the same draft brings
-	// it back, as does the Chats group's "+".
-	for _, again := range []string{"button", "plus"} {
-		if err := tt.Click(i18n.In("en", "details")); err != nil {
-			t.Fatal(err)
-		}
-		settle(tt)
-		if tt.Focused(editor) {
-			t.Fatalf("%s: the details toggle left the focus in the editor", again)
-		}
-		b, _ := newSession(t, tt)
-		if again == "plus" {
-			b = visibleSidebarRow(t, tt, i18n.In("en", "workspace_new_session"))
-		}
-		tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
-		settle(tt)
-		if !tt.Focused(editor) || a.Sidebar.Selected != draft || count() != before+1 {
-			t.Fatalf("%s: New session over the draft focused the editor %v, selected %q among %d", again, tt.Focused(editor), a.Sidebar.Selected, count())
-		}
+	if err := tt.Click(i18n.In("en", "details")); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if tt.Focused(editor) {
+		t.Fatalf("the details toggle left the focus in the editor")
+	}
+	a.Sidebar.NewSession(pr)
+	settle(tt)
+	if !tt.Focused(editor) || a.Sidebar.Selected != draft || len(pr.Conversations) != before+1 {
+		t.Fatalf("NewSession over the draft focused the editor %v, selected %q among %d", tt.Focused(editor), a.Sidebar.Selected, len(pr.Conversations))
 	}
 	snapshot(t, tt, "new-session-refocus")
-	// From another session it is enabled and goes back to the unsent chat.
-	// Cmd+N with the focus outside a conversation pane is the same New
-	// session; from inside one it splits off a fresh conversation instead
-	// (testPaneKeysFreshFromDraft).
-	clickSidebarRow(t, tt, "Port the neutral theme tokens")
-	settle(tt)
-	if b, plus := disabled(); b || plus || a.Sidebar.Selected == draft {
-		t.Fatalf("over another session New session is disabled %v %v", b, plus)
-	}
-	tt.Key(ui.Cmd, ui.KeyN)
-	settle(tt)
-	if a.Sidebar.Selected != draft || count() != before+1 || !tt.Focused(editor) {
-		t.Fatalf("Cmd+N from the sidebar stacked a chat: %q among %d, the editor focused %v", a.Sidebar.Selected, count(), tt.Focused(editor))
-	}
-	click(t, tt, "Port the neutral theme tokens")
-	settle(tt)
-	press()
-	if a.Sidebar.Selected != draft || count() != before+1 {
-		t.Fatalf("New session did not reuse the unsent chat: %q among %d", a.Sidebar.Selected, count())
-	}
-	// Beside a host's page the sessions stay: New session and the selected
-	// session's own row both show the conversation.
+	// Beside a host's page the sessions stay: NewSession and clicking the selected
+	// session's own row both return to the conversation.
 	for _, back := range []struct {
 		name string
 		do   func()
 	}{
-		{"New session", press},
+		{"NewSession", func() { a.Sidebar.NewSession(pr); settle(tt) }},
 		{"the selected row", func() {
 			a.Sidebar.Selected = "sailry-go/theme"
 			a.openHost("remote", false)
@@ -412,43 +372,38 @@ func testSidebarNewSession(t *testing.T) {
 	} {
 		a.openHost("remote", false)
 		settle(tt)
-		if b, plus := disabled(); a.Page != HostPage || b || plus {
-			t.Fatalf("%s: beside the host page New session is disabled %v %v on page %q", back.name, b, plus, a.Page)
-		}
 		back.do()
 		if a.Page != ConversationPage {
 			t.Fatalf("%s left the host page %q showing", back.name, a.Page)
 		}
 	}
-	// Once something is sent in it, the chat is a session like the others
-	// and New session opens another.
+	// Once something is sent in it, NewSession opens another draft in the project.
 	a.Sidebar.Selected = draft
 	a.Data.Find(draft).Title = "Sent"
 	settle(tt)
-	if b, plus := disabled(); b || plus {
-		t.Fatalf("after sending New session is disabled %v %v", b, plus)
-	}
-	press()
-	if a.Sidebar.Selected == draft || count() != before+2 {
-		t.Fatalf("New session after sending opened %q among %d", a.Sidebar.Selected, count())
+	a.Sidebar.NewSession(pr)
+	settle(tt)
+	if a.Sidebar.Selected == draft || len(pr.Conversations) != before+2 {
+		t.Fatalf("NewSession after sending opened %q among %d", a.Sidebar.Selected, len(pr.Conversations))
 	}
 
 	// Live: the runtime owns the drafts, reuses the one of a location and
 	// keeps them out of the sidebar's list; a saved session without a title
 	// is not one.
+	proj := &viewmodel.Project{ID: "p1", Name: "Project", Conversations: []*viewmodel.Conversation{{ID: "saved"}}}
 	live := NewLive(&viewmodel.Data{
-		Unassigned: []*viewmodel.Conversation{{ID: "saved"}},
-		Workspace:  &viewmodel.Workspace{},
+		Projects:  []*viewmodel.Project{proj},
+		Workspace: &viewmodel.Workspace{},
 	})
 	drafts := 0
-	live.Sidebar.Actions = &sidebar.Actions{NewDraft: func(*viewmodel.Project) {
+	live.Sidebar.Actions = &sidebar.Actions{NewDraft: func(target *viewmodel.Project) {
+		if target == nil {
+			t.Fatal("NewDraft called without project")
+		}
 		if drafts == 0 {
 			drafts++
 			cv := &viewmodel.Conversation{ID: fmt.Sprintf("draft/%d", drafts)}
-			live.Data.Unassigned = append([]*viewmodel.Conversation{cv}, live.Data.Unassigned...)
-			listed := *live.Data
-			listed.Unassigned = live.Data.Unassigned[1:]
-			live.Sidebar.Data = &listed
+			proj.Conversations = append([]*viewmodel.Conversation{cv}, proj.Conversations...)
 		}
 		live.Page, live.Sidebar.Selected = ConversationPage, "draft/1"
 	}}
@@ -456,15 +411,13 @@ func testSidebarNewSession(t *testing.T) {
 	a, tt = live, ui.NewTesterWith(live.View, 1280, 820, opaque)
 	tt.SetLocale("en")
 	tt.Frame()
-	if b, plus := disabled(); b || plus || a.Sidebar.Selected != "saved" {
-		t.Fatalf("over a saved untitled session New session is disabled %v %v", b, plus)
-	}
-	press()
+	a.Sidebar.NewSession(proj)
+	settle(tt)
 	if drafts != 1 || a.Sidebar.Selected != "draft/1" {
-		t.Fatalf("live New session made %d drafts, selected %q", drafts, a.Sidebar.Selected)
+		t.Fatalf("live NewSession made %d drafts, selected %q", drafts, a.Sidebar.Selected)
 	}
-	if b, plus := disabled(); b || plus || !tt.Focused(editor) {
-		t.Fatalf("over the live draft New session is disabled %v, its + %v, the editor focused %v", b, plus, tt.Focused(editor))
+	if !tt.Focused(editor) {
+		t.Fatal("over the live draft, the editor is not focused")
 	}
 	if err := tt.Click(i18n.In("en", "details")); err != nil {
 		t.Fatal(err)
@@ -473,14 +426,15 @@ func testSidebarNewSession(t *testing.T) {
 	if tt.Focused(editor) {
 		t.Fatal("the details toggle left the focus in the live draft's editor")
 	}
-	press()
+	a.Sidebar.NewSession(proj)
+	settle(tt)
 	if !tt.Focused(editor) {
-		t.Fatal("New session over the live draft did not focus its editor")
+		t.Fatal("NewSession over the live draft did not focus its editor")
 	}
 	a.Do("conversation.new")
 	settle(tt)
-	if drafts != 1 || count() != 2 || len(a.Sidebar.Data.Unassigned) != 1 {
-		t.Fatalf("live New session stacked drafts: %d, %d chats, %d listed", drafts, count(), len(a.Sidebar.Data.Unassigned))
+	if drafts != 1 || len(proj.Conversations) != 2 {
+		t.Fatalf("live NewSession stacked drafts: %d, %d conversations", drafts, len(proj.Conversations))
 	}
 }
 
@@ -580,19 +534,19 @@ func testSidebarDoubleClickRenamesInPlace(t *testing.T) {
 
 func testSidebarRenameKeepsEmptyTitleOut(t *testing.T) {
 	a, tt := newTester(t)
-	cv := a.Data.Find("chat/regex")
+	cv := a.Data.Find("sailry-go/theme")
 	a.Sidebar.StartRename(cv)
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Key(0, ui.KeyBackspace)
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if cv.Title != "Regex for semantic versions" || !tt.HasText(i18n.In("en", "session_title_required")) {
+	if cv.Title != "Port the neutral theme tokens" || !tt.HasText(i18n.In("en", "session_title_required")) {
 		t.Errorf("an empty title was taken: %q", cv.Title)
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if !tt.HasText("Regex for semantic versions") {
+	if !tt.HasText("Port the neutral theme tokens") {
 		t.Error("Escape did not give the rename up")
 	}
 }
@@ -1054,26 +1008,6 @@ func testSidebarDeleteConfirms(t *testing.T) {
 		t.Fatalf("the confirmation does not name the session alone: %q", tt.Texts())
 	}
 	clickButton(t, tt, i18n.In("en", "settings_delete"))
-	tt.Frame()
-	// A chat without a project is told once that its private workspace's
-	// files go with it.
-	for _, cv := range a.Data.Unassigned {
-		if a.Data.ProjectOf(cv.ID) != nil {
-			t.Fatalf("the chat %q has a project", cv.ID)
-		}
-	}
-	chat := a.Data.Unassigned[0]
-	name := chat.Title
-	row := visibleSidebarRow(t, tt, name)
-	tt.RightClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
-	if err := tt.ChooseMenuItem(i18n.In("en", "session_delete")); err != nil {
-		t.Fatalf("%v: %q", err, tt.Menu())
-	}
-	tt.Frame()
-	if want := i18n.In("en", "session_delete_private_named", "name", name); !tt.HasText(want) {
-		t.Fatalf("the chat's confirmation: %q, want %q", tt.Texts(), want)
-	}
-	clickButton(t, tt, i18n.In("en", "settings_cancel"))
 	tt.Frame()
 	if a.Data.Find("sailry-go/theme") != nil {
 		t.Fatal("the session was not deleted")

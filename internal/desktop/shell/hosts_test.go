@@ -495,8 +495,10 @@ func hostNoProjects(t *testing.T, tt *ui.Tester, where string) {
 			t.Errorf("%s shows the removed projects section's empty state %q", where, text)
 		}
 	}
-	if titles > 1 {
-		t.Errorf("%s names Projects %d times, want the sidebar's group alone: %q", where, titles, tt.Texts())
+	// The rail button and the sidebar's Projects group each name Projects;
+	// nothing on the host page itself should add a third copy.
+	if titles > 2 {
+		t.Errorf("%s names Projects %d times, want at most rail + sidebar group: %q", where, titles, tt.Texts())
 	}
 	// The page is right of the side column: no Add project is in it.
 	edge, ok := tt.Find(en("host_uptime"))

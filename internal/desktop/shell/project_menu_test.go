@@ -494,11 +494,6 @@ func TestProjectMenu(t *testing.T) {
 			tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
 			settle(tt)
 		}
-		chats := len(a.Data.Unassigned)
-		press(en("workspace_new_session"))
-		if len(a.Data.Unassigned) != chats+1 || a.Sidebar.Selected != a.Data.Unassigned[0].ID {
-			t.Fatalf("the chats' + made %d chats, selected %q", len(a.Data.Unassigned)-chats, a.Sidebar.Selected)
-		}
 		press(en("sidebar_sort"))
 		clickItem(t, tt, en("session_order_name"))
 		settle(tt)

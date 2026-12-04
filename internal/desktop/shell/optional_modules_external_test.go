@@ -54,6 +54,8 @@ func TestSampleProjectTerminalMenuFollowsAssembly(t *testing.T) {
 	for _, installed := range []bool{false, true} {
 		name := "Harness"
 		assembly := harness.Harness()
+		assembly.EnableProjects = true
+		assembly.DefaultPage = shell.ConversationPage
 		if installed {
 			name = "with Terminal"
 			testassembly.RegisterTerminalFixture(&assembly)
@@ -114,7 +116,7 @@ func TestOptionalDesktopControls(t *testing.T) {
 	}{
 		{"empty", shell.Assembly{}, false},
 		{"Harness", harness.Harness(), false},
-		{"Code contributions", testassembly.Full(), true},
+		{"Code contributions", func() shell.Assembly { a := testassembly.Full(); a.EnableProjects = true; return a }(), true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			project := &viewmodel.Project{ID: "fixture", Host: "local", Name: "Fixture", Path: "/fixture"}

@@ -121,6 +121,9 @@ func (h *memoryTestHost) saveBot(t *testing.T, ctx context.Context, key string) 
 }
 
 func TestOwnerManagesBotMemoriesAcrossProjectsAndAfterRemoval(t *testing.T) {
+	RegisterKind("project")
+	RegisterScope("project")
+	t.Cleanup(resetRegistryForTest)
 	h, owner := newMemoryTestHost(t)
 	ctx := store.WithUser(t.Context(), owner)
 	client := storageClient{host: h}

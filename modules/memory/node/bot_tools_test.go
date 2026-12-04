@@ -174,6 +174,9 @@ func TestSaveMemoryBotFlagBindsOnlyTheExecutingBot(t *testing.T) {
 }
 
 func TestBotMemoryFollowsTheBotAcrossProjectsExceptProjectFacts(t *testing.T) {
+	RegisterKind("project")
+	RegisterScope("project")
+	t.Cleanup(resetRegistryForTest)
 	h, owner := newMemoryTestHost(t)
 	ctx := store.WithUser(t.Context(), owner)
 	role := h.saveBot(t, ctx, "reviewer")

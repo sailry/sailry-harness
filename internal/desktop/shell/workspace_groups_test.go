@@ -16,10 +16,12 @@ import (
 
 func workspaceGroupsFixture(t *testing.T, width int, assembly Assembly) (*App, *ui.Tester) {
 	t.Helper()
-	data := &viewmodel.Data{Workspace: &viewmodel.Workspace{}}
+	assembly.EnableProjects = true
+	proj := &viewmodel.Project{ID: "proj", Name: "Project"}
 	for _, id := range []string{"a", "b", "c", "d", "e"} {
-		data.Unassigned = append(data.Unassigned, &viewmodel.Conversation{ID: id, Title: "Conversation " + id})
+		proj.Conversations = append(proj.Conversations, &viewmodel.Conversation{ID: id, Title: "Conversation " + id})
 	}
+	data := &viewmodel.Data{Workspace: &viewmodel.Workspace{}, Projects: []*viewmodel.Project{proj}}
 	a := NewLiveWithAssembly(data, assembly)
 	a.Sidebar.Selected = "a"
 	a.focusPane(session("a"))
@@ -296,7 +298,7 @@ func TestWorkspaceGroupsScrollInNarrowHeader(t *testing.T) {
 func TestSidebarSelectionBesideRunningTab(t *testing.T) {
 	running := &viewmodel.Conversation{ID: "a", Title: "Conversation a", Status: viewmodel.Running}
 	idle := &viewmodel.Conversation{ID: "b", Title: "Conversation b"}
-	a := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}, Unassigned: []*viewmodel.Conversation{running, idle}})
+	a := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}, Projects: []*viewmodel.Project{{ID: "proj", Name: "Project", Conversations: []*viewmodel.Conversation{running, idle}}}})
 	a.focusPane(session("a"))
 	// Open already, as ⌘T, an earlier click or restored tabs leave it.
 	a.panes.Keep(session("a"))
@@ -383,15 +385,15 @@ func sidebarRow(t *testing.T, tt *ui.Tester, title string) ui.AccessInfo {
 // selection the window falls back to open one again.
 func TestSidebarClicksOpenTabs(t *testing.T) {
 	data := func(status viewmodel.Status, ids ...string) *viewmodel.Data {
-		d := &viewmodel.Data{Workspace: &viewmodel.Workspace{}}
+		proj := &viewmodel.Project{ID: "proj", Name: "Project"}
 		for _, id := range ids {
 			cv := &viewmodel.Conversation{ID: id, Title: "Conversation " + id}
 			if id == "a" {
 				cv.Status = status
 			}
-			d.Unassigned = append(d.Unassigned, cv)
+			proj.Conversations = append(proj.Conversations, cv)
 		}
-		return d
+		return &viewmodel.Data{Workspace: &viewmodel.Workspace{}, Projects: []*viewmodel.Project{proj}}
 	}
 	a := NewLive(data(viewmodel.Idle, "a", "b", "c"))
 	a.Sidebar.Selected = "a"
@@ -676,9 +678,11 @@ func TestHeaderTabsDragToReorder(t *testing.T) {
 }
 
 func TestHeaderTabsDragToSplit(t *testing.T) {
-	a := NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}, Unassigned: []*viewmodel.Conversation{
-		{ID: "a", Title: "Conversation a"}, {ID: "b", Title: "Conversation b"},
-	}}, TestHarnessAssembly())
+	a := NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}, Projects: []*viewmodel.Project{{
+		ID: "proj", Name: "Project", Conversations: []*viewmodel.Conversation{
+			{ID: "a", Title: "Conversation a"}, {ID: "b", Title: "Conversation b"},
+		},
+	}}}, TestHarnessAssembly())
 	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
 	tt.SetLocale("en")
 	tt.SetScale(0.25)
@@ -767,7 +771,7 @@ func TestForgetSessionOnlyOnDeletion(t *testing.T) {
 	a, tt := workspaceGroupsFixture(t, 1280, Assembly{})
 	a.OpenConversation("e")
 	tt.Frame()
-	a.Data.Unassigned = slices.DeleteFunc(a.Data.Unassigned, func(cv *viewmodel.Conversation) bool { return cv.ID == "e" || cv.ID == "b" })
+	a.Data.Projects[0].Conversations = slices.DeleteFunc(a.Data.Projects[0].Conversations, func(cv *viewmodel.Conversation) bool { return cv.ID == "e" || cv.ID == "b" })
 	a.OpenConversation("a")
 	tt.Frame()
 	tt.Frame()

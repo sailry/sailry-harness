@@ -17,6 +17,9 @@ func (*memoryTestHost) PluginInstalled(context.Context, string) (bool, bool, err
 }
 
 func TestBotModelContextOnAutomaticDelegatedAndAssignedTurns(t *testing.T) {
+	RegisterKind("project")
+	RegisterScope("project")
+	t.Cleanup(resetRegistryForTest)
 	h, owner := newMemoryTestHost(t)
 	ctx := store.WithUser(t.Context(), owner)
 	parent, child := h.saveBot(t, ctx, "parent"), h.saveBot(t, ctx, "child")
@@ -90,6 +93,9 @@ func TestBotModelContextOnAutomaticDelegatedAndAssignedTurns(t *testing.T) {
 }
 
 func TestFixedBotMemoryPrioritizesNewestWithinQuotedByteBudget(t *testing.T) {
+	RegisterKind("project")
+	RegisterScope("project")
+	t.Cleanup(resetRegistryForTest)
 	h, owner := newMemoryTestHost(t)
 	ctx := store.WithUser(t.Context(), owner)
 	role := h.saveBot(t, ctx, "budget")

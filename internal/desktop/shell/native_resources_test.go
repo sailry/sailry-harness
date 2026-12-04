@@ -21,7 +21,7 @@ func TestRegisteredPanelResourceDrivesLauncherMenuShortcutAndRenderer(t *testing
 	opened, tabActions := 0, 0
 	var releases []panel.TabRelease
 	const tabAction = "Fixture tab action"
-	var assembly Assembly
+	assembly := Assembly{EnableProjects: true}
 	assembly.RegisterPanelResource(panel.Resource{
 		Kind: kind, Label: label, Icon: icons.Folder, Order: 30,
 		Mods: ui.Ctrl, Key: ui.KeyJ,
@@ -146,7 +146,7 @@ func TestPanelShortcutBindingDrivesWindowAndKeyCaps(t *testing.T) {
 			Render: func(c *ui.Context, _ *panel.State, _ panel.Tab) { ui.Text(c, "resource body") },
 		})
 	}
-	var assembly Assembly
+	assembly := Assembly{EnableProjects: true}
 	register(&assembly, first, 10, ui.KeyJ, "")
 	register(&assembly, panel.Kind(manifest.Resource), 20, 0, *manifest.Shortcut)
 	register(&assembly, mouseOnly, 30, 0, "")

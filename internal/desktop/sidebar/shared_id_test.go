@@ -18,12 +18,12 @@ func TestOrdersKeepEachHostsSharedID(t *testing.T) {
 	local := &viewmodel.Conversation{Node: "local", ID: "shared", Title: "b", Updated: now, Pinned: true}
 	remote := &viewmodel.Conversation{Node: "remote", ID: "shared", Title: "a", Updated: now.Add(-time.Minute), Pinned: true}
 	other := &viewmodel.Conversation{Node: "local", ID: "other", Title: "c", Updated: now.Add(time.Minute)}
-	localProject := &viewmodel.Project{Host: "local", ID: "project"}
-	remoteProject := &viewmodel.Project{Host: "remote", ID: "project"}
-	s := New(&viewmodel.Data{Unassigned: []*viewmodel.Conversation{local, remote, other}, Projects: []*viewmodel.Project{localProject, remoteProject}}, "")
+	localProject := &viewmodel.Project{Host: "local", ID: "project", Conversations: []*viewmodel.Conversation{local, other}}
+	remoteProject := &viewmodel.Project{Host: "remote", ID: "project", Conversations: []*viewmodel.Conversation{remote}}
+	s := New(&viewmodel.Data{Projects: []*viewmodel.Project{localProject, remoteProject}}, "")
 	for _, by := range []Sort{SortCreated, SortUpdated, SortName} {
 		*s.Sort = int(by)
-		got := s.sessions(s.Data.Unassigned)
+		got := s.sessions([]*viewmodel.Conversation{local, remote, other})
 		if len(got) != 3 || !slices.Contains(got, local) || !slices.Contains(got, remote) || !slices.Contains(got, other) {
 			t.Errorf("sort %v: sessions %v", by, got)
 		}
@@ -93,7 +93,10 @@ func TestSelectionKeepsTheClickedHost(t *testing.T) {
 	local := &viewmodel.Conversation{Node: "local", ID: "shared", Title: "Local shared"}
 	remote := &viewmodel.Conversation{Node: "remote", ID: "shared", Title: "Remote shared"}
 	other := &viewmodel.Conversation{Node: "local", ID: "other", Title: "Other"}
-	s := New(&viewmodel.Data{Unassigned: []*viewmodel.Conversation{local, remote, other}}, other.ID)
+	s := New(&viewmodel.Data{Projects: []*viewmodel.Project{
+		{Host: "local", ID: "local-proj", Name: "Local Project", Conversations: []*viewmodel.Conversation{local, other}},
+		{Host: "remote", ID: "remote-proj", Name: "Remote Project", Conversations: []*viewmodel.Conversation{remote}},
+	}}, other.ID)
 	tt := ui.NewTesterWith(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
 		ui.Column(c).Fill().Children(func() { View(c, s) })

@@ -135,7 +135,7 @@ func testSidebarOpensConversation(t *testing.T) {
 
 func testSidebarShowMore(t *testing.T) {
 	_, tt := newTester(t)
-	hidden := "zsh completion errors" // the 6th chat without a project
+	hidden := "CI macOS capacity notes" // past the initial limit in sailry-public
 	if tt.HasText(hidden) {
 		t.Fatal("rows past the limit show before Show more")
 	}
@@ -508,8 +508,8 @@ func TestSettingsNavigation(t *testing.T) {
 			t.Fatalf("Settings came back on page %q with details %+v", a.Page, a.Settings.Details)
 		}
 	}
-	// Back to the conversation, the rail's Chats.
-	clickButton(t, tt, i18n.In("en", "shell_sessions"))
+	// Back to the conversation, the rail's Projects entry.
+	clickButton(t, tt, i18n.In("en", "projects"))
 	if a.Page != ConversationPage {
 		t.Error("the rail does not go back to conversations")
 	}
@@ -550,7 +550,7 @@ func TestChinese(t *testing.T) {
 	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
 	tt.SetLocale("zh-CN")
 	tt.Frame()
-	for _, want := range []string{"新会话", i18n.In("zh-CN", "preview")} {
+	for _, want := range []string{i18n.In("zh-CN", "project_add"), i18n.In("zh-CN", "preview")} {
 		if !tt.HasText(want) {
 			t.Errorf("zh-CN lacks %q: %q", want, tt.Texts())
 		}
@@ -558,12 +558,12 @@ func TestChinese(t *testing.T) {
 	snapshot(t, tt, "conversation-zh")
 }
 
-// newChat opens a new conversation through the sidebar's button, over the
-// navigation at the top (the rail's button has the same name).
+// newChat opens a new conversation in the active project.
 func newChat(t *testing.T, a *App, tt *ui.Tester) *preview.Conversation {
 	t.Helper()
 	before := a.Sidebar.Selected
-	tt.ClickAt(RailWidth+NavWidth/2, HeaderHeight+32)
+	a.Sidebar.NewSession(a.Data.Projects[0])
+	tt.Frame()
 	cv := a.Data.Find(a.Sidebar.Selected)
 	if cv == nil || cv.ID == before || len(cv.Turns) != 0 {
 		t.Fatalf("no new conversation: %q", a.Sidebar.Selected)

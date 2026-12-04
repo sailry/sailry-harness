@@ -163,7 +163,7 @@ func parseStoredEntry(rec protocol.PluginStorageEntry) (storedEntry, error) {
 	if val.V != 1 || !pageIDRE.MatchString(val.BodyPage) || !hash16RE.MatchString(val.Hash) || !strings.HasPrefix(rec.Key, entryPrefix) {
 		return storedEntry{}, failFault(protocol.ErrorCodeInvalidRequest, "memory storage is incompatible")
 	}
-	if err := validateSummary(val.Summary); err != nil {
+	if err := validateStoredSummary(val.Summary); err != nil {
 		return storedEntry{}, err
 	}
 	if val.BodyRevision < 1 || val.BodyRevision > val.Summary.Revision {
@@ -232,7 +232,7 @@ func resolveBody(meta storedEntry, source bodyPageRecord) (memoryEntry, error) {
 		return memoryEntry{}, failFault(protocol.ErrorCodeRevisionConflict, "memory body changed")
 	}
 	entry := memoryEntry{Summary: meta.Summary, Body: content.Body}
-	if err := validateEntry(entry); err != nil {
+	if err := validateStoredEntry(entry); err != nil {
 		return memoryEntry{}, err
 	}
 	return entry, nil
