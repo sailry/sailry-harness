@@ -267,14 +267,7 @@ func agentHero(c *ui.Context, name, description string, avatar func(*ui.Context,
 	}
 	ui.Column(c.Key("agent")).MaxWidth(max(room, 0)).Gap(8).Padding(4, 0).AlignItems(ui.Center).Children(func() {
 		if avatar != nil {
-			ui.Box(c.Key("avatar")).
-				Padding(4).
-				Radius((picture+8)/2).
-				Background(p.Surface).
-				Border(1, p.Border).
-				Shadow(0, 8, 24, 0, p.Foreground.Alpha(0.08)).
-				Margin(0, 0, 6, 0).
-				Children(func() { avatar(c, picture) })
+			ui.Box(c.Key("avatar")).Margin(0, 0, 6, 0).Children(func() { avatar(c, picture) })
 		}
 		ui.Text(c, name).FontSize(size).FontWeight(600).MinWidth(0).TextAlign(ui.Center)
 		if description != "" {
