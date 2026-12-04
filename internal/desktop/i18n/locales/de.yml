@@ -624,6 +624,7 @@ chat_search: Unterhaltung durchsuchen
 chat_search_result: 'Suchergebnisse für:'
 chat_status_unsynced: Status nicht synchronisiert
 chat_sync_failed: Synchronisierung der Unterhaltung fehlgeschlagen
+compact_auto_failed: Automatische Komprimierung fehlgeschlagen
 compact_reason_unknown: Für diesen Fehler wurden keine weiteren Details aufgezeichnet
 composer_cache: Cache
 composer_compression_hint: 'Kontextkomprimierung: keine Laufzeitdaten (UI-Vorschau)'

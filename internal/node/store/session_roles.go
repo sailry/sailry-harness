@@ -327,6 +327,9 @@ func sessionTeamCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 			session.Roles, err = SelectSessionRoles(ctx, db, node, initial, []protocol.RoleReference{*v.Role})
 			if err == nil {
 				session.Roles.SelectedRole = v.Role.ID
+				if len(session.Roles.Profiles) == 1 {
+					session.Config, _, err = groupRoleConfig(session.Config, session.Roles, session.Roles.Profiles[0])
+				}
 			}
 		} else {
 			session.Roles, err = CaptureSessionRoles(ctx, db, node, v.Execution, v.Team, v.Models)

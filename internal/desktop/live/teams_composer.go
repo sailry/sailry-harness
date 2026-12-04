@@ -502,13 +502,13 @@ func (r *Runtime) projectTeamComposer(cv *viewmodel.Conversation, comp *composer
 	}
 	if targetRole := comp.Role; targetRole != "" && comp.Team == "" {
 		members[targetRole] = true
-		roleBase := protocol.DefaultRoleSnapshot()
-		if exists && !state.selecting && selectedRole(session.Roles) == targetRole {
-			roleBase = session.Roles
-		}
 		for _, role := range snapshot.Roles {
 			if role.ID.String() != targetRole {
 				continue
+			}
+			roleBase := protocol.DefaultRoleSnapshot()
+			if exists && !state.selecting && selectedRole(session.Roles) == targetRole {
+				roleBase = singleRoleSessionSnapshot(session, role)
 			}
 			base := memberChoiceWithTeam(comp, role, nil, nil, roleBase, ctx.Models, false)
 			choice := comp.MemberModels[targetRole]
@@ -556,11 +556,34 @@ func (r *Runtime) applyTeamComposer(comp *composer.State, session protocol.Sessi
 	profiles, roles := session.Roles.Profiles, session.Roles
 	if isDirectoryTeamSession(session) {
 		profiles, roles = snapshot.Roles, protocol.DefaultRoleSnapshot()
+	} else if comp.Role != "" && comp.Team == "" {
+		for _, role := range snapshot.Roles {
+			if role.ID.String() == comp.Role {
+				profiles = []protocol.RoleProfile{role}
+				roles = singleRoleSessionSnapshot(session, role)
+				break
+			}
+		}
 	}
 	inheritComposer := !namedTeam && comp.Role == ""
 	for _, role := range profiles {
 		comp.MemberModels[role.ID.String()] = memberChoiceWithTeam(comp, role, teamModels, teamLeadModel, roles, models, inheritComposer)
 	}
+}
+
+// singleRoleSessionSnapshot drops a stale session override that still matches
+// the role's previous frozen default after the catalog role has changed.
+func singleRoleSessionSnapshot(session protocol.Session, catalogRole protocol.RoleProfile) protocol.RoleSnapshot {
+	roles := session.Roles
+	if len(roles.Profiles) != 1 || roles.Profiles[0].ID != catalogRole.ID || roles.Profiles[0].Model == nil || catalogRole.Revision == roles.Profiles[0].Revision {
+		return roles
+	}
+	if override, ok := roles.Models[catalogRole.ID]; ok && reflect.DeepEqual(override, *roles.Profiles[0].Model) {
+		cleaned := maps.Clone(roles.Models)
+		delete(cleaned, catalogRole.ID)
+		roles.Models = cleaned
+	}
+	return roles
 }
 
 // composerRecipientModelIssue reports whether the currently selected Bot or

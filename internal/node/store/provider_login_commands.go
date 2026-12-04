@@ -110,6 +110,11 @@ func TaskInputProvider(ctx context.Context, db *sql.Conn, session protocol.Sessi
 				return role.Model.Provider, nil
 			}
 		}
+		if provider, ok, err := selectedRoleSessionProvider(ctx, db, session); err != nil {
+			return protocol.ProviderID{}, err
+		} else if ok {
+			return provider, nil
+		}
 		return session.Config.Provider, nil
 	}
 	if !session.Association.IsGroupChat() {

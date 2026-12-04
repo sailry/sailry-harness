@@ -285,6 +285,129 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	return settings, err
 }
 
+// refreshSelectedRoleSession refreshes an existing single-role session (such as
+// a project task session bound to a Bot) against the current Role catalog when
+// the Role profile or its source group's member-model override has changed.
+// Directory discussions already refresh their contact in captureTaskSettings.
+func refreshSelectedRoleSession(ctx context.Context, db *sql.Conn, node protocol.NodeID, session *protocol.Session) (bool, error) {
+	if session.Profile != nil || session.Delegation != nil || session.Association.IsDirectoryDiscussion() ||
+		session.Roles.Execution != protocol.ConversationExecutionTeam || session.Roles.Team != nil || session.Roles.SelectedRole == (protocol.RoleID{}) {
+		return false, nil
+	}
+	roleID := session.Roles.SelectedRole
+	latest, err := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", roleID.String())
+	if err != nil {
+		return false, err
+	}
+	if latest == nil {
+		// Role was removed from the catalog; keep the session's frozen snapshot.
+		return false, nil
+	}
+	var previousRole *protocol.RoleProfile
+	if len(session.Roles.Profiles) == 1 && session.Roles.Profiles[0].ID == roleID {
+		prev := session.Roles.Profiles[0]
+		previousRole = &prev
+	}
+	if previousRole != nil && previousRole.Model != nil && latest.Revision != previousRole.Revision {
+		if override, ok := session.Roles.Models[roleID]; ok && reflect.DeepEqual(override, *previousRole.Model) {
+			models := maps.Clone(session.Roles.Models)
+			delete(models, roleID)
+			session.Roles.Models = models
+		}
+	}
+	var groupOverride *protocol.RoleModel
+	if session.Project != nil {
+		if user, uerr := CurrentUser(ctx, db); uerr == nil {
+			if work, werr := readProjectTaskWorkForSession(ctx, db, user.ID, session.ID); werr == nil && work != nil && work.SourceGroup != nil {
+				if team, terr := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", work.SourceGroup.String()); terr == nil && team != nil {
+					if ov, ok := team.MemberModels[roleID]; ok && ov.Provider != (protocol.ProviderID{}) && ov.Model != "" {
+						cp := ov
+						groupOverride = &cp
+					}
+				}
+			}
+		}
+	}
+	_, hasSessionOverride := session.Roles.Models[roleID]
+	roleUpdated := previousRole == nil || latest.Revision != previousRole.Revision
+	groupChanged := !hasSessionOverride && groupOverride != nil && (session.Config.Provider != groupOverride.Provider || session.Config.Model != groupOverride.Model)
+	if !roleUpdated && !groupChanged {
+		return false, nil
+	}
+	roles, err := SelectSessionRoles(ctx, db, node, session.Roles, []protocol.RoleReference{{ID: latest.ID, Revision: latest.Revision}})
+	if err != nil {
+		return false, err
+	}
+	roles.SelectedRole = latest.ID
+	roles.Team = nil
+	session.Roles = roles
+	role := session.Roles.Profiles[0]
+	if !hasSessionOverride && groupOverride != nil {
+		provider, err := listedRoleProvider(ctx, db, groupOverride.Provider)
+		if err != nil {
+			return false, err
+		}
+		cfg, err := roleModelConfig(session.Config, provider, *groupOverride)
+		if err != nil {
+			return false, err
+		}
+		if role.ReadOnly {
+			cfg.Mode = protocol.WorkModePlan
+		}
+		session.Config = cfg
+		return true, nil
+	}
+	cfg, _, err := groupRoleConfig(session.Config, session.Roles, role)
+	if err != nil {
+		return false, err
+	}
+	session.Config = cfg
+	return true, nil
+}
+
+// selectedRoleSessionProvider mirrors refreshSelectedRoleSession for login
+// preflight so changing a Role's model checks credentials for the new provider.
+func selectedRoleSessionProvider(ctx context.Context, db *sql.Conn, session protocol.Session) (protocol.ProviderID, bool, error) {
+	if session.Profile != nil || session.Delegation != nil || session.Association.IsDirectoryDiscussion() ||
+		session.Roles.Execution != protocol.ConversationExecutionTeam || session.Roles.Team != nil || session.Roles.SelectedRole == (protocol.RoleID{}) {
+		return protocol.ProviderID{}, false, nil
+	}
+	roleID := session.Roles.SelectedRole
+	latest, err := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", roleID.String())
+	if err != nil || latest == nil {
+		return protocol.ProviderID{}, false, err
+	}
+	var previousRole *protocol.RoleProfile
+	if len(session.Roles.Profiles) == 1 && session.Roles.Profiles[0].ID == roleID {
+		prev := session.Roles.Profiles[0]
+		previousRole = &prev
+	}
+	override, hasSessionOverride := session.Roles.Models[roleID]
+	if hasSessionOverride && previousRole != nil && previousRole.Model != nil && latest.Revision != previousRole.Revision && reflect.DeepEqual(override, *previousRole.Model) {
+		hasSessionOverride = false
+	}
+	if hasSessionOverride {
+		return override.Provider, true, nil
+	}
+	if session.Project != nil {
+		if user, uerr := CurrentUser(ctx, db); uerr == nil {
+			if work, werr := readProjectTaskWorkForSession(ctx, db, user.ID, session.ID); werr == nil && work != nil && work.SourceGroup != nil {
+				if team, terr := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", work.SourceGroup.String()); terr == nil && team != nil {
+					if ov, ok := team.MemberModels[roleID]; ok && ov.Provider != (protocol.ProviderID{}) && ov.Model != "" {
+						return ov.Provider, true, nil
+					}
+				}
+			}
+		}
+	}
+	if previousRole == nil || latest.Revision != previousRole.Revision {
+		if latest.Model != nil {
+			return latest.Model.Provider, true, nil
+		}
+	}
+	return protocol.ProviderID{}, false, nil
+}
+
 func groupRoleConfig(config protocol.SessionConfig, roles protocol.RoleSnapshot, role protocol.RoleProfile) (protocol.SessionConfig, *protocol.ConversationProvider, error) {
 	if role.ReadOnly {
 		config.Mode = protocol.WorkModePlan

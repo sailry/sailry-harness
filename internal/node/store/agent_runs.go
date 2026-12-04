@@ -173,6 +173,10 @@ func admitAgentTurn(ctx context.Context, db *sql.Conn, node, caller protocol.Nod
 
 // captureTurnSettings validates and freezes the session's current settings.
 func captureTurnSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID, session protocol.Session, kind protocol.ConversationRunKind) (turnSettings, error) {
+	roleConfigRefreshed, err := refreshSelectedRoleSession(ctx, db, node, &session)
+	if err != nil {
+		return turnSettings{}, err
+	}
 	value := protocol.DefaultQueuedTurn()
 	value.Session = session.ID
 	value.Revision = session.Revision
@@ -188,7 +192,6 @@ func captureTurnSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		}
 	}
 	value.Kind = kind
-	var err error
 	if DiscussionOnly(session) {
 		if session.IsSailryBotDiscussion() {
 			session.Config = botTurnConfig(session.Config, session.Association, value.Roles)
@@ -206,7 +209,7 @@ func captureTurnSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		return settings, err
 	}
 	settings.turn = value
-	if session.IsSailryBotDiscussion() {
+	if session.IsSailryBotDiscussion() || roleConfigRefreshed {
 		settings.configOverride, err = encode(value.Config)
 		if err != nil {
 			return settings, err

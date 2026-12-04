@@ -306,3 +306,40 @@ func TestOrdinaryComposerBlocksUnsetBotAndUnsetTeamLeadModel(t *testing.T) {
 		t.Fatalf("expected team with configured lead model to allow sending, got blocked=%v notice=%+v", blocked, notice)
 	}
 }
+
+func TestSingleRoleSessionSnapshotDropsStaleOverride(t *testing.T) {
+	roleID := protocol.NewRoleID()
+	provider := protocol.NewProviderID()
+	oldModel := protocol.RoleModel{Provider: provider, Model: "claude-opus-5-5"}
+	newModel := protocol.RoleModel{Provider: provider, Model: "gemini-3-pro"}
+	explicitModel := protocol.RoleModel{Provider: provider, Model: "gpt-5"}
+
+	frozen := protocol.RoleProfile{ID: roleID, Revision: 1, Model: &oldModel}
+	updated := protocol.RoleProfile{ID: roleID, Revision: 2, Model: &newModel}
+
+	staleSession := protocol.Session{
+		Roles: protocol.RoleSnapshot{
+			Execution:    protocol.ConversationExecutionTeam,
+			SelectedRole: roleID,
+			Profiles:     []protocol.RoleProfile{frozen},
+			Models:       map[protocol.RoleID]protocol.RoleModel{roleID: oldModel},
+		},
+	}
+	cleaned := singleRoleSessionSnapshot(staleSession, updated)
+	if _, stillHas := cleaned.Models[roleID]; stillHas {
+		t.Fatalf("expected stale override matching old role default to be dropped, got %+v", cleaned.Models)
+	}
+
+	explicitSession := protocol.Session{
+		Roles: protocol.RoleSnapshot{
+			Execution:    protocol.ConversationExecutionTeam,
+			SelectedRole: roleID,
+			Profiles:     []protocol.RoleProfile{frozen},
+			Models:       map[protocol.RoleID]protocol.RoleModel{roleID: explicitModel},
+		},
+	}
+	kept := singleRoleSessionSnapshot(explicitSession, updated)
+	if got, ok := kept.Models[roleID]; !ok || got.Model != explicitModel.Model {
+		t.Fatalf("expected explicit session override to be preserved, got %+v", kept.Models)
+	}
+}

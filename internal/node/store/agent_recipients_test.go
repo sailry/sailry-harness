@@ -327,3 +327,130 @@ func TestGroupChatRecipientsCannotJoinRunningTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSingleRoleSessionRefreshesUpdatedRoleModel(t *testing.T) {
+	t.Parallel()
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		owner, err := LocalUser(ctx, db)
+		if err != nil {
+			return err
+		}
+		owned := WithUser(ctx, owner)
+		project, err := projectTaskFixtureProject(t, owned, db, owner, protocol.ProjectVisibilityPrivate)
+		if err != nil {
+			return err
+		}
+		altProvider, altModel, err := addFixtureProviderModel(ctx, db, base.Config, "gemini-alt")
+		if err != nil {
+			return err
+		}
+		overrideProvider, overrideModel, err := addFixtureProviderModel(ctx, db, base.Config, "explicit-override")
+		if err != nil {
+			return err
+		}
+		role := protocol.DefaultRoleProfile()
+		role.ID, role.Key, role.Name = protocol.NewRoleID(), "frontend", "Frontend"
+		role.Model = &protocol.RoleModel{Provider: base.Config.Provider, Model: base.Config.Model}
+		role, err = putRole(owned, db, role, 0)
+		if err != nil {
+			return err
+		}
+
+		// Start a single-role project session bound to role v1.
+		draft := protocol.DefaultConversationStart()
+		draft.Project = &project.ID
+		draft.Execution = protocol.ConversationExecutionTeam
+		draft.Role = &protocol.RoleReference{ID: role.ID, Revision: role.Revision}
+		draft.Config = &base.Config
+		draft.Message = protocol.ConversationInput{Text: "initial task"}
+		startedOut, err := queueFixtureCommand(owned, db, storage, node, "start_session", &draft, now)
+		if err != nil {
+			return err
+		}
+		firstTurn := startedOut.Data.(protocol.QueuedTurn)
+		if firstTurn.Config.Provider != base.Config.Provider || firstTurn.Config.Model != base.Config.Model {
+			return fmt.Errorf("initial turn config = %s/%s, want %s/%s", firstTurn.Config.Provider, firstTurn.Config.Model, base.Config.Provider, base.Config.Model)
+		}
+		session, err := ReadSession(owned, db, firstTurn.Session)
+		if err != nil {
+			return err
+		}
+
+		// Switch the Role's catalog model to altProvider/altModel (v2).
+		role.Model = &protocol.RoleModel{Provider: altProvider, Model: altModel}
+		role, err = putRole(owned, db, role, role.Revision)
+		if err != nil {
+			return err
+		}
+
+		// Already-admitted first turn must retain its frozen v1 model.
+		firstFrozen, err := readTurnCapture(owned, db, firstTurn.ID)
+		if err != nil {
+			return err
+		}
+		if firstFrozen.Config.Model != base.Config.Model {
+			return fmt.Errorf("already-admitted turn mutated to %s", firstFrozen.Config.Model)
+		}
+
+		// Login preflight must check the updated Role provider.
+		preflightProvider, err := TaskInputProvider(owned, db, session, protocol.ConversationInput{Text: "resume"})
+		if err != nil || preflightProvider != altProvider {
+			return fmt.Errorf("TaskInputProvider = %s (%v), want %s", preflightProvider, err, altProvider)
+		}
+
+		// Resuming via QueueModuleTurn (return_task_for_rework path) must use v2 model.
+		moduleTurnID, _, err := QueueModuleTurn(owned, db, node, "code.assistant", session.ID, protocol.ConversationInput{Text: "rework"}, protocol.TurnOrigin{Label: "Rework"}, "rework-1", true, now)
+		if err != nil {
+			return err
+		}
+		moduleTurn, err := readTurnCapture(owned, db, moduleTurnID)
+		if err != nil {
+			return err
+		}
+		if moduleTurn.Config.Provider != altProvider || moduleTurn.Config.Model != altModel || len(moduleTurn.Roles.Profiles) != 1 || moduleTurn.Roles.Profiles[0].Revision != role.Revision {
+			return fmt.Errorf("module turn did not refresh role model: config=%s/%s profiles=%+v", moduleTurn.Config.Provider, moduleTurn.Config.Model, moduleTurn.Roles.Profiles)
+		}
+
+		// Manual compact_context must also refresh to the updated Role model.
+		compactOut, err := queueFixtureCommand(owned, db, storage, node, "compact_context", &protocol.CommandCompactContextPayload{
+			Session:          session.ID,
+			ExpectedRevision: session.Revision,
+		}, now)
+		if err != nil {
+			return err
+		}
+		compactTurn := compactOut.Data.(protocol.QueuedTurn)
+		if compactTurn.Config.Provider != altProvider || compactTurn.Config.Model != altModel {
+			return fmt.Errorf("compact turn did not refresh role model: %s/%s", compactTurn.Config.Provider, compactTurn.Config.Model)
+		}
+
+		// Explicit per-session override distinct from v1 default must still win over v2.
+		overrideOut, err := queueFixtureCommand(owned, db, storage, node, "set_session_member_model", &protocol.CommandSetSessionMemberModelPayload{
+			Session:          session.ID,
+			ExpectedRevision: session.Revision,
+			Role:             role.ID,
+			Model:            &protocol.RoleModel{Provider: overrideProvider, Model: overrideModel},
+		}, now)
+		if err != nil {
+			return err
+		}
+		overriddenSession := overrideOut.Data.(protocol.Session)
+		submitOut, err := queueFixtureCommand(owned, db, storage, node, "submit_turn", &protocol.CommandSubmitTurnPayload{
+			Session:          overriddenSession.ID,
+			ExpectedRevision: overriddenSession.Revision,
+			Message:          protocol.ConversationInput{Text: "explicit override turn"},
+		}, now)
+		if err != nil {
+			return err
+		}
+		overrideTurn := submitOut.Data.(protocol.QueuedTurn)
+		if overrideTurn.Config.Provider != overrideProvider || overrideTurn.Config.Model != overrideModel {
+			return fmt.Errorf("explicit session override lost: %s/%s, want %s/%s", overrideTurn.Config.Provider, overrideTurn.Config.Model, overrideProvider, overrideModel)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
