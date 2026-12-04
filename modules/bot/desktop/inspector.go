@@ -257,11 +257,10 @@ func (p *controller) renderInspectorCard(c *ui.Context, ct ContactView, extra []
 				ui.Box(c.Key("gap")).Grow(1)
 				ui.Row(c.Key("actions")).Shrink(0).Gap(2).AlignItems(ui.Center).Children(func() {
 					if !isGroup {
-						addIM := kit.IconButton(c.Key("add-im"), icons.Network, i18n.T(c, "bot_channel_add"), 28, false).
+						kit.IconButton(c.Key("add-im"), icons.Network, i18n.T(c, "bot_channel_add"), 28, false).
 							TextColor(pal.HeadingInk()).Disabled(!p.connected()).OnClick(closeThen(func() {
 							dlg.openNew(ct.Key)
 						}))
-						kit.Tooltip(c, addIM, i18n.T(c, "bot_channel_add"))
 					}
 					if ct.ID != "" && p.services.OpenRosterEditor != nil {
 						labelKey, editKind := "bot_card_bot_settings", "bot"
