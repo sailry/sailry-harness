@@ -231,6 +231,7 @@ type BotMotion = kit.BotMotion
 const (
 	BotStill    = kit.BotStill
 	BotIdle     = kit.BotIdle
+	BotUnread   = kit.BotUnread
 	BotWorking  = kit.BotWorking
 	BotSleeping = kit.BotSleeping
 )
@@ -250,6 +251,7 @@ type BotAvatarState = kit.BotAvatarState
 
 const (
 	BotStateDefault  = kit.BotStateDefault
+	BotStateUnread   = kit.BotStateUnread
 	BotStateWorking  = kit.BotStateWorking
 	BotStateSleeping = kit.BotStateSleeping
 )

@@ -22,6 +22,7 @@ type BotMotion uint8
 const (
 	BotStill BotMotion = iota
 	BotIdle
+	BotUnread
 	BotWorking
 	BotSleeping
 )
@@ -65,6 +66,8 @@ func BotAvatarMoving(c *ui.Context, avatar string, size float32, motion BotMotio
 	case BotStill:
 		opts.State = BotStateDefault
 		opts.Paused = true
+	case BotUnread:
+		opts.State = BotStateUnread
 	case BotWorking:
 		opts.State = BotStateWorking
 	case BotSleeping:

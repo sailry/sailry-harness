@@ -29,6 +29,7 @@ type BotAvatarState string
 
 const (
 	BotStateDefault  BotAvatarState = "default"
+	BotStateUnread   BotAvatarState = "unread"
 	BotStateWorking  BotAvatarState = "working"
 	BotStateSleeping BotAvatarState = "sleeping"
 )
@@ -44,6 +45,8 @@ type BotAvatarOptions struct {
 	Depth       float32 // Body thickness multiplier; 0 uses Runeglow default (0.65)
 	Shadow      float32 // Shadow side strength; 0 uses Runeglow default (0.35)
 	Speed       float32 // Animation speed multiplier; 0 uses 1.0
+	JumpEvery   float32 // Seconds between idle jumps in default state; 0 disables idle jumps
+	Turn        float32 // Head-turn reach multiplier; <=0 uses size-appropriate default
 	Paused      bool
 	Seed        uint32
 	Interactive bool // Click triggers a Runeglow poke() jump-and-spin
@@ -726,6 +729,11 @@ type botSim struct {
 	flipPoked   bool
 	flipAt      float64
 	flipSide    float64
+	unreadHop   botEvent
+	unreadHopAt float64
+	unreadSide  float64
+	jumpEvery   float64
+	turnK       float64
 	nod         botEvent
 	nodAt       float64
 	hopPhase    float64
@@ -763,6 +771,9 @@ func newBotSim(seed uint32, state BotAvatarState) *botSim {
 		dart:       newBotEvent(0.12),
 		flip:       newBotEvent(rgFlipDuration(false)),
 		flipSide:   1,
+		unreadHop:  newBotEvent(0.95),
+		unreadSide: 1,
+		turnK:      1,
 		nod:        newBotEvent(1.7),
 		laughEv:    newBotEvent(0.8),
 	}
@@ -771,6 +782,7 @@ func newBotSim(seed uint32, state BotAvatarState) *botSim {
 	s.breathPhase = r()
 	s.blinkAt = s.t + 1 + r()*3
 	s.flipAt = s.nextFlip(s.t, 1)
+	s.unreadHopAt = s.t + 1.2 + r()*1.6
 	s.nodAt = s.t + 3 + r()*4
 	s.dartAt = s.t + 1 + r()*2
 	s.laughAt = s.t + 0.6 + r()*1.5
@@ -779,7 +791,34 @@ func newBotSim(seed uint32, state BotAvatarState) *botSim {
 }
 
 func (s *botSim) nextFlip(t, k float64) float64 {
-	return t + rgJumpEvery*k*(0.625+s.rand()*0.75)
+	if s.jumpEvery <= 0 {
+		return math.Inf(1)
+	}
+	return t + s.jumpEvery*k*(0.625+s.rand()*0.75)
+}
+
+func (s *botSim) setTurn(k float64) {
+	if k < 0 {
+		k = 0
+	}
+	if k == s.turnK {
+		return
+	}
+	s.turnK = k
+	if s.state == BotStateDefault || s.state == BotStateUnread {
+		s.gazeAt = 0
+	}
+}
+
+func (s *botSim) setJumpEvery(every float64) {
+	if every < 0 {
+		every = 0
+	}
+	if every == s.jumpEvery {
+		return
+	}
+	s.jumpEvery = every
+	s.flipAt = s.nextFlip(s.t, 1)
 }
 
 func (s *botSim) setState(next BotAvatarState, immediate bool) {
@@ -791,8 +830,9 @@ func (s *botSim) setState(next BotAvatarState, immediate bool) {
 	}
 	from := s.state
 	s.state = next
+	isDefaultLike := next == BotStateDefault || next == BotStateUnread
 	if immediate {
-		s.pose.w = [3]float64{b2f(next == BotStateDefault), b2f(next == BotStateWorking), b2f(next == BotStateSleeping)}
+		s.pose.w = [3]float64{b2f(isDefaultLike), b2f(next == BotStateWorking), b2f(next == BotStateSleeping)}
 		s.tr = 1
 	} else {
 		s.wFrom = s.pose.w
@@ -825,6 +865,15 @@ func (s *botSim) setState(next BotAvatarState, immediate bool) {
 		s.lookXW.set(0, 2, 4, 2)
 		s.lookYW.set(0, 2, 4, 2)
 		s.nodAt = s.t + 2.5 + s.rand()*4
+	case BotStateUnread:
+		s.yawW.set(rgGazeYaw*0.75, 2.2, 4.2, 2.2)
+		s.pitchW.set(rgGazePitch*0.8, 2.4, 4.6, 2.0)
+		s.rollW.set(rgGazeRoll, 3.0, 5.4, 1.6)
+		s.gazeAt = 0
+		s.gazeDir = [2]float64{0, 0}
+		s.lookXW.set(3.2, 0.5, 1.8, 13)
+		s.lookYW.set(2.0, 0.5, 1.8, 13)
+		s.unreadHopAt = s.t + 0.9 + s.rand()*1.4
 	default:
 		s.yawW.set(rgGazeYaw, 2.6, 5.4, 2)
 		s.pitchW.set(rgGazePitch, 2.8, 5.8, 1.8)
@@ -888,7 +937,8 @@ func (s *botSim) update(dt float64) {
 	if s.tr < 1 {
 		s.tr = math.Min(1, s.tr+dt/s.trDuration)
 		e := rgEaseSine(s.tr)
-		targets := [3]float64{b2f(s.state == BotStateDefault), b2f(s.state == BotStateWorking), b2f(s.state == BotStateSleeping)}
+		isDefaultLike := s.state == BotStateDefault || s.state == BotStateUnread
+		targets := [3]float64{b2f(isDefaultLike), b2f(s.state == BotStateWorking), b2f(s.state == BotStateSleeping)}
 		for i := range 3 {
 			p.w[i] = s.wFrom[i] + (targets[i]-s.wFrom[i])*e
 		}
@@ -900,13 +950,13 @@ func (s *botSim) update(dt float64) {
 	restY := 3.0 * ws
 	restLookY := 1.0 * ws
 
-	if s.state == BotStateDefault && t >= s.gazeAt {
+	if (s.state == BotStateDefault || s.state == BotStateUnread) && t >= s.gazeAt {
 		gx, gy := s.nextGaze()
 		s.gazeDir = [2]float64{gx, gy}
 		reach := 0.84 + s.rand()*0.16
-		s.yawW.aim(gx * rgGazeYaw * reach)
-		s.pitchW.aim(gy * rgGazePitch * reach)
-		s.rollW.aim(gx * rgGazeRoll * reach)
+		s.yawW.aim(gx * rgGazeYaw * reach * s.turnK)
+		s.pitchW.aim(gy * rgGazePitch * reach * s.turnK)
+		s.rollW.aim(gx * rgGazeRoll * reach * s.turnK)
 		s.gazeAt = t + rgGazeMin + s.rand()*(rgGazeMax-rgGazeMin)
 	}
 
@@ -962,8 +1012,40 @@ func (s *botSim) update(dt float64) {
 		lookYAdd += s.dartY * hold * (wd + ww)
 	}
 
-	// Idle flip / poke
-	if s.state == BotStateDefault && t >= s.flipAt && !s.flip.active() {
+	// Unread / waiting: gentle periodic attention bounce (no 360° spin).
+	if s.state == BotStateUnread && t >= s.unreadHopAt && !s.unreadHop.active() && !s.flip.active() {
+		s.unreadSide = -s.unreadSide
+		s.unreadHop.fire()
+		s.unreadHopAt = t + 3.2 + s.rand()*1.6
+	}
+	s.unreadHop.update(dt)
+	if s.unreadHop.active() {
+		q := s.unreadHop.p
+		// 0..0.16 crouch, 0.16..0.68 gentle hop, 0.68..1.0 landing settle
+		switch {
+		case q < 0.16:
+			u := q / 0.16
+			land := math.Sin(math.Pi * u * 0.5)
+			sx += 0.10 * land
+			sy -= 0.12 * land
+		case q < 0.68:
+			a := (q - 0.16) / 0.52
+			arc := math.Sin(math.Pi * a)
+			hopY -= 15.0 * arc
+			sx -= 0.05 * arc
+			sy += 0.07 * arc
+			rollAdd += s.unreadSide * 4.5 * rgDeg * arc
+			pitchAdd += 6 * rgDeg * arc
+		default:
+			u := (q - 0.68) / 0.32
+			land := rgSquashPulse(u)
+			sx += 0.12 * land
+			sy -= 0.14 * land
+		}
+	}
+
+	// Idle flip / poke (only triggers automatically in default state when jumpEvery > 0).
+	if s.state == BotStateDefault && s.jumpEvery > 0 && t >= s.flipAt && !s.flip.active() {
 		s.flipPoked = false
 		s.flip.duration = rgFlipDuration(false)
 		if s.rand() < 0.5 {
@@ -1487,6 +1569,15 @@ func BotAvatarCustom(c *ui.Context, opts BotAvatarOptions) ui.Element {
 	sim := ui.Local(box, botSimKey{shape: shape, color: opts.Color, seed: seed}, func() botSim {
 		return *newBotSim(seed, state)
 	})
+	turnK := float64(opts.Turn)
+	if turnK <= 0 {
+		turnK = 1.0
+		if size <= 24 {
+			turnK = 0.45
+		}
+	}
+	sim.setTurn(turnK)
+	sim.setJumpEvery(float64(opts.JumpEvery))
 	sim.setState(state, false)
 
 	if opts.Interactive {
