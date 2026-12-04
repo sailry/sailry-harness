@@ -252,11 +252,7 @@ func (s *State) editorDialog(c *ui.Context) {
 		title = i18n.T(c, "project_edit")
 	}
 	kit.Dialog(c.Key("editor"), &e.Open, func() {
-		subtitle := ""
-		if s.Actions == nil && !kit.Demo(c) {
-			subtitle = i18n.T(c, "project_editor_preview")
-		}
-		kit.DialogHeader(c, title, subtitle)
+		kit.DialogHeader(c, title)
 		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(12).Children(func() {
 			if canClone {
 				kit.Segmented(c, "source", &e.Clone, []string{i18n.T(c, "project_local"), i18n.T(c, "project_clone")},

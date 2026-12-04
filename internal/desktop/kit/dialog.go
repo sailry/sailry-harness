@@ -98,19 +98,14 @@ func DialogBody(c *ui.Context) ui.Element {
 	return ui.Scroll(c).Margin(-dialogRingRoom).Padding(dialogRingRoom)
 }
 
-// DialogHeader renders a standard modal header with title and optional
-// non-empty subtitle lines, keeping clear of Dialog's top-right close button
-// and applying consistent bottom spacing before the modal body.
-func DialogHeader(c *ui.Context, title string, subtitle ...string) ui.Element {
+// DialogHeader renders a standard modal header with a title, keeping clear of
+// Dialog's top-right close button and applying consistent bottom spacing before
+// the modal body.
+func DialogHeader(c *ui.Context, title string) ui.Element {
 	p := theme.Of(c)
 	size := c.Theme().FontSize
-	return ui.Column(c.Key("head")).FillWidth().Shrink(0).Gap(4).Padding(0, dialogHeaderInset, dialogHeaderBottom, 0).Children(func() {
+	return ui.Column(c.Key("head")).FillWidth().Shrink(0).Padding(0, dialogHeaderInset, dialogHeaderBottom, 0).Children(func() {
 		ui.Text(c, title).FontSize(size).FontWeight(600).TextColor(p.PopoverForeground)
-		for _, line := range subtitle {
-			if line != "" {
-				ui.Text(c, line).FontSize(size).TextColor(p.MutedForeground)
-			}
-		}
 	})
 }
 

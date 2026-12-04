@@ -20,11 +20,7 @@ func updateDialog(c *ui.Context, s *State, h *Host, act Actions) {
 	title := i18n.T(c, "host_update")
 	u := h.Update
 	kit.Dialog(c.Key("host-update"), &s.updating, func() {
-		subtitle := ""
-		if !h.plain(c) {
-			subtitle = i18n.T(c, "update_preview")
-		}
-		kit.DialogHeader(c, title, subtitle)
+		kit.DialogHeader(c, title)
 		ui.Scroll(c.Key("status")).MaxHeight(min(max(wh-300, 80), 300)).Gap(12).Children(func() {
 			if u == nil {
 				ui.Text(c, i18n.T(c, "update_target_changed")).FontSize(14)

@@ -23,6 +23,7 @@ open class PairingScannerActivity : FlutterActivity() {
                     pending != null -> result.error("busy", null, null)
                     else -> {
                         val options = ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                            .setOrientationLocked(true)
                             .setPrompt(call.arguments as? String).setBeepEnabled(false)
                         pending = result
                         try {

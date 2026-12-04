@@ -273,7 +273,7 @@ const (
 	CaptionFont = 12
 	// TitleGap is the space between a row's title and its description
 	// (settings rows, records, media rows).
-	TitleGap = 3
+	TitleGap = 5
 	// RowIcon is a row's leading icon slot; RowIconGap follows it.
 	RowIcon    = 24
 	RowIconGap = 12

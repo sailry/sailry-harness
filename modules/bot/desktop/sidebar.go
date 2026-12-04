@@ -308,7 +308,7 @@ func (p *controller) renderSidebar(c *ui.Context) {
 						motion = kit.BotUnread
 					}
 					renderContactAvatar(c, ct, 40, motion)
-					ui.Column(c.Key("meta")).Grow(1).MinWidth(0).Gap(3).Children(func() {
+					ui.Column(c.Key("meta")).Grow(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 						ui.Row(c.Key("top-line")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 							weight := 500
 							if selected || ct.Unread {

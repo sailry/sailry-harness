@@ -258,18 +258,11 @@ func quotaPopoverWidth(metrics []Metric) float32 {
 	return 356
 }
 
-func telemetryTileBorder(p *theme.Palette) ui.Color {
-	if p.Dark {
-		return p.Foreground.Alpha(0.16)
-	}
-	return p.Foreground.Alpha(0.14)
-}
-
 func telemetryTileBackground(p *theme.Palette) ui.Color {
 	if p.Dark {
-		return p.Foreground.Alpha(0.035)
+		return p.Foreground.Alpha(0.06)
 	}
-	return p.Muted.Alpha(0.45)
+	return p.Foreground.Alpha(0.045)
 }
 
 func quotaTileValueColor(p *theme.Palette, remPct float64) ui.Color {
@@ -296,7 +289,7 @@ func renderQuotaMeterTile(c *ui.Context, key string, row Row, single bool) ui.El
 	p := theme.Of(c)
 	remPct := math.Max(0, math.Min(100, row.Progress))
 	tile := ui.Row(c.Key(key)).MinWidth(0).Radius(10).AlignItems(ui.Center).
-		Background(telemetryTileBackground(p)).Border(1, telemetryTileBorder(p))
+		Background(telemetryTileBackground(p))
 	if single {
 		tile.FillWidth().Padding(10, 12).Gap(10)
 	} else {
@@ -362,7 +355,7 @@ func renderQuotaPopoverBody(c *ui.Context, metrics []Metric) {
 					ui.Text(c.Key("name"), m.Label).FontSize(14).FontWeight(500).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).TextColor(p.Foreground)
 					if creditRow != nil {
 						ui.Row(c.Key("cred-pill")).Height(22).Padding(0, 8).Radius(11).Gap(5).Shrink(0).AlignItems(ui.Center).
-							Background(telemetryTileBackground(p)).Border(1, telemetryTileBorder(p)).Children(func() {
+							Background(telemetryTileBackground(p)).Children(func() {
 							if creditRow.Label != "" {
 								ui.Text(c.Key("clbl"), creditRow.Label).FontSize(12).SingleLine().TextColor(p.MutedForeground)
 							}
@@ -482,8 +475,8 @@ func renderTelemetryTileRow(c *ui.Context, key string, pair [2][2]string) {
 	p := theme.Of(c)
 	ui.Row(c.Key(key)).FillWidth().Gap(8).Children(func() {
 		for i, tile := range pair {
-			ui.Column(c.Key(fmt.Sprintf("tile-%d", i))).Grow(1).Basis(0).MinWidth(0).Padding(8, 10).Gap(2).Radius(10).
-				Background(telemetryTileBackground(p)).Border(1, telemetryTileBorder(p)).Children(func() {
+			ui.Column(c.Key(fmt.Sprintf("tile-%d", i))).Grow(1).Basis(0).MinWidth(0).Padding(8, 10).Gap(4).Radius(10).
+				Background(telemetryTileBackground(p)).Children(func() {
 				ui.Text(c, tile[0]).FontSize(12).SingleLine().TextColor(p.MutedForeground)
 				ui.Text(c, tile[1]).FontSize(13).FontWeight(500).FontFeatures("tnum").SingleLine()
 			})

@@ -78,7 +78,7 @@ func TestPackageConfigurationOffSelectedHost(t *testing.T) {
 	tester.SetLocale("en")
 	tester.Frame()
 	tester.Frame()
-	if !tester.HasText("Your name") || !tester.HasText("Poker · "+i18n.In("en", "plugins_settings_description")) {
+	if !tester.HasText("Your name") || !tester.HasText(i18n.In("en", "plugins_settings_title")) {
 		t.Fatalf("the dialog of a package off the selected host is missing: %q", tester.Texts())
 	}
 }

@@ -84,7 +84,7 @@ func TestDialogHeaderAndFooterSpacing(t *testing.T) {
 		tt := uitest.Fast(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
 			Dialog(c.Key("modal"), &open, func() {
-				DialogHeader(c, "A deliberately long dialog title that should stay clear of the close button", "Optional subtitle")
+				DialogHeader(c, "A deliberately long dialog title that should stay clear of the close button")
 				ui.Box(c.Key("body")).FillWidth().Height(40).Role(ui.RoleRegion).Label("modal-body")
 				DialogFooter(c, func() {
 					Secondary(c.Key("cancel"), "Cancel")
@@ -110,26 +110,26 @@ func TestDialogHeaderAndFooterSpacing(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing Save button: %+v", tt.AccessAll())
 		}
-		var sub ui.AccessInfo
-		foundSub := false
+		var heading ui.AccessInfo
+		foundHeading := false
 		for _, info := range tt.AccessAll() {
-			if info.Name == "Optional subtitle" {
-				sub = info
-				foundSub = true
+			if info.Name == "A deliberately long dialog title that should stay clear of the close button" {
+				heading = info
+				foundHeading = true
 				break
 			}
 		}
-		if !foundSub {
-			t.Fatalf("missing subtitle: %+v", tt.AccessAll())
+		if !foundHeading {
+			t.Fatalf("missing dialog title: %+v", tt.AccessAll())
 		}
 		// Header content right edge must clear the top-right 28x28 close button.
-		if sub.Bounds.X+sub.Bounds.W > closeBtn.Bounds.X {
-			t.Fatalf("header overlaps close button: sub=%+v close=%+v", sub.Bounds, closeBtn.Bounds)
+		if heading.Bounds.X+heading.Bounds.W > closeBtn.Bounds.X {
+			t.Fatalf("header overlaps close button: heading=%+v close=%+v", heading.Bounds, closeBtn.Bounds)
 		}
 		// Header bottom padding (8) + dialogGap (12) = 20 DIP before body.
-		headerGap := body.Bounds.Y - (sub.Bounds.Y + sub.Bounds.H)
+		headerGap := body.Bounds.Y - (heading.Bounds.Y + heading.Bounds.H)
 		if headerGap < 19 || headerGap > 21 {
-			t.Fatalf("header-to-body gap = %.1f, want 20 (sub=%+v body=%+v)", headerGap, sub.Bounds, body.Bounds)
+			t.Fatalf("header-to-body gap = %.1f, want 20 (heading=%+v body=%+v)", headerGap, heading.Bounds, body.Bounds)
 		}
 		// dialogGap (12) + footer top padding (12) = 24 DIP above footer actions.
 		footerGap := saveBtn.Bounds.Y - (body.Bounds.Y + body.Bounds.H)

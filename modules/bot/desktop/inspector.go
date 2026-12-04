@@ -110,7 +110,7 @@ func (p *controller) renderContactProfile(c *ui.Context) {
 		ui.Column(c.Key("frame")).Width(width).MaxHeight(min(h-64, 560)).Shrink(1).MinHeight(0).Gap(12).Children(func() {
 			ui.Row(c.Key("head")).FillWidth().Shrink(0).Gap(12).AlignItems(ui.Center).Padding(0, 32, 0, 0).Children(func() {
 				renderContactAvatar(c, ct, 44, kit.BotIdle)
-				ui.Column(c.Key("who")).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Column(c.Key("who")).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 					ui.Text(c.Key("name"), ct.Name).FontSize(16).FontWeight(600).TextColor(pal.PopoverForeground).SingleLine().Ellipsis("…")
 					kind := i18n.T(c, "bot_profile_kind_bot")
 					if isGroup {
@@ -156,7 +156,7 @@ func (p *controller) renderContactProfile(c *ui.Context) {
 								}
 								row.Children(func() {
 									kit.BotAvatarMoving(c, cmp.Or(mem.Icon, kit.BotAvatarFor(mem.ID)), 24, kit.BotIdle)
-									ui.Column(c.Key("t")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+									ui.Column(c.Key("t")).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 										ui.Text(c.Key("n"), mem.Name).FontSize(14).TextColor(pal.Foreground).SingleLine().Ellipsis("…")
 										if mem.Description != "" {
 											ui.Text(c.Key("d"), mem.Description).FontSize(kit.CaptionFont).TextColor(pal.HeadingInk()).SingleLine().Ellipsis("…")
@@ -251,7 +251,7 @@ func (p *controller) renderInspectorCard(c *ui.Context, ct ContactView, extra []
 		// Header: avatar centered beside name + model + single-line description, with vertical "..." menu.
 		ui.Row(c.Key("head")).FillWidth().Shrink(0).Padding(14, 12, 10, cardPadX).Gap(cardAvatarGap).AlignItems(ui.Center).Children(func() {
 			renderContactAvatar(c, ct, cardAvatarSize, kit.BotIdle)
-			ui.Column(c.Key("info")).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Column(c.Key("info")).Grow(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 				ui.Row(c.Key("title-row")).FillWidth().MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
 					ui.Text(c.Key("name"), ct.Name).FontSize(14).FontWeight(600).TextColor(pal.Foreground).
 						SingleLine().Ellipsis("…").Shrink(0)
@@ -563,7 +563,7 @@ func (p *controller) renderContactMemorySection(c *ui.Context, ct ContactView) {
 				row.Background(pal.Hover)
 			}
 			row.Children(func() {
-				ui.Column(c.Key("info")).FillWidth().Gap(2).Children(func() {
+				ui.Column(c.Key("info")).FillWidth().Gap(kit.TitleGap).Children(func() {
 					ui.Text(c.Key("title"), ent.Title).FontSize(14).TextColor(pal.Foreground).SingleLine().Ellipsis("…")
 					ui.Text(c.Key("detail"), detail).FontSize(12).TextColor(pal.MutedForeground).SingleLine().Ellipsis("…")
 				})

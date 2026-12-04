@@ -70,11 +70,7 @@ func addHost(c *ui.Context, m *settings.Model) {
 		if pr.Status.WSLUnavailable && pr.Method == settings.ByWSL || pr.Status.SSHUnavailable && pr.Method.SSH() {
 			pr.Method = settings.ByPairing
 		}
-		if pr.Method == settings.ByPairing {
-			kit.DialogHeader(c, title, i18n.T(c, "pairing_pin_hint"))
-		} else {
-			kit.DialogHeader(c, title, i18n.T(c, "host_install_hint"))
-		}
+		kit.DialogHeader(c, title)
 		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
 			modes := []settings.Method{settings.ByPairing}
 			names := []string{i18n.T(c, "host_pairing_mode")}
@@ -452,7 +448,7 @@ func connectionDialogs(c *ui.Context, m *settings.Model) {
 		width, _ := c.Size()
 		title := i18n.T(c, "host_network_edit")
 		kit.Dialog(c.Key("network-editor"), &open, func() {
-			kit.DialogHeader(c, title, deviceName(c, editor.Device))
+			kit.DialogHeader(c, title)
 			if editor.Loading {
 				kit.Shimmer(c, i18n.T(c, "host_runtime_loading"), 14, theme.Of(c).MutedForeground)
 			} else {

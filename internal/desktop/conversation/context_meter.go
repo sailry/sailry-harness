@@ -364,8 +364,8 @@ func renderSimpleContextBody(c *ui.Context, d *ContextStats, quotaMetrics []Metr
 					{i18n.T(c, "meter_first_output"), first},
 					{i18n.T(c, "composer_turns"), turns},
 				} {
-					ui.Column(c.Key(fmt.Sprintf("pace-%d", i))).Grow(1).Basis(0).MinWidth(0).Padding(8, 10).Gap(2).Radius(10).
-						Background(telemetryTileBackground(p)).Border(1, telemetryTileBorder(p)).Children(func() {
+					ui.Column(c.Key(fmt.Sprintf("pace-%d", i))).Grow(1).Basis(0).MinWidth(0).Padding(8, 10).Gap(4).Radius(10).
+						Background(telemetryTileBackground(p)).Children(func() {
 						ui.Text(c, tile[0]).FontSize(12).SingleLine().TextColor(p.MutedForeground)
 						ui.Text(c, tile[1]).FontSize(13).FontWeight(500).FontFeatures("tnum").SingleLine()
 					})
@@ -525,8 +525,8 @@ func contextPace(c *ui.Context, d *ContextStats) {
 		for row := 0; row < 4; row += 2 {
 			ui.Row(c.Key(row)).FillWidth().Gap(8).Children(func() {
 				for _, tile := range tiles[row : row+2] {
-					ui.Column(c.Key(tile[0])).Grow(1).Basis(0).MinWidth(0).Padding(8, 10).Gap(2).Radius(10).
-						Border(1, p.Border).Children(func() {
+					ui.Column(c.Key(tile[0])).Grow(1).Basis(0).MinWidth(0).Padding(8, 10).Gap(4).Radius(10).
+						Background(telemetryTileBackground(p)).Children(func() {
 						ui.Text(c, tile[0]).FontSize(12).SingleLine().TextColor(p.MutedForeground)
 						ui.Text(c, tile[1]).FontSize(14).FontWeight(500).FontFeatures("tnum").SingleLine()
 					})

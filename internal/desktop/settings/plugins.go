@@ -368,7 +368,7 @@ func PackageConfigurationDialog(c *ui.Context, m *Model) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	title := t("plugins_settings_title")
 	kit.Dialog(c.Key("plugin-config"), &e.open, func() {
-		kit.DialogHeader(c, title, name+" · "+t("plugins_settings_description"))
+		kit.DialogHeader(c, title)
 		if len(e.tabs) > 0 {
 			titles := make([]string, len(e.tabs))
 			for i, tab := range e.tabs {

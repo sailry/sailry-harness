@@ -26,8 +26,8 @@ func TestControlsSDKExports(t *testing.T) {
 	var _ func(*ui.Context, any, string) ui.Element = controls.EmptyBox
 	var _ = controls.ListRowProps{Actions: []controls.ListRowAction{{Label: "Archive"}}}
 
-	if controls.TitleGap != 3 {
-		t.Fatalf("TitleGap = %d, want 3", controls.TitleGap)
+	if controls.TitleGap != 5 {
+		t.Fatalf("TitleGap = %d, want 5", controls.TitleGap)
 	}
 	if controls.InspectorSpace != 24 {
 		t.Fatalf("InspectorSpace = %d, want 24", controls.InspectorSpace)
