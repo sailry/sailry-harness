@@ -43,9 +43,36 @@ func resolveBotAvatarSpec(avatar string) (shape, color string, seed uint32) {
 	return s, c, hashAvatarSeed(avatar)
 }
 
-// BotAvatar draws a dynamic Runeglow Flat bot avatar in its idle animation state.
+type botMotionKey struct{}
+
+// WithBotMotion overrides the default BotMotion used by BotAvatar and
+// SquadAvatar while fn runs (for example BotWorking on an active reply avatar).
+func WithBotMotion(c *ui.Context, motion BotMotion, fn func()) {
+	if c == nil {
+		fn()
+		return
+	}
+	slot := ui.Local(c.Root(), botMotionKey{}, func() BotMotion { return BotIdle })
+	prev := *slot
+	*slot = motion
+	defer func() { *slot = prev }()
+	fn()
+}
+
+// BotMotionOf returns the active default BotMotion for c (BotIdle by default).
+func BotMotionOf(c *ui.Context) BotMotion {
+	if c == nil {
+		return BotIdle
+	}
+	if slot := ui.Local(c.Root(), botMotionKey{}, func() BotMotion { return BotIdle }); slot != nil {
+		return *slot
+	}
+	return BotIdle
+}
+
+// BotAvatar draws a dynamic Runeglow Flat bot avatar using the active default motion.
 func BotAvatar(c *ui.Context, avatar string, size float32) ui.Element {
-	return BotAvatarMoving(c, avatar, size, BotIdle)
+	return BotAvatarMoving(c, avatar, size, BotMotionOf(c))
 }
 
 // BotAvatarMoving draws a Runeglow Flat bot avatar with the requested motion state.

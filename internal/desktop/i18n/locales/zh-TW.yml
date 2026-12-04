@@ -660,9 +660,9 @@ composer_permission_smart: 智慧權限
 composer_permission_project: 專案權限
 composer_permission_full: 完全權限
 composer_permission_ask_description: 修改檔案和執行命令前詢問
-composer_permission_smart_description: 專案內自動執行，超出範圍的權限先交由 AI 預審，低風險自動放行，高風險再由你確認
+composer_permission_smart_description: 權限由 AI 自動審核
 composer_permission_project_description: 自動修改專案檔案，執行命令前詢問
-composer_permission_full_description: 自動修改檔案和執行命令，可影響專案外檔案
+composer_permission_full_description: 自動修改檔案和執行命令
 composer_host_local: 本地
 composer_no_project: 對話
 composer_workspace_no_project: 無專案

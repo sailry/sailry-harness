@@ -97,11 +97,15 @@ func hydratePublicRun(ctx context.Context, db *sql.Conn, run protocol.Conversati
 	}
 	var body []byte
 	var canonicalInput bool
-	err := db.QueryRowContext(ctx, "SELECT input,EXISTS(SELECT 1 FROM agent_events WHERE turn=?1 AND json_extract(body,'$.provenance.author')='user') FROM agent_runs WHERE turn=?1", run.Turn.String()).Scan(&body, &canonicalInput)
+	var groupReplyTo sql.NullString
+	err := db.QueryRowContext(ctx, `SELECT a.input,
+		EXISTS(SELECT 1 FROM agent_events WHERE turn=?1 AND json_extract(body,'$.provenance.author')='user'),
+		json_extract(t.roles,'$.group_reply_to')
+		FROM agent_runs a LEFT JOIN turns t ON t.id=a.turn WHERE a.turn=?1`, run.Turn.String()).Scan(&body, &canonicalInput, &groupReplyTo)
 	if err != nil {
 		return run, err
 	}
-	if canonicalInput {
+	if canonicalInput || (groupReplyTo.Valid && groupReplyTo.String != "" && groupReplyTo.String != run.Turn.String()) {
 		return run, nil
 	}
 	if len(body) == 0 && run.Status == protocol.ConversationStatusQueued {

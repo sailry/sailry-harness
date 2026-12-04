@@ -45,6 +45,7 @@ type State struct {
 	defaultSpeakerAvatar func(*ui.Context, float32)
 	speakers             SpeakerMode
 	hideTurnMenus        bool
+	hideTurnChanges      bool
 	lists                map[string]*transcriptList
 	boundLists           []*transcriptList
 	anchors              map[string]transcriptAnchor
@@ -356,20 +357,22 @@ func DockedSlot(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Se
 func docked(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Session, actions Actions, below func()) {
 	previousSlot, previousSession := s.renderSlot, s.renderSession
 	previousSpeaker, previousAvatar, previousMode := s.defaultSpeaker, s.defaultSpeakerAvatar, s.speakers
-	previousHideTurnMenus := s.hideTurnMenus
+	previousHideTurnMenus, previousHideTurnChanges := s.hideTurnMenus, s.hideTurnChanges
 	s.renderSlot, s.renderSession = slot, id
 	s.speakers = sess.speakerMode()
 	if sess != nil {
 		s.defaultSpeaker, s.defaultSpeakerAvatar = sess.DefaultSpeaker, sess.DefaultSpeakerAvatar
 		s.hideTurnMenus = sess.HideTurnMenus
+		s.hideTurnChanges = sess.HideTurnChanges
 	} else {
 		s.defaultSpeaker, s.defaultSpeakerAvatar = "", nil
 		s.hideTurnMenus = false
+		s.hideTurnChanges = false
 	}
 	defer func() {
 		s.renderSlot, s.renderSession = previousSlot, previousSession
 		s.defaultSpeaker, s.defaultSpeakerAvatar, s.speakers = previousSpeaker, previousAvatar, previousMode
-		s.hideTurnMenus = previousHideTurnMenus
+		s.hideTurnMenus, s.hideTurnChanges = previousHideTurnMenus, previousHideTurnChanges
 	}()
 	s.messageTheme(c)
 	s.md.ShareSelection = true
@@ -1114,7 +1117,7 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 					s.blocks(c, key, answer, live, shimmerTools, r.Phase, actions)
 				})
 			}
-			if latest && !active && r.Changes != nil {
+			if latest && !active && r.Changes != nil && !s.hideTurnChanges {
 				s.changes(c, t.ID, r.Changes, actions)
 			}
 			if live && showPhase(r, parts) {
@@ -1143,16 +1146,19 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 	// body starts where the speaker's name does.
 	avatar := rowHeight(size) - 2
 	replying := latest && r.Status.Active() && r.Status != Unsynced
+	motion := kit.BotIdle
+	if replying {
+		motion = kit.BotWorking
+	}
 	ui.Row(c.Key("speaker-reply")).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
 		ui.Row(c.Key("speaker-avatar")).Size(avatar, avatar).Shrink(0).Center().Margin(max(0, (rowHeight(size)-avatar)/2), 0, 0, 0).Children(func() {
-			if defaultSpeaker && s.defaultSpeakerAvatar != nil {
-				s.defaultSpeakerAvatar(c, avatar)
-			} else if !s.drawSpeakerAvatar(c, speaker, speakerRole, avatar) {
-				kit.BeamAvatar(c, speaker, avatar)
-			}
-			if replying {
-				replyingRing(c, avatar)
-			}
+			kit.WithBotMotion(c, motion, func() {
+				if defaultSpeaker && s.defaultSpeakerAvatar != nil {
+					s.defaultSpeakerAvatar(c, avatar)
+				} else if !s.drawSpeakerAvatar(c, speaker, speakerRole, avatar) {
+					kit.BeamAvatar(c, speaker, avatar)
+				}
+			})
 		})
 		ui.Column(c.Key("speaker-body")).Grow(1).Shrink(1).MinWidth(0).Children(render)
 	})

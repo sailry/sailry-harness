@@ -345,7 +345,6 @@ func (p *controller) renderGroupInspectorBody(c *ui.Context, ct ContactView, ext
 }
 
 func (p *controller) renderBotInspectorBody(c *ui.Context, ct ContactView, extra []InspectorSection, emptyLabel string, closePopover func()) {
-	pal := theme.Of(c)
 	bound := p.boundChannelsFor(ct.Key)
 	hasMemories := p.contactMemories != nil && p.contactMemories.done && !p.contactMemories.failed && len(p.contactMemories.entries) > 0
 
@@ -367,8 +366,8 @@ func (p *controller) renderBotInspectorBody(c *ui.Context, ct ContactView, extra
 				if label == "" {
 					label = i18n.T(c, "bot_card_empty")
 				}
-				ui.Column(c.Key("empty")).FillWidth().Padding(28, 16).AlignItems(ui.Center).Children(func() {
-					ui.Text(c.Key("empty-lbl"), label).FontSize(14).TextColor(pal.MutedForeground).TextAlign(ui.Center)
+				ui.Box(c.Key("empty-wrap")).FillWidth().Padding(4, 8).Children(func() {
+					kit.EmptyBox(c, "empty", label)
 				})
 				return
 			}

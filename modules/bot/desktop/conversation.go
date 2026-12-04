@@ -144,6 +144,7 @@ func (p *controller) mountConversation(ct ContactView) viewapi.Conversation {
 		HideHistory:          true,
 		HideModeControls:     true,
 		HideTurnMenus:        true,
+		HideTurnChanges:      true,
 		ExecutorMentions:     assoc.Kind != bot.SquadDeskAssociation,
 		Prompts: func() []viewapi.ConversationPrompt {
 			if renderCtx == nil {
@@ -189,7 +190,7 @@ func (p *controller) mountConversation(ct ContactView) viewapi.Conversation {
 			}
 			return viewapi.ConversationIdentity{
 				Name:   current.Name,
-				Avatar: func(c *ui.Context, size float32) { renderContactAvatar(c, current, size, kit.BotIdle) },
+				Avatar: func(c *ui.Context, size float32) { renderContactAvatar(c, current, size, kit.BotMotionOf(c)) },
 			}
 		},
 		CanSend: func() bool {

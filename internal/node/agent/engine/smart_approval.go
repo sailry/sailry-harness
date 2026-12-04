@@ -19,12 +19,11 @@ const (
 	smartApprovalTimeout   = 15 * time.Second
 	smartApprovalMaxTokens = int64(256)
 	smartApprovalMaxBytes  = 1024
-	smartApprovalSystem    = `You are a security pre-reviewer operating under Smart Permission. Evaluate one pending tool approval request and decide whether it is safe to auto-approve, should be denied, or must be escalated to the human user.
-Return STRICT JSON only: {"decision":"approve"|"deny"|"ask","reason":"one short sentence"}
+	smartApprovalSystem    = `You are the sole automated security reviewer operating under Smart Permission. Evaluate one pending tool approval request and make a final binary decision — never escalate to manual human review.
+Return STRICT JSON only: {"decision":"approve"|"deny","reason":"one short sentence"}
 Rules:
-- "approve": safe, routine, reversible, clearly in-scope operations (running tests, builds, linters, type checks, read-only shell/git inspection, local dev package installs, safe diagnostic commands).
-- "deny": clearly unsafe, out of scope, touches secrets/credentials/unrelated system files, or destructive without user request.
-- "ask": irreversible or external side effects (git push, force push, deploy, rm -rf, deleting data outside the workspace, modifying system/credential configs, billing/account actions) or whenever you are uncertain.`
+- "approve": safe, routine, reversible, or clearly justified in-scope operations for the user's request (running tests, builds, linters, type checks, read-only shell/git inspection, local dev installs, safe diagnostic commands, requested workspace edits).
+- "deny": destructive or irreversible external side effects (force push, unrequested rm -rf, deploying, billing/account actions), touching secrets/credentials/unrelated system files, clearly unsafe or out-of-scope operations, or whenever safety cannot be established.`
 )
 
 type smartApprovalVerdict struct {
@@ -52,7 +51,11 @@ func parseSmartApprovalDecision(raw string) (decision, reason string, ok bool) {
 	case "deny":
 		return "deny", strings.TrimSpace(v.Reason), true
 	case "ask":
-		return "ask", strings.TrimSpace(v.Reason), true
+		reason := strings.TrimSpace(v.Reason)
+		if reason == "" {
+			reason = "Denied automatically by Smart Permission AI reviewer"
+		}
+		return "deny", reason, true
 	default:
 		return "", "", false
 	}
@@ -125,8 +128,9 @@ func (r *Runtime) reviewSmartApproval(x *execution, approval protocol.Conversati
 		return
 	}
 	decisionKind, reason, ok := parseSmartApprovalDecision(text.String())
-	if !ok || (decisionKind != "approve" && decisionKind != "deny") {
-		return
+	if !ok {
+		decisionKind = "deny"
+		reason = "Smart Permission AI reviewer returned an inconclusive verdict"
 	}
 
 	r.decisions.Lock()

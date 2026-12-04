@@ -660,9 +660,9 @@ composer_permission_smart: Smart permissions
 composer_permission_project: Project access
 composer_permission_full: Full access
 composer_permission_ask_description: Ask before editing files or running commands
-composer_permission_smart_description: Project edits run automatically; out-of-scope permissions are AI-reviewed first, auto-approving low-risk actions and escalating risky ones
-composer_permission_project_description: Edit project files automatically; ask before running commands
-composer_permission_full_description: Edit files and run commands automatically, including outside the project
+composer_permission_smart_description: Permissions reviewed automatically by AI
+composer_permission_project_description: Auto-edit project files; ask before commands
+composer_permission_full_description: Auto-edit files and run commands
 composer_host_local: Local
 composer_no_project: Chats
 composer_workspace_no_project: No project

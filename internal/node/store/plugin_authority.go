@@ -114,7 +114,7 @@ func checkPluginRequest(ctx context.Context, db *sql.Conn, request protocol.Requ
 		return nil
 	}
 	if scope.Turn != nil {
-		discussion, err := IsDiscussionTurn(ctx, db, *scope.Turn)
+		discussion, err := IsRestrictedDiscussionTurn(ctx, db, *scope.Turn)
 		if err != nil {
 			return err
 		}

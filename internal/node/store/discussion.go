@@ -107,6 +107,16 @@ func IsDiscussionTurn(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (
 	return scope.restricted(), err
 }
 
+// IsRestrictedDiscussionTurn reports whether the turn belongs to a discussion
+// that does not opt into full conversation tools (shell commands, plugins, etc.).
+func IsRestrictedDiscussionTurn(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (bool, error) {
+	scope, err := readDiscussionTurnScope(ctx, db, turn)
+	if err != nil || !scope.restricted() {
+		return false, err
+	}
+	return !FullConversationDiscussion(ctx, &scope.association), nil
+}
+
 func projectDiscussionSession(ctx context.Context, session *protocol.Session) {
 	if !session.Archived && DiscussionOnly(*session) {
 		if FullConversationDiscussion(ctx, session.Association) {

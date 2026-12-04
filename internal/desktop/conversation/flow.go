@@ -13,12 +13,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// replyingRing circles an avatar of size while its speaker replies: 2 DIPs
-// out from its edge, outside its box, so nothing around it moves.
-func replyingRing(c *ui.Context, size float32) {
-	kit.ReplyingRing(c, size, nil)
-}
-
 // runningMark stands in a running row for its icon: a small turning ring.
 func runningMark(c *ui.Context, size float32) ui.Element {
 	box := ui.Box(c.Key("running")).Size(rowIcon(size), rowIcon(size)).Shrink(0).Center()

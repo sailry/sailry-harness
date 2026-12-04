@@ -144,6 +144,12 @@ func PrimaryBusy(c *ui.Context, label string, disabled, busy bool) ui.Element {
 
 func Result(c *ui.Context, props ResultProps) ui.Element { return kit.Result(c, props) }
 
+// EmptyBox renders a compact, centered empty-state placeholder inside a rounded
+// dashed border, for overview cards, inspector tabs, panels, and dialogs.
+func EmptyBox(c *ui.Context, key any, text string) ui.Element {
+	return kit.EmptyBox(c, key, text)
+}
+
 func Entry(c *ui.Context, key any, content, control, actions func()) ui.Element {
 	return kit.Entry(c, key, content, control, actions)
 }

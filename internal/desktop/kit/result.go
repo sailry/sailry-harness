@@ -107,3 +107,14 @@ func Result(c *ui.Context, p ResultProps) ui.Element {
 		}
 	})
 }
+
+// EmptyBox renders a compact, centered empty-state box with a subtle rounded
+// dashed border, for overview cards, inspector tabs, panels, and dialogs.
+func EmptyBox(c *ui.Context, key any, text string) ui.Element {
+	pal := theme.Of(c)
+	return ui.Column(c.Key(key)).FillWidth().Center().Padding(20, 16).
+		Radius(pal.Radius).Border(1, pal.Border).BorderStyle(ui.BorderDashed).
+		Background(pal.Foreground.Alpha(0.015)).Children(func() {
+		ui.Text(c.Key("text"), text).FontSize(14).TextColor(pal.MutedForeground).TextAlign(ui.Center)
+	})
+}

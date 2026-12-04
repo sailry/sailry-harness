@@ -83,7 +83,7 @@ func ChildAvatar(c *ui.Context, id, avatar string, size float32) ui.Element {
 // Flat avatars arranged in a compact cluster inside one square of size (the
 // first three of them), or the mark its ID generates while it has no members.
 func SquadAvatar(c *ui.Context, id string, members []string, size float32) ui.Element {
-	return SquadAvatarMoving(c, id, members, size, BotIdle)
+	return SquadAvatarMoving(c, id, members, size, BotMotionOf(c))
 }
 
 // SquadAvatarMoving is SquadAvatar with explicit motion for every member avatar.

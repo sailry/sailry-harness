@@ -182,6 +182,15 @@ func TestDirectoryDiscussionsRequireTheirRegisteredModule(t *testing.T) {
 		if restricted, err := IsDiscussionTurn(ctx, db, admitted.ID); err != nil || !restricted {
 			return fmt.Errorf("queued capture lost discussion restrictions: %v %v", restricted, err)
 		}
+		if restricted, err := IsRestrictedDiscussionTurn(ctx, db, admitted.ID); err != nil || !restricted {
+			return fmt.Errorf("restricted discussion without full tools = (%v, %v), want (true, nil)", restricted, err)
+		}
+		fullRule := rule
+		fullRule.FullConversationTools = true
+		fullCtx := WithDirectoryDiscussions(ctx, DirectoryDiscussions{{fullRule.Namespace, fullRule.Kind}: fullRule})
+		if restricted, err := IsRestrictedDiscussionTurn(fullCtx, db, admitted.ID); err != nil || restricted {
+			return fmt.Errorf("restricted discussion with FullConversationTools = (%v, %v), want (false, nil)", restricted, err)
+		}
 		if _, err := queueFixtureCommand(ctx, db, reopened, node, "start_session", &draft, now); !providerFixtureFault(err, protocol.ErrorCodeNotConfigured) {
 			return fmt.Errorf("module-free first send: %v", err)
 		}

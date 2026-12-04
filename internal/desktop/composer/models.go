@@ -625,76 +625,6 @@ func (s *State) memberModelSummary(c *ui.Context, ctx *Context, m Member) string
 	return cm.Name
 }
 
-func (s *State) cardFastToggle(c *ui.Context, m Model, choice *MemberModel, onSave func(*MemberModel)) {
-	var speed *Feature
-	for i := range m.Features {
-		if m.Features[i].ID == "speed" && len(m.Features[i].Options) > 0 {
-			speed = &m.Features[i]
-			break
-		}
-	}
-	if speed == nil {
-		return
-	}
-	features := s.controlFeatures(choice)
-	current := features[speed.ID]
-	var opt *FeatureOption
-	for i := range speed.Options {
-		if speed.Options[i].ID == current {
-			opt = &speed.Options[i]
-			break
-		}
-	}
-	set := opt != nil
-	icon := icons.Zap
-	if opt != nil && opt.ID == "ultrafast" {
-		icon = icons.ZapDouble
-	}
-	optionName := func(o FeatureOption) string {
-		if o.ID == "fast" {
-			return i18n.T(c, "composer_feature_fast")
-		}
-		if o.Name != "" {
-			return o.Name
-		}
-		return o.ID
-	}
-	label := optionName(speed.Options[0])
-	if opt != nil {
-		label = optionName(*opt)
-	}
-	tip := label + " · " + i18n.T(c, "composer_feature_description")
-	if !set && len(speed.Options) > 1 {
-		tip = i18n.T(c, "composer_feature_off") + " · " + label
-	}
-	ui.Row(c.Key("card-fast-action")).Absolute().Left(0).Top(0).Children(func() {
-		b := kit.IconButton(c.Key("fast"), icon, tip, 28, set).Radius(14)
-		if set {
-			p := theme.Of(c)
-			b.Background(p.Primary.Alpha(0.14)).TextColor(p.Primary)
-		}
-		b.AccessSelected(set).OnClick(func() {
-			i := 0
-			if set {
-				i = len(speed.Options)
-				for j, o := range speed.Options {
-					if o.ID == current {
-						i = j + 1
-					}
-				}
-			}
-			if i < len(speed.Options) {
-				s.selectControlFeature(choice, speed.ID, &speed.Options[i])
-			} else {
-				s.selectControlFeature(choice, speed.ID, nil)
-			}
-			if choice != nil && onSave != nil {
-				onSave(choice)
-			}
-		})
-	})
-}
-
 func splitModelSummary(summary string) (name, effort string) {
 	summary = strings.TrimSpace(summary)
 	if i := strings.Index(summary, " · "); i >= 0 {
@@ -721,10 +651,9 @@ func modelSummaryPillContent(c *ui.Context, summary string) {
 	}
 }
 
-func (s *State) botCard(c *ui.Context, ctx *Context, role Role, m Model, choice *MemberModel, modelSummary string, scoped bool, onSave func(*MemberModel)) {
+func (s *State) botCard(c *ui.Context, ctx *Context, role Role, _ Model, _ *MemberModel, modelSummary string, scoped bool, _ func(*MemberModel)) {
 	p := theme.Of(c)
 	ui.Column(c.Key("bot-card")).FillWidth().MinWidth(0).Padding(8, 8, 4, 8).AlignItems(ui.Center).Gap(4).Children(func() {
-		s.cardFastToggle(c, m, choice, onSave)
 		if ctx.EditRole != nil {
 			ui.Row(c.Key("bot-actions")).Absolute().Right(0).Top(0).Children(func() {
 				kit.IconButton(c.Key("edit-bot"), icons.Settings, i18n.T(c, "composer_edit_bot"), 28, false).Radius(14).

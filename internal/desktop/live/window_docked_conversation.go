@@ -837,6 +837,9 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 		if mounted.spec.HideTurnMenus {
 			ensureLocal().Session.HideTurnMenus = true
 		}
+		if mounted.spec.HideTurnChanges {
+			ensureLocal().Session.HideTurnChanges = true
+		}
 		if resourceSource != nil {
 			localSession := &ensureLocal().Session
 			localSession.OpenTurnLink = resourceSource.openTurnLink
@@ -1002,6 +1005,9 @@ func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context) {
 			}
 			if mounted.spec.HideTurnMenus {
 				cv.Session.HideTurnMenus = true
+			}
+			if mounted.spec.HideTurnChanges {
+				cv.Session.HideTurnChanges = true
 			}
 			history.messages.Aside = aside
 			conversation.View(c, history.messages, cv.ID, cv.Turns, &cv.Session, actions)

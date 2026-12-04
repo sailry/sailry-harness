@@ -453,6 +453,15 @@ func TestCoordinatorGroupRoutingModelsAndTaskPolicy(t *testing.T) {
 		if _, _, err := FinishTurn(ctx, db, next.Turn.ID, protocol.ConversationStatusCompleted, nil, now); err != nil {
 			return err
 		}
+		history, err := ReadConversation(ctx, db, sess.ID, nil, 20)
+		if err != nil {
+			return err
+		}
+		for _, run := range history.Page.Runs {
+			if run.Turn == next.Turn.ID && run.Input != nil {
+				return fmt.Errorf("secondary group reply turn %s hydrated duplicate user input: %+v", run.Turn, run.Input)
+			}
+		}
 
 		// 4. Outsider @mention is stripped and routes to coordinator.
 		outsiderMsg := groupRecipientInput("agent", outsider.Name, protocol.RoleReference{ID: outsider.ID, Revision: outsider.Revision})

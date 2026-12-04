@@ -12,7 +12,7 @@ func TestSmartApprovalDecisionParsing(t *testing.T) {
 	}{
 		{"approve", `{"decision":"approve","reason":"read-only git status"}`, "approve", true},
 		{"deny", `{"decision":"deny","reason":"deletes unrelated files"}`, "deny", true},
-		{"ask", `{"decision":"ask","reason":"pushes to remote"}`, "ask", true},
+		{"ask_maps_to_deny", `{"decision":"ask","reason":"pushes to remote"}`, "deny", true},
 		{"fenced", "```json\n{\"decision\":\"approve\",\"reason\":\"unit test\"}\n```", "approve", true},
 		{"invalid_decision", `{"decision":"maybe","reason":"unsure"}`, "", false},
 		{"garbage", `not json at all`, "", false},

@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"cmp"
 	"fmt"
 	"net/url"
 	"runtime"
@@ -100,7 +101,7 @@ func (s *State) fileCard(c *ui.Context, key string, f File, actions Actions) {
 		ui.Row(c).FillWidth().MinWidth(0).Padding(8).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Row(c).Height(56).Grow(1).MinWidth(0).Gap(12).PaddingX(8).AlignItems(ui.Center).Children(func() {
 				ui.Box(c).Size(40, 40).Shrink(0).Radius(p.Radius).Background(p.Muted).Center().Children(func() {
-					ui.Icon(c, FileIcon(f)).FontSize(28).TextColor(p.MutedForeground)
+					ui.Image(c, icons.FileTypeIcon(cmp.Or(f.Path, f.Name()))).Size(26, 26).Fit(ui.Contain)
 				})
 				ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 					ui.Text(c, f.Name()).FontSize(size).SingleLine()

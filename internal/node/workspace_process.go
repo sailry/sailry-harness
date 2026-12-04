@@ -104,7 +104,7 @@ func (node *Node) launchWorkspaceCommand(ctx context.Context, caller protocol.No
 		if run.Status != protocol.ConversationStatusRunning || run.Kind != protocol.ConversationRunKindTask {
 			return &protocol.Fault{Code: protocol.ErrorCodeConflict, Message: "task turn is not running"}
 		}
-		if discussion, err := store.IsDiscussionTurn(ctx, db, input.Turn); err != nil {
+		if discussion, err := store.IsRestrictedDiscussionTurn(ctx, db, input.Turn); err != nil {
 			return err
 		} else if discussion {
 			return permissionDenied()

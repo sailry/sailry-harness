@@ -660,6 +660,9 @@ type Session struct {
 	// HideTurnMenus hides per-turn Fork/Rewind and More/Export menus in reply
 	// footers (used for Bot/Squad desk discussions).
 	HideTurnMenus bool
+	// HideTurnChanges hides the per-turn edited-files review card (used for
+	// Bot/Group desk chats without a git repository).
+	HideTurnChanges bool
 	Connection    Connection
 	Diagnostic    *Diagnostic
 	Usage         *Usage

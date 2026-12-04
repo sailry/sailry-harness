@@ -23,6 +23,7 @@ func TestControlsSDKExports(t *testing.T) {
 	var _ func(*ui.Context, string) ui.Element = controls.ListHeading
 	var _ func(*ui.Context, float32, func()) = controls.ReplyingRing
 	var _ func(*ui.Context, any, string, string, *bool, bool) bool = controls.FormSwitch
+	var _ func(*ui.Context, any, string) ui.Element = controls.EmptyBox
 	var _ = controls.ListRowProps{Actions: []controls.ListRowAction{{Label: "Archive"}}}
 
 	if controls.TitleGap != 3 {

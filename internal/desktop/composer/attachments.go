@@ -1,6 +1,7 @@
 package composer
 
 import (
+	"cmp"
 	"fmt"
 	"image"
 	"path/filepath"
@@ -140,19 +141,6 @@ func mimeOf(path string) string {
 		return "text/plain"
 	}
 	return "application/octet-stream"
-}
-
-// fileIcon is a file's icon by its type.
-func fileIcon(mime string) *ui.SVG {
-	switch {
-	case strings.HasPrefix(mime, "image/"):
-		return icons.FileImage
-	case mime == "text/x-source" || mime == "application/json":
-		return icons.FileCode
-	case strings.HasPrefix(mime, "text/"):
-		return icons.FileText
-	}
-	return icons.File
 }
 
 // size is a byte count as the attachments' metadata says it.
@@ -305,7 +293,7 @@ func (s *State) card(c *ui.Context, a *Attachment, list []*Attachment, actions A
 			if a.Image != nil {
 				kit.Image(c, a.Image, kit.ImageProps{Fill: true, Variant: kit.ImageBorderless, Alt: a.Name, OnOpen: func() { s.showImage(a, list) }})
 			} else {
-				ui.Icon(c, fileIcon(a.Mime)).FontSize(20).TextColor(p.MutedForeground)
+				ui.Image(c, icons.FileTypeIcon(cmp.Or(a.Path, a.Name))).Size(24, 24).Fit(ui.Contain)
 			}
 			if busy {
 				ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Background(p.Background.Alpha(0.6)).Children(func() {
