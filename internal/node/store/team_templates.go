@@ -56,9 +56,9 @@ func installTeamTemplate(ctx context.Context, db *sql.Conn, key string) (protoco
 	return protocol.Output{Kind: "team", Data: saved}, append(events, protocol.Event{Kind: "team_changed", Data: saved}), nil
 }
 
-// EnsureDefaultRoster seeds the starter Bot and starter Group (with default
-// group lead) once on a brand-new profile. Existing profiles or profiles where
-// the user later deleted the starter entries are left untouched.
+// EnsureDefaultRoster seeds a single starter Bot once on a brand-new profile.
+// Existing profiles or profiles where the user later deleted the starter Bot
+// are left untouched.
 func EnsureDefaultRoster(ctx context.Context, db *sql.Conn) error {
 	settings, err := ReadTeamSettings(ctx, db)
 	if err != nil {
@@ -76,17 +76,9 @@ func EnsureDefaultRoster(ctx context.Context, db *sql.Conn) error {
 		return err
 	}
 	if len(roles) == 0 && len(teams) == 0 {
-		tpl := protocol.DefaultGroupTemplate()
-		var members []protocol.RoleID
-		for _, r := range tpl.Roles {
-			r.ID = protocol.NewRoleID()
-			saved, err := putRole(ctx, db, r, 0)
-			if err != nil {
-				return err
-			}
-			members = append(members, saved.ID)
-		}
-		if _, err := putTeam(ctx, db, tpl.Profile(members), 0); err != nil {
+		r := protocol.DefaultBotTemplate()
+		r.ID = protocol.NewRoleID()
+		if _, err := putRole(ctx, db, r, 0); err != nil {
 			return err
 		}
 	}

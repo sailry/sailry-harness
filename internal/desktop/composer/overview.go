@@ -249,7 +249,7 @@ func OverviewCard(c *ui.Context, s *OverviewState, o *Overview, maxHeight float3
 		title = i18n.T(c, "chat_assets_title")
 	}
 	card := kit.Floating(c, ui.Column(c.Key("overview-card"))).Width(OverviewWidth).Shrink(0).Clip().Radius(16).
-		Role(ui.RoleComplementary).Label(title)
+		Border(1, theme.Of(c).Border).Role(ui.RoleComplementary).Label(title)
 	card.Children(func() {
 		if o.CustomBody != nil {
 			ui.Column(c.Key("overview-custom")).FillWidth().MaxHeight(maxHeight).Clip().Children(func() {

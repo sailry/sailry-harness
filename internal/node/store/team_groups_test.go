@@ -527,7 +527,7 @@ func TestEnsureDefaultRosterAndTemplateDefaultLead(t *testing.T) {
 	storage, _, _, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
 	ctx := t.Context()
 	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
-		// Fresh profile seeds 1 default Bot and 1 default Group with Lead set.
+		// Fresh profile seeds 1 default starter Bot and 0 starter Groups.
 		if err := EnsureDefaultRoster(ctx, db); err != nil {
 			return err
 		}
@@ -539,18 +539,15 @@ func TestEnsureDefaultRosterAndTemplateDefaultLead(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if len(roles) != 1 || len(teams) != 1 {
-			return fmt.Errorf("expected 1 starter bot and 1 starter group, got %d roles %d teams", len(roles), len(teams))
-		}
-		if teams[0].Lead == nil || *teams[0].Lead != roles[0].ID {
-			return fmt.Errorf("starter group missing default lead: %+v", teams[0])
+		if len(roles) != 1 || len(teams) != 0 {
+			return fmt.Errorf("expected 1 starter bot and 0 starter groups, got %d roles %d teams", len(roles), len(teams))
 		}
 		// Re-running is idempotent.
 		if err := EnsureDefaultRoster(ctx, db); err != nil {
 			return err
 		}
-		if teams2, err := ReadTeams(ctx, db); err != nil || len(teams2) != 1 {
-			return fmt.Errorf("re-seeding duplicated teams: %d err=%v", len(teams2), err)
+		if roles2, err := ReadRoles(ctx, db); err != nil || len(roles2) != 1 {
+			return fmt.Errorf("re-seeding duplicated roles: %d err=%v", len(roles2), err)
 		}
 		// Saving team_settings preserves DefaultRosterSeeded so deleted starters never respawn.
 		settings, err := ReadTeamSettings(ctx, db)
@@ -558,9 +555,6 @@ func TestEnsureDefaultRosterAndTemplateDefaultLead(t *testing.T) {
 			return err
 		}
 		if _, _, err := ExecuteTeamCommandAt(ctx, db, protocol.Command{Kind: "save_team_settings", Data: &protocol.TeamSettings{Revision: settings.Revision, ChildConcurrency: 4}}, now); err != nil {
-			return err
-		}
-		if _, _, err := ExecuteTeamCommandAt(ctx, db, protocol.Command{Kind: "remove_team", Data: &protocol.CommandRemoveTeamPayload{Team: teams[0].ID, ExpectedRevision: teams[0].Revision}}, now); err != nil {
 			return err
 		}
 		if _, _, err := ExecuteTeamCommandAt(ctx, db, protocol.Command{Kind: "remove_role", Data: &protocol.CommandRemoveRolePayload{Role: roles[0].ID, ExpectedRevision: roles[0].Revision}}, now); err != nil {

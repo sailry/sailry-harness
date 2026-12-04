@@ -771,7 +771,7 @@ func newBotSim(seed uint32, state BotAvatarState) *botSim {
 		dart:       newBotEvent(0.12),
 		flip:       newBotEvent(rgFlipDuration(false)),
 		flipSide:   1,
-		unreadHop:  newBotEvent(0.95),
+		unreadHop:  newBotEvent(0.90),
 		unreadSide: 1,
 		turnK:      1,
 		nod:        newBotEvent(1.7),
@@ -805,7 +805,7 @@ func (s *botSim) setTurn(k float64) {
 		return
 	}
 	s.turnK = k
-	if s.state == BotStateDefault || s.state == BotStateUnread {
+	if s.state == BotStateDefault || s.state == BotStateUnread || s.state == BotStateWorking {
 		s.gazeAt = 0
 	}
 }
@@ -850,14 +850,15 @@ func (s *botSim) setState(next BotAvatarState, immediate bool) {
 	}
 	switch next {
 	case BotStateWorking:
-		s.yawW.set(16*rgDeg, 0.9, 1.8, 4)
-		s.pitchW.set(3*rgDeg, 1.2, 2.4, 3)
-		s.rollW.set(0, 1, 2, 3)
-		s.lookXW.set(2, 0.5, 1.2, 12)
-		s.lookYW.set(1, 0.5, 1.2, 12)
+		s.yawW.set(rgGazeYaw*0.85, 1.2, 2.6, 3.0)
+		s.pitchW.set(rgGazePitch*0.65, 1.4, 2.8, 2.6)
+		s.rollW.set(rgGazeRoll*0.8, 1.6, 3.2, 2.2)
+		s.gazeAt = 0
+		s.gazeDir = [2]float64{0, 0}
+		s.lookXW.set(3.2, 0.5, 1.4, 13)
+		s.lookYW.set(1.8, 0.5, 1.4, 13)
 		s.hopPhase = 0
-		s.hopCount = 0
-		s.laughAt = s.t + 0.5 + s.rand()*1.2
+		s.hopGain = 0
 	case BotStateSleeping:
 		s.yawW.set(7*rgDeg, 3, 6, 0.7)
 		s.pitchW.set(3*rgDeg, 3, 6, 0.7)
@@ -866,14 +867,14 @@ func (s *botSim) setState(next BotAvatarState, immediate bool) {
 		s.lookYW.set(0, 2, 4, 2)
 		s.nodAt = s.t + 2.5 + s.rand()*4
 	case BotStateUnread:
-		s.yawW.set(rgGazeYaw*0.75, 2.2, 4.2, 2.2)
-		s.pitchW.set(rgGazePitch*0.8, 2.4, 4.6, 2.0)
-		s.rollW.set(rgGazeRoll, 3.0, 5.4, 1.6)
-		s.gazeAt = 0
+		s.yawW.set(rgGazeYaw*0.45, 3.0, 5.5, 1.8)
+		s.pitchW.set(rgGazePitch*0.45, 3.2, 5.8, 1.6)
+		s.rollW.set(rgGazeRoll*0.5, 3.5, 6.0, 1.5)
+		s.gazeAt = s.t + 1.8 + s.rand()*2.5
 		s.gazeDir = [2]float64{0, 0}
-		s.lookXW.set(3.2, 0.5, 1.8, 13)
-		s.lookYW.set(2.0, 0.5, 1.8, 13)
-		s.unreadHopAt = s.t + 0.9 + s.rand()*1.4
+		s.lookXW.set(2.4, 1.2, 3.2, 10)
+		s.lookYW.set(1.4, 1.2, 3.2, 10)
+		s.unreadHopAt = s.t + 0.6 + s.rand()*0.8
 	default:
 		s.yawW.set(rgGazeYaw*0.45, 5.0, 9.0, 1.4)
 		s.pitchW.set(rgGazePitch*0.45, 5.5, 9.5, 1.3)
@@ -950,19 +951,38 @@ func (s *botSim) update(dt float64) {
 	restY := 3.0 * ws
 	restLookY := 1.0 * ws
 
-	if (s.state == BotStateDefault || s.state == BotStateUnread) && t >= s.gazeAt {
+	if (s.state == BotStateDefault || s.state == BotStateUnread || s.state == BotStateWorking) && t >= s.gazeAt {
 		gx, gy := s.nextGaze()
-		if s.state == BotStateDefault && (gx != 0 || gy != 0) && s.rand() < 0.50 {
-			gx, gy = 0, 0
+		switch s.state {
+		case BotStateWorking:
+			if gx == 0 && gy == 0 {
+				gx = 1
+				if s.rand() < 0.5 {
+					gx = -1
+				}
+				gy = -0.5
+				if s.rand() < 0.5 {
+					gy = 0.5
+				}
+			}
+		case BotStateDefault, BotStateUnread:
+			if (gx != 0 || gy != 0) && s.rand() < 0.50 {
+				gx, gy = 0, 0
+			}
 		}
 		s.gazeDir = [2]float64{gx, gy}
 		reach := 0.84 + s.rand()*0.16
 		amp := s.turnK
-		if s.state == BotStateDefault {
+		switch s.state {
+		case BotStateWorking:
+			amp *= 0.9
+			s.gazeAt = t + 1.2 + s.rand()*1.4
+		case BotStateUnread:
+			amp *= 0.45
+			s.gazeAt = t + 3.0 + s.rand()*3.0
+		default:
 			amp *= 0.45
 			s.gazeAt = t + 8.0 + s.rand()*7.0
-		} else {
-			s.gazeAt = t + rgGazeMin + s.rand()*(rgGazeMax-rgGazeMin)
 		}
 		s.yawW.aim(gx * rgGazeYaw * reach * amp)
 		s.pitchW.aim(gy * rgGazePitch * reach * amp)
@@ -992,6 +1012,8 @@ func (s *botSim) update(dt float64) {
 		switch {
 		case s.blinkAgain:
 			s.blinkAt = t + 0.28
+		case s.state == BotStateWorking:
+			s.blinkAt = t + 1.6 + s.rand()*2.2
 		case s.state == BotStateDefault:
 			s.blinkAt = t + 4.5 + s.rand()*4.0
 		default:
@@ -1006,12 +1028,18 @@ func (s *botSim) update(dt float64) {
 	// Eye darts
 	if t >= s.dartAt && !s.dart.active() && wd+ww > 0.5 {
 		s.dart.fire()
-		if s.state == BotStateDefault {
+		switch s.state {
+		case BotStateWorking:
+			s.dartX = (s.rand()*2 - 1) * 4.2
+			s.dartY = (s.rand()*2 - 1) * 1.8
+			s.dart.duration = 0.22 + s.rand()*0.38
+			s.dartAt = t + 0.9 + s.rand()*1.6
+		case BotStateDefault:
 			s.dartX = (s.rand()*2 - 1) * 2.2
 			s.dartY = (s.rand()*2 - 1) * 1.2
 			s.dart.duration = 0.25 + s.rand()*0.35
 			s.dartAt = t + 5.0 + s.rand()*6.0
-		} else {
+		default:
 			s.dartX = (s.rand()*2 - 1) * 4
 			s.dartY = (s.rand()*2 - 1) * 2
 			s.dart.duration = 0.25 + s.rand()*0.45
@@ -1031,11 +1059,11 @@ func (s *botSim) update(dt float64) {
 		lookYAdd += s.dartY * hold * (wd + ww)
 	}
 
-	// Unread / waiting: gentle periodic attention bounce (no 360° spin).
+	// Unread / waiting: periodic attention bounce (no 360° spin).
 	if s.state == BotStateUnread && t >= s.unreadHopAt && !s.unreadHop.active() && !s.flip.active() {
 		s.unreadSide = -s.unreadSide
 		s.unreadHop.fire()
-		s.unreadHopAt = t + 3.2 + s.rand()*1.6
+		s.unreadHopAt = t + 2.2 + s.rand()*1.2
 	}
 	s.unreadHop.update(dt)
 	if s.unreadHop.active() {
@@ -1050,10 +1078,10 @@ func (s *botSim) update(dt float64) {
 		case q < 0.68:
 			a := (q - 0.16) / 0.52
 			arc := math.Sin(math.Pi * a)
-			hopY -= 15.0 * arc
+			hopY -= 17.0 * arc
 			sx -= 0.05 * arc
 			sy += 0.07 * arc
-			rollAdd += s.unreadSide * 4.5 * rgDeg * arc
+			rollAdd += s.unreadSide * 5.0 * rgDeg * arc
 			pitchAdd += 6 * rgDeg * arc
 		default:
 			u := (q - 0.68) / 0.32
@@ -1120,75 +1148,6 @@ func (s *botSim) update(dt float64) {
 		laugh = math.Max(laugh, arc)
 	}
 
-	// Working hops
-	exitFor := rgJumpGroundTime + rgJumpRiseTime
-	if s.state == BotStateWorking {
-		s.hopGain = ww
-	}
-	if s.hopGain > 0.02 && (s.state == BotStateWorking || s.hopPhase > 0) {
-		s.hopPhase += dt / rgHopT
-		if s.hopPhase >= 1 {
-			if s.state == BotStateWorking {
-				s.hopPhase -= 1
-				s.hopCount++
-			} else if (s.hopPhase-1)*rgHopT >= exitFor {
-				s.hopPhase = 0
-				s.hopGain = 0
-			}
-		}
-		g := s.hopGain
-		q := math.Min(1, s.hopPhase)
-		arc := math.Sin(math.Pi * q)
-		spinning := s.hopCount%3 == 2
-		h := 18.0
-		if spinning {
-			h = rgHopSpinH
-		}
-		hopY -= h * arc * g
-		exitT := -1.0
-		if s.state != BotStateWorking && s.hopPhase > 1 {
-			exitT = (s.hopPhase - 1) * rgHopT
-		}
-		var land float64
-		switch {
-		case exitT < 0:
-			land = rgHopSquash(s.hopPhase)
-		case exitT < rgJumpGroundTime:
-			land = rgGroundShape(exitT / rgJumpGroundTime)
-		default:
-			land = rgRisePulse((exitT - rgJumpGroundTime) / rgJumpRiseTime)
-		}
-		sx += (0.16*land - 0.06*arc) * g
-		sy += (-0.18*land + 0.09*arc) * g
-		if spinning {
-			spin += rgTau * rgEaseInOut(q) * g
-			laugh = math.Max(laugh, arc*g)
-		}
-		side := 1.0
-		if s.hopCount%2 != 0 {
-			side = -1
-		}
-		rollAdd += side * 6 * rgDeg * arc * g
-	}
-
-	// Working laugh
-	if s.state == BotStateWorking && t >= s.laughAt && !s.laughEv.active() {
-		s.laughEv.fire()
-		s.laughEv.duration = 0.6 + s.rand()*0.5
-		s.laughAt = t + 1.6 + s.rand()*2.2
-	}
-	s.laughEv.update(dt)
-	if s.laughEv.active() {
-		q := s.laughEv.p
-		lv := 1.0
-		if q < 0.18 {
-			lv = q / 0.18
-		} else if q > 0.78 {
-			lv = (1 - q) / 0.22
-		}
-		laugh = math.Max(laugh, lv)
-	}
-
 	// Sleeping nod
 	if s.state == BotStateSleeping && t >= s.nodAt && !s.nod.active() {
 		s.nod.fire()
@@ -1212,9 +1171,12 @@ func (s *botSim) update(dt float64) {
 	p.breath = breath
 	sx += breath * (0.008 + 0.014*ws)
 	sy += breath * (0.012 + 0.02*ws)
-	bobAmp := 2.0
-	if s.state == BotStateDefault {
+	bobAmp := 1.4
+	switch s.state {
+	case BotStateDefault:
 		bobAmp = 0.5
+	case BotStateUnread:
+		bobAmp = 1.2
 	}
 	bob := math.Sin(t*rgTau/3.4) * bobAmp * (1 - ws)
 

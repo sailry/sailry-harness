@@ -188,6 +188,7 @@ func openBackend(ctx context.Context, options startupOptions, product identity.D
 	if options.Demo {
 		options.demo.configureNode(&nodeOptions)
 	} else {
+		nodeOptions.SeedDefaultRoster = true
 		nodeOptions.MCP = &mcp.Options{Warm: true}
 		nodeOptions.Network = startupScope(options.Relays)
 	}

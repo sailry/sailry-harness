@@ -70,8 +70,22 @@ func botPickerPortrait(c *ui.Context, avatar string, size float32) {
 
 func botPickerChoices(c *ui.Context, avatar *string, shown string, o BotAvatarPickerProps) {
 	p := theme.Of(c)
-	shapes := BotAvatarShapes()
-	colors := BotAvatarColors()
+	allShapes := BotAvatarShapes()
+	shapes := make([]string, 0, len(allShapes))
+	for _, s := range allShapes {
+		if s == "spark" {
+			continue
+		}
+		shapes = append(shapes, s)
+	}
+	allColors := BotAvatarColors()
+	colors := make([]string, 0, len(allColors))
+	for _, col := range allColors {
+		if col == "silver" {
+			continue
+		}
+		colors = append(colors, col)
+	}
 	width := float32(botPickerColumns*botPickerShape + (botPickerColumns-1)*pickerGap)
 
 	curShape, curColor, _ := resolveBotAvatarSpec(shown)
