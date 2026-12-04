@@ -400,6 +400,12 @@ func TestSingleRoleSessionRefreshesUpdatedRoleModel(t *testing.T) {
 			return fmt.Errorf("TaskInputProvider = %s (%v), want %s", preflightProvider, err, altProvider)
 		}
 
+		// Idle session statistics budget must reflect the updated Role model.
+		resolvedCfg := resolveStatisticsSessionConfig(owned, db, session)
+		if resolvedCfg.Provider != altProvider || resolvedCfg.Model != altModel {
+			return fmt.Errorf("resolveStatisticsSessionConfig = %s/%s, want %s/%s", resolvedCfg.Provider, resolvedCfg.Model, altProvider, altModel)
+		}
+
 		// Resuming via QueueModuleTurn (return_task_for_rework path) must use v2 model.
 		moduleTurnID, _, err := QueueModuleTurn(owned, db, node, "code.assistant", session.ID, protocol.ConversationInput{Text: "rework"}, protocol.TurnOrigin{Label: "Rework"}, "rework-1", true, now)
 		if err != nil {

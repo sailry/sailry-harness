@@ -500,8 +500,9 @@ func (r *Runtime) buildContextPeers(parent protocol.Session, primaryStats *conve
 			allSess := append([]protocol.Session{parent}, pChildSess...)
 			allProtos := append([]*protocol.ConversationStatistics{hist.Snapshot.Statistics}, pChildProtos...)
 			merged := r.aggregateBotContextStats(allSess, allProtos, len(primaryGroup.sessions)+1)
-			// Keep the parent conversation's own context window on the primary Bot.
+			// Keep the parent conversation's own context window and active model on the primary Bot.
 			if merged != nil && primaryStats != nil {
+				merged.Model = primaryStats.Model
 				merged.Tokens = primaryStats.Tokens
 				merged.Estimated = primaryStats.Estimated
 				merged.Limit = primaryStats.Limit
@@ -527,13 +528,17 @@ func (r *Runtime) buildContextPeers(parent protocol.Session, primaryStats *conve
 			}
 		}
 	}
+	primaryModel := parent.Config.Model
+	if primaryStats != nil && primaryStats.Model != "" {
+		primaryModel = primaryStats.Model
+	}
 	peers := make([]conversation.ContextMeterPeer, 0, len(groups)+1)
 	peers = append(peers, conversation.ContextMeterPeer{
 		ID:       "primary",
 		RoleID:   primaryGroup.roleID,
 		Avatar:   primaryGroup.avatar,
 		Name:     primaryGroup.name,
-		Model:    parent.Config.Model,
+		Model:    primaryModel,
 		Status:   primaryStatus,
 		Primary:  true,
 		RunCount: len(primaryGroup.sessions) + 1,

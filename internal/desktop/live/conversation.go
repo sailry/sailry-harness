@@ -326,7 +326,15 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	r.projectChildComposer(cv, comp, ctx, c.Locale())
 	r.projectInteractionStates(cv, ctx, c.Locale())
 	r.projectPluginComposer(c, cv, comp, ctx)
-	r.projectContextMeter(cv, comp, config)
+	meterConfig := config
+	if meterEffective := r.effectiveComposerMessage(comp, s, hasSession, protocol.RoleID{}, ctx.DiscussionOnly || ctx.HideModeControls, true, composer.Message{
+		Model: comp.Model, Mode: comp.Mode, Permission: comp.Permission, Features: comp.Features, Effort: selectedEffort,
+	}); meterEffective.Model != "" {
+		if resolved, _, cfgErr := r.composerConfig(comp, meterEffective); cfgErr == nil {
+			meterConfig = resolved
+		}
+	}
+	r.projectContextMeter(cv, comp, meterConfig)
 	r.bindSkillReferences(cv, comp)
 	actions := &conversationActions{r: r, c: c, cv: cv, comp: comp, hideModeControls: ctx.HideModeControls}
 	r.projectComposerModes(c, cv, comp, ctx)
