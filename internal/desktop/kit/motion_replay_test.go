@@ -120,11 +120,16 @@ func TestSweepSoftBandPreservesBase(t *testing.T) {
 			t.Run(fmt.Sprintf("%v/%d", style, width), func(t *testing.T) {
 				uitest.Parallel(t)
 				animated := false
+				asMask := true
 				tt := uitest.New(func(c *ui.Context) {
 					theme.Apply(c, "", style)
 					p := theme.Of(c)
+					color := p.MutedForeground
+					if asMask {
+						color = p.Foreground
+					}
 					ui.Column(c).Fill().Background(p.Background).Children(func() {
-						span := ui.Span{Text: strings.Repeat("m", 80), Font: "monospace", Size: 14, Color: p.MutedForeground}
+						span := ui.Span{Text: strings.Repeat("m", 80), Font: "monospace", Size: 14, Color: color}
 						e := ui.RichText(c, span).SingleLine().FillWidth()
 						if animated {
 							var sw Sweep
@@ -132,6 +137,9 @@ func TestSweepSoftBandPreservesBase(t *testing.T) {
 						}
 					})
 				}, width, 32, 1, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+				tt.Frame()
+				mask := bytes.Clone(tt.Image().Pix)
+				asMask = false
 				tt.Frame()
 				base := bytes.Clone(tt.Image().Pix)
 				animated = true
@@ -162,7 +170,7 @@ func TestSweepSoftBandPreservesBase(t *testing.T) {
 						if delta == 0 {
 							continue
 						}
-						if bytes.Equal(base[o:o+3], base[:3]) {
+						if bytes.Equal(mask[o:o+3], mask[:3]) {
 							t.Fatal("highlight escaped the visible glyphs")
 						}
 						left, right = min(left, x), max(right, x)

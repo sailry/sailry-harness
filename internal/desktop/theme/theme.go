@@ -25,7 +25,8 @@ const (
 // tokens of the reference app so values can be compared one to one; the
 // comments name the theme.json keys that differ.
 type Palette struct {
-	Dark bool
+	Dark   bool
+	Tokens Tokens
 
 	// Package is the theme the palette belongs to; Variant is its half for
 	// the mode, nil for the built-in theme, which has no art.
@@ -179,7 +180,9 @@ func palette(pkg *Package, dark bool) *Palette {
 		}
 	}
 	p.Popover = p.Popover.Alpha(0.95)
-	p.Info, p.Danger, p.DangerForeground, p.Success, p.Warning = info, danger, white, success, warning
+	tok := LobeTokens(dark)
+	p.Tokens = tok
+	p.Info, p.Danger, p.DangerForeground, p.Success, p.Warning = tok.Info, tok.Error, white, tok.Success, tok.Warning
 	b := base[dark]
 	p.Blue, p.Green, p.Yellow, p.Magenta, p.Orange = b[0], b[1], b[2], b[3], b[4]
 	p.Chart = charts[dark]
@@ -423,13 +426,16 @@ func (p *Palette) Selected() ui.Color {
 // popover.background at full opacity (DialogStyle::floating_surface).
 func (p *Palette) Floating() ui.Color { return p.Popover.Alpha(1) }
 
-// Backdrop dims the window under a dialog, as MyGo's Modal.
-func (p *Palette) Backdrop() ui.Color { return ui.RGBA(0, 0, 0, 0.4) }
+// Backdrop dims the window under a dialog, matching Lobe MyGo's BgMask.
+func (p *Palette) Backdrop() ui.Color { return p.Tokens.BgMask }
 
 // Description is the receding secondary text of media rows and the sidebar.
 func (p *Palette) Description() ui.Color {
 	if p == nil {
 		return ui.Color{}
+	}
+	if p.Variant == nil {
+		return p.Tokens.TextTertiary
 	}
 	if p.Dark {
 		return p.MutedForeground.Alpha(0.82)
@@ -437,10 +443,12 @@ func (p *Palette) Description() ui.Color {
 	return p.MutedForeground.Alpha(0.88)
 }
 
-// Separator is the hairline between a card's rows: fainter than the border
-// around them in light mode, the border itself in dark mode, where the
-// border is already so faint that half of it disappears.
+// Separator is the hairline between a card's rows: Lobe MyGo's Split token in
+// the built-in theme, and a softened border in external theme packages.
 func (p *Palette) Separator() ui.Color {
+	if p.Variant == nil {
+		return p.Tokens.Split
+	}
 	if p.Dark {
 		return p.Border
 	}
@@ -481,7 +489,7 @@ func build(p *Palette) *ui.Theme {
 	t.FontSize = 14
 	switch {
 	case p.Dark && p.Variant == nil:
-		t.Inverse, t.InverseText = tooltip, white
+		t.Inverse, t.InverseText = p.Tokens.BgSpotlight, p.Tokens.Text
 	case p.Dark:
 		t.Inverse, t.InverseText = p.Popover.Over(p.Background), p.PopoverForeground
 	}
@@ -503,6 +511,9 @@ func (p *Palette) HeadingInk() ui.Color {
 	if p == nil {
 		return ui.Color{}
 	}
+	if p.Variant == nil {
+		return p.Tokens.TextSecondary
+	}
 	if p.Dark {
 		return p.MutedForeground.Alpha(0.85)
 	}
@@ -514,6 +525,9 @@ func (p *Palette) HeadingInk() ui.Color {
 func (p *Palette) SecondaryInk() ui.Color {
 	if p == nil {
 		return ui.Color{}
+	}
+	if p.Variant == nil {
+		return p.Tokens.TextTertiary
 	}
 	if p.Dark {
 		return p.MutedForeground.Alpha(0.74)

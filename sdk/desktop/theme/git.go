@@ -6,5 +6,7 @@ import (
 )
 
 type Palette = theme.Palette
+type Tokens = theme.Tokens
 
-func Of(c *ui.Context) *Palette { return theme.Of(c) }
+func Of(c *ui.Context) *Palette       { return theme.Of(c) }
+func LobeTokens(dark bool) Tokens     { return theme.LobeTokens(dark) }

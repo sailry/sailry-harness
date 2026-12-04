@@ -105,27 +105,34 @@ func TestSweepSharesRow(t *testing.T) {
 					uitest.Parallel(t)
 					size := tc.size
 					for _, pad := range []float32{20, 20.2, 20.45, 20.7, 20.95} {
+						asMask := true
 						tt := uitest.New(func(c *ui.Context) {
 							theme.Apply(c, "", theme.Dark)
 							p := theme.Of(c)
+							labelColor, detailColor := p.MutedForeground, p.MutedForeground.Alpha(0.65)
+							if asMask {
+								labelColor, detailColor = p.Foreground, p.Foreground
+							}
 							ui.Column(c).Fill().Background(p.Background).Padding(pad).Children(func() {
 								var sw Sweep
 								row := ui.Row(c).Gap(8)
 								row.Children(func() {
-									text := ui.Span{Text: label, Size: size, Color: p.MutedForeground}
+									text := ui.Span{Text: label, Size: size, Color: labelColor}
 									if tc.plain {
-										sw.Text(c, ui.Text(c, label).FontSize(size).SingleLine().Shrink(0).TextColor(p.MutedForeground), text)
+										sw.Text(c, ui.Text(c, label).FontSize(size).SingleLine().Shrink(0).TextColor(labelColor), text)
 									} else {
 										sw.Text(c, ui.RichText(c, text).SingleLine().Shrink(0), text)
 									}
-									span := ui.Span{Text: detail, Font: "monospace", Size: size - 1, Color: p.MutedForeground.Alpha(0.65)}
+									span := ui.Span{Text: detail, Font: "monospace", Size: size - 1, Color: detailColor}
 									sw.Text(c, ui.RichText(c, span).SingleLine().Grow(1).Shrink(1).MinWidth(0), span)
 								})
 								sw.Frame(row)
 							})
 						}, 700, 80, scale, "", uitest.Quiet)
-						still := tt.Image()
-						pix := append([]byte(nil), still.Pix...)
+						mask := append([]byte(nil), tt.Image().Pix...)
+						asMask = false
+						tt.Frame()
+						pix := append([]byte(nil), tt.Image().Pix...)
 						tt.SetPreferences(ui.Preferences{ReduceTransparency: true})
 						lit, spill := 0, 0
 						for range 40 {
@@ -136,7 +143,7 @@ func TestSweepSharesRow(t *testing.T) {
 									continue
 								}
 								lit++
-								if pix[o] == pix[0] && pix[o+1] == pix[1] && pix[o+2] == pix[2] {
+								if mask[o] == mask[0] && mask[o+1] == mask[1] && mask[o+2] == mask[2] {
 									spill++
 								}
 							}

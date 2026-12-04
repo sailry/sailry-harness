@@ -110,16 +110,27 @@ func TestPaletteOverlaysNeutral(t *testing.T) {
 	if p.Link != ui.Hex("#125e82") {
 		t.Errorf("link = %v, want the package's", p.Link)
 	}
-	// Not in the package: neutral values.
-	if p.Selection != ui.Hex("#00000018") {
+	// Not in the package: neutral values (Lobe MyGo tokens).
+	if p.Selection != ui.Hex("#0000001f") {
 		t.Errorf("selection = %v, want neutral", p.Selection)
 	}
 	if p.Popover.A < 241 || p.Popover.A > 243 {
 		t.Errorf("popover alpha = %d, want 95%%", p.Popover.A)
 	}
 	n := palette(Builtin, true)
-	if n.Link != n.Primary || n.SwitchThumb != n.Background {
-		t.Error("built-in: link and switch thumb fall back to primary and background")
+	if n.Link != LobeTokens(true).Link || n.SwitchThumb != n.Background {
+		t.Error("built-in: link uses Lobe Link token and switch thumb falls back to background")
+	}
+	if n.Background != LobeTokens(true).BgContainer || n.TitleBar != LobeTokens(true).BgLayout ||
+		n.Sidebar != LobeTokens(true).BgContainerSecondary || n.Primary != LobeTokens(true).Primary {
+		t.Errorf("built-in dark palette does not match Lobe MyGo tokens: bg=%v title=%v sidebar=%v primary=%v",
+			n.Background, n.TitleBar, n.Sidebar, n.Primary)
+	}
+	nl := palette(Builtin, false)
+	if nl.Background != LobeTokens(false).BgContainer || nl.TitleBar != LobeTokens(false).BgLayout ||
+		nl.Sidebar != LobeTokens(false).BgLayout || nl.Primary != LobeTokens(false).Primary {
+		t.Errorf("built-in light palette does not match Lobe MyGo tokens: bg=%v title=%v sidebar=%v primary=%v",
+			nl.Background, nl.TitleBar, nl.Sidebar, nl.Primary)
 	}
 	if n.Variant != nil {
 		t.Error("built-in: no variant")
