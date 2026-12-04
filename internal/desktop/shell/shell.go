@@ -649,7 +649,11 @@ func (a *App) nav(c *ui.Context, f frame, panel ui.Color) {
 	a.Sidebar.Preview = a.Preview || a.Demo()
 	p := theme.Of(c)
 	ui.Row(c.Key("nav")).Width(f.navWidth * f.nav).Shrink(0).ClipX().AlignItems(ui.Stretch).Children(func() {
-		col := kit.Pane(c, ui.Column(c.Key("content")).Width(f.navWidth).Shrink(0), p.Sidebar.Alpha(float32(panel.A)/255), a.frosted, a.Surfaces.Blur*theme.PaneBlurMax).
+		navFill := p.Sidebar
+		if panel.A < 255 {
+			navFill = p.Sidebar.Alpha(a.Surfaces.Sidebar)
+		}
+		col := kit.Pane(c, ui.Column(c.Key("content")).Width(f.navWidth).Shrink(0), navFill, a.frosted, a.Surfaces.Blur*theme.PaneBlurMax).
 			BorderWidth(0, 1, 0, 0).BorderColor(p.SidebarBorder)
 		kit.Draws(col, kit.Backdrop(c, "background.sidebar")).Children(func() {
 			if a.Page == SettingsPage {

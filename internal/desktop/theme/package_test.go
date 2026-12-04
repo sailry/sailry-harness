@@ -122,7 +122,7 @@ func TestPaletteOverlaysNeutral(t *testing.T) {
 		t.Error("built-in: link uses Lobe Link token and switch thumb falls back to background")
 	}
 	if n.Background != LobeTokens(true).BgContainer || n.TitleBar != LobeTokens(true).BgLayout ||
-		n.Sidebar != LobeTokens(true).BgContainerSecondary || n.Primary != LobeTokens(true).Primary {
+		n.Sidebar != LobeTokens(true).BgElevated || n.Primary != LobeTokens(true).Primary {
 		t.Errorf("built-in dark palette does not match Lobe MyGo tokens: bg=%v title=%v sidebar=%v primary=%v",
 			n.Background, n.TitleBar, n.Sidebar, n.Primary)
 	}
