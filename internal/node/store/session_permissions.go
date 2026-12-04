@@ -9,9 +9,9 @@ func withinSessionPermissions(source, target protocol.SessionConfig) bool {
 		switch value {
 		case protocol.PermissionAsk:
 			return 0
-		case protocol.PermissionSmart:
-			return 1
 		case protocol.PermissionProject:
+			return 1
+		case protocol.PermissionSmart:
 			return 2
 		default:
 			return 3

@@ -71,7 +71,11 @@ func ListSubagents(ctx context.Context, db *sql.Conn, parent protocol.TurnID, op
 	if err != nil {
 		return page, err
 	}
-	if !DelegationAvailable(protocol.Session{ID: run.Session}, capture) {
+	parentSession, err := ReadSession(ctx, db, run.Session)
+	if err != nil {
+		return page, err
+	}
+	if !DelegationAvailableFor(parentSession, capture, FullConversationDiscussion(ctx, parentSession.Association)) {
 		return page, fault(protocol.ErrorCodePermissionDenied, "delegation is unavailable for the captured conversation configuration")
 	}
 

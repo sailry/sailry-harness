@@ -53,16 +53,22 @@ var Permissions = []choice{
 
 func (s *State) allowedPermissions() []Permission {
 	if s.Project != "" {
-		return []Permission{AskFirst, SmartAccess, ProjectAccess, FullAccess}
+		return []Permission{ProjectAccess, SmartAccess, FullAccess}
 	}
 	return []Permission{AskFirst, SmartAccess, FullAccess}
 }
 
 func (s *State) effectivePermission() Permission {
 	if s.Permission < AskFirst || int(s.Permission) >= len(Permissions) {
+		if s.Project != "" {
+			return ProjectAccess
+		}
 		return AskFirst
 	}
-	if s.Permission == ProjectAccess && s.Project == "" {
+	if s.Project != "" && s.Permission == AskFirst {
+		return ProjectAccess
+	}
+	if s.Project == "" && s.Permission == ProjectAccess {
 		return SmartAccess
 	}
 	return s.Permission
@@ -537,13 +543,12 @@ const (
 func (s *State) settingsButton(c *ui.Context, ctx *Context, actions Actions) {
 	p := theme.Of(c)
 	narrow := s.width > 0 && s.width < iconWidth
-	modeIcon, modeLabel := s.modeLook(c, ctx)
 	hint := i18n.T(c, "composer_settings")
 	if ctx.modeHidden() {
 		// A page left open before the scope changed is not shown.
 		s.page = settingsMain
 	} else {
-		hint += " · " + modeLabel + " · " + i18n.T(c, Permissions[s.effectivePermission()].label)
+		hint += " · " + i18n.T(c, Permissions[s.effectivePermission()].label)
 	}
 	b := kit.IconButton(c.Key("settings"), icons.Settings2, hint, 32, s.settings).Radius(16).Shrink(0).Disabled(ctx.Readonly)
 	b.HasPopup(ui.PopupDialog).Expanded(s.settings).OnClick(func() {
@@ -561,35 +566,14 @@ func (s *State) settingsButton(c *ui.Context, ctx *Context, actions Actions) {
 			MenuRow(c, kit.Ghost(c.Key("back"), label, false), icons.ChevronLeft, label, p.Foreground, nil).
 				OnClick(func() { s.page = settingsMain })
 		}
-		// option is a choice of a page, the row the mode and permission
-		// menus have (kit.ChoiceRow), selected while it is the one chosen.
+		// option is a choice of a page, the row the permission menu has
+		// (kit.ChoiceRow), selected while it is the one chosen.
 		option := func(key string, o kit.Choice, pick func()) {
 			b := ui.ButtonBase(c.Key(key)).Label(o.Label).FillWidth().AccessSelected(o.Checked).Disabled(o.Disabled)
 			o.Highlighted = b.Hovered() || b.Pressed()
 			kit.ChoiceRow(c, b, o).OnClick(func() { pick(); s.page = settingsMain })
 		}
-		choices := func(list []choice, chosen int, warning func(int) bool, pick func(int)) {
-			for i, m := range list {
-				option(m.label, kit.Choice{Label: i18n.T(c, m.label), Description: i18n.T(c, m.description), Icon: m.icon,
-					Tint: m.tint, Checked: i == chosen, Warning: warning(i)}, func() { pick(i) })
-			}
-		}
 		switch s.page {
-		case settingsMode:
-			back()
-			builtin := int(s.Mode)
-			if activeMode(ctx) != nil {
-				builtin = -1
-			}
-			choices(Modes, builtin, func(int) bool { return false }, func(i int) { s.selectMode(ctx, Mode(i)) })
-			for _, m := range ctx.PluginModes {
-				icon := m.Icon
-				if icon == nil {
-					icon = icons.Bot
-				}
-				option("plugin-"+m.Key, kit.Choice{Label: m.Label, Description: m.Description, Icon: icon, Tint: modeTint(m.Key),
-					Checked: m.Selected, Disabled: m.Disabled || ctx.SelectMode == nil}, func() { ctx.SelectMode(m.Key) })
-			}
 		case settingsPermission:
 			back()
 			active := s.effectivePermission()
@@ -618,7 +602,6 @@ func (s *State) settingsButton(c *ui.Context, ctx *Context, actions Actions) {
 				return
 			}
 			if !ctx.modeHidden() {
-				row("mode-page", modeIcon, modeLabel, p.Foreground, settingsMode)
 				row("permission-page", pm.icon, i18n.T(c, pm.label), permissionColor(p, activePerm), settingsPermission)
 			}
 			s.renderPluginControls(c, "composer", ControlMenu)

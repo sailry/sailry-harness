@@ -85,7 +85,7 @@ func ConfigureWorkspaceApproval(ctx context.Context, db *sql.Conn, turn protocol
 		// A plugin writes only its own namespace, so the write is authorized
 		// by the storage scope instead of a user prompt.
 		return storageApproval(ctx, db, value)
-	} else if capture.Config.Permission == protocol.PermissionProject {
+	} else if capture.Config.Permission == protocol.PermissionProject || capture.Config.Permission == protocol.PermissionSmart {
 		switch operation {
 		case protocol.ToolOperationWriteFile, protocol.ToolOperationEditFile, protocol.ToolOperationEditNotebook, protocol.ToolOperationDeleteFile, protocol.ToolOperationMoveFile, protocol.ToolOperationApplyChanges, protocol.ToolOperationCreateDirectory:
 			value.Source = protocol.ConversationApprovalSourceProject

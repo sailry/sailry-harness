@@ -20,7 +20,7 @@ const spawnSchema = `{"type":"object","additionalProperties":false,"required":["
 const listSubagentsSchema = `{"type":"object","additionalProperties":false,"properties":{"before":{"type":"string","pattern":"^[1-9][0-9]{0,18}$","description":"Use next_before from the preceding page"},"limit":{"type":"integer","minimum":1,"maximum":50,"default":20}}}`
 
 func delegationAvailable(x *execution) bool {
-	return store.DelegationAvailable(x.inv.Session, x.inv.Turn)
+	return store.DelegationAvailableFor(x.inv.Session, x.inv.Turn, x.inv.FullConversationTools)
 }
 
 func (r *Runtime) usableRoles(x *execution) []protocol.RoleProfile {
@@ -70,7 +70,7 @@ func (r *Runtime) delegationTools(x *execution) []Tool {
 	if !delegationAvailable(x) {
 		return nil
 	}
-	deferred := x.inv.Turn.Config.Mode != protocol.WorkModeFlagship && x.inv.AddressedRole() == nil
+	deferred := false
 	var values []Tool
 	for _, name := range []string{"spawn_agent", "guide_agent", "wait_agent"} {
 		description := delegationDescriptions[name]
@@ -370,7 +370,7 @@ func (r *Runtime) spawnChild(x *execution, call canonical.ToolRequest, arguments
 		return invalidTool("overlap requires a foreground child")
 	}
 	selectedCall := call.Name == "spawn_agent" && call.ID == "sailry-selected-"+x.inv.Run.Turn.String() && x.inv.AddressedRole() != nil
-	defaultOverlap := args.Overlap == nil && call.Name == "spawn_agent" && !selectedCall && x.inv.Turn.Config.Mode == protocol.WorkModeFlagship
+	defaultOverlap := args.Overlap == nil && call.Name == "spawn_agent" && !selectedCall
 	mode := childForeground
 	if args.Background {
 		mode = childBackground
@@ -403,7 +403,7 @@ func (r *Runtime) guideChild(x *execution, call canonical.ToolRequest, arguments
 	}
 	// Like spawn_agent, only the core tool overlaps by default; a package tool
 	// bound to agents.guide keeps the foreground wait it was written for.
-	overlap := call.Name == "guide_agent" && x.inv.Turn.Config.Mode == protocol.WorkModeFlagship
+	overlap := call.Name == "guide_agent"
 	if args.Overlap != nil {
 		overlap = *args.Overlap
 	}

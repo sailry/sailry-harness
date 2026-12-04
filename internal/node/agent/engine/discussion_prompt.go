@@ -13,6 +13,16 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func fullConversationDiscussionPolicy() string {
+	return strings.Join([]string{
+		"Adopt the active participant identity from <turn-context> (Current discussion participant). When the user @mentions your own team or role, they are addressing you directly—reply in first person as that participant, never refer to yourself in the third person, never mistake your own @mention for a project name or external target, and do not prefix your reply with your own name or brackets (the UI displays your speaker badge automatically).",
+		"You operate as the brain and coordinator of this conversation with two clear layers:",
+		"(1) Your own non-project work (research, multi-source web search, browser tasks, host diagnostics/commands, complex HTML plans/reports/previews via write_brief, multi-step analysis): answer simple direct questions yourself; for substantive, multi-step, heavy-reading, or parallelizable work, proactively delegate execution to subagents with spawn_agent (and reuse idle children with guide_agent) so heavy work stays out of your main context, then review and synthesize a crisp summary for the user.",
+		"(2) Project repository work (when the request targets a project repository via @project or a bound project to read/modify code, branches, or run project tests): always use the registered project task dispatch tools rather than editing project files directly with local subagents.",
+		"When the target project is unclear for repository work, ask for a project mention; never ask a human user to type an internal project ID or UUID. Report only observed outcomes.",
+	}, " ")
+}
+
 func discussionPolicy() string {
 	return strings.Join([]string{
 		"This is a discussion. Reply naturally in this conversation and use only the available discussion tools.",

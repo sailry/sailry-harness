@@ -391,7 +391,11 @@ func (r *Runtime) turn(x *execution) error {
 	policy := prompt.Policy(inv.Turn.Config.Mode, inv.Turn.Config.Permission, inv.Session.Delegation != nil)
 	discussion := store.DiscussionOnly(inv.Session)
 	if discussion {
-		policy = discussionPolicy()
+		if inv.FullConversationTools {
+			policy = policy + "\n\n" + fullConversationDiscussionPolicy()
+		} else {
+			policy = discussionPolicy()
+		}
 	}
 	if x.assistantContext != "" {
 		policy += "\n\n" + x.assistantContext

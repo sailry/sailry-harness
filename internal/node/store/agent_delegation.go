@@ -22,14 +22,24 @@ type delegationArguments struct {
 	Overlap    bool                 `json:"overlap"`
 }
 
-// DelegationAvailable uses the captured turn. A team supplies a roster, while
-// Collaborate also supports children that inherit the parent's model.
+// DelegationAvailable uses the captured turn. Any non-child conversation turn
+// can delegate to subagents automatically under the unified adaptive workflow.
 func DelegationAvailable(session protocol.Session, turn protocol.QueuedTurn) bool {
-	return session.Delegation == nil &&
-		!DiscussionOnly(session) &&
-		(turn.Config.Resource == nil || turn.Config.Assistant != nil) &&
-		(turn.Roles.Execution == protocol.ConversationExecutionTeam ||
-			turn.Roles.Execution == protocol.ConversationExecutionModel && turn.Config.Mode == protocol.WorkModeFlagship)
+	return DelegationAvailableFor(session, turn, false)
+}
+
+// DelegationAvailableFor extends DelegationAvailable to opted-in
+// FullConversationTools Bot/Group discussions (excluding read-only observers).
+func DelegationAvailableFor(session protocol.Session, turn protocol.QueuedTurn, fullConversationDiscussion bool) bool {
+	if session.Delegation != nil {
+		return false
+	}
+	if DiscussionOnly(session) {
+		if !fullConversationDiscussion || turn.Roles.GroupObserver {
+			return false
+		}
+	}
+	return turn.Config.Resource == nil || turn.Config.Assistant != nil
 }
 
 func readDelegation(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (*protocol.Delegation, error) {
@@ -114,7 +124,8 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 	if previous.Delegation != nil {
 		return empty, nil, fault(protocol.ErrorCodePermissionDenied, "delegated children cannot delegate")
 	}
-	if DiscussionOnly(previous) {
+	fullConv := FullConversationDiscussion(ctx, previous.Association)
+	if DiscussionOnly(previous) && !fullConv {
 		return empty, nil, fault(protocol.ErrorCodePermissionDenied, "discussion turns cannot delegate")
 	}
 	entry, part, _, err := locateAgentCall(ctx, db, parent, identity)
@@ -161,7 +172,7 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 	if err != nil {
 		return empty, nil, err
 	}
-	if !DelegationAvailable(previous, capture) {
+	if !DelegationAvailableFor(previous, capture, fullConv) {
 		return empty, nil, fault(protocol.ErrorCodePermissionDenied, "delegation is unavailable for the captured conversation configuration")
 	}
 	var role *protocol.RoleProfile

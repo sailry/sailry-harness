@@ -59,14 +59,12 @@ func Workflow(mode protocol.WorkMode, child, delegation bool) string {
 	instruction := text("direct")
 	if child {
 		instruction = "Complete the delegated scope and report to the parent. Delegated children cannot create or control other agents."
-	} else if mode == protocol.WorkModeFlagship {
-		collaborate := "Delegation is unavailable in this turn. Complete the task directly within the available capabilities."
-		if delegation {
-			collaborate = text("flagship")
-		}
-		instruction = "Active work mode: Flagship\n" + collaborate
+	} else if delegation {
+		instruction = text("direct") + "\n\n" + text("flagship")
+	} else {
+		instruction = text("direct") + "\n\nDelegation is unavailable in this turn. Complete the task directly within the available capabilities."
 	}
-	return "Work mode\n" + instruction + "\nMode instructions do not grant tool authority. Follow the captured mode and tool permissions, including read-only restrictions inherited by delegated tasks."
+	return "Execution workflow\n" + instruction + "\nWorkflow guidance does not override captured tool permissions or read-only restrictions."
 }
 
 // System never includes current environment, time, turn title or user input.

@@ -570,10 +570,7 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 			s.caret = len([]rune(ctx.Last))
 			return true
 		case k.Key == ui.KeyTab && k.Mods == ui.Shift:
-			// CycleMode (OutdentInline): the next mode.
-			if !ctx.Readonly && !ctx.HideDevelopment && !ctx.modeHidden() {
-				s.cycleMode(ctx)
-			}
+			// Mode selection is removed; swallow Shift+Tab so focus stays in the composer.
 			return true
 		case k.Key == ui.KeyBackspace && k.Mods == 0:
 			if k.Text() != prevDraft {
@@ -633,7 +630,6 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 			if !ctx.HideDevelopment && compact && !ctx.modeHidden() {
 				s.settingsButton(c, ctx, actions)
 			} else if !ctx.HideDevelopment && !ctx.modeHidden() {
-				s.modeMenu(c, ctx)
 				s.permissionMenu(c, ctx)
 			}
 			if !ctx.HideDevelopment {

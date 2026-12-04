@@ -91,6 +91,16 @@ func (r *Runtime) approval(x *execution, step context.Context, call canonical.To
 		obsCtx := x.ctx
 		go r.onApprovalPending(obsCtx, inv, approval, toolName, args)
 	}
+	if value.State == protocol.ConversationApprovalStatePending &&
+		x.inv.Turn.Config.Permission == protocol.PermissionSmart &&
+		x.inv.ProjectTask == nil &&
+		x.inv.Provider != nil &&
+		r.model != nil {
+		approval := value
+		toolName := call.Name
+		args := append(json.RawMessage(nil), call.Arguments...)
+		go r.reviewSmartApproval(x, approval, toolName, args)
+	}
 	expired, cancel := r.deadline(x.ctx, 300*time.Second)
 	defer cancel()
 	for value.State == protocol.ConversationApprovalStatePending {

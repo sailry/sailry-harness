@@ -68,14 +68,14 @@ func TestDiscussionOnlyComposerLocksExecution(t *testing.T) {
 			uitest.Parallel(t)
 			tt, _, _, _ := discussionComposer(t, false, viewport.width)
 			if viewport.width >= compactWidth {
-				if !tt.HasText(mode) || !tt.HasText(permission) {
-					t.Fatalf("an ordinary conversation lost its mode or permission: %q", tt.Texts())
+				if tt.HasText(mode) || !tt.HasText(permission) {
+					t.Fatalf("an ordinary conversation should show icon-only permission without mode: %q", tt.Texts())
 				}
 				return
 			}
-			clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_settings")+" · "+mode+" · "+permission)
-			if !tt.HasText(mode) || !tt.HasText(permission) {
-				t.Fatalf("ordinary compact settings lost its mode or permission rows: %q", tt.Texts())
+			clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_settings")+" · "+permission)
+			if tt.HasText(mode) || !tt.HasText(permission) {
+				t.Fatalf("ordinary compact settings should show permission without mode: %q", tt.Texts())
 			}
 		})
 		t.Run(viewport.name+"/discussion", func(t *testing.T) {

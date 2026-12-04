@@ -496,7 +496,9 @@ func (r *Runtime) composerConfig(comp *composer.State, m composer.Message) (prot
 	config.Effort = parseEffort(m.Effort)
 	config.Mode = []protocol.WorkMode{"code", "plan", "flagship"}[min(max(int(m.Mode), 0), 2)]
 	config.Permission = []protocol.Permission{"ask", "smart", "project", "full"}[min(max(int(m.Permission), 0), 3)]
-	if comp.Project == "" && config.Permission == protocol.PermissionProject {
+	if comp.Project != "" && config.Permission == protocol.PermissionAsk {
+		config.Permission = protocol.PermissionProject
+	} else if comp.Project == "" && config.Permission == protocol.PermissionProject {
 		config.Permission = protocol.PermissionSmart
 	}
 	if m.Effort == "" || m.Effort == "composer_effort_unavailable" {
@@ -587,9 +589,6 @@ func (r *Runtime) references(cv *viewmodel.Conversation, comp *composer.State, o
 			commands = append(commands, composer.Reference{ID: "new", Kind: composer.NewSession, Label: "/new", Description: "chat_new", Key: true, Icon: icons.Plus, Group: "composer_group_session"})
 		}
 		commands = append(commands, composer.Reference{ID: "compact", Kind: composer.Compact, Label: "/compact", Description: "chat_compact", Key: true, Icon: icons.Minimize, Group: "composer_group_session"})
-	}
-	for _, mode := range []string{"code", "plan", "flagship"} {
-		commands = append(commands, composer.Reference{ID: "mode/" + mode, Kind: composer.ModeCommand, Label: "/" + mode, Description: "composer_mode_" + mode + "_description", Key: true, Insert: "composer_mode_" + mode, Icon: icons.Bot, Group: "composer_group_modes"})
 	}
 	for _, prompt := range []string{"review", "test", "explain"} {
 		commands = append(commands, composer.Reference{ID: prompt, Kind: composer.Prompt, Label: "/" + prompt, Description: "composer_prompt_" + prompt, Key: true, Insert: "composer_prompt_" + prompt, Icon: icons.Writing, Group: "composer_group_prompts"})
