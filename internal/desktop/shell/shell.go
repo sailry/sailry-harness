@@ -449,7 +449,7 @@ func (a *App) View(c *ui.Context) {
 	if c.Vibrancy() && theme.IsDark(c, a.Mode) == system {
 		bandAlpha := a.Surfaces.Sidebar
 		if p.Dark {
-			bandAlpha = min(a.Surfaces.Sidebar+0.23, 0.90)
+			bandAlpha = min(a.Surfaces.Sidebar+0.12, 0.90)
 		}
 		band, fill = p.TitleBar.Alpha(bandAlpha), p.Background.Alpha(a.Surfaces.Main)
 	}
@@ -651,7 +651,7 @@ func (a *App) nav(c *ui.Context, f frame, panel ui.Color) {
 		if panel.A < 255 {
 			navAlpha := a.Surfaces.Sidebar
 			if p.Dark {
-				navAlpha = min(a.Surfaces.Sidebar+0.20, 0.90)
+				navAlpha = min(a.Surfaces.Sidebar+0.15, 0.90)
 			}
 			navFill = p.Sidebar.Alpha(navAlpha)
 		}
