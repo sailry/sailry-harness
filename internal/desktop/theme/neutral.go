@@ -29,14 +29,14 @@ func neutral(dark bool) map[string]string {
 		"tab.active.foreground":            "#1f1f1f",
 	}
 	if dark {
-		base, titleBar, fg, mfg, muted = "#161616", "#060606", "#d9d9d9", "#6b6b6b", "#8f8f8f"
+		base, titleBar, fg, mfg, muted = "#161616", "#080808", "#d9d9d9", "#6b6b6b", "#8f8f8f"
 		surface, inset, hover, active, border = "#ffffff05", "#ffffff0f", "#ffffff1a", "#ffffff29", "#262626"
-		titleBarBorder = "#ffffff10"
+		titleBarBorder = border
 		box, button, sliderThumb = "#ffffff0f", surface, fg
 		m = map[string]string{
 			"sidebar.background":               "#161616",
 			"border":                           border,
-			"sidebar.border":                   "#ffffff10",
+			"sidebar.border":                   border,
 			"popover.background":               "#242424",
 			"primary.background":               "#1e61e6",
 			"primary.hover.background":         "#1c5ad6",

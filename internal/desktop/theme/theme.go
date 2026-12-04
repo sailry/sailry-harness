@@ -127,11 +127,11 @@ func (p *Palette) Series(i int) ui.Color {
 	return c
 }
 
-// Window material opacities: defaults keep the main panel at 83.5% and the
-// outer sidebar material at 45% of the base.
+// Window material opacities: defaults keep the main panel at 83.5% (30%
+// transparency) and the outer sidebar material at 72.5% (50% transparency).
 const (
 	PanelOpacity   = 0.835
-	SidebarOpacity = 0.45
+	SidebarOpacity = 0.725
 )
 
 // Surfaces are the window materials' opacities, 0 to 1, that the Appearance
