@@ -236,7 +236,7 @@ func (pr *Project) editorToolbar(c *ui.Context, path string, markdown, notebook 
 		}
 		if len(hidden) > 0 {
 			kit.MenuButton(c.Key("more"), "file-more-menu", func(button ui.Element) {
-				kit.IconLook(c, button, icons.Ellipsis, i18n.T(c, "files_more"), "", 28, false)
+				kit.IconLook(c, button, icons.EllipsisVertical, i18n.T(c, "files_more"), "", 28, false)
 			}, func(menu *kit.Menu) {
 				for gi, group := range hidden {
 					if gi > 0 {

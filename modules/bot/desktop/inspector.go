@@ -248,11 +248,11 @@ func (p *controller) renderInspectorCard(c *ui.Context, ct ContactView, extra []
 	st := ui.Local(root, "tab", func() cardTabState { return cardTabState{} })
 
 	root.Children(func() {
-		// Header: avatar, name + optional model name, overflow "..." menu, description.
-		ui.Column(c.Key("head")).FillWidth().Shrink(0).Padding(14, 12, 10, cardPadX).Gap(2).Children(func() {
-			ui.Row(c.Key("line")).FillWidth().Gap(cardAvatarGap).AlignItems(ui.Center).Children(func() {
-				renderContactAvatar(c, ct, cardAvatarSize, kit.BotIdle)
-				ui.Row(c.Key("title-row")).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+		// Header: avatar centered beside name + model + single-line description, with vertical "..." menu.
+		ui.Row(c.Key("head")).FillWidth().Shrink(0).Padding(14, 12, 10, cardPadX).Gap(cardAvatarGap).AlignItems(ui.Center).Children(func() {
+			renderContactAvatar(c, ct, cardAvatarSize, kit.BotIdle)
+			ui.Column(c.Key("info")).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Row(c.Key("title-row")).FillWidth().MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
 					ui.Text(c.Key("name"), ct.Name).FontSize(14).FontWeight(600).TextColor(pal.Foreground).
 						SingleLine().Ellipsis("…").Shrink(0)
 					if ct.ModelName != "" {
@@ -260,30 +260,31 @@ func (p *controller) renderInspectorCard(c *ui.Context, ct ContactView, extra []
 							SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 					}
 				})
-				menuID := "bot-card-menu-" + ct.Key
-				kit.MenuButton(c.Key("actions"), menuID, func(b ui.Element) {
-					open := kit.MenuOpen(c, menuID)
-					kit.IconLook(c, b, icons.Ellipsis, i18n.T(c, "more"), "", 28, open)
-					b.TextColor(pal.HeadingInk())
-				}, func(m *kit.Menu) {
-					if m.Item(i18n.T(c, "bot_channel_add")).Icon(icons.Network).Disabled(!p.connected()).Chosen() {
-						closeThen(func() { dlg.openNew(ct.Key) })()
-					}
-					if ct.ID != "" && p.services.OpenRosterEditor != nil {
-						labelKey, editKind := "bot_card_bot_settings", "bot"
-						if isGroup {
-							labelKey, editKind = "bot_card_group_settings", "group"
-						}
-						if m.Item(i18n.T(c, labelKey)).Icon(icons.Settings2).Chosen() {
-							closeThen(func() { p.services.OpenRosterEditor(ct.Node, editKind, ct.ID) })()
-						}
-					}
-				})
+				if ct.Description != "" {
+					desc := ui.Text(c.Key("desc"), ct.Description).FontSize(14).TextColor(pal.MutedForeground).
+						SingleLine().Ellipsis("…").FillWidth()
+					kit.Tooltip(c, desc, ct.Description)
+				}
 			})
-			if ct.Description != "" {
-				ui.Text(c.Key("desc"), ct.Description).FontSize(14).TextColor(pal.MutedForeground).MaxLines(2).Ellipsis("…").
-					FillWidth().Padding(0, 0, 0, cardAvatarSize+cardAvatarGap)
-			}
+			menuID := "bot-card-menu-" + ct.Key
+			kit.MenuButton(c.Key("actions"), menuID, func(b ui.Element) {
+				open := kit.MenuOpen(c, menuID)
+				kit.IconLook(c, b, icons.EllipsisVertical, i18n.T(c, "more"), "", 28, open)
+				b.TextColor(pal.HeadingInk())
+			}, func(m *kit.Menu) {
+				if m.Item(i18n.T(c, "bot_channel_add")).Icon(icons.Network).Disabled(!p.connected()).Chosen() {
+					closeThen(func() { dlg.openNew(ct.Key) })()
+				}
+				if ct.ID != "" && p.services.OpenRosterEditor != nil {
+					labelKey, editKind := "bot_card_bot_settings", "bot"
+					if isGroup {
+						labelKey, editKind = "bot_card_group_settings", "group"
+					}
+					if m.Item(i18n.T(c, labelKey)).Icon(icons.Settings2).Chosen() {
+						closeThen(func() { p.services.OpenRosterEditor(ct.Node, editKind, ct.ID) })()
+					}
+				}
+			})
 		})
 
 		if isGroup {

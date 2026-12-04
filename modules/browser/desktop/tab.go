@@ -85,7 +85,7 @@ func renderTab(c *ui.Context, state *panel.State, tab panel.Tab) {
 				x.OnClick(func() { a.Pick(tab.ID) })
 			}
 			kit.MenuButton(c.Key("more"), "browser-more", func(x ui.Element) {
-				kit.IconLook(c, x, icons.Ellipsis, i18n.T(c, "more"), "", 28, false)
+				kit.IconLook(c, x, icons.EllipsisVertical, i18n.T(c, "more"), "", 28, false)
 			}, func(m *kit.Menu) {
 				if a.Inspect != nil && m.Item(i18n.T(c, "browser_inspect")).Icon(icons.Code).
 					Shortcut(kit.KeyText(ui.Cmd|ui.Shift, ui.KeyI)).Disabled(page.Address == "").Chosen() {

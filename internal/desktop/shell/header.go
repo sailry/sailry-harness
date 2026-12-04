@@ -91,12 +91,12 @@ func (a *App) header(c *ui.Context, f frame) {
 				ui.Row(c.Key("title")).Grow(1).Shrink(1).MinWidth(0).Height(HeaderHeight).ClipX().Children(func() { a.trail(c) })
 				if a.Page == HostPage {
 					kit.MenuButton(c.Key("host-more"), "host-more-"+a.Host, func(b ui.Element) {
-						kit.IconLook(c, b, icons.Ellipsis, i18n.T(c, "more"), "", HeaderButton, false)
+						kit.IconLook(c, b, icons.EllipsisVertical, i18n.T(c, "more"), "", HeaderButton, false)
 					}, func(m *kit.Menu) { a.hostMenu(c, m) }, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
 				}
 				if project := a.overviewProject(); a.Page == ProjectPage && project != nil {
 					kit.MenuButton(c.Key("more"), "project-more", func(b ui.Element) {
-						kit.IconLook(c, b, icons.Ellipsis, i18n.T(c, "more"), "", HeaderButton, false)
+						kit.IconLook(c, b, icons.EllipsisVertical, i18n.T(c, "more"), "", HeaderButton, false)
 					}, func(m *kit.Menu) { a.Sidebar.ProjectActions(c, m, project) }, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
 				}
 			} else {

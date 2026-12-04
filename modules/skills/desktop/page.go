@@ -159,7 +159,7 @@ func (m *page) skillCard(c *ui.Context, s *settings.State, sk *preview.Skill) {
 			m.PackageActions.Toggle(sk.ID, sk.Enabled)
 		}
 		kit.MenuButton(c.Key("menu"), "skill-menu-"+sk.ID, func(b ui.Element) {
-			kit.IconLook(c, b, icons.Ellipsis, t("more"), "", 28, false)
+			kit.IconLook(c, b, icons.EllipsisVertical, t("more"), "", 28, false)
 		}, func(menu *kit.Menu) {
 			if menu.Item(t("plugins_information")).Icon(icons.Info).Chosen() {
 				s.ShowDetails(settings.DetailSkill, sk.ID)

@@ -375,7 +375,7 @@ func (s *State) toolbar(c *ui.Context, valid, wide bool) {
 			s.naming.open, s.naming.from, s.naming.value = true, "", ""
 		})
 		kit.MenuButton(c.Key("more"), "picker-more", func(b ui.Element) {
-			kit.IconLook(c, b, icons.Ellipsis, i18n.T(c, "more"), "", 28, false)
+			kit.IconLook(c, b, icons.EllipsisVertical, i18n.T(c, "more"), "", 28, false)
 		}, func(m *kit.Menu) {
 			if m.Item(i18n.T(c, "directory_hidden")).Checked(s.Hidden).Chosen() {
 				s.Hidden = !s.Hidden

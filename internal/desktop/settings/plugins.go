@@ -290,7 +290,7 @@ func pluginCard(c *ui.Context, s *State, p *preview.Package) {
 			m.PackageActions.Toggle(p.ID, p.Enabled)
 		}
 		kit.MenuButton(c.Key("menu"), "plugin-menu-"+p.ID, func(b ui.Element) {
-			kit.IconLook(c, b, icons.Ellipsis, t("more"), "", 28, false)
+			kit.IconLook(c, b, icons.EllipsisVertical, t("more"), "", 28, false)
 		}, func(menu *kit.Menu) {
 			if menu.Item(t("plugins_information")).Icon(icons.Info).Chosen() {
 				s.ShowDetails(DetailPlugin, p.ID)

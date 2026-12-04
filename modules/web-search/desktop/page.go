@@ -189,7 +189,7 @@ func render(c *ui.Context, s *settings.State) {
 								}
 							}
 							kit.MenuButton(c, "search-more-"+driver.ID, func(b ui.Element) {
-								kit.IconLook(c, b.Disabled(locked), icons.Ellipsis, t("search_more"), "", 28, kit.MenuOpen(c, "search-more-"+driver.ID))
+								kit.IconLook(c, b.Disabled(locked), icons.EllipsisVertical, t("search_more"), "", 28, kit.MenuOpen(c, "search-more-"+driver.ID))
 							}, func(menu *kit.Menu) {
 								if menu.Item(t("settings_edit")).Icon(icons.Settings2).Chosen() {
 									openEditor(st, m, driver)

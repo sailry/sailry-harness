@@ -29,6 +29,12 @@ type (
 	RoleReference                      = protocol.RoleReference
 	RoleProfile                        = protocol.RoleProfile
 	RoleModel                          = protocol.RoleModel
+	ProviderID                         = protocol.ProviderID
+	ConversationProvider               = protocol.ConversationProvider
+	ConversationModel                  = protocol.ConversationModel
+	ConversationModelApi               = protocol.ConversationModelApi
+	Authentication                     = protocol.Authentication
+	CommandSaveProviderPayload         = protocol.CommandSaveProviderPayload
 	User                               = protocol.User
 	TurnID                             = protocol.TurnID
 	CommandStopTurnPayload             = protocol.CommandStopTurnPayload
@@ -39,7 +45,14 @@ const (
 	NotificationKindSuccess = protocol.NotificationKindSuccess
 	NotificationKindWarning = protocol.NotificationKindWarning
 	NotificationKindError   = protocol.NotificationKindError
+
+	ConversationModelApiChatCompletions = protocol.ConversationModelApiChatCompletions
+	AuthenticationApiKey                = protocol.AuthenticationApiKey
 )
+
+func NewProviderID() ProviderID                             { return protocol.NewProviderID() }
+func DefaultConversationProvider() ConversationProvider     { return protocol.DefaultConversationProvider() }
+func DefaultConversationModel() ConversationModel           { return protocol.DefaultConversationModel() }
 
 const (
 	ToolOperationStartProjectTask       = protocol.ToolOperationStartProjectTask

@@ -140,7 +140,7 @@ func (card ActionCard) Render(c *ui.Context) {
 		if len(card.Actions) > 0 {
 			actions = func(bool) {
 				kit.MenuButton(c.Key("menu"), "action-card-"+card.ID, func(b ui.Element) {
-					kit.IconLook(c, b, icons.Ellipsis, i18n.T(c, "more"), "", 28, false)
+					kit.IconLook(c, b, icons.EllipsisVertical, i18n.T(c, "more"), "", 28, false)
 				}, func(m *kit.Menu) {
 					for _, a := range card.Actions {
 						if m.Item(a.Label).Icon(a.Icon).Disabled(a.Disabled || a.Run == nil).Chosen() {
@@ -234,7 +234,7 @@ func (card ActionCard) renderDataCard(c *ui.Context) {
 				}
 				if len(card.Actions) > 0 {
 					kit.MenuButton(c.Key("menu"), "action-card-"+card.ID, func(b ui.Element) {
-						kit.IconLook(c, b, icons.Ellipsis, i18n.T(c, "more"), "", 26, false)
+						kit.IconLook(c, b, icons.EllipsisVertical, i18n.T(c, "more"), "", 26, false)
 					}, func(m *kit.Menu) {
 						for _, a := range card.Actions {
 							if m.Item(a.Label).Icon(a.Icon).Disabled(a.Disabled || a.Run == nil).Chosen() {

@@ -477,7 +477,7 @@ func channelModels(c *ui.Context, ch *preview.Channel) {
 func channelMenu(c *ui.Context, m *Controller, ch *preview.Channel) {
 	key := channelKey(ch.Node, ch.ID)
 	kit.MenuButton(c.Key("menu"), "provider-menu-"+key, func(b ui.Element) {
-		kit.IconLook(c, b, icons.Ellipsis, i18n.T(c, "more"), "", 28, false)
+		kit.IconLook(c, b, icons.EllipsisVertical, i18n.T(c, "more"), "", 28, false)
 	}, func(menu *kit.Menu) {
 		if menu.Item(i18n.T(c, "settings_edit")).Icon(icons.Pencil).Disabled(ch.ConfigurationReadOnly).Chosen() {
 			m.provider.edit(m, ch)
