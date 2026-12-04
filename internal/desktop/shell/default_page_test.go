@@ -46,4 +46,13 @@ func TestAssemblyDefaultPage(t *testing.T) {
 	if a.ClosePage() {
 		t.Fatal("default home page should not be closable")
 	}
+	// Background ApplyData populating ordinary sessions must not hijack the default home page.
+	a.ApplyData(&viewmodel.Data{
+		Workspace:  &viewmodel.Workspace{},
+		Unassigned: []*viewmodel.Conversation{{ID: "conv-1", Title: "Hello"}},
+	})
+	a.followSelection()
+	if a.Page != botPage {
+		t.Fatalf("after ApplyData + followSelection: Page = %q, want %q", a.Page, botPage)
+	}
 }

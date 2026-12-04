@@ -131,6 +131,10 @@ func (a *App) ToggleSettings() {
 	a.Navigate(SettingsPage)
 }
 
+// HomePage returns the assembly's configured default landing page when
+// available, falling back to ConversationPage.
+func (a *App) HomePage() Page { return a.homePage() }
+
 // homePage returns the assembly's configured default page when available,
 // falling back to ConversationPage.
 func (a *App) homePage() Page {
@@ -195,9 +199,20 @@ func (a *App) followSelection() {
 	case ConversationPage, SettingsPage:
 		return
 	}
-	if opened || a.Sidebar.Selected != a.shown {
+	if opened {
 		a.Navigate(ConversationPage)
+		return
 	}
+	// Only pages displaying the shared conversation sidebar auto-switch back to
+	// ConversationPage when the selected session changes. Independent workspace
+	// pages (such as a configured DefaultPage) ignore background SetData updates.
+	if a.Page == HostPage || a.Page == ProjectPage || a.sidebarShown() {
+		if a.Sidebar.Selected != a.shown {
+			a.Navigate(ConversationPage)
+		}
+		return
+	}
+	a.shown = a.Sidebar.Selected
 }
 
 // extensionDetails reports whether the right column shows an extension's

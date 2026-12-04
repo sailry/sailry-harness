@@ -279,8 +279,12 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 			}
 			app.SetPrefs(prefs)
 		}
-		if sessionID == "" && product.DefaultEntry != "" {
-			app.Navigate(shell.Page(product.DefaultEntry))
+		if sessionID == "" {
+			if home := app.HomePage(); home != shell.ConversationPage {
+				app.Navigate(home)
+			} else if product.DefaultEntry != "" {
+				app.Navigate(shell.Page(product.DefaultEntry))
+			}
 		}
 		entry.save = func() {
 			if windowPrefs.directory != "" {
