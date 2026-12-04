@@ -19,8 +19,8 @@ class AppPreferences extends ChangeNotifier {
   ThemeMode mode = ThemeMode.dark;
   Brand brand = Brand.orange;
   AppLanguage language = AppLanguage.chinese;
-  String? _route;
-  String? get route => _route;
+  final ValueNotifier<String?> routeNotifier = ValueNotifier<String?>(null);
+  String? get route => routeNotifier.value;
   bool notifications = true;
   bool loaded = false;
   bool notificationsEdited = false;
@@ -52,7 +52,7 @@ class AppPreferences extends ChangeNotifier {
             Brand.orange;
       }
       if (!notificationsEdited) this.notifications = notifications;
-      if (!_routeEdited) _route = route;
+      if (!_routeEdited) routeNotifier.value = route;
       if (!_languageEdited) {
         this.language =
             AppLanguage.values
@@ -111,9 +111,8 @@ class AppPreferences extends ChangeNotifier {
   Future<void> setRoute(String id) {
     if (_closed) return Future.value();
     _routeEdited = true;
-    if (_route != id) {
-      _route = id;
-      notifyListeners();
+    if (routeNotifier.value != id) {
+      routeNotifier.value = id;
     }
     _routeWrite = _routeWrite.then(
       (_) => _save(() => _preferences.setString(_routeKey, id)),
@@ -124,6 +123,7 @@ class AppPreferences extends ChangeNotifier {
   @override
   void dispose() {
     _closed = true;
+    routeNotifier.dispose();
     super.dispose();
   }
 }

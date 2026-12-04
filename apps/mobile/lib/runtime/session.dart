@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
@@ -26,6 +27,29 @@ typedef CommandHandler =
       String kind,
       Map<String, dynamic>? data,
     );
+
+/// Content fingerprint for a host's notice list covering all fields that
+/// affect badge counts, read state, or OS notification sync.
+String notificationsSignature(List<Map<String, dynamic>> list) {
+  if (list.isEmpty) return '';
+  final buffer = StringBuffer();
+  for (final notice in list) {
+    buffer
+      ..write(notice['id'])
+      ..write('|')
+      ..write(notice['read'] == true ? '1' : '0')
+      ..write('|')
+      ..write(notice['kind'] ?? '')
+      ..write('|')
+      ..write(notice['timestamp_ms'] ?? '')
+      ..write('|')
+      ..write(notice['title'] ?? '')
+      ..write('|')
+      ..write(notice['message'] ?? '')
+      ..write('\u0000');
+  }
+  return buffer.toString();
+}
 
 String _addressRouteKey(Map<String, dynamic> address) {
   final target = text(address['id']);
@@ -107,6 +131,7 @@ class AppSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   final background = BackgroundConnection();
+  final ValueNotifier<Object?> startupError = ValueNotifier<Object?>(null);
   static Future<Controller> _open(String path, bool internet) async {
     final package = await PackageInfo.fromPlatform();
     final owner = await Controller.open(
@@ -792,6 +817,10 @@ class AppSession extends ChangeNotifier with WidgetsBindingObserver {
     background.update(
       hasHosts: !_closed && ready && _hosts.any((host) => !host.isDemo),
     );
+    final nextStartupError = !ready ? error : null;
+    if (startupError.value != nextStartupError) {
+      startupError.value = nextStartupError;
+    }
     if (!_closed) notifyListeners();
   }
 
@@ -848,6 +877,7 @@ class AppSession extends ChangeNotifier with WidgetsBindingObserver {
   void dispose() {
     unawaited(close());
     background.dispose();
+    startupError.dispose();
     super.dispose();
   }
 }
@@ -1014,7 +1044,14 @@ class HostConnection extends ChangeNotifier {
   List<Map<String, dynamic>> notifications = [];
   Map<String, dynamic> childTargets = {};
   bool connected = false;
-  Map<String, dynamic> transport = {};
+  final ValueNotifier<Map<String, dynamic>> transportListenable =
+      ValueNotifier<Map<String, dynamic>>(const {});
+  Map<String, dynamic> get transport => transportListenable.value;
+  set transport(Map<String, dynamic> value) {
+    if (!mapEquals(transportListenable.value, value)) {
+      transportListenable.value = value;
+    }
+  }
   Object? error;
   Updates? _updates;
   bool _closed = false;
@@ -1520,6 +1557,11 @@ class HostConnection extends ChangeNotifier {
             : await _decodeView(raw);
         if (_closed) break;
         final wasConnected = connected;
+        final prevSnapshot = snapshot;
+        final prevChildTargets = childTargets;
+        final prevSessionLanes = sessionLanes;
+        final prevError = error;
+        final prevNotifications = notificationsSignature(notifications);
         _applyView(view, live: true);
         if (!loggedFirst) {
           loggedFirst = true;
@@ -1553,7 +1595,17 @@ class HostConnection extends ChangeNotifier {
             _cancelPrefetch();
           }
         }
-        notifyListeners();
+        // 3-second RTT probes emit snapshot_unchanged views where only
+        // transport telemetry changed; keep those scoped to transportListenable
+        // instead of broadcasting across AppSession and every mounted tab.
+        final stateChanged =
+            connected != wasConnected ||
+            !identical(snapshot, prevSnapshot) ||
+            !identical(childTargets, prevChildTargets) ||
+            !identical(sessionLanes, prevSessionLanes) ||
+            !_sameHostError(error, prevError) ||
+            notificationsSignature(notifications) != prevNotifications;
+        if (stateChanged) notifyListeners();
         _settle();
         if (connected && info.isEmpty) unawaited(inspect());
       }
@@ -1725,6 +1777,15 @@ class HostConnection extends ChangeNotifier {
     }
   }
 
+  static bool _sameHostError(Object? a, Object? b) {
+    if (identical(a, b)) return true;
+    if (a is Map && b is Map) {
+      return text(a['code']) == text(b['code']) &&
+          text(a['message']) == text(b['message']);
+    }
+    return a == b;
+  }
+
   @override
   void dispose() {
     _flushPreviews();
@@ -1733,6 +1794,7 @@ class HostConnection extends ChangeNotifier {
     _previewBatchTimer?.cancel();
     _previewBatchTimer = null;
     _cancelPrefetch();
+    transportListenable.dispose();
     super.dispose();
   }
 }

@@ -322,18 +322,13 @@ class CodeBlock extends StatelessWidget {
           ),
         ),
         const Divider(height: 1),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 360),
-          child: SingleChildScrollView(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.all(12),
-              child: CodeText(
-                displayText ?? text,
-                language: language,
-                style: style,
-              ),
-            ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.all(12),
+          child: CodeText(
+            displayText ?? text,
+            language: language,
+            style: style,
           ),
         ),
       ],

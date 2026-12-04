@@ -649,6 +649,7 @@ class _LiveTasksPageState extends State<LiveTasksPage> {
           : null,
       pinned: _searching ? null : controls,
       sliver: SlidableAutoCloseBehavior(
+        closeWhenTapped: false,
         child: SliverMainAxisGroup(
           slivers: [
             if (_searching)

@@ -102,6 +102,7 @@ class NativeBridge {
   final Set<int> _handles = {};
   int _request = 0;
   int _received = 0;
+  int _encoding = 0;
   int? _finalCount;
   bool _closing = false;
   bool _closed = false;
@@ -122,6 +123,53 @@ class NativeBridge {
     bool subscribe = false,
   }) {
     if (_closing) return Future.error(StateError('native bridge is closed'));
+    if (method == 'seed_snapshot') {
+      return _invokeEncodedAsync(
+        handle,
+        method,
+        arguments,
+        subscribe: subscribe,
+      );
+    }
+    return _invokeEncoded(
+      handle,
+      method,
+      utf8.encode(jsonEncode(arguments)),
+      subscribe: subscribe,
+    );
+  }
+
+  // Static, so the worker closure captures only the arguments map (not `this`).
+  static Future<Uint8List> _encodeLarge(Map<String, Object?> arguments) =>
+      Isolate.run(() => utf8.encode(jsonEncode(arguments)));
+
+  Future<Object?> _invokeEncodedAsync(
+    int handle,
+    String method,
+    Map<String, Object?> arguments, {
+    required bool subscribe,
+  }) async {
+    _encoding++;
+    try {
+      final data = await _encodeLarge(arguments);
+      if (_closing) throw StateError('native bridge is closed');
+      if (handle != 0 && !_handles.contains(handle)) {
+        throw StateError('native handle is disposed');
+      }
+      return _invokeEncoded(handle, method, data, subscribe: subscribe);
+    } finally {
+      _encoding--;
+      _closeIfUnused();
+    }
+  }
+
+  Future<Object?> _invokeEncoded(
+    int handle,
+    String method,
+    Uint8List data, {
+    bool subscribe = false,
+  }) {
+    if (_closing) return Future.error(StateError('native bridge is closed'));
     if (handle == 0 && (method == 'open' || method == 'new')) {
       _disposeRequested = true;
     }
@@ -133,7 +181,6 @@ class NativeBridge {
     Pointer<Pointer<Uint8>>? immediate;
     Pointer<Uint64>? immediateLength;
     try {
-      final data = utf8.encode(jsonEncode(arguments));
       operation = method.toNativeUtf8();
       input = calloc<Uint8>(data.length);
       input.asTypedList(data.length).setAll(0, data);
@@ -324,7 +371,7 @@ class NativeBridge {
   }
 
   void _closeIfUnused() {
-    if (_handles.isEmpty && _pending.isEmpty && !_closing) {
+    if (_handles.isEmpty && _pending.isEmpty && _encoding == 0 && !_closing) {
       unawaited(shutdown());
     }
   }

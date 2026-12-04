@@ -91,8 +91,30 @@ class _NotificationDeliveryState extends State<NotificationDelivery> {
     unawaited(openLinkedConversation(context, host, target.session));
   }
 
+  String? _lastReadSignature;
+
+  String _readSignature() {
+    final buffer = StringBuffer();
+    for (final host in widget.session.hosts) {
+      buffer
+        ..write(host.id)
+        ..write('|')
+        ..write(host.connected ? '1' : '0')
+        ..write(host.snapshot['node'] != null ? '1' : '0')
+        ..write('|')
+        ..write(notificationsSignature(host.notifications))
+        ..write('\n');
+    }
+    return buffer.toString();
+  }
+
   void _changed() {
     _openTapped();
+    final signature = _readSignature();
+    if (_lastReadSignature == signature &&
+        identical(_owner, widget.session.controller)) {
+      return;
+    }
     unawaited(_read());
   }
 
@@ -113,6 +135,7 @@ class _NotificationDeliveryState extends State<NotificationDelivery> {
       do {
         _pending = false;
         final hosts = widget.session.hosts;
+        final signature = _readSignature();
         final registeredRoutes = {for (final host in hosts) host.id};
         final refreshedRoutes = {
           for (final host in hosts)
@@ -138,6 +161,7 @@ class _NotificationDeliveryState extends State<NotificationDelivery> {
           translate: context.tr,
         );
         if (!mounted || widget.session.controller != owner) return;
+        _lastReadSignature = signature;
         _registeredRoutes = registeredRoutes;
         if (widget.enabled && front) {
           for (final notice in notices.reversed.where(

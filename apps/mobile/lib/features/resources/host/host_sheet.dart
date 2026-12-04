@@ -18,19 +18,22 @@ class HostBar extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final system = systemLabel(host.info);
-    return ProjectBar(
-      project: null,
-      title: host.label,
-      detail: system.isEmpty ? null : system,
-      leading: AppIcon('server', size: 15, color: hostTone(context, host)),
-      status: StatusDot(
-        color: statusDotColor(context, hostStatus(host.connected, host.error)),
-      ),
-      onTap: onTap,
-    );
-  }
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([host, host.transportListenable]),
+    builder: (context, _) {
+      final system = systemLabel(host.info);
+      return ProjectBar(
+        project: null,
+        title: host.label,
+        detail: system.isEmpty ? null : system,
+        leading: AppIcon('server', size: 15, color: hostTone(context, host)),
+        status: StatusDot(
+          color: statusDotColor(context, hostStatus(host.connected, host.error)),
+        ),
+        onTap: onTap,
+      );
+    },
+  );
 }
 
 /// Lists hosts with their route, latency and local pairing actions.

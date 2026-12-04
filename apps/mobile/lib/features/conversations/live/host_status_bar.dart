@@ -17,6 +17,16 @@ class HostStatusBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final transportChanges = Listenable.merge([
+      for (final host in hosts) host.transportListenable,
+    ]);
+    return ListenableBuilder(
+      listenable: transportChanges,
+      builder: (context, _) => _buildBar(context),
+    );
+  }
+
+  Widget _buildBar(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final online = hosts.where((host) => host.connected).toList();
     final statuses = hosts.map(
@@ -89,7 +99,7 @@ class HostStatusBar extends StatelessWidget {
               AnimatedSwitcher(
                 duration: duration,
                 child: Row(
-                  key: ValueKey((status, route, latency)),
+                  key: ValueKey((status, route)),
                   mainAxisSize: MainAxisSize.min,
                   spacing: 10,
                   children: [

@@ -117,6 +117,35 @@ class _LiveTimelineState extends State<LiveTimeline> {
     super.dispose();
   }
 
+  String _rolesSignature(Object? rawRoles) {
+    final roles = objects(rawRoles);
+    if (roles.isEmpty) return '';
+    final buffer = StringBuffer();
+    for (final role in roles) {
+      buffer
+        ..write(role['id'])
+        ..write(':')
+        ..write(role['revision'])
+        ..write(':')
+        ..write(role['name'])
+        ..write('\u0000');
+    }
+    return buffer.toString();
+  }
+
+  String _childTargetsSignature(Map<String, dynamic> targets) {
+    if (targets.isEmpty) return '';
+    final buffer = StringBuffer();
+    for (final entry in targets.entries) {
+      buffer
+        ..write(entry.key)
+        ..write('=')
+        ..write(entry.value)
+        ..write('\u0000');
+    }
+    return buffer.toString();
+  }
+
   @override
   Widget build(BuildContext context) {
     final transcript = widget.transcript;
@@ -716,8 +745,8 @@ class _LiveTimelineState extends State<LiveTimeline> {
       transcript,
       connected,
       host,
-      host.snapshot,
-      host.childTargets,
+      _rolesSignature(host.snapshot['roles']),
+      _childTargetsSignature(host.childTargets),
       canChangeHistory,
       widget.sending,
       onTurnAction != null,
@@ -748,11 +777,16 @@ class _LiveTimelineState extends State<LiveTimeline> {
                     final run = runs[runs.length - 1 - position];
                     return KeyedSubtree(
                       key: _TurnItemKey(run['turn'] as String),
-                      child: KeyedSubtree(
-                        key:
-                            turnKey?.call(run['turn'] as String) ??
-                            ValueKey(run['turn']),
-                        child: _turns.putIfAbsent(run['turn'], () => turn(run)),
+                      child: RepaintBoundary(
+                        child: KeyedSubtree(
+                          key:
+                              turnKey?.call(run['turn'] as String) ??
+                              ValueKey(run['turn']),
+                          child: _turns.putIfAbsent(
+                            run['turn'],
+                            () => turn(run),
+                          ),
+                        ),
                       ),
                     );
                   },

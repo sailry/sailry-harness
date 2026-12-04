@@ -316,6 +316,22 @@ func TestACPRoute(t *testing.T) {
 		}
 	})
 
+	t.Run("reminds text-only tool protocol before the final message on replay", func(t *testing.T) {
+		fixture := acpFixtureModel(t, "meta", []acpFixtureReply{{Chunks: []string{"ok"}}}, nil)
+		history := `[{"role":"user","parts":[{"kind":"text","text":"hello"}]},{"role":"assistant","parts":[{"kind":"text","text":"one"}]},{"role":"user","parts":[{"kind":"text","text":"again"}]}]`
+		request := acpRequest(t, "Be brief", history, "start_project_task")
+		if result := fixture.run(t.Context(), request, nil); result.failure != nil || result.text != "ok" {
+			t.Fatalf("reply = %#v", result)
+		}
+		want := "[USER]\nhello\n\n[ASSISTANT]\none\n\n" + acpSystemPrefix + acpToolReminder(request.Tools) + acpSystemSuffix + "again"
+		if fixture.prompt(0) != want {
+			t.Fatalf("prompt = %q, want %q", fixture.prompt(0), want)
+		}
+		if !strings.Contains(acpToolProtocol, "NOT registered as native function-calling tools") {
+			t.Fatalf("protocol missing native function-calling warning: %q", acpToolProtocol)
+		}
+	})
+
 	t.Run("refuses a history beyond the byte budget", func(t *testing.T) {
 		fixture := acpFixtureModel(t, "meta", nil, func(capture *ACPCapture) { capture.Adapter.Acp.ReplayBytes = 4096 })
 		large, _ := json.Marshal(strings.Repeat("x", 5000))

@@ -434,90 +434,87 @@ Future<T?> showAppSheet<T>(
   enableDrag: true,
   constraints: const BoxConstraints(maxWidth: 520),
   barrierColor: const Color(0x52000000),
-  builder: (sheetContext) => BackdropFilter(
-    filter: SailryTheme.sheetBackdrop,
-    child: Padding(
-      padding: EdgeInsets.fromLTRB(
-        12,
-        0,
-        12,
-        12 +
-            MediaQuery.paddingOf(sheetContext).bottom +
-            MediaQuery.viewInsetsOf(sheetContext).bottom,
-      ),
-      child: LayoutBuilder(
-        builder: (sheetContext, constraints) => Surface(
-          kind: SurfaceKind.sheet,
-          radius: 28,
-          padding: EdgeInsets.zero,
-          child: ListTileTheme.merge(
-            dense: true,
-            minTileHeight: 48,
-            minVerticalPadding: 8,
-            minLeadingWidth: 20,
-            horizontalTitleGap: 10,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: constraints.maxHeight * .78,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+  builder: (sheetContext) => Padding(
+    padding: EdgeInsets.fromLTRB(
+      12,
+      0,
+      12,
+      12 +
+          MediaQuery.paddingOf(sheetContext).bottom +
+          MediaQuery.viewInsetsOf(sheetContext).bottom,
+    ),
+    child: LayoutBuilder(
+      builder: (sheetContext, constraints) => Surface(
+        kind: SurfaceKind.sheet,
+        radius: 28,
+        padding: EdgeInsets.zero,
+        child: ListTileTheme.merge(
+          dense: true,
+          minTileHeight: 48,
+          minVerticalPadding: 8,
+          minLeadingWidth: 20,
+          horizontalTitleGap: 10,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: constraints.maxHeight * .78,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Center(
+                    child: Container(
+                      width: 32,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(2),
+                        color: Theme.of(
+                          sheetContext,
+                        ).colorScheme.onSurfaceVariant.withValues(alpha: .35),
+                      ),
+                    ),
+                  ),
+                ),
+                if (actions.isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Center(
-                      child: Container(
-                        width: 32,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(2),
-                          color: Theme.of(
-                            sheetContext,
-                          ).colorScheme.onSurfaceVariant.withValues(alpha: .35),
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [...actions, const Divider(height: 12)],
+                    ),
+                  ),
+                Flexible(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final content = FailureViewport(
+                        height: (constraints.maxHeight - 24).clamp(
+                          0,
+                          double.infinity,
                         ),
-                      ),
-                    ),
-                  ),
-                  if (actions.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [...actions, const Divider(height: 12)],
-                      ),
-                    ),
-                  Flexible(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final content = FailureViewport(
-                          height: (constraints.maxHeight - 24).clamp(
-                            0,
-                            double.infinity,
+                        child: Semantics(
+                          namesRoute: true,
+                          label: title,
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: child,
                           ),
-                          child: Semantics(
-                            namesRoute: true,
-                            label: title,
-                            child: SizedBox(
-                              width: double.infinity,
-                              child: child,
-                            ),
-                          ),
-                        );
-                        const padding = EdgeInsets.fromLTRB(20, 8, 20, 16);
-                        return scroll
-                            ? SingleChildScrollView(
-                                padding: padding,
-                                child: content,
-                              )
-                            : Padding(padding: padding, child: content);
-                      },
-                    ),
+                        ),
+                      );
+                      const padding = EdgeInsets.fromLTRB(20, 8, 20, 16);
+                      return scroll
+                          ? SingleChildScrollView(
+                              padding: padding,
+                              child: content,
+                            )
+                          : Padding(padding: padding, child: content);
+                    },
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),

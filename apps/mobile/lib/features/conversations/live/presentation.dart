@@ -84,12 +84,18 @@ String title(Map<String, dynamic> session, {Translator translate = tr}) {
   return value.isEmpty ? translate('conversationNew') : value;
 }
 
-/// Resource assistants and delegated sessions keep their own entry points.
+/// Resource assistants, delegated subagents, and silent background sessions
+/// without an unassociated project keep their own entry points. Dispatched
+/// project task sessions set `config.silent = true` to suppress duplicate
+/// completion notices while staying visible in project conversation lists on
+/// Desktop and Mobile.
 bool ordinarySession(Map<String, dynamic> session) {
   final config = object(session['config']);
+  final silent = session['silent'] == true || config['silent'] == true;
+  final projectTaskSession =
+      session['project'] != null && session['association'] == null;
   return session['delegation'] == null &&
-      session['silent'] != true &&
-      config['silent'] != true &&
+      (!silent || projectTaskSession) &&
       config['assistant'] == null &&
       config['resource'] == null;
 }

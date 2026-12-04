@@ -185,4 +185,80 @@ void main() {
       await _release(tester, session);
     },
   );
+
+  test(
+    'terminal task section and host count exclude SSH, tool, and unscoped shells',
+    () {
+      final host = HostConnection.test(
+        id: 'entry/fixture',
+        label: 'Fixture host',
+        snapshot: const {
+          'projects': [
+            {'id': 'project', 'name': _project, 'path': '/fixture'},
+          ],
+          'worktrees': [
+            {
+              'id': _worktree,
+              'project': 'project',
+              'main': true,
+              'path': '/fixture',
+            },
+            {'id': 'chat-tree', 'project': null, 'main': false, 'path': '/tmp'},
+          ],
+          'terminals': [
+            _terminal,
+            {
+              'id': 'chat-shell',
+              'worktree': 'chat-tree',
+              'status': {'kind': 'running'},
+              'revision': 1,
+            },
+            {
+              'id': 'ssh-shell',
+              'ssh': 'ssh-profile-1',
+              'worktree': null,
+              'title': 'prod-server',
+              'status': {'kind': 'running'},
+              'revision': 1,
+            },
+            {
+              'id': 'tool-shell',
+              'worktree': _worktree,
+              'tool': {'kind': 'agent'},
+              'status': {'kind': 'running'},
+              'revision': 1,
+            },
+            {
+              'id': 'unscoped-shell',
+              'worktree': null,
+              'status': {'kind': 'running'},
+              'revision': 1,
+            },
+          ],
+        },
+      );
+      addTearDown(host.dispose);
+      final section = terminalResource.taskSection!;
+      final records = section.records(host);
+      expect(records.map((item) => item['id']), ['shell', 'chat-shell']);
+      expect(terminalResource.hostCount!.count(host), 2);
+      final query = (
+        filter: 'all',
+        search: '',
+        includesProject: (Object? _) => true,
+        translate: tr,
+      );
+      expect(section.include(host, records[0], query), isTrue);
+      expect(section.include(host, records[1], query), isTrue);
+      expect(
+        section.include(host, {
+          'id': 'ssh-shell',
+          'ssh': 'ssh-profile-1',
+          'worktree': null,
+          'status': {'kind': 'running'},
+        }, query),
+        isFalse,
+      );
+    },
+  );
 }

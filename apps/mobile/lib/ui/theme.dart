@@ -428,6 +428,8 @@ abstract final class SailryTheme {
   }
 
   static ImageFilter _buildGlassFilter(double blur, double saturation) {
+    final blurFilter = ImageFilter.blur(sigmaX: blur, sigmaY: blur);
+    if ((saturation - 1.0).abs() < 1e-6) return blurFilter;
     final red = .213 * (1 - saturation);
     final green = .715 * (1 - saturation);
     final blue = .072 * (1 - saturation);
@@ -454,16 +456,16 @@ abstract final class SailryTheme {
         1,
         0,
       ]),
-      inner: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+      inner: blurFilter,
     );
   }
 
   static final _glassFilterLightCard = _buildGlassFilter(18.0, 1.15);
   static final _glassFilterDarkCard = _buildGlassFilter(4.0, 1.0);
-  static final _glassFilterLightNav = _buildGlassFilter(28.0, 1.35);
-  static final _glassFilterDarkNav = _buildGlassFilter(28.0, 1.0);
-  static final _glassFilterLightSheet = _buildGlassFilter(22.0, 1.15);
-  static final _glassFilterDarkSheet = _buildGlassFilter(22.0, 1.0);
+  static final _glassFilterLightNav = _buildGlassFilter(20.0, 1.25);
+  static final _glassFilterDarkNav = _buildGlassFilter(20.0, 1.0);
+  static final _glassFilterLightSheet = _buildGlassFilter(18.0, 1.15);
+  static final _glassFilterDarkSheet = _buildGlassFilter(18.0, 1.0);
 
   static ImageFilter glassFilter(BuildContext context, SurfaceKind kind) {
     final dark = Theme.of(context).brightness == Brightness.dark;

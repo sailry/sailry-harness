@@ -903,7 +903,11 @@ func (model *acpModel) stream(ctx context.Context, request protocol.PluginModelA
 	if err := model.choose(ctx, agent, slot, request.Reasoning.Effort.Kind); err != nil {
 		return err
 	}
-	text, images, err := carrier.acpPrompt(request.Messages, sent)
+	reminder := ""
+	if sent == 0 && len(request.Tools) > 0 && (agent.metaSystem || len(request.Messages) > 1) {
+		reminder = acpToolReminder(request.Tools)
+	}
+	text, images, err := carrier.acpPrompt(request.Messages, sent, reminder)
 	if err != nil {
 		return err
 	}

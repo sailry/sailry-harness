@@ -181,59 +181,62 @@ class HostRow extends StatelessWidget {
   final bool? expanded;
 
   @override
-  Widget build(BuildContext context) {
-    final status = hostStatus(host.connected, host.error);
-    final route = linkRoute(host.transport);
-    final latency = linkLatency(host.transport);
-    final connection = switch (status) {
-      HostStatus.online => [
-        if (route != null)
-          context.tr(
-            route == 'p2p' ? 'connectionRouteP2p' : 'connectionRouteRelay',
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([host, host.transportListenable]),
+    builder: (context, _) {
+      final status = hostStatus(host.connected, host.error);
+      final route = linkRoute(host.transport);
+      final latency = linkLatency(host.transport);
+      final connection = switch (status) {
+        HostStatus.online => [
+          if (route != null)
+            context.tr(
+              route == 'p2p' ? 'connectionRouteP2p' : 'connectionRouteRelay',
+            ),
+          if (latency != null) '${latency.round()} ms',
+        ].join('  '),
+        HostStatus.connecting => context.tr('hostConnecting'),
+        HostStatus.offline => context.tr('offline'),
+      };
+      final origin = host.originDescription(
+        context.tr,
+        AppSession.maybeOf(context)?.hosts ?? [host],
+      );
+      final detail = [
+        if (origin.isNotEmpty) origin,
+        if (connection.isNotEmpty) connection,
+      ].join(' · ');
+      final open = expanded;
+      return Semantics(
+        expanded: open,
+        child: ScopeRow(
+          tapKey: ValueKey('host-row-${host.id}'),
+          leading: AppIcon(
+            'server',
+            size: scopeIconSize,
+            color: hostTone(context, host),
           ),
-        if (latency != null) '${latency.round()} ms',
-      ].join('  '),
-      HostStatus.connecting => context.tr('hostConnecting'),
-      HostStatus.offline => context.tr('offline'),
-    };
-    final origin = host.originDescription(
-      context.tr,
-      AppSession.maybeOf(context)?.hosts ?? [host],
-    );
-    final detail = [
-      if (origin.isNotEmpty) origin,
-      if (connection.isNotEmpty) connection,
-    ].join(' · ');
-    final open = expanded;
-    return Semantics(
-      expanded: open,
-      child: ScopeRow(
-        tapKey: ValueKey('host-row-${host.id}'),
-        leading: AppIcon(
-          'server',
-          size: scopeIconSize,
-          color: hostTone(context, host),
+          title: host.label,
+          muted: !host.connected,
+          status: StatusDot(color: statusDotColor(context, status)),
+          subtitle: detail.isEmpty ? null : detail,
+          selected: selected,
+          trailing:
+              trailing ??
+              (open == null
+                  ? null
+                  : AnimatedRotation(
+                      turns: open ? .5 : 0,
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : kThemeAnimationDuration,
+                      child: const AppIcon('down'),
+                    )),
+          onTap: onTap,
         ),
-        title: host.label,
-        muted: !host.connected,
-        status: StatusDot(color: statusDotColor(context, status)),
-        subtitle: detail.isEmpty ? null : detail,
-        selected: selected,
-        trailing:
-            trailing ??
-            (open == null
-                ? null
-                : AnimatedRotation(
-                    turns: open ? .5 : 0,
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : kThemeAnimationDuration,
-                    child: const AppIcon('down'),
-                  )),
-        onTap: onTap,
-      ),
-    );
-  }
+      );
+    },
+  );
 }
 
 /// A host and the rows chosen under it. [expanded] opens the section at

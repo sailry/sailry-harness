@@ -22,23 +22,24 @@ const (
 	acpCallClose = "</tool_call>"
 )
 
-const acpDiscipline = "Your built-in tools are disabled."
+const acpDiscipline = "Your built-in and native function-calling tools are disabled. Never invoke native function calls."
 
 const acpCallExample = `<tool_call>{"name":"tool_name","arguments":{}}</tool_call>`
 
-const acpToolProtocol = `The host provides the tools listed in <available_tools>. When a task needs one, request it in your reply. This includes file and terminal operations when a suitable tool is available.
+const acpToolProtocol = `The host provides the tools listed in <available_tools> through this text protocol ONLY—they are NOT registered as native function-calling tools. Never invoke host tools via native function calling (that will fail with an unknown-tool error); always request them as plain text in your reply. This includes file and terminal operations when a suitable tool is available.
 Use the tool's listed name and arguments in a block of this form, with valid JSON and no code fence:
 ` + acpCallExample + `
 For several calls, write one block per call, then stop. The host executes the requests and returns each result in a <tool_response> block. Wait for those results before continuing.`
 
-// A continuing session already has the schemas. Repeat the names and the
-// call format so later steps can still request a tool after a long exchange.
+// A continuing or replayed session already has the schemas in system context.
+// Repeat the names and plain-text call format right before the current turn so
+// the model does not fall back to native function calling after a long exchange.
 func acpToolReminder(tools []protocol.PluginModelAdapterWireTool) string {
 	names := make([]string, len(tools))
 	for i, tool := range tools {
 		names[i] = tool.Name
 	}
-	return "Available host tools: " + strings.Join(names, ", ") + ". When needed, request one as " + acpCallExample + " and wait for the result."
+	return "Available host tools (text protocol only, never native function calls): " + strings.Join(names, ", ") + ". When needed, write " + acpCallExample + " as plain text in your reply and wait for the result."
 }
 
 // The caller's instructions are fixed for the session. The host's available
@@ -180,11 +181,15 @@ func acpMessage(message protocol.PluginModelAdapterWireMessage, images *[]acpIma
 
 // acpPrompt renders messages as one prompt. A session that has seen the
 // history before them receives them as they are; a new session receives the
-// whole history as a transcript whose last user message stands alone.
-func (carrier *pluginCallRequest) acpPrompt(messages []protocol.PluginModelAdapterWireMessage, sent int) (string, []acpImage, error) {
+// whole history as a transcript whose last user message stands alone, with any
+// host-tool reminder placed directly before the final message.
+func (carrier *pluginCallRequest) acpPrompt(messages []protocol.PluginModelAdapterWireMessage, sent int, reminder string) (string, []acpImage, error) {
 	var images []acpImage
-	blocks := make([]string, 0, len(messages)-sent)
+	blocks := make([]string, 0, len(messages)-sent+1)
 	for index := sent; index < len(messages); index++ {
+		if reminder != "" && sent == 0 && index == len(messages)-1 {
+			blocks = append(blocks, acpSystemPrefix+reminder+"\n</system>")
+		}
 		fromHost := carrier.runtimeMessages[index]
 		role, text, err := acpMessage(messages[index], &images, fromHost)
 		if err != nil {

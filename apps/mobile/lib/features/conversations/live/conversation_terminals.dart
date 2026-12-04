@@ -53,60 +53,63 @@ class ConversationTerminals extends StatelessWidget {
     builder: (context, _) {
       final terminals = worktreeTerminals(host, worktree);
       final colors = Theme.of(context).colorScheme;
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (terminals.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Text(
-                context.tr('terminalNone'),
-                textAlign: TextAlign.center,
-                style: TextStyle(color: colors.onSurfaceVariant),
+      return SlidableAutoCloseBehavior(
+        closeWhenTapped: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (terminals.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Text(
+                  context.tr('terminalNone'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: colors.onSurfaceVariant),
+                ),
               ),
-            ),
-          for (final (index, terminal) in terminals.indexed)
-            Slidable(
-              key: ValueKey(('conversation-terminal', terminal['id'])),
-              endActionPane: ActionPane(
-                motion: const DrawerMotion(),
-                extentRatio: .24,
-                children: [
-                  SwipeAction(
-                    onPressed: host.connected
-                        ? (_) => _close(context, terminal)
-                        : null,
-                    color: colors.error,
-                    foreground: colors.onError,
-                    icon: Icons.close,
-                    label: context.tr('terminalEnd'),
-                  ),
-                ],
-              ),
-              child: TerminalTask(
-                host: host,
-                terminal: terminal,
-                divider: index < terminals.length - 1,
-              ),
-            ),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            key: const ValueKey('conversation-terminal-new'),
-            icon: const AppIcon('terminal', size: 18),
-            label: Text(context.tr('newTerminal')),
-            onPressed: host.connected
-                ? () => pushPage(
-                    context,
-                    TerminalPage(
-                      hostId: host.id,
-                      worktreeId: worktree,
-                      createNew: true,
+            for (final (index, terminal) in terminals.indexed)
+              Slidable(
+                key: ValueKey(('conversation-terminal', terminal['id'])),
+                endActionPane: ActionPane(
+                  motion: const DrawerMotion(),
+                  extentRatio: .24,
+                  children: [
+                    SwipeAction(
+                      onPressed: host.connected
+                          ? (_) => _close(context, terminal)
+                          : null,
+                      color: colors.error,
+                      foreground: colors.onError,
+                      icon: Icons.close,
+                      label: context.tr('terminalEnd'),
                     ),
-                  )
-                : null,
-          ),
-        ],
+                  ],
+                ),
+                child: TerminalTask(
+                  host: host,
+                  terminal: terminal,
+                  divider: index < terminals.length - 1,
+                ),
+              ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              key: const ValueKey('conversation-terminal-new'),
+              icon: const AppIcon('terminal', size: 18),
+              label: Text(context.tr('newTerminal')),
+              onPressed: host.connected
+                  ? () => pushPage(
+                      context,
+                      TerminalPage(
+                        hostId: host.id,
+                        worktreeId: worktree,
+                        createNew: true,
+                      ),
+                    )
+                  : null,
+            ),
+          ],
+        ),
       );
     },
   );

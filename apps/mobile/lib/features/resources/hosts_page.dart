@@ -213,7 +213,7 @@ class _HostsPageState extends State<HostsPage> {
               HostBar(host: host, onTap: _select),
               const SizedBox(height: 14),
               ListenableBuilder(
-                listenable: host,
+                listenable: Listenable.merge([host, host.transportListenable]),
                 builder: (context, _) => HostInfoCard(
                   host: host,
                   metrics: _metrics,

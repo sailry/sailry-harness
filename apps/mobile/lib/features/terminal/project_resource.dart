@@ -49,6 +49,7 @@ ResourceEntry _terminalEntry(BuildContext context, ProjectResourceView view) {
   final running = objects(view.host.snapshot['terminals'])
       .where(
         (terminal) =>
+            workspaceTerminal(terminal) &&
             terminal['worktree'] == view.worktree &&
             terminalStatus(terminal) == 'running',
       )
@@ -64,7 +65,7 @@ ResourceEntry _terminalEntry(BuildContext context, ProjectResourceView view) {
 }
 
 List<Map<String, dynamic>> _terminalRecords(HostConnection host) =>
-    objects(host.snapshot['terminals']);
+    objects(host.snapshot['terminals']).where(workspaceTerminal).toList();
 
 int _terminalCount(HostConnection host) => _terminalRecords(host).length;
 
@@ -79,11 +80,11 @@ bool _includeTerminal(
   Map<String, dynamic> terminal,
   TaskSectionQuery query,
 ) {
+  if (!workspaceTerminal(terminal) || !activeTerminal(terminal)) return false;
   final project = objects(
     host.snapshot['worktrees'],
   ).where((tree) => tree['id'] == terminal['worktree']).firstOrNull?['project'];
-  return activeTerminal(terminal) &&
-      query.includesProject(project) &&
+  return query.includesProject(project) &&
       (query.filter == 'all' ||
           query.filter == terminalTaskScope ||
           terminalStatus(terminal) == query.filter) &&

@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_slidable/flutter_slidable.dart';
 
 import '../features/updates/service.dart';
 import '../l10n/strings.dart';
@@ -71,42 +70,46 @@ class _MobileShellState extends State<MobileShell> {
   Widget build(BuildContext context) {
     final assembly = widget.assembly;
     final preferences = widget.preferences;
-    final session = AppSession.maybeOf(context);
-    return ListenableBuilder(
-      listenable: preferences,
-      builder: (context, _) {
-        final selected = assembly.resolveRoute(preferences.route);
+    final session = context
+        .getInheritedWidgetOfExactType<SessionScope>()
+        ?.notifier;
+    return ValueListenableBuilder<String?>(
+      valueListenable: preferences.routeNotifier,
+      builder: (context, route, _) {
+        final selected = assembly.resolveRoute(route);
+        final tabs = IndexedStack(
+          index: assembly.pages.indexWhere((page) => page.id == selected),
+          children: [
+            for (final page in assembly.pages)
+              TickerMode(
+                key: ValueKey(page.id),
+                enabled: page.id == selected,
+                child: _build(
+                  page,
+                  arguments: _launches[page.id]?.arguments,
+                  launchKey: _launches[page.id]?.key,
+                ),
+              ),
+          ],
+        );
         return Scaffold(
           extendBody: true,
           backgroundColor: Colors.transparent,
-          body: SlidableAutoCloseBehavior(
-            child: session != null && !session.ready && session.error != null
-                ? PageFrame(
-                    title: context.tr('brand'),
-                    failure: FailureState(
-                      message: context.tr('startupFailed'),
-                      onRetry: session.start,
-                    ),
-                    child: const SizedBox.shrink(),
-                  )
-                : IndexedStack(
-                    index: assembly.pages.indexWhere(
-                      (page) => page.id == selected,
-                    ),
-                    children: [
-                      for (final page in assembly.pages)
-                        TickerMode(
-                          key: ValueKey(page.id),
-                          enabled: page.id == selected,
-                          child: _build(
-                            page,
-                            arguments: _launches[page.id]?.arguments,
-                            launchKey: _launches[page.id]?.key,
+          body: session == null
+              ? tabs
+              : ValueListenableBuilder<Object?>(
+                  valueListenable: session.startupError,
+                  builder: (context, failure, _) => failure != null
+                      ? PageFrame(
+                          title: context.tr('brand'),
+                          failure: FailureState(
+                            message: context.tr('startupFailed'),
+                            onRetry: session.start,
                           ),
-                        ),
-                    ],
-                  ),
-          ),
+                          child: const SizedBox.shrink(),
+                        )
+                      : tabs,
+                ),
           bottomNavigationBar: FloatingNavigation(
             items: [
               for (final page in assembly.pages)

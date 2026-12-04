@@ -130,62 +130,79 @@ class ProjectBar extends StatelessWidget {
         color: colors.surfaceContainerHigh,
         shape: const StadiumBorder(),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            height: 42,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(8, 0, search == null ? 14 : 4, 0),
-              child: Row(
-                children: [
-                  Container(
-                    width: 26,
-                    height: 26,
-                    decoration: BoxDecoration(
-                      color: colors.surface,
-                      shape: BoxShape.circle,
+        child: SizedBox(
+          height: 42,
+          child: Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  onTap: onTap,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      8,
+                      0,
+                      search == null ? 14 : 6,
+                      0,
                     ),
-                    alignment: Alignment.center,
-                    child:
-                        leading ??
-                        (project == null
-                            ? const AppIcon('folder', size: 15)
-                            : ProjectIcon(project: project!, size: 15)),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
                     child: Row(
                       children: [
-                        Flexible(child: heading),
-                        if (detail != null) ...[
-                          const SizedBox(width: 10),
-                          Flexible(
-                            child: Text(
-                              detail!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: TypeScale.body,
-                                color: colors.onSurfaceVariant.withValues(
-                                  alpha: .65,
-                                ),
-                              ),
-                            ),
+                        Container(
+                          width: 26,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            color: colors.surface,
+                            shape: BoxShape.circle,
                           ),
+                          alignment: Alignment.center,
+                          child:
+                              leading ??
+                              (project == null
+                                  ? const AppIcon('folder', size: 15)
+                                  : ProjectIcon(project: project!, size: 15)),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Flexible(child: heading),
+                              if (detail != null) ...[
+                                const SizedBox(width: 10),
+                                Flexible(
+                                  child: Text(
+                                    detail!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: TypeScale.body,
+                                      color: colors.onSurfaceVariant.withValues(
+                                        alpha: .65,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        if (status != null) ...[
+                          const SizedBox(width: 8),
+                          status!,
+                        ],
+                        if (search == null && onTap != null) ...[
+                          const SizedBox(width: 8),
+                          AppIcon('down', color: colors.onSurfaceVariant),
                         ],
                       ],
                     ),
                   ),
-                  if (status != null) ...[const SizedBox(width: 8), status!],
-                  if (search != null)
-                    search
-                  else if (onTap != null) ...[
-                    const SizedBox(width: 8),
-                    AppIcon('down', color: colors.onSurfaceVariant),
-                  ],
-                ],
+                ),
               ),
-            ),
+              if (search != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: search,
+                ),
+            ],
           ),
         ),
       ),

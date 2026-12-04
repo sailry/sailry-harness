@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -110,6 +111,7 @@ class _ConversationTaskState extends State<ConversationTask> {
   String? _stamp;
   String? _preview;
   bool _failed = false;
+  bool _opening = false;
   int _request = 0;
 
   @override
@@ -277,14 +279,22 @@ class _ConversationTaskState extends State<ConversationTask> {
           tone == null &&
           object(object(session['activity'])['attention'])['unread'] != true,
       divider: widget.divider,
-      onTap: () => pushPage(
-        context,
-        LiveConversationPage(
-          host: widget.host,
-          sessionId: widget.session['id'] as String,
-          initialSession: widget.session,
-        ),
-      ),
+      onTap: () {
+        if (_opening) return;
+        _opening = true;
+        unawaited(
+          pushPage(
+            context,
+            LiveConversationPage(
+              host: widget.host,
+              sessionId: widget.session['id'] as String,
+              initialSession: widget.session,
+            ),
+          ).whenComplete(() {
+            _opening = false;
+          }),
+        );
+      },
     );
   }
 }

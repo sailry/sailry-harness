@@ -106,10 +106,51 @@ class _ActivityStripState extends State<ActivityStrip> {
   Listenable _mergeChanges() =>
       Listenable.merge([widget.host, widget.updates, _services, _status]);
 
+  bool _startedWatches = false;
+  Animation<double>? _routeAnimation;
+
   @override
   void initState() {
     super.initState();
     widget.host.addListener(_resume);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_startedWatches) return;
+    final route = ModalRoute.of(context);
+    final animation = route?.animation;
+    if (animation == null ||
+        (animation.isCompleted && route?.offstage != true)) {
+      _startWatches();
+      return;
+    }
+    if (!identical(animation, _routeAnimation)) {
+      _routeAnimation?.removeStatusListener(_onRouteAnimation);
+      _routeAnimation = animation;
+      animation.addStatusListener(_onRouteAnimation);
+      if (animation.isCompleted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _startedWatches) return;
+          if (route?.offstage != true && animation.isCompleted) {
+            _onRouteAnimation(animation.status);
+          }
+        });
+      }
+    }
+  }
+
+  void _onRouteAnimation(AnimationStatus status) {
+    if (!status.isCompleted || !mounted) return;
+    _routeAnimation?.removeStatusListener(_onRouteAnimation);
+    _routeAnimation = null;
+    _startWatches();
+  }
+
+  void _startWatches() {
+    if (_startedWatches) return;
+    _startedWatches = true;
     unawaited(_services.watch());
     unawaited(_status.watch());
   }
@@ -129,13 +170,13 @@ class _ActivityStripState extends State<ActivityStrip> {
       _services.dispose();
       _services = SessionServices(widget.host, widget.session['id'] as String);
       listenablesChanged = true;
-      unawaited(_services.watch());
+      if (_startedWatches) unawaited(_services.watch());
     }
     final status = _status.rebind(widget.host, widget.session);
     if (!identical(status, _status)) {
       _status = status;
       listenablesChanged = true;
-      unawaited(_status.watch());
+      if (_startedWatches) unawaited(_status.watch());
     }
     if (listenablesChanged) {
       _changes = _mergeChanges();
@@ -144,7 +185,7 @@ class _ActivityStripState extends State<ActivityStrip> {
 
   // A failed subscription resumes once the host is connected again.
   void _resume() {
-    if (widget.host.connected) {
+    if (_startedWatches && widget.host.connected) {
       unawaited(_services.watch());
       unawaited(_status.watch());
     }
@@ -152,6 +193,8 @@ class _ActivityStripState extends State<ActivityStrip> {
 
   @override
   void dispose() {
+    _routeAnimation?.removeStatusListener(_onRouteAnimation);
+    _routeAnimation = null;
     widget.host.removeListener(_resume);
     _services.dispose();
     _status.dispose();

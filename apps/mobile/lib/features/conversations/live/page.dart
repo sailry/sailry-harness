@@ -253,13 +253,20 @@ class _LiveConversationPageState extends State<LiveConversationPage>
         _pendingIndex = true;
       } else {
         _pendingIndex = false;
+        final scope = widget.host.cacheScope;
+        final sessionId = widget.sessionId;
+        final entries = objects(_page['entries']);
+        // Defer entry text extraction off the synchronous dispose/pop callstack
+        // without creating a pending Timer.
         unawaited(
-          cache.index(
-            widget.host.cacheScope,
-            widget.sessionId,
-            'transcript',
-            messageBodies(objects(_page['entries'])),
-          ),
+          Future<void>.microtask(() {
+            return cache.index(
+              scope,
+              sessionId,
+              'transcript',
+              messageBodies(entries),
+            );
+          }),
         );
       }
     }
@@ -296,35 +303,40 @@ class _LiveConversationPageState extends State<LiveConversationPage>
     final route = ModalRoute.of(context);
     _route = route;
     final current = route?.isCurrent ?? true;
-    if (_current != current) {
+    final currentChanged = _current != current;
+    if (currentChanged) {
       _current = current;
-      _acknowledge();
     }
-    if (_entranceObserved) return;
-    final animation = route?.animation;
-    if (identical(animation, _entrance)) return;
-    _entrance?.removeStatusListener(_entered);
-    _entrance = animation;
-    if (animation == null ||
-        (animation.isCompleted && route?.offstage != true)) {
-      _entranceObserved = true;
-      _animating = false;
-      _settled = true;
-    } else {
-      _animating = true;
-      animation.addStatusListener(_entered);
-      if (animation.isCompleted) {
-        // Hero lays out the incoming route offstage with a completed proxy
-        // before restoring the real entrance animation at the end of the frame.
-        // Re-check once onstage in case the route has a zero-duration push.
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || _closed || _entranceObserved) return;
-          if (!identical(animation, _entrance)) return;
-          if (route?.offstage != true && animation.isCompleted) {
-            _entered(animation.status);
+    if (!_entranceObserved) {
+      final animation = route?.animation;
+      if (!identical(animation, _entrance)) {
+        _entrance?.removeStatusListener(_entered);
+        _entrance = animation;
+        if (animation == null ||
+            (animation.isCompleted && route?.offstage != true)) {
+          _entranceObserved = true;
+          _animating = false;
+          _settled = true;
+        } else {
+          _animating = true;
+          animation.addStatusListener(_entered);
+          if (animation.isCompleted) {
+            // Hero lays out the incoming route offstage with a completed proxy
+            // before restoring the real entrance animation at the end of the frame.
+            // Re-check once onstage in case the route has a zero-duration push.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted || _closed || _entranceObserved) return;
+              if (!identical(animation, _entrance)) return;
+              if (route?.offstage != true && animation.isCompleted) {
+                _entered(animation.status);
+              }
+            });
           }
-        });
+        }
       }
+    }
+    if (currentChanged && !_animating) {
+      _acknowledge();
     }
   }
 
@@ -355,6 +367,7 @@ class _LiveConversationPageState extends State<LiveConversationPage>
         }
       }
       _flushDeferredIndex();
+      _acknowledge();
     });
   }
 

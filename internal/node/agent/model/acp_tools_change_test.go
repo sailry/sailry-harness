@@ -155,12 +155,14 @@ func TestACPToolChangesStillReplayChangedContext(t *testing.T) {
 			history := `[{"role":"user","parts":[{"kind":"text","text":"` + tc.opening + `"}]},
 				{"role":"assistant","parts":[{"kind":"text","text":"ok"}]},
 				{"role":"user","parts":[{"kind":"text","text":"next question"}]}]`
-			next := fixture.run(t.Context(), acpRequest(t, tc.system, history, "search_project"), nil)
+			secondRequest := acpRequest(t, tc.system, history, "search_project")
+			next := fixture.run(t.Context(), secondRequest, nil)
 			if next.failure != nil || next.text != "ok" {
 				t.Fatalf("second reply = %#v", next)
 			}
 			sessions := fixture.received("session/new")
-			if len(sessions) != 2 || fixture.prompt(1) != "[USER]\n"+tc.opening+"\n\n[ASSISTANT]\nok\n\nnext question" {
+			wantPrompt := "[USER]\n" + tc.opening + "\n\n[ASSISTANT]\nok\n\n" + acpSystemPrefix + acpToolReminder(secondRequest.Tools) + acpSystemSuffix + "next question"
+			if len(sessions) != 2 || fixture.prompt(1) != wantPrompt {
 				t.Fatalf("changed context opened %d sessions, second prompt = %q", len(sessions), fixture.prompt(1))
 			}
 			created := sessions[1]["params"].(map[string]any)

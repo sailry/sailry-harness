@@ -35,7 +35,6 @@ void main() {
         };
         expect(ordinarySession(session), isTrue);
         for (final config in [
-          {'silent': true},
           {
             'assistant': {'plugin': 'databases', 'id': 'database'},
           },
@@ -45,7 +44,29 @@ void main() {
         ]) {
           expect(ordinarySession({...session, 'config': config}), isFalse);
         }
-        expect(ordinarySession({...session, 'silent': true}), isFalse);
+        // Unassociated project sessions stay visible when `config.silent` is
+        // set (dispatched project tasks); silent unassigned or associated
+        // sessions remain hidden.
+        expect(
+          ordinarySession({
+            ...session,
+            'config': {'silent': true},
+          }),
+          project != null,
+        );
+        expect(ordinarySession({...session, 'silent': true}), project != null);
+        expect(
+          ordinarySession({
+            ...session,
+            'association': {
+              'namespace': 'module',
+              'kind': 'background_review',
+              'id': 'team:1',
+            },
+            'config': {'silent': true},
+          }),
+          isFalse,
+        );
         expect(
           ordinarySession({
             ...session,

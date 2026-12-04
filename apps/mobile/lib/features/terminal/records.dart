@@ -26,6 +26,16 @@ String terminalStatus(Map<String, dynamic> terminal) {
   };
 }
 
+/// Workspace shells tied to a project or conversation worktree, excluding SSH
+/// sessions, agent tool PTYs, and unscoped terminals.
+bool workspaceTerminal(Map<String, dynamic> terminal) {
+  final worktree = terminal['worktree'];
+  return terminal['ssh'] == null &&
+      terminal['tool'] == null &&
+      worktree is String &&
+      worktree.isNotEmpty;
+}
+
 /// Running user terminals of one worktree, the shells a conversation in that
 /// worktree can return to.
 List<Map<String, dynamic>> worktreeTerminals(
@@ -34,9 +44,8 @@ List<Map<String, dynamic>> worktreeTerminals(
 ) => objects(host.snapshot['terminals'])
     .where(
       (terminal) =>
+          workspaceTerminal(terminal) &&
           terminal['worktree'] == worktree &&
-          terminal['tool'] == null &&
-          terminal['ssh'] == null &&
           activeTerminal(terminal),
     )
     .toList();
