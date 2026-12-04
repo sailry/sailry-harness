@@ -447,7 +447,11 @@ func (a *App) View(c *ui.Context) {
 	// The title bar and the rail are one outer band in title_bar's color.
 	band, fill := p.TitleBar, p.Background
 	if c.Vibrancy() && theme.IsDark(c, a.Mode) == system {
-		band, fill = p.TitleBar.Alpha(a.Surfaces.Sidebar), p.Background.Alpha(a.Surfaces.Main)
+		bandAlpha := a.Surfaces.Sidebar
+		if p.Dark {
+			bandAlpha = min(a.Surfaces.Sidebar+0.23, 0.90)
+		}
+		band, fill = p.TitleBar.Alpha(bandAlpha), p.Background.Alpha(a.Surfaces.Main)
 	}
 	c.Root().Background(band)
 	// The window's art and effects lie under the band and the panel, which
@@ -645,7 +649,11 @@ func (a *App) nav(c *ui.Context, f frame, panel ui.Color) {
 	ui.Row(c.Key("nav")).Width(f.navWidth * f.nav).Shrink(0).ClipX().AlignItems(ui.Stretch).Children(func() {
 		navFill := p.Sidebar
 		if panel.A < 255 {
-			navFill = p.Sidebar.Alpha(a.Surfaces.Sidebar)
+			navAlpha := a.Surfaces.Sidebar
+			if p.Dark {
+				navAlpha = min(a.Surfaces.Sidebar+0.20, 0.90)
+			}
+			navFill = p.Sidebar.Alpha(navAlpha)
 		}
 		col := kit.Pane(c, ui.Column(c.Key("content")).Width(f.navWidth).Shrink(0), navFill, a.frosted, a.Surfaces.Blur*theme.PaneBlurMax).
 			BorderWidth(0, 1, 0, 0).BorderColor(p.SidebarBorder)
