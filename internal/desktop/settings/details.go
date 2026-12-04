@@ -27,7 +27,7 @@ const (
 )
 
 // Detail is the details page shown: its kind, the item's ID and the tab
-// (0 overview, 1 contents, 2 permissions, 3 versions).
+// (0 overview, 1 versions).
 type Detail struct {
 	Kind DetailKind
 	ID   string
@@ -323,7 +323,10 @@ func pluginDetails(c *ui.Context, s *State, pk *preview.Package, d *Detail) {
 		detailsSkeleton(c)
 		return
 	}
-	tabs := []string{t("market_details_overview"), t("market_details_contents"), t("market_details_permissions"), t("market_details_versions")}
+	tabs := []string{t("market_details_overview"), t("market_details_versions")}
+	if d.Tab < 0 || d.Tab >= len(tabs) {
+		d.Tab = 0
+	}
 	kit.Segmented(c, "tabs", &d.Tab, tabs, kit.SegmentedProps{Block: true}).Label(t("market_plugin_details"))
 	switch d.Tab {
 	case 0:
@@ -348,49 +351,61 @@ func pluginDetails(c *ui.Context, s *State, pk *preview.Package, d *Detail) {
 			rows = append(rows, [2]string{t("plugins_version_updates"), following})
 		}
 		facts(c, rows)
-		includes := [][3]any{{"market_details_tools", icons.Settings2, len(pk.Tools)}, {"market_details_skills", icons.BookOpen, len(pk.Skills)}, {"market_details_mcp", icons.Network, len(pk.MCP)}}
-		ui.Column(c.Key("includes")).Gap(8).Children(func() {
-			ui.Text(c, t("market_details_includes")).FontSize(14).FontWeight(500)
-			for _, x := range includes {
-				if x[2].(int) == 0 {
-					continue
-				}
-				b := kit.GhostLook(c, ui.ButtonBase(c.Key(x[0])).Label(t(x[0].(string))), false).Justify(ui.Start).Gap(12).Padding(8, 12).
-					Border(1, p.Border).Radius(p.RadiusLg).OnClick(func() { d.Tab = 1 })
-				b.Children(func() {
-					ui.Icon(c, x[1].(*ui.SVG)).FontSize(16)
-					ui.Text(c, t(x[0].(string))).FontSize(14).Grow(1)
-					ui.Textf(c, "%d", x[2].(int)).FontSize(14).TextColor(p.MutedForeground)
-					ui.Icon(c, icons.ChevronRight).FontSize(16).TextColor(p.MutedForeground)
-				})
+		type featureGroup struct {
+			key   string
+			icon  *ui.SVG
+			items []string
+		}
+		allGroups := []featureGroup{
+			{key: "market_details_tools", icon: icons.Settings2, items: pk.Tools},
+			{key: "market_details_skills", icon: icons.BookOpen, items: pk.Skills},
+			{key: "market_details_mcp", icon: icons.Network, items: pk.MCP},
+		}
+		var groups []featureGroup
+		for _, g := range allGroups {
+			if len(g.items) > 0 {
+				groups = append(groups, g)
 			}
+		}
+		if len(groups) > 0 {
+			ui.Column(c.Key("contents-section")).Gap(8).Children(func() {
+				ui.Text(c, t("market_details_contents")).FontSize(14).FontWeight(500)
+				ui.Column(c.Key("contents")).Border(1, p.Border).Radius(p.RadiusLg).Dividers(1, p.Border).Children(func() {
+					for _, g := range groups {
+						ui.Column(c.Key(g.key)).Padding(10, 12).Gap(8).Children(func() {
+							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+								ui.Icon(c, g.icon).FontSize(16).TextColor(p.MutedForeground)
+								ui.Text(c, t(g.key)).FontSize(14).FontWeight(500).Grow(1)
+								ui.Textf(c, "%d", len(g.items)).FontSize(14).TextColor(p.MutedForeground)
+							})
+							ui.Row(c).Wrap().Gap(6).Children(func() {
+								for _, item := range g.items {
+									ui.Text(c.Key(item), item).FontSize(14).Font("monospace").Padding(3, 8).Border(1, p.Border).Radius(p.Radius)
+								}
+							})
+						})
+					}
+				})
+			})
+		}
+		ui.Column(c.Key("permissions-section")).Gap(8).Children(func() {
+			ui.Text(c, t("market_details_permissions")).FontSize(14).FontWeight(500)
+			ui.Column(c.Key("permissions")).Border(1, p.Border).Radius(p.RadiusLg).Dividers(1, p.Border).Children(func() {
+				if len(pk.Permissions) == 0 {
+					ui.Row(c.Key("none")).Padding(10, 12).Children(func() {
+						ui.Text(c, t("market_details_permission_none")).FontSize(14).TextColor(p.MutedForeground)
+					})
+					return
+				}
+				for _, k := range pk.Permissions {
+					ui.Row(c.Key(k)).Gap(10).Padding(10, 12).AlignItems(ui.Center).Children(func() {
+						ui.Icon(c, icons.Shield).FontSize(16).TextColor(p.MutedForeground)
+						ui.Text(c, t(k)).FontSize(14).Grow(1).Shrink(1)
+					})
+				}
+			})
 		})
 	case 1:
-		section := func(key string, items []string, empty string) {
-			ui.Column(c.Key(key)).Gap(6).Children(func() {
-				ui.Text(c, t(key)).FontSize(14).FontWeight(500)
-				if len(items) == 0 {
-					ui.Text(c, t(empty)).FontSize(14).TextColor(p.MutedForeground)
-				}
-				for _, x := range items {
-					ui.Text(c.Key(x), x).FontSize(14).Font("monospace").Padding(6, 12).Border(1, p.Border).Radius(p.Radius)
-				}
-			})
-		}
-		section("market_details_tools", pk.Tools, "connector_tools_empty")
-		section("market_details_skills", pk.Skills, "plugins_no_skills")
-		section("market_details_mcp", pk.MCP, "plugins_no_mcp")
-	case 2:
-		if len(pk.Permissions) == 0 {
-			ui.Text(c, t("market_details_permission_none")).FontSize(14).TextColor(p.MutedForeground)
-		}
-		for _, k := range pk.Permissions {
-			ui.Row(c.Key(k)).Gap(8).Children(func() {
-				ui.Icon(c, icons.Shield).FontSize(16).TextColor(p.MutedForeground)
-				ui.Text(c, t(k)).FontSize(14)
-			})
-		}
-	case 3:
 		pluginVersions(c, s, pk)
 	}
 }

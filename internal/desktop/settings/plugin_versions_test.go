@@ -92,3 +92,46 @@ func TestPluginPinAndFollow(t *testing.T) {
 		t.Error("catalog version metadata created an update without a Node recommendation")
 	}
 }
+
+func TestPluginDetailsCombinedOverviewAndVersionsTabs(t *testing.T) {
+	s := New()
+	pk := preview.Package{
+		ID:          "openai-auth",
+		Name:        "ChatGPT OAuth / SIWC",
+		Version:     "0.1.7",
+		Source:      "market_details_source_local",
+		Installed:   true,
+		Permissions: []string{"market_permission_models_provide", "market_permission_models_authenticate"},
+		Versions:    []preview.PackageVersion{{Version: "0.1.7", Compatible: true, Notes: "Declare OAuth presets"}},
+	}
+	d := &Detail{Kind: DetailPlugin, ID: pk.ID}
+	tt := ui.NewTesterWith(func(c *ui.Context) { pluginDetails(c, s, &pk, d) }, 800, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tt.SetLocale("en")
+	tt.Frame()
+	if !tt.HasText(i18n.In("en", "market_details_overview")) || !tt.HasText(i18n.In("en", "market_details_versions")) {
+		t.Fatalf("missing overview/versions tabs: %q", tt.Texts())
+	}
+	if tt.HasText(i18n.In("en", "market_details_contents")) {
+		t.Fatalf("empty features section should be omitted when tools/skills/mcp are all empty: %q", tt.Texts())
+	}
+	for _, want := range []string{"0.1.7", i18n.In("en", "market_details_permissions"), i18n.In("en", "market_permission_models_provide"), i18n.In("en", "market_permission_models_authenticate")} {
+		if !tt.HasText(want) {
+			t.Errorf("overview tab missing %q: %q", want, tt.Texts())
+		}
+	}
+
+	pk.Tools = []string{"run_query"}
+	pk.Skills = []string{"SQL Helper"}
+	tt.Frame()
+	for _, want := range []string{i18n.In("en", "market_details_contents"), i18n.In("en", "market_details_tools"), "run_query", i18n.In("en", "market_details_skills"), "SQL Helper"} {
+		if !tt.HasText(want) {
+			t.Errorf("overview tab with features missing %q: %q", want, tt.Texts())
+		}
+	}
+
+	d.Tab = 1
+	tt.Frame()
+	if !tt.HasText("Declare OAuth presets") {
+		t.Fatalf("versions tab missing release notes: %q", tt.Texts())
+	}
+}

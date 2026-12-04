@@ -318,7 +318,7 @@ func TestExtensions(t *testing.T) {
 		pk.AddedPermissions = []string{"market_permission_artifacts_write"}
 		want := i18n.In("en", "market_details_added_permissions") + ": " + i18n.In("en", "market_permission_artifacts_write")
 		m.updates = pluginUpdates{open: true, chosen: map[string]bool{}}
-		d := &Detail{Kind: DetailPlugin, ID: pk.ID, Tab: 3}
+		d := &Detail{Kind: DetailPlugin, ID: pk.ID, Tab: 1}
 		tt := ui.NewTesterWith(func(c *ui.Context) {
 			if m.updates.open {
 				pluginUpdatesDialog(c, m)
