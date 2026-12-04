@@ -311,7 +311,7 @@ func (s *State) card(c *ui.Context, a *Attachment, list []*Attachment, actions A
 			media(56, 56)
 		} else {
 			media(40, 40)
-			ui.Column(c.Key("text")).MaxWidth(180).MinWidth(0).Gap(2).Children(func() {
+			ui.Column(c.Key("text")).MaxWidth(180).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 				ui.Text(c, a.Name).FontSize(14).SingleLine()
 				line := status(c, a)
 				if line == "" {

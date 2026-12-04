@@ -35,6 +35,28 @@ var (
 
 func (s *BotService) AllowProfileScope() bool { return true }
 
+// CommandPolicies marks state-mutating bot actions as configuration writes.
+func (s *BotService) CommandPolicies() map[string]moduleapi.CommandPolicy {
+	return map[string]moduleapi.CommandPolicy{
+		"set_permission":   {ConfigurationWrite: true},
+		"save_channel":     {ConfigurationWrite: true},
+		"delete_channel":   {ConfigurationWrite: true},
+		"start_channel_qr": {ConfigurationWrite: true},
+		"poll_channel_qr":  {ConfigurationWrite: true},
+	}
+}
+
+func (s *BotService) requireLocalOwner(ctx context.Context) error {
+	if s.host == nil {
+		return nil
+	}
+	user, err := s.host.CurrentUser(ctx)
+	if err != nil || !user.Local {
+		return errors.New("bot configuration requires local owner access")
+	}
+	return nil
+}
+
 func openBotService(ctx context.Context, profilePath string, cfg config) (*BotService, error) {
 	if strings.TrimSpace(profilePath) == "" {
 		return nil, errors.New("bot module requires a profile path")
@@ -151,6 +173,9 @@ func (s *BotService) Call(ctx context.Context, _ protocol.NodeID, _ protocol.Req
 		})
 
 	case "set_permission":
+		if err := s.requireLocalOwner(ctx); err != nil {
+			return nil, err
+		}
 		var req struct {
 			Target     string              `json:"target"`
 			Permission protocol.Permission `json:"permission"`
@@ -164,6 +189,9 @@ func (s *BotService) Call(ctx context.Context, _ protocol.NodeID, _ protocol.Req
 		return json.Marshal(map[string]any{"ok": true})
 
 	case "save_channel":
+		if err := s.requireLocalOwner(ctx); err != nil {
+			return nil, err
+		}
 		var req struct {
 			Channel          bot.ChannelConfig `json:"channel"`
 			ExpectedRevision uint64            `json:"expected_revision"`
@@ -181,6 +209,9 @@ func (s *BotService) Call(ctx context.Context, _ protocol.NodeID, _ protocol.Req
 		return json.Marshal(saved)
 
 	case "delete_channel":
+		if err := s.requireLocalOwner(ctx); err != nil {
+			return nil, err
+		}
 		var req struct {
 			ID               string `json:"id"`
 			ExpectedRevision uint64 `json:"expected_revision"`
@@ -197,6 +228,9 @@ func (s *BotService) Call(ctx context.Context, _ protocol.NodeID, _ protocol.Req
 		return json.Marshal(map[string]any{"ok": true})
 
 	case "start_channel_qr":
+		if err := s.requireLocalOwner(ctx); err != nil {
+			return nil, err
+		}
 		var req struct {
 			Driver string `json:"driver"`
 		}
@@ -216,6 +250,9 @@ func (s *BotService) Call(ctx context.Context, _ protocol.NodeID, _ protocol.Req
 		})
 
 	case "poll_channel_qr":
+		if err := s.requireLocalOwner(ctx); err != nil {
+			return nil, err
+		}
 		var req struct {
 			Driver  string `json:"driver"`
 			QRToken string `json:"qr_token"`

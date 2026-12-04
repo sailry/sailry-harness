@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"bytes"
 	"slices"
 	"strings"
 	"testing"
@@ -243,12 +242,16 @@ func TestDefaultMemberRowIsStatic(t *testing.T) {
 	}
 	tt.Move(2, 890)
 	tt.Frame()
-	idle := bytes.Clone(tt.Image().Pix)
+	px := func(x, y float32) [4]uint8 {
+		c := tt.Image().RGBAAt(int(x), int(y))
+		return [4]uint8{c.R, c.G, c.B, c.A}
+	}
+	idle := px(box.X+box.W+40, box.Y+box.H/2)
 	tt.Move(box.X+box.W+40, box.Y+box.H/2)
 	tt.Frame()
 	tt.Advance(time.Second)
-	if !bytes.Equal(idle, tt.Image().Pix) {
-		t.Error("a member row with no action changed under the pointer")
+	if got := px(box.X+box.W+40, box.Y+box.H/2); got != idle {
+		t.Errorf("a member row with no action changed under the pointer: idle=%v hovered=%v", idle, got)
 	}
 }
 

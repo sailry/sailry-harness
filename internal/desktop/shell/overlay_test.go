@@ -156,7 +156,7 @@ func testTooltipShowsWhenNothingOpen(t *testing.T) {
 // the menu's button.
 func testTooltipKeepsMenu(t *testing.T) {
 	_, tt := newTester(t)
-	clickItem(t, tt, i18n.In("en", "composer_mode_code"))
+	clickItem(t, tt, i18n.In("en", "composer_permission_project"))
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()

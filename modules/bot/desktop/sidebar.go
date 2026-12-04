@@ -73,6 +73,7 @@ func (p *controller) refreshSessionPreviews() {
 		return
 	}
 	byNode := make(map[protocol.NodeID][]ContactView)
+	reqFP := make(map[protocol.SessionID]string)
 	for _, contact := range p.contacts {
 		if contact.SessionID == (protocol.SessionID{}) {
 			continue
@@ -81,9 +82,7 @@ func (p *controller) refreshSessionPreviews() {
 			continue
 		}
 		byNode[contact.Node] = append(byNode[contact.Node], contact)
-		cur := p.sessionPreviews[contact.SessionID]
-		cur.fp = contact.SessionFP
-		p.sessionPreviews[contact.SessionID] = cur
+		reqFP[contact.SessionID] = contact.SessionFP
 	}
 	if len(byNode) == 0 {
 		return
@@ -92,6 +91,7 @@ func (p *controller) refreshSessionPreviews() {
 	ctx := p.ctx
 	services.Async(func() {
 		fetched := make(map[protocol.SessionID]string)
+		succeeded := make(map[protocol.SessionID]bool)
 		for nodeID, list := range byNode {
 			for start := 0; start < len(list); start += 8 {
 				end := min(start+8, len(list))
@@ -109,6 +109,9 @@ func (p *controller) refreshSessionPreviews() {
 				out, err := services.ExecuteOn(ctx, nodeID, req)
 				if err != nil || out.Kind != "activity" {
 					continue
+				}
+				for _, sid := range ids {
+					succeeded[sid] = true
 				}
 				var previews []protocol.ActivityPreview
 				switch v := out.Data.(type) {
@@ -128,7 +131,7 @@ func (p *controller) refreshSessionPreviews() {
 				}
 			}
 		}
-		if len(fetched) == 0 {
+		if len(succeeded) == 0 {
 			return
 		}
 		services.Post(func(*ui.Context) {
@@ -136,13 +139,14 @@ func (p *controller) refreshSessionPreviews() {
 				return
 			}
 			changed := false
-			for sid, txt := range fetched {
+			for sid := range succeeded {
 				cur := p.sessionPreviews[sid]
-				if cur.text != txt {
+				cur.fp = reqFP[sid]
+				if txt, ok := fetched[sid]; ok && cur.text != txt {
 					cur.text = txt
-					p.sessionPreviews[sid] = cur
 					changed = true
 				}
+				p.sessionPreviews[sid] = cur
 			}
 			if changed {
 				p.invalidate()

@@ -150,23 +150,23 @@ func (a *App) knowledge(c *ui.Context) {
 	p := theme.Of(c)
 	w, h := c.Size()
 	ct := r.cite
-	name, path, text := a.hostName(c, ct.Host), ct.Path, ""
+	path, text := ct.Path, ""
 	first, last := r.page == 0, r.page >= len(ct.Pages)-1
 	previous, next := func() { r.page-- }, func() { r.page++ }
-	lines := ""
 	if live := r.live; live != nil {
-		ct.Title, name, path, lines, text = live.Title, live.Host, live.Path, live.Position, live.Text
+		ct.Title, path, text = live.Title, live.Path, live.Text
 		first, last = live.Unavailable || live.Pending || live.First, live.Unavailable || live.Pending || live.Last
 		previous, next = func() { live.Turn(false) }, func() { live.Turn(true) }
 	} else {
-		lines = i18n.T(c, "knowledge_lines", "start", ct.Start, "end", ct.End)
 		text = ct.Pages[r.page]
 	}
 	title := i18n.T(c, "knowledge_source")
 	kit.Dialog(c.Key("knowledge"), &r.open, func() {
 		kit.DialogHeader(c, title)
 		ui.Text(c, ct.Title).FontSize(14).FontWeight(500)
-		ui.Text(c, name+" · "+path+" · "+lines).FontSize(12).TextColor(p.MutedForeground)
+		if path != "" {
+			ui.Text(c, path).FontSize(14).TextColor(p.MutedForeground)
+		}
 		if r.live != nil && r.live.Unavailable {
 			ui.Text(c, i18n.T(c, "knowledge_citation_unavailable")).FontSize(12).TextColor(p.MutedForeground)
 		}

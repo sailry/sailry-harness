@@ -364,8 +364,8 @@ func (p *controller) renderChannelDialog(c *ui.Context) {
 	width := min(max(w-64, 320), float32(540))
 	maxHeight := max(h-96, 240)
 	kit.Dialog(c.Key("bot-channel-dialog"), &open, func() {
-		ui.Column(c.Key("frame")).Width(width).MaxHeight(maxHeight).MinHeight(0).Gap(12).Children(func() {
-			ui.Text(c.Key("title"), heading).FontSize(16).FontWeight(600).TextColor(pal.Foreground)
+		ui.Column(c.Key("frame")).Width(width).MaxHeight(maxHeight).MinHeight(0).Gap(0).Children(func() {
+			kit.DialogHeader(c, heading)
 			ui.Scroll(c.Key("scroll")).FillWidth().Shrink(1).MinHeight(0).Children(func() {
 				ui.Column(c.Key("fields")).FillWidth().Gap(12).Children(func() {
 					driverLabel := i18n.T(c, "bot_channel_driver")

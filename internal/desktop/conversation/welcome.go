@@ -243,7 +243,7 @@ func recentRow(c *ui.Context, s *State, r RecentSession) {
 				ui.Box(c.Key("live")).Absolute().Right(-2).Bottom(-2).Size(10, 10).Radius(5).Background(p.Primary).Border(2, p.Background)
 			}
 		})
-		ui.Column(c.Key("texts")).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+		ui.Column(c.Key("texts")).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 			ui.Text(c, r.Title).FontSize(kit.RowFont).FontWeight(500).SingleLine().Ellipsis("…").FillWidth().Shrink(1).MinWidth(0)
 			if r.Place != "" {
 				ui.Text(c, r.Place).FontSize(12).TextColor(p.Description()).SingleLine().Ellipsis("…").FillWidth().Shrink(1).MinWidth(0)

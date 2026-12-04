@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,7 +16,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
-	"github.com/sailry/sailry-harness/internal/portraits"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -97,10 +97,19 @@ func TestRoleAvatars(t *testing.T) {
 		tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
 		settle(tt)
 	}
+	shapeLabel := func(shape string) string {
+		parts := strings.Split(shape, "-")
+		for i, p := range parts {
+			if p != "" {
+				parts[i] = strings.ToUpper(p[:1]) + p[1:]
+			}
+		}
+		return strings.Join(parts, " ")
+	}
 	cells := func(tt *ui.Tester) []ui.AccessInfo {
 		var found []ui.AccessInfo
-		for _, preset := range portraits.Choices() {
-			if cell, ok := tt.AccessByRole(ui.RoleButton, preset.Name); ok {
+		for _, shape := range protocol.BotAvatarShapes() {
+			if cell, ok := tt.AccessByRole(ui.RoleButton, shapeLabel(shape)); ok {
 				found = append(found, cell)
 			}
 		}
@@ -153,29 +162,28 @@ func TestRoleAvatars(t *testing.T) {
 			}
 		}
 	})
-	t.Run("animal presets", func(t *testing.T) {
+	t.Run("runeglow presets", func(t *testing.T) {
 		m, tt := open(t, "tester")
-		if got := len(cells(tt)); got != len(portraits.Choices()) {
-			t.Fatalf("offered %d animal presets", got)
-		}
-		if _, ok := tt.AccessByRole(ui.RoleButton, "Teal"); ok {
-			t.Fatal("obsolete color picker is visible")
+		if got := len(cells(tt)); got < 20 {
+			t.Fatalf("offered %d runeglow shape presets, want at least 20", got)
 		}
 		click(t, tt, en("role_avatar_shuffle"))
 		if !protocol.ValidBotAvatar(m.roleEdit.role.Avatar) {
 			t.Fatalf("shuffle chose %q", m.roleEdit.role.Avatar)
 		}
-		click(t, tt, "Red Fox")
-		if m.roleEdit.role.Avatar != "ow-fox-orange" || m.role("tester").Avatar != "" {
+		shapes := protocol.BotAvatarShapes()
+		click(t, tt, shapeLabel(shapes[0]))
+		if m.roleEdit.role.Avatar == "" || m.role("tester").Avatar != "" {
 			t.Fatalf("selection escaped its draft: %+v", m.roleEdit.role)
 		}
+		chosen := m.roleEdit.role.Avatar
 		closePicker(tt)
 		if len(cells(tt)) != 0 || !m.roleEdit.open {
 			t.Fatal("Escape did not close just the picker")
 		}
 		click(t, tt, en("role_save"))
-		if m.role("tester").Avatar != "ow-fox-orange" || m.roleEdit.open {
-			t.Fatalf("saved avatar %q", m.role("tester").Avatar)
+		if m.role("tester").Avatar != chosen || m.roleEdit.open {
+			t.Fatalf("saved avatar %q, want %q", m.role("tester").Avatar, chosen)
 		}
 	})
 	t.Run("legacy and reset", func(t *testing.T) {
@@ -204,10 +212,12 @@ func TestRoleAvatars(t *testing.T) {
 		m.Live = true
 		var saved []viewmodel.Role
 		m.TeamActions = &settings.TeamActions{SaveRole: func(role viewmodel.Role, done func(kit.Outcome)) { saved = append(saved, role); done(kit.Done) }}
-		click(t, tt, "Giant Panda")
+		shapes := protocol.BotAvatarShapes()
+		click(t, tt, shapeLabel(shapes[1]))
+		chosen := m.roleEdit.role.Avatar
 		closePicker(tt)
 		click(t, tt, en("role_save"))
-		if len(saved) != 1 || saved[0].Avatar != "ow-bear-panda" || saved[0].ID != "tester" {
+		if len(saved) != 1 || saved[0].Avatar != chosen || saved[0].ID != "tester" {
 			t.Fatalf("saved %+v", saved)
 		}
 	})

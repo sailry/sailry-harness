@@ -15,7 +15,9 @@ import (
 )
 
 func TestBrowserTabOpenUsesEffectiveShortcut(t *testing.T) {
-	app := shell.NewWithAssembly(preview.Load(), shell.Assemble(Register))
+	assembly := shell.Assemble(Register)
+	assembly.EnableProjects = true
+	app := shell.NewWithAssembly(preview.Load(), assembly)
 	state := app.Panel
 	state.Live = true
 	state.BrowserActions = &panel.BrowserActions{

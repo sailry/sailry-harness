@@ -175,12 +175,7 @@ func connectorDialog(c *ui.Context, m *page) {
 				kit.Action(c.Key("back"), icons.ArrowLeft, t("provider_step_back"), e.pending).OnClick(func() { e.kind = nil })
 			}
 			ui.Row(c).Size(32, 32).Center().Children(func() { serviceTile(c, k.Name, k.Icon) })
-			ui.Column(c).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-				ui.Text(c, k.Name).FontSize(16).FontWeight(600).TextColor(p.PopoverForeground)
-				if existing != nil && existing.Identity != "" {
-					ui.Text(c, existing.Identity).FontSize(14).TextColor(p.MutedForeground)
-				}
-			})
+			ui.Text(c, k.Name).FontSize(16).FontWeight(600).TextColor(p.PopoverForeground)
 		})
 		// A saved connection shows the same methods, on the one it uses.
 		if len(k.Methods) > 1 {

@@ -958,7 +958,7 @@ func roleDialog(c *ui.Context, m *page) {
 				p := theme.Of(c)
 				ui.Row(c.Key("market-banner")).FillWidth().Padding(12, 14).Gap(12).AlignItems(ui.Center).Radius(p.Radius).Border(1, p.Border).Background(p.Surface).Children(func() {
 					ui.Icon(c, icons.Bot).FontSize(18).TextColor(p.MutedForeground)
-					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 						ui.Text(c, t("role_browse_market")).FontSize(14).FontWeight(500).SingleLine()
 						ui.Text(c, t("role_browse_market_hint")).FontSize(14).TextColor(p.MutedForeground).FillWidth()
 					})

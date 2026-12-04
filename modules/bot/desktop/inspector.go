@@ -385,7 +385,7 @@ func (p *controller) renderBotInspectorBody(c *ui.Context, ct ContactView, extra
 				p.renderBoundChannelsSection(c, ct, bound, closePopover)
 			}
 			if hasMemories {
-				p.renderContactMemorySection(c, ct)
+				p.renderContactMemorySection(c, ct, closePopover)
 			}
 		})
 	})
@@ -403,6 +403,9 @@ func (p *controller) renderGroupMembersAndChannels(c *ui.Context, ct ContactView
 			m := mem
 			row := ui.ButtonBase(c.Key("mem-"+m.Key)).Label(m.Name).FillWidth().Padding(6, 8).Radius(8).Gap(10).
 				AlignItems(ui.Center).Cursor(ui.CursorPointer).OnClick(func() {
+				if closePopover != nil {
+					closePopover()
+				}
 				if conv, ok := p.conversations[convKey{node: ct.Node, key: ct.Key}]; ok && conv.InsertMention != nil {
 					conv.InsertMention("role", m.ID)
 				}
@@ -412,7 +415,7 @@ func (p *controller) renderGroupMembersAndChannels(c *ui.Context, ct ContactView
 			}
 			row.Children(func() {
 				kit.BotAvatarMoving(c, cmp.Or(m.Icon, kit.BotAvatarFor(m.ID)), 28, kit.BotIdle)
-				ui.Column(c.Key("info")).Grow(1).MinWidth(0).Children(func() {
+				ui.Column(c.Key("info")).Grow(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 					ui.Text(c.Key("n"), m.Name).FontSize(14).TextColor(pal.Foreground).SingleLine().Ellipsis("…")
 					if m.Description != "" {
 						ui.Text(c.Key("d"), m.Description).FontSize(12).TextColor(pal.MutedForeground).SingleLine().Ellipsis("…")
@@ -526,7 +529,7 @@ func (p *controller) deleteChannel(ch bot.ChannelConfig, done func(error)) {
 	})
 }
 
-func (p *controller) renderContactMemorySection(c *ui.Context, ct ContactView) {
+func (p *controller) renderContactMemorySection(c *ui.Context, ct ContactView, closePopover func()) {
 	data := p.contactMemories
 	if data == nil || !data.done || data.failed || len(data.entries) == 0 {
 		return
@@ -538,6 +541,9 @@ func (p *controller) renderContactMemorySection(c *ui.Context, ct ContactView) {
 			return nil
 		}
 		return func() {
+			if closePopover != nil {
+				closePopover()
+			}
 			p.services.OpenMemory(ct.Node, viewapi.MemoryFilter{Bot: &botID, Entry: entry})
 		}
 	}

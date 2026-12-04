@@ -161,7 +161,7 @@ func FormSwitch(c *ui.Context, key any, title, description string, on *bool, dis
 		row.Background(p.Foreground.Alpha(0.04))
 	}
 	row.Children(func() {
-		ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+		ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(TitleGap).Children(func() {
 			ui.Text(c.Key("title"), title).FontSize(RowFont).TextColor(titleColor)
 			if description != "" {
 				ui.Text(c.Key("desc"), description).FontSize(CaptionFont).TextColor(p.Description())

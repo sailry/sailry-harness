@@ -13,7 +13,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
-	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
@@ -102,94 +101,6 @@ func control(tt *ui.Tester, name string) (ui.AccessInfo, bool) {
 // packages' modes, scoped host choices, a child session's tray, the queue row
 // states, pasted and dropped files, /compact's focus and a stale reference.
 func composerParity(t *testing.T) {
-	t.Run("plugin modes", func(t *testing.T) {
-		var chosen []string
-		selected := ""
-		modes := func(s *composer.State, ctx *composer.Context) {
-			ctx.PluginModes = []composer.PluginMode{
-				{Key: "goals/goal", Label: "目标模式", Description: "按目标持续推进", Icon: icons.Tasks, Selected: selected == "goals/goal"},
-				{Key: "review/audit", Label: "审查模式", Description: "只读审查", Disabled: true},
-			}
-			ctx.SelectMode = func(key string) {
-				chosen = append(chosen, key)
-				selected = key
-				if !strings.Contains(key, "/") {
-					selected = ""
-				}
-			}
-		}
-		tt, comp, _ := composerWith(t, 960, modes)
-		pressButton(t, tt, zh("composer_mode_code"))
-		if !tt.HasText("目标模式") || !tt.HasText("审查模式") || !tt.HasText("按目标持续推进") {
-			t.Fatalf("the mode menu lists no package mode: %q", tt.Texts())
-		}
-		settled(t, tt, "parity-mode-menu")
-		click(t, tt, "目标模式")
-		tt.Frame()
-		tt.Frame()
-		if !slices.Equal(chosen, []string{"goals/goal"}) {
-			t.Fatalf("choosing the package mode selected %v", chosen)
-		}
-		if _, ok := control(tt, "目标模式"); !ok {
-			t.Errorf("the mode control does not name the package mode: %q", tt.Texts())
-		}
-		// Shift+Tab goes on from the package's mode to the first built-in
-		// one, then through them back to it, past the disabled mode.
-		click(t, tt, zh("composer"))
-		chosen = nil
-		for range 4 {
-			tt.Key(ui.Shift, ui.KeyTab)
-			tt.Frame()
-		}
-		if want := []string{"code", "plan", "flagship", "goals/goal"}; !slices.Equal(chosen, want) {
-			t.Errorf("Shift+Tab cycled %v, want %v", chosen, want)
-		}
-		if comp.Mode != composer.Flagship {
-			t.Errorf("the built-in mode under the cycle is %v", comp.Mode)
-		}
-		// /flagship leaves the package's mode as the menu's Flagship does.
-		tt, comp, _ = composerWith(t, 960, modes)
-		click(t, tt, zh("composer"))
-		chosen = nil
-		tt.Type("/flagship")
-		tt.Frame()
-		tt.Key(0, ui.KeyEnter)
-		tt.Frame()
-		if !slices.Equal(chosen, []string{"flagship"}) || comp.Mode != composer.Flagship {
-			t.Errorf("/flagship selected %v with the built-in mode %v", chosen, comp.Mode)
-		}
-		// The compact settings popover lists them on its mode page.
-		selected = ""
-		tt, _, _ = composerWith(t, 440, modes)
-		settings := zh("composer_settings")
-		var found bool
-		for _, e := range tt.AccessAll() {
-			if e.Role == ui.RoleButton && strings.HasPrefix(e.Name, settings) {
-				tt.ClickAt(e.Bounds.X+e.Bounds.W/2, e.Bounds.Y+e.Bounds.H/2)
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Fatalf("no settings button at the compact width: %q", tt.Texts())
-		}
-		tt.Frame()
-		tt.Frame()
-		click(t, tt, zh("composer_mode_code"))
-		tt.Frame()
-		tt.Frame()
-		if !tt.HasText("目标模式") || !tt.HasText("审查模式") {
-			t.Fatalf("the compact mode page lists no package mode: %q", tt.Texts())
-		}
-		settled(t, tt, "parity-mode-compact")
-		chosen = nil
-		click(t, tt, "目标模式")
-		tt.Frame()
-		if !slices.Equal(chosen, []string{"goals/goal"}) {
-			t.Errorf("the compact page selected %v", chosen)
-		}
-	})
-
 	// Host choices belong inside the location menu, without another chip.
 	t.Run("host choice stays inside the location menu", func(t *testing.T) {
 		for _, width := range []int{960, 440} {

@@ -10,7 +10,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
-	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -121,7 +120,7 @@ func (p probe) hover(e ui.AccessInfo) {
 // light, under .runtime/ui-shots.
 func composerMenus(t *testing.T) {
 	items := []ui.Role{ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio}
-	ask, project, full := zh("composer_permission_ask"), zh("composer_permission_project"), zh("composer_permission_full")
+	smart, project, full := zh("composer_permission_smart"), zh("composer_permission_project"), zh("composer_permission_full")
 	// menuRow is a menu row's height, which the popover's rows share.
 	var menuRow float32
 
@@ -144,9 +143,9 @@ func composerMenus(t *testing.T) {
 			pressButton(t, tt, full)
 			tt.Advance(300 * time.Millisecond)
 			tt.Frame()
-			chosen, rest, other := p.row(full, items...), p.row(ask, items...), p.row(project, items...)
+			chosen, rest, other := p.row(full, items...), p.row(smart, items...), p.row(project, items...)
 			if !chosen.Checked || rest.Checked || other.Checked {
-				t.Errorf("checked: full %v, ask %v, project %v", chosen.Checked, rest.Checked, other.Checked)
+				t.Errorf("checked: full %v, smart %v, project %v", chosen.Checked, rest.Checked, other.Checked)
 			}
 			// The chosen row shows Kit's selected fill, not a check.
 			if got, want := p.edge(chosen), p.edge(rest); same(got, want) {
@@ -159,8 +158,8 @@ func composerMenus(t *testing.T) {
 			if most, warning, danger := p.color(description); most < 60 || !warning || danger {
 				t.Errorf("the Full access description is %d apart, warning %v, danger %v: want the warning color", most, warning, danger)
 			}
-			if plain, ok := tt.Find(zh("composer_permission_ask_description")); !ok {
-				t.Errorf("no description of asking")
+			if plain, ok := tt.Find(zh("composer_permission_smart_description")); !ok {
+				t.Errorf("no description of smart permission")
 			} else {
 				background := p.edge(rest)
 				muted := theme.Look("", mode == "dark").MutedForeground.Over(ui.RGB(uint8(background[0]), uint8(background[1]), uint8(background[2])))
@@ -194,36 +193,6 @@ func composerMenus(t *testing.T) {
 		})
 	}
 
-	// A package's mode has a tile in a color of its own, the same in every
-	// window; the built-in Code mode's is the neutral gray.
-	t.Run("package mode tint", func(t *testing.T) {
-		tinted := func() (most int, pixel [3]int) {
-			tt, _, _ := composerWith(t, 960, func(_ *composer.State, ctx *composer.Context) {
-				ctx.PluginModes = []composer.PluginMode{{Key: "goals/goal", Label: "目标模式", Description: "按目标持续推进", Icon: icons.Tasks}}
-				ctx.SelectMode = func(string) {}
-			})
-			tt.SetScale(2)
-			tt.Frame()
-			p := probe{t, tt}
-			pressButton(t, tt, zh("composer_mode_code"))
-			tt.Advance(300 * time.Millisecond)
-			tt.Frame()
-			if most, _, _ := p.color(tile(p.row(zh("composer_mode_code"), items...))); most > 40 {
-				t.Errorf("the Code mode's tile is %d apart, want the neutral gray", most)
-			}
-			box := tile(p.row("目标模式", items...))
-			most, _, _ = p.color(box)
-			return most, p.at(box.X+2, box.Y+box.H/2)
-		}
-		most, first := tinted()
-		if most < 60 {
-			t.Errorf("the package mode's tile is %d apart, want a tint", most)
-		}
-		if _, again := tinted(); again != first {
-			t.Errorf("the package mode's tile is %v, then %v: want one tint", first, again)
-		}
-	})
-
 	// The compact settings popover's permission page has the menu's rows.
 	t.Run("settings popover", func(t *testing.T) {
 		tt, comp, _ := composerWith(t, 440, nil)
@@ -256,10 +225,10 @@ func composerMenus(t *testing.T) {
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
-		chosen, rest, other := p.row(full, ui.RoleButton), p.row(ask, ui.RoleButton), p.row(project, ui.RoleButton)
+		chosen, rest, other := p.row(full, ui.RoleButton), p.row(smart, ui.RoleButton), p.row(project, ui.RoleButton)
 		// A choice row reports its choice as checked.
 		if !chosen.Checked || rest.Checked {
-			t.Errorf("checked: full %v, ask %v", chosen.Checked, rest.Checked)
+			t.Errorf("checked: full %v, smart %v", chosen.Checked, rest.Checked)
 		}
 		if menuRow != 0 && rest.Bounds.H != menuRow {
 			t.Errorf("a popover row is %v high, the menu's %v", rest.Bounds.H, menuRow)
@@ -276,8 +245,8 @@ func composerMenus(t *testing.T) {
 		if most, _, _ := p.color(tile(chosen)); most < 60 {
 			t.Errorf("the chosen row's tile is %d apart, want its amber tint", most)
 		}
-		if most, _, _ := p.color(tile(rest)); most > 40 {
-			t.Errorf("the tile of asking is %d apart, want the neutral gray", most)
+		if most, _, _ := p.color(tile(rest)); most < 60 {
+			t.Errorf("the tile of smart permission is %d apart, want its blue tint", most)
 		}
 		description, ok := tt.Find(zh("composer_permission_full_description"))
 		if !ok {

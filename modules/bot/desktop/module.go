@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"sync/atomic"
 
 	"github.com/egoist/mygo/ui"
@@ -269,8 +270,10 @@ type controller struct {
 	memoryRev    uint64
 
 	// Node-backed bot module state (permissions + IM channels + statuses).
+	stateNode          protocol.NodeID
 	stateLoaded        bool
 	stateLoading       bool
+	stateRetryAt       time.Time
 	contactPermissions map[string]protocol.Permission
 	channels           []bot.ChannelConfig
 	channelStatuses    []bot.IMChannelStatus
@@ -356,7 +359,12 @@ func (p *controller) sync() {
 		return
 	}
 	p.rebuildCatalog()
-	if !p.stateLoaded && !p.stateLoading && p.connected() {
+	if active := p.activeNode(); active != p.stateNode {
+		p.stateNode = active
+		p.stateLoaded = false
+		p.stateRetryAt = time.Time{}
+	}
+	if !p.stateLoaded && !p.stateLoading && p.connected() && !time.Now().Before(p.stateRetryAt) {
 		p.refreshBotState()
 	}
 	if p.selectedKey == "" && len(p.contacts) > 0 {
@@ -565,6 +573,17 @@ func (p *controller) rebuildCatalog() {
 		}
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
+	for ck, conv := range p.conversations {
+		if ck.node != nodeID {
+			continue
+		}
+		if _, exists := p.contactByKey[ck.key]; !exists {
+			if conv.Close != nil {
+				conv.Close()
+			}
+			delete(p.conversations, ck)
+		}
+	}
 }
 
 func (p *controller) applySessionMeta(c *ContactView, s viewapi.Session) {
@@ -774,10 +793,24 @@ func (p *controller) callBotAction(action string, input any, done func(json.RawM
 		out, err := services.ExecuteOn(ctx, nodeID, req)
 		var payload json.RawMessage
 		if err == nil && out.Data != nil {
-			if raw, ok := out.Data.(json.RawMessage); ok {
-				payload = raw
-			} else if b, merr := json.Marshal(out.Data); merr == nil {
-				payload = b
+			switch v := out.Data.(type) {
+			case *protocol.NativeModuleResult:
+				if v != nil {
+					payload = v.Output
+				}
+			case protocol.NativeModuleResult:
+				payload = v.Output
+			case json.RawMessage:
+				payload = v
+			default:
+				if b, merr := json.Marshal(out.Data); merr == nil {
+					var wrapped protocol.NativeModuleResult
+					if json.Unmarshal(b, &wrapped) == nil && len(wrapped.Output) > 0 {
+						payload = wrapped.Output
+					} else {
+						payload = b
+					}
+				}
 			}
 		}
 		services.Post(func(*ui.Context) {
@@ -789,17 +822,25 @@ func (p *controller) callBotAction(action string, input any, done func(json.RawM
 }
 
 func (p *controller) refreshBotState() {
+	nodeID := p.activeNode()
+	p.stateNode = nodeID
 	p.stateLoading = true
 	p.callBotAction("get_state", nil, func(raw json.RawMessage, err error) {
 		p.stateLoading = false
+		if p.activeNode() != nodeID {
+			return
+		}
 		if err != nil {
+			p.stateRetryAt = time.Now().Add(5 * time.Second)
 			return
 		}
 		var snap bot.StateSnapshot
 		if json.Unmarshal(raw, &snap) != nil {
+			p.stateRetryAt = time.Now().Add(5 * time.Second)
 			return
 		}
 		p.stateLoaded = true
+		p.stateRetryAt = time.Time{}
 		if snap.ContactPermissions != nil {
 			p.contactPermissions = snap.ContactPermissions
 		}

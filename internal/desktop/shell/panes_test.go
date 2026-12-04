@@ -249,8 +249,7 @@ func TestPanesRender(t *testing.T) {
 			return found
 		}
 		for _, menu := range []struct{ button, item string }{
-			{i18n.In("en", "composer_mode_code"), i18n.In("en", "composer_mode_plan")},
-			{i18n.In("en", "composer_permission_ask"), i18n.In("en", "composer_permission_full")},
+			{i18n.In("en", "composer_permission_project"), i18n.In("en", "composer_permission_full")},
 		} {
 			triggers := named(menu.button, ui.RoleMenuButton)
 			if len(triggers) != 2 {

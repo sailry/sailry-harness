@@ -268,7 +268,10 @@ func (r *Runtime) terminalControl(c *ui.Context, id string, state *liveTerminal)
 	palette := theme.Of(c)
 	ui.Column(c.Key("terminal-control")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Background(palette.Background.Alpha(0.9)).Children(func() {
 		kit.Result(c, kit.ResultProps{Icon: icons.Terminal, Title: i18n.T(c, "terminal_other_controller"), Extra: func() {
-			kit.Primary(c.Key("terminal-take-control"), i18n.T(c, "terminal_take_control"), state.claiming).OnClick(func() { r.claimLiveTerminal(id, state) })
+			takeLabel := i18n.T(c, "terminal_take_control")
+			kit.Primary(c.Key("terminal-take-control"), takeLabel, state.claiming).OnClick(func() { r.claimLiveTerminal(id, state) }).Children(func() {
+				ui.Text(c, takeLabel).FontSize(14)
+			})
 		}})
 	})
 }
