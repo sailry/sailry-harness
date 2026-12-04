@@ -9,7 +9,7 @@ func neutral(dark bool) map[string]string {
 	base, titleBar, fg, mfg, muted := "#ffffff", "#f8f8f8", "#1f1f1f", "#8a8a8a", "#666666"
 	surface, inset, hover, active, border := "#00000004", "#00000008", "#0000000f", "#0000001f", "#e3e3e3"
 	titleBarBorder := border
-	box, button := "#fbfbfb", "#00000000"
+	box, button, sliderThumb := "#fbfbfb", "#00000000", "#ffffff"
 	m := map[string]string{
 		"sidebar.background":               "#f8f8f8",
 		"border":                           border,
@@ -29,10 +29,10 @@ func neutral(dark bool) map[string]string {
 		"tab.active.foreground":            "#1f1f1f",
 	}
 	if dark {
-		base, titleBar, fg, mfg, muted = "#181818", "#0d0d0d", "#e6e6e6", "#6b6b6b", "#8f8f8f"
+		base, titleBar, fg, mfg, muted = "#161616", "#060606", "#d9d9d9", "#6b6b6b", "#8f8f8f"
 		surface, inset, hover, active, border = "#ffffff05", "#ffffff0f", "#ffffff1a", "#ffffff29", "#262626"
 		titleBarBorder = "#ffffff10"
-		box, button = "#ffffff0f", surface
+		box, button, sliderThumb = "#ffffff0f", surface, fg
 		m = map[string]string{
 			"sidebar.background":               "#161616",
 			"border":                           border,
@@ -41,15 +41,15 @@ func neutral(dark bool) map[string]string {
 			"primary.background":               "#1e61e6",
 			"primary.hover.background":         "#1c5ad6",
 			"primary.active.background":        "#174bb3",
-			"primary.foreground":               "#ffffff",
-			"button.primary.background":        "#fffffff2",
-			"button.primary.hover.background":  "#ffffff",
-			"button.primary.active.background": "#ffffffe6",
-			"button.primary.foreground":        "#000000",
+			"primary.foreground":               "#ececec",
+			"button.primary.background":        "#d4d4d4",
+			"button.primary.hover.background":  "#e0e0e0",
+			"button.primary.active.background": "#c4c4c4",
+			"button.primary.foreground":        "#111111",
 			"link":                             "#4cb3ff",
 			"selection.background":             "#ffffff29",
 			"tab.active.background":            "#2d2d2d",
-			"tab.active.foreground":            "#e6e6e6",
+			"tab.active.foreground":            fg,
 		}
 	}
 	for k, v := range map[string]string{
@@ -72,7 +72,7 @@ func neutral(dark bool) map[string]string {
 		"button.secondary.active.background": active,
 		"input.border":                       border, "title_bar.border": titleBarBorder,
 		"tab.background":          "#00000000",
-		"slider.thumb.background": "#ffffff",
+		"slider.thumb.background": sliderThumb,
 	} {
 		m[k] = v
 	}

@@ -182,7 +182,11 @@ func palette(pkg *Package, dark bool) *Palette {
 	p.Popover = p.Popover.Alpha(0.95)
 	tok := LobeTokens(dark)
 	p.Tokens = tok
-	p.Info, p.Danger, p.DangerForeground, p.Success, p.Warning = tok.Info, tok.Error, white, tok.Success, tok.Warning
+	dangerFg := white
+	if dark {
+		dangerFg = ui.Hex("#ececec")
+	}
+	p.Info, p.Danger, p.DangerForeground, p.Success, p.Warning = tok.Info, tok.Error, dangerFg, tok.Success, tok.Warning
 	b := base[dark]
 	p.Blue, p.Green, p.Yellow, p.Magenta, p.Orange = b[0], b[1], b[2], b[3], b[4]
 	p.Chart = charts[dark]
