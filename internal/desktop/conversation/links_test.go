@@ -275,3 +275,53 @@ func checkLinks(t *testing.T) {
 		}
 	})
 }
+
+func TestNonInteractiveLinkDecorationInMountedReply(t *testing.T) {
+	s := conversation.New()
+	drew := false
+	opened := 0
+	s.OpenLink = func(_ *ui.Context, _, _ string) bool {
+		opened++
+		return true
+	}
+	s.LinkDecorations = map[string]func(*ui.Context, string, string) (conversation.LinkDecoration, bool){
+		"sailry-bot": func(_ *ui.Context, _, _ string) (conversation.LinkDecoration, bool) {
+			return conversation.LinkDecoration{
+				Draw: func(_ *ui.Painter, _ ui.Rect) {
+					drew = true
+				},
+				HideTooltip:    true,
+				NonInteractive: true,
+			}, true
+		},
+	}
+	turns := []conversation.Turn{{
+		ID:   "t1",
+		User: "hello",
+		Reply: conversation.Reply{
+			Status: conversation.Completed,
+			Blocks: []conversation.Block{{
+				Kind: conversation.TextBlock,
+				Text: "协调 [后端与数据工程师](sailry-bot://role/abc) 实现",
+			}},
+		},
+	}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		ui.Column(c).Fill().Children(func() { conversation.View(c, s, "session", turns, nil, noActions{}) })
+	}, 700, 300)
+	tt.Frame()
+	tt.Frame()
+
+	if !drew {
+		t.Fatal("expected mounted reply to draw custom Bot avatar decoration")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleLink, "后端与数据工程师"); ok {
+		t.Fatal("non-interactive decorated link in mounted reply must not expose RoleLink")
+	}
+	_ = tt.Click("后端与数据工程师")
+	tt.Frame()
+	if opened != 0 {
+		t.Fatalf("clicking non-interactive decorated link invoked OpenLink %d times, want 0", opened)
+	}
+}

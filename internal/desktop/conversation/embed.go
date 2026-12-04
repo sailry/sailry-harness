@@ -107,6 +107,7 @@ func bindReplyOptions(dst, src *markdown.Options) {
 	dst.CodeBlock, dst.Code = src.CodeBlock, src.Code
 	dst.Math, dst.InlineMath = src.Math, src.InlineMath
 	dst.LinkIcon, dst.Preview = src.LinkIcon, src.Preview
+	dst.LinkInteractive, dst.LinkSuppressDefaultTooltip = src.LinkInteractive, src.LinkSuppressDefaultTooltip
 }
 
 func (m *replyMarkup) openLink(dest string) {
