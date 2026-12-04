@@ -10,6 +10,7 @@ released only after its entry is here.
 - Optimize Mobile iOS rendering, gesture handling, and remote connection responsiveness: replace `ShaderMask` glass borders with `CustomPainter`, skip unnecessary card `BackdropFilter` and identity `ColorFilter` passes, isolate transport RTT updates onto `transportListenable`, offload large `seed_snapshot` encoding to a worker isolate, decouple `LiveTimeline` rebuilds, and eliminate `Slidable`/scroll gesture conflicts.
 - Fix Mobile session and terminal filtering so dispatched project task sessions (`config.silent = true`) remain visible in the chat list while SSH terminals, agent tool PTYs, and unscoped shells are excluded.
 - Extract `view.Visibility` into `sdk/desktop/view` so native workspace pages cleanly release Node observations when hidden while preserving window-scoped state across page switches.
+- Resolve the `agy` CLI against the Node's captured login-shell `PATH` when reading provider account usage (and return `not_configured` when absent), fixing macOS GUI `.app` `read_provider_account_usage:unavailable` failures.
 
 ## [0.4.0-alpha.2](https://github.com/sailry/sailry-harness/releases/tag/v0.4.0-alpha.2)
 

@@ -10,12 +10,14 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/node/authorization"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
+	"github.com/sailry/sailry-harness/internal/node/program"
 	"github.com/sailry/sailry-harness/internal/node/providers"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -122,11 +124,35 @@ func isAgyPluginProvider(provider protocol.ConversationProvider) bool {
 	return false
 }
 
-func runAgyUsageCLI(ctx context.Context) (protocol.PluginHttpResponse, error) {
+func (node *Node) runAgyUsageCLI(ctx context.Context) (protocol.PluginHttpResponse, error) {
+	env := node.environment.TerminalValues()
+	if len(env) == 0 {
+		env = os.Environ()
+	}
+	search := map[string]string{}
+	for _, entry := range env {
+		name, value, ok := strings.Cut(entry, "=")
+		if !ok {
+			continue
+		}
+		if runtime.GOOS == "windows" {
+			name = strings.ToUpper(name)
+		}
+		if name == "PATH" || name == "PATHEXT" {
+			search[name] = value
+		}
+	}
+	executable, err := program.Resolve("agy", search)
+	if err != nil {
+		return protocol.PluginHttpResponse{}, &protocol.Fault{
+			Code:    protocol.ErrorCodeNotConfigured,
+			Message: "agy CLI was not found in the Node's PATH",
+		}
+	}
 	runCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, "agy", "-p", "/usage", "--output-format", "json")
-	cmd.Env = append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true")
+	cmd := exec.CommandContext(runCtx, executable, "-p", "/usage", "--output-format", "json")
+	cmd.Env = append(slices.Clone(env), "AGY_CLI_DISABLE_AUTO_UPDATE=true")
 	stdout := &boundedOutputBuffer{limit: plugins.HTTPMaxBody}
 	stderr := &boundedOutputBuffer{limit: plugins.HTTPMaxBody}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
@@ -178,7 +204,7 @@ func (node *Node) nativeProviderHTTP(ctx context.Context, provider protocol.Prov
 				return "", protocol.PluginHttpResponse{}, err
 			}
 			value, err := node.providerResourceCached(ctx, blake3.Sum256(keyBody), 120*time.Second, func() (protocol.PluginHttpResponse, error) {
-				return runAgyUsageCLI(ctx)
+				return node.runAgyUsageCLI(ctx)
 			})
 			if err != nil {
 				return "", protocol.PluginHttpResponse{}, err
