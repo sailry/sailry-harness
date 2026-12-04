@@ -8,6 +8,7 @@ import "github.com/egoist/mygo/ui"
 func neutral(dark bool) map[string]string {
 	base, titleBar, fg, mfg, muted := "#ffffff", "#f8f8f8", "#1f1f1f", "#8a8a8a", "#666666"
 	surface, inset, hover, active, border := "#00000004", "#00000008", "#0000000f", "#0000001f", "#e3e3e3"
+	titleBarBorder := border
 	box, button := "#fbfbfb", "#00000000"
 	m := map[string]string{
 		"sidebar.background":               "#f8f8f8",
@@ -30,11 +31,12 @@ func neutral(dark bool) map[string]string {
 	if dark {
 		base, titleBar, fg, mfg, muted = "#181818", "#000000", "#e6e6e6", "#6b6b6b", "#8f8f8f"
 		surface, inset, hover, active, border = "#ffffff05", "#ffffff0f", "#ffffff1a", "#ffffff29", "#262626"
+		titleBarBorder = "#ffffff10"
 		box, button = "#ffffff0f", surface
 		m = map[string]string{
 			"sidebar.background":               "#121212",
 			"border":                           border,
-			"sidebar.border":                   border,
+			"sidebar.border":                   "#ffffff10",
 			"popover.background":               "#242424",
 			"primary.background":               "#1e61e6",
 			"primary.hover.background":         "#1c5ad6",
@@ -68,7 +70,7 @@ func neutral(dark bool) map[string]string {
 		"button.secondary.hover.background":  hover,
 		"secondary.active.background":        active,
 		"button.secondary.active.background": active,
-		"input.border":                       border, "title_bar.border": border,
+		"input.border":                       border, "title_bar.border": titleBarBorder,
 		"tab.background":          "#00000000",
 		"slider.thumb.background": "#ffffff",
 	} {
