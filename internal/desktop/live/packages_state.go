@@ -128,7 +128,7 @@ func (r *Runtime) initB8Packages() {
 			}
 		},
 		Browse: func(name, initial string, valid func() bool, selected func(string)) {
-			r.localRuntime().chooseFile(name, "plugins_package", initial, valid, selected)
+			r.localRuntime().chooseFileOrDirectory(name, "plugins_package", initial, valid, selected)
 		},
 		Download: func(repository, revision, path string, done func(bool)) {
 			if owner := r.packageOwner(); owner != nil {

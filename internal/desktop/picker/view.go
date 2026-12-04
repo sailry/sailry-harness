@@ -411,11 +411,12 @@ func (s *State) changed() {
 	}
 }
 
-// addressBar is the directory's path: its crumbs, each opening the
-// directories under it, or, once clicked beside them, a field taking a path.
-// Enter in the field goes there. Escape, and the focus leaving the field (a
-// click anywhere else, Tab), drop what was typed and show the crumbs again;
-// that Escape is the field's, so the dialog stays open.
+// addressBar is the directory's path: its crumbs, each navigating to its
+// directory while the chevron beside it opens the directories under it, or,
+// once clicked beside them, a field taking a path. Enter in the field goes
+// there. Escape, and the focus leaving the field (a click anywhere else, Tab),
+// drop what was typed and show the crumbs again; that Escape is the field's,
+// so the dialog stays open.
 func (s *State) addressBar(c *ui.Context, off bool) {
 	p := theme.Of(c)
 	// A path bar: the crumbs sit in a filled field.
@@ -464,20 +465,28 @@ func (s *State) addressBar(c *ui.Context, off bool) {
 		}
 		// A long path scrolls, showing its end: the directory itself.
 		crumbs := Crumbs(s.listing)
-		ui.ScrollHorizontal(c.Key("crumbs")).TrackScroll(&s.crumbs).Shrink(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.ScrollHorizontal(c.Key("crumbs")).TrackScroll(&s.crumbs).Shrink(1).MinWidth(0).Gap(2).AlignItems(ui.Center).Children(func() {
 			for i, crumb := range crumbs {
-				if i > 0 {
-					ui.Icon(c.Key([2]any{"sep", i}), icons.ChevronRight).FontSize(14).Shrink(0).TextColor(p.MutedForeground)
+				btn := kit.Ghost(c.Key([2]any{"crumb", i}), crumb.Path, false).Height(24).PaddingX(6).MaxWidth(160).Shrink(0).Disabled(off)
+				kit.Tooltip(c, btn, crumb.Path)
+				btn.Children(func() {
+					text := ui.Text(c, crumb.Label).FontSize(13).SingleLine()
+					if i == len(crumbs)-1 {
+						text.FontWeight(600)
+					}
+				}).OnClick(func() {
+					if crumb.Path != s.listing.Path {
+						s.navigate(crumb.Path, push, 0)
+					}
+				})
+				if i == len(crumbs)-1 {
+					continue
 				}
+				next := crumbs[i+1].Path
 				id := "picker-crumb/" + crumb.Path
-				kit.MenuButton(c.Key([2]any{"crumb", i}), id, func(b ui.Element) {
-					kit.GhostLook(c, b.Label(crumb.Path), false).Height(24).PaddingX(6).MaxWidth(160).Shrink(0).Disabled(off)
-					kit.Tooltip(c, b, crumb.Path)
-					b.Children(func() {
-						text := ui.Text(c, crumb.Label).FontSize(13).SingleLine()
-						if i == len(crumbs)-1 {
-							text.FontWeight(600)
-						}
+				kit.MenuButton(c.Key([2]any{"sep", i}), id, func(b ui.Element) {
+					kit.GhostLook(c, b.Label(crumb.Path+" ›"), false).Width(20).Height(24).Shrink(0).Disabled(off).Children(func() {
+						ui.Icon(c, icons.ChevronRight).FontSize(14).TextColor(p.MutedForeground)
 					})
 				}, func(m *kit.Menu) {
 					list, ok := s.children[crumb.Path]
@@ -489,7 +498,7 @@ func (s *State) addressBar(c *ui.Context, off bool) {
 						m.Item(i18n.T(c, "directory_no_matches")).Disabled(true)
 					}
 					for _, child := range list {
-						if m.Item(child.Label).Icon(icons.Folder).Chosen() {
+						if m.Item(child.Label).Icon(icons.Folder).Checked(child.Path == next).Chosen() {
 							s.navigate(child.Path, push, 0)
 						}
 					}
@@ -793,16 +802,26 @@ func (s *State) status(c *ui.Context) {
 }
 
 // footer is the footer bar, 52 high under a hairline: what Confirm would
-// choose, the counts, Cancel and Confirm. A directory picker always has a
-// choice, the selected directory or else the one shown, and names its path;
-// a file picker names the one file's path, counts several, and says so when
-// it has none.
+// choose, the counts, Cancel and Confirm. A directory or file-or-directory
+// picker names the selected entry's path or else the directory shown; a file
+// picker names the one file's path, counts several, and says so when it has
+// none.
 func (s *State) footer(c *ui.Context, valid bool) {
 	p := theme.Of(c)
 	paths := s.selection()
-	icon, text, path := icons.Folder, "", ""
-	if s.o.Mode != Directory {
-		icon = icons.File
+	icon, text, path := icons.File, "", ""
+	switch {
+	case s.o.Mode == Directory:
+		icon = icons.Folder
+	case s.o.Mode == FileOrDirectory:
+		icon = icons.Folder
+		if sel := s.selected(); len(sel) == 1 && sel[0] < len(s.listing.Entries) && s.listing.Entries[sel[0]].Kind == "file" {
+			icon = icons.File
+		}
+	case s.o.Mode == Entries && len(paths) == 1:
+		if sel := s.selected(); len(sel) == 1 && sel[0] < len(s.listing.Entries) && s.listing.Entries[sel[0]].Dir() {
+			icon = icons.Folder
+		}
 	}
 	switch {
 	case len(paths) == 1:

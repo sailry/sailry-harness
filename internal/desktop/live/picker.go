@@ -143,25 +143,30 @@ func (r *Runtime) manageFiles(action picker.Action, done func(string)) {
 func (r *Runtime) bindPicker() {
 	state := r.App.Sidebar.Picker
 	if saved := r.Preferences.Data.FilePicker; saved != nil {
-		state.Grid, state.Hidden = saved.Grid, saved.Hidden
+		state.Grid, state.Hidden, state.LastDirectory = saved.Grid, saved.Hidden, saved.LastDirectory
 	}
 	// The frame's end saves what changed.
 	state.Changed = func() {
-		r.Preferences.Data.FilePicker = &preferences.FilePicker{Grid: state.Grid, Hidden: state.Hidden}
+		r.Preferences.Data.FilePicker = &preferences.FilePicker{
+			Grid:          state.Grid,
+			Hidden:        state.Hidden,
+			LastDirectory: state.LastDirectory,
+		}
 	}
 }
 
-// chooseFile opens the picker on this machine's files for a settings form
-// that reads the chosen file here, as a plugin package is read before its
-// upload. name is the local host's as the form shows it; valid reports
-// whether the form still wants the answer.
-func (r *Runtime) chooseFile(name, title, initial string, valid func() bool, selected func(string)) {
+// chooseFileOrDirectory opens the picker on this machine's files and
+// directories for a settings form that reads either a local directory or an
+// archive file here, as a plugin package is read before its upload. name is
+// the local host's as the form shows it; valid reports whether the form still
+// wants the answer.
+func (r *Runtime) chooseFileOrDirectory(name, title, initial string, valid func() bool, selected func(string)) {
 	source, ok := r.files("")
 	if !ok {
 		r.Report(fileActionFault(protocol.ErrorCodeUnavailable, "the execution host is unavailable"))
 		return
 	}
-	r.App.Sidebar.Picker.Open(picker.Options{Mode: picker.File, Title: title, Confirm: "directory_open", Initial: initial,
+	r.App.Sidebar.Picker.Open(picker.Options{Mode: picker.FileOrDirectory, Title: title, Confirm: "directory_open", Initial: initial,
 		Source: source, Host: name, Valid: valid, Choose: func(paths []string) bool {
 			if !valid() || len(paths) != 1 {
 				return false

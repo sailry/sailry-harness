@@ -254,4 +254,22 @@ func TestPrefsRoundTrip(t *testing.T) {
 			t.Fatal("an older window overwrote a newer controller edit")
 		}
 	})
+	t.Run("file picker last directory round-trip", func(t *testing.T) {
+		d := decode(t, fixture)
+		if d.FilePicker == nil || d.FilePicker.LastDirectory != "" {
+			t.Fatalf("fixture FilePicker = %+v, want empty LastDirectory", d.FilePicker)
+		}
+		d.FilePicker.LastDirectory = "/Volumes/Web/sailry-go/plugins"
+		encoded, err := json.Marshal(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(encoded), `"last_directory":"/Volumes/Web/sailry-go/plugins"`) {
+			t.Fatalf("encoded preferences missing last_directory: %s", encoded)
+		}
+		again := decode(t, encoded)
+		if again.FilePicker == nil || again.FilePicker.LastDirectory != "/Volumes/Web/sailry-go/plugins" {
+			t.Fatalf("decoded FilePicker = %+v", again.FilePicker)
+		}
+	})
 }

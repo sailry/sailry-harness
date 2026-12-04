@@ -212,7 +212,7 @@ func TestModel(t *testing.T) {
 	t.Run("selection rules", func(t *testing.T) {
 		l := Listing{Separator: "/", Path: "/work", Entries: []Entry{{Name: "src", Kind: "directory"}, {Name: "a.go", Kind: "file"}, {Name: "link", Kind: "symlink"}}}
 		for i, want := range []bool{true, false, false} {
-			if Selectable(Directory, l.Entries[i]) != want || !Selectable(File, l.Entries[i]) || !Selectable(Files, l.Entries[i]) || !Selectable(Entries, l.Entries[i]) {
+			if Selectable(Directory, l.Entries[i]) != want || !Selectable(File, l.Entries[i]) || !Selectable(Files, l.Entries[i]) || !Selectable(Entries, l.Entries[i]) || !Selectable(FileOrDirectory, l.Entries[i]) {
 				t.Errorf("%s is selectable in the wrong modes", l.Entries[i].Name)
 			}
 		}
@@ -232,6 +232,12 @@ func TestModel(t *testing.T) {
 			{Entries, nil, nil},
 			{Entries, []int{0}, []string{"/work/src"}},
 			{Entries, []int{0, 1, 2}, []string{"/work/src", "/work/a.go"}},
+			// A file-or-directory picker chooses the current directory, or one selected file or folder.
+			{FileOrDirectory, nil, []string{"/work"}},
+			{FileOrDirectory, []int{0}, []string{"/work/src"}},
+			{FileOrDirectory, []int{1}, []string{"/work/a.go"}},
+			{FileOrDirectory, []int{2}, nil},
+			{FileOrDirectory, []int{0, 1}, nil},
 		} {
 			if got := Resolve(c.mode, l, c.selected); !slices.Equal(got, c.want) {
 				t.Errorf("Resolve(%d, %v) = %q, want %q", c.mode, c.selected, got, c.want)

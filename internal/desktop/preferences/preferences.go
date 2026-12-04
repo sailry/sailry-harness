@@ -100,8 +100,9 @@ type Directory struct {
 	Path            string `json:"path"`
 }
 type FilePicker struct {
-	Grid   bool `json:"grid"`
-	Hidden bool `json:"hidden"`
+	Grid          bool   `json:"grid"`
+	Hidden        bool   `json:"hidden"`
+	LastDirectory string `json:"last_directory,omitempty"`
 }
 
 // Data preserves the v1 controller format, including nullable later-phase fields.

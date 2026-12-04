@@ -25,6 +25,9 @@ const (
 	// Entries chooses one or more files or directories, as an attachment
 	// does; opening a directory still browses into it.
 	Entries
+	// FileOrDirectory chooses the directory shown, or the one file or
+	// directory selected in it; opening a directory still browses into it.
+	FileOrDirectory
 )
 
 // several reports whether the mode chooses several entries by their names.
@@ -167,18 +170,23 @@ func (l Listing) Join(name string) string {
 func Selectable(mode Mode, e Entry) bool { return mode != Directory || e.Dir() }
 
 // Resolve is what Confirm would choose, nil for nothing: in Directory mode the
-// directory shown, or the one directory selected; in the file modes the
-// selected files, exactly one for File; in Entries mode the selected files and
-// directories.
+// directory shown, or the one directory selected; in FileOrDirectory mode the
+// directory shown, or the one file or directory selected; in the file modes
+// the selected files, exactly one for File; in Entries mode the selected files
+// and directories.
 func Resolve(mode Mode, l Listing, selected []int) []string {
-	if mode == Directory {
+	if mode == Directory || mode == FileOrDirectory {
 		if len(selected) == 0 {
 			return []string{l.Path}
 		}
-		if len(selected) != 1 || selected[0] >= len(l.Entries) || !l.Entries[selected[0]].Dir() {
+		if len(selected) != 1 || selected[0] >= len(l.Entries) {
 			return nil
 		}
-		return []string{l.Join(l.Entries[selected[0]].Name)}
+		e := l.Entries[selected[0]]
+		if e.Dir() || (mode == FileOrDirectory && e.Kind == "file") {
+			return []string{l.Join(e.Name)}
+		}
+		return nil
 	}
 	var files []string
 	for _, i := range selected {

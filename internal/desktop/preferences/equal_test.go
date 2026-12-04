@@ -55,7 +55,7 @@ func populatedData() Data {
 	d.MessageDisplay = strPtr("compact")
 	d.SessionOrder = strPtr("created")
 	d.MessageTextSize = u8Ptr(15)
-	d.FilePicker = &FilePicker{Grid: true, Hidden: false}
+	d.FilePicker = &FilePicker{Grid: true, Hidden: false, LastDirectory: "/work"}
 	d.Language = strPtr("zh-CN")
 	d.UpdateChannel = strPtr("stable")
 	d.WelcomeSeen = boolPtr(true)
@@ -142,5 +142,10 @@ func TestEqualDataMatchesDeepEqualAndAllocatesZero(t *testing.T) {
 		if reflect.DeepEqual(base, mutated) {
 			t.Errorf("mutation for Data.%s did not actually change Data", name)
 		}
+	}
+	mutatedDir := protocol.Clone(base)
+	mutatedDir.FilePicker.LastDirectory = "/other"
+	if EqualData(&base, &mutatedDir) {
+		t.Error("EqualData missed change to Data.FilePicker.LastDirectory")
 	}
 }
