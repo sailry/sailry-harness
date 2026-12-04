@@ -81,7 +81,7 @@ func (module) Catalog() []moduleapi.ToolMeta {
 }
 
 func (module) ToolsForTurn(ctx context.Context, host moduleapi.Host, inv *store.AgentInvocation) ([]engine.Tool, error) {
-	if inv.Session.Delegation != nil || inv.Session.IsSailryBotDiscussion() {
+	if inv.Session.Delegation != nil || (inv.Session.IsSailryBotDiscussion() && !inv.FullConversationTools) {
 		return nil, nil
 	}
 	if installed, _, err := host.PluginInstalled(ctx, packageName); err != nil {

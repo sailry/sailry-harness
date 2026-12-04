@@ -148,7 +148,7 @@ func (result ToolResult) WithModelFailure(failure *model.Failure) ToolResult {
 }
 
 func (r *Runtime) captureTools(x *execution) error {
-	if store.DiscussionOnly(x.inv.Session) {
+	if store.DiscussionOnly(x.inv.Session) && (!x.inv.FullConversationTools || x.inv.Turn.Roles.GroupObserver) {
 		return r.captureGroupChatTools(x)
 	}
 	child := x.inv.Session.Delegation != nil && *x.inv.Session.Delegation != nil
@@ -165,6 +165,13 @@ func (r *Runtime) captureTools(x *execution) error {
 	}
 	builtins := r.builtins(x)
 	x.tools = append(builtins, x.tools...)
+	if x.inv.FullConversationTools && r.discussionHasBotSkills(x) {
+		for _, tool := range r.botSkillTools(x) {
+			if findTool(x.tools, tool.Definition.Name) == nil {
+				x.tools = append(x.tools, tool)
+			}
+		}
+	}
 	for index := range x.tools {
 		if bind := x.tools[index].BindDelegation; bind != nil {
 			name := "spawn_agent"

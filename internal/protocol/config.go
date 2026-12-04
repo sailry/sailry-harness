@@ -45,6 +45,7 @@ type Permission string
 
 const (
 	PermissionAsk     Permission = "ask"
+	PermissionSmart   Permission = "smart"
 	PermissionProject Permission = "project"
 	PermissionFull    Permission = "full"
 )
@@ -57,7 +58,7 @@ func (value *Permission) DecodeJSON(decoder *Decoder) error {
 		return err
 	}
 	switch Permission(decoded) {
-	case PermissionAsk, PermissionProject, PermissionFull:
+	case PermissionAsk, PermissionSmart, PermissionProject, PermissionFull:
 		*value = Permission(decoded)
 		return nil
 	default:

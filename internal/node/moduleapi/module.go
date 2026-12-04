@@ -110,7 +110,7 @@ func LoadCatalog(raw []byte) (CatalogSpec, error) {
 
 // Available reports whether this tool can be offered in the captured turn.
 func (s ToolSpec) Available(inv *store.AgentInvocation) bool {
-	if store.DiscussionOnly(inv.Session) && !store.GroupChatOperation(s.Operation) {
+	if store.DiscussionOnly(inv.Session) && !inv.FullConversationTools && !store.GroupChatOperation(s.Operation) {
 		return false
 	}
 	if len(s.Platforms) > 0 && !slices.Contains(s.Platforms, runtime.GOOS) {

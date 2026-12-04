@@ -34,6 +34,12 @@ func DefaultPage(page Page) Module {
 	return func(a *Assembly) { a.DefaultPage = page }
 }
 
+// DisableStandaloneChats hides projectless standalone conversations from the
+// conversation sidebar so ConversationPage serves strictly as a Projects view.
+func DisableStandaloneChats() Module {
+	return func(a *Assembly) { a.DisableStandaloneChats = true }
+}
+
 // Assemble collects only the contributions selected by the caller.
 func Assemble(modules ...Module) Assembly { return shell.Assemble(modules...) }
 

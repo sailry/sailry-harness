@@ -243,7 +243,7 @@ func WithProjectExecutorPermission(ctx context.Context, perm *protocol.Permissio
 		return ctx
 	}
 	switch *perm {
-	case protocol.PermissionAsk, protocol.PermissionProject, protocol.PermissionFull:
+	case protocol.PermissionAsk, protocol.PermissionSmart, protocol.PermissionProject, protocol.PermissionFull:
 		copied := *perm
 		return context.WithValue(ctx, projectExecutorPermissionKey{}, &copied)
 	default:

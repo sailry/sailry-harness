@@ -25,7 +25,10 @@ type Assembly struct {
 	// DefaultPage selects the window's initial landing page (and pins it first
 	// on the rail when registered as a visible workspace page). Empty defaults
 	// to ConversationPage.
-	DefaultPage               Page
+	DefaultPage Page
+	// DisableStandaloneChats hides projectless standalone conversations from
+	// ConversationPage so it acts strictly as a Projects workspace.
+	DisableStandaloneChats    bool
 	WorkspacePages            []NativePage
 	SettingsPages             []settings.NativePage
 	ExecutionSettings         []settings.ExecutionSettingFactory
@@ -389,9 +392,15 @@ func (a *App) installPages(assembly Assembly) {
 	if assembly.ProviderUI != nil && a.Settings.HasSection(settings.Providers) {
 		a.ProviderUI = assembly.ProviderUI(a.Settings)
 	}
-	a.nativePages = []NativePage{{Page: ConversationPage, Feature: Feature{
+	convFeature := Feature{
 		ID: string(ConversationPage), Icon: icons.Chat, Label: "shell_sessions", Fixed: true, DefaultPinned: true,
-	}}}
+	}
+	if assembly.DisableStandaloneChats {
+		a.Sidebar.HideStandaloneChats = true
+		convFeature.Icon = icons.Folder
+		convFeature.Label = "projects"
+	}
+	a.nativePages = []NativePage{{Page: ConversationPage, Feature: convFeature}}
 	if a.Preview {
 		activity := Feature{ID: string(ActivityPage), Icon: icons.Grid, Label: "activity", DefaultPinned: true}
 		a.nativePages = append(a.nativePages, NativePage{Page: ActivityPage, Feature: activity, Render: func(c *ui.Context, _ *App) {

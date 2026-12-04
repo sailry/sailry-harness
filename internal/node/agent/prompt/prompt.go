@@ -46,6 +46,8 @@ func Policy(mode protocol.WorkMode, permission protocol.Permission, child bool) 
 	switch permission {
 	case protocol.PermissionAsk:
 		return text("ask")
+	case protocol.PermissionSmart:
+		return text("smart")
 	case protocol.PermissionProject:
 		return text("project")
 	case protocol.PermissionFull:

@@ -656,9 +656,11 @@ composer_mode_code_description: 處理程式碼、檔案和資料，適合大多
 composer_mode_plan_description: 規劃專案與方案，不執行程式碼或寫入檔案
 composer_mode_flagship_description: 多代理協作處理程式碼和檔案，適合重構與整理
 composer_permission_ask: 每次詢問
+composer_permission_smart: 智慧權限
 composer_permission_project: 專案權限
 composer_permission_full: 完全權限
 composer_permission_ask_description: 修改檔案和執行命令前詢問
+composer_permission_smart_description: 自動核准常規與沙箱內操作，高風險修改與命令前詢問
 composer_permission_project_description: 自動修改專案檔案，執行命令前詢問
 composer_permission_full_description: 自動修改檔案和執行命令，可影響專案外檔案
 composer_host_local: 本地

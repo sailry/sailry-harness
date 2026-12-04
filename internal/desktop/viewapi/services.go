@@ -147,8 +147,13 @@ type ConversationSpec struct {
 	HideHistory bool
 	// HideModeControls removes the composer's mode and permission entries,
 	// including Shift+Tab and / mode commands; sends use the standard mode and
-	// ask first. Models, teams, attachments and references are unaffected.
+	// ask first (or Permission when provided). Models, teams, attachments and
+	// references are unaffected.
 	HideModeControls bool
+	// Permission, when non-nil, supplies the live permission level for this
+	// mounted conversation (e.g. synced from a Bot or Group contact permission
+	// picker) instead of clamping discussion turns to AskFirst.
+	Permission func() protocol.Permission
 	// HideTurnMenus removes per-turn Fork/Rewind and More/Export menus from
 	// reply footers (e.g. in Bot and Group desk chats) while keeping Copy,
 	// Read aloud, Retry, and timestamps.

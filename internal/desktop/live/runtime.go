@@ -119,6 +119,7 @@ type Runtime struct {
 	composerSaving       map[string]bool
 	composerWaiters      map[string][]func(bool)
 	composerBases        map[*composer.State]protocol.SessionConfig
+	composerPermissions  map[*composer.State]func() protocol.Permission
 	composerBaseRevision uint64
 	sessionBases         map[*composer.State]*sessionBaseStart
 	App                  *shell.App

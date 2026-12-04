@@ -176,14 +176,25 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	}
 	session, hasSession := r.session(cv.ID)
 	clampMode := hideModeControls || (hasSession && isDiscussionOnlySession(session))
+	overridePerm, hasOverridePerm := r.composerPermissionOverride(comp)
 	if clampMode {
-		comp.Mode, comp.Permission = composer.Code, composer.AskFirst
+		comp.Mode = composer.Code
+		if hasOverridePerm {
+			comp.Permission = overridePerm
+		} else {
+			comp.Permission = composer.AskFirst
+		}
 	}
 	if hasSession && session.Revision != r.composerRevisions[cv.ID] && !r.composerSaving[cv.ID] {
 		if key := r.composerKey(comp); key == r.composerObserved[cv.ID] {
 			r.applyComposer(comp, session.Config)
 			if clampMode {
-				comp.Mode, comp.Permission = composer.Code, composer.AskFirst
+				comp.Mode = composer.Code
+				if hasOverridePerm {
+					comp.Permission = overridePerm
+				} else {
+					comp.Permission = composer.AskFirst
+				}
 			}
 			r.composerObserved[cv.ID] = r.composerKey(comp)
 			delete(r.composerObservedConfig, cv.ID)
@@ -366,12 +377,25 @@ func modeChoice(mode protocol.WorkMode) composer.Mode {
 }
 func permissionChoice(p protocol.Permission) composer.Permission {
 	switch p {
+	case "smart":
+		return composer.SmartAccess
 	case "project":
 		return composer.ProjectAccess
 	case "full":
 		return composer.FullAccess
 	}
 	return composer.AskFirst
+}
+
+func (r *Runtime) composerPermissionOverride(comp *composer.State) (composer.Permission, bool) {
+	if r.composerPermissions == nil {
+		return composer.AskFirst, false
+	}
+	fn := r.composerPermissions[comp]
+	if fn == nil {
+		return composer.AskFirst, false
+	}
+	return permissionChoice(fn()), true
 }
 func (r *Runtime) applyComposer(c *composer.State, config protocol.SessionConfig) {
 	r.setComposerBase(c, config)
@@ -409,7 +433,12 @@ func (r *Runtime) effectiveComposerMessage(comp *composer.State, session protoco
 	// the exact same resolved model so auto-save never races submit_turn.
 	settings := m
 	if hideModeControls || (exists && isDiscussionOnlySession(session)) {
-		settings.Mode, settings.Permission = composer.Code, composer.AskFirst
+		settings.Mode = composer.Code
+		if overridePerm, ok := r.composerPermissionOverride(comp); ok {
+			settings.Permission = overridePerm
+		} else {
+			settings.Permission = composer.AskFirst
+		}
 	}
 	roleTarget := ""
 	if fixedRole != (protocol.RoleID{}) {
@@ -466,7 +495,10 @@ func (r *Runtime) composerConfig(comp *composer.State, m composer.Message) (prot
 	config.Credential = p.Credential
 	config.Effort = parseEffort(m.Effort)
 	config.Mode = []protocol.WorkMode{"code", "plan", "flagship"}[min(max(int(m.Mode), 0), 2)]
-	config.Permission = []protocol.Permission{"ask", "project", "full"}[min(max(int(m.Permission), 0), 2)]
+	config.Permission = []protocol.Permission{"ask", "smart", "project", "full"}[min(max(int(m.Permission), 0), 3)]
+	if comp.Project == "" && config.Permission == protocol.PermissionProject {
+		config.Permission = protocol.PermissionSmart
+	}
 	if m.Effort == "" || m.Effort == "composer_effort_unavailable" {
 		config.Effort = model.DefaultEffort
 	}

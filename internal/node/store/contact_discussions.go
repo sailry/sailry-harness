@@ -129,6 +129,9 @@ func prepareContactStart(ctx context.Context, db *sql.Conn, draft *protocol.Conv
 	if model != nil {
 		base := protocol.DefaultSessionConfig()
 		base.Mode, base.Permission = protocol.WorkModeCode, protocol.PermissionAsk
+		if FullConversationDiscussion(ctx, draft.Association) {
+			base.Permission = protocol.PermissionSmart
+		}
 		if draft.Config != nil {
 			base = *draft.Config
 		}

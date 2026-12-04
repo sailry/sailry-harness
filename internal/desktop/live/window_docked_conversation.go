@@ -657,6 +657,12 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 		if len(models) > 0 && !slices.ContainsFunc(models, func(m composer.Model) bool { return m.ID == comp.Model }) {
 			comp.Model, comp.Features, comp.Effort = models[0].ID, nil, 0
 		}
+		if mounted.spec.Permission != nil {
+			if r.composerPermissions == nil {
+				r.composerPermissions = map[*composer.State]func() protocol.Permission{}
+			}
+			r.composerPermissions[comp] = mounted.spec.Permission
+		}
 		context, actions := r.scopedConversation(c, target, comp, draftScope, mounted.spec.ProjectMentions, mounted.spec.HideModeControls)
 		if profile := mounted.spec.Profile; profile != nil {
 			context.SingleModel, context.HideDevelopment = true, profile.HideDevelopment
@@ -1363,8 +1369,21 @@ func (mounted *windowDockedConversation) scopeDraft(comp *composer.State) {
 	if mounted.resource != nil {
 		base.Resource = mounted.resource
 	}
-	base.Permission = protocol.PermissionAsk
-	comp.Permission = composer.AskFirst
+	if mounted.spec.Permission != nil {
+		if r.composerPermissions == nil {
+			r.composerPermissions = map[*composer.State]func() protocol.Permission{}
+		}
+		r.composerPermissions[comp] = mounted.spec.Permission
+		perm := mounted.spec.Permission()
+		if perm == "" {
+			perm = protocol.PermissionSmart
+		}
+		base.Permission = perm
+		comp.Permission = permissionChoice(perm)
+	} else {
+		base.Permission = protocol.PermissionAsk
+		comp.Permission = composer.AskFirst
+	}
 	r.setComposerBase(comp, base)
 }
 

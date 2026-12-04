@@ -56,8 +56,9 @@ type State struct {
 	// selected instead of a conversation's; the shell sets it.
 	Terminal     string
 	terminalName string // localized fallback used by display and range selection
-	Preview      bool
-	Archived     bool // show archived sessions across the sidebar, without changing selection
+	Preview             bool
+	Archived            bool // show archived sessions across the sidebar, without changing selection
+	HideStandaloneChats bool // hide projectless standalone chats and replace New session with Add project
 	// Sort is the order of the projects and of the conversations in the
 	// chats and in each project, as a Sort: the session order preference,
 	// which the sort menu sets. New gives the sidebar its own, SortUpdated;
@@ -164,8 +165,10 @@ func (s *State) pinned() []*preview.Conversation {
 // each runs fn on every conversation: those without a project, then each
 // project's.
 func (s *State) each(fn func(cv *preview.Conversation)) {
-	for _, cv := range s.Data.Unassigned {
-		fn(cv)
+	if !s.HideStandaloneChats {
+		for _, cv := range s.Data.Unassigned {
+			fn(cv)
+		}
 	}
 	for _, p := range s.Data.Projects {
 		for _, cv := range p.Conversations {
@@ -231,7 +234,9 @@ func (s *State) Order() []string {
 	for _, p := range s.projects() {
 		add(s.sessions(p.Conversations))
 	}
-	add(s.sessions(s.Data.Unassigned))
+	if !s.HideStandaloneChats {
+		add(s.sessions(s.Data.Unassigned))
+	}
 	return ids
 }
 
@@ -246,6 +251,10 @@ func View(c *ui.Context, s *State) {
 	kit.SidebarPane{
 		Key: "sessions",
 		Header: func() {
+			if s.HideStandaloneChats {
+				kit.NewSessionButton(c, "add-project", i18n.T(c, "project_add")).OnClick(func() { s.OpenEditor(nil) })
+				return
+			}
 			s.newSessionButton(c, i18n.T(c, "conversation"))
 		},
 		Footer: func() {
@@ -276,13 +285,15 @@ func View(c *ui.Context, s *State) {
 				}
 			})
 		})
-		section(c, s, "unassigned", i18n.T(c, "sessions_unassigned"), &add{label: "workspace_new_session", run: s.NewChat}, func() {
-			ui.Column(c).Gap(rowGap).Children(func() {
-				limited(c, s, "unassigned", s.sessions(s.Data.Unassigned), func(cv *preview.Conversation) {
-					s.conversation(c, cv, rowPlain)
+		if !s.HideStandaloneChats {
+			section(c, s, "unassigned", i18n.T(c, "sessions_unassigned"), &add{label: "workspace_new_session", run: s.NewChat}, func() {
+				ui.Column(c).Gap(rowGap).Children(func() {
+					limited(c, s, "unassigned", s.sessions(s.Data.Unassigned), func(cv *preview.Conversation) {
+						s.conversation(c, cv, rowPlain)
+					})
 				})
 			})
-		})
+		}
 	})
 	s.dialogs(c)
 }

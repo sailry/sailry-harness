@@ -80,6 +80,7 @@ const (
 	FeatureUseComposerModePlan          FeatureUse = "composer.mode.plan"
 	FeatureUseComposerModeFlagship      FeatureUse = "composer.mode.flagship"
 	FeatureUseComposerPermissionAsk     FeatureUse = "composer.permission.ask"
+	FeatureUseComposerPermissionSmart   FeatureUse = "composer.permission.smart"
 	FeatureUseComposerPermissionProject FeatureUse = "composer.permission.project"
 	FeatureUseComposerPermissionFull    FeatureUse = "composer.permission.full"
 	FeatureUseComposerModelPicker       FeatureUse = "composer.model_picker"
@@ -134,7 +135,7 @@ var featureUses = []FeatureUse{
 	FeatureUsePanelDocuments, FeatureUsePanelArtifact, FeatureUsePanelSubagent, FeatureUsePaneSplit,
 	FeatureUseComposerSubmit, FeatureUseComposerHasAttachment, FeatureUseComposerHasReference, FeatureUseComposerDictated,
 	FeatureUseComposerQueued, FeatureUseComposerGuided, FeatureUseComposerEdited, FeatureUseComposerModeCode,
-	FeatureUseComposerModePlan, FeatureUseComposerModeFlagship, FeatureUseComposerPermissionAsk, FeatureUseComposerPermissionProject,
+	FeatureUseComposerModePlan, FeatureUseComposerModeFlagship, FeatureUseComposerPermissionAsk, FeatureUseComposerPermissionSmart, FeatureUseComposerPermissionProject,
 	FeatureUseComposerPermissionFull, FeatureUseComposerModelPicker,
 	FeatureUseSearchPalette, FeatureUseReadAloudOSVoice, FeatureUseReadAloudModelVoice, FeatureUseDictationStart,
 	FeatureUseSessionExport, FeatureUseThemeBuiltin, FeatureUseThemePackage,

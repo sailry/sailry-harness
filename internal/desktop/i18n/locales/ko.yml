@@ -656,9 +656,11 @@ composer_mode_code_description: 코드, 파일, 자료를 다루며 대부분의
 composer_mode_plan_description: 코드를 실행하거나 파일을 쓰지 않고 프로젝트와 방안을 계획
 composer_mode_flagship_description: 여러 에이전트로 코드와 파일을 처리하며 리팩터링과 정리에 적합
 composer_permission_ask: 항상 물어보기
+composer_permission_smart: 스마트 권한
 composer_permission_project: 프로젝트 액세스
 composer_permission_full: 전체 액세스
 composer_permission_ask_description: 파일을 편집하거나 명령을 실행하기 전에 묻기
+composer_permission_smart_description: 일반 및 샌드박스 작업을 자동 승인하고, 위험한 편집이나 명령 전에 묻기
 composer_permission_project_description: 프로젝트 파일 자동 편집; 명령 실행 전에 묻기
 composer_permission_full_description: 프로젝트 외부에서도 파일을 편집하고 명령을 자동으로 실행
 composer_host_local: 로컬

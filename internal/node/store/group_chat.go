@@ -23,6 +23,19 @@ func discussionConfig(config protocol.SessionConfig) protocol.SessionConfig {
 	return config
 }
 
+func discussionConfigPreservePermission(config protocol.SessionConfig) protocol.SessionConfig {
+	switch config.Permission {
+	case protocol.PermissionAsk, protocol.PermissionSmart, protocol.PermissionFull:
+	case protocol.PermissionProject:
+		config.Permission = protocol.PermissionSmart
+	default:
+		config.Permission = protocol.PermissionAsk
+	}
+	config.Assistant, config.Resource = nil, nil
+	config.Options = map[string]map[string]json.RawMessage{}
+	return config
+}
+
 func prepareStartAssociation(draft *protocol.ConversationStart) error {
 	association := draft.Association
 	if association == nil {

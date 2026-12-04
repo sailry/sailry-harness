@@ -61,13 +61,25 @@ func ExecuteAgentCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID
 			return protocol.Output{}, nil, fault(protocol.ErrorCodeNotConfigured, "legacy remote model sessions cannot be reassigned; create a new session on this Node")
 		}
 		if DiscussionOnly(session) {
-			if v.Config.Permission != protocol.PermissionAsk {
-				return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "discussion permission is fixed to Ask")
+			if FullConversationDiscussion(ctx, session.Association) {
+				switch v.Config.Permission {
+				case protocol.PermissionAsk, protocol.PermissionSmart, protocol.PermissionFull:
+				default:
+					return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "discussion permission must be ask, smart, or full")
+				}
+				if v.Config.Resource != nil || v.Config.Assistant != nil {
+					return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "a discussion cannot bind an assistant or connection")
+				}
+				v = &protocol.CommandSetSessionConfigPayload{Session: v.Session, ExpectedRevision: v.ExpectedRevision, Config: discussionConfigPreservePermission(v.Config)}
+			} else {
+				if v.Config.Permission != protocol.PermissionAsk {
+					return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "discussion permission is fixed to Ask")
+				}
+				if v.Config.Resource != nil || v.Config.Assistant != nil {
+					return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "a discussion cannot bind an assistant or connection")
+				}
+				v = &protocol.CommandSetSessionConfigPayload{Session: v.Session, ExpectedRevision: v.ExpectedRevision, Config: discussionConfig(v.Config)}
 			}
-			if v.Config.Resource != nil || v.Config.Assistant != nil {
-				return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "a discussion cannot bind an assistant or connection")
-			}
-			v = &protocol.CommandSetSessionConfigPayload{Session: v.Session, ExpectedRevision: v.ExpectedRevision, Config: discussionConfig(v.Config)}
 		}
 		if err = validateConfig(ctx, db, node, v.Config); err != nil {
 			return protocol.Output{}, nil, err

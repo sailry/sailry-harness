@@ -85,7 +85,7 @@ func ReadSession(ctx context.Context, db *sql.Conn, id protocol.SessionID) (prot
 	if delegation != nil {
 		value.Delegation = &delegation
 	}
-	projectDiscussionSession(&value)
+	projectDiscussionSession(ctx, &value)
 	value.Activity, err = readActivity(ctx, db, id)
 	return value, err
 }
@@ -357,7 +357,7 @@ func ReadSessions(ctx context.Context, db *sql.Conn) ([]protocol.Session, error)
 			continue
 		}
 		value := sessionsByID[idText]
-		projectDiscussionSession(&value)
+		projectDiscussionSession(ctx, &value)
 		values = append(values, value)
 	}
 	return values, nil

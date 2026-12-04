@@ -374,7 +374,7 @@ func (h nodeModuleHost) CaptureConnectionTargets(inv *store.AgentInvocation, tar
 }
 
 func (h nodeModuleHost) RunWorkspaceOperation(ctx context.Context, inv *store.AgentInvocation, op protocol.ToolOperation, args json.RawMessage) (protocol.Output, error) {
-	if store.DiscussionOnly(inv.Session) {
+	if store.DiscussionOnly(inv.Session) && !inv.FullConversationTools {
 		return protocol.Output{}, permissionDenied()
 	}
 	readOnly, _ := operations.Policy(op)
@@ -419,7 +419,7 @@ func (h nodeModuleHost) WorkspaceTool(inv *store.AgentInvocation, cfg moduleapi.
 		if op == protocol.ToolOperationWriteArtifact {
 			binding.ArtifactPackage = &artifactScope.Package
 		}
-		if inv.Session.IsSailryBotDiscussion() {
+		if inv.Session.IsSailryBotDiscussion() && !inv.FullConversationTools {
 			switch op {
 			case protocol.ToolOperationListArtifacts, protocol.ToolOperationReadArtifact, protocol.ToolOperationWriteArtifact:
 				binding.DiscussionDocument = true
@@ -431,7 +431,7 @@ func (h nodeModuleHost) WorkspaceTool(inv *store.AgentInvocation, cfg moduleapi.
 			}
 		}
 	}
-	if store.DiscussionOnly(inv.Session) && !store.IsDiscussionDocumentBinding(binding) {
+	if store.DiscussionOnly(inv.Session) && !inv.FullConversationTools && !store.IsDiscussionDocumentBinding(binding) {
 		return engine.Tool{}, permissionDenied()
 	}
 	if op == protocol.ToolOperationRunCommand && inv.Turn.Config.Mode == protocol.WorkModePlan {
@@ -689,7 +689,7 @@ type scopedToolCall struct {
 func (h nodeModuleHost) buildScopedTool(inv *store.AgentInvocation, owner protocol.PluginReference, cfg moduleapi.ScopedToolConfig) (engine.Tool, error) {
 	spec := cfg.Spec
 	op := spec.Operation
-	if inv.Session.IsSailryBotDiscussion() && (!h.discussionProject || !store.GroupChatOperation(op)) {
+	if inv.Session.IsSailryBotDiscussion() && !inv.FullConversationTools && (!h.discussionProject || !store.GroupChatOperation(op)) {
 		return engine.Tool{}, permissionDenied()
 	}
 	report := op == protocol.ToolOperationReportProjectTask
@@ -2509,12 +2509,16 @@ func (node *Node) moduleTools(ctx context.Context, inv *store.AgentInvocation) (
 	}
 	// A code-index module can still provide file-only tools without its service.
 	running := node.runningModuleServices() | moduleapi.ServiceCodeIndex
+	owner, hasOwner := node.directoryDiscussions.Lookup(inv.Session.Association)
 	for _, module := range node.registeredModules {
 		if module.Services&^running != 0 {
 			continue
 		}
 		modHost := node.moduleHostFor(module.Module)
 		modHost.turnSession = inv.Session.ID
+		if inv.FullConversationTools && hasOwner && module.ID() == owner.Module {
+			modHost.discussionProject = true
+		}
 		built, err := module.ToolsForTurn(ctx, modHost, inv)
 		if err != nil {
 			for _, tool := range tools {

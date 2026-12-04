@@ -30,6 +30,11 @@ type DirectoryDiscussion struct {
 	Namespace             string
 	Kind                  string
 	Directory             string
+	// FullConversationTools opts this directory discussion into the ordinary
+	// conversation toolset (shell/command tools, HTML documents & previews,
+	// web-search, browser, memory, reminders, scheduled tasks, builtins, MCP,
+	// and plugins) alongside the module's own DiscussionToolProvider tools.
+	FullConversationTools bool
 	ResolveTaskOwner      func(participant, requested protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error)
 	ResolveGroupTaskOwner func(GroupTaskAssignment) (protocol.ProjectTaskOwnerSelection, error)
 }
@@ -52,6 +57,23 @@ func (rules DirectoryDiscussions) Lookup(a *protocol.ConversationAssociation) (D
 	}
 	rule, ok := rules[[2]string{a.Namespace, a.Kind}]
 	return rule, ok
+}
+
+// FullConversation reports whether association a is registered with
+// FullConversationTools enabled.
+func (rules DirectoryDiscussions) FullConversation(a *protocol.ConversationAssociation) bool {
+	if a == nil || !a.IsDirectoryDiscussion() {
+		return false
+	}
+	rule, ok := rules.Lookup(a)
+	return ok && rule.Directory == a.Directory && rule.FullConversationTools
+}
+
+// FullConversationDiscussion checks whether ctx carries a DirectoryDiscussion
+// registration enabling full conversation tools for association a.
+func FullConversationDiscussion(ctx context.Context, a *protocol.ConversationAssociation) bool {
+	rules, _ := ctx.Value(directoryDiscussionsKey{}).(DirectoryDiscussions)
+	return rules.FullConversation(a)
 }
 
 func directoryRule(ctx context.Context, a *protocol.ConversationAssociation) (DirectoryDiscussionRegistration, error) {

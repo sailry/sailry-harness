@@ -49,5 +49,11 @@ func DefaultPage(page Page) Module {
 	return func(a *Assembly) { a.DefaultPage = page }
 }
 
+// DisableStandaloneChats hides projectless standalone conversations from the
+// conversation sidebar so ConversationPage serves strictly as a Projects view.
+func DisableStandaloneChats() Module {
+	return func(a *Assembly) { a.DisableStandaloneChats = true }
+}
+
 // NewPreview opens an isolated fixture window without models, tools or user data.
 func NewPreview(assembly Assembly) *App { return shell.NewWithAssembly(preview.Load(), assembly) }

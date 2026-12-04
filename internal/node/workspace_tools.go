@@ -121,7 +121,7 @@ func releasePrepared[T any](mu *sync.Mutex, calls map[string]T) func(canonical.T
 }
 
 func (node *Node) workspaceTools(ctx context.Context, inv *store.AgentInvocation) ([]engine.Tool, error) {
-	if store.DiscussionOnly(inv.Session) {
+	if store.DiscussionOnly(inv.Session) && (!inv.FullConversationTools || inv.Turn.Roles.GroupObserver) {
 		return node.discussionTools(ctx, inv)
 	}
 	if _, err := node.workspaceRoot(ctx, inv.Run.Worktree, false); err != nil {

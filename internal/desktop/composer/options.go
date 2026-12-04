@@ -27,9 +27,9 @@ const (
 // Modes are the modes' copy, icons and tints, in the menu's order: Code
 // neutral, Plan blue, Flagship violet.
 var Modes = []choice{
-	{"composer_mode_code", "composer_mode_code_description", icons.Terminal, [2]ui.Color{}},
-	{"composer_mode_plan", "composer_mode_plan_description", icons.Map, theme.Tints[0]},
-	{"composer_mode_flagship", "composer_mode_flagship_description", icons.Bot, theme.Tints[1]},
+	{"composer_mode_code", "composer_mode_code_description", icons.Code, [2]ui.Color{}},
+	{"composer_mode_plan", "composer_mode_plan_description", icons.ListChecks, theme.Tints[0]},
+	{"composer_mode_flagship", "composer_mode_flagship_description", icons.Users, theme.Tints[1]},
 }
 
 // Permission is what the agent may do without asking.
@@ -37,16 +37,35 @@ type Permission int
 
 const (
 	AskFirst Permission = iota
+	SmartAccess
 	ProjectAccess
 	FullAccess
 )
 
 // Permissions are the permission modes' copy, icons and tints: asking
-// neutral, project access teal, full access amber.
+// neutral, smart blue, project access teal, full access amber.
 var Permissions = []choice{
-	{"composer_permission_ask", "composer_permission_ask_description", icons.CircleUser, [2]ui.Color{}},
-	{"composer_permission_project", "composer_permission_project_description", icons.CircleCheck, theme.Tints[2]},
-	{"composer_permission_full", "composer_permission_full_description", icons.TriangleAlert, theme.Tints[3]},
+	{"composer_permission_ask", "composer_permission_ask_description", icons.ShieldQuestion, [2]ui.Color{}},
+	{"composer_permission_smart", "composer_permission_smart_description", icons.ShieldCheck, theme.Tints[0]},
+	{"composer_permission_project", "composer_permission_project_description", icons.Folder, theme.Tints[2]},
+	{"composer_permission_full", "composer_permission_full_description", icons.ShieldAlert, theme.Tints[3]},
+}
+
+func (s *State) allowedPermissions() []Permission {
+	if s.Project != "" {
+		return []Permission{AskFirst, SmartAccess, ProjectAccess, FullAccess}
+	}
+	return []Permission{AskFirst, SmartAccess, FullAccess}
+}
+
+func (s *State) effectivePermission() Permission {
+	if s.Permission < AskFirst || int(s.Permission) >= len(Permissions) {
+		return AskFirst
+	}
+	if s.Permission == ProjectAccess && s.Project == "" {
+		return SmartAccess
+	}
+	return s.Permission
 }
 
 // choice is a label over a description, with the icon and the tint of its
@@ -152,15 +171,19 @@ func (s *State) cycleMode(ctx *Context) {
 	ctx.SelectMode(plugins[next-len(Modes)].Key)
 }
 
-// modeMenu is the mode's icon and label, a menu of the modes as Kit's choice
+// modeMenu is a pure icon button opening a menu of the modes as Kit's choice
 // rows: the icon in its tinted tile, the description, a check on the chosen
 // one. The packages' modes follow the built-in ones, each in its key's tint,
 // a mode that cannot be chosen disabled (live/mode.rs).
 func (s *State) modeMenu(c *ui.Context, ctx *Context) {
 	icon, label := s.modeLook(c, ctx)
 	active := activeMode(ctx)
-	kit.MenuButton(c.Key("mode"), s.menuID("mode"), func(b ui.Element) {
-		subtle(c, b.Disabled(ctx.Readonly), icon, label, theme.Of(c).Foreground)
+	id := s.menuID("mode")
+	kit.MenuButton(c.Key("mode"), id, func(b ui.Element) {
+		btn := kit.GhostLook(c, b.Disabled(ctx.Readonly), kit.MenuOpen(c, id)).
+			Label(label).Size(32, 32).Radius(16).TextColor(theme.Of(c).Foreground).Shrink(0).
+			Children(func() { ui.Icon(c, icon).FontSize(16) })
+		kit.Tooltip(c, btn, label)
 	}, func(menu *kit.Menu) {
 		for i, m := range Modes {
 			if menu.Item(i18n.T(c, m.label)).Description(i18n.T(c, m.description)).Icon(m.icon).Tint(m.tint).
@@ -184,23 +207,29 @@ func (s *State) modeMenu(c *ui.Context, ctx *Context) {
 	}, kit.MenuOptions{At: ui.AnchorTopStart, Self: ui.AnchorBottomStart, CheckRight: true})
 }
 
-// permissionMenu is the permission's icon and label, in the warning color
-// unless it asks every time, over a menu of the permissions as Kit's choice
-// rows; Full access has its description in the warning color.
+// permissionMenu is a pure icon button (warning color for full access) over a
+// menu of permissions scoped to the conversation: 4 tiers when bound to a
+// project (ask, smart, project, full) and 3 tiers otherwise (ask, smart, full).
 func (s *State) permissionMenu(c *ui.Context, ctx *Context) {
-	m := Permissions[s.Permission]
+	active := s.effectivePermission()
+	m := Permissions[active]
 	label := i18n.T(c, m.label)
-	kit.MenuButton(c.Key("permission"), s.menuID("permission"), func(b ui.Element) {
-		kit.Tooltip(c, subtle(c, b.Disabled(ctx.Readonly), m.icon, label, permissionColor(theme.Of(c), s.Permission)), label)
+	id := s.menuID("permission")
+	kit.MenuButton(c.Key("permission"), id, func(b ui.Element) {
+		btn := kit.GhostLook(c, b.Disabled(ctx.Readonly), kit.MenuOpen(c, id)).
+			Label(label).Size(32, 32).Radius(16).TextColor(permissionColor(theme.Of(c), active)).Shrink(0).
+			Children(func() { ui.Icon(c, m.icon).FontSize(16) })
+		kit.Tooltip(c, btn, label)
 	}, func(menu *kit.Menu) {
-		for i, m := range Permissions {
-			item := menu.Item(i18n.T(c, m.label)).Description(i18n.T(c, m.description)).Icon(m.icon).Tint(m.tint).
-				Checked(Permission(i) == s.Permission)
-			if Permission(i) == FullAccess {
+		for _, perm := range s.allowedPermissions() {
+			choice := Permissions[perm]
+			item := menu.Item(i18n.T(c, choice.label)).Description(i18n.T(c, choice.description)).Icon(choice.icon).Tint(choice.tint).
+				Checked(perm == active)
+			if perm == FullAccess {
 				item.Warning()
 			}
 			if item.Chosen() {
-				s.Permission = Permission(i)
+				s.Permission = perm
 			}
 		}
 	}, kit.MenuOptions{At: ui.AnchorTopStart, Self: ui.AnchorBottomStart, CheckRight: true})
@@ -514,7 +543,7 @@ func (s *State) settingsButton(c *ui.Context, ctx *Context, actions Actions) {
 		// A page left open before the scope changed is not shown.
 		s.page = settingsMain
 	} else {
-		hint += " · " + modeLabel + " · " + i18n.T(c, Permissions[s.Permission].label)
+		hint += " · " + modeLabel + " · " + i18n.T(c, Permissions[s.effectivePermission()].label)
 	}
 	b := kit.IconButton(c.Key("settings"), icons.Settings2, hint, 32, s.settings).Radius(16).Shrink(0).Disabled(ctx.Readonly)
 	b.HasPopup(ui.PopupDialog).Expanded(s.settings).OnClick(func() {
@@ -563,10 +592,18 @@ func (s *State) settingsButton(c *ui.Context, ctx *Context, actions Actions) {
 			}
 		case settingsPermission:
 			back()
-			choices(Permissions, int(s.Permission), func(i int) bool { return Permission(i) == FullAccess },
-				func(i int) { s.Permission = Permission(i) })
+			active := s.effectivePermission()
+			for _, perm := range s.allowedPermissions() {
+				m := Permissions[perm]
+				chosenPerm := perm
+				option(m.label, kit.Choice{
+					Label: i18n.T(c, m.label), Description: i18n.T(c, m.description), Icon: m.icon,
+					Tint: m.tint, Checked: chosenPerm == active, Warning: chosenPerm == FullAccess,
+				}, func() { s.Permission = chosenPerm })
+			}
 		default:
-			pm := Permissions[s.Permission]
+			activePerm := s.effectivePermission()
+			pm := Permissions[activePerm]
 			if len(ctx.Models) > 0 {
 				s.controls(c, ctx, actions)
 			} else if ctx.SelectModel != nil {
@@ -582,7 +619,7 @@ func (s *State) settingsButton(c *ui.Context, ctx *Context, actions Actions) {
 			}
 			if !ctx.modeHidden() {
 				row("mode-page", modeIcon, modeLabel, p.Foreground, settingsMode)
-				row("permission-page", pm.icon, i18n.T(c, pm.label), permissionColor(p, s.Permission), settingsPermission)
+				row("permission-page", pm.icon, i18n.T(c, pm.label), permissionColor(p, activePerm), settingsPermission)
 			}
 			s.renderPluginControls(c, "composer", ControlMenu)
 			if narrow && !ctx.HideExecutionLocation {

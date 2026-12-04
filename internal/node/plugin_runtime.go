@@ -63,7 +63,7 @@ func (node *Node) projectWorkDefaults(ctx context.Context, input protocol.StartP
 		}
 		if perm == nil && p != nil {
 			switch *p {
-			case protocol.PermissionAsk, protocol.PermissionProject, protocol.PermissionFull:
+			case protocol.PermissionAsk, protocol.PermissionSmart, protocol.PermissionProject, protocol.PermissionFull:
 				copied := *p
 				perm = &copied
 			}

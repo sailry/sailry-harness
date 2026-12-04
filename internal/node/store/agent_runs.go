@@ -138,9 +138,17 @@ func readTurnCapture(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (p
 			return value, err
 		}
 	}
+	fullConv := FullConversationDiscussion(ctx, &scope.association)
 	if executable && scope.bot() {
-		value.Config = botTurnConfig(value.Config, &scope.association, value.Roles)
-		value.Plugins = []protocol.PluginReference{}
+		if fullConv {
+			value.Config = botTurnConfigFull(value.Config, &scope.association, value.Roles)
+			if err = json.Unmarshal(plugins, &value.Plugins); err != nil {
+				return value, err
+			}
+		} else {
+			value.Config = botTurnConfig(value.Config, &scope.association, value.Roles)
+			value.Plugins = []protocol.PluginReference{}
+		}
 	} else if !scope.nativeBotAssociation() && scope.association.IsGroupChat() {
 		value.Config = discussionConfig(value.Config)
 		value.Plugins = []protocol.PluginReference{}
@@ -192,14 +200,25 @@ func captureTurnSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		}
 	}
 	value.Kind = kind
+	fullConv := FullConversationDiscussion(ctx, session.Association)
 	if DiscussionOnly(session) {
 		if session.IsSailryBotDiscussion() {
-			session.Config = botTurnConfig(session.Config, session.Association, value.Roles)
+			if fullConv {
+				session.Config = botTurnConfigFull(session.Config, session.Association, value.Roles)
+			} else {
+				session.Config = botTurnConfig(session.Config, session.Association, value.Roles)
+			}
 		} else {
 			session.Config = discussionConfig(session.Config)
 		}
 		value.Config = session.Config
-		value.Plugins = []protocol.PluginReference{}
+		if fullConv {
+			if value.Plugins, err = captureTurnPlugins(ctx, db, session.Config.Assistant); err != nil {
+				return settings, err
+			}
+		} else {
+			value.Plugins = []protocol.PluginReference{}
+		}
 	} else {
 		if value.Plugins, err = captureTurnPlugins(ctx, db, session.Config.Assistant); err != nil {
 			return settings, err
@@ -273,7 +292,7 @@ func captureTurnSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	if settings.compaction, err = readCompactionPolicy(ctx, db); err != nil {
 		return settings, err
 	}
-	if DiscussionOnly(session) {
+	if DiscussionOnly(session) && !fullConv {
 		settings.hooks = defaultHooksColumn
 	} else if settings.hooks, err = captureHooks(ctx, db); err != nil {
 		return settings, err
@@ -507,7 +526,7 @@ func claimAgentInvocation(ctx context.Context, db *sql.Conn, turn protocol.TurnI
 	session.Revision = queued.Turn.Revision
 	session.Worktree = run.Worktree
 	session.Roles = queued.Turn.Roles
-	inv := &AgentInvocation{Session: session, Run: run, Turn: queued.Turn, Message: queued.Message, Instructions: []AgentInstruction{}}
+	inv := &AgentInvocation{Session: session, Run: run, Turn: queued.Turn, Message: queued.Message, Instructions: []AgentInstruction{}, FullConversationTools: FullConversationDiscussion(ctx, session.Association)}
 	inv.User, inv.StorageUser = user, origin.ID
 	if session.Delegation != nil {
 		inv.ChildRole, err = ReadChildRole(ctx, db, turn)
@@ -552,7 +571,7 @@ func claimAgentInvocation(ctx context.Context, db *sql.Conn, turn protocol.TurnI
 			return nil, nil, err
 		}
 	}
-	if !DiscussionOnly(session) {
+	if !DiscussionOnly(session) || inv.FullConversationTools {
 		if err = json.Unmarshal(hookSettings, &inv.Hooks); err != nil {
 			return nil, nil, err
 		}

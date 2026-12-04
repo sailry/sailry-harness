@@ -16,6 +16,7 @@ const (
 	WorkModePlan      = protocol.WorkModePlan
 	WorkModeFlagship  = protocol.WorkModeFlagship
 	PermissionAsk     = protocol.PermissionAsk
+	PermissionSmart   = protocol.PermissionSmart
 	PermissionProject = protocol.PermissionProject
 	PermissionFull    = protocol.PermissionFull
 )

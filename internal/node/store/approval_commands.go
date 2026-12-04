@@ -139,7 +139,7 @@ func BeginApproval(ctx context.Context, db *sql.Conn, turn protocol.TurnID, iden
 	discussionAllowed := binding != nil && binding.DiscussionAllowed && binding.Owner == (protocol.PluginReference{}) && binding.Operation == nil
 	if scope, err := readDiscussionTurnScope(ctx, db, turn); err != nil {
 		return value, nil, err
-	} else if scope.restricted() {
+	} else if scope.restricted() && !FullConversationDiscussion(ctx, &scope.association) {
 		project := explicitProjectTask && binding.Owner == (protocol.PluginReference{})
 		allowed := project
 		if scope.bot() {

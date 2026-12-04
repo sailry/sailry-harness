@@ -656,9 +656,11 @@ composer_mode_code_description: Работа с кодом, файлами и м
 composer_mode_plan_description: Планирование проектов и решений без запуска кода и записи файлов
 composer_mode_flagship_description: Несколько агентов для кода, файлов, рефакторинга и организации
 composer_permission_ask: Спросите каждый раз
+composer_permission_smart: Умные разрешения
 composer_permission_project: Доступ к проекту
 composer_permission_full: Полный доступ
 composer_permission_ask_description: Задавать вопрос перед редактированием файлов или выполнением команд
+composer_permission_smart_description: Автоматически одобрять обычные и изолированные действия; спрашивать перед рискованными правками и командами
 composer_permission_project_description: Редактировать файлы проекта автоматически; спрашивать перед запуском команд
 composer_permission_full_description: Редактирование файлов и автоматическое выполнение команд, в том числе вне проекта
 composer_host_local: Локальный

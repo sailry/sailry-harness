@@ -74,6 +74,7 @@ var modeFeatures = map[composer.Mode]protocol.FeatureUse{
 
 var permissionFeatures = map[composer.Permission]protocol.FeatureUse{
 	composer.AskFirst:      protocol.FeatureUseComposerPermissionAsk,
+	composer.SmartAccess:   protocol.FeatureUseComposerPermissionSmart,
 	composer.ProjectAccess: protocol.FeatureUseComposerPermissionProject,
 	composer.FullAccess:    protocol.FeatureUseComposerPermissionFull,
 }

@@ -656,9 +656,11 @@ composer_mode_code_description: Bearbeitet Code, Dateien und Informationen für 
 composer_mode_plan_description: Plant Projekte und Lösungen, ohne Code auszuführen oder Dateien zu schreiben
 composer_mode_flagship_description: Mehrere Agenten für Code und Dateien, geeignet für Refactoring und Ordnung
 composer_permission_ask: Fragen Sie jedes Mal
+composer_permission_smart: Intelligente Berechtigungen
 composer_permission_project: Zugriff auf Projekte
 composer_permission_full: Vollständiger Zugriff auf
 composer_permission_ask_description: Vor dem Bearbeiten von Dateien oder Ausführen von Befehlen fragen
+composer_permission_smart_description: Routine- und Sandbox-Aktionen automatisch genehmigen; vor riskanten Änderungen oder Befehlen fragen
 composer_permission_project_description: Projektdateien automatisch bearbeiten; vor Ausführung von Befehlen fragen
 composer_permission_full_description: Dateien bearbeiten und Befehle automatisch ausführen, auch außerhalb des Projekts
 composer_host_local: Lokal

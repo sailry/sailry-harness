@@ -43,6 +43,9 @@ type AgentInvocation struct {
 	// ConnectionTargets bounds the existing profiles reachable by this turn.
 	// A delegated turn starts with its parent's capture, including an empty one.
 	ConnectionTargets []protocol.ConnectionResource
+	// FullConversationTools is true when the session's DirectoryDiscussion
+	// registration opted into the full ordinary conversation toolset.
+	FullConversationTools bool
 }
 type AgentState struct {
 	Session protocol.Session

@@ -116,9 +116,9 @@ func ApprovedWorkspaceRequest(ctx context.Context, db *sql.Conn, turn protocol.T
 	if err := admittedToolRequest(ctx, db, turn, approval, request); err != nil {
 		return err
 	}
-	if discussion, err := IsDiscussionTurn(ctx, db, turn); err != nil {
+	if scope, err := readDiscussionTurnScope(ctx, db, turn); err != nil {
 		return err
-	} else if discussion {
+	} else if scope.restricted() && !FullConversationDiscussion(ctx, &scope.association) {
 		return fault(protocol.ErrorCodePermissionDenied, "a discussion cannot execute workspace tools")
 	}
 	return nil

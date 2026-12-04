@@ -107,9 +107,13 @@ func IsDiscussionTurn(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (
 	return scope.restricted(), err
 }
 
-func projectDiscussionSession(session *protocol.Session) {
+func projectDiscussionSession(ctx context.Context, session *protocol.Session) {
 	if !session.Archived && DiscussionOnly(*session) {
-		session.Config = discussionConfig(session.Config)
+		if FullConversationDiscussion(ctx, session.Association) {
+			session.Config = discussionConfigPreservePermission(session.Config)
+		} else {
+			session.Config = discussionConfig(session.Config)
+		}
 	}
 }
 
@@ -186,7 +190,14 @@ func IsTeamBotDiscussion(session protocol.Session) bool {
 }
 
 func botTurnConfig(config protocol.SessionConfig, association *protocol.ConversationAssociation, roles protocol.RoleSnapshot) protocol.SessionConfig {
-	config = discussionConfig(config)
+	return botTurnConfigWith(discussionConfig(config), association, roles)
+}
+
+func botTurnConfigFull(config protocol.SessionConfig, association *protocol.ConversationAssociation, roles protocol.RoleSnapshot) protocol.SessionConfig {
+	return botTurnConfigWith(discussionConfigPreservePermission(config), association, roles)
+}
+
+func botTurnConfigWith(config protocol.SessionConfig, association *protocol.ConversationAssociation, roles protocol.RoleSnapshot) protocol.SessionConfig {
 	// The saved mode belongs to independent project execution, not to this turn.
 	config.Mode = protocol.WorkModeCode
 	role, _ := BotRecipientRosterFor(association, config.Silent, roles)

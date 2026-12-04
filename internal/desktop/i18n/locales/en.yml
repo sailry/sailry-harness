@@ -656,9 +656,11 @@ composer_mode_code_description: Handle code, files and information for most task
 composer_mode_plan_description: Plan projects and solutions without running code or writing files
 composer_mode_flagship_description: Multiple agents work on code and files, suited to refactoring and organization
 composer_permission_ask: Ask every time
+composer_permission_smart: Smart permissions
 composer_permission_project: Project access
 composer_permission_full: Full access
 composer_permission_ask_description: Ask before editing files or running commands
+composer_permission_smart_description: Auto-approve routine and sandboxed actions; ask before risky edits or commands
 composer_permission_project_description: Edit project files automatically; ask before running commands
 composer_permission_full_description: Edit files and run commands automatically, including outside the project
 composer_host_local: Local
