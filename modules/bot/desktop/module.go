@@ -777,6 +777,7 @@ func (p *controller) callBotAction(action string, input any, done func(json.RawM
 			Kind: "call_native_module",
 			Data: &protocol.NativeModuleCall{
 				Module:   bot.ModuleID,
+				Scope:    protocol.NativeModuleScopeProfile,
 				Action:   action,
 				Input:    rawInput,
 				ReadOnly: action == "get_state" || action == "start_channel_qr" || action == "poll_channel_qr",

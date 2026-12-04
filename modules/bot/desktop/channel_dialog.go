@@ -441,9 +441,9 @@ func (p *controller) renderChannelDialog(c *ui.Context) {
 				})
 			})
 			if d.problem != "" {
-				ui.Text(c.Key("error"), d.problem).FontSize(14).TextColor(pal.Danger)
+				ui.Text(c.Key("error"), d.problem).FontSize(14).TextColor(pal.Danger).Padding(8, 0, 0, 0)
 			}
-			ui.Row(c.Key("actions")).FillWidth().Justify(ui.End).Gap(8).Children(func() {
+			kit.DialogFooter(c, func() {
 				kit.Secondary(c.Key("cancel"), i18n.T(c, "bot_channel_cancel")).Disabled(d.busy).OnClick(func() {
 					d.close()
 				})

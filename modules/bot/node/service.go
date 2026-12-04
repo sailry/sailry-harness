@@ -31,12 +31,13 @@ type BotService struct {
 var (
 	_ moduleapi.ModuleService        = (*BotService)(nil)
 	_ moduleapi.ProfileModuleService = (*BotService)(nil)
+	_ moduleapi.CommandPolicies      = (*BotService)(nil)
 )
 
 func (s *BotService) AllowProfileScope() bool { return true }
 
-// CommandPolicies marks state-mutating bot actions as configuration writes.
-func (s *BotService) CommandPolicies() map[string]moduleapi.CommandPolicy {
+// RegisteredCommands marks state-mutating bot actions as configuration writes.
+func (s *BotService) RegisteredCommands() map[string]moduleapi.CommandPolicy {
 	return map[string]moduleapi.CommandPolicy{
 		"set_permission":   {ConfigurationWrite: true},
 		"save_channel":     {ConfigurationWrite: true},
