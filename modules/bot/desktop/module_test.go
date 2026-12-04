@@ -383,3 +383,40 @@ func TestBotLinkSchemeNonInteractiveAvatarAndLayeredRegistration(t *testing.T) {
 		t.Fatalf("active bot decoration = %+v (ok=%v)", dec2, ok)
 	}
 }
+
+func TestSidebarWaitingUsesDotOnly(t *testing.T) {
+	cat := i18n.New(Locales)
+	nodeID := protocol.NodeID{1}
+	roleID := protocol.NewRoleID()
+	snap := &protocol.Snapshot{
+		Node: nodeID,
+		Roles: []protocol.RoleProfile{
+			{ID: roleID, Name: "Design Group", Description: "UI polish"},
+		},
+	}
+	services := viewapi.Services{
+		Node:      nodeID,
+		Connected: func() bool { return true },
+		Snapshot:  func(protocol.NodeID) (*protocol.Snapshot, bool) { return snap, true },
+	}
+	cfg := defaultConfig()
+	WithSidebarItemDecorator(func(_ *ui.Context, _ ContactView) SidebarBadge {
+		return SidebarBadge{WaitingCount: 2}
+	})(&cfg)
+	ctx := viewapi.WithServices(context.Background(), services)
+	ctrl := newController(ctx, services, func() bool { return true }, cfg, nil)
+	defer ctrl.close()
+	ctrl.sync()
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		i18n.Bind(c, cat)
+		ctrl.renderSidebar(c)
+	}, 300, 400)
+	tt.Frame()
+	if !tt.HasText("Design Group") {
+		t.Fatalf("sidebar missing contact name: %v", tt.Texts())
+	}
+	if tt.HasText("2") {
+		t.Fatalf("sidebar should use dot instead of numeric badge '2': %v", tt.Texts())
+	}
+}

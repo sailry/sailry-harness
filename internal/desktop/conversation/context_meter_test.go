@@ -400,3 +400,41 @@ func TestContextMeterConnectionPath(t *testing.T) {
 		})
 	}
 }
+
+func TestSimpleContextMeterShowsCoreUsageWithoutDetailsToggle(t *testing.T) {
+	d := meterStats()
+	d.Cost = "$0.08"
+	s := &conversation.ContextMeterState{
+		Simple: true,
+		Open:   true,
+		Metrics: func(*ui.Context) conversation.MetricSet {
+			return conversation.MetricSet{
+				Lead: []conversation.Metric{{
+					Label: "OpenAI",
+					Rows: []conversation.Row{
+						{Label: "5h window", Value: "80%", Meter: true, Progress: 80},
+					},
+				}},
+			}
+		},
+	}
+	tt := meterTester(t, s, d)
+	meterSettle(tt)
+	for _, want := range []string{
+		"$0.08",
+		i18n.In("en", "composer_tokens"),
+		i18n.In("en", "meter_cost"),
+		i18n.In("en", "meter_speed"),
+		i18n.In("en", "meter_first_output"),
+		i18n.In("en", "composer_turns"),
+		"OpenAI",
+		"5h window",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("simple context meter popover missing %q: %v", want, tt.Texts())
+		}
+	}
+	if tt.HasText(i18n.In("en", "meter_details")) {
+		t.Fatalf("simple context meter must not show details toggle: %v", tt.Texts())
+	}
+}

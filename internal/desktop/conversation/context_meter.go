@@ -140,7 +140,10 @@ type ContextMeterState struct {
 	ActivePeer string
 	// Compact narrows the strip on tight widths, keeping the context ring.
 	Compact bool
-	folds   map[string]bool
+	// Simple renders a single compact inline ring button (for Bot/Group composer
+	// toolbars) with a consumer-friendly summary popover and no details drawer.
+	Simple bool
+	folds  map[string]bool
 	// Metrics are the usage figures the summary lists under the context:
 	// the providers' quotas as bars, then each owner's figures; nil for
 	// none. The composer sets it each frame.
@@ -207,7 +210,174 @@ func ContextMeter(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 	if d == nil {
 		return
 	}
+	if s.Simple {
+		renderSimpleContextMeter(c, s, d)
+		return
+	}
 	renderComposerTelemetryStrip(c, s, d)
+}
+
+func renderSimpleContextMeter(c *ui.Context, s *ContextMeterState, d *ContextStats) {
+	p := theme.Of(c)
+	key, tone := d.State()
+	if tone == kit.Info {
+		tone = kit.Neutral
+	}
+	pct := d.percent()
+	hint := i18n.T(c, "meter_title") + " · " + i18n.T(c, key)
+	if pct >= 0 && !d.Compacting {
+		hint = i18n.T(c, "meter_title") + " · " + strings.ReplaceAll(i18n.T(c, "meter_used_percent"), "%{value}", percentLabel(pct))
+	}
+	b := ui.ButtonBase(c.Key("context-meter")).Label(hint).Size(32, 32).Radius(16).Shrink(0).
+		Center().Cursor(ui.CursorPointer)
+	if b.Hovered() || s.Open {
+		b.Background(p.Hover)
+	}
+	kit.Tooltip(c, b, hint)
+	if s.Open {
+		s.ActivePopover = popoverContext
+	} else if s.ActivePopover == popoverContext {
+		s.ActivePopover = ""
+	}
+	b.HasPopup(ui.PopupDialog).Expanded(s.Open).
+		Children(func() {
+			kit.Ring(c, max(pct, 0), d.Compacting, tone, "")
+		}).
+		OnClick(func() {
+			next := !s.Open
+			s.Open = next
+			if next {
+				s.ActivePopover = popoverContext
+				s.quotaOpen, s.tpsOpen, s.turnsOpen = false, false, false
+			} else if s.ActivePopover == popoverContext {
+				s.ActivePopover = ""
+			}
+		})
+
+	activeStats, loadingPeer := resolvePeerStats(s, d)
+	var quotaMetrics []Metric
+	if s.Metrics != nil {
+		quotaMetrics = collectQuotaMetrics(s.Metrics(c).Lead)
+	}
+	panel := kit.Popover(c, b, &s.Open, func() {
+		if len(d.Peers) > 1 {
+			renderPeerSwitcher(c, s, d.Peers)
+			ui.Divider(c.Key("peer-divider")).Background(p.Border)
+		}
+		viewStats := activeStats
+		if viewStats == nil {
+			if loadingPeer {
+				viewStats = &ContextStats{}
+			} else {
+				viewStats = d
+			}
+		}
+		_, window := c.Size()
+		ui.Scroll(c.Key("simple-scroll")).FillWidth().MaxHeight(min(usagePanelHeight, max(window-usagePanelRoom, usagePanelLeast))).
+			Padding(14, 16).Children(func() {
+			renderSimpleContextBody(c, viewStats, quotaMetrics)
+		})
+	})
+	if !s.Open && s.ActivePopover == popoverContext {
+		s.ActivePopover = ""
+	}
+	if panel != (ui.Element{}) {
+		width := float32(320)
+		if len(quotaMetrics) > 0 {
+			width = max(width, quotaPopoverWidth(quotaMetrics))
+		}
+		panel.AttachTo(b, ui.AnchorTopEnd, ui.AnchorBottomEnd).Margin(0, 0, 8, 0).Padding(0).Width(width)
+		if len(d.Peers) > 1 {
+			kit.Snapped(panel)
+		}
+	}
+}
+
+func renderSimpleContextBody(c *ui.Context, d *ContextStats, quotaMetrics []Metric) {
+	p := theme.Of(c)
+	key, _ := d.State()
+	percent := d.percent()
+	tokens := contextUnknown
+	if d.Input != nil || d.Output != nil {
+		var n uint64
+		if d.Input != nil {
+			n += *d.Input
+		}
+		if d.Output != nil {
+			n += *d.Output
+		}
+		tokens = Count(int(n))
+	}
+	cost := strings.TrimSpace(d.Cost)
+	if cost == "" {
+		cost = contextUnknown
+	}
+	speed := contextUnknown
+	if d.RecentSpeed != nil && *d.RecentSpeed > 0 {
+		speed = fmt.Sprintf("%.0f/s", *d.RecentSpeed)
+	} else if d.Speed != nil && *d.Speed > 0 {
+		speed = fmt.Sprintf("%.0f/s", *d.Speed)
+	}
+	first := contextUnknown
+	if d.RecentFirstToken != nil {
+		first = contextDuration(c, *d.RecentFirstToken)
+	} else if d.FirstToken != nil {
+		first = contextDuration(c, *d.FirstToken)
+	}
+	turns := contextUnknown
+	if d.Turns != nil {
+		turns = fmt.Sprint(*d.Turns)
+	}
+
+	ui.Column(c.Key("simple-body")).FillWidth().Gap(12).Children(func() {
+		ui.Column(c.Key("window")).FillWidth().Gap(8).Children(func() {
+			ui.Row(c.Key("share")).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+				share := i18n.T(c, key)
+				if percent >= 0 && !d.Compacting {
+					share = strings.ReplaceAll(i18n.T(c, "meter_used_percent"), "%{value}", percentLabel(percent))
+				}
+				ui.Text(c, share).FontSize(14).FontWeight(500).Grow(1).MinWidth(0).SingleLine()
+				ui.Text(c, tokenLabel(d.Tokens, d.Estimated)+" / "+contextBoundLabel(d.Limit)).FontSize(13).
+					FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.MutedForeground)
+			})
+			ui.Progress(c.Key("bar"), max(percent, 0)/100).FillWidth().Height(4).Label(i18n.T(c, "meter_title"))
+			var notes []string
+			if d.Threshold > 0 {
+				notes = append(notes, strings.ReplaceAll(i18n.T(c, "meter_compact_at"), "%{value}", contextBoundLabel(d.Threshold)))
+			}
+			if d.Compactions > 0 {
+				notes = append(notes, strings.ReplaceAll(i18n.T(c, "meter_compactions"), "%{count}", fmt.Sprint(d.Compactions)))
+			}
+			if len(notes) > 0 {
+				ui.Text(c.Key("notes"), strings.Join(notes, " · ")).FontSize(12).TextColor(p.MutedForeground)
+			}
+		})
+
+		ui.Column(c.Key("stats")).FillWidth().Gap(8).Children(func() {
+			renderTelemetryTileRow(c, "usage-row", [2][2]string{
+				{i18n.T(c, "composer_tokens"), tokens},
+				{i18n.T(c, "meter_cost"), cost},
+			})
+			ui.Row(c.Key("pace-row")).FillWidth().Gap(8).Children(func() {
+				for i, tile := range [3][2]string{
+					{i18n.T(c, "meter_speed"), speed},
+					{i18n.T(c, "meter_first_output"), first},
+					{i18n.T(c, "composer_turns"), turns},
+				} {
+					ui.Column(c.Key(fmt.Sprintf("pace-%d", i))).Grow(1).Basis(0).MinWidth(0).Padding(8, 10).Gap(2).Radius(10).
+						Background(telemetryTileBackground(p)).Border(1, telemetryTileBorder(p)).Children(func() {
+						ui.Text(c, tile[0]).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+						ui.Text(c, tile[1]).FontSize(13).FontWeight(500).FontFeatures("tnum").SingleLine()
+					})
+				}
+			})
+		})
+
+		if len(quotaMetrics) > 0 {
+			ui.Divider(c.Key("quota-div")).Background(p.Border)
+			renderQuotaPopoverBody(c, quotaMetrics)
+		}
+	})
 }
 
 func renderContextRingChip(c *ui.Context, s *ContextMeterState, d *ContextStats) {

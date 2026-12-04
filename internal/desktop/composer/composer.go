@@ -662,6 +662,12 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 					s.settingsButton(c, ctx, actions)
 				}
 			}
+			if ctx.Docked && ctx.HideModelPicker && s.Indicator != nil {
+				s.Meter.Metrics = s.Metrics
+				s.Meter.Compact = true
+				s.Meter.Simple = true
+				s.Indicator(c)
+			}
 			s.dictation(c, ctx, actions)
 			if s.Running || s.Dictation.Phase == Idle {
 				s.sendButton(c, ctx, submit, actions.Stop)
@@ -745,6 +751,7 @@ func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 		if s.Indicator != nil {
 			s.Meter.Metrics = s.Metrics
 			s.Meter.Compact = compact || narrow
+			s.Meter.Simple = false
 			s.Indicator(c)
 		}
 	})

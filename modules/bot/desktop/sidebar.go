@@ -2,7 +2,6 @@ package botdesktop
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 
@@ -318,10 +317,8 @@ func (p *controller) renderSidebar(c *ui.Context) {
 							ui.Text(c.Key("name"), ct.Name).FontSize(14).FontWeight(weight).
 								TextColor(pal.Foreground).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 							switch {
-							case badge.WaitingCount == 1:
+							case badge.WaitingCount > 0:
 								ui.Box(c.Key("wait-dot")).Size(7, 7).Radius(4).Background(pal.Warning).Shrink(0)
-							case badge.WaitingCount > 1:
-								kit.Badge(c.Key("wait-badge"), fmt.Sprintf("%d", badge.WaitingCount), kit.Caution).Shrink(0)
 							case badge.Failed:
 								ui.Box(c.Key("fail-dot")).Size(7, 7).Radius(4).Background(pal.Danger).Shrink(0)
 							case ct.Replying || badge.Running:
