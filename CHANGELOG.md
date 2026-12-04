@@ -3,6 +3,14 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.0-alpha.4](https://github.com/sailry/sailry-harness/releases/tag/v0.4.0-alpha.4)
+
+- Unify Desktop highlight, mention, and link tokens onto `LinkInk()`, add declarative `RegisterLinkScheme` / `RegisterLinkSchemeWithPriority` support, and render `sailry-bot://` references as non-interactive avatar badges with description tooltips.
+- Polish Bot and Group Desktop workspaces: remove recent-session clutter on project new-session pages, default-select the most recent project, display Bot model names beside overview titles, consolidate card actions into vertical overflow menus, add the inline Bot context ring popover with borderless tinted usage tiles, and unify sidebar waiting indicators to status dots.
+- Make Markdown tables fill available container width and scroll internally when overflowing, remove background fills from dashed empty-state boxes, remove subtitles from shared `kit.DialogHeader` (and export `DialogHeader`/`DialogHeaderRow`/`DialogFooter` via `sdk/desktop/controls`), and unify row title-description spacing on `kit.TitleGap`.
+- Fix `botdesktop` native module RPC envelope unwrapping and profile-scoped authorization, implement `moduleapi.CommandPolicies` (`RegisteredCommands`) and local-owner checks on `BotService`, and fix the invisible `terminal_take_control` primary button label.
+- Lock the Android pairing QR scanner (`PairingScannerActivity` + `CaptureActivity`) to portrait orientation.
+
 ## [0.4.0-alpha.3](https://github.com/sailry/sailry-harness/releases/tag/v0.4.0-alpha.3)
 
 - Reinforce ACP text-only tool protocol instructions and replay reminders so models emit Sailry XML tool calls instead of attempting unregistered native function calls on long histories.
