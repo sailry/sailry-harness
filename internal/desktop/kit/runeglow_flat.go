@@ -875,13 +875,13 @@ func (s *botSim) setState(next BotAvatarState, immediate bool) {
 		s.lookYW.set(2.0, 0.5, 1.8, 13)
 		s.unreadHopAt = s.t + 0.9 + s.rand()*1.4
 	default:
-		s.yawW.set(rgGazeYaw, 2.6, 5.4, 2)
-		s.pitchW.set(rgGazePitch, 2.8, 5.8, 1.8)
-		s.rollW.set(rgGazeRoll, 3.4, 6.6, 1.5)
-		s.gazeAt = 0
+		s.yawW.set(rgGazeYaw*0.45, 5.0, 9.0, 1.4)
+		s.pitchW.set(rgGazePitch*0.45, 5.5, 9.5, 1.3)
+		s.rollW.set(rgGazeRoll*0.5, 6.0, 10.0, 1.2)
+		s.gazeAt = s.t + 3.0 + s.rand()*4.0
 		s.gazeDir = [2]float64{0, 0}
-		s.lookXW.set(3.6, 0.6, 2.2, 13)
-		s.lookYW.set(2.4, 0.6, 2.2, 13)
+		s.lookXW.set(1.8, 2.5, 6.0, 8)
+		s.lookYW.set(1.1, 2.5, 6.0, 8)
 		s.flipAt = s.nextFlip(s.t, 0.6)
 	}
 }
@@ -952,12 +952,21 @@ func (s *botSim) update(dt float64) {
 
 	if (s.state == BotStateDefault || s.state == BotStateUnread) && t >= s.gazeAt {
 		gx, gy := s.nextGaze()
+		if s.state == BotStateDefault && (gx != 0 || gy != 0) && s.rand() < 0.50 {
+			gx, gy = 0, 0
+		}
 		s.gazeDir = [2]float64{gx, gy}
 		reach := 0.84 + s.rand()*0.16
-		s.yawW.aim(gx * rgGazeYaw * reach * s.turnK)
-		s.pitchW.aim(gy * rgGazePitch * reach * s.turnK)
-		s.rollW.aim(gx * rgGazeRoll * reach * s.turnK)
-		s.gazeAt = t + rgGazeMin + s.rand()*(rgGazeMax-rgGazeMin)
+		amp := s.turnK
+		if s.state == BotStateDefault {
+			amp *= 0.45
+			s.gazeAt = t + 8.0 + s.rand()*7.0
+		} else {
+			s.gazeAt = t + rgGazeMin + s.rand()*(rgGazeMax-rgGazeMin)
+		}
+		s.yawW.aim(gx * rgGazeYaw * reach * amp)
+		s.pitchW.aim(gy * rgGazePitch * reach * amp)
+		s.rollW.aim(gx * rgGazeRoll * reach * amp)
 	}
 
 	s.yawW.update(t, dt)
@@ -979,10 +988,13 @@ func (s *botSim) update(dt float64) {
 	// Blinks
 	if t >= s.blinkAt && !s.blink.active() && wd+ww > 0.5 {
 		s.blink.fire()
-		s.blinkAgain = !s.blinkAgain && s.rand() < 0.22
-		if s.blinkAgain {
+		s.blinkAgain = !s.blinkAgain && s.rand() < 0.18
+		switch {
+		case s.blinkAgain:
 			s.blinkAt = t + 0.28
-		} else {
+		case s.state == BotStateDefault:
+			s.blinkAt = t + 4.5 + s.rand()*4.0
+		default:
 			s.blinkAt = t + 2.2 + s.rand()*2.6
 		}
 	}
@@ -994,10 +1006,17 @@ func (s *botSim) update(dt float64) {
 	// Eye darts
 	if t >= s.dartAt && !s.dart.active() && wd+ww > 0.5 {
 		s.dart.fire()
-		s.dartX = (s.rand()*2 - 1) * 4
-		s.dartY = (s.rand()*2 - 1) * 2
-		s.dart.duration = 0.25 + s.rand()*0.45
-		s.dartAt = t + 1.2 + s.rand()*2.6
+		if s.state == BotStateDefault {
+			s.dartX = (s.rand()*2 - 1) * 2.2
+			s.dartY = (s.rand()*2 - 1) * 1.2
+			s.dart.duration = 0.25 + s.rand()*0.35
+			s.dartAt = t + 5.0 + s.rand()*6.0
+		} else {
+			s.dartX = (s.rand()*2 - 1) * 4
+			s.dartY = (s.rand()*2 - 1) * 2
+			s.dart.duration = 0.25 + s.rand()*0.45
+			s.dartAt = t + 1.2 + s.rand()*2.6
+		}
 	}
 	s.dart.update(dt)
 	if s.dart.active() {
@@ -1193,7 +1212,11 @@ func (s *botSim) update(dt float64) {
 	p.breath = breath
 	sx += breath * (0.008 + 0.014*ws)
 	sy += breath * (0.012 + 0.02*ws)
-	bob := math.Sin(t*rgTau/3.4) * 2 * (1 - ws)
+	bobAmp := 2.0
+	if s.state == BotStateDefault {
+		bobAmp = 0.5
+	}
+	bob := math.Sin(t*rgTau/3.4) * bobAmp * (1 - ws)
 
 	// Compose & jelly spring
 	p.yaw = s.baseYaw + spin
