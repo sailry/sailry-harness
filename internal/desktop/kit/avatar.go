@@ -79,30 +79,33 @@ func ChildAvatar(c *ui.Context, id, avatar string, size float32) ui.Element {
 	return RoleAvatar(c, id, avatar, size)
 }
 
-// SquadAvatar is how a squad shows everywhere: its members' portraits
-// (BotAvatar values) on overlapping circles inside one square of size, the
-// first three of them. Squads have no picture of their own; one without
-// members shows the mark its ID generates.
+// SquadAvatar is how a squad shows everywhere: its members' animated Runeglow
+// Flat avatars arranged in a compact cluster inside one square of size (the
+// first three of them), or the mark its ID generates while it has no members.
 func SquadAvatar(c *ui.Context, id string, members []string, size float32) ui.Element {
+	return SquadAvatarMoving(c, id, members, size, BotIdle)
+}
+
+// SquadAvatarMoving is SquadAvatar with explicit motion for every member avatar.
+func SquadAvatarMoving(c *ui.Context, id string, members []string, size float32, motion BotMotion) ui.Element {
 	switch len(members) {
 	case 0:
 		return TeamAvatar(c, id, "", size)
 	case 1:
-		return BotAvatar(c, members[0], size)
+		return BotAvatarMoving(c, members[0], size, motion)
 	}
-	member := size * .66
+	member := size * 0.56
 	offset := size - member
 	at := [3]ui.Point{{X: 0, Y: 0}, {X: offset, Y: offset}}
 	if len(members) > 2 {
-		at = [3]ui.Point{{X: offset / 2, Y: 0}, {X: 0, Y: offset}, {X: offset, Y: offset}}
+		// Triangle cluster: top-left, top-right, bottom-center.
+		at = [3]ui.Point{{X: 0, Y: 0}, {X: offset, Y: 0}, {X: offset / 2, Y: offset}}
 	}
-	ring := max(1, member/16)
 	return ui.Box(c).Size(size, size).Shrink(0).Children(func() {
 		for i, a := range members[:min(len(members), 3)] {
-			// A ring in the page's color keeps each circle apart from the one
-			// it overlaps.
-			ui.Box(c.Key(i)).Absolute().Left(at[i].X).Top(at[i].Y).Size(member, member).Radius(member / 2).
-				Clip().Background(theme.Of(c).Background).Padding(ring).Children(func() { BotAvatar(c, a, member-2*ring) })
+			ui.Box(c.Key(i)).Absolute().Left(at[i].X).Top(at[i].Y).Size(member, member).Children(func() {
+				BotAvatarMoving(c, a, member, motion)
+			})
 		}
 	})
 }

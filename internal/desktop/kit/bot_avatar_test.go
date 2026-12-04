@@ -2,12 +2,11 @@ package kit
 
 import (
 	"bytes"
-	"github.com/sailry/sailry-harness/internal/portraits"
-	"github.com/sailry/sailry-harness/internal/protocol"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 func TestParseBotAvatarAcceptsOnlyKnownShapesAndColors(t *testing.T) {
@@ -18,7 +17,8 @@ func TestParseBotAvatarAcceptsOnlyKnownShapesAndColors(t *testing.T) {
 	}{
 		{"bot-droid-blue", "droid", true},
 		{"bot-cat-apricot", "cat", true},
-		{"bot-dot-blue", "", false},
+		{"bot-clover-default", "clover", true},
+		{"bot-dot-blue", "dot", true},
 		{"bot-droid-black", "", false},
 		{"avatar-abc", "", false},
 		{"", "", false},
@@ -33,40 +33,73 @@ func TestParseBotAvatarAcceptsOnlyKnownShapesAndColors(t *testing.T) {
 func TestBotAvatarForIsStableAndValid(t *testing.T) {
 	for _, seed := range []string{"", "x", "avatar-k2j3h4", "bot:ops"} {
 		a := BotAvatarFor(seed)
-		if _, ok := portraits.Lookup(a); !ok || a != BotAvatarFor(seed) {
+		if !protocol.ValidBotAvatar(a) || a != BotAvatarFor(seed) {
 			t.Fatalf("BotAvatarFor(%q) = %q", seed, a)
 		}
 	}
 }
 
-func TestOneWorksPortraitsAreStillGalleryCards(t *testing.T) {
+func TestRuneglowFlatShapesAndAnimation(t *testing.T) {
 	blank := ui.NewTesterWith(func(c *ui.Context) { ui.Box(c).Size(64, 64) }, 64, 64, ui.TesterOptions{})
 	blank.Frame()
 	ground := blank.Image().At(0, 0)
-	all := portraits.Choices()
-	for _, preset := range all {
-		still := stillPortrait(preset.ID)
-		if w, h := still.Size(); w != 512 || h != 512 {
-			t.Fatalf("%s card %d by %d", preset.ID, w, h)
-		}
-		view := ui.NewTesterWith(func(c *ui.Context) { BotAvatar(c, preset.ID, 64) }, 64, 64, ui.TesterOptions{})
+
+	shapes := BotAvatarShapes()
+	if len(shapes) != 21 {
+		t.Fatalf("expected 21 Runeglow Flat shapes, got %d", len(shapes))
+	}
+	for _, shape := range shapes {
+		id := BotAvatarID(shape, protocol.BotAvatarDefaultColor)
+		view := ui.NewTesterWith(func(c *ui.Context) {
+			BotAvatarMoving(c, id, 64, BotStill)
+		}, 64, 64, ui.TesterOptions{})
 		view.Frame()
 		img := view.Image()
-		// The circle leaves the corner to the page and the card covers its
-		// center.
 		if img.At(0, 0) != ground || img.At(32, 32) == ground {
-			t.Fatalf("%s corner %v center %v over %v", preset.ID, img.At(0, 0), img.At(32, 32), ground)
+			t.Fatalf("shape %s corner %v center %v over %v", shape, img.At(0, 0), img.At(32, 32), ground)
 		}
 	}
-	for _, motion := range []BotMotion{BotStill, BotIdle} {
-		tt := ui.NewTesterWith(func(c *ui.Context) { BotAvatarMoving(c, "ow-fox-orange", 64, motion) }, 64, 64, ui.TesterOptions{})
-		tt.Frame()
-		first := bytes.Clone(tt.Image().Pix)
-		tt.Advance(1600 * time.Millisecond)
-		tt.Frame()
-		if !bytes.Equal(first, tt.Image().Pix) {
-			t.Errorf("motion %v changes the portrait", motion)
-		}
+
+	// BotStill / ReduceMotion stays static across time.
+	still := ui.NewTesterWith(func(c *ui.Context) {
+		BotAvatarMoving(c, "bot-clover-default", 64, BotStill)
+	}, 64, 64, ui.TesterOptions{})
+	still.Frame()
+	firstStill := bytes.Clone(still.Image().Pix)
+	still.Advance(600 * time.Millisecond)
+	still.Frame()
+	if !bytes.Equal(firstStill, still.Image().Pix) {
+		t.Error("BotStill changed across frames")
+	}
+
+	// BotWorking animates dynamically across frames.
+	moving := ui.NewTesterWith(func(c *ui.Context) {
+		BotAvatarMoving(c, "bot-clover-default", 64, BotWorking)
+	}, 64, 64, ui.TesterOptions{})
+	moving.Frame()
+	firstMoving := bytes.Clone(moving.Image().Pix)
+	for range 12 {
+		moving.Advance(40 * time.Millisecond)
+		moving.Frame()
+	}
+	if bytes.Equal(firstMoving, moving.Image().Pix) {
+		t.Error("BotWorking did not animate across frames")
+	}
+
+	// BotAvatarCustom supports custom hex color, mouth face, and sleeping state.
+	custom := ui.NewTesterWith(func(c *ui.Context) {
+		BotAvatarCustom(c, BotAvatarOptions{
+			Shape:  "hexagon",
+			Color:  "#ff6b6b",
+			Face:   BotFaceMouth,
+			State:  BotStateSleeping,
+			Size:   64,
+			Paused: true,
+		})
+	}, 64, 64, ui.TesterOptions{})
+	custom.Frame()
+	if custom.Image().At(32, 32) == ground {
+		t.Error("BotAvatarCustom rendered empty center")
 	}
 }
 
@@ -74,18 +107,13 @@ func TestStoredBotAndLegacyRolePortraits(t *testing.T) {
 	for _, shape := range BotAvatarShapes() {
 		for _, color := range BotAvatarColors() {
 			id := BotAvatarID(shape, color)
-			if !protocol.ValidBotAvatar(id) || !protocol.ValidBotAvatar(resolvePortrait(id).ID) {
-				t.Fatalf("unrecognized legacy portrait %s", id)
+			if !protocol.ValidBotAvatar(id) {
+				t.Fatalf("unrecognized bot avatar %s", id)
 			}
 		}
 	}
-	for id, want := range map[string]string{"bot-droid-blue": "ow-chinchilla-gray", "bot-cat-teal": "ow-fox-orange"} {
-		if got := resolvePortrait(id).ID; got != want {
-			t.Errorf("legacy %s maps to %s, want %s", id, got, want)
-		}
-	}
 	picture := func(draw func(c *ui.Context)) []byte {
-		tt := ui.NewTesterWith(draw, 64, 64, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		tt := ui.NewTesterWith(draw, 64, 64, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
 		tt.Frame()
 		return tt.Image().Pix
 	}

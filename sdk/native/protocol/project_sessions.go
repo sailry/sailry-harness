@@ -5,8 +5,10 @@ import "github.com/sailry/sailry-harness/internal/protocol"
 // Aliases a native module needs to read project conversations and to scope
 // its own records by visibility like projects.
 type (
-	ActivitySummary    = protocol.ActivitySummary
-	ActivityWaiting    = protocol.ActivityWaiting
+	ActivitySummary            = protocol.ActivitySummary
+	ActivityPreview            = protocol.ActivityPreview
+	CommandReadActivityPayload = protocol.CommandReadActivityPayload
+	ActivityWaiting            = protocol.ActivityWaiting
 	ConversationRun    = protocol.ConversationRun
 	ConversationStatus = protocol.ConversationStatus
 	ProjectVisibility  = protocol.ProjectVisibility

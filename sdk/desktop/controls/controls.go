@@ -186,12 +186,16 @@ func TeamAvatar(c *ui.Context, id, avatar string, size float32) ui.Element {
 	return kit.TeamAvatar(c, id, avatar, size)
 }
 
-// SquadAvatar is how a squad shows everywhere: its members' portraits
-// (BotAvatar values) on overlapping circles, the first three of them, or
-// the mark its ID generates while it has no members. Squads have no
-// picture of their own.
+// SquadAvatar is how a squad shows everywhere: its members' animated Runeglow
+// Flat avatars arranged in a compact cluster inside one square of size, or
+// the mark its ID generates while it has no members.
 func SquadAvatar(c *ui.Context, id string, members []string, size float32) ui.Element {
 	return kit.SquadAvatar(c, id, members, size)
+}
+
+// SquadAvatarMoving is SquadAvatar with explicit motion for every member avatar.
+func SquadAvatarMoving(c *ui.Context, id string, members []string, size float32, motion BotMotion) ui.Element {
+	return kit.SquadAvatarMoving(c, id, members, size, motion)
 }
 
 // BauhausAvatar is the generated round mark (Boring Avatars' bauhaus) a
@@ -221,22 +225,50 @@ func BeamAvatar(c *ui.Context, seed string, size float32) ui.Element {
 	return kit.BeamAvatar(c, seed, size)
 }
 
-// BotMotion is kept for callers of BotAvatarMoving: BotStill or BotIdle.
-// Portraits are OneWorks' still gallery cards, so both draw the same card.
+// BotMotion selects how a Runeglow Flat bot avatar animates.
 type BotMotion = kit.BotMotion
 
 const (
-	BotStill = kit.BotStill
-	BotIdle  = kit.BotIdle
+	BotStill    = kit.BotStill
+	BotIdle     = kit.BotIdle
+	BotWorking  = kit.BotWorking
+	BotSleeping = kit.BotSleeping
 )
 
-// BotAvatar draws a Bot's portrait as OneWorks' gallery card cut to a
-// circle; an unknown value draws the portrait it seeds (BotAvatarFor).
+// BotAvatarFace selects what features are drawn on a Runeglow Flat bot avatar.
+type BotAvatarFace = kit.BotAvatarFace
+
+const (
+	BotFaceDefault = kit.BotFaceDefault
+	BotFaceEyes    = kit.BotFaceEyes
+	BotFaceMouth   = kit.BotFaceMouth
+	BotFaceNone    = kit.BotFaceNone
+)
+
+// BotAvatarState selects a Runeglow Flat bot avatar's pose and animation state.
+type BotAvatarState = kit.BotAvatarState
+
+const (
+	BotStateDefault  = kit.BotStateDefault
+	BotStateWorking  = kit.BotStateWorking
+	BotStateSleeping = kit.BotStateSleeping
+)
+
+// BotAvatarOptions configures a customizable Runeglow Flat animated bot avatar.
+type BotAvatarOptions = kit.BotAvatarOptions
+
+// BotAvatarCustom draws a customizable Runeglow Flat animated bot avatar.
+func BotAvatarCustom(c *ui.Context, opts BotAvatarOptions) ui.Element {
+	return kit.BotAvatarCustom(c, opts)
+}
+
+// BotAvatar draws a dynamic Runeglow Flat bot avatar; unknown values map
+// deterministically to a Runeglow Flat shape and preset color.
 func BotAvatar(c *ui.Context, avatar string, size float32) ui.Element {
 	return kit.BotAvatar(c, avatar, size)
 }
 
-// BotAvatarMoving is BotAvatar; portraits do not move.
+// BotAvatarMoving draws a Runeglow Flat bot avatar with explicit motion state.
 func BotAvatarMoving(c *ui.Context, avatar string, size float32, motion BotMotion) ui.Element {
 	return kit.BotAvatarMoving(c, avatar, size, motion)
 }

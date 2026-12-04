@@ -1,15 +1,11 @@
 package kit
 
 import (
-	"sync"
-
 	"github.com/egoist/mygo/ui"
-	"github.com/sailry/sailry-harness/apps/mobile/assets"
-	"github.com/sailry/sailry-harness/internal/portraits"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// These helpers retain the vocabulary of stored Runeglow identifiers.
+// BotAvatarPrefix identifies a stored Runeglow bot avatar ("bot-<shape>-<color>").
 const BotAvatarPrefix = protocol.BotAvatarPrefix
 
 func BotAvatarShapes() []string              { return protocol.BotAvatarShapes() }
@@ -20,63 +16,64 @@ func ParseBotAvatar(avatar string) (shape, color string, ok bool) {
 }
 func BotAvatarFor(seed string) string { return protocol.BotAvatarFor(seed) }
 
-// BotMotion is kept for callers that ask for a moving avatar. OneWorks'
-// gallery cards are still, so every motion draws the same card.
+// BotMotion selects how a Runeglow Flat bot avatar animates.
 type BotMotion uint8
 
 const (
 	BotStill BotMotion = iota
 	BotIdle
+	BotWorking
+	BotSleeping
 )
 
-func readPortrait(name string) *ui.Bitmap {
-	data, err := assets.ReadPortrait(name)
-	if err != nil {
-		panic(err)
+func resolveBotAvatarSpec(avatar string) (shape, color string, seed uint32) {
+	if s, c, ok := protocol.ParseBotAvatar(avatar); ok {
+		if c == protocol.BotAvatarDefaultColor {
+			c = ""
+		}
+		return s, c, hashAvatarSeed(avatar)
 	}
-	bitmap, err := ui.DecodeBitmap(data)
-	if err != nil {
-		panic(err)
+	// Legacy portrait IDs or arbitrary seeds map deterministically to a Runeglow Flat avatar.
+	fallback := protocol.BotAvatarFor(avatar)
+	s, c, _ := protocol.ParseBotAvatar(fallback)
+	if c == protocol.BotAvatarDefaultColor {
+		c = ""
 	}
-	return bitmap
+	return s, c, hashAvatarSeed(avatar)
 }
 
-var stillPictures = sync.Map{} // At most one immutable 512×512 bitmap per shipped portrait.
-
-func stillPortrait(id string) *ui.Bitmap {
-	if stored, ok := stillPictures.Load(id); ok {
-		return stored.(func() *ui.Bitmap)()
-	}
-	read, _ := stillPictures.LoadOrStore(id, sync.OnceValue(func() *ui.Bitmap { return readPortrait(id) }))
-	return read.(func() *ui.Bitmap)()
-}
-
-func resolvePortrait(avatar string) portraits.Preset {
-	if p, ok := portraits.Lookup(avatar); ok {
-		return p
-	}
-	return portraits.Seeded(avatar)
-}
-
-// BotAvatar draws a portrait as OneWorks' gallery card, its background,
-// framing and shadow, cut to a circle like every other avatar.
+// BotAvatar draws a dynamic Runeglow Flat bot avatar in its idle animation state.
 func BotAvatar(c *ui.Context, avatar string, size float32) ui.Element {
+	return BotAvatarMoving(c, avatar, size, BotIdle)
+}
+
+// BotAvatarMoving draws a Runeglow Flat bot avatar with the requested motion state.
+func BotAvatarMoving(c *ui.Context, avatar string, size float32, motion BotMotion) ui.Element {
 	if !protocol.ValidBotAvatar(avatar) {
 		if old, ok := Avatar(c, avatar, size); ok {
 			return old
 		}
 	}
-	preset := resolvePortrait(avatar)
-	return ui.Box(c).Size(size, size).Shrink(0).Radius(BotAvatarRadius(size)).Clip().Children(func() {
-		ui.Image(c, stillPortrait(preset.ID)).Fill().Fit(ui.Contain)
-	})
+	shape, color, seed := resolveBotAvatarSpec(avatar)
+	opts := BotAvatarOptions{
+		Shape: shape,
+		Color: color,
+		Size:  size,
+		Seed:  seed,
+	}
+	switch motion {
+	case BotStill:
+		opts.State = BotStateDefault
+		opts.Paused = true
+	case BotWorking:
+		opts.State = BotStateWorking
+	case BotSleeping:
+		opts.State = BotStateSleeping
+	default:
+		opts.State = BotStateDefault
+	}
+	return BotAvatarCustom(c, opts)
 }
 
-// BotAvatarMoving is BotAvatar; portraits do not move.
-func BotAvatarMoving(c *ui.Context, avatar string, size float32, _ BotMotion) ui.Element {
-	return BotAvatar(c, avatar, size)
-}
-
-// BotAvatarRadius is the corner radius of a portrait drawn at size, for a
-// frame or ring that follows its circle.
+// BotAvatarRadius is the corner radius of an avatar frame drawn at size.
 func BotAvatarRadius(size float32) float32 { return size / 2 }

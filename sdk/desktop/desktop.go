@@ -26,6 +26,13 @@ type (
 type WelcomeCard = preferences.WelcomeCard
 type Assembly = shell.Assembly
 type Module = shell.Module
+type Page = shell.Page
+
+// DefaultPage configures the assembly's initial landing page and pins it first
+// on the rail when registered as a visible workspace page.
+func DefaultPage(page Page) Module {
+	return func(a *Assembly) { a.DefaultPage = page }
+}
 
 // Assemble collects only the contributions selected by the caller.
 func Assemble(modules ...Module) Assembly { return shell.Assemble(modules...) }

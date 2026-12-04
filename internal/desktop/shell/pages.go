@@ -131,13 +131,22 @@ func (a *App) ToggleSettings() {
 	a.Navigate(SettingsPage)
 }
 
-// ClosePage closes the independent page shown, back to the conversation.
+// homePage returns the assembly's configured default page when available,
+// falling back to ConversationPage.
+func (a *App) homePage() Page {
+	if a.defaultPage != "" && a.hasPage(a.defaultPage) {
+		return a.defaultPage
+	}
+	return ConversationPage
+}
+
+// ClosePage closes the independent page shown, back to the home page.
 // It reports whether there was one to close.
 func (a *App) ClosePage() bool {
 	if !a.closable() {
 		return false
 	}
-	a.Navigate(ConversationPage)
+	a.Navigate(a.homePage())
 	return true
 }
 
@@ -159,7 +168,7 @@ func (a *App) closePageTab(c *ui.Context) bool {
 // closable reports whether the page shown is an independent page, which
 // ⌘W closes.
 func (a *App) closable() bool {
-	return a.Page != ConversationPage && a.Page != SettingsPage
+	return a.Page != a.homePage() && a.Page != ConversationPage && a.Page != SettingsPage
 }
 
 // followSelection goes back to the conversation when the sidebar selects

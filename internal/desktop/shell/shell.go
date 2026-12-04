@@ -88,8 +88,9 @@ type App struct {
 	Mode    theme.Mode
 	Effects bool // the theme's animated effects
 	// Surfaces are the window materials' opacities (Appearance).
-	Surfaces theme.Surfaces
-	Page     Page
+	Surfaces    theme.Surfaces
+	Page        Page
+	defaultPage Page
 	// NavOpen and NavWidth are the side column's saved choice, shared by the
 	// pages that have one (HasNavigation); a page without one hides the
 	// column and leaves the choice as it is.
@@ -334,7 +335,7 @@ func NewLiveWithAssembly(d *viewmodel.Data, assembly Assembly) *App {
 
 func newApp(d *viewmodel.Data, selected string, st *settings.State) *App {
 	a := &App{
-		Data: d, Page: ConversationPage, before: ConversationPage,
+		Data: d, Page: ConversationPage, defaultPage: ConversationPage, before: ConversationPage,
 		NavOpen: true, NavWidth: NavWidth, PanelWidth: PanelWidth, Effects: true, Surfaces: theme.DefaultSurfaces,
 		Sidebar: sidebar.New(d, selected), Settings: st, Messages: conversation.New(),
 		Panel: panel.New(d.Workspace), Projects: panel.NewProjects(d.Workspace),
@@ -382,7 +383,7 @@ func (a *App) Composer(id string) *composer.State {
 func (a *App) View(c *ui.Context) {
 	i18n.Bind(c, a.translations)
 	if !a.hasPage(a.Page) {
-		a.Navigate(ConversationPage)
+		a.Navigate(a.homePage())
 	}
 	defer a.updateFileSaveMenu(c)
 	kit.BindDiffSplit(c, &a.DiffSplit)

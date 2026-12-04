@@ -43,5 +43,11 @@ const (
 
 func Assemble(modules ...Module) Assembly { return shell.Assemble(modules...) }
 
+// DefaultPage configures the assembly's initial landing page and pins it first
+// on the rail when registered as a visible workspace page.
+func DefaultPage(page Page) Module {
+	return func(a *Assembly) { a.DefaultPage = page }
+}
+
 // NewPreview opens an isolated fixture window without models, tools or user data.
 func NewPreview(assembly Assembly) *App { return shell.NewWithAssembly(preview.Load(), assembly) }

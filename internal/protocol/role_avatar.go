@@ -3,9 +3,11 @@
 package protocol
 
 import (
-	"github.com/sailry/sailry-harness/internal/portraits"
+	"hash/fnv"
 	"slices"
 	"strings"
+
+	"github.com/sailry/sailry-harness/internal/portraits"
 )
 
 // RoleAvatarPrefix starts a role's or a team's icon that names a generated
@@ -33,9 +35,23 @@ func RoleAvatarSeed(icon string) (string, bool) {
 // BotAvatarPrefix identifies a Bot portrait stored in Appearance.Icon.
 const BotAvatarPrefix = "bot-"
 
-// Keep the original identifier vocabulary readable without changing saved roles.
-var botAvatarShapes = []string{"droid", "mech", "alien", "cat", "ghost", "cloud", "circle", "square", "hexagon", "triangle", "star", "flower", "drop", "pill", "planet", "spark"}
+// BotAvatarDefaultColor selects a shape's own Runeglow Flat preset color.
+const BotAvatarDefaultColor = "default"
+
+// All 21 official Runeglow Flat body shapes in stable order.
+var botAvatarShapes = []string{
+	"clover", "flower", "triangle", "square", "blob", "ghost", "circle",
+	"drop", "star", "droid", "mech", "alien", "hexagon", "cat",
+	"cloud", "pill", "pebble", "puddle", "dot", "planet", "spark",
+}
 var botAvatarColors = []string{"blue", "violet", "magenta", "pink", "red", "coral", "apricot", "yellow", "lime", "green", "teal", "silver"}
+
+// Faced shapes used when seeding default bot avatars (excluding bare "dot").
+var botAvatarSeedShapes = []string{
+	"clover", "flower", "triangle", "square", "blob", "ghost", "circle",
+	"drop", "star", "droid", "mech", "alien", "hexagon", "cat",
+	"cloud", "pill", "pebble", "puddle", "planet", "spark",
+}
 
 // BotAvatarShapes and BotAvatarColors list portrait choices in their stable order.
 func BotAvatarShapes() []string { return slices.Clone(botAvatarShapes) }
@@ -47,7 +63,7 @@ func ParseBotAvatar(icon string) (shape, color string, ok bool) {
 		return "", "", false
 	}
 	shape, color, ok = strings.Cut(rest, "-")
-	if !ok || !slices.Contains(botAvatarShapes, shape) || !slices.Contains(botAvatarColors, color) {
+	if !ok || !slices.Contains(botAvatarShapes, shape) || (color != BotAvatarDefaultColor && !slices.Contains(botAvatarColors, color)) {
 		return "", "", false
 	}
 	return shape, color, true
@@ -62,5 +78,8 @@ func ValidBotAvatar(icon string) bool {
 }
 
 func BotAvatarFor(seed string) string {
-	return portraits.Seeded(seed).ID
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(seed))
+	shape := botAvatarSeedShapes[int(h.Sum32())%len(botAvatarSeedShapes)]
+	return BotAvatarPrefix + shape + "-" + BotAvatarDefaultColor
 }

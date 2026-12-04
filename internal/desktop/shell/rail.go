@@ -82,7 +82,7 @@ func (a *App) SetPluginFeatures(features []Feature) {
 	}
 	if a.Page == PluginPage {
 		if _, available := a.pluginFeatures[a.pluginPage]; !available {
-			a.Navigate(ConversationPage)
+			a.Navigate(a.homePage())
 		}
 	}
 }

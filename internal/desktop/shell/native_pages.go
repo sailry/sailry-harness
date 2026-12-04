@@ -22,6 +22,10 @@ import (
 
 // Assembly selects the optional pages, services, and translations for each window.
 type Assembly struct {
+	// DefaultPage selects the window's initial landing page (and pins it first
+	// on the rail when registered as a visible workspace page). Empty defaults
+	// to ConversationPage.
+	DefaultPage               Page
 	WorkspacePages            []NativePage
 	SettingsPages             []settings.NativePage
 	ExecutionSettings         []settings.ExecutionSettingFactory
@@ -411,12 +415,28 @@ func (a *App) installPages(assembly Assembly) {
 			}
 		}
 	}
+	a.defaultPage = ConversationPage
+	if assembly.DefaultPage != "" && assembly.DefaultPage != ConversationPage {
+		for i := range a.nativePages {
+			if a.nativePages[i].Page == assembly.DefaultPage && !a.nativePages[i].HideRail {
+				p := a.nativePages[i]
+				p.Feature.Fixed = true
+				p.Feature.DefaultPinned = true
+				a.nativePages = slices.Delete(a.nativePages, i, i+1)
+				a.nativePages = slices.Insert(a.nativePages, 0, p)
+				a.defaultPage = p.Page
+				break
+			}
+		}
+	}
 	a.features = a.mergeFeatureOrder(nil)
 	for _, p := range a.nativePages {
 		if !p.HideRail {
 			a.unpinned[p.Feature.ID] = !p.Feature.DefaultPinned && !p.Feature.Fixed
 		}
 	}
+	home := a.homePage()
+	a.Page, a.before = home, home
 	a.featurePrefsVersion++
 }
 
