@@ -447,13 +447,11 @@ func (a *App) View(c *ui.Context) {
 	// The title bar and the rail are one outer band in title_bar's color.
 	band, fill := p.TitleBar, p.Background
 	if c.Vibrancy() && theme.IsDark(c, a.Mode) == system {
-		// The window material shows through: the outer band at 45% of the title
-		// bar, the panel at 83.5% of the background. The material takes the
-		// system's appearance, which MyGo cannot override, so only while the app
-		// shows that appearance too, followed or forced: a forced mode of the
-		// other appearance paints opaque, so the band never shows a material of
-		// the other appearance.
-		band, fill = p.TitleBar.Alpha(a.Surfaces.Sidebar), p.Background.Alpha(a.Surfaces.Main)
+		bandAlpha := a.Surfaces.Sidebar
+		if p.Dark {
+			bandAlpha = a.Surfaces.Main
+		}
+		band, fill = p.TitleBar.Alpha(bandAlpha), p.Background.Alpha(a.Surfaces.Main)
 	}
 	c.Root().Background(band)
 	// The window's art and effects lie under the band and the panel, which
@@ -651,7 +649,11 @@ func (a *App) nav(c *ui.Context, f frame, panel ui.Color) {
 	ui.Row(c.Key("nav")).Width(f.navWidth * f.nav).Shrink(0).ClipX().AlignItems(ui.Stretch).Children(func() {
 		navFill := p.Sidebar
 		if panel.A < 255 {
-			navFill = p.Sidebar.Alpha(a.Surfaces.Sidebar)
+			if p.Dark {
+				navFill = p.Sidebar.Alpha(float32(panel.A) / 255)
+			} else {
+				navFill = p.Sidebar.Alpha(a.Surfaces.Sidebar)
+			}
 		}
 		col := kit.Pane(c, ui.Column(c.Key("content")).Width(f.navWidth).Shrink(0), navFill, a.frosted, a.Surfaces.Blur*theme.PaneBlurMax).
 			BorderWidth(0, 1, 0, 0).BorderColor(p.SidebarBorder)
