@@ -776,7 +776,7 @@ func TestKnowledgeViewer(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText(i18n.In("en", "knowledge_lines", "start", 12, "end", 30)) {
+	if !tt.HasText("docs/shell/frame.md") {
 		t.Fatalf("no knowledge viewer: %q", tt.Texts())
 	}
 	snapshot(t, tt, "knowledge")

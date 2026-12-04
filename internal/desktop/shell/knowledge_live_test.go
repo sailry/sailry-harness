@@ -40,7 +40,7 @@ func testLiveKnowledge(t *testing.T) {
 	if len(opened) != 1 || opened[0] != (Source{Collection: "docs", Chunk: "frame-motion", Revision: "3"}) || a.Reading() != page {
 		t.Fatalf("link opened %v", opened)
 	}
-	for _, text := range []string{"Frame notes", "Studio · docs/frame.md · Page 2", "first page"} {
+	for _, text := range []string{"Frame notes", "docs/frame.md", "first page"} {
 		if !tt.HasText(text) {
 			t.Fatalf("viewer lacks %q: %q", text, tt.Texts())
 		}

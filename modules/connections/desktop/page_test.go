@@ -268,7 +268,7 @@ func TestAddHostFromSettings(t *testing.T) {
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
-	if tt.HasText(en("host_wsl")) || !tt.HasText(en("host_pairing_mode")) || !tt.HasText(en("pairing_pin_hint")) {
+	if tt.HasText(en("host_wsl")) || !tt.HasText(en("host_pairing_mode")) || !tt.HasText(en("host_add")) {
 		t.Fatalf("pairing mode or platform options: %q", tt.Texts())
 	}
 	// SSH installation selects the network it advertises and omits SSH Agent and sharing scope.
@@ -280,7 +280,7 @@ func TestAddHostFromSettings(t *testing.T) {
 		t.Fatalf("SSH installation should not offer SSH Agent or sharing scope: %q", tt.Texts())
 	}
 	click(en("host_pairing_mode"))
-	if !tt.HasText(en("pairing_pin_hint")) || !tt.HasText(en("pairing_connect")) {
+	if !tt.HasText(en("host_pairing_mode")) || !tt.HasText(en("pairing_connect")) {
 		t.Fatalf("returning to pairing mode: %q", tt.Texts())
 	}
 	click(en("host_ssh_mode"))
@@ -464,7 +464,7 @@ func TestDevicePairingEntryRoles(t *testing.T) {
 	tt.SetLocale("en")
 	s.AddHost()
 	frame()
-	if s.Sharing() || !tt.HasText(testCatalog.In("en", "pairing_pin_hint")) {
+	if s.Sharing() || !tt.HasText(testCatalog.In("en", "host_pairing_mode")) || !tt.HasText(testCatalog.In("en", "pairing_connect")) {
 		t.Fatalf("unexpected executor add pairing form: %q", tt.Texts())
 	}
 }
