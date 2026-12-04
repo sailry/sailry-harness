@@ -32,7 +32,7 @@ func neutral(dark bool) map[string]string {
 		surface, inset, hover, active, border = "#ffffff05", "#ffffff0f", "#ffffff1a", "#ffffff29", "#202020"
 		box, button = "#ffffff0f", surface
 		m = map[string]string{
-			"sidebar.background":               "#1a1a1a",
+			"sidebar.background":               "#111111",
 			"border":                           border,
 			"sidebar.border":                   border,
 			"popover.background":               "#1a1a1a",
