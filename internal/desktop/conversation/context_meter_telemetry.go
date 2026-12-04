@@ -263,11 +263,15 @@ func formatQuotaPercent(remPct float64) string {
 	return fmt.Sprintf("%.1f%%", rounded)
 }
 
-func renderQuotaMeterTile(c *ui.Context, key string, row Row, single bool) {
+func renderQuotaMeterTile(c *ui.Context, key string, row Row, single bool) ui.Element {
 	p := theme.Of(c)
 	remPct := math.Max(0, math.Min(100, row.Progress))
-	tile := ui.Row(c.Key(key)).Grow(1).Basis(0).MinWidth(0).Padding(8, 10).Radius(10).Gap(9).
-		AlignItems(ui.Center).Border(1, p.Border)
+	tile := ui.Row(c.Key(key)).MinWidth(0).Radius(10).AlignItems(ui.Center).Border(1, p.Border)
+	if single {
+		tile.FillWidth().Padding(10, 12).Gap(10)
+	} else {
+		tile.Grow(1).Basis(0).Padding(8, 10).Gap(9)
+	}
 	tile.Children(func() {
 		kit.RingSized(c, 22, 2.5, remPct, false, quotaRingTone(remPct), row.Label)
 		if single {
@@ -297,6 +301,7 @@ func renderQuotaMeterTile(c *ui.Context, key string, row Row, single bool) {
 			}
 		})
 	})
+	return tile
 }
 
 func renderQuotaPopoverBody(c *ui.Context, metrics []Metric) {
@@ -306,13 +311,15 @@ func renderQuotaPopoverBody(c *ui.Context, metrics []Metric) {
 			if idx > 0 {
 				ui.Divider(c.Key(fmt.Sprintf("qdiv-%d", idx))).Background(p.Border)
 			}
-			var creditVal string
+			var creditRow *Row
 			var meters []Row
-			for _, row := range m.Rows {
+			for i := range m.Rows {
+				row := m.Rows[i]
 				if row.Meter {
 					meters = append(meters, row)
-				} else if row.Key != "reset" && row.Value != "" && creditVal == "" {
-					creditVal = row.Value
+				} else if row.Key != "reset" && row.Value != "" && creditRow == nil {
+					r := row
+					creditRow = &r
 				}
 			}
 			ui.Column(c.Key(fmt.Sprintf("qprov-%d", idx))).FillWidth().Gap(8).Children(func() {
@@ -323,11 +330,13 @@ func renderQuotaPopoverBody(c *ui.Context, metrics []Metric) {
 					}
 					ui.Icon(c.Key("ico"), icon).FontSize(15).Shrink(0).TextColor(p.Foreground)
 					ui.Text(c.Key("name"), m.Label).FontSize(14).FontWeight(500).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).TextColor(p.Foreground)
-					if creditVal != "" {
-						ui.Row(c.Key("cred-pill")).Height(22).Padding(0, 8).Radius(11).Gap(4).Shrink(0).AlignItems(ui.Center).
+					if creditRow != nil {
+						ui.Row(c.Key("cred-pill")).Height(22).Padding(0, 8).Radius(11).Gap(5).Shrink(0).AlignItems(ui.Center).
 							Border(1, p.Border).Children(func() {
-							ui.Icon(c.Key("cico"), icons.DollarSign).FontSize(11).Shrink(0).TextColor(p.MutedForeground)
-							ui.Text(c.Key("cred"), creditVal).FontSize(12).FontWeight(500).FontFeatures("tnum").SingleLine().TextColor(p.Foreground)
+							if creditRow.Label != "" {
+								ui.Text(c.Key("clbl"), creditRow.Label).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+							}
+							ui.Text(c.Key("cred"), creditRow.Value).FontSize(12).FontWeight(500).FontFeatures("tnum").SingleLine().TextColor(p.Foreground)
 						})
 					}
 				})

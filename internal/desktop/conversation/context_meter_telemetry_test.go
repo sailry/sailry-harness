@@ -147,3 +147,35 @@ func TestResolvePeerStatsPrimaryMergedWhenActivePeerEmpty(t *testing.T) {
 		t.Fatalf("evicted ActivePeer got (active=%q, stats=%v, loading=%v), want primaryMerged", s.ActivePeer, got, loading)
 	}
 }
+
+func TestQuotaPopoverSingleMeterTileDoesNotCollapseHeight(t *testing.T) {
+	var bounds ui.Rect
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		ui.Column(c).Width(356).Padding(14, 16).Children(func() {
+			renderQuotaPopoverBody(c, []Metric{{
+				ID:      "codex",
+				Label:   "user@example.com",
+				Primary: true,
+				Rows: []Row{
+					{Key: "seven_day", Label: "7d", Value: "97%", Detail: "12-10 20:29", Meter: true, Progress: 97},
+					{Label: "Credits", Value: "24122.97"},
+				},
+			}})
+			tile := renderQuotaMeterTile(c, "single-check", Row{
+				Key: "seven_day", Label: "7d", Value: "97%", Detail: "12-10 20:29", Meter: true, Progress: 97,
+			}, true)
+			bounds = tile.Bounds()
+		})
+	}, 400, 400)
+	tt.SetLocale("en")
+	tt.Frame()
+	tt.Frame()
+	if bounds.H < 40 {
+		t.Fatalf("single quota meter tile collapsed vertically: bounds=%+v, want H>=40", bounds)
+	}
+	texts := tt.Texts()
+	if !slices.Contains(texts, "Credits") || !slices.Contains(texts, "24122.97") || !slices.Contains(texts, "97%") {
+		t.Fatalf("quota popover missing expected texts: %q", texts)
+	}
+}
