@@ -664,7 +664,7 @@ composer_permission_smart_description: Permissions reviewed automatically by AI
 composer_permission_project_description: Auto-edit project files; ask before commands
 composer_permission_full_description: Auto-edit files and run commands
 composer_host_local: Local
-composer_no_project: Chats
+composer_no_project: No projects
 composer_workspace_no_project: No project
 composer_execution_host: Executor
 composer_branch_none: No branch

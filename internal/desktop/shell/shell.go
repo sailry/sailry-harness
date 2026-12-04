@@ -375,6 +375,10 @@ func (a *App) Composer(id string) *composer.State {
 		if cv := a.Data.Find(id); cv != nil && cv.Worktree != "" {
 			s.Worktree = cv.Worktree
 		}
+	} else if strings.HasPrefix(id, "draft/") {
+		if pr := a.Data.MostRecentProject(s.Host); pr != nil {
+			s.Host, s.Project, s.Worktree = pr.Host, pr.ID, pr.Branch
+		}
 	}
 	a.drafts[id] = s
 	return s
@@ -1088,7 +1092,7 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Han
 		if ctx.AboveSlot == nil {
 			ctx.AboveSlot = a.WelcomeShortcutSlot(func(prompt string) { comp.FillPrompt(prompt) })
 		}
-		a.Messages.Recent, a.Messages.OpenRecent = a.recentSessions(cv), a.openRecent
+		a.Messages.Recent, a.Messages.OpenRecent = nil, nil
 		conversation.Welcome(c, a.Messages, func() {
 			composer.View(c, comp, ctx, act)
 		})

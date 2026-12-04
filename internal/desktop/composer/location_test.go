@@ -42,6 +42,9 @@ func TestDraftLocationMenu(t *testing.T) {
 	if tester.HasText(i18n.In("en", "composer_execution_host")) {
 		t.Fatal("project menu still contains an execution-host submenu")
 	}
+	if _, found := tester.AccessByRole(ui.RoleMenuItem, i18n.In("en", "composer_no_project")); found {
+		t.Fatal("project menu must not offer a standalone chats/no-project item")
+	}
 	click("Local folder")
 	if state.Host != "local" || state.Project != "same" || state.Worktree != "" || state.project(ctx).Name != "Local folder" {
 		t.Fatalf("plain project did not supply its own host: %+v", state)
@@ -60,6 +63,36 @@ func TestDraftLocationMenu(t *testing.T) {
 	click("Remote folder")
 	if state.Worktree != "feature" {
 		t.Fatal("reselecting the current project reset the draft's checkout")
+	}
+}
+
+func TestDraftLocationMenuEmptyProjects(t *testing.T) {
+	uitest.Parallel(t)
+	state := New("local/model")
+	state.Host = "local"
+	ctx := &Context{Hosts: []Host{{ID: "local", Name: "This device"}}}
+	tester := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		ui.Column(c).Fill().Justify(ui.End).Padding(20).Children(func() { state.contextBar(c, ctx, nil) })
+	}, 600, 480, "en")
+
+	noProj := i18n.In("en", "composer_no_project")
+	if noProj != "No projects" {
+		t.Fatalf("composer_no_project(en) = %q, want %q", noProj, "No projects")
+	}
+	if !tester.HasText(noProj) {
+		t.Fatalf("empty project picker did not show %q: %v", noProj, tester.Texts())
+	}
+	if err := tester.Click(noProj); err != nil {
+		t.Fatalf("click %q: %v", noProj, err)
+	}
+	tester.Advance(300 * time.Millisecond)
+	tester.Frame()
+	if _, found := tester.AccessByRole(ui.RoleMenuItem, noProj); found {
+		t.Fatal("empty project menu must not include a standalone chats/no-project item")
+	}
+	if _, found := tester.AccessByRole(ui.RoleMenuItem, i18n.In("en", "project_add")); !found {
+		t.Fatalf("empty project menu missing %q: %v", i18n.In("en", "project_add"), tester.Texts())
 	}
 }
 

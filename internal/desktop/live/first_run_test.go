@@ -1114,9 +1114,9 @@ func firstRunLocation(t *testing.T, r *Runtime, tester *ui.Tester, zh func(strin
 	r.App.Sidebar.NewChat()
 	settle()
 	settle()
-	// A chat without a project: the one control, and no branch.
-	if got := names(); !slices.Equal(got, []string{zh("composer_no_project")}) {
-		t.Fatalf("a chat's context bar shows the controls %q, want the one location", got)
+	// When projects exist, a new chat defaults to the most recent project.
+	if got := names(); len(got) != 1 || (got[0] != "Plain folder" && got[0] != "Git folder") {
+		t.Fatalf("a new chat with projects shows the controls %q, want a default project", got)
 	}
 	shots("context-new-chat")
 	// A project that is not a Git repository has no branch to choose.

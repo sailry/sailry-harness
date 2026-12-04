@@ -664,7 +664,7 @@ composer_permission_smart_description: Routine- und Sandbox-Aktionen automatisch
 composer_permission_project_description: Projektdateien automatisch bearbeiten; vor Ausführung von Befehlen fragen
 composer_permission_full_description: Dateien bearbeiten und Befehle automatisch ausführen, auch außerhalb des Projekts
 composer_host_local: Lokal
-composer_no_project: Chats
+composer_no_project: Keine Projekte
 composer_workspace_no_project: Kein Projekt
 composer_execution_host: Ausführungs-Host
 composer_branch_none: Kein Branch

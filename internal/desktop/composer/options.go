@@ -334,7 +334,7 @@ func (s *State) chooseLocation(ctx *Context, host, project, worktree string) {
 
 // projectButton locates a draft. Every project supplies its own host.
 func (s *State) projectButton(c *ui.Context, ctx *Context, actions Actions, form controlForm) {
-	icon, label := icons.Inbox, i18n.T(c, "composer_no_project")
+	icon, label := icons.Folder, i18n.T(c, "composer_no_project")
 	if pr := s.project(ctx); pr != nil {
 		icon, label = icons.Folder, pr.Name
 	}
@@ -353,9 +353,6 @@ func (s *State) projectButton(c *ui.Context, ctx *Context, actions Actions, form
 	kit.MenuButton(c.Key("project"), s.menuID("project"), func(b ui.Element) {
 		contextButton(c, b.Disabled(locked), icon, label, form)
 	}, func(m *kit.Menu) {
-		if m.Item(i18n.T(c, "composer_no_project")).Icon(icons.Inbox).Checked(s.Project == "").Chosen() {
-			s.chooseLocation(ctx, s.Host, "", "")
-		}
 		for _, pr := range ctx.Projects {
 			if m.Item(pr.Name).Icon(icons.Folder).Checked(pr.ID == s.Project && pr.Host == s.Host).Chosen() {
 				if pr.ID == s.Project && pr.Host == s.Host {
@@ -368,7 +365,9 @@ func (s *State) projectButton(c *ui.Context, ctx *Context, actions Actions, form
 				s.chooseLocation(ctx, pr.Host, pr.ID, worktree)
 			}
 		}
-		m.Separator()
+		if len(ctx.Projects) > 0 {
+			m.Separator()
+		}
 		if m.Item(i18n.T(c, "project_add")).Icon(icons.Plus).Chosen() {
 			actions.AddProject()
 		}

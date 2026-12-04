@@ -664,7 +664,7 @@ composer_permission_smart_description: 일반 및 샌드박스 작업을 자동 
 composer_permission_project_description: 프로젝트 파일 자동 편집; 명령 실행 전에 묻기
 composer_permission_full_description: 프로젝트 외부에서도 파일을 편집하고 명령을 자동으로 실행
 composer_host_local: 로컬
-composer_no_project: 대화
+composer_no_project: 프로젝트 없음
 composer_workspace_no_project: 프로젝트 없음
 composer_execution_host: 실행 호스트
 composer_branch_none: 브랜치 없음

@@ -20,6 +20,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
 // opaque keeps the software shader interpreter out of every headless frame:
@@ -581,6 +582,37 @@ func TestWelcome(t *testing.T) {
 	clickButton(t, tt, i18n.In("en", "welcome_review"))
 	if got, want := a.Composer(cv.ID).Draft, i18n.In("en", "welcome_review_prompt"); got != want {
 		t.Errorf("draft %q, want the card's prompt", got)
+	}
+	if len(a.Messages.Recent) != 0 || a.Messages.OpenRecent != nil {
+		t.Fatalf("welcome page should omit recent sessions list, got %d entries", len(a.Messages.Recent))
+	}
+}
+
+func TestComposerDraftDefaultsToMostRecentProject(t *testing.T) {
+	now := time.Now()
+	older := &viewmodel.Project{
+		ID: "old-proj", Host: "local", Name: "Older", Branch: "main",
+		Conversations: []*viewmodel.Conversation{{ID: "c1", Updated: now.Add(-2 * time.Hour)}},
+	}
+	newer := &viewmodel.Project{
+		ID: "new-proj", Host: "local", Name: "Newer", Branch: "dev",
+		Conversations: []*viewmodel.Conversation{{ID: "c2", Updated: now.Add(-5 * time.Minute)}},
+	}
+	app := NewLive(&viewmodel.Data{
+		Workspace: &viewmodel.Workspace{Hosts: []viewmodel.Host{{ID: "local", Local: true}}},
+		Projects:  []*viewmodel.Project{older, newer},
+	})
+	comp := app.Composer("draft/fresh")
+	if comp.Project != "new-proj" || comp.Host != "local" || comp.Worktree != "dev" {
+		t.Fatalf("draft composer = %+v, want most recent project new-proj/dev", comp)
+	}
+
+	emptyApp := NewLive(&viewmodel.Data{
+		Workspace: &viewmodel.Workspace{Hosts: []viewmodel.Host{{ID: "local", Local: true}}},
+	})
+	emptyComp := emptyApp.Composer("draft/empty")
+	if emptyComp.Project != "" {
+		t.Fatalf("empty projects draft composer selected %q, want empty", emptyComp.Project)
 	}
 }
 

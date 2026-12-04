@@ -664,7 +664,7 @@ composer_permission_smart_description: 权限由 AI 自动审核
 composer_permission_project_description: 自动修改项目文件，执行命令前询问
 composer_permission_full_description: 自动修改文件和执行命令
 composer_host_local: 本地
-composer_no_project: 对话
+composer_no_project: 暂无项目
 composer_workspace_no_project: 无项目
 composer_execution_host: 执行端
 composer_branch_none: 无 worktree

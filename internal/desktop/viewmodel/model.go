@@ -387,6 +387,50 @@ func (d *Data) ProjectOf(id string) *Project {
 	return nil
 }
 
+// MostRecentProject returns the most recently active project in d, preferring
+// preferredNode on ties or when no project has activity timestamps. Returns nil
+// when d has no projects.
+func (d *Data) MostRecentProject(preferredNode string) *Project {
+	if d == nil || len(d.Projects) == 0 {
+		return nil
+	}
+	projectActivity := func(p *Project) time.Time {
+		var latest time.Time
+		for _, cv := range p.Conversations {
+			if strings.HasPrefix(cv.ID, "draft/") {
+				continue
+			}
+			if cv.Updated.After(latest) {
+				latest = cv.Updated
+			}
+		}
+		if latest.IsZero() {
+			latest = p.LastSyncedAt
+		}
+		return latest
+	}
+	var best *Project
+	var bestAt time.Time
+	for _, p := range d.Projects {
+		if p == nil {
+			continue
+		}
+		at := projectActivity(p)
+		if best == nil {
+			best, bestAt = p, at
+			continue
+		}
+		if at.After(bestAt) {
+			best, bestAt = p, at
+			continue
+		}
+		if at.Equal(bestAt) && preferredNode != "" && p.Host == preferredNode && best.Host != preferredNode {
+			best, bestAt = p, at
+		}
+	}
+	return best
+}
+
 // Texts returns the file before and after the change, for a diff
 // viewer: the hunks' lines at their numbers, the lines between them,
 // which the preview has not, blank.

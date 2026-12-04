@@ -64,7 +64,7 @@ func TestDockedHasNoContextBar(t *testing.T) {
 		tt := tray("en", func() *composer.Context {
 			return &composer.Context{Activity: composer.Activity{Connected: true}, Docked: docked}
 		})
-		if _, drawn := tt.Access("Chats"); drawn == docked {
+		if _, drawn := tt.Access("No projects"); drawn == docked {
 			t.Errorf("docked=%v: location shown=%v: %q", docked, drawn, tt.Texts())
 		}
 	}

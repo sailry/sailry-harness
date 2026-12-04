@@ -664,7 +664,7 @@ composer_permission_smart_description: Автоматически одобрят
 composer_permission_project_description: Редактировать файлы проекта автоматически; спрашивать перед запуском команд
 composer_permission_full_description: Редактирование файлов и автоматическое выполнение команд, в том числе вне проекта
 composer_host_local: Локальный
-composer_no_project: Чаты
+composer_no_project: Нет проектов
 composer_workspace_no_project: Без проекта
 composer_execution_host: Хост выполнения
 composer_branch_none: Отделения нет

@@ -224,6 +224,32 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	}
 	ctx.Hosts = r.composerHosts(c)
 	ctx.Projects = r.composerProjects()
+	if draft == nil && unsentDraft(cv) && !ctx.LocationLocked && len(comp.Attachments) == 0 && len(ctx.Projects) > 0 {
+		hasSelected := false
+		for _, pr := range ctx.Projects {
+			if pr.ID == comp.Project && (comp.Host == "" || pr.Host == comp.Host) {
+				hasSelected = true
+				break
+			}
+		}
+		if !hasSelected {
+			chosen := ctx.Projects[0]
+			if recent := r.mostRecentProject(); recent != nil {
+				for _, pr := range ctx.Projects {
+					if pr.ID == recent.ID && pr.Host == recent.Host {
+						chosen = pr
+						break
+					}
+				}
+			}
+			comp.Host, comp.Project = chosen.Host, chosen.ID
+			if len(chosen.Worktrees) > 0 {
+				comp.Worktree = chosen.Worktrees[0].Branch
+			} else {
+				comp.Worktree = ""
+			}
+		}
+	}
 	if s, ok := r.session(cv.ID); ok {
 		ctx.LocationLocked = true
 		comp.Project = ""

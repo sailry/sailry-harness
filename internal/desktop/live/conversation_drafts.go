@@ -19,19 +19,35 @@ import (
 
 func unsentDraft(cv *viewmodel.Conversation) bool { return strings.HasPrefix(cv.ID, "draft/") }
 
+func (r *Runtime) mostRecentProject() *viewmodel.Project {
+	root := r.localRuntime()
+	if root == nil || root.App == nil || root.App.Data == nil {
+		return nil
+	}
+	return root.App.Data.MostRecentProject(r.controller.Target().String())
+}
+
 // StartNewConversation opens the fresh unsent conversation view on the local
 // runtime so a relaunched window starts on New conversation instead of old tabs.
 func (r *Runtime) StartNewConversation() {
 	r = r.localRuntime()
 	r.pendingSession, r.pendingSessionNode = "", ""
-	cv := r.draftIn(nil, r.controller.Target().String())
-	r.openDraft(cv, nil)
+	project := r.mostRecentProject()
+	node := r.controller.Target().String()
+	if project != nil {
+		node = project.Host
+	}
+	cv := r.draftIn(project, node)
+	r.openDraft(cv, project)
 	r.App.Composer(cv.ID).Focus()
 }
 
 // newDraft opens the unsent conversation of a location: the one it already
 // has, with whatever was typed in it, otherwise a new one.
 func (r *Runtime) newDraft(p *viewmodel.Project) {
+	if p == nil {
+		p = r.localRuntime().mostRecentProject()
+	}
 	r.openDraft(r.draftIn(p, ""), p)
 }
 
@@ -80,6 +96,9 @@ func (r *Runtime) draftLocation(project protocol.ProjectID, worktree protocol.Wo
 func (r *Runtime) newConversationDraft(p *viewmodel.Project) {
 	r = r.localRuntime()
 	r.rememberDraftComposers()
+	if p == nil {
+		p = r.mostRecentProject()
+	}
 	node := ""
 	if p == nil {
 		if current := r.App.Data.Find(r.App.FocusedConversation()); current != nil {
@@ -98,6 +117,9 @@ func (r *Runtime) openDraft(cv *viewmodel.Conversation, p *viewmodel.Project) {
 	if p != nil {
 		comp := r.App.Composer(cv.ID)
 		comp.Host, comp.Project = p.Host, p.ID
+		if comp.Worktree == "" && p.Branch != "" {
+			comp.Worktree = p.Branch
+		}
 		r.App.Sidebar.Reveal(p.ID)
 	}
 	r.App.Page = shell.ConversationPage

@@ -664,7 +664,7 @@ composer_permission_smart_description: Aprobar automáticamente acciones rutinar
 composer_permission_project_description: Editar archivos de proyecto automáticamente; preguntar antes de ejecutar comandos
 composer_permission_full_description: Edite archivos y ejecute comandos automáticamente, incluso fuera del proyecto
 composer_host_local: Local
-composer_no_project: Chats
+composer_no_project: Sin proyectos
 composer_workspace_no_project: Sin proyecto
 composer_execution_host: Host de ejecución
 composer_branch_none: Sin rama

@@ -664,7 +664,7 @@ composer_permission_smart_description: 通常・サンドボックス内の操�
 composer_permission_project_description: プロジェクトファイルを自動的に編集します。コマンドを実行する前に確認します
 composer_permission_full_description: プロジェクトの外部を含むファイルを編集し、コマンドを自動的に実行します
 composer_host_local: ローカル
-composer_no_project: チャット
+composer_no_project: プロジェクトなし
 composer_workspace_no_project: プロジェクトなし
 composer_execution_host: 実行ホスト
 composer_branch_none: ブランチなし
