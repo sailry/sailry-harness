@@ -1664,6 +1664,8 @@ live_update_download: Preparar
 live_update_apply: Aplicar
 live_update_retry: Reintentar
 provider_login_failed: El inicio de sesión falló; inténtelo de nuevo
+provider_login_plugin_disabled: El complemento de inicio de sesión está deshabilitado; habilítelo en Complementos e inténtelo de nuevo
+provider_login_plugin_unavailable: El complemento de inicio de sesión no está instalado; instálelo en Complementos e inténtelo de nuevo
 provider_login_unknown: Resultado de inicio de sesión no confirmado; vuelva a intentarlo
 connector_conflict: La conexión cambió, ábrela de nuevo
 connector_unknown: Comprueba la conexión antes de volver a intentarlo

@@ -196,25 +196,3 @@ func TestCreditsFallbackAndHiddenEmpty(t *testing.T) {
 		t.Fatalf("unlimited channel usage = %+v", ch)
 	}
 }
-
-func TestProviderUsageLinesStripModelPrefixAndDeduplicate(t *testing.T) {
-	tr := testTranslator(t, "zh-CN")
-	snapshot := &protocol.ProviderAccountUsage{
-		Windows: []protocol.ProviderAccountUsageWindow{
-			{Key: "agy_gemini_five_hour", Used: f64(8.4)},
-			{Key: "agy_gemini_seven_day", Used: f64(42)},
-			{Key: "agy_claude_gpt_five_hour", Used: f64(25)},
-			{Key: "agy_claude_gpt_seven_day", Used: f64(15)},
-		},
-	}
-	ch := buildChannelUsage(snapshot, tr, time.UTC)
-	if ch == nil || len(ch.Lines) != 2 {
-		t.Fatalf("expected 2 deduplicated lines, got %+v", ch)
-	}
-	if ch.Lines[0].Label != "5h" || ch.Lines[0].Value != "75%" {
-		t.Fatalf("line 0 = %+v, want 5h 75%%", ch.Lines[0])
-	}
-	if ch.Lines[1].Label != "7d" || ch.Lines[1].Value != "58%" {
-		t.Fatalf("line 1 = %+v, want 7d 58%%", ch.Lines[1])
-	}
-}

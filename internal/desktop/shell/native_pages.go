@@ -30,6 +30,7 @@ type Assembly struct {
 	PluginControlReplacements []PluginControlReplacement
 	MetricContributions       []MetricContribution
 	ProviderUI                func(*settings.State) ProviderUI
+	SSHHostInstall            bool
 	Locales                   []fs.FS
 	panelResources            []panelRegistration
 	workspacePanes            map[panes.Kind]*WorkspacePane
@@ -377,6 +378,7 @@ func (a *App) installPages(assembly Assembly) {
 	a.installAppActions(assembly)
 	a.installLinkHandlers(assembly)
 	a.metricContributions = slices.Clone(assembly.MetricContributions)
+	a.sshHostInstall = assembly.SSHHostInstall
 	a.translations = i18n.New(assembly.Locales...)
 	a.Settings.SetNativePages(assembly.SettingsPages)
 	a.Settings.ExecutionSettings = settings.BindExecutionSettings(assembly.ExecutionSettings, settings.ExecutionSettingHost{Preview: a.Preview})
@@ -438,6 +440,9 @@ func (a *App) pageForFeature(id string) *NativePage {
 
 // NativePageEnabled reports whether the assembly contributed this page.
 func (a *App) NativePageEnabled(p Page) bool { return a.nativePage(p) != nil }
+
+// SSHHostInstallEnabled reports whether the assembly enables SSH host installation.
+func (a *App) SSHHostInstallEnabled() bool { return a != nil && a.sshHostInstall }
 
 func (a *App) ReplacesLegacyViews(packageName string) bool {
 	for _, page := range a.nativePages {

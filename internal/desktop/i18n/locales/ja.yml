@@ -1664,6 +1664,8 @@ live_update_download: 準備
 live_update_apply: 適用
 live_update_retry: 再試行
 provider_login_failed: ログインに失敗しました。もう一度試してください
+provider_login_plugin_disabled: サインインプラグインが無効です。プラグインで有効にしてもう一度お試しください
+provider_login_plugin_unavailable: サインインプラグインがインストールされていません。プラグインからインストールしてもう一度お試しください
 provider_login_unknown: ログイン結果が確認されていません。やり直します
 connector_conflict: 接続が変更されました。開き直してください
 connector_unknown: 結果を確認してから再試行してください

@@ -68,13 +68,20 @@ func bindProviderPreset(ctx context.Context, db *sql.Conn, provider *protocol.Co
 		}
 	}
 	if selected == nil {
-		if reference.Source.Kind == "partner" && previous != nil && reflect.DeepEqual(previous.Preset, provider.Preset) {
+		if (reference.Source.Kind == "partner" || reference.Source.Kind == "builtin") && previous != nil && reflect.DeepEqual(previous.Preset, provider.Preset) {
 			provider.Binding = previous.Binding
 			return nil
 		}
 		// Captured partner declarations continue independently of a changing suggestion feed.
 		if capture && reference.Source.Kind == "partner" && provider.Binding != nil {
 			return providers.ValidateBinding(*provider)
+		}
+		// Legacy saved built-in OAuth channels moved to auth plugins remain capturable.
+		if capture && reference.Source.Kind == "builtin" && provider.Authentication != protocol.AuthenticationApiKey {
+			if provider.Binding != nil {
+				return providers.ValidateBinding(*provider)
+			}
+			return nil
 		}
 		return fault(protocol.ErrorCodeNotConfigured, "channel preset is unavailable on this Node")
 	}

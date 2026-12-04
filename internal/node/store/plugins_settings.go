@@ -20,7 +20,6 @@ type storedPluginSettings struct {
 	Authorizations json.RawMessage                `json:"authorizations,omitempty"`
 	Mcp            json.RawMessage                `json:"mcp"`
 	McpAllowed     map[string]bool                `json:"mcp_allowed,omitempty"`
-	Github         json.RawMessage                `json:"github,omitempty"`
 	Oauth          json.RawMessage                `json:"oauth,omitempty"`
 }
 

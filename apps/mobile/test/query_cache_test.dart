@@ -248,11 +248,8 @@ void main() {
         classifyCacheKey('settings/usage/all/month/model/'),
         CacheTier.metadata,
       );
-      expect(classifyCacheKey('host:n/assistant/board'), CacheTier.metadata);
-      expect(
-        classifyCacheKey('host:n/assistant/task_report/t1'),
-        CacheTier.detail,
-      );
+      expect(classifyCacheKey('host:n/metadata/board'), CacheTier.metadata);
+      expect(classifyCacheKey('host:n/detail/report/t1'), CacheTier.detail);
       expect(classifyCacheKey('host:n/detail/item1'), CacheTier.detail);
       expect(classifyCacheKey('host:n/conversation/s1'), CacheTier.transcript);
 

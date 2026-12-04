@@ -46,9 +46,13 @@ func TestPackagePresetWarning(t *testing.T) {
 			}
 			return value
 		}
+		pkgBuiltin := preset("pkg-claude", "", presetWarning)
+		pkgBuiltin.Routes = []protocol.ConversationPresetsRoute{{Protocol: protocol.ConversationPresetsProtocolAnthropic, Endpoint: "https://api.anthropic.com"}}
+		pkgBuiltin.Auth = protocol.ConversationPresetsAuth{Kind: "builtin", Data: protocol.ConversationPresetsAuthBuiltinPayload{Authentication: protocol.AuthenticationClaudeOAuth}}
 		extension.ModelProviders = []protocol.ConversationPresetsPreset{
 			preset("local", "", presetWarning), preset("plain", "", nil),
 			preset("signed", "account", presetWarning), preset("fallback", "quiet", presetWarning), preset("silent", "quiet", nil),
+			pkgBuiltin,
 		}
 		info.Extension = &extension
 		if _, err := InstallPlugin(ctx, db, info, 0, true); err != nil {
@@ -57,7 +61,7 @@ func TestPackagePresetWarning(t *testing.T) {
 		builtin := func(id string, authentication protocol.Authentication) protocol.ConversationPresetsEntry {
 			entry := protocol.DefaultConversationPresetsEntry()
 			entry.Source, entry.Provenance = protocol.ConversationPresetsSource{Kind: "builtin"}, protocol.ConversationPresetsProvenanceOfficial
-			entry.Preset.ID, entry.Preset.Name = id, id
+			entry.Preset.ID, entry.Preset.Name, entry.Preset.Offered = id, id, true
 			entry.Preset.Auth = protocol.ConversationPresetsAuth{Kind: "builtin", Data: protocol.ConversationPresetsAuthBuiltinPayload{Authentication: authentication}}
 			return entry
 		}
@@ -70,18 +74,20 @@ func TestPackagePresetWarning(t *testing.T) {
 		want := map[string]struct {
 			warning *protocol.PluginModelAuthWarning
 			login   bool
+			offered bool
 		}{
-			"local": {presetWarning, false}, "plain": {nil, false},
-			"signed": {flowWarning, true}, "fallback": {presetWarning, true}, "silent": {nil, true},
-			"claude-oauth": {flowWarning, true}, "chatgpt": {nil, false},
+			"local": {presetWarning, false, true}, "plain": {nil, false, true},
+			"signed": {flowWarning, true, true}, "fallback": {presetWarning, true, true}, "silent": {nil, true, true},
+			"pkg-claude": {flowWarning, true, true},
+			"claude-oauth": {flowWarning, true, true}, "chatgpt": {nil, false, false},
 		}
 		if len(listing.Entries) != len(want) {
 			return fmt.Errorf("listed %d entries", len(listing.Entries))
 		}
 		for _, entry := range listing.Entries {
 			expected, known := want[entry.Preset.ID]
-			if !known || !reflect.DeepEqual(entry.LoginWarning, expected.warning) || (entry.Login != nil) != expected.login {
-				return fmt.Errorf("entry %q: warning %+v, sign-in %v", entry.Preset.ID, entry.LoginWarning, entry.Login != nil)
+			if !known || !reflect.DeepEqual(entry.LoginWarning, expected.warning) || (entry.Login != nil) != expected.login || entry.Preset.Offered != expected.offered {
+				return fmt.Errorf("entry %q: warning %+v, sign-in %v, offered %v", entry.Preset.ID, entry.LoginWarning, entry.Login != nil, entry.Preset.Offered)
 			}
 			if entry.Preset.Warning != nil {
 				return fmt.Errorf("entry %q repeats the warning in its preset", entry.Preset.ID)

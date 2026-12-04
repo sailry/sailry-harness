@@ -157,7 +157,8 @@ type App struct {
 	Sidebar  *sidebar.State
 	Settings *settings.State
 	// ProviderUI is installed with the optional model channels page.
-	ProviderUI ProviderUI
+	ProviderUI     ProviderUI
+	sshHostInstall bool
 	Website    string
 	Feedback   string
 	Messages   *conversation.State

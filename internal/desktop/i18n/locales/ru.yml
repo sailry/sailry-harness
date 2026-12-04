@@ -1664,6 +1664,8 @@ live_update_download: Подготовить
 live_update_apply: Применить
 live_update_retry: Повторить
 provider_login_failed: Не удалось войти в систему; попробуйте еще раз
+provider_login_plugin_disabled: Плагин входа отключен; включите его в разделе «Плагины» и повторите попытку
+provider_login_plugin_unavailable: Плагин входа не установлен; установите его в разделе «Плагины» и повторите попытку
 provider_login_unknown: Результат входа не подтвержден; повторите попытку
 connector_conflict: Подключение изменено, откройте его заново
 connector_unknown: Проверьте подключение перед повторной попыткой

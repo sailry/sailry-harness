@@ -147,13 +147,13 @@ func TestProviderLoginModelDiscoveryStripsCapturedBuiltinBinding(t *testing.T) {
 
 	provider := protocol.DefaultConversationProvider()
 	provider.ID = protocol.NewProviderID()
-	provider.Name = "Copilot"
-	provider.Api = protocol.ConversationModelApiChatCompletions
-	provider.Authentication = protocol.AuthenticationCopilot
-	provider.Endpoint = "https://api.githubcopilot.com"
+	provider.Name = "OpenAI"
+	provider.Api = protocol.ConversationModelApiResponses
+	provider.Authentication = protocol.AuthenticationApiKey
+	provider.Endpoint = "https://api.openai.com/v1"
 	provider.Preset = &protocol.ConversationPresetsPresetRef{
 		Source: protocol.ConversationPresetsSource{Kind: "builtin"},
-		ID:     "copilot",
+		ID:     "openai",
 	}
 	var saved protocol.ConversationProvider
 	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {

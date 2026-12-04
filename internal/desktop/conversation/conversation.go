@@ -822,19 +822,9 @@ func (s *State) systemParticipantMessage(c *ui.Context, session string, sess *Se
 	})
 }
 
-func isOpaqueExternalID(s string) bool {
-	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(s)), "@im.wechat")
-}
-
 func externalSender(c *ui.Context, session string, sess *Session, turn *Turn) {
 	sender := turn.ExternalSender
 	name := strings.TrimSpace(sender.Name)
-	if isOpaqueExternalID(name) {
-		name = ""
-	}
-	if name == "" && !isOpaqueExternalID(sender.ExternalID) {
-		name = strings.TrimSpace(sender.ExternalID)
-	}
 	var face ui.ImageSource
 	if len(sender.AvatarURL) >= 8 && strings.EqualFold(sender.AvatarURL[:8], "https://") && sess != nil && sess.Embed != nil && sess.ResolveImage != nil {
 		embed, ok := sess.Embed(session, turn.ID, sender.AvatarURL, name, true)

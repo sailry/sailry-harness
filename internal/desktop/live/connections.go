@@ -187,7 +187,7 @@ func (r *Runtime) connectionsFrame(c *ui.Context) {
 func (r *Runtime) connectionStatus() settings.ConnectionStatus {
 	state := r.connections
 	status := settings.ConnectionStatus{
-		SSHUnavailable: r.App != nil && r.App.Settings.HasSection(settings.Connections) && !r.App.NativePageEnabled("page:ssh"),
+		SSHUnavailable: r.App != nil && r.App.Settings.HasSection(settings.Connections) && !r.App.SSHHostInstallEnabled(),
 		WSLUnavailable: !r.hostRelease().Published(),
 		Revoking:       state.revoking, Distributions: state.wsl.names,
 		DistributionsLoading: state.wsl.loading, DistributionsLoaded: state.wsl.loaded,

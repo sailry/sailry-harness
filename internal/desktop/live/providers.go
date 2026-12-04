@@ -616,9 +616,9 @@ func (r *Runtime) projectNodeProviders() []viewmodel.Channel {
 			}
 			// Without a saved route, show the first route of the provider's protocol.
 			route := -1
-			for id, entry := range r.providerPresets {
+			matchEntry := func(id string, entry protocol.ConversationPresetsEntry, requireSameSource bool) {
 				i := presetRouteIndex(id)
-				if (route < 0 || i < route) && entry.Preset.ID == reference.ID && samePresetSource(entry.Source, reference.Source) && i < len(entry.Preset.Routes) && nodeproviders.RouteAPI(entry.Preset.Routes[i].Protocol) == p.Api && (reference.Route == nil || reflect.DeepEqual(*reference.Route, presetRouteKey(entry.Preset.Routes[i]))) {
+				if (route < 0 || i < route) && entry.Preset.ID == reference.ID && (!requireSameSource || samePresetSource(entry.Source, reference.Source)) && i < len(entry.Preset.Routes) && nodeproviders.RouteAPI(entry.Preset.Routes[i].Protocol) == p.Api && (reference.Route == nil || reflect.DeepEqual(*reference.Route, presetRouteKey(entry.Preset.Routes[i]))) {
 					route, ch.Method = i, id
 					switch entry.Preset.Auth.Kind {
 					case "api_key", "builtin":
@@ -631,6 +631,16 @@ func (r *Runtime) projectNodeProviders() []viewmodel.Channel {
 						ch.Auth = viewmodel.AuthPlugin
 					}
 					ch.Brand, ch.Icon = providerBrandKey(node, entry), entry.Preset.ID
+				}
+			}
+			for id, entry := range r.providerPresets {
+				matchEntry(id, entry, true)
+			}
+			if route < 0 && reference.Source.Kind == "builtin" {
+				for id, entry := range r.providerPresets {
+					if entry.Source.Kind == "package" {
+						matchEntry(id, entry, false)
+					}
 				}
 			}
 		}

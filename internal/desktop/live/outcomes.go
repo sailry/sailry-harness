@@ -1,11 +1,21 @@
 package live
 
 import (
+	"errors"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+func faultConfigurationReason(err error) protocol.ConfigurationReason {
+	var f *protocol.Fault
+	if errors.As(err, &f) && f != nil {
+		return f.ConfigurationReason()
+	}
+	return ""
+}
 
 func (r *Runtime) reportKeys(c *ui.Context, err error, failed, conflict, unknown string) {
 	if err == nil {
@@ -25,6 +35,14 @@ func outcomeKey(err error, failed, conflict, unknown string) (kit.Outcome, strin
 		outcome, key = kit.Conflict, conflict
 	case protocol.ErrorCodeOutcomeUnknown:
 		outcome, key = kit.Uncertain, unknown
+	}
+	if failed == "provider_login_failed" {
+		switch faultConfigurationReason(err) {
+		case protocol.ConfigurationPluginUnavailable:
+			return kit.Failed, "provider_login_plugin_unavailable"
+		case protocol.ConfigurationPluginDisabled:
+			return kit.Failed, "provider_login_plugin_disabled"
+		}
 	}
 	if faultMessage(err) == "resource host is offline" {
 		key = "resource_offline_action"

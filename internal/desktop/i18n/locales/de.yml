@@ -1664,6 +1664,8 @@ live_update_download: Vorbereiten
 live_update_apply: Anwenden
 live_update_retry: Erneut versuchen
 provider_login_failed: Anmeldung fehlgeschlagen; versuchen Sie es erneut
+provider_login_plugin_disabled: Das Anmelde-Plugin ist deaktiviert; aktivieren Sie es unter Plugins und versuchen Sie es erneut
+provider_login_plugin_unavailable: Das Anmelde-Plugin ist nicht installiert; installieren Sie es unter Plugins und versuchen Sie es erneut
 provider_login_unknown: Anmeldeergebnis nicht bestätigt; erneut versuchen
 connector_conflict: Verbindung geändert, erneut öffnen
 connector_unknown: Verbindung vor dem erneuten Versuch prüfen

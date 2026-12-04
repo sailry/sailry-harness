@@ -268,12 +268,6 @@ func (node *Node) scriptTools(ctx context.Context, invocation *store.AgentInvoca
 		if host.Turn != nil && host.Turn.BeforeModel != nil {
 			tool.BeforeModel = owner.beforeModel(*host.Turn.BeforeModel)
 		}
-		if execute := node.coreGoalExecutor(invocation, info, declaration.Name); execute != nil {
-			tool.Execute = execute
-			tool.Concurrent = tool.ReadOnly
-			tools = append(tools, tool)
-			continue
-		}
 		if handler.Operation != nil {
 			// A package tool bound to agents.delegate or agents.guide runs
 			// the core tool with the arguments its script prepares.

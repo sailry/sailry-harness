@@ -1664,6 +1664,8 @@ live_update_download: Préparer
 live_update_apply: Appliquer
 live_update_retry: Réessayer
 provider_login_failed: La connexion a échoué; essayez à nouveau
+provider_login_plugin_disabled: Le plugin de connexion est désactivé; activez-le dans Plugins et réessayez
+provider_login_plugin_unavailable: Le plugin de connexion n'est pas installé; installez-le dans Plugins et réessayez
 provider_login_unknown: Résultat de connexion non confirmé; réessayez
 connector_conflict: Connexion modifiée, rouvrez-la
 connector_unknown: Vérifiez la connexion avant de réessayer

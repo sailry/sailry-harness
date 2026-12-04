@@ -97,24 +97,9 @@ func windowLabel(key string, t translateFunc) string {
 		return t("provider_status_primary")
 	case "secondary":
 		return t("provider_status_secondary")
-	case "agy_gemini_five_hour":
-		return "Gemini 5h"
-	case "agy_gemini_seven_day":
-		return "Gemini 7d"
-	case "agy_claude_gpt_five_hour":
-		return "Claude / GPT 5h"
-	case "agy_claude_gpt_seven_day":
-		return "Claude / GPT 7d"
 	case "monthly", "thirty_day":
 		return t("provider_status_monthly")
 	default:
-		if strings.HasPrefix(key, "agy_") {
-			clean := strings.TrimPrefix(key, "agy_")
-			clean = strings.ReplaceAll(clean, "_five_hour", " 5h")
-			clean = strings.ReplaceAll(clean, "_seven_day", " 7d")
-			clean = strings.ReplaceAll(clean, "_", " ")
-			return strings.TrimSpace(clean)
-		}
 		return key
 	}
 }

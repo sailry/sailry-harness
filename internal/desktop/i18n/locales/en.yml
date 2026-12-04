@@ -1664,6 +1664,8 @@ live_update_download: Prepare
 live_update_apply: Apply
 live_update_retry: Retry
 provider_login_failed: Sign-in failed; try again
+provider_login_plugin_disabled: Sign-in plugin is disabled; enable it in Plugins and try again
+provider_login_plugin_unavailable: Sign-in plugin is not installed; install it in Plugins and try again
 provider_login_unknown: Sign-in result unconfirmed; retry
 connector_conflict: Connection changed, open it again
 connector_unknown: Result unconfirmed, check the connection before retrying

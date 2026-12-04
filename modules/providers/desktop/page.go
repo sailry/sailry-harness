@@ -49,13 +49,17 @@ var concurrencyMessages = settings.Messages{Failed: "teams_settings_failed", Con
 // chips is how many model IDs an expanded row shows.
 const chips = 8
 
+func isAccountAuth(auth preview.Auth) bool {
+	return auth == preview.AuthOAuth || auth == preview.AuthPlugin
+}
+
 // ProviderStatus is what a channel lacks: its key or its login; "" when it
 // lacks nothing.
 func ProviderStatus(ch *preview.Channel) string {
 	switch {
 	case ch.Auth == preview.AuthKey && !ch.KeySet:
 		return "provider_status_missing_key"
-	case ch.Auth == preview.AuthOAuth && !ch.SignedIn && !ch.AccountPending:
+	case isAccountAuth(ch.Auth) && !ch.SignedIn && !ch.AccountPending:
 		return "provider_status_signed_out"
 	}
 	return ""
@@ -365,7 +369,7 @@ func channelRow(c *ui.Context, m *Controller, ch *preview.Channel) {
 					ui.Box(c).Size(6, 6).Radius(3).Background(p.Warning)
 					ui.Text(c, i18n.T(c, st)).FontSize(14).TextColor(p.MutedForeground)
 				})
-			} else if m.Live && m.ProviderActions.SyncModels != nil && !ch.ConfigurationReadOnly && ch.Auth == preview.AuthOAuth && ch.SignedIn && (len(ch.Models) == 0 || ch.ModelError != "") {
+			} else if m.Live && m.ProviderActions.SyncModels != nil && !ch.ConfigurationReadOnly && isAccountAuth(ch.Auth) && ch.SignedIn && (len(ch.Models) == 0 || ch.ModelError != "") {
 				label := i18n.T(c, "provider_discover")
 				if ch.ModelError != "" {
 					label = i18n.T(c, "provider_retry_models")
@@ -478,12 +482,12 @@ func channelMenu(c *ui.Context, m *Controller, ch *preview.Channel) {
 		if menu.Item(i18n.T(c, "settings_edit")).Icon(icons.Pencil).Disabled(ch.ConfigurationReadOnly).Chosen() {
 			m.provider.edit(m, ch)
 		}
-		if m.Live && m.ProviderActions.SyncModels != nil && !ch.ConfigurationReadOnly && (ch.Auth != preview.AuthOAuth || ch.SignedIn) {
+		if m.Live && m.ProviderActions.SyncModels != nil && !ch.ConfigurationReadOnly && (!isAccountAuth(ch.Auth) || ch.SignedIn) {
 			if menu.Item(i18n.T(c, "provider_discover")).Icon(icons.Reload).Disabled(ch.DiscoveringModels).Chosen() {
 				m.ProviderActions.SyncModels(ch.Node, ch.ID)
 			}
 		}
-		if ch.Auth == preview.AuthOAuth && (!ch.ConfigurationReadOnly || ch.Source != "") {
+		if isAccountAuth(ch.Auth) && (!ch.ConfigurationReadOnly || ch.Source != "") {
 			key := "provider_connect"
 			if ch.Account != "" || ch.SignedIn || ch.AccountPending {
 				key = "provider_reconnect"

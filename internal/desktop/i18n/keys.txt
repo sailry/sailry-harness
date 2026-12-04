@@ -1684,6 +1684,8 @@ live_update_download
 live_update_apply
 live_update_retry
 provider_login_failed
+provider_login_plugin_disabled
+provider_login_plugin_unavailable
 provider_login_unknown
 connector_conflict
 connector_unknown

@@ -1664,6 +1664,8 @@ live_update_download: 준비
 live_update_apply: 적용
 live_update_retry: 다시 시도
 provider_login_failed: 로그인 실패; 다시 시도하십시오
+provider_login_plugin_disabled: 로그인 플러그인이 비활성화되어 있습니다. 플러그인에서 활성화한 후 다시 시도하십시오
+provider_login_plugin_unavailable: 로그인 플러그인이 설치되어 있지 않습니다. 플러그인에서 설치한 후 다시 시도하십시오
 provider_login_unknown: 로그인 결과가 확인되지 않았습니다. 다시 시도하십시오
 connector_conflict: 연결이 변경되었습니다. 다시 여세요
 connector_unknown: 연결 결과를 확인한 후 다시 시도하세요

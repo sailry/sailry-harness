@@ -1664,6 +1664,8 @@ live_update_download: 准备
 live_update_apply: 应用
 live_update_retry: 重试
 provider_login_failed: 登录失败，请重试
+provider_login_plugin_disabled: 对应的登录插件已禁用，请在插件中启用后重试
+provider_login_plugin_unavailable: 未安装对应的登录插件，请先在插件中安装后重试
 provider_login_unknown: 登录结果未确认，请重试
 connector_conflict: 连接已更改，请重新打开
 connector_unknown: 结果尚未确认，请先检查连接再重试

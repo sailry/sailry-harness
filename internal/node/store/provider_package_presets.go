@@ -69,7 +69,8 @@ func appendPackagePresets(ctx context.Context, db *sql.Conn, listing protocol.Co
 			if info.Origin != nil && info.Origin.Kind == "bundled" {
 				entry.Provenance = protocol.ConversationPresetsProvenance("bundled")
 			}
-			if preset.Auth.Kind == "plugin" {
+			switch preset.Auth.Kind {
+			case "plugin":
 				var auth protocol.ConversationPresetsAuthPluginPayload
 				body, _ := json.Marshal(preset.Auth.Data)
 				_ = json.Unmarshal(body, &auth)
@@ -82,8 +83,34 @@ func appendPackagePresets(ctx context.Context, db *sql.Conn, listing protocol.Co
 						}
 					}
 				}
+			case "builtin":
+				var auth protocol.ConversationPresetsAuthBuiltinPayload
+				body, _ := json.Marshal(preset.Auth.Data)
+				_ = json.Unmarshal(body, &auth)
+				for _, declaration := range info.Extension.ModelAuth {
+					if declaration.Authentication != nil && *declaration.Authentication == auth.Authentication {
+						presentation := accountPresentation(declaration)
+						entry.Login = &presentation
+						entry.Requested.Credentials = declaration.Exchange != nil || declaration.Flow.Kind == "script"
+						if declaration.Warning != nil {
+							entry.LoginWarning = declaration.Warning
+						}
+					}
+				}
 			}
 			listing.Entries = append(listing.Entries, entry)
+		}
+	}
+	// Never offer a built-in OAuth preset whose authentication plugin is not installed/enabled.
+	for index := range listing.Entries {
+		entry := &listing.Entries[index]
+		if entry.Source.Kind != "builtin" || entry.Preset.Auth.Kind != "builtin" || entry.Login != nil {
+			continue
+		}
+		var auth protocol.ConversationPresetsAuthBuiltinPayload
+		body, _ := json.Marshal(entry.Preset.Auth.Data)
+		if json.Unmarshal(body, &auth) == nil && auth.Authentication != protocol.AuthenticationApiKey {
+			entry.Preset.Offered = false
 		}
 	}
 	return listing, nil

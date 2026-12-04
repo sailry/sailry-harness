@@ -56,27 +56,23 @@ func TestExternalSenderShowsNicknameChannelAndAvatarFallback(t *testing.T) {
 	}
 }
 
-func TestExternalSenderHidesOpaqueWeChatID(t *testing.T) {
-	opaque := "o9cq806gFj0v6Zceglr5GjqVPLyg@im.wechat"
-	for _, sender := range []*protocol.ConversationExternalSender{
-		{ExternalID: opaque, Name: opaque, Channel: "WeChat (ClawBot)"},
-		{ExternalID: opaque, Name: "", Channel: "WeChat (ClawBot)"},
-	} {
-		state := New()
-		turns := []Turn{{ID: "turn", User: "Hello", ExternalSender: sender, InputOnly: true}}
-		tester := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c, "", theme.Light)
-			ui.Column(c).Fill().Children(func() { View(c, state, "session", turns, &Session{}, still{}) })
-		}, 900, 800)
-		tester.Frame()
-		tester.Frame()
-		texts := tester.Texts()
-		if !slices.Contains(texts, "WeChat (ClawBot)") || !slices.Contains(texts, "Hello") {
-			t.Fatalf("missing channel tag or message in %v", texts)
-		}
-		if slices.Contains(texts, opaque) || slices.Contains(texts, "o") {
-			t.Fatalf("opaque WeChat ID should be hidden in %v", texts)
-		}
+func TestExternalSenderOmitsBlankNameWithoutExposingExternalID(t *testing.T) {
+	opaque := "opaque-external-id-123"
+	sender := &protocol.ConversationExternalSender{ExternalID: opaque, Name: "", Channel: "External IM"}
+	state := New()
+	turns := []Turn{{ID: "turn", User: "Hello", ExternalSender: sender, InputOnly: true}}
+	tester := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		ui.Column(c).Fill().Children(func() { View(c, state, "session", turns, &Session{}, still{}) })
+	}, 900, 800)
+	tester.Frame()
+	tester.Frame()
+	texts := tester.Texts()
+	if !slices.Contains(texts, "External IM") || !slices.Contains(texts, "Hello") {
+		t.Fatalf("missing channel tag or message in %v", texts)
+	}
+	if slices.Contains(texts, opaque) || slices.Contains(texts, "o") {
+		t.Fatalf("external ID should not be exposed when name is empty in %v", texts)
 	}
 }
 

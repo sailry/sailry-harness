@@ -1664,6 +1664,8 @@ live_update_download: 準備
 live_update_apply: 套用
 live_update_retry: 重試
 provider_login_failed: 登入失敗，請重試
+provider_login_plugin_disabled: 對應的登入外掛已停用，請在外掛中啟用後重試
+provider_login_plugin_unavailable: 未安裝對應的登入外掛，請先在外掛中安裝後重試
 provider_login_unknown: 登入結果未確認，請重試
 connector_conflict: 連線已變更，請重新開啟
 connector_unknown: 結果尚未確認，請先檢查連線再重試

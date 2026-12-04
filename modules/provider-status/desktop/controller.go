@@ -2,7 +2,6 @@ package providerstatusdesktop
 
 import (
 	"context"
-	"strings"
 	"sync"
 	"time"
 
@@ -27,17 +26,8 @@ func supportsAccountUsage(auth protocol.Authentication) bool {
 	}
 }
 
-func isAgyPluginMeta(pkg, prov string) bool {
-	return strings.EqualFold(strings.TrimSpace(pkg), "agy") ||
-		strings.EqualFold(strings.TrimSpace(prov), "agy") ||
-		strings.EqualFold(strings.TrimSpace(prov), "antigravity")
-}
-
 func supportsProviderAccount(account viewapi.ProviderAccount) bool {
-	if supportsAccountUsage(account.Authentication) {
-		return true
-	}
-	return isAgyPluginMeta(account.PluginPackage, account.PluginProvider)
+	return supportsAccountUsage(account.Authentication)
 }
 
 type usageScopeKey struct {

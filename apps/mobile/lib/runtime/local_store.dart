@@ -19,15 +19,11 @@ CacheTier classifyCacheKey(String key) {
       key.endsWith('/previews') ||
       key.startsWith('settings/') ||
       key.contains('/settings/') ||
-      key == 'assistant/board' ||
-      key.endsWith('/assistant/board') ||
-      key.contains('/assistant/board/')) {
+      key.startsWith('metadata/') ||
+      key.contains('/metadata/')) {
     return CacheTier.metadata;
   }
-  if (key.startsWith('assistant/task_report/') ||
-      key.contains('/assistant/task_report/') ||
-      key.startsWith('detail/') ||
-      key.contains('/detail/')) {
+  if (key.startsWith('detail/') || key.contains('/detail/')) {
     return CacheTier.detail;
   }
   return CacheTier.transcript;

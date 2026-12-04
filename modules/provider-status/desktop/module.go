@@ -118,9 +118,6 @@ func bindProviderStatus(window shell.WindowContext) shell.MetricBinding {
 			if !ok || !supportsProviderAccount(account) || account.ProviderRevision != k.providerRev {
 				return false
 			}
-			if isAgyPluginMeta(account.PluginPackage, account.PluginProvider) {
-				return true
-			}
 			return account.Credential == k.credID && (!account.CredentialKnown || account.CredentialRevision == k.credRev)
 		})
 	}
@@ -169,17 +166,13 @@ func bindProviderStatus(window shell.WindowContext) shell.MetricBinding {
 				if !ok || !supportsProviderAccount(account) || account.ProviderRevision != target.ProviderRev {
 					continue
 				}
-				var credID protocol.CredentialID
-				var credRev uint64
-				if !isAgyPluginMeta(account.PluginPackage, account.PluginProvider) {
-					if target.Credential == nil || account.Credential != target.Credential.ID {
-						continue
-					}
-					credID = target.Credential.ID
-					credRev = target.CredRev
-					if account.CredentialKnown {
-						credRev = account.CredentialRevision
-					}
+				if target.Credential == nil || account.Credential != target.Credential.ID {
+					continue
+				}
+				credID := target.Credential.ID
+				credRev := target.CredRev
+				if account.CredentialKnown {
+					credRev = account.CredentialRevision
 				}
 				snapshot := tracker.Observe(usageScopeKey{
 					node:        nodeID,
@@ -227,16 +220,11 @@ func bindProviderStatus(window shell.WindowContext) shell.MetricBinding {
 			if !ok || !supportsProviderAccount(account) {
 				return nil
 			}
-			isAgy := isAgyPluginMeta(account.PluginPackage, account.PluginProvider)
-			if !isAgy && !account.CredentialKnown {
+			if !account.CredentialKnown {
 				return nil
 			}
-			var credID protocol.CredentialID
-			var credRev uint64
-			if !isAgy {
-				credID = account.Credential
-				credRev = account.CredentialRevision
-			}
+			credID := account.Credential
+			credRev := account.CredentialRevision
 			usage := tracker.Observe(usageScopeKey{
 				node:        nodeID,
 				provider:    provID,
@@ -272,7 +260,7 @@ func resolveQuotaBrandIcon(candidates ...string) *ui.SVG {
 			return mark
 		}
 		switch {
-		case strings.Contains(s, "antigravity"), strings.Contains(s, "gemini"):
+		case strings.Contains(s, "gemini"):
 			if mark := icons.Brand("gemini"); mark != nil {
 				return mark
 			}

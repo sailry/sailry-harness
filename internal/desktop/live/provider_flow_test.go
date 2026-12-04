@@ -114,26 +114,23 @@ func TestBundledProviderProjectionAndSaveContract(t *testing.T) {
 		}
 	}
 	want := []string{"Amazon Bedrock", "Anthropic", "Baidu", "Cohere", "DeepSeek", "Doubao", "Gemini", "Kimi", "MiniMax", "Mistral", "OpenAI", "OpenCode", "Qwen", "Vertex AI", "xAI", "Zhipu"}
-	if listed := slices.Insert(slices.Clone(want), 7, "GitHub Copilot"); !slices.Equal(brands, listed) || !slices.Equal(keyed, want) {
+	if !slices.Equal(brands, want) || !slices.Equal(keyed, want) {
 		t.Errorf("brands %q, with API methods %q, want %q", brands, keyed, want)
 	}
-	if slices.Sort(logins); !slices.Equal(logins, []string{"ChatGPT", "Claude", "Copilot"}) {
-		t.Errorf("sign-ins %q", logins)
+	if len(logins) != 0 {
+		t.Errorf("bundled presets should not offer plugin-backed sign-ins, got %q", logins)
 	}
 	for _, entry := range listing.Entries {
 		if icons.Brand(entry.Preset.ID) == nil || icons.Brand(presetBrand(entry)) == nil {
 			t.Errorf("preset %q of brand %q has no mark", entry.Preset.ID, presetBrand(entry))
 		}
 	}
-	if got := methods["openai"]; !slices.Equal(got, []string{"ChatGPT OAuth", "OpenAI", "OpenAI Compatible"}) {
+	if got := methods["openai"]; !slices.Equal(got, []string{"OpenAI", "OpenAI Compatible"}) {
 		t.Errorf("OpenAI's methods %q", got)
 	}
 	node := snapshot.Node.String()
 	for id, want := range map[string][4]string{
-		"builtin:chat-gpt-oauth": {providers.DefaultCatalogVersion, "Sailry/0.1"},
-		"builtin:claude-oauth":   {1: providers.DefaultClaudeAgent},
-		"builtin:copilot":        {1: providers.DefaultCopilotAgent, 2: providers.DefaultCopilotEditor, 3: providers.DefaultCopilotEditorPlugin},
-		"builtin:openai":         {},
+		"builtin:openai": {},
 	} {
 		if got, ok := oauth[node+"/"+id]; !ok || got != want {
 			t.Errorf("method %q starts its advanced settings on %q (listed %v), want %q", id, got, ok, want)
@@ -142,7 +139,7 @@ func TestBundledProviderProjectionAndSaveContract(t *testing.T) {
 	if len(m.Channels) != len(snapshot.Providers) {
 		t.Fatalf("projected %d channels, want %d", len(m.Channels), len(snapshot.Providers))
 	}
-	for i, want := range [][3]string{{"openai", "OpenAI", "openai"}, {"anthropic", "Anthropic", "claude-oauth"}, {"gemini", "Gemini", "gemini"}, {"zhipu", "Zhipu", "zhipu"}, {"deepseek", "DeepSeek", "deepseek"}, {"openrouter", "OpenRouter", "openrouter"}, {"openai", "OpenAI", ""}} {
+	for i, want := range [][3]string{{"openai", "OpenAI", "openai"}, {"anthropic", "Anthropic", ""}, {"gemini", "Gemini", "gemini"}, {"zhipu", "Zhipu", "zhipu"}, {"deepseek", "DeepSeek", "deepseek"}, {"openrouter", "OpenRouter", "openrouter"}, {"openai", "OpenAI", ""}} {
 		ch := m.Channels[i]
 		if ch.Brand != want[0] || ch.BrandName != want[1] || ch.Icon != want[2] || icons.Brand(ch.Icon) == nil && icons.Brand(ch.Brand) == nil {
 			t.Errorf("channel %q is of brand %q (%q) with mark %q", ch.Name, ch.Brand, ch.BrandName, ch.Icon)

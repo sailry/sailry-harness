@@ -762,7 +762,7 @@ func providerAccountBrand(auth protocol.Authentication, pluginPkg, pluginProv st
 	for _, candidate := range []string{pluginProv, pluginPkg} {
 		s := strings.ToLower(strings.TrimSpace(candidate))
 		switch {
-		case strings.Contains(s, "antigravity"), strings.Contains(s, "agy"), strings.Contains(s, "gemini"):
+		case strings.Contains(s, "gemini"):
 			return "gemini"
 		case strings.Contains(s, "claude"), strings.Contains(s, "anthropic"):
 			return "anthropic"
