@@ -533,8 +533,10 @@ type Services struct {
 	// only when html changes. It reports false where no web view can show
 	// it, and the caller draws its fallback. UI thread only.
 	HTMLView func(c *ui.Context, key, html string) bool
-	Unread   func(string) int
-	OnChange func(func()) func()
+	Unread        func(string) int
+	HintDismissed func(string) bool
+	DismissHint   func(string)
+	OnChange      func(func()) func()
 	Usage    *UsageServices
 	// ProjectActions opens the shared editor and confirmation on the UI thread.
 	ProjectActions ProjectActions

@@ -131,10 +131,11 @@ func ExecuteSshCommand(ctx context.Context, db *sql.Conn, command protocol.Comma
 			return protocol.Output{}, nil, err
 		}
 		profile.Name = strings.TrimSpace(profile.Name)
+		profile.Notes = strings.TrimSpace(profile.Notes)
 		profile.Folder = strings.TrimSpace(profile.Folder)
 		profile.Host = strings.TrimSpace(profile.Host)
 		profile.Username = strings.TrimSpace(profile.Username)
-		if profile.Name == "" || len(profile.Name) > 256 || len(profile.Folder) > 128 || strings.ContainsFunc(profile.Folder, unicode.IsControl) ||
+		if profile.Name == "" || len(profile.Name) > 256 || len(profile.Notes) > 512 || strings.ContainsFunc(profile.Notes, unicode.IsControl) || len(profile.Folder) > 128 || strings.ContainsFunc(profile.Folder, unicode.IsControl) ||
 			profile.Host == "" || len(profile.Host) > 253 ||
 			strings.ContainsFunc(profile.Host, func(char rune) bool { return unicode.IsSpace(char) || unicode.IsControl(char) }) ||
 			profile.Port == 0 || profile.Username == "" || len(profile.Username) > 256 || strings.ContainsFunc(profile.Username, unicode.IsControl) {

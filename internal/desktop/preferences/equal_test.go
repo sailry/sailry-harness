@@ -62,6 +62,8 @@ func populatedData() Data {
 	d.SidebarMetrics = true
 	d.ViewZoom = u16Ptr(110)
 	d.WelcomeCompact = boolPtr(true)
+	dismissedHints := map[string]bool{"ssh_import": true}
+	d.DismissedHints = &dismissedHints
 	return d
 }
 
@@ -121,6 +123,7 @@ func TestEqualDataMatchesDeepEqualAndAllocatesZero(t *testing.T) {
 		"SidebarMetrics":  func(d *Data) { d.SidebarMetrics = false },
 		"ViewZoom":        func(d *Data) { d.ViewZoom = u16Ptr(125) },
 		"WelcomeCompact":  func(d *Data) { d.WelcomeCompact = boolPtr(false) },
+		"DismissedHints":  func(d *Data) { (*d.DismissedHints)["ssh_import"] = false },
 		"DemoMode":        func(d *Data) { d.DemoMode = true },
 		"TestMode":        func(d *Data) { d.TestMode = true },
 	}

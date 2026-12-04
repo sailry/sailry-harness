@@ -125,6 +125,19 @@ func (h *windowViewHost) services() view.Services {
 		OpenPage:         h.openPage,
 		HTMLView:         h.htmlView,
 		Unread:           h.unread,
+		HintDismissed: func(key string) bool {
+			return h.open() && r.Preferences.Data.DismissedHints != nil && (*r.Preferences.Data.DismissedHints)[key]
+		},
+		DismissHint: func(key string) {
+			if !h.open() || key == "" {
+				return
+			}
+			if r.Preferences.Data.DismissedHints == nil {
+				m := map[string]bool{}
+				r.Preferences.Data.DismissedHints = &m
+			}
+			(*r.Preferences.Data.DismissedHints)[key] = true
+		},
 		OnChange:         h.onChange,
 		Usage:            h.usageServices(),
 		ProjectActions:   h.projectActions(),

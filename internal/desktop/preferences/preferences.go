@@ -142,6 +142,8 @@ type Data struct {
 	// WelcomeCompact keeps the new session page to its greeting and
 	// composer; nil is false. An optional Go presentation extension.
 	WelcomeCompact *bool `json:"welcome_compact,omitempty"`
+	// DismissedHints records optional UI hint cards dismissed by the user.
+	DismissedHints *map[string]bool `json:"dismissed_hints,omitempty"`
 	// Retained for preference round trips. Developer launch modes no longer
 	// restore or update these former UI switches.
 	DemoMode bool `json:"demo_mode,omitempty"`

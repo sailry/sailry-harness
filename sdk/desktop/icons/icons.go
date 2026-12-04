@@ -25,6 +25,9 @@ var (
 	TriangleAlert = icons.TriangleAlert
 	Plus          = icons.Plus
 	FolderPlus    = icons.FolderPlus
+	Search        = icons.Search
+	Download      = icons.Download
+	Plug          = icons.Plug
 	Trash         = icons.Trash
 	ArrowUp       = icons.ArrowUp
 	Upload        = icons.Upload
