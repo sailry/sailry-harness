@@ -49,9 +49,9 @@ func floatingSurface(c *ui.Context, el ui.Element, tint float32, dialog bool) ui
 // light. It is translucent, so it follows what shows through.
 func floatingEdge(p *theme.Palette) ui.Color {
 	if p.Dark {
-		return ui.RGBA(255, 255, 255, 0.04)
+		return ui.RGBA(255, 255, 255, 0.14)
 	}
-	return ui.RGBA(0, 0, 0, 0.06)
+	return ui.RGBA(0, 0, 0, 0.12)
 }
 
 const (
