@@ -142,6 +142,36 @@ func SwitchRow(c *ui.Context, key any, title, description string, on *bool) bool
 	return changed
 }
 
+// FormSwitch is a compact, rounded-bordered toggle field for forms and dialogs,
+// visually aligned with TextInput and SelectField controls.
+func FormSwitch(c *ui.Context, key any, title, description string, on *bool, disabled bool) bool {
+	p := theme.Of(c)
+	padY := float32(8)
+	if description != "" {
+		padY = 10
+	}
+	titleColor := p.Foreground
+	if disabled {
+		titleColor = p.MutedForeground
+	}
+	changed := false
+	row := ui.Row(c.Key(key)).FillWidth().MinHeight(40).Padding(padY, 12).Gap(12).AlignItems(ui.Center).
+		Radius(p.Radius).Border(1, p.Input).Background(p.Foreground.Alpha(0.02))
+	if !disabled && row.Hovered() {
+		row.Background(p.Foreground.Alpha(0.04))
+	}
+	row.Children(func() {
+		ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Text(c.Key("title"), title).FontSize(RowFont).TextColor(titleColor)
+			if description != "" {
+				ui.Text(c.Key("desc"), description).FontSize(CaptionFont).TextColor(p.Description())
+			}
+		})
+		changed = ui.Switch(c.Key("switch"), on).Label(title).Disabled(disabled).Changed()
+	})
+	return changed
+}
+
 // SegmentedRow is a choice among a few labels, side by side.
 func SegmentedRow(c *ui.Context, key any, title, description string, chosen *int, labels ...string) bool {
 	changed := false

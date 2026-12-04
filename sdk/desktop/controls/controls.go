@@ -125,6 +125,11 @@ func SwitchRow(c *ui.Context, key any, title, description string, value *bool) b
 	return kit.SwitchRow(c, key, title, description, value)
 }
 
+// FormSwitch renders a compact, rounded-bordered toggle field for forms and dialogs.
+func FormSwitch(c *ui.Context, key any, title, description string, on *bool, disabled bool) bool {
+	return kit.FormSwitch(c, key, title, description, on, disabled)
+}
+
 func WideRow(c *ui.Context, key any, title, description string, control func()) ui.Element {
 	return kit.WideRow(c, key, title, description, control)
 }

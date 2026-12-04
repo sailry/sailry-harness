@@ -436,8 +436,8 @@ func (p *controller) renderChannelDialog(c *ui.Context) {
 							FillWidth().Disabled(locked).OnSubmit(submit)
 					})
 
-					kit.SwitchRow(c, "enabled", i18n.T(c, "bot_channel_enabled"), "", &d.enabled)
-					kit.SwitchRow(c, "allow-owner", i18n.T(c, "bot_channel_allow_owner"), "", &d.allowOwnerCommands)
+					kit.FormSwitch(c, "enabled", i18n.T(c, "bot_channel_enabled"), "", &d.enabled, locked)
+					kit.FormSwitch(c, "allow-owner", i18n.T(c, "bot_channel_allow_owner"), "", &d.allowOwnerCommands, locked)
 				})
 			})
 			if d.problem != "" {
