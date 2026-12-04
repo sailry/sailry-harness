@@ -7,13 +7,13 @@ import "github.com/egoist/mygo/ui"
 // them key by key, so what it leaves out keeps these values.
 func neutral(dark bool) map[string]string {
 	base, titleBar, fg, mfg, muted := "#ffffff", "#f8f8f8", "#1f1f1f", "#8a8a8a", "#666666"
-	surface, inset, hover, active, border := "#00000004", "#00000008", "#0000000f", "#0000001f", "#e3e3e3"
+	surface, inset, hover, active, border := "#00000008", "#00000010", "#00000016", "#0000001f", "#d8d8d8"
 	titleBarBorder := border
-	box, button, sliderThumb := "#fbfbfb", "#00000000", "#ffffff"
+	box, button, sliderThumb := "#f5f5f5", "#00000000", "#ffffff"
 	m := map[string]string{
 		"sidebar.background":               "#f8f8f8",
 		"border":                           border,
-		"sidebar.border":                   "#eeeeee",
+		"sidebar.border":                   border,
 		"popover.background":               "#ffffff",
 		"primary.background":               "#0559ff",
 		"primary.hover.background":         "#044ee0",
