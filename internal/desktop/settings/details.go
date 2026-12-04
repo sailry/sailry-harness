@@ -172,13 +172,13 @@ func botDetails(c *ui.Context, s *State, d *Detail) {
 	})
 	if bot.Instructions != "" {
 		ui.Column(c.Key("instructions-section")).FillWidth().Gap(8).Children(func() {
-			ui.Text(c, t("market_bot_prompt")).FontSize(14).FontWeight(500)
+			ui.Text(c, t("market_bot_prompt")).FontSize(14).TextColor(p.MutedForeground)
 			kit.Markdown(c.Key("instructions"), bot.Instructions, kit.MarkdownProps{})
 		})
 	}
 	if len(bot.Skills) > 0 {
 		ui.Column(c.Key("skills-section")).FillWidth().Gap(10).Children(func() {
-			ui.Text(c, t("market_bot_private_skills")).FontSize(14).FontWeight(500)
+			ui.Text(c, t("market_bot_private_skills")).FontSize(14).TextColor(p.MutedForeground)
 			for _, sk := range bot.Skills {
 				ui.Column(c.Key(sk.ID)).FillWidth().Padding(12).Gap(6).Radius(p.Radius).Border(1, p.Border).Background(p.Surface).Children(func() {
 					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
@@ -244,20 +244,20 @@ func join(xs []string) string {
 	return out
 }
 
-// summary is a 56 DIP tile, the title, the primary action, and the
-// description under them.
+// summary is a 56 DIP tile, the title with its description underneath, and
+// the primary action.
 func summary(c *ui.Context, title, description string, tile, action func()) {
 	p := theme.Of(c)
-	ui.Column(c.Key("summary")).Gap(12).Children(func() {
-		ui.Row(c).Gap(12).MinWidth(0).Children(func() {
-			ui.Row(c).Size(56, 56).Shrink(0).Center().Children(tile)
-			ui.Text(c, title).FontSize(18).FontWeight(600).SingleLine().Grow(1).Shrink(1)
-			if action != nil {
-				ui.Row(c).Shrink(0).Children(action)
+	ui.Row(c.Key("summary")).Gap(12).MinWidth(0).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Size(56, 56).Shrink(0).Center().Children(tile)
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
+			ui.Text(c, title).FontSize(18).FontWeight(600).SingleLine()
+			if description != "" {
+				ui.Text(c, description).FontSize(14).TextColor(p.MutedForeground)
 			}
 		})
-		if description != "" {
-			ui.Text(c, description).FontSize(14).TextColor(p.MutedForeground)
+		if action != nil {
+			ui.Row(c).Shrink(0).Children(action)
 		}
 	})
 }
@@ -369,13 +369,13 @@ func pluginDetails(c *ui.Context, s *State, pk *preview.Package, d *Detail) {
 		}
 		if len(groups) > 0 {
 			ui.Column(c.Key("contents-section")).Gap(8).Children(func() {
-				ui.Text(c, t("market_details_contents")).FontSize(14).FontWeight(500)
+				ui.Text(c, t("market_details_contents")).FontSize(14).TextColor(p.MutedForeground)
 				ui.Column(c.Key("contents")).Border(1, p.Border).Radius(p.RadiusLg).Dividers(1, p.Border).Children(func() {
 					for _, g := range groups {
 						ui.Column(c.Key(g.key)).Padding(10, 12).Gap(8).Children(func() {
 							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 								ui.Icon(c, g.icon).FontSize(16).TextColor(p.MutedForeground)
-								ui.Text(c, t(g.key)).FontSize(14).FontWeight(500).Grow(1)
+								ui.Text(c, t(g.key)).FontSize(14).Grow(1)
 								ui.Textf(c, "%d", len(g.items)).FontSize(14).TextColor(p.MutedForeground)
 							})
 							ui.Row(c).Wrap().Gap(6).Children(func() {
@@ -389,7 +389,7 @@ func pluginDetails(c *ui.Context, s *State, pk *preview.Package, d *Detail) {
 			})
 		}
 		ui.Column(c.Key("permissions-section")).Gap(8).Children(func() {
-			ui.Text(c, t("market_details_permissions")).FontSize(14).FontWeight(500)
+			ui.Text(c, t("market_details_permissions")).FontSize(14).TextColor(p.MutedForeground)
 			ui.Column(c.Key("permissions")).Border(1, p.Border).Radius(p.RadiusLg).Dividers(1, p.Border).Children(func() {
 				if len(pk.Permissions) == 0 {
 					ui.Row(c.Key("none")).Padding(10, 12).Children(func() {

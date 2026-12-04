@@ -15,7 +15,7 @@ func Grid(c *ui.Context, cards func()) ui.Element {
 
 // ResourceCard is a card: a filled box with a 1 DIP border, radius 8,
 // padded 16 by 12, holding a summary button (its tile, a semibold title
-// and two lines of muted description at 75%) that opens it, and actions
+// and a single line of muted description at 75%) that opens it, and actions
 // after it. actions gets whether the pointer is over the card, for the
 // actions shown only then; open and actions may be nil.
 func ResourceCard(c *ui.Context, key any, title, description string, tile func(), open func(), actions func(hovered bool)) {
@@ -33,7 +33,7 @@ func ResourceCard(c *ui.Context, key any, title, description string, tile func()
 			}
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(TitleGap).Children(func() {
 				ui.Text(c, title).FontSize(RowFont).SingleLine().TextColor(p.SurfaceForeground)
-				ui.Text(c, description).FontSize(14).MaxLines(2).TextColor(p.MutedForeground.Alpha(0.75))
+				ui.Text(c, description).FontSize(14).SingleLine().TextColor(p.MutedForeground.Alpha(0.75))
 			})
 		})
 		if actions != nil {
