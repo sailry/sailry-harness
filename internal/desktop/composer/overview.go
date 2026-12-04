@@ -292,7 +292,7 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 			// One quiet line: what will come, not instructions.
 			ui.Column(c.Key("empty")).FillWidth().Padding(16, 12).Gap(8).AlignItems(ui.Center).
 				Radius(p.Radius).Border(1, p.Border).BorderStyle(ui.BorderDashed).
-				Background(p.Foreground.Alpha(0.015)).TextColor(p.MutedForeground).Children(func() {
+				TextColor(p.MutedForeground).Children(func() {
 				ui.Icon(c, icons.Tasks).FontSize(18)
 				ui.Text(c, i18n.T(c, "chat_assets_waiting")).FontSize(13).TextAlign(ui.Center)
 			})

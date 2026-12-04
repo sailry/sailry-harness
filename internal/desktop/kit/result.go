@@ -91,8 +91,7 @@ func Result(c *ui.Context, p ResultProps) ui.Element {
 	}
 	root := ui.Column(c).Padding(40, 16).Gap(12).AlignItems(ui.Center)
 	if p.Card {
-		// The surface cards' frost (Card), dashed as a group without rows.
-		Frost(c, root.Border(1, pal.Border).BorderStyle(ui.BorderDashed).Radius(pal.RadiusLg), pal.Surface, CardTint)
+		root.Border(1, pal.Border).BorderStyle(ui.BorderDashed).Radius(pal.RadiusLg)
 	}
 	return root.Children(func() {
 		ui.Row(c.Key("media")).Size(48, 48).Radius(24).Center().Background(bg).Shrink(0).Children(func() {
@@ -113,8 +112,7 @@ func Result(c *ui.Context, p ResultProps) ui.Element {
 func EmptyBox(c *ui.Context, key any, text string) ui.Element {
 	pal := theme.Of(c)
 	return ui.Column(c.Key(key)).FillWidth().Center().Padding(20, 16).
-		Radius(pal.Radius).Border(1, pal.Border).BorderStyle(ui.BorderDashed).
-		Background(pal.Foreground.Alpha(0.015)).Children(func() {
+		Radius(pal.Radius).Border(1, pal.Border).BorderStyle(ui.BorderDashed).Children(func() {
 		ui.Text(c.Key("text"), text).FontSize(14).TextColor(pal.MutedForeground).TextAlign(ui.Center)
 	})
 }
