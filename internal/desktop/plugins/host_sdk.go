@@ -174,6 +174,7 @@ func (owner *Host) sdkModule() HostModule {
 	add("requestProviderHttp", true, owner.readOperation("request_provider_http", namedArgumentsWithDefaults(
 		map[string]any{"input": map[string]string{}}, "provider", "expected_revision", "request", "input",
 	)))
+	add("runProgram", true, owner.readOperation("run_plugin_program", namedArguments("program")))
 	add("prepareProviderHttp", false, owner.prepareOperation("execute_provider_http", namedArgumentsWithDefaults(
 		map[string]any{"input": map[string]string{}}, "provider", "expected_revision", "request", "input",
 	)))

@@ -27,7 +27,7 @@ func pluginCommand(kind string) bool {
 		"read_plugin_value", "write_plugin_value", "write_indexed_plugin_value", "remove_plugin_value", "list_plugin_keys", "search_plugin_values",
 		"read_plugin_conversation_value", "write_plugin_conversation_value", "remove_plugin_conversation_value", "plugin_transaction",
 		"call_plugin", "read_plugin_callback", "cancel_plugin_call", "request_plugin_http", "dispatch", "stop_dispatch_turn",
-		"list_plugin_models", "resolve_plugin_model", "generate_plugin_text", "request_provider_http", "execute_provider_http",
+		"list_plugin_models", "resolve_plugin_model", "generate_plugin_text", "request_provider_http", "run_plugin_program", "execute_provider_http",
 		"read_installations", "dismiss_installation", "read_plugin_mcp", "save_plugin_mcp", "set_plugin_mcp_allowed", "check_plugin_mcp", "install_mcp",
 		"list_connector_types", "list_connections", "start_connector_login", "submit_connector_input", "cancel_connector_login", "update_connection", "set_connection_enabled", "disconnect_connection", "remove_connection", "confirm_connector_consent", "probe_connection", "inspect_connector_cli",
 		"begin_provider_login", "complete_provider_login", "cancel_provider_login", "read_python_settings", "save_python_settings", "read_plugin_view", "read_plugin_connection":

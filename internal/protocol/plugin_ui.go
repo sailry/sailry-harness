@@ -411,6 +411,7 @@ func (value PluginUiChoice) MarshalJSON() ([]byte, error) {
 type PluginUiDetail struct {
 	Label    PluginDesktopNavigation `json:"label"`
 	Value    string                  `json:"value"`
+	Detail   string                  `json:"detail,omitempty"`
 	Progress *json.Number            `json:"progress,omitempty"`
 }
 

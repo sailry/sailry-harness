@@ -513,6 +513,8 @@ func pluginAction(kind string) (protocol.PluginAction, bool) {
 		return protocol.PluginActionNotify, true
 	case "request_plugin_http", "request_provider_http", "execute_provider_http":
 		return protocol.PluginActionHttp, true
+	case "run_plugin_program":
+		return protocol.PluginActionRunPrograms, true
 	case "list_plugin_models", "generate_plugin_text":
 		return protocol.PluginActionGenerateText, true
 	case "resolve_plugin_model":

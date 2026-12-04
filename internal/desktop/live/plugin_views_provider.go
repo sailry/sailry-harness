@@ -133,6 +133,13 @@ func providerUsageLines(figure conversation.Metric) []settings.UsageLine {
 // credential has none.
 func providerPluginScope(provider protocol.ConversationProvider, credentials map[protocol.CredentialID]protocol.Credential) (protocol.PluginUiProviderScope, bool) {
 	if provider.Credential == nil {
+		if provider.Preset != nil && provider.Preset.Source.Kind == "package" && provider.Api == protocol.ConversationModelApiPlugin {
+			return protocol.PluginUiProviderScope{
+				Provider:   provider.ID,
+				Revision:   strconv.FormatUint(provider.Revision, 10) + ":0",
+				Credential: protocol.DefaultCredentialRef(),
+			}, true
+		}
 		return protocol.PluginUiProviderScope{}, false
 	}
 	credential, exists := credentials[provider.Credential.ID]

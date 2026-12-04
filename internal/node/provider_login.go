@@ -25,6 +25,10 @@ func (node *Node) prepareAuthCommand(ctx context.Context, caller protocol.NodeID
 		output, err := node.providerHTTP(ctx, request)
 		return output, true, err
 	}
+	if request.Command.Kind == "run_plugin_program" {
+		output, err := node.runPluginProgram(ctx, request)
+		return output, true, err
+	}
 	switch request.Command.Kind {
 	case "begin_provider_login", "complete_provider_login", "cancel_provider_login", "start_connector_login", "submit_connector_input", "cancel_connector_login",
 		"list_connector_types", "list_connections", "probe_connection", "inspect_connector_cli", "confirm_connector_consent":

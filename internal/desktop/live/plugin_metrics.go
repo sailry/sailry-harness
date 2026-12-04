@@ -106,7 +106,7 @@ func (r *Runtime) pluginMetric(view *ui.Context, entry plugins.ContributionEntry
 		metric.Width = float32(*entry.Declaration.Width)
 	}
 	for _, detail := range entry.State.Details {
-		row := conversation.Row{Label: pluginLabel(detail.Label, locale), Value: detail.Value}
+		row := conversation.Row{Label: pluginLabel(detail.Label, locale), Value: detail.Value, Detail: detail.Detail}
 		if detail.Progress != nil {
 			if progress, err := detail.Progress.Float64(); err == nil && !math.IsNaN(progress) && !math.IsInf(progress, 0) {
 				row.Meter, row.Progress = true, min(max(progress, 0), 100)

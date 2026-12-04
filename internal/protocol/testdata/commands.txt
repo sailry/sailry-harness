@@ -30,6 +30,7 @@ list_plugin_models
 resolve_plugin_model
 request_plugin_http
 request_provider_http
+run_plugin_program
 execute_provider_http
 fetch_web
 cancel_web_fetch

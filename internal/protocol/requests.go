@@ -150,6 +150,7 @@ func (command Command) Durable() bool {
 		"refresh_model_catalog",
 		"read_model_catalog",
 		"request_provider_http",
+		"run_plugin_program",
 		"discover_models",
 		"read_conversation",
 		"read_conversation_runs",
