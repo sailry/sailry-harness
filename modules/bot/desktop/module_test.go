@@ -2,7 +2,9 @@ package botdesktop
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -123,5 +125,159 @@ func TestRegisterReplacesPriorRegistration(t *testing.T) {
 	catalog := i18n.New(assembly.Locales...)
 	if got := catalog.In("en", "bot_page_title"); got != "Bots" {
 		t.Fatalf("en bot_page_title = %q", got)
+	}
+}
+
+func TestLocalePlaceholdersHaveNoBraces(t *testing.T) {
+	cat := i18n.New(Locales)
+	for _, lang := range []string{"en", "zh-CN"} {
+		for _, tc := range []struct {
+			key  string
+			args []any
+		}{
+			{"bot_composer_placeholder_bot", []any{"name", "后端与数据工程师"}},
+			{"bot_composer_placeholder_group", []any{"name", "研发群"}},
+			{"bot_profile_kind_group", []any{"count", 3}},
+			{"bot_contact_memory_updated", []any{"when", "2026-04-01 12:00"}},
+			{"bot_channel_required_field", []any{"field", "App ID"}},
+			{"bot_channel_delete_message", []any{"source", "Feishu"}},
+		} {
+			got := cat.In(lang, tc.key, tc.args...)
+			if strings.ContainsAny(got, "{}") {
+				t.Fatalf("locale %s key %s left literal braces: %q", lang, tc.key, got)
+			}
+		}
+	}
+}
+
+func TestFormatBotTimestampNeverShowsEpoch0101(t *testing.T) {
+	cat := i18n.New(Locales)
+	var outZero, outTiny, outSec, outMs string
+	tt := ui.NewTester(func(c *ui.Context) {
+		i18n.Bind(c, cat)
+		outZero = formatBotTimestamp(c, 0)
+		outTiny = formatBotTimestamp(c, 42) // e.g. CreationOrder must not format as 01/01
+		now := time.Now()
+		outSec = formatBotTimestamp(c, now.Unix())
+		outMs = formatBotTimestamp(c, now.UnixMilli())
+	}, 400, 200)
+	tt.Frame()
+	if outZero != "" {
+		t.Fatalf("zero timestamp = %q, want empty", outZero)
+	}
+	if outTiny != "" {
+		t.Fatalf("tiny timestamp = %q, want empty (never 01/01)", outTiny)
+	}
+	if outSec == "" || outSec == "01/01" {
+		t.Fatalf("seconds timestamp = %q, want today time", outSec)
+	}
+	if outMs == "" || outMs == "01/01" {
+		t.Fatalf("ms timestamp = %q, want today time", outMs)
+	}
+}
+
+func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
+	cat := i18n.New(Locales)
+	nodeID := protocol.NodeID{1}
+	roleID := protocol.NewRoleID()
+	teamID := protocol.NewTeamID()
+	snap := &protocol.Snapshot{
+		Node: nodeID,
+		Roles: []protocol.RoleProfile{
+			{ID: roleID, Name: "Alpha", Description: "Helper bot"},
+		},
+		Teams: []protocol.TeamProfile{
+			{ID: teamID, Name: "Core Group", Members: []protocol.RoleID{roleID}, Lead: &roleID},
+		},
+	}
+	services := viewapi.Services{
+		Node:      nodeID,
+		Connected: func() bool { return true },
+		Snapshot:  func(protocol.NodeID) (*protocol.Snapshot, bool) { return snap, true },
+	}
+	cfg := defaultConfig()
+	WithInspectorSections(func(_ *ui.Context, _ SlotContext) []InspectorSection {
+		return []InspectorSection{
+			{
+				ID:    "tasks",
+				Title: "Tasks",
+				Tab:   true,
+				Order: 10,
+				Empty: true,
+				Render: func(c *ui.Context, _ func()) {
+					ui.Text(c.Key("tasks-body"), "Tasks Tab Body")
+				},
+			},
+			{
+				ID:        "projects",
+				Title:     "Projects",
+				Tab:       true,
+				Order:     30,
+				GroupOnly: true,
+				Render: func(c *ui.Context, _ func()) {
+					ui.Text(c.Key("proj-body"), "Projects Tab Body")
+				},
+			},
+		}
+	})(&cfg)
+	WithOverviewMeta(func(_ *ui.Context, _ SlotContext) *OverviewMeta {
+		return &OverviewMeta{EmptyLabel: "暂无任务"}
+	})(&cfg)
+
+	ctx := viewapi.WithServices(context.Background(), services)
+	ctrl := newController(ctx, services, func() bool { return true }, cfg, nil)
+	defer ctrl.close()
+	ctrl.sync()
+
+	// 1. 1-on-1 Bot empty card renders single centered empty state (no empty projects/IM clutter).
+	botContact := ctrl.contactByKey["role:"+roleID.String()]
+	tt := ui.NewTester(func(c *ui.Context) {
+		i18n.Bind(c, cat)
+		ov := ctrl.contactOverview(c, botContact)
+		ov.Render(c, nil)
+	}, 600, 500)
+	tt.Frame()
+	if !tt.HasText("暂无任务") {
+		t.Fatal("1-on-1 Bot empty card missing centered empty state text")
+	}
+	if tt.HasText("Projects Tab Body") || tt.HasText("External IM") {
+		t.Fatal("1-on-1 Bot empty card should not show group-only Projects or empty External IM section")
+	}
+
+	// 2. Group card renders segmented tabs (Tasks | Members | Projects) and switches cleanly.
+	groupContact := ctrl.contactByKey["team:"+teamID.String()]
+	ttGroup := ui.NewTester(func(c *ui.Context) {
+		i18n.Bind(c, cat)
+		ov := ctrl.contactOverview(c, groupContact)
+		ov.Render(c, nil)
+	}, 600, 500)
+	ttGroup.Frame()
+	if !ttGroup.HasText("Tasks") || !ttGroup.HasText("Members") || !ttGroup.HasText("Projects") {
+		t.Fatal("Group card missing expected segmented tabs")
+	}
+	if !ttGroup.HasText("Tasks Tab Body") {
+		t.Fatal("Group card should default to first ordered tab (Tasks)")
+	}
+	ttGroup.Click("Projects")
+	ttGroup.Frame()
+	if !ttGroup.HasText("Projects Tab Body") {
+		t.Fatal("Group card failed to switch to Projects tab")
+	}
+
+	// 3. IM Channel Dialog renders visible field labels AND visible Save button text.
+	opened := false
+	ttDlg := ui.NewTester(func(c *ui.Context) {
+		i18n.Bind(c, cat)
+		if !opened {
+			opened = true
+			channelDialogOf(c).openNew(botContact.Key)
+		}
+		ctrl.renderChannelDialog(c)
+	}, 900, 700)
+	ttDlg.Frame()
+	for _, want := range []string{"Add IM channel", "Platform", "Name *", "App ID *", "App Secret *", "Save", "Cancel"} {
+		if !ttDlg.HasText(want) {
+			t.Fatalf("Channel dialog missing visible text %q", want)
+		}
 	}
 }

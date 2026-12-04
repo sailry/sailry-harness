@@ -14,8 +14,22 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func formatBotTimestamp(c *ui.Context, atMs int64) string {
-	if atMs <= 0 {
+const (
+	minValidTimestampSec = 946684800     // 2000-01-01T00:00:00Z in seconds
+	minValidTimestampMs  = 946684800000  // 2000-01-01T00:00:00Z in milliseconds
+)
+
+func formatBotTimestamp(c *ui.Context, at int64) string {
+	if at <= 0 {
+		return ""
+	}
+	// Normalize Unix seconds to milliseconds; reject tiny/epoch values so
+	// sequence numbers or unset timestamps never format as "01/01".
+	atMs := at
+	if atMs >= minValidTimestampSec && atMs < minValidTimestampMs {
+		atMs *= 1000
+	}
+	if atMs < minValidTimestampMs {
 		return ""
 	}
 	t := time.UnixMilli(atMs).Local()
@@ -233,7 +247,7 @@ func (p *controller) renderSidebar(c *ui.Context) {
 				ui.Column(c.Key("empty")).FillWidth().Padding(32, 16).Gap(10).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, i18n.T(c, "bot_sidebar_empty")).FontSize(14).FontWeight(500).TextColor(pal.Foreground)
 					ui.Text(c, i18n.T(c, "bot_sidebar_empty_hint")).FontSize(14).TextColor(pal.MutedForeground).TextAlign(ui.Center)
-					kit.Primary(c.Key("create-first"), i18n.T(c, "bot_contact_new_bot"), false).OnClick(openEditor("bot"))
+					kit.PrimaryBusy(c.Key("create-first"), i18n.T(c, "bot_contact_new_bot"), false, false).OnClick(openEditor("bot"))
 				})
 				return
 			}

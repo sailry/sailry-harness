@@ -24,6 +24,8 @@ type (
 	AboveChatContributor        = botdesktop.AboveChatContributor
 	InspectorSection            = botdesktop.InspectorSection
 	InspectorSectionContributor = botdesktop.InspectorSectionContributor
+	OverviewMeta                = botdesktop.OverviewMeta
+	OverviewMetaContributor     = botdesktop.OverviewMetaContributor
 	ProfileStat                 = botdesktop.ProfileStat
 	ProfileStatContributor      = botdesktop.ProfileStatContributor
 	PromptStarterContributor    = botdesktop.PromptStarterContributor
@@ -46,6 +48,7 @@ var (
 	WithHeaderActions        = botdesktop.WithHeaderActions
 	WithAboveChatSlot        = botdesktop.WithAboveChatSlot
 	WithInspectorSections    = botdesktop.WithInspectorSections
+	WithOverviewMeta         = botdesktop.WithOverviewMeta
 	WithProfileStats         = botdesktop.WithProfileStats
 	WithPromptStarters       = botdesktop.WithPromptStarters
 	WithDeepLinkHandler      = botdesktop.WithDeepLinkHandler

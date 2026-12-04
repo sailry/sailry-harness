@@ -128,8 +128,10 @@ func (p *controller) mountConversation(ct ContactView) viewapi.Conversation {
 		return viewapi.Conversation{}
 	}
 	var renderCtx *ui.Context
+	panelScope := "bot:" + ct.Node.String() + ":" + ct.Key
 	spec := viewapi.ConversationSpec{
-		Node: ct.Node,
+		ResourcePanelScope: func() string { return panelScope },
+		Node:               ct.Node,
 		Match: func(s viewapi.Session) bool {
 			return !s.Archived && p.deskRecipient(s) == ct.Key
 		},

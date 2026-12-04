@@ -44,6 +44,7 @@ type ContactView struct {
 type SlotContext struct {
 	Node          protocol.NodeID
 	CanWrite      bool
+	Services      viewapi.Services
 	Contact       ContactView
 	SelectContact func(node protocol.NodeID, contactKey string)
 	OpenProfile   func(contactKey string)
@@ -81,15 +82,31 @@ type AboveChatContributor func(c *ui.Context, ctx SlotContext)
 
 // InspectorSection contributes a section or tab to the right-hand overview card.
 type InspectorSection struct {
-	ID     string
-	Title  string
-	Tab    bool
-	Badge  int
-	Render func(c *ui.Context, closePopover func())
+	ID        string
+	Title     string
+	Tab       bool
+	Order     int
+	Empty     bool
+	GroupOnly bool
+	Badge     int
+	Render    func(c *ui.Context, closePopover func())
 }
 
 // InspectorSectionContributor returns extra sections/tabs for the overview card.
 type InspectorSectionContributor func(c *ui.Context, ctx SlotContext) []InspectorSection
+
+// OverviewMeta lets a product module customize the overview trigger button
+// (icon, active spinner, badge, attention tint) and empty-card copy.
+type OverviewMeta struct {
+	Icon       *ui.SVG
+	Active     bool
+	Badge      int
+	Attention  bool
+	EmptyLabel string
+}
+
+// OverviewMetaContributor returns optional overview trigger metadata for the active contact.
+type OverviewMetaContributor func(c *ui.Context, ctx SlotContext) *OverviewMeta
 
 // ProfileStat contributes one numeric figure to the Contact Profile dialog.
 type ProfileStat struct {
@@ -119,6 +136,7 @@ type config struct {
 	headerActions        []HeaderActionContributor
 	aboveChatSlots       []AboveChatContributor
 	inspectorSections    []InspectorSectionContributor
+	overviewMeta         []OverviewMetaContributor
 	profileStats         []ProfileStatContributor
 	promptStarters       []PromptStarterContributor
 	deepLinkHandlers     []DeepLinkHandler
@@ -189,6 +207,16 @@ func WithInspectorSections(fn InspectorSectionContributor) Option {
 	return func(c *config) {
 		if fn != nil {
 			c.inspectorSections = append(c.inspectorSections, fn)
+		}
+	}
+}
+
+// WithOverviewMeta registers a contributor for the overview button metadata
+// (icon, active state, badge count, attention tone, and empty-card copy).
+func WithOverviewMeta(fn OverviewMetaContributor) Option {
+	return func(c *config) {
+		if fn != nil {
+			c.overviewMeta = append(c.overviewMeta, fn)
 		}
 	}
 }

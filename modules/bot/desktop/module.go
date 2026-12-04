@@ -310,20 +310,39 @@ func (p *controller) rebuildCatalog() {
 		}
 	}
 
-	latestByContact := make(map[string]viewapi.Session)
-	for _, s := range snap.Sessions {
+	type deskActivity struct {
+		last     int64
+		current  *viewapi.Session
+		replying bool
+	}
+	desks := make(map[string]deskActivity)
+	for i := range snap.Sessions {
+		s := snap.Sessions[i]
 		p.sessions[s.ID] = s
-		if s.Archived || s.Project != nil || s.Delegation != nil {
+		if s.Project != nil || s.Delegation != nil {
 			continue
 		}
 		target := p.deskRecipient(s)
 		if target == "" {
 			continue
 		}
-		prev, exists := latestByContact[target]
-		if !exists || s.CreationOrder > prev.CreationOrder {
-			latestByContact[target] = s
+		info := desks[target]
+		if !s.Archived && (info.current == nil || s.CreationOrder > info.current.CreationOrder) {
+			cp := s
+			info.current = &cp
 		}
+		if run := s.Activity.Run; run != nil {
+			if !s.Archived && (run.Status == protocol.ConversationStatusRunning || run.Status == protocol.ConversationStatusQueued) {
+				info.replying = true
+			}
+			if run.StartedMs != nil {
+				info.last = max(info.last, *run.StartedMs)
+			}
+			if run.FinishedMs != nil {
+				info.last = max(info.last, *run.FinishedMs)
+			}
+		}
+		desks[target] = info
 	}
 
 	for _, r := range snap.Roles {
@@ -341,7 +360,13 @@ func (p *controller) rebuildCatalog() {
 			Description: strings.TrimSpace(r.Description),
 			Node:        nodeID,
 		}
-		p.applySessionMeta(&c, latestByContact[key])
+		if desk, found := desks[key]; found {
+			c.LastActivity = desk.last
+			c.Replying = desk.replying
+			if desk.current != nil {
+				p.applySessionMeta(&c, *desk.current)
+			}
+		}
 		p.contacts = append(p.contacts, c)
 		p.contactByKey[key] = c
 	}
@@ -391,7 +416,13 @@ func (p *controller) rebuildCatalog() {
 			Members:       members,
 			Node:          nodeID,
 		}
-		p.applySessionMeta(&c, latestByContact[key])
+		if desk, found := desks[key]; found {
+			c.LastActivity = desk.last
+			c.Replying = desk.replying
+			if desk.current != nil {
+				p.applySessionMeta(&c, *desk.current)
+			}
+		}
 		p.contacts = append(p.contacts, c)
 		p.contactByKey[key] = c
 	}
@@ -416,9 +447,19 @@ func (p *controller) applySessionMeta(c *ContactView, s viewapi.Session) {
 	}
 	c.SessionID = s.ID
 	c.SessionTitle = strings.TrimSpace(s.Activity.Title)
-	c.LastActivity = int64(s.CreationOrder)
-	c.Replying = s.Activity.Run != nil
-	if p.services.Unread != nil {
+	if run := s.Activity.Run; run != nil {
+		if run.StartedMs != nil {
+			c.LastActivity = max(c.LastActivity, *run.StartedMs)
+		}
+		if run.FinishedMs != nil {
+			c.LastActivity = max(c.LastActivity, *run.FinishedMs)
+		}
+		if run.Status == protocol.ConversationStatusRunning || run.Status == protocol.ConversationStatusQueued {
+			c.Replying = true
+		}
+	}
+	c.Unread = s.Activity.Attention.Unread
+	if !c.Unread && p.services.Unread != nil {
 		c.Unread = p.services.Unread(s.ID.String()) > 0
 	}
 	c.SessionFP = fmt.Sprintf("%s:%d:%t", s.ID.String(), s.Revision, c.Replying)
@@ -466,6 +507,7 @@ func (p *controller) slotContext(contact ContactView) SlotContext {
 	return SlotContext{
 		Node:          p.activeNode(),
 		CanWrite:      p.connected(),
+		Services:      p.services,
 		Contact:       contact,
 		SelectContact: p.selectContact,
 		OpenProfile:   p.showContactProfile,
@@ -499,28 +541,44 @@ func (p *controller) handleDeepLink(rawURL string) {
 	}
 }
 
+func (p *controller) panelScope() string {
+	contact, ok := p.selectedContact()
+	if !ok {
+		return ""
+	}
+	return "bot:" + contact.Node.String() + ":" + contact.Key
+}
+
 func (p *controller) slots() shell.WorkspaceSlots {
 	contact, hasContact := p.selectedContact()
 	return shell.WorkspaceSlots{
 		PreferenceKey:      "bot-workspace",
 		MinNavigationWidth: 260,
+		PanelScope:         p.panelScope,
 		Navigation: func(c *ui.Context) {
 			p.renderSidebar(c)
+		},
+		Title: func(c *ui.Context) {
+			if !hasContact {
+				return
+			}
+			ui.Row(c.Key("bot-title")).AlignItems(ui.Center).Gap(8).MinWidth(0).Children(func() {
+				renderContactAvatar(c, contact, 22, kit.BotIdle)
+				ui.Text(c.Key("name"), contact.Name).FontSize(14).FontWeight(600).
+					TextColor(theme.Of(c).Foreground).SingleLine().Ellipsis("…")
+			})
 		},
 		Header: func(c *ui.Context) {
 			if !hasContact {
 				return
 			}
-			ui.Row(c.Key("bot-header")).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				if conv, ok := p.conversations[convKey{node: contact.Node, key: contact.Key}]; ok && conv.Header != nil {
-					conv.Header(c, contact.Name)
-				} else {
-					ui.Text(c.Key("title"), contact.Name).FontSize(14).FontWeight(600).TextColor(theme.Of(c).Foreground).SingleLine().Ellipsis("…")
-				}
-				ui.Box(c.Key("spacer")).Grow(1)
+			ui.Row(c.Key("bot-header")).Shrink(0).AlignItems(ui.Center).Gap(6).Children(func() {
 				sctx := p.slotContext(contact)
 				for _, action := range p.cfg.headerActions {
 					action(c, sctx)
+				}
+				if conv, ok := p.conversations[convKey{node: contact.Node, key: contact.Key}]; ok && conv.Header != nil {
+					conv.Header(c.Key(contact.Key), "")
 				}
 			})
 		},
