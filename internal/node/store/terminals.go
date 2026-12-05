@@ -89,6 +89,13 @@ func SaveTerminal(ctx context.Context, db *sql.Conn, value protocol.TerminalInfo
 }
 
 func ReadTerminal(ctx context.Context, db *sql.Conn, id protocol.TerminalID) (protocol.TerminalInfo, error) {
+	ok, err := tableExists(ctx, db, "terminals")
+	if err != nil {
+		return protocol.TerminalInfo{}, err
+	}
+	if !ok {
+		return protocol.TerminalInfo{}, fault(protocol.ErrorCodeNotFound, "terminal is unavailable")
+	}
 	value, err := readBody[protocol.TerminalInfo](ctx, db, "SELECT body FROM terminals WHERE id=?1", id.String())
 	if err != nil {
 		return protocol.TerminalInfo{}, err
@@ -100,6 +107,10 @@ func ReadTerminal(ctx context.Context, db *sql.Conn, id protocol.TerminalID) (pr
 }
 
 func RecoverTerminals(ctx context.Context, db *sql.Conn) error {
+	ok, err := tableExists(ctx, db, "terminals")
+	if err != nil || !ok {
+		return err
+	}
 	values, err := readBodies[protocol.TerminalInfo](ctx, db, "SELECT body FROM terminals ORDER BY rowid")
 	if err != nil {
 		return err

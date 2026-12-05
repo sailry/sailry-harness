@@ -770,82 +770,74 @@ func (s *State) systemParticipantMessage(c *ui.Context, session string, sess *Se
 		name = markerLabel(c, t.Origin)
 	}
 	channel := strings.TrimSpace(t.ExternalSender.Channel)
-	avatar := float32(28)
-	col := ui.Column(c.Key("system-participant")).FillWidth().Gap(8)
+	accent := p.Primary
+	col := ui.Column(c.Key("system-participant")).FillWidth().Gap(6).Padding(10, 12).Radius(p.RadiusLg).
+		Background(p.Background.Mix(accent, 0.05)).InsetShadow(0, 0, 0, 1, accent.Alpha(0.14))
 	over := col.Hovered()
 	col.Children(func() {
 		var fold userFold
-		ui.Row(c.Key("row")).FillWidth().Gap(12).AlignItems(ui.Start).Children(func() {
-			ui.Row(c.Key("avatar")).Size(avatar, avatar).Radius(avatar/2).Shrink(0).Center().
-				Background(p.Primary.Alpha(0.14)).
-				Margin(max(0, (rowHeight(size)-avatar)/2), 0, 0, 0).
-				Children(func() {
-					ui.Icon(c.Key("icon"), systemParticipantIcon(t.ExternalSender.ExternalID)).FontSize(15).TextColor(p.Primary)
-				})
-			ui.Column(c.Key("main")).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
-				ui.Row(c.Key("head")).FillWidth().MinHeight(rowHeight(size)).AlignItems(ui.Center).Gap(8).Children(func() {
-					if name != "" {
-						ui.Text(c.Key("name"), name).FontSize(size).TextColor(p.Foreground).SingleLine()
-					}
-					if channel != "" {
-						kit.Tag(c.Key("channel"), channel)
-					}
-					if !t.Sent.IsZero() {
-						ui.Text(c.Key("time"), t.Sent.Format("15:04")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground).SingleLine()
-					}
-				})
-				if t.User != "" {
-					var hl []ui.Span
-					reveal := false
-					if marked {
-						hl = spans(t.User, q, current, p)
-						reveal = current >= 0 && current < len(hl)/2
-					}
-					fold.key = "user-more-" + t.ID
-					fold.open = s.opened(fold.key)
-					expanded := fold.open || reveal
-					line := size * userLeading
-					limit := (collapsedLines + 0.5) * line
-					shown := ui.Column(c.Key("text")).FillWidth().MinWidth(0).ClipY()
-					var body ui.Element
-					shown.Children(func() {
-						refs := s.turnReferences(session, sess, t.ID)
-						if len(refs) > 0 {
-							body = referenceText(c, t.User, hl, refs)
-						} else if hl != nil {
-							body = ui.RichText(c, hl...)
-						} else {
-							body = ui.Text(c, t.User)
-						}
-						body.FontSize(size).LineHeight(userLeading).TextColor(p.Foreground).FillWidth().MinWidth(0).Shrink(0)
-					})
-					long := body.LayoutBounds().H > limit
-					if !expanded {
-						body.MaxLines(collapsedLines + 1)
-						shown.MaxHeight(collapsedLines * line)
-					}
-					body.Draw(func(_ *ui.Painter, r ui.Rect) {
-						if (r.H > limit) != long {
-							c.Invalidate()
-						}
-					})
-					fold.long = long && !reveal
-					s.span(shown, body.ID(), 0, 0)
+		ui.Row(c.Key("head")).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Icon(c.Key("icon"), systemParticipantIcon(t.ExternalSender.ExternalID)).FontSize(15).TextColor(accent).Shrink(0)
+			if name != "" {
+				ui.Text(c.Key("name"), name).FontSize(size).TextColor(p.Foreground).SingleLine()
+			}
+			if channel != "" {
+				kit.Tag(c.Key("channel"), channel)
+			}
+			if !t.Sent.IsZero() {
+				ui.Text(c.Key("time"), t.Sent.Format("15:04")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground).SingleLine().Margin(0, 0, 0, ui.Auto)
+			}
+		})
+		if t.User != "" {
+			var hl []ui.Span
+			reveal := false
+			if marked {
+				hl = spans(t.User, q, current, p)
+				reveal = current >= 0 && current < len(hl)/2
+			}
+			fold.key = "user-more-" + t.ID
+			fold.open = s.opened(fold.key)
+			expanded := fold.open || reveal
+			line := size * userLeading
+			limit := (collapsedLines + 0.5) * line
+			shown := ui.Column(c.Key("text")).FillWidth().MinWidth(0).ClipY()
+			var body ui.Element
+			shown.Children(func() {
+				refs := s.turnReferences(session, sess, t.ID)
+				if len(refs) > 0 {
+					body = referenceText(c, t.User, hl, refs)
+				} else if hl != nil {
+					body = ui.RichText(c, hl...)
+				} else {
+					body = ui.Text(c, t.User)
 				}
-				if len(t.Images) > 0 {
-					s.thumbnails(c, "user-images", t.Images, false)
-				}
-				if len(t.Files) > 0 {
-					ui.Column(c.Key("files")).FillWidth().MinWidth(0).Children(func() { s.files(c, "user-files", t.Files, actions) })
-				}
-				if fold.long || t.User != "" {
-					footerTurn := *t
-					footerTurn.Sent = time.Time{}
-					footerTurn.Controls.ReadOnly = true
-					s.userFooterAligned(c, &footerTurn, over, fold, actions, true)
+				body.FontSize(size).LineHeight(userLeading).TextColor(p.Foreground).FillWidth().MinWidth(0).Shrink(0)
+			})
+			long := body.LayoutBounds().H > limit
+			if !expanded {
+				body.MaxLines(collapsedLines + 1)
+				shown.MaxHeight(collapsedLines * line)
+			}
+			body.Draw(func(_ *ui.Painter, r ui.Rect) {
+				if (r.H > limit) != long {
+					c.Invalidate()
 				}
 			})
-		})
+			fold.long = long && !reveal
+			s.span(shown, body.ID(), 0, 0)
+		}
+		if len(t.Images) > 0 {
+			s.thumbnails(c, "user-images", t.Images, false)
+		}
+		if len(t.Files) > 0 {
+			ui.Column(c.Key("files")).FillWidth().MinWidth(0).Children(func() { s.files(c, "user-files", t.Files, actions) })
+		}
+		if fold.long || t.User != "" {
+			footerTurn := *t
+			footerTurn.Sent = time.Time{}
+			footerTurn.Controls.ReadOnly = true
+			s.userFooterAligned(c, &footerTurn, over, fold, actions, true)
+		}
 	})
 }
 

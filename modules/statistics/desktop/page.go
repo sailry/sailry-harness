@@ -75,6 +75,7 @@ type usagePageHost interface {
 	Refresh()
 	OnActivityWidth(width float32)
 	WriteClipboard(text string) bool
+	ProjectsEnabled() bool
 }
 
 type cachedSummary struct {
@@ -237,12 +238,14 @@ func (r *usagePageRenderer) renderFilters(c *ui.Context, host usagePageHost, t t
 			}
 		}
 		ui.Row(c.Key("usage-filter-selects")).Wrap().Gap(8).MinWidth(0).Children(func() {
-			projVal := st.selectedValue("project")
-			if el, changed := kit.SelectField(c.Key("project"), "usage-filter-project", &projVal, kit.SelectProps{
-				Label:   t("usage_all_projects"),
-				Options: toSelectOptions(opts.projects),
-			}); el.Width(176).MinWidth(0) != (ui.Element{}) && changed {
-				host.SelectFilter("project", projVal)
+			if host.ProjectsEnabled() {
+				projVal := st.selectedValue("project")
+				if el, changed := kit.SelectField(c.Key("project"), "usage-filter-project", &projVal, kit.SelectProps{
+					Label:   t("usage_all_projects"),
+					Options: toSelectOptions(opts.projects),
+				}); el.Width(176).MinWidth(0) != (ui.Element{}) && changed {
+					host.SelectFilter("project", projVal)
+				}
 			}
 
 			provVal := st.selectedValue("provider")
@@ -568,14 +571,19 @@ func (r *usagePageRenderer) renderActivity(c *ui.Context, host usagePageHost, st
 
 func (r *usagePageRenderer) renderBreakdown(c *ui.Context, host usagePageHost, st *usagePageState, data *usageData, t translateFunc) {
 	p := theme.Of(c)
-	modeIdx := max(slices.Index(breakdownModes, st.breakdown), 0)
+	modes := breakdownModes
 	modeLabels := []string{t("usage_column_model"), t("usage_column_provider"), t("usage_column_project")}
+	if !host.ProjectsEnabled() {
+		modes = []string{"model", "provider"}
+		modeLabels = []string{t("usage_column_model"), t("usage_column_provider")}
+	}
+	modeIdx := max(slices.Index(modes, st.breakdown), 0)
 
 	ui.Row(c.Key("header")).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(12).Children(func() {
 		ui.Text(c, t("usage_breakdown")).FontSize(kit.RowFont)
 		if kit.Segmented(c, "usage-breakdown-tabs", &modeIdx, modeLabels, kit.SegmentedProps{}).Label(t("usage_breakdown")).Changed() {
-			if modeIdx >= 0 && modeIdx < len(breakdownModes) {
-				host.SelectBreakdown(breakdownModes[modeIdx])
+			if modeIdx >= 0 && modeIdx < len(modes) {
+				host.SelectBreakdown(modes[modeIdx])
 			}
 		}
 	})
@@ -867,16 +875,17 @@ func (r *usagePageRenderer) renderRequests(c *ui.Context, host usagePageHost, st
 // demoUsageController serves DemoUsage in memory without contacting any Node,
 // resetting cleanly whenever the Demo ledger or locale changes.
 type demoUsageController struct {
-	ledger        *preview.Usage
-	locale        string
-	node          protocol.NodeID
-	state         *usagePageState
-	inventory     []usageInventorySource
-	resources     []scopedResourceKey
-	heat          *heatmapCache
-	activityWidth float32
-	errorKey      string
-	renderer      *usagePageRenderer
+	ledger           *preview.Usage
+	locale           string
+	node             protocol.NodeID
+	state            *usagePageState
+	inventory        []usageInventorySource
+	resources        []scopedResourceKey
+	heat             *heatmapCache
+	activityWidth    float32
+	errorKey         string
+	projectsDisabled bool
+	renderer         *usagePageRenderer
 }
 
 type demoControllerKey struct{}
@@ -989,6 +998,7 @@ func (d *demoUsageController) Refreshing() bool                  { return false 
 func (d *demoUsageController) PendingErrorKey() string           { return d.errorKey }
 func (d *demoUsageController) ClearErrorKey()                    { d.errorKey = "" }
 func (d *demoUsageController) WriteClipboard(string) bool        { return false }
+func (d *demoUsageController) ProjectsEnabled() bool             { return !d.projectsDisabled }
 
 func (d *demoUsageController) SelectFilter(field, value string) {
 	if d.state.selectFilter(field, value) {
@@ -1031,5 +1041,6 @@ func renderDemoUsagePage(c *ui.Context, app *shell.App) {
 		return
 	}
 	ctrl := demoControllerFor(c, ledger, time.Now)
+	ctrl.projectsDisabled = app != nil && !app.ProjectsEnabled()
 	ctrl.renderer.render(c, ctrl)
 }

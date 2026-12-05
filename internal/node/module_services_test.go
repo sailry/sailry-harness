@@ -17,7 +17,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/process"
 	"github.com/sailry/sailry-harness/internal/node/store"
-	"github.com/sailry/sailry-harness/internal/node/terminal"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -42,19 +41,8 @@ func requireModuleUnavailable(t *testing.T, err error) {
 }
 
 func TestUnassembledConnectionCommandsHaveNoEffects(t *testing.T) {
-	var calls atomic.Int32
-	node := serviceTestNode(t, moduleapi.Assembly{
-		Databases: func(context.Context, store.DatabaseOperation) (protocol.DatabaseOutcome, error) {
-			calls.Add(1)
-			return protocol.DatabaseOutcome{}, nil
-		},
-		SSH: func(moduleapi.SSHServiceOptions) moduleapi.SSHService { calls.Add(1); return &serviceTestSSH{} },
-		Terminal: func(context.Context, protocol.NodeID, func(context.Context, protocol.TerminalInfo)) *terminal.Service {
-			calls.Add(1)
-			return nil
-		},
-	})
-	if node.workspaceRuntime != nil || node.terminals != nil || node.ssh != nil || node.executeDatabase != nil || calls.Load() != 0 {
+	node := serviceTestNode(t, moduleapi.Assembly{})
+	if node.workspaceRuntime != nil || len(node.profileServices.order) != 0 {
 		t.Fatal("unassembled service was initialized")
 	}
 	path := filepath.Join(t.TempDir(), "legacy.sqlite")
@@ -66,6 +54,13 @@ func TestUnassembledConnectionCommandsHaveNoEffects(t *testing.T) {
 	ssh.Profile.Authentication = protocol.SshAuthenticationPassword
 	ssh.Credential = &protocol.SshCredential{Kind: "password", Data: &protocol.SshCredentialPasswordPayload{Password: protocol.NewSecret("legacy-private")}}
 	if err := node.profile.Store.Node.Write(t.Context(), func(db *sql.Conn) error {
+		for _, modID := range []string{"databases", "ssh"} {
+			for _, ddl := range serviceTestModule(modID).SchemaDDL() {
+				if _, err := db.ExecContext(t.Context(), ddl); err != nil {
+					return err
+				}
+			}
+		}
 		_, _, err := store.ExecuteDatabaseCommand(t.Context(), db, protocol.Command{Kind: "save_database", Data: &database})
 		if err != nil {
 			return err
@@ -153,16 +148,6 @@ func TestUnassembledConnectionCommandsHaveNoEffects(t *testing.T) {
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("database command created an external file: %v", err)
 	}
-	if calls.Load() != 0 {
-		t.Fatal("unassembled command reached an injected service")
-	}
-}
-
-func TestPluginRuntimeRequiresCodeIndexService(t *testing.T) {
-	node := serviceTestNode(t, moduleapi.Assembly{Modules: []moduleapi.Module{serviceTestModule("code-index"), serviceTestModule("storage")}})
-	if modules := node.pluginRuntime().Modules; len(modules) != 1 || modules[0] != "storage" {
-		t.Fatalf("modules advertised without a code index service: %v", modules)
-	}
 }
 
 func TestUnassembledDevelopmentCommandsAreRejected(t *testing.T) {
@@ -229,7 +214,7 @@ func TestUnassembledDevelopmentCommandsAreRejected(t *testing.T) {
 	if _, err := node.subscribeWorkspace(t.Context(), protocol.Topic{Kind: "repository"}); err == nil {
 		t.Fatal("repository subscription started without Git")
 	}
-	if _, err := node.subscribeTerminal(protocol.Topic{}); err == nil {
+	if _, err := node.subscribe(t.Context(), node.ID(), protocol.Topic{Kind: "terminal"}); err == nil {
 		t.Fatal("terminal subscription started without terminal")
 	}
 	node.removeUnusedWorktree(protocol.Worktree{})
@@ -270,7 +255,7 @@ func TestUnassembledRuntimeKeepsGenericCommands(t *testing.T) {
 	launch := protocol.DefaultCommandRunCommandPayload()
 	launch.Turn, launch.Command, launch.TimeoutMs = turn.ID, "fixture", 1000
 	commandFixture(t, node, protocol.Command{Kind: "run_command", Data: launch})
-	if executed.Load() != 1 || node.workspaceRuntime != nil || node.terminals != nil {
+	if executed.Load() != 1 || node.workspaceRuntime != nil || len(node.profileServices.order) != 0 {
 		t.Fatal("generic command requires a development service")
 	}
 	if node.processes == nil {
@@ -303,51 +288,20 @@ func TestUnassembledRuntimeKeepsGenericCommands(t *testing.T) {
 	}
 }
 
-type serviceTestDatabaseModule struct {
-	serviceTestModule
-	database moduleapi.DatabaseExecutor
-}
-
-func (module serviceTestDatabaseModule) ExecuteDatabase(ctx context.Context, operation store.DatabaseOperation) (protocol.DatabaseOutcome, error) {
-	return module.database(ctx, operation)
-}
-
-type serviceTestSSHModule struct {
-	serviceTestModule
-	ssh moduleapi.SSHFactory
-}
-
-func (module serviceTestSSHModule) NewSSHService(options moduleapi.SSHServiceOptions) moduleapi.SSHService {
-	return module.ssh(options)
-}
-
-type serviceTestTerminalModule struct {
-	serviceTestModule
-	terminal moduleapi.TerminalFactory
-}
-
-func (module serviceTestTerminalModule) NewTerminalService(ctx context.Context, id protocol.NodeID, changed func(context.Context, protocol.TerminalInfo)) *terminal.Service {
-	return module.terminal(ctx, id, changed)
-}
-
 type serviceTestWorkspaceModule struct {
 	serviceTestModule
-	services moduleapi.WorkspaceServices
+	bind moduleapi.WorkspaceBinder
 }
 
-func (module serviceTestWorkspaceModule) WorkspaceServices() moduleapi.WorkspaceServices {
-	return module.services
+func (module serviceTestWorkspaceModule) BindWorkspace(rt *moduleapi.WorkspaceRuntime) (moduleapi.WorkspaceBindings, error) {
+	if module.bind == nil {
+		return moduleapi.WorkspaceBindings{}, nil
+	}
+	return module.bind(rt)
 }
 
 func TestAssembledServiceFactoriesAndLifecycle(t *testing.T) {
-	for _, mode := range []string{"legacy assembly", "module services", "assembly overrides"} {
-		t.Run(mode, func(t *testing.T) { testAssembledServiceFactories(t, mode) })
-	}
-}
-
-func testAssembledServiceFactories(t *testing.T, mode string) {
-	t.Helper()
-	var createdSSH, createdTerminal, executed, ignored atomic.Int32
+	var createdSSH, createdTerminal, executed atomic.Int32
 	ssh := &serviceTestSSH{execute: func(_ context.Context, _ protocol.NodeID, request protocol.Request) (protocol.Output, error) {
 		input := request.Command.Data.(*protocol.CommandCancelSshPayload)
 		return protocol.Output{Kind: "ssh_cancelled", Data: protocol.OutputSshCancelledPayload{Request: input.Request}}, nil
@@ -356,51 +310,31 @@ func testAssembledServiceFactories(t *testing.T, mode string) {
 		executed.Add(1)
 		return protocol.DatabaseOutcome{Kind: "connected"}, nil
 	}
-	factory := func(options moduleapi.SSHServiceOptions) moduleapi.SSHService {
-		createdSSH.Add(1)
-		if options.Context == nil || options.ReadSSH == nil || options.WorkspaceRoot == nil || options.Transfers == nil || options.Terminals == nil || options.Installations == nil || options.Link == nil {
-			t.Error("SSH service lost a required Node boundary")
-		}
-		return ssh
-	}
-	terminalFactory := func(ctx context.Context, id protocol.NodeID, changed func(context.Context, protocol.TerminalInfo)) *terminal.Service {
-		createdTerminal.Add(1)
-		return terminal.New(ctx, id, changed)
-	}
 	assembly := moduleapi.Assembly{
-		Modules:   []moduleapi.Module{serviceTestModule("databases"), serviceTestModule("ssh"), serviceTestModule("terminal")},
-		Databases: executor,
-		SSH:       factory,
-		Terminal:  terminalFactory,
+		Modules: []moduleapi.Module{
+			serviceTestDatabaseHandler{serviceTestModule: "databases", execute: executor},
+			serviceTestSSHHandler{
+				serviceTestModule: "ssh",
+				open: func(_ context.Context, host moduleapi.Host) (*serviceTestSSH, error) {
+					createdSSH.Add(1)
+					if host == nil || host.Transfers() == nil || host.HostInstallations() == nil {
+						t.Error("SSH service lost a required Node boundary")
+					}
+					return ssh, nil
+				},
+			},
+			serviceTestTerminalHandler{
+				serviceTestModule: "terminal",
+				open: func(_ context.Context, host moduleapi.Host) (*serviceTestTerminal, error) {
+					createdTerminal.Add(1)
+					return newServiceTestTerminal(host.LocalNodeID()), nil
+				},
+			},
+		},
 	}
 	wantModules := []string{"databases", "ssh", "terminal"}
-	if mode != "legacy assembly" {
-		wantModules = []string{"fixture-db", "fixture-ssh", "fixture-terminal"}
-		assembly.Modules = append([]moduleapi.Module{
-			serviceTestDatabaseModule{serviceTestModule: "fixture-db", database: executor},
-			serviceTestSSHModule{serviceTestModule: "fixture-ssh", ssh: factory},
-			serviceTestTerminalModule{serviceTestModule: "fixture-terminal", terminal: terminalFactory},
-		}, assembly.Modules...)
-	}
-	switch mode {
-	case "module services":
-		assembly.Databases, assembly.SSH, assembly.Terminal = nil, nil, nil
-	case "assembly overrides":
-		assembly.Modules[0] = serviceTestDatabaseModule{serviceTestModule: "fixture-db", database: func(context.Context, store.DatabaseOperation) (protocol.DatabaseOutcome, error) {
-			ignored.Add(1)
-			return protocol.DatabaseOutcome{}, errors.New("database override was ignored")
-		}}
-		assembly.Modules[1] = serviceTestSSHModule{serviceTestModule: "fixture-ssh", ssh: func(moduleapi.SSHServiceOptions) moduleapi.SSHService {
-			ignored.Add(1)
-			return nil
-		}}
-		assembly.Modules[2] = serviceTestTerminalModule{serviceTestModule: "fixture-terminal", terminal: func(context.Context, protocol.NodeID, func(context.Context, protocol.TerminalInfo)) *terminal.Service {
-			ignored.Add(1)
-			return nil
-		}}
-	}
 	node := serviceTestNode(t, assembly)
-	if createdSSH.Load() != 1 || createdTerminal.Load() != 1 || node.terminals == nil || node.ssh != ssh {
+	if createdSSH.Load() != 1 || createdTerminal.Load() != 1 {
 		t.Fatal("assembled services were not initialized")
 	}
 	if actual := node.pluginRuntime().Modules; !slices.Equal(actual, wantModules) {
@@ -415,9 +349,6 @@ func testAssembledServiceFactories(t *testing.T, mode string) {
 	commandFixture(t, node, protocol.Command{Kind: "check_database", Data: protocol.CommandCheckDatabasePayload{Profile: saved.ID, ExpectedRevision: saved.Revision}})
 	if executed.Load() != 1 {
 		t.Fatal("database operation did not reach the assembled executor")
-	}
-	if ignored.Load() != 0 {
-		t.Fatal("an overridden default was used")
 	}
 	if err := node.Stop(context.Background()); err != nil {
 		t.Fatal(err)
@@ -435,7 +366,7 @@ func TestModuleNamesDoNotRegisterServices(t *testing.T) {
 		},
 	}
 	node := serviceTestNode(t, assembly)
-	if len(node.pluginRuntime().Modules) != 0 || node.runningModuleServices() != 0 {
+	if len(node.pluginRuntime().Modules) != 0 || len(node.boundWorkspaceModules) != 0 {
 		t.Fatal("module IDs registered or advertised unavailable services")
 	}
 	worktree := protocol.NewWorktreeID()
@@ -456,16 +387,11 @@ func TestLegacyFactoriesDoNotAddServicesToTypedModule(t *testing.T) {
 	assembly := moduleapi.Assembly{
 		Modules: []moduleapi.Module{
 			serviceTestWorkspaceModule{serviceTestModule: "git"},
-			serviceTestWorkspaceModule{serviceTestModule: "terminal", services: moduleapi.WorkspaceServices{Worktrees: true, Bind: fixtureWorktreeBindings}},
-		},
-		LegacyWorkspaceModules: true,
-		Terminal: func(context.Context, protocol.NodeID, func(context.Context, protocol.TerminalInfo)) *terminal.Service {
-			t.Fatal("terminal override ran for a typed worktree provider")
-			return nil
+			serviceTestWorkspaceModule{serviceTestModule: "terminal", bind: fixtureWorktreeBindings},
 		},
 	}
 	node := serviceTestNode(t, assembly)
-	if node.runningModuleServices() != moduleapi.ServiceWorktrees || len(node.pluginRuntime().Modules) != 0 {
+	if !node.boundWorkspaceModules["terminal"] || node.boundWorkspaceModules["git"] {
 		t.Fatal("a typed module inherited a service or a requirement from its ID")
 	}
 	for _, command := range []protocol.Command{
@@ -480,39 +406,20 @@ func TestLegacyFactoriesDoNotAddServicesToTypedModule(t *testing.T) {
 	}
 }
 
-func TestTerminalProviderWithoutRunningService(t *testing.T) {
-	assembly := moduleapi.Assembly{
-		Modules: []moduleapi.Module{serviceTestTerminalModule{serviceTestModule: "fixture-terminal", terminal: terminal.New}},
-		Terminal: func(context.Context, protocol.NodeID, func(context.Context, protocol.TerminalInfo)) *terminal.Service {
-			return nil
-		},
-	}
-	node := serviceTestNode(t, assembly)
-	if len(node.pluginRuntime().Modules) != 0 {
-		t.Fatal("terminal provider without a running service was advertised")
-	}
-	request := protocol.NewRequest(node.ID(), protocol.Command{Kind: "read_terminal_settings"})
-	accepted, err := node.Dispatch(t.Context(), node.ID(), request)
-	requireModuleUnavailable(t, err)
-	if accepted.Completion != nil {
-		t.Fatal("terminal settings command was admitted")
-	}
-	_, err = node.subscribeTerminal(protocol.Topic{Kind: "terminal", Data: protocol.NewTerminalID()})
-	requireModuleUnavailable(t, err)
-}
-
 func TestWorkspaceCapabilitiesAreIndependentOfModuleIDs(t *testing.T) {
 	for _, workspace := range []struct {
-		id       string
-		services moduleapi.WorkspaceServices
+		id        string
+		git       bool
+		worktrees bool
+		bind      moduleapi.WorkspaceBinder
 	}{
-		{"repo-provider", moduleapi.WorkspaceServices{Git: true, Bind: fixtureGitBindings}},
-		{"checkout-provider", moduleapi.WorkspaceServices{Worktrees: true, Bind: fixtureWorktreeBindings}},
+		{"repo-provider", true, false, fixtureGitBindings},
+		{"checkout-provider", false, true, fixtureWorktreeBindings},
 	} {
 		t.Run(workspace.id, func(t *testing.T) {
 			node := serviceTestNode(t, moduleapi.Assembly{Modules: []moduleapi.Module{
 				serviceTestModule("git"), serviceTestModule("worktrees"),
-				serviceTestWorkspaceModule{serviceTestModule: serviceTestModule(workspace.id), services: workspace.services},
+				serviceTestWorkspaceModule{serviceTestModule: serviceTestModule(workspace.id), bind: workspace.bind},
 			}})
 			if runtime := node.pluginRuntime().Modules; !slices.Equal(runtime, []string{workspace.id}) {
 				t.Fatalf("advertised modules = %v", runtime)
@@ -533,8 +440,8 @@ func TestWorkspaceCapabilitiesAreIndependentOfModuleIDs(t *testing.T) {
 				allowed bool
 				output  string
 			}{
-				{protocol.Command{Kind: "inspect_git", Data: protocol.CommandInspectGitPayload{Worktree: worktree}}, workspace.services.Git, "git_status"},
-				{protocol.Command{Kind: "list_worktrees", Data: protocol.CommandListWorktreesPayload{Worktree: worktree}}, workspace.services.Worktrees, "git_worktrees"},
+				{protocol.Command{Kind: "inspect_git", Data: protocol.CommandInspectGitPayload{Worktree: worktree}}, workspace.git, "git_status"},
+				{protocol.Command{Kind: "list_worktrees", Data: protocol.CommandListWorktreesPayload{Worktree: worktree}}, workspace.worktrees, "git_worktrees"},
 			} {
 				if test.allowed {
 					if out := commandFixture(t, node, test.command); out.Kind != test.output {
@@ -552,7 +459,7 @@ func TestWorkspaceCapabilitiesAreIndependentOfModuleIDs(t *testing.T) {
 			if stream != nil {
 				defer stream.Close()
 			}
-			if workspace.services.Git {
+			if workspace.git {
 				if err != nil || stream == nil {
 					t.Fatalf("Git provider could not open repository subscription: %v", err)
 				}

@@ -6,7 +6,6 @@ import 'package:sailry_mobile/app.dart';
 import 'package:sailry_mobile/assembly/pages.dart';
 import 'package:sailry_mobile/features/conversations/tasks_page.dart';
 import 'package:sailry_mobile/features/resources/projects_page.dart';
-import 'package:sailry_mobile/features/terminal/project_resource.dart';
 import 'package:sailry_mobile/runtime/session.dart';
 import 'package:sailry_mobile/shell/assembly.dart';
 import 'package:sailry_mobile/ui/kit.dart';
@@ -166,7 +165,6 @@ void main() {
         tasksPage,
       ],
       defaultRoute: hostsRoute,
-      resources: const [terminalResource],
     );
     await _mount(tester, session, assembly);
     final sessions = find.byKey(const ValueKey('host-sessions'));
@@ -187,8 +185,6 @@ void main() {
       tester.widget<TasksPage>(find.byType(TasksPage)).sessionsOnly,
       isTrue,
     );
-    final runningTerminal = find.byKey(const ValueKey('terminal-task-shell'));
-    expect(runningTerminal, findsNothing);
 
     await tester.tap(_tab(chatRoute));
     await tester.pump();
@@ -196,7 +192,6 @@ void main() {
       tester.widget<TasksPage>(find.byType(TasksPage)).sessionsOnly,
       isFalse,
     );
-    expect(runningTerminal, findsOneWidget);
 
     final hostsOnly = MobileAssembly(
       pages: [hostsPage],

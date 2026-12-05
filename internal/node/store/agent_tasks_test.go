@@ -74,6 +74,7 @@ func testTaskAdmission(t *testing.T) {
 					}
 					draft.Role = &protocol.RoleReference{ID: role.ID, Revision: role.Revision}
 					draft.Models = map[protocol.RoleID]protocol.RoleModel{role.ID: {Provider: base.Config.Provider, Model: alternate.ID}}
+					expected.Model = alternate.ID
 					return nil
 				}
 				team = protocol.DefaultTeamProfile()

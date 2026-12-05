@@ -11,16 +11,19 @@ import (
 
 func (h *windowViewHost) mountTerminal(id protocol.TerminalID, allows func(protocol.TerminalInfo) bool) view.Terminal {
 	r := h.runtime
-	if id == (protocol.TerminalID{}) || allows == nil || !h.open() || r.App.DemoOn() {
-		return view.Terminal{}
+	root := r.localRuntime()
+	if id == (protocol.TerminalID{}) || allows == nil || !h.open() || r.App.DemoOn() || root.terminalBinding == nil || root.terminalBinding.MountEmbedded == nil {
+		return view.Terminal{Render: func(*ui.Context) {}}
 	}
-	var mounted *pluginNativeTerminal
+	var renderFn func(*ui.Context, bool, *string)
+	var cancelFn, releaseFn func()
+	var failedFn func() bool
 	var seen, connected, closed bool
 	var focus string
 	release := func() {
-		if mounted != nil {
-			mounted.release()
-			mounted = nil
+		if releaseFn != nil {
+			releaseFn()
+			renderFn, cancelFn, releaseFn, failedFn = nil, nil, nil, nil
 		}
 	}
 	return view.Terminal{
@@ -30,22 +33,22 @@ func (h *windowViewHost) mountTerminal(id protocol.TerminalID, allows func(proto
 			}
 			seen = true
 			now := r.controller.Connected()
-			if mounted != nil && now != connected {
+			if releaseFn != nil && now != connected {
 				if now {
 					release()
-				} else {
-					mounted.cancel()
+				} else if cancelFn != nil {
+					cancelFn()
 				}
 			}
 			connected = now
-			if mounted == nil && connected {
-				mounted = r.mountEmbeddedTerminal(r.ctx, id, r.controller.Do, allows)
+			if releaseFn == nil && connected {
+				renderFn, cancelFn, releaseFn, failedFn = root.terminalBinding.MountEmbedded(r.ctx, r.controller.Target(), id, r.controller.Do, allows)
 			}
-			if mounted == nil || mounted.state.failed {
+			if renderFn == nil || (failedFn != nil && failedFn()) {
 				kit.Result(c, kit.ResultProps{Icon: icons.Terminal, Title: i18n.T(c, "unavailable")}).Grow(1).Justify(ui.Center)
 				return
 			}
-			mounted.draw(c.Key(id), r.terminalDisplay(), !connected, &focus)
+			renderFn(c.Key(id), !connected, &focus)
 		},
 		Focus: func() {
 			if !closed && h.open() && !r.App.DemoOn() {

@@ -42,8 +42,8 @@ func (r *Runtime) conversationPanelsFrame() {
 			continue
 		}
 		for _, tab := range app.ConversationTabs(id) {
-			if tab.Kind == panel.Terminal {
-				r.closeLiveTerminal(tab.ID)
+			if tab.Kind == panel.Terminal && r.terminalBinding != nil && r.terminalBinding.CloseTerminal != nil {
+				r.terminalBinding.CloseTerminal(tab.ID)
 			}
 		}
 		app.DropPanel(id)
@@ -53,7 +53,7 @@ func (r *Runtime) conversationPanelsFrame() {
 // conversationKnown reports whether a Node lists session id and has not
 // archived it.
 func (r *Runtime) conversationKnown(id string) bool {
-	for _, owner := range r.terminalOwners() {
+	for _, owner := range r.allRuntimes() {
 		if session, exists := owner.session(id); exists && !session.Archived {
 			return true
 		}

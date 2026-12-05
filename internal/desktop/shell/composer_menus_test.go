@@ -4,7 +4,6 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -121,8 +120,6 @@ func (p probe) hover(e ui.AccessInfo) {
 func composerMenus(t *testing.T) {
 	items := []ui.Role{ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio}
 	smart, project, full := zh("composer_permission_smart"), zh("composer_permission_project"), zh("composer_permission_full")
-	// menuRow is a menu row's height, which the popover's rows share.
-	var menuRow float32
 
 	for _, mode := range []string{"dark", "light"} {
 		t.Run("permission menu "+mode, func(t *testing.T) {
@@ -174,7 +171,6 @@ func composerMenus(t *testing.T) {
 			if got, want := p.edge(chosen), p.edge(rest); same(got, want) {
 				t.Errorf("the chosen row lost its fill beside the highlight: %v", got)
 			}
-			menuRow = rest.Bounds.H
 			if os.Getenv("SAILRY_SNAPSHOTS") == "" {
 				return
 			}
@@ -192,72 +188,4 @@ func composerMenus(t *testing.T) {
 			}
 		})
 	}
-
-	// The compact settings popover's permission page has the menu's rows.
-	t.Run("settings popover", func(t *testing.T) {
-		tt, comp, _ := composerWith(t, 440, nil)
-		comp.Permission = composer.FullAccess
-		tt.SetScale(2)
-		tt.Frame()
-		tt.Frame()
-		p := probe{t, tt}
-		opened := false
-		for _, e := range tt.AccessAll() {
-			if e.Role == ui.RoleButton && strings.HasPrefix(e.Name, zh("composer_settings")) {
-				tt.ClickAt(e.Bounds.X+e.Bounds.W/2, e.Bounds.Y+e.Bounds.H/2)
-				opened = true
-				break
-			}
-		}
-		if !opened {
-			t.Fatalf("no settings button at the compact width: %q", tt.Texts())
-		}
-		tt.Frame()
-		// The popover fades in: read it once it rests.
-		tt.Advance(300 * time.Millisecond)
-		tt.Frame()
-		// The permission's row, in the warning color, opens its page.
-		page := p.row(full, ui.RoleButton)
-		if most, warning, danger := p.color(page.Bounds); most < 60 || !warning || danger {
-			t.Errorf("the popover's Full access row is %d apart, warning %v, danger %v: want the warning color", most, warning, danger)
-		}
-		tt.ClickAt(page.Bounds.X+page.Bounds.W/2, page.Bounds.Y+page.Bounds.H/2)
-		tt.Frame()
-		tt.Advance(300 * time.Millisecond)
-		tt.Frame()
-		chosen, rest, other := p.row(full, ui.RoleButton), p.row(smart, ui.RoleButton), p.row(project, ui.RoleButton)
-		// A choice row reports its choice as checked.
-		if !chosen.Checked || rest.Checked {
-			t.Errorf("checked: full %v, smart %v", chosen.Checked, rest.Checked)
-		}
-		if menuRow != 0 && rest.Bounds.H != menuRow {
-			t.Errorf("a popover row is %v high, the menu's %v", rest.Bounds.H, menuRow)
-		}
-		// The pointer is where the page's row was, which may now be one of
-		// these: it leaves before the rows are read at rest.
-		tt.Move(2, 2)
-		tt.Frame()
-		tt.Advance(300 * time.Millisecond)
-		tt.Frame()
-		if got, want := p.edge(chosen), p.edge(rest); same(got, want) {
-			t.Errorf("the chosen row has no fill: %v, a row at rest %v", got, want)
-		}
-		if most, _, _ := p.color(tile(chosen)); most < 60 {
-			t.Errorf("the chosen row's tile is %d apart, want its amber tint", most)
-		}
-		if most, _, _ := p.color(tile(rest)); most < 60 {
-			t.Errorf("the tile of smart permission is %d apart, want its blue tint", most)
-		}
-		description, ok := tt.Find(zh("composer_permission_full_description"))
-		if !ok {
-			t.Fatalf("no Full access description: %q", tt.Texts())
-		}
-		if most, warning, danger := p.color(description); most < 60 || !warning || danger {
-			t.Errorf("the Full access description is %d apart, warning %v, danger %v: want the warning color", most, warning, danger)
-		}
-		p.hover(other)
-		if got, want := p.edge(other), p.edge(rest); same(got, want) {
-			t.Errorf("the row under the pointer has no fill: %v", got)
-		}
-	})
 }

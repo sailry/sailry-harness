@@ -328,8 +328,7 @@ func (value PluginExtension) MarshalJSON() ([]byte, error) {
 type PluginService string
 
 const (
-	PluginServiceCodeIndex PluginService = "code_index"
-	PluginServiceLanguage  PluginService = "language"
+	PluginServiceLanguage PluginService = "language"
 )
 
 func (value PluginService) MarshalJSON() ([]byte, error) { return marshalEnum(value) }
@@ -339,7 +338,7 @@ func (value *PluginService) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	switch PluginService(decoded) {
-	case PluginServiceCodeIndex, PluginServiceLanguage:
+	case PluginServiceLanguage:
 		*value = PluginService(decoded)
 		return nil
 	default:

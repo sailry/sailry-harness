@@ -25,7 +25,9 @@ func TestRosterEditorValidatesTheTargetAndFloatsOverThePage(t *testing.T) {
 	}
 	snapshot.Teams = []protocol.TeamProfile{{ID: squad, Revision: 1, Source: &protocol.ConfigurationOrigin{}}}
 	publishSettingsPageSnapshot(t, local, source, snapshot)
-	r, settle := mountSettingsPageFixture(t, local, shell.Assemble(teamsdesktop.Register))
+	assembly := shell.Assemble(teamsdesktop.Register)
+	assembly.EnableProjects = true
+	r, settle := mountSettingsPageFixture(t, local, assembly)
 	r.bindings = map[string]*Runtime{remote.Target().String(): r.newBinding(remote)}
 	h := &windowViewHost{runtime: r}
 	app := r.App
@@ -133,7 +135,9 @@ func TestRosterEditorValidatesTheTargetAndFloatsOverThePage(t *testing.T) {
 func TestFloatingRosterEditorReleasesTheAuthenticatedNode(t *testing.T) {
 	local, source, snapshot := settingsPageFixture(t, protocol.NodeID{1}, true)
 	remote, remoteSource, _ := settingsPageFixture(t, protocol.NodeID{2}, false)
-	r, settle := mountSettingsPageFixture(t, local, shell.Assemble(teamsdesktop.Register))
+	assembly := shell.Assemble(teamsdesktop.Register)
+	assembly.EnableProjects = true
+	r, settle := mountSettingsPageFixture(t, local, assembly)
 	owner := r.newBinding(remote)
 	r.bindings = map[string]*Runtime{remote.Target().String(): owner}
 	h := &windowViewHost{runtime: r}

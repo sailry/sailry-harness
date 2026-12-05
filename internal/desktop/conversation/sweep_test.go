@@ -183,11 +183,27 @@ func TestRunningCommandSweepPreservesEllipsis(t *testing.T) {
 					for y := top; y < bottom; y++ {
 						for x := left; x < right; x++ {
 							base := still.RGBAAt(x, y)
-							if base == frame.RGBAAt(x, y) {
+							got := frame.RGBAAt(x, y)
+							if base == got {
 								continue
 							}
 							if base == background {
-								spill++
+								// Ignore anti-aliased edge pixels touching glyph ink whose sub-pixel
+								// coverage rounds to background at rest and crosses by a few levels
+								// under the brighter sweep mask.
+								adjacentInk := false
+								for dy := -1; dy <= 1 && !adjacentInk; dy++ {
+									for dx := -1; dx <= 1; dx++ {
+										nx, ny := x+dx, y+dy
+										if nx >= left && nx < right && ny >= top && ny < bottom && still.RGBAAt(nx, ny) != background {
+											adjacentInk = true
+											break
+										}
+									}
+								}
+								if !adjacentInk {
+									spill++
+								}
 							} else {
 								litPrefix = litPrefix || x < (left+lastInk)/2
 								litEnd = litEnd || x == lastInk

@@ -595,6 +595,13 @@ func TestMigrateLegacyProfileConfigurationPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = handle.Write(t.Context(), func(db *sql.Conn) error {
+		for _, modID := range []string{"terminal", "databases", "ssh"} {
+			for _, ddl := range serviceTestModule(modID).SchemaDDL() {
+				if _, err := db.ExecContext(t.Context(), ddl); err != nil {
+					return err
+				}
+			}
+		}
 		owner, err := store.LocalUser(t.Context(), db)
 		if err != nil {
 			return err

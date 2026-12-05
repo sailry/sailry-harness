@@ -489,6 +489,14 @@ func sameCapture(ctx context.Context, db *sql.Conn, a, b protocol.TurnID) (bool,
 
 // Both policies bind the original input to an independent turn. A routed
 // delivery is not a local provider turn and deliberately has no TaskPermission.
+func canConsumeTaskGuidance(target, run protocol.ConversationRun) bool {
+	return !RoutedFollowUpTurn(target) && !RoutedFollowUpTurn(run) &&
+		run.Guidance != nil && *run.Guidance == target.Turn &&
+		target.TurnOrigin != nil && target.TurnOrigin.TaskPermission != "" &&
+		run.TurnOrigin != nil && run.TurnOrigin.TaskPermission != "" &&
+		allowsTaskTurnPermission(target.TurnOrigin.TaskPermission, run.TurnOrigin.TaskPermission)
+}
+
 func isolatedTaskInput(run protocol.ConversationRun) bool {
 	return RoutedFollowUpTurn(run) || run.TurnOrigin != nil && run.TurnOrigin.TaskPermission != ""
 }
@@ -506,6 +514,10 @@ func tagGuidance(ctx context.Context, db *sql.Conn, turn, recipient protocol.Tur
 // joins it directly; when the recipient has already completed, it falls back to
 // starting in an idle unpaused queue.
 func addressGuidance(ctx context.Context, db *sql.Conn, turn, recipient protocol.TurnID, sendAt *time.Time) ([]protocol.ConversationRun, error) {
+	return addressGuidanceInternal(ctx, db, turn, recipient, sendAt, false)
+}
+
+func addressGuidanceInternal(ctx context.Context, db *sql.Conn, turn, recipient protocol.TurnID, sendAt *time.Time, allowTaskPolicy bool) ([]protocol.ConversationRun, error) {
 	source, err := ReadAgentRun(ctx, db, turn)
 	if err != nil {
 		return nil, err
@@ -519,7 +531,7 @@ func addressGuidance(ctx context.Context, db *sql.Conn, turn, recipient protocol
 	}
 	// A policy-bound input must run its own pre-model authorization, and a
 	// bound recipient must not acquire inputs outside its approved request.
-	if isolatedTaskInput(source) || isolatedTaskInput(target) {
+	if !allowTaskPolicy && (isolatedTaskInput(source) || isolatedTaskInput(target)) {
 		return nil, new(guidanceScopeMismatch)
 	}
 	if source.Kind != protocol.ConversationRunKindTask || source.Notice || source.Continuation != nil || target.Session != source.Session || target.Worktree != source.Worktree {
@@ -869,9 +881,10 @@ func TakeGuidance(ctx context.Context, db *sql.Conn, recipient protocol.TurnID, 
 	if target.Status != protocol.ConversationStatusRunning {
 		return nil, nil, new(guidanceRecipientNotRunning)
 	}
-	if isolatedTaskInput(target) {
+	if RoutedFollowUpTurn(target) {
 		return nil, nil, nil
 	}
+	targetIsolated := isolatedTaskInput(target)
 	// The selected input takes priority within the same bounded batch, and
 	// each group follows queue order. Unconsumed input keeps its position.
 	priority, err := encode(selected)
@@ -890,8 +903,10 @@ func TakeGuidance(ctx context.Context, db *sql.Conn, recipient protocol.TurnID, 
 		if e != nil {
 			return nil, nil, e
 		}
-		if isolatedTaskInput(run) {
-			continue
+		if targetIsolated || isolatedTaskInput(run) {
+			if !canConsumeTaskGuidance(target, run) {
+				continue
+			}
 		}
 		message, e := queuedInvocationInput(ctx, db, id)
 		if e != nil {

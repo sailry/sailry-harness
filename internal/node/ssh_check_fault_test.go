@@ -15,24 +15,30 @@ func TestCheckSSHReportsHandshakeFailure(t *testing.T) {
 	var calls atomic.Int32
 	var request protocol.Request
 	failure := &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "fixture SSH handshake failed", SSHReason: protocol.SSHHandshakeFailed}
-	assembly := fixtureModuleAssembly("ssh")
-	assembly.SSH = func(options moduleapi.SSHServiceOptions) moduleapi.SSHService {
-		return &serviceTestSSH{execute: func(ctx context.Context, caller protocol.NodeID, received protocol.Request) (protocol.Output, error) {
-			calls.Add(1)
-			if caller != request.Target || received.ID != request.ID || received.Command.Kind != "check_ssh" {
-				return protocol.Output{}, errors.New("SSH service received another command or caller")
-			}
-			input := received.Command.Data.(*protocol.CommandCheckSshPayload)
-			profile, credential, err := options.ReadSSH(ctx, input.Profile, input.ExpectedRevision)
-			if err != nil {
-				return protocol.Output{}, err
-			}
-			password, ok := dispatchPayload[protocol.SshCredentialPasswordPayload](credential.Data)
-			if profile.ID != input.Profile || profile.Revision != input.ExpectedRevision || !ok || password.Password.Expose() != "fixture" {
-				return protocol.Output{}, errors.New("SSH service did not retain the saved profile and credential")
-			}
-			return protocol.Output{}, failure
-		}}
+	assembly := moduleapi.Assembly{
+		Modules: []moduleapi.Module{
+			serviceTestSSHHandler{
+				serviceTestModule: "ssh",
+				open: func(_ context.Context, host moduleapi.Host) (*serviceTestSSH, error) {
+					return &serviceTestSSH{execute: func(ctx context.Context, caller protocol.NodeID, received protocol.Request) (protocol.Output, error) {
+						calls.Add(1)
+						if caller != request.Target || received.ID != request.ID || received.Command.Kind != "check_ssh" {
+							return protocol.Output{}, errors.New("SSH service received another command or caller")
+						}
+						input := received.Command.Data.(*protocol.CommandCheckSshPayload)
+						profile, credential, err := host.ReadSSHProfile(ctx, input.Profile, input.ExpectedRevision)
+						if err != nil {
+							return protocol.Output{}, err
+						}
+						password, ok := dispatchPayload[protocol.SshCredentialPasswordPayload](credential.Data)
+						if profile.ID != input.Profile || profile.Revision != input.ExpectedRevision || !ok || password.Password.Expose() != "fixture" {
+							return protocol.Output{}, errors.New("SSH service did not retain the saved profile and credential")
+						}
+						return protocol.Output{}, failure
+					}}, nil
+				},
+			},
+		},
 	}
 	node := serviceTestNode(t, assembly)
 	profile := protocol.SshProfile{

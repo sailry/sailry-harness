@@ -356,10 +356,6 @@ func TestWindowServicesConversationMountLifecycle(t *testing.T) {
 	var mount view.Conversation
 	tester := ui.NewTester(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		launch, ok := services.TerminalLaunch(c).(protocol.SshTerminalLaunch)
-		if !ok || launch.Viewport != terminalViewport || launch.Appearance != pluginNativeAppearance(theme.Of(c)) {
-			t.Fatal("terminal launch did not receive the window's viewport and palette")
-		}
 		if mount.Header != nil {
 			mount.Header(c, "Conversation")
 		}

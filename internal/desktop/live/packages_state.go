@@ -68,7 +68,6 @@ type packageState struct {
 	themeGeneration    atomic.Uint64
 	downloadCancel     context.CancelFunc
 	downloadGeneration uint64
-	terminals          map[string]*liveTerminal
 	skillOperation     *skillSourceOperation
 	configuration      uint64
 }

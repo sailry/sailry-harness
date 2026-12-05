@@ -108,7 +108,9 @@ func (r *Runtime) openProjectOverviewAt(project *viewmodel.Project, selectedPath
 		actions.ResourceActions = side.ProjectResources
 		if side.Terminals != nil {
 			actions.Terminals = func() []shell.ProjectTerminal { return side.Terminals(project) }
-			actions.OpenTerminal = root.showWorkspaceTerminal
+			if b := root.terminalBinding; b != nil && b.ShowWorkspaceTerminal != nil {
+				actions.OpenTerminal = b.ShowWorkspaceTerminal
+			}
 		}
 	}
 	var enteredWorkspace *workspaceProject

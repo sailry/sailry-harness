@@ -507,10 +507,12 @@ func (r *Runtime) projectTeamComposer(cv *viewmodel.Conversation, comp *composer
 				continue
 			}
 			roleBase := protocol.DefaultRoleSnapshot()
+			var configFallback *protocol.RoleModel
 			if exists && !state.selecting && selectedRole(session.Roles) == targetRole {
 				roleBase = singleRoleSessionSnapshot(session, role)
+				configFallback = sessionRoleConfigFallback(session, role.ID)
 			}
-			base := memberChoiceWithTeam(comp, role, nil, nil, roleBase, ctx.Models, false)
+			base := memberChoiceWithTeam(comp, role, nil, configFallback, roleBase, ctx.Models, false)
 			choice := comp.MemberModels[targetRole]
 			if choice == nil || reflect.DeepEqual(choice, state.members[targetRole]) {
 				comp.MemberModels[targetRole] = base
@@ -561,6 +563,7 @@ func (r *Runtime) applyTeamComposer(comp *composer.State, session protocol.Sessi
 			if role.ID.String() == comp.Role {
 				profiles = []protocol.RoleProfile{role}
 				roles = singleRoleSessionSnapshot(session, role)
+				teamLeadModel = sessionRoleConfigFallback(session, role.ID)
 				break
 			}
 		}
@@ -569,6 +572,32 @@ func (r *Runtime) applyTeamComposer(comp *composer.State, session protocol.Sessi
 	for _, role := range profiles {
 		comp.MemberModels[role.ID.String()] = memberChoiceWithTeam(comp, role, teamModels, teamLeadModel, roles, models, inheritComposer)
 	}
+}
+
+// sessionRoleConfigFallback exposes a single-role session's actual running
+// model (such as a Group-dispatched task resolved from Team.MemberModels or
+// Team Lead inheritance) as an un-overridden fallback for display when the Bot
+// itself has no standalone Role.Model configured.
+func sessionRoleConfigFallback(session protocol.Session, roleID protocol.RoleID) *protocol.RoleModel {
+	if session.Config.Provider == (protocol.ProviderID{}) || session.Config.Model == "" {
+		return nil
+	}
+	if session.Roles.SelectedRole != roleID && !(len(session.Roles.Profiles) == 1 && session.Roles.Profiles[0].ID == roleID) {
+		return nil
+	}
+	m := &protocol.RoleModel{
+		Provider: session.Config.Provider,
+		Model:    session.Config.Model,
+	}
+	if session.Config.Effort != (protocol.Effort{}) {
+		effort := session.Config.Effort
+		m.Effort = &effort
+	}
+	if len(session.Config.Features) > 0 {
+		features := maps.Clone(session.Config.Features)
+		m.Features = &features
+	}
+	return m
 }
 
 // singleRoleSessionSnapshot drops a stale session override that still matches
@@ -741,7 +770,7 @@ func (r *Runtime) withComposerTeam(session protocol.Session, comp *composer.Stat
 		}, failed))
 		return
 	}
-	if isFixedRosterSession(session) {
+	if session.Archived || isFixedRosterSession(session) {
 		state.observed = composerTeamKey(comp)
 		state.revision = session.Revision
 		done(session)

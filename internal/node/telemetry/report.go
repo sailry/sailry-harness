@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -24,6 +25,11 @@ const (
 	keptBreadcrumbs = 50
 	keptFrames      = 128
 )
+
+var reportModules = []string{
+	module,
+	"github.com/sailry/sailry-code",
+}
 
 type breadcrumb struct {
 	at     time.Time
@@ -95,6 +101,45 @@ func (c *Control) deliverReport(ctx context.Context, event *sentry.Event) (ok bo
 	return record.status >= 200 && record.status <= 299, record.retry
 }
 
+func isReportModule(mod string) (relative string, inside bool) {
+	for _, prefix := range reportModules {
+		if rel, ok := strings.CutPrefix(mod, prefix); ok && (rel == "" || rel[0] == '/') {
+			return rel, true
+		}
+	}
+	return "", false
+}
+
+// isReportingFrame identifies logging and telemetry plumbing frames at the top
+// of a captured stack so Sentry blames the real caller instead of Record.
+func isReportingFrame(frame sentry.Frame) bool {
+	switch frame.Module {
+	case "github.com/sailry/sailry-harness/internal/node/telemetry":
+		switch frame.Function {
+		case "(*Control).Record", "(*Control).RecordWithTrace", "stack", "stackFromPCs":
+			return true
+		}
+	case "github.com/sailry/sailry-harness/internal/node/logging":
+		switch frame.Function {
+		case "(*handler).Handle", "Emit", "(*Span).emit", "(*Span).Finish", "(*Span).Record":
+			return true
+		}
+	case "github.com/sailry/sailry-harness/sdk/logging", "log/slog":
+		return true
+	case "github.com/sailry/sailry-harness/internal/desktop/kit":
+		switch frame.Function {
+		case "recordFailure", "RecordFailure", "RecordWarning", "Fail":
+			return true
+		}
+	case "github.com/sailry/sailry-harness/internal/desktop/live":
+		switch frame.Function {
+		case "(*Runtime).report", "(*Runtime).reportKeys":
+			return true
+		}
+	}
+	return false
+}
+
 // stack is the reporting goroutine's own frames inside this module: package,
 // function, module-relative file and line. Paths, source and variables of
 // the machine never enter it.
@@ -115,14 +160,50 @@ func stack(trace *sentry.Stacktrace) *sentry.Stacktrace {
 		if symbol(frame.Function) {
 			kept.Function = frame.Function
 		}
-		if relative, inside := strings.CutPrefix(frame.Module, module); inside && (relative == "" || relative[0] == '/') && frame.AbsPath != "" {
-			if name := path.Join(strings.TrimPrefix(relative, "/"), filepath.Base(frame.AbsPath)); len(name) <= 512 && !strings.ContainsAny(name, "\\:") {
-				kept.Filename = name
+		if relative, inside := isReportModule(frame.Module); inside {
+			kept.InApp = true
+			source := frame.AbsPath
+			if source == "" && frame.Filename != "" && frame.Filename != "unknown" {
+				source = frame.Filename
+			}
+			if source != "" {
+				if name := path.Join(strings.TrimPrefix(relative, "/"), filepath.Base(source)); len(name) <= 512 && !strings.ContainsAny(name, "\\:") {
+					kept.Filename = name
+				}
 			}
 		}
 		safe.Frames = append(safe.Frames, kept)
 	}
+	for len(safe.Frames) > 1 && isReportingFrame(safe.Frames[len(safe.Frames)-1]) {
+		safe.Frames = safe.Frames[:len(safe.Frames)-1]
+	}
 	return safe
+}
+
+// stackFromPCs builds a sanitized Sentry stacktrace (oldest-first) from
+// captured program counters.
+func stackFromPCs(pcs []uintptr) *sentry.Stacktrace {
+	if len(pcs) == 0 {
+		return nil
+	}
+	iter := runtime.CallersFrames(pcs)
+	var frames []sentry.Frame
+	for {
+		f, more := iter.Next()
+		if f.Function != "" || f.File != "" || f.Line != 0 {
+			frames = append(frames, sentry.NewFrame(f))
+		}
+		if !more {
+			break
+		}
+	}
+	if len(frames) == 0 {
+		return nil
+	}
+	for left, right := 0, len(frames)-1; left < right; left, right = left+1, right-1 {
+		frames[left], frames[right] = frames[right], frames[left]
+	}
+	return stack(&sentry.Stacktrace{Frames: frames})
 }
 
 func symbol(value string) bool {
@@ -155,6 +236,12 @@ func (c *Control) eventLocked(kind string, fields logging.Fields, trace *sentry.
 		if reason := text("configuration_reason", ""); reason != "" {
 			message += ":" + reason
 		}
+		if origin := text("origin_operation", ""); origin != "" && origin != text("operation", "") {
+			message += ":" + origin
+		}
+		if tool := text("tool", ""); tool != "" {
+			message += ":" + tool
+		}
 	}
 	if kind == "crash" {
 		level = sentry.LevelFatal
@@ -164,7 +251,7 @@ func (c *Control) eventLocked(kind string, fields logging.Fields, trace *sentry.
 	}
 	hash := blake3.New(32, nil)
 	hash.Write([]byte(kind))
-	for _, key := range []string{"area", "code", "operation", "stage", "reason", "command_stage", "configuration_reason", "reason_code", "cause_code", "package", "plugin_version"} {
+	for _, key := range []string{"area", "code", "operation", "origin_operation", "tool", "stage", "reason", "command_stage", "configuration_reason", "reason_code", "cause_code", "package", "plugin_version"} {
 		if value, found := fields[key]; found {
 			encoded, _ := json.Marshal(value)
 			hash.Write([]byte(key))
@@ -192,8 +279,16 @@ func (c *Control) eventLocked(kind string, fields logging.Fields, trace *sentry.
 		Tags:        c.tagsLocked(),
 		Sdk:         sentry.SdkInfo{Name: "Sailry", Version: "1"},
 	}
-	if reason, ok := fields["reason_code"].(string); ok {
-		event.Tags["sailry.reason_code"] = reason
+	for _, tag := range []struct{ field, name string }{
+		{"reason_code", "sailry.reason_code"},
+		{"origin_operation", "sailry.origin_operation"},
+		{"tool", "sailry.tool"},
+		{"stage", "sailry.stage"},
+		{"cause_code", "sailry.cause_code"},
+	} {
+		if value, ok := fields[tag.field].(string); ok && value != "" {
+			event.Tags[tag.name] = value
+		}
 	}
 	if len(fields) > 0 {
 		// sentry-go's event has no free "extra" object; the public fields
@@ -245,6 +340,12 @@ func (c *Control) queueBurstLocked(fields logging.Fields, now time.Time) bool {
 // reported, at most ten times an hour for one fingerprint. While they are
 // off it does nothing.
 func (c *Control) Record(level slog.Level, fields logging.Fields) {
+	c.RecordWithTrace(level, fields, nil)
+}
+
+// RecordWithTrace is Record with optional origin stack PCs captured when the
+// underlying error was created.
+func (c *Control) RecordWithTrace(level slog.Level, fields logging.Fields, pcs []uintptr) {
 	c.mu.Lock()
 	if !c.errorsLocked() || c.closing {
 		c.mu.Unlock()
@@ -269,7 +370,11 @@ func (c *Control) Record(level slog.Level, fields logging.Fields) {
 	if level < slog.LevelError && !recovered {
 		safe["count"] = uint64(queueBurstCount)
 	}
-	event := c.eventLocked(operationKind(safe), safe, stack(sentry.NewStacktrace()))
+	trace := stackFromPCs(pcs)
+	if trace == nil || len(trace.Frames) == 0 {
+		trace = stack(sentry.NewStacktrace())
+	}
+	event := c.eventLocked(operationKind(safe), safe, trace)
 	if !c.admitLocked(event.Fingerprint[0], time.Now()) || c.inFlight >= reportsInFlight {
 		c.mu.Unlock()
 		return

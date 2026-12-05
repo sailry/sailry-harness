@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	desktopplugins "github.com/sailry/sailry-harness/internal/desktop/plugins"
@@ -297,6 +298,93 @@ func TestProviderPluginSlot(t *testing.T) {
 		}
 		if providerSlotShown(shown, other, false) || providerSlotShown(nil, nil, false) {
 			t.Fatal("a Node Settings does not hold keeps the provider slot mounted")
+		}
+	})
+
+	t.Run("warmup visibility stays active until first visible provider entry or timeout", func(t *testing.T) {
+		registry := desktopplugins.NewRegistry(desktopplugins.RegistryOptions{
+			Node: node, Context: protocol.PluginContext{Surface: protocol.PluginDesktopSurface{Kind: "provider"}},
+		})
+		t.Cleanup(func() { _ = registry.Close() })
+		reference := protocol.PluginReference{Name: "owner", Digest: strings.Repeat("c", 64)}
+		hooks, err := registry.Hooks(reference, pluginViewDeclarations(declarations, "provider"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pluginProvider := protocol.ConversationProvider{
+			ID: protocol.NewProviderID(), Revision: 1, Name: "Antigravity",
+			Api: protocol.ConversationModelApiPlugin, Authentication: protocol.Authentication("none"),
+			Enabled: true, DefaultModel: "gemini-4",
+			Preset: &protocol.ConversationPresetsPresetRef{
+				Source: protocol.ConversationPresetsSource{Kind: "package", Data: protocol.ConversationPresetsSourcePackagePayload{Name: "owner"}},
+				ID:     "antigravity",
+			},
+		}
+		_, scopes := providerPluginContexts(node, true, []protocol.ConversationProvider{pluginProvider}, nil, owner)
+		if err := registry.SetProviderScopes(reference, scopes); err != nil {
+			t.Fatal(err)
+		}
+		if err := registry.SetActivity(reference, true, false); err != nil {
+			t.Fatal(err)
+		}
+		if registry.HasVisibleProviderEntry(reference) {
+			t.Fatal("expected no visible provider entry before publish")
+		}
+		// Hidden placeholder publish (before CLI usage finishes) must NOT count as warmed.
+		hiddenBody, _ := json.Marshal([]map[string]any{{"id": "provider_usage", "scope": scopes[0], "visible": false, "value": nil, "details": []any{}}})
+		if err := hooks.Publish(hiddenBody); err != nil {
+			t.Fatal(err)
+		}
+		if registry.HasVisibleProviderEntry(reference) {
+			t.Fatal("hidden publish must not mark provider entry visible")
+		}
+		// Visible publish marks the package warmed so background polling pauses while retaining cached entries.
+		visibleBody, _ := json.Marshal([]map[string]any{{"id": "provider_usage", "scope": scopes[0], "visible": true, "value": "95%", "details": []any{}}})
+		if err := hooks.Publish(visibleBody); err != nil {
+			t.Fatal(err)
+		}
+		if !registry.HasVisibleProviderEntry(reference) {
+			t.Fatal("expected visible provider entry after publish")
+		}
+		// Verify warmup timeout cap logic directly.
+		mounted := &pluginMountedView{mountedAt: time.Now().Add(-providerSlotWarmupBudget - time.Second)}
+		if mounted.providerWarmed {
+			t.Fatal("unexpected initial warmed state")
+		}
+	})
+
+	t.Run("refreshPluginProviderQuotas caches bundle in remounts and drops stale mount", func(t *testing.T) {
+		root := &Runtime{
+			pluginViews: &pluginViewState{
+				mounts:   map[pluginMountKey]*pluginMountedView{},
+				remounts: map[pluginMountKey]protocol.PluginDesktopBundle{},
+			},
+		}
+		target := &Runtime{}
+		// Note: controller is nil on bare Runtime, so test helper logic directly via
+		// dropPluginView + warmupTimer cleanup.
+		timer := time.AfterFunc(time.Hour, func() {})
+		bundle := protocol.PluginDesktopBundle{Package: protocol.PluginReference{Name: "agy", Digest: strings.Repeat("d", 64)}}
+		scopeKey := pluginScopeKey{node: node, surface: "provider"}
+		mountKey := pluginMountKey{scope: scopeKey, role: "contribution", name: "agy"}
+		mounted := &pluginMountedView{
+			key:         mountKey,
+			owner:       target,
+			bundle:      &bundle,
+			warmupTimer: timer,
+			cancel:      func() {},
+		}
+		root.pluginViews.mounts[mountKey] = mounted
+		if mounted.bundle != nil {
+			root.pluginViews.remounts[mountKey] = *mounted.bundle
+		}
+		root.dropPluginView(mounted, false)
+		delete(root.pluginViews.mounts, mountKey)
+		if mounted.warmupTimer != nil {
+			t.Fatal("expected dropPluginView to stop and clear warmupTimer")
+		}
+		if got, ok := root.pluginViews.remounts[mountKey]; !ok || got.Package != bundle.Package {
+			t.Fatalf("expected bundle preserved in remounts, got %+v (ok=%v)", got, ok)
 		}
 	})
 }

@@ -99,7 +99,6 @@ func (s moduleWorkspaceScope) RemoveWorktree(id protocol.WorktreeID, remove func
 	}
 	node.watches.remove(path)
 	s.effect.after = func() {
-		node.removeCodeIndexes(id)
 		node.knowledge.Refresh()
 	}
 	s.effect.external = true

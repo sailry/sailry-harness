@@ -59,7 +59,7 @@ func neutral(dark bool) map[string]string {
 		"button.secondary.foreground": fg, "sidebar.foreground": fg,
 		"sidebar.accent.foreground": fg, "caret": fg,
 		"progress.bar.background": fg,
-		"muted.foreground": muted, "ring": mfg, "slider.background": mfg,
+		"muted.foreground":        muted, "ring": mfg, "slider.background": mfg,
 		"scrollbar.thumb.hover.background": mfg,
 		"group_box.background":             box, "button.background": button, "button.secondary.background": button,
 		"list.background": surface, "table.background": surface,

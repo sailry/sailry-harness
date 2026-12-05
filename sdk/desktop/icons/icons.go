@@ -11,15 +11,15 @@ import (
 func Brand(id string) *ui.SVG { return icons.Brand(id) }
 
 var (
-	Database      = icons.ByName("reicon:ui/database")
-	Network       = icons.Network
-	Terminal      = icons.Terminal
-	Command       = icons.Command
-	Inbox         = icons.Inbox
-	Bot           = icons.Bot
-	Users         = icons.Users
-	Settings2     = icons.Settings2
-	CircleX       = icons.CircleX
+	Database       = icons.ByName("reicon:ui/database")
+	Network        = icons.Network
+	Terminal       = icons.Terminal
+	Command        = icons.Command
+	Inbox          = icons.Inbox
+	Bot            = icons.Bot
+	Users          = icons.Users
+	Settings2      = icons.Settings2
+	CircleX        = icons.CircleX
 	CircleUser     = icons.CircleUser
 	CircleCheck    = icons.CircleCheck
 	TriangleAlert  = icons.TriangleAlert
@@ -29,22 +29,22 @@ var (
 	ShieldAlert    = icons.ShieldAlert
 	Code           = icons.Code
 	ListChecks     = icons.ListChecks
-	Plus          = icons.Plus
-	FolderPlus    = icons.FolderPlus
-	Search        = icons.Search
-	Download      = icons.Download
-	Plug          = icons.Plug
-	Trash         = icons.Trash
-	ArrowUp       = icons.ArrowUp
-	Upload        = icons.Upload
-	Pencil        = icons.Pencil
-	HardDrive     = icons.HardDrive
-	Close         = icons.Close
-	Play          = icons.Play
-	Square        = icons.Square
-	File          = icons.File
-	FileText      = icons.FileText
-	Table         = icons.EditorTable
+	Plus           = icons.Plus
+	FolderPlus     = icons.FolderPlus
+	Search         = icons.Search
+	Download       = icons.Download
+	Plug           = icons.Plug
+	Trash          = icons.Trash
+	ArrowUp        = icons.ArrowUp
+	Upload         = icons.Upload
+	Pencil         = icons.Pencil
+	HardDrive      = icons.HardDrive
+	Close          = icons.Close
+	Play           = icons.Play
+	Square         = icons.Square
+	File           = icons.File
+	FileText       = icons.FileText
+	Table          = icons.EditorTable
 	// Scan is the viewfinder glyph, for reading text from a picture (OCR).
 	Scan = icons.ByName("phosphor:scan")
 )

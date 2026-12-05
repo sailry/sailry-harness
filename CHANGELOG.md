@@ -3,6 +3,14 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.0](https://github.com/sailry/sailry-harness/releases/tag/v0.4.0)
+
+- Introduce Bots, Squads, inbox discussions, and market Bots discovery and installation across Node, Desktop, and Mobile, with standalone Host system tray controls and the macOS Permission Guide window.
+- Redesign the Desktop model picker, context/quota/telemetry popovers, and Markdown/UI tokens (`LinkInk`, `DialogHeader`, `TitleGap`, single-line sidebar rows with `InlineDetail`, and optional `WindowContext.ProjectsEnabled` gating for Reminders, Scheduled Tasks, and Usage).
+- Move interactive terminal PTYs and services cleanly into optional downstream product modules via `TerminalRuntimeBinding`, and expose fail-closed `CommandAuthorizer` / `AuthorizeCommand` in `sdk/native/node` for profile-scoped native module services.
+- Harden agent turn execution and desktop runtime reliability: preserve queued-steer and child-handoff control signals across stage wrapping, fix tool-queue reader tracking, block live Node RPCs during Demo Mode, preserve remote host identity on unassigned drafts, and restore legacy Git inspection diagnostic classification.
+- Optimize Mobile iOS rendering, gesture handling, background snapshot encoding, portrait QR pairing scanner, and silent task session visibility.
+
 ## [0.4.0-alpha.4](https://github.com/sailry/sailry-harness/releases/tag/v0.4.0-alpha.4)
 
 - Unify Desktop highlight, mention, and link tokens onto `LinkInk()`, add declarative `RegisterLinkScheme` / `RegisterLinkSchemeWithPriority` support, and render `sailry-bot://` references as non-interactive avatar badges with description tooltips.

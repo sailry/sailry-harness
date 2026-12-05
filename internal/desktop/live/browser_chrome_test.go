@@ -53,7 +53,10 @@ func browserChrome(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer controller.Close()
-	r, err := NewWithAssembly(ctx, controller, preferences.ForStartup(profile), shell.Assemble(browserdesktop.Register))
+	assembly := shell.Assemble(browserdesktop.Register)
+	assembly.EnableProjects = true
+	assembly.DefaultPage = shell.ConversationPage
+	r, err := NewWithAssembly(ctx, controller, preferences.ForStartup(profile), assembly)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,10 +239,8 @@ func browserChrome(t *testing.T) {
 	}
 
 	settle()
-	if tester.HasText(text("close")) {
-		if err := tester.Click(text("close")); err != nil {
-			t.Fatal(err)
-		}
+	if closeBtn, ok := tester.AccessByRole(ui.RoleButton, text("close")); ok {
+		tester.ClickAt(closeBtn.Bounds.X+closeBtn.Bounds.W/2, closeBtn.Bounds.Y+closeBtn.Bounds.H/2)
 		settle()
 	}
 	tester.Key(ui.Cmd|ui.Alt, ui.KeyB)

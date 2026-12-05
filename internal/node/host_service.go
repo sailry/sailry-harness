@@ -13,7 +13,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func (node *Node) initHost(options Options, database moduleapi.DatabaseExecutor, ssh moduleapi.SSHFactory) {
+func (node *Node) initHost(options Options) {
 	node.hostSampler = host.NewSampler()
 	var deployment host.DeploymentOptions
 	if options.HostDeployment != nil {
@@ -21,13 +21,6 @@ func (node *Node) initHost(options Options, database moduleapi.DatabaseExecutor,
 	}
 	deployment.Release = options.HostRelease
 	node.hostInstalls = host.NewInstallations(deployment)
-	node.executeDatabase = database
-	if ssh != nil {
-		node.ssh = ssh(moduleapi.SSHServiceOptions{
-			Context: node.ctx, ReadSSH: node.readSSHProfile, WorkspaceRoot: node.workspaceRoot,
-			Transfers: node.transfers, Terminals: node.terminals, Installations: node.hostInstalls, Link: node.Link,
-		})
-	}
 	node.wsl = wsl.NewServiceForRelease(options.HostRelease)
 }
 
@@ -47,10 +40,24 @@ func (node *Node) dispatchResource(ctx context.Context, caller protocol.NodeID, 
 		if err := node.checkCommandModule(request.Command); err != nil {
 			return true, protocol.Output{}, err
 		}
-		output, err := node.ssh.Execute(ctx, caller, request)
+		handler := node.modules.CommandHandlerFor(request.Command.Kind)
+		if handler == nil {
+			return true, protocol.Output{}, moduleUnavailable("ssh")
+		}
+		mod, _ := handler.(moduleapi.Module)
+		output, _, err := handler.ExecuteCommand(ctx, node.moduleHostFor(mod), caller, request)
 		return true, output, err
 	}
-	if handled, output, err := node.dispatchDatabase(ctx, caller, request); handled {
+	if databaseCommand(request.Command.Kind) {
+		if err := node.checkCommandModule(request.Command); err != nil {
+			return true, protocol.Output{}, err
+		}
+		handler := node.modules.CommandHandlerFor(request.Command.Kind)
+		if handler == nil {
+			return true, protocol.Output{}, moduleUnavailable("databases")
+		}
+		mod, _ := handler.(moduleapi.Module)
+		output, _, err := handler.ExecuteCommand(ctx, node.moduleHostFor(mod), caller, request)
 		return true, output, err
 	}
 	return node.dispatchWSL(ctx, node.wsl, host.ConfigureNetwork, caller, request)
@@ -198,10 +205,39 @@ func (node *Node) executeHost(ctx context.Context, caller protocol.NodeID, reque
 		return node.settle(caller, request.ID, response(output, operationErr))
 	}
 	if configuration && operationErr == nil {
-		if profileID, ok := sshConfigurationProfileID(request.Command); ok {
-			node.ssh.Invalidate(profileID)
-		}
+		node.notifyCommandCommitted(request.Command)
 		node.publish()
 	}
 	return response(output, operationErr)
+}
+
+func (node *Node) runHost(ctx context.Context, caller protocol.NodeID, request protocol.Request) (protocol.Output, error) {
+	if err := node.checkCommandModule(request.Command); err != nil {
+		return protocol.Output{}, err
+	}
+	if handled, output, err := node.dispatchResource(ctx, caller, request); handled {
+		return output, err
+	}
+	if input, ok := request.Command.Data.(*protocol.CommandStopHostProcessPayload); ok {
+		err := host.StopProcess(ctx, input.Pid, input.StartedAtSecs, input.Force)
+		return protocol.Output{Kind: "host_process_signalled", Data: protocol.OutputHostProcessSignalledPayload{Pid: input.Pid, StartedAtSecs: input.StartedAtSecs}}, err
+	}
+	handler := node.modules.CommandHandlerFor(request.Command.Kind)
+	if handler == nil {
+		return protocol.Output{}, moduleUnavailable("ssh")
+	}
+	mod, _ := handler.(moduleapi.Module)
+	output, _, err := handler.ExecuteCommand(ctx, node.moduleHostFor(mod), caller, request)
+	return output, err
+}
+
+func (node *Node) notifyCommandCommitted(cmd protocol.Command) {
+	node.profileServices.mu.RLock()
+	entries := append([]profileModuleServiceEntry(nil), node.profileServices.order...)
+	node.profileServices.mu.RUnlock()
+	for _, entry := range entries {
+		if observer, ok := entry.service.(moduleapi.CommandObserver); ok {
+			observer.OnCommandCommitted(cmd)
+		}
+	}
 }

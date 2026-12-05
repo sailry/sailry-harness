@@ -29,6 +29,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	desktop "github.com/sailry/sailry-harness/internal/desktop/testassembly"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/localmodels"
 	"github.com/sailry/sailry-harness/internal/node"
@@ -441,6 +442,200 @@ func (desk *modelsUIDesk) do(command protocol.Command) protocol.Output {
 	return output
 }
 
+type terminalGate struct {
+	link.Transport
+	mu      sync.Mutex
+	held    map[string]chan struct{}
+	refused map[string]error
+}
+
+func (gate *terminalGate) refuse(kind string, err error) func() {
+	gate.mu.Lock()
+	if gate.refused == nil {
+		gate.refused = map[string]error{}
+	}
+	gate.refused[kind] = err
+	gate.mu.Unlock()
+	return func() {
+		gate.mu.Lock()
+		delete(gate.refused, kind)
+		gate.mu.Unlock()
+	}
+}
+
+func (gate *terminalGate) hold(kind string) func() {
+	wait := make(chan struct{})
+	gate.mu.Lock()
+	gate.held[kind] = wait
+	gate.mu.Unlock()
+	return func() {
+		gate.mu.Lock()
+		if gate.held[kind] == wait {
+			delete(gate.held, kind)
+			close(wait)
+		}
+		gate.mu.Unlock()
+	}
+}
+
+func (gate *terminalGate) Dispatch(ctx context.Context, request protocol.Request) (link.Admission, error) {
+	gate.mu.Lock()
+	wait := gate.held[request.Command.Kind]
+	refused := gate.refused[request.Command.Kind]
+	gate.mu.Unlock()
+	if refused != nil {
+		return link.Admission{}, refused
+	}
+	if wait != nil {
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return link.Admission{}, ctx.Err()
+		}
+	}
+	return gate.Transport.Dispatch(ctx, request)
+}
+
+type terminalUI struct {
+	t          *testing.T
+	ctx        context.Context
+	controller *client.Client
+	runtime    *Runtime
+	tester     *ui.Tester
+	gate       *terminalGate
+	closed     bool
+}
+
+const terminalWindowWidth = 1440
+
+func openTerminalWindow(t *testing.T, ctx context.Context, owner *node.Node, profile string, session protocol.Session, prefs *shell.Prefs) *terminalUI {
+	t.Helper()
+	gate := &terminalGate{Transport: link.NewLocal(owner.ID(), owner.ID(), owner), held: map[string]chan struct{}{}}
+	controller := client.New(gate)
+	if err := controller.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := NewWithAssembly(ctx, controller, preferences.Open(filepath.Join(profile, "desktop", "preferences.json")), desktop.Full())
+	if err != nil {
+		_ = controller.Close()
+		t.Fatal(err)
+	}
+	if prefs != nil {
+		runtime.App.SetPrefs(*prefs)
+	}
+	runtime.OpenSession(session.ID.String())
+	runtime.App.NavOpen = true
+	tester := ui.NewTester(runtime.App.View, terminalWindowWidth, 1000)
+	tester.SetLocale("en")
+	window := &terminalUI{t: t, ctx: ctx, controller: controller, runtime: runtime, tester: tester, gate: gate}
+	window.wait("session workspace", func() bool {
+		return runtime.App.Sidebar.Selected == session.ID.String() && runtime.workspace != nil && runtime.workspace.selected == session.Worktree
+	})
+	return window
+}
+
+func (w *terminalUI) frame() {
+	w.tester.Advance(16 * time.Millisecond)
+	w.tester.Frame()
+}
+
+func (w *terminalUI) wait(label string, ready func() bool) {
+	w.t.Helper()
+	deadline := time.NewTimer(15 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		w.frame()
+		if ready() {
+			return
+		}
+		select {
+		case <-w.ctx.Done():
+			w.t.Fatalf("%s: %v; visible text: %q", label, w.ctx.Err(), w.tester.Texts())
+		case <-deadline.C:
+			w.t.Fatalf("%s did not settle; visible text: %q", label, w.tester.Texts())
+		case <-ticker.C:
+		}
+	}
+}
+
+func (w *terminalUI) close() {
+	if w.closed {
+		return
+	}
+	w.closed = true
+	_ = w.runtime.Close()
+	_ = w.controller.Close()
+}
+
+func (w *terminalUI) named(role ui.Role, name string) []ui.AccessInfo {
+	var found []ui.AccessInfo
+	for _, entry := range w.tester.AccessAll() {
+		if entry.Role == role && entry.Name == name && entry.Bounds.W > 0 && entry.Bounds.H > 0 {
+			found = append(found, entry)
+		}
+	}
+	return found
+}
+
+func (w *terminalUI) elements() string {
+	var parts []string
+	for _, entry := range w.tester.AccessAll() {
+		if entry.Bounds.W > 0 && entry.Bounds.H > 0 {
+			parts = append(parts, fmt.Sprintf("%v:%q", entry.Role, entry.Name))
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+func (w *terminalUI) buttons(name string) []ui.AccessInfo {
+	return w.named(ui.RoleButton, name)
+}
+
+func (w *terminalUI) one(role ui.Role, name string) ui.AccessInfo {
+	w.t.Helper()
+	found := w.named(role, name)
+	if len(found) != 1 {
+		w.t.Fatalf("expected 1 %v named %q, got %d; visible text: %q", role, name, len(found), w.tester.Texts())
+	}
+	return found[0]
+}
+
+func (w *terminalUI) clickOn(entry ui.AccessInfo) {
+	x, y := center(entry.Bounds)
+	w.tester.ClickAt(x, y)
+	w.frame()
+}
+
+func (w *terminalUI) replace(entry ui.AccessInfo, text string) {
+	w.clickOn(entry)
+	w.tester.Key(ui.Cmd, ui.KeyA)
+	w.tester.Key(0, ui.KeyBackspace)
+	if text != "" {
+		w.tester.Type(text)
+	}
+	w.frame()
+}
+
+func center(bounds ui.Rect) (float32, float32) {
+	return bounds.X + bounds.W/2, bounds.Y + bounds.H/2
+}
+
+func fixtureProvider(name string) (protocol.ConversationProvider, protocol.ConversationModel) {
+	provider := protocol.DefaultConversationProvider()
+	provider.ID = protocol.NewProviderID()
+	provider.Name, provider.Api = name, protocol.ConversationModelApiChatCompletions
+	provider.Authentication, provider.Endpoint = protocol.AuthenticationApiKey, "http://127.0.0.1:9/v1"
+	provider.Enabled, provider.DefaultModel = true, "fixture"
+	model := protocol.DefaultConversationModel()
+	model.ID, model.Context, model.Output = "fixture", 200000, 8192
+	model.Reasoning, model.DefaultEffort = true, protocol.Effort{Kind: "none"}
+	model.Efforts = []protocol.Effort{model.DefaultEffort}
+	provider.Models = []protocol.ConversationModel{model}
+	return provider, model
+}
+
 // open starts a new Client and Runtime on the Node, as a launch does.
 func (desk *modelsUIDesk) open() *terminalUI {
 	desk.t.Helper()
@@ -685,7 +880,16 @@ func searchLibrary(w *terminalUI, hub *modelsUIHub, query string) {
 	settle(w, "the Available tab's hub models", modelsUIWait, func() bool {
 		return w.runtime.App.Settings.LibraryRequest().Open && w.runtime.App.Settings.LibraryLoad.Loaded
 	})
-	w.replace("Search models", query)
+	var searchField ui.AccessInfo
+	settle(w, "the hub search field", modelsUIWait, func() bool {
+		found := w.named(ui.RoleTextField, "Search models")
+		if len(found) == 0 {
+			return false
+		}
+		searchField = found[0]
+		return true
+	})
+	w.replace(searchField, query)
 	w.tester.Key(0, ui.KeyEnter)
 	w.frame()
 	settle(w, fmt.Sprintf("the hub search for %q", query), modelsUIWait, func() bool {

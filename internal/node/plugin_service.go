@@ -208,13 +208,12 @@ func (plan userPluginPlan) hasChanges() bool {
 // moduleReplacedPlugins returns the plugin package names explicitly superseded
 // by active registered native modules on this Node.
 func (node *Node) moduleReplacedPlugins() map[string]bool {
-	if len(node.registeredModules) == 0 {
+	if len(node.modules.Modules) == 0 {
 		return nil
 	}
-	running := node.runningModuleServices() | moduleapi.ServiceCodeIndex
 	replaced := make(map[string]bool)
-	for _, mod := range node.registeredModules {
-		if mod.Services&^running != 0 {
+	for _, mod := range node.modules.Modules {
+		if !node.moduleActive(mod) {
 			continue
 		}
 		for _, name := range mod.ReplacesPlugins() {

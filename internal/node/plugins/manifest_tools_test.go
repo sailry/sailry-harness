@@ -120,7 +120,7 @@ func testToolDeclarations(t *testing.T) {
 		}, true},
 		{"icon outside the namespace", func(extension *protocol.PluginExtension) { extension.Icon = new("icon.png") }, false},
 		{"enabled service without its action", func(extension *protocol.PluginExtension) {
-			service := protocol.PluginServiceCodeIndex
+			service := protocol.PluginServiceLanguage
 			extension.EnabledService = &service
 		}, false},
 		{"conversation options choosing a model", func(extension *protocol.PluginExtension) {

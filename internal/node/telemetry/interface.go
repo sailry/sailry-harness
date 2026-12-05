@@ -194,6 +194,9 @@ func trace(reduced []byte, wanted string) (class string, frames *sentry.Stacktra
 			cut := strings.LastIndexByte(line[:at], '/') + 1 + dot
 			frame.Module, frame.Function = line[:cut], line[cut+1:at]
 		}
+		if _, inside := isReportModule(frame.Module); inside {
+			frame.InApp = true
+		}
 		frames.Frames = append(frames.Frames, frame)
 	}
 	for left, right := 0, len(frames.Frames)-1; left < right; left, right = left+1, right-1 {

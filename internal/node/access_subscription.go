@@ -71,6 +71,18 @@ func (node *Node) authorizeTopicDB(ctx context.Context, db *sql.Conn, caller pro
 	return verified, authorizeResourceValue(verified, db, reflect.ValueOf(topic.Data))
 }
 
+func terminalTopicID(topic protocol.Topic) (protocol.TerminalID, error) {
+	switch id := topic.Data.(type) {
+	case protocol.TerminalID:
+		return id, nil
+	case *protocol.TerminalID:
+		if id != nil {
+			return *id, nil
+		}
+	}
+	return protocol.TerminalID{}, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "terminal subscription requires a terminal"}
+}
+
 func (node *Node) accessSequence() uint64 {
 	if node.profile == nil || node.profile.Store == nil || node.profile.Store.Node == nil {
 		return 0
@@ -192,19 +204,27 @@ func (value *authorizedSubscription) Next(ctx context.Context) (protocol.Update,
 	}
 	done := make(chan result, 1)
 	go func() { update, err := value.source.Next(pending); done <- result{update, err} }()
+	drain := func() {
+		cancel()
+		<-done
+	}
 	for {
 		select {
 		case <-ctx.Done():
+			drain()
 			return protocol.Update{}, ctx.Err()
 		case <-value.closed:
+			drain()
 			return protocol.Update{}, unavailable()
 		case <-value.node.closed:
 			_ = value.Close()
+			drain()
 			return protocol.Update{}, unavailable()
 		case <-value.wake:
 			value.verifiedSeq.Store(0)
 			if err := value.verify(ctx); err != nil {
 				_ = value.Close()
+				drain()
 				return protocol.Update{}, err
 			}
 		case outcome := <-done:

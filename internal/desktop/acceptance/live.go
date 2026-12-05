@@ -149,6 +149,8 @@ func runLiveCase(ctx context.Context, controller *client.Client, config protocol
 		timeout = 2 * time.Minute
 	}
 	scoped, cancel := context.WithTimeout(ctx, timeout)
+	assembly.EnableProjects = true
+	assembly.DefaultPage = shell.ConversationPage
 	w := &liveWindow{window: &window{ctx: scoped, result: &result, assembly: assembly}, controller: controller, config: config, wake: make(chan struct{}, 1), progress: emit,
 		reportDirectory: options.ReportDirectory, started: started}
 	err := w.run(profile, scene.run)

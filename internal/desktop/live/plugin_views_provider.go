@@ -7,10 +7,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -30,6 +32,222 @@ func providerSlotShown(shown, owner *Runtime, demo bool) bool {
 	return owner != nil && shown == owner && !demo
 }
 
+// providerSlotWarmupBudget bounds how long a newly mounted plugin provider view
+// stays visible in the background after startup to fetch its initial quota.
+const providerSlotWarmupBudget = 25 * time.Second
+
+func ownerCredentials(owner *Runtime) map[protocol.CredentialID]protocol.Credential {
+	if owner == nil || owner.authorizations == nil {
+		return nil
+	}
+	return owner.authorizations.credentials
+}
+
+// hasPluginProviderChannels reports whether this Runtime has at least one
+// enabled channel owned by a plugin package. Result is cached per snapshot
+// revision and connection state so 60fps frame checks do zero work.
+func (r *Runtime) hasPluginProviderChannels() bool {
+	if r == nil || r.controller == nil {
+		return false
+	}
+	connected := r.controller.Connected()
+	if !connected {
+		return false
+	}
+	rev := r.controller.Revision()
+	if r.pluginProviderChannelsConn && r.pluginProviderChannelsRev == rev {
+		return r.pluginProviderChannels
+	}
+	found := false
+	for _, provider := range r.snapshot().Providers {
+		if !provider.Enabled {
+			continue
+		}
+		if provider.Api == protocol.ConversationModelApiPlugin ||
+			(provider.Preset != nil && provider.Preset.Source.Kind == "package") {
+			found = true
+			break
+		}
+	}
+	r.pluginProviderChannelsRev = rev
+	r.pluginProviderChannelsConn = true
+	r.pluginProviderChannels = found
+	return found
+}
+
+// providerSlotRetained keeps the provider slot alive while Settings holds the
+// Node OR while the connected Node has enabled plugin provider channels (so
+// startup warmup and cached quota survive navigation without canceling in-flight
+// fetches), outside Demo mode.
+func providerSlotRetained(shown, owner *Runtime, demo bool) bool {
+	return providerSlotShown(shown, owner, demo) || (owner != nil && !demo && owner.hasPluginProviderChannels())
+}
+
+// ensureWarmProviderSlot eagerly creates the provider slot registry on startup
+// for connected Nodes with enabled plugin provider channels so plugin quotas
+// (such as agy) warm up immediately alongside native provider-status.
+func (r *Runtime) ensureWarmProviderSlot() {
+	if r.parent != nil || r.App == nil || r.App.Settings.DemoMode || r.App.DemoOn() {
+		return
+	}
+	ensure := func(owner *Runtime) {
+		if !owner.hasPluginProviderChannels() {
+			return
+		}
+		scope := protocol.PluginContext{Surface: protocol.PluginDesktopSurface{Kind: "provider"}}
+		key := pluginScopeIdentity(owner.controller.Target(), scope)
+		if r.pluginViews != nil && r.pluginViews.registries[key] != nil {
+			return
+		}
+		// Create and queue initial sync without marking owner.seen so background
+		// visibility is governed strictly by providerSlotNeedsBackgroundVisible.
+		_ = owner.pluginRegistry(scope)
+		if r.pluginViews != nil {
+			if reg := r.pluginViews.registries[key]; reg != nil {
+				reg.seen = false
+			}
+		}
+	}
+	ensure(r)
+	for _, bound := range r.bindings {
+		ensure(bound)
+	}
+}
+
+// providerSlotNeedsBackgroundVisible reports whether a mounted provider-slot
+// plugin view should stay visible while Settings › Models is not on screen:
+// true only during its one-shot startup warmup (capped at 25s or until a
+// visible figure is published). Once warmed, returning false lets the plugin
+// retain its cached figure without background polling.
+func (r *Runtime) providerSlotNeedsBackgroundVisible(owner *pluginContributionOwner, mounted *pluginMountedView) bool {
+	if owner == nil || mounted == nil || owner.owner == nil || !owner.owner.controller.Connected() {
+		return false
+	}
+	if r.App != nil && (r.App.Settings.DemoMode || r.App.DemoOn()) {
+		return false
+	}
+	if mounted.providerWarmed {
+		return false
+	}
+	if owner.registry != nil && owner.registry.HasVisibleProviderEntry(mounted.scope.Package) {
+		mounted.providerWarmed = true
+		if mounted.warmupTimer != nil {
+			mounted.warmupTimer.Stop()
+			mounted.warmupTimer = nil
+		}
+		return false
+	}
+	if !mounted.mountedAt.IsZero() && time.Since(mounted.mountedAt) >= providerSlotWarmupBudget {
+		mounted.providerWarmed = true
+		if mounted.warmupTimer != nil {
+			mounted.warmupTimer.Stop()
+			mounted.warmupTimer = nil
+		}
+		return false
+	}
+	return true
+}
+
+// refreshPluginProviderQuotas remounts provider-slot plugin views for target
+// from their cached immutable bundles so JS-side refreshAt cooldowns reset and
+// fresh usage is fetched immediately after an explicit catalog refresh.
+func (r *Runtime) refreshPluginProviderQuotas(target *Runtime) {
+	root := r.localRuntime()
+	if root.pluginViews == nil || target == nil {
+		return
+	}
+	scope := protocol.PluginContext{Surface: protocol.PluginDesktopSurface{Kind: "provider"}}
+	key := pluginScopeIdentity(target.controller.Target(), scope)
+	remounted := false
+	for mountKey, mounted := range root.pluginViews.mounts {
+		if mountKey.role != "contribution" || mountKey.scope != key {
+			continue
+		}
+		if mounted.bundle != nil {
+			if root.pluginViews.remounts == nil {
+				root.pluginViews.remounts = map[pluginMountKey]protocol.PluginDesktopBundle{}
+			}
+			root.pluginViews.remounts[mountKey] = *mounted.bundle
+		}
+		root.dropPluginView(mounted, false)
+		delete(root.pluginViews.mounts, mountKey)
+		remounted = true
+	}
+	if remounted {
+		root.wake()
+	}
+}
+
+// teamPluginProviderMetrics surfaces cached warm provider-slot metrics for
+// plugin channels present in scope.TeamProviders that were not already emitted
+// by a composer footer contribution for the same package.
+func (r *Runtime) teamPluginProviderMetrics(view *ui.Context, scope shell.ComposerMetricScope, coveredPackages map[string]bool) []conversation.Metric {
+	if scope.Demo || !scope.Connected || len(scope.TeamProviders) == 0 {
+		return nil
+	}
+	root := r.localRuntime()
+	if root.pluginViews == nil {
+		return nil
+	}
+	owner := root.runtimeFor(scope.Node)
+	if owner == nil {
+		owner = r
+	}
+	if owner == nil || !owner.controller.Connected() {
+		return nil
+	}
+	providerScope := protocol.PluginContext{Surface: protocol.PluginDesktopSurface{Kind: "provider"}}
+	regOwner := root.pluginViews.registries[pluginScopeIdentity(owner.controller.Target(), providerScope)]
+	if regOwner == nil || regOwner.registry == nil {
+		return nil
+	}
+	credentials := ownerCredentials(owner)
+	providers := owner.snapshot().Providers
+	var out []conversation.Metric
+	for i, target := range scope.TeamProviders {
+		if target.Provider == "" {
+			continue
+		}
+		dup := false
+		for j := range i {
+			if scope.TeamProviders[j].Provider == target.Provider {
+				dup = true
+				break
+			}
+		}
+		if dup {
+			continue
+		}
+		var matched *protocol.ConversationProvider
+		for idx := range providers {
+			if providers[idx].Enabled && providers[idx].ID.String() == target.Provider {
+				matched = &providers[idx]
+				break
+			}
+		}
+		if matched == nil {
+			continue
+		}
+		pScope, scoped := providerPluginScope(owner.controller.Target(), *matched, credentials)
+		if !scoped {
+			continue
+		}
+		for _, entry := range regOwner.registry.ProviderEntries(pScope) {
+			if coveredPackages[entry.Key.Package.Name] || root.legacyPluginControlReplaced(entry.Key.Package, entry.Declaration) {
+				continue
+			}
+			metric := root.pluginMetric(view, entry)
+			metric.Model = target.Model
+			metric.Primary = target.Primary
+			if len(target.Roles) > 0 {
+				metric.Subtitle = strings.Join(target.Roles, ", ")
+			}
+			out = append(out, metric)
+		}
+	}
+	return out
+}
+
 // providerUsage is what the provider slot holds for a channel of the Node
 // Settings holds (settings.ProviderActions.Usage). Native metric contributors
 // take precedence; non-replaced legacy plugin entries remain supported.
@@ -42,9 +260,7 @@ func (r *Runtime) providerUsage(view *ui.Context, node, channel string) *setting
 	if usage := root.App.ProviderUsage(view, node, channel); usage != nil {
 		return usage
 	}
-	if owner.authorizations == nil {
-		return nil
-	}
+	credentials := ownerCredentials(owner)
 	registry := owner.pluginRegistry(protocol.PluginContext{Surface: protocol.PluginDesktopSurface{Kind: "provider"}})
 	if registry == nil {
 		return nil
@@ -53,7 +269,7 @@ func (r *Runtime) providerUsage(view *ui.Context, node, channel string) *setting
 		if provider.ID.String() != channel {
 			continue
 		}
-		scope, scoped := providerPluginScope(owner.controller.Target(), provider, owner.authorizations.credentials)
+		scope, scoped := providerPluginScope(owner.controller.Target(), provider, credentials)
 		if !scoped {
 			return nil
 		}
@@ -238,10 +454,7 @@ func (state *pluginNativeState) refreshProviders() {
 	}
 	runtime := state.runtime
 	info, available := state.packageInfo()
-	var credentials map[protocol.CredentialID]protocol.Credential
-	if runtime.authorizations != nil {
-		credentials = runtime.authorizations.credentials
-	}
+	credentials := ownerCredentials(runtime)
 	value, scopes := providerPluginContexts(runtime.controller.Target(), available && runtime.controller.Connected(), runtime.snapshot().Providers, credentials, info)
 	if !owner.set || !slices.Equal(owner.scopes, scopes) {
 		var registry *pluginContributionOwner

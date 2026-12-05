@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
@@ -80,6 +81,14 @@ func recordFailure(level slog.Level, area, operation string, fault protocol.Faul
 		if err == nil {
 			code = "unspecified"
 		}
+	}
+	if area == "desktop" && !slices.ContainsFunc(attrs, func(attr slog.Attr) bool { return attr.Key == "origin_operation" }) {
+		if cmd := client.DeliveredCommand(err); cmd != "" && cmd != operation {
+			attrs = append(attrs, slog.String("origin_operation", cmd))
+		}
+	}
+	if stackAttr := logging.StackAttr(err); stackAttr.Key != "" {
+		attrs = append(attrs, stackAttr)
 	}
 	attrs = append(attrs, slog.String("area", area), slog.String("operation", operation),
 		slog.String("phase", logging.Failed), slog.String("code", code))

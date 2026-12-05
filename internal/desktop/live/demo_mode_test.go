@@ -110,6 +110,8 @@ func TestDemoMode(t *testing.T) {
 	}
 	reference := packageReference(statistics.Summary)
 	assembly := desktop.Harness()
+	assembly.EnableProjects = true
+	assembly.DefaultPage = shell.ConversationPage
 	testassembly.RegisterTerminalFixture(&assembly)
 	r, err := NewWithAssembly(ctx, controller, preferences.ForStartup(profile), assembly)
 	if err != nil {
@@ -387,9 +389,6 @@ func TestDemoMode(t *testing.T) {
 			}
 			check(cv.ID, "transcript")
 			composed := !cv.Session.ReadOnly
-			if got := open(cv.ID, "mode menu", in("composer_mode_plan_description"), named("composer_mode_code", "composer_mode_plan", "composer_mode_flagship")); got != composed {
-				t.Errorf("%s: mode menu %v, composer %v", cv.ID, got, composed)
-			}
 			if got := open(cv.ID, "permission menu", in("composer_permission_full_description"), named("composer_permission_ask", "composer_permission_project", "composer_permission_full")); got != composed {
 				t.Errorf("%s: permission menu %v, composer %v", cv.ID, got, composed)
 			}

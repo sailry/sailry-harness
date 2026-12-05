@@ -6,13 +6,10 @@ import 'package:sailry_mobile/features/conversations/live/create.dart';
 import 'package:sailry_mobile/features/conversations/live/task.dart';
 import 'package:sailry_mobile/features/conversations/live/task_filters.dart';
 import 'package:sailry_mobile/features/conversations/live/tasks.dart';
-import 'package:sailry_mobile/features/conversations/live/terminal_tasks.dart';
 import 'package:sailry_mobile/features/resources/project_form.dart';
-import 'package:sailry_mobile/features/resources/contributions.dart';
 import 'package:sailry_mobile/features/resources/projects_page.dart';
 import 'package:sailry_mobile/features/resources/resources_page.dart';
 import 'package:sailry_mobile/features/resources/scope_picker.dart';
-import 'package:sailry_mobile/features/terminal/project_resource.dart';
 import 'package:sailry_mobile/l10n/strings.dart';
 import 'package:sailry_mobile/runtime/catalog.dart';
 import 'package:sailry_mobile/runtime/session.dart';
@@ -424,63 +421,6 @@ void main() {
     expect(creation.host, same(second));
     expect(creation.initialProject, 'shared-id');
     expect(creation.initialWorktree, 'second-linked');
-    await release(tester, session);
-  });
-
-  testWidgets('terminal records route close actions to their host', (
-    tester,
-  ) async {
-    final calls = <String>[];
-    final first = source('first');
-    final second = source(
-      'second',
-      command: (kind, data) async {
-        calls.add(kind);
-        if (kind == 'close_terminal') {
-          expect(data?['worktree'], 'second-tree');
-          expect(data?['terminal'], 'same-terminal');
-        }
-        return {'data': <String, dynamic>{}};
-      },
-    );
-    for (final host in [first, second]) {
-      host.snapshot['terminals'] = [
-        {
-          'id': 'same-terminal',
-          'title': '${host.id}-terminal',
-          'worktree': '${host.id}-tree',
-          'status': {'kind': 'running'},
-        },
-      ];
-    }
-    final session = AppSession.test(hosts: [first, second]);
-    await tester.pumpWidget(
-      ProjectResourcesScope(
-        features: const [terminalResource],
-        child: screen(session, LiveTasksPage(session: session)),
-      ),
-    );
-    await tester.pump();
-    final rows = tester
-        .widgetList<TerminalTask>(find.byType(TerminalTask))
-        .toList();
-    expect(rows.length, 1);
-    expect(rows[0].host, same(first));
-    expect(find.text('second-terminal'), findsNothing);
-    session.selectHost(second.id);
-    await tester.pump();
-    expect(
-      tester.widget<TerminalTask>(find.byType(TerminalTask)).host,
-      same(second),
-    );
-    expect(find.text('first-terminal'), findsNothing);
-    final terminal = tester.widget<Slidable>(
-      slidable(('terminal', 'second', 'same-terminal')),
-    );
-    final close = terminal.endActionPane!.children.single as SwipeAction;
-    close.onPressed!(tester.element(find.byType(LiveTasksPage)));
-    await tester.pump();
-    expect(calls.last, 'close_terminal');
     await release(tester, session);
   });
 

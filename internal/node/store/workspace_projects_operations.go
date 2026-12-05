@@ -71,6 +71,15 @@ func FinishRemovedWorktree(ctx context.Context, db *sql.Conn, id protocol.Worktr
 	var err error
 	if referenced {
 		for _, table := range []string{"terminals", "hook_settings"} {
+			if optionalConfigurationTable(table) {
+				ok, err := tableExists(ctx, db, table)
+				if err != nil {
+					return nil, err
+				}
+				if !ok {
+					continue
+				}
+			}
 			if _, err := db.ExecContext(ctx, "DELETE FROM "+table+" WHERE worktree=?1", id.String()); err != nil {
 				return nil, err
 			}

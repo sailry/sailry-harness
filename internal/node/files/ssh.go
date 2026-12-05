@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/sailry/sailry-harness/internal/core"
@@ -168,7 +169,55 @@ func (transfers *Transfers) TransferSSH(ctx context.Context, root string, access
 // handle already confines the path and refuses links.
 func (transfers *Transfers) storage(root, path string) bool {
 	return transfers.profile != "" && !core.ManagedWorkspace(root, transfers.profile) &&
-		pathWithin(filepath.Join(root, filepath.FromSlash(path)), transfers.profile)
+		pathWithinResolved(filepath.Join(root, filepath.FromSlash(path)), transfers.profile)
+}
+
+func resolveExistingAncestors(target string) string {
+	clean := filepath.Clean(target)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		return resolved
+	}
+	var tail []string
+	cur := clean
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return clean
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			for i := len(tail) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, tail[i])
+			}
+			return resolved
+		}
+	}
+}
+
+func pathWithinResolved(path, directory string) bool {
+	resolvedDir := resolveExistingAncestors(directory)
+	resolvedPath := resolveExistingAncestors(path)
+	if pathWithin(resolvedPath, resolvedDir) {
+		return true
+	}
+	if dirInfo, err := os.Stat(resolvedDir); err == nil {
+		cur := resolvedPath
+		for {
+			if info, err := os.Lstat(cur); err == nil && os.SameFile(info, dirInfo) {
+				return true
+			}
+			parent := filepath.Dir(cur)
+			if parent == cur {
+				break
+			}
+			cur = parent
+		}
+	}
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		return pathWithin(strings.ToLower(resolvedPath), strings.ToLower(resolvedDir))
+	}
+	return false
 }
 
 func pathWithin(path, directory string) bool {

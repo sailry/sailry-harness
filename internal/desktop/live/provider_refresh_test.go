@@ -158,7 +158,10 @@ func TestProviderLoginRefreshesOpenDraft(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer controller.Close()
-			r, err := NewWithAssembly(t.Context(), controller, preferences.Open(t.TempDir()+"/preferences.json"), desktop.Harness())
+			assembly := desktop.Harness()
+			assembly.EnableProjects = true
+			assembly.DefaultPage = shell.ConversationPage
+			r, err := NewWithAssembly(t.Context(), controller, preferences.Open(t.TempDir()+"/preferences.json"), assembly)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -318,6 +321,8 @@ func TestSavedProviderRefreshesOpenDraft(t *testing.T) {
 			}
 			defer controller.Close()
 			assembly := shell.Assemble(providerdesktop.Register)
+			assembly.EnableProjects = true
+			assembly.DefaultPage = shell.ConversationPage
 			r, err := NewWithAssembly(t.Context(), controller, preferences.Open(t.TempDir()+"/preferences.json"), assembly)
 			if err != nil {
 				t.Fatal(err)

@@ -97,8 +97,6 @@ func hostCancellation(request protocol.Request) (protocol.Command, bool) {
 	switch request.Command.Kind {
 	case "fetch_web":
 		return protocol.Command{Kind: "cancel_web_fetch", Data: protocol.CommandCancelWebFetchPayload{Request: request.ID}}, true
-	case "search_code", "outline_code":
-		return protocol.Command{Kind: "cancel_code_index_query", Data: protocol.CommandCancelCodeIndexQueryPayload{Request: request.ID}}, true
 	}
 	return protocol.Command{}, false
 }

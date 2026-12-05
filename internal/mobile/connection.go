@@ -128,15 +128,18 @@ func (owner *connection) invoke(ctx context.Context, runtime *Runtime, handle ui
 		return owner.transfer(ctx, runtime, handle, method, values)
 	case "open_command_detail":
 		return owner.openCommandDetail(ctx, runtime, handle, values.Query)
-	case "watch", "watch_commands", "watch_conversation", "watch_status", "watch_terminal", "watch_usage":
+	case "watch", "watch_commands", "watch_conversation", "watch_status", "watch_topic", "watch_usage":
 		var argument json.RawMessage = json.RawMessage("null")
 		switch method {
 		case "watch_commands":
 			argument, _ = json.Marshal(values.Session)
 		case "watch_conversation":
 			argument, _ = json.Marshal(conversation.Session)
-		case "watch_terminal":
-			argument, _ = json.Marshal(values.Terminal)
+		case "watch_topic":
+			argument, _ = json.Marshal(struct {
+				Kind string          `json:"kind"`
+				Data json.RawMessage `json:"data,omitempty"`
+			}{Kind: values.Topic, Data: values.Data})
 		case "watch_status":
 			argument = json.RawMessage(values.Scope)
 		case "watch_usage":
@@ -165,7 +168,7 @@ func (owner *connection) invoke(ctx context.Context, runtime *Runtime, handle ui
 		kind := map[string]string{
 			"watch": "updates", "watch_commands": "command_updates",
 			"watch_conversation": "conversation_updates", "watch_status": "status_updates",
-			"watch_terminal": "terminal_updates", "watch_usage": "usage_updates",
+			"watch_topic": "topic_updates", "watch_usage": "usage_updates",
 		}[method]
 		return runtime.add(handle, kind, &observation{observer: observer, connection: owner, notices: method == "watch"}, lifetime, cancel)
 	}

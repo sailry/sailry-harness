@@ -773,3 +773,63 @@ func testConnectionWorkspaces(t *testing.T) {
 		})
 	})
 }
+
+func TestDatabaseProfileNotesRoundTripAndValidation(t *testing.T) {
+	_, _, storage := schemaFixture(t)
+	ctx := t.Context()
+	profile := protocol.DatabaseProfile{
+		ID:         protocol.NewDatabaseID(),
+		Name:       "Prod Primary",
+		Notes:      "  Primary East Cluster  ",
+		Connection: databaseFixtureSqlite(filepath.Join(t.TempDir(), "prod.sqlite")),
+		ReadOnly:   true,
+	}
+
+	var saved protocol.DatabaseProfile
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		out, _, err := databaseFixtureSave(ctx, db, profile, 0, nil)
+		if err != nil {
+			return err
+		}
+		saved = out.Data.(protocol.DatabaseProfile)
+		return nil
+	}); err != nil {
+		t.Fatalf("save database profile with notes: %v", err)
+	}
+	if saved.Notes != "Primary East Cluster" {
+		t.Fatalf("saved.Notes = %q, want trimmed notes", saved.Notes)
+	}
+
+	var listed []protocol.DatabaseProfile
+	if err := storage.Node.Read(ctx, func(db *sql.Conn) error {
+		var err error
+		listed, err = ListDatabases(ctx, db)
+		return err
+	}); err != nil {
+		t.Fatalf("ListDatabases: %v", err)
+	}
+	if len(listed) != 1 || listed[0].Notes != "Primary East Cluster" {
+		t.Fatalf("listed database profiles = %+v, want notes preserved", listed)
+	}
+
+	invalidCases := []struct {
+		name  string
+		notes string
+	}{
+		{name: "too_long", notes: strings.Repeat("a", 513)},
+		{name: "control_char", notes: "line1\nline2"},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := saved
+			bad.Notes = tc.notes
+			err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+				_, _, err := databaseFixtureSave(ctx, db, bad, saved.Revision, nil)
+				return err
+			})
+			if err == nil {
+				t.Fatalf("expected error for invalid notes %q", tc.name)
+			}
+		})
+	}
+}

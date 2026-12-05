@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"charm.land/fantasy"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
@@ -16,13 +17,14 @@ import (
 )
 
 const (
-	smartApprovalTimeout   = 15 * time.Second
-	smartApprovalMaxTokens = int64(256)
-	smartApprovalMaxBytes  = 1024
-	smartApprovalSystem    = `You are the sole automated security reviewer operating under Smart Permission. Evaluate one pending tool approval request and make a final binary decision — never escalate to manual human review.
+	smartApprovalTimeout     = 15 * time.Second
+	smartApprovalMaxTokens   = int64(256)
+	smartApprovalMaxBytes    = 1024
+	smartApprovalMaxArgBytes = 1500
+	smartApprovalSystem      = `You are the sole automated security reviewer operating under Smart Permission. Evaluate one pending tool approval request and make a final binary decision — never escalate to manual human review.
 Return STRICT JSON only: {"decision":"approve"|"deny","reason":"one short sentence"}
 Rules:
-- "approve": safe, routine, reversible, or clearly justified in-scope operations for the user's request (running tests, builds, linters, type checks, read-only shell/git inspection, local dev installs, safe diagnostic commands, requested workspace edits).
+- "approve": safe, routine, reversible, or clearly justified in-scope operations for the user's request (running tests, builds, linters, type checks, read-only shell/git inspection, read-only inspection or builds/tests involving linked local sibling repositories such as go.work or local path dependencies, local dev installs, safe diagnostic commands, requested workspace edits).
 - "deny": destructive or irreversible external side effects (force push, unrequested rm -rf, deploying, billing/account actions), touching secrets/credentials/unrelated system files, clearly unsafe or out-of-scope operations, or whenever safety cannot be established.`
 )
 
@@ -61,6 +63,17 @@ func parseSmartApprovalDecision(raw string) (decision, reason string, ok bool) {
 	}
 }
 
+func truncateUTF8Bytes(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "..."
+}
+
 func smartApprovalPrompt(inv *store.AgentInvocation, toolName string, arguments json.RawMessage) string {
 	var b strings.Builder
 	scope := "projectless conversation"
@@ -69,15 +82,11 @@ func smartApprovalPrompt(inv *store.AgentInvocation, toolName string, arguments 
 	}
 	fmt.Fprintf(&b, "Scope: %s\nTool: %s\n", scope, toolName)
 	if msg := strings.TrimSpace(inv.Message.Text); msg != "" {
-		if len(msg) > 600 {
-			msg = msg[:600] + "..."
-		}
+		msg = truncateUTF8Bytes(msg, 600)
 		fmt.Fprintf(&b, "User request: %s\n", msg)
 	}
 	if args := strings.TrimSpace(string(arguments)); args != "" {
-		if len(args) > 1500 {
-			args = args[:1500] + "..."
-		}
+		args = truncateUTF8Bytes(args, smartApprovalMaxArgBytes)
 		fmt.Fprintf(&b, "Arguments: %s\n", args)
 	}
 	b.WriteString("Reply with JSON only.")
@@ -91,6 +100,13 @@ func (r *Runtime) reviewSmartApproval(x *execution, approval protocol.Conversati
 	}
 	ctx, cancel := context.WithTimeout(x.ctx, smartApprovalTimeout)
 	defer cancel()
+
+	// Never let the automated reviewer approve arguments whose tail was
+	// truncated out of its prompt; fail closed with an explicit denial.
+	if len(strings.TrimSpace(string(arguments))) > smartApprovalMaxArgBytes {
+		r.resolveSmartApproval(x, inv, approval, "deny", "Smart Permission refused to auto-approve tool arguments exceeding automatic inspection limit")
+		return
+	}
 
 	binding, err := model.Capture(*inv.Provider, inv.Turn.Config, inv.Secret, approval.Session)
 	if err != nil {
@@ -133,6 +149,10 @@ func (r *Runtime) reviewSmartApproval(x *execution, approval protocol.Conversati
 		reason = "Smart Permission AI reviewer returned an inconclusive verdict"
 	}
 
+	r.resolveSmartApproval(x, inv, approval, decisionKind, reason)
+}
+
+func (r *Runtime) resolveSmartApproval(x *execution, inv *store.AgentInvocation, approval protocol.ConversationApproval, decisionKind, reason string) {
 	r.decisions.Lock()
 	defer r.decisions.Unlock()
 	publication := r.LockPublication()
@@ -140,7 +160,7 @@ func (r *Runtime) reviewSmartApproval(x *execution, approval protocol.Conversati
 
 	var resolved protocol.ConversationApproval
 	var changed bool
-	err = r.db.Write(x.ctx, func(db *sql.Conn) error {
+	err := r.db.Write(x.ctx, func(db *sql.Conn) error {
 		cur, err := store.ReadApproval(x.ctx, db, approval.ID)
 		if err != nil || cur.State != protocol.ConversationApprovalStatePending {
 			return err

@@ -40,6 +40,7 @@ func contactSelection(ctx context.Context, db *sql.Conn, a *protocol.Conversatio
 		}
 		if team != nil {
 			target.Team = &protocol.TeamSelection{ID: team.ID, Revision: &team.Revision}
+			displayName := team.Name
 			if team.Lead != nil {
 				leadRole, err := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", team.Lead.String())
 				if err != nil {
@@ -48,16 +49,13 @@ func contactSelection(ctx context.Context, db *sql.Conn, a *protocol.Conversatio
 				if leadRole == nil {
 					return target, "", nil, fault(protocol.ErrorCodePermissionDenied, "the group coordinator was removed")
 				}
-				var model *protocol.RoleModel
-				if mm, ok := team.MemberModels[*team.Lead]; ok {
-					model = &mm
-				} else if leadRole.Model != nil {
-					model = leadRole.Model
-				}
-				return target, leadRole.Name, model, nil
+				displayName = leadRole.Name
 			}
-			// A squad without a coordinator speaks for itself on its own model.
-			return target, team.Name, team.Model, nil
+			model, err := resolveTeamLeadModel(ctx, db, *team, nil)
+			if err != nil {
+				return target, "", nil, err
+			}
+			return target, displayName, model, nil
 		}
 	}
 	return target, "", nil, fault(protocol.ErrorCodePermissionDenied, "this contact was removed; its conversation is read-only")

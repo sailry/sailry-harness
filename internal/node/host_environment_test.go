@@ -126,13 +126,8 @@ func (m stubCloneWorkspaceModule) Catalog() []moduleapi.ToolMeta {
 func (m stubCloneWorkspaceModule) ToolsForTurn(context.Context, moduleapi.Host, *store.AgentInvocation) ([]engine.Tool, error) {
 	return nil, nil
 }
-func (m stubCloneWorkspaceModule) WorkspaceServices() moduleapi.WorkspaceServices {
-	return moduleapi.WorkspaceServices{
-		Git: true,
-		Bind: func(*moduleapi.WorkspaceRuntime) (moduleapi.WorkspaceBindings, error) {
-			return moduleapi.WorkspaceBindings{ProjectSources: m.sources}, nil
-		},
-	}
+func (m stubCloneWorkspaceModule) BindWorkspace(*moduleapi.WorkspaceRuntime) (moduleapi.WorkspaceBindings, error) {
+	return moduleapi.WorkspaceBindings{ProjectSources: m.sources}, nil
 }
 
 func TestHostEnvironmentProbeDeterministic(t *testing.T) {

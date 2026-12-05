@@ -269,7 +269,7 @@ func (d *weixinDriver) Run(ctx context.Context, c *imConnection) error {
 			if text == "" {
 				continue
 			}
-			_ = c.Receive(ctx, m.FromUserID, imMessage{
+			if err := c.Receive(ctx, m.FromUserID, imMessage{
 				EventID:        strconv.FormatInt(m.MessageID, 10),
 				MessageID:      strconv.FormatInt(m.MessageID, 10),
 				SenderID:       m.FromUserID,
@@ -277,7 +277,9 @@ func (d *weixinDriver) Run(ctx context.Context, c *imConnection) error {
 				Direct:         true,
 				Mentioned:      true,
 				OpaqueSenderID: true,
-			})
+			}); err != nil {
+				return err
+			}
 		}
 		d.mu.Lock()
 		cursor.CtxTokens = make(map[string]string, len(d.ctxTokens))
@@ -372,27 +374,28 @@ func (d *telegramDriver) Run(ctx context.Context, c *imConnection) error {
 			return err
 		}
 		for _, upd := range resp.Result {
+			if upd.Message != nil && strings.TrimSpace(upd.Message.Text) != "" {
+				m := upd.Message
+				name := strings.TrimSpace(m.From.FirstName)
+				if name == "" {
+					name = m.From.Username
+				}
+				if err := c.Receive(ctx, strconv.FormatInt(m.Chat.ID, 10), imMessage{
+					EventID:   strconv.FormatInt(upd.UpdateID, 10),
+					MessageID: strconv.FormatInt(m.MessageID, 10),
+					SenderID:  strconv.FormatInt(m.From.ID, 10),
+					Name:      name,
+					Text:      m.Text,
+					Direct:    m.Chat.Type == "private",
+					Mentioned: m.Chat.Type == "private",
+				}); err != nil {
+					return err
+				}
+			}
 			if upd.UpdateID >= offset {
 				offset = upd.UpdateID + 1
 				_ = c.SaveCursor(strconv.FormatInt(offset, 10))
 			}
-			if upd.Message == nil || strings.TrimSpace(upd.Message.Text) == "" {
-				continue
-			}
-			m := upd.Message
-			name := strings.TrimSpace(m.From.FirstName)
-			if name == "" {
-				name = m.From.Username
-			}
-			_ = c.Receive(ctx, strconv.FormatInt(m.Chat.ID, 10), imMessage{
-				EventID:   strconv.FormatInt(upd.UpdateID, 10),
-				MessageID: strconv.FormatInt(m.MessageID, 10),
-				SenderID:  strconv.FormatInt(m.From.ID, 10),
-				Name:      name,
-				Text:      m.Text,
-				Direct:    m.Chat.Type == "private",
-				Mentioned: m.Chat.Type == "private",
-			})
 		}
 	}
 	return ctx.Err()

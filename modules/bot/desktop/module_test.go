@@ -498,21 +498,42 @@ func TestBotAskMarkdownBlockImmediateSend(t *testing.T) {
 		if !renderBotAskMarkdownBlock(c, nodeID, code) {
 			t.Fatal("renderBotAskMarkdownBlock returned false")
 		}
-	}, 520, 320)
+	}, 520, 420)
 	tt.SetLocale("en")
 	tt.Frame()
 
+	// Selecting Other reveals inline reply input.
+	otherBtn, ok := tt.AccessByRole(ui.RoleButton, "Other")
+	if !ok {
+		t.Fatalf("missing Other option row in sailry-ask card: %v", tt.Texts())
+	}
+	tt.ClickAt(otherBtn.Bounds.X+otherBtn.Bounds.W/2, otherBtn.Bounds.Y+otherBtn.Bounds.H/2)
+	tt.Frame()
+	if _, hasInput := tt.Access("Enter your reply…"); !hasInput {
+		t.Fatalf("selecting Other should reveal inline reply input: %v", tt.Texts())
+	}
+
+	// Selecting an option row does not send until Confirm is clicked.
 	btn, ok := tt.AccessByRole(ui.RoleButton, "Canary (Recommended)")
 	if !ok {
-		t.Fatalf("missing primary option button in sailry-ask card: %v", tt.Texts())
+		t.Fatalf("missing primary option row in sailry-ask card: %v", tt.Texts())
 	}
 	tt.ClickAt(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
 	tt.Frame()
-	if len(sent) != 1 || sent[0] != "Canary (Recommended)" {
-		t.Fatalf("expected immediate send of Canary (Recommended), got %q", sent)
+	if len(sent) != 0 {
+		t.Fatalf("selecting option row should not send before Confirm, got %q", sent)
 	}
-	// After selection, card switches to read-only resolved state with no option buttons.
+	confirmBtn, ok := tt.AccessByRole(ui.RoleButton, "Confirm")
+	if !ok {
+		t.Fatalf("missing Confirm button in sailry-ask card: %v", tt.Texts())
+	}
+	tt.ClickAt(confirmBtn.Bounds.X+confirmBtn.Bounds.W/2, confirmBtn.Bounds.Y+confirmBtn.Bounds.H/2)
+	tt.Frame()
+	if len(sent) != 1 || sent[0] != "Canary (Recommended)" {
+		t.Fatalf("expected Confirm to send Canary (Recommended), got %q", sent)
+	}
+	// After confirmation, card switches to read-only resolved state with no option rows.
 	if _, stillOpen := tt.AccessByRole(ui.RoleButton, "Blue/Green"); stillOpen {
-		t.Fatal("expected sailry-ask card to hide option buttons after selection")
+		t.Fatal("expected sailry-ask card to hide option rows after confirmation")
 	}
 }

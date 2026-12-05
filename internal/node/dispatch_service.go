@@ -304,9 +304,9 @@ func (node *Node) observeDispatchTurn(ctx context.Context, stream link.Subscript
 }
 
 func (node *Node) wakeProviderFor(namespace string) (moduleapi.Module, moduleapi.WakeProvider, bool) {
-	for _, mod := range node.registeredModules {
-		if provider, ok := mod.Module.(moduleapi.WakeProvider); ok && provider.WakeNamespace() == namespace {
-			return mod.Module, provider, true
+	for _, mod := range node.modules.Modules {
+		if provider, ok := mod.(moduleapi.WakeProvider); ok && provider.WakeNamespace() == namespace {
+			return mod, provider, true
 		}
 	}
 	return nil, nil, false

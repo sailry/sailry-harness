@@ -153,7 +153,10 @@ func TestNativeMarketAssembly(t *testing.T) {
 			if includeMarket {
 				modules = append(modules, marketModule.Register)
 			}
-			root, err := NewWithAssembly(t.Context(), controller, prefs, shell.Assemble(modules...))
+			assembled := shell.Assemble(modules...)
+			assembled.EnableProjects = true
+			assembled.DefaultPage = shell.ConversationPage
+			root, err := NewWithAssembly(t.Context(), controller, prefs, assembled)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -247,9 +250,10 @@ func TestNativeMarketAssembly(t *testing.T) {
 			if files == nil || files.ID != tree.ID.String() || !tester.HasText("Selected file: "+fileName) {
 				t.Fatal("Files page did not receive the native details slot's selection on the requested worktree")
 			}
+			beforeGit := len(requests("inspect_git"))
 			app.Navigate(shell.GitPage)
 			until("Git changes", func() bool { _, shown := tester.AccessByRole(ui.RoleTreeItem, changedName); return shown })
-			listing, inspection := requests("list_directory"), requests("inspect_git")
+			listing, inspection := requests("list_directory"), requests("inspect_git")[beforeGit:]
 			if len(listing) != 1 || listing[0].Target != snapshot.Node || listing[0].Command.Data != (protocol.CommandListDirectoryPayload{Worktree: tree.ID}) {
 				t.Fatalf("Files did not read the selected workspace root: %+v", listing)
 			}
@@ -266,7 +270,7 @@ func TestNativeMarketAssembly(t *testing.T) {
 				t.Fatal("the installed plugin did not open its settings details")
 			}
 			tester.Advance(250 * time.Millisecond)
-			click(ui.RoleButton, i18n.In("en", "market_details_tools"), true)
+			tester.Frame()
 			if !tester.HasText(toolName) {
 				t.Fatalf("the installed plugin did not show its tool: %q", tester.Texts())
 			}

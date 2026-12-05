@@ -71,12 +71,12 @@ func (h packageSourceHandler) ExecuteCommand(ctx context.Context, _ moduleapi.Ho
 	}
 	var provider moduleapi.PackageSourceProvider
 	var owner moduleapi.Module
-	for _, m := range h.node.registeredModules {
-		if source, ok := m.Module.(moduleapi.PackageSourceProvider); ok {
+	for _, m := range h.node.modules.Modules {
+		if source, ok := m.(moduleapi.PackageSourceProvider); ok {
 			if provider != nil {
 				return protocol.Output{}, nil, &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "multiple package source providers"}
 			}
-			provider, owner = source, m.Module
+			provider, owner = source, m
 		}
 	}
 	if provider == nil {

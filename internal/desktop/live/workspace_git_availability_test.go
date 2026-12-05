@@ -30,11 +30,11 @@ func TestWorkspaceGitReadsFollowAssembly(t *testing.T) {
 		{name: "empty"},
 		{name: "page names without resources", assembly: shell.Assembly{WorkspacePages: []shell.NativePage{filesNamed, gitNamed}}},
 		{name: "Harness", assembly: harness.Harness()},
-		{name: "Files page only", assembly: shell.Assembly{WorkspacePages: []shell.NativePage{filesPageOnly}}, files: true},
-		{name: "Files panel only", assembly: filesPanel, files: true},
-		{name: "Git only", assembly: git, git: true},
-		{name: "Git page only", assembly: shell.Assembly{WorkspacePages: []shell.NativePage{gitPageOnly}}, git: true},
-		{name: "Git panel only", assembly: gitPanel, git: true},
+		{name: "Files page only", assembly: shell.Assembly{EnableProjects: true, WorkspacePages: []shell.NativePage{filesPageOnly}}, files: true},
+		{name: "Files panel only", assembly: func() shell.Assembly { filesPanel.EnableProjects = true; return filesPanel }(), files: true},
+		{name: "Git only", assembly: func() shell.Assembly { git.EnableProjects = true; return git }(), git: true},
+		{name: "Git page only", assembly: shell.Assembly{EnableProjects: true, WorkspacePages: []shell.NativePage{gitPageOnly}}, git: true},
+		{name: "Git panel only", assembly: func() shell.Assembly { gitPanel.EnableProjects = true; return gitPanel }(), git: true},
 		{name: "all fixtures", assembly: gitFixtureAssembly(testassembly.Full()), files: true, git: true, worktrees: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {

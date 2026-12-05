@@ -36,7 +36,17 @@ func readPersonalSetting[T any](ctx context.Context, db *sql.Conn, kind string) 
 			return nil, err
 		}
 		if user.ID == legacy {
-			return readBody[T](ctx, db, "SELECT body FROM "+kind+"_settings WHERE singleton=1")
+			table := kind + "_settings"
+			useLegacy := true
+			if optionalConfigurationTable(table) {
+				useLegacy, err = tableExists(ctx, db, table)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if useLegacy {
+				return readBody[T](ctx, db, "SELECT body FROM "+table+" WHERE singleton=1")
+			}
 		}
 	}
 	return readBody[T](ctx, db, "SELECT body FROM user_personal_settings WHERE user=?1 AND kind=?2", user.ID.String(), kind)
@@ -56,8 +66,18 @@ func writePersonalSetting(ctx context.Context, db *sql.Conn, kind string, body [
 			return err
 		}
 		if user.ID == legacy {
-			_, err = db.ExecContext(ctx, "INSERT INTO "+kind+"_settings(singleton,body) VALUES(1,?1) ON CONFLICT(singleton) DO UPDATE SET body=excluded.body", body)
-			return err
+			table := kind + "_settings"
+			useLegacy := true
+			if optionalConfigurationTable(table) {
+				useLegacy, err = tableExists(ctx, db, table)
+				if err != nil {
+					return err
+				}
+			}
+			if useLegacy {
+				_, err = db.ExecContext(ctx, "INSERT INTO "+table+"(singleton,body) VALUES(1,?1) ON CONFLICT(singleton) DO UPDATE SET body=excluded.body", body)
+				return err
+			}
 		}
 	}
 	_, err = db.ExecContext(ctx, "INSERT INTO user_personal_settings(user,kind,body) VALUES(?1,?2,?3) ON CONFLICT(user,kind) DO UPDATE SET body=excluded.body", user.ID.String(), kind, body)

@@ -16,14 +16,8 @@ func TestSubagentListingTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	tool := findTool(x.tools, "list_subagents")
-	if tool == nil || !tool.ReadOnly || !tool.Concurrent || !tool.Deferred || tool.Approval || tool.ExecutePrepared != nil {
-		t.Fatal("listing must remain a deferred read-only native tool in Standard mode")
-	}
-	for _, query := range []string{"子智能体", "子智能體", "子代理", "查看", "续接", "恢复", "中断后查看子智能体状态", "select:list_subagents"} {
-		match := builtinMatches(x.tools, query, 1)
-		if len(match) != 1 || match[0].Definition.Name != "list_subagents" {
-			t.Fatalf("query %q did not find the subagent list", query)
-		}
+	if tool == nil || !tool.ReadOnly || !tool.Concurrent || tool.Deferred || tool.Approval || tool.ExecutePrepared != nil {
+		t.Fatal("listing must remain an active read-only native tool in Standard mode")
 	}
 	for _, invalid := range []string{`{"session":"external"}`, `{"limit":0}`, `{"limit":51}`, `{"before":100}`, `{"before":"0"}`} {
 		var args any

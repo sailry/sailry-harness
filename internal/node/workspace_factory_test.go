@@ -49,8 +49,8 @@ func TestWorkspaceFactoryLifecycle(t *testing.T) {
 		bound = append(bound, value)
 		return moduleapi.WorkspaceBindings{}
 	}
-	git := serviceTestWorkspaceModule{serviceTestModule: "fixture-repository", services: moduleapi.WorkspaceServices{Git: true, Bind: factory.Bind(bind)}}
-	worktrees := serviceTestWorkspaceModule{serviceTestModule: "fixture-worktrees", services: moduleapi.WorkspaceServices{Worktrees: true, Bind: factory.Bind(bind)}}
+	git := serviceTestWorkspaceModule{serviceTestModule: "fixture-repository", bind: factory.Bind(bind)}
+	worktrees := serviceTestWorkspaceModule{serviceTestModule: "fixture-worktrees", bind: factory.Bind(bind)}
 	first := serviceTestNode(t, moduleapi.Assembly{Modules: []moduleapi.Module{git, worktrees}})
 	second := serviceTestNode(t, moduleapi.Assembly{Modules: []moduleapi.Module{worktrees}})
 	if len(opened) != 2 || opened[0].profile == opened[1].profile || !slices.Equal(bound, []*service{opened[0], opened[0], opened[1]}) {
@@ -70,7 +70,7 @@ func TestWorkspaceFactoryLifecycle(t *testing.T) {
 	badFactory := moduleapi.WorkspaceFactory[*service]{Open: func(moduleapi.WorkspaceOptions) (*service, func() error, error) {
 		return nil, func() error { failedClosed = true; return nil }, failure
 	}}
-	bad := serviceTestWorkspaceModule{serviceTestModule: "fixture-failure", services: moduleapi.WorkspaceServices{Bind: badFactory.Bind(bind)}}
+	bad := serviceTestWorkspaceModule{serviceTestModule: "fixture-failure", bind: badFactory.Bind(bind)}
 	profile := filepath.Join(t.TempDir(), "profile")
 	node, err := StartWithOptions(t.Context(), profile, Options{Assembly: moduleapi.Assembly{Modules: []moduleapi.Module{git, bad}}})
 	if node != nil || !errors.Is(err, failure) {

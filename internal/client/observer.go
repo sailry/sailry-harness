@@ -158,12 +158,12 @@ func (client *Client) Watch(ctx context.Context, kind string, argument json.RawM
 			return nil, fault(protocol.ErrorCodeInvalidRequest, "status scope requires a worktree or session")
 		}
 		return client.watchStatusView(ctx, scope), nil
-	case "watch_terminal":
-		var terminal protocol.TerminalID
-		if err := json.Unmarshal(argument, &terminal); err != nil {
-			return nil, fault(protocol.ErrorCodeInvalidRequest, "invalid terminal identifier")
+	case "watch_topic":
+		var topic protocol.Topic
+		if err := json.Unmarshal(argument, &topic); err != nil || topic.Kind == "" {
+			return nil, fault(protocol.ErrorCodeInvalidRequest, "invalid topic subscription")
 		}
-		return client.watchTerminalView(ctx, terminal), nil
+		return client.watchTopicView(ctx, topic), nil
 	}
 	return nil, fault(protocol.ErrorCodeInvalidRequest, "unknown Client observation")
 }

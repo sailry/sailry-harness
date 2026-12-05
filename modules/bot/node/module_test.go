@@ -25,7 +25,7 @@ func (s *stubChannelAdapter) EmitTaskFeedback(_ context.Context, ev protocol.Tas
 }
 
 type stubToolContributor struct {
-	metas []moduleapi.ToolMeta
+	metas  []moduleapi.ToolMeta
 	called bool
 }
 

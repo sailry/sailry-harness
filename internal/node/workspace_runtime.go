@@ -14,22 +14,43 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func (node *Node) initWorkspace(ctx context.Context, options Options, services moduleapi.ResolvedServices) error {
+func (node *Node) initWorkspace(ctx context.Context, options Options) error {
 	if options.Environment == nil {
 		node.environment = process.CaptureEnvironment(ctx)
 	} else {
 		node.environment = *options.Environment
 	}
-	if len(services.Workspace) != 0 {
+	type workspaceExtensionEntry struct {
+		id  string
+		ext moduleapi.WorkspaceExtension
+	}
+	var extensions []workspaceExtensionEntry
+	for _, mod := range node.modules.Modules {
+		if ext, ok := mod.(moduleapi.WorkspaceExtension); ok {
+			extensions = append(extensions, workspaceExtensionEntry{id: mod.ID(), ext: ext})
+		}
+	}
+	if len(extensions) != 0 {
 		node.workspaceRuntime = moduleapi.NewWorkspaceRuntime(moduleapi.WorkspaceOptions{
 			ProcessCredential: node.processCredential,
 			Context:           node.ctx, Environment: node.environment.TerminalValues(), Profile: node.profile.Ownership.Path,
 			Lock: func(root string) func() { return node.locks.roots(root) }, Git: options.Git,
 		})
-		if err := node.bindWorkspace(services.Workspace); err != nil {
+		node.boundWorkspaceModules = make(map[string]bool, len(extensions))
+		binders := make([]moduleapi.WorkspaceBinder, 0, len(extensions))
+		for _, entry := range extensions {
+			entry := entry
+			binders = append(binders, func(rt *moduleapi.WorkspaceRuntime) (moduleapi.WorkspaceBindings, error) {
+				bindings, err := entry.ext.BindWorkspace(rt)
+				if err == nil && !bindings.IsEmpty() {
+					node.boundWorkspaceModules[entry.id] = true
+				}
+				return bindings, err
+			})
+		}
+		if err := node.bindWorkspace(binders); err != nil {
 			return errors.Join(err, node.workspaceRuntime.Close())
 		}
-		node.workspaceCapabilities = services.WorkspaceCapabilities
 	}
 	node.watches = newWorkspaceWatches(node.workspace.RepositoryWatch)
 	node.transfers = files.NewTransfers(node.profile.Ownership.Path)
@@ -62,9 +83,6 @@ func (node *Node) initWorkspace(ctx context.Context, options Options, services m
 	})
 	if err == nil {
 		err = node.initWeb(ctx, options)
-	}
-	if err == nil {
-		err = node.initCodeIndex(ctx, services.CodeIndex)
 	}
 	if err != nil {
 		_ = node.closeWorkspace()
@@ -126,7 +144,6 @@ func (node *Node) closeWorkspace() error {
 		clear(node.web.search)
 		node.web.mu.Unlock()
 	}
-	node.closeCodeIndex()
 	return errors.Join(node.processes.Close(), node.transfers.Close(), node.watches.close(), node.workspaceRuntime.Close())
 }
 func (node *Node) open(ctx context.Context, caller protocol.NodeID, id protocol.StreamID) (link.Stream, error) {

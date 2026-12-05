@@ -85,12 +85,6 @@ func commandWorktree(command protocol.Command) (protocol.WorktreeID, bool) {
 		return input.Worktree, true
 	case *protocol.CommandReadFilePayload:
 		return input.Worktree, true
-	case *protocol.CommandSearchCodePayload:
-		return input.Worktree, true
-	case *protocol.CommandOutlineCodePayload:
-		return input.Worktree, true
-	case *protocol.CommandGraphCodePayload:
-		return input.Worktree, true
 	case *protocol.CommandReadFileLinesPayload:
 		return input.Worktree, true
 	case *protocol.CommandReadImagePayload:

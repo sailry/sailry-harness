@@ -25,7 +25,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/agent/engine"
 	"github.com/sailry/sailry-harness/internal/node/agent/feed"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
-	"github.com/sailry/sailry-harness/internal/node/codeindexapi"
 	"github.com/sailry/sailry-harness/internal/node/computer"
 	"github.com/sailry/sailry-harness/internal/node/externalbrowser"
 	"github.com/sailry/sailry-harness/internal/node/files"
@@ -42,7 +41,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/node/tasks"
 	"github.com/sailry/sailry-harness/internal/node/telemetry"
-	"github.com/sailry/sailry-harness/internal/node/terminal"
 	"github.com/sailry/sailry-harness/internal/node/web"
 	"github.com/sailry/sailry-harness/internal/node/wsl"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -54,7 +52,6 @@ type Node struct {
 	accessMu         sync.Mutex
 	accessObservers  map[*accessObservation]struct{}
 	pluginStatus     *pluginStatusService
-	terminals        *terminal.Service
 	auth             *authControls
 	plugins          *pluginControls
 	dispatch         *dispatchControls
@@ -67,10 +64,7 @@ type Node struct {
 	hostSampler      *host.Sampler
 	hostInstalls     *host.Installations
 	hostEnv          hostEnvironment
-	ssh              moduleapi.SSHService
 	wsl              *wsl.Service
-	databases        databaseOperations
-	executeDatabase  moduleapi.DatabaseExecutor
 	ports            *ports.Service
 	browsers         browserRegistry
 	externalBrowser  *externalbrowser.Browsers
@@ -85,7 +79,6 @@ type Node struct {
 	transfers        *files.Transfers
 	processes        *process.Service
 	watches          *workspaceWatches
-	codeIndex        *codeIndexControls
 	modules          moduleapi.Assembly
 	productID        string
 	projectRoot      string // canonical project-directory boundary, if configured
@@ -128,8 +121,7 @@ type Node struct {
 
 	workspace             moduleapi.WorkspaceBindings
 	workspaceRuntime      *moduleapi.WorkspaceRuntime
-	workspaceCapabilities moduleapi.ServiceCapabilities
-	registeredModules     []moduleapi.RegisteredModule
+	boundWorkspaceModules map[string]bool
 	directoryDiscussions  store.DirectoryDiscussions
 	profileServices       profileModuleServices
 	stopMemory            func()
@@ -196,7 +188,6 @@ type Options struct {
 	LocalModels localmodels.Options
 	Power       power.Backend
 	Telemetry   telemetry.Options
-	CodeIndex   codeindexapi.Factory
 	Assembly    moduleapi.Assembly
 	knowledge   func(*knowledgeservice.Options)
 }
@@ -214,14 +205,10 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	}
 	options.Assembly.Modules = slices.Clone(options.Assembly.Modules)
 	options.Assembly.BundledDefaults = slices.Clone(options.Assembly.BundledDefaults)
-	if options.CodeIndex != nil {
-		options.Assembly.CodeIndex = options.CodeIndex
-	}
 	discussions, err := options.Assembly.DirectoryDiscussions()
 	if err != nil {
 		return nil, err
 	}
-	services := options.Assembly.ResolveServices()
 	if options.ProjectRoot != "" {
 		root, err := store.WorkspaceDirectory(options.ProjectRoot)
 		if err != nil {
@@ -229,7 +216,7 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 		}
 		options.ProjectRoot = root
 	}
-	profile, err := OpenProfile(ctx, path)
+	profile, err := OpenProfileWithSchema(ctx, path, options.Assembly.SchemaDDL()...)
 	if err != nil {
 		return nil, err
 	}
@@ -244,10 +231,10 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 				return err
 			}
 		}
-		for _, registered := range services.Modules {
-			if migrator, ok := registered.Module.(moduleapi.ProfileMigrator); ok {
+		for _, mod := range options.Assembly.Modules {
+			if migrator, ok := mod.(moduleapi.ProfileMigrator); ok {
 				if err := migrator.MigrateProfile(ctx, db); err != nil {
-					return fmt.Errorf("migrate %s: %w", registered.ID(), err)
+					return fmt.Errorf("migrate %s: %w", mod.ID(), err)
 				}
 			}
 		}
@@ -266,7 +253,6 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 		value.syncRuntime = &configurationSyncWorker{changed: make(chan struct{}, 1), peers: make(chan struct{}, 1), workers: map[protocol.NodeID]*syncPeerWorker{}}
 	}
 	value.projectRoot = options.ProjectRoot
-	value.registeredModules = services.Modules
 	value.directoryDiscussions = discussions
 	for index := range value.lanes {
 		value.lanes[index] = commandLane{wake: make(chan struct{}, 1), done: make(chan struct{})}
@@ -278,7 +264,7 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 		return nil, err
 	}
 	value.tasks = tasks.New(nodeContext)
-	if err := value.initWorkspace(ctx, options, services); err != nil {
+	if err := value.initWorkspace(ctx, options); err != nil {
 		cancel()
 		_ = profile.Close()
 		return nil, err
@@ -302,30 +288,19 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 		_ = profile.Close()
 		return nil, err
 	}
-	if err := value.initTerminals(ctx, services.Terminal); err != nil {
-		cancel()
-		value.closeAuth()
-		_ = value.closePlugins()
-		_ = value.tasks.Close(context.Background())
-		_ = value.closeWorkspace()
-		_ = profile.Close()
-		return nil, err
-	}
 	value.feed = feed.New(value.ID())
 	value.ports = ports.New(nodeContext, ports.Options{})
 	value.externalBrowser = externalbrowser.New(externalbrowser.Options{Profile: profile.Ownership.Path, Node: value.ID(), Changed: func(root string) { value.watches.changed(root, nil) }})
 	value.removeExternalBrowserProfiles(ctx)
 	value.networkDirectory = &networkDirectory{}
 	value.networkProbes = &networkProbes{permits: make(chan struct{}, 4), now: time.Now}
-	value.initHost(options, services.Databases, services.SSH)
+	value.initHost(options)
 	value.dispatch = newDispatchControls(options.DispatchClock)
 	value.ctx = value.pluginContext(value.ctx)
 	ctx = value.pluginContext(ctx)
 	if err := value.initPluginInventory(ctx); err != nil {
 		cancel()
 		value.closeAuth()
-		_ = value.closeTerminals()
-		_ = value.closeSSH()
 		_ = value.closePlugins()
 		_ = value.tasks.Close(context.Background())
 		_ = value.closeWorkspace()
@@ -341,8 +316,6 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	if err := value.agent.Recover(ctx); err != nil {
 		cancel()
 		value.closeAuth()
-		_ = value.closeTerminals()
-		_ = value.closeSSH()
 		_ = value.closePlugins()
 		_ = value.tasks.Close(context.Background())
 		_ = value.closeWorkspace()
@@ -352,8 +325,6 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	if err := value.initTelemetry(ctx); err != nil {
 		cancel()
 		value.closeAuth()
-		_ = value.closeTerminals()
-		_ = value.closeSSH()
 		_ = value.closePlugins()
 		_ = value.tasks.Close(context.Background())
 		_ = value.closeWorkspace()
@@ -370,8 +341,6 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 		cancel()
 		err = errors.Join(err, value.closeModuleServices())
 		value.closeAuth()
-		_ = value.closeTerminals()
-		_ = value.closeSSH()
 		_ = value.closePlugins()
 		_ = value.tasks.Close(context.Background())
 		_ = value.closeWorkspace()
@@ -465,8 +434,6 @@ func (node *Node) shutdown(grace time.Duration) {
 		{"plugin status", quiet(node.closePluginStatus)},
 		{"agent turns", quiet(node.agent.Stop)},
 		{"logins", quiet(node.closeAuth)},
-		{"terminals", node.closeTerminals},
-		{"ssh service", node.closeSSH},
 		{"network", func() error {
 			if node.network == nil {
 				return nil
@@ -1052,7 +1019,6 @@ func (node *Node) run(lane *commandLane) {
 			node.publish()
 			node.agent.Committed()
 			if job.request.Command.Kind == "remove_project" && result.Fault == nil {
-				node.removeProjectCodeIndexes(job.request.Command)
 			}
 		}
 		job.completion <- result
@@ -1154,6 +1120,9 @@ func (node *Node) executeCommand(ctx context.Context, job commandJob, prepared s
 				}
 			case store.SupportsProviderCommand(job.request.Command.Kind):
 				output, changes, operationErr = store.ExecuteProviderCommand(ctx, db, node.ID(), job.request, job.provider)
+				if operationErr == nil && job.request.Command.Kind == "refresh_model_catalog" {
+					node.clearProviderResourceCache()
+				}
 			default:
 				output, changes, operationErr = store.ExecuteCommand(ctx, db, node.ID(), job.caller, node.profile.Ownership.Path, job.request, prepared)
 			}

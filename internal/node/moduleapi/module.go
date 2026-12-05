@@ -17,11 +17,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/engine"
 	"github.com/sailry/sailry-harness/internal/node/agent/operations"
 	"github.com/sailry/sailry-harness/internal/node/agent/prompt"
-	"github.com/sailry/sailry-harness/internal/node/codeindexapi"
+	"github.com/sailry/sailry-harness/internal/node/files"
+	"github.com/sailry/sailry-harness/internal/node/host"
 	"github.com/sailry/sailry-harness/internal/node/mcp"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/node/store"
@@ -328,14 +330,25 @@ type ExternalBrowserToolConfig struct {
 // Host exposes narrowly scoped Node execution services to native modules.
 type TaskDeliveryPost = store.TaskDeliveryPost
 
-type Host interface {
+// ModuleDB exposes a dedicated Turso/SQLite database handle owned by a native
+// module under <profile>/storage/modules/<namespace>.turso.
+type ModuleDB interface {
+	Read(ctx context.Context, fn func(*sql.Conn) error) error
+	Write(ctx context.Context, fn func(*sql.Conn) error) error
+	WriteSequence() uint64
+}
+
+var _ ModuleDB = (*store.Handle)(nil)
+
+// ToolHost exposes agent tool construction, local model/connection discovery,
+// browser/computer capabilities, and plugin inspection to native modules.
+type ToolHost interface {
 	WorkspaceTool(inv *store.AgentInvocation, cfg WorkspaceToolConfig) (engine.Tool, error)
 	ScopedTool(inv *store.AgentInvocation, cfg ScopedToolConfig) (engine.Tool, error)
 	ConnectionTool(inv *store.AgentInvocation, cfg ConnectionToolConfig) (engine.Tool, error)
 	BrowserTool(inv *store.AgentInvocation, cfg BrowserToolConfig) (engine.Tool, error)
 	ExternalBrowserTool(inv *store.AgentInvocation, cfg ExternalBrowserToolConfig) (engine.Tool, error)
 
-	HasCodeIndex() bool
 	RunWorkspaceOperation(ctx context.Context, inv *store.AgentInvocation, op protocol.ToolOperation, args json.RawMessage) (protocol.Output, error)
 	ListLocalModels(ctx context.Context, kind protocol.ModelsKind) ([]protocol.ModelsLocalModel, error)
 
@@ -355,6 +368,16 @@ type Host interface {
 	// EnabledPackageNamesForAction lists compatible installed packages for this user.
 	EnabledPackageNamesForAction(ctx context.Context, action string) ([]string, error)
 
+	// AllowStandingApproval lets a write tool built with BuildCustomTool
+	// (DiscussionAllowed, one-time approval) be approved by the calling
+	// module's active standing grant for operation in project, consuming one
+	// use, instead of prompting. Without a matching grant it still prompts.
+	AllowStandingApproval(tool engine.Tool, operation protocol.ToolOperation, project protocol.ProjectID) (engine.Tool, error)
+}
+
+// StorageHost exposes plugin key/value storage, dispatch jobs, and dedicated
+// per-module Turso/SQLite databases to native modules.
+type StorageHost interface {
 	PluginStorageGet(ctx context.Context, inv *store.AgentInvocation, namespace, key string) (protocol.PluginStorageEntry, error)
 	PluginStorageSearch(ctx context.Context, inv *store.AgentInvocation, namespace string, query protocol.PluginStorageSearch) (protocol.PluginStorageSearchPage, error)
 	PluginStorageTransaction(ctx context.Context, inv *store.AgentInvocation, namespace string, ops []protocol.PluginTransactionOperation) ([]protocol.Output, error)
@@ -372,6 +395,17 @@ type Host interface {
 	PluginStorageListKeys(ctx context.Context, inv *store.AgentInvocation, namespace, prefix string, after *string, limit uint16) (protocol.PluginStoragePage, error)
 	PluginStorageDispatch(ctx context.Context, inv *store.AgentInvocation, namespace string, action protocol.DispatchCommand) (protocol.DispatchOutput, error)
 
+	// OpenModuleDB opens a dedicated Turso/SQLite database for namespace under
+	// <profile>/storage/modules/<namespace>.turso.
+	OpenModuleDB(ctx context.Context, namespace string) (ModuleDB, error)
+	// PrepareDatabaseOperation resolves a saved database profile and credential
+	// for an external database command.
+	PrepareDatabaseOperation(ctx context.Context, command protocol.Command) (store.DatabaseOperation, error)
+}
+
+// TurnHost exposes session/project access, turn orchestration, notifications,
+// standing approvals, and cross-node command forwarding to native modules.
+type TurnHost interface {
 	LocalNodeID() protocol.NodeID
 	Now() time.Time
 	CurrentUser(ctx context.Context) (protocol.User, error)
@@ -388,22 +422,12 @@ type Host interface {
 	// strictly after an earlier point without relying on wall-clock timestamps.
 	SessionCreationWatermark(ctx context.Context) (uint64, error)
 	ReadProjectCatalog(ctx context.Context) (protocol.ProjectsCatalog, error)
-	ListTeams(ctx context.Context) ([]protocol.TeamProfile, error)
-	PutTeam(ctx context.Context, team protocol.TeamProfile, expectedRevision uint64) (protocol.TeamProfile, error)
 	LatestDirectorySession(ctx context.Context, namespace, kind, identity string) (protocol.SessionID, error)
 	PostTaskDelivery(ctx context.Context, post TaskDeliveryPost) (bool, error)
-	ListRoles(ctx context.Context) ([]protocol.RoleProfile, error)
-	PutRole(ctx context.Context, role protocol.RoleProfile, expectedRevision uint64) (protocol.RoleProfile, error)
 	PublishNotification(ctx context.Context, draft protocol.NotificationDraft) (protocol.NotificationNotice, error)
 	ResolveNotification(ctx context.Context, key string) error
 	ResolveModel(ctx context.Context, model string, effort *protocol.Effort, config *protocol.SessionConfig) (protocol.SessionConfig, error)
-	ReadProviderAccountHTTP(ctx context.Context, provider protocol.ProviderID, expectedRevision uint64, namespace string, resolve func(protocol.Authentication) (protocol.PluginModelAuthEndpoint, bool)) (protocol.Authentication, protocol.PluginHttpResponse, error)
 	ForwardModuleCommand(ctx context.Context, target protocol.NodeID, command protocol.Command) (protocol.Output, error)
-
-	SetWakeSchedule(ctx context.Context, s WakeSchedule) (WakeSchedule, error)
-	RemoveWakeSchedule(ctx context.Context, key string, expectedRevision uint64) error
-	ListWakeSchedules(ctx context.Context, prefix string) ([]WakeSchedule, error)
-	PublishWake(ctx context.Context, topic string, payload json.RawMessage, dedupeKey string) (protocol.EventID, error)
 
 	StartModuleSession(ctx context.Context, req ModuleSessionStart) (protocol.SessionID, error)
 	// QueueModuleTurn admits a turn into an existing session on the calling
@@ -420,9 +444,6 @@ type Host interface {
 	//     signal and must not be treated as one.
 	QueueModuleTurn(ctx context.Context, req ModuleTurn) (protocol.TurnID, error)
 
-	ConnectorHTTP(ctx context.Context, account protocol.ConnectorAccountID, req HTTPRequest) (HTTPResponse, error)
-	ListConnectorAccounts(ctx context.Context) ([]ConnectorAccountSummary, error)
-
 	// ListStandingApprovals returns active standing approval grants scoped to
 	// the calling module (and applicable to project when non-nil). Modules can
 	// never create or revoke standing grants.
@@ -432,12 +453,60 @@ type Host interface {
 	// top-level conversations of project that the current user may access,
 	// newest first. Subagent children are omitted.
 	ListProjectSessions(ctx context.Context, project protocol.ProjectID, limit int) ([]ProjectSession, error)
+}
 
-	// AllowStandingApproval lets a write tool built with BuildCustomTool
-	// (DiscussionAllowed, one-time approval) be approved by the calling
-	// module's active standing grant for operation in project, consuming one
-	// use, instead of prompting. Without a matching grant it still prompts.
-	AllowStandingApproval(tool engine.Tool, operation protocol.ToolOperation, project protocol.ProjectID) (engine.Tool, error)
+// WakeHost exposes scheduled and event-driven wake orchestration to native modules.
+type WakeHost interface {
+	SetWakeSchedule(ctx context.Context, s WakeSchedule) (WakeSchedule, error)
+	RemoveWakeSchedule(ctx context.Context, key string, expectedRevision uint64) error
+	ListWakeSchedules(ctx context.Context, prefix string) ([]WakeSchedule, error)
+	PublishWake(ctx context.Context, topic string, payload json.RawMessage, dedupeKey string) (protocol.EventID, error)
+}
+
+// RosterHost exposes role and team profile management to native modules.
+type RosterHost interface {
+	ListTeams(ctx context.Context) ([]protocol.TeamProfile, error)
+	PutTeam(ctx context.Context, team protocol.TeamProfile, expectedRevision uint64) (protocol.TeamProfile, error)
+	ListRoles(ctx context.Context) ([]protocol.RoleProfile, error)
+	PutRole(ctx context.Context, role protocol.RoleProfile, expectedRevision uint64) (protocol.RoleProfile, error)
+}
+
+// ConnectorHost exposes external connector accounts and authenticated HTTP calls.
+type ConnectorHost interface {
+	ReadProviderAccountHTTP(ctx context.Context, provider protocol.ProviderID, expectedRevision uint64, namespace string, resolve func(protocol.Authentication) (protocol.PluginModelAuthEndpoint, bool)) (protocol.Authentication, protocol.PluginHttpResponse, error)
+	ConnectorHTTP(ctx context.Context, account protocol.ConnectorAccountID, req HTTPRequest) (HTTPResponse, error)
+	ListConnectorAccounts(ctx context.Context) ([]ConnectorAccountSummary, error)
+}
+
+// RuntimeHost exposes narrow Node runtime primitives to native module services.
+type RuntimeHost interface {
+	WorkspaceRoot(ctx context.Context, worktree protocol.WorktreeID, allowMissing bool) (string, error)
+	TerminalEnvironment() []string
+	SandboxTerminal(root string, command, environment []string) ([]string, []string, func(), error)
+	ListWSLDistributions(ctx context.Context, env []string) ([]protocol.WslDistribution, error)
+	Transfers() *files.Transfers
+	HostInstallations() *host.Installations
+	Link() *link.Link
+
+	// Temporary Node-store bridge methods until Wave C4 moves module tables to ModuleDB.
+	RecoverTerminals(ctx context.Context) error
+	SaveTerminal(ctx context.Context, info protocol.TerminalInfo, notify bool) error
+	ListWorktreeTerminals(ctx context.Context, worktree protocol.WorktreeID) ([]protocol.TerminalInfo, error)
+	ListSSHTerminals(ctx context.Context, profile protocol.SshID, caller protocol.NodeID) ([]protocol.TerminalInfo, error)
+	ReadTerminalSettings(ctx context.Context) (protocol.TerminalSettings, error)
+	SaveTerminalSettings(ctx context.Context, settings protocol.TerminalSettings) (protocol.TerminalSettings, error)
+	ReadSSHProfile(ctx context.Context, id protocol.SshID, revision uint64) (protocol.SshProfile, protocol.SshCredential, error)
+}
+
+// Host exposes narrowly scoped Node execution services to native modules.
+type Host interface {
+	ToolHost
+	StorageHost
+	TurnHost
+	WakeHost
+	RosterHost
+	ConnectorHost
+	RuntimeHost
 }
 
 // BuiltInSkill describes a compile-time skill bundled inside a native module.
@@ -484,6 +553,15 @@ type ProfileMigrator interface {
 	MigrateProfile(context.Context, *sql.Conn) error
 }
 
+// SchemaExtension is an optional interface implemented by native Node modules
+// that contribute SQLite tables or indexes to node.turso so product tables
+// share single-database transactional atomicity with Harness without
+// hardcoding product DDL in Harness's base schema.
+type SchemaExtension interface {
+	Module
+	SchemaDDL() []string
+}
+
 // ModelContextProvider supplies transient data for the executing actor on each
 // inference call, including turns where no tools are available. This data
 // never becomes a conversation record.
@@ -526,20 +604,20 @@ type Assembly struct {
 	BundledDefaults []plugins.DefaultPackage
 	// BundledPackages is immutable and rooted at plugins/<name>, with plugins/catalog.json.
 	BundledPackages fs.FS
-	CodeIndex       codeindexapi.Factory
-	// Databases overrides the selected database executor when non-nil.
-	Databases DatabaseExecutor
-	// SSH overrides the selected SSH provider's factory when non-nil.
-	SSH SSHFactory
-	// Terminal overrides the selected terminal provider's factory when non-nil.
-	Terminal TerminalFactory
-	// Deprecated: retained for source compatibility. Workspace modules must
-	// register their own handlers through WorkspaceServiceProvider.
-	LegacyWorkspaceModules bool
 	// DisableManagementRoutes excludes the shared hooks and remote host/runtime
 	// administration commands from this product. Existing assemblies retain them.
 	DisableManagementRoutes bool
 	Modules                 []Module
+}
+
+// HasModule reports presence by identity, independently of service availability.
+func (a Assembly) HasModule(id string) bool {
+	for _, module := range a.Modules {
+		if module.ID() == id {
+			return true
+		}
+	}
+	return false
 }
 
 // ReadOnlyConversation lets a module retain the history of a retired feature.
@@ -602,6 +680,18 @@ func (a Assembly) NativeSkillPackages() []operations.NativeSkillPackage {
 		out = append(out, *byPkg[name])
 	}
 	return out
+}
+
+// SchemaDDL returns all SQLite DDL statements contributed by registered
+// SchemaExtension modules.
+func (a Assembly) SchemaDDL() []string {
+	var ddl []string
+	for _, mod := range a.Modules {
+		if ext, ok := mod.(SchemaExtension); ok {
+			ddl = append(ddl, ext.SchemaDDL()...)
+		}
+	}
+	return ddl
 }
 
 // NativeSkills returns the protocol-facing metadata of all built-in module skills.

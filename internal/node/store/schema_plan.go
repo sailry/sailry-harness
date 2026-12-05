@@ -29,9 +29,6 @@ func prepareSchemaPlan(ctx context.Context, connection *sql.Conn, path string, e
 	if err := removeSearchBacking(actual, expected, path); err != nil {
 		return schemaPlan{}, err
 	}
-	if err := removeRetainedTables(actual, path); err != nil {
-		return schemaPlan{}, err
-	}
 	plan := schemaPlan{created: make(map[string]bool), added: make(map[schemaObject]bool)}
 	for _, identity := range sortedObjects(expected) {
 		if identity.kind != "table" {
@@ -97,11 +94,6 @@ func prepareSchemaPlan(ctx context.Context, connection *sql.Conn, path string, e
 			plan.statements = append(plan.statements, expected[identity])
 		} else if normalizeSQL(stored) != normalizeSQL(expected[identity]) {
 			return schemaPlan{}, incompatibleDatabase(path, fmt.Sprintf("schema object %q does not match the current definition", identity.name))
-		}
-	}
-	for _, identity := range sortedObjects(actual) {
-		if _, exists := expected[identity]; !exists {
-			return schemaPlan{}, incompatibleDatabase(path, fmt.Sprintf("schema object %q (%s) is not part of the current schema", identity.name, identity.kind))
 		}
 	}
 	return plan, nil

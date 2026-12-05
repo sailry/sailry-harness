@@ -27,75 +27,40 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/memory"
+	"github.com/sailry/sailry-harness/internal/node/logging"
 	nodeplugins "github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 type Runtime struct {
+	settingsController
+	pluginController
+	composerController
+	hostController
+	workspaceController
+
 	nativeWindowResources       []nativeWindowResource
 	conversationResourceSources map[*conversationResourceSource]struct{}
 
-	executionSettingFactories []settings.ExecutionSettingFactory
-	executionSettings         []settings.ExecutionSetting
-	worktreeActions           shell.ConversationWorktreeActions
-	projectLocations          func(shell.ProjectLocationReader)
-	workspaceActions          map[string]shell.WorkspaceAction
-
-	pluginViews               *pluginViewState
-	pluginControlReplacements []shell.PluginControlReplacement
 	// demoModels is the model each demo conversation's composer is set to,
 	// by conversation: what the statistics package reads as its model.
-	demoModels           sync.Map
-	pluginStatus         map[string]*pluginStatusFeed
-	pluginControls       map[string]*pluginControlPresentation
-	pluginCards          *pluginCardState
-	terminals            *terminalState
-	browser              *browserState
-	browserPanel         bool
-	browserSources       *browserSources // a test's Chrome profile, key and cookie store
-	browserConfig        browserSettingsState
-	searchSettings       searchSettingsState
-	memorySettings       *memorySettingsState
-	computerSettings     computerSettingsState
-	authorizations       *authorizationState
-	peerStats            map[protocol.SessionID]*peerStatsEntry
-	peerStatsRev         uint64
-	packages             *packageState
-	parent               *Runtime
-	network              *Network
-	bindings             map[string]*Runtime
-	resourceCatalog      *protocol.ResourceCatalog
-	unsubscribeNetwork   func()
-	nodeModels           []composer.Model
-	hosts                map[string]*liveHost
-	hostsProjection      hostsProjectionKey
-	localHostID          string
-	localHostIDNode      protocol.NodeID
-	connections          *connectionState
-	connectionReferences map[string]*referenceCatalog
-	sshTransfers         *sshTransferStore
-	ports                *livePorts
-	pickKeyFile          func(func(string))
-	teams                *teamState
-	commands             *liveCommands
-	openService          func(string)
-	attachments          *attachmentState
-	workspace            *workspaceState
-	resourcePage         resourcePageState
-	workspaceSettings    workspaceSettingsState
-	suggestionSettings   suggestionSettingsState
-	hookSettings         hookSettingsState
-	personalInstructions personalInstructionsState
-	// instructionsOwner is the Runtime whose custom prompt the settings page
-	// edits, on the local Runtime.
-	instructionsOwner   *Runtime
-	settingsShown       *Runtime
-	settingsGeneration  uint64
-	settingsPages       []liveSettingsPage
+	demoModels          sync.Map
+	browser             *browserState
+	browserPanel        bool
+	browserSources      *browserSources // a test's Chrome profile, key and cookie store
+	authorizations      *authorizationState
+	peerStats           map[protocol.SessionID]*peerStatsEntry
+	peerStatsRev        uint64
+	parent              *Runtime
+	network             *Network
+	bindings            map[string]*Runtime
+	resourceCatalog     *protocol.ResourceCatalog
+	unsubscribeNetwork  func()
+	nodeModels          []composer.Model
+	teams               *teamState
+	openService         func(string)
+	attachments         *attachmentState
 	providerMoves       map[string]providerMove
-	terminalSettings    terminalSettingsState
-	backupSettings      backupSettingsState
-	localModels         localModelState
 	knowledge           knowledgeState
 	media               mediaState
 	dictation           dictationState
@@ -114,26 +79,14 @@ type Runtime struct {
 	acknowledged map[string]uint64
 	// keptUnread is the shown session the user marked unread: it stays so
 	// until another one is shown.
-	keptUnread           string
-	composerRevisions    map[string]uint64
-	composerSaving       map[string]bool
-	composerWaiters      map[string][]func(bool)
-	composerBases        map[*composer.State]protocol.SessionConfig
-	composerPermissions  map[*composer.State]func() protocol.Permission
-	composerBaseRevision uint64
-	sessionBases         map[*composer.State]*sessionBaseStart
-	App                  *shell.App
-	Preferences          *preferences.Store
+	keptUnread  string
+	App         *shell.App
+	Preferences *preferences.Store
 
 	// delivered counts the frames that projected a change or ran delivered
 	// results, which is what frame-kept projections are invalidated by
 	// besides their own keys.
 	delivered uint64
-	// composerCatalogs are the composer catalogs by conversation.
-	composerCatalogs map[string]*composerCatalog
-	// pluginCatalog is pluginViewInfos as of pluginCatalogKey.
-	pluginCatalog    []protocol.PluginInfo
-	pluginCatalogKey pluginCatalogKey
 
 	controller *client.Client
 	ctx        context.Context
@@ -144,96 +97,99 @@ type Runtime struct {
 	memoryNext time.Time
 	// memoryBase is the last sample of the Go classes, beside which the
 	// plugins' group updates.
-	memoryBase                []kit.TreemapGroup
-	pluginMemory              *pluginMemoryState
-	cancel                    context.CancelFunc
-	stopMemory                func()
-	unsubscribe               func()
-	unsubscribePrefs          func()
-	mu                        sync.Mutex
-	dirty                     bool
-	readsConnected            bool
-	closed                    bool
-	queue                     []func(*ui.Context)
-	invalidate                func()
-	update                    func(func())
-	workers                   sync.WaitGroup
-	observers                 sync.WaitGroup
-	openWindow                func(string)
-	pickDirectory             func(func(string))
-	savedProject              string // the project the editor saved, opened once projected
-	preferencesChanged        func()
-	busy                      map[string]bool
-	commandRevision           uint64
-	uncertain                 map[string]protocol.Request
-	sessionRemovals           map[removalKey]*sessionRemoval
-	confirmedRemovals         map[protocol.NodeID]map[protocol.SessionID]bool
-	drafts                    uint64
-	openDrafts                map[string]bool // drafts New session opened, on the local Runtime
-	draftsShown               map[string]bool // those a pane showed this frame
-	lastPreferences           preferences.Data
-	lastMaterials             [3]float32
-	lastFeatureOrder          []string
-	lastFeaturePins           map[string]bool
-	lastFeatureVersion        uint64
-	featurePrefsSynced        bool
-	lastKeys                  map[string]string
-	lastKeysVersion           uint64
-	keysSynced                bool
-	initialChannelVersion     string
-	initialChannel            string
-	refSnapshotRev            uint64
-	refSnapshotHash           uint64
-	refSnapshotValid          bool
-	powerObservedRevision     uint64
-	powerSaving               map[protocol.PowerSettings]func() bool
-	compactionObserved        uint64
-	updates                   *Updates
-	updatesFocused            func() bool
-	updatesFlush              func() error
-	prefsRevision             uint64
-	conversationWatches       map[protocol.SessionID]func()
-	conversationSeen          map[protocol.SessionID]bool
-	removedRead               uint64 // how far the Client's removed sessions were read
-	childStops                map[protocol.TurnID]bool
-	composerInitialized       map[string]bool
-	composerObserved          map[string]string
-	composerObservedConfig    map[string]protocol.SessionConfig
-	readAloud                 func(string, string, string)
-	exportConversation        func(string, string, conversation.ExportFormat)
-	conversationEdits         map[string]conversationEdit
-	conversationPending       map[string]protocol.TurnID // the turn a fork or rewind in flight acts on
-	turnRetries               map[string]turnRetry
-	interactionFlows          map[string]*interactionFlow
-	conversationCreations     map[string]*conversationCreation
-	conversationCreating      map[string]bool
-	providerPresets           map[string]protocol.ConversationPresetsEntry
-	providerBrands            map[string]string // brand names by presetBrand, offered or not
-	providerCatalogBrands     []viewmodel.Brand
-	providerPresetsLoaded     bool
-	providerPresetsFailed     bool
-	providerPresetsLoading    bool
-	providerPresetPackages    []protocol.PluginSummary
-	providerModels            map[string]providerDiscovery
-	providerDraftBases        map[string]protocol.ConversationProvider
-	modelCatalogEntered       bool
-	modelCatalogLoading       bool
-	modelProjection           modelProjection
-	snapshotMu                sync.Mutex
-	snapshotCopy              protocol.Snapshot
-	snapshotRevision          uint64
-	snapshotRead              bool
-	noticesCache              []*viewmodel.Notice
-	noticesRevision           uint64
-	noticesCached             bool
-	conversationCopies        map[protocol.SessionID]conversationCopy
-	conversationCache         map[protocol.SessionID]conversationCopy
-	conversationFeeds         map[protocol.SessionID]*conversationFeed
-	conversationLane          chan struct{}
-	conversationVersion       uint64
-	conversationPresentations map[*viewmodel.Conversation]conversationPresentation
-	childConversations        map[protocol.SessionID]*viewmodel.Conversation
-	conversationChanges       map[protocol.SessionID]struct{} // guarded by mu
+	memoryBase                 []kit.TreemapGroup
+	pluginMemory               *pluginMemoryState
+	cancel                     context.CancelFunc
+	stopMemory                 func()
+	unsubscribe                func()
+	unsubscribePrefs           func()
+	mu                         sync.Mutex
+	dirty                      bool
+	readsConnected             bool
+	closed                     bool
+	queue                      []func(*ui.Context)
+	invalidate                 func()
+	update                     func(func())
+	workers                    sync.WaitGroup
+	observers                  sync.WaitGroup
+	openWindow                 func(string)
+	pickDirectory              func(func(string))
+	savedProject               string // the project the editor saved, opened once projected
+	preferencesChanged         func()
+	busy                       map[string]bool
+	commandRevision            uint64
+	uncertain                  map[string]protocol.Request
+	sessionRemovals            map[removalKey]*sessionRemoval
+	confirmedRemovals          map[protocol.NodeID]map[protocol.SessionID]bool
+	drafts                     uint64
+	openDrafts                 map[string]bool // drafts New session opened, on the local Runtime
+	draftsShown                map[string]bool // those a pane showed this frame
+	lastPreferences            preferences.Data
+	lastMaterials              [3]float32
+	lastFeatureOrder           []string
+	lastFeaturePins            map[string]bool
+	lastFeatureVersion         uint64
+	featurePrefsSynced         bool
+	lastKeys                   map[string]string
+	lastKeysVersion            uint64
+	keysSynced                 bool
+	initialChannelVersion      string
+	initialChannel             string
+	refSnapshotRev             uint64
+	refSnapshotHash            uint64
+	refSnapshotValid           bool
+	pluginProviderChannelsRev  uint64
+	pluginProviderChannelsConn bool
+	pluginProviderChannels     bool
+	powerObservedRevision      uint64
+	powerSaving                map[protocol.PowerSettings]func() bool
+	compactionObserved         uint64
+	updates                    *Updates
+	updatesFocused             func() bool
+	updatesFlush               func() error
+	prefsRevision              uint64
+	conversationWatches        map[protocol.SessionID]func()
+	conversationSeen           map[protocol.SessionID]bool
+	removedRead                uint64 // how far the Client's removed sessions were read
+	childStops                 map[protocol.TurnID]bool
+	composerInitialized        map[string]bool
+	composerObserved           map[string]string
+	composerObservedConfig     map[string]protocol.SessionConfig
+	readAloud                  func(string, string, string)
+	exportConversation         func(string, string, conversation.ExportFormat)
+	conversationEdits          map[string]conversationEdit
+	conversationPending        map[string]protocol.TurnID // the turn a fork or rewind in flight acts on
+	turnRetries                map[string]turnRetry
+	interactionFlows           map[string]*interactionFlow
+	conversationCreations      map[string]*conversationCreation
+	conversationCreating       map[string]bool
+	providerPresets            map[string]protocol.ConversationPresetsEntry
+	providerBrands             map[string]string // brand names by presetBrand, offered or not
+	providerCatalogBrands      []viewmodel.Brand
+	providerPresetsLoaded      bool
+	providerPresetsFailed      bool
+	providerPresetsLoading     bool
+	providerPresetPackages     []protocol.PluginSummary
+	providerModels             map[string]providerDiscovery
+	providerDraftBases         map[string]protocol.ConversationProvider
+	modelCatalogEntered        bool
+	modelCatalogLoading        bool
+	modelProjection            modelProjection
+	snapshotMu                 sync.Mutex
+	snapshotCopy               protocol.Snapshot
+	snapshotRevision           uint64
+	snapshotRead               bool
+	noticesCache               []*viewmodel.Notice
+	noticesRevision            uint64
+	noticesCached              bool
+	conversationCopies         map[protocol.SessionID]conversationCopy
+	conversationCache          map[protocol.SessionID]conversationCopy
+	conversationFeeds          map[protocol.SessionID]*conversationFeed
+	conversationLane           chan struct{}
+	conversationVersion        uint64
+	conversationPresentations  map[*viewmodel.Conversation]conversationPresentation
+	childConversations         map[protocol.SessionID]*viewmodel.Conversation
+	conversationChanges        map[protocol.SessionID]struct{} // guarded by mu
 	// The transcript and queue tray retain their own input until its Node projection arrives.
 	composerOutgoing     map[string]*conversationOutgoing
 	composerTrayOutgoing map[string]*conversationOutgoing
@@ -351,7 +307,7 @@ func (r *Runtime) conversationChanged(id protocol.SessionID) {
 // New composes a window over an already started Client. Startup code should use
 // NewWithAssembly with a Store opened before Node.Start for onboarding.
 func New(ctx context.Context, controller *client.Client, profilePath string, pages ...shell.NativePage) (*Runtime, error) {
-	return NewWithProfile(ctx, controller, profilePath, shell.Assembly{WorkspacePages: pages})
+	return NewWithProfile(ctx, controller, profilePath, shell.Assembly{EnableProjects: true, WorkspacePages: pages})
 }
 
 func NewWithProfile(ctx context.Context, controller *client.Client, profilePath string, assembly shell.Assembly) (*Runtime, error) {
@@ -359,7 +315,7 @@ func NewWithProfile(ctx context.Context, controller *client.Client, profilePath 
 }
 
 func NewWithPreferences(ctx context.Context, controller *client.Client, prefs *preferences.Store, pages ...shell.NativePage) (*Runtime, error) {
-	return NewWithAssembly(ctx, controller, prefs, shell.Assembly{WorkspacePages: pages})
+	return NewWithAssembly(ctx, controller, prefs, shell.Assembly{EnableProjects: true, WorkspacePages: pages})
 }
 
 func NewWithAssembly(ctx context.Context, controller *client.Client, prefs *preferences.Store, assembly shell.Assembly) (*Runtime, error) {
@@ -455,6 +411,7 @@ func NewWithAssembly(ctx context.Context, controller *client.Client, prefs *pref
 	r.initConversationSearch()
 	r.initNetworkUI()
 	r.initB8Packages()
+	r.bindTerminalRuntime(assembly.TerminalRuntime)
 	r.App.BindPanelResources(assembly, shell.PanelResourceHost{
 		BindBrowser: r.bindPanelBrowser,
 		Report:      r.Report,
@@ -463,8 +420,11 @@ func NewWithAssembly(ctx context.Context, controller *client.Client, prefs *pref
 			Navigate:  r.browserNavigate,
 		},
 		BindTerminal: func() sidebar.ProjectOpen {
-			r.initLiveTerminals()
-			return r.newProjectTerminal
+			r.bindTerminalRuntime(assembly.TerminalRuntime)
+			if b := r.terminalBinding; b != nil && b.OpenProjectTerminal != nil {
+				return b.OpenProjectTerminal
+			}
+			return func(*viewmodel.Project, string) {}
 		},
 	})
 	r.initPluginViews()
@@ -694,11 +654,13 @@ func (r *Runtime) drain(c *ui.Context) {
 		r.App.Panel.Session = false
 	}
 	r.resourceWorkspaceFrame(owner)
-	r.App.Panel.Worktree = panelTerminalWorktree(owner) != (protocol.WorktreeID{})
+	r.App.Panel.Worktree = selectedWorkspaceWorktree(owner) != (protocol.WorktreeID{})
 	r.nodeSettingsFrame()
 	r.workspaceSettingsFrame()
 	r.suggestionSettingsFrame()
-	r.terminalSettingsFrame()
+	if b := r.terminalBinding; b != nil && b.Frame != nil {
+		b.Frame(c)
+	}
 	r.backupSettingsFrame(c)
 	r.memoryMapFrame(c)
 	r.localModelsFrame()
@@ -707,7 +669,6 @@ func (r *Runtime) drain(c *ui.Context) {
 	r.standingApprovalsFrame()
 	r.packagesFrame(c)
 	r.pluginViewsFrame(c)
-	r.terminalsFrame(c)
 	r.pluginCardsFrame(c)
 	r.networkFrame(c)
 	r.frameNativeWindowResources()
@@ -1169,13 +1130,14 @@ func (r *Runtime) executeObserved(scope string, command protocol.Command, prepar
 	}
 	if r.parent != nil && !r.controller.Connected() {
 		deliver(func(c *ui.Context) {
-			finished(c, protocol.Output{}, resourceOfflineFault())
+			finished(c, protocol.Output{}, client.WithCommand(command, resourceOfflineFault()))
 		})
 		return protocol.RequestID{}
 	}
 	b, err := json.Marshal(command)
 	if err != nil {
-		deliver(func(c *ui.Context) { finished(c, protocol.Output{}, err) })
+		wrapped := client.WithCommand(command, logging.WrapStack(err))
+		deliver(func(c *ui.Context) { finished(c, protocol.Output{}, wrapped) })
 		return protocol.RequestID{}
 	}
 	key := scope + "\x00" + string(b)
@@ -1368,7 +1330,7 @@ func (r *Runtime) forgetRemovedSessions(ids []protocol.SessionID) {
 	for _, id := range ids {
 		removed[id] = true
 	}
-	for _, owner := range r.terminalOwners() {
+	for _, owner := range r.allRuntimes() {
 		if owner.controller.Target() == r.controller.Target() {
 			continue
 		}

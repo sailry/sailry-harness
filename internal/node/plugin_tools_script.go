@@ -102,9 +102,7 @@ func (node *Node) scriptTools(ctx context.Context, invocation *store.AgentInvoca
 	names := []string{}
 	// A directly bound resource still uses the captured package's scoped host tools.
 	coreCommands := invocation.Turn.Config.Resource == nil || invocation.Turn.Config.Assistant != nil
-	projected, hiddenInstructionAlias := plugins.ProjectScriptTools(packageRef, info.Extension.Tools, func(operation protocol.ToolOperation) bool {
-		return node.codeIndex == nil && codeIndexOperation(operation)
-	})
+	projected, hiddenInstructionAlias := plugins.ProjectScriptTools(packageRef, info.Extension.Tools, nil)
 	for _, declaration := range projected {
 		alias := plugins.ToolAlias(packageRef.Name, declaration.Name)
 		if alias == operations.LegacyUpdatePlanTool || legacy && coreCommands && operations.LegacyCommandTool(alias) != "" {

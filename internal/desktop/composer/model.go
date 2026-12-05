@@ -16,9 +16,9 @@ import (
 // conversation changes go to State and the backend through Actions.
 type Context struct {
 	SingleModel, HideDevelopment, HideModelPicker bool
-	TopSlot, ToolbarSlot         func(*ui.Context)
-	ToolbarCompactSlot           func(*ui.Context)
-	Models                       []Model
+	TopSlot, ToolbarSlot                          func(*ui.Context)
+	ToolbarCompactSlot                            func(*ui.Context)
+	Models                                        []Model
 	// ProfileModels explains an empty Models list on a single-model mount.
 	ProfileModels ProfileModelStatus
 	// MemberModels are the models a team member may take, nil for Models:

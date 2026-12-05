@@ -3,8 +3,6 @@ package protocol
 func (value PluginAction) ReadOnly() bool {
 	switch value {
 	case PluginActionReadCode,
-		PluginActionReadCodeIndex,
-		PluginActionReadCodeIndexSettings,
 		PluginActionReadArtifacts,
 		PluginActionReadCodeSettings,
 		PluginActionReadSearchSettings,

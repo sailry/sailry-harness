@@ -60,11 +60,6 @@ func (owner *Host) addWorkspaceSDK(add hostSDKAdd) {
 		{"listWorktrees", "list_worktrees", nil},
 		{"listTerminals", "list_terminals", nil},
 		{"listTerminalTools", "list_terminal_tools", nil},
-		{"outlineCode", "outline_code", namedArguments("path")},
-		{"searchCode", "search_code", func(arguments []json.RawMessage) (any, error) {
-			query, err := hostOptional(arguments, 0, map[string]json.RawMessage{})
-			return map[string]any{"query": query}, err
-		}},
 	} {
 		add(definition.name, true, owner.workspaceOperation(definition.command, definition.arguments, false, false))
 	}

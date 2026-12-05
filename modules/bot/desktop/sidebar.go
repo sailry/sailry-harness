@@ -478,7 +478,7 @@ func (p *controller) renderSidebar(c *ui.Context) {
 						case ct.Replying || badge.Running:
 							ui.Box(c.Key("run-badge")).Size(10, 10).Radius(5).
 								Background(pal.Primary).Border(1.5, under).
-								Absolute().Bottom(-1).Right(-1)
+								Absolute().Top(-1).Right(-1)
 						}
 					})
 					ui.Column(c.Key("meta")).Grow(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {

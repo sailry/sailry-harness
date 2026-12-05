@@ -841,19 +841,33 @@ func (r *Runtime) runToolBatch(x *execution, step context.Context, state store.A
 		}
 		approved, err := r.approval(x, step, call, tool)
 		if err != nil {
-			var denied *protocol.Fault
-			if planning && isPlanRunCommand(tool) && errors.As(err, &denied) && denied.Code == protocol.ErrorCodePermissionDenied {
-				// The sandbox can be disabled between preparation and approval.
-				results[i] = toolFault(err)
-				return nil
+			if errors.Is(err, errQueuedSteer) {
+				return err
 			}
-			return err
+			var fault *protocol.Fault
+			if errors.As(err, &fault) {
+				switch fault.Code {
+				case protocol.ErrorCodeInvalidRequest,
+					protocol.ErrorCodeNotFound,
+					protocol.ErrorCodeConflict,
+					protocol.ErrorCodeRevisionConflict:
+					results[i] = toolFault(err)
+					return nil
+				case protocol.ErrorCodePermissionDenied:
+					if planning && isPlanRunCommand(tool) {
+						// The sandbox can be disabled between preparation and approval.
+						results[i] = toolFault(err)
+						return nil
+					}
+				}
+			}
+			return wrapTurnStage("tools", diagnosticToolToken(tool), err)
 		}
 		executable[i] = approved
 		if !approved {
 			results[i] = ToolResult{Failure: &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "Tool call was denied"}}
 		}
-		return r.save(x.ctx, x.inv.Session.ID, r.executableRecord(x, call, approved))
+		return wrapTurnStage("tools", diagnosticToolToken(tool), r.save(x.ctx, x.inv.Session.ID, r.executableRecord(x, call, approved)))
 	}
 	execute := func(i int) {
 		if read := x.streamReads.read(calls[i].ID); read != nil {
@@ -929,7 +943,7 @@ func (r *Runtime) runToolBatch(x *execution, step context.Context, state store.A
 		}
 		err := runQueuedTools(step, start, access[start:end], admit, execute, recordCompletion)
 		if err != nil {
-			if err != errQueuedSteer {
+			if !errors.Is(err, errQueuedSteer) {
 				batchErr = err
 			}
 			break
@@ -1002,17 +1016,20 @@ func (r *Runtime) runToolBatch(x *execution, step context.Context, state store.A
 		record.Metadata.Context = &contextDelta
 	}
 	if err := r.save(context.WithoutCancel(x.ctx), x.inv.Session.ID, record); err != nil {
-		return err
+		return wrapTurnStage("tools", "", err)
 	}
 	for _, result := range results {
 		if result.Collect != nil {
 			if err := r.consumeChild(x, result.Collect.session, &result.Collect.turn); err != nil {
-				return err
+				return wrapTurnStage("tools", "", err)
 			}
 		}
 	}
 	if doomAborted {
-		return &doomLoopAbortError{fault: &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: fmt.Sprintf("turn stopped after %d consecutive identical failing tool calls", x.doomStreak)}}
+		return &doomLoopAbortError{
+			fault: &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: fmt.Sprintf("turn stopped after %d consecutive identical failing tool calls", x.doomStreak)},
+			tool:  commonBatchToolToken(x.tools, calls),
+		}
 	}
 	return batchErr
 }
@@ -1046,8 +1063,17 @@ func recordToolFailure(step context.Context, tool *Tool, result ToolResult) {
 		code, cause = *failure.Code, "foreground_command"
 	}
 	if code != "" {
-		logging.Emit(slog.LevelError, slog.String("area", "agent"), slog.String("operation", "tool_execution"),
-			slog.String("phase", logging.Failed), slog.String("code", string(code)), slog.String("cause_code", cause))
+		attrs := []slog.Attr{
+			slog.String("area", "agent"),
+			slog.String("operation", "tool_execution"),
+			slog.String("phase", logging.Failed),
+			slog.String("code", string(code)),
+			slog.String("cause_code", cause),
+		}
+		if tok := diagnosticToolToken(tool); tok != "" {
+			attrs = append(attrs, slog.String("tool", tok))
+		}
+		logging.Emit(slog.LevelError, attrs...)
 	}
 }
 
@@ -1091,10 +1117,27 @@ func batchFailureSignature(calls []canonical.ToolRequest, results []ToolResult) 
 
 type doomLoopAbortError struct {
 	fault *protocol.Fault
+	tool  string
 }
 
 func (e *doomLoopAbortError) Error() string { return e.fault.Error() }
 func (e *doomLoopAbortError) Unwrap() error { return e.fault }
+
+func commonBatchToolToken(tools []Tool, calls []canonical.ToolRequest) string {
+	var common string
+	for _, call := range calls {
+		tok := diagnosticToolToken(findTool(tools, call.Name))
+		if tok == "" {
+			return ""
+		}
+		if common == "" {
+			common = tok
+		} else if common != tok {
+			return ""
+		}
+	}
+	return common
+}
 
 // trackDoomLoop detects repeated consecutive identical failing tool batches.
 // At doomLoopWarnAt it appends recovery guidance to the last failing result;

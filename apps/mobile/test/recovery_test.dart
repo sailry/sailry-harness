@@ -615,7 +615,10 @@ void main() {
       expect(other.input.text, isEmpty);
       expect(other.canCheck, isFalse);
       other.release();
-      expect(() => other.input.addListener(() {}), throwsFlutterError);
+      expect(
+        () => other.input.addListener(() {}),
+        throwsA(anyOf(isFlutterError, isStateError)),
+      );
     }
     final reopened = openRole();
     expect(reopened, same(original));
@@ -624,7 +627,10 @@ void main() {
     expect(reopened.created?['id'], 'created');
     reopened.presented();
     reopened.release();
-    expect(() => reopened.input.addListener(() {}), throwsFlutterError);
+    expect(
+      () => reopened.input.addListener(() {}),
+      throwsA(anyOf(isFlutterError, isStateError)),
+    );
   });
 
   for (final kind in ['fork_conversation', 'rewind_conversation']) {

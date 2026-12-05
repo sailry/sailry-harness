@@ -244,6 +244,18 @@ func (node *Node) providerResourceCached(ctx context.Context, key [32]byte, ttl 
 	}
 }
 
+// clearProviderResourceCache drops completed cached provider HTTP / plugin
+// program responses so an explicit catalog/quota refresh fetches fresh data.
+func (node *Node) clearProviderResourceCache() {
+	node.auth.mu.Lock()
+	for key, doc := range node.auth.resources {
+		if doc.ready == nil {
+			delete(node.auth.resources, key)
+		}
+	}
+	node.auth.mu.Unlock()
+}
+
 func copyProviderResponse(value protocol.PluginHttpResponse) protocol.PluginHttpResponse {
 	value.Headers = maps.Clone(value.Headers)
 	for name, entries := range value.Headers {

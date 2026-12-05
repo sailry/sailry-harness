@@ -17,7 +17,7 @@ func TestCachedNodeSnapshotUsesCurrentProjectScope(t *testing.T) {
 	for _, change := range []string{"ordinary write", "project revoked", "controller revoked"} {
 		t.Run(change, func(t *testing.T) {
 			t.Parallel()
-			node := nodeFixture(t)
+			node := moduleFixtureNode(t, "terminal")
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			caller := protocol.NodeID{41}
@@ -100,7 +100,7 @@ func TestAttachedRemoteTerminalDrainsOnlyWithCurrentAccess(t *testing.T) {
 	for _, change := range []string{"shared project exits", "private terminal exits", "project revoked", "controller revoked"} {
 		t.Run(change, func(t *testing.T) {
 			t.Parallel()
-			node := nodeFixture(t)
+			node := moduleFixtureNode(t, "terminal")
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			caller := protocol.NodeID{42}
@@ -178,7 +178,7 @@ func TestAttachedRemoteTerminalDrainsOnlyWithCurrentAccess(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
-			node.terminalChangedBy(verified, final)
+			_ = (nodeModuleHost{node: node}).SaveTerminal(verified, final, true)
 			if stream, err := node.Subscribe(ctx, caller, topic); !pluginMessageFault(err, protocol.ErrorCodePermissionDenied) {
 				if stream != nil {
 					_ = stream.Close()

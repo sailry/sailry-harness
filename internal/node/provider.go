@@ -89,6 +89,9 @@ func (node *Node) readProvider(ctx context.Context, caller protocol.NodeID, requ
 			return err
 		})
 		if err == nil {
+			if request.Command.Kind == "refresh_model_catalog" {
+				node.clearProviderResourceCache()
+			}
 			node.publish()
 			node.conversationEvents(changes)
 		}

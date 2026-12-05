@@ -14,6 +14,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -80,7 +81,10 @@ func TestProviderSaveWhileSwitchingSession(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer controller.Close()
-			r, err := NewWithAssembly(t.Context(), controller, preferences.Open(t.TempDir()+"/preferences.json"), desktop.Harness())
+			assembly := desktop.Harness()
+			assembly.EnableProjects = true
+			assembly.DefaultPage = shell.ConversationPage
+			r, err := NewWithAssembly(t.Context(), controller, preferences.Open(t.TempDir()+"/preferences.json"), assembly)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -137,11 +141,7 @@ func TestProviderSaveWhileSwitchingSession(t *testing.T) {
 				}
 				t.Fatalf("missing control %q: %q", name, window.Texts())
 			}
-			if test.settings {
-				click(ui.RoleButton, i18n.In("en", "composer_settings")+" · ", true)
-			} else {
-				click(ui.RoleButton, i18n.In("en", "composer_model_settings")+": ", true)
-			}
+			click(ui.RoleButton, i18n.In("en", "composer_model_settings")+": ", true)
 			chosen := r.App.Composer(second).Chosen(r.App.Data.Models).Name
 			if _, ok := window.AccessByRole(ui.RoleButton, chosen); ok {
 				click(ui.RoleButton, chosen, false)

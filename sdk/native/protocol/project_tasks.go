@@ -50,9 +50,11 @@ const (
 	AuthenticationApiKey                = protocol.AuthenticationApiKey
 )
 
-func NewProviderID() ProviderID                             { return protocol.NewProviderID() }
-func DefaultConversationProvider() ConversationProvider     { return protocol.DefaultConversationProvider() }
-func DefaultConversationModel() ConversationModel           { return protocol.DefaultConversationModel() }
+func NewProviderID() ProviderID { return protocol.NewProviderID() }
+func DefaultConversationProvider() ConversationProvider {
+	return protocol.DefaultConversationProvider()
+}
+func DefaultConversationModel() ConversationModel { return protocol.DefaultConversationModel() }
 
 const (
 	ToolOperationStartProjectTask       = protocol.ToolOperationStartProjectTask

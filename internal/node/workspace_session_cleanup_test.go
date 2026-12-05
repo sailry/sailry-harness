@@ -104,9 +104,9 @@ func TestRemovedSessionWorkspace(t *testing.T) {
 
 func TestModuleCannotRemovePrivateWorkspaceAsWorktree(t *testing.T) {
 	handled := make(chan struct{}, 1)
-	module := serviceTestWorkspaceModule{serviceTestModule: "removal-fixture", services: moduleapi.WorkspaceServices{
-		Worktrees: true,
-		Bind: func(*moduleapi.WorkspaceRuntime) (moduleapi.WorkspaceBindings, error) {
+	module := serviceTestWorkspaceModule{
+		serviceTestModule: "removal-fixture",
+		bind: func(*moduleapi.WorkspaceRuntime) (moduleapi.WorkspaceBindings, error) {
 			return moduleapi.WorkspaceBindings{Commands: map[string]moduleapi.WorkspaceCommand{
 				"remove_worktree": {Lock: moduleapi.WorkspaceLockChange, Run: func(_ context.Context, scope moduleapi.WorkspaceCommandScope, command protocol.Command) (protocol.Output, error) {
 					handled <- struct{}{}
@@ -117,7 +117,7 @@ func TestModuleCannotRemovePrivateWorkspaceAsWorktree(t *testing.T) {
 				}},
 			}}, nil
 		},
-	}}
+	}
 	node := serviceTestNode(t, moduleapi.Assembly{Modules: []moduleapi.Module{module}})
 	session := sessionFixture(t, node)
 	request := protocol.NewRequest(node.ID(), protocol.Command{Kind: "remove_worktree", Data: protocol.CommandRemoveWorktreePayload{

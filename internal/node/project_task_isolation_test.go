@@ -28,7 +28,7 @@ func TestTaskWorktreeAdmissionRollbackAndReplay(t *testing.T) {
 			if mode != "missing" {
 				assembly.Modules = []moduleapi.Module{serviceTestWorkspaceModule{
 					serviceTestModule: "fixture-worktrees",
-					services: moduleapi.WorkspaceServices{Worktrees: true, Bind: func(*moduleapi.WorkspaceRuntime) (moduleapi.WorkspaceBindings, error) {
+					bind: func(*moduleapi.WorkspaceRuntime) (moduleapi.WorkspaceBindings, error) {
 						return moduleapi.WorkspaceBindings{PrepareIsolatedWorktree: func(_ context.Context, source store.ProjectWorktree, id protocol.WorktreeID, _ string) (moduleapi.PreparedWorktree, error) {
 							prepared.Add(1)
 							if source.Worktree.ID != expectedSource {
@@ -46,7 +46,7 @@ func TestTaskWorktreeAdmissionRollbackAndReplay(t *testing.T) {
 								return os.Remove(path)
 							}}, nil
 						}}, nil
-					}},
+					},
 				}}
 			}
 			n := serviceTestNode(t, assembly)

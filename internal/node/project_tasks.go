@@ -15,6 +15,7 @@ import (
 )
 
 func (call *scopedToolCall) projectTask(op protocol.ToolOperation, args json.RawMessage, board bool) error {
+	args = store.NormalizeProjectTaskArguments(args)
 	switch op {
 	case protocol.ToolOperationStartProjectTask:
 		var input protocol.StartProjectTaskInput

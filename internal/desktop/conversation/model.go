@@ -663,9 +663,9 @@ type Session struct {
 	// HideTurnChanges hides the per-turn edited-files review card (used for
 	// Bot/Group desk chats without a git repository).
 	HideTurnChanges bool
-	Connection    Connection
-	Diagnostic    *Diagnostic
-	Usage         *Usage
+	Connection      Connection
+	Diagnostic      *Diagnostic
+	Usage           *Usage
 	// DefaultSpeaker, when non-empty, names the default assistant participant
 	// (such as Sailry in a group chat, or the selected team/role in a Bot chat)
 	// so replies without an explicit captured speaker still show an avatar and

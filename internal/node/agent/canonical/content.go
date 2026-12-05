@@ -22,18 +22,19 @@ const SpeakerTagPrefix = "[Speaker:"
 // StripSpeakerTag removes a model-echoed speaker label from a named reply.
 // The recorded speaker is supplied by the host.
 func StripSpeakerTag(text string) string {
-	if !strings.HasPrefix(text, SpeakerTagPrefix) {
+	trimmed := strings.TrimLeft(text, " \t\r\n")
+	if !strings.HasPrefix(trimmed, SpeakerTagPrefix) {
 		return text
 	}
-	closeIdx := strings.IndexByte(text[len(SpeakerTagPrefix):], ']')
+	closeIdx := strings.IndexByte(trimmed[len(SpeakerTagPrefix):], ']')
 	if closeIdx <= 0 || closeIdx > 120 {
 		return text
 	}
 	closeIdx += len(SpeakerTagPrefix)
-	if strings.ContainsAny(text[len(SpeakerTagPrefix):closeIdx], "\r\n") {
+	if strings.ContainsAny(trimmed[len(SpeakerTagPrefix):closeIdx], "\r\n") {
 		return text
 	}
-	rest := strings.TrimLeft(text[closeIdx+1:], " \t")
+	rest := strings.TrimLeft(trimmed[closeIdx+1:], " \t")
 	if strings.HasPrefix(rest, "\r\n") {
 		return rest[2:]
 	}

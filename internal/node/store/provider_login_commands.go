@@ -81,15 +81,12 @@ func TaskInputProvider(ctx context.Context, db *sql.Conn, session protocol.Sessi
 					if recipient.role.Revision != 0 {
 						speakerID = recipient.role.ID
 					}
-					if override, ok := team.MemberModels[speakerID]; ok {
-						return override.Provider, nil
-					}
-					role, err := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", speakerID.String())
+					resolved, err := resolveTeamMemberModel(ctx, db, team, speakerID, nil)
 					if err != nil {
 						return protocol.ProviderID{}, err
 					}
-					if role != nil && role.Model != nil {
-						return role.Model.Provider, nil
+					if isValidRoleModel(resolved) {
+						return resolved.Provider, nil
 					}
 				}
 				return session.Config.Provider, nil
@@ -159,11 +156,48 @@ func startSessionConfig(ctx context.Context, db *sql.Conn, draft protocol.Conver
 		return protocol.SessionConfig{}, invalid("named group chat cannot use a connection or assistant scope")
 	}
 	selected := *config
+	if !draft.UseExplicitConfig && (selected.Provider == (protocol.ProviderID{}) || selected.Model == "") {
+		wantMode, wantPerm := selected.Mode, selected.Permission
+		defaults, err := ReadDefaults(ctx, db)
+		if err != nil {
+			return protocol.SessionConfig{}, err
+		}
+		if defaults.Config != nil && defaults.Config.Provider != (protocol.ProviderID{}) && defaults.Config.Model != "" {
+			selected = *defaults.Config
+		} else {
+			fallback, err := fallbackStartModel(ctx, db, draft)
+			if err != nil {
+				return protocol.SessionConfig{}, err
+			}
+			if fallback != nil {
+				resolved, err := startModelConfig(ctx, db, selected, *fallback)
+				if err != nil {
+					return protocol.SessionConfig{}, err
+				}
+				selected = resolved
+			}
+		}
+		if wantMode != "" {
+			selected.Mode = wantMode
+		}
+		if wantPerm != "" {
+			selected.Permission = wantPerm
+		}
+	}
 	if selected.Mode == "" {
 		selected.Mode = protocol.WorkModeCode
 	}
 	if selected.Permission == "" {
 		selected.Permission = protocol.PermissionAsk
+	}
+	if !draft.UseExplicitConfig && draft.Role != nil && draft.Role.ID != (protocol.RoleID{}) {
+		initial := protocol.DefaultRoleSnapshot()
+		initial.Models = draft.Models
+		if roles, rerr := SelectSessionRoles(ctx, db, protocol.NodeID{}, initial, []protocol.RoleReference{*draft.Role}); rerr == nil && len(roles.Profiles) == 1 {
+			if cfg, _, gerr := groupRoleConfig(selected, roles, roles.Profiles[0]); gerr == nil {
+				selected = cfg
+			}
+		}
 	}
 	if draft.Project == nil && draft.Association.IsSailryBotDiscussionFor(draft.Silent) {
 		if draft.Config != nil && config.Assistant != nil {
@@ -209,16 +243,13 @@ func fallbackStartModel(ctx context.Context, db *sql.Conn, draft protocol.Conver
 		if err != nil {
 			return nil, err
 		}
-		if team.Model != nil && team.Model.Provider != (protocol.ProviderID{}) && team.Model.Model != "" {
-			return team.Model, nil
+		if leadModel, err := resolveTeamLeadModel(ctx, db, *team, nil); err != nil {
+			return nil, err
+		} else if isValidRoleModel(leadModel) {
+			return leadModel, nil
 		}
-		candidates := make([]protocol.RoleID, 0, len(team.Members)+1)
-		if team.Lead != nil {
-			candidates = append(candidates, *team.Lead)
-		}
-		candidates = append(candidates, team.Members...)
-		for _, roleID := range candidates {
-			if override, ok := team.MemberModels[roleID]; ok && override.Provider != (protocol.ProviderID{}) && override.Model != "" {
+		for _, roleID := range team.Members {
+			if override, ok := team.MemberModels[roleID]; ok && isValidRoleModel(&override) {
 				cp := override
 				return &cp, nil
 			}
@@ -226,7 +257,7 @@ func fallbackStartModel(ctx context.Context, db *sql.Conn, draft protocol.Conver
 			if err != nil || role == nil {
 				continue
 			}
-			if role.Model != nil && role.Model.Provider != (protocol.ProviderID{}) && role.Model.Model != "" {
+			if isValidRoleModel(role.Model) {
 				return role.Model, nil
 			}
 		}

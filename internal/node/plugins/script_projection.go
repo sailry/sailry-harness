@@ -12,8 +12,11 @@ const legacyCodePipeline = "code_pipeline"
 // ProjectScriptTools hides declarations the host cannot serve and projects
 // supported subsets only for known historical package ABIs.
 func ProjectScriptTools(ref protocol.PluginReference, declarations []protocol.ToolDeclaration, unavailable func(protocol.ToolOperation) bool) ([]protocol.ToolDeclaration, string) {
+	if unavailable == nil {
+		return declarations, ""
+	}
 	var hiddenInstructionAlias string
-	if unavailable(protocol.ToolOperationSearchCode) && ref.Name == "code" && IsLegacyNativeToolPackage(ref.Name, ref.Digest) {
+	if ref.Name == "code" && IsLegacyNativeToolPackage(ref.Name, ref.Digest) {
 		hiddenInstructionAlias = ToolAlias(ref.Name, legacyCodePipeline)
 	}
 

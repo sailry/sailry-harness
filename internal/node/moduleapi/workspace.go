@@ -70,3 +70,17 @@ type WorkspaceBindings struct {
 	RemoveUnusedWorktree    func(context.Context, store.ProjectWorktree, func()) (bool, error)
 	PrepareIsolatedWorktree func(context.Context, store.ProjectWorktree, protocol.WorktreeID, string) (PreparedWorktree, error)
 }
+
+// IsEmpty reports whether no workspace command, watch, or lifecycle hook was bound.
+func (b WorkspaceBindings) IsEmpty() bool {
+	return len(b.Commands) == 0 && len(b.ProjectSources) == 0 &&
+		b.PrepareProcess == nil && b.RepositoryWatch == nil &&
+		b.CaptureBoundary == nil && b.StageTurnHunk == nil &&
+		b.RemoveUnusedWorktree == nil && b.PrepareIsolatedWorktree == nil
+}
+
+// WorkspaceExtension is optionally implemented by native modules that bind
+// workspace commands, watches, or worktree/process lifecycle hooks.
+type WorkspaceExtension interface {
+	BindWorkspace(*WorkspaceRuntime) (WorkspaceBindings, error)
+}

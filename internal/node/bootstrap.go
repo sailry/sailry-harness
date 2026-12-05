@@ -21,6 +21,10 @@ type Profile struct {
 }
 
 func OpenProfile(ctx context.Context, path string) (*Profile, error) {
+	return OpenProfileWithSchema(ctx, path)
+}
+
+func OpenProfileWithSchema(ctx context.Context, path string, extraDDL ...string) (*Profile, error) {
 	ownership, err := core.AcquireProfile(path)
 	if err != nil {
 		return nil, err
@@ -31,7 +35,7 @@ func OpenProfile(ctx context.Context, path string) (*Profile, error) {
 		return nil, err
 	}
 	sweepProfile(ownership.Path)
-	database, err := store.Open(ctx, ownership.Path, identity.ID())
+	database, err := store.OpenWithSchema(ctx, ownership.Path, identity.ID(), extraDDL...)
 	if err != nil {
 		_ = ownership.Close()
 		return nil, err

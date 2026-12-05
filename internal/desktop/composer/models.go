@@ -184,20 +184,26 @@ func profileModelPlaceholder(c *ui.Context, ctx *Context, inline bool) {
 // modelChip opens the full model controls above it, right-aligned.
 func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 	p := theme.Of(c)
-	narrow := s.width > 0 && s.width < iconWidth
+	narrow := s.width > 0 && s.width < compactWidth
 	width := float32(chipWidth)
-	if narrow {
-		width = narrowChip
-	}
 	if len(ctx.Models) == 0 {
 		if ctx.SelectModel != nil {
 			label := i18n.T(c, "composer_select_model")
-			kit.GhostLook(c, ui.ButtonBase(c.Key("model")), false).Label(label).Height(32).PaddingX(10).Gap(8).Radius(16).
-				MaxWidth(width).MinWidth(0).Shrink(1).Disabled(ctx.Readonly).
-				Children(func() {
-					ui.Text(c, label).FontSize(kit.RowFont).LineHeight(20.0 / 14).SingleLine().Shrink(1).MinWidth(0)
-				}).
-				OnClick(ctx.SelectModel)
+			if narrow {
+				b := kit.GhostLook(c, ui.ButtonBase(c.Key("model")), false).Label(label).Size(32, 32).PaddingX(0).Center().Radius(16).
+					Shrink(0).Disabled(ctx.Readonly)
+				kit.Tooltip(c, b, label)
+				b.Children(func() {
+					ui.Icon(c, icons.Cpu).FontSize(16).Shrink(0).TextColor(p.Foreground)
+				}).OnClick(ctx.SelectModel)
+			} else {
+				kit.GhostLook(c, ui.ButtonBase(c.Key("model")), false).Label(label).Height(32).PaddingX(10).Gap(8).Radius(16).
+					MaxWidth(width).MinWidth(0).Shrink(1).Disabled(ctx.Readonly).
+					Children(func() {
+						ui.Text(c, label).FontSize(kit.RowFont).LineHeight(20.0 / 14).SingleLine().Shrink(1).MinWidth(0)
+					}).
+					OnClick(ctx.SelectModel)
+			}
 		}
 		return
 	}
@@ -211,70 +217,62 @@ func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 			}
 		}
 	}
-	m, selected := s.Chosen(ctx.Models), s.Features
-	var choice *MemberModel
-	if role := ctx.FixedRecipient.Role; role != "" && !ctx.DiscussionOnly {
-		choice = s.controlMember(ctx)
-		if choice == nil {
-			m = Model{Name: i18n.T(c, "composer_model_empty")}
-		} else {
-			m, selected = s.controlModel(controlModels(ctx, choice), choice), choice.Features
-			if m.ID == "" {
-				m.Name = i18n.T(c, "composer_model_empty")
+	var (
+		m          Model
+		effort     string
+		fast       []featureBadge
+		other      []featureBadge
+		label      string
+		narrowHint string
+	)
+	switch {
+	case unscopedRole != nil && team == nil:
+		label = i18n.T(c, "composer_model_settings") + ": " + unscopedRole.Name
+		narrowHint = unscopedRole.Name
+	case team != nil:
+		label = i18n.T(c, "composer_model_settings") + ": " + team.Name
+		narrowHint = team.Name
+	default:
+		selected := s.Features
+		m = s.Chosen(ctx.Models)
+		var choice *MemberModel
+		if role := ctx.FixedRecipient.Role; role != "" && !ctx.DiscussionOnly {
+			choice = s.controlMember(ctx)
+			if choice == nil {
+				m = Model{Name: i18n.T(c, "composer_model_empty")}
+			} else {
+				m, selected = s.controlModel(controlModels(ctx, choice), choice), choice.Features
+				if m.ID == "" {
+					m.Name = i18n.T(c, "composer_model_empty")
+				}
 			}
 		}
-	}
-	var teamLeadSummary string
-	var teamLeadMissing bool
-	if team != nil {
-		teamLeadSummary, teamLeadMissing = s.teamLeadSummary(c, ctx, *team)
-	}
-	effort := ""
-	if len(efforts(m)) > 0 {
-		effort = s.controlEffortName(c, m, choice)
-	}
-	lead := m.Name
-	if effort != "" {
-		lead += " " + effort
-	}
-	label := i18n.T(c, "composer_model_settings") + ": " + m.Name
-	if unscopedRole != nil && team == nil {
-		summary := unscopedRole.ModelSummary
-		if choice != nil {
-			summary = s.roleModelSummary(c, ctx, *unscopedRole, choice)
-		} else if summary == "" && m.ID != "" {
-			summary = lead
+		if len(efforts(m)) > 0 {
+			effort = s.controlEffortName(c, m, choice)
 		}
-		if summary != "" {
-			label = i18n.T(c, "composer_model_settings") + ": " + unscopedRole.Name + " · " + summary
-		} else {
-			label = i18n.T(c, "composer_model_settings") + ": " + unscopedRole.Name
+		label = i18n.T(c, "composer_model_settings") + ": " + m.Name
+		narrowHint = m.Name
+		if effort != "" {
+			narrowHint += " " + effort
 		}
-	} else if team != nil {
-		if teamLeadSummary != "" {
-			label = i18n.T(c, "composer_model_settings") + ": " + team.Name + " · " + teamLeadSummary
-		} else {
-			label = i18n.T(c, "composer_model_settings") + ": " + team.Name
+		fast, other = chosenFeatures(c, m, selected)
+		for _, f := range fast {
+			label += " · " + f.label
+		}
+		for _, f := range other {
+			label += " · " + f.label
 		}
 	}
-	fast, other := chosenFeatures(c, m, selected)
-	for _, f := range append(fast, other...) {
-		label += " · " + f.label
-	}
-	chip := kit.GhostLook(c, ui.ButtonBase(c.Key("model")), s.picker).Label(label).Height(32).PaddingX(10).Gap(8).Radius(16).
-		MaxWidth(width).MinWidth(0).Shrink(1).Disabled(ctx.Readonly)
-	if unscopedRole != nil && team == nil {
-		tip := unscopedRole.ModelSummary
-		if choice != nil {
-			tip = s.roleModelSummary(c, ctx, *unscopedRole, choice)
+	var chip ui.Element
+	if narrow {
+		chip = kit.GhostLook(c, ui.ButtonBase(c.Key("model")), s.picker).Label(label).Size(32, 32).PaddingX(0).Center().Radius(16).
+			Shrink(0).Disabled(ctx.Readonly)
+		if narrowHint != "" {
+			kit.Tooltip(c, chip, narrowHint)
 		}
-		if tip != "" {
-			kit.Tooltip(c, chip, tip)
-		}
-	} else if team != nil {
-		if teamLeadSummary != "" {
-			kit.Tooltip(c, chip, teamLeadSummary)
-		}
+	} else {
+		chip = kit.GhostLook(c, ui.ButtonBase(c.Key("model")), s.picker).Label(label).Height(32).PaddingX(10).Gap(8).Radius(16).
+			MaxWidth(width).MinWidth(0).Shrink(1).Disabled(ctx.Readonly)
 	}
 	badge := func(f featureBadge) {
 		if f.icon != nil {
@@ -284,42 +282,39 @@ func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 		}
 	}
 	chip.HasPopup(ui.PopupDialog).Expanded(s.picker).Children(func() {
-		if team == nil && unscopedRole == nil && !narrow {
-			kit.Tooltip(c, kit.Tag(c, Badge(m.Provider)).Shrink(0), m.Provider)
-		}
-		if team == nil && unscopedRole == nil {
-			for _, f := range fast {
-				badge(f)
+		if narrow {
+			switch {
+			case unscopedRole != nil && team == nil:
+				kit.RoleAvatar(c, unscopedRole.ID, unscopedRole.Avatar, 20)
+			case team != nil:
+				teamAvatar(c, *team, 20)
+			default:
+				if b := Badge(m.Provider); b != "" {
+					kit.Tag(c, b).Shrink(0)
+				} else {
+					ui.Icon(c, icons.Cpu).FontSize(16).Shrink(0).TextColor(p.Foreground)
+				}
 			}
+			return
 		}
 		switch {
 		case unscopedRole != nil && team == nil:
 			kit.RoleAvatar(c, unscopedRole.ID, unscopedRole.Avatar, 20)
 			ui.Text(c, unscopedRole.Name).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0)
-			if unscopedRole.ModelSummary == "" && (choice == nil || choice.Model == "") {
-				ui.Text(c, "· "+i18n.T(c, "composer_no_model")).FontSize(kit.CaptionFont).SingleLine().Shrink(0).TextColor(p.Warning)
-			}
 		case team != nil:
 			teamAvatar(c, *team, 20)
 			ui.Text(c, team.Name).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0)
-			if teamLeadMissing {
-				ui.Text(c, "· "+i18n.T(c, "composer_no_model")).FontSize(kit.CaptionFont).SingleLine().Shrink(0).TextColor(p.Warning)
-			}
 		default:
+			kit.Tooltip(c, kit.Tag(c, Badge(m.Provider)).Shrink(0), m.Provider)
+			for _, f := range fast {
+				badge(f)
+			}
 			ui.Text(c, m.Name).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0)
 			if effort != "" {
-				if narrow {
-					kit.Tooltip(c, ui.Icon(c, icons.Brain).FontSize(16).Shrink(0).TextColor(p.MutedForeground), effort)
-				} else {
-					ui.Text(c, effort).FontSize(kit.RowFont).SingleLine().Shrink(0).TextColor(p.MutedForeground)
-				}
+				ui.Text(c, effort).FontSize(kit.RowFont).SingleLine().Shrink(0).TextColor(p.MutedForeground)
 			}
-		}
-		if team == nil && unscopedRole == nil {
 			for _, f := range other {
-				if !narrow || f.icon != nil {
-					badge(f)
-				}
+				badge(f)
 			}
 		}
 	}).OnClick(func() { s.picker, s.layer = !s.picker, layerMain })
@@ -339,48 +334,6 @@ func (s *State) OpenModelPicker() {
 		return
 	}
 	s.layer = layerMain
-}
-
-func (s *State) teamLeadSummary(c *ui.Context, ctx *Context, team Team) (summary string, missing bool) {
-	if team.LeadID == "" {
-		m := s.Chosen(ctx.Models)
-		if m.ID == "" {
-			return "", true
-		}
-		if len(efforts(m)) > 0 {
-			if effort := s.controlEffortName(c, m, nil); effort != "" {
-				return m.Name + " " + effort, false
-			}
-		}
-		return m.Name, false
-	}
-	var leadMember *Member
-	for i := range team.Members {
-		if team.Members[i].ID == team.LeadID {
-			leadMember = &team.Members[i]
-			break
-		}
-	}
-	if leadChoice := s.MemberModels[team.LeadID]; leadChoice != nil {
-		cm := s.controlModel(controlModels(ctx, leadChoice), leadChoice)
-		if cm.ID != "" {
-			if len(efforts(cm)) > 0 {
-				if effort := s.controlEffortName(c, cm, leadChoice); effort != "" {
-					return cm.Name + " · " + effort, false
-				}
-			}
-			return cm.Name, false
-		}
-		if leadChoice.Overridden {
-			return "", true
-		}
-	}
-	if leadMember != nil {
-		if sum := strings.TrimSpace(leadMember.ModelSummary); sum != "" {
-			return sum, false
-		}
-	}
-	return "", true
 }
 
 // sizePopover gives a popover of the controls the model picker's size in

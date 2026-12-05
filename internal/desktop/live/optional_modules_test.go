@@ -64,7 +64,6 @@ func TestOptionalDesktopSettingsAndTerminals(t *testing.T) {
 				}
 				root.enterNodeSettings()
 				root.nodeSettingsFrame()
-				root.terminalSettingsFrame()
 				root.projectWorkspaceLocations()
 				root.projectWorkspaceLocations()
 				root.workers.Wait()
@@ -77,13 +76,10 @@ func TestOptionalDesktopSettingsAndTerminals(t *testing.T) {
 						t.Fatalf("%s sent %d times; want enabled %v", kind, got, enabled)
 					}
 				}
-				checkRead("read_code_index_settings", assembly.codeIndex)
+				checkRead(protocol.CallNativeModule, assembly.codeIndex)
 				checkRead("list_worktrees", assembly.worktrees)
 				if (len(model.ExecutionSettings) != 0) != assembly.codeIndex {
 					t.Fatal("code-index settings binding disagrees with the assembly")
-				}
-				if root.terminalAssembled() != assembly.terminalUI || (root.App.Panel.TerminalActions != nil) != assembly.terminalUI {
-					t.Fatal("terminal panel adapters disagree with the assembly")
 				}
 				if root.App.Sidebar.Actions == nil || (len(root.App.Sidebar.Actions.ProjectResources) != 0) != assembly.terminalUI {
 					t.Fatal("terminal sidebar action disagrees with the assembly")
@@ -100,17 +96,8 @@ func TestOptionalDesktopSettingsAndTerminals(t *testing.T) {
 				if len(source.sent("read_terminal_settings")) != 0 {
 					t.Fatal("an unrelated settings page read terminal settings")
 				}
-				if !assembly.terminalSettings && (root.terminalSettings.shown != nil || model.SaveTerminal != nil) {
+				if !assembly.terminalSettings && model.SaveTerminal != nil {
 					t.Fatal("an absent terminal page bound a Node's terminal draft")
-				}
-
-				if assembly.terminalSettings {
-					model.Open(settings.Terminal)
-					root.terminalSettingsFrame()
-					root.workers.Wait()
-					if len(source.sent("read_terminal_settings")) == 0 {
-						t.Fatal("the assembled terminal settings page did not read its Node")
-					}
 				}
 
 				listed := root.App.Data.Projects[0]

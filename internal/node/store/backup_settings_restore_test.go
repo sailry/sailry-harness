@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -41,10 +40,10 @@ func TestRestoredIntegrity(t *testing.T) {
 	path := filepath.Join(staging, "storage", "node.turso")
 	target := filepath.Join(t.TempDir(), "target")
 
-	// The fixture table is not part of the schema, so a sound copy is
-	// refused for that and not for its pages.
-	if _, err := PrepareRestored(ctx, staging, node, staging, target); err == nil || strings.Contains(err.Error(), "corrupt") {
-		t.Fatalf("restore of a sound database with a foreign table: %v", err)
+	// Module and plugin tables coexist in node.turso, so a sound copy with an
+	// additional table passes restore preparation cleanly.
+	if _, err := PrepareRestored(ctx, staging, node, staging, target); err != nil {
+		t.Fatalf("restore of a sound database with a module/plugin table: %v", err)
 	}
 
 	// MVCC assigns physical index roots at checkpoint. Reopen after folding

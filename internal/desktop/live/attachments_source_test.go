@@ -163,14 +163,12 @@ func TestAttachmentSourceInvalidRequestsRemainErrors(t *testing.T) {
 	var fields logging.Fields
 	logging.SetReport(func(level slog.Level, values logging.Fields) { severity, fields = level, values })
 	defer logging.SetReport(nil)
-	_, tooLarge := localSource(t.Context(), "", []byte("over limit"), "", 1)
 	for _, test := range []struct {
 		name string
 		err  error
 	}{
 		{"upload descriptor", fileActionFault(protocol.ErrorCodeInvalidRequest, "attachment upload descriptor changed")},
 		{"unclassified source", &attachmentSourceError{key: "files_upload_source", err: fileActionFault(protocol.ErrorCodeInvalidRequest, "unclassified source failure")}},
-		{"too large", tooLarge},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fields = nil

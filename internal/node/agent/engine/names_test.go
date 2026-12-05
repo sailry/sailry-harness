@@ -126,17 +126,17 @@ func TestToolSelectionAndNames(t *testing.T) {
 			t.Fatalf("declared name did not reach its tool: %d calls", read.Load())
 		}
 		first := offeredNames(model.calls[0])
-		for _, name := range []string{"read_file", "run_command", "save_memory", "read_tool_output", "tool_search", "set_session_title", "ask_user"} {
+		for _, name := range []string{"read_file", "run_command", "save_memory", "read_tool_output", "tool_search", "set_session_title", "ask_user", "spawn_agent", "guide_agent", "wait_agent", "stop_agent", "list_subagents"} {
 			if !slices.Contains(first, name) {
 				t.Errorf("first request lacks %q: %v", name, first)
 			}
 		}
 		for _, name := range first {
-			if strings.HasPrefix(name, "plugin_") || strings.HasPrefix(name, "mcp_") || slices.Contains([]string{"delete_file", "create_goal", "list_sessions", "list_subagents", "read_session", "search_session"}, name) {
+			if strings.HasPrefix(name, "plugin_") || strings.HasPrefix(name, "mcp_") || slices.Contains([]string{"delete_file", "create_goal", "list_sessions", "read_session", "search_session"}, name) {
 				t.Errorf("first request offers %q", name)
 			}
 		}
-		if context := promptText(model.calls[0]); !strings.Contains(context, "Deferred tools\ncreate_goal, delete_file, guide_agent, list_sessions, list_subagents, mcp__github__run_trigger, read_session, search_session, spawn_agent, stop_agent, wait_agent\n") {
+		if context := promptText(model.calls[0]); !strings.Contains(context, "Deferred tools\ncreate_goal, delete_file, list_sessions, mcp__github__run_trigger, read_session, search_session\n") {
 			t.Fatalf("deferred names are not listed:\n%s", context)
 		}
 		// Loaded tools are described under their declared names in context;

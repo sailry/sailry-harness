@@ -53,12 +53,11 @@ func (ctrl *controller) renderDetailsHeader(c *ui.Context) {
 	tabs := []string{"details", "records"}
 	idx := max(slices.Index(tabs, tab), 0)
 
-	ui.Row(c.Key("reminder-panel-header")).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
-		if kit.Segmented(c, "tabs", &idx, []string{t("reminders_details"), recordsLabel}, kit.SegmentedProps{Size: kit.SizeSmall}).
+	ui.Row(c.Key("reminder-panel-header")).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(8).Children(func() {
+		if kit.Segmented(c, "tabs", &idx, []string{t("reminders_details"), recordsLabel}, kit.SegmentedProps{}).
 			Label(t("reminders_details")).Changed() {
 			ctrl.setPanelTab(tabs[idx])
 		}
-		kit.IconButton(c.Key("close"), icons.Close, t("reminders_close"), 28, false).OnClick(ctrl.closePanel)
 	})
 }
 
@@ -86,10 +85,12 @@ func (ctrl *controller) renderDetailsBody(c *ui.Context) {
 					ui.Text(c, item.Reminder.Title).FontSize(kit.DialogTitleFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.Foreground)
 					kit.Badge(c, t(status.LabelKey), status.Tone)
 				})
-				ui.Row(c).AlignItems(ui.Center).Gap(4).MinWidth(0).Children(func() {
-					ui.Icon(c, icons.Folder).FontSize(12).TextColor(p.MutedForeground).Shrink(0)
-					ui.Text(c, projName).FontSize(kit.CaptionFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
-				})
+				if ctrl.projectsEnabled || item.Reminder.Project != nil {
+					ui.Row(c).AlignItems(ui.Center).Gap(4).MinWidth(0).Children(func() {
+						ui.Icon(c, icons.Folder).FontSize(12).TextColor(p.MutedForeground).Shrink(0)
+						ui.Text(c, projName).FontSize(kit.CaptionFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+					})
+				}
 			})
 
 			if tab == "records" {
@@ -175,7 +176,9 @@ func (ctrl *controller) renderDetailsTab(c *ui.Context, item ReminderItem, nowMs
 		ui.Column(c.Key("facts")).FillWidth().Gap(2).Padding(12, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
 			renderFactRow(c, "status", t("reminders_status"), statusLabel, "", &statusDot, nil)
 			renderFactRow(c, "notice", t("reminders_reminder"), noticeLabel, noticeNote, noticeDot, nil)
-			renderFactRow(c, "project", t("reminders_project"), projName, "", nil, icons.Folder)
+			if ctrl.projectsEnabled || item.Reminder.Project != nil {
+				renderFactRow(c, "project", t("reminders_project"), projName, "", nil, icons.Folder)
+			}
 		})
 
 		// Notes.

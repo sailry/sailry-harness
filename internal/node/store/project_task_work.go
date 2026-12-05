@@ -396,8 +396,8 @@ func queueProjectTaskWork(ctx context.Context, db *sql.Conn, node protocol.NodeI
 	draft.Silent = true
 	if work.Role != nil && work.SourceGroup != nil {
 		if team, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", work.SourceGroup.String()); err == nil && team != nil {
-			if override, ok := team.MemberModels[work.Role.ID]; ok && override.Provider != (protocol.ProviderID{}) && override.Model != "" {
-				cp := override
+			if resolved, rerr := resolveTeamMemberModel(ctx, db, team, work.Role.ID, nil); rerr == nil && isValidRoleModel(resolved) {
+				cp := *resolved
 				draft.Model = &cp
 			} else if draft.Config == nil || draft.Config.Provider == (protocol.ProviderID{}) {
 				groupDraft := protocol.DefaultConversationStart()

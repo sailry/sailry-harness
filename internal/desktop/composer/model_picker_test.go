@@ -84,7 +84,7 @@ func TestOpenModelPickerAndDottedCanonicalExpansion(t *testing.T) {
 	}
 }
 
-func TestTeamChipUsesLeadMemberModel(t *testing.T) {
+func TestTeamChipOmitsModelInfo(t *testing.T) {
 	uitest.Parallel(t)
 	ctx := &Context{
 		Models: []Model{
@@ -100,7 +100,7 @@ func TestTeamChipUsesLeadMemberModel(t *testing.T) {
 			},
 		}},
 	}
-	// Standalone s.Model is set, but team lead has NO model -> chip must warn "No models".
+	// When a team is active, the composer chip shows only the team name without model text or "No models".
 	state := New("standalone")
 	state.Team = "squad"
 	tt := uitest.Fast(func(c *ui.Context) {
@@ -109,21 +109,29 @@ func TestTeamChipUsesLeadMemberModel(t *testing.T) {
 			state.modelChip(c, ctx, nil)
 		})
 	}, 640, 80, "en")
-	if !tt.HasText("· No models") {
-		t.Fatalf("team with missing lead model should show missing-model warning even when s.Model is set: %q", tt.Texts())
+	if !tt.HasText("Squad") {
+		t.Fatalf("team chip should render team name: %q", tt.Texts())
+	}
+	for _, forbidden := range []string{"No models", "Standalone Model", "Lead Model"} {
+		if tt.HasText(forbidden) {
+			t.Fatalf("team chip should not render %q: %q", forbidden, tt.Texts())
+		}
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Model and effort: Squad"); !ok {
+		t.Fatalf("team chip label should contain only team name: %q", tt.Texts())
 	}
 
-	// Once team lead has an effective MemberModel, warning disappears and label uses lead model.
+	// Configuring a lead MemberModel still keeps the composer chip showing only the team name.
 	state.MemberModels = map[string]*MemberModel{
 		"lead-bot": {Model: "lead-model", Effort: 1},
 	}
 	tt.Frame()
-	if tt.HasText("· No models") {
-		t.Fatalf("team with configured lead MemberModel should not show missing-model warning: %q", tt.Texts())
+	for _, forbidden := range []string{"No models", "Standalone Model", "Lead Model"} {
+		if tt.HasText(forbidden) {
+			t.Fatalf("team chip with lead MemberModel should not render %q: %q", forbidden, tt.Texts())
+		}
 	}
-	chip, ok := tt.AccessByRole(ui.RoleButton, "Model and effort: Squad · Lead Model · high")
-	if !ok {
-		t.Fatalf("team chip label did not reflect lead MemberModel: %q", tt.Texts())
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Model and effort: Squad"); !ok {
+		t.Fatalf("team chip label with lead MemberModel should contain only team name: %q", tt.Texts())
 	}
-	_ = chip
 }

@@ -37,12 +37,13 @@ type pendingHeatUpdate struct {
 // liveUsageController manages WatchOverview subscriptions, choice/heatmap reads,
 // Demo mode switching, and strict cancellation/cleanup for one window's Usage page.
 type liveUsageController struct {
-	ctx         context.Context
-	cancel      context.CancelFunc
-	services    viewapi.Services
-	visible     func() bool
-	now         func() time.Time
-	unsubChange func()
+	ctx             context.Context
+	cancel          context.CancelFunc
+	services        viewapi.Services
+	visible         func() bool
+	projectsEnabled bool
+	now             func() time.Time
+	unsubChange     func()
 
 	// UI-thread-owned presentation state.
 	active          bool
@@ -88,14 +89,15 @@ func newLiveUsageController(window shell.WindowContext, services viewapi.Service
 	}
 	ctx, cancel := context.WithCancel(parent)
 	c := &liveUsageController{
-		ctx:         ctx,
-		cancel:      cancel,
-		services:    services,
-		visible:     window.Visible,
-		now:         now,
-		unsubChange: func() {},
-		state:       newUsagePageState(services.Node, now),
-		renderer:    newUsagePageRenderer(),
+		ctx:             ctx,
+		cancel:          cancel,
+		services:        services,
+		visible:         window.Visible,
+		projectsEnabled: window.ProjectsEnabled,
+		now:             now,
+		unsubChange:     func() {},
+		state:           newUsagePageState(services.Node, now),
+		renderer:        newUsagePageRenderer(),
 	}
 	if services.OnChange != nil {
 		c.unsubChange = services.OnChange(func() {
@@ -111,6 +113,8 @@ func newLiveUsageController(window shell.WindowContext, services viewapi.Service
 	}
 	return c
 }
+
+func (c *liveUsageController) ProjectsEnabled() bool { return c.projectsEnabled }
 
 func (c *liveUsageController) wake() {
 	if c.services.Wake != nil {
@@ -657,8 +661,7 @@ func (c *liveUsageController) OnActivityWidth(width float32) {
 
 func (c *liveUsageController) WriteClipboard(text string) bool {
 	if c.services.WriteClipboard != nil {
-		_ = c.services.WriteClipboard(text)
-		return true
+		return c.services.WriteClipboard(text) == nil
 	}
 	return false
 }

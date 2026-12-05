@@ -45,9 +45,18 @@ func PrepareWorkspaceWorktreeRemoval(ctx context.Context, db *sql.Conn, id proto
 		return value, fault(protocol.ErrorCodeConflict, "cannot remove the main worktree")
 	}
 	var busy bool
-	err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agent_runs a JOIN turns t ON t.id=a.turn JOIN session_revisions r ON r.session=t.session AND r.revision=t.revision WHERE r.worktree=?1 AND json_extract(a.body,'$.status') IN ('queued','running','stopping')) OR EXISTS(SELECT 1 FROM terminals WHERE worktree=?1 AND json_extract(body,'$.status')!='closed')", id.String()).Scan(&busy)
+	err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agent_runs a JOIN turns t ON t.id=a.turn JOIN session_revisions r ON r.session=t.session AND r.revision=t.revision WHERE r.worktree=?1 AND json_extract(a.body,'$.status') IN ('queued','running','stopping'))", id.String()).Scan(&busy)
 	if err != nil {
 		return value, err
+	}
+	if !busy {
+		if hasTerminals, err := tableExists(ctx, db, "terminals"); err != nil {
+			return value, err
+		} else if hasTerminals {
+			if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM terminals WHERE worktree=?1 AND json_extract(body,'$.status')!='closed')", id.String()).Scan(&busy); err != nil {
+				return value, err
+			}
+		}
 	}
 	if busy {
 		return value, fault(protocol.ErrorCodeBusy, "worktree has active or queued resources")

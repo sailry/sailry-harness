@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/sailry/sailry-harness/internal/link"
+	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -34,8 +35,11 @@ func (node *Node) subscribe(ctx context.Context, caller protocol.NodeID, topic p
 	if topic.Kind == "status" {
 		return node.subscribePluginStatus(ctx, caller, topic)
 	}
+	if sub, handled, err := node.subscribeModuleTopic(ctx, caller, topic); handled {
+		return sub, err
+	}
 	if topic.Kind == "terminal" {
-		return node.subscribeTerminal(topic)
+		return nil, moduleUnavailable("terminal")
 	}
 	if topic.Kind == "provider_login" || topic.Kind == "connector_login" || topic.Kind == "connections" {
 		return node.subscribeAuth(ctx, caller, topic)
@@ -84,6 +88,25 @@ func (node *Node) subscribe(ctx context.Context, caller protocol.NodeID, topic p
 		return nil, &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "subscription is unavailable"}
 	}
 	return node.subscribeNodeEvents(ctx, true)
+}
+
+func (node *Node) subscribeModuleTopic(ctx context.Context, caller protocol.NodeID, topic protocol.Topic) (link.Subscription, bool, error) {
+	node.profileServices.mu.RLock()
+	entries := append([]profileModuleServiceEntry(nil), node.profileServices.order...)
+	node.profileServices.mu.RUnlock()
+	for _, entry := range entries {
+		handler, ok := entry.service.(moduleapi.TopicHandler)
+		if !ok {
+			continue
+		}
+		for _, kind := range handler.RegisteredTopics() {
+			if kind == topic.Kind {
+				sub, err := handler.SubscribeTopic(ctx, caller, topic)
+				return sub, true, err
+			}
+		}
+	}
+	return nil, false, nil
 }
 
 func (node *Node) subscribeNodeResume(ctx context.Context, resume protocol.NodeResumeTopic) (link.Subscription, error) {

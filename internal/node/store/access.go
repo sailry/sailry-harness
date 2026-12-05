@@ -12,6 +12,15 @@ import (
 // previously private resources visible to newly paired users.
 func initializeResourceUsers(ctx context.Context, db *sql.Conn) error {
 	for _, table := range []string{"projects", "sessions", "worktrees", "terminals", "notifications"} {
+		if optionalConfigurationTable(table) {
+			ok, err := tableExists(ctx, db, table)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				continue
+			}
+		}
 		if _, err := db.ExecContext(ctx, "UPDATE "+table+" SET owner=(SELECT id FROM users WHERE local=1) WHERE owner IS NULL"); err != nil {
 			return err
 		}
@@ -110,6 +119,13 @@ func CheckTerminalSubscriptionAccess(ctx context.Context, db *sql.Conn, id proto
 }
 
 func readTerminalScope(ctx context.Context, db *sql.Conn, id protocol.TerminalID) (worktree, owner sql.NullString, err error) {
+	ok, err := tableExists(ctx, db, "terminals")
+	if err != nil {
+		return worktree, owner, err
+	}
+	if !ok {
+		return worktree, owner, sql.ErrNoRows
+	}
 	err = db.QueryRowContext(ctx, "SELECT worktree,owner FROM terminals WHERE id=?1", id.String()).Scan(&worktree, &owner)
 	return
 }
@@ -242,6 +258,13 @@ func accessibleSessionOrder(ctx context.Context, db *sql.Conn, ids []protocol.Se
 }
 
 func ReadTerminals(ctx context.Context, db *sql.Conn) ([]protocol.TerminalInfo, error) {
+	ok, err := tableExists(ctx, db, "terminals")
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return []protocol.TerminalInfo{}, nil
+	}
 	user, err := CurrentUser(ctx, db)
 	if err != nil {
 		return nil, err

@@ -9,9 +9,9 @@ type (
 	ActivityPreview            = protocol.ActivityPreview
 	CommandReadActivityPayload = protocol.CommandReadActivityPayload
 	ActivityWaiting            = protocol.ActivityWaiting
-	ConversationRun    = protocol.ConversationRun
-	ConversationStatus = protocol.ConversationStatus
-	ProjectVisibility  = protocol.ProjectVisibility
+	ConversationRun            = protocol.ConversationRun
+	ConversationStatus         = protocol.ConversationStatus
+	ProjectVisibility          = protocol.ProjectVisibility
 )
 
 const (

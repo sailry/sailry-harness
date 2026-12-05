@@ -340,35 +340,45 @@ func (f *speakerPrefixFilter) push(delta string) string {
 	f.buf.WriteString(delta)
 	s := f.buf.String()
 	if !f.afterBracket {
-		if len(s) < len(speakerTagPrefix) {
-			if strings.HasPrefix(speakerTagPrefix, s) {
+		trimmed := strings.TrimLeft(s, " \t\r\n")
+		lead := len(s) - len(trimmed)
+		if trimmed == "" {
+			if lead <= 16 {
 				return ""
 			}
 			f.done = true
 			f.buf.Reset()
 			return s
 		}
-		if !strings.HasPrefix(s, speakerTagPrefix) {
+		if len(trimmed) < len(speakerTagPrefix) {
+			if strings.HasPrefix(speakerTagPrefix, trimmed) {
+				return ""
+			}
 			f.done = true
 			f.buf.Reset()
 			return s
 		}
-		closeIdx := strings.IndexByte(s[len(speakerTagPrefix):], ']')
+		if !strings.HasPrefix(trimmed, speakerTagPrefix) {
+			f.done = true
+			f.buf.Reset()
+			return s
+		}
+		closeIdx := strings.IndexByte(trimmed[len(speakerTagPrefix):], ']')
 		if closeIdx < 0 {
-			if strings.ContainsAny(s[len(speakerTagPrefix):], "\r\n") || len(s) > len(speakerTagPrefix)+120 {
+			if strings.ContainsAny(trimmed[len(speakerTagPrefix):], "\r\n") || len(trimmed) > len(speakerTagPrefix)+120 {
 				f.done = true
 				f.buf.Reset()
 				return s
 			}
 			return ""
 		}
-		if closeIdx == 0 || closeIdx > 120 || strings.ContainsAny(s[len(speakerTagPrefix):len(speakerTagPrefix)+closeIdx], "\r\n") {
+		if closeIdx == 0 || closeIdx > 120 || strings.ContainsAny(trimmed[len(speakerTagPrefix):len(speakerTagPrefix)+closeIdx], "\r\n") {
 			f.done = true
 			f.buf.Reset()
 			return s
 		}
 		f.afterBracket = true
-		rest := s[len(speakerTagPrefix)+closeIdx+1:]
+		rest := trimmed[len(speakerTagPrefix)+closeIdx+1:]
 		f.buf.Reset()
 		f.buf.WriteString(rest)
 		s = rest

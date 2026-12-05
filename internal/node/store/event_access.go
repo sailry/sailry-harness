@@ -42,6 +42,13 @@ func resourceAudience(ctx context.Context, db *sql.Conn, kind, id string) (event
 	case "worktree":
 		query = "SELECT owner,project FROM worktrees WHERE id=?1"
 	case "terminal":
+		ok, err := tableExists(ctx, db, "terminals")
+		if err != nil {
+			return eventAudience{}, err
+		}
+		if !ok {
+			return personalAudience(ctx, db)
+		}
 		query = "SELECT coalesce(t.owner,w.owner),w.project FROM terminals t LEFT JOIN worktrees w ON w.id=t.worktree WHERE t.id=?1"
 	case "notification":
 		query = "SELECT coalesce(s.owner,n.owner),s.project FROM notifications n LEFT JOIN sessions s ON s.id=json_extract(n.body,'$.content.session') WHERE n.id=?1"
@@ -141,6 +148,84 @@ func captureEventAudience(ctx context.Context, db *sql.Conn, event protocol.Even
 		}
 		if payload != nil && payload.Project != nil {
 			return projectAudience(ctx, db, *payload.Project)
+		}
+	}
+	// Fast typed path: avoid json.Marshal + 2x json.Unmarshal for common typed events.
+	switch event.Kind {
+	case "sessions_removed", "sessions_reordered":
+		var ids []protocol.SessionID
+		switch v := event.Data.(type) {
+		case []protocol.SessionID:
+			ids = v
+		case *[]protocol.SessionID:
+			if v != nil {
+				ids = *v
+			}
+		}
+		if ids != nil {
+			a := eventAudience{Kind: "members", Members: make(map[string]eventAudience, len(ids))}
+			for _, id := range ids {
+				scope, err := resourceAudience(ctx, db, "session", id.String())
+				if err != nil {
+					return a, err
+				}
+				a.Members[id.String()] = scope
+			}
+			return a, nil
+		}
+	case "session_changed":
+		switch v := event.Data.(type) {
+		case protocol.Session:
+			return resourceAudience(ctx, db, "session", v.ID.String())
+		case *protocol.Session:
+			if v != nil {
+				return resourceAudience(ctx, db, "session", v.ID.String())
+			}
+		}
+	case "terminal_changed":
+		switch v := event.Data.(type) {
+		case protocol.TerminalInfo:
+			return resourceAudience(ctx, db, "terminal", v.ID.String())
+		case *protocol.TerminalInfo:
+			if v != nil {
+				return resourceAudience(ctx, db, "terminal", v.ID.String())
+			}
+		}
+	case "conversation_changed":
+		switch v := event.Data.(type) {
+		case protocol.EventConversationChangedPayload:
+			return resourceAudience(ctx, db, "session", v.Session.String())
+		case *protocol.EventConversationChangedPayload:
+			if v != nil {
+				return resourceAudience(ctx, db, "session", v.Session.String())
+			}
+		}
+	case "tools_completed":
+		switch v := event.Data.(type) {
+		case protocol.EventToolsCompletedPayload:
+			return resourceAudience(ctx, db, "session", v.Session.String())
+		case *protocol.EventToolsCompletedPayload:
+			if v != nil {
+				return resourceAudience(ctx, db, "session", v.Session.String())
+			}
+		}
+	case "task_started":
+		switch v := event.Data.(type) {
+		case protocol.EventTaskStartedPayload:
+			return resourceAudience(ctx, db, "session", v.Turn.Session.String())
+		case *protocol.EventTaskStartedPayload:
+			if v != nil {
+				return resourceAudience(ctx, db, "session", v.Turn.Session.String())
+			}
+		}
+	case "turn_queued":
+		switch v := event.Data.(type) {
+		case protocol.EventTurnQueuedPayload:
+			return resourceAudience(ctx, db, "session", v.Turn.Session.String())
+		case *protocol.EventTurnQueuedPayload:
+			if v != nil {
+				return resourceAudience(ctx, db, "session", v.Turn.Session.String())
+			}
 		}
 	}
 	body, err := json.Marshal(event)

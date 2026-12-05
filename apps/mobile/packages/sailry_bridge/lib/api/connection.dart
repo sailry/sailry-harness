@@ -3,7 +3,7 @@ import 'commands.dart';
 import 'conversation.dart';
 import 'ports.dart';
 import 'status.dart';
-import 'terminal.dart';
+import 'topic.dart';
 import 'transfers/download.dart';
 import 'transfers/upload.dart';
 import 'usage.dart';
@@ -126,11 +126,17 @@ class Connection extends NativeHandle {
     return StatusUpdates.internal(bridge, nativeHandle(value, 'status_updates'));
   }
 
-  Future<TerminalUpdates> watchTerminal({required String terminal}) async {
-    final value = await invoke('watch_terminal', {'terminal': terminal});
-    return TerminalUpdates.internal(
+  Future<TopicUpdates> watchTopic({
+    required String topic,
+    Object? data,
+  }) async {
+    final value = await invoke('watch_topic', {
+      'topic': topic,
+      if (data != null) 'data': data,
+    });
+    return TopicUpdates.internal(
       bridge,
-      nativeHandle(value, 'terminal_updates'),
+      nativeHandle(value, 'topic_updates'),
     );
   }
 

@@ -60,8 +60,8 @@ func TestSidebarKeepsResourceSessionsInTheirSurface(t *testing.T) {
 	r.App = shell.NewLive(data)
 	r.listSidebar()
 
-	// The projects' sessions come before the chats, as the sidebar lists them.
-	want := []string{snapshot.Sessions[5].ID.String(), snapshot.Sessions[0].ID.String(), remote.Sessions[1].ID.String()}
+	// Projects sidebar lists only project sessions (unassigned/standalone chats are not listed).
+	want := []string{snapshot.Sessions[5].ID.String()}
 	if got := r.App.Sidebar.Order(); !slices.Equal(got, want) {
 		t.Fatalf("ordinary navigation contains resource sessions: %v, want %v", got, want)
 	}
@@ -119,8 +119,12 @@ func TestDefaultSessionSelectionExcludesAssistants(t *testing.T) {
 			assistant.ID = protocol.SessionID{1}
 			assistant.Config.Assistant = &protocol.PluginConversationBinding{Package: protocol.PluginReference{Name: "fixture"}, ID: "assistant"}
 			snapshot.Sessions = []protocol.Session{assistant}
+			project := protocol.DefaultProject()
+			project.ID, project.Name, project.Path = protocol.ProjectID{1}, "Workspace", "/workspace"
+			snapshot.Projects = []protocol.Project{project}
 			chat := protocol.DefaultSession()
 			chat.ID = protocol.SessionID{2}
+			chat.Project = &project.ID
 			if ordinary {
 				snapshot.Sessions = append(snapshot.Sessions, chat)
 			}
@@ -188,6 +192,7 @@ func TestSidebarExcludesAssociatedBotAndGroupChats(t *testing.T) {
 
 	ordinary := protocol.DefaultSession()
 	ordinary.ID = protocol.SessionID{4}
+	ordinary.Project = &project.ID
 	ordinary.Activity.Title = "Ordinary chat"
 
 	snapshot.Sessions = []protocol.Session{groupChat, namedGroup, projectBot, ordinary}

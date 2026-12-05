@@ -46,9 +46,9 @@ func (r *Runtime) execute(x *execution) {
 	var err error
 	if store.RoutedFollowUpTurn(x.inv.Run) {
 		if r.loadRoutedFollowUp == nil || x.inv.AuthorizationFailure != nil {
-			err = &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "routed task follow-up authority is unavailable"}
+			err = wrapTurnStage("routed_follow_up", "", &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "routed task follow-up authority is unavailable"})
 		} else {
-			err = r.loadRoutedFollowUp(x.ctx, x.inv)
+			err = wrapTurnStage("routed_follow_up", "", r.loadRoutedFollowUp(x.ctx, x.inv))
 		}
 	}
 	if err == nil {
@@ -81,7 +81,7 @@ func (r *Runtime) execute(x *execution) {
 	}
 	if cleanupErr != nil {
 		status = protocol.ConversationStatusFailed
-		cause, failure = cleanupErr, model.Fault(cleanupErr)
+		cause, failure = wrapTurnStage("cleanup", "", cleanupErr), model.Fault(cleanupErr)
 	}
 	if status == protocol.ConversationStatusCancelled || status == protocol.ConversationStatusInterrupted {
 		r.feed.Seal(x.inv.Session.ID, x.inv.Run.Turn)
@@ -100,13 +100,13 @@ func (r *Runtime) execute(x *execution) {
 		}
 		if hookErr := x.hooks.Complete(x.ctx, hookStatus); hookErr != nil && (x.ctx.Err() == nil || !turnEndHookCancelled(hookErr)) {
 			status = protocol.ConversationStatusFailed
-			cause, failure = hookErr, model.Fault(hookErr)
+			cause, failure = wrapTurnStage("hooks", "", hookErr), model.Fault(hookErr)
 		}
 	}
 	// The turn's phases are stored once its work has ended, before its end.
 	if phasesErr := r.save(ctx, x.inv.Session.ID, r.phasesRecord(x)); phasesErr != nil && status == protocol.ConversationStatusCompleted {
 		status = protocol.ConversationStatusFailed
-		cause, failure = phasesErr, model.Fault(phasesErr)
+		cause, failure = wrapTurnStage("phases", "", phasesErr), model.Fault(phasesErr)
 	}
 	r.mu.Lock()
 	child := r.children[x.inv.Run.Turn]
@@ -358,45 +358,45 @@ func (r *Runtime) turn(x *execution) error {
 		// The queue releases the other group members when this shared input
 		// is recorded, even if the first member's model fails to start.
 		if err := r.save(x.ctx, inv.Session.ID, r.invocationInput(inv)); err != nil {
-			return err
+			return wrapTurnStage("setup", "", err)
 		}
 	}
 	if err := r.captureResources(x); err != nil {
-		return err
+		return wrapTurnStage("resources", "", err)
 	}
 	if r.authorizeProvider != nil {
 		if err := r.authorizeProvider(x.ctx, inv); err != nil {
-			return err
+			return wrapTurnStage("authorization", "", err)
 		}
 	}
 	if inv.AuthorizationFailure != nil {
-		return inv.AuthorizationFailure
+		return wrapTurnStage("authorization", "", inv.AuthorizationFailure)
 	}
 	if inv.Provider == nil {
-		return &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "captured model provider is unavailable"}
+		return wrapTurnStage("model_capture", "", &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "captured model provider is unavailable"})
 	}
 	binding, err := model.Capture(*inv.Provider, inv.Turn.Config, inv.Secret, inv.Session.ID)
 	if err != nil {
-		return err
+		return wrapTurnStage("model_capture", "", err)
 	}
 	binding.Discussion = inv.Session.IsSailryBotDiscussion()
 	if r.modelContextForTurn != nil {
 		x.modelContext, err = r.modelContextForTurn(x.ctx, inv)
 		if err != nil {
-			return err
+			return wrapTurnStage("model_capture", "", err)
 		}
 	}
 	languageModel, err := r.model(x.ctx, binding)
 	if err != nil {
-		return err
+		return wrapTurnStage("model_resolve", "", err)
 	}
 	x.sessionRoute = model.RouteOf(languageModel, inv.Session.ID).Session
 	if err = r.captureTools(x); err != nil {
-		return err
+		return wrapTurnStage("tools", "", err)
 	}
 	state, err := r.load(x.ctx, inv.Session.ID)
 	if err != nil {
-		return err
+		return wrapTurnStage("history", "", err)
 	}
 	policy := prompt.Policy(inv.Turn.Config.Mode, inv.Turn.Config.Permission, inv.Session.Delegation != nil)
 	discussion := store.DiscussionOnly(inv.Session)
@@ -437,25 +437,25 @@ func (r *Runtime) turn(x *execution) error {
 		sandbox, err = store.ReadSandboxSettings(x.ctx, db)
 		return err
 	}); err != nil {
-		return err
+		return wrapTurnStage("prompt", "", err)
 	}
 	sandboxed := sandbox.Enabled && process.SandboxSupported() && (inv.Turn.Config.Mode == protocol.WorkModePlan || inv.Turn.Config.Permission != protocol.PermissionFull)
 	commands := capturedModel(binding).Tools && findTool(x.tools, "run_command") != nil
 	environment := prompt.Environment(r.clock.Now(), inv.Turn.Config.Model, process.NewEnvironment(os.Environ()).Shell(), inv.Worktree.Project != nil, commands, sandboxed)
 	personal, err := prompt.CapturePersonal(x.ctx, r.profile)
 	if err != nil {
-		return err
+		return wrapTurnStage("prompt", "", err)
 	}
 	var guides map[string]canonical.Guide
 	if !discussion {
 		if inv.Worktree.Project == nil {
 			if err = core.PrivateDirectory(inv.Worktree.Path); err != nil {
-				return err
+				return wrapTurnStage("prompt", "", err)
 			}
 		}
 		guides, err = prompt.CaptureGuides(x.ctx, inv.Worktree.Path, nil, state.Context.Guides)
 		if err != nil {
-			return err
+			return wrapTurnStage("prompt", "", err)
 		}
 	}
 	var initial []canonical.Record
@@ -463,26 +463,26 @@ func (r *Runtime) turn(x *execution) error {
 		record := canonical.NewRecord(inv.Run.Turn, "configuration", &canonical.Configuration{Context: *delta}, r.clock.Now())
 		record.Provenance.Author = "assistant"
 		if err := validateInstructionRecord(record); err != nil {
-			return err
+			return wrapTurnStage("prompt", "", err)
 		}
 		initial = append(initial, record)
 	}
 	if inv.Run.Kind != protocol.ConversationRunKindCompaction {
 		current := canonical.Context{Policy: &policy, Personal: &personal, Guides: guides}
 		if err := validateInstructionContext(binding, current, inv.Session.Delegation != nil, r.systemPrompt); err != nil {
-			return err
+			return wrapTurnStage("prompt", "", err)
 		}
 		if !inv.Run.Notice && groupInput == nil {
 			initial = append(initial, r.invocationInput(inv))
 		}
 	}
 	if err = r.save(x.ctx, inv.Session.ID, initial...); err != nil {
-		return err
+		return wrapTurnStage("setup", "", err)
 	}
 	if inv.Run.Kind == protocol.ConversationRunKindTask {
 		delivered, err := r.deliverBackground(x, true)
 		if err != nil {
-			return err
+			return wrapTurnStage("orchestration", "", err)
 		}
 		if inv.Run.Notice && !delivered {
 			return nil
@@ -496,17 +496,17 @@ func (r *Runtime) turn(x *execution) error {
 		}
 		state, err = r.reload(x.ctx, inv.Session.ID, state)
 		if err != nil {
-			return err
+			return wrapTurnStage("history", "", err)
 		}
 		// An opaque native window reaches only the route that produced it;
 		// another route first gets Sailry's readable handoff of it.
 		if written, err := r.readableCheckpoint(x, binding, model.RouteOf(languageModel, inv.Session.ID), state, false); err != nil {
-			return err
+			return wrapTurnStage("history", "", err)
 		} else if written {
 			continue
 		}
 		if inv.Run.Kind == protocol.ConversationRunKindCompaction {
-			return r.compact(x, binding, model.RouteOf(languageModel, inv.Session.ID), state, true)
+			return wrapTurnStage("compaction", "", r.compact(x, binding, model.RouteOf(languageModel, inv.Session.ID), state, true))
 		}
 		err = r.db.Read(x.ctx, func(db *sql.Conn) error {
 			var err error
@@ -514,12 +514,12 @@ func (r *Runtime) turn(x *execution) error {
 			return err
 		})
 		if err != nil {
-			return err
+			return wrapTurnStage("orchestration", "", err)
 		}
 		if state.Reviewed {
 			// A reviewed plan ends the turn without another model call; its
 			// running children deliver their results later.
-			return r.detachForeground(x)
+			return wrapTurnStage("orchestration", "", r.detachForeground(x))
 		}
 		// Each speaker sees the full discussion, but only resumes its own
 		// tool calls and treats its own answer as a completed reply.
@@ -534,7 +534,7 @@ func (r *Runtime) turn(x *execution) error {
 		if calls := pending(turnRecords); len(calls) > 0 {
 			x.restorePrivateArguments(calls)
 			if err = r.runTools(x, state, calls); err != nil {
-				return err
+				return wrapTurnStage("tools", "", err)
 			}
 			continue
 		}
@@ -545,7 +545,7 @@ func (r *Runtime) turn(x *execution) error {
 		if failed := lastMessage(turnRecords); !childLimited && !x.foregroundSteered && (failed == nil || failed.Error == nil) {
 			joined, err := r.guidance(x)
 			if err != nil {
-				return err
+				return wrapTurnStage("orchestration", "", err)
 			}
 			if joined {
 				x.foregroundSteered = true
@@ -557,7 +557,7 @@ func (r *Runtime) turn(x *execution) error {
 		}
 		selected, err := r.selectedAgent(x, state)
 		if err != nil {
-			return err
+			return wrapTurnStage("orchestration", "", err)
 		}
 		if selected {
 			continue
@@ -573,7 +573,7 @@ func (r *Runtime) turn(x *execution) error {
 		if last == nil || last.Error == nil {
 			delivered, err := r.foregroundStep(x, finishing && !x.callbackPending)
 			if err != nil {
-				return err
+				return wrapTurnStage("orchestration", "", err)
 			}
 			if delivered {
 				continue
@@ -582,7 +582,7 @@ func (r *Runtime) turn(x *execution) error {
 		if last != nil && last.Error != nil {
 			if last.Error.Code != nil && *last.Error.Code == "context_overflow" && recoveries < 2 {
 				if err = r.compact(x, binding, model.RouteOf(languageModel, inv.Session.ID), state, false); err != nil {
-					return err
+					return wrapTurnStage("compaction", "", err)
 				}
 				recoveries++
 				compacted = true
@@ -591,16 +591,16 @@ func (r *Runtime) turn(x *execution) error {
 			// The model failed, not the delegated work: children keep running
 			// and report to the next turn instead of being cancelled with it.
 			if err = r.detachForeground(x); err != nil {
-				return err
+				return wrapTurnStage("orchestration", "", err)
 			}
 			if lastRecord.ID == x.failedInferenceRecord && x.inferenceCause != nil {
-				return x.inferenceCause
+				return wrapTurnStage("inference", "", x.inferenceCause)
 			}
 			failure := &model.Failure{Kind: model.Other, Message: last.Error.Message, Exhausted: last.Error.RetryExhausted, WaitExhausted: last.Error.RetryWaitExhausted}
 			if last.Error.Code != nil {
 				failure.Kind = model.FailureKind(*last.Error.Code)
 			}
-			return failure
+			return wrapTurnStage("inference", "", failure)
 		}
 		if !x.callbackPending && inv.Run.Kind == protocol.ConversationRunKindTask {
 			delivered, err := r.deliverBackground(x, false)
@@ -673,10 +673,10 @@ func (r *Runtime) turn(x *execution) error {
 		}
 		x.modelSteps++
 		if err = r.infer(x, binding, languageModel, state, budget); err != nil {
-			if err == errChildHandedOff {
+			if errors.Is(err, errChildHandedOff) {
 				return nil
 			}
-			if err == errQueuedSteer {
+			if errors.Is(err, errQueuedSteer) {
 				x.modelSteps--
 				continue
 			}

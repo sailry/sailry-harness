@@ -514,6 +514,9 @@ type Services struct {
 	Credentials     func(protocol.NodeID) map[protocol.CredentialID]protocol.Credential
 	// OpenSession opens a session or, when absent or zero, the Node's new conversation.
 	OpenSession func(protocol.NodeID, protocol.SessionID)
+	// OpenArtifact opens a session-owned HTML artifact read-only in the current
+	// page's right panel (works on Bot, Tasks, and Conversation pages).
+	OpenArtifact func(node protocol.NodeID, session protocol.SessionID, artifact protocol.ArtifactID, title string) bool
 	// OpenDraftAt opens an unsent conversation on this Node in the given
 	// project and worktree. Zero IDs select the Node's ordinary draft location.
 	OpenDraftAt func(protocol.NodeID, protocol.ProjectID, protocol.WorktreeID)

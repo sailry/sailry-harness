@@ -131,6 +131,7 @@ func (h *stubHost) TurnPage(int)                      {}
 func (h *stubHost) Refresh()                          {}
 func (h *stubHost) OnActivityWidth(float32)           {}
 func (h *stubHost) WriteClipboard(s string) bool      { h.copied = s; return true }
+func (h *stubHost) ProjectsEnabled() bool             { return true }
 
 func TestBreakdownFoldingAndProjectionReuse(t *testing.T) {
 	clock := time.Date(2026, 4, 15, 14, 0, 0, 0, time.UTC)
@@ -448,5 +449,39 @@ func TestLiveUsageControllerCanonicalHostLabelFallbacks(t *testing.T) {
 	defer ctrlNoLabel.Close()
 	if got := ctrlNoLabel.nodeLabel(node); len(got) != 8 || got != "abcd0000" {
 		t.Fatalf("expected 8-char short ID fallback, got %q", got)
+	}
+}
+
+func TestUsagePageHidesProjectControlsWhenProjectsDisabled(t *testing.T) {
+	clock := time.Date(2026, 4, 15, 14, 0, 0, 0, time.UTC)
+	nowFn := func() time.Time { return clock }
+	ledger := preview.DemoUsage(preview.Demo("en", "local"), "en", nowFn)
+	cat := i18n.New(Locales)
+
+	for _, tc := range []struct {
+		name            string
+		projectsEnabled bool
+	}{
+		{name: "projects_disabled", projectsEnabled: false},
+		{name: "projects_enabled", projectsEnabled: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tester := ui.NewTester(func(c *ui.Context) {
+				i18n.Bind(c, cat)
+				ctrl := demoControllerFor(c, ledger, nowFn)
+				ctrl.projectsDisabled = !tc.projectsEnabled
+				ctrl.renderer.render(c, ctrl)
+			}, 1280, 900)
+			tester.SetLocale("en")
+			tester.Frame()
+			tester.Frame()
+
+			if got := tester.HasText("All projects"); got != tc.projectsEnabled {
+				t.Fatalf("HasText(\"All projects\") = %v, want %v", got, tc.projectsEnabled)
+			}
+			if got := tester.HasText("Project"); got != tc.projectsEnabled {
+				t.Fatalf("HasText(\"Project\") = %v, want %v", got, tc.projectsEnabled)
+			}
+		})
 	}
 }

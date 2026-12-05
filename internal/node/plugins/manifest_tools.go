@@ -25,8 +25,6 @@ func operationAction(operation protocol.ToolOperation) (protocol.PluginAction, b
 		return protocol.PluginActionReadArtifacts, true
 	case protocol.ToolOperationWriteArtifact:
 		return protocol.PluginActionWriteArtifacts, true
-	case protocol.ToolOperationSearchCode, protocol.ToolOperationOutlineCode, protocol.ToolOperationGraphCode:
-		return protocol.PluginActionReadCodeIndex, true
 	case protocol.ToolOperationInstallCodeServer, protocol.ToolOperationUninstallCodeServer, protocol.ToolOperationStartCodeServer, protocol.ToolOperationStopCodeServer:
 		return protocol.PluginActionManageCode, true
 	case protocol.ToolOperationCodePackages, protocol.ToolOperationCodeCatalog, protocol.ToolOperationCodeServers, protocol.ToolOperationCodeDiagnostics,
@@ -114,7 +112,7 @@ var (
 	// request. Every other change runs as a handler's bound operation, under
 	// that tool's approval.
 	flowActions = []protocol.PluginAction{
-		protocol.PluginActionReadRoles, protocol.PluginActionReadArtifacts, protocol.PluginActionReadCodeIndex, protocol.PluginActionReadGit,
+		protocol.PluginActionReadRoles, protocol.PluginActionReadArtifacts, protocol.PluginActionReadGit,
 		protocol.PluginActionReadWorktrees, protocol.PluginActionReadDatabases, protocol.PluginActionReadSsh, protocol.PluginActionReadFiles,
 		protocol.PluginActionReadWeb, protocol.PluginActionReadKnowledge, protocol.PluginActionReadCommands,
 		protocol.PluginActionReadStorage, protocol.PluginActionWriteStorage, protocol.PluginActionHttp,

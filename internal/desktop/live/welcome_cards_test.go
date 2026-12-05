@@ -94,7 +94,7 @@ func TestMountedComposerPresentationAndAssociation(t *testing.T) {
 	if first == nil || first.Association == nil || *first.Association != expected || first.Message.Text != "Draft 文本" {
 		t.Fatalf("unexpected first send: %+v", first)
 	}
-	if first.Project == nil || *first.Project != project || first.Worktree == nil || *first.Worktree != tree || first.Config == nil || first.Config.Provider != snapshot.Providers[1].ID || first.Execution != protocol.ConversationExecutionModel || first.Config.Permission != protocol.PermissionAsk {
+	if first.Project == nil || *first.Project != project || first.Worktree == nil || *first.Worktree != tree || first.Config == nil || first.Config.Provider != snapshot.Providers[1].ID || first.Execution != protocol.ConversationExecutionModel || first.Config.Permission != protocol.PermissionProject {
 		t.Fatalf("wrong first turn project, tree, model or permission: %+v", first)
 	}
 	invalid := host.mountConversation(view.ConversationSpec{Association: &key, Project: protocol.ProjectID{99}.String()})

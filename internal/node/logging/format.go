@@ -34,7 +34,7 @@ var fields = []struct {
 	{"turn", local}, {"worktree", local}, {"provider", local}, {"provider_name", local}, {"model", local},
 	{"package", local}, {"digest", local}, {"settings_revision", local}, {"handler", local}, {"invocation", local},
 	{"call", local}, {"artifact_id", local}, {"attachment_id", local}, {"revision", local}, {"command", local},
-	{"operation", public}, {"stage", local}, {"detail", local}, {"source_kind", local}, {"reason", local},
+	{"operation", public}, {"origin_operation", local}, {"tool", local}, {"stage", local}, {"detail", local}, {"source_kind", local}, {"reason", local},
 	{"command_stage", local}, {"configuration_reason", local}, {"reason_code", local}, {"report_ref", local},
 	{"cause_code", public}, {"cause_component", local}, {"cause_category", local}, {"upstream_status", local},
 	{"websocket_close_code", local}, {"attempt", local}, {"limit", local}, {"request_mode", local}, {"transport", local},
@@ -205,7 +205,8 @@ func Remote(values Fields) Fields {
 	}
 	if safe["phase"] == Failed {
 		switch reason, _ := values["reason_code"].(string); reason {
-		case "draft_not_saveable", "selection_unmapped", "queue_revision_changed", "queue_item_not_pending", "queue_input_consumed", "queue_input_not_editable", "guidance_not_pending", "recipient_stopping", "recipient_not_running", "recipient_not_task", "recipient_is_source", "guidance_scope_mismatch":
+		case "draft_not_saveable", "selection_unmapped", "queue_revision_changed", "queue_item_not_pending", "queue_input_consumed", "queue_input_not_editable", "guidance_not_pending", "recipient_stopping", "recipient_not_running", "recipient_not_task", "recipient_is_source", "guidance_scope_mismatch",
+			"tool_doom_loop", "turn_setup", "turn_resources", "turn_authorization", "turn_model", "turn_tools", "turn_history", "turn_prompt", "turn_compaction", "turn_inference", "turn_orchestration", "turn_cleanup", "turn_hooks", "turn_phases", "turn_routed_follow_up":
 			safe["reason_code"] = reason
 		}
 		stage, _ := values["stage"].(string)
@@ -225,6 +226,18 @@ func Remote(values Fields) Fields {
 				case "preflight", "map_selection", "workspace_mutation", "file_search":
 					safe["stage"] = stage
 				}
+			}
+			if origin, _ := values["origin_operation"].(string); token(origin) {
+				safe["origin_operation"] = origin
+			}
+		}
+		if safe["area"] == "agent" {
+			switch stage {
+			case "setup", "resources", "authorization", "model_capture", "model_resolve", "tools", "history", "prompt", "compaction", "inference", "orchestration", "cleanup", "hooks", "phases", "routed_follow_up":
+				safe["stage"] = stage
+			}
+			if tool, _ := values["tool"].(string); validRemoteTool(tool) {
+				safe["tool"] = tool
 			}
 		}
 		if safe["area"] == "command" && (safe["operation"] == "check_ssh" || safe["operation"] == "install_host" || safe["operation"] == "open_ssh_terminal" || safe["operation"] == "run_ssh" || safe["operation"] == "transfer_ssh") {
@@ -286,6 +299,40 @@ func preferencesWriteDiagnostic(stage, reason string) bool {
 		}
 	}
 	return false
+}
+
+// validRemoteTool accepts only explicitly classified tool tokens:
+// "mcp", "third_party", "builtin.<ident>", or "official.<pack>.<ident>".
+func validRemoteTool(value string) bool {
+	if value == "" || len(value) > 64 {
+		return false
+	}
+	if value == "mcp" || value == "third_party" {
+		return true
+	}
+	if name, ok := strings.CutPrefix(value, "builtin."); ok {
+		return token(name) && !strings.HasSuffix(name, ".")
+	}
+	if rest, ok := strings.CutPrefix(value, "official."); ok {
+		pack, tool, found := strings.Cut(rest, ".")
+		if !found || strings.HasSuffix(pack, "-") || strings.Contains(pack, "--") {
+			return false
+		}
+		return lowerIdent(pack, '-') && lowerIdent(tool, '_')
+	}
+	return false
+}
+
+func lowerIdent(value string, extra byte) bool {
+	if value == "" || value[0] < 'a' || value[0] > 'z' {
+		return false
+	}
+	for _, b := range []byte(value) {
+		if !(b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == extra) {
+			return false
+		}
+	}
+	return true
 }
 
 const (

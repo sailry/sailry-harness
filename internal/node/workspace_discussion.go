@@ -21,15 +21,15 @@ func (node *Node) discussionTools(ctx context.Context, inv *store.AgentInvocatio
 	var project []engine.Tool
 	directory := inv.Session.Association.IsDirectoryDiscussion()
 	owner, registered := node.directoryDiscussions.Lookup(inv.Session.Association)
-	for _, module := range node.registeredModules {
+	for _, module := range node.modules.Modules {
 		if directory && (!registered || module.ID() != owner.Module) {
 			continue
 		}
-		provider, ok := module.Module.(moduleapi.DiscussionToolProvider)
-		if !ok || !provider.ProvidesDiscussionTools() || !module.RuntimeAvailable(node.runningModuleServices()) {
+		provider, ok := module.(moduleapi.DiscussionToolProvider)
+		if !ok || !provider.ProvidesDiscussionTools() || !node.moduleActive(module) {
 			continue
 		}
-		modHost := node.moduleHostFor(module.Module)
+		modHost := node.moduleHostFor(module)
 		modHost.discussionProject = true
 		modHost.turnSession = inv.Session.ID
 		var err error

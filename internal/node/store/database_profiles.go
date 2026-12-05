@@ -109,9 +109,13 @@ func saveDatabase(ctx context.Context, db *sql.Conn, input protocol.CommandSaveD
 	}
 	profile := input.Profile
 	profile.Name = strings.TrimSpace(profile.Name)
+	profile.Notes = strings.TrimSpace(profile.Notes)
 	profile.Folder = strings.TrimSpace(profile.Folder)
 	if profile.Name == "" || len(profile.Name) > 256 {
 		return protocol.Output{}, nil, invalid("invalid database profile name")
+	}
+	if len(profile.Notes) > 512 || strings.ContainsFunc(profile.Notes, unicode.IsControl) {
+		return protocol.Output{}, nil, invalid("invalid database notes")
 	}
 	if len(profile.Folder) > 128 || strings.ContainsFunc(profile.Folder, unicode.IsControl) {
 		return protocol.Output{}, nil, invalid("invalid database folder name")

@@ -162,9 +162,9 @@ func (s *State) FillPrompt(text string) bool {
 	return true
 }
 
-// OpenModels is the ModelControls shortcut: it opens the model controls, in
-// the compact settings popover when the toolbar is folded, or the Node's model
-// settings while no model is offered. A read-only composer does nothing.
+// OpenModels is the ModelControls shortcut: it opens the model controls, or
+// the Node's model settings while no model is offered. A read-only composer
+// does nothing.
 func (s *State) OpenModels(ctx *Context) {
 	switch {
 	case ctx.Readonly || ctx.Child:
@@ -172,8 +172,6 @@ func (s *State) OpenModels(ctx *Context) {
 		if ctx.SelectModel != nil {
 			ctx.SelectModel()
 		}
-	case s.isCompact(ctx):
-		s.settings, s.page, s.layer = true, settingsMain, layerMain
 	default:
 		s.picker, s.layer = true, layerMain
 	}
@@ -598,15 +596,12 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 	})
 }
 
-// toolbar is attach, then the settings popover when compact (unless mode and
-// permission are hidden, where it stays in the model chip's end slot), mode and
-// permission, and the packages' start-aligned controls; at the end, which
-// wraps under them when it does not fit, the packages' end-aligned controls,
-// the rings, the model chip unless compact, dictation, and send or stop
-// (hidden while dictating, unless a reply runs). Compact, the packages'
-// controls are rows of the settings popover. Everything is 4 apart.
+// toolbar is attach, permission, and the packages' start-aligned controls; at
+// the end, which wraps under them when it does not fit, the packages'
+// end-aligned controls, the rings, the model chip (icon-only when narrow),
+// dictation, and send or stop (hidden while dictating, unless a reply runs).
+// Everything is 4 apart.
 func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit func() bool) {
-	compact := s.isCompact(ctx)
 	slot := ctx.ToolbarSlot
 	if s.inlineToolbarCompact() && ctx.ToolbarCompactSlot != nil {
 		slot = ctx.ToolbarCompactSlot
@@ -628,15 +623,11 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 			if slot != nil {
 				slot(c.Key("native-toolbar"))
 			}
-			if !ctx.HideDevelopment && compact && !ctx.modeHidden() {
-				s.settingsButton(c, ctx, actions)
-			} else if !ctx.HideDevelopment && !ctx.modeHidden() {
+			if !ctx.HideDevelopment && !ctx.modeHidden() {
 				s.permissionMenu(c, ctx)
 			}
 			if !ctx.HideDevelopment {
 				s.indicators(c, ctx, true)
-			}
-			if !compact && !ctx.HideDevelopment {
 				s.renderPluginControls(c, "composer", ControlStart)
 			}
 		})
@@ -647,20 +638,16 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 			end.Shrink(0)
 		}
 		end.Children(func() {
-			if !compact && !ctx.HideDevelopment {
-				s.renderPluginControls(c, "composer", ControlEnd)
-			}
 			if !ctx.HideDevelopment {
+				s.renderPluginControls(c, "composer", ControlEnd)
 				s.renderPluginControls(c, "model", ControlStart)
 				s.indicators(c, ctx, false)
 			}
 			if !ctx.HideModelPicker {
 				if ctx.SingleModel {
 					s.profileModelMenu(c, ctx)
-				} else if !compact {
+				} else {
 					s.modelChip(c, ctx, actions)
-				} else if !ctx.HideDevelopment && ctx.modeHidden() {
-					s.settingsButton(c, ctx, actions)
 				}
 			}
 			if ctx.Docked && ctx.HideModelPicker && s.Indicator != nil {
@@ -737,15 +724,13 @@ func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 				s.workspaceProjectButton(c, ctx)
 				return
 			}
-			if !narrow {
-				if !ctx.LocationLocked || s.width == 0 || s.width >= lockedProjectWidth {
-					s.projectButton(c, ctx, actions, toolbarForm)
-				}
-				s.hostButton(c, ctx, toolbarForm)
-				s.worktreeMenu(c, ctx, actions, toolbarForm)
-				if ctx.CheckoutControl != nil {
-					ctx.CheckoutControl(c, false)
-				}
+			if !ctx.LocationLocked || s.width == 0 || s.width >= lockedProjectWidth {
+				s.projectButton(c, ctx, actions, toolbarForm)
+			}
+			s.hostButton(c, ctx, toolbarForm)
+			s.worktreeMenu(c, ctx, actions, toolbarForm)
+			if ctx.CheckoutControl != nil {
+				ctx.CheckoutControl(c, false)
 			}
 			s.renderPluginControls(c, "context", ControlStart)
 		})

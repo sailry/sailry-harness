@@ -11,13 +11,24 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func runningTerminalsInWorktree(t *testing.T, node *Node, worktree protocol.WorktreeID) int {
+	t.Helper()
+	count := 0
+	for _, info := range snapshotFixture(t, node).Terminals {
+		if info.Status.Kind == "running" && info.Worktree != nil && *info.Worktree == worktree {
+			count++
+		}
+	}
+	return count
+}
+
 // A real shell runs in the project while it is removed.
 func TestProjectRemovalClosesLiveTerminal(t *testing.T) {
 	node := nodeFixture(t)
 	project, worktree := projectFixture(t, node)
 	launch := protocol.TerminalLaunch{Worktree: worktree, Access: protocol.ProcessAccessUnrestricted, Viewport: protocol.TerminalViewport{Columns: 80, Rows: 24}, Appearance: protocol.TerminalAppearance{ColorScheme: protocol.TerminalColorSchemeLight}}
 	opened, valid := dispatchPayload[protocol.TerminalInfo](commandFixture(t, node, protocol.Command{Kind: "create_terminal", Data: launch}).Data)
-	if !valid || opened.Status.Kind != "running" || len(node.terminals.List(worktree)) != 1 {
+	if !valid || opened.Status.Kind != "running" || runningTerminalsInWorktree(t, node, worktree) != 1 {
 		t.Fatalf("terminal = %#v", opened)
 	}
 	remove := func(expected protocol.Project) *protocol.Fault {
@@ -28,13 +39,13 @@ func TestProjectRemovalClosesLiveTerminal(t *testing.T) {
 	if fault := remove(stale); fault == nil || fault.Code != protocol.ErrorCodeRevisionConflict || fault.Details != nil {
 		t.Fatalf("stale removal = %#v", fault)
 	}
-	if len(node.terminals.List(worktree)) != 1 {
+	if runningTerminalsInWorktree(t, node, worktree) != 1 {
 		t.Fatal("a refused removal closed the project's terminal")
 	}
 	if fault := remove(project); fault != nil {
 		t.Fatal("an open terminal refused the removal its confirmation promises:", fault)
 	}
-	if len(snapshotFixture(t, node).Projects) != 0 || len(node.terminals.List(worktree)) != 0 {
+	if len(snapshotFixture(t, node).Projects) != 0 || runningTerminalsInWorktree(t, node, worktree) != 0 {
 		t.Fatal("removal kept the project or its terminal")
 	}
 	if closed := terminalFixture(t, node, opened.ID); closed.Status.Kind != "closed" {
@@ -68,7 +79,7 @@ func TestTerminalResultUnrecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(30 * time.Second)
-	for len(node.terminals.List(worktree)) != 1 {
+	for runningTerminalsInWorktree(t, node, worktree) != 1 {
 		if time.Now().After(deadline) {
 			t.Fatal("the terminal did not start")
 		}
@@ -80,7 +91,7 @@ func TestTerminalResultUnrecorded(t *testing.T) {
 		t.Fatalf("a started terminal whose row was not stored = %#v, %v", result.Output, result.Fault)
 	}
 	replay := dispatchFixture(t, node, node.ID(), request)
-	if replay.Fault == nil || *replay.Fault != *result.Fault || len(node.terminals.List(worktree)) != 1 {
-		t.Fatalf("replay = %v, %d terminals", replay.Fault, len(node.terminals.List(worktree)))
+	if replay.Fault == nil || *replay.Fault != *result.Fault || runningTerminalsInWorktree(t, node, worktree) != 1 {
+		t.Fatalf("replay = %v, %d terminals", replay.Fault, runningTerminalsInWorktree(t, node, worktree))
 	}
 }

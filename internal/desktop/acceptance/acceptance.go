@@ -116,7 +116,10 @@ func (w *window) open(prepare func(*preview.Data)) error {
 	if prepare != nil {
 		prepare(data)
 	}
-	w.app = shell.NewWithAssembly(data, w.assembly)
+	assembly := w.assembly
+	assembly.EnableProjects = true
+	assembly.DefaultPage = shell.ConversationPage
+	w.app = shell.NewWithAssembly(data, assembly)
 	w.app.Effects = false
 	w.tester = ui.NewTesterWith(w.app.View, 1280, 820, ui.TesterOptions{
 		Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true},

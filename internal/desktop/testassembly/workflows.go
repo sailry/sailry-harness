@@ -1,6 +1,8 @@
 package testassembly
 
 import (
+	"encoding/json"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -27,14 +29,34 @@ func (s *ExecutionFixture) Render(c *ui.Context) {
 	settings.Switch(c, "execution-fixture", i18n.T(c, "settings_code_index"), "", &s.Draft, true)
 }
 
+type ExecutionFixtureSettings struct {
+	Revision   uint64 `json:"revision"`
+	Enabled    bool   `json:"enabled"`
+	Persistent *bool  `json:"persistent,omitempty"`
+}
+
+type ExecutionFixtureSaveInput struct {
+	Settings         ExecutionFixtureSettings `json:"settings"`
+	ExpectedRevision uint64                   `json:"expected_revision"`
+}
+
 func (s *ExecutionFixture) Read() {
 	if s.Pending || s.host.Execute == nil {
 		return
 	}
 	s.Pending = true
-	s.host.Execute(protocol.Command{Kind: "read_code_index_settings"}, func(_ *ui.Context, out protocol.Output, _ error) {
+	s.host.Execute(protocol.Command{Kind: protocol.CallNativeModule, Data: &protocol.NativeModuleCall{
+		Module: "execution_fixture", Action: "read", Scope: protocol.NativeModuleScopeProfile, ReadOnly: true, Input: json.RawMessage(`{}`),
+	}}, func(_ *ui.Context, out protocol.Output, _ error) {
 		s.Pending = false
-		if value, ok := out.Data.(protocol.CodeIndexSettings); ok {
+		var res protocol.NativeModuleResult
+		if v, ok := out.Data.(protocol.NativeModuleResult); ok {
+			res = v
+		} else if v, ok := out.Data.(*protocol.NativeModuleResult); ok && v != nil {
+			res = *v
+		}
+		var value ExecutionFixtureSettings
+		if len(res.Output) > 0 && json.Unmarshal(res.Output, &value) == nil {
 			s.Saved, s.Draft, s.Revision, s.Persistent = value.Enabled, value.Enabled, value.Revision, value.Persistent
 		}
 	})
@@ -49,9 +71,12 @@ func (s *ExecutionFixture) SavePersistent(enabled bool) { s.save(new(enabled)) }
 
 func (s *ExecutionFixture) save(persistent *bool) {
 	s.Pending = true
-	command := protocol.Command{Kind: "save_code_index_settings", Data: protocol.CommandSaveCodeIndexSettingsPayload{
-		Settings:         protocol.CodeIndexSettings{Revision: s.Revision, Enabled: s.Draft, Persistent: persistent},
+	raw, _ := json.Marshal(ExecutionFixtureSaveInput{
+		Settings:         ExecutionFixtureSettings{Revision: s.Revision, Enabled: s.Draft, Persistent: persistent},
 		ExpectedRevision: s.Revision,
+	})
+	command := protocol.Command{Kind: protocol.CallNativeModule, Data: &protocol.NativeModuleCall{
+		Module: "execution_fixture", Action: "save", Scope: protocol.NativeModuleScopeProfile, Input: raw,
 	}}
 	s.host.Save(command, settings.Messages{Conflict: "code_index_settings_conflict"}, func(out protocol.Output, ok bool) {
 		s.Pending = false
@@ -60,7 +85,14 @@ func (s *ExecutionFixture) save(persistent *bool) {
 			s.Read()
 			return
 		}
-		if value, valid := out.Data.(protocol.CodeIndexSettings); valid {
+		var res protocol.NativeModuleResult
+		if v, valid := out.Data.(protocol.NativeModuleResult); valid {
+			res = v
+		} else if v, valid := out.Data.(*protocol.NativeModuleResult); valid && v != nil {
+			res = *v
+		}
+		var value ExecutionFixtureSettings
+		if len(res.Output) > 0 && json.Unmarshal(res.Output, &value) == nil {
 			s.Saved, s.Revision, s.Persistent = value.Enabled, value.Revision, value.Persistent
 		}
 	})

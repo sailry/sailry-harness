@@ -39,6 +39,7 @@ type Assembly struct {
 	PluginControlReplacements []PluginControlReplacement
 	MetricContributions       []MetricContribution
 	ProviderUI                func(*settings.State) ProviderUI
+	TerminalRuntime           func(TerminalRuntimeHost) TerminalRuntimeBinding
 	SSHHostInstall            bool
 	Locales                   []fs.FS
 	panelResources            []panelRegistration
@@ -96,6 +97,7 @@ type MetricBinding struct {
 	Statistics func(*ui.Context, ComposerMetricScope) []conversation.Metric
 	Provider   func(*ui.Context, string, string) *settings.ChannelUsage
 	Sync       func()
+	Refresh    func(node string)
 	Close      func()
 }
 
@@ -168,6 +170,11 @@ type WindowContext struct {
 	// SidebarVisible reports whether this window displays the shared conversation
 	// navigation; a contributor may keep its row projections current independently.
 	SidebarVisible func() bool
+	// ProjectsEnabled reports whether this assembly registered the Projects
+	// workspace (Assembly.EnableProjects). Harness modules such as Reminders,
+	// Scheduled Tasks, and Usage use this to hide project-specific filters and
+	// fields in products that assemble without Projects (e.g., pure-Bot Work).
+	ProjectsEnabled bool
 }
 
 // WindowBinding belongs to one registered page in one window. Sync runs
@@ -525,6 +532,7 @@ func (a *App) BindWindow(ctx context.Context) {
 			SidebarVisible: func() bool {
 				return ctx.Err() == nil && a.windowBound && (supportsDemo || !a.DemoOn()) && a.showsConversationNavigation()
 			},
+			ProjectsEnabled: a.projectsEnabled,
 		})
 	}
 	for _, contribution := range a.metricContributions {
@@ -536,6 +544,7 @@ func (a *App) BindWindow(ctx context.Context) {
 			Visible: func() bool {
 				return ctx.Err() == nil && a.windowBound && !a.DemoOn()
 			},
+			ProjectsEnabled: a.projectsEnabled,
 		}))
 	}
 }
@@ -622,6 +631,16 @@ func (a *App) ProviderUsage(c *ui.Context, node, channel string) *settings.Chann
 		}
 	}
 	return nil
+}
+
+// RefreshProviderUsage asks all bound metric contributors to immediately
+// refresh cached provider usage for node.
+func (a *App) RefreshProviderUsage(node string) {
+	for _, binding := range a.metricBindings {
+		if binding.Refresh != nil {
+			binding.Refresh(node)
+		}
+	}
 }
 
 // NativePageUsage returns the counter declared by the current native page.

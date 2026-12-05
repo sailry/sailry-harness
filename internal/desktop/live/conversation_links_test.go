@@ -55,6 +55,7 @@ func conversationLinkSnapshot(node byte, directory string) (protocol.Snapshot, p
 
 func conversationLinkRuntime(t *testing.T, assembly shell.Assembly, snapshot protocol.Snapshot) (*Runtime, *terminalTabsTestNode) {
 	t.Helper()
+	assembly.EnableProjects = true
 	r, source := snapshotFixture(t, snapshot)
 	r.App = shell.NewLiveWithAssembly(Sidebar(snapshot, r.Preferences.Data), assembly)
 	r.App.Sidebar.Selected = snapshot.Sessions[0].ID.String()

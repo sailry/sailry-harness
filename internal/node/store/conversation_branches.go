@@ -358,6 +358,14 @@ func forkConversationAt(ctx context.Context, db *sql.Conn, input protocol.Comman
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}
+	if input.Through != nil && *input.Through != (protocol.TurnID{}) {
+		value, _, err := forkConversation(ctx, db, protocol.CommandForkConversationPayload{Session: input.Session, Through: *input.Through, ExpectedRevision: input.ExpectedRevision})
+		if err != nil {
+			return protocol.Output{}, nil, err
+		}
+		value.Worktree = input.Worktree
+		return reviseSession(ctx, db, value)
+	}
 	if len(groups) == 0 {
 		value, e := insertBranchSession(ctx, db, current, input.Worktree)
 		if e != nil {

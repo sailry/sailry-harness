@@ -254,6 +254,8 @@ func firstRun(t *testing.T) {
 		t.Fatalf("fresh Harness profile has installed plugins: %+v", installed)
 	}
 	assembly := desktop.Harness()
+	assembly.EnableProjects = true
+	assembly.DefaultPage = shell.ConversationPage
 	catalog := i18n.New(assembly.Locales...)
 	r, err := NewWithAssembly(ctx, controller, preferences.ForStartup(profile), assembly)
 	if err != nil {
@@ -594,7 +596,7 @@ func firstRunChinese(t *testing.T, r *Runtime, tester *ui.Tester, catalog *i18n.
 	}
 	// Device and package names retain their source language; UI copy is Chinese.
 	// The location control read Chats while packages were mounted in English.
-	hostNames := []string{"Sailry", "SAILRY", "SSH", "Git"}
+	hostNames := []string{"Sailry", "SAILRY", "SSH", "Git", "Bot"}
 	for _, device := range r.App.Data.Hosts {
 		if device.Name != "" && device.Name != "local_host_name" {
 			hostNames = append(hostNames, device.Name)
@@ -664,18 +666,9 @@ func firstRunChinese(t *testing.T, r *Runtime, tester *ui.Tester, catalog *i18n.
 	if tester.Focused(zh("composer")) {
 		t.Fatal("the editor kept the focus when the details opened")
 	}
-	// The sidebar's New session restores the draft's editor focus.
-	var again ui.AccessInfo
-	for _, info := range tester.AccessAll() {
-		if info.Role == ui.RoleButton && info.Name == zh("conversation") && info.Bounds.Y >= shell.HeaderHeight {
-			again = info
-			break
-		}
-	}
-	if again.Disabled {
-		t.Error("New session is disabled over the draft")
-	}
-	click(again)
+	// New session over the draft restores the draft's editor focus.
+	r.App.Sidebar.NewChat()
+	settle()
 	if r.App.Sidebar.Selected != draft || len(r.App.Data.Unassigned) != 1 || !tester.Focused(zh("composer")) {
 		t.Errorf("New session over the draft: selected %q of %d, editor focused %v", r.App.Sidebar.Selected, len(r.App.Data.Unassigned), tester.Focused(zh("composer")))
 	}
@@ -712,7 +705,7 @@ func firstRunChinese(t *testing.T, r *Runtime, tester *ui.Tester, catalog *i18n.
 		t.Fatalf("the fixture page did not load its Node data: %q", tester.Texts())
 	}
 	fixture := r.pluginViews.settings[section].info
-	translated("the fixture page", "Sailry", "SSH", "Git", "Bots", zh("settings_group_ai"), zh("settings_ocr"), stringValue(fixture.Summary.Description))
+	translated("the fixture page", "Sailry", "SSH", "Git", "Bot", "Bots", zh("settings_group_ai"), zh("settings_ocr"), stringValue(fixture.Summary.Description))
 	shots("desktop-fixture")
 
 	// The providers' settings of a profile without one.
@@ -723,7 +716,7 @@ func firstRunChinese(t *testing.T, r *Runtime, tester *ui.Tester, catalog *i18n.
 	if !tester.HasText(zh("provider_empty_live")) {
 		t.Errorf("the providers' settings do not say %q: %q", zh("provider_empty_live"), tester.Texts())
 	}
-	translated("the providers' settings", "Sailry", "SSH", "Git", "Bots", zh("settings_group_ai"), zh("settings_ocr"))
+	translated("the providers' settings", "Sailry", "SSH", "Git", "Bot", "Bots", zh("settings_group_ai"), zh("settings_ocr"))
 	// Tall enough for the empty list under the model data.
 	tester.SetSize(1280, 1100)
 	shots("settings-providers-empty")

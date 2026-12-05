@@ -112,7 +112,6 @@ const (
 	FeatureUseSaveCompaction      FeatureUse = "settings.save.compaction"
 	FeatureUseSavePython          FeatureUse = "settings.save.python"
 	FeatureUseSaveLocalModels     FeatureUse = "settings.save.local_models"
-	FeatureUseSaveCodeIndex       FeatureUse = "settings.save.code_index"
 	FeatureUseSaveKnowledge       FeatureUse = "settings.save.knowledge"
 	FeatureUseSaveSSH             FeatureUse = "settings.save.ssh"
 	FeatureUseSaveDatabase        FeatureUse = "settings.save.database"
@@ -142,7 +141,7 @@ var featureUses = []FeatureUse{
 	FeatureUseSaveProvider, FeatureUseSaveTeam, FeatureUseSaveRole, FeatureUseSaveConnector, FeatureUseSaveMCP, FeatureUseSavePlugin,
 	FeatureUseSaveHooks, FeatureUseSaveBackup, FeatureUseSaveTerminal, FeatureUseSaveMedia, FeatureUseSavePower, FeatureUseSaveTelemetry,
 	FeatureUseSaveNetwork, FeatureUseSaveSandbox, FeatureUseSaveSearch, FeatureUseSaveCompaction, FeatureUseSavePython,
-	FeatureUseSaveLocalModels, FeatureUseSaveCodeIndex, FeatureUseSaveKnowledge, FeatureUseSaveSSH,
+	FeatureUseSaveLocalModels, FeatureUseSaveKnowledge, FeatureUseSaveSSH,
 	FeatureUseSaveDatabase, FeatureUseSaveComputer, FeatureUseSaveExternalBrowser, FeatureUseSaveMemory,
 }
 

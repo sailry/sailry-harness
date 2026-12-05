@@ -138,7 +138,8 @@ func (a *App) shortcuts(c *ui.Context) {
 			a.run(c, id)
 		}
 	}
-	if a.Page != ConversationPage {
+	modulePanel := a.hasModulePagePanel()
+	if a.Page != ConversationPage && !modulePanel {
 		return
 	}
 	for _, resource := range a.Panel.ResourceList() {
@@ -149,8 +150,11 @@ func (a *App) shortcuts(c *ui.Context) {
 		if key == 0 || !c.Shortcut(mods, key) || c.ShortcutRepeated() {
 			continue
 		}
-		if a.PanelOpen && a.Panel.Active.Kind == resource.Kind && resource.New != nil && a.panelFocused(c) {
+		if a.PanelOpen && a.Panel.Active.Kind == resource.Kind && resource.New != nil {
 			a.Panel.New(resource.Kind)
+		} else if modulePanel {
+			a.RevealPanel()
+			a.Panel.Open(resource.Kind)
 		} else {
 			a.openPanel(resource.Kind)
 		}

@@ -107,6 +107,8 @@ func replayRecording(ctx context.Context, recording core.RecordingSession, resul
 	w.evidence("replay_scope", scope)
 	w.evidence("recording", fmt.Sprintf("%d recorded snapshots; %d dropped snapshots; capture truncated=%t", len(recording.Frames), recording.DroppedFrames, recording.Truncated))
 	cv := &viewmodel.Conversation{ID: recording.Session.String(), Node: recording.Node.String(), Title: "Recorded conversation"}
+	w.assembly.EnableProjects = true
+	w.assembly.DefaultPage = shell.ConversationPage
 	w.app = shell.NewLiveWithAssembly(&viewmodel.Data{Unassigned: []*viewmodel.Conversation{cv}, Workspace: &viewmodel.Workspace{}}, w.assembly)
 	w.app.Effects, w.app.NavOpen = false, false
 	w.app.Sidebar.Selected = cv.ID
@@ -448,6 +450,8 @@ func (probe *recordedReplyProbe) check(parent *window, turns []conversation.Turn
 	if probe.w == nil {
 		probe.cv = &viewmodel.Conversation{ID: parent.result.Session, Title: "Recorded reply"}
 		probe.w = &window{ctx: parent.ctx, result: parent.result, assembly: parent.assembly}
+		probe.w.assembly.EnableProjects = true
+		probe.w.assembly.DefaultPage = shell.ConversationPage
 		probe.w.app = shell.NewLiveWithAssembly(&viewmodel.Data{Unassigned: []*viewmodel.Conversation{probe.cv}, Workspace: &viewmodel.Workspace{}}, probe.w.assembly)
 		probe.w.app.Effects, probe.w.app.NavOpen = false, false
 		probe.w.app.Sidebar.Selected = probe.cv.ID
@@ -641,6 +645,8 @@ func inspectRecordedCall(parent *window, turn *conversation.Turn, call conversat
 	cv := &viewmodel.Conversation{ID: parent.result.Session, Title: "Recorded tool", Turns: []conversation.Turn{{
 		ID: turn.ID, Reply: conversation.Reply{Status: turn.Reply.Status, Blocks: []conversation.Block{{Kind: conversation.ToolsBlock, Calls: []conversation.Call{call}}}},
 	}}}
+	w.assembly.EnableProjects = true
+	w.assembly.DefaultPage = shell.ConversationPage
 	w.app = shell.NewLiveWithAssembly(&viewmodel.Data{Unassigned: []*viewmodel.Conversation{cv}, Workspace: &viewmodel.Workspace{}}, w.assembly)
 	w.app.Effects, w.app.NavOpen = false, false
 	w.app.Sidebar.Selected = cv.ID

@@ -62,13 +62,14 @@ type toastNotice struct {
 }
 
 type controller struct {
-	mu       sync.Mutex
-	ctx      context.Context
-	cancel   context.CancelFunc
-	services viewapi.Services
-	visible  func() bool
-	nowFn    func() time.Time
-	loc      *time.Location
+	mu              sync.Mutex
+	ctx             context.Context
+	cancel          context.CancelFunc
+	services        viewapi.Services
+	visible         func() bool
+	projectsEnabled bool
+	nowFn           func() time.Time
+	loc             *time.Location
 
 	closed        bool
 	onChangeUnsub func()
@@ -509,13 +510,6 @@ func (ctrl *controller) inspect(item ReminderItem, tab string) {
 	if needReload {
 		ctrl.reload()
 	}
-}
-
-func (ctrl *controller) closePanel() {
-	ctrl.mu.Lock()
-	ctrl.panel = nil
-	ctrl.mu.Unlock()
-	ctrl.wake()
 }
 
 func (ctrl *controller) setPanelTab(tab string) {

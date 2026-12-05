@@ -429,7 +429,7 @@ func scriptCommandAllowed(kind string) bool {
 		"create_knowledge_collection", "update_knowledge_collection", "pause_knowledge_collection", "rebuild_knowledge_collection", "delete_knowledge_collection",
 		"remove_plugin_value", "remove_plugin_conversation_value", "read_plugin_settings",
 		"read_plugin_connection", "publish_notification", "dispatch", "stop_dispatch_turn",
-		"read_file", "search_code", "outline_code", "graph_code", "cancel_code_index_query",
+		"read_file",
 		"read_file_lines", "find_files", "write_file", "edit_file", "delete_file", "move_file",
 		"create_directory", "list_directory", "search_files", "inspect_git", "read_git_diff",
 		"read_git_log", "read_git_show", "read_git_blame", "list_git_changes", "read_git_change",

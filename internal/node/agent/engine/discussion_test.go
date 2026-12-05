@@ -767,6 +767,8 @@ func TestGroupChatStripsLeakedSpeakerPrefix(t *testing.T) {
 	}{
 		{name: "space after bracket", chunks: []string{"[Spe", "aker: 通用助手] ", "在的，你说。"}, want: "在的，你说。"},
 		{name: "newline after bracket", chunks: []string{"[Speaker: 通用助手]\n", "在的，你说。"}, want: "在的，你说。"},
+		{name: "leading newline before speaker tag", chunks: []string{"\n", "[Speaker: 通用助手] ", "我会重新派发"}, want: "我会重新派发"},
+		{name: "leading space before normal text preserved", chunks: []string{" ", "正常文本"}, want: " 正常文本"},
 		{name: "markdown link preserved", chunks: []string{"[docs](https://example.com)", " ok"}, want: "[docs](https://example.com) ok"},
 		{name: "normal text zero delay", chunks: []string{"你好", "世界"}, want: "你好世界"},
 		{name: "incomplete bracket flushed", chunks: []string{"[Spe"}, want: "[Spe"},

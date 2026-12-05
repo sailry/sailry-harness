@@ -185,7 +185,7 @@ func TestTerminalInventory(t *testing.T) {
 			if ssh {
 				running.Worktree, running.Access, running.Directory, running.Ssh = nil, nil, nil, &profile
 			}
-			node.terminalChangedBy(node.ctx, running)
+			_ = (nodeModuleHost{node: node}).SaveTerminal(node.ctx, running, true)
 			if info := changed(running.ID); info.Status.Kind != "running" || info.Owner == nil {
 				t.Fatalf("running event = %#v", info)
 			}
@@ -194,7 +194,7 @@ func TestTerminalInventory(t *testing.T) {
 			}
 			ended := running
 			ended.Status, ended.Owner, ended.Revision = final, nil, 2
-			node.terminalChangedBy(node.ctx, ended)
+			_ = (nodeModuleHost{node: node}).SaveTerminal(node.ctx, ended, true)
 			if info := changed(running.ID); info.Status.Kind != final.Kind || info.Owner != nil || info.Revision != 2 {
 				t.Fatalf("final event = %#v", info)
 			}
@@ -241,7 +241,10 @@ func TestTerminalRecovery(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	owner := protocol.NodeID{1}
-	storage, err := store.Open(ctx, t.TempDir(), owner)
+	storage, err := store.OpenWithSchema(ctx, t.TempDir(), owner,
+		`CREATE TABLE IF NOT EXISTS terminals (id TEXT PRIMARY KEY,worktree TEXT REFERENCES worktrees(id) ON DELETE CASCADE,owner TEXT REFERENCES users(id),body BLOB NOT NULL);`,
+		`CREATE TABLE IF NOT EXISTS terminal_settings (singleton INTEGER PRIMARY KEY CHECK(singleton=1),body BLOB NOT NULL);`,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

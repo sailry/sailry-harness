@@ -242,7 +242,11 @@ func (agent *acpAgent) markStale(session string) {
 	if agent.stale == nil {
 		agent.stale = map[string]bool{}
 	}
+	if len(agent.stale) >= 256 {
+		clear(agent.stale)
+	}
 	agent.stale[session] = true
+	delete(agent.commands, session)
 	agent.mu.Unlock()
 }
 

@@ -261,9 +261,9 @@ void main() {
         '${scope}view': '{"ok":true}',
         '${scope}previews': '{"s1":["1","hi"]}',
         '${scope}settings/providers': '[]',
-        '${scope}assistant/board': '{}',
+        '${scope}metadata/board': '{}',
         '${scope}detail/d1': 'd' * 12,
-        '${scope}assistant/task_report/r1': 'r' * 12,
+        '${scope}detail/task_report/r1': 'r' * 12,
       });
       await Future<void>.delayed(const Duration(milliseconds: 2));
       await store.write({'${scope}conversation/old': 'a' * 40});
@@ -287,9 +287,9 @@ void main() {
           '${scope}view',
           '${scope}previews',
           '${scope}settings/providers',
-          '${scope}assistant/board',
+          '${scope}metadata/board',
           '${scope}detail/d1',
-          '${scope}assistant/task_report/r1',
+          '${scope}detail/task_report/r1',
           '${scope}conversation/new',
         ]),
       );

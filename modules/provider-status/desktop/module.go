@@ -242,6 +242,11 @@ func bindProviderStatus(window shell.WindowContext) shell.MetricBinding {
 			tracker.PauseHidden()
 			reconcile()
 		},
+		Refresh: func(nodeStr string) {
+			if nodeID, ok := parseNodeID(nodeStr, services.Node); ok {
+				tracker.RefreshNode(nodeID)
+			}
+		},
 		Close: func() {
 			visible.Store(false)
 			unsub()

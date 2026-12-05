@@ -25,6 +25,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/computer"
 	"github.com/sailry/sailry-harness/internal/node/externalbrowser"
 	"github.com/sailry/sailry-harness/internal/node/files"
+	"github.com/sailry/sailry-harness/internal/node/host"
 	"github.com/sailry/sailry-harness/internal/node/mcp"
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
@@ -65,7 +66,189 @@ func (node *Node) moduleHostByID(moduleID string) nodeModuleHost {
 	return nodeModuleHost{node: node, moduleID: moduleID}
 }
 
-func (h nodeModuleHost) HasCodeIndex() bool { return h.node.codeIndex != nil }
+func (h nodeModuleHost) AuthorizeCommand(ctx context.Context, caller protocol.NodeID, request protocol.Request) error {
+	if h.node == nil || h.node.profile == nil {
+		return &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "node storage is unavailable"}
+	}
+	_, err := h.node.authorizeCommand(ctx, caller, request)
+	return err
+}
+
+func (h nodeModuleHost) OpenModuleDB(ctx context.Context, namespace string) (moduleapi.ModuleDB, error) {
+	if h.node == nil || h.node.profile == nil || h.node.profile.Store == nil {
+		return nil, core.ErrStopped
+	}
+	return h.node.profile.Store.OpenModuleDB(ctx, namespace)
+}
+
+func (h nodeModuleHost) PrepareDatabaseOperation(ctx context.Context, command protocol.Command) (store.DatabaseOperation, error) {
+	if h.node == nil || h.node.profile == nil || h.node.profile.Store == nil {
+		return store.DatabaseOperation{}, core.ErrStopped
+	}
+	var prepared store.DatabaseOperation
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		var err error
+		prepared, err = store.PrepareDatabase(ctx, db, h.node.profile.Ownership.Path, command)
+		return err
+	})
+	return prepared, err
+}
+
+func (h nodeModuleHost) WorkspaceRoot(ctx context.Context, worktree protocol.WorktreeID, allowMissing bool) (string, error) {
+	if h.node == nil {
+		return "", core.ErrStopped
+	}
+	return h.node.workspaceRoot(ctx, worktree, allowMissing)
+}
+
+func (h nodeModuleHost) TerminalEnvironment() []string {
+	if h.node == nil {
+		return nil
+	}
+	return h.node.environment.TerminalValues()
+}
+
+func (h nodeModuleHost) SandboxTerminal(root string, command, environment []string) ([]string, []string, func(), error) {
+	if h.node == nil || h.node.processes == nil {
+		return nil, nil, nil, core.ErrStopped
+	}
+	return h.node.processes.SandboxTerminal(root, command, environment)
+}
+
+func (h nodeModuleHost) ListWSLDistributions(ctx context.Context, env []string) ([]protocol.WslDistribution, error) {
+	if h.node == nil || h.node.wsl == nil {
+		return nil, nil
+	}
+	return h.node.wsl.List(ctx, env)
+}
+
+func (h nodeModuleHost) Transfers() *files.Transfers {
+	if h.node == nil {
+		return nil
+	}
+	return h.node.transfers
+}
+
+func (h nodeModuleHost) HostInstallations() *host.Installations {
+	if h.node == nil {
+		return nil
+	}
+	return h.node.hostInstalls
+}
+
+func (h nodeModuleHost) Link() *link.Link {
+	if h.node == nil {
+		return nil
+	}
+	return h.node.Link()
+}
+
+func (h nodeModuleHost) RecoverTerminals(ctx context.Context) error {
+	if h.node == nil || h.node.profile == nil || h.node.profile.Store == nil {
+		return core.ErrStopped
+	}
+	return h.node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error { return store.RecoverTerminals(ctx, db) })
+}
+
+func (h nodeModuleHost) SaveTerminal(ctx context.Context, info protocol.TerminalInfo, notify bool) error {
+	if h.node == nil || h.node.profile == nil || h.node.profile.Store == nil {
+		return core.ErrStopped
+	}
+	if notify {
+		if err := h.node.begin(); err != nil {
+			return err
+		}
+		defer h.node.work.Done()
+	}
+	err := h.node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
+		changes, err := store.SaveTerminal(ctx, db, info, notify)
+		if err == nil {
+			_, err = store.RecordEvents(ctx, db, h.node.ID(), changes)
+		}
+		return err
+	})
+	if err == nil {
+		h.node.publish()
+	}
+	return err
+}
+
+func (h nodeModuleHost) ListWorktreeTerminals(ctx context.Context, worktree protocol.WorktreeID) ([]protocol.TerminalInfo, error) {
+	if h.node == nil || h.node.profile == nil || h.node.profile.Store == nil {
+		return nil, core.ErrStopped
+	}
+	values := []protocol.TerminalInfo{}
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		snapshot, err := store.Snapshot(ctx, db, h.node.ID())
+		for _, value := range snapshot.Terminals {
+			if value.Worktree != nil && *value.Worktree == worktree {
+				values = append(values, value)
+			}
+		}
+		return err
+	})
+	return values, err
+}
+
+func (h nodeModuleHost) ListSSHTerminals(ctx context.Context, profile protocol.SshID, caller protocol.NodeID) ([]protocol.TerminalInfo, error) {
+	if h.node == nil || h.node.profile == nil || h.node.profile.Store == nil {
+		return nil, core.ErrStopped
+	}
+	var values []protocol.TerminalInfo
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		var err error
+		values, err = store.ListSshTerminals(ctx, db, profile, caller)
+		return err
+	})
+	return values, err
+}
+
+func (h nodeModuleHost) ReadTerminalSettings(ctx context.Context) (protocol.TerminalSettings, error) {
+	if h.node == nil || h.node.profile == nil || h.node.profile.Store == nil {
+		return protocol.TerminalSettings{}, core.ErrStopped
+	}
+	var settings protocol.TerminalSettings
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		var err error
+		settings, err = store.ReadTerminalSettings(ctx, db)
+		return err
+	})
+	return settings, err
+}
+
+func (h nodeModuleHost) SaveTerminalSettings(ctx context.Context, settings protocol.TerminalSettings) (protocol.TerminalSettings, error) {
+	if h.node == nil || h.node.profile == nil || h.node.profile.Store == nil {
+		return protocol.TerminalSettings{}, core.ErrStopped
+	}
+	var saved protocol.TerminalSettings
+	err := h.node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
+		var changes []protocol.Event
+		var err error
+		saved, changes, err = store.SaveTerminalSettings(ctx, db, settings)
+		if err == nil {
+			_, err = store.RecordEvents(ctx, db, h.node.ID(), changes)
+		}
+		return err
+	})
+	if err == nil {
+		h.node.publish()
+	}
+	return saved, err
+}
+
+func (h nodeModuleHost) ReadSSHProfile(ctx context.Context, id protocol.SshID, revision uint64) (protocol.SshProfile, protocol.SshCredential, error) {
+	if h.node == nil || h.node.profile == nil || h.node.profile.Store == nil {
+		return protocol.SshProfile{}, protocol.SshCredential{}, core.ErrStopped
+	}
+	var profile protocol.SshProfile
+	var credential protocol.SshCredential
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		var err error
+		profile, credential, err = store.ReadSsh(ctx, db, id, revision)
+		return err
+	})
+	return profile, credential, err
+}
 
 func (h nodeModuleHost) BrowserAvailable(inv *store.AgentInvocation) bool {
 	return h.node.browsers.available(inv.Caller)
@@ -383,11 +566,6 @@ func (h nodeModuleHost) RunWorkspaceOperation(ctx context.Context, inv *store.Ag
 	if !readOnly {
 		return protocol.Output{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "workflow helper only runs read-only workspace operations"}
 	}
-	if op == protocol.ToolOperationSearchCode || op == protocol.ToolOperationOutlineCode || op == protocol.ToolOperationGraphCode {
-		if h.node.codeIndex == nil {
-			return protocol.Output{}, &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: codeIndexUnavailable}
-		}
-	}
 	command, err := operations.Command(op, args, inv.Run.Worktree, inv.Session.ID, inv.Run.Turn, inv.Worktree.Project, true)
 	if err != nil {
 		return protocol.Output{}, err
@@ -480,6 +658,7 @@ func (h nodeModuleHost) WorkspaceTool(inv *store.AgentInvocation, cfg moduleapi.
 	}
 	observed := workspaceRevisions{worktreeID: inv.Run.Worktree, worktree: inv.Worktree.Path}
 	fullFiles := inv.Turn.Config.Permission == protocol.PermissionFull && externalFileOperation(op)
+	externalReadFiles := !fullFiles && externalReadFileOperation(op)
 	if observesRevisions(op) {
 		tool.ObserveHistory = observed.update
 	}
@@ -494,9 +673,11 @@ func (h nodeModuleHost) WorkspaceTool(inv *store.AgentInvocation, cfg moduleapi.
 		}
 		worktree := filepath.Clean(inv.Worktree.Path)
 		var scope externalFileScope
-		if fullFiles {
+		if fullFiles || externalReadFiles {
 			worktree = resolvedPath(worktree)
-			canonical := func(path string) (string, error) { return localPath(worktree, canonicalPath(path)), nil }
+			canonical := func(path string) (string, error) {
+				return localPath(worktree, canonicalPath(resolveRelativeExternalPath(worktree, path))), nil
+			}
 			var err error
 			if args, err = fileArgPaths(op, args, canonical); err != nil {
 				return err
@@ -504,6 +685,15 @@ func (h nodeModuleHost) WorkspaceTool(inv *store.AgentInvocation, cfg moduleapi.
 			paths := collectFileArgPaths(op, args)
 			scope.root = externalRoot(worktree, paths)
 			if scope.root != "" {
+				if externalReadFiles {
+					for _, path := range paths {
+						if filepath.IsAbs(path) && !withinWorkspace(filepath.Clean(path), worktree) {
+							if err := h.node.checkExternalReadAllowed(op, path); err != nil {
+								return err
+							}
+						}
+					}
+				}
 				for _, path := range paths {
 					if !filepath.IsAbs(path) {
 						scope.worktree = worktree
@@ -1509,6 +1699,25 @@ func (h nodeModuleHost) ReadSessionTranscript(ctx context.Context, session proto
 	return sessionTranscriptEntries(history, limit), nil
 }
 
+func (h nodeModuleHost) ListSessionArtifacts(ctx context.Context, session protocol.SessionID) ([]protocol.ArtifactSummary, error) {
+	if h.node == nil {
+		return nil, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "node is unavailable"}
+	}
+	var page protocol.ArtifactPage
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		if err := store.CheckSessionAccess(ctx, db, session); err != nil {
+			return err
+		}
+		var err error
+		page, err = store.ListArtifacts(ctx, db, session, nil, 64)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return page.Items, nil
+}
+
 func (h nodeModuleHost) ReadProjectTaskTranscript(ctx context.Context, task protocol.RequestID, session protocol.SessionID, limit int) ([]moduleapi.SessionTranscriptEntry, error) {
 	if h.node == nil || h.moduleID == "" {
 		return nil, permissionDenied()
@@ -2508,7 +2717,7 @@ func (node *Node) moduleToolPresentation(name string) (protocol.ToolPresentation
 
 func (node *Node) moduleTools(ctx context.Context, inv *store.AgentInvocation) ([]engine.Tool, error) {
 	var tools []engine.Tool
-	if len(node.registeredModules) == 0 {
+	if len(node.modules.Modules) == 0 {
 		return tools, nil
 	}
 	claimed := map[string]bool{}
@@ -2517,14 +2726,12 @@ func (node *Node) moduleTools(ctx context.Context, inv *store.AgentInvocation) (
 			claimed[reference.Name] = true
 		}
 	}
-	// A code-index module can still provide file-only tools without its service.
-	running := node.runningModuleServices() | moduleapi.ServiceCodeIndex
 	owner, hasOwner := node.directoryDiscussions.Lookup(inv.Session.Association)
-	for _, module := range node.registeredModules {
-		if module.Services&^running != 0 {
+	for _, module := range node.modules.Modules {
+		if !node.moduleActive(module) {
 			continue
 		}
-		modHost := node.moduleHostFor(module.Module)
+		modHost := node.moduleHostFor(module)
 		modHost.turnSession = inv.Session.ID
 		if inv.FullConversationTools && hasOwner && module.ID() == owner.Module {
 			modHost.discussionProject = true
@@ -2551,9 +2758,8 @@ func (node *Node) moduleTools(ctx context.Context, inv *store.AgentInvocation) (
 }
 
 func (node *Node) hasReplacedPlugin(name, digest string) bool {
-	running := node.runningModuleServices() | moduleapi.ServiceCodeIndex
-	for _, module := range node.registeredModules {
-		if module.Services&^running == 0 && slices.Contains(module.ReplacesPlugins(), name) {
+	for _, module := range node.modules.Modules {
+		if node.moduleActive(module) && slices.Contains(module.ReplacesPlugins(), name) {
 			return legacyNativeToolPackage(name, digest)
 		}
 	}
@@ -2714,6 +2920,92 @@ func (h nodeModuleHost) ResolveSessionApproval(ctx context.Context, session prot
 	return resolved, nil
 }
 
+func (h nodeModuleHost) ReadSessionContextStats(ctx context.Context, session protocol.SessionID) (moduleapi.SessionContextStats, error) {
+	if h.node == nil || h.moduleID == "" {
+		return moduleapi.SessionContextStats{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "module identity is required"}
+	}
+	if err := requireLocalOrInternalCaller(ctx); err != nil {
+		return moduleapi.SessionContextStats{}, err
+	}
+	ctx = h.node.pluginContext(ctx)
+	var stats moduleapi.SessionContextStats
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		local, err := store.LocalUser(ctx, db)
+		if err != nil {
+			return err
+		}
+		localCtx := store.WithCapturedUser(store.WithUser(ctx, local), local.ID)
+		stats, err = store.ReadSessionContextStats(localCtx, db, session)
+		return err
+	})
+	return stats, err
+}
+
+func (h nodeModuleHost) ReadRoleContextWindow(ctx context.Context, role protocol.RoleReference) (uint32, error) {
+	if h.node == nil || h.moduleID == "" {
+		return 0, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "module identity is required"}
+	}
+	if err := requireLocalOrInternalCaller(ctx); err != nil {
+		return 0, err
+	}
+	ctx = h.node.pluginContext(ctx)
+	var limit uint32
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		local, err := store.LocalUser(ctx, db)
+		if err != nil {
+			return err
+		}
+		localCtx := store.WithCapturedUser(store.WithUser(ctx, local), local.ID)
+		limit, err = store.ReadRoleContextWindow(localCtx, db, role)
+		return err
+	})
+	return limit, err
+}
+
+func (h nodeModuleHost) SwitchModuleSessionBot(ctx context.Context, req moduleapi.SessionBotSwitch) (protocol.Session, error) {
+	if h.node == nil || h.moduleID == "" {
+		return protocol.Session{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "module identity is required"}
+	}
+	if err := requireLocalOrInternalCaller(ctx); err != nil {
+		return protocol.Session{}, err
+	}
+	if h.turnSession != (protocol.SessionID{}) && h.turnSession == req.Session {
+		return protocol.Session{}, &protocol.Fault{Code: protocol.ErrorCodeBusy, Message: "cannot switch Bot on the currently executing session"}
+	}
+	if active, ok := engine.ActiveTurnSession(ctx); ok && active == req.Session {
+		return protocol.Session{}, &protocol.Fault{Code: protocol.ErrorCodeBusy, Message: "cannot switch Bot on the currently executing session"}
+	}
+	ctx = h.node.pluginContext(ctx)
+	publication := h.node.agent.LockPublication()
+	var session protocol.Session
+	var changes []protocol.Event
+	err := h.node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
+		local, err := store.LocalUser(ctx, db)
+		if err != nil {
+			return err
+		}
+		localCtx := store.WithCapturedUser(store.WithUser(ctx, local), local.ID)
+		session, changes, err = store.SwitchModuleSessionBot(localCtx, db, h.node.ID(), h.moduleID, req)
+		if err != nil || len(changes) == 0 {
+			return err
+		}
+		_, err = store.RecordEvents(localCtx, db, h.node.ID(), changes)
+		return err
+	})
+	if err == nil && len(changes) != 0 {
+		h.node.conversationEvents(changes)
+	}
+	publication()
+	if err != nil {
+		return protocol.Session{}, err
+	}
+	if len(changes) != 0 {
+		h.node.publish()
+		h.node.agent.Committed()
+	}
+	return session, nil
+}
+
 func (node *Node) moduleModelContext(ctx context.Context, inv *store.AgentInvocation) ([]string, error) {
 	var parts []string
 	owner := ""
@@ -2723,20 +3015,19 @@ func (node *Node) moduleModelContext(ctx context.Context, inv *store.AgentInvoca
 		}
 		owner = origin.Module
 	}
-	running := node.runningModuleServices()
-	for _, registered := range node.registeredModules {
-		provider, ok := registered.Module.(moduleapi.ModelContextProvider)
-		if !ok || !registered.RuntimeAvailable(running) {
+	for _, module := range node.modules.Modules {
+		provider, ok := module.(moduleapi.ModelContextProvider)
+		if !ok || !node.moduleActive(module) {
 			continue
 		}
-		host := node.moduleHostFor(registered.Module)
+		host := node.moduleHostFor(module)
 		host.turnSession = inv.Session.ID
 		contextParts, err := provider.ModelContextForTurn(ctx, host, inv)
 		if err != nil {
 			return nil, err
 		}
 		parts = append(parts, contextParts...)
-		if host.projectWorkPolicy && registered.ID() == owner {
+		if host.projectWorkPolicy && module.ID() == owner {
 			owner = ""
 		}
 	}

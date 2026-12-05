@@ -41,6 +41,10 @@ func (ctrl *controller) render(c *ui.Context) {
 
 	filtered := make([]ReminderItem, 0, len(items))
 	for _, it := range items {
+		if !ctrl.projectsEnabled {
+			filtered = append(filtered, it)
+			continue
+		}
 		switch projFilter {
 		case "all":
 			filtered = append(filtered, it)
@@ -65,20 +69,26 @@ func (ctrl *controller) render(c *ui.Context) {
 	}
 
 	kit.Page(c, "reminders-page", t("reminders_page_title"), t("reminders_description"), func() {
-		// Toolbar: Project filter + New reminder button.
-		ui.Row(c.Key("toolbar")).FillWidth().Wrap().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Children(func() {
-			filterOpts := ctrl.projectFilterOptions(projects, items, t)
-			selectedFilter := projFilter
-			el, changed := kit.SelectField(c.Key("project-filter"), "reminders-project-filter", &selectedFilter, kit.SelectProps{
-				Label:       t("reminders_project"),
-				Placeholder: t("reminders_all_projects"),
-				Options:     filterOpts,
-			})
-			el.Width(200).MaxWidthPercent(100)
-			if changed {
-				ctrl.mu.Lock()
-				ctrl.projFilter = selectedFilter
-				ctrl.mu.Unlock()
+		// Toolbar: optional Project filter + New reminder button.
+		toolbarJustify := ui.End
+		if ctrl.projectsEnabled {
+			toolbarJustify = ui.SpaceBetween
+		}
+		ui.Row(c.Key("toolbar")).FillWidth().Wrap().AlignItems(ui.Center).Justify(toolbarJustify).Gap(12).Children(func() {
+			if ctrl.projectsEnabled {
+				filterOpts := ctrl.projectFilterOptions(projects, items, t)
+				selectedFilter := projFilter
+				el, changed := kit.SelectField(c.Key("project-filter"), "reminders-project-filter", &selectedFilter, kit.SelectProps{
+					Label:       t("reminders_project"),
+					Placeholder: t("reminders_all_projects"),
+					Options:     filterOpts,
+				})
+				el.Width(200).MaxWidthPercent(100)
+				if changed {
+					ctrl.mu.Lock()
+					ctrl.projFilter = selectedFilter
+					ctrl.mu.Unlock()
+				}
 			}
 			kit.Primary(c.Key("create"), t("reminders_create"), disabled).Children(func() {
 				ui.Text(c, t("reminders_create")).FontSize(kit.RowFont).SingleLine()
@@ -226,10 +236,12 @@ func (ctrl *controller) renderReminderRow(c *ui.Context, item ReminderItem, nowM
 			} else {
 				titleEl.TextColor(p.SurfaceForeground)
 			}
-			ui.Row(c.Key("project")).AlignItems(ui.Center).Gap(4).MinWidth(0).Children(func() {
-				ui.Icon(c, icons.Folder).FontSize(12).TextColor(p.MutedForeground).Shrink(0)
-				ui.Text(c, projName).FontSize(kit.CaptionFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
-			})
+			if ctrl.projectsEnabled || item.Reminder.Project != nil {
+				ui.Row(c.Key("project")).AlignItems(ui.Center).Gap(4).MinWidth(0).Children(func() {
+					ui.Icon(c, icons.Folder).FontSize(12).TextColor(p.MutedForeground).Shrink(0)
+					ui.Text(c, projName).FontSize(kit.CaptionFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+				})
+			}
 		})
 
 		// Time / Overdue tag.
@@ -369,41 +381,43 @@ func (ctrl *controller) renderEditorDialog(c *ui.Context, t Translate) {
 			})
 
 			// 4. Project
-			kit.Field(c, "field-project", t("reminders_project"), "", func() {
-				projOpts := []kit.SelectOption{{Value: "none", Label: t("reminders_no_project")}}
-				selectedProj := "none"
-				if ed.project != nil {
-					selectedProj = ed.project.String()
-				}
-				foundProj := selectedProj == "none"
-				for _, pr := range projects {
-					if pr.Node != ed.executionNode {
-						continue
+			if ctrl.projectsEnabled || ed.project != nil {
+				kit.Field(c, "field-project", t("reminders_project"), "", func() {
+					projOpts := []kit.SelectOption{{Value: "none", Label: t("reminders_no_project")}}
+					selectedProj := "none"
+					if ed.project != nil {
+						selectedProj = ed.project.String()
 					}
-					id := pr.Project.ID.String()
-					if id == selectedProj {
-						foundProj = true
+					foundProj := selectedProj == "none"
+					for _, pr := range projects {
+						if pr.Node != ed.executionNode {
+							continue
+						}
+						id := pr.Project.ID.String()
+						if id == selectedProj {
+							foundProj = true
+						}
+						projOpts = append(projOpts, kit.SelectOption{Value: id, Label: pr.Project.Name})
 					}
-					projOpts = append(projOpts, kit.SelectOption{Value: id, Label: pr.Project.Name})
-				}
-				if !foundProj {
-					projOpts = append(projOpts, kit.SelectOption{Value: selectedProj, Label: t("reminders_unavailable_project")})
-				}
-				el, changed := kit.SelectField(c.Key("select"), "reminder-editor-project", &selectedProj, kit.SelectProps{
-					Label:       t("reminders_project"),
-					Placeholder: t("reminders_project_placeholder"),
-					Options:     projOpts,
-					Disabled:    disabled,
+					if !foundProj {
+						projOpts = append(projOpts, kit.SelectOption{Value: selectedProj, Label: t("reminders_unavailable_project")})
+					}
+					el, changed := kit.SelectField(c.Key("select"), "reminder-editor-project", &selectedProj, kit.SelectProps{
+						Label:       t("reminders_project"),
+						Placeholder: t("reminders_project_placeholder"),
+						Options:     projOpts,
+						Disabled:    disabled,
+					})
+					el.FillWidth()
+					if changed {
+						if selectedProj == "none" {
+							ed.project = nil
+						} else if parsed, err := protocol.ParseProjectID(selectedProj); err == nil {
+							ed.project = &parsed
+						}
+					}
 				})
-				el.FillWidth()
-				if changed {
-					if selectedProj == "none" {
-						ed.project = nil
-					} else if parsed, err := protocol.ParseProjectID(selectedProj); err == nil {
-						ed.project = &parsed
-					}
-				}
-			})
+			}
 
 			// 5. Remind me checkbox + DateInput/TimeInput
 			ui.Checkbox(c.Key("timed"), &ed.timed, t("reminders_timed")).Disabled(disabled)

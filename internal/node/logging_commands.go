@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,7 +13,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/sailry/sailry-harness/internal/link"
-	"github.com/sailry/sailry-harness/internal/node/codeindexapi"
 	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -80,8 +80,8 @@ var transientCommands = func() map[string]observation {
 			"list_media_models", "read_media_settings", "synthesize_speech", "search_models", "read_model_versions", "resolve_model", "query_knowledge",
 			"read_knowledge_citation", "list_knowledge_collections", "read_resource_catalog", "inspect_terminal", "inspect_request", "list_credentials", "browse_database",
 			"test_database", "inspect_host", "read_host_metrics", "read_plugin_memory", "read_computer_permissions", "read_computer_settings", "read_external_browser_settings", "read_suggestion_settings", "read_memory_catalog", "read_memory_entry", "read_provider_account_usage", "list_scheduled_tasks", "read_scheduled_task", "read_scheduled_task_runtime", "read_scheduled_task_history", "list_reminders", "read_reminder", "read_reminder_history", "browse_files",
-			"read_file", "search_code", "outline_code", "graph_code", "cancel_code_index_query", "fetch_web",
-			"cancel_web_fetch", "search_web", "cancel_web_search", "test_search_driver", "read_code_index_settings", "read_hooks", "read_personal_instructions",
+			"read_file", "fetch_web",
+			"cancel_web_fetch", "search_web", "cancel_web_search", "test_search_driver", "read_hooks", "read_personal_instructions",
 			"read_file_lines", "read_image", "find_files", "read_office", "read_notebook", "read_attachment",
 			"read_git_head", "list_git_branches", "resolve_git_revision",
 			"read_git_stash", "read_git_output", "list_git_remote_tags", "read_git_log", "read_git_commit", "read_git_show",
@@ -121,9 +121,39 @@ var identifierFields = map[reflect.Type]map[string]string{
 	reflect.TypeFor[protocol.WorktreeID](): {"worktree": "worktree"},
 }
 
+// commandOperationName returns the effective operation name for logging and
+// diagnostics, unwrapping CallNativeModule to its module action.
+func commandOperationName(command protocol.Command) string {
+	if command.Kind == protocol.CallNativeModule {
+		switch call := command.Data.(type) {
+		case *protocol.NativeModuleCall:
+			if call != nil && call.Action != "" {
+				return call.Action
+			}
+		case protocol.NativeModuleCall:
+			if call.Action != "" {
+				return call.Action
+			}
+		}
+	}
+	return command.Kind
+}
+
 // commandIdentifiers names the scope a command addresses from the top level
 // of its payload.
 func commandIdentifiers(data any) []slog.Attr {
+	switch call := data.(type) {
+	case *protocol.NativeModuleCall:
+		if call != nil && len(call.Input) > 0 {
+			return nativeModuleInputIdentifiers(call.Input)
+		}
+		return nil
+	case protocol.NativeModuleCall:
+		if len(call.Input) > 0 {
+			return nativeModuleInputIdentifiers(call.Input)
+		}
+		return nil
+	}
 	payload := reflect.ValueOf(data)
 	for payload.Kind() == reflect.Pointer && !payload.IsNil() {
 		payload = payload.Elem()
@@ -147,6 +177,32 @@ func commandIdentifiers(data any) []slog.Attr {
 	return attrs
 }
 
+func nativeModuleInputIdentifiers(raw json.RawMessage) []slog.Attr {
+	var scope struct {
+		Session  *protocol.SessionID  `json:"session"`
+		Turn     *protocol.TurnID     `json:"turn"`
+		Provider *protocol.ProviderID `json:"provider"`
+		Worktree *protocol.WorktreeID `json:"worktree"`
+	}
+	if json.Unmarshal(raw, &scope) != nil {
+		return nil
+	}
+	var attrs []slog.Attr
+	if scope.Session != nil && *scope.Session != (protocol.SessionID{}) {
+		attrs = append(attrs, slog.String("session", scope.Session.String()))
+	}
+	if scope.Turn != nil && *scope.Turn != (protocol.TurnID{}) {
+		attrs = append(attrs, slog.String("turn", scope.Turn.String()))
+	}
+	if scope.Provider != nil && *scope.Provider != (protocol.ProviderID{}) {
+		attrs = append(attrs, slog.String("provider", scope.Provider.String()))
+	}
+	if scope.Worktree != nil && *scope.Worktree != (protocol.WorktreeID{}) {
+		attrs = append(attrs, slog.String("worktree", scope.Worktree.String()))
+	}
+	return attrs
+}
+
 // attachLogging gives the process's log to the Node that owns its profile:
 // earlier daily files retire and failed operations reach error reporting.
 func (node *Node) attachLogging() {
@@ -155,7 +211,7 @@ func (node *Node) attachLogging() {
 	}
 	node.logs = true
 	_ = logging.Retain(node.profile.Ownership.Path)
-	logging.SetReport(node.telemetry.Record)
+	logging.SetReportWithTrace(node.telemetry.RecordWithTrace)
 }
 
 func (node *Node) detachLogging() {
@@ -171,7 +227,7 @@ func (node *Node) commandSpan(caller protocol.NodeID, request protocol.Request) 
 	if !node.logs {
 		return nil
 	}
-	class, name := commandObservation(request.Command), request.Command.Kind
+	class, name := commandObservation(request.Command), commandOperationName(request.Command)
 	var sourceKind string
 	switch {
 	case name == "read_plugin_conversation_value":
@@ -251,9 +307,6 @@ func rejectCommand(span *logging.Span, kind string, fault *protocol.Fault, aband
 	expected := fault.Code == protocol.ErrorCodeNotFound || fault.Code == protocol.ErrorCodeInvalidRequest ||
 		fault.Code == protocol.ErrorCodePermissionDenied && fault.Message == resourceAccessDenied ||
 		fault.Code == protocol.ErrorCodeUnavailable && fault.Details != nil && fault.Details.Kind == "network"
-	if codeIndexCommand(kind) && fault.Code == protocol.ErrorCodeUnavailable && fault.Message == codeIndexUnavailable {
-		expected = true
-	}
 	switch kind {
 	case "inspect_git":
 		if fault.Code == protocol.ErrorCodeBusy && fault.GitInspectionReason == protocol.GitInspectionDeadlineExceeded {
@@ -283,11 +336,6 @@ func rejectCommand(span *logging.Span, kind string, fault *protocol.Fault, aband
 	case "read_plugin_callback":
 		// The Node's invocation limit refuses the read before the handler runs.
 		if fault.Code == protocol.ErrorCodeBusy && fault.Details == nil && fault.Message == pluginCallbackCapacityMessage {
-			expected = true
-		}
-	case "search_code", "outline_code", "graph_code":
-		if codeindexapi.ReaderWaitExpired(fault) {
-			span.Set(slog.String("reason_code", "code_reader_wait"))
 			expected = true
 		}
 	}
@@ -346,7 +394,7 @@ func reportFault(span *logging.Span, original *protocol.Fault) *protocol.Fault {
 
 // Dispatch admits a command and observes every one that changes data.
 func (node *Node) Dispatch(ctx context.Context, caller protocol.NodeID, request protocol.Request) (link.Admission, error) {
-	kind := request.Command.Kind
+	kind := commandOperationName(request.Command)
 	span := node.commandSpan(caller, request)
 	accepted, err := node.admitCommand(ctx, caller, request)
 	if err != nil {
@@ -379,6 +427,7 @@ func (node *Node) Dispatch(ctx context.Context, caller protocol.NodeID, request 
 				fault, err = delivered, delivered
 			}
 		}
+		span.Set(logging.StackAttr(err))
 		span.Set(slog.String("command_stage", "admission"))
 		rejectCommand(span, kind, fault, abandoned)
 		return accepted, err

@@ -21,37 +21,62 @@ import (
 const applicationID = 0x5341494c
 
 type Store struct {
-	Node      *Handle
-	Knowledge *Handle
-	NodeID    protocol.NodeID
-	Profile   string
+	Node        *Handle
+	Knowledge   *Handle
+	NodeID      protocol.NodeID
+	Profile     string
+	moduleDBsMu sync.Mutex
+	moduleDBs   map[string]*Handle
 }
 
 func (storage *Store) Close() error {
-	var knowledge, node error
+	var errs []error
+	storage.moduleDBsMu.Lock()
+	handles := storage.moduleDBs
+	storage.moduleDBs = nil
+	storage.moduleDBsMu.Unlock()
+	for _, h := range handles {
+		if h != nil {
+			errs = append(errs, h.Close())
+		}
+	}
 	if storage.Knowledge != nil {
-		knowledge = storage.Knowledge.Close()
+		errs = append(errs, storage.Knowledge.Close())
 	}
 	if storage.Node != nil {
-		node = storage.Node.Close()
+		errs = append(errs, storage.Node.Close())
 	}
-	return errors.Join(knowledge, node)
+	return errors.Join(errs...)
 }
 
 // CloseIdle closes each database that no read or write is using.
 func (storage *Store) CloseIdle() error {
-	var knowledge, node error
+	var errs []error
+	storage.moduleDBsMu.Lock()
+	handles := maps.Clone(storage.moduleDBs)
+	storage.moduleDBsMu.Unlock()
+	for _, h := range handles {
+		if h != nil {
+			errs = append(errs, h.closeIdle())
+		}
+	}
 	if storage.Knowledge != nil {
-		knowledge = storage.Knowledge.closeIdle()
+		errs = append(errs, storage.Knowledge.closeIdle())
 	}
 	if storage.Node != nil {
-		node = storage.Node.closeIdle()
+		errs = append(errs, storage.Node.closeIdle())
 	}
-	return errors.Join(knowledge, node)
+	return errors.Join(errs...)
 }
 
 // Open is called only by the owner of the profile's advisory lock.
-func Open(ctx context.Context, profile string, node protocol.NodeID) (_ *Store, failure error) {
+func Open(ctx context.Context, profile string, node protocol.NodeID) (*Store, error) {
+	return OpenWithSchema(ctx, profile, node)
+}
+
+// OpenWithSchema opens the profile store and includes any additional module
+// SQLite DDL statements in node.turso's schema creation, upgrade, and audit.
+func OpenWithSchema(ctx context.Context, profile string, node protocol.NodeID, extraDDL ...string) (_ *Store, failure error) {
 	storage := filepath.Join(profile, "storage")
 	if err := core.PrivateDirectory(storage); err != nil {
 		return nil, err
@@ -69,7 +94,7 @@ func Open(ctx context.Context, profile string, node protocol.NodeID) (_ *Store, 
 			_ = handle.Close()
 		}
 	}()
-	definition, err := prepareSchema(ctx, handle, node)
+	definition, err := prepareSchema(ctx, handle, node, extraDDL...)
 	if err != nil {
 		return nil, err
 	}
@@ -119,10 +144,11 @@ type currentSchema struct {
 	expected schemaObjects
 	plan     schemaPlan
 	path     string
+	extraDDL []string
 }
 
-func prepareSchema(ctx context.Context, handle *Handle, node protocol.NodeID) (currentSchema, error) {
-	definition := currentSchema{path: handle.Path()}
+func prepareSchema(ctx context.Context, handle *Handle, node protocol.NodeID, extraDDL ...string) (currentSchema, error) {
+	definition := currentSchema{path: handle.Path(), extraDDL: slices.Clone(extraDDL)}
 	err := handle.Read(ctx, func(connection *sql.Conn) error {
 		fresh, err := schemaOwnership(ctx, connection, definition.path)
 		if err != nil {
@@ -149,7 +175,10 @@ func prepareSchema(ctx context.Context, handle *Handle, node protocol.NodeID) (c
 				}
 			}
 		}
-		definition.expected, err = referenceSchema(ctx, filepath.Dir(handle.Path()), pluginIndexes...)
+		additional := make([]string, 0, len(definition.extraDDL)+len(pluginIndexes))
+		additional = append(additional, definition.extraDDL...)
+		additional = append(additional, pluginIndexes...)
+		definition.expected, err = referenceSchema(ctx, filepath.Dir(handle.Path()), additional...)
 		if err != nil {
 			return err
 		}
@@ -185,6 +214,11 @@ func (definition currentSchema) initialize(ctx context.Context, connection *sql.
 	case schemaFresh:
 		if _, err := connection.ExecContext(ctx, NodeSchema); err != nil {
 			return err
+		}
+		for _, ddl := range definition.extraDDL {
+			if _, err := connection.ExecContext(ctx, ddl); err != nil {
+				return err
+			}
 		}
 	case schemaUpdate:
 		if err := definition.plan.apply(ctx, connection); err != nil {
@@ -314,7 +348,7 @@ func (definition currentSchema) initialize(ctx context.Context, connection *sql.
 	if definition.state != schemaUpdate {
 		return nil
 	}
-	return auditReferences(ctx, connection)
+	return auditReferences(ctx, connection, definition.extraDDL...)
 }
 
 func rehearseSchemaUpdate(ctx context.Context, handle *Handle, definition currentSchema, node protocol.NodeID) error {
@@ -524,32 +558,12 @@ func sortedObjects(objects schemaObjects) []schemaObject {
 	return identities
 }
 
-func removeRetainedTables(actual schemaObjects, path string) error {
-	retained := map[string]string{
-		"code_settings": "CREATE TABLE code_settings (singleton INTEGER PRIMARY KEY CHECK(singleton=1),body BLOB NOT NULL)",
-		"code_startups": "CREATE TABLE code_startups (worktree TEXT NOT NULL REFERENCES worktrees(id) ON DELETE CASCADE,root TEXT NOT NULL,server TEXT NOT NULL,body BLOB NOT NULL,PRIMARY KEY(worktree,root,server))",
-	}
-	for _, name := range sortedKeys(retained) {
-		identity := schemaObject{"table", name}
-		if stored, exists := actual[identity]; exists {
-			if normalizeSQL(stored) != normalizeSQL(retained[name]) {
-				return incompatibleDatabase(path, fmt.Sprintf("retained table %q does not match its definition", name))
-			}
-			delete(actual, identity)
-		}
-	}
-	return nil
-}
-
 func verifySchemaObjects(ctx context.Context, connection *sql.Conn, path string, expected schemaObjects) error {
 	actual, err := readSchemaObjects(ctx, connection)
 	if err != nil {
 		return err
 	}
 	if err := removeSearchBacking(actual, expected, path); err != nil {
-		return err
-	}
-	if err := removeRetainedTables(actual, path); err != nil {
 		return err
 	}
 	for _, identity := range sortedObjects(expected) {
@@ -589,11 +603,6 @@ func verifySchemaObjects(ctx context.Context, connection *sql.Conn, path string,
 			return incompatibleDatabase(path, fmt.Sprintf("table %q does not match the current constraints", identity.name))
 		}
 	}
-	for _, identity := range sortedObjects(actual) {
-		if _, exists := expected[identity]; !exists {
-			return incompatibleDatabase(path, fmt.Sprintf("schema object %q (%s) is not part of the current schema", identity.name, identity.kind))
-		}
-	}
 	return nil
 }
 
@@ -623,10 +632,17 @@ func removeSearchBacking(actual, expected schemaObjects, path string) error {
 }
 
 // auditReferences refuses storage in which a row names a missing parent.
-func auditReferences(ctx context.Context, connection *sql.Conn) error {
+func auditReferences(ctx context.Context, connection *sql.Conn, extraDDL ...string) error {
 	tables, err := schemaTableNames(NodeSchema)
 	if err != nil {
 		return err
+	}
+	for _, ddl := range extraDDL {
+		extraTables, err := schemaTableNames(ddl)
+		if err != nil {
+			return err
+		}
+		tables = append(tables, extraTables...)
 	}
 	for _, table := range tables {
 		if err := auditTableReferences(ctx, connection, table); err != nil {

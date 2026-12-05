@@ -51,6 +51,7 @@ const (
 var PreviewTime = preview.Now
 
 func MutationRetained(err error) bool { return client.Retained(err) }
+func MutationReleased(err error) bool { return client.Released(err) }
 
 func ParseDiff(patch string) []WorkspaceHunk        { return viewmodel.ParseDiff(patch) }
 func DiffHunkFingerprint(hunk WorkspaceHunk) string { return viewmodel.DiffHunkFingerprint(hunk) }

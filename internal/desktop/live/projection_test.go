@@ -73,12 +73,12 @@ func TestSidebarProjection(t *testing.T) {
 	}{
 		// A profile that never chose is updated: what never ran first, then
 		// the last run, newest first; Workspace ran last.
-		{"", []string{name(ids[1]), name(ids[0]), name(ids[2]), name(ids[3]), name(ids[7])}},
-		{"updated", []string{name(ids[1]), name(ids[0]), name(ids[2]), name(ids[3]), name(ids[7])}},
+		{"", []string{name(ids[0]), name(ids[2]), name(ids[3]), name(ids[7])}},
+		{"updated", []string{name(ids[0]), name(ids[2]), name(ids[3]), name(ids[7])}},
 		// Created: the newest project first, sessions in the Node's order.
-		{"created", []string{name(ids[1]), name(ids[0]), name(ids[7]), name(ids[2]), name(ids[3])}},
+		{"created", []string{name(ids[0]), name(ids[7]), name(ids[2]), name(ids[3])}},
 		// Name: atlas, then Workspace with First, Older activity, Recent activity.
-		{"name", []string{name(ids[1]), name(ids[0]), name(ids[7]), name(ids[3]), name(ids[2])}},
+		{"name", []string{name(ids[0]), name(ids[7]), name(ids[3]), name(ids[2])}},
 	} {
 		prefs.SessionOrder = nil
 		if c.preference != "" {

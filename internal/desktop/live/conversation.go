@@ -233,20 +233,31 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 			}
 		}
 		if !hasSelected {
-			chosen := ctx.Projects[0]
-			if recent := r.mostRecentProject(); recent != nil {
+			var chosen composer.Project
+			found := false
+			if recent := r.mostRecentProject(); recent != nil && (comp.Host == "" || recent.Host == comp.Host) {
 				for _, pr := range ctx.Projects {
 					if pr.ID == recent.ID && pr.Host == recent.Host {
-						chosen = pr
+						chosen, found = pr, true
 						break
 					}
 				}
 			}
-			comp.Host, comp.Project = chosen.Host, chosen.ID
-			if len(chosen.Worktrees) > 0 {
-				comp.Worktree = chosen.Worktrees[0].Branch
-			} else {
-				comp.Worktree = ""
+			if !found {
+				for _, pr := range ctx.Projects {
+					if comp.Host == "" || pr.Host == comp.Host {
+						chosen, found = pr, true
+						break
+					}
+				}
+			}
+			if found {
+				comp.Host, comp.Project = chosen.Host, chosen.ID
+				if len(chosen.Worktrees) > 0 {
+					comp.Worktree = chosen.Worktrees[0].Branch
+				} else {
+					comp.Worktree = ""
+				}
 			}
 		}
 	}

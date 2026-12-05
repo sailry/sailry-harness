@@ -38,19 +38,19 @@ const (
 
 // Service & extension types re-exported for product modules.
 type (
-	ContactInfo        = botnode.ContactInfo
-	PromptContributor  = botnode.PromptContributor
-	ToolContributor    = botnode.ToolContributor
-	MentionCandidate   = botnode.MentionCandidate
-	MentionProvider    = botnode.MentionProvider
-	PermissionProvider = botnode.PermissionProvider
-	IMReplyFormatter   = botnode.IMReplyFormatter
+	ContactInfo            = botnode.ContactInfo
+	PromptContributor      = botnode.PromptContributor
+	ToolContributor        = botnode.ToolContributor
+	MentionCandidate       = botnode.MentionCandidate
+	MentionProvider        = botnode.MentionProvider
+	PermissionProvider     = botnode.PermissionProvider
+	IMReplyFormatter       = botnode.IMReplyFormatter
 	IMCommandHandler       = botnode.IMCommandHandler
 	TurnOriginMatcher      = botnode.TurnOriginMatcher
 	TurnCompletionObserver = botnode.TurnCompletionObserver
 	Option                 = botnode.Option
-	StateSnapshot      = botnode.StateSnapshot
-	IMChannelStatus    = botnode.IMChannelStatus
+	StateSnapshot          = botnode.StateSnapshot
+	IMChannelStatus        = botnode.IMChannelStatus
 
 	ChannelKind        = botservice.ChannelKind
 	ChannelDriver      = botservice.ChannelDriver
@@ -86,14 +86,14 @@ func Module(opts ...Option) native.Module {
 
 // Option constructors.
 var (
-	WithAssociationNamespace = botnode.WithAssociationNamespace
-	WithPromptContributor    = botnode.WithPromptContributor
-	WithToolContributor      = botnode.WithToolContributor
-	WithMentionProvider      = botnode.WithMentionProvider
-	WithPermissionProvider   = botnode.WithPermissionProvider
-	WithTaskOwnerResolver    = botnode.WithTaskOwnerResolver
-	WithChannelAdapter       = botnode.WithChannelAdapter
-	WithIMReplyFormatter     = botnode.WithIMReplyFormatter
+	WithAssociationNamespace   = botnode.WithAssociationNamespace
+	WithPromptContributor      = botnode.WithPromptContributor
+	WithToolContributor        = botnode.WithToolContributor
+	WithMentionProvider        = botnode.WithMentionProvider
+	WithPermissionProvider     = botnode.WithPermissionProvider
+	WithTaskOwnerResolver      = botnode.WithTaskOwnerResolver
+	WithChannelAdapter         = botnode.WithChannelAdapter
+	WithIMReplyFormatter       = botnode.WithIMReplyFormatter
 	WithIMCommandHandler       = botnode.WithIMCommandHandler
 	WithTurnOriginMatcher      = botnode.WithTurnOriginMatcher
 	WithTurnCompletionObserver = botnode.WithTurnCompletionObserver

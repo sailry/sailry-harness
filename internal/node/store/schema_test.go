@@ -17,12 +17,38 @@ import (
 	"github.com/sailry/sailry-harness/internal/turso"
 )
 
+var testProfileSchemaDDL = []string{
+	`CREATE TABLE IF NOT EXISTS ssh_profiles (
+    id TEXT PRIMARY KEY,
+    user TEXT REFERENCES users(id),
+    body BLOB NOT NULL,
+    credential TEXT NOT NULL
+);`,
+	`CREATE TABLE IF NOT EXISTS database_profiles (
+    id TEXT PRIMARY KEY,
+    user TEXT REFERENCES users(id),
+    body BLOB NOT NULL,
+    password TEXT NOT NULL,
+    password_target BLOB
+);`,
+	`CREATE TABLE IF NOT EXISTS terminals (
+    id TEXT PRIMARY KEY,
+    worktree TEXT REFERENCES worktrees(id) ON DELETE CASCADE,
+    owner TEXT REFERENCES users(id),
+    body BLOB NOT NULL
+);`,
+	`CREATE TABLE IF NOT EXISTS terminal_settings (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    body BLOB NOT NULL
+);`,
+}
+
 func schemaFixture(t testing.TB) (string, protocol.NodeID, *Store) {
 	t.Helper()
 	profile := t.TempDir()
 	var node protocol.NodeID
 	node[0] = 1
-	storage, err := Open(context.Background(), profile, node)
+	storage, err := OpenWithSchema(context.Background(), profile, node, testProfileSchemaDDL...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,6 +58,38 @@ func schemaFixture(t testing.TB) (string, protocol.NodeID, *Store) {
 		}
 	})
 	return profile, node, storage
+}
+
+func TestHarnessFreshStoreHasNoCodeProfileTables(t *testing.T) {
+	profile := t.TempDir()
+	storage, err := Open(t.Context(), profile, protocol.NodeID{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer storage.Close()
+	if err := storage.Node.Read(t.Context(), func(db *sql.Conn) error {
+		for _, table := range []string{"ssh_profiles", "database_profiles", "terminals", "terminal_settings"} {
+			exists, err := tableExists(t.Context(), db, table)
+			if err != nil {
+				return err
+			}
+			if exists {
+				t.Errorf("fresh Harness-only store unexpectedly created table %q", table)
+			}
+		}
+		if list, err := ListSsh(t.Context(), db); err != nil || len(list) != 0 {
+			t.Errorf("ListSsh on fresh Harness store = %v, %v", list, err)
+		}
+		if list, err := ListDatabases(t.Context(), db); err != nil || len(list) != 0 {
+			t.Errorf("ListDatabases on fresh Harness store = %v, %v", list, err)
+		}
+		if list, err := ReadTerminals(t.Context(), db); err != nil || len(list) != 0 {
+			t.Errorf("ReadTerminals on fresh Harness store = %v, %v", list, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func schemaExecute(t *testing.T, handle *Handle, query string, arguments ...any) {

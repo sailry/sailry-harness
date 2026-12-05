@@ -42,6 +42,10 @@ func (ctrl *controller) render(c *ui.Context) {
 
 	filtered := make([]TaskItem, 0, len(items))
 	for _, it := range items {
+		if !ctrl.projectsEnabled {
+			filtered = append(filtered, it)
+			continue
+		}
 		switch projFilter {
 		case "all":
 			filtered = append(filtered, it)
@@ -57,20 +61,26 @@ func (ctrl *controller) render(c *ui.Context) {
 	}
 
 	kit.Page(c, "scheduled-tasks-page", t("scheduled_tasks_title"), t("scheduled_tasks_description"), func() {
-		// Toolbar: Project filter + New task button.
-		ui.Row(c.Key("toolbar")).FillWidth().Wrap().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Children(func() {
-			filterOpts := ctrl.projectFilterOptions(projects, items, t)
-			selectedFilter := projFilter
-			el, changed := kit.SelectField(c.Key("project-filter"), "tasks-project-filter", &selectedFilter, kit.SelectProps{
-				Label:       t("scheduled_tasks_project"),
-				Placeholder: t("scheduled_tasks_all_projects"),
-				Options:     filterOpts,
-			})
-			el.Width(200).MaxWidthPercent(100)
-			if changed {
-				ctrl.mu.Lock()
-				ctrl.projFilter = selectedFilter
-				ctrl.mu.Unlock()
+		// Toolbar: optional Project filter + New task button.
+		toolbarJustify := ui.End
+		if ctrl.projectsEnabled {
+			toolbarJustify = ui.SpaceBetween
+		}
+		ui.Row(c.Key("toolbar")).FillWidth().Wrap().AlignItems(ui.Center).Justify(toolbarJustify).Gap(12).Children(func() {
+			if ctrl.projectsEnabled {
+				filterOpts := ctrl.projectFilterOptions(projects, items, t)
+				selectedFilter := projFilter
+				el, changed := kit.SelectField(c.Key("project-filter"), "tasks-project-filter", &selectedFilter, kit.SelectProps{
+					Label:       t("scheduled_tasks_project"),
+					Placeholder: t("scheduled_tasks_all_projects"),
+					Options:     filterOpts,
+				})
+				el.Width(200).MaxWidthPercent(100)
+				if changed {
+					ctrl.mu.Lock()
+					ctrl.projFilter = selectedFilter
+					ctrl.mu.Unlock()
+				}
 			}
 			kit.Primary(c.Key("create"), t("scheduled_tasks_create"), disabled).Children(func() {
 				ui.Text(c, t("scheduled_tasks_create")).FontSize(kit.RowFont).SingleLine()
@@ -189,10 +199,12 @@ func (ctrl *controller) renderTaskCard(c *ui.Context, item TaskItem, nowMs int64
 				}
 				kit.Tags(c, tags...).Shrink(0)
 			})
-			ui.Row(c.Key("project")).AlignItems(ui.Center).Gap(4).MinWidth(0).Children(func() {
-				ui.Icon(c, icons.Folder).FontSize(kit.RowFont).TextColor(p.MutedForeground).Shrink(0)
-				ui.Text(c, projName).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
-			})
+			if ctrl.projectsEnabled || item.Task.Project != nil {
+				ui.Row(c.Key("project")).AlignItems(ui.Center).Gap(4).MinWidth(0).Children(func() {
+					ui.Icon(c, icons.Folder).FontSize(kit.RowFont).TextColor(p.MutedForeground).Shrink(0)
+					ui.Text(c, projName).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+				})
+			}
 		})
 
 		// Status & next/running time.
@@ -427,43 +439,45 @@ func (ctrl *controller) renderEditorDialog(c *ui.Context, t Translate) {
 				}
 
 				// 5. Project
-				kit.Field(c, "field-project", t("scheduled_tasks_project"), "", func() {
-					projOpts := []kit.SelectOption{{Value: "none", Label: t("scheduled_tasks_no_project")}}
-					selectedProj := "none"
-					if ed.project != nil {
-						selectedProj = ed.project.String()
-					}
-					foundProj := selectedProj == "none"
-					for _, pr := range projects {
-						if pr.Node != ed.executionNode {
-							continue
+				if ctrl.projectsEnabled || ed.project != nil {
+					kit.Field(c, "field-project", t("scheduled_tasks_project"), "", func() {
+						projOpts := []kit.SelectOption{{Value: "none", Label: t("scheduled_tasks_no_project")}}
+						selectedProj := "none"
+						if ed.project != nil {
+							selectedProj = ed.project.String()
 						}
-						id := pr.Project.ID.String()
-						if id == selectedProj {
-							foundProj = true
+						foundProj := selectedProj == "none"
+						for _, pr := range projects {
+							if pr.Node != ed.executionNode {
+								continue
+							}
+							id := pr.Project.ID.String()
+							if id == selectedProj {
+								foundProj = true
+							}
+							projOpts = append(projOpts, kit.SelectOption{Value: id, Label: pr.Project.Name})
 						}
-						projOpts = append(projOpts, kit.SelectOption{Value: id, Label: pr.Project.Name})
-					}
-					if !foundProj {
-						projOpts = append(projOpts, kit.SelectOption{Value: selectedProj, Label: t("scheduled_tasks_unavailable")})
-					}
-					el, changed := kit.SelectField(c.Key("select"), "task-editor-project", &selectedProj, kit.SelectProps{
-						Label:       t("scheduled_tasks_project"),
-						Placeholder: t("scheduled_tasks_project_placeholder"),
-						Options:     projOpts,
-						Disabled:    disabled,
+						if !foundProj {
+							projOpts = append(projOpts, kit.SelectOption{Value: selectedProj, Label: t("scheduled_tasks_unavailable")})
+						}
+						el, changed := kit.SelectField(c.Key("select"), "task-editor-project", &selectedProj, kit.SelectProps{
+							Label:       t("scheduled_tasks_project"),
+							Placeholder: t("scheduled_tasks_project_placeholder"),
+							Options:     projOpts,
+							Disabled:    disabled,
+						})
+						el.FillWidth()
+						if changed {
+							if selectedProj == "none" {
+								ed.project = nil
+								ed.worktree = nil
+							} else if parsed, err := protocol.ParseProjectID(selectedProj); err == nil {
+								ed.project = &parsed
+								ed.worktree = nil
+							}
+						}
 					})
-					el.FillWidth()
-					if changed {
-						if selectedProj == "none" {
-							ed.project = nil
-							ed.worktree = nil
-						} else if parsed, err := protocol.ParseProjectID(selectedProj); err == nil {
-							ed.project = &parsed
-							ed.worktree = nil
-						}
-					}
-				})
+				}
 
 				// 6. Worktree (when project selected)
 				if ed.project != nil {

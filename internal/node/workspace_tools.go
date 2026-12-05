@@ -150,9 +150,6 @@ func (node *Node) workspaceTools(ctx context.Context, inv *store.AgentInvocation
 		if packaged && node.hasReplacedPlugin(declaration.Owner.Name, declaration.Owner.Digest) {
 			continue
 		}
-		if node.codeIndex == nil && codeIndexOperation(declaration.Operation) {
-			continue
-		}
 		if kind := operations.WorkspaceModuleCommand(declaration.Operation); kind != "" && node.workspace.Commands[kind].Run == nil {
 			continue
 		}
@@ -196,7 +193,6 @@ func (node *Node) workspaceTools(ctx context.Context, inv *store.AgentInvocation
 		switch declaration.Operation {
 		case protocol.ToolOperationListDirectory, protocol.ToolOperationReadFile, protocol.ToolOperationReadFileLines,
 			protocol.ToolOperationFindFiles, protocol.ToolOperationSearchFiles,
-			protocol.ToolOperationSearchCode, protocol.ToolOperationOutlineCode, protocol.ToolOperationGraphCode,
 			protocol.ToolOperationInspectGit, protocol.ToolOperationReadGitDiff, protocol.ToolOperationReadGitLog,
 			protocol.ToolOperationReadGitShow, protocol.ToolOperationReadGitBlame, protocol.ToolOperationListGitChanges, protocol.ToolOperationReadGitChange:
 			tool.StreamRead = inv.Worktree.Project != nil && tool.ReadOnly && tool.Concurrent
@@ -523,9 +519,6 @@ func workspaceOutputFailure(output protocol.Output) *protocol.ToolFailure {
 	return failure
 }
 func (node *Node) workspaceToolValue(session protocol.Session, request protocol.Request, output protocol.Output, timedOut, planning bool) any {
-	if value, shaped := codeToolValue(output); shaped {
-		return value
-	}
 	if output.Kind != "command_result" && output.Kind != "command_output" && output.Kind != "command_started" {
 		return output
 	}

@@ -50,7 +50,7 @@ type installation struct {
 var (
 	installMu sync.Mutex
 	installed atomic.Pointer[installation]
-	report    atomic.Pointer[func(slog.Level, Fields)]
+	report    atomic.Pointer[func(slog.Level, Fields, []uintptr)]
 )
 
 // Install starts the application's log under the profile at
@@ -200,6 +200,20 @@ func SetReport(receive func(slog.Level, Fields)) {
 		report.Store(nil)
 		return
 	}
+	wrapped := func(level slog.Level, fields Fields, _ []uintptr) {
+		receive(level, fields)
+	}
+	report.Store(&wrapped)
+}
+
+// SetReportWithTrace names the receiver of warning and error records along
+// with any origin stack PCs attached to the record, nil for none.
+// It is called on the logging goroutine and must not block.
+func SetReportWithTrace(receive func(slog.Level, Fields, []uintptr)) {
+	if receive == nil {
+		report.Store(nil)
+		return
+	}
 	report.Store(&receive)
 }
 
@@ -239,7 +253,7 @@ func (h *handler) Handle(ctx context.Context, record slog.Record) error {
 	}
 	values := collect(record)
 	if receive := report.Load(); receive != nil && record.Level >= slog.LevelWarn {
-		(*receive)(record.Level, values)
+		(*receive)(record.Level, values, extractStackPCs(record))
 	}
 	at := record.Time
 	if at.IsZero() {

@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
@@ -41,9 +42,13 @@ func (s *selectionTestTransport) Subscribe(ctx context.Context, topic protocol.T
 func selectionSnapshot(titles ...string) protocol.Snapshot {
 	snapshot := protocol.DefaultSnapshot()
 	snapshot.Node = protocol.NodeID{1}
+	project := protocol.DefaultProject()
+	project.ID, project.Name, project.Path = protocol.ProjectID{1}, "Selection project", "/selection"
+	snapshot.Projects = []protocol.Project{project}
 	for i, title := range titles {
 		session := protocol.DefaultSession()
 		session.ID, session.Revision, session.Activity.Title = protocol.SessionID{byte(i + 1)}, 1, title
+		session.Project = &project.ID
 		snapshot.Sessions = append(snapshot.Sessions, session)
 	}
 	return snapshot
@@ -283,6 +288,7 @@ func TestSessionDeletionKeepsSurvivingSplit(t *testing.T) {
 // and a session ID another host still lists keeps its tab.
 func TestSessionTabsForgottenOnlyOnRemoval(t *testing.T) {
 	snapshot := selectionSnapshot("Deleted here", "Withdrawn", "Deleted elsewhere", "Shared")
+	snapshot.Sessions[3].Project = nil
 	deleted, withdrawn, background, shared := snapshot.Sessions[0].ID, snapshot.Sessions[1].ID, snapshot.Sessions[2].ID, snapshot.Sessions[3].ID
 	f := selectionWindow(t, snapshot)
 	r, app := f.r, f.r.App
@@ -368,6 +374,9 @@ func TestSessionDeletionKeepsWorkspaceTerminal(t *testing.T) {
 	f := selectionWindow(t, snapshot)
 	r, app := f.r, f.r.App
 	const screen = "Independent terminal screen"
+	if app.Panel.TerminalActions == nil {
+		app.Panel.TerminalActions = &panel.TerminalActions{}
+	}
 	app.Panel.TerminalActions.Pane = func(c *ui.Context, _ string) { ui.Text(c, screen) }
 	prefs := app.Prefs()
 	prefs.WorkspaceTerminals = []shell.WorkspaceTerminal{{ID: terminal.String(), Title: "Workspace shell"}}

@@ -1295,6 +1295,9 @@ func (mounted *windowDockedConversation) newDraft(previous *composer.State) {
 		comp.Project = mounted.project.String()
 	} else if draft := mounted.spec.Draft; draft != nil && draft.Project != (protocol.ProjectID{}) {
 		comp.Project = draft.Project.String()
+	} else {
+		comp.Project = ""
+		comp.Worktree = ""
 	}
 	mounted.scopeDraft(comp)
 	r.composerInitialized[id] = true

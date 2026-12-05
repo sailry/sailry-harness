@@ -375,9 +375,7 @@ func validateExtension(extension protocol.PluginExtension) error {
 	if extension.Icon != nil && (!namespacePath(*extension.Icon) || !strings.HasSuffix(*extension.Icon, ".png")) {
 		return packageFault("invalid plugin presentation")
 	}
-	// The code index is the one service a package's enabled state may own.
-	if service := extension.EnabledService; service != nil &&
-		(*service != protocol.PluginServiceCodeIndex || extension.Scope != protocol.PluginScopeHost || !actions[protocol.PluginActionReadCodeIndex]) {
+	if service := extension.EnabledService; service != nil {
 		return packageFault("invalid plugin enabled service")
 	}
 	if extension.ConversationOptions != nil {

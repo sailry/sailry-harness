@@ -351,6 +351,31 @@ func (s *Store) RecordReceipt(r ChannelReceipt) (bool, error) {
 	return true, nil
 }
 
+// DeleteReceipt removes an uncommitted inbound IM receipt so a transient
+// admission failure can be retried on redelivery instead of being lost.
+func (s *Store) DeleteReceipt(channelID, eventID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data, err := s.loadLocked()
+	if err != nil {
+		return err
+	}
+	kept := data.Receipts[:0]
+	removed := false
+	for _, existing := range data.Receipts {
+		if existing.ChannelID == channelID && existing.EventID == eventID {
+			removed = true
+			continue
+		}
+		kept = append(kept, existing)
+	}
+	if !removed {
+		return nil
+	}
+	data.Receipts = kept
+	return s.saveLocked(data)
+}
+
 // BindReceiptTurn attaches a queued TurnID to an already-recorded receipt.
 func (s *Store) BindReceiptTurn(channelID, eventID string, turn protocol.TurnID) error {
 	s.mu.Lock()

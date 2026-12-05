@@ -161,11 +161,13 @@ func (r *Runtime) workspaceFrame(c *ui.Context) {
 		r.App.Panel.Session, r.App.Panel.HasProject, r.App.Panel.Cwd = false, false, ""
 		if pane.Kind == panes.Terminal {
 			// The terminal's worktree is independent of the selected conversation.
-			var owner *Runtime
-			owner, info, ok = r.liveTerminalInfo(pane.ID)
-			ok = ok && owner == r && info.Worktree != nil
-			if ok {
-				session.Worktree = *info.Worktree
+			if b := r.localRuntime().terminalBinding; b != nil && b.LiveTerminalInfo != nil {
+				var ownerID protocol.NodeID
+				ownerID, info, ok = b.LiveTerminalInfo(pane.ID)
+				ok = ok && ownerID == r.controller.Target() && info.Worktree != nil
+				if ok {
+					session.Worktree = *info.Worktree
+				}
 			}
 		}
 	}
@@ -359,12 +361,25 @@ func (p *workspaceProject) read(key string, command protocol.Command, done func(
 			}
 			p.failedReads[key] = true
 			// The read's command names the failure; keys can hold paths.
+			operation := command.Kind
+			if operation == protocol.CallNativeModule {
+				switch call := command.Data.(type) {
+				case *protocol.NativeModuleCall:
+					if call != nil && call.Action != "" {
+						operation = call.Action
+					}
+				case protocol.NativeModuleCall:
+					if call.Action != "" {
+						operation = call.Action
+					}
+				}
+			}
 			if outcome, name, own := workspaceReadFailure(key, err); own {
-				kit.RecordFailure("desktop", command.Kind, outcome, err)
+				kit.RecordFailure("desktop", operation, outcome, err)
 				p.reportRead(c, key, outcome, name)
 			} else {
 				outcome, shown := outcomeKey(err, "workspace_action_failed", "workspace_changed", "workspace_action_unknown")
-				kit.RecordFailure("desktop", command.Kind, outcome, err)
+				kit.RecordFailure("desktop", operation, outcome, err)
 				kit.Toast(c, outcome, i18n.T(c, shown))
 			}
 			for _, failure := range failures {

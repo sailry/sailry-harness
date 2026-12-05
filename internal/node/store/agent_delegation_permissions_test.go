@@ -201,8 +201,10 @@ func TestChildReusePermissionBounds(t *testing.T) {
 					if err != nil {
 						return err
 					}
-					if continued.Session.ID != child.Session.ID || continued.Run.Turn == child.Run.Turn || !reflect.DeepEqual(continued.Turn.Config, child.Turn.Config) {
-						return errors.New("permitted reuse changed the child's identity or captured settings")
+					wantCfg := child.Turn.Config
+					wantCfg.Permission = scenario.parent
+					if continued.Session.ID != child.Session.ID || continued.Run.Turn == child.Run.Turn || !reflect.DeepEqual(continued.Turn.Config, wantCfg) {
+						return fmt.Errorf("permitted reuse config = %+v, want %+v", continued.Turn.Config, wantCfg)
 					}
 					return nil
 				}

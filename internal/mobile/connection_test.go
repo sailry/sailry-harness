@@ -3,8 +3,6 @@ package mobile
 import (
 	"context"
 	"encoding/json"
-	"maps"
-	"slices"
 	"testing"
 	"time"
 
@@ -304,27 +302,28 @@ func TestMobileConversationRefresh(t *testing.T) {
 	wait(true, "")
 }
 
-// The terminal observer reaches Dart as a handle of the kind its API names and
-// a JSON string per next, with exactly the members its reader takes.
-func TestMobileTerminalObserver(t *testing.T) {
+// The generic topic observer reaches Dart as a topic_updates handle and
+// delivers ordered JSON updates with reset flags on new subscriptions.
+func TestMobileTopicObserver(t *testing.T) {
 	t.Parallel()
 	node := protocol.NodeID{1}
 	terminal := protocol.DefaultTerminalInfo()
 	terminal.ID, terminal.Revision, terminal.Status = protocol.NewTerminalID(), 3, protocol.TerminalStatus{Kind: "running"}
 	screen := protocol.DefaultTerminalScreen()
-	screen.Columns, screen.Rows = 80, make([]protocol.TerminalScreenLine, 24)
+	screen.Columns = 80
+	screen.VT = &protocol.TerminalVT{Viewport: protocol.TerminalViewport{Columns: 80, Rows: 24}, Bytes: protocol.Bytes("\x1b[H$ ")}
 	shared := client.New(topicTransport{noticeTransport: noticeTransport{node: node}, topics: map[string][]protocol.Update{
 		"terminal": {{Kind: "terminal_snapshot", Data: protocol.TerminalSnapshot{Node: node, Info: terminal, Screen: screen}}},
 	}})
 	runtime := New(nil)
 	t.Cleanup(func() { runtime.Close(1); _ = shared.Close() })
 	owner := &connection{client: shared, controller: &controller{}}
-	arguments, _ := json.Marshal(map[string]string{"terminal": terminal.ID.String()})
-	opened, err := owner.invoke(t.Context(), runtime, 0, "watch_terminal", arguments)
+	arguments, _ := json.Marshal(map[string]any{"topic": "terminal", "data": terminal.ID.String()})
+	opened, err := owner.invoke(t.Context(), runtime, 0, "watch_topic", arguments)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if handle := opened.(Handle); handle.Kind != "terminal_updates" || handle.Handle != "1" {
+	if handle := opened.(Handle); handle.Kind != "topic_updates" || handle.Handle != "1" {
 		t.Fatalf("handle = %#v", handle)
 	}
 	runtime.mu.Lock()
@@ -334,105 +333,18 @@ func TestMobileTerminalObserver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	members := func(data string) (map[string]json.RawMessage, []string) {
-		t.Helper()
-		var object map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(data), &object); err != nil {
-			t.Fatalf("%s: %v", data, err)
-		}
-		return object, slices.Sorted(maps.Keys(object))
+	var view struct {
+		Connected  bool              `json:"connected"`
+		Recovering bool              `json:"recovering"`
+		Reset      bool              `json:"reset"`
+		Error      *protocol.Fault   `json:"error"`
+		Updates    []protocol.Update `json:"updates"`
 	}
-	view, names := members(value.(string))
-	if !slices.Equal(names, []string{"connected", "error", "recovering", "reset", "snapshot"}) ||
-		string(view["connected"]) != "true" || string(view["recovering"]) != "false" || string(view["error"]) != "null" ||
-		string(view["reset"]) != "false" {
+	if err := json.Unmarshal([]byte(value.(string)), &view); err != nil {
+		t.Fatalf("%s: %v", value, err)
+	}
+	if !view.Connected || view.Recovering || view.Error != nil || !view.Reset || len(view.Updates) != 1 || view.Updates[0].Kind != "terminal_snapshot" {
 		t.Fatalf("view = %s", value)
-	}
-	if _, names := members(string(view["snapshot"])); !slices.Equal(names, []string{"info", "node", "screen", "sequence"}) {
-		t.Fatalf("snapshot has members %v", names)
-	}
-}
-
-// A screen sent as a VT stream reaches Dart with every byte once and in
-// order, as the array of numbers the protocol writes, and each subscription's
-// first delivery tells Dart to start its terminal over.
-func TestMobileTerminalObserverDeliversStreamBytes(t *testing.T) {
-	t.Parallel()
-	node := protocol.NodeID{1}
-	terminal := protocol.DefaultTerminalInfo()
-	terminal.ID, terminal.Revision, terminal.Status = protocol.NewTerminalID(), 3, protocol.TerminalStatus{Kind: "running"}
-	stream := func(bytes string) protocol.TerminalScreen {
-		screen := protocol.DefaultTerminalScreen()
-		screen.Columns = 80
-		screen.VT = &protocol.TerminalVT{Viewport: protocol.TerminalViewport{Columns: 80, Rows: 24}, Bytes: protocol.Bytes(bytes)}
-		return screen
-	}
-	frame := func(sequence uint64, bytes string) protocol.Update {
-		return protocol.Update{Kind: "terminal_frame", Data: protocol.TerminalFrame{Node: node, Info: terminal, Sequence: sequence, Screen: protocol.TerminalScreenScreenUpdate{
-			Kind: "replace", Data: protocol.TerminalScreenScreenUpdateReplacePayload{Screen: stream(bytes)},
-		}}}
-	}
-	// Every subscription serves a snapshot, two frames and then a gap, which
-	// has the Client subscribe again.
-	shared := client.New(topicTransport{noticeTransport: noticeTransport{node: node}, topics: map[string][]protocol.Update{
-		"terminal": {
-			{Kind: "terminal_snapshot", Data: protocol.TerminalSnapshot{Node: node, Info: terminal, Screen: stream("\x1b[H$ ")}},
-			frame(1, "ls"), frame(2, "\r\n"), frame(4, "lost"),
-		},
-	}})
-	runtime := New(nil)
-	t.Cleanup(func() { runtime.Close(1); _ = shared.Close() })
-	owner := &connection{client: shared, controller: &controller{}}
-	arguments, _ := json.Marshal(map[string]string{"terminal": terminal.ID.String()})
-	if _, err := owner.invoke(t.Context(), runtime, 0, "watch_terminal", arguments); err != nil {
-		t.Fatal(err)
-	}
-	runtime.mu.Lock()
-	updates := runtime.handles[1].object
-	runtime.mu.Unlock()
-	// Deliveries are read until the second subscription's first: how the
-	// updates fall between the reads does not change what they add up to.
-	var resets int
-	var delivered []byte
-	for resets < 2 {
-		value, err := updates.invoke(t.Context(), runtime, 1, "next", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		// The bytes decode as numbers only: a string would fail here.
-		var view struct {
-			Reset    bool `json:"reset"`
-			Snapshot struct {
-				Screen struct {
-					VT struct {
-						Viewport protocol.TerminalViewport `json:"viewport"`
-						Bytes    []uint16                  `json:"bytes"`
-					} `json:"vt"`
-					Rows []json.RawMessage `json:"rows"`
-				} `json:"screen"`
-			} `json:"snapshot"`
-		}
-		if err := json.Unmarshal([]byte(value.(string)), &view); err != nil {
-			t.Fatalf("%s: %v", value, err)
-		}
-		screen := view.Snapshot.Screen
-		if screen.VT.Viewport.Columns != 80 || screen.VT.Viewport.Rows != 24 || len(screen.Rows) != 0 {
-			t.Fatalf("screen = %s", value)
-		}
-		if view.Reset {
-			if resets++; resets == 2 {
-				break
-			}
-			if len(delivered) != 0 {
-				t.Fatalf("%q came before the first reset", delivered)
-			}
-		}
-		for _, item := range screen.VT.Bytes {
-			delivered = append(delivered, byte(item))
-		}
-	}
-	if string(delivered) != "\x1b[H$ ls\r\n" {
-		t.Fatalf("delivered %q", delivered)
 	}
 }
 
@@ -457,7 +369,7 @@ func TestMobileHasNoAuthorizationObservers(t *testing.T) {
 
 func TestMobileUnobservedConnectionPreservesInbox(t *testing.T) {
 	t.Parallel()
-	for _, method := range []string{"close", "watch", "watch_terminal"} {
+	for _, method := range []string{"close", "watch", "watch_topic"} {
 		t.Run(method, func(t *testing.T) {
 			node := protocol.NodeID{1}
 			notice := client.Notice{
@@ -478,8 +390,8 @@ func TestMobileUnobservedConnectionPreservesInbox(t *testing.T) {
 				}
 			} else {
 				argument := json.RawMessage("null")
-				if method == "watch_terminal" {
-					argument, _ = json.Marshal(protocol.NewTerminalID())
+				if method == "watch_topic" {
+					argument, _ = json.Marshal(protocol.Topic{Kind: "terminal", Data: protocol.NewTerminalID()})
 				}
 				observer, err := shared.Watch(t.Context(), method, argument)
 				if err != nil {

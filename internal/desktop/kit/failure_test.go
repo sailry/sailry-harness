@@ -197,3 +197,39 @@ func TestRecordPreferencesWriteFailure(t *testing.T) {
 		t.Fatalf("preference write diagnostic = %s", tail)
 	}
 }
+
+func TestRecordFailureOriginOperationAndStack(t *testing.T) {
+	closeLog, err := logging.Install(filepath.Join(t.TempDir(), "profile"), "desktop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeLog()
+
+	var fields logging.Fields
+	var pcs []uintptr
+	logging.SetReportWithTrace(func(_ slog.Level, values logging.Fields, trace []uintptr) {
+		fields, pcs = values, trace
+	})
+	defer logging.SetReportWithTrace(nil)
+
+	// Different command than toast operation -> origin_operation attached and passed to Remote.
+	renameErr := client.WithCommand(protocol.Command{Kind: "rename_session"}, logging.WrapStack(errors.New("encode failed")))
+	RecordFailure("desktop", "chat_action_failed", Failed, renameErr)
+	if fields["origin_operation"] != "rename_session" {
+		t.Fatalf("fields = %v, want origin_operation=rename_session", fields)
+	}
+	if safe := logging.Remote(fields); safe["origin_operation"] != "rename_session" {
+		t.Fatalf("remote = %v, want origin_operation=rename_session", safe)
+	}
+	if len(pcs) == 0 {
+		t.Fatal("expected origin stack PCs to reach SetReportWithTrace")
+	}
+
+	// Same command as operation -> origin_operation omitted to avoid redundancy.
+	fields, pcs = nil, nil
+	sameErr := client.WithCommand(protocol.Command{Kind: "write_file"}, errors.New("disk full"))
+	RecordFailure("desktop", "write_file", Failed, sameErr)
+	if fields["origin_operation"] != nil {
+		t.Fatalf("redundant origin_operation emitted: %v", fields)
+	}
+}

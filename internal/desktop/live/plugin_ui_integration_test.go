@@ -17,7 +17,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
-	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/testassembly"
@@ -102,7 +101,6 @@ func TestPluginUIIntegration(t *testing.T) {
 		t.Fatal("created session was not returned")
 	}
 	do(protocol.Command{Kind: "rename_session", Data: protocol.CommandRenameSessionPayload{Session: session.ID, ExpectedRevision: session.Revision, Title: "Plugin acceptance"}})
-	installCompetingTerminal(t, ctx, controller)
 	infos := map[string]protocol.PluginInfo{}
 	for _, fixture := range []testplugin.Package{testplugin.Desktop(), testplugin.Status(), testplugin.Model()} {
 		info, err := testplugin.Install(ctx, controller, fixture)
@@ -178,7 +176,7 @@ func TestPluginUIIntegration(t *testing.T) {
 	}
 	wait("plugin inventory", func() bool {
 		return runtime.pluginViews != nil && len(runtime.pluginViews.navigation) == 2 &&
-			runtime.packages.infos[testplugin.DesktopName].Extension != nil && runtime.packages.infos[testplugin.TerminalName].Extension != nil
+			runtime.packages.infos[testplugin.DesktopName].Extension != nil
 	})
 	auditContextRing(t, runtime, tester, session.ID.String(), wait)
 	click("Desktop fixture")
@@ -303,32 +301,6 @@ func TestPluginUIIntegration(t *testing.T) {
 		return requests.Load() == 2 && conversation != nil && len(conversation.Turns) == 1 && !runtime.App.Composer(conversation.ID).Running
 	})
 	auditSessionOverview(t, runtime, tester, session.ID, wait)
-	// A competing local package renderer must not replace the core terminal.
-	tester.Key(ui.Ctrl, ui.KeyBackquote)
-	var terminalID protocol.TerminalID
-	wait("the terminal shortcut creates a Node terminal", func() bool {
-		for _, terminal := range controller.Snapshot().Terminals {
-			if terminal.Worktree != nil && *terminal.Worktree == session.Worktree && terminal.Status.Kind == "running" {
-				terminalID = terminal.ID
-				return true
-			}
-		}
-		return false
-	})
-	wait("core terminal rendering", func() bool {
-		state := runtime.packages.terminals[terminalID.String()]
-		return state != nil && state.terminal != nil && runtime.terminalInventory().focus != terminalID.String() &&
-			runtime.App.Panel.Active == (panel.Tab{Kind: panel.Terminal, ID: terminalID.String()}) && tester.HasText("Terminal")
-	})
-	tester.Type("printf '\\163\\141\\151\\154\\162\\171\\055\\160\\154\\165\\147\\151\\156\\055\\151\\157\\n'")
-	tester.Key(0, ui.KeyEnter)
-	wait("native terminal input reaches the Node PTY", func() bool {
-		output := do(protocol.Command{Kind: "inspect_terminal", Data: protocol.CommandInspectTerminalPayload{Terminal: terminalID}})
-		screen, valid := detail[protocol.TerminalSnapshot](output.Data)
-		return valid && screen.Screen.VT != nil && strings.Contains(string(screen.Screen.VT.Bytes), "sailry-plugin-io")
-	})
-	t.Log("the native terminal rendered and sent input while the package renderer stayed unmounted")
-	assertTerminalRendererUnmounted(t, runtime)
 	for _, mounted := range runtime.pluginViews.mounts {
 		if mounted.key.role != "settings" && runtime.pluginViewsRetired(mounted.scope.Package) {
 			t.Fatal("a native resource was also mounted through the plugin runtime")

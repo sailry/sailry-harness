@@ -323,16 +323,6 @@ CREATE TABLE plugin_conversation_values (
     restored INTEGER NOT NULL CHECK(restored IN (0,1)),
     PRIMARY KEY(name,session,key)
 );
-CREATE TABLE IF NOT EXISTS terminals (
-    id TEXT PRIMARY KEY,
-    worktree TEXT REFERENCES worktrees(id) ON DELETE CASCADE,
-    owner TEXT REFERENCES users(id),
-    body BLOB NOT NULL
-);
-CREATE TABLE IF NOT EXISTS terminal_settings (
-    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-    body BLOB NOT NULL
-);
 CREATE TABLE IF NOT EXISTS sandbox_settings (
     singleton INTEGER PRIMARY KEY CHECK(singleton=1),
     body BLOB NOT NULL
@@ -380,19 +370,6 @@ CREATE TABLE IF NOT EXISTS teams (
 CREATE TABLE IF NOT EXISTS team_settings (
     singleton INTEGER PRIMARY KEY CHECK(singleton=1),
     body BLOB NOT NULL
-);
-CREATE TABLE IF NOT EXISTS ssh_profiles (
-    id TEXT PRIMARY KEY,
-    user TEXT REFERENCES users(id),
-    body BLOB NOT NULL,
-    credential TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS database_profiles (
-    id TEXT PRIMARY KEY,
-    user TEXT REFERENCES users(id),
-    body BLOB NOT NULL,
-    password TEXT NOT NULL,
-    password_target BLOB
 );
 CREATE TABLE IF NOT EXISTS agent_runs (
     turn TEXT PRIMARY KEY REFERENCES turns(id),
@@ -707,7 +684,6 @@ CREATE TABLE notifications (
 );
 CREATE INDEX IF NOT EXISTS notifications_module_key ON notifications(owner,module_id,notice_key) WHERE notice_key IS NOT NULL;
 
-CREATE TABLE code_index_settings (singleton INTEGER PRIMARY KEY CHECK(singleton=1),body BLOB NOT NULL);
 CREATE TABLE python_settings (singleton INTEGER PRIMARY KEY CHECK(singleton=1),body BLOB NOT NULL);
 
 CREATE TABLE hook_settings (
@@ -752,6 +728,8 @@ CREATE TABLE IF NOT EXISTS network_settings (
 
 -- Startup and recovery visit current state without decoding historical payloads.
 CREATE INDEX IF NOT EXISTS requests_status ON requests(status);
+CREATE INDEX IF NOT EXISTS requests_id ON requests(id);
+CREATE INDEX IF NOT EXISTS sessions_project_state ON sessions(project, state);
 CREATE INDEX IF NOT EXISTS events_kind ON events(json_extract(body,'$.kind'));
 CREATE INDEX IF NOT EXISTS agent_runs_status ON agent_runs(json_extract(body,'$.status'));
 CREATE INDEX IF NOT EXISTS agent_approvals_state ON agent_approvals(json_extract(body,'$.state'));

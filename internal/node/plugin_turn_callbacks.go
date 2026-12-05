@@ -30,9 +30,9 @@ func (node *Node) notifyApprovalPending(ctx context.Context, inv *store.AgentInv
 		Tool:      toolName,
 		Arguments: append(json.RawMessage(nil), arguments...),
 	}
-	for _, m := range node.registeredModules {
-		if obs, ok := m.Module.(moduleapi.ApprovalPendingObserver); ok {
-			obs.OnApprovalPending(userCtx, node.moduleHostFor(m.Module), ev)
+	for _, m := range node.modules.Modules {
+		if obs, ok := m.(moduleapi.ApprovalPendingObserver); ok {
+			obs.OnApprovalPending(userCtx, node.moduleHostFor(m), ev)
 		}
 	}
 }
@@ -43,15 +43,15 @@ func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation
 		obs moduleapi.TurnCompletionObserver
 	}
 	discussion := store.DiscussionOnly(inv.Session)
-	for _, m := range node.registeredModules {
-		if discussion && (inv.Run.TurnOrigin == nil || inv.Run.TurnOrigin.Module != m.Module.ID()) {
+	for _, m := range node.modules.Modules {
+		if discussion && (inv.Run.TurnOrigin == nil || inv.Run.TurnOrigin.Module != m.ID()) {
 			continue
 		}
-		if obs, ok := m.Module.(moduleapi.TurnCompletionObserver); ok {
+		if obs, ok := m.(moduleapi.TurnCompletionObserver); ok {
 			observers = append(observers, struct {
 				mod moduleapi.Module
 				obs moduleapi.TurnCompletionObserver
-			}{m.Module, obs})
+			}{m, obs})
 		}
 	}
 	trackProjectTask := inv.ProjectTask != nil && !discussion

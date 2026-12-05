@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -92,6 +93,12 @@ type SessionTranscriptHost interface {
 	ReadSessionTranscript(ctx context.Context, session protocol.SessionID, limit int) ([]SessionTranscriptEntry, error)
 }
 
+// SessionArtifactHost is an optional Host capability allowing trusted native
+// modules to list published HTML artifacts owned by an authorized session.
+type SessionArtifactHost interface {
+	ListSessionArtifacts(ctx context.Context, session protocol.SessionID) ([]protocol.ArtifactSummary, error)
+}
+
 // ProjectTaskTranscriptHost reads visible entries from the execution session
 // bound to a desktop-owned routed task under the current executor grant.
 type ProjectTaskTranscriptHost interface {
@@ -162,4 +169,19 @@ type WorkspaceCommandHost interface {
 type WorkspaceRequestHost interface {
 	RunWorkspaceRequest(context.Context, protocol.Request) (protocol.Output, error)
 	InspectWorkspaceRequest(context.Context, protocol.Request) (protocol.RequestOutcome, error)
+}
+
+// SessionContextStats summarizes a session's context usage and run state.
+type SessionContextStats = store.SessionContextStats
+
+// SessionBotSwitch describes an in-place Bot switch on an idle session.
+type SessionBotSwitch = store.SessionBotSwitch
+
+// SessionHandoffHost is an optional Host capability allowing trusted local
+// native modules to inspect session context footprint and switch an idle
+// session's Bot role (and optionally worktree) in-place.
+type SessionHandoffHost interface {
+	ReadSessionContextStats(ctx context.Context, session protocol.SessionID) (SessionContextStats, error)
+	ReadRoleContextWindow(ctx context.Context, role protocol.RoleReference) (uint32, error)
+	SwitchModuleSessionBot(ctx context.Context, req SessionBotSwitch) (protocol.Session, error)
 }

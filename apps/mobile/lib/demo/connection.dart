@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart' show protected;
 import 'package:sailry_bridge/api/commands.dart';
 import 'package:sailry_bridge/api/connection.dart';
 import 'package:sailry_bridge/api/conversation.dart';
-import 'package:sailry_bridge/api/terminal.dart';
 import 'package:sailry_bridge/api/status.dart';
+import 'package:sailry_bridge/api/topic.dart';
 import 'package:sailry_bridge/api/usage.dart';
 
 import '../l10n/strings.dart';
@@ -50,7 +50,6 @@ class DemoConnection implements Connection {
       translate('demoNotesPrompt'),
       translate('demoReviewNotes'),
     );
-    _terminalText = '${translate('demoTerminalWelcome')}\r\n';
   }
 
   static const pairingCode = '888888';
@@ -72,23 +71,25 @@ class DemoConnection implements Connection {
   int _sequence = 0;
   int _request = 0;
   bool _closed = false;
-  bool _staged = false;
-  bool _committed = false;
-  String _branch = 'feature/sign-in';
-  String _terminalText = '';
-  final _terminalInput = <int>[];
-  final _terminalHistory = <String>[];
-  int _terminalCursor = 0;
-  int _terminalHistoryIndex = 0;
-  String _terminalDraft = '';
-  String _terminalDirectory = _projectPath;
-  bool _terminalCR = false;
-  final _terminalViewport = <String, int>{'columns': 80, 'rows': 24};
-  Map<String, dynamic> _terminalAppearance = {};
-  int _terminalRevision = 1;
-  // Closing the demo shell removes it from the inventory, as a Node does; a
-  // new terminal starts it again with a fresh screen.
-  bool _terminalRunning = true;
+
+  @protected
+  Map<String, String> get demoFiles => _files;
+
+  @protected
+  String get demoProjectPath => _projectPath;
+
+  @protected
+  String get demoHome => _home;
+
+  @protected
+  void publishDemoUpdate() => _publish();
+
+  @protected
+  void augmentDemoSnapshot(Map<String, dynamic> snapshot) {}
+
+  @protected
+  TopicUpdates watchDemoTopic(Map<String, dynamic> Function() view) =>
+      _watch(view);
 
   Map<String, dynamic> get _config => {
     'mode': 'code',
@@ -204,53 +205,46 @@ class DemoConnection implements Connection {
     },
   };
 
-  Map<String, dynamic> get _terminal => {
-    'id': 'demo-terminal',
-    'worktree': 'demo-lumen-main',
-    'title': 'zsh',
-    'access': 'unrestricted',
-    'status': {'kind': _terminalRunning ? 'running' : 'closed'},
-    'owner': controllerId,
-    'revision': _terminalRevision,
-  };
-
-  Map<String, dynamic> get snapshot => {
-    'projects': [
-      {
-        'id': 'demo-lumen',
-        'name': 'lumen-web',
-        'path': _projectPath,
-        'icon': 'code',
-        'color': 'violet',
-      },
-      {
-        'id': 'demo-notes',
-        'name': 'growth-notes',
-        'path': '$_home/Projects/growth-notes',
-        'icon': 'file',
-        'color': 'amber',
-      },
-    ],
-    'worktrees': [
-      {'id': 'demo-lumen-main', 'project': 'demo-lumen', 'path': _projectPath},
-      {
-        'id': 'demo-notes-main',
-        'project': 'demo-notes',
-        'path': '$_home/Projects/growth-notes',
-      },
-      {
-        'id': 'demo-workspace',
-        'project': null,
-        'path': '$_home/Library/Application Support/Sailry/workspaces/chats',
-      },
-    ],
-    'sessions': _sessions,
-    'providers': _providers,
-    'terminals': [if (_terminalRunning) _terminal],
-    'roles': _roles,
-    'teams': _teams,
-    'defaults': {'revision': 1, 'config': _config},
-  };
+  Map<String, dynamic> get snapshot {
+    final map = <String, dynamic>{
+      'projects': [
+        {
+          'id': 'demo-lumen',
+          'name': 'lumen-web',
+          'path': _projectPath,
+          'icon': 'code',
+          'color': 'violet',
+        },
+        {
+          'id': 'demo-notes',
+          'name': 'growth-notes',
+          'path': '$_home/Projects/growth-notes',
+          'icon': 'file',
+          'color': 'amber',
+        },
+      ],
+      'worktrees': [
+        {'id': 'demo-lumen-main', 'project': 'demo-lumen', 'path': _projectPath},
+        {
+          'id': 'demo-notes-main',
+          'project': 'demo-notes',
+          'path': '$_home/Projects/growth-notes',
+        },
+        {
+          'id': 'demo-workspace',
+          'project': null,
+          'path': '$_home/Library/Application Support/Sailry/workspaces/chats',
+        },
+      ],
+      'sessions': _sessions,
+      'providers': _providers,
+      'roles': _roles,
+      'teams': _teams,
+      'defaults': {'revision': 1, 'config': _config},
+    };
+    augmentDemoSnapshot(map);
+    return map;
+  }
 
   @protected
   void seedDirectory({
@@ -464,23 +458,11 @@ class DemoConnection implements Connection {
       );
 
   @override
-  Future<TerminalUpdates> watchTerminal({required String terminal}) async =>
-      _watch(
-        () => {
-          'connected': true,
-          'reset': true,
-          'snapshot': {
-            'info': _terminal,
-            'screen': {
-              ..._terminalAppearance,
-              'vt': {
-                'viewport': _terminalViewport,
-                'bytes': utf8.encode(_terminalScreen),
-              },
-            },
-          },
-        },
-      );
+  Future<TopicUpdates> watchTopic({
+    required String topic,
+    Object? data,
+  }) async =>
+      throw UnsupportedError('Unsupported demo topic: $topic');
 
   @override
   Future<UsageUpdates> watchUsage({required String query}) async => _watch(
@@ -832,68 +814,6 @@ class DemoConnection implements Connection {
         _files[path] = text(data['text']);
         _fileRevisions[path] = (_fileRevisions[path] ?? 1) + 1;
         return {'revision': '${_fileRevisions[path]}'};
-      case 'inspect_git':
-        return {
-          'kind': 'repository',
-          'branch': _branch,
-          'head': 'a12b34c56d78e90f',
-          'index_revision': 'demo-1',
-          'entries': [
-            if (!_committed)
-              {
-                'path': 'src/styles/login.css',
-                if (_staged) 'staged': 'modified' else 'unstaged': 'modified',
-                'diff': {'additions': 2, 'deletions': 2},
-                '${_staged ? 'staged' : 'unstaged'}_diff': {
-                  'additions': 2,
-                  'deletions': 2,
-                },
-              },
-          ],
-        };
-      case 'list_git_branches':
-        return {
-          'current': _branch,
-          'entries': [
-            {'name': _branch, 'current': true, 'remote': false},
-            {'name': 'main', 'current': _branch == 'main', 'remote': false},
-          ],
-          'sync': {
-            'upstream': 'origin/$_branch',
-            'ahead': _committed ? 2 : 1,
-            'behind': 0,
-          },
-        };
-      case 'read_git_diff':
-        return {
-          'path': 'src/styles/login.css',
-          'text':
-              '@@ -1,4 +1,4 @@\n .login-form {\n-  gap: 12px;\n+  gap: 20px;\n }\n-  height: 36px;\n+  min-height: 44px;\n',
-          'additions': 2,
-          'deletions': 2,
-          'format': 'unified',
-        };
-      case 'read_git_log':
-        return {
-          'entries': [
-            {
-              'id': 'a12b34c56d78e90f',
-              'message': translate('demoConversationTitle'),
-              'author': 'Alex Rivera',
-              'timestamp': DateTime.now().millisecondsSinceEpoch ~/ 1000 - 3600,
-              'references': ['heads/$_branch'],
-            },
-          ],
-        };
-      case 'update_git_index':
-        _staged = data['operation'] == 'stage';
-        return <String, dynamic>{};
-      case 'create_git_commit':
-        _committed = true;
-        return <String, dynamic>{};
-      case 'switch_git_branch':
-        _branch = text(data['name'], 'main');
-        return <String, dynamic>{};
       case 'list_providers':
         return _providers;
       case 'read_provider':
@@ -904,370 +824,10 @@ class DemoConnection implements Connection {
       case 'list_channel_presets':
       case 'read_model_catalog':
         return <dynamic>[];
-      case 'read_terminal_settings':
-        return {
-          'revision': 0,
-          'shell': '',
-          'shell_arguments': <String>[],
-          'environment': <String, String>{},
-        };
-      case 'open_terminal':
-      case 'create_terminal':
-        if (!_terminalRunning) {
-          if (kind == 'open_terminal') {
-            throw StateError('Demo terminal has ended');
-          }
-          _restartTerminal();
-          _publish();
-        }
-        _resizeTerminal(data['viewport']);
-        _terminalAppearance = object(data['appearance']);
-        return _terminal;
-      case 'close_terminal':
-        if (!_terminalRunning || data['terminal'] != _terminal['id']) {
-          throw StateError('Demo terminal has ended');
-        }
-        _terminalRunning = false;
-        _terminalRevision++;
-        _publish();
-        return _terminal;
-      case 'claim_terminal':
-        if (data['expected_revision'] != _terminalRevision) {
-          throw StateError('Demo terminal ownership changed');
-        }
-        _terminalRevision++;
-        _publish();
-        return _terminal;
-      case 'resize_terminal':
-        _resizeTerminal(data['viewport']);
-        _publish();
-        return <String, dynamic>{};
-      case 'set_terminal_appearance':
-        _terminalAppearance = object(data['appearance']);
-        return <String, dynamic>{};
-      case 'input_terminal':
-        for (final input in objects(data['inputs'])) {
-          _terminalInsert(text(object(input['text'])['text']));
-          _terminalInsert(text(object(input['paste'])['text']));
-          _terminalKey(object(object(input['key'])['event']));
-        }
-        _publish();
-        return <String, dynamic>{};
       default:
         throw UnsupportedError(
           'Operation is unavailable in the local demonstration',
         );
-    }
-  }
-
-  void _resizeTerminal(Object? value) {
-    final viewport = object(value);
-    if (viewport.isEmpty) return;
-    _terminalViewport['columns'] = number(
-      viewport['columns'],
-      _terminalViewport['columns']!,
-    ).toInt().clamp(1, 500);
-    _terminalViewport['rows'] = number(
-      viewport['rows'],
-      _terminalViewport['rows']!,
-    ).toInt().clamp(1, 200);
-  }
-
-  void _restartTerminal() {
-    _terminalRunning = true;
-    _terminalRevision++;
-    _terminalText = '${translate('demoTerminalWelcome')}\r\n';
-    _terminalInput.clear();
-    _terminalHistory.clear();
-    _terminalCursor = 0;
-    _terminalHistoryIndex = 0;
-    _terminalDraft = '';
-    _terminalDirectory = _projectPath;
-    _terminalCR = false;
-  }
-
-  String get _terminalPrompt {
-    final directory = _terminalDirectory == _home
-        ? '~'
-        : _terminalDirectory == '/'
-        ? '/'
-        : _terminalDirectory.split('/').last;
-    return 'alex@MacBook-Pro $directory % ';
-  }
-
-  String get _terminalScreen {
-    final input = String.fromCharCodes(_terminalInput);
-    final left = _terminalInput.length - _terminalCursor;
-    return '\x1b[2J\x1b[H$_terminalText$_terminalPrompt$input'
-        '${left > 0 ? '\x1b[${left}D' : ''}';
-  }
-
-  void _terminalInsert(String value) {
-    for (final codepoint in value.runes) {
-      if (codepoint == 10 && _terminalCR) {
-        _terminalCR = false;
-        continue;
-      }
-      _terminalCR = codepoint == 13;
-      if (codepoint == 10 || codepoint == 13) {
-        _terminalSubmit();
-      } else if (codepoint == 3) {
-        _terminalCancel();
-      } else if (codepoint == 8 || codepoint == 127) {
-        _terminalBackspace();
-      } else if (codepoint >= 32) {
-        _terminalInput.insert(_terminalCursor++, codepoint);
-      }
-    }
-  }
-
-  void _terminalBackspace() {
-    if (_terminalCursor > 0) {
-      _terminalInput.removeAt(--_terminalCursor);
-    }
-  }
-
-  void _terminalCancel() {
-    _terminalText +=
-        '$_terminalPrompt${String.fromCharCodes(_terminalInput)}^C\r\n';
-    _terminalInput.clear();
-    _terminalCursor = 0;
-  }
-
-  void _terminalHistoryMove(int direction) {
-    if (_terminalHistory.isEmpty) return;
-    if (_terminalHistoryIndex == _terminalHistory.length) {
-      _terminalDraft = String.fromCharCodes(_terminalInput);
-    }
-    _terminalHistoryIndex = (_terminalHistoryIndex + direction).clamp(
-      0,
-      _terminalHistory.length,
-    );
-    final value = _terminalHistoryIndex == _terminalHistory.length
-        ? _terminalDraft
-        : _terminalHistory[_terminalHistoryIndex];
-    _terminalInput
-      ..clear()
-      ..addAll(value.runes);
-    _terminalCursor = _terminalInput.length;
-  }
-
-  void _terminalKey(Map<String, dynamic> event) {
-    if (event['action'] == 'release') return;
-    final key = event['key'];
-    final character = text(event['utf8']);
-    if (object(event['modifiers'])['control'] == true) {
-      switch (character.toLowerCase()) {
-        case 'c':
-          _terminalCancel();
-        case 'l':
-          _terminalText = '';
-        case 'u':
-          _terminalInput.removeRange(0, _terminalCursor);
-          _terminalCursor = 0;
-        case 'a':
-          _terminalCursor = 0;
-        case 'e':
-          _terminalCursor = _terminalInput.length;
-      }
-      return;
-    }
-    switch (key) {
-      case 'enter':
-        _terminalSubmit();
-      case 'backspace':
-        _terminalBackspace();
-      case 'delete':
-        if (_terminalCursor < _terminalInput.length) {
-          _terminalInput.removeAt(_terminalCursor);
-        }
-      case 'arrow_left':
-        _terminalCursor = (_terminalCursor - 1).clamp(0, _terminalInput.length);
-      case 'arrow_right':
-        _terminalCursor = (_terminalCursor + 1).clamp(0, _terminalInput.length);
-      case 'home':
-        _terminalCursor = 0;
-      case 'end':
-        _terminalCursor = _terminalInput.length;
-      case 'arrow_up':
-        _terminalHistoryMove(-1);
-      case 'arrow_down':
-        _terminalHistoryMove(1);
-      default:
-        final codepoint = object(object(key)['character'])['codepoint'];
-        if (character.isNotEmpty) {
-          _terminalInsert(character);
-        } else if (codepoint is int) {
-          _terminalInsert(String.fromCharCode(codepoint));
-        }
-    }
-  }
-
-  void _terminalSubmit() {
-    final line = String.fromCharCodes(_terminalInput);
-    _terminalText += '$_terminalPrompt$line\r\n';
-    _terminalInput.clear();
-    _terminalCursor = 0;
-    if (line.trim().isNotEmpty) _terminalHistory.add(line);
-    _terminalHistoryIndex = _terminalHistory.length;
-    _terminalDraft = '';
-    final result = _terminalCommand(line.trim());
-    if (result.isNotEmpty) {
-      _terminalText +=
-          '${result.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n')}\r\n';
-    }
-  }
-
-  String _terminalPath(String input) {
-    var value = input;
-    if (value == '~' || value.startsWith('~/')) {
-      value = '$_home${value.substring(1)}';
-    }
-    final parts = <String>[];
-    for (final part
-        in (value.startsWith('/') ? value : '$_terminalDirectory/$value').split(
-          '/',
-        )) {
-      if (part.isEmpty || part == '.') continue;
-      if (part == '..') {
-        if (parts.isNotEmpty) parts.removeLast();
-      } else {
-        parts.add(part);
-      }
-    }
-    return '/${parts.join('/')}';
-  }
-
-  List<String>? _terminalEntries(String path) {
-    if (path == '/') return ['Applications', 'Library', 'System', 'Users'];
-    if (path == '/Users') return ['alex'];
-    if (path == _home) {
-      return ['Desktop', 'Documents', 'Downloads', 'Library', 'Projects'];
-    }
-    if (path == '$_home/Projects') return ['growth-notes', 'lumen-web'];
-    if (path != _projectPath && !path.startsWith('$_projectPath/')) {
-      return null;
-    }
-    final relative = path == _projectPath
-        ? ''
-        : path.substring(_projectPath.length + 1);
-    final prefix = relative.isEmpty ? '' : '$relative/';
-    final entries = {
-      for (final file in _files.keys)
-        if (file.startsWith(prefix))
-          file.substring(prefix.length).split('/').first,
-    }.toList()..sort();
-    return entries.isEmpty && relative.isNotEmpty ? null : entries;
-  }
-
-  String _terminalCommand(String line) {
-    if (line.isEmpty) return '';
-    final words = line.split(RegExp(r'\s+'));
-    final command = words.first;
-    switch (command) {
-      case 'clear':
-        _terminalText = '';
-        return '';
-      case 'pwd':
-        return _terminalDirectory;
-      case 'whoami':
-        return 'alex';
-      case 'hostname':
-        return 'MacBook-Pro.local';
-      case 'uname':
-        return words.length > 1
-            ? 'Darwin MacBook-Pro.local 25.1.0 Darwin Kernel Version 25.1.0 arm64'
-            : 'Darwin';
-      case 'date':
-        return 'Sun Nov 15 09:00:00 CST 2026';
-      case 'echo':
-        var value = line.substring(command.length).trimLeft();
-        if (value.length > 1 &&
-            ((value.startsWith('"') && value.endsWith('"')) ||
-                (value.startsWith("'") && value.endsWith("'")))) {
-          value = value.substring(1, value.length - 1);
-        }
-        return value;
-      case 'cd':
-        final target = _terminalPath(words.length == 1 ? '~' : words[1]);
-        if (_terminalEntries(target) == null) {
-          return 'cd: no such file or directory: ${words.skip(1).join(' ')}';
-        }
-        _terminalDirectory = target;
-        return '';
-      case 'ls':
-        final arguments = words.skip(1).where((word) => !word.startsWith('-'));
-        final path = _terminalPath(arguments.isEmpty ? '.' : arguments.first);
-        final entries = _terminalEntries(path);
-        return entries?.join('  ') ??
-            'ls: ${arguments.first}: No such file or directory';
-      case 'cat':
-        if (words.length < 2) return '';
-        final output = <String>[];
-        for (final name in words.skip(1)) {
-          final path = _terminalPath(name);
-          final relative = path.startsWith('$_projectPath/')
-              ? path.substring(_projectPath.length + 1)
-              : null;
-          output.add(
-            _files[relative] ?? 'cat: $name: No such file or directory',
-          );
-        }
-        return output.join('\n');
-      case 'git':
-        final action = words.length > 1 ? words[1] : '';
-        if (action == 'status') {
-          if (_committed) {
-            return 'On branch $_branch\nnothing to commit, working tree clean';
-          }
-          if (words.contains('--short') || words.contains('-s')) {
-            return '${_staged ? 'M ' : ' M'} src/styles/login.css';
-          }
-          return 'On branch $_branch\nYour branch is ahead of origin/$_branch by 1 commit.\n\n'
-              '${_staged ? 'Changes to be committed:' : 'Changes not staged for commit:'}\n'
-              '  modified:   src/styles/login.css';
-        }
-        if (action == 'diff') {
-          if (_committed || words.contains('--cached') != _staged) return '';
-          return 'diff --git a/src/styles/login.css b/src/styles/login.css\n'
-              '--- a/src/styles/login.css\n+++ b/src/styles/login.css\n'
-              '@@ -1,4 +1,4 @@\n .login-form {\n-  gap: 12px;\n+  gap: 20px;\n }\n'
-              '-  height: 36px;\n+  min-height: 44px;';
-        }
-        if (action == 'branch') {
-          return words.contains('--show-current')
-              ? _branch
-              : '* $_branch\n  main';
-        }
-        if (action == 'log') {
-          return words.contains('--oneline')
-              ? 'a12b34c Improve sign-in form spacing and accessibility'
-              : 'commit a12b34c56d78e90f\nAuthor: Alex Rivera <alex@example.com>\n\n'
-                    '    Improve sign-in form spacing and accessibility';
-        }
-        return 'git: \'$action\' is not a git command. See \'git --help\'.';
-      case 'npm':
-        if (words.skip(1).join(' ') == 'run build') {
-          return '> lumen-web@1.0.0 build\n> vite build\n\n'
-              'building client bundle for production...\n'
-              '42 modules transformed.\n'
-              'dist/index.html                   0.46 kB\n'
-              'dist/assets/index.js             68.23 kB\n'
-              'built in 428ms';
-        }
-        if (words.length > 1 && words[1] == 'test') {
-          return '> lumen-web@1.0.0 test\n\n'
-              ' PASS  src/pages/Login.test.tsx\n'
-              '  ✓ submits a valid email address\n'
-              '  ✓ keeps the primary action accessible\n\n'
-              ' Test Files  1 passed\n      Tests  2 passed';
-        }
-        return 'npm error Missing script: "${words.skip(1).join(' ')}"';
-      case 'help':
-        return 'Shell commands: pwd, ls, cd, cat, echo, clear, whoami, hostname, uname, date\n'
-            'Project commands: git status, git diff, git branch, git log, npm test, npm run build';
-      default:
-        return 'zsh: command not found: $command';
     }
   }
 
@@ -1298,7 +858,7 @@ class _DemoUpdates
         Updates,
         ConversationUpdates,
         CommandUpdates,
-        TerminalUpdates,
+        TopicUpdates,
         UsageUpdates,
         StatusUpdates {
   _DemoUpdates(this._value, this._removed);

@@ -121,6 +121,15 @@ func TestWindowServicesReleaseOnLeaving(t *testing.T) {
 			},
 		}
 	})
+	r.terminalBinding = &shell.TerminalRuntimeBinding{
+		MountEmbedded: func(ctx context.Context, _ protocol.NodeID, id protocol.TerminalID, do func(context.Context, protocol.Command) (protocol.Output, error), _ func(protocol.TerminalInfo) bool) (func(*ui.Context, bool, *string), func(), func(), func() bool) {
+			opCtx, cancel := context.WithCancel(ctx)
+			go func() {
+				_, _ = do(opCtx, protocol.Command{Kind: "inspect_terminal", Data: protocol.CommandInspectTerminalPayload{Terminal: id}})
+			}()
+			return func(*ui.Context, bool, *string) {}, cancel, cancel, func() bool { return false }
+		},
+	}
 	terminal = services.MountTerminal(protocol.TerminalID{1}, func(view.TerminalInfo) bool { return true })
 	conversation = services.MountConversation(fixtureConversationSpec(profile))
 	prefs := r.App.Prefs()

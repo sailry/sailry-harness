@@ -125,7 +125,20 @@ func (client *Client) Dispatch(ctx context.Context, request protocol.Request) (l
 	observe := client.dispatched
 	client.mu.RUnlock()
 	if observe != nil {
-		observe(request.Command.Kind)
+		kind := request.Command.Kind
+		if kind == protocol.CallNativeModule {
+			switch call := request.Command.Data.(type) {
+			case *protocol.NativeModuleCall:
+				if call != nil && call.Action != "" {
+					kind = call.Action
+				}
+			case protocol.NativeModuleCall:
+				if call.Action != "" {
+					kind = call.Action
+				}
+			}
+		}
+		observe(kind)
 	}
 	return client.transport.Dispatch(ctx, request)
 }
@@ -140,7 +153,7 @@ func (client *Client) Execute(ctx context.Context, request protocol.Request) (pr
 	select {
 	case response, ok := <-admission.Completion:
 		if !ok {
-			return protocol.Output{}, unknownCompletion()
+			return protocol.Output{}, nodeCommandFailure(request, unknownCompletion())
 		}
 		if response.Fault != nil {
 			return protocol.Output{}, nodeCommandFailure(request, &link.FaultError{Fault: *response.Fault})
@@ -151,7 +164,7 @@ func (client *Client) Execute(ctx context.Context, request protocol.Request) (pr
 		if !request.Command.Durable() {
 			return protocol.Output{}, fault(protocol.ErrorCodeCancelled, "request was cancelled before its completion")
 		}
-		return protocol.Output{}, unknownCompletion()
+		return protocol.Output{}, nodeCommandFailure(request, unknownCompletion())
 	}
 }
 
@@ -165,13 +178,17 @@ func (client *Client) Do(ctx context.Context, command protocol.Command) (protoco
 func (client *Client) read(ctx context.Context, command protocol.Command) (protocol.Output, error) {
 	output, err := client.Do(ctx, command)
 	if failure := observerFault(err); failure != nil && failure.Code == protocol.ErrorCodeOutcomeUnknown {
+		cmd := DeliveredCommand(err)
+		if cmd == "" {
+			cmd = commandOrigin(protocol.Request{Command: command})
+		}
 		if ref, owned := DeliveredReport(err); ref != "" {
 			// Keep the Node's diagnostic while preserving the read's retry policy.
 			translated := *failure
 			translated.Code = protocol.ErrorCodeUnavailable
-			return output, &deliveredFault{error: &link.FaultError{Fault: translated}, ref: ref, owned: owned}
+			return output, &deliveredFault{error: &link.FaultError{Fault: translated}, ref: ref, owned: owned, command: cmd}
 		}
-		return output, fault(protocol.ErrorCodeUnavailable, "Link connection was lost before the reply")
+		return output, &deliveredFault{error: fault(protocol.ErrorCodeUnavailable, "Link connection was lost before the reply"), command: cmd}
 	}
 	return output, err
 }

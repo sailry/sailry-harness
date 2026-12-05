@@ -27,9 +27,9 @@ type GroupTaskAssignment struct {
 // both preparation and use of an approval with the live participant revision.
 // ResolveGroupTaskOwner handles coordinator-led team directories when set.
 type DirectoryDiscussion struct {
-	Namespace             string
-	Kind                  string
-	Directory             string
+	Namespace string
+	Kind      string
+	Directory string
 	// FullConversationTools opts this directory discussion into the ordinary
 	// conversation toolset (shell/command tools, HTML documents & previews,
 	// web-search, browser, memory, reminders, scheduled tasks, builtins, MCP,

@@ -18,9 +18,9 @@ func TestSessionCleanupDelegatesUnusedWorktrees(t *testing.T) {
 	var mu sync.Mutex
 	counts := make(map[protocol.WorktreeID]int)
 	var kept protocol.WorktreeID
-	module := serviceTestWorkspaceModule{serviceTestModule: "cleanup-fixture", services: moduleapi.WorkspaceServices{
-		Worktrees: true,
-		Bind: func(*moduleapi.WorkspaceRuntime) (moduleapi.WorkspaceBindings, error) {
+	module := serviceTestWorkspaceModule{
+		serviceTestModule: "cleanup-fixture",
+		bind: func(*moduleapi.WorkspaceRuntime) (moduleapi.WorkspaceBindings, error) {
 			return moduleapi.WorkspaceBindings{RemoveUnusedWorktree: func(_ context.Context, capture store.ProjectWorktree, beforeRemove func()) (bool, error) {
 				mu.Lock()
 				defer mu.Unlock()
@@ -33,7 +33,7 @@ func TestSessionCleanupDelegatesUnusedWorktrees(t *testing.T) {
 				return err == nil, err
 			}}, nil
 		},
-	}}
+	}
 	node := serviceTestNode(t, moduleapi.Assembly{Modules: []moduleapi.Module{module}})
 	project := acceptanceDo[protocol.Project](t, node, protocol.Command{Kind: "register_project", Data: protocol.CommandRegisterProjectPayload{Name: "Cleanup fixture", Path: t.TempDir()}})
 	clean := recordWorkspaceFixture(t, node, project.ID, t.TempDir())

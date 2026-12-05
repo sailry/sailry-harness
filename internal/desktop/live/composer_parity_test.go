@@ -28,7 +28,7 @@ func composerParityCommands(t *testing.T) {
 	session, running := protocol.SessionID{5}, protocol.TurnID{6}
 	plain, other := protocol.TurnID{7}, protocol.TurnID{8}
 	config := protocol.DefaultSessionConfig()
-	config.Provider, config.Model, config.Mode, config.Permission = provider, "fixture", "code", "ask"
+	config.Provider, config.Model, config.Mode, config.Permission = provider, "fixture", "code", protocol.PermissionProject
 	config.Effort = protocol.Effort{Kind: "default"}
 	snapshot := protocol.DefaultSnapshot()
 	snapshot.Node = node
@@ -199,54 +199,15 @@ func composerParityCommands(t *testing.T) {
 		t.Fatalf("the session's queue is not shown: %q", tester.Texts())
 	}
 
-	// The package's mode is in the mode menu; choosing it saves the session
-	// with the package's option over the read-only base mode, and Shift+Tab
-	// goes on from it to the first built-in mode, clearing the option.
-	tap := func(name string) {
-		t.Helper()
-		for _, e := range tester.AccessAll() {
-			if e.Name == name && e.Role != ui.RoleText {
-				tester.ClickAt(e.Bounds.X+e.Bounds.W/2, e.Bounds.Y+e.Bounds.H/2)
-				settle()
-				return
-			}
-		}
-		t.Fatalf("no control %q: %q", name, tester.Texts())
-	}
-	tap(text("composer_mode_code"))
-	if !tester.HasText("审查") || !tester.HasText(description) {
-		t.Fatalf("the mode menu lacks the package's mode: %q", tester.Texts())
-	}
-	shot("parity-live-mode-menu")
-	tap("审查")
-	saves := sent("set_session_config")
-	if len(saves) != 1 {
-		t.Fatalf("choosing the package's mode sent %d set_session_config", len(saves))
-	}
-	saved := saves[0].Command.Data.(protocol.CommandSetSessionConfigPayload).Config
-	if saved.Mode != protocol.WorkModePlan || string(saved.Options["review-modes"]["style"]) != `"audit"` {
-		t.Fatalf("the saved mode: %s, options %s", saved.Mode, saved.Options)
-	}
-	settle()
-	found := false
-	for _, e := range tester.AccessAll() {
-		found = found || e.Name == "审查" && e.Role != ui.RoleText
-	}
-	if !found {
-		t.Errorf("the mode control does not name the package's mode: %q", tester.Texts())
-	}
+	// Mode selection is removed from the composer; Shift+Tab is swallowed
+	// without mutating session configuration.
 	if err := tester.Click(text("composer")); err != nil {
 		t.Fatal(err)
 	}
 	tester.Key(ui.Shift, ui.KeyTab)
 	settle()
-	saves = sent("set_session_config")
-	if len(saves) != 2 {
-		t.Fatalf("Shift+Tab sent %d set_session_config in all", len(saves))
-	}
-	saved = saves[1].Command.Data.(protocol.CommandSetSessionConfigPayload).Config
-	if saved.Mode != protocol.WorkModeCode || string(saved.Options["review-modes"]["style"]) != `""` {
-		t.Fatalf("after Shift+Tab: %s, options %s", saved.Mode, saved.Options)
+	if saves := sent("set_session_config"); len(saves) != 0 {
+		t.Fatalf("Shift+Tab unexpectedly sent %d set_session_config", len(saves))
 	}
 
 	// /compact with a focus compacts with it, and sends no message.

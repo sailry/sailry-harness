@@ -122,7 +122,7 @@ func TestPinnedReplacementKeepsFirstAdmissionBeforeInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = controller.Close() })
-	r, err := NewWithAssembly(t.Context(), controller, preferences.Open(filepath.Join(t.TempDir(), "prefs.json")), shell.Assembly{})
+	r, err := NewWithAssembly(t.Context(), controller, preferences.Open(filepath.Join(t.TempDir(), "prefs.json")), shell.Assembly{EnableProjects: true})
 	if err != nil {
 		t.Fatal(err)
 	}

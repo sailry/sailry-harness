@@ -24,16 +24,15 @@ func followUpFingerprint(text string) string {
 }
 
 func (h nodeModuleHost) followUpAuthority(ctx context.Context, b protocol.ProjectTaskFollowUpBinding) (protocol.Permission, error) {
-	running := h.node.runningModuleServices()
-	for _, m := range h.node.registeredModules {
-		if m.ID() != h.moduleID || !m.RuntimeAvailable(running) {
+	for _, m := range h.node.modules.Modules {
+		if m.ID() != h.moduleID || !h.node.moduleActive(m) {
 			continue
 		}
-		provider, ok := m.Module.(moduleapi.ProjectTaskFollowUpPermissionProvider)
+		provider, ok := m.(moduleapi.ProjectTaskFollowUpPermissionProvider)
 		if !ok {
 			break
 		}
-		return provider.ProjectTaskFollowUpPermission(ctx, h.node.moduleHostFor(m.Module), b.Task, b.Revision, b.Session)
+		return provider.ProjectTaskFollowUpPermission(ctx, h.node.moduleHostFor(m), b.Task, b.Revision, b.Session)
 	}
 	return "", permissionDenied()
 }

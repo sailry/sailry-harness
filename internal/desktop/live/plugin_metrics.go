@@ -3,6 +3,7 @@ package live
 import (
 	"encoding/json"
 	"math"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -28,9 +29,27 @@ func (r *Runtime) projectComposerMetrics(comp *composer.State, registry *plugins
 		if !scope.Demo && root.App != nil {
 			lead = append(lead, root.App.MetricLead(view, scope)...)
 		}
+		var coveredPackages map[string]bool
 		if registry != nil {
 			for _, group := range r.pluginMetrics(view, registry, protocol.PluginUiSlotFooter) {
+				if len(scope.TeamProviders) > 0 {
+					if coveredPackages == nil {
+						coveredPackages = make(map[string]bool, len(group))
+					}
+					for _, m := range group {
+						if rest, ok := strings.CutPrefix(m.ID, "plugin:"); ok {
+							if pkg, _, ok := strings.Cut(rest, ":"); ok {
+								coveredPackages[pkg] = true
+							}
+						}
+					}
+				}
 				lead = append(lead, group...)
+			}
+		}
+		if len(scope.TeamProviders) > 0 {
+			if extra := r.teamPluginProviderMetrics(view, scope, coveredPackages); len(extra) > 0 {
+				lead = append(lead, extra...)
 			}
 		}
 		var groups [][]conversation.Metric

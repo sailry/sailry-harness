@@ -421,6 +421,58 @@ func TestAgentManagementTools(t *testing.T) {
 			t.Fatalf("added outside file: %q %v", content, err)
 		}
 	})
+	t.Run("non-full read-only file tools inspect sibling repos while blocking writes and sensitive paths", func(t *testing.T) {
+		outside := t.TempDir()
+		resolved, err := filepath.EvalSymlinks(outside)
+		if err != nil {
+			t.Fatal(err)
+		}
+		siblingFile := filepath.Join(outside, "sibling.go")
+		canonical := filepath.ToSlash(filepath.Join(resolved, "sibling.go"))
+		if err := os.WriteFile(siblingFile, []byte("package sibling\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		siblingFile2 := filepath.Join(outside, "sibling2.go")
+		canonical2 := filepath.ToSlash(filepath.Join(resolved, "sibling2.go"))
+		if err := os.WriteFile(siblingFile2, []byte("package sibling2\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		relToSibling, err := filepath.Rel(root, siblingFile2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		profileSecret := filepath.Join(node.profile.Ownership.Path, "secret.txt")
+		if err := os.WriteFile(profileSecret, []byte("top-secret\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		quoted := func(value string) string { raw, _ := json.Marshal(value); return string(raw) }
+		var results map[string]string
+		_, _, history := turn(t, protocol.WorkModeCode, protocol.PermissionProject, func(protocol.ConversationApproval) string {
+			return "deny"
+		}, func(step int, current map[string]string) [][3]string {
+			results = current
+			if step == 1 {
+				return [][3]string{
+					{"read-abs", "read_file", `{"path":` + quoted(siblingFile) + `}`},
+					{"read-rel", "read_file", `{"path":` + quoted(filepath.ToSlash(relToSibling)) + `}`},
+					{"edit-ext", "edit_file", `{"path":` + quoted(siblingFile) + `,"old_text":"sibling","new_text":"mutated"}`},
+					{"read-profile", "read_file", `{"path":` + quoted(profileSecret) + `}`},
+				}
+			}
+			return nil
+		})
+		expect(t, results, map[string][]string{
+			"read-abs": {canonical, "package sibling"},
+			"read-rel": {canonical2, "package sibling2"},
+		})
+		expectCodes(t, history, map[string]protocol.ErrorCode{
+			"edit-ext":     protocol.ErrorCodeInvalidRequest,
+			"read-profile": protocol.ErrorCodePermissionDenied,
+		})
+		if content, err := os.ReadFile(siblingFile); err != nil || string(content) != "package sibling\n" {
+			t.Fatalf("external file was mutated under project permission: %q %v", content, err)
+		}
+	})
 	t.Run("full permission", func(t *testing.T) {
 		var results map[string]string
 		_, approvals, history := turn(t, protocol.WorkModeCode, protocol.PermissionFull, func(protocol.ConversationApproval) string {

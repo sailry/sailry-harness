@@ -207,7 +207,7 @@ func checkPluginRequest(ctx context.Context, db *sql.Conn, request protocol.Requ
 		if scope.Turn != nil || scope.Invocation != nil || scope.Surface.Kind != "workspace" && !settings {
 			return fault(protocol.ErrorCodePermissionDenied, "usage requires a controller plugin scope")
 		}
-	case "read_code_index_settings", "save_code_index_settings", "read_search_settings", "save_search_settings", "test_search_driver":
+	case "read_search_settings", "save_search_settings", "test_search_driver":
 		if !scope.ControllerSettings() {
 			return fault(protocol.ErrorCodePermissionDenied, "settings require a Node-wide controller settings scope")
 		}
@@ -244,11 +244,6 @@ func checkPluginRequest(ctx context.Context, db *sql.Conn, request protocol.Requ
 			return err
 		}
 		if err := checkPluginSessionOptions(ctx, db, &session.Config, input.Config, scope.Package); err != nil {
-			return err
-		}
-	}
-	if action == protocol.PluginActionReadTerminals || action == protocol.PluginActionControlTerminals {
-		if err := checkPluginTerminalRequest(ctx, db, request); err != nil {
 			return err
 		}
 	}
@@ -565,8 +560,6 @@ func pluginAction(kind string) (protocol.PluginAction, bool) {
 		return protocol.PluginActionStartSessions, true
 	case "fetch_web", "cancel_web_fetch", "search_web", "cancel_web_search":
 		return protocol.PluginActionReadWeb, true
-	case "search_code", "outline_code", "graph_code", "cancel_code_index_query":
-		return protocol.PluginActionReadCodeIndex, true
 	case "query_knowledge", "read_knowledge_citation", "list_knowledge_collections":
 		return protocol.PluginActionReadKnowledge, true
 	case "create_knowledge_collection", "update_knowledge_collection", "delete_knowledge_collection", "rebuild_knowledge_collection", "pause_knowledge_collection":
@@ -575,10 +568,6 @@ func pluginAction(kind string) (protocol.PluginAction, bool) {
 		return protocol.PluginActionReadSearchSettings, true
 	case "save_search_settings", "test_search_driver":
 		return protocol.PluginActionSaveSearchSettings, true
-	case "read_code_index_settings":
-		return protocol.PluginActionReadCodeIndexSettings, true
-	case "save_code_index_settings":
-		return protocol.PluginActionSaveCodeIndexSettings, true
 	case "read_media_settings", "list_media_models":
 		return protocol.PluginActionReadMediaSettings, true
 	case "save_media_settings":
@@ -607,7 +596,7 @@ func pluginSettingsAccess(kind string) bool {
 		"decide", "register_local_model", "install_local_model", "read_installations", "dismiss_installation",
 		"read_plugin_settings", "read_plugin_value", "list_plugin_keys", "search_plugin_values", "write_plugin_value",
 		"write_indexed_plugin_value", "remove_plugin_value", "plugin_transaction", "save_plugin_settings",
-		"read_code_index_settings", "save_code_index_settings", "read_search_settings", "save_search_settings", "test_search_driver",
+		"read_search_settings", "save_search_settings", "test_search_driver",
 		"read_media_settings", "list_media_models", "save_media_settings", "read_computer_permissions", "request_computer_permission":
 		return true
 	}

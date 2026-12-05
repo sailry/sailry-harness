@@ -8,10 +8,23 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func optionalConfigurationTable(table string) bool {
+	return table == "ssh_profiles" || table == "database_profiles" || table == "terminals" || table == "terminal_settings"
+}
+
 // InitializeConfigurationUsers runs after the local user exists in the same
 // rehearsed schema transaction. Legacy configuration remains private to it.
 func InitializeConfigurationUsers(ctx context.Context, db *sql.Conn) error {
 	for _, table := range []string{"providers", "roles", "teams", "ssh_profiles", "database_profiles"} {
+		if optionalConfigurationTable(table) {
+			ok, err := tableExists(ctx, db, table)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				continue
+			}
+		}
 		if _, err := db.ExecContext(ctx, "UPDATE "+table+" SET user=(SELECT id FROM users WHERE local=1) WHERE user IS NULL"); err != nil {
 			return err
 		}
@@ -30,6 +43,15 @@ func configurationTable(table string) bool {
 func configurationOwner(ctx context.Context, db *sql.Conn, table, id string) (protocol.UserID, bool, error) {
 	if !configurationTable(table) && table != "providers" && table != "plugin_connections" {
 		return protocol.UserID{}, false, errors.New("invalid configuration table")
+	}
+	if optionalConfigurationTable(table) {
+		ok, err := tableExists(ctx, db, table)
+		if err != nil {
+			return protocol.UserID{}, false, err
+		}
+		if !ok {
+			return protocol.UserID{}, false, nil
+		}
 	}
 	var owner string
 	err := db.QueryRowContext(ctx, "SELECT COALESCE(user,(SELECT id FROM users WHERE local=1)) FROM "+table+" WHERE id=?1", id).Scan(&owner)
@@ -62,6 +84,15 @@ func readUserConfiguration[T any](ctx context.Context, db *sql.Conn, table, id s
 	if !configurationTable(table) {
 		return nil, errors.New("invalid configuration table")
 	}
+	if optionalConfigurationTable(table) {
+		ok, err := tableExists(ctx, db, table)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, nil
+		}
+	}
 	user, err := CurrentUser(ctx, db)
 	if err != nil {
 		return nil, err
@@ -72,6 +103,15 @@ func readUserConfiguration[T any](ctx context.Context, db *sql.Conn, table, id s
 func listUserConfiguration[T any](ctx context.Context, db *sql.Conn, table string) ([]T, error) {
 	if !configurationTable(table) {
 		return nil, errors.New("invalid configuration table")
+	}
+	if optionalConfigurationTable(table) {
+		ok, err := tableExists(ctx, db, table)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return []T{}, nil
+		}
 	}
 	user, err := CurrentUser(ctx, db)
 	if err != nil {
@@ -95,6 +135,15 @@ func configurationKey(user protocol.User, key string) string {
 
 func validateConfigurationUsers(ctx context.Context, db *sql.Conn) error {
 	for _, table := range []string{"providers", "roles", "teams", "ssh_profiles", "database_profiles"} {
+		if optionalConfigurationTable(table) {
+			ok, err := tableExists(ctx, db, table)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				continue
+			}
+		}
 		var invalid bool
 		if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+table+" c LEFT JOIN users u ON u.id=COALESCE(c.user,(SELECT id FROM users WHERE local=1)) WHERE u.id IS NULL)").Scan(&invalid); err != nil {
 			return err

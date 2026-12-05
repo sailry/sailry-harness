@@ -138,6 +138,15 @@ func validateRecords(ctx context.Context, connection *sql.Conn, archives bool) e
 		{"plugin_user_installations", "body", func() any { return new(protocol.PluginInfo) }},
 		{"plugin_packages", "body", func() any { return new(protocol.PluginInfo) }},
 	} {
+		if optionalConfigurationTable(record.table) {
+			ok, err := tableExists(ctx, connection, record.table)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				continue
+			}
+		}
 		query := "SELECT " + record.column + " FROM " + record.table + " WHERE " + record.column + " IS NOT NULL"
 		if record.table == "dispatch_jobs" && record.column == "callback" {
 			query += " AND wake_kind IS NULL"

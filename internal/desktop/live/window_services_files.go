@@ -175,13 +175,15 @@ func (h *windowViewHost) preview(path string, read func(context.Context, uint64,
 	return nil
 }
 
+const sourceUploadMaximum uint64 = 512 << 20
+
 func (h *windowViewHost) openSource(ctx context.Context, path string, maximum uint64) (view.SourceFile, error) {
 	if !filepath.IsAbs(path) {
 		return view.SourceFile{}, fileActionFault(protocol.ErrorCodeInvalidRequest, "an absolute upload source is required")
 	}
 	ctx, done := h.operationContext(ctx)
 	defer done()
-	source, err := localSource(ctx, path, nil, "", min(maximum, sshUploadMaximum))
+	source, err := localSource(ctx, path, nil, "", min(maximum, sourceUploadMaximum))
 	if err != nil {
 		if ctx.Err() != nil {
 			return view.SourceFile{}, ctx.Err()

@@ -116,7 +116,7 @@ func TestTerminalControllerIntegration(test *testing.T) {
 			}
 			replay, err := controller.Execute(ctx, request)
 			replayed, valid := dispatchPayload[protocol.TerminalInfo](replay.Data)
-			if err != nil || !valid || replayed.ID != info.ID || len(owner.terminals.List(session.Worktree)) != 1 {
+			if err != nil || !valid || replayed.ID != info.ID || runningTerminalsInWorktree(test, owner, session.Worktree) != 1 {
 				test.Fatalf("CLI receipt replay: %v", err)
 			}
 			stream, err := controller.Subscribe(ctx, protocol.Topic{Kind: "terminal", Data: info.ID})
@@ -202,7 +202,7 @@ func TestTerminalControllerIntegration(test *testing.T) {
 			}
 			replay, err = controller.Execute(ctx, request)
 			replayed, valid = dispatchPayload[protocol.TerminalInfo](replay.Data)
-			if err != nil || !valid || replayed.ID != info.ID || len(owner.terminals.List(session.Worktree)) != 0 {
+			if err != nil || !valid || replayed.ID != info.ID || runningTerminalsInWorktree(test, owner, session.Worktree) != 0 {
 				test.Fatalf("ended terminal receipt replay: %#v %v", replay, err)
 			}
 			if _, err := controller.Do(ctx, protocol.Command{Kind: "open_terminal", Data: protocol.CommandOpenTerminalPayload{Terminal: info.ID, Viewport: launch.Viewport, Appearance: launch.Appearance}}); err == nil {

@@ -83,7 +83,7 @@ func TestToolExecutionDiagnostics(t *testing.T) {
 	f.waitRun(f.submit("Run the fixture tools"), protocol.ConversationStatusCompleted)
 
 	internalReport := logging.Fields{"area": "agent", "operation": "tool_execution", "phase": logging.Failed, "code": "internal"}
-	foregroundReport := logging.Fields{"area": "agent", "operation": "tool_execution", "phase": logging.Failed, "code": "outcome_unknown", "cause_code": "foreground_command"}
+	foregroundReport := logging.Fields{"area": "agent", "operation": "tool_execution", "phase": logging.Failed, "code": "outcome_unknown", "cause_code": "foreground_command", "tool": "builtin.process.run"}
 	reports := observed()
 	if want := []logging.Fields{internalReport, internalReport, foregroundReport}; !slices.EqualFunc(reports["tool_execution"], want, maps.Equal) {
 		t.Fatalf("tool diagnostics = %v, want %v", reports["tool_execution"], want)

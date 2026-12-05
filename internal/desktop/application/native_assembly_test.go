@@ -186,7 +186,10 @@ func TestCloseConversationDraftWithoutResourcePages(t *testing.T) {
 					listings.Add(1)
 				}
 			})
-			root, err := live.NewWithAssembly(t.Context(), controller, prefs, shell.Assemble(market.Register))
+			marketOnly := shell.Assemble(market.Register)
+			marketOnly.EnableProjects = true
+			marketOnly.DefaultPage = shell.ConversationPage
+			root, err := live.NewWithAssembly(t.Context(), controller, prefs, marketOnly)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -373,7 +376,7 @@ func TestWindowPreferencesAcrossNativeAssemblies(t *testing.T) {
 			t.Fatalf("new window did not restore the conversation layout: page=%q focus=%q layout=%+v", app.Page, app.FocusedConversation(), app.Prefs())
 		}
 	}
-	omitted, tester, window := open(shell.Assembly{})
+	omitted, tester, window := open(shell.Assembly{EnableProjects: true})
 	checkConversation(omitted.App, 278)
 	for _, page := range assembly.SettingsPages {
 		if !full.App.Settings.HasSection(page.Section) || omitted.App.Settings.HasSection(page.Section) {

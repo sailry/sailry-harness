@@ -17,7 +17,9 @@ import (
 // the Node session. It stays in the shell's data, which shows it, and out of
 // the navigation column, which lists sessions.
 
-func unsentDraft(cv *viewmodel.Conversation) bool { return strings.HasPrefix(cv.ID, "draft/") }
+func unsentDraft(cv *viewmodel.Conversation) bool {
+	return cv != nil && strings.HasPrefix(cv.ID, "draft/")
+}
 
 func (r *Runtime) mostRecentProject() *viewmodel.Project {
 	root := r.localRuntime()
@@ -66,6 +68,9 @@ func (r *Runtime) openFreshDraft(node string, project *viewmodel.Project, worktr
 	cv.Node = node
 	comp := root.App.Composer(cv.ID)
 	comp.Host, comp.Worktree = node, worktreePath
+	if project == nil {
+		comp.Project = ""
+	}
 	root.openDraft(cv, project)
 	root.App.OpenConversationOn(node, cv.ID)
 	comp.Focus()
@@ -108,7 +113,12 @@ func (r *Runtime) newConversationDraft(p *viewmodel.Project) {
 	cv := r.createDraftIn(p)
 	if node != "" {
 		cv.Node = node
-		r.App.Composer(cv.ID).Host = node
+		comp := r.App.Composer(cv.ID)
+		comp.Host = node
+		if p == nil {
+			comp.Project = ""
+			comp.Worktree = ""
+		}
 	}
 	r.openDraft(cv, p)
 }
@@ -144,7 +154,12 @@ func (r *Runtime) draftInWorktree(p *viewmodel.Project, node, path string) *view
 	cv := r.createDraftIn(p)
 	if node != "" {
 		cv.Node = node
-		r.App.Composer(cv.ID).Host = node
+		comp := r.App.Composer(cv.ID)
+		comp.Host = node
+		if p == nil {
+			comp.Project = ""
+			comp.Worktree = ""
+		}
 	}
 	if path != "" {
 		r.App.Composer(cv.ID).Worktree = path

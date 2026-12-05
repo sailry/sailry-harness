@@ -1683,6 +1683,38 @@ class HostConnection extends ChangeNotifier {
     return execute(request);
   }
 
+  /// Invokes a native Node module action via the generic `call_native_module`
+  /// command and returns its decoded JSON output object.
+  Future<Map<String, dynamic>> callModule(
+    String module,
+    String action, {
+    String? projectId,
+    bool profileScope = true,
+    bool readOnly = false,
+    Map<String, dynamic> input = const {},
+    ValueChanged<String>? onPrepared,
+  }) async {
+    final result = await command(
+      'call_native_module',
+      {
+        'module': module,
+        'action': action,
+        if (projectId != null && projectId.isNotEmpty)
+          'project_id': projectId
+        else if (profileScope)
+          'scope': 'profile',
+        if (readOnly) 'read_only': true,
+        'input': input,
+      },
+      onPrepared,
+    );
+    final output = object(result['data'])['output'];
+    if (result['kind'] != 'native_module_result' || output is! Map) {
+      throw const CommandFailure('outcome_unknown');
+    }
+    return object(output);
+  }
+
   /// Sends [request] once. A result that was not observed is looked up on
   /// the Node; no write is replayed automatically.
   Future<Map<String, dynamic>> execute(String request) =>

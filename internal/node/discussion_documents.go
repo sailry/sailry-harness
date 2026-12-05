@@ -15,10 +15,10 @@ func (node *Node) discussionDocumentTools(ctx context.Context, inv *store.AgentI
 	if !inv.Session.IsSailryBotDiscussion() {
 		return nil, nil
 	}
-	for _, module := range node.registeredModules {
-		provider, ok := module.Module.(moduleapi.DiscussionDocumentProvider)
+	for _, module := range node.modules.Modules {
+		provider, ok := module.(moduleapi.DiscussionDocumentProvider)
 		if ok {
-			modHost := node.moduleHostFor(module.Module)
+			modHost := node.moduleHostFor(module)
 			modHost.turnSession = inv.Session.ID
 			return provider.DiscussionDocumentTools(ctx, modHost, inv)
 		}

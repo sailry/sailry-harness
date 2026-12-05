@@ -545,29 +545,29 @@ func shadeHSL(c ui.Color, dl, ds float64) (float64, float64, float64) {
 // ── Animation Engine (engine.ts) ──
 
 const (
-	rgDeg       = math.Pi / 180
-	rgTau       = math.Pi * 2
-	rgHopT      = 0.68
-	rgHopSpinH  = 26.0
+	rgDeg           = math.Pi / 180
+	rgTau           = math.Pi * 2
+	rgHopT          = 0.68
+	rgHopSpinH      = 26.0
 	rgFlipPreFactor = 0.2
-	rgGazeYaw   = 35 * rgDeg
-	rgGazePitch = 14 * rgDeg
-	rgGazeRoll  = 3.2 * rgDeg
-	rgGazeMin   = 2.6
-	rgGazeMax   = 4.4
+	rgGazeYaw       = 35 * rgDeg
+	rgGazePitch     = 14 * rgDeg
+	rgGazeRoll      = 3.2 * rgDeg
+	rgGazeMin       = 2.6
+	rgGazeMax       = 4.4
 
-	rgJumpHeight        = 26.0
-	rgJumpTime          = 0.68
-	rgJumpStretch       = 1.0
-	rgJumpSquash        = 1.15
-	rgJumpSquashTime    = 0.37
-	rgJumpGroundTime    = 0.11
-	rgJumpRiseTime      = 0.33
-	rgJumpClickSquash   = 0.24
-	rgJumpSpin          = 1.0
-	rgJumpLean          = 6.0
-	rgJumpEvery         = 8.0
-	rgSquashPeakPulse   = 2.0 / 7.0
+	rgJumpHeight      = 26.0
+	rgJumpTime        = 0.68
+	rgJumpStretch     = 1.0
+	rgJumpSquash      = 1.15
+	rgJumpSquashTime  = 0.37
+	rgJumpGroundTime  = 0.11
+	rgJumpRiseTime    = 0.33
+	rgJumpClickSquash = 0.24
+	rgJumpSpin        = 1.0
+	rgJumpLean        = 6.0
+	rgJumpEvery       = 8.0
+	rgSquashPeakPulse = 2.0 / 7.0
 )
 
 type botPose struct {
@@ -581,16 +581,16 @@ type botPose struct {
 }
 
 type botWander struct {
-	rand     func() float64
-	value    float64
-	vel      float64
-	target   float64
-	next     float64
-	amp      float64
-	holdMin  float64
-	holdMax  float64
-	rate     float64
-	spring   bool
+	rand    func() float64
+	value   float64
+	vel     float64
+	target  float64
+	next    float64
+	amp     float64
+	holdMin float64
+	holdMax float64
+	rate    float64
+	spring  bool
 }
 
 func (w *botWander) update(t, dt float64) {

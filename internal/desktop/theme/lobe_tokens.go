@@ -62,16 +62,16 @@ type Tokens struct {
 	PrimaryText        ui.Color
 
 	// Links and Info.
-	Link       ui.Color
-	LinkHover  ui.Color
-	LinkActive ui.Color
-	Info       ui.Color
-	InfoHover  ui.Color
-	InfoActive ui.Color
-	InfoBg     ui.Color
+	Link        ui.Color
+	LinkHover   ui.Color
+	LinkActive  ui.Color
+	Info        ui.Color
+	InfoHover   ui.Color
+	InfoActive  ui.Color
+	InfoBg      ui.Color
 	InfoBgHover ui.Color
-	InfoBorder ui.Color
-	InfoText   ui.Color
+	InfoBorder  ui.Color
+	InfoText    ui.Color
 
 	// Semantic status families.
 	Success       ui.Color

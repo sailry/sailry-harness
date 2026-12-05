@@ -156,7 +156,7 @@ class NativeBridge {
       if (handle != 0 && !_handles.contains(handle)) {
         throw StateError('native handle is disposed');
       }
-      return _invokeEncoded(handle, method, data, subscribe: subscribe);
+      return await _invokeEncoded(handle, method, data, subscribe: subscribe);
     } finally {
       _encoding--;
       _closeIfUnused();

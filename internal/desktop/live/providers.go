@@ -51,6 +51,11 @@ func (r *Runtime) refreshModelCatalog() {
 		r.App.Settings.SetBusy(settings.BusyCatalog, false)
 		if ok {
 			r.fetchCompaction()
+			root := r.localRuntime()
+			if root.App != nil {
+				root.App.RefreshProviderUsage(r.controller.Target().String())
+			}
+			root.refreshPluginProviderQuotas(r)
 		}
 	})
 }

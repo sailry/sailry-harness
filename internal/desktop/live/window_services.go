@@ -111,6 +111,7 @@ func (h *windowViewHost) services() view.Services {
 		ProviderAccount:  h.providerAccount,
 		Credentials:      h.credentials,
 		OpenSession:      h.openSession,
+		OpenArtifact:     h.openArtifact,
 		OpenDraftAt:      h.openDraftAt,
 		OpenRosterEditor: h.openRosterEditor,
 		ReadMemories:     h.readMemories,
@@ -142,7 +143,7 @@ func (h *windowViewHost) services() view.Services {
 		Usage:          h.usageServices(),
 		ProjectActions: h.projectActions(),
 		TerminalLaunch: func(c *ui.Context) any {
-			return protocol.SshTerminalLaunch{Viewport: terminalViewport, Appearance: pluginNativeAppearance(theme.Of(c))}
+			return protocol.SshTerminalLaunch{Viewport: protocol.TerminalViewport{Columns: 80, Rows: 24}, Appearance: pluginNativeAppearance(theme.Of(c))}
 		},
 		MountTerminal: h.mountTerminal, MountConversation: h.mountConversation,
 		PickFiles: h.pickFiles, PickFilesOf: h.pickFilesOf, PickFolder: h.pickFolder, PickDestination: h.pickDestination, PickSecret: h.pickSecret,
@@ -709,7 +710,7 @@ func (h *windowViewHost) snapshot(node protocol.NodeID) (*protocol.Snapshot, boo
 	if !ok || entry.client == nil {
 		return nil, false
 	}
-	snap := entry.client.Snapshot()
+	snap, _ := entry.client.ReadSnapshot()
 	return &snap, true
 }
 
@@ -1743,6 +1744,12 @@ func windowRequestOn[Value any](h *windowViewHost, controller *client.Client, ct
 	// supplied by a template. A request must stay on the captured Node.
 	if controller == nil {
 		return zero, fileActionFault(protocol.ErrorCodeUnavailable, "execution Node is unavailable")
+	}
+	h.mu.Lock()
+	demo := h.demoOn
+	h.mu.Unlock()
+	if demo {
+		return zero, fileActionFault(protocol.ErrorCodeUnavailable, "demo mode is active")
 	}
 	if request.Target != controller.Target() || request.Version != protocol.VERSION {
 		return zero, fileActionFault(protocol.ErrorCodeWrongTarget, "request belongs to another Node or protocol version")

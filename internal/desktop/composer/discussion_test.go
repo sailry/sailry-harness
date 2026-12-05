@@ -67,15 +67,11 @@ func TestDiscussionOnlyComposerLocksExecution(t *testing.T) {
 		t.Run(viewport.name+"/control", func(t *testing.T) {
 			uitest.Parallel(t)
 			tt, _, _, _ := discussionComposer(t, false, viewport.width)
-			if viewport.width >= compactWidth {
-				if tt.HasText(mode) || !tt.HasText(permission) {
-					t.Fatalf("an ordinary conversation should show icon-only permission without mode: %q", tt.Texts())
-				}
-				return
-			}
-			clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_settings")+" · "+permission)
 			if tt.HasText(mode) || !tt.HasText(permission) {
-				t.Fatalf("ordinary compact settings should show permission without mode: %q", tt.Texts())
+				t.Fatalf("an ordinary conversation should show permission directly without mode: %q", tt.Texts())
+			}
+			if hasButton(tt, i18n.In("en", "composer_settings")) {
+				t.Fatalf("composer must not fold toolbar into settings button at width %d", viewport.width)
 			}
 		})
 		t.Run(viewport.name+"/discussion", func(t *testing.T) {
@@ -87,11 +83,10 @@ func TestDiscussionOnlyComposerLocksExecution(t *testing.T) {
 			if !hasButton(tt, i18n.In("en", "composer_attachment")) {
 				t.Fatal("a discussion lost its attachment button")
 			}
-			if viewport.width < discussionCompactWidth {
-				clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_settings"))
-			} else {
-				clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_model_settings")+": Lead model")
+			if hasButton(tt, i18n.In("en", "composer_settings")) {
+				t.Fatalf("discussion must not fold into settings button at width %d", viewport.width)
 			}
+			clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_model_settings")+": Lead model")
 			if tt.HasText(mode) || tt.HasText(permission) {
 				t.Fatalf("the discussion's settings show its mode or permission: %q", tt.Texts())
 			}
@@ -161,27 +156,30 @@ func TestHideModeControlsKeepsOtherComposerControls(t *testing.T) {
 		if !hasButton(tt, i18n.In("en", "composer_attachment")) {
 			t.Fatalf("width %d: the attachment button was removed", width)
 		}
-		if width < discussionCompactWidth {
+		if width < compactWidth {
 			attach, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "composer_attachment"))
 			if !ok {
 				t.Fatalf("width %d: missing attachment button", width)
 			}
-			settings, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "composer_settings"))
+			if hasButton(tt, i18n.In("en", "composer_settings")) {
+				t.Fatalf("width %d: composer must not collapse into settings button", width)
+			}
+			modelBtn, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "composer_model_settings")+": Current team")
 			if !ok {
-				t.Fatalf("width %d: missing compact settings button", width)
+				t.Fatalf("width %d: missing icon-only model chip: %q", width, tt.Texts())
 			}
 			send, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "send"))
 			if !ok {
 				t.Fatalf("width %d: missing send button", width)
 			}
-			if settings.Bounds.X <= attach.Bounds.X+attach.Bounds.W+20 || settings.Bounds.X >= send.Bounds.X {
-				t.Fatalf("width %d: compact settings button did not stay in the right-side model slot (attach=%+v, settings=%+v, send=%+v)", width, attach.Bounds, settings.Bounds, send.Bounds)
+			if modelBtn.Bounds.X <= attach.Bounds.X+attach.Bounds.W+10 || modelBtn.Bounds.X >= send.Bounds.X {
+				t.Fatalf("width %d: icon-only model button did not stay in the right-side model slot (attach=%+v, model=%+v, send=%+v)", width, attach.Bounds, modelBtn.Bounds, send.Bounds)
 			}
-			clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_settings"))
+			clickModelControl(t, tt, ui.RoleButton, i18n.In("en", "composer_model_settings")+": Current team")
 			if tt.HasText(mode) || tt.HasText(permission) {
-				t.Fatalf("width %d: compact settings show mode or permission: %q", width, tt.Texts())
+				t.Fatalf("width %d: model popover show mode or permission: %q", width, tt.Texts())
 			}
-			state.settings = false
+			state.picker = false
 			tt.Frame()
 		}
 		if err := tt.Click(i18n.In("en", "composer")); err != nil {

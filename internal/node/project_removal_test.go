@@ -61,7 +61,7 @@ func TestProjectRemovalClosesResources(t *testing.T) {
 		return dispatchFixture(t, node, node.ID(), protocol.NewRequest(node.ID(), protocol.Command{Kind: "remove_project", Data: protocol.CommandRemoveProjectPayload{Expected: expected}})).Fault
 	}
 	t.Run("an_ended_terminal_does_not_block_project_removal", func(t *testing.T) {
-		node := nodeFixture(t)
+		node := moduleFixtureNode(t, "terminal")
 		project, worktree := projectFixture(t, node)
 		record(t, node, worktree, "stopped")
 		if fault := remove(t, node, project); fault != nil {
@@ -75,7 +75,7 @@ func TestProjectRemovalClosesResources(t *testing.T) {
 		}
 	})
 	t.Run("a_terminal_that_could_not_be_closed_keeps_the_project", func(t *testing.T) {
-		node := nodeFixture(t)
+		node := moduleFixtureNode(t, "terminal")
 		project, worktree := projectFixture(t, node)
 		// Running in the record with no terminal in this process: closing it
 		// here would hide a terminal another owner may still serve.

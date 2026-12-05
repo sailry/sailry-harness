@@ -29,6 +29,15 @@ func relocateProfileSettings(ctx context.Context, db *sql.Conn, original, target
 		{"ssh_profiles", "credential", "$.path", "json_extract(credential,'$.kind')='key_path' AND COALESCE(json_extract(credential,'$.location.node'),json_extract(body,'$.authentication_node'),?1)=?1"},
 		{"ssh_profiles", "credential", "$.location.path", "json_extract(credential,'$.kind')='key_path' AND json_extract(credential,'$.location.node')=?1"},
 	} {
+		if optionalConfigurationTable(field.table) {
+			ok, err := tableExists(ctx, db, field.table)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				continue
+			}
+		}
 		query := "SELECT rowid,json_extract(" + field.column + ",?2) FROM " + field.table + " WHERE (" + field.condition + ") AND json_type(" + field.column + ",?2)='text'"
 		rows, err := db.QueryContext(ctx, query, string(encodedNode), field.path)
 		if err != nil {

@@ -132,22 +132,22 @@ func TestTrackerFreshTTLAndFailureCooldown(t *testing.T) {
 		t.Fatalf("calls = %d, want 1", calls.Load())
 	}
 
-	// Within 180s fresh TTL, Observe returns cached snapshot without re-fetching.
+	// Within 120s fresh TTL, Observe returns cached snapshot without re-fetching.
 	clk.Advance(100 * time.Second)
 	got := tracker.Observe(key, true)
 	if got == nil || len(got.Windows) != 1 || *got.Windows[0].Used != 25 {
 		t.Fatalf("expected cached snapshot, got %+v", got)
 	}
 	if calls.Load() != 1 {
-		t.Fatalf("should not refetch within 180s TTL, calls = %d", calls.Load())
+		t.Fatalf("should not refetch within 120s TTL, calls = %d", calls.Load())
 	}
 
-	// After 180s total, deferred timer triggers refresh; simulate failure -> hides stale value and enters 60s cooldown.
+	// After 120s total, deferred timer triggers refresh; simulate failure -> hides stale value and enters 60s cooldown.
 	shouldFail.Store(true)
-	clk.Advance(80 * time.Second)
+	clk.Advance(20 * time.Second)
 	<-woke
 	if calls.Load() != 2 {
-		t.Fatalf("expected refresh at 180s, calls = %d", calls.Load())
+		t.Fatalf("expected refresh at 120s, calls = %d", calls.Load())
 	}
 	if got := tracker.Observe(key, true); got != nil {
 		t.Fatalf("stale value must be hidden on failure, got %+v", got)
@@ -168,6 +168,13 @@ func TestTrackerFreshTTLAndFailureCooldown(t *testing.T) {
 	}
 	if got := tracker.Observe(key, true); got == nil || *got.Windows[0].Used != 25 {
 		t.Fatalf("expected recovered snapshot, got %+v", got)
+	}
+
+	// RefreshNode triggers an immediate re-fetch for visible entries on that node.
+	tracker.RefreshNode(node)
+	<-woke
+	if calls.Load() != 4 {
+		t.Fatalf("expected RefreshNode to trigger immediate refresh, calls = %d", calls.Load())
 	}
 }
 

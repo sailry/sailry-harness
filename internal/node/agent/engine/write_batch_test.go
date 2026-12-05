@@ -200,9 +200,8 @@ func TestMixedCodingBatchReadsWritesAndRunsCommandTogether(t *testing.T) {
 	f.start()
 	turn := f.submit("Inspect the workspace and update the files")
 	f.decideWrite("write", "approve")
-	f.decideWrite("shell", "approve")
 	var active []string
-	for range 3 {
+	for range 2 {
 		select {
 		case id := <-started:
 			active = append(active, id)
@@ -211,7 +210,7 @@ func TestMixedCodingBatchReadsWritesAndRunsCommandTogether(t *testing.T) {
 		}
 	}
 	slices.Sort(active)
-	if !slices.Equal(active, []string{"read", "shell", "write"}) {
+	if !slices.Equal(active, []string{"read", "write"}) {
 		t.Fatalf("unexpected concurrent calls: %v", active)
 	}
 	close(readRelease)
@@ -225,6 +224,15 @@ func TestMixedCodingBatchReadsWritesAndRunsCommandTogether(t *testing.T) {
 		t.Fatal("edit did not start after its file read returned")
 	}
 	close(releaseOthers)
+	f.decideWrite("shell", "approve")
+	select {
+	case id := <-started:
+		if id != "shell" {
+			t.Fatalf("expected shell after file ops, got %s", id)
+		}
+	case <-f.ctx.Done():
+		t.Fatal("shell did not start after file operations completed")
+	}
 	f.waitRun(turn, protocol.ConversationStatusCompleted)
 	if ids := writeBatchIDs(f.state().Records); !slices.Equal(ids, []string{"read", "edit", "write", "shell"}) {
 		t.Fatalf("mixed batch lost request order: %v", ids)

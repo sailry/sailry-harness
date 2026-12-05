@@ -53,12 +53,11 @@ func (ctrl *controller) renderDetailsHeader(c *ui.Context) {
 	tabs := []string{"details", "records"}
 	idx := max(slices.Index(tabs, tab), 0)
 
-	ui.Row(c.Key("task-panel-header")).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
-		if kit.Segmented(c, "tabs", &idx, []string{t("scheduled_tasks_details"), recordsLabel}, kit.SegmentedProps{Size: kit.SizeSmall}).
+	ui.Row(c.Key("task-panel-header")).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(8).Children(func() {
+		if kit.Segmented(c, "tabs", &idx, []string{t("scheduled_tasks_details"), recordsLabel}, kit.SegmentedProps{}).
 			Label(t("scheduled_tasks_details")).Changed() {
 			ctrl.setPanelTab(tabs[idx])
 		}
-		kit.IconButton(c.Key("close"), icons.Close, t("scheduled_tasks_close"), 28, false).OnClick(ctrl.closePanel)
 	})
 }
 
@@ -96,10 +95,12 @@ func (ctrl *controller) renderDetailsBody(c *ui.Context) {
 				ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(12).Children(func() {
 					ui.Text(c, FormatScheduleSummary(item.Task.Timing, nowMs, ctrl.loc, t)).FontSize(kit.CaptionFont).Font("monospace").
 						SingleLine().Shrink(0).TextColor(p.MutedForeground)
-					ui.Row(c).AlignItems(ui.Center).Gap(4).MinWidth(0).Shrink(1).Children(func() {
-						ui.Icon(c, icons.Folder).FontSize(12).TextColor(p.MutedForeground).Shrink(0)
-						ui.Text(c, projName).FontSize(kit.CaptionFont).SingleLine().MinWidth(0).Shrink(1).TextColor(p.MutedForeground)
-					})
+					if ctrl.projectsEnabled || item.Task.Project != nil {
+						ui.Row(c).AlignItems(ui.Center).Gap(4).MinWidth(0).Shrink(1).Children(func() {
+							ui.Icon(c, icons.Folder).FontSize(12).TextColor(p.MutedForeground).Shrink(0)
+							ui.Text(c, projName).FontSize(kit.CaptionFont).SingleLine().MinWidth(0).Shrink(1).TextColor(p.MutedForeground)
+						})
+					}
 				})
 			})
 
@@ -156,9 +157,12 @@ func (ctrl *controller) renderDetailsTab(
 		renderDetailSection(c, "prompt", t("scheduled_tasks_prompt"), func() {
 			kit.IconButton(c.Key("copy"), icons.Copy, t("scheduled_tasks_copy"), 24, false).OnClick(func() {
 				if ctrl.services.WriteClipboard != nil {
-					_ = ctrl.services.WriteClipboard(item.Task.Prompt)
+					if err := ctrl.services.WriteClipboard(item.Task.Prompt); err != nil {
+						kit.Toast(c, kit.Failed, err.Error())
+					} else {
+						kit.Copied(c)
+					}
 				}
-				kit.Copied(c)
 			})
 		}, func() {
 			ui.Box(c.Key("prompt-box")).FillWidth().Radius(p.Radius).Background(p.Muted).Padding(10, 12).Children(func() {
@@ -388,7 +392,9 @@ func (ctrl *controller) renderFacts(
 	ui.Column(c.Key("facts")).FillWidth().Gap(2).Padding(12, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
 		renderFactRow(c, "next", t("scheduled_tasks_next_run"), nextVal, nextNote, nil, nil)
 		renderFactRow(c, "last", t("scheduled_tasks_last_run"), lastVal, lastNote, lastDot, nil)
-		renderFactRow(c, "project", t("scheduled_tasks_project"), projName, "", nil, icons.Folder)
+		if ctrl.projectsEnabled || item.Task.Project != nil {
+			renderFactRow(c, "project", t("scheduled_tasks_project"), projName, "", nil, icons.Folder)
+		}
 		if item.Task.Project != nil {
 			renderFactRow(c, "worktree", t("scheduled_tasks_worktree"), wtPath, "", nil, nil)
 		}

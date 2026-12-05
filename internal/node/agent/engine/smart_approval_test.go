@@ -5,10 +5,10 @@ import "testing"
 func TestSmartApprovalDecisionParsing(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
-		name     string
-		raw      string
-		wantDec  string
-		wantOK   bool
+		name    string
+		raw     string
+		wantDec string
+		wantOK  bool
 	}{
 		{"approve", `{"decision":"approve","reason":"read-only git status"}`, "approve", true},
 		{"deny", `{"decision":"deny","reason":"deletes unrelated files"}`, "deny", true},

@@ -40,6 +40,7 @@ type ConversationWorktreeActions struct {
 // WorkflowConversation captures the Node and source of an explicitly invoked action.
 type WorkflowConversation struct {
 	Session       *protocol.Session
+	Through       *protocol.TurnID
 	Execute       func(string, protocol.Command, func(*ui.Context, protocol.Output, error))
 	Report        func(*ui.Context, error, string, string, string)
 	OpenWorkspace func() (WorkflowWorkspace, bool)

@@ -88,6 +88,13 @@ func validateTerminalSettings(settings protocol.TerminalSettings) error {
 
 // ListSshTerminals returns the caller's open terminals of one SSH profile.
 func ListSshTerminals(ctx context.Context, db *sql.Conn, profile protocol.SshID, caller protocol.NodeID) ([]protocol.TerminalInfo, error) {
+	ok, err := tableExists(ctx, db, "terminals")
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return []protocol.TerminalInfo{}, nil
+	}
 	values, err := readBodies[protocol.TerminalInfo](ctx, db, "SELECT body FROM terminals ORDER BY id")
 	if err != nil {
 		return nil, err

@@ -39,9 +39,9 @@ func TestBrowserPanelFollowsAssembly(t *testing.T) {
 		watches  int
 		retire   bool
 	}{
-		{name: "without Browser"},
-		{name: "with Browser", assembly: shell.Assemble(browserdesktop.Register), watches: 1},
-		{name: "after retiring Browser", assembly: shell.Assemble(browserdesktop.Register), watches: 1, retire: true},
+		{name: "without Browser", assembly: shell.Assembly{EnableProjects: true}},
+		{name: "with Browser", assembly: func() shell.Assembly { a := shell.Assemble(browserdesktop.Register); a.EnableProjects = true; return a }(), watches: 1},
+		{name: "after retiring Browser", assembly: func() shell.Assembly { a := shell.Assemble(browserdesktop.Register); a.EnableProjects = true; return a }(), watches: 1, retire: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

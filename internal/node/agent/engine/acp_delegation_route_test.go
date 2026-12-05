@@ -98,7 +98,7 @@ func checkACPProjectRoleMention(t *testing.T, mode protocol.WorkMode) {
 	// guide_agent is in the same catalog as spawn_agent, but the selected
 	// role never calls it. Its presence tests the tool update independently.
 	initial := fmt.Sprint(opened[0]["params"].(map[string]any)["_meta"]) + sent[0].text
-	if offered := strings.Contains(initial, `"name":"guide_agent"`); offered != (mode == protocol.WorkModeFlagship) {
+	if offered := strings.Contains(initial, `"name":"guide_agent"`); !offered {
 		t.Fatalf("guide_agent initially offered = %t in %s", offered, mode)
 	}
 	// Ignore the reminder that merely advertises spawn_agent. The new input
@@ -106,9 +106,6 @@ func checkACPProjectRoleMention(t *testing.T, mode protocol.WorkMode) {
 	tools, delta, ok := strings.Cut(parent.text, "</system>")
 	if !ok || !strings.Contains(tools, "guide_agent") {
 		t.Fatal("the continuing parent did not receive the currently available delegation tools")
-	}
-	if mode == protocol.WorkModeCode && !strings.Contains(tools, `"name":"guide_agent"`) {
-		t.Fatal("the continuing parent did not receive the newly available tool's declaration")
 	}
 	if !strings.Contains(delta, review.Text) || !strings.Contains(delta, "spawn_agent") ||
 		!strings.Contains(delta, "sailry-selected-"+next.ID.String()) || !strings.Contains(delta, role.Key) || !strings.Contains(delta, finding) {

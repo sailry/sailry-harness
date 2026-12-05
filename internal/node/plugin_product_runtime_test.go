@@ -47,7 +47,7 @@ func TestPluginProductUsesAvailableModuleServices(t *testing.T) {
 		pluginProductModule("files"), pluginProductModule("ssh"), pluginProductModule("databases"),
 		pluginProductModule("git"), pluginProductModule("worktrees"), pluginProductModule("terminal"),
 	}}
-	owner := &Node{productID: "code", ctx: context.Background(), registeredModules: assembly.ResolveServices().Modules}
+	owner := &Node{productID: "code", ctx: context.Background(), modules: assembly}
 	runtime := owner.pluginRuntime()
 	if runtime.ProductID != "code" || !slices.Equal(runtime.Modules, []string{"files"}) {
 		t.Fatalf("uninitialized services were declared available: %+v", runtime)

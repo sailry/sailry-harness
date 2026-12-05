@@ -120,50 +120,6 @@ func testPluginControllerAuthority(t *testing.T) {
 		scope.Surface.Kind = "workspace"
 		worktree := session.Worktree
 		scope.Worktree = &worktree
-		terminal := protocol.DefaultTerminalInfo()
-		terminal.ID, terminal.Worktree = protocol.NewTerminalID(), &worktree
-		terminal.Status.Kind, terminal.Revision = "running", 1
-		terminal.Access = new(protocol.ProcessAccessUnrestricted)
-		if _, err := SaveTerminal(ctx, db, terminal, false); err != nil {
-			return err
-		}
-		open := protocol.DefaultCommandOpenTerminalPayload()
-		open.Terminal = terminal.ID
-		open.Appearance.ColorScheme = protocol.TerminalColorSchemeLight
-		launch := protocol.DefaultTerminalLaunch()
-		launch.Worktree, launch.Access = worktree, protocol.ProcessAccessUnrestricted
-		launch.Appearance.ColorScheme = protocol.TerminalColorSchemeLight
-		for _, scenario := range []struct {
-			name    string
-			command protocol.Command
-			change  func(*protocol.PluginContext)
-			denied  bool
-		}{
-			{"native desktop open", protocol.Command{Kind: "open_terminal", Data: &open}, nil, false},
-			{"native read", protocol.Command{Kind: "inspect_terminal", Data: &protocol.CommandInspectTerminalPayload{Terminal: terminal.ID}}, nil, false},
-			{"unrestricted script input", protocol.Command{Kind: "input_terminal", Data: &protocol.CommandInputTerminalPayload{Terminal: terminal.ID}}, nil, true},
-			{"another worktree", protocol.Command{Kind: "inspect_terminal", Data: &protocol.CommandInspectTerminalPayload{Terminal: terminal.ID}}, func(scope *protocol.PluginContext) {
-				scope.Worktree = new(protocol.NewWorktreeID())
-			}, true},
-			{"callback unrestricted open", protocol.Command{Kind: "open_terminal", Data: &open}, func(scope *protocol.PluginContext) {
-				scope.Invocation = new(protocol.NewRequestID())
-			}, true},
-			{"settings unrestricted launch", protocol.Command{Kind: "open_tool_terminal", Data: &protocol.CommandOpenToolTerminalPayload{
-				Tool: protocol.TerminalToolsToolClaude, Launch: launch,
-			}}, func(scope *protocol.PluginContext) {
-				scope.Surface.Kind = "settings"
-			}, true},
-		} {
-			captured := scope
-			if scenario.change != nil {
-				scenario.change(&captured)
-			}
-			err := CheckPluginRequest(ctx, db, protocol.Request{Plugin: &captured, Command: scenario.command}, info)
-			var rejected *protocol.Fault
-			if !scenario.denied && err != nil || scenario.denied && (!errors.As(err, &rejected) || rejected.Code != protocol.ErrorCodePermissionDenied) {
-				return fmt.Errorf("%s: unexpected terminal authority result: %v", scenario.name, err)
-			}
-		}
 		// A command addressed by turn stays inside the captured session and turn.
 		out, _, err := createSession(ctx, db, node, storage.Profile, protocol.CommandCreateSessionPayload{Config: &session.Config})
 		if err != nil {

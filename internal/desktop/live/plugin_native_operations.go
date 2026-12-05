@@ -156,8 +156,6 @@ func pluginNativeOperationAction(operation protocol.ToolOperation) protocol.Plug
 		return protocol.PluginActionReadArtifacts
 	case protocol.ToolOperationWriteArtifact:
 		return protocol.PluginActionWriteArtifacts
-	case protocol.ToolOperationSearchCode, protocol.ToolOperationOutlineCode, protocol.ToolOperationGraphCode:
-		return protocol.PluginActionReadCodeIndex
 	case protocol.ToolOperationInstallCodeServer, protocol.ToolOperationUninstallCodeServer, protocol.ToolOperationStartCodeServer, protocol.ToolOperationStopCodeServer:
 		return protocol.PluginActionManageCode
 	case protocol.ToolOperationCodePackages, protocol.ToolOperationCodeCatalog, protocol.ToolOperationCodeServers, protocol.ToolOperationCodeDiagnostics,

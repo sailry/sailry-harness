@@ -36,6 +36,7 @@ func Page() shell.NativePage {
 				return shell.WindowBinding{}
 			}
 			ctrl := newController(window.Context, services, window.Visible)
+			ctrl.projectsEnabled = window.ProjectsEnabled
 			return shell.WindowBinding{
 				Render: ctrl.render,
 				Slots:  ctrl.slots,

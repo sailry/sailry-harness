@@ -297,14 +297,8 @@ update_git_index
 read_git_diff
 list_directory
 read_file
-search_code
-outline_code
-graph_code
-cancel_code_index_query
-read_code_index_settings
 read_hooks
 save_hooks
-save_code_index_settings
 read_file_lines
 read_image
 find_files

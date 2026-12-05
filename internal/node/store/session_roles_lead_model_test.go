@@ -103,6 +103,20 @@ func TestTeamLeadModelInheritanceAndMemberModelIsolation(t *testing.T) {
 		if cfg.Provider != secondProvider || cfg.Model != "lead-override" {
 			t.Fatalf("configureSessionTeam = %s/%s, want %s/lead-override", cfg.Provider, cfg.Model, secondProvider)
 		}
+		// Unified resolveTeamMemberModel precedence: Team.MemberModels > Role.Model > Team Lead.
+		if got, err := resolveTeamMemberModel(ctx, db, &team, customMember.ID, nil); err != nil || got == nil || got.Model != base.Config.Model {
+			t.Fatalf("team member override = %+v, err=%v, want %s", got, err, base.Config.Model)
+		}
+		if got, err := resolveTeamMemberModel(ctx, db, &team, unsetMember.ID, nil); err != nil || got == nil || got.Model != "lead-override" {
+			t.Fatalf("unset team member = %+v, err=%v, want lead-override", got, err)
+		}
+		// Standalone Bot (team == nil) uses Role.Model only.
+		if got, err := resolveTeamMemberModel(ctx, db, nil, leadRole.ID, nil); err != nil || got == nil || got.Model != base.Config.Model {
+			t.Fatalf("standalone bot with Role.Model = %+v, err=%v, want %s", got, err, base.Config.Model)
+		}
+		if got, err := resolveTeamMemberModel(ctx, db, nil, unsetMember.ID, nil); err != nil || got != nil {
+			t.Fatalf("standalone bot without Role.Model = %+v, err=%v, want nil", got, err)
+		}
 		return nil
 	})
 	if err != nil {

@@ -105,7 +105,6 @@ var savedFeatures = map[string]protocol.FeatureUse{
 	"save_compaction_settings":       protocol.FeatureUseSaveCompaction,
 	"save_python_settings":           protocol.FeatureUseSavePython,
 	"save_local_model_settings":      protocol.FeatureUseSaveLocalModels,
-	"save_code_index_settings":       protocol.FeatureUseSaveCodeIndex,
 	"create_knowledge_collection":    protocol.FeatureUseSaveKnowledge, "update_knowledge_collection": protocol.FeatureUseSaveKnowledge,
 	"delete_knowledge_collection": protocol.FeatureUseSaveKnowledge,
 	"save_ssh":                    protocol.FeatureUseSaveSSH, "remove_ssh": protocol.FeatureUseSaveSSH,

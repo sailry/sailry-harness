@@ -135,7 +135,7 @@ func TestInspectMediaToolDiagnostics(t *testing.T) {
 	counts := map[string]int{}
 	for _, fields := range observed {
 		cause, _ := fields["cause_code"].(string)
-		want := logging.Fields{"area": "agent", "operation": "tool_execution", "phase": logging.Failed, "code": "unavailable", "cause_code": cause}
+		want := logging.Fields{"area": "agent", "operation": "tool_execution", "phase": logging.Failed, "code": "unavailable", "cause_code": cause, "tool": "builtin.media.inspect"}
 		if !maps.Equal(fields, want) {
 			t.Fatalf("unexpected diagnostics: %v", fields)
 		}

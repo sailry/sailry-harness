@@ -85,7 +85,7 @@ func TestGitInspectionFailureToastRecordsDiagnostic(t *testing.T) {
 		owned bool
 		level slog.Level
 	}{
-		{"legacy ref leaves reporting to Desktop", false, slog.LevelError},
+		{"legacy ref leaves reporting to Desktop", false, slog.LevelWarn},
 		{"Node-owned ref keeps a local warning", true, slog.LevelWarn},
 	} {
 		t.Run(test.name, func(t *testing.T) {

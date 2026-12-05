@@ -375,7 +375,7 @@ func TestKnowledgeStorage(t *testing.T) {
 		}
 		turn(t,
 			[][3]string{{"save-theme", memory("save_memory"), `{"kind":"user","title":"Editor theme","body":"` + preference + `"}`}},
-			[][3]string{{"save-release", memory("save_memory"), `{"kind":"project","title":"Release day","body":"Releases ship on Friday"}`}},
+			[][3]string{{"save-release", memory("save_memory"), `{"kind":"reference","title":"Release day","body":"Releases ship on Friday"}`}},
 		)
 		for _, id := range []string{"save-theme", "save-release"} {
 			if saved := result(id); !strings.Contains(saved, `"receipt"`) {

@@ -156,12 +156,14 @@ func (r SidebarFolderRow) Draw(c *ui.Context, children func()) {
 }
 
 // SidebarListRow is a selectable flat or nested sidebar row with optional
-// leading mark, optional 12px detail line, hover-aware trailing slot, and
-// native context menu.
+// leading mark, optional 12px detail (stacked below the title by default, or
+// trailing inline on one line when InlineDetail is true), hover-aware trailing
+// slot, and native context menu.
 type SidebarListRow struct {
 	Key           any
 	Title         string
 	Detail        string
+	InlineDetail  bool
 	Selected      bool
 	Active        bool
 	Nested        bool
@@ -178,29 +180,35 @@ func (r SidebarListRow) Draw(c *ui.Context) ui.Element {
 	if r.Nested {
 		inset = 30
 	}
+	stackedDetail := r.Detail != "" && !r.InlineDetail
 	row := ui.ButtonBase(c.Key(r.Key)).Label(r.Title).Cursor(ui.CursorPointer)
 	if r.Detail != "" {
 		row.Description(r.Detail)
 	}
 	hovered := row.Hovered()
 	color := SidebarRowLook(c, row, r.Selected, r.Active, false, inset)
-	if r.Detail != "" && !r.Selected {
+	if stackedDetail && !r.Selected {
 		color = p.SidebarForeground
 	}
 	if r.Menu != nil {
 		row.ContextMenu(r.Menu)
 	}
-	if r.Detail != "" {
+	if stackedDetail {
 		row.Height(SidebarDetailRowHeight).Gap(10).AlignItems(ui.Center)
 	}
 	row.TextColor(color).Children(func() {
 		if r.Leading != nil {
 			r.Leading()
 		}
-		if r.Detail != "" {
+		if stackedDetail {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
 				ui.Text(c, r.Title).FontSize(RowFont).SingleLine().Ellipsis("…")
 				ui.Text(c, r.Detail).FontSize(CaptionFont).SingleLine().Ellipsis("…").TextColor(p.MutedForeground)
+			})
+		} else if r.InlineDetail && r.Detail != "" {
+			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(6).Children(func() {
+				Level(c, ui.Text(c, r.Title).FontSize(RowFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0), 14, r.Title)
+				Level(c, ui.Text(c, r.Detail).FontSize(CaptionFont).SingleLine().Ellipsis("…").Shrink(4).MinWidth(0).TextColor(p.MutedForeground.Alpha(0.72)), CaptionFont, r.Detail)
 			})
 		} else {
 			Level(c, ui.Text(c, r.Title).FontSize(RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0), 14, r.Title)

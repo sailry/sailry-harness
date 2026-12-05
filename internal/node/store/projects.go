@@ -267,11 +267,15 @@ func updateProject(ctx context.Context, db *sql.Conn, input protocol.CommandUpda
 		if busy {
 			return protocol.Output{}, nil, fault(protocol.ErrorCodeBusy, "project has active or queued turns")
 		}
-		if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM terminals t JOIN worktrees w ON w.id=t.worktree WHERE w.project=?1 AND w.main=1 AND json_extract(t.body,'$.status')!='closed')", input.Expected.ID.String()).Scan(&busy); err != nil {
+		if hasTerminals, err := tableExists(ctx, db, "terminals"); err != nil {
 			return protocol.Output{}, nil, err
-		}
-		if busy {
-			return protocol.Output{}, nil, fault(protocol.ErrorCodeBusy, "project checkout has an open or pending resource")
+		} else if hasTerminals {
+			if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM terminals t JOIN worktrees w ON w.id=t.worktree WHERE w.project=?1 AND w.main=1 AND json_extract(t.body,'$.status')!='closed')", input.Expected.ID.String()).Scan(&busy); err != nil {
+				return protocol.Output{}, nil, err
+			}
+			if busy {
+				return protocol.Output{}, nil, fault(protocol.ErrorCodeBusy, "project checkout has an open or pending resource")
+			}
 		}
 		if _, err := db.ExecContext(ctx, "UPDATE worktrees SET path=?2 WHERE project=?1 AND main=1", input.Expected.ID.String(), prepared.Path); err != nil {
 			return protocol.Output{}, nil, err
@@ -342,6 +346,10 @@ func checkProjectRemoval(ctx context.Context, db *sql.Conn, expected protocol.Pr
 }
 
 func openProjectTerminals(ctx context.Context, db *sql.Conn, project protocol.ProjectID) ([]protocol.TerminalInfo, error) {
+	ok, err := tableExists(ctx, db, "terminals")
+	if err != nil || !ok {
+		return nil, err
+	}
 	return readBodies[protocol.TerminalInfo](ctx, db, "SELECT t.body FROM terminals t JOIN worktrees w ON w.id=t.worktree WHERE w.project=?1 AND json_extract(t.body,'$.status')!='closed' ORDER BY t.rowid", project.String())
 }
 

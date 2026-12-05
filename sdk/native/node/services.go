@@ -8,35 +8,12 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/process"
 	"github.com/sailry/sailry-harness/internal/node/store"
-	"github.com/sailry/sailry-harness/internal/node/terminal"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 type DatabaseOperation = store.DatabaseOperation
 
-type DatabaseExecutor = moduleapi.DatabaseExecutor
-
-type DatabaseServiceProvider = moduleapi.DatabaseServiceProvider
-
-type SSHServiceOptions = moduleapi.SSHServiceOptions
-
-type SSHService = moduleapi.SSHService
-
-type SSHFactory = moduleapi.SSHFactory
-
-type SSHServiceProvider = moduleapi.SSHServiceProvider
-
-type TerminalFactory = moduleapi.TerminalFactory
-
-type TerminalServiceProvider = moduleapi.TerminalServiceProvider
-
-type TerminalService = terminal.Service
-
-type TerminalLaunch = terminal.Launch
-
-type WorkspaceServices = moduleapi.WorkspaceServices
-
-type WorkspaceServiceProvider = moduleapi.WorkspaceServiceProvider
+type WorkspaceExtension = moduleapi.WorkspaceExtension
 
 // IsLocalProcessOwner reports whether the verified execution principal owns
 // this Node. A retained operation keeps the identity under which it was admitted.
@@ -85,9 +62,8 @@ func ManagedWorktreePath(projectRoot string, id protocol.WorktreeID) string {
 	return filepath.Join(core.Worktrees(projectRoot), id.String())
 }
 
-type CodeIndexServiceProvider = moduleapi.CodeIndexServiceProvider
-
-var NewTerminalService = terminal.New
-
-var ValidateTerminalViewport = terminal.ValidateViewport
-var OpenSSHTerminal = terminal.OpenSSH
+// AuthorizeCommand runs canonical Node authorization for an unwrapped module
+// command inside a ProfileModuleService Call handler.
+func AuthorizeCommand(ctx context.Context, host Host, caller protocol.NodeID, request protocol.Request) error {
+	return moduleapi.AuthorizeCommand(ctx, host, caller, request)
+}

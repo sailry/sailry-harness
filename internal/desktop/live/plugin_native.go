@@ -24,9 +24,7 @@ type pluginNativeState struct {
 	resource      *attachmentDescriptor
 	artifactViews map[string]*pluginNativeArtifact
 	artifactWatch *pluginNativeArtifactWatch
-	terminals     map[string]*pluginNativeTerminal
 	conversations map[string]*pluginNativeConversation
-	terminalFocus string
 	toasts        map[string]uint64
 	toastSequence uint64
 	composer      *pluginNativeComposer
@@ -55,7 +53,6 @@ func (r *Runtime) pluginNativeResourceBinding(ctx context.Context, scope protoco
 	state := &pluginNativeState{
 		runtime: r, scope: scope, presentation: presentation, native: &binding, resource: resource,
 		palette:       theme.Look(r.App.Theme, r.App.Mode == theme.Dark),
-		terminals:     map[string]*pluginNativeTerminal{},
 		conversations: map[string]*pluginNativeConversation{},
 		artifactViews: map[string]*pluginNativeArtifact{},
 		artifactWatch: &pluginNativeArtifactWatch{changed: make(chan struct{})},
@@ -90,7 +87,6 @@ func (r *Runtime) pluginNativeResourceBinding(ctx context.Context, scope protoco
 	state.browserOperations()
 	state.fileOperations()
 	state.artifactOperations()
-	state.terminalOperations()
 	state.composerOperations()
 	state.providerOperations()
 	state.assistantToolOperations()
@@ -101,21 +97,15 @@ func (r *Runtime) pluginNativeResourceBinding(ctx context.Context, scope protoco
 		state.refreshAssistantTools()
 	}
 	state.locationOperations()
-	state.sshTransferOperations()
 	binding.Release = func() {
 		state.releaseComposer()
 		state.mu.Lock()
 		state.palette, state.themeBody = nil, nil
 		state.mu.Unlock()
-		for identity, mounted := range state.terminals {
-			mounted.release()
-			delete(state.terminals, identity)
-		}
 		state.releaseConversations()
 		clear(state.artifactViews)
 	}
 	binding.Components = []plugins.NativeComponent{
-		{Module: "sailry", Export: "Terminal", Render: state.renderTerminal},
 		{Module: "sailry", Export: "Conversation", Render: state.renderConversation},
 		{Module: "sailry/artifacts", Export: "ArtifactSurface", Render: state.renderArtifact},
 	}

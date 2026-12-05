@@ -13,7 +13,6 @@ import 'package:sailry_mobile/ui/kit.dart';
 import '../../l10n/strings.dart';
 import '../resources/git_page.dart';
 import '../resources/resources_page.dart';
-import '../terminal/terminal_page.dart';
 import 'conversation_timeline.dart';
 import 'queue_sheet.dart';
 
@@ -347,15 +346,6 @@ class _ConversationPageState extends State<ConversationPage> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ListTile(
-            leading: const AppIcon('terminal'),
-            title: Text(context.tr('terminal')),
-            trailing: const AppIcon('chevron'),
-            onTap: () {
-              Navigator.pop(context);
-              pushPage(context, TerminalPage(project: widget.project));
-            },
-          ),
           ListTile(
             leading: const AppIcon('clock'),
             title: Text(context.tr('queue')),

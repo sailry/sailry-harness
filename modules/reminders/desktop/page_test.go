@@ -600,3 +600,91 @@ func TestDirectoryCopiesAndFailedReadsFollowVisibilityChanges(t *testing.T) {
 		t.Fatalf("state change did not refresh after failure: snapshots=%d reads=%d", snapshots, loads)
 	}
 }
+
+func TestRemindersProjectUIHiddenWhenProjectsDisabledAndShownWhenEnabled(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		enableProjects  bool
+		wantProjectText bool
+	}{
+		{name: "projects_disabled", enableProjects: false, wantProjectText: false},
+		{name: "projects_enabled", enableProjects: true, wantProjectText: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _ := newFakeRemindersHarness()
+			rev := uint64(1)
+			rem := protocol.Reminder{
+				ID:            "12121212-1212-7212-8212-121212121212",
+				ExecutionNode: &h.localNode,
+				Title:         "Follow up with Alice",
+			}
+			h.executeFn = func(_ context.Context, _ protocol.NodeID, req protocol.Request) (protocol.Output, error) {
+				switch req.Command.Kind {
+				case "list_reminders":
+					return protocol.Output{Kind: "reminder_page", Data: protocol.ReminderPage{
+						Items: []protocol.ReminderEntry{{Reminder: rem, Revision: &rev}},
+					}}, nil
+				case "read_reminder_history":
+					return protocol.Output{Kind: "reminder_history", Data: protocol.ReminderHistory{}}, nil
+				}
+				return protocol.Output{}, nil
+			}
+
+			assembly := shell.Assemble(Register)
+			assembly.EnableProjects = tc.enableProjects
+			app := shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, assembly)
+			svc := h.services()
+			svc.RevealDetails = app.RevealDetails
+			app.BindWindow(viewapi.WithServices(t.Context(), svc))
+			defer app.CloseWindowBindings()
+			app.Navigate(PageID)
+			app.SyncNativePages()
+
+			tester := ui.NewTesterWith(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Light)
+				app.View(c)
+			}, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+			tester.SetLocale("en")
+
+			waitFor(t, func() bool {
+				tester.Frame()
+				return tester.HasText("Follow up with Alice")
+			}, "reminder card rendered")
+
+			if got := tester.HasText("All projects"); got != tc.wantProjectText {
+				t.Fatalf("HasText(\"All projects\") = %v, want %v (texts=%v)", got, tc.wantProjectText, tester.Texts())
+			}
+			if got := tester.HasText("No project"); got != tc.wantProjectText {
+				t.Fatalf("HasText(\"No project\") = %v, want %v (texts=%v)", got, tc.wantProjectText, tester.Texts())
+			}
+
+			// Open Details panel and verify project fact row matches ProjectsEnabled.
+			for _, node := range tester.AccessAll() {
+				if node.Role == ui.RoleButton && node.Name == "Details" && !node.Disabled {
+					tester.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+					tester.Frame()
+					break
+				}
+			}
+			waitFor(t, func() bool {
+				tester.Frame()
+				return tester.HasText("No notes")
+			}, "details panel rendered")
+			if got := tester.HasText("No project"); got != tc.wantProjectText {
+				t.Fatalf("details HasText(\"No project\") = %v, want %v (texts=%v)", got, tc.wantProjectText, tester.Texts())
+			}
+
+			// Open New reminder dialog and verify Project field visibility.
+			for _, node := range tester.AccessAll() {
+				if node.Role == ui.RoleButton && node.Name == "New reminder" && !node.Disabled {
+					tester.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+					tester.Frame()
+					break
+				}
+			}
+			if got := tester.HasText("Project"); got != tc.wantProjectText {
+				t.Fatalf("editor HasText(\"Project\") = %v, want %v (texts=%v)", got, tc.wantProjectText, tester.Texts())
+			}
+		})
+	}
+}

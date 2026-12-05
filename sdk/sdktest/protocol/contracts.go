@@ -5,24 +5,12 @@ import "github.com/sailry/sailry-harness/internal/protocol"
 type (
 	ApprovalID                                 = protocol.ApprovalID
 	AttachmentID                               = protocol.AttachmentID
-	CodeIndexGraph                             = protocol.CodeIndexGraph
-	CodeIndexGraphAffected                     = protocol.CodeIndexGraphAffected
-	CodeIndexGraphGraphPage                    = protocol.CodeIndexGraphGraphPage
-	CodeIndexGraphView                         = protocol.CodeIndexGraphView
-	CodeIndexOutline                           = protocol.CodeIndexOutline
-	CodeIndexSearch                            = protocol.CodeIndexSearch
-	CodeIndexSearchPage                        = protocol.CodeIndexSearchPage
-	CodeIndexSettings                          = protocol.CodeIndexSettings
-	CodeIndexSymbol                            = protocol.CodeIndexSymbol
 	Command                                    = protocol.Command
 	CommandBrowseDatabasePayload               = protocol.CommandBrowseDatabasePayload
-	CommandCancelCodeIndexQueryPayload         = protocol.CommandCancelCodeIndexQueryPayload
 	CommandCheckSshPayload                     = protocol.CommandCheckSshPayload
 	CommandCreateSessionPayload                = protocol.CommandCreateSessionPayload
 	CommandCreateWorktreePayload               = protocol.CommandCreateWorktreePayload
 	CommandDeleteMemoryEntryPayload            = protocol.CommandDeleteMemoryEntryPayload
-	CommandGraphCodePayload                    = protocol.CommandGraphCodePayload
-	CommandOutlineCodePayload                  = protocol.CommandOutlineCodePayload
 	CommandQueryDatabasePayload                = protocol.CommandQueryDatabasePayload
 	CommandQueueTurnPayload                    = protocol.CommandQueueTurnPayload
 	CommandReadMemoryCatalogPayload            = protocol.CommandReadMemoryCatalogPayload
@@ -34,12 +22,10 @@ type (
 	CommandRenameSessionPayload                = protocol.CommandRenameSessionPayload
 	CommandResolveApprovalPayload              = protocol.CommandResolveApprovalPayload
 	CommandRunSshPayload                       = protocol.CommandRunSshPayload
-	CommandSaveCodeIndexSettingsPayload        = protocol.CommandSaveCodeIndexSettingsPayload
 	CommandSaveDatabasePayload                 = protocol.CommandSaveDatabasePayload
 	CommandSaveMemoryEntryPayload              = protocol.CommandSaveMemoryEntryPayload
 	CommandSaveProviderPayload                 = protocol.CommandSaveProviderPayload
 	CommandSaveSshPayload                      = protocol.CommandSaveSshPayload
-	CommandSearchCodePayload                   = protocol.CommandSearchCodePayload
 	CommandSetPluginEnabledPayload             = protocol.CommandSetPluginEnabledPayload
 	CommandSubmitTurnPayload                   = protocol.CommandSubmitTurnPayload
 	CommandTransferSshPayload                  = protocol.CommandTransferSshPayload
@@ -75,7 +61,6 @@ type (
 	NativeSkill                                = protocol.NativeSkill
 	NodeID                                     = protocol.NodeID
 	Output                                     = protocol.Output
-	OutputCodeIndexQueryCancelledPayload       = protocol.OutputCodeIndexQueryCancelledPayload
 	Permission                                 = protocol.Permission
 	PluginContext                              = protocol.PluginContext
 	PluginConversationBinding                  = protocol.PluginConversationBinding
@@ -122,10 +107,6 @@ type (
 
 const (
 	AuthenticationApiKey                 = protocol.AuthenticationApiKey
-	CodeIndexGraphViewCallees            = protocol.CodeIndexGraphViewCallees
-	CodeIndexGraphViewCallers            = protocol.CodeIndexGraphViewCallers
-	CodeIndexGraphViewImpact             = protocol.CodeIndexGraphViewImpact
-	CodeIndexGraphViewMap                = protocol.CodeIndexGraphViewMap
 	ConversationApprovalSourceUser       = protocol.ConversationApprovalSourceUser
 	ConversationApprovalStateApproved    = protocol.ConversationApprovalStateApproved
 	ConversationApprovalStatePending     = protocol.ConversationApprovalStatePending

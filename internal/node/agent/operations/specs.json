@@ -64,7 +64,7 @@
   },
   {
     "operation": "project_tasks.report",
-    "description": "Report explicit progress, an input request, or a delivery for the current project task",
+    "description": "Report explicit progress, an input request, or a delivery for the current project task. For state=\"submitted\", keep detail concise and decision-first (~300-600 chars: 1-sentence conclusion + 2-5 crisp verification/change bullets and links); put multi-table deep audit matrices in a write_brief HTML artifact when warranted.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -96,7 +96,7 @@
   },
   {
     "operation": "files.list",
-    "description": "List a directory in the captured worktree",
+    "description": "List a directory (worktree-relative path, or a readable absolute/sibling local directory path)",
     "parameters": {
       "type": "object",
       "properties": {
@@ -2618,118 +2618,6 @@
     },
     "read_only": false,
     "concurrent": false
-  },
-  {
-    "operation": "code.search",
-    "description": "Find where symbols are defined in the captured worktree; lines are one-based",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "query": {
-          "type": "string",
-          "maxLength": 4096,
-          "description": "Identifier or words to match against symbol names, paths and signatures"
-        },
-        "name": {
-          "type": "string",
-          "maxLength": 512,
-          "description": "Case-insensitive symbol-name substring"
-        },
-        "path": {
-          "type": "string",
-          "description": "Worktree-relative file or directory"
-        },
-        "language": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100
-        }
-      }
-    },
-    "read_only": true,
-    "concurrent": true
-  },
-  {
-    "operation": "code.outline",
-    "description": "List one file's declarations with one-based line ranges",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "path": {
-          "type": "string",
-          "minLength": 1
-        }
-      },
-      "required": [
-        "path"
-      ]
-    },
-    "read_only": true,
-    "concurrent": true
-  },
-  {
-    "operation": "code.graph",
-    "description": "Trace name-matched callers, callees, impact or a ranked file map; lines are zero-based and matches are heuristic",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "view": {
-          "type": "string",
-          "enum": [
-            "callers",
-            "callees",
-            "context",
-            "impact",
-            "map"
-          ]
-        },
-        "name": {
-          "type": "string",
-          "maxLength": 512,
-          "description": "Exact definition name"
-        },
-        "paths": {
-          "type": "array",
-          "maxItems": 64,
-          "items": {
-            "type": "string"
-          },
-          "description": "Worktree-relative files or directories: narrow definitions, seed impact or focus the map"
-        },
-        "line": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Zero-based line inside the definition of a single path"
-        },
-        "depth": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 3
-        },
-        "offset": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 10000
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 200
-        }
-      },
-      "required": [
-        "view"
-      ]
-    },
-    "read_only": true,
-    "concurrent": true
   },
   {
     "operation": "progress.update",

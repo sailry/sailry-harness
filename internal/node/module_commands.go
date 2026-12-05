@@ -9,6 +9,14 @@ func moduleUnavailable(family string) error {
 	return &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: family + " module is unavailable"}
 }
 
+func databaseCommand(kind string) bool {
+	switch kind {
+	case "test_database", "check_database", "browse_database", "query_database", "cancel_database":
+		return true
+	}
+	return false
+}
+
 func databaseProfileCommand(kind string) bool {
 	return kind == "list_databases" || kind == "save_database" || kind == "remove_database"
 }
@@ -42,21 +50,27 @@ func (node *Node) moduleWritesConfiguration(command protocol.Command) bool {
 	return handler != nil && handler.RegisteredCommands()[command.Kind].ConfigurationWrite
 }
 
-func (node *Node) runningModuleServices() moduleapi.ServiceCapabilities {
-	running := node.workspaceCapabilities
-	if node.executeDatabase != nil {
-		running |= moduleapi.ServiceDatabase
+func terminalCommand(kind string) bool {
+	switch kind {
+	case "create_terminal", "open_tool_terminal", "open_terminal", "list_terminal_tools", "close_terminal", "list_terminals", "inspect_terminal", "claim_terminal", "input_terminal", "resize_terminal", "set_terminal_appearance",
+		"read_terminal_settings", "save_terminal_settings", "list_shells", "open_ssh_terminal", "close_ssh_terminal", "list_ssh_terminals":
+		return true
 	}
-	if node.ssh != nil {
-		running |= moduleapi.ServiceSSH
+	return false
+}
+
+func (node *Node) moduleActive(m moduleapi.Module) bool {
+	if _, ok := m.(moduleapi.WorkspaceExtension); ok {
+		return node.boundWorkspaceModules[m.ID()]
 	}
-	if node.terminals != nil {
-		running |= moduleapi.ServiceTerminal
+	if h, ok := m.(moduleapi.CommandHandler); ok {
+		return len(h.RegisteredCommands()) > 0
 	}
-	if node.codeIndex != nil {
-		running |= moduleapi.ServiceCodeIndex
+	switch m.ID() {
+	case "databases", "ssh", "terminal", "git", "worktrees":
+		return false
 	}
-	return running
+	return true
 }
 
 func (node *Node) checkCommandModule(command protocol.Command) error {
@@ -89,13 +103,13 @@ func (node *Node) checkCommandModule(command protocol.Command) error {
 			return moduleUnavailable("runtime")
 		}
 	}
-	if (databaseCommand(kind) || databaseProfileCommand(kind)) && node.executeDatabase == nil {
+	if (databaseCommand(kind) || databaseProfileCommand(kind)) && node.modules.CommandHandlerFor("query_database") == nil {
 		return moduleUnavailable("databases")
 	}
-	if sshCommand(kind) && node.ssh == nil {
+	if sshCommand(kind) && node.modules.CommandHandlerFor("check_ssh") == nil {
 		return moduleUnavailable("ssh")
 	}
-	if terminalCommand(kind) && node.terminals == nil {
+	if terminalCommand(kind) && node.modules.CommandHandlerFor("create_terminal") == nil {
 		return moduleUnavailable("terminal")
 	}
 	if draft, ok := command.Data.(*protocol.ProjectsDraft); ok && kind == "create_project" && draft.Source.Kind != "local" && node.workspace.ProjectSources[draft.Source.Kind] == nil {

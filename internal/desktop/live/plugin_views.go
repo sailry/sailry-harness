@@ -8,6 +8,7 @@ import (
 	"iter"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -189,6 +190,9 @@ type pluginMountedView struct {
 	reported        bool
 	seen            bool
 	disconnected    bool
+	mountedAt       time.Time
+	providerWarmed  bool
+	warmupTimer     *time.Timer
 	// bundle is the package's immutable view as mounted, which a demo
 	// conversation's mount of the package takes over (ensurePluginView).
 	bundle *protocol.PluginDesktopBundle
@@ -276,6 +280,7 @@ func (r *Runtime) pluginViewsFrame(view *ui.Context) {
 		return
 	}
 	state.locale = i18n.Match(view.Locale())
+	r.ensureWarmProviderSlot()
 	for _, owner := range state.registries {
 		owner.seen = false
 		if !rootPluginRegistryCurrent(r, owner) {
@@ -357,6 +362,9 @@ func (r *Runtime) pluginViewsAfterFrame() {
 		if mounted.key.role == "contribution" {
 			if owner := r.pluginViews.registries[mounted.key.scope]; owner != nil {
 				visible = owner.seen
+				if owner.scope.Surface.Kind == "provider" && !visible {
+					visible = r.providerSlotNeedsBackgroundVisible(owner, mounted)
+				}
 			}
 		}
 		if mounted.host != nil {
@@ -673,6 +681,14 @@ func (r *Runtime) startPluginView(view *ui.Context, mounted *pluginMountedView, 
 		r.failPluginView(view, mounted, err, "plugin_initialization_failed")
 		return
 	}
+	mounted.mountedAt = time.Now()
+	mounted.providerWarmed = false
+	if mounted.key.role == "contribution" && mounted.scope.Surface.Kind == "provider" {
+		if mounted.warmupTimer != nil {
+			mounted.warmupTimer.Stop()
+		}
+		mounted.warmupTimer = time.AfterFunc(providerSlotWarmupBudget, r.localRuntime().wake)
+	}
 	if mounted.registry != nil {
 		_ = mounted.registry.SetActivity(mounted.scope.Package, true, false)
 	}
@@ -687,6 +703,10 @@ func (r *Runtime) dropPluginView(mounted *pluginMountedView, forget bool) {
 	if mounted.activityVisible != nil {
 		mounted.activityVisible(false)
 		mounted.activityVisible = nil
+	}
+	if mounted.warmupTimer != nil {
+		mounted.warmupTimer.Stop()
+		mounted.warmupTimer = nil
 	}
 	mounted.cancel()
 	if mounted.runtime != nil {

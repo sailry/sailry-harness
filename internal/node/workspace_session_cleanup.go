@@ -141,7 +141,6 @@ func (node *Node) removeUnusedWorktree(tree protocol.Worktree) {
 		}
 		return
 	}
-	node.removeCodeIndexes(tree.ID)
 }
 
 // sweepSessionWorkspaces removes the private workspaces of removed sessions

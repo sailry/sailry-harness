@@ -7,9 +7,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
 	"github.com/sailry/sailry-harness/internal/node/agent/operations"
 	"github.com/sailry/sailry-harness/internal/node/logging"
+	"github.com/sailry/sailry-harness/internal/node/mcp"
 	"github.com/sailry/sailry-harness/internal/node/telemetry"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -17,6 +19,74 @@ import (
 type observedTurnPanic struct{ error }
 
 func (e *observedTurnPanic) Unwrap() error { return e.error }
+
+var knownBuiltinTools = map[string]bool{
+	"set_session_title":        true,
+	"ask_user":                 true,
+	"read_session":             true,
+	"read_sessions":            true,
+	"read_tool_output":         true,
+	"tool_search":              true,
+	"call_tool":                true,
+	"spawn_agent":              true,
+	"wait_agent":               true,
+	"guide_agent":              true,
+	"list_subagents":           true,
+	"stop_agent":               true,
+	"update_plan":              true,
+	"load_skill":               true,
+	"read_skill_resource":      true,
+	"load_role_skill":          true,
+	"read_role_skill_resource": true,
+}
+
+// diagnosticToolToken returns a privacy-safe tool identifier for error reports:
+// "mcp", "third_party", "builtin.<name>", "official.<pack>.<tool>", or "".
+func diagnosticToolToken(tool *Tool) string {
+	if tool == nil {
+		return ""
+	}
+	if tool.MCPAuthority != (mcp.AuthorityKey{}) || strings.HasPrefix(tool.Definition.Name, "mcp_") {
+		return "mcp"
+	}
+	if tool.Binding != nil && tool.Binding.Owner.Name != "" {
+		if pack, exposed, official := operations.Official(tool.Binding.Owner, tool.Definition.Name); official {
+			if named, valid := telemetry.OfficialTool(pack, exposed); valid {
+				return "official." + named.Name
+			}
+		}
+		return "third_party"
+	}
+	if tool.Binding != nil && tool.Binding.Operation != nil && *tool.Binding.Operation != "" {
+		return "builtin." + string(*tool.Binding.Operation)
+	}
+	if knownBuiltinTools[tool.Definition.Name] {
+		return "builtin." + tool.Definition.Name
+	}
+	return ""
+}
+
+type turnStageError struct {
+	stage string
+	tool  string
+	err   error
+}
+
+func (e *turnStageError) Error() string { return e.err.Error() }
+func (e *turnStageError) Unwrap() error { return e.err }
+
+// wrapTurnStage annotates an error with the turn stage, optional classified
+// tool token, and origin stacktrace while preserving the deepest stage if
+// already wrapped.
+func wrapTurnStage(stage, tool string, err error) error {
+	if err == nil || errors.Is(err, errQueuedSteer) || errors.Is(err, errChildHandedOff) {
+		return err
+	}
+	if _, already := errors.AsType[*turnStageError](err); already {
+		return err
+	}
+	return &turnStageError{stage: stage, tool: tool, err: logging.WrapStack(err)}
+}
 
 // The receipt only admits a turn. Its execution owns the settled failure unless
 // the same cause was already observed at the model request or panic boundary.
@@ -27,8 +97,19 @@ func recordTurnFailure(run protocol.ConversationRun, cause error) {
 	if _, observed := errors.AsType[*observedTurnPanic](cause); observed {
 		return
 	}
-	if _, doom := errors.AsType[*doomLoopAbortError](cause); doom {
-		logging.Emit(slog.LevelWarn, slog.String("area", "agent"), slog.String("operation", "turn"), slog.String("phase", logging.Failed), slog.String("code", string(protocol.ErrorCodeUnavailable)), slog.String("reason_code", "tool_doom_loop"))
+	if doom, ok := errors.AsType[*doomLoopAbortError](cause); ok {
+		attrs := []slog.Attr{
+			slog.String("area", "agent"),
+			slog.String("operation", "turn"),
+			slog.String("phase", logging.Failed),
+			slog.String("code", string(protocol.ErrorCodeUnavailable)),
+			slog.String("reason_code", "tool_doom_loop"),
+			slog.String("stage", "tools"),
+		}
+		if doom.tool != "" {
+			attrs = append(attrs, slog.String("tool", doom.tool))
+		}
+		logging.Emit(slog.LevelWarn, attrs...)
 		return
 	}
 	if f, ok := errors.AsType[*model.Failure](cause); ok && (f.RequestObserved() || f.Kind == model.Cancelled) {
@@ -44,7 +125,43 @@ func recordTurnFailure(run protocol.ConversationRun, cause error) {
 	} else if _, ok := errors.AsType[*model.Failure](cause); ok {
 		code = fault.Code
 	}
-	logging.Emit(slog.LevelError, slog.String("area", "agent"), slog.String("operation", "turn"), slog.String("phase", logging.Failed), slog.String("code", string(code)), slog.String("configuration_reason", string(fault.ConfigurationReason())))
+	ref := fault.ReportRef
+	if !logging.ValidReportRef(ref) {
+		ref = uuid.NewString()
+	}
+	attrs := []slog.Attr{
+		slog.String("area", "agent"),
+		slog.String("operation", "turn"),
+		slog.String("phase", logging.Failed),
+		slog.String("code", string(code)),
+		slog.String("configuration_reason", string(fault.ConfigurationReason())),
+		slog.String("report_ref", ref),
+	}
+	if run.Session != (protocol.SessionID{}) {
+		attrs = append(attrs, slog.String("session", run.Session.String()))
+	}
+	if run.Turn != (protocol.TurnID{}) {
+		attrs = append(attrs, slog.String("turn", run.Turn.String()))
+	}
+	detail := fault.Message
+	if detail == "" && cause != nil {
+		detail = cause.Error()
+	}
+	if detail != "" {
+		attrs = append(attrs, slog.String("detail", detail))
+	}
+	if staged, ok := errors.AsType[*turnStageError](cause); ok {
+		if staged.stage != "" {
+			attrs = append(attrs, slog.String("stage", staged.stage))
+		}
+		if staged.tool != "" {
+			attrs = append(attrs, slog.String("tool", staged.tool))
+		}
+	}
+	if stackAttr := logging.StackAttr(cause); stackAttr.Key != "" {
+		attrs = append(attrs, stackAttr)
+	}
+	logging.Emit(slog.LevelError, attrs...)
 }
 
 // Anonymous usage counters: results, modes, tool and model names from the

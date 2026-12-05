@@ -78,7 +78,7 @@ func TestPackagePresetWarning(t *testing.T) {
 		}{
 			"local": {presetWarning, false, true}, "plain": {nil, false, true},
 			"signed": {flowWarning, true, true}, "fallback": {presetWarning, true, true}, "silent": {nil, true, true},
-			"pkg-claude": {flowWarning, true, true},
+			"pkg-claude":   {flowWarning, true, true},
 			"claude-oauth": {flowWarning, true, true}, "chatgpt": {nil, false, false},
 		}
 		if len(listing.Entries) != len(want) {

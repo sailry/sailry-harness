@@ -35,7 +35,7 @@ func TestDraftProjectSelectionReadFailure(t *testing.T) {
 // The inspection path feeds an already-classified fault to the Desktop diagnostic sink.
 func testDraftProjectSelectionReadFailure(t *testing.T, fileFault, inspectionFault *protocol.Fault, linked bool, want []string) {
 	t.Helper()
-	var assembly shell.Assembly
+	assembly := shell.Assembly{EnableProjects: true, DefaultPage: shell.ConversationPage}
 	if inspectionFault != nil {
 		registerGitPanelFixture(&assembly)
 	}

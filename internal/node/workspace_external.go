@@ -3,12 +3,14 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/sailry/sailry-harness/internal/core"
 	"github.com/sailry/sailry-harness/internal/node/files"
+	"github.com/sailry/sailry-harness/internal/node/process"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -254,7 +256,7 @@ func (scope externalFileScope) checkpoints(prepared *files.Prepared) *files.Prep
 }
 
 // externalFileOperation reports the file tools that may name paths outside
-// the session worktree.
+// the session worktree under Full permission.
 func externalFileOperation(op protocol.ToolOperation) bool {
 	switch op {
 	case protocol.ToolOperationListDirectory, protocol.ToolOperationReadFile, protocol.ToolOperationReadFileLines,
@@ -265,6 +267,103 @@ func externalFileOperation(op protocol.ToolOperation) bool {
 		return true
 	}
 	return false
+}
+
+// externalReadFileOperation reports read-only file tools that may inspect
+// non-sensitive local directories outside the session worktree (such as linked
+// sibling repositories referenced by go.work or local path dependencies) under
+// any permission level.
+func externalReadFileOperation(op protocol.ToolOperation) bool {
+	switch op {
+	case protocol.ToolOperationListDirectory, protocol.ToolOperationReadFile, protocol.ToolOperationReadFileLines,
+		protocol.ToolOperationFindFiles, protocol.ToolOperationSearchFiles, protocol.ToolOperationReadNotebook:
+		return true
+	}
+	return false
+}
+
+// resolveRelativeExternalPath resolves parent-traversing relative paths (e.g.
+// "../sibling-repo/go.mod") against the session worktree so external path
+// handling treats them uniformly with absolute paths.
+func resolveRelativeExternalPath(worktree, path string) string {
+	if path == "" || filepath.IsAbs(path) {
+		return path
+	}
+	slashed := filepath.ToSlash(path)
+	if slashed == ".." || strings.HasPrefix(slashed, "../") {
+		return filepath.Clean(filepath.Join(worktree, filepath.FromSlash(slashed)))
+	}
+	return path
+}
+
+var externalReadDeniedSystemPaths = []string{
+	"/private/etc/master.passwd",
+	"/etc/master.passwd",
+	"/etc/shadow",
+	"/etc/gshadow",
+	"/etc/sudoers",
+	"/etc/sudoers.d",
+}
+
+// checkExternalReadAllowed denies reading sensitive host credential paths,
+// Sailry's own profile directory, and recursive scans over ancestors of the
+// user's home or profile directory when operating outside PermissionFull.
+func (node *Node) checkExternalReadAllowed(op protocol.ToolOperation, path string) error {
+	clean := filepath.Clean(path)
+	targets := []string{clean}
+	if resolved := resolvedPath(clean); resolved != "" && resolved != clean {
+		targets = append(targets, resolved)
+	}
+	denied := make([]string, 0, len(externalReadDeniedSystemPaths)+24)
+	addDenied := func(p string) {
+		if p == "" || !filepath.IsAbs(p) {
+			return
+		}
+		c := filepath.Clean(p)
+		denied = append(denied, c)
+		if r := resolvedPath(c); r != "" && r != c {
+			denied = append(denied, r)
+		}
+	}
+	for _, p := range externalReadDeniedSystemPaths {
+		addDenied(p)
+	}
+	var protectedAncestors []string
+	if node != nil && node.profile.Ownership.Path != "" {
+		addDenied(node.profile.Ownership.Path)
+		protectedAncestors = append(protectedAncestors, filepath.Clean(node.profile.Ownership.Path))
+		if r := resolvedPath(node.profile.Ownership.Path); r != "" {
+			protectedAncestors = append(protectedAncestors, r)
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
+		homeClean := filepath.Clean(home)
+		protectedAncestors = append(protectedAncestors, homeClean)
+		if r := resolvedPath(homeClean); r != "" {
+			protectedAncestors = append(protectedAncestors, r)
+		}
+		for _, rel := range process.SandboxDeniedHomeReads() {
+			addDenied(filepath.Join(homeClean, filepath.FromSlash(rel)))
+		}
+	}
+	if xdg := os.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(xdg) {
+		addDenied(filepath.Join(xdg, "git", "credentials"))
+	}
+	for _, target := range targets {
+		for _, blocked := range denied {
+			if withinWorkspace(target, blocked) {
+				return &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "reading sensitive host path is not permitted"}
+			}
+		}
+		if op == protocol.ToolOperationFindFiles || op == protocol.ToolOperationSearchFiles {
+			for _, anc := range protectedAncestors {
+				if withinWorkspace(anc, target) {
+					return &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "recursive search over a directory containing protected user or Sailry paths is not permitted"}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // externalFileIO runs a prepared file command from root, after the same

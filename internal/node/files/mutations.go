@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -158,8 +159,7 @@ func BrowserTargets(action protocol.FileBrowserAction) ([]BrowserTarget, error) 
 		}
 		absolute := filepath.Join(target.Root, target.Name)
 		if home != "" {
-			relative, e := filepath.Rel(absolute, home)
-			if e == nil && (relative == "." || relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))) {
+			if isHomeOrAncestor(absolute, home) {
 				return nil, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "a home directory or its ancestors cannot be modified"}
 			}
 		}
@@ -167,6 +167,33 @@ func BrowserTargets(action protocol.FileBrowserAction) ([]BrowserTarget, error) 
 	}
 	return out, nil
 }
+func isHomeOrAncestor(absolute, home string) bool {
+	if relative, e := filepath.Rel(absolute, home); e == nil &&
+		(relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)))) {
+		return true
+	}
+	if targetInfo, err := os.Lstat(absolute); err == nil {
+		cur := home
+		for {
+			if info, err := os.Stat(cur); err == nil && os.SameFile(targetInfo, info) {
+				return true
+			}
+			parent := filepath.Dir(cur)
+			if parent == cur {
+				break
+			}
+			cur = parent
+		}
+	}
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		if relative, e := filepath.Rel(strings.ToLower(absolute), strings.ToLower(home)); e == nil &&
+			(relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)))) {
+			return true
+		}
+	}
+	return false
+}
+
 func Manage(ctx context.Context, action protocol.FileBrowserAction) ([]protocol.FileBrowserOutcome, error) {
 	if _, err := BrowserTargets(action); err != nil {
 		return nil, err

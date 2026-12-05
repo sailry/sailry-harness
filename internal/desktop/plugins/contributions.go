@@ -197,6 +197,23 @@ func (registry *Registry) Ready(reference protocol.PluginReference) bool {
 	return err == nil && len(mount.published) != 0
 }
 
+// HasVisibleProviderEntry reports whether reference has published at least one
+// visible scoped entry in the provider slot.
+func (registry *Registry) HasVisibleProviderEntry(reference protocol.PluginReference) bool {
+	registry.mu.Lock()
+	defer registry.mu.Unlock()
+	mount, err := registry.current(reference)
+	if err != nil {
+		return false
+	}
+	for _, state := range mount.states {
+		if state.Scope != nil && state.Visible {
+			return true
+		}
+	}
+	return false
+}
+
 func (registry *Registry) Key(reference protocol.PluginReference, id string) (ContributionKey, bool) {
 	registry.mu.Lock()
 	defer registry.mu.Unlock()

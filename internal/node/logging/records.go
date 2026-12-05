@@ -59,8 +59,11 @@ func NewBackground(area string, attrs ...slog.Attr) *Span {
 	return span
 }
 
-// Set adds or replaces a field.
+// Set adds or replaces a field. Empty-key attributes are ignored.
 func (span *Span) Set(attr slog.Attr) {
+	if attr.Key == "" {
+		return
+	}
 	if index := slices.IndexFunc(span.attrs, func(existing slog.Attr) bool { return existing.Key == attr.Key }); index >= 0 {
 		span.attrs[index] = attr
 		return

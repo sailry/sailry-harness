@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/sailry/sailry-harness/internal/node/providers"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -51,14 +52,18 @@ func CaptureSessionRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		}
 		effectiveModels := map[protocol.RoleID]protocol.RoleModel{}
 		for id, model := range selected.MemberModels {
-			effectiveModels[id] = model
+			if isValidRoleModel(&model) {
+				effectiveModels[id] = model
+			}
 		}
 		for id, model := range models {
-			effectiveModels[id] = model
+			if isValidRoleModel(&model) {
+				effectiveModels[id] = model
+			}
 		}
 		if leadModel != nil {
 			for _, role := range value.Profiles {
-				if _, ok := effectiveModels[role.ID]; !ok && role.Model == nil {
+				if _, ok := effectiveModels[role.ID]; !ok && !isValidRoleModel(role.Model) {
 					effectiveModels[role.ID] = *leadModel
 				}
 			}
@@ -93,9 +98,9 @@ func CaptureGroupSpeakerRoles(ctx context.Context, db *sql.Conn, node protocol.N
 		}
 		value.Profiles = append(value.Profiles, *role)
 	}
-	if override, ok := models[speaker]; ok {
+	if override, ok := models[speaker]; ok && isValidRoleModel(&override) {
 		value.Models = map[protocol.RoleID]protocol.RoleModel{speaker: override}
-	} else if memberModel, ok := selected.MemberModels[speaker]; ok {
+	} else if memberModel, ok := selected.MemberModels[speaker]; ok && isValidRoleModel(&memberModel) {
 		value.Models = map[protocol.RoleID]protocol.RoleModel{speaker: memberModel}
 	} else {
 		var speakerRole *protocol.RoleProfile
@@ -105,7 +110,7 @@ func CaptureGroupSpeakerRoles(ctx context.Context, db *sql.Conn, node protocol.N
 				break
 			}
 		}
-		if speakerRole == nil || speakerRole.Model == nil {
+		if speakerRole == nil || !isValidRoleModel(speakerRole.Model) {
 			leadModel, e := resolveTeamLeadModel(ctx, db, *selected, value.Profiles)
 			if e != nil {
 				return value, e
@@ -360,15 +365,59 @@ func readSelectedTeam(ctx context.Context, db *sql.Conn, selection protocol.Team
 	return team, nil
 }
 
+func isValidRoleModel(m *protocol.RoleModel) bool {
+	return m != nil && m.Provider != (protocol.ProviderID{}) && strings.TrimSpace(m.Model) != ""
+}
+
+// resolveTeamMemberModel resolves the effective model for a Bot using the
+// unified precedence chain:
+//
+//	Team.MemberModels[role] > Role.Model > Team Lead effective model
+//
+// When team is nil (standalone Bot), it returns Role.Model (or nil).
+func resolveTeamMemberModel(ctx context.Context, db *sql.Conn, team *protocol.TeamProfile, roleID protocol.RoleID, profiles []protocol.RoleProfile) (*protocol.RoleModel, error) {
+	if team != nil {
+		if mm, ok := team.MemberModels[roleID]; ok && isValidRoleModel(&mm) {
+			cp := mm
+			return &cp, nil
+		}
+	}
+	foundProfile := false
+	for i := range profiles {
+		if profiles[i].ID == roleID {
+			foundProfile = true
+			if isValidRoleModel(profiles[i].Model) {
+				cp := *profiles[i].Model
+				return &cp, nil
+			}
+			break
+		}
+	}
+	if !foundProfile {
+		role, err := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", roleID.String())
+		if err != nil {
+			return nil, err
+		}
+		if role != nil && isValidRoleModel(role.Model) {
+			cp := *role.Model
+			return &cp, nil
+		}
+	}
+	if team != nil {
+		return resolveTeamLeadModel(ctx, db, *team, profiles)
+	}
+	return nil, nil
+}
+
 func resolveTeamLeadModel(ctx context.Context, db *sql.Conn, team protocol.TeamProfile, profiles []protocol.RoleProfile) (*protocol.RoleModel, error) {
 	roleModel := func(id protocol.RoleID) (*protocol.RoleModel, error) {
-		if mm, ok := team.MemberModels[id]; ok && mm.Provider != (protocol.ProviderID{}) && mm.Model != "" {
+		if mm, ok := team.MemberModels[id]; ok && isValidRoleModel(&mm) {
 			copy := mm
 			return &copy, nil
 		}
 		for i := range profiles {
 			if profiles[i].ID == id {
-				if profiles[i].Model != nil && profiles[i].Model.Provider != (protocol.ProviderID{}) && profiles[i].Model.Model != "" {
+				if isValidRoleModel(profiles[i].Model) {
 					copy := *profiles[i].Model
 					return &copy, nil
 				}
@@ -379,7 +428,7 @@ func resolveTeamLeadModel(ctx context.Context, db *sql.Conn, team protocol.TeamP
 		if err != nil {
 			return nil, err
 		}
-		if role != nil && role.Model != nil && role.Model.Provider != (protocol.ProviderID{}) && role.Model.Model != "" {
+		if role != nil && isValidRoleModel(role.Model) {
 			copy := *role.Model
 			return &copy, nil
 		}
@@ -390,7 +439,7 @@ func resolveTeamLeadModel(ctx context.Context, db *sql.Conn, team protocol.TeamP
 			return model, err
 		}
 	}
-	if team.Model != nil && team.Model.Provider != (protocol.ProviderID{}) && team.Model.Model != "" {
+	if isValidRoleModel(team.Model) {
 		copy := *team.Model
 		return &copy, nil
 	}

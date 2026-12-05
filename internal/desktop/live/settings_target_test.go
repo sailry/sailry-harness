@@ -2,6 +2,7 @@ package live
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -140,29 +141,36 @@ func TestSettingsTarget(t *testing.T) {
 				value := protocol.DefaultKnowledgeCollection()
 				value.ID, value.Node, value.OwnerUser, value.Revision, value.Paused = input.ID, node, snapshot.User.ID, input.ExpectedRevision+1, input.Paused
 				return output("knowledge_collection", value)
-			case "read_code_index_settings":
-				value := protocol.CodeIndexSettings{Revision: revision, Enabled: index == 0}
-				if index == 1 {
-					value.Persistent = new(false)
+			case protocol.CallNativeModule:
+				call, _ := detail[protocol.NativeModuleCall](request.Command.Data)
+				if call.Module != "execution_fixture" {
+					break
 				}
-				return output("code_index_settings", value)
-			case "save_code_index_settings":
-				input, _ := detail[protocol.CommandSaveCodeIndexSettingsPayload](request.Command.Data)
-				// A second machine switch save finds the original revision,
-				// as after another controller's edit. A persistence save uses
-				// the revision returned by the first switch save.
-				expected := revision
-				if input.Settings.Persistent != nil {
-					expected++
+				switch call.Action {
+				case "read":
+					value := testassembly.ExecutionFixtureSettings{Revision: revision, Enabled: index == 0}
+					if index == 1 {
+						value.Persistent = new(false)
+					}
+					raw, _ := json.Marshal(value)
+					return output("native_module_result", protocol.NativeModuleResult{Output: raw})
+				case "save":
+					var input testassembly.ExecutionFixtureSaveInput
+					_ = json.Unmarshal(call.Input, &input)
+					expected := revision
+					if input.Settings.Persistent != nil {
+						expected++
+					}
+					if input.ExpectedRevision != expected {
+						return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeRevisionConflict, Message: "execution fixture settings changed before saving"}}, true
+					}
+					if index == 1 && input.Settings.Persistent == nil {
+						input.Settings.Persistent = new(false)
+					}
+					input.Settings.Revision++
+					raw, _ := json.Marshal(input.Settings)
+					return output("native_module_result", protocol.NativeModuleResult{Output: raw})
 				}
-				if input.ExpectedRevision != expected {
-					return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeRevisionConflict, Message: "code index settings changed before saving"}}, true
-				}
-				if index == 1 && input.Settings.Persistent == nil {
-					input.Settings.Persistent = new(false)
-				}
-				input.Settings.Revision++
-				return output("code_index_settings", input.Settings)
 			case "inspect_request":
 				if query, ok := detail[protocol.CommandInspectRequestPayload](request.Command.Data); ok && index == 0 && doubt != nil {
 					return output("request_outcome", protocol.OutputRequestOutcomePayload{ID: query.ID, Outcome: protocol.RequestOutcome{Kind: "unknown"}})
@@ -182,6 +190,8 @@ func TestSettingsTarget(t *testing.T) {
 		defer controllers[index].Close()
 	}
 	assembly := desktop.Harness()
+	assembly.EnableProjects = true
+	assembly.DefaultPage = shell.ConversationPage
 	testassembly.RegisterExecutionFixture(&assembly)
 	root, err := NewWithAssembly(t.Context(), controllers[0], preferences.Open(t.TempDir()+"/preferences.json"), assembly)
 	if err != nil {
@@ -245,7 +255,13 @@ func TestSettingsTarget(t *testing.T) {
 		defer transports[index].mu.Unlock()
 		kinds := make([]string, 0, len(transports[index].requests))
 		for _, request := range transports[index].requests {
-			kinds = append(kinds, request.Command.Kind)
+			kind := request.Command.Kind
+			if kind == protocol.CallNativeModule {
+				if call, ok := detail[protocol.NativeModuleCall](request.Command.Data); ok && call.Module == "execution_fixture" {
+					kind = call.Action + "_execution_fixture"
+				}
+			}
+			kinds = append(kinds, kind)
 		}
 		return kinds
 	}
@@ -271,7 +287,7 @@ func TestSettingsTarget(t *testing.T) {
 			t.Errorf("code index shows %+v, want Node %d's", value, index)
 		}
 	}
-	reads := []string{"read_power_settings", "list_channel_presets", "read_compaction_settings", "read_team_settings", "read_media_settings", "read_sandbox_settings", "read_code_index_settings"}
+	reads := []string{"read_power_settings", "list_channel_presets", "read_compaction_settings", "read_team_settings", "read_media_settings", "read_sandbox_settings", "read_execution_fixture"}
 
 	root.workspaceSettingsFrame()
 	settle()
@@ -349,7 +365,7 @@ func TestSettingsTarget(t *testing.T) {
 		openSection(settings.Connectors)
 		m.ConnectorActions.SaveMCP(settings.MCPDraft{Name: "fixture", Server: viewmodel.ConnectorServer{Command: "run"}}, func(bool) {})
 		settle()
-		for _, kind := range []string{"save_power_settings", "save_compaction_settings", "save_team_settings", "save_media_settings", "save_sandbox_settings", "save_code_index_settings", "put_role", "refresh_model_catalog", "install_mcp"} {
+		for _, kind := range []string{"save_power_settings", "save_compaction_settings", "save_team_settings", "save_media_settings", "save_sandbox_settings", "save_execution_fixture", "put_role", "refresh_model_catalog", "install_mcp"} {
 			if count(0, kind) != 1 {
 				t.Errorf("%s reached local Node %d times", kind, count(0, kind))
 			}
@@ -367,8 +383,8 @@ func TestSettingsTarget(t *testing.T) {
 		codeSetting(t).SaveEnabled(true)
 		settle()
 		// The switch shows what the local Node answers the read that follows.
-		if value := codeSetting(t).Stored; !value.Draft || !value.Saved || value.Revision != 1 || value.Pending || count(0, "read_code_index_settings") != 2 {
-			t.Errorf("code index shows %+v after a conflict, read %d times", value, count(0, "read_code_index_settings"))
+		if value := codeSetting(t).Stored; !value.Draft || !value.Saved || value.Revision != 1 || value.Pending || count(0, "read_execution_fixture") != 2 {
+			t.Errorf("code index shows %+v after a conflict, read %d times", value, count(0, "read_execution_fixture"))
 		}
 		if !tester.HasText(i18n.In("en", "code_index_settings_conflict")) {
 			t.Errorf("the conflict was not reported: %q", tester.Texts())
@@ -541,16 +557,16 @@ func TestSettingsTarget(t *testing.T) {
 		m.SaveSandbox()
 		code.SaveEnabled(true)
 		settle()
-		if count(1, "save_sandbox_settings") != 1 || count(1, "save_code_index_settings") != 1 {
+		if count(1, "save_sandbox_settings") != 1 || count(1, "save_execution_fixture") != 1 {
 			t.Fatal("conversation settings save did not reach the selected host")
 		}
 		if code.Persistent == nil || *code.Persistent {
 			t.Fatalf("persistence was unavailable or enabled by default: %+v", code.Persistent)
 		}
-		beforeCodeIndex := count(0, "save_code_index_settings")
+		beforeCodeIndex := count(0, "save_execution_fixture")
 		code.SavePersistent(true)
 		settle()
-		if count(1, "save_code_index_settings") != 2 || count(0, "save_code_index_settings") != beforeCodeIndex ||
+		if count(1, "save_execution_fixture") != 2 || count(0, "save_execution_fixture") != beforeCodeIndex ||
 			code.Persistent == nil || !*code.Persistent || code.Revision != 4 {
 			t.Fatalf("remote persistence did not save: %+v, %v", code.Stored, code.Persistent)
 		}
@@ -594,6 +610,7 @@ func TestSettingsTarget(t *testing.T) {
 		cv := &viewmodel.Conversation{Node: nodes[1].String(), ID: "draft/settings-target"}
 		comp := root.App.Composer(cv.ID)
 		comp.Host = cv.Node
+		comp.Project = ""
 		var ctx *composer.Context
 		var actions shell.ConversationActions
 		conversationView := ui.NewTester(func(c *ui.Context) { ctx, actions = root.conversation(c, cv, comp) }, 320, 240)
@@ -889,8 +906,6 @@ func TestGlobalSettingsFramesIgnoreMonitoredHost(t *testing.T) {
 	defer controller.Close()
 	root := &Runtime{ctx: t.Context(), controller: controller, App: shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, testassembly.Full())}
 	remote := &Runtime{parent: root, App: root.App}
-	root.terminalSettings.known = true
-	root.terminalSettings.model = settings.Stored[settings.TerminalHost]{Revision: 3}
 	root.backupSettings.known, root.backupSettings.saved.Revision = true, 4
 	root.localModels.known, root.localModels.watching = true, true
 	root.localModels.settings = protocol.DefaultModelsLocalSettings()
@@ -900,22 +915,16 @@ func TestGlobalSettingsFramesIgnoreMonitoredHost(t *testing.T) {
 	}
 	root.App.Page = shell.SettingsPage
 	root.App.Settings.Section = settings.General
-	root.terminalSettingsFrame()
 	root.backupSettingsFrame(nil)
-	root.App.Settings.Host.Draft.Env = []viewmodel.EnvVar{{Key: "DRAFT", Value: "retained"}}
 	root.App.Settings.Backup.Draft.Directory = "/draft/backup"
 	for _, monitored := range []string{"paired-host", "offline-host"} {
 		root.App.Host = monitored
-		root.terminalSettingsFrame()
 		root.backupSettingsFrame(nil)
 		root.App.Settings.Section = settings.OCR
 		root.localModelsFrame()
 		root.App.Settings.Section = settings.General
-		if root.terminalSettings.shown != root || root.backupSettings.shown != root || root.localModels.shown != root || remote.packageOwner() != root {
+		if root.backupSettings.shown != root || root.localModels.shown != root || remote.packageOwner() != root {
 			t.Fatal("a global configuration frame followed the device monitor")
-		}
-		if got := root.App.Settings.Host; len(got.Draft.Env) != 1 || got.Draft.Env[0].Key != "DRAFT" || got.Revision != 3 {
-			t.Fatalf("terminal draft lost across monitor navigation: %+v", got)
 		}
 		if root.App.Settings.Backup.Draft.Directory != "/draft/backup" || root.App.Settings.OCR.Enabled.Revision != 5 {
 			t.Fatal("backup or model configuration was replaced by monitor navigation")

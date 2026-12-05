@@ -32,7 +32,6 @@ func (access TestAccess) ModuleTools(ctx context.Context, invocation *store.Agen
 func (access TestAccess) SwapAssembly(assembly moduleapi.Assembly) moduleapi.Assembly {
 	previous := access.node.modules
 	access.node.modules = assembly
-	access.node.registeredModules = assembly.ResolveServices().Modules
 	return previous
 }
 
@@ -59,27 +58,6 @@ func (access TestAccess) ValidatePluginRequest(ctx context.Context, caller proto
 func (access TestAccess) ExecuteAdmittedHost(ctx context.Context, caller protocol.NodeID, request protocol.Request) link.Response {
 	worker := access.node.commandContext(commandJob{user: userFromContext(ctx), scope: ctx})
 	return access.node.executeHost(worker, caller, request)
-}
-
-func (access TestAccess) CodeQueryRunning(caller protocol.NodeID, request protocol.RequestID) bool {
-	controls := access.node.codeIndex
-	if controls == nil {
-		return false
-	}
-	controls.mu.Lock()
-	defer controls.mu.Unlock()
-	_, running := controls.running[codeQueryKey{caller, request}]
-	return running
-}
-
-func (access TestAccess) CodeQueryCount() int {
-	controls := access.node.codeIndex
-	if controls == nil {
-		return 0
-	}
-	controls.mu.Lock()
-	defer controls.mu.Unlock()
-	return len(controls.running)
 }
 
 // SetConnectorHTTPTransport replaces the outbound HTTP RoundTripper used by

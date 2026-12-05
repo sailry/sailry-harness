@@ -905,7 +905,7 @@ func TestComposerSendRouting(t *testing.T) {
 			config.Provider = provider
 			config.Model = "fixture"
 			config.Mode = "code"
-			config.Permission = "ask"
+			config.Permission = protocol.PermissionProject
 			config.Effort = protocol.Effort{Kind: "default"}
 			snapshot := protocol.DefaultSnapshot()
 			snapshot.Node = node
@@ -1022,6 +1022,7 @@ func TestComposerSendRouting(t *testing.T) {
 			}
 			defer controller.Close()
 			assembly := shell.Assemble(browserdesktop.Register)
+			assembly.EnableProjects = true
 			if row.name == "replace_references" {
 				testassembly.RegisterFilesFixture(&assembly)
 				registerConversationFiles(&assembly)
@@ -1126,7 +1127,7 @@ func TestComposerSendRouting(t *testing.T) {
 				}
 				return sent
 			}
-			message := composer.Message{Text: "Captured draft", Model: comp.Model, Mode: composer.Code, Permission: composer.AskFirst}
+			message := composer.Message{Text: "Captured draft", Model: comp.Model, Mode: composer.Code, Permission: composer.ProjectAccess}
 			// view draws the transcript as the shell does, so its controls take the pointer.
 			view := func(c *ui.Context) {
 				_, act := r.conversation(c, cv, comp)

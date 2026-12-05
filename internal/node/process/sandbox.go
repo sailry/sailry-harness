@@ -30,28 +30,6 @@ type sandboxPolicy struct {
 	home, profile string
 }
 
-// sandboxDeniedHomeReads are sensitive credential paths under the user's real
-// home directory that sandboxed commands must never read.
-var sandboxDeniedHomeReads = []string{
-	".ssh",
-	".gnupg",
-	".aws",
-	".azure",
-	".kube",
-	".docker",
-	".gitconfig",
-	".git-credentials",
-	".config/git/credentials",
-	".npmrc",
-	".netrc",
-	".pypirc",
-	".cargo/credentials",
-	".cargo/credentials.toml",
-	".config/gh",
-	".config/gcloud",
-	".config/op",
-}
-
 func prepareCommand(launch Launch, environment Environment, directory, device string, captureManaged func(string) (string, error)) (*exec.Cmd, func(), error) {
 	values := environment.commandValues(launch.Access)
 	if values == nil {

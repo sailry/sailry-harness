@@ -41,6 +41,7 @@ func TestArchiveAvailabilityUsesCurrentNodeTasks(t *testing.T) {
 		{name: "delegated work", change: func(s *protocol.Snapshot) {
 			child := protocol.DefaultSession()
 			child.ID = protocol.SessionID{2}
+			child.Project = s.Sessions[0].Project
 			delegation := &protocol.Delegation{Session: s.Sessions[0].ID}
 			child.Delegation = &delegation
 			child.Activity.Run = &protocol.ConversationRun{Status: protocol.ConversationStatusRunning}

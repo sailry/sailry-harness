@@ -650,7 +650,7 @@ func TestStopSealsInterrupted(t *testing.T) {
 				once.Do(func() { close(childStarted) })
 				<-ctx.Done()
 			case results == 0:
-				_ = yield(call("spawn", "spawn_agent", `{"task":"Inspect the child scope"}`)) && yield(finish())
+				_ = yield(call("spawn", "spawn_agent", `{"task":"Inspect the child scope","overlap":false}`)) && yield(finish())
 			default:
 				steered <- strings.Contains(prompt, "New direction")
 				_ = yield(call("gated", "gated", `{}`)) && yield(finish())

@@ -23,7 +23,7 @@ dependencies:
   re_highlight: 0.0.3
   html: 0.15.7
   http: 1.6.0
-  intl: 0.20.2
+  intl: ^0.20.2
   fluttertoast: 10.0.0
   flutter_foreground_task: 11.0.3
   flutter_local_notifications: 22.2.0
@@ -40,7 +40,6 @@ dependencies:
     path: packages/sailry_bridge
   share_plus: 13.3.0
   open_filex: 4.7.0
-  xterm2_core: 1.0.0
   drift: 2.35.4
   drift_flutter: 0.3.1
 

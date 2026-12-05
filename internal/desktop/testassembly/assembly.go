@@ -15,6 +15,8 @@ import (
 
 func Full() shell.Assembly {
 	assembly := harness.Harness()
+	assembly.EnableProjects = true
+	assembly.DefaultPage = shell.ConversationPage
 	basePages := assembly.WorkspacePages
 	assembly.WorkspacePages = nil
 	RegisterFilesFixture(&assembly)
@@ -32,10 +34,21 @@ func Full() shell.Assembly {
 	return assembly
 }
 
-// RegisterLegacyTerminal forwards the historical terminal registration without plugin control replacements.
-func RegisterLegacyTerminal(assembly *shell.Assembly) { native.RegisterTerminal(assembly) }
+// RegisterLegacyTerminal registers the terminal pane and panel resource without plugin control replacements.
+func RegisterLegacyTerminal(assembly *shell.Assembly) {
+	registerTerminalResource(assembly)
+}
 
 func RegisterTerminalFixture(assembly *shell.Assembly) {
+	registerTerminalResource(assembly)
+	assembly.PluginControlReplacements = append(assembly.PluginControlReplacements,
+		shell.PluginControlReplacement{Package: "commands", Slot: protocol.PluginUiSlotProject, ID: "terminal-cli"},
+		shell.PluginControlReplacement{Package: "commands", Slot: protocol.PluginUiSlotProjectMenu, ID: "terminal-menu-new"},
+		shell.PluginControlReplacement{Package: "commands", Slot: protocol.PluginUiSlotProjectMenu, ID: "terminal-menu-cli"},
+	)
+}
+
+func registerTerminalResource(assembly *shell.Assembly) {
 	assembly.RegisterWorkspacePane(native.TerminalWorkspacePane())
 	assembly.RegisterPanelResource(panel.Resource{
 		Kind: panel.Terminal, Label: "terminal", Icon: icons.Terminal, Order: 20,
@@ -58,11 +71,6 @@ func RegisterTerminalFixture(assembly *shell.Assembly) {
 			})
 		}
 	})
-	assembly.PluginControlReplacements = append(assembly.PluginControlReplacements,
-		shell.PluginControlReplacement{Package: "commands", Slot: protocol.PluginUiSlotProject, ID: "terminal-cli"},
-		shell.PluginControlReplacement{Package: "commands", Slot: protocol.PluginUiSlotProjectMenu, ID: "terminal-menu-new"},
-		shell.PluginControlReplacement{Package: "commands", Slot: protocol.PluginUiSlotProjectMenu, ID: "terminal-menu-cli"},
-	)
 }
 
 // Register contributes a change-resource probe with both central and details surfaces.

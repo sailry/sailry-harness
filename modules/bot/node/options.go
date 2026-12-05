@@ -76,18 +76,18 @@ type TurnCompletionObserver func(ctx context.Context, host moduleapi.Host, ev mo
 type Option func(*config)
 
 type config struct {
-	namespace            string
-	promptContributors   []PromptContributor
-	toolContributors     []ToolContributor
-	mentionProviders     []MentionProvider
-	permissionProviders  []PermissionProvider
-	imReplyFormatters    []IMReplyFormatter
-	imCommandHandlers    []IMCommandHandler
-	turnOriginMatchers   []TurnOriginMatcher
-	turnCompletionObs    []TurnCompletionObserver
-	channelAdapters      []moduleapi.ChannelAdapter
-	resolveTaskOwner     func(protocol.ProjectTaskOwnerSelection, protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error)
-	resolveGroupOwner    func(store.GroupTaskAssignment) (protocol.ProjectTaskOwnerSelection, error)
+	namespace           string
+	promptContributors  []PromptContributor
+	toolContributors    []ToolContributor
+	mentionProviders    []MentionProvider
+	permissionProviders []PermissionProvider
+	imReplyFormatters   []IMReplyFormatter
+	imCommandHandlers   []IMCommandHandler
+	turnOriginMatchers  []TurnOriginMatcher
+	turnCompletionObs   []TurnCompletionObserver
+	channelAdapters     []moduleapi.ChannelAdapter
+	resolveTaskOwner    func(protocol.ProjectTaskOwnerSelection, protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error)
+	resolveGroupOwner   func(store.GroupTaskAssignment) (protocol.ProjectTaskOwnerSelection, error)
 }
 
 func defaultConfig() config {

@@ -958,7 +958,7 @@ func TestStopSingleChild(t *testing.T) {
 			once.Do(func() { close(childStarted) })
 			<-ctx.Done()
 		case results == 0:
-			_ = yield(call("first", "spawn_agent", `{"task":"First child"}`)) && yield(call("second", "spawn_agent", `{"task":"Second child"}`)) && yield(finish())
+			_ = yield(call("first", "spawn_agent", `{"task":"First child","overlap":false}`)) && yield(call("second", "spawn_agent", `{"task":"Second child","overlap":false}`)) && yield(finish())
 		default:
 			_ = yield(text("Parent continued")) && yield(finish())
 		}

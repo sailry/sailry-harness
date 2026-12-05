@@ -102,8 +102,12 @@ func (r *Runtime) selectedRuntime() *Runtime {
 			return nil
 		}
 		// A main terminal pane's panel works on its terminal's Node.
-		if owner, _, _ := root.liveTerminalInfo(pane.ID); owner != nil {
-			return owner
+		if b := root.terminalBinding; b != nil && b.LiveTerminalInfo != nil {
+			if ownerID, _, ok := b.LiveTerminalInfo(pane.ID); ok {
+				if owner := root.runtimeFor(ownerID.String()); owner != nil {
+					return owner
+				}
+			}
 		}
 		return root
 	}
@@ -261,7 +265,9 @@ func (r *Runtime) retireBinding(id string, bound *Runtime) {
 	}
 	clear(bound.conversationSeen)
 	bound.finishConversationFrame()
-	r.detachBindingTerminals(bound)
+	if b := r.terminalBinding; b != nil && b.DetachNode != nil {
+		b.DetachNode(bound.controller.Target())
+	}
 	_ = bound.Close()
 	delete(r.bindings, id)
 }

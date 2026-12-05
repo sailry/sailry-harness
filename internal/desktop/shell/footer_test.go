@@ -422,59 +422,26 @@ func ringFolds(t *testing.T) {
 		// The first frame is built before the composer knows its width.
 		places = nil
 		tt.Frame()
-		if len(places) != 0 {
-			t.Errorf("%d: the compact toolbar keeps the package controls at %v", width, places)
+		if !slices.Contains(places, composer.ControlStart) || !slices.Contains(places, composer.ControlEnd) || slices.Contains(places, composer.ControlMenu) {
+			t.Errorf("%d: the narrow toolbar places the package controls at %v", width, places)
 		}
 		shot(t, tt, fmt.Sprintf("session-ring-%d", width))
 		r, ok := tt.Access(ringHint)
 		if !ok {
 			t.Fatalf("%d: no ring", width)
 		}
-		mic, ok := tt.Access(i18n.In("en", "dictation_start"))
+		modelBtn, ok := tt.Access(i18n.In("en", "composer_model_settings") + ": " + comp.Chosen(preview.Load().Models).Name)
 		if !ok {
-			t.Fatalf("%d: no microphone", width)
+			t.Fatalf("%d: no compact model button in toolbar", width)
 		}
-		if gap := mic.Bounds.X - (r.Bounds.X + r.Bounds.W); gap != 8 {
-			t.Errorf("%d: ring ends %v before the microphone, want 8", width, gap)
+		if modelBtn.Bounds.X < r.Bounds.X+r.Bounds.W {
+			t.Errorf("%d: compact model button (%v) should sit after ring (%v)", width, modelBtn.Bounds.X, r.Bounds.X+r.Bounds.W)
 		}
-		if _, ok := tt.Access(i18n.In("en", "composer_model_settings") + ": " + comp.Chosen(preview.Load().Models).Name); ok {
-			t.Errorf("%d: the model chip shows in the compact toolbar", width)
+		if _, ok := tt.AccessByRole(ui.RoleMenuButton, project); !ok {
+			t.Errorf("%d: the project button should remain on the context bar", width)
 		}
-		_, bar := tt.AccessByRole(ui.RoleMenuButton, project)
-		if want := width >= 440; bar != want {
-			t.Errorf("%d: the project button on the context bar is %v, want %v", width, bar, want)
-		}
-		settings, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "composer_settings")+" · "+i18n.In("en", "composer_mode_code")+" · "+i18n.In("en", "composer_permission_ask"))
-		if !ok {
-			t.Fatalf("%d: no settings button: %q", width, tt.Texts())
-		}
-		tt.ClickAt(settings.Bounds.X+settings.Bounds.W/2, settings.Bounds.Y+settings.Bounds.H/2)
-		tt.Frame()
-		tt.Advance(time.Second)
-		tt.Frame()
-		shot(t, tt, fmt.Sprintf("settings-%d", width))
-		if !slices.Contains(places, composer.ControlMenu) || slices.Contains(places, composer.ControlStart) || slices.Contains(places, composer.ControlEnd) {
-			t.Errorf("%d: the settings popover places the package controls at %v", width, places)
-		}
-		for _, key := range []string{"composer_mode_code", "composer_permission_ask"} {
-			if !tt.HasText(i18n.In("en", key)) {
-				t.Errorf("%d: the settings popover lacks %s", width, key)
-			}
-		}
-		row, ok := tt.AccessByRole(ui.RoleMenuButton, project)
-		if !ok {
-			t.Fatalf("%d: no project control with the settings popover open", width)
-		}
-		if width < 440 {
-			// The row in the popover opens the project menu.
-			tt.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
-			tt.Frame()
-			tt.Advance(time.Second)
-			tt.Frame()
-			shot(t, tt, fmt.Sprintf("settings-project-%d", width))
-			if !tt.HasText(i18n.In("en", "project_add")) {
-				t.Errorf("%d: the project row opened no menu: %q", width, tt.Texts())
-			}
+		if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "composer_settings")+" · "+i18n.In("en", "composer_mode_code")+" · "+i18n.In("en", "composer_permission_ask")); ok {
+			t.Errorf("%d: unexpected legacy settings button in compact toolbar", width)
 		}
 	}
 	// The review's frames: the session's composer in Chinese at each width.
@@ -555,9 +522,8 @@ func sendWithoutModel(t *testing.T) {
 		t.Error("the toolbar offers model setup without a settings action")
 	}
 	tt, _, _ = composerAlone(t, "zh-CN", 480, noModels)
-	openControls(t, tt, zh("composer_model_settings")+": ", zh("composer_settings"))
-	if panels, _ := popups(tt); len(panels) != 1 || tt.HasText(zh("composer_select_model")) {
-		t.Errorf("compact settings without a model setup action: %q", tt.Texts())
+	if tt.HasText(zh("composer_select_model")) || tt.HasText(zh("composer_settings")) {
+		t.Errorf("narrow toolbar without model setup action should omit select-model and settings: %q", tt.Texts())
 	}
 
 	tt, comp, actions = composerAlone(t, "en", 960, func(_ *composer.State, ctx *composer.Context) { ctx.SendBlocked = true })

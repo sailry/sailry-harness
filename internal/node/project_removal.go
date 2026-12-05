@@ -2,17 +2,17 @@ package node
 
 import (
 	"database/sql"
-	"errors"
 
+	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// closeProjectResources closes what a project removal promises to close: the
-// project's running terminals and the background commands of its sessions. The
-// removal is validated first, so a stale or busy one closes nothing. It reports
-// whether a terminal was closed, because a removal that fails afterwards must
-// say so.
+// closeProjectResources closes what a project removal promises to close: any
+// live module resources belonging to the project and the background commands
+// of its sessions. The removal is validated first, so a stale or busy one
+// closes nothing. It reports whether a live resource was closed, because a
+// removal that fails afterwards must say so.
 func (node *Node) closeProjectResources(command protocol.Command) (bool, error) {
 	input, ok := command.Data.(*protocol.CommandRemoveProjectPayload)
 	if !ok {
@@ -27,25 +27,21 @@ func (node *Node) closeProjectResources(command protocol.Command) (bool, error) 
 		return false, err
 	}
 	closed := false
-	for _, terminal := range plan.Terminals {
-		if node.terminals == nil {
-			break
-		}
-		// A record without a terminal in this process is closed with the removal.
-		_, err := node.terminals.CloseTerminal(terminal.Worktree, terminal.ID)
-		var failure *protocol.Fault
-		if errors.As(err, &failure) && failure.Code == protocol.ErrorCodeNotFound {
+	node.profileServices.mu.RLock()
+	entries := append([]profileModuleServiceEntry(nil), node.profileServices.order...)
+	node.profileServices.mu.RUnlock()
+	for _, entry := range entries {
+		hook, ok := entry.service.(moduleapi.ProjectRemovalHook)
+		if !ok {
 			continue
 		}
+		hookClosed, err := hook.BeforeProjectRemoved(node.ctx, plan)
+		if hookClosed {
+			closed = true
+		}
 		if err != nil {
-			if closed && failure != nil {
-				marked := *failure
-				marked.Details = &protocol.FaultDetails{Kind: "project_removal", Data: protocol.FaultDetailsProjectRemovalPayload{TerminalsMayBeClosed: true}}
-				return closed, &marked
-			}
 			return closed, err
 		}
-		closed = true
 	}
 	for _, session := range plan.Sessions {
 		node.processes.StopAll(session)

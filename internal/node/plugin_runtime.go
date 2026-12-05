@@ -15,9 +15,8 @@ func (node *Node) pluginRuntime() plugins.Runtime {
 	if runtime.ProductID == "" {
 		runtime.ProductID = "harness"
 	}
-	running := node.runningModuleServices()
-	for _, module := range node.registeredModules {
-		if module.RuntimeAvailable(running) {
+	for _, module := range node.modules.Modules {
+		if node.moduleActive(module) {
 			runtime.Modules = append(runtime.Modules, module.ID())
 		}
 	}
@@ -26,8 +25,8 @@ func (node *Node) pluginRuntime() plugins.Runtime {
 
 func (node *Node) nativeDispatchNamespaces() []string {
 	var namespaces []string
-	for _, module := range node.registeredModules {
-		if provider, ok := module.Module.(moduleapi.DispatchProvider); ok {
+	for _, module := range node.modules.Modules {
+		if provider, ok := module.(moduleapi.DispatchProvider); ok {
 			if name := provider.NativeDispatchNamespace(); name != "" {
 				namespaces = append(namespaces, name)
 			}
@@ -38,8 +37,8 @@ func (node *Node) nativeDispatchNamespaces() []string {
 
 func (node *Node) nativeWakeNamespaces() []string {
 	var namespaces []string
-	for _, module := range node.registeredModules {
-		if provider, ok := module.Module.(moduleapi.WakeProvider); ok {
+	for _, module := range node.modules.Modules {
+		if provider, ok := module.(moduleapi.WakeProvider); ok {
 			if name := provider.WakeNamespace(); name != "" {
 				namespaces = append(namespaces, name)
 			}
@@ -51,12 +50,12 @@ func (node *Node) nativeWakeNamespaces() []string {
 func (node *Node) projectWorkDefaults(ctx context.Context, input protocol.StartProjectTaskInput) (*protocol.RoleModel, *protocol.Permission) {
 	var model *protocol.RoleModel
 	var perm *protocol.Permission
-	for _, module := range node.registeredModules {
-		provider, ok := module.Module.(moduleapi.ProjectWorkDefaultsProvider)
+	for _, module := range node.modules.Modules {
+		provider, ok := module.(moduleapi.ProjectWorkDefaultsProvider)
 		if !ok {
 			continue
 		}
-		m, p := provider.ProjectWorkDefaults(ctx, node.moduleHostFor(module.Module), input)
+		m, p := provider.ProjectWorkDefaults(ctx, node.moduleHostFor(module), input)
 		if model == nil && m != nil && m.Provider != (protocol.ProviderID{}) && strings.TrimSpace(m.Model) != "" {
 			copied := *m
 			model = &copied

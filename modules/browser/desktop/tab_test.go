@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
@@ -149,5 +150,76 @@ func TestLiveBrowserAddressAcrossNavigationAndTabs(t *testing.T) {
 	field(host + "/redirected#background")
 	if attempts != 2 {
 		t.Fatalf("the address field submitted %d navigations, want 2", attempts)
+	}
+}
+
+func TestPanelAddMenuAndModulePageShortcutOpenMultipleBrowsers(t *testing.T) {
+	const modPage shell.Page = "module-browser-test"
+	assembly := shell.Assemble(Register, func(a *shell.Assembly) {
+		a.WorkspacePages = append(a.WorkspacePages, shell.NativePage{
+			Page:    modPage,
+			Feature: shell.Feature{ID: string(modPage), Label: "Module", Icon: icons.Web},
+			BindWindow: func(shell.WindowContext) shell.WindowBinding {
+				return shell.WindowBinding{
+					Render: func(c *ui.Context) { ui.Box(c.Key("mod-body")).Fill() },
+					Slots: func() shell.WorkspaceSlots {
+						return shell.WorkspaceSlots{PanelScope: func() string { return "scope-1" }}
+					},
+				}
+			},
+		})
+	})
+	assembly.EnableProjects = true
+	app := shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, assembly)
+	app.BindWindow(t.Context())
+	app.Panel.BrowserActions = &panel.BrowserActions{
+		Page: func(string) panel.BrowserPage { return panel.BrowserPage{} },
+		View: func(*ui.Context, string) bool { return true },
+	}
+	app.Navigate(modPage)
+	app.SyncNativePages()
+
+	tester := ui.NewTester(app.View, 1280, 800)
+	tester.SetLocale("en")
+	tester.Advance(time.Second)
+	tester.Frame()
+
+	// Cmd+T on a module panel page opens the first browser tab without leaving the page.
+	tester.Key(ui.Cmd, ui.KeyT)
+	tester.Advance(time.Second)
+	tester.Frame()
+	if app.Page != modPage || !app.PanelOpen || len(app.Panel.Tabs) != 1 || app.Panel.Active.Kind != panel.Browser {
+		t.Fatalf("first Cmd+T on module page: page=%q open=%v tabs=%v active=%v", app.Page, app.PanelOpen, app.Panel.Tabs, app.Panel.Active)
+	}
+	first := app.Panel.Active
+
+	// Clicking the right-panel "+" menu -> Browser opens a second distinct browser tab.
+	plus, ok := tester.AccessByRole(ui.RoleMenuButton, i18n.In("en", "details"))
+	if !ok {
+		t.Fatal("right-panel + button not found")
+	}
+	tester.ClickAt(plus.Bounds.X+plus.Bounds.W/2, plus.Bounds.Y+plus.Bounds.H/2)
+	tester.Frame()
+	browserLabel := i18n.In("en", "resource_browser")
+	chosen := false
+	for _, info := range tester.AccessAll() {
+		if info.Name == browserLabel && info.Bounds.W > 0 &&
+			(info.Role == ui.RoleMenuItem || info.Role == ui.RoleMenuItemCheckBox || info.Role == ui.RoleMenuItemRadio) {
+			tester.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+			chosen = true
+			break
+		}
+	}
+	tester.Frame()
+	if !chosen || len(app.Panel.Tabs) != 2 || app.Panel.Active == first || app.Panel.Active.Kind != panel.Browser {
+		t.Fatalf("+ menu Browser click (chosen=%v): tabs=%v active=%v", chosen, app.Panel.Tabs, app.Panel.Active)
+	}
+	second := app.Panel.Active
+
+	// Pressing Cmd+T again while Browser is active (even without MyGo focus in panelPane) opens a third browser tab.
+	tester.Key(ui.Cmd, ui.KeyT)
+	tester.Frame()
+	if app.Page != modPage || len(app.Panel.Tabs) != 3 || app.Panel.Active == second || app.Panel.Active.Kind != panel.Browser {
+		t.Fatalf("second Cmd+T on module page: page=%q tabs=%v active=%v", app.Page, app.Panel.Tabs, app.Panel.Active)
 	}
 }

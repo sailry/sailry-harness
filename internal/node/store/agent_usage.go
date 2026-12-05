@@ -460,22 +460,31 @@ func loadUsageLookups(ctx context.Context, db *sql.Conn, userID string) (*usageL
 func (lookups *usageLookups) connectionName(ctx context.Context, db *sql.Conn, kind, id string) (sql.NullString, error) {
 	var cache map[string]sql.NullString
 	var query string
+	var table string
 	switch kind {
 	case "database":
 		if lookups.databaseNames == nil {
 			lookups.databaseNames = map[string]sql.NullString{}
 		}
-		cache, query = lookups.databaseNames, "SELECT json_extract(body,'$.name') FROM database_profiles WHERE id=?1"
+		table, cache, query = "database_profiles", lookups.databaseNames, "SELECT json_extract(body,'$.name') FROM database_profiles WHERE id=?1"
 	case "ssh":
 		if lookups.sshNames == nil {
 			lookups.sshNames = map[string]sql.NullString{}
 		}
-		cache, query = lookups.sshNames, "SELECT json_extract(body,'$.name') FROM ssh_profiles WHERE id=?1"
+		table, cache, query = "ssh_profiles", lookups.sshNames, "SELECT json_extract(body,'$.name') FROM ssh_profiles WHERE id=?1"
 	default:
 		return sql.NullString{}, nil
 	}
 	if cached, ok := cache[id]; ok {
 		return cached, nil
+	}
+	exists, err := tableExists(ctx, db, table)
+	if err != nil {
+		return sql.NullString{}, err
+	}
+	if !exists {
+		cache[id] = sql.NullString{}
+		return sql.NullString{}, nil
 	}
 	var name sql.NullString
 	if err := db.QueryRowContext(ctx, query, id).Scan(&name); err != nil && !errors.Is(err, sql.ErrNoRows) {

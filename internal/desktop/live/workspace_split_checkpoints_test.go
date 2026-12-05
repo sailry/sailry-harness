@@ -103,6 +103,7 @@ func TestVisibleSplitShowsFinishedTurnDiffWithoutFocus(t *testing.T) {
 			tree := protocol.Worktree{ID: protocol.WorktreeID{1}, Path: "/workspace", Main: true}
 			sessions := selectionSnapshot("Focused", "Sibling", "Hidden").Sessions
 			for i := range sessions {
+				sessions[i].Project = nil
 				sessions[i].Worktree = tree.ID
 			}
 			first, second, hidden := sessions[0], sessions[1], sessions[2]
@@ -127,6 +128,8 @@ func TestVisibleSplitShowsFinishedTurnDiffWithoutFocus(t *testing.T) {
 			if !test.omitResources {
 				assembly = shell.Assemble(testassembly.RegisterFilesFixture, registerGitFixture, market.Register)
 			}
+			assembly.EnableProjects = true
+			assembly.DefaultPage = shell.ConversationPage
 			root, err := NewWithAssembly(ctx, start(local), prefs, assembly)
 			if err != nil {
 				t.Fatal(err)

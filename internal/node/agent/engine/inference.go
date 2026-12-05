@@ -317,10 +317,16 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 				if part.Type == fantasy.StreamPartTypeReasoningDelta {
 					kind = "thinking"
 				} else {
-					if firstTextID == "" {
+					if firstTextID != part.ID {
+						if firstTextID != "" && speakerFilter != nil {
+							if tail := speakerFilter.flush(); tail != "" {
+								streamErr = r.feed.Delta(x.inv.Session.ID, protocol.ConversationDraft{ID: out.record.ID, Turn: x.inv.Run.Turn, Author: "assistant", Speaker: speaker, SpeakerRole: speakerRole, Parts: []protocol.ConversationPart{{Kind: "text", Data: tail}}})
+							}
+						}
 						firstTextID = part.ID
+						speakerFilter = newSpeakerPrefixFilter(speaker)
 					}
-					if part.ID == firstTextID && speakerFilter != nil {
+					if speakerFilter != nil && streamErr == nil {
 						delta = speakerFilter.push(delta)
 					}
 				}
@@ -361,7 +367,6 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 				}
 				if tc, ok := out.blocks[i].Data.(*canonical.TextContent); ok && tc != nil {
 					tc.Text = canonical.StripSpeakerTag(tc.Text)
-					break
 				}
 			}
 		}

@@ -173,6 +173,17 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 				if err != nil {
 					return turnSettings{}, err
 				}
+				if updatedCfg, cerr := configureSessionTeam(ctx, db, session.Config, target.Team); cerr != nil {
+					return turnSettings{}, cerr
+				} else if updatedCfg.Provider != session.Config.Provider || updatedCfg.Model != session.Config.Model ||
+					updatedCfg.Effort != session.Config.Effort || !maps.Equal(updatedCfg.Features, session.Config.Features) {
+					if hasRemoteModelCapture(session, node) {
+						return turnSettings{}, fault(protocol.ErrorCodeNotConfigured, "new turns require a model channel configured on this Node")
+					}
+					session.Profile = nil
+					session.Config = updatedCfg
+					directoryTeamHasModel = true
+				}
 				session.Roles.SelectedRole = protocol.RoleID{}
 				session.Roles.ReplySpeaker = name
 			}
@@ -315,22 +326,36 @@ func refreshSelectedRoleSession(ctx context.Context, db *sql.Conn, node protocol
 			session.Roles.Models = models
 		}
 	}
-	var groupOverride *protocol.RoleModel
+	var sourceTeam *protocol.TeamProfile
 	if session.Project != nil {
 		if user, uerr := CurrentUser(ctx, db); uerr == nil {
 			if work, werr := readProjectTaskWorkForSession(ctx, db, user.ID, session.ID); werr == nil && work != nil && work.SourceGroup != nil {
 				if team, terr := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", work.SourceGroup.String()); terr == nil && team != nil {
-					if ov, ok := team.MemberModels[roleID]; ok && ov.Provider != (protocol.ProviderID{}) && ov.Model != "" {
-						cp := ov
-						groupOverride = &cp
-					}
+					sourceTeam = team
 				}
 			}
 		}
 	}
 	_, hasSessionOverride := session.Roles.Models[roleID]
 	roleUpdated := previousRole == nil || latest.Revision != previousRole.Revision
-	groupChanged := !hasSessionOverride && groupOverride != nil && (session.Config.Provider != groupOverride.Provider || session.Config.Model != groupOverride.Model)
+	var resolvedGroupCfg *protocol.SessionConfig
+	groupChanged := false
+	if !hasSessionOverride && sourceTeam != nil {
+		if desired, derr := resolveTeamMemberModel(ctx, db, sourceTeam, roleID, []protocol.RoleProfile{*latest}); derr == nil && isValidRoleModel(desired) {
+			if provider, perr := listedRoleProvider(ctx, db, desired.Provider); perr == nil {
+				if nextCfg, rerr := roleModelConfig(session.Config, provider, *desired); rerr == nil {
+					if latest.ReadOnly {
+						nextCfg.Mode = protocol.WorkModePlan
+					}
+					resolvedGroupCfg = &nextCfg
+					groupChanged = session.Config.Provider != nextCfg.Provider ||
+						session.Config.Model != nextCfg.Model ||
+						session.Config.Effort != nextCfg.Effort ||
+						!maps.Equal(session.Config.Features, nextCfg.Features)
+				}
+			}
+		}
+	}
 	if !roleUpdated && !groupChanged {
 		return false, nil
 	}
@@ -342,19 +367,8 @@ func refreshSelectedRoleSession(ctx context.Context, db *sql.Conn, node protocol
 	roles.Team = nil
 	session.Roles = roles
 	role := session.Roles.Profiles[0]
-	if !hasSessionOverride && groupOverride != nil {
-		provider, err := listedRoleProvider(ctx, db, groupOverride.Provider)
-		if err != nil {
-			return false, err
-		}
-		cfg, err := roleModelConfig(session.Config, provider, *groupOverride)
-		if err != nil {
-			return false, err
-		}
-		if role.ReadOnly {
-			cfg.Mode = protocol.WorkModePlan
-		}
-		session.Config = cfg
+	if !hasSessionOverride && resolvedGroupCfg != nil {
+		session.Config = *resolvedGroupCfg
 		return true, nil
 	}
 	cfg, _, err := groupRoleConfig(session.Config, session.Roles, role)
@@ -393,8 +407,8 @@ func selectedRoleSessionProvider(ctx context.Context, db *sql.Conn, session prot
 		if user, uerr := CurrentUser(ctx, db); uerr == nil {
 			if work, werr := readProjectTaskWorkForSession(ctx, db, user.ID, session.ID); werr == nil && work != nil && work.SourceGroup != nil {
 				if team, terr := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", work.SourceGroup.String()); terr == nil && team != nil {
-					if ov, ok := team.MemberModels[roleID]; ok && ov.Provider != (protocol.ProviderID{}) && ov.Model != "" {
-						return ov.Provider, true, nil
+					if resolved, rerr := resolveTeamMemberModel(ctx, db, team, roleID, []protocol.RoleProfile{*latest}); rerr == nil && isValidRoleModel(resolved) {
+						return resolved.Provider, true, nil
 					}
 				}
 			}
@@ -476,8 +490,8 @@ func resolveStatisticsSessionConfig(ctx context.Context, db *sql.Conn, session p
 			if user, uerr := CurrentUser(ctx, db); uerr == nil {
 				if work, werr := readProjectTaskWorkForSession(ctx, db, user.ID, session.ID); werr == nil && work != nil && work.SourceGroup != nil {
 					if team, terr := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", work.SourceGroup.String()); terr == nil && team != nil {
-						if ov, ok := team.MemberModels[roleID]; ok && ov.Provider != (protocol.ProviderID{}) && ov.Model != "" {
-							cfg.Provider, cfg.Model = ov.Provider, ov.Model
+						if resolved, rerr := resolveTeamMemberModel(ctx, db, team, roleID, []protocol.RoleProfile{*latest}); rerr == nil && isValidRoleModel(resolved) {
+							cfg.Provider, cfg.Model = resolved.Provider, resolved.Model
 							return cfg
 						}
 					}

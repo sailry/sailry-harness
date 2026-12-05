@@ -108,8 +108,8 @@ func TestCommandKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := strings.Fields(string(data))
-	if len(want) != 361 {
-		t.Fatalf("command inventory contains %d entries, want 361", len(want))
+	if len(want) != 355 {
+		t.Fatalf("command inventory contains %d entries, want 355", len(want))
 	}
 	for _, removed := range []string{"put_credential", "revoke_credential", "set_defaults", "bind_connection_session", "validate_provider", "read_catalog_status", "read_file_checkpoint", "read_model_scores"} {
 		if slices.Contains(want, removed) {

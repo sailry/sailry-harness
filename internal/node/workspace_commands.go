@@ -49,7 +49,7 @@ func workspaceCommand(kind string) bool {
 	if terminalCommand(kind) {
 		return true
 	}
-	if networkCommand(kind) || codeIndexCommand(kind) {
+	if networkCommand(kind) {
 		return true
 	}
 	if files.SupportsRead(kind) || files.SupportsMutation(kind) || store.SupportsFilesCommand(kind) {
@@ -222,16 +222,34 @@ func (node *Node) workspaceIO(ctx context.Context, caller protocol.NodeID, reque
 		transferUser = userFromContext(ctx).ID
 	}
 	if terminalCommand(command.Kind) {
-		return node.terminalIO(ctx, caller, request, effect)
+		if err := node.checkCommandModule(command); err != nil {
+			return protocol.Output{}, err
+		}
+		handler := node.modules.CommandHandlerFor(command.Kind)
+		if handler == nil {
+			return protocol.Output{}, moduleUnavailable("terminal")
+		}
+		mod, _ := handler.(moduleapi.Module)
+		output, events, err := handler.ExecuteCommand(ctx, node.moduleHostFor(mod), caller, request)
+		if err != nil {
+			return protocol.Output{}, err
+		}
+		if effect != nil {
+			effect.external = true
+			if len(events) > 0 {
+				recorded := events
+				effect.commit = func(_ context.Context, _ *sql.Conn, out protocol.Output) (protocol.Output, []protocol.Event, error) {
+					return out, recorded, nil
+				}
+			}
+		}
+		return output, nil
 	}
 	if networkCommand(command.Kind) {
 		return node.networkIO(ctx, command)
 	}
 	if command.Kind == "read_project_catalog" || command.Kind == "read_worktree_catalog" {
 		return node.readWorkspaceCatalog(ctx, command)
-	}
-	if node.codeIndex == nil && codeIndexCommand(command.Kind) {
-		return protocol.Output{}, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: codeIndexUnavailable}
 	}
 	access := core.FileAccessForRequest(request, request.Plugin != nil)
 	registrations := node.locks.registrations.Load()
@@ -253,7 +271,7 @@ func (node *Node) workspaceIO(ctx context.Context, caller protocol.NodeID, reque
 		case workspaceHandler.Lock == moduleapi.WorkspaceLockChange:
 			effect.release = node.locks.change(source, root)
 		case command.Kind == "run_command", command.Kind == "stop_command", command.Kind == "stop_commands", command.Kind == "write_command":
-		case command.Kind == "save_search_settings", command.Kind == "save_code_index_settings":
+		case command.Kind == "save_search_settings":
 			// One save at a time, to the end of its refresh (workspaceLocks).
 			node.locks.settings.Lock()
 			release := node.locks.effect()
@@ -335,8 +353,6 @@ func (node *Node) workspaceIO(ctx context.Context, caller protocol.NodeID, reque
 	switch command.Kind {
 	case "fetch_web", "cancel_web_fetch", "search_web", "cancel_web_search", "test_search_driver", "read_search_settings", "save_search_settings":
 		return node.workspaceWebIO(ctx, caller, request, effect)
-	case "search_code", "outline_code", "graph_code", "cancel_code_index_query", "read_code_index_settings", "save_code_index_settings":
-		return node.codeIndexIO(ctx, caller, request, root, effect)
 	case "upload_attachment":
 		value, err := node.transfers.UploadAttachment(ctx, caller, transferUser, root, *command.Data.(*protocol.AttachmentSpec))
 		if err == nil && !draft {

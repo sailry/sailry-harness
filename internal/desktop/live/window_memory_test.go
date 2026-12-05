@@ -42,7 +42,9 @@ func TestMemoryServicesReadExecutorAndEditOnDesktop(t *testing.T) {
 	}
 	source.mu.Unlock()
 	publishSettingsPageSnapshot(t, remote, source, snap)
-	r, settle := mountSettingsPageFixture(t, local, shell.Assemble(memorydesktop.Register))
+	assembly := shell.Assemble(memorydesktop.Register)
+	assembly.EnableProjects = true
+	r, settle := mountSettingsPageFixture(t, local, assembly)
 	target := r.newBinding(remote)
 	r.bindings = map[string]*Runtime{remote.Target().String(): target}
 	h := &windowViewHost{runtime: r}
@@ -82,7 +84,9 @@ func TestMemoryServicesReadExecutorAndEditOnDesktop(t *testing.T) {
 
 func TestMemorySettingsDiscardThePreviousUsersCatalogAndReceipts(t *testing.T) {
 	local, source, snap := settingsPageFixture(t, protocol.NodeID{1}, true)
-	r, settle := mountSettingsPageFixture(t, local, shell.Assemble(memorydesktop.Register))
+	assembly := shell.Assemble(memorydesktop.Register)
+	assembly.EnableProjects = true
+	r, settle := mountSettingsPageFixture(t, local, assembly)
 	r.App.Navigate(shell.SettingsPage)
 	r.App.Settings.Open(settings.Memory)
 	r.syncSettingsPages()
@@ -120,7 +124,9 @@ func TestMemoryBotFilterKeepsEveryMergeCandidate(t *testing.T) {
 		return link.Response{Output: protocol.Output{Kind: "memory_catalog", Data: protocol.MemoryCatalog{Entries: entries}}}, true
 	}
 	source.mu.Unlock()
-	r, settle := mountSettingsPageFixture(t, local, shell.Assemble(memorydesktop.Register))
+	assembly := shell.Assemble(memorydesktop.Register)
+	assembly.EnableProjects = true
+	r, settle := mountSettingsPageFixture(t, local, assembly)
 	r.App.Navigate(shell.SettingsPage)
 	r.App.Settings.Open(settings.Memory)
 	r.syncSettingsPages()

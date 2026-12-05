@@ -15,9 +15,6 @@ import 'package:sailry_mobile/features/conversations/live/creation_draft.dart';
 import 'package:sailry_mobile/features/conversations/live/page.dart';
 import 'package:sailry_mobile/features/conversations/live/task.dart';
 import 'package:sailry_mobile/features/resources/pair_form.dart';
-import 'package:sailry_mobile/features/terminal/emulator.dart';
-import 'package:sailry_mobile/features/terminal/grid.dart';
-import 'package:sailry_mobile/features/terminal/session.dart';
 import 'package:sailry_mobile/l10n/strings.dart';
 import 'package:sailry_mobile/runtime/json.dart';
 import 'package:sailry_mobile/runtime/session.dart';
@@ -530,7 +527,7 @@ void main() {
   );
 
   test(
-    'demo workspace changes and terminal input use local projections',
+    'demo workspace changes use local projections',
     () async {
       final session = AppSession.test(
         initialize: () async => fail('Demo initialized native transport'),
@@ -543,76 +540,7 @@ void main() {
         ).map((entry) => entry['name']),
         containsAll(['README.md', 'src', 'docs']),
       );
-      final diff = await host.command('read_git_diff', {
-        'worktree': 'demo-lumen-main',
-        'path': 'src/styles/login.css',
-        'scope': 'unstaged',
-      });
-      expect(object(diff['data'])['text'], contains('+  gap: 20px;'));
-      await host.command('update_git_index', {
-        'worktree': 'demo-lumen-main',
-        'operation': 'stage',
-        'paths': ['src/styles/login.css'],
-      });
-      final repository = await host.command('inspect_git', {
-        'worktree': 'demo-lumen-main',
-      });
-      final entries = objects(object(repository['data'])['entries']);
-      expect(entries.single['path'], 'src/styles/login.css');
-      expect(entries.single['staged'], 'modified');
-      expect(entries.single['unstaged'], isNull);
-      expect(entries.single['untracked'], isNot(true));
-      expect(entries.single['conflicted'], isNot(true));
-
-      final terminal = TerminalSession(
-        controller: await session.controllerIdentity(host),
-        command: host.command,
-        resolve: host.check,
-        worktree: 'demo-lumen-main',
-      );
-      final opened = await terminal.open({
-        'viewport': {'columns': 80, 'rows': 24},
-      }, objects(host.snapshot['terminals']));
-      expect(terminal.lease(opened), isNotNull);
-      final updates = await host.connection.watchTerminal(
-        terminal: terminal.terminal!,
-      );
-      await updates.next();
-      await host.command('input_terminal', {
-        'terminal': terminal.terminal,
-        'revision': terminal.lease(opened),
-        'inputs': [
-          {
-            'text': {'text': 'echo '},
-          },
-          {
-            'paste': {'text': 'offline'},
-          },
-          {
-            'key': {
-              'event': {'key': 'enter'},
-            },
-          },
-        ],
-      });
-      final view = object(jsonDecode(await updates.next()));
-      final source = object(object(view['snapshot'])['screen']);
-      final emulator = TerminalEmulator()
-        ..feed(object(source['vt']), reset: view['reset'] == true);
-      final rows = terminalLines(emulator.screen(source, {}));
-      final visible = rows
-          .map(
-            (row) => terminalSelection([row], (row: 0, column: 0), (
-              row: 0,
-              column: 499,
-            )),
-          )
-          .join('\n');
-      expect(visible, contains('echo offline'));
-      expect(visible, contains('offline'));
       expect(session.controller, isNull);
-      await updates.close();
-      updates.dispose();
       await session.close();
       session.dispose();
     },

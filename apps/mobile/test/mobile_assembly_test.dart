@@ -11,8 +11,6 @@ import 'package:sailry_mobile/features/conversations/tasks_page.dart';
 import 'package:sailry_mobile/features/resources/contributions.dart';
 import 'package:sailry_mobile/features/resources/ports_contribution.dart';
 import 'package:sailry_mobile/features/resources/resources_page.dart';
-import 'package:sailry_mobile/features/terminal/project_resource.dart';
-import 'package:sailry_mobile/features/terminal/terminal_page.dart';
 import 'package:sailry_mobile/features/updates/presentation.dart';
 import 'package:sailry_mobile/features/updates/service.dart';
 import 'package:sailry_mobile/runtime/json.dart';
@@ -167,71 +165,7 @@ void main() {
 
   test('default pages are exported for independent selection', () {
     expect(harnessPages, [tasksPage, hostsPage, projectsPage, settingsPage]);
-    expect(terminalResource.hostCount?.id, 'terminals');
-    expect(terminalResource.taskSection?.scope, terminalTaskScope);
   });
-
-  testWidgets(
-    'a terminal contribution adds its host count and task section to the default pages',
-    (tester) async {
-      final calls = <String>[];
-      final session = AppSession.test(hosts: [_fixtureHost(calls)]);
-      final assembly = MobileAssembly(
-        pages: harnessPages,
-        defaultRoute: hostsRoute,
-        resources: const [terminalResource, portsResource],
-      );
-      await tester.pumpWidget(SailryApp(assembly: assembly, session: session));
-      await tester.pumpAndSettle();
-      expect(_countCells(tester), [
-        'host-projects',
-        'host-sessions',
-        'host-terminals',
-        'host-ports',
-      ]);
-
-      // Running terminal rows animate their status, so the task tab never settles.
-      Future<void> show() async {
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
-      }
-
-      await tester.tap(find.byKey(const ValueKey('host-terminals')));
-      await show();
-      final terminal = find.byKey(const ValueKey('terminal-task-shell'));
-      expect(terminal, findsOneWidget);
-      expect(find.text('Fixture chat'), findsNothing);
-      expect(find.byKey(const ValueKey('task-scope-close')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('task-scope-close')));
-      await show();
-      expect(find.text('Fixture chat'), findsOneWidget);
-      expect(terminal, findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('tab-hosts')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('host-sessions')));
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<TasksPage>(find.byType(TasksPage)).sessionsOnly,
-        isTrue,
-      );
-      expect(find.text('Fixture chat'), findsOneWidget);
-      expect(terminal, findsNothing);
-
-      await tester.tap(find.byKey(const ValueKey('tab-chat')));
-      await show();
-      expect(
-        tester.widget<TasksPage>(find.byType(TasksPage)).sessionsOnly,
-        isFalse,
-      );
-      expect(terminal, findsOneWidget);
-      expect(calls.where((kind) => kind.contains('terminal')), isEmpty);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await session.close();
-      session.dispose();
-    },
-  );
 
   testWidgets('task sections and host counts need no core branch', (
     tester,
@@ -423,7 +357,6 @@ void main() {
         ),
         findsNothing,
       );
-      expect(find.byType(TerminalPage), findsNothing);
       expect(calls.where((kind) => kind.contains('terminal')), isEmpty);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());

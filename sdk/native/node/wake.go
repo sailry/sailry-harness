@@ -22,6 +22,7 @@ type (
 	//     as "session archived or gone".
 	ModuleTurn             = moduleapi.ModuleTurn
 	TaskTurnPermissionHost = moduleapi.TaskTurnPermissionHost
+	TaskTurnGuidanceHost   = moduleapi.TaskTurnGuidanceHost
 )
 
 const (

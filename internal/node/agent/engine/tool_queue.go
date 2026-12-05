@@ -86,6 +86,25 @@ func runQueuedTools(ctx context.Context, start int, access []toolAccess, admit f
 			last[file] = i
 		}
 		if call.command {
+			seen := make(map[int]struct{}, len(last)+len(readers))
+			for _, prev := range last {
+				if prev != i {
+					if _, dup := seen[prev]; !dup {
+						seen[prev] = struct{}{}
+						after(i, prev)
+					}
+				}
+			}
+			for _, rs := range readers {
+				for _, read := range rs {
+					if read != i {
+						if _, dup := seen[read]; !dup {
+							seen[read] = struct{}{}
+							after(i, read)
+						}
+					}
+				}
+			}
 			commands = append(commands, i)
 		}
 		if pending[i] == 0 {

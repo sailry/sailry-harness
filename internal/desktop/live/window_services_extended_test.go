@@ -465,6 +465,8 @@ func TestNativeMetricContributionsAndLegacyReplacement(t *testing.T) {
 
 	var demoScopes []shell.ComposerMetricScope
 	assembly := shell.Assemble(func(a *shell.Assembly) {
+		a.EnableProjects = true
+		a.DefaultPage = shell.ConversationPage
 		a.PluginControlReplacements = append(a.PluginControlReplacements,
 			shell.PluginControlReplacement{Package: "provider-status", Slot: protocol.PluginUiSlotFooter, ID: "usage"},
 			shell.PluginControlReplacement{Package: "provider-status", Slot: protocol.PluginUiSlotProvider, ID: "provider_usage"},

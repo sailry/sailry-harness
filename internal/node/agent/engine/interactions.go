@@ -89,7 +89,11 @@ func (r *Runtime) approval(x *execution, step context.Context, call canonical.To
 		toolName := call.Name
 		args := append(json.RawMessage(nil), call.Arguments...)
 		obsCtx := x.ctx
-		go r.onApprovalPending(obsCtx, inv, approval, toolName, args)
+		r.workers.Add(1)
+		go func() {
+			defer r.workers.Done()
+			r.onApprovalPending(obsCtx, inv, approval, toolName, args)
+		}()
 	}
 	if value.State == protocol.ConversationApprovalStatePending &&
 		x.inv.Turn.Config.Permission == protocol.PermissionSmart &&
@@ -99,7 +103,11 @@ func (r *Runtime) approval(x *execution, step context.Context, call canonical.To
 		approval := value
 		toolName := call.Name
 		args := append(json.RawMessage(nil), call.Arguments...)
-		go r.reviewSmartApproval(x, approval, toolName, args)
+		r.workers.Add(1)
+		go func() {
+			defer r.workers.Done()
+			r.reviewSmartApproval(x, approval, toolName, args)
+		}()
 	}
 	expired, cancel := r.deadline(x.ctx, 300*time.Second)
 	defer cancel()

@@ -105,13 +105,62 @@ func PrepareProjectTaskApproval(ctx context.Context, db *sql.Conn, approval prot
 // active authenticated source turn and its declaring module.
 type directoryTaskSourceKey struct{}
 
+// NormalizeProjectTaskArguments strips optional "role:" / "team:" prefixes
+// from role.id and team.id so callers forwarding board owner tokens (such as
+// "role:<uuid>") decode cleanly as bare UUIDs, and strips product-layer
+// orchestration extension keys so strict Harness decoding stays clean.
+func NormalizeProjectTaskArguments(raw json.RawMessage) json.RawMessage {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil || obj == nil {
+		return raw
+	}
+	changed := false
+	for _, extKey := range []string{"batch_id", "batch_goal", "reviewer_role", "supersedes", "resolves", "repair", "repair_item"} {
+		if _, ok := obj[extKey]; ok {
+			delete(obj, extKey)
+			changed = true
+		}
+	}
+	for _, spec := range [2]struct{ key, prefix string }{{"role", "role:"}, {"team", "team:"}} {
+		field, ok := obj[spec.key]
+		if !ok {
+			continue
+		}
+		var ref map[string]json.RawMessage
+		if json.Unmarshal(field, &ref) != nil || ref == nil {
+			continue
+		}
+		var id string
+		if rawID, hasID := ref["id"]; !hasID || json.Unmarshal(rawID, &id) != nil {
+			continue
+		}
+		if trimmed, stripped := strings.CutPrefix(strings.TrimSpace(id), spec.prefix); stripped && trimmed != "" {
+			if enc, err := json.Marshal(trimmed); err == nil {
+				ref["id"] = enc
+				if refEnc, err := json.Marshal(ref); err == nil {
+					obj[spec.key] = refEnc
+					changed = true
+				}
+			}
+		}
+	}
+	if !changed {
+		return raw
+	}
+	out, err := json.Marshal(obj)
+	if err != nil {
+		return raw
+	}
+	return out
+}
+
 func displayedProjectTask(ctx context.Context, db *sql.Conn, approval protocol.ConversationApproval) (protocol.StartProjectTaskInput, error) {
 	var input protocol.StartProjectTaskInput
 	call, err := approvalRequest(ctx, db, approval)
 	if err != nil {
 		return input, err
 	}
-	if err = protocol.DecodeObject(call.Arguments, &input, []string{"message"}, true); err != nil {
+	if err = protocol.DecodeObject(NormalizeProjectTaskArguments(call.Arguments), &input, []string{"message"}, true); err != nil {
 		return input, invalid("invalid project task arguments")
 	}
 	queued, err := queuedInvocationInput(ctx, db, approval.Turn)
@@ -398,7 +447,7 @@ func CheckProjectTaskBoardApproval(ctx context.Context, db *sql.Conn, turn proto
 	switch *binding.Operation {
 	case protocol.ToolOperationCreateProjectTodo:
 		var original protocol.CreateProjectTodoInput
-		if create != nil && json.Unmarshal(call.Arguments, &original) == nil {
+		if create != nil && json.Unmarshal(NormalizeProjectTaskArguments(call.Arguments), &original) == nil {
 			owner, err := contactApprovalOwner(ctx, db, decision.Session, decision.Turn, original.OwnerSelection())
 			if err != nil {
 				return err
@@ -410,7 +459,7 @@ func CheckProjectTaskBoardApproval(ctx context.Context, db *sql.Conn, turn proto
 		}
 	case protocol.ToolOperationAssignProjectTaskOwner:
 		var original protocol.AssignProjectTaskOwnerInput
-		if assign != nil && json.Unmarshal(call.Arguments, &original) == nil && reflect.DeepEqual(&original, assign) {
+		if assign != nil && json.Unmarshal(NormalizeProjectTaskArguments(call.Arguments), &original) == nil && reflect.DeepEqual(&original, assign) {
 			return nil
 		}
 	}

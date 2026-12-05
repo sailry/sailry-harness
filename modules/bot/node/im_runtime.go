@@ -186,7 +186,15 @@ func (s *imSupervisor) runWorker(w *imWorker) {
 	defer s.wg.Done()
 	defer close(w.done)
 
-	go s.flushLoop(w)
+	flushDone := make(chan struct{})
+	go func() {
+		defer close(flushDone)
+		s.flushLoop(w)
+	}()
+	defer func() {
+		w.cancel()
+		<-flushDone
+	}()
 
 	backoff := 2 * time.Second
 	for w.ctx.Err() == nil {
@@ -295,6 +303,12 @@ func (s *imSupervisor) receiveIM(ctx context.Context, w *imWorker, ch bot.Channe
 	if err != nil || !fresh {
 		return err
 	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = s.svc.store.DeleteReceipt(ch.ID, eventID)
+		}
+	}()
 
 	sessionID, err := s.svc.ensureContactSession(ctx, host, ch.TargetRecipient)
 	if err != nil {
@@ -325,6 +339,7 @@ func (s *imSupervisor) receiveIM(ctx context.Context, w *imWorker, ch bot.Channe
 							w.notify()
 						}
 					}
+					committed = true
 					return nil
 				}
 			}
@@ -347,6 +362,7 @@ func (s *imSupervisor) receiveIM(ctx context.Context, w *imWorker, ch bot.Channe
 	if err != nil {
 		return err
 	}
+	committed = true
 	_ = s.svc.store.BindReceiptTurn(ch.ID, eventID, turnID)
 	if w != nil {
 		s.setState(w, true, "")

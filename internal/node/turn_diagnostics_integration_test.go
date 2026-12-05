@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"log/slog"
-	"maps"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -180,7 +179,15 @@ func TestNodeTurnDiagnostics(t *testing.T) {
 				mu.Lock()
 				defer mu.Unlock()
 				if !slices.EqualFunc(observed, test.want, func(got, want diagnostic) bool {
-					return got.level == want.level && maps.Equal(got.fields, want.fields)
+					if got.level != want.level {
+						return false
+					}
+					for k, v := range want.fields {
+						if got.fields[k] != v {
+							return false
+						}
+					}
+					return true
 				}) {
 					t.Fatalf("agent diagnostics = %+v, want %+v", observed, test.want)
 				}

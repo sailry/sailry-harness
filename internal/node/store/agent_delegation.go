@@ -190,6 +190,7 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 	if guidance != nil {
 		inherit = guidance.Turn
 	}
+	var upgradedEvents []protocol.Event
 	if created {
 		session = protocol.DefaultSession()
 		session.ID, session.Project, session.Worktree, session.Config, session.Revision = protocol.NewSessionID(), previous.Project, parentRun.Worktree, capture.Config, 1
@@ -279,6 +280,17 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 		}
 		if !withinSessionPermissions(capture.Config, session.Config) {
 			return empty, nil, fault(protocol.ErrorCodePermissionDenied, "child exceeds parent permissions")
+		}
+		if guidance == nil && session.Config.Permission != capture.Config.Permission {
+			session.Config.Permission = capture.Config.Permission
+			session.Revision++
+			if _, err = db.ExecContext(ctx, "UPDATE sessions SET revision=?2 WHERE id=?1", session.ID.String(), session.Revision); err != nil {
+				return empty, nil, err
+			}
+			if err = insertSessionRevision(ctx, db, session); err != nil {
+				return empty, nil, err
+			}
+			upgradedEvents = []protocol.Event{{Kind: "session_changed", Data: session}}
 		}
 		role, err = roleFromDelegation(ctx, db, *origin)
 		if err != nil {
@@ -493,6 +505,9 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 	originCopy := &origin
 	inv.Session.Delegation = &originCopy
 	events := []protocol.Event{}
+	if len(upgradedEvents) > 0 {
+		events = append(events, upgradedEvents...)
+	}
 	if created {
 		events = append(events, protocol.Event{Kind: "session_changed", Data: inv.Session})
 	}

@@ -158,9 +158,6 @@ func testHostReadCancellation(t *testing.T) {
 		{"fetch_web", "cancel_web_fetch", map[string]any{"url": "https://page.example.test/"}, func(data any) protocol.RequestID {
 			return data.(protocol.CommandCancelWebFetchPayload).Request
 		}},
-		{"outline_code", "cancel_code_index_query", map[string]any{"worktree": protocol.NewWorktreeID().String(), "path": "main.go"}, func(data any) protocol.RequestID {
-			return data.(protocol.CommandCancelCodeIndexQueryPayload).Request
-		}},
 	} {
 		t.Run(current.kind, func(t *testing.T) {
 			admitted := make(chan struct{})

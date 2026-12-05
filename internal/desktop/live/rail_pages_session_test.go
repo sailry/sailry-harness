@@ -35,7 +35,7 @@ func railPagesSession(t *testing.T) {
 	defer controller.Close()
 
 	const mainLabel, detailsLabel = "Rail workspace: ", "Rail details workspace: "
-	assembly := shell.Assembly{WorkspacePages: []shell.NativePage{{
+	assembly := shell.Assembly{EnableProjects: true, DefaultPage: shell.ConversationPage, WorkspacePages: []shell.NativePage{{
 		Page: shell.FilesPage, Resource: panel.Files,
 		Feature: shell.Feature{ID: string(shell.FilesPage), Label: "files", Icon: icons.Folder, DefaultPinned: true},
 		Render: func(c *ui.Context, app *shell.App) {

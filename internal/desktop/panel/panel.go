@@ -399,12 +399,16 @@ func Strip(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 			if !s.lists(r.Kind) {
 				continue
 			}
-			it := m.Item(i18n.T(c, r.Label)).Icon(r.Icon).Checked(r.Kind == s.Active.Kind)
+			it := m.Item(i18n.T(c, r.Label)).Icon(r.Icon).Checked(r.Kind == s.Active.Kind && r.New == nil)
 			if mods, key := s.Shortcut(r); key != 0 && keys != nil {
 				it.Shortcut(keys(mods, key))
 			}
 			if it.Chosen() {
-				s.Open(r.Kind)
+				if r.New != nil {
+					s.New(r.Kind)
+				} else {
+					s.Open(r.Kind)
+				}
 				if s.Focus != nil {
 					s.Focus(c)
 				}

@@ -73,17 +73,6 @@ func TestProjectUsersAndSubscriptionRevocation(t *testing.T) {
 	if own.User == nil || len(own.Projects) != 1 || len(own.Worktrees) != 1 {
 		t.Fatal("owner snapshot missing resources or identity")
 	}
-	t.Run("only administrators may change the machine code index", func(t *testing.T) {
-		command := protocol.Command{Kind: "save_code_index_settings", Data: protocol.CommandSaveCodeIndexSettingsPayload{
-			Settings: protocol.CodeIndexSettings{Enabled: false},
-		}}
-		if response := send(other, command); response.Fault == nil || response.Fault.Code != protocol.ErrorCodePermissionDenied {
-			t.Fatalf("non-administrator code index write: %+v", response)
-		}
-		if response := send(owner, command); response.Fault == nil || response.Fault.Code != protocol.ErrorCodeUnavailable {
-			t.Fatalf("administrator code index write on a Node without the service: %+v", response)
-		}
-	})
 	t.Run("only administrators manage Node hooks and personal instructions", func(t *testing.T) {
 		for _, command := range []protocol.Command{
 			{Kind: "read_personal_instructions"},

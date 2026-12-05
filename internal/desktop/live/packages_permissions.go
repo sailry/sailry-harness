@@ -5,9 +5,6 @@ import "github.com/sailry/sailry-harness/internal/protocol"
 var packagePermissionLabels = map[protocol.PluginAction]string{
 	protocol.PluginActionReadArtifacts:          "market_permission_artifacts_read",
 	protocol.PluginActionWriteArtifacts:         "market_permission_artifacts_write",
-	protocol.PluginActionReadCodeIndex:          "market_permission_code_read",
-	protocol.PluginActionReadCodeIndexSettings:  "market_permission_code_settings_read",
-	protocol.PluginActionSaveCodeIndexSettings:  "market_permission_code_settings_write",
 	protocol.PluginActionReadCode:               "market_permission_code_read",
 	protocol.PluginActionManageCode:             "market_permission_code_manage",
 	protocol.PluginActionReadCodeSettings:       "market_permission_code_settings_read",

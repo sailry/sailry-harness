@@ -78,7 +78,7 @@ func (state *pluginNativeState) navigationOperations() {
 				return nil, err
 			}
 			root := state.runtime.localRuntime()
-			if !root.terminalAssembled() {
+			if root.terminalBinding == nil || root.terminalBinding.OpenLiveTerminal == nil {
 				return nil, pluginNativeFault(protocol.ErrorCodeUnavailable, "terminal surface is unavailable")
 			}
 			return state.effect(func(*ui.Context) {
@@ -87,10 +87,7 @@ func (state *pluginNativeState) navigationOperations() {
 				}
 				for _, info := range state.runtime.snapshot().Terminals {
 					if info.ID == id && info.Status.Kind != "closed" {
-						if existing := root.packages.terminals[id.String()]; existing != nil && existing.owner != state.runtime {
-							return
-						}
-						root.openLiveTerminal(state.runtime, info)
+						root.terminalBinding.OpenLiveTerminal(state.runtime.controller.Target(), info)
 						root.App.DropWorkspaceTerminal(id.String())
 						root.App.RevealConversationPanel()
 						root.App.Panel.Show(panel.Tab{Kind: panel.Terminal, ID: id.String()})

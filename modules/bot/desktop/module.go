@@ -517,6 +517,9 @@ func (p *controller) rebuildCatalog() {
 			Members:      slices.Clone(t.Members),
 			MemberModels: make(map[protocol.RoleID]string, len(t.Members)),
 		}
+		if t.Model != nil {
+			meta.Model = strings.TrimSpace(t.Model.Model)
+		}
 		var avatars []string
 		var members []MemberView
 		for _, mid := range t.Members {
@@ -532,8 +535,10 @@ func (p *controller) rebuildCatalog() {
 				icon = kit.BotAvatarFor(role.ID.String())
 			}
 			avatars = append(avatars, icon)
-			if role.Model != nil && role.Model.Model != "" {
-				meta.MemberModels[mid] = role.Model.Model
+			if ov, ok := t.MemberModels[mid]; ok && strings.TrimSpace(ov.Model) != "" {
+				meta.MemberModels[mid] = strings.TrimSpace(ov.Model)
+			} else if role.Model != nil && strings.TrimSpace(role.Model.Model) != "" {
+				meta.MemberModels[mid] = strings.TrimSpace(role.Model.Model)
 			}
 			members = append(members, MemberView{
 				Key:         "role:" + role.ID.String(),

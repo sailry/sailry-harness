@@ -14,6 +14,7 @@ type (
 	TurnCompletionObserver    = moduleapi.TurnCompletionObserver
 	SessionTranscriptEntry    = moduleapi.SessionTranscriptEntry
 	SessionTranscriptHost     = moduleapi.SessionTranscriptHost
+	SessionArtifactHost       = moduleapi.SessionArtifactHost
 	ProjectTaskTranscriptHost = moduleapi.ProjectTaskTranscriptHost
 	PendingSessionApproval    = moduleapi.PendingSessionApproval
 	SessionApprovalHost       = moduleapi.SessionApprovalHost

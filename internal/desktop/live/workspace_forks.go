@@ -24,7 +24,10 @@ func (r *Runtime) forkWorkspaceTurn(x *conversationActions, turn string) {
 	}
 	for _, run := range state.Page.Runs {
 		if run.Turn == id && run.Status != protocol.ConversationStatusQueued && run.Status != protocol.ConversationStatusRunning && run.Status != protocol.ConversationStatusStopping {
-			fork(r.workflowConversation(x.cv, x.comp))
+			conv := r.workflowConversation(x.cv, x.comp)
+			through := id
+			conv.Through = &through
+			fork(conv)
 			return
 		}
 	}

@@ -60,8 +60,8 @@ func (a *App) installMarkdownBlocks(assembly Assembly) {
 // hover tooltip, and interactivity declaration for a custom URL scheme (such as
 // "sailry-bot" or "sailry-task") inside conversation Markdown.
 type LinkDecoration struct {
-	Icon    *ui.SVG
-	Color   ui.Color
+	Icon  *ui.SVG
+	Color ui.Color
 	// Draw optionally paints custom leading inline artwork (such as a multi-color
 	// Bot avatar) into r, taking precedence over monochrome Icon when non-nil.
 	Draw    func(p *ui.Painter, r ui.Rect)

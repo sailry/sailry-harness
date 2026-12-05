@@ -182,17 +182,8 @@ func openModelControls(state *State, ctx *Context, width int, page layer) *ui.Te
 	state.layer = page
 	return uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		compact := state.isCompact(ctx)
 		root := ui.Column(c).Fill().Justify(ui.End).Padding(12)
-		if compact {
-			align := ui.Start
-			if ctx.modeHidden() {
-				align = ui.End
-			}
-			root.AlignItems(align).Children(func() { state.settingsButton(c, ctx, nil) })
-		} else {
-			root.AlignItems(ui.End).Children(func() { state.modelChip(c, ctx, nil) })
-		}
+		root.AlignItems(ui.End).Children(func() { state.modelChip(c, ctx, nil) })
 	}, width, 680, "en")
 }
 

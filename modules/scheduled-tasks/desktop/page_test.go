@@ -754,3 +754,96 @@ func TestScheduledTaskSquadTerminology(t *testing.T) {
 		}
 	}
 }
+
+func TestScheduledTasksProjectUIHiddenWhenProjectsDisabledAndShownWhenEnabled(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		enableProjects  bool
+		wantProjectText bool
+	}{
+		{name: "projects_disabled", enableProjects: false, wantProjectText: false},
+		{name: "projects_enabled", enableProjects: true, wantProjectText: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _, _, _ := newFakeTasksHarness()
+			rev := uint64(1)
+			task := protocol.ScheduledTask{
+				ID:            "34343434-3434-7434-8434-343434343434",
+				ExecutionNode: &h.localNode,
+				Name:          "Morning Digest",
+				Prompt:        "Summarize overnight inbox",
+				Enabled:       true,
+				Timing:        protocol.DispatchTiming{Kind: "weekly", Data: protocol.DispatchTimingWeeklyPayload{Timezone: "UTC", Weekdays: protocol.Bytes{1}, Hour: 9, Minute: 0}},
+			}
+			h.executeFn = func(_ context.Context, _ protocol.NodeID, req protocol.Request) (protocol.Output, error) {
+				switch req.Command.Kind {
+				case "list_scheduled_tasks":
+					return protocol.Output{Kind: "scheduled_task_page", Data: protocol.ScheduledTaskPage{
+						Items: []protocol.ScheduledTaskEntry{{Task: task, Revision: &rev}},
+					}}, nil
+				case "read_scheduled_task_runtime":
+					return protocol.Output{Kind: "scheduled_task_runtime", Data: protocol.ScheduledTaskRuntime{}}, nil
+				case "read_scheduled_task_history":
+					return protocol.Output{Kind: "scheduled_task_history", Data: protocol.ScheduledTaskHistory{}}, nil
+				}
+				return protocol.Output{}, nil
+			}
+
+			assembly := shell.Assemble(Register)
+			assembly.EnableProjects = tc.enableProjects
+			app := shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, assembly)
+			svc := h.services()
+			svc.RevealDetails = app.RevealDetails
+			app.BindWindow(viewapi.WithServices(t.Context(), svc))
+			defer app.CloseWindowBindings()
+			app.Navigate(PageID)
+			app.SyncNativePages()
+
+			tester := ui.NewTesterWith(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Light)
+				app.View(c)
+			}, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+			tester.SetLocale("en")
+
+			waitFor(t, func() bool {
+				tester.Frame()
+				return tester.HasText("Morning Digest")
+			}, "task card rendered")
+
+			if got := tester.HasText("All projects"); got != tc.wantProjectText {
+				t.Fatalf("HasText(\"All projects\") = %v, want %v (texts=%v)", got, tc.wantProjectText, tester.Texts())
+			}
+			if got := tester.HasText("No project"); got != tc.wantProjectText {
+				t.Fatalf("HasText(\"No project\") = %v, want %v (texts=%v)", got, tc.wantProjectText, tester.Texts())
+			}
+
+			// Open Details panel and verify project fact row matches ProjectsEnabled.
+			for _, node := range tester.AccessAll() {
+				if node.Role == ui.RoleButton && node.Name == "Details" && !node.Disabled {
+					tester.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+					tester.Frame()
+					break
+				}
+			}
+			waitFor(t, func() bool {
+				tester.Frame()
+				return tester.HasText("Summarize overnight inbox")
+			}, "details panel rendered")
+			if got := tester.HasText("No project"); got != tc.wantProjectText {
+				t.Fatalf("details HasText(\"No project\") = %v, want %v (texts=%v)", got, tc.wantProjectText, tester.Texts())
+			}
+
+			// Open New task dialog and verify Project field visibility.
+			for _, node := range tester.AccessAll() {
+				if node.Role == ui.RoleButton && node.Name == "New task" && !node.Disabled {
+					tester.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+					tester.Frame()
+					break
+				}
+			}
+			if got := tester.HasText("Project"); got != tc.wantProjectText {
+				t.Fatalf("editor HasText(\"Project\") = %v, want %v (texts=%v)", got, tc.wantProjectText, tester.Texts())
+			}
+		})
+	}
+}

@@ -109,11 +109,17 @@ func transferMissing() error {
 func transferUnavailable() error {
 	return &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "file transfer service is unavailable"}
 }
+
+const maxActiveTransfers = 256
+
 func (t *Transfers) reserve(caller protocol.NodeID, root string, e *transferEntry) (protocol.StreamID, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.closed {
 		return protocol.StreamID{}, transferUnavailable()
+	}
+	if len(t.entries) >= maxActiveTransfers {
+		return protocol.StreamID{}, &protocol.Fault{Code: protocol.ErrorCodeBusy, Message: "too many active file transfers"}
 	}
 	id := protocol.NewStreamID()
 	e.caller, e.root, e.state, e.expires = caller, root, "ready", t.now().Add(openTimeout)
@@ -442,8 +448,9 @@ func (t *Transfers) transferStep(ctx context.Context, stream link.Stream, op fun
 }
 func (t *Transfers) run(ctx context.Context, id protocol.StreamID, e *transferEntry) {
 	defer t.workers.Done()
+	svc := e.service
 	cancellationDone := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() { defer close(cancellationDone); _ = e.service.Close() })
+	stop := context.AfterFunc(ctx, func() { defer close(cancellationDone); _ = svc.Close() })
 	defer func() {
 		if !stop() {
 			<-cancellationDone
@@ -451,7 +458,7 @@ func (t *Transfers) run(ctx context.Context, id protocol.StreamID, e *transferEn
 	}()
 	uploaded := false
 	defer func() {
-		_ = e.service.Close()
+		_ = svc.Close()
 		if !uploaded {
 			t.mu.Lock()
 			if t.entries[id] == e {
@@ -524,14 +531,15 @@ func (t *Transfers) run(ctx context.Context, id protocol.StreamID, e *transferEn
 		t.mu.Unlock()
 		return
 	}
+	e.service = nil
 	e.state, e.expires = "uploaded", t.now().Add(openTimeout)
 	t.expiryLocked(id, e)
 	uploaded = true
 	t.mu.Unlock()
-	if err := t.transferStep(ctx, e.service, func() error { return writeBytes(e.service, []byte{protocol.FILE_UPLOAD_READY}) }); err != nil {
+	if err := t.transferStep(ctx, svc, func() error { return writeBytes(svc, []byte{protocol.FILE_UPLOAD_READY}) }); err != nil {
 		return
 	}
-	_ = t.transferStep(ctx, e.service, e.service.CloseWrite)
+	_ = t.transferStep(ctx, svc, svc.CloseWrite)
 }
 func writeBytes(w io.Writer, data []byte) error {
 	for len(data) > 0 {

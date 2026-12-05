@@ -123,7 +123,7 @@ func rootPluginRegistryCurrent(root *Runtime, owner *pluginContributionOwner) bo
 		return false
 	}
 	if owner.scope.Surface.Kind == "provider" {
-		return providerSlotShown(root.providerSettingsScope(), owner.owner, root.App.Settings.DemoMode)
+		return providerSlotRetained(root.providerSettingsScope(), owner.owner, root.App.Settings.DemoMode)
 	}
 	if owner.draft == "" {
 		return true

@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	freshTTL        = 180 * time.Second
+	freshTTL        = 120 * time.Second
 	failureCooldown = 60 * time.Second
 )
 
@@ -209,6 +209,26 @@ func (t *accountUsageTracker) Reconcile(valid func(usageScopeKey) bool) {
 			entry.stopTimer()
 			entry.cancelFetch()
 			delete(t.entries, id)
+		}
+	}
+}
+
+// RefreshNode clears the freshness window for all tracked entries on node and
+// immediately triggers a refresh for visible entries that are not already in flight.
+func (t *accountUsageTracker) RefreshNode(node protocol.NodeID) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed || t.deps.fetch == nil {
+		return
+	}
+	for id, entry := range t.entries {
+		if id.node != node {
+			continue
+		}
+		entry.refreshAt = time.Time{}
+		entry.stopTimer()
+		if entry.visible && !entry.pending {
+			t.startFetchLocked(id, entry)
 		}
 	}
 }
