@@ -8,11 +8,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 	"sync/atomic"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -24,8 +25,8 @@ import (
 // PageID is the stable navigation ID for the Harness Bot & Group workspace.
 const PageID shell.Page = "page:bot"
 
-// botIcon identifies the Bot workspace using Lucide's bot-message-square icon (ISC).
-var botIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6V2H8"/><path d="M15 11v2"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="M20 16a2 2 0 0 1-2 2H8.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 4 20.286V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/><path d="M9 11v2"/></svg>`))
+// botIcon identifies the Bot workspace using the shared Sailry Bot mascot silhouette.
+var botIcon = icons.Bot
 
 var linkPrioritySeq atomic.Int64
 
@@ -78,6 +79,7 @@ func Register(opts ...Option) shell.Module {
 			return
 		}
 		router.register(assembly, 0)
+		assembly.RegisterMarkdownBlock("sailry-ask", renderBotAskMarkdownBlock)
 		assembly.WorkspacePages = append(assembly.WorkspacePages, page)
 		assembly.Locales = append(assembly.Locales, Locales)
 	}
@@ -307,6 +309,7 @@ func newController(parent context.Context, services viewapi.Services, visible fu
 	if router != nil {
 		router.attach(ctrl)
 	}
+	attachBotAskController(ctrl)
 	if services.OnChange != nil {
 		ctrl.unsubscribe = services.OnChange(func() {
 			ctrl.invalidate()
@@ -329,6 +332,7 @@ func (p *controller) close() {
 	if p.router != nil {
 		p.router.detach(p)
 	}
+	detachBotAskController(p)
 	if p.unsubscribe != nil {
 		p.unsubscribe()
 		p.unsubscribe = nil
@@ -648,6 +652,85 @@ func (p *controller) selectContact(node protocol.NodeID, key string) {
 	p.invalidate()
 }
 
+func (p *controller) postToast(outcome kit.Outcome, msg string) {
+	if p == nil || strings.TrimSpace(msg) == "" || p.services.Post == nil {
+		return
+	}
+	p.services.Post(func(c *ui.Context) {
+		if c != nil {
+			kit.Toast(c, outcome, msg)
+		}
+	})
+}
+
+func (p *controller) fillContactPrompt(node protocol.NodeID, contactKey, text string) bool {
+	if node == (protocol.NodeID{}) {
+		node = p.activeNode()
+	}
+	contactKey = strings.TrimSpace(contactKey)
+	if contactKey == "" {
+		contactKey = p.selectedKey
+	}
+	if contactKey == "" {
+		return false
+	}
+	ct, exists := p.contactByKey[contactKey]
+	if !exists {
+		return false
+	}
+	if contactKey != p.selectedKey {
+		p.selectContact(node, contactKey)
+	}
+	conv, ok := p.conversations[convKey{node: node, key: contactKey}]
+	if !ok {
+		conv = p.mountConversation(ct)
+	}
+	if conv.FillPrompt != nil {
+		return conv.FillPrompt(text)
+	}
+	return false
+}
+
+func (p *controller) sendContactPrompt(node protocol.NodeID, contactKey, text string) bool {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return false
+	}
+	if node == (protocol.NodeID{}) {
+		node = p.activeNode()
+	}
+	contactKey = strings.TrimSpace(contactKey)
+	if contactKey == "" {
+		contactKey = p.selectedKey
+	}
+	if contactKey == "" {
+		return false
+	}
+	ct, exists := p.contactByKey[contactKey]
+	if !exists {
+		return false
+	}
+	if contactKey != p.selectedKey {
+		p.selectContact(node, contactKey)
+	}
+	conv, ok := p.conversations[convKey{node: node, key: contactKey}]
+	if !ok {
+		conv = p.mountConversation(ct)
+	}
+	if conv.SendMessage != nil && conv.SendMessage(viewapi.SendMessageRequest{Text: text}) {
+		return true
+	}
+	if ct.SessionID != (protocol.SessionID{}) && p.services.SendMessage != nil {
+		if p.services.SendMessage(node, ct.SessionID, viewapi.SendMessageRequest{Text: text}) {
+			return true
+		}
+	}
+	if conv.FillPrompt != nil {
+		return conv.FillPrompt(text)
+	}
+	return false
+}
+
 func (p *controller) slotContext(contact ContactView) SlotContext {
 	return SlotContext{
 		Node:          p.activeNode(),
@@ -661,8 +744,10 @@ func (p *controller) slotContext(contact ContactView) SlotContext {
 				conv.InsertMention(kind, id)
 			}
 		},
-		OpenMemory: p.services.OpenMemory,
-		Invalidate: p.invalidate,
+		FillContactPrompt: p.fillContactPrompt,
+		SendContactPrompt: p.sendContactPrompt,
+		OpenMemory:        p.services.OpenMemory,
+		Invalidate:        p.invalidate,
 	}
 }
 
@@ -709,7 +794,7 @@ func (p *controller) slots() shell.WorkspaceSlots {
 			}
 			ui.Row(c.Key("bot-title")).AlignItems(ui.Center).Gap(8).MinWidth(0).Children(func() {
 				renderContactAvatar(c, contact, 22, kit.BotIdle)
-				ui.Text(c.Key("name"), contact.Name).FontSize(14).FontWeight(600).
+				ui.Text(c.Key("name"), contact.Name).FontSize(kit.RowFont).
 					TextColor(theme.Of(c).Foreground).SingleLine().Ellipsis("…")
 			})
 		},

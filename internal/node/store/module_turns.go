@@ -380,6 +380,17 @@ func StartModuleSession(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 // behalf, enforcing access checks, 7-day idempotency, daily turn budgets, and
 // non-spoofable TurnOrigin metadata.
 func QueueModuleTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, moduleID string, sessionID protocol.SessionID, message protocol.ConversationInput, origin protocol.TurnOrigin, idempotencyKey string, autoStart bool, now time.Time) (protocol.TurnID, []protocol.Event, error) {
+	return queueModuleTurn(ctx, db, node, moduleID, sessionID, message, origin, idempotencyKey, autoStart, nil, now)
+}
+
+// QueueModuleTurnWithPermission behaves like QueueModuleTurn and, when
+// permission is non-nil on a non-discussion session, updates the session's
+// execution permission before capturing turn settings.
+func QueueModuleTurnWithPermission(ctx context.Context, db *sql.Conn, node protocol.NodeID, moduleID string, sessionID protocol.SessionID, message protocol.ConversationInput, origin protocol.TurnOrigin, idempotencyKey string, autoStart bool, permission *protocol.Permission, now time.Time) (protocol.TurnID, []protocol.Event, error) {
+	return queueModuleTurn(ctx, db, node, moduleID, sessionID, message, origin, idempotencyKey, autoStart, permission, now)
+}
+
+func queueModuleTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, moduleID string, sessionID protocol.SessionID, message protocol.ConversationInput, origin protocol.TurnOrigin, idempotencyKey string, autoStart bool, permission *protocol.Permission, now time.Time) (protocol.TurnID, []protocol.Event, error) {
 	normalizedOrigin, err := validateTurnOrigin(moduleID, origin)
 	if err != nil {
 		return protocol.TurnID{}, nil, err
@@ -463,6 +474,23 @@ func QueueModuleTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, mo
 	}
 	if err := validateModuleAgentInput(message); err != nil {
 		return protocol.TurnID{}, nil, err
+	}
+	var revEvents []protocol.Event
+	if permission != nil {
+		switch *permission {
+		case protocol.PermissionAsk, protocol.PermissionSmart, protocol.PermissionProject, protocol.PermissionFull:
+		default:
+			return protocol.TurnID{}, nil, invalid("invalid permission")
+		}
+		if !session.IsSailryBotDiscussion() && !session.Association.IsDirectoryDiscussion() && session.Config.Permission != *permission {
+			session.Config.Permission = *permission
+			out, revEvs, err := reviseSession(ctx, db, session)
+			if err != nil {
+				return protocol.TurnID{}, nil, err
+			}
+			session = out.Data.(protocol.Session)
+			revEvents = revEvs
+		}
 	}
 	request := protocol.NewRequest(node, protocol.Command{Kind: "queue_turn", Data: &protocol.CommandQueueTurnPayload{
 		Session:          session.ID,
@@ -570,5 +598,6 @@ func QueueModuleTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, mo
 	if err != nil {
 		return protocol.TurnID{}, nil, err
 	}
-	return first.ID, []protocol.Event{{Kind: "turn_queued", Data: protocol.EventTurnQueuedPayload{Activity: &activity, Turn: first}}}, nil
+	events := append(revEvents, protocol.Event{Kind: "turn_queued", Data: protocol.EventTurnQueuedPayload{Activity: &activity, Turn: first}})
+	return first.ID, events, nil
 }

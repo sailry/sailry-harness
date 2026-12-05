@@ -29,6 +29,9 @@ func TestGitInspectionDeadlineLogging(t *testing.T) {
 		want       slog.Level
 	}{
 		{"deadline", "inspect_git", protocol.ErrorCodeBusy, deadline, nil, slog.LevelWarn},
+		{"head changed", "inspect_git", protocol.ErrorCodeConflict, protocol.GitInspectionHeadChanged, nil, slog.LevelWarn},
+		{"index changed", "inspect_git", protocol.ErrorCodeConflict, protocol.GitInspectionIndexChanged, nil, slog.LevelWarn},
+		{"unclassified conflict", "inspect_git", protocol.ErrorCodeConflict, "", nil, slog.LevelError},
 		{"unclassified busy", "inspect_git", protocol.ErrorCodeBusy, "", nil, slog.LevelError},
 		{"status command busy", "inspect_git", protocol.ErrorCodeBusy, protocol.GitInspectionStatusNonzeroExit, nil, slog.LevelError},
 		{"wrong code", "inspect_git", protocol.ErrorCodeUnavailable, deadline, nil, slog.LevelError},

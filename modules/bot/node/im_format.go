@@ -2,6 +2,7 @@ package botnode
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 )
@@ -70,6 +71,10 @@ func replaceIMFencedBlocks(text string) string {
 			if rendered := renderIMCardBlock(body); rendered != "" {
 				out = append(out, rendered)
 			}
+		case "sailry-ask", "sailry-task-ask":
+			if rendered := renderIMAskBlock(body); rendered != "" {
+				out = append(out, rendered)
+			}
 		default:
 			out = append(out, lines[i:end+1]...)
 		}
@@ -130,6 +135,28 @@ func renderIMCardBlock(raw string) string {
 		}
 		if len(parts) > 0 {
 			lines = append(lines, "• "+strings.Join(parts, " "))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func renderIMAskBlock(raw string) string {
+	var ask struct {
+		Question string   `json:"question"`
+		Options  []string `json:"options"`
+	}
+	if json.Unmarshal([]byte(strings.TrimSpace(raw)), &ask) != nil {
+		return strings.TrimSpace(raw)
+	}
+	var lines []string
+	if q := strings.TrimSpace(ask.Question); q != "" {
+		lines = append(lines, q)
+	}
+	n := 0
+	for _, opt := range ask.Options {
+		if clean := strings.TrimSpace(opt); clean != "" {
+			n++
+			lines = append(lines, fmt.Sprintf("%d. %s", n, clean))
 		}
 	}
 	return strings.Join(lines, "\n")

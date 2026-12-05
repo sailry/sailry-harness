@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -84,6 +85,66 @@ func TestNewProjectsDefaultSharedAndPreservePrivate(t *testing.T) {
 		}
 		if visibility != protocol.ProjectVisibilityPrivate {
 			return fmt.Errorf("stored private project became %q on reopen", visibility)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUpdateProjectDoesNotSelfCollideWithOwnMainWorktree(t *testing.T) {
+	t.Parallel()
+	_, _, storage := schemaFixture(t)
+	ctx := t.Context()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		owner, err := LocalUser(ctx, db)
+		if err != nil {
+			return err
+		}
+		pathA, pathB := t.TempDir(), t.TempDir()
+		draftA := protocol.DefaultProjectsDraft()
+		draftA.Name, draftA.Path = "Project A", pathA
+		outA, _, err := createProject(ctx, db, owner.ID, draftA, PreparedPaths{Path: pathA})
+		if err != nil {
+			return err
+		}
+		projA := outA.Data.(protocol.Project)
+
+		draftB := protocol.DefaultProjectsDraft()
+		draftB.Name, draftB.Path = "Project B", pathB
+		if _, _, err := createProject(ctx, db, owner.ID, draftB, PreparedPaths{Path: pathB}); err != nil {
+			return err
+		}
+
+		// Updating projA to another project's registered directory must fail with Conflict.
+		if _, _, err := updateProject(ctx, db, protocol.CommandUpdateProjectPayload{
+			Expected: projA, Name: projA.Name, Path: pathB, Appearance: projA.Appearance,
+		}, PreparedPaths{Path: pathB}); err == nil {
+			return errors.New("expected conflict when moving project onto another project's directory")
+		} else {
+			var f *protocol.Fault
+			if !errors.As(err, &f) || f.Code != protocol.ErrorCodeConflict {
+				return fmt.Errorf("got %v, want conflict fault", err)
+			}
+		}
+
+		// Simulate a stored spelling difference on projects.path while worktrees.path
+		// already holds the canonical pathA: updating projA must not self-collide.
+		legacyPath := pathA + "/."
+		if _, err := db.ExecContext(ctx, "UPDATE projects SET path=?2 WHERE id=?1", projA.ID.String(), legacyPath); err != nil {
+			return err
+		}
+		expected := projA
+		expected.Path = legacyPath
+		updatedOut, _, err := updateProject(ctx, db, protocol.CommandUpdateProjectPayload{
+			Expected: expected, Name: "Project A Renamed", Path: pathA, Appearance: projA.Appearance,
+		}, PreparedPaths{Path: pathA})
+		if err != nil {
+			return fmt.Errorf("updating project onto its own main worktree failed: %w", err)
+		}
+		updated := updatedOut.Data.(protocol.Project)
+		if updated.Name != "Project A Renamed" || updated.Path != pathA {
+			return fmt.Errorf("unexpected updated project: %+v", updated)
 		}
 		return nil
 	}); err != nil {

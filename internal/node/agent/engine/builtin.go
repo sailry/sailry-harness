@@ -45,13 +45,27 @@ func (r *Runtime) builtins(x *execution) []Tool {
 				}
 				return ToolResult{Value: map[string]string{"title": title}, Context: &canonical.Context{Title: &title}}
 			}),
-			jsonTool("ask_user", "Ask the user one text or single/multiple-choice question, optionally allowing another answer. Put the best-supported option first and label it (Recommended). On timeout the tool returns that option as an automatic recommendation, not a user answer. Do not ask for tool permissions or confirmation of requested work; the runtime handles approvals. Answers do not grant tool permissions. Never ask for passwords or secrets: questions and answers are stored in history. Cancellation is not consent; plan acceptance requires an explicit user response.", askUserSchema, false, false, func(ctx context.Context, call canonical.ToolRequest) ToolResult {
-				if ctx.Err() != nil || x.ctx.Err() != nil {
-					return invalidTool("question was cancelled")
-				}
-				return r.question(x, ForegroundToolContext(ctx, x.ctx), call)
-			}),
 		)
+		// Omit synchronous blocking ask_user in background/task-execution sessions
+		// and Bot/Group desk chats so unattended turns never hang for 300s or
+		// block concurrent task callbacks; those flows use non-blocking
+		// report_project_task(needs_input) and in-message ask cards instead.
+		a := x.inv.Session.Association
+		isBotDesk := a != nil && (a.Kind == "bot_desk" || a.Kind == "squad_desk")
+		allowBlockingAsk := x.inv.Session.ProjectTask == nil &&
+			x.inv.ProjectTask == nil &&
+			!x.inv.Session.Config.Silent &&
+			!isBotDesk
+		if allowBlockingAsk {
+			values = append(values,
+				jsonTool("ask_user", "Ask the user one text or single/multiple-choice question, optionally allowing another answer. Put the best-supported option first and label it (Recommended). On timeout the tool returns that option as an automatic recommendation, not a user answer. Do not ask for tool permissions or confirmation of requested work; the runtime handles approvals. Answers do not grant tool permissions. Never ask for passwords or secrets: questions and answers are stored in history. Cancellation is not consent; plan acceptance requires an explicit user response.", askUserSchema, false, false, func(ctx context.Context, call canonical.ToolRequest) ToolResult {
+					if ctx.Err() != nil || x.ctx.Err() != nil {
+						return invalidTool("question was cancelled")
+					}
+					return r.question(x, ForegroundToolContext(ctx, x.ctx), call)
+				}),
+			)
+		}
 	}
 	values = append(values, updatePlanTool())
 	source := store.AgentHistorySource{Caller: x.inv.Caller, Session: x.inv.Session.ID, Turn: x.inv.Run.Turn}

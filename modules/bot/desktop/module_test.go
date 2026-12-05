@@ -115,7 +115,7 @@ func TestRegisterAndCatalog(t *testing.T) {
 func TestRegisterReplacesPriorRegistration(t *testing.T) {
 	assembly := shell.Assemble(
 		Register(),
-		Register(WithProjectMentions(true), WithAssociationNamespace("sailry-code")),
+		Register(WithProjectMentions(true), WithAssociationNamespace("custom-product")),
 	)
 	if len(assembly.WorkspacePages) != 1 || assembly.WorkspacePages[0].Page != PageID {
 		t.Fatalf("WorkspacePages len = %d, want 1", len(assembly.WorkspacePages))
@@ -154,11 +154,11 @@ func TestLocalePlaceholdersHaveNoBraces(t *testing.T) {
 func TestFormatBotTimestampNeverShowsEpoch0101(t *testing.T) {
 	cat := i18n.New(Locales)
 	var outZero, outTiny, outSec, outMs string
+	now := time.Now()
 	tt := ui.NewTester(func(c *ui.Context) {
 		i18n.Bind(c, cat)
 		outZero = formatBotTimestamp(c, 0)
 		outTiny = formatBotTimestamp(c, 42) // e.g. CreationOrder must not format as 01/01
-		now := time.Now()
 		outSec = formatBotTimestamp(c, now.Unix())
 		outMs = formatBotTimestamp(c, now.UnixMilli())
 	}, 400, 200)
@@ -169,11 +169,15 @@ func TestFormatBotTimestampNeverShowsEpoch0101(t *testing.T) {
 	if outTiny != "" {
 		t.Fatalf("tiny timestamp = %q, want empty (never 01/01)", outTiny)
 	}
-	if outSec == "" || outSec == "01/01" {
-		t.Fatalf("seconds timestamp = %q, want today time", outSec)
+	want24 := now.Local().Format("15:04")
+	if outSec != want24 {
+		t.Fatalf("seconds timestamp = %q, want 24h %q", outSec, want24)
 	}
-	if outMs == "" || outMs == "01/01" {
-		t.Fatalf("ms timestamp = %q, want today time", outMs)
+	if outMs != want24 || strings.Contains(outMs, "AM") || strings.Contains(outMs, "PM") {
+		t.Fatalf("ms timestamp = %q, want 24h %q without AM/PM", outMs, want24)
+	}
+	if got := normalizePreviewText("[#T-6](sailry-task://6) **Fix** `worktree`"); got != "#T-6 Fix worktree" {
+		t.Fatalf("normalizePreviewText = %q, want %q", got, "#T-6 Fix worktree")
 	}
 }
 
@@ -331,7 +335,7 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 func TestBotLinkSchemeNonInteractiveAvatarAndLayeredRegistration(t *testing.T) {
 	var assembly shell.Assembly
 	Register()(&assembly)
-	Register(WithAssociationNamespace("sailry-code"))(&assembly)
+	Register(WithAssociationNamespace("custom-product"))(&assembly)
 
 	app := shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, assembly)
 	if handled, err := app.DispatchLink(nil, shell.LinkTarget{
@@ -416,7 +420,99 @@ func TestSidebarWaitingUsesDotOnly(t *testing.T) {
 	if !tt.HasText("Design Group") {
 		t.Fatalf("sidebar missing contact name: %v", tt.Texts())
 	}
-	if tt.HasText("2") {
-		t.Fatalf("sidebar should use dot instead of numeric badge '2': %v", tt.Texts())
+	if !tt.HasText("2") {
+		t.Fatalf("sidebar should render avatar corner badge '2' for WaitingCount=2: %v", tt.Texts())
+	}
+
+	// Single waiting item renders the localized waiting pill ("Wait" / "等你").
+	cfgOne := defaultConfig()
+	WithSidebarItemDecorator(func(_ *ui.Context, _ ContactView) SidebarBadge {
+		return SidebarBadge{WaitingCount: 1}
+	})(&cfgOne)
+	ctrlOne := newController(ctx, services, func() bool { return true }, cfgOne, nil)
+	defer ctrlOne.close()
+	ctrlOne.sync()
+	ttOne := ui.NewTester(func(c *ui.Context) {
+		i18n.Bind(c, cat)
+		ctrlOne.renderSidebar(c)
+	}, 300, 400)
+	ttOne.SetLocale("zh-CN")
+	ttOne.Frame()
+	if !ttOne.HasText("等你") {
+		t.Fatalf("sidebar should render localized waiting pill '等你' for WaitingCount=1: %v", ttOne.Texts())
+	}
+}
+
+func TestStripInlineMarkdownHardened(t *testing.T) {
+	cases := []struct {
+		in, want string
+	}{
+		{"[#T-6](sailry-task://6) **已完成**", "#T-6 已完成"},
+		{"[[#T-6]](sailry-task://6) 处理完成", "[#T-6] 处理完成"},
+		{"查看 [文档](https://example.com/a_(b)_c) 与 ![图](https://x/y.png)", "查看 文档 与 图"},
+		{"# 标题\n保留 `a**b` 与 ~~删除线~~", "标题 保留 a**b 与 删除线"},
+	}
+	for _, tc := range cases {
+		if got := normalizePreviewText(tc.in); got != tc.want {
+			t.Errorf("normalizePreviewText(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	askPreview := "```sailry-task-ask\n{\"item\":6,\"question\":\"选择方案？\",\"options\":[\"A\",\"B\"]}\n```"
+	if got := normalizePreviewText(askPreview); got != "选择方案？" {
+		t.Errorf("normalizePreviewText(askBlock) = %q, want %q", got, "选择方案？")
+	}
+}
+
+func TestBotAskMarkdownBlockImmediateSend(t *testing.T) {
+	cat := i18n.New(Locales)
+	nodeID := protocol.NodeID{9}
+	roleID := protocol.NewRoleID()
+	roleKey := "role:" + roleID.String()
+	snap := &protocol.Snapshot{
+		Node:  nodeID,
+		Roles: []protocol.RoleProfile{{ID: roleID, Name: "Coordinator"}},
+	}
+	var sent []string
+	services := viewapi.Services{
+		Node:      nodeID,
+		Connected: func() bool { return true },
+		Snapshot:  func(protocol.NodeID) (*protocol.Snapshot, bool) { return snap, true },
+		MountConversation: func(spec viewapi.ConversationSpec) viewapi.Conversation {
+			return viewapi.Conversation{
+				SendMessage: func(req viewapi.SendMessageRequest) bool {
+					sent = append(sent, req.Text)
+					return true
+				},
+			}
+		},
+	}
+	ctx := viewapi.WithServices(context.Background(), services)
+	ctrl := newController(ctx, services, func() bool { return true }, defaultConfig(), nil)
+	defer ctrl.close()
+	ctrl.sync()
+	ctrl.selectedKey = roleKey
+
+	code := `{"question":"Choose deployment strategy?","options":["Canary (Recommended)","Blue/Green"]}`
+	tt := ui.NewTester(func(c *ui.Context) {
+		i18n.Bind(c, cat)
+		if !renderBotAskMarkdownBlock(c, nodeID, code) {
+			t.Fatal("renderBotAskMarkdownBlock returned false")
+		}
+	}, 520, 320)
+	tt.SetLocale("en")
+	tt.Frame()
+
+	btn, ok := tt.AccessByRole(ui.RoleButton, "Canary (Recommended)")
+	if !ok {
+		t.Fatalf("missing primary option button in sailry-ask card: %v", tt.Texts())
+	}
+	tt.ClickAt(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
+	tt.Frame()
+	if len(sent) != 1 || sent[0] != "Canary (Recommended)" {
+		t.Fatalf("expected immediate send of Canary (Recommended), got %q", sent)
+	}
+	// After selection, card switches to read-only resolved state with no option buttons.
+	if _, stillOpen := tt.AccessByRole(ui.RoleButton, "Blue/Green"); stillOpen {
+		t.Fatal("expected sailry-ask card to hide option buttons after selection")
 	}
 }

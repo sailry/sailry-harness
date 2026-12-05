@@ -262,6 +262,34 @@ func TestQuestionSurvivesRestart(t *testing.T) {
 	}
 }
 
+func TestBuiltinsOmitBlockingAskUserInNonInteractiveAndBotDeskSessions(t *testing.T) {
+	t.Parallel()
+	r := &Runtime{}
+	hasAsk := func(inv *store.AgentInvocation) bool {
+		for _, tl := range r.builtins(&execution{inv: inv}) {
+			if tl.Definition.Name == "ask_user" {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasAsk(&store.AgentInvocation{}) {
+		t.Fatal("normal interactive session should still expose ask_user")
+	}
+	if hasAsk(&store.AgentInvocation{Session: protocol.Session{ProjectTask: &protocol.ProjectTaskOrigin{}}}) {
+		t.Fatal("ProjectTask session must not expose blocking ask_user")
+	}
+	if hasAsk(&store.AgentInvocation{Session: protocol.Session{Config: protocol.SessionConfig{Silent: true}}}) {
+		t.Fatal("Silent session must not expose blocking ask_user")
+	}
+	if hasAsk(&store.AgentInvocation{Session: protocol.Session{Association: &protocol.ConversationAssociation{Namespace: "custom", Kind: "bot_desk", ID: "r1"}}}) {
+		t.Fatal("bot_desk session must not expose blocking ask_user")
+	}
+	if hasAsk(&store.AgentInvocation{Session: protocol.Session{Association: &protocol.ConversationAssociation{Namespace: "custom", Kind: "squad_desk", ID: "t1"}}}) {
+		t.Fatal("squad_desk session must not expose blocking ask_user")
+	}
+}
+
 func TestSequentialApprovalToolsObservePriorBatchResults(t *testing.T) {
 	t.Parallel()
 	// Reproduce two sequential approval-gated edits to the same path (plus a

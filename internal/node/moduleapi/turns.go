@@ -36,4 +36,8 @@ type ModuleTurn struct {
 	Origin         TurnOrigin
 	IdempotencyKey string
 	AutoStart      bool
+	// Permission optionally updates a non-discussion session's execution
+	// permission before capturing turn settings so reused task sessions follow
+	// live Bot/Group permission changes.
+	Permission *protocol.Permission
 }

@@ -255,7 +255,7 @@ func updateProject(ctx context.Context, db *sql.Conn, input protocol.CommandUpda
 	}
 	if prepared.Path != input.Expected.Path {
 		var duplicate, busy bool
-		if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM worktrees WHERE path=?1)", prepared.Path).Scan(&duplicate); err != nil {
+		if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM worktrees WHERE path=?1 AND NOT (project=?2 AND main=1))", prepared.Path, input.Expected.ID.String()).Scan(&duplicate); err != nil {
 			return protocol.Output{}, nil, err
 		}
 		if duplicate {

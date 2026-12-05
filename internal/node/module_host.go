@@ -2220,7 +2220,7 @@ func (h nodeModuleHost) queueModuleTurn(ctx context.Context, req moduleapi.Modul
 		if taskPermission != nil {
 			turnID, changes, err = store.QueueTaskModuleTurn(localCtx, db, h.node.ID(), h.moduleID, req.Session, req.Message, origin, req.IdempotencyKey, req.AutoStart, *taskPermission, h.Now())
 		} else {
-			turnID, changes, err = store.QueueModuleTurn(localCtx, db, h.node.ID(), h.moduleID, req.Session, req.Message, origin, req.IdempotencyKey, req.AutoStart, h.Now())
+			turnID, changes, err = store.QueueModuleTurnWithPermission(localCtx, db, h.node.ID(), h.moduleID, req.Session, req.Message, origin, req.IdempotencyKey, req.AutoStart, req.Permission, h.Now())
 		}
 		if err != nil || len(changes) == 0 {
 			return err

@@ -227,7 +227,7 @@ func Remote(values Fields) Fields {
 				}
 			}
 		}
-		if safe["area"] == "command" && (safe["operation"] == "check_ssh" || safe["operation"] == "install_host") {
+		if safe["area"] == "command" && (safe["operation"] == "check_ssh" || safe["operation"] == "install_host" || safe["operation"] == "open_ssh_terminal" || safe["operation"] == "run_ssh" || safe["operation"] == "transfer_ssh") {
 			stage, _ := values["stage"].(string)
 			reason, _ := values["reason"].(string)
 			if stage != "" && protocol.SSHFailureReason(reason).Stage() == stage && safe["code"] != string(protocol.ErrorCodeCancelled) {

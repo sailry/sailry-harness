@@ -447,3 +447,117 @@ func TestModuleNotificationUpsertResolveAndValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestQueueModuleTurnWithPermissionSyncsSessionAndTurn(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	storage, node, base, _, _ := agentHistoryFixture(t, protocol.WorkModeCode)
+	profile := t.TempDir()
+	cfg := base.Config
+	cfg.Permission = protocol.PermissionSmart
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		start := protocol.DefaultConversationStart()
+		start.Config = &cfg
+		start.Title = "Task execution session"
+		sessionID, _, err := StartModuleSession(ctx, db, node, profile, "mod/tasks", start, "", now)
+		if err != nil {
+			return err
+		}
+		before, err := ReadSession(ctx, db, sessionID)
+		if err != nil {
+			return err
+		}
+		if before.Config.Permission != protocol.PermissionSmart {
+			return fmt.Errorf("initial permission = %q, want smart", before.Config.Permission)
+		}
+
+		// Invalid permission is rejected.
+		bad := protocol.Permission("bogus")
+		msg := protocol.DefaultConversationInput()
+		msg.Text = "Rework with full permission"
+		if _, _, err := QueueModuleTurnWithPermission(ctx, db, node, "mod/tasks", sessionID, msg, protocol.TurnOrigin{Label: "Rework"}, "perm-bad", true, &bad, now); !providerFixtureFault(err, protocol.ErrorCodeInvalidRequest) {
+			return fmt.Errorf("invalid permission error = %v, want invalid_request", err)
+		}
+
+		// Upgrading permission to Full revises the session, emits session_changed
+		// before turn_queued, and captures Full on the queued turn.
+		full := protocol.PermissionFull
+		turnID, events, err := QueueModuleTurnWithPermission(ctx, db, node, "mod/tasks", sessionID, msg, protocol.TurnOrigin{Label: "Rework"}, "perm-full", true, &full, now)
+		if err != nil {
+			return fmt.Errorf("QueueModuleTurnWithPermission: %w", err)
+		}
+		if len(events) != 2 || events[0].Kind != "session_changed" || events[1].Kind != "turn_queued" {
+			return fmt.Errorf("unexpected events: %+v", events)
+		}
+		after, err := ReadSession(ctx, db, sessionID)
+		if err != nil {
+			return err
+		}
+		if after.Config.Permission != protocol.PermissionFull {
+			return fmt.Errorf("updated session permission = %q, want full", after.Config.Permission)
+		}
+		if after.Revision <= before.Revision {
+			return fmt.Errorf("expected session revision to advance: before=%d after=%d", before.Revision, after.Revision)
+		}
+		captured, err := readTurnSettings(ctx, db, turnID)
+		if err != nil {
+			return err
+		}
+		if captured.turn.Config.Permission != protocol.PermissionFull {
+			return fmt.Errorf("captured turn permission = %q, want full", captured.turn.Config.Permission)
+		}
+
+		// Directory discussion sessions keep their discussion permission unchanged.
+		discCtx := WithDirectoryDiscussions(ctx, DirectoryDiscussions{
+			{"native-product", "bot_desk"}: {
+				DirectoryDiscussion: DirectoryDiscussion{
+					Namespace: "native-product",
+					Kind:      "bot_desk",
+					Directory: DirectoryRole,
+				},
+				Module: "mod/tasks",
+			},
+		})
+		_, discRole, err := putGroupRecipient(discCtx, db, "bot", base.Config)
+		if err != nil {
+			return err
+		}
+		discStart := protocol.DefaultConversationStart()
+		discCfg := base.Config
+		discCfg.Permission = protocol.PermissionAsk
+		discStart.Config = &discCfg
+		discStart.Title = "Bot desk"
+		discStart.Association = &protocol.ConversationAssociation{
+			Namespace: "native-product",
+			Kind:      "bot_desk",
+			ID:        discRole.ID.String(),
+		}
+		discSessionID, _, err := StartModuleSession(discCtx, db, node, profile, "mod/tasks", discStart, "", now)
+		if err != nil {
+			return err
+		}
+		discBefore, err := ReadSession(discCtx, db, discSessionID)
+		if err != nil {
+			return err
+		}
+		_, discEvents, err := QueueModuleTurnWithPermission(discCtx, db, node, "mod/tasks", discSessionID, msg, protocol.TurnOrigin{Label: "Bot"}, "perm-disc", true, &full, now)
+		if err != nil {
+			return fmt.Errorf("discussion QueueModuleTurnWithPermission: %w", err)
+		}
+		if len(discEvents) != 1 || discEvents[0].Kind != "turn_queued" {
+			return fmt.Errorf("expected no session_changed for discussion session, got %+v", discEvents)
+		}
+		discAfter, err := ReadSession(discCtx, db, discSessionID)
+		if err != nil {
+			return err
+		}
+		if discAfter.Config.Permission != discBefore.Config.Permission {
+			return fmt.Errorf("discussion permission mutated from %q to %q", discBefore.Config.Permission, discAfter.Config.Permission)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

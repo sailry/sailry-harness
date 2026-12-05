@@ -77,7 +77,7 @@ func decodeResponseObject(resp protocol.PluginHttpResponse) (map[string]any, err
 		if msg == "" {
 			msg = fmt.Sprintf("provider usage request returned status %d", resp.Status)
 		}
-		return nil, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: msg}
+		return nil, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: msg, Details: &protocol.FaultDetails{Kind: "network"}}
 	}
 	var raw any
 	if err := json.Unmarshal([]byte(resp.Body), &raw); err != nil {

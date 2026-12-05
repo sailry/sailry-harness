@@ -110,7 +110,7 @@ func (d *channelDialogState) openEdit(ch bot.ChannelConfig) {
 func channelStackField(c *ui.Context, key, label string, body func()) {
 	pal := theme.Of(c)
 	ui.Column(c.Key(key)).FillWidth().Gap(6).Children(func() {
-		ui.Text(c.Key("lbl"), label).FontSize(14).FontWeight(500).TextColor(pal.HeadingInk())
+		ui.Text(c.Key("lbl"), label).FontSize(kit.RowFont).TextColor(pal.HeadingInk())
 		body()
 	})
 }
@@ -181,6 +181,7 @@ func (p *controller) renderChannelQRLogin(c *ui.Context, d *channelDialogState, 
 		}
 	}
 
+	invalidQRMsg := i18n.T(c, "bot_channel_qr_invalid")
 	btnLabel := i18n.T(c, "bot_channel_qr_fetch")
 	if d.qrURL != "" || d.qrStatus == "expired" || d.qrStatus == "confirmed" {
 		btnLabel = i18n.T(c, "bot_channel_qr_refresh")
@@ -210,7 +211,7 @@ func (p *controller) renderChannelQRLogin(c *ui.Context, d *channelDialogState, 
 			}
 			if json.Unmarshal(raw, &res) != nil || res.QRToken == "" || res.QRURL == "" {
 				d.qrStatus = ""
-				d.qrErr = "invalid QR response"
+				d.qrErr = invalidQRMsg
 				p.invalidate()
 				return
 			}
@@ -224,7 +225,7 @@ func (p *controller) renderChannelQRLogin(c *ui.Context, d *channelDialogState, 
 		Border(1, pal.Primary.Alpha(0.24)).Background(pal.Background.Mix(pal.Primary, 0.06)).Children(func() {
 		ui.Row(c.Key("qr-head")).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
 			ui.Column(c.Key("qr-meta")).Grow(1).MinWidth(0).Gap(4).Children(func() {
-				ui.Text(c.Key("qr-title"), i18n.T(c, "bot_channel_qr_login")).FontSize(kit.RowFont).FontWeight(500).TextColor(pal.Foreground)
+				ui.Text(c.Key("qr-title"), i18n.T(c, "bot_channel_qr_login")).FontSize(kit.RowFont).TextColor(pal.Foreground)
 				switch {
 				case d.qrErr != "":
 					ui.Text(c.Key("qr-err"), d.qrErr).FontSize(kit.RowFont).LineHeight(20.0 / 14).TextColor(pal.Danger)
@@ -269,9 +270,9 @@ func (p *controller) renderChannelDialog(c *ui.Context) {
 			deletedMsg := i18n.T(c, "bot_channel_deleted")
 			p.deleteChannel(*src, func(err error) {
 				if err == nil {
-					kit.Toast(c, kit.Done, deletedMsg)
+					p.postToast(kit.Done, deletedMsg)
 				} else {
-					kit.Toast(c, kit.Failed, err.Error())
+					p.postToast(kit.Failed, err.Error())
 				}
 			})
 		}
@@ -300,19 +301,26 @@ func (p *controller) renderChannelDialog(c *ui.Context) {
 
 	savedMsg := i18n.T(c, "bot_channel_saved")
 	nameFieldLabel := i18n.T(c, "bot_channel_name")
+	nameRequiredMsg := i18n.T(c, "bot_channel_required_field", "field", nameFieldLabel)
+	fieldRequiredMsgs := make(map[string]string)
+	if drv, ok := bot.BuiltinChannelDriver(d.driver); ok {
+		for _, fk := range drv.Fields {
+			fieldRequiredMsgs[fk] = i18n.T(c, "bot_channel_required_field", "field", i18n.T(c, "bot_channel_field_"+fk))
+		}
+	}
 	submit := func() {
 		if locked {
 			return
 		}
 		if strings.TrimSpace(d.name) == "" {
-			d.problem = i18n.T(c, "bot_channel_required_field", "field", nameFieldLabel)
+			d.problem = nameRequiredMsg
 			return
 		}
 		if drv, ok := bot.BuiltinChannelDriver(d.driver); ok {
 			for _, fieldKey := range drv.Fields {
 				retained := bot.ChannelSecretField(fieldKey) && slices.Contains(d.configuredSecrets, fieldKey)
 				if strings.TrimSpace(d.config[fieldKey]) == "" && !retained {
-					d.problem = i18n.T(c, "bot_channel_required_field", "field", i18n.T(c, "bot_channel_field_"+fieldKey))
+					d.problem = fieldRequiredMsgs[fieldKey]
 					return
 				}
 			}
@@ -354,7 +362,7 @@ func (p *controller) renderChannelDialog(c *ui.Context) {
 				return
 			}
 			d.close()
-			kit.Toast(c, kit.Done, savedMsg)
+			p.postToast(kit.Done, savedMsg)
 			p.refreshBotState()
 		})
 	}
@@ -362,99 +370,102 @@ func (p *controller) renderChannelDialog(c *ui.Context) {
 	open := true
 	w, h := c.Size()
 	width := min(max(w-64, 320), float32(540))
-	maxHeight := max(h-96, 240)
+	maxBodyH := max(h-220, 220)
 	kit.Dialog(c.Key("bot-channel-dialog"), &open, func() {
-		ui.Column(c.Key("frame")).Width(width).MaxHeight(maxHeight).MinHeight(0).Gap(0).Children(func() {
-			kit.DialogHeader(c, heading)
-			ui.Scroll(c.Key("scroll")).FillWidth().Shrink(1).MinHeight(0).Children(func() {
-				ui.Column(c.Key("fields")).FillWidth().Gap(12).Children(func() {
-					driverLabel := i18n.T(c, "bot_channel_driver")
-					channelStackField(c, "driver", driverLabel, func() {
-						el, changed := kit.SelectField(c.Key("driver-sel"), "bot-channel-driver", &d.driver, kit.SelectProps{
-							Options:  opts,
-							Label:    driverLabel,
-							Disabled: locked || d.id != "",
+		kit.DialogHeader(c, heading)
+		ui.Scroll(c.Key("scroll")).FillWidth().MaxHeight(maxBodyH).Children(func() {
+			ui.Column(c.Key("fields")).FillWidth().Gap(12).Children(func() {
+				driverLabel := i18n.T(c, "bot_channel_driver")
+				channelStackField(c, "driver", driverLabel, func() {
+					el, changed := kit.SelectField(c.Key("driver-sel"), "bot-channel-driver", &d.driver, kit.SelectProps{
+						Options:  opts,
+						Label:    driverLabel,
+						Disabled: locked || d.id != "",
+					})
+					el.FillWidth()
+					if changed {
+						d.config = map[string]string{}
+						d.configuredSecrets = nil
+						d.problem = ""
+						d.resetQR()
+					}
+				})
+
+				if drv, ok := bot.BuiltinChannelDriver(d.driver); ok {
+					kit.Alert(c, "guide", kit.Info, i18n.T(c, "bot_channel_guide_"+drv.ID), nil)
+					if drv.QRLogin {
+						p.renderChannelQRLogin(c, d, locked)
+					}
+				}
+
+				nameReqLabel := nameFieldLabel + " *"
+				channelStackField(c, "name", nameReqLabel, func() {
+					ui.TextInput(c.Key("name-in"), &d.name).
+						Label(nameReqLabel).
+						Placeholder(i18n.T(c, "bot_channel_name_placeholder")).
+						FillWidth().Disabled(locked).OnSubmit(submit)
+				})
+
+				if drv, ok := bot.BuiltinChannelDriver(d.driver); ok {
+					for _, fieldKey := range drv.Fields {
+						fk := fieldKey
+						retained := bot.ChannelSecretField(fk) && slices.Contains(d.configuredSecrets, fk)
+						fldLabel := i18n.T(c, "bot_channel_field_"+fk)
+						if !retained {
+							fldLabel += " *"
+						}
+						placeholder := i18n.T(c, "bot_channel_field_"+fk+"_placeholder")
+						if retained {
+							placeholder = i18n.T(c, "bot_channel_keep_secret")
+						}
+						val := d.config[fk]
+						channelStackField(c, "fld-"+fk, fldLabel, func() {
+							in := ui.TextInput(c.Key("in"), &val).
+								Label(fldLabel).
+								Placeholder(placeholder).
+								FillWidth().Disabled(locked).OnSubmit(submit)
+							if bot.ChannelSecretField(fk) {
+								in.Password()
+							}
 						})
-						el.FillWidth()
-						if changed {
-							d.config = map[string]string{}
-							d.configuredSecrets = nil
-							d.problem = ""
-							d.resetQR()
-						}
-					})
-
-					if drv, ok := bot.BuiltinChannelDriver(d.driver); ok {
-						kit.Alert(c, "guide", kit.Info, i18n.T(c, "bot_channel_guide_"+drv.ID), nil)
-						if drv.QRLogin {
-							p.renderChannelQRLogin(c, d, locked)
-						}
+						d.config[fk] = val
 					}
+				}
 
-					nameReqLabel := nameFieldLabel + " *"
-					channelStackField(c, "name", nameReqLabel, func() {
-						ui.TextInput(c.Key("name-in"), &d.name).
-							Label(nameReqLabel).
-							Placeholder(i18n.T(c, "bot_channel_name_placeholder")).
-							FillWidth().Disabled(locked).OnSubmit(submit)
-					})
-
-					if drv, ok := bot.BuiltinChannelDriver(d.driver); ok {
-						for _, fieldKey := range drv.Fields {
-							fk := fieldKey
-							retained := bot.ChannelSecretField(fk) && slices.Contains(d.configuredSecrets, fk)
-							fldLabel := i18n.T(c, "bot_channel_field_"+fk)
-							if !retained {
-								fldLabel += " *"
-							}
-							placeholder := ""
-							if retained {
-								placeholder = i18n.T(c, "bot_channel_keep_secret")
-							}
-							val := d.config[fk]
-							channelStackField(c, "fld-"+fk, fldLabel, func() {
-								ui.TextInput(c.Key("in"), &val).
-									Label(fldLabel).
-									Placeholder(placeholder).
-									FillWidth().Disabled(locked).OnSubmit(submit)
-							})
-							d.config[fk] = val
-						}
-					}
-
-					targetLabel := i18n.T(c, "bot_channel_target")
-					channelStackField(c, "target", targetLabel, func() {
-						ui.TextInput(c.Key("target-in"), &d.target).
-							Label(targetLabel).
-							FillWidth().Disabled(locked).OnSubmit(submit)
-					})
-
-					ownerLabel := i18n.T(c, "bot_channel_owner_id")
-					channelStackField(c, "owner", ownerLabel, func() {
-						ui.TextInput(c.Key("owner-in"), &d.ownerExternalID).
-							Label(ownerLabel).
-							FillWidth().Disabled(locked).OnSubmit(submit)
-					})
-
-					kit.FormSwitch(c, "enabled", i18n.T(c, "bot_channel_enabled"), "", &d.enabled, locked)
-					kit.FormSwitch(c, "allow-owner", i18n.T(c, "bot_channel_allow_owner"), "", &d.allowOwnerCommands, locked)
+				targetLabel := i18n.T(c, "bot_channel_target")
+				channelStackField(c, "target", targetLabel, func() {
+					ui.TextInput(c.Key("target-in"), &d.target).
+						Label(targetLabel).
+						Placeholder(i18n.T(c, "bot_channel_target_placeholder")).
+						FillWidth().Disabled(locked).OnSubmit(submit)
 				})
-			})
-			if d.problem != "" {
-				ui.Text(c.Key("error"), d.problem).FontSize(14).TextColor(pal.Danger).Padding(8, 0, 0, 0)
-			}
-			kit.DialogFooter(c, func() {
-				kit.Secondary(c.Key("cancel"), i18n.T(c, "bot_channel_cancel")).Disabled(d.busy).OnClick(func() {
-					d.close()
+
+				ownerLabel := i18n.T(c, "bot_channel_owner_id")
+				channelStackField(c, "owner", ownerLabel, func() {
+					ui.TextInput(c.Key("owner-in"), &d.ownerExternalID).
+						Label(ownerLabel).
+						Placeholder(i18n.T(c, "bot_channel_owner_id_placeholder")).
+						FillWidth().Disabled(locked).OnSubmit(submit)
 				})
-				kit.PrimaryBusy(c.Key("save"), i18n.T(c, "bot_channel_save"), locked, d.busy).OnClick(submit)
+
+				kit.FormSwitch(c, "enabled", i18n.T(c, "bot_channel_enabled"), "", &d.enabled, locked)
+				kit.FormSwitch(c, "allow-owner", i18n.T(c, "bot_channel_allow_owner"), "", &d.allowOwnerCommands, locked)
 			})
+		})
+		if d.problem != "" {
+			ui.Text(c.Key("error"), d.problem).FontSize(kit.RowFont).TextColor(pal.Danger)
+		}
+		kit.DialogFooter(c, func() {
+			kit.Secondary(c.Key("cancel"), i18n.T(c, "bot_channel_cancel")).Disabled(d.busy).OnClick(func() {
+				d.close()
+			})
+			kit.PrimaryBusy(c.Key("save"), i18n.T(c, "bot_channel_save"), locked, d.busy).OnClick(submit)
 		})
 	}, kit.DialogOptions{Close: func() {
 		if !d.busy {
 			d.close()
 		}
-	}}).Label(heading)
+	}}).Width(width).Label(heading)
 	if !open && !d.busy {
 		d.close()
 	}

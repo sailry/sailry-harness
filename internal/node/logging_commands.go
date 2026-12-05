@@ -234,7 +234,7 @@ func rejectCommand(span *logging.Span, kind string, fault *protocol.Fault, aband
 			span.Set(slog.String("reason", string(fault.GitInspectionReason)))
 		}
 	}
-	if kind == "check_ssh" || kind == "install_host" {
+	if kind == "check_ssh" || kind == "install_host" || kind == "open_ssh_terminal" || kind == "run_ssh" || kind == "transfer_ssh" {
 		if stage := fault.SSHReason.Stage(); stage != "" {
 			span.Set(slog.String("stage", stage))
 			span.Set(slog.String("reason", string(fault.SSHReason)))
@@ -258,6 +258,27 @@ func rejectCommand(span *logging.Span, kind string, fault *protocol.Fault, aband
 	case "inspect_git":
 		if fault.Code == protocol.ErrorCodeBusy && fault.GitInspectionReason == protocol.GitInspectionDeadlineExceeded {
 			expected = true
+		}
+		if fault.Code == protocol.ErrorCodeConflict && (fault.GitInspectionReason == protocol.GitInspectionHeadChanged || fault.GitInspectionReason == protocol.GitInspectionIndexChanged) {
+			expected = true
+		}
+	case "read_provider_account_usage":
+		// Best-effort background OAuth usage polling; upstream HTTP/network unavailability is expected.
+		if fault.Code == protocol.ErrorCodeUnavailable || fault.Code == protocol.ErrorCodeOutcomeUnknown {
+			expected = true
+		}
+	case "create_project", "register_project", "update_project":
+		if fault.Code == protocol.ErrorCodeConflict {
+			expected = true
+		}
+	case "open_ssh_terminal", "check_ssh":
+		if fault.Code == protocol.ErrorCodeUnavailable {
+			switch fault.SSHReason {
+			case protocol.SSHDialFailed, protocol.SSHDialTimeout,
+				protocol.SSHHandshakeFailed, protocol.SSHHandshakeTimeout,
+				protocol.SSHAuthFailed, protocol.SSHAuthTimeout:
+				expected = true
+			}
 		}
 	case "read_plugin_callback":
 		// The Node's invocation limit refuses the read before the handler runs.

@@ -2,6 +2,7 @@ package botdesktop
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -14,8 +15,8 @@ import (
 )
 
 const (
-	minValidTimestampSec = 946684800     // 2000-01-01T00:00:00Z in seconds
-	minValidTimestampMs  = 946684800000  // 2000-01-01T00:00:00Z in milliseconds
+	minValidTimestampSec = 946684800    // 2000-01-01T00:00:00Z in seconds
+	minValidTimestampMs  = 946684800000 // 2000-01-01T00:00:00Z in milliseconds
 )
 
 func formatBotTimestamp(c *ui.Context, at int64) string {
@@ -36,7 +37,7 @@ func formatBotTimestamp(c *ui.Context, at int64) string {
 	ty, tm, td := t.Date()
 	ny, nm, nd := now.Date()
 	if ty == ny && tm == nm && td == nd {
-		return t.Format("3:04 PM")
+		return t.Format("15:04")
 	}
 	yy, ym, yd := now.AddDate(0, 0, -1).Date()
 	if ty == yy && tm == ym && td == yd {
@@ -45,8 +46,124 @@ func formatBotTimestamp(c *ui.Context, at int64) string {
 	return t.Format("01/02")
 }
 
+func stripInlineMarkdown(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	atLineStart := true
+	for i := 0; i < len(s); {
+		if atLineStart {
+			j := i
+			for j < len(s) && s[j] == '#' {
+				j++
+			}
+			if j > i && j < len(s) && s[j] == ' ' {
+				i = j + 1
+				atLineStart = false
+				continue
+			}
+			atLineStart = false
+		}
+		if s[i] == '\n' {
+			b.WriteByte(' ')
+			i++
+			atLineStart = true
+			continue
+		}
+		// Copy inline code spans verbatim without stripping * or _ inside them.
+		if s[i] == '`' {
+			if end := strings.IndexByte(s[i+1:], '`'); end >= 0 {
+				b.WriteString(s[i+1 : i+1+end])
+				i = i + 1 + end + 1
+				continue
+			}
+			i++
+			continue
+		}
+		// Markdown link or image: [label](url) / ![alt](url) with balanced brackets/parens.
+		linkStart := i
+		if s[i] == '!' && i+1 < len(s) && s[i+1] == '[' {
+			linkStart = i + 1
+		}
+		if s[linkStart] == '[' {
+			depth := 0
+			closeBracket := -1
+			for k := linkStart; k < len(s) && s[k] != '\n'; k++ {
+				if s[k] == '[' {
+					depth++
+				} else if s[k] == ']' {
+					depth--
+					if depth == 0 {
+						closeBracket = k
+						break
+					}
+				}
+			}
+			if closeBracket > linkStart && closeBracket+1 < len(s) && s[closeBracket+1] == '(' {
+				pDepth := 0
+				closeParen := -1
+				for k := closeBracket + 1; k < len(s) && s[k] != '\n'; k++ {
+					if s[k] == '(' {
+						pDepth++
+					} else if s[k] == ')' {
+						pDepth--
+						if pDepth == 0 {
+							closeParen = k
+							break
+						}
+					}
+				}
+				if closeParen > closeBracket+1 {
+					b.WriteString(stripInlineMarkdown(s[linkStart+1 : closeBracket]))
+					i = closeParen + 1
+					continue
+				}
+			}
+		}
+		if (s[i] == '*' || s[i] == '~') && i+1 < len(s) && s[i+1] == s[i] {
+			i += 2
+			continue
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
+func extractAskBlockPreview(raw string) string {
+	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
+	var out []string
+	for i := 0; i < len(lines); i++ {
+		trimmed := strings.TrimSpace(lines[i])
+		if strings.HasPrefix(trimmed, "```") {
+			lang := strings.ToLower(strings.TrimSpace(strings.TrimLeft(trimmed, "`")))
+			if lang == "sailry-ask" || lang == "sailry-task-ask" {
+				end := -1
+				for j := i + 1; j < len(lines); j++ {
+					if strings.HasPrefix(strings.TrimSpace(lines[j]), "```") {
+						end = j
+						break
+					}
+				}
+				if end > i {
+					var ask struct {
+						Question string `json:"question"`
+					}
+					body := strings.TrimSpace(strings.Join(lines[i+1:end], "\n"))
+					if json.Unmarshal([]byte(body), &ask) == nil && strings.TrimSpace(ask.Question) != "" {
+						out = append(out, strings.TrimSpace(ask.Question))
+					}
+					i = end
+					continue
+				}
+			}
+		}
+		out = append(out, lines[i])
+	}
+	return strings.Join(out, "\n")
+}
+
 func normalizePreviewText(raw string) string {
-	s := strings.TrimSpace(raw)
+	s := strings.TrimSpace(stripInlineMarkdown(extractAskBlockPreview(raw)))
 	if s == "" {
 		return ""
 	}
@@ -185,7 +302,7 @@ func (p *controller) renderSidebar(c *ui.Context) {
 				ui.Icon(c, icons.Search).FontSize(14).TextColor(pal.MutedForeground).Shrink(0)
 				ui.TextInputBase(c.Key("search-input"), &p.sidebarQuery).
 					Placeholder(i18n.T(c, "bot_search_placeholder")).
-					FontSize(14).TextColor(pal.Foreground).Grow(1).MinWidth(0)
+					FontSize(kit.RowFont).TextColor(pal.Foreground).Grow(1).MinWidth(0)
 				if p.sidebarQuery != "" {
 					kit.IconButton(c.Key("clear"), icons.Close, i18n.T(c, "bot_filter_clear"), 20, false).OnClick(func() {
 						p.sidebarQuery = ""
@@ -193,18 +310,22 @@ func (p *controller) renderSidebar(c *ui.Context) {
 				}
 				ui.Box(c.Key("sep")).Width(1).Height(16).Background(pal.Border).Shrink(0)
 				const addMenuID = "bot-sidebar-add"
+				addTip := i18n.T(c, "bot_contact_add")
+				newBotLabel := i18n.T(c, "bot_contact_new_bot")
+				newGroupLabel := i18n.T(c, "bot_contact_new_group")
+				templateLabel := i18n.T(c, "bot_contact_template")
 				kit.MenuButton(c.Key("add"), addMenuID, func(b ui.Element) {
 					open := kit.MenuOpen(c, addMenuID)
-					kit.IconLook(c, b, icons.Plus, i18n.T(c, "bot_contact_add"), "", 24, open)
+					kit.IconLook(c, b, icons.Plus, addTip, "", 24, open)
 					b.Radius(12)
 				}, func(m *kit.Menu) {
-					if m.Item(i18n.T(c, "bot_contact_new_bot")).Chosen() {
+					if m.Item(newBotLabel).Chosen() {
 						openEditor("bot")()
 					}
-					if m.Item(i18n.T(c, "bot_contact_new_group")).Chosen() {
+					if m.Item(newGroupLabel).Chosen() {
 						openEditor("group")()
 					}
-					if m.Item(i18n.T(c, "bot_contact_template")).Chosen() {
+					if m.Item(templateLabel).Chosen() {
 						openEditor("market-bots")()
 					}
 					if len(p.cfg.createMenuItems) > 0 {
@@ -248,15 +369,15 @@ func (p *controller) renderSidebar(c *ui.Context) {
 		ui.Scroll(c.Key("list")).Grow(1).MinHeight(0).Padding(2, 8, 8, 8).Gap(2).Children(func() {
 			if len(p.contacts) == 0 {
 				ui.Column(c.Key("empty")).FillWidth().Padding(32, 16).Gap(10).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, i18n.T(c, "bot_sidebar_empty")).FontSize(14).FontWeight(500).TextColor(pal.Foreground)
-					ui.Text(c, i18n.T(c, "bot_sidebar_empty_hint")).FontSize(14).TextColor(pal.MutedForeground).TextAlign(ui.Center)
+					ui.Text(c, i18n.T(c, "bot_sidebar_empty")).FontSize(kit.RowFont).TextColor(pal.Foreground)
+					ui.Text(c, i18n.T(c, "bot_sidebar_empty_hint")).FontSize(kit.RowFont).TextColor(pal.MutedForeground).TextAlign(ui.Center)
 					kit.PrimaryBusy(c.Key("create-first"), i18n.T(c, "bot_contact_new_bot"), false, false).OnClick(openEditor("bot"))
 				})
 				return
 			}
 			if len(filtered) == 0 {
 				ui.Column(c.Key("no-matches")).FillWidth().Padding(28, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, i18n.T(c, "bot_sidebar_no_matches")).FontSize(14).TextColor(pal.MutedForeground)
+					ui.Text(c, i18n.T(c, "bot_sidebar_no_matches")).FontSize(kit.RowFont).TextColor(pal.MutedForeground)
 					kit.Secondary(c.Key("reset-filter"), i18n.T(c, "bot_filter_clear")).OnClick(func() {
 						p.sidebarQuery = ""
 					})
@@ -277,13 +398,16 @@ func (p *controller) renderSidebar(c *ui.Context) {
 					}
 				}
 				rowKey := ct.Node.String() + "/" + ct.Key
+				editLabel := i18n.T(c, "bot_contact_edit")
+				deleteLabel := i18n.T(c, "bot_contact_delete")
 				row := ui.ButtonBase(c.Key(rowKey)).Label(ct.Name).FillWidth().
-					Padding(10, 10).Gap(12).Radius(16).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+					Padding(10, 10).Gap(12).Radius(pal.RadiusLg).AlignItems(ui.Center).Cursor(ui.CursorPointer).
 					AccessSelected(selected)
+				rowHovered := row.Hovered()
 				switch {
 				case selected:
 					row.Background(pal.Foreground.Alpha(0.08))
-				case row.Hovered():
+				case rowHovered:
 					row.Background(pal.Foreground.Alpha(0.04))
 				}
 				row.OnClick(func() {
@@ -295,10 +419,10 @@ func (p *controller) renderSidebar(c *ui.Context) {
 						if ct.Kind == "group" {
 							editKind, deleteKind = "group", "delete-group"
 						}
-						if m.Item(i18n.T(c, "bot_contact_edit")).Chosen() {
+						if m.Item(editLabel).Chosen() {
 							p.services.OpenRosterEditor(ct.Node, editKind, ct.ID)
 						}
-						if m.Item(i18n.T(c, "bot_contact_delete")).Danger().Chosen() {
+						if m.Item(deleteLabel).Danger().Chosen() {
 							p.services.OpenRosterEditor(ct.Node, deleteKind, ct.ID)
 						}
 					}
@@ -311,24 +435,58 @@ func (p *controller) renderSidebar(c *ui.Context) {
 					case ct.Unread || badge.WaitingCount > 0:
 						motion = kit.BotUnread
 					}
-					renderContactAvatar(c, ct, 40, motion)
+					under := pal.Background
+					switch {
+					case selected:
+						under = pal.Background.Mix(pal.Foreground, 0.08)
+					case rowHovered:
+						under = pal.Background.Mix(pal.Foreground, 0.04)
+					}
+					warnFg := pal.Foreground
+					if pal.Dark {
+						warnFg = pal.Background
+					}
+					ui.Box(c.Key("avatar-wrap")).Size(40, 40).Shrink(0).Children(func() {
+						renderContactAvatar(c, ct, 40, motion)
+						switch {
+						case badge.Failed:
+							ui.Box(c.Key("fail-badge")).Size(16, 16).Radius(8).
+								Background(pal.Danger).Border(1.5, under).Center().
+								Absolute().Top(-2).Right(-2).Children(func() {
+								ui.Text(c.Key("t"), "!").FontSize(kit.CaptionFont).TextColor(pal.DangerForeground).SingleLine()
+							})
+						case badge.WaitingCount == 1:
+							ui.Box(c.Key("wait-badge")).Height(18).Padding(0, 5).Radius(9).
+								Background(pal.Warning).Border(1.5, under).Center().
+								Absolute().Top(-4).Right(-4).Children(func() {
+								ui.Text(c.Key("t"), i18n.T(c, "bot_badge_waiting")).FontSize(kit.CaptionFont).TextColor(warnFg).SingleLine()
+							})
+						case badge.WaitingCount > 1:
+							countLabel := fmt.Sprintf("%d", badge.WaitingCount)
+							if badge.WaitingCount > 99 {
+								countLabel = "99+"
+							}
+							ui.Box(c.Key("wait-count-badge")).MinWidth(18).Height(18).Padding(0, 4).Radius(9).
+								Background(pal.Warning).Border(1.5, under).Center().
+								Absolute().Top(-4).Right(-4).Children(func() {
+								ui.Text(c.Key("t"), countLabel).FontSize(kit.CaptionFont).FontFeatures("tnum").TextColor(warnFg).SingleLine()
+							})
+						case ct.Unread:
+							ui.Box(c.Key("unread-badge")).Size(10, 10).Radius(5).
+								Background(pal.Danger).Border(1.5, under).
+								Absolute().Top(-1).Right(-1)
+						case ct.Replying || badge.Running:
+							ui.Box(c.Key("run-badge")).Size(10, 10).Radius(5).
+								Background(pal.Primary).Border(1.5, under).
+								Absolute().Bottom(-1).Right(-1)
+						}
+					})
 					ui.Column(c.Key("meta")).Grow(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 						ui.Row(c.Key("top-line")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-							weight := 500
-							if selected || ct.Unread {
-								weight = 600
-							}
-							ui.Text(c.Key("name"), ct.Name).FontSize(14).FontWeight(weight).
+							ui.Text(c.Key("name"), ct.Name).FontSize(kit.RowFont).
 								TextColor(pal.Foreground).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-							switch {
-							case badge.WaitingCount > 0:
-								ui.Box(c.Key("wait-dot")).Size(7, 7).Radius(4).Background(pal.Warning).Shrink(0)
-							case badge.Failed:
-								ui.Box(c.Key("fail-dot")).Size(7, 7).Radius(4).Background(pal.Danger).Shrink(0)
-							case ct.Replying || badge.Running:
-								ui.Box(c.Key("run-dot")).Size(7, 7).Radius(4).Background(pal.Primary).Shrink(0)
-							case ct.Unread:
-								ui.Box(c.Key("unread-dot")).Size(7, 7).Radius(4).Background(pal.Primary).Shrink(0)
+							if ts := formatBotTimestamp(c, ct.LastActivity); ts != "" {
+								ui.Text(c.Key("ts"), ts).FontSize(kit.CaptionFont).FontFeatures("tnum").TextColor(pal.MutedForeground).SingleLine().Shrink(0)
 							}
 							if badge.Trailing != nil {
 								badge.Trailing(c)
@@ -339,12 +497,9 @@ func (p *controller) renderSidebar(c *ui.Context) {
 						if ct.Unread {
 							previewColor = pal.Foreground.Alpha(0.8)
 						}
-						ui.Row(c.Key("bottom-line")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-							ui.Text(c.Key("preview"), preview).FontSize(13).TextColor(previewColor).
+						ui.Row(c.Key("bottom-line")).FillWidth().AlignItems(ui.Center).Children(func() {
+							ui.Text(c.Key("preview"), preview).FontSize(kit.RowFont).TextColor(previewColor).
 								SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-							if ts := formatBotTimestamp(c, ct.LastActivity); ts != "" {
-								ui.Text(c.Key("ts"), ts).FontSize(12).TextColor(pal.MutedForeground).SingleLine().Shrink(0)
-							}
 						})
 					})
 				})

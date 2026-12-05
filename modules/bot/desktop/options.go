@@ -43,15 +43,17 @@ type ContactView struct {
 // SlotContext gives UI slot contributors read access to the active contact and
 // safe navigation callbacks on the UI thread.
 type SlotContext struct {
-	Node          protocol.NodeID
-	CanWrite      bool
-	Services      viewapi.Services
-	Contact       ContactView
-	SelectContact func(node protocol.NodeID, contactKey string)
-	OpenProfile   func(contactKey string)
-	Mention       func(kind, id string)
-	OpenMemory    func(node protocol.NodeID, filter viewapi.MemoryFilter) bool
-	Invalidate    func()
+	Node              protocol.NodeID
+	CanWrite          bool
+	Services          viewapi.Services
+	Contact           ContactView
+	SelectContact     func(node protocol.NodeID, contactKey string)
+	OpenProfile       func(contactKey string)
+	Mention           func(kind, id string)
+	FillContactPrompt func(node protocol.NodeID, contactKey, text string) bool
+	SendContactPrompt func(node protocol.NodeID, contactKey, text string) bool
+	OpenMemory        func(node protocol.NodeID, filter viewapi.MemoryFilter) bool
+	Invalidate        func()
 }
 
 // SidebarBadge lets a product module decorate a Bot or Group row in the sidebar.
@@ -130,17 +132,17 @@ type DeepLinkHandler func(ctx SlotContext, rawURL string) bool
 type Option func(*config)
 
 type config struct {
-	namespace            string
-	projectMentions      bool
-	sidebarDecorators    []SidebarItemDecorator
-	createMenuItems      []CreateMenuContributor
-	headerActions        []HeaderActionContributor
-	aboveChatSlots       []AboveChatContributor
-	inspectorSections    []InspectorSectionContributor
-	overviewMeta         []OverviewMetaContributor
-	profileStats         []ProfileStatContributor
-	promptStarters       []PromptStarterContributor
-	deepLinkHandlers     []DeepLinkHandler
+	namespace         string
+	projectMentions   bool
+	sidebarDecorators []SidebarItemDecorator
+	createMenuItems   []CreateMenuContributor
+	headerActions     []HeaderActionContributor
+	aboveChatSlots    []AboveChatContributor
+	inspectorSections []InspectorSectionContributor
+	overviewMeta      []OverviewMetaContributor
+	profileStats      []ProfileStatContributor
+	promptStarters    []PromptStarterContributor
+	deepLinkHandlers  []DeepLinkHandler
 }
 
 func defaultConfig() config {
