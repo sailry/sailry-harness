@@ -88,7 +88,7 @@ func TestCloneRecordMatchesJSONRoundTripAndIsolatesMutations(t *testing.T) {
 				},
 				Context: &canonical.Context{
 					Captured: true, Title: str("t"), Guides: map[string]canonical.Guide{"g": {Path: "AGENTS.md", Revision: "r1", Content: "c"}},
-					LoadedTools: &nilTools,
+					RemovedGuides: []string{"sailry.context.guide:old"}, LoadedTools: &nilTools,
 				},
 				State:      &canonical.StateChanges{Session: map[string]json.RawMessage{"k": json.RawMessage(`1`)}},
 				Compaction: &canonical.Maintenance{LatestInstruction: str("keep")},
@@ -151,12 +151,13 @@ func TestCloneRecordMatchesJSONRoundTripAndIsolatesMutations(t *testing.T) {
 	tr.Result.Assets[0].Pointer = "/mutated"
 	tr.Attachments[0].Asset.Digest = "mutated"
 	borrowed.Metadata.Runtime.Logs[0] = "mutated"
+	borrowed.Metadata.Context.RemovedGuides[0] = "mutated"
 	borrowed.Metadata.State.Session["k"][0] = '9'
 
 	origTR := msg.Content[6].Data.(*canonical.ToolResponse)
 	if string((*origTR.Meta)["state"]) != `"ok"` || string((*origTR.Provider)["k"]) != `{"nested":1}` ||
 		origTR.Result.Assets[0].Pointer != "/content/0" || origTR.Attachments[0].Asset.Digest != "d3" ||
-		records[0].Metadata.Runtime.Logs[0] != "log1" || string(records[0].Metadata.State.Session["k"]) != "1" {
+		records[0].Metadata.Context.RemovedGuides[0] != "sailry.context.guide:old" || records[0].Metadata.Runtime.Logs[0] != "log1" || string(records[0].Metadata.State.Session["k"]) != "1" {
 		t.Fatal("mutating cloned record corrupted canonical source")
 	}
 }

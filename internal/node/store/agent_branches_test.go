@@ -17,7 +17,8 @@ import (
 
 func TestForkRewindReplace(t *testing.T) {
 	t.Parallel()
-	for _, scenario := range []string{"fork shares records", "rewind preserves title and records", "replace is atomic", "replace rolls back admission failure", "rewind backup keeps current plugin values"} {
+	const guideKey = "sailry.context.guide:fixture"
+	for _, scenario := range []string{"fork shares records", "rewind preserves title and records", "rewind replays guide removal", "replace is atomic", "replace rolls back admission failure", "rewind backup keeps current plugin values"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			profile, node, storage := schemaFixture(t)
@@ -76,6 +77,19 @@ func TestForkRewindReplace(t *testing.T) {
 					}
 					if inv == nil || inv.Turn.ID != capture.ID {
 						return errors.New("claim did not preserve admitted turn")
+					}
+					if scenario == "rewind replays guide removal" && i < 2 {
+						delta := canonical.Context{Captured: true}
+						if i == 0 {
+							delta.Guides = map[string]canonical.Guide{guideKey: {Path: "AGENTS.md", Revision: "1", Content: "original guide"}}
+							delta.Personal = ptr("keep personal instructions")
+						} else {
+							delta.RemovedGuides = []string{guideKey, "sailry.context.personal"}
+						}
+						record := canonical.NewRecord(capture.ID, "configuration", &canonical.Configuration{Context: delta}, now)
+						if _, _, err = AppendCanonical(ctx, db, session.ID, record); err != nil {
+							return err
+						}
 					}
 					user := canonical.NewRecord(capture.ID, "message", ptr(canonical.NewMessage(canonical.User, canonical.Text(0, input.Text))), now)
 					user.Provenance.Author = "user"
@@ -141,6 +155,41 @@ func TestForkRewindReplace(t *testing.T) {
 						return errors.New("rewind left later membership")
 					}
 					return nil
+				})
+			case "rewind replays guide removal":
+				err = storage.Node.Write(ctx, func(db *sql.Conn) error {
+					check := func(id protocol.SessionID, wantGuide bool) error {
+						state, _, err := LoadAgentContext(ctx, db, id)
+						if err != nil {
+							return err
+						}
+						guide, ok := state.Guides[guideKey]
+						if ok != wantGuide || (ok && guide.Content != "original guide") || state.Personal == nil || *state.Personal != "keep personal instructions" {
+							return fmt.Errorf("unexpected guide or personal instructions for %v: %+v", id, state)
+						}
+						return nil
+					}
+					if err := check(session.ID, false); err != nil {
+						return err
+					}
+					fork, _, err := forkConversation(ctx, db, protocol.CommandForkConversationPayload{Session: session.ID, Through: turns[0], ExpectedRevision: session.Revision})
+					if err != nil {
+						return err
+					}
+					rewound, _, err := rewindConversation(ctx, db, protocol.CommandRewindConversationPayload{Session: session.ID, Through: &turns[1], ExpectedHead: turns[2], ExpectedRevision: initialHistoryRevision}, false)
+					if err != nil {
+						return err
+					}
+					if err = check(session.ID, false); err != nil {
+						return err
+					}
+					if err = check(fork.ID, true); err != nil {
+						return err
+					}
+					if _, _, err = rewindConversation(ctx, db, protocol.CommandRewindConversationPayload{Session: session.ID, Through: &turns[0], ExpectedHead: turns[1], ExpectedRevision: rewound.Revision}, false); err != nil {
+						return err
+					}
+					return check(session.ID, true)
 				})
 			case "rewind backup keeps current plugin values":
 				err = storage.Node.Write(ctx, func(db *sql.Conn) error {

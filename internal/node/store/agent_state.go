@@ -119,6 +119,8 @@ func ExtendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 	return value, reused, err
 }
 
+const guideStatePrefix = "sailry.context.guide:"
+
 // LoadAgentContext reads a session's materialized context and loaded tools
 // without its history. Captured is derived from history and stays unset.
 func LoadAgentContext(ctx context.Context, db *sql.Conn, session protocol.SessionID) (canonical.Context, []string, error) {
@@ -146,7 +148,7 @@ func LoadAgentContext(ctx context.Context, db *sql.Conn, session protocol.Sessio
 		case "sailry.context.loaded_tools":
 			err = json.Unmarshal(body, &loaded)
 		default:
-			if strings.HasPrefix(key, "sailry.context.guide:") {
+			if strings.HasPrefix(key, guideStatePrefix) {
 				var guide canonical.Guide
 				err = json.Unmarshal(body, &guide)
 				value.Guides[key] = guide
@@ -317,6 +319,14 @@ func applyCanonicalState(ctx context.Context, db *sql.Conn, session protocol.Ses
 		}
 		if context.Personal != nil {
 			put("sailry.context.personal", *context.Personal)
+		}
+		for _, key := range context.RemovedGuides {
+			if !strings.HasPrefix(key, guideStatePrefix) {
+				continue
+			}
+			if _, err := db.ExecContext(ctx, "DELETE FROM agent_state WHERE owner=?1 AND key=?2", session.String(), key); err != nil {
+				return err
+			}
 		}
 		for k, v := range context.Guides {
 			put(k, v)

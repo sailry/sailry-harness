@@ -221,11 +221,12 @@ func cloneMetadata(src canonical.Metadata) canonical.Metadata {
 
 func cloneContext(src canonical.Context) canonical.Context {
 	dst := canonical.Context{
-		Captured:    src.Captured,
-		Title:       clonePtr(src.Title),
-		Policy:      clonePtr(src.Policy),
-		Environment: clonePtr(src.Environment),
-		Personal:    clonePtr(src.Personal),
+		Captured:      src.Captured,
+		Title:         clonePtr(src.Title),
+		Policy:        clonePtr(src.Policy),
+		Environment:   clonePtr(src.Environment),
+		Personal:      clonePtr(src.Personal),
+		RemovedGuides: cloneOptionalSlice(src.RemovedGuides),
 	}
 	if len(src.Guides) != 0 {
 		dst.Guides = maps.Clone(src.Guides)

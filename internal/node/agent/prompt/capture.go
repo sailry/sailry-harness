@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"runtime"
 	"slices"
@@ -62,13 +63,15 @@ type GuideScope struct {
 	Directory bool
 }
 
-func CaptureGuides(ctx context.Context, root string, scopes []GuideScope) (map[string]canonical.Guide, error) {
+// CaptureGuides returns the active guides after refreshing the requested directories.
+// An unreadable scope fails the capture without changing the previous snapshot.
+func CaptureGuides(ctx context.Context, root string, scopes []GuideScope, previous map[string]canonical.Guide) (map[string]canonical.Guide, error) {
 	files, err := core.OpenFiles(root, core.RestrictedFiles)
 	if err != nil {
 		return nil, err
 	}
 	defer files.Close()
-	directories := []string{""}
+	directories := map[string]bool{".": true}
 	for _, scope := range scopes {
 		if scope.Path == "" || scope.Path == "." {
 			if scope.Directory {
@@ -86,14 +89,16 @@ func CaptureGuides(ctx context.Context, root string, scopes []GuideScope) (map[s
 		}
 		for depth := 1; depth <= count; depth++ {
 			directory := strings.Join(parts[:depth], "/")
-			if !slices.Contains(directories, directory) {
-				directories = append(directories, directory)
-			}
+			directories[directory] = true
 		}
 	}
-	slices.Sort(directories)
 	guides := map[string]canonical.Guide{}
-	for _, directory := range directories {
+	for key, guide := range previous {
+		if !directories[path.Dir(guide.Path)] {
+			guides[key] = guide
+		}
+	}
+	for _, directory := range slices.Sorted(maps.Keys(directories)) {
 		for _, filename := range []string{"AGENTS.md", "CLAUDE.md", "GEMINI.md"} {
 			name := path.Join(directory, filename)
 			value, err := readInstruction(ctx, files, name)
@@ -174,7 +179,16 @@ func Changes(previous canonical.Context, policy, environment, personal string, g
 			delta.Guides[key] = guide
 		}
 	}
-	if delta.Policy == nil && delta.Environment == nil && delta.Personal == nil && len(delta.Guides) == 0 {
+	// nil means no scan (for example a discussion turn); an empty snapshot is authoritative.
+	if guides != nil {
+		for key := range previous.Guides {
+			if _, ok := guides[key]; !ok {
+				delta.RemovedGuides = append(delta.RemovedGuides, key)
+			}
+		}
+		slices.Sort(delta.RemovedGuides)
+	}
+	if delta.Policy == nil && delta.Environment == nil && delta.Personal == nil && len(delta.Guides) == 0 && len(delta.RemovedGuides) == 0 {
 		return nil
 	}
 	return &delta
