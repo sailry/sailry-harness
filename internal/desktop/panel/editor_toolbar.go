@@ -200,7 +200,7 @@ func (pr *Project) editorToolbar(c *ui.Context, path string, markdown, notebook 
 			separator(c)
 			kit.MenuButton(c.Key("block"), "file-block-menu", func(button ui.Element) {
 				kit.GhostLook(c, button, false).Row().Height(28).MinWidth(100).Gap(4).PaddingX(8).Disabled(!pr.fileWritable(item)).Children(func() {
-					ui.Text(c, editorBlockLabel(c, format.block)).FontSize(12)
+					ui.Text(c, editorBlockLabel(c, format.block)).FontSize(kit.CaptionFont)
 					ui.Icon(c, icons.ChevronDown).FontSize(12)
 				})
 			}, func(menu *kit.Menu) {

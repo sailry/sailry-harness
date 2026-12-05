@@ -270,7 +270,7 @@ func (r *Runtime) terminalControl(c *ui.Context, id string, state *liveTerminal)
 		kit.Result(c, kit.ResultProps{Icon: icons.Terminal, Title: i18n.T(c, "terminal_other_controller"), Extra: func() {
 			takeLabel := i18n.T(c, "terminal_take_control")
 			kit.Primary(c.Key("terminal-take-control"), takeLabel, state.claiming).OnClick(func() { r.claimLiveTerminal(id, state) }).Children(func() {
-				ui.Text(c, takeLabel).FontSize(14)
+				ui.Text(c, takeLabel).FontSize(kit.RowFont)
 			})
 		}})
 	})

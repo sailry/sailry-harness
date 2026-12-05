@@ -23,7 +23,7 @@ func updateDialog(c *ui.Context, s *State, h *Host, act Actions) {
 		kit.DialogHeader(c, title)
 		ui.Scroll(c.Key("status")).MaxHeight(min(max(wh-300, 80), 300)).Gap(12).Children(func() {
 			if u == nil {
-				ui.Text(c, i18n.T(c, "update_target_changed")).FontSize(14)
+				ui.Text(c, i18n.T(c, "update_target_changed")).FontSize(kit.RowFont)
 				return
 			}
 			headline := u.Headline()
@@ -39,10 +39,10 @@ func updateDialog(c *ui.Context, s *State, h *Host, act Actions) {
 				versions = i18n.T(c, "update_versions", "current", current, "target", u.Target)
 			}
 			ui.Column(c.Key("state")).Gap(4).Children(func() {
-				ui.Text(c, i18n.T(c, headline)).FontSize(14).FontWeight(500).TextColor(p.PopoverForeground)
-				ui.Text(c, versions).FontSize(14).SingleLine().TextColor(p.MutedForeground)
+				ui.Text(c, i18n.T(c, headline)).FontSize(kit.RowFont).TextColor(p.PopoverForeground)
+				ui.Text(c, versions).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
 				if u.Note != "" && (u.Phase == Idle || h.Live) {
-					ui.Text(c, i18n.T(c, u.Note)).FontSize(14).TextColor(p.MutedForeground)
+					ui.Text(c, i18n.T(c, u.Note)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 				}
 			})
 			if u.Progress >= 0 {
@@ -60,7 +60,7 @@ func updateDialog(c *ui.Context, s *State, h *Host, act Actions) {
 					label = "live_" + label
 				}
 				text := i18n.T(c, label)
-				kit.Primary(c.Key("action"), text, false).Children(func() { ui.Text(c, text).FontSize(14) }).OnClick(func() {
+				kit.Primary(c.Key("action"), text, false).Children(func() { ui.Text(c, text).FontSize(kit.RowFont) }).OnClick(func() {
 					if act.Update != nil {
 						act.Update(expected)
 						if action, _, _ := expected.Primary(); action == Apply {

@@ -66,7 +66,7 @@ func Tools(c *ui.Context, f conversation.File, cb Callbacks) {
 func Title(c *ui.Context, f conversation.File) {
 	p := theme.Of(c)
 	ui.Icon(c, conversation.FileIcon(f)).FontSize(16).Shrink(0).TextColor(p.MutedForeground)
-	ui.Text(c, f.Path).FontSize(13).SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(f.Path)
+	ui.Text(c, f.Path).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(f.Path)
 }
 
 // Content is the file under the bar: the text in mono and the code
@@ -78,7 +78,7 @@ func Content(c *ui.Context, v *View, key string, f conversation.File, cb Callbac
 	v.editor = nil
 	state := func(name string) {
 		ui.Column(c.Key("state")).Grow(1).Padding(16).Gap(12).Children(func() {
-			ui.Text(c, i18n.T(c, name)).FontSize(14).TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T(c, name)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 			if name == "artifact_preview_loading" {
 				// The read's share when known, else the bar's own motion.
 				value := v.Progress

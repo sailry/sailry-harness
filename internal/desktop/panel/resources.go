@@ -18,7 +18,7 @@ func (s *State) SetResources(resources []Resource) {
 		if s.ValidTab(tab) {
 			continue
 		}
-		s.Tabs, s.Active = Closed(s.Tabs, tab, s.Active)
+		s.closeTab(tab)
 		if i := slices.IndexFunc(previous, func(r Resource) bool { return r.Kind == tab.Kind }); i >= 0 && previous[i].Release != nil {
 			previous[i].Release(s, tab, TabDetached)
 		}

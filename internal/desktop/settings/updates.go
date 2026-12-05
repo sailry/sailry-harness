@@ -184,7 +184,7 @@ func updates(c *ui.Context, m *Model) {
 		ui.Column(c.Key("release-notes")).FillWidth().Gap(8).Padding(12, 14).Radius(p.Radius).Border(1, p.Border).Background(p.Muted.Alpha(0.45)).Children(func() {
 			ui.Row(c.Key("notes-head")).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, icons.FileText).FontSize(14).TextColor(p.HeadingInk())
-				ui.Text(c, i18n.T(c, "updates_release_notes")).FontSize(13).FontWeight(500).TextColor(p.HeadingInk()).SingleLine()
+				ui.Text(c, i18n.T(c, "updates_release_notes")).FontSize(kit.RowFont).TextColor(p.HeadingInk()).SingleLine()
 			})
 			ui.Scroll(c.Key("notes-scroll")).MaxHeight(260).FillWidth().TrackScroll(&u.notesScroll).Children(func() {
 				kit.Markdown(c.Key("notes-md"), notes, kit.MarkdownProps{})
@@ -205,10 +205,10 @@ func updates(c *ui.Context, m *Model) {
 						kit.RowText(c, title, description).Grow(1).Shrink(1)
 					} else {
 						ui.Row(c.Key("headline")).Grow(1).Shrink(1).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, title).FontSize(14).FontWeight(500).SingleLine()
+							ui.Text(c, title).FontSize(kit.RowFont).SingleLine()
 							if strings.TrimSpace(badge) != "" {
 								ui.Row(c.Key("ver-pill")).Height(22).PaddingX(8).Radius(999).Background(p.Secondary).AlignItems(ui.Center).Shrink(0).Children(func() {
-									ui.Text(c, badge).FontSize(12).Font("monospace").TextColor(p.MutedForeground).SingleLine()
+									ui.Text(c, badge).FontSize(kit.CaptionFont).Font("monospace").TextColor(p.MutedForeground).SingleLine()
 								})
 							}
 						})

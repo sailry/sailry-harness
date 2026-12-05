@@ -234,7 +234,7 @@ func libraryRows(c *ui.Context, m *Model, shown []*preview.LibraryModel) {
 				case preview.ModelDownloading:
 					ui.Row(c).Gap(8).Children(func() {
 						ui.Progress(c, x.Percent/100).Width(80).Height(4)
-						ui.Text(c, t("knowledge_downloading")).FontSize(12).TextColor(p.MutedForeground)
+						ui.Text(c, t("knowledge_downloading")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 					})
 				case preview.ModelInstalled:
 					kit.Badge(c, t("knowledge_installed"), kit.Positive)

@@ -149,7 +149,7 @@ func (a *App) shortcuts(c *ui.Context) {
 		if key == 0 || !c.Shortcut(mods, key) || c.ShortcutRepeated() {
 			continue
 		}
-		if a.PanelOpen && a.Panel.Active.Kind == resource.Kind && resource.New != nil && c.FocusWithin(a.panelPane) {
+		if a.PanelOpen && a.Panel.Active.Kind == resource.Kind && resource.New != nil && a.panelFocused(c) {
 			a.Panel.New(resource.Kind)
 		} else {
 			a.openPanel(resource.Kind)
@@ -176,10 +176,10 @@ func (a *App) dialog() bool {
 // (App.pane), nothing outside them.
 func (a *App) closeFocused(c *ui.Context) {
 	switch {
-	case a.workspaceDetails() && !a.pluginWorkspacePrefs().Folded && c.FocusWithin(a.panelPane):
+	case a.workspaceDetails() && !a.pluginWorkspacePrefs().Folded && a.panelFocused(c):
 		a.pluginWorkspacePrefs().Folded = true
 		a.mainPane.Focus(c)
-	case a.PanelOpen && c.FocusWithin(a.panelPane):
+	case a.PanelOpen && a.panelFocused(c):
 		a.closeTab(c)
 	case a.workspaceSlots().Close != nil && c.FocusWithin(a.workspaceHeaderPane):
 		a.closePageTab(c)
@@ -216,13 +216,13 @@ func (a *App) run(c *ui.Context, id string) {
 		}
 	case "conversation.find":
 		// The native menu takes ⌘F first; the focused panel resource can handle it.
-		if a.PanelOpen && c.FocusWithin(a.panelPane) && a.Panel.Find() {
+		if a.PanelOpen && a.panelFocused(c) && a.Panel.Find() {
 			return
 		}
 		// Find in the conversation: from the conversation, its input or the search
 		// bar, not from the panel. In a split it is the focused pane's
 		// conversation, which has its own bar; a terminal pane has none.
-		if a.Page == ConversationPage && !(a.PanelOpen && c.FocusWithin(a.panelPane)) {
+		if a.Page == ConversationPage && !(a.PanelOpen && a.panelFocused(c)) {
 			if target := a.findTarget(); target != "" {
 				a.Messages.OpenSearch(target)
 			}
@@ -231,7 +231,7 @@ func (a *App) run(c *ui.Context, id string) {
 		// The conversation's own keys: its page carries them out with its
 		// composer this frame (App.conversation), from anywhere in the
 		// page but the panel.
-		if a.FocusedConversation() != "" && !(a.PanelOpen && c.FocusWithin(a.panelPane)) {
+		if a.FocusedConversation() != "" && !(a.PanelOpen && a.panelFocused(c)) {
 			a.keyed = id
 		}
 	case "conversation.new":

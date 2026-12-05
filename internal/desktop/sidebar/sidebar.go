@@ -55,8 +55,8 @@ type State struct {
 	// selected instead of a conversation's; the shell sets it.
 	Terminal     string
 	terminalName string // localized fallback used by display and range selection
-	Preview  bool
-	Archived bool // show archived sessions across the sidebar, without changing selection
+	Preview      bool
+	Archived     bool // show archived sessions across the sidebar, without changing selection
 	// Sort is the order of the projects and of the conversations in the
 	// chats and in each project, as a Sort: the session order preference,
 	// which the sort menu sets. New gives the sidebar its own, SortUpdated;
@@ -329,7 +329,7 @@ func (s *State) HostButton(c *ui.Context, size float32) {
 	title := s.hostTitle(c, current)
 	selected := current.ID == s.SelectedHost
 	look := func(b ui.Element) {
-		kit.IconLook(c, b, icons.Platform(current.Platform), title, "", size, selected)
+		kit.IconLookPlaced(c, b, icons.Platform(current.Platform), title, "", size, selected, kit.Right)
 		if selected {
 			b.AccessSelected(true)
 		}
@@ -455,7 +455,7 @@ func limited[T any](c *ui.Context, s *State, key string, list []T, row func(T)) 
 		}
 		kit.Ghost(c.Key(key+"/more"), label, false).FillWidth().Height(28).PaddingStart(indent).Justify(ui.Start).
 			TextColor(p.MutedForeground.Alpha(0.7)).Children(func() {
-			ui.Text(c, label).FontSize(14).SingleLine()
+			ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
 		}).OnClick(func() { s.more[key] = !s.more[key] })
 	}
 }
@@ -576,7 +576,7 @@ func (s *State) directoryProject(c *ui.Context, pr *viewmodel.Project, selected 
 		Menu: func(m *ui.Menu) { s.projectMenuWith(c, m, pr, extra) },
 		Trailing: func(hovered bool) {
 			if pr.Offline {
-				badge := ui.Text(c, i18n.T(c, "resource_offline")).FontSize(12).TextColor(p.MutedForeground)
+				badge := ui.Text(c, i18n.T(c, "resource_offline")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 				label := i18n.T(c, "resource_offline_action")
 				if !pr.LastSyncedAt.IsZero() {
 					label = i18n.T(c, "resource_last_synced", "time", pr.LastSyncedAt.Format(time.RFC3339))
@@ -722,7 +722,7 @@ func (s *State) conversation(c *ui.Context, cv *preview.Conversation, kind rowKi
 		if editing {
 			s.renameTitle(c, cv, text)
 		} else {
-			name := kit.Level(c, ui.Text(c.Key("title"), title).FontSize(14).SingleLine().Grow(1).Shrink(1), 14, title)
+			name := kit.Level(c, ui.Text(c.Key("title"), title).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1), 14, title)
 			if !cv.Archived && b.DoubleClicked() && !selectingRows(c.Modifiers()|b.ClickModifiers()) && name.Hovered() {
 				s.startRename(cv, kind)
 			}
@@ -748,7 +748,7 @@ func (s *State) conversation(c *ui.Context, cv *preview.Conversation, kind rowKi
 		}
 		if kind == rowPinned {
 			if pr := s.Data.ProjectHolding(cv); pr != nil {
-				ui.Text(c, pr.Name).FontSize(12).SingleLine().MaxWidth(80).TextColor(p.MutedForeground)
+				ui.Text(c, pr.Name).FontSize(kit.CaptionFont).SingleLine().MaxWidth(80).TextColor(p.MutedForeground)
 			}
 		}
 		if cv.Status != preview.Running {
@@ -756,7 +756,7 @@ func (s *State) conversation(c *ui.Context, cv *preview.Conversation, kind rowKi
 			if s.Actions != nil {
 				now = c.Now()
 			}
-			ui.Text(c, ageAt(c, cv.Updated, now)).FontSize(12).SingleLine().TextColor(p.MutedForeground.Alpha(0.6))
+			ui.Text(c, ageAt(c, cv.Updated, now)).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground.Alpha(0.6))
 		}
 	})
 }

@@ -586,12 +586,51 @@ func singleRoleSessionSnapshot(session protocol.Session, catalogRole protocol.Ro
 	return roles
 }
 
+func (r *Runtime) resolvedRoleModelForComposer(session protocol.Session, hasSession bool, role protocol.RoleProfile, comp *composer.State) bool {
+	if role.Model != nil && role.Model.Provider != (protocol.ProviderID{}) && role.Model.Model != "" {
+		return true
+	}
+	if comp != nil {
+		if m := comp.MemberModels[role.ID.String()]; m != nil && m.Model != "" {
+			if _, _, ok := r.composerModel(m.Model); ok {
+				return true
+			}
+		}
+	}
+	if hasSession {
+		if m, ok := session.Roles.Models[role.ID]; ok && m.Provider != (protocol.ProviderID{}) && m.Model != "" {
+			return true
+		}
+		if session.Config.Provider != (protocol.ProviderID{}) && session.Config.Model != "" &&
+			(session.Roles.SelectedRole == role.ID || (len(session.Roles.Profiles) == 1 && session.Roles.Profiles[0].ID == role.ID)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Runtime) resolvedTeamModelForComposer(session protocol.Session, hasSession bool, tm protocol.TeamProfile, roles []protocol.RoleProfile) bool {
+	if teamLeadRoleModel(tm, roles) != nil {
+		return true
+	}
+	if hasSession && session.Config.Provider != (protocol.ProviderID{}) && session.Config.Model != "" &&
+		session.Roles.Team != nil && session.Roles.Team.ID == tm.ID {
+		return true
+	}
+	return false
+}
+
 // composerRecipientModelIssue reports whether the currently selected Bot or
 // named Team in an ordinary conversation lacks a bound model (or lead model)
 // and therefore must block sending with an actionable notice.
-func (r *Runtime) composerRecipientModelIssue(c *ui.Context, comp *composer.State, ctx *composer.Context) (bool, *composer.TrayNotice) {
+func (r *Runtime) composerRecipientModelIssue(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State, ctx *composer.Context) (bool, *composer.TrayNotice) {
 	if ctx.FixedRecipient.Role != "" || ctx.FixedRecipient.Team != "" {
 		return false, nil
+	}
+	var session protocol.Session
+	var hasSession bool
+	if cv != nil {
+		session, hasSession = r.session(cv.ID)
 	}
 	snapshot := r.snapshot()
 	if comp.Role != "" && comp.Team == "" {
@@ -599,7 +638,7 @@ func (r *Runtime) composerRecipientModelIssue(c *ui.Context, comp *composer.Stat
 			if role.ID.String() != comp.Role {
 				continue
 			}
-			if role.Model != nil && role.Model.Provider != (protocol.ProviderID{}) && role.Model.Model != "" {
+			if r.resolvedRoleModelForComposer(session, hasSession, role, comp) {
 				return false, nil
 			}
 			notice := &composer.TrayNotice{
@@ -620,7 +659,7 @@ func (r *Runtime) composerRecipientModelIssue(c *ui.Context, comp *composer.Stat
 			if tm.ID.String() != comp.Team {
 				continue
 			}
-			if teamLeadRoleModel(tm, snapshot.Roles) != nil {
+			if r.resolvedTeamModelForComposer(session, hasSession, tm, snapshot.Roles) {
 				return false, nil
 			}
 			notice := &composer.TrayNotice{

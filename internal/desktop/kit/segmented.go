@@ -132,7 +132,7 @@ func Segmented(c *ui.Context, key any, selected *int, options []string, o Segmen
 	slide := ui.ElementTransition{Duration: 240 * time.Millisecond, Ease: EaseOut, Match: segmentedMatch{selected}}
 	track.Children(func() {
 		for i, option := range options {
-			seg := parts.Segment(i).PaddingY(py).PaddingX(px).Radius(inner).FontSize(font).FontWeight(500).
+			seg := parts.Segment(i).PaddingY(py).PaddingX(px).Radius(inner).FontSize(font).
 				Cursor(ui.CursorPointer).Center().Gap(6)
 			if o.Block {
 				seg.Grow(1).Basis(0)

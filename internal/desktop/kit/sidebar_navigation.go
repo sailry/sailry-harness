@@ -56,7 +56,7 @@ func (g SidebarGroup) Draw(c *ui.Context, children func()) {
 				if g.Art != "" && HasArtIcon(c, g.Art) {
 					ArtIcon(c, g.Art, nil, 16, ui.Color{}).Margin(0, 4, 0, 0)
 				}
-				Level(c, ui.Text(c, g.Title).FontSize(14).SingleLine(), 14, g.Title)
+				Level(c, ui.Text(c, g.Title).FontSize(RowFont).SingleLine(), 14, g.Title)
 				chevron := ui.Icon(c, icons.ChevronDown).FontSize(12).Rotate(-90 * (1 - parts.Progress()))
 				if !hovered {
 					chevron.Opacity(0)
@@ -125,7 +125,7 @@ func (r SidebarFolderRow) Draw(c *ui.Context, children func()) {
 				glyph = icons.Folder
 			}
 			ui.Icon(c, glyph).FontSize(14).TextColor(p.MutedForeground).Shrink(0)
-			Level(c, ui.Text(c, r.Title).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0), 14, r.Title)
+			Level(c, ui.Text(c, r.Title).FontSize(RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0), 14, r.Title)
 			if r.Trailing != nil {
 				r.Trailing(hovered)
 			}
@@ -199,11 +199,11 @@ func (r SidebarListRow) Draw(c *ui.Context) ui.Element {
 		}
 		if r.Detail != "" {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-				ui.Text(c, r.Title).FontSize(14).SingleLine().Ellipsis("…")
-				ui.Text(c, r.Detail).FontSize(12).SingleLine().Ellipsis("…").TextColor(p.MutedForeground)
+				ui.Text(c, r.Title).FontSize(RowFont).SingleLine().Ellipsis("…")
+				ui.Text(c, r.Detail).FontSize(CaptionFont).SingleLine().Ellipsis("…").TextColor(p.MutedForeground)
 			})
 		} else {
-			Level(c, ui.Text(c, r.Title).FontSize(14).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0), 14, r.Title)
+			Level(c, ui.Text(c, r.Title).FontSize(RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0), 14, r.Title)
 		}
 		if r.Trailing != nil {
 			r.Trailing(hovered)
@@ -260,7 +260,7 @@ func (r SidebarProjectRow) Draw(c *ui.Context, children func()) {
 				icon = "folder"
 			}
 			ProjectGlyph(c, r.Icon, r.Color, 14).Label(i18n.T(c, "project_icon_"+icon))
-			Level(c, ui.Text(c, r.Title).FontSize(14).SingleLine().Grow(1).Shrink(1), 14, r.Title)
+			Level(c, ui.Text(c, r.Title).FontSize(RowFont).SingleLine().Grow(1).Shrink(1), 14, r.Title)
 			if r.Trailing != nil {
 				r.Trailing(hovered)
 			}
@@ -337,7 +337,7 @@ func SidebarIconEntryTrailing(c *ui.Context, key, title string, selected, nested
 		if leading != nil {
 			leading()
 		}
-		Level(c, ui.Text(c, title).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0), 14, title)
+		Level(c, ui.Text(c, title).FontSize(RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0), 14, title)
 		if trailing != nil {
 			trailing()
 		}
@@ -374,8 +374,8 @@ func SidebarDetailEntry(c *ui.Context, key, title, detail string, selected, nest
 			leading()
 		}
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-			ui.Text(c, title).FontSize(14).SingleLine()
-			ui.Text(c, detail).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+			ui.Text(c, title).FontSize(RowFont).SingleLine()
+			ui.Text(c, detail).FontSize(CaptionFont).SingleLine().TextColor(p.MutedForeground)
 		})
 	}).OnClick(activate)
 }

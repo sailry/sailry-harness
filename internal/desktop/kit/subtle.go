@@ -52,7 +52,7 @@ func Subtle(c *ui.Context, b ui.Element, props SubtleProps) ui.Element {
 				icon.Shrink(0)
 			}
 		}
-		text := ui.Text(c, props.Text).FontSize(14).SingleLine()
+		text := ui.Text(c, props.Text).FontSize(RowFont).SingleLine()
 		if truncate {
 			text.MinWidth(0).Shrink(1)
 		}

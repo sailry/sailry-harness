@@ -21,9 +21,9 @@ func Page(c *ui.Context, key any, title, description string, body func(), action
 		ui.Column(c).FillWidth().MaxWidth(PageWidth).Margin(0, ui.Auto).Padding(24).Gap(24).Children(func() {
 			ui.Row(c.Key("heading")).Gap(16).AlignItems(ui.Center).Children(func() {
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
-					ui.Text(c, title).FontSize(18).FontWeight(600).TextColor(p.Foreground)
+					ui.Text(c, title).FontSize(PageTitleFont).TextColor(p.Foreground)
 					if description != "" {
-						ui.Text(c, description).FontSize(14).TextColor(p.MutedForeground)
+						ui.Text(c, description).FontSize(RowFont).TextColor(p.MutedForeground)
 					}
 				})
 				if len(actions) > 0 && actions[0] != nil {
@@ -48,7 +48,7 @@ func Group(c *ui.Context, key any, title, description string, actions, body func
 						ui.Text(c, title).FontSize(RowFont).TextColor(p.SurfaceTitle)
 					}
 					if description != "" {
-						ui.Text(c, description).FontSize(14).TextColor(p.MutedForeground)
+						ui.Text(c, description).FontSize(RowFont).TextColor(p.MutedForeground)
 					}
 				})
 				if actions != nil {
@@ -236,7 +236,7 @@ func Action(c *ui.Context, icon *ui.SVG, label string, disabled bool) ui.Element
 // TextAction is an entry's small ghost button with a label.
 func TextAction(c *ui.Context, label string, disabled bool) ui.Element {
 	b := GhostLook(c, ui.ButtonBase(c).Label(label).Disabled(disabled), false).Height(28).PaddingX(8).
-		Children(func() { ui.Text(c, label).FontSize(14).SingleLine() })
+		Children(func() { ui.Text(c, label).FontSize(RowFont).SingleLine() })
 	if disabled {
 		b.Opacity(0.5)
 	}
@@ -251,7 +251,7 @@ func TextActionBusy(c *ui.Context, label string, disabled, busy bool) ui.Element
 			if busy {
 				Busy(c)
 			}
-			ui.Text(c, label).FontSize(14).SingleLine()
+			ui.Text(c, label).FontSize(RowFont).SingleLine()
 		})
 	if disabled && !busy {
 		b.Opacity(0.5)
@@ -267,6 +267,10 @@ const (
 	RowPad = 12
 	// RowMinHeight is the height of a row with a title alone.
 	RowMinHeight = 56
+	// PageTitleFont is the size of a page's main heading.
+	PageTitleFont = 18
+	// DialogTitleFont is the size of a modal dialog's title.
+	DialogTitleFont = 16
 	// RowFont is the size of a row's title and of its description.
 	RowFont = 14
 	// CaptionFont is the size of quiet metadata such as timestamps and tags.

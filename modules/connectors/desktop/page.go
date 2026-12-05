@@ -163,7 +163,7 @@ func statusView(c *ui.Context, st settings.ConnStatus, updated string, busy bool
 	}
 	kit.Tooltip(c, row, tip)
 	row.Children(func() {
-		muted := func(s string) { ui.Text(c, s).FontSize(14).TextColor(p.MutedForeground).SingleLine() }
+		muted := func(s string) { ui.Text(c, s).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine() }
 		if busy && !st.Connecting {
 			kit.Busy(c)
 		}
@@ -414,14 +414,14 @@ func serviceDetails(c *ui.Context, m *page) {
 		}
 		fact := func(key, label string, value func()) {
 			ui.Row(c.Key(key)).Gap(12).Padding(8, 12).Children(func() {
-				ui.Text(c, label).FontSize(14).Width(96).Shrink(0).TextColor(p.MutedForeground)
+				ui.Text(c, label).FontSize(kit.RowFont).Width(96).Shrink(0).TextColor(p.MutedForeground)
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(value)
 			})
 		}
 		ui.Column(c.Key("facts")).Border(1, p.Border).Radius(p.RadiusLg).Dividers(1, p.Border).Children(func() {
 			for i, x := range s.Servers {
 				ui.Column(c.Key(i)).Dividers(1, p.Border).Children(func() {
-					fact("server", t("connector_mcp_server"), func() { ui.Text(c, x.Name).Font("monospace").FontSize(14).SingleLine() })
+					fact("server", t("connector_mcp_server"), func() { ui.Text(c, x.Name).Font("monospace").FontSize(kit.RowFont).SingleLine() })
 					if len(s.Servers) > 1 {
 						// One server's status is the summary already.
 						one := *s
@@ -429,13 +429,13 @@ func serviceDetails(c *ui.Context, m *page) {
 						fact("status", t("connector_mcp_status"), func() { statusView(c, settings.StatusOf(&one), "", false) })
 					}
 					if x.Tools > 0 && x.State != preview.ServerUp {
-						fact("tools", t("market_details_tools"), func() { ui.Text(c, t("connector_mcp_tools", "n", x.Tools)).FontSize(14) })
+						fact("tools", t("market_details_tools"), func() { ui.Text(c, t("connector_mcp_tools", "n", x.Tools)).FontSize(kit.RowFont) })
 					}
 					if x.Updated != "" {
-						fact("updated", t("connector_mcp_updated_at"), func() { ui.Text(c, x.Updated).FontSize(14) })
+						fact("updated", t("connector_mcp_updated_at"), func() { ui.Text(c, x.Updated).FontSize(kit.RowFont) })
 					}
 					if x.Error != "" {
-						fact("error", t("connector_mcp_error"), func() { ui.Text(c, x.Error).FontSize(14).Selectable() })
+						fact("error", t("connector_mcp_error"), func() { ui.Text(c, x.Error).FontSize(kit.RowFont).Selectable() })
 					}
 				})
 			}

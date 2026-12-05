@@ -153,13 +153,15 @@ func TestPanelOpensWithShortcutsAndTabs(t *testing.T) {
 		t.Fatalf("no tab %q in the strip: %q", title, tt.Texts())
 	}
 	terminal := a.Panel.Active
+	prev := a.Panel.Tabs[len(a.Panel.Tabs)-2]
 	closeTab(i18n.In("en", "terminal"))
-	if len(a.Panel.Tabs) != 7 || slices.Contains(a.Panel.Tabs, terminal) || a.Panel.Active != a.Panel.Tabs[0] {
-		t.Fatalf("the close button left the shown tab: %v, active %v", a.Panel.Tabs, a.Panel.Active)
+	if len(a.Panel.Tabs) != 7 || slices.Contains(a.Panel.Tabs, terminal) || a.Panel.Active != prev {
+		t.Fatalf("the close button left the shown tab: %v, active %v (want %v)", a.Panel.Tabs, a.Panel.Active, prev)
 	}
-	closeTab("go.mod")
-	if len(a.Panel.Tabs) != 6 || slices.Contains(a.Panel.Tabs, panel.Tab{Kind: panel.Files, ID: "sailry-go/go.mod"}) || a.Panel.Active != a.Panel.Tabs[0] {
-		t.Fatalf("the close button left a tab behind the shown one: %v, active %v", a.Panel.Tabs, a.Panel.Active)
+	behind := a.Panel.Tabs[len(a.Panel.Tabs)-2]
+	closeTab("Phase 3 plan")
+	if len(a.Panel.Tabs) != 6 || slices.Contains(a.Panel.Tabs, behind) || a.Panel.Active != prev {
+		t.Fatalf("the close button left a tab behind the shown one: %v, active %v (want %v)", a.Panel.Tabs, a.Panel.Active, prev)
 	}
 	// ⌘W in the panel closes the active tab, then the others, then the
 	// panel.

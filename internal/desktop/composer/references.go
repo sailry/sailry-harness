@@ -1102,7 +1102,7 @@ func (s *State) referencePicker(c *ui.Context, ctx *Context, actions Actions, su
 			kit.ScrollFadeMask(list, (*scroll).Y, (*scroll).MaxY, 180, 0.1)
 			list.Children(func() {
 				if len(rows) == 0 {
-					ui.Text(c, i18n.T(c, "reference_empty")).FontSize(14).Padding(12).TextColor(p.MutedForeground)
+					ui.Text(c, i18n.T(c, "reference_empty")).FontSize(kit.RowFont).Padding(12).TextColor(p.MutedForeground)
 					return
 				}
 				for i, r := range rows {
@@ -1111,7 +1111,7 @@ func (s *State) referencePicker(c *ui.Context, ctx *Context, actions Actions, su
 						if !r.GroupLiteral {
 							heading = i18n.T(c, r.Group)
 						}
-						ui.Text(c.Key(fmt.Sprintf("group-%d-%s", i, r.Group)), heading).FontSize(12).Height(28).Padding(10, 8, 0, 8).
+						ui.Text(c.Key(fmt.Sprintf("group-%d-%s", i, r.Group)), heading).FontSize(kit.CaptionFont).Height(28).Padding(10, 8, 0, 8).
 							SingleLine().TextColor(p.MutedForeground)
 					}
 					s.referenceRow(c, ctx, actions, r, i)
@@ -1164,9 +1164,9 @@ func (s *State) referenceRow(c *ui.Context, ctx *Context, actions Actions, r Ref
 		default:
 			ui.Icon(c, icon).FontSize(16).Shrink(0).TextColor(p.MutedForeground)
 		}
-		ui.Text(c, name).FontSize(14).SingleLine().Shrink(0).MaxWidth(240).Ellipsis("…")
+		ui.Text(c, name).FontSize(kit.RowFont).SingleLine().Shrink(0).MaxWidth(240).Ellipsis("…")
 		if d := description(c, r); d != "" {
-			ui.Text(c, d).FontSize(13).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+			ui.Text(c, d).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 		} else {
 			ui.Spacer(c)
 		}

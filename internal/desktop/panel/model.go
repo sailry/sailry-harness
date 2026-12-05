@@ -95,17 +95,35 @@ func Opened(tabs []Tab, t Tab) []Tab {
 }
 
 // Closed takes t out of the tabs and returns the tab chosen after: the
-// active one when another closed, else the first left, as the reference
-// moves the choice to the first open tab; the zero Tab when none is left.
+// active one when another closed, else the previous tab to the left (or the
+// new first tab when closing index 0); the zero Tab when none is left.
 func Closed(tabs []Tab, t, active Tab) ([]Tab, Tab) {
+	out, _, next := ClosedWithHistory(tabs, nil, t, active)
+	return out, next
+}
+
+// ClosedWithHistory takes t out of tabs and history and picks the next active
+// tab: the active one when another closed, else the most recently visited
+// remaining tab in history, else the left neighbor (or out[0]).
+func ClosedWithHistory(tabs, history []Tab, t, active Tab) ([]Tab, []Tab, Tab) {
+	idx := slices.Index(tabs, t)
 	out := slices.DeleteFunc(slices.Clone(tabs), func(o Tab) bool { return o == t })
-	switch {
-	case len(out) == 0:
-		return out, Tab{}
-	case active != t && slices.Contains(out, active):
-		return out, active
+	hist := slices.DeleteFunc(slices.Clone(history), func(o Tab) bool { return o == t || !slices.Contains(out, o) })
+	if len(out) == 0 {
+		return out, nil, Tab{}
 	}
-	return out, out[0]
+	if active != t && slices.Contains(out, active) {
+		return out, hist, active
+	}
+	for i := len(hist) - 1; i >= 0; i-- {
+		if slices.Contains(out, hist[i]) {
+			return out, hist, hist[i]
+		}
+	}
+	if idx > 0 {
+		return out, hist, out[min(idx-1, len(out)-1)]
+	}
+	return out, hist, out[0]
 }
 
 // State is the panel's own UI state over the preview workspace: one flat
@@ -141,6 +159,7 @@ type State struct {
 	Data          *preview.Workspace
 	Tabs          []Tab
 	Active        Tab
+	tabHistory    []Tab
 	opened        []Kind // kinds of the tabs opened since TakeOpened
 	// Paged is the resource a page of the same project shows, "" for
 	// none: that page owns the resource's scrolling (Page).
@@ -182,11 +201,13 @@ type State struct {
 
 // ModuleTab is a dynamic tab registered by a native desktop module.
 type ModuleTab struct {
-	Title   string
-	Icon    *ui.SVG
-	Busy    bool
-	Render  func(*ui.Context)
-	OnClose func()
+	Title     string
+	TitleFunc func() string
+	Icon      *ui.SVG
+	Busy      bool
+	BusyFunc  func() bool
+	Render    func(*ui.Context)
+	OnClose   func()
 }
 
 // OpenModuleTab registers or updates a module-owned tab and activates it.
@@ -324,6 +345,9 @@ func (s *State) Show(t Tab) {
 	if !s.ValidTab(t) {
 		return
 	}
+	if s.Active != (Tab{}) && s.Active != t && slices.Contains(s.Tabs, s.Active) {
+		s.recordActive(s.Active)
+	}
 	// A file or diff opens in the passing tab, in the place of the one
 	// that passed before.
 	if item(t.Kind) && t.ID != "" && s.pr != nil {
@@ -332,12 +356,14 @@ func (s *State) Show(t Tab) {
 		if i := slices.Index(s.Tabs, old); old.ID != "" && i >= 0 && !slices.Contains(s.pr.items(t.Kind), old.ID) && !slices.Contains(s.Tabs, t) {
 			s.Tabs = slices.Clone(s.Tabs)
 			s.Tabs[i] = t
+			s.tabHistory = slices.DeleteFunc(s.tabHistory, func(o Tab) bool { return o == old })
 		}
 	}
 	if !slices.Contains(s.Tabs, t) {
 		s.opened = append(s.opened, t.Kind)
 	}
 	s.Tabs, s.Active = Opened(s.Tabs, t), t
+	s.recordActive(t)
 	s.Reserve(t)
 }
 
@@ -357,13 +383,42 @@ func (s *State) keeper(t Tab) (keep, release func()) {
 	return func() { pr.keep(t.Kind, t.ID) }, func() { pr.release(t.Kind, t.ID) }
 }
 
+// History returns a copy of the panel's most-recently-visited tab order.
+func (s *State) History() []Tab {
+	return slices.Clone(s.tabHistory)
+}
+
+func (s *State) recordActive(t Tab) {
+	if t == (Tab{}) {
+		return
+	}
+	s.tabHistory = slices.DeleteFunc(s.tabHistory, func(o Tab) bool { return o == t })
+	s.tabHistory = append(s.tabHistory, t)
+}
+
+func (s *State) closeTab(t Tab) {
+	s.Tabs, s.tabHistory, s.Active = ClosedWithHistory(s.Tabs, s.tabHistory, t, s.Active)
+	s.recordActive(s.Active)
+}
+
+// DropTab removes t from the mounted strip while updating MRU history.
+func (s *State) DropTab(t Tab) {
+	s.closeTab(t)
+}
+
 // Mount replaces the strip without closing the outgoing conversation's resources.
 func (s *State) Mount(tabs []Tab, active Tab) {
+	s.MountWithHistory(tabs, active, nil)
+}
+
+// MountWithHistory replaces the strip and restores its MRU tab history.
+func (s *State) MountWithHistory(tabs []Tab, active Tab, history []Tab) {
 	s.cancelClose()
 	s.keepProjectTabs()
 	s.pr, s.bound, s.ignored = nil, nil, nil
 	s.isolated = true
 	s.Tabs = nil
+	s.tabHistory = nil
 	for _, t := range tabs {
 		if s.ValidTab(t) {
 			s.Tabs = Opened(s.Tabs, t)
@@ -376,6 +431,12 @@ func (s *State) Mount(tabs []Tab, active Tab) {
 	} else if len(s.Tabs) > 0 {
 		s.Active = s.Tabs[len(s.Tabs)-1]
 	}
+	for _, h := range history {
+		if slices.Contains(s.Tabs, h) {
+			s.recordActive(h)
+		}
+	}
+	s.recordActive(s.Active)
 }
 
 // Clear closes the strip, not the resources shared with the workspace. File
@@ -387,7 +448,7 @@ func (s *State) Clear() {
 		s.DetachTab(t)
 	}
 	s.isolated, s.ignored = true, projectTabs(s.bound)
-	s.Tabs, s.Active = nil, Tab{}
+	s.Tabs, s.Active, s.tabHistory = nil, Tab{}, nil
 }
 
 func (s *State) keepProjectTabs() {
@@ -476,7 +537,7 @@ func (s *State) remove(t Tab) {
 	if !slices.Contains(s.Tabs, t) {
 		return
 	}
-	s.Tabs, s.Active = Closed(s.Tabs, t, s.Active)
+	s.closeTab(t)
 	s.DiscardTabChrome(t)
 	if t.Kind == Subagent {
 		delete(s.children, t.ID)
@@ -608,10 +669,11 @@ func (s *State) Sync(pr *Project) {
 	}
 	if !slices.Equal(tabs, s.Tabs) {
 		if !slices.Contains(tabs, s.Active) {
-			_, s.Active = Closed(s.Tabs, s.Active, s.Active)
+			_, s.tabHistory, s.Active = ClosedWithHistory(s.Tabs, s.tabHistory, s.Active, s.Active)
 			if !slices.Contains(tabs, s.Active) && len(tabs) > 0 {
 				s.Active = tabs[0]
 			}
+			s.recordActive(s.Active)
 		}
 		s.Tabs = tabs
 	}

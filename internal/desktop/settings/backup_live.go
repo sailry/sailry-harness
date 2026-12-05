@@ -144,7 +144,7 @@ func recordsDialog(c *ui.Context, m *Model) {
 			kit.Result(c, kit.ResultProps{Icon: icons.Archive, Title: t("backup_empty"), Card: true})
 		}
 		if a.Partial {
-			ui.Text(c, t("backup_partial")).FontSize(14).TextColor(p.MutedForeground)
+			ui.Text(c, t("backup_partial")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 		}
 		kit.DialogFooter(c, func() {
 			kit.Secondary(c.Key("close"), t("close")).OnClick(func() { d.records = false })
@@ -167,9 +167,9 @@ func restoreDialog(c *ui.Context, m *Model) {
 		kit.DialogHeader(c, title)
 		ui.Column(c.Key("body")).Gap(16).Children(func() {
 			if a.Host != "" {
-				ui.Text(c, i18n.T(c, "backup_action_host", "name", a.Host)).FontSize(14).TextColor(p.MutedForeground)
+				ui.Text(c, i18n.T(c, "backup_action_host", "name", a.Host)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 			}
-			ui.Text(c, t("backup_restore_consequence")).FontSize(14)
+			ui.Text(c, t("backup_restore_consequence")).FontSize(kit.RowFont)
 			label := t("backup_passphrase")
 			kit.Field(c, "passphrase", label, "", func() {
 				in := ui.TextInput(c.Key("input"), &x.Passphrase).Label(label).Password().FillWidth().Disabled(m.Backup.Pending)

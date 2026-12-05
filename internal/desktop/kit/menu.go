@@ -362,20 +362,20 @@ func (m *Menu) rows(c *ui.Context, parts ui.MenuParts, o MenuOptions, ch *choice
 				}
 			}
 			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
-				Level(c, ui.Text(c, it.label).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0), 14, it.label)
+				Level(c, ui.Text(c, it.label).FontSize(RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0), 14, it.label)
 				if it.trailing != "" {
-					ui.Text(c, it.trailing).FontSize(12).SingleLine().Shrink(0).TextColor(muted)
+					ui.Text(c, it.trailing).FontSize(CaptionFont).SingleLine().Shrink(0).TextColor(muted)
 				}
 				if it.action != "" {
 					fn := it.act
 					// Clicked, not OnClick: the menu reads ch in this build.
 					if GhostLook(c, ui.ButtonBase(c).Label(it.action), false).Height(20).PaddingX(6).Shrink(0).
-						Children(func() { ui.Text(c, it.action).FontSize(12) }).Clicked() {
+						Children(func() { ui.Text(c, it.action).FontSize(CaptionFont) }).Clicked() {
 						ch.act = fn
 					}
 				}
 				if it.shortcut != "" {
-					ui.Text(c, it.shortcut).FontSize(12).SingleLine().Shrink(0).TextColor(muted)
+					ui.Text(c, it.shortcut).FontSize(CaptionFont).SingleLine().Shrink(0).TextColor(muted)
 				}
 				if it.sub != nil {
 					ui.Icon(c, icons.ChevronRight).FontSize(12).Shrink(0).TextColor(muted)
@@ -479,9 +479,9 @@ func choiceContent(c *ui.Context, o Choice) {
 		})
 	}
 	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-		ui.Text(c, o.Label).FontSize(14).LineHeight(1.3).SingleLine().FillWidth().MinWidth(0)
+		ui.Text(c, o.Label).FontSize(RowFont).LineHeight(1.3).SingleLine().FillWidth().MinWidth(0)
 		if o.Description != "" {
-			description := ui.Text(c, o.Description).FontSize(12).LineHeight(1.3).TextColor(p.MutedForeground)
+			description := ui.Text(c, o.Description).FontSize(CaptionFont).LineHeight(1.3).TextColor(p.MutedForeground)
 			if o.Warning && !o.Disabled {
 				description.TextColor(p.Warning)
 			}
@@ -569,7 +569,7 @@ type SelectProps struct {
 func SelectTrigger(c *ui.Context, b ui.Element, shown string, placeholder, open bool) ui.Element {
 	p := theme.Of(c)
 	return selectFrame(c, b).Children(func() {
-		value := ui.Text(c, shown).FontSize(14).SingleLine().Shrink(1).MinWidth(0)
+		value := ui.Text(c, shown).FontSize(RowFont).SingleLine().Shrink(1).MinWidth(0)
 		if placeholder {
 			value.TextColor(p.MutedForeground)
 		}

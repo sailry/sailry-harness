@@ -144,7 +144,7 @@ func avatarChoices(c *ui.Context, st *avatarPicker, kind avatarKind, current *st
 			}
 			none.Children(func() {
 				kind.draw(c, "", 20)
-				ui.Text(c, name).FontSize(14).SingleLine()
+				ui.Text(c, name).FontSize(kit.RowFont).SingleLine()
 			}).OnClick(func() { choose("") })
 			cells = append(cells, none)
 			kit.IconButton(c.Key("shuffle"), icons.Shuffle, i18n.T(c, "role_avatar_shuffle"), 32, false).

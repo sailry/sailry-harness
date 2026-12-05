@@ -107,7 +107,7 @@ func (r *Runtime) cancelFileLink() {
 	}
 }
 
-func (r *Runtime) openMarkdownFileLink(c *ui.Context, owner *Runtime, target shell.LinkTarget) {
+func (r *Runtime) openMarkdownFileLink(c *ui.Context, owner *Runtime, target shell.LinkTarget, sources ...*conversationResourceSource) {
 	if owner == nil || target.Worktree == (protocol.WorktreeID{}) {
 		r.reportLink(c, unavailableLink(), "files_open_failed")
 		return
@@ -129,7 +129,7 @@ func (r *Runtime) openMarkdownFileLink(c *ui.Context, owner *Runtime, target she
 	if file.workspace && target.Path == "" {
 		target.Path, target.Route.Kind = ".", shell.LinkDirectory
 	}
-	owner.routeFileLink(c, target, tree, file.workspace)
+	owner.routeFileLink(c, target, tree, file.workspace, sources...)
 }
 
 func (r *Runtime) openFileReference(c *ui.Context, session string, turn protocol.TurnID, ref protocol.ConversationReference, source *conversationResourceSource) bool {
@@ -327,6 +327,11 @@ func (r *Runtime) dispatchFileLink(c *ui.Context, target shell.LinkTarget, tree 
 			err = r.revealScopedLink(tree, target)
 		}
 	default:
+		if source != nil && target.Route.Kind == shell.LinkFile && !target.External && r.attachments != nil && attachmentFileKind(target.Path, "") != conversation.OtherFile {
+			file := conversation.File{ID: target.Worktree.String() + "/" + target.Path, Path: target.Path}
+			r.openCapturedFilePreview(target.Session, file, linkAttachment(target), source)
+			return
+		}
 		var active, claimed atomic.Bool
 		active.Store(true)
 		claim := func(kind shell.LinkKind) bool {

@@ -12,6 +12,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/identity"
 )
 
@@ -24,6 +25,7 @@ func settle(tt *ui.Tester) {
 // TestCloseShortcut groups the cases of one behavior; each keeps its own fixture.
 func TestCloseShortcut(t *testing.T) {
 	t.Run("CloseTabInFocusedPanel", testCloseTabInFocusedPanel)
+	t.Run("CloseTabFromPanelHeaderTabClick", testCloseTabFromPanelHeaderTabClick)
 	t.Run("CloseFocusedPage", testCloseFocusedPage)
 	t.Run("CloseWithNothingClosableFocused", testCloseWithNothingClosableFocused)
 	t.Run("ConversationHeaderAndKeys", headerParity)
@@ -59,6 +61,94 @@ func testCloseTabInFocusedPanel(t *testing.T) {
 	tt.Frame()
 	if !a.PanelOpen {
 		t.Error("⌘W closed the panel from the conversation")
+	}
+}
+
+// Clicking a tab in the right-panel header (without clicking the panel body
+// below) must let native-menu Close Tab (⌘W -> Do("close")) close it directly,
+// both on ConversationPage and on native module panel pages.
+func testCloseTabFromPanelHeaderTabClick(t *testing.T) {
+	a, tt := newTester(t)
+	tt.Key(ui.Cmd, ui.KeyP)
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyG)
+	settle(tt)
+	if len(a.Panel.Tabs) != 2 || a.Panel.Active.Kind != panel.Changes {
+		t.Fatalf("tabs %v, active %q", a.Panel.Tabs, a.Panel.Active)
+	}
+	// Focus the composer first so focus is outside the panel, then click the
+	// Files tab in the header and immediately dispatch native-menu Close Tab.
+	click(t, tt, i18n.In("en", "composer"))
+	filesTab, ok := headerButton(tt, i18n.In("en", "files"))
+	if !ok {
+		filesTab, ok = headerButton(tt, "README.md")
+	}
+	if !ok {
+		t.Fatalf("missing Files tab in panel header; tabs=%v", a.Panel.Tabs)
+	}
+	tt.ClickAt(filesTab.Bounds.X+filesTab.Bounds.W/2, filesTab.Bounds.Y+filesTab.Bounds.H/2)
+	tt.Frame()
+	if a.Panel.Active.Kind != panel.Files {
+		t.Fatalf("clicking Files tab left active %v", a.Panel.Active)
+	}
+	a.Do(CloseFocused.ID)
+	tt.Frame()
+	if len(a.Panel.Tabs) != 1 || a.Panel.Active.Kind != panel.Changes || !a.PanelOpen {
+		t.Fatalf("Close Tab after clicking header tab left tabs %v, open %v", a.Panel.Tabs, a.PanelOpen)
+	}
+	a.Do(CloseFocused.ID)
+	settle(tt)
+	if len(a.Panel.Tabs) != 0 || a.PanelOpen {
+		t.Fatalf("second Close Tab left tabs %v, open %v", a.Panel.Tabs, a.PanelOpen)
+	}
+
+	// Native module page with scoped right panel tabs (e.g. Bot page).
+	const modRoute Page = "page:assistant-tab-close"
+	scope := "group:dev"
+	modApp := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, NativePage{
+		Page:    modRoute,
+		Feature: Feature{ID: string(modRoute), Label: "Bots"},
+		BindWindow: func(WindowContext) WindowBinding {
+			return WindowBinding{
+				Render: func(c *ui.Context) {
+					ui.ButtonBase(c.Key("main-btn")).Label("Main area").Size(120, 32)
+				},
+				Slots: func() WorkspaceSlots {
+					return WorkspaceSlots{PanelScope: func() string { return scope }}
+				},
+			}
+		},
+	})
+	modApp.BindWindow(t.Context())
+	modApp.Navigate(modRoute)
+	modTester := ui.NewTesterWith(modApp.View, 1280, 820, opaque)
+	modTester.SetLocale("en")
+	modTester.Frame()
+	tab1 := panel.Tab{Kind: panel.Kind("module:task-session"), ID: "t1"}
+	tab2 := panel.Tab{Kind: panel.Kind("module:task-session"), ID: "t2"}
+	modApp.OpenModulePanelTab(tab1, panel.ModuleTab{Title: "Task Alpha"})
+	modApp.OpenModulePanelTab(tab2, panel.ModuleTab{Title: "Task Beta"})
+	modTester.Frame()
+	settle(modTester)
+
+	clickButton(t, modTester, "Main area")
+	alphaTab, ok := headerButton(modTester, "Task Alpha")
+	if !ok {
+		t.Fatal("missing Task Alpha tab in module panel header")
+	}
+	modTester.ClickAt(alphaTab.Bounds.X+alphaTab.Bounds.W/2, alphaTab.Bounds.Y+alphaTab.Bounds.H/2)
+	modTester.Frame()
+	if modApp.Panel.Active != tab1 {
+		t.Fatalf("clicking Task Alpha left active %v", modApp.Panel.Active)
+	}
+	modApp.Do(CloseFocused.ID)
+	modTester.Frame()
+	if len(modApp.Panel.Tabs) != 1 || modApp.Panel.Active != tab2 || !modApp.PanelOpen {
+		t.Fatalf("Close Tab on module panel header left tabs %v, open %v", modApp.Panel.Tabs, modApp.PanelOpen)
+	}
+	modApp.Do(CloseFocused.ID)
+	settle(modTester)
+	if len(modApp.Panel.Tabs) != 0 || modApp.PanelOpen {
+		t.Fatalf("second Close Tab on module panel left tabs %v, open %v", modApp.Panel.Tabs, modApp.PanelOpen)
 	}
 }
 

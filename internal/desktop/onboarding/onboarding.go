@@ -43,8 +43,8 @@ func View(c *ui.Context, g *Guide, name string, picker func()) {
 			ui.Column(c.Key("banner")).FillWidth().AlignItems(ui.Center).Padding(34, 36, 28, 36).Radius(p.RadiusLg, p.RadiusLg, 0, 0).
 				LinearGradient(theme.Welcome.Banner).Children(func() {
 				ui.Icon(c, icons.SailryMark).FontSize(56).TextColor(theme.Welcome.Text)
-				ui.Text(c, title).FontSize(24).FontWeight(600).TextAlign(ui.Center).Margin(14, 0, 0, 0).TextColor(theme.Welcome.Text)
-				ui.Text(c, i18n.T(c, "onboarding_description")).FontSize(14).TextAlign(ui.Center).Margin(6, 0, 0, 0).TextColor(theme.Welcome.Text)
+				ui.Text(c, title).FontSize(24).TextAlign(ui.Center).Margin(14, 0, 0, 0).TextColor(theme.Welcome.Text)
+				ui.Text(c, i18n.T(c, "onboarding_description")).FontSize(kit.RowFont).TextAlign(ui.Center).Margin(6, 0, 0, 0).TextColor(theme.Welcome.Text)
 			})
 			ui.Column(c.Key("picker")).FillWidth().Padding(20, 28, 26, 28).Children(picker)
 		})

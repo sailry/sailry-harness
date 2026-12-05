@@ -52,7 +52,7 @@ func (a *App) header(c *ui.Context, f frame) {
 		lead := min(max(lights, 12), max(brand-12, 0))
 		ui.Row(c.Key("brand")).Width(brand).Height(HeaderHeight).PaddingStart(lead).PaddingEnd(12).ClipX().Children(func() {
 			if shown > 0.001 {
-				ui.Text(c, name).FontSize(14).SingleLine().TextColor(p.SidebarForeground).Opacity(shown)
+				ui.Text(c, name).FontSize(kit.RowFont).SingleLine().TextColor(p.SidebarForeground).Opacity(shown)
 				// A short divider over the sidebar's edge, apart from the
 				// edge's own line below the band.
 				ui.Box(c.Key("divider")).Absolute().Right(0).Top((HeaderHeight-dividerHeight)/2).Size(1, dividerHeight).
@@ -68,7 +68,7 @@ func (a *App) header(c *ui.Context, f frame) {
 		if slots.Close != nil {
 			module.Bind(&a.workspaceHeaderPane)
 			if module.Shortcut(CloseFocused.Mods, CloseFocused.Key) && !c.ShortcutRepeated() {
-				slots.Close(c)
+				a.closePageTab(c)
 			}
 		}
 		module.Children(func() {
@@ -360,6 +360,7 @@ func (a *App) headerSide(c *ui.Context, f frame, end float32) {
 			// column's width leaves beside the toggle, so the side is never
 			// wider than the column for its tabs.
 			seg := ui.Row(c.Key("segment")).Width(0).Grow(1).MinWidth(0).Height(HeaderHeight).ClipX().Gap(4)
+			seg.Bind(&a.panelHeaderPane)
 			seg.Children(func() { a.panelHeader(c, seg) })
 		}
 		slots := a.workspaceSlots()
@@ -394,7 +395,7 @@ func (a *App) panelHeader(c *ui.Context, seg ui.Element) {
 	p := theme.Of(c)
 	title := func(text string) {
 		seg.PaddingStart(12)
-		ui.Text(c, text).FontSize(14).SingleLine().Shrink(1).MinWidth(0).TextColor(p.Foreground)
+		ui.Text(c, text).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.Foreground)
 	}
 	if a.extensionDetails() {
 		title(settings.DetailsTitle(c, a.Settings))
@@ -446,12 +447,12 @@ func (a *App) trail(c *ui.Context) {
 		return
 	}
 	if a.Page == SettingsPage {
-		ui.Text(c, settings.Title(c, a.Settings)).FontSize(14).SingleLine().Shrink(1).TextColor(p.Foreground)
+		ui.Text(c, settings.Title(c, a.Settings)).FontSize(kit.RowFont).SingleLine().Shrink(1).TextColor(p.Foreground)
 		return
 	}
 	if a.Page == HostPage {
 		h, _ := a.hostPage()
-		ui.Text(c, a.hostName(c, h.Name)).FontSize(14).SingleLine().Shrink(1).TextColor(p.Foreground)
+		ui.Text(c, a.hostName(c, h.Name)).FontSize(kit.RowFont).SingleLine().Shrink(1).TextColor(p.Foreground)
 		return
 	}
 	if a.Page == ProjectPage {
@@ -459,20 +460,20 @@ func (a *App) trail(c *ui.Context) {
 		if project := a.overviewProject(); project != nil {
 			label = project.Name
 		}
-		ui.Text(c, label).FontSize(14).SingleLine().Shrink(1).TextColor(p.Foreground)
+		ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Shrink(1).TextColor(p.Foreground)
 		return
 	}
 	if id := a.feature(); a.Page != ConversationPage && id != "" {
 		f, _ := a.lookupFeature(id)
 		label := i18n.T(c, f.Label)
 		if a.paged() == "" {
-			ui.Text(c, label).FontSize(14).SingleLine().Shrink(1).TextColor(p.Foreground)
+			ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Shrink(1).TextColor(p.Foreground)
 			return
 		}
 		ui.Row(c.Key("trail")).Gap(2).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 			a.projectSwitcher(c, a.ResourceProject())
 			ui.Icon(c, icons.ChevronRight).FontSize(14).Shrink(0).TextColor(p.MutedForeground)
-			ui.Text(c, label).FontSize(14).SingleLine().PaddingX(6).Shrink(1).MinWidth(0).TextColor(p.Foreground)
+			ui.Text(c, label).FontSize(kit.RowFont).SingleLine().PaddingX(6).Shrink(1).MinWidth(0).TextColor(p.Foreground)
 		})
 		return
 	}
@@ -482,21 +483,21 @@ func (a *App) trail(c *ui.Context) {
 		return
 	}
 	if len(tabs) == 1 && tabs[0].group != nil && tabs[0].shown {
-		ui.Text(c, tabs[0].title).FontSize(14).SingleLine().Shrink(1).MinWidth(0).TextColor(p.Foreground)
+		ui.Text(c, tabs[0].title).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.Foreground)
 		return
 	}
 	if a.HasWorkspacePane(a.panes.Active.Kind) {
-		ui.Text(c, a.paneTitle(c, a.panes.Active)).FontSize(14).SingleLine().Shrink(1).TextColor(p.Foreground)
+		ui.Text(c, a.paneTitle(c, a.panes.Active)).FontSize(kit.RowFont).SingleLine().Shrink(1).TextColor(p.Foreground)
 		return
 	}
 	cv := a.SelectedConversation()
 	if cv == nil {
-		ui.Text(c, cmp.Or(a.Settings.ProductName, i18n.T(c, "app"))).FontSize(14).SingleLine().TextColor(p.Foreground)
+		ui.Text(c, cmp.Or(a.Settings.ProductName, i18n.T(c, "app"))).FontSize(kit.RowFont).SingleLine().TextColor(p.Foreground)
 		return
 	}
 	pr := a.Data.ProjectHolding(cv)
 	if pr == nil {
-		ui.Text(c, sidebar.Title(c, cv)).FontSize(14).SingleLine().Shrink(1).TextColor(p.Foreground)
+		ui.Text(c, sidebar.Title(c, cv)).FontSize(kit.RowFont).SingleLine().Shrink(1).TextColor(p.Foreground)
 		return
 	}
 	chosen := -1
@@ -522,12 +523,12 @@ func (a *App) projectSwitcher(c *ui.Context, current *preview.Project) {
 		shown = i18n.T(c, "unavailable")
 	}
 	if target.Project == "" && len(a.Data.Projects) == 0 {
-		ui.Text(c, shown).FontSize(14).SingleLine().PaddingX(6).Shrink(1).TextColor(p.MutedForeground)
+		ui.Text(c, shown).FontSize(kit.RowFont).SingleLine().PaddingX(6).Shrink(1).TextColor(p.MutedForeground)
 		return
 	}
 	kit.MenuButton(c.Key("project"), "project-switch", func(b ui.Element) {
 		kit.GhostLook(c, b, false).Row().Height(28).Gap(4).PaddingX(6).Shrink(1).MinWidth(0).Label(i18n.T(c, "projects")).Children(func() {
-			ui.Text(c, shown).FontSize(14).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+			ui.Text(c, shown).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 		})
 	}, func(m *kit.Menu) {
 		if m.Item(i18n.T(c, "resource_follow_conversation")).Checked(target.Project == "").Chosen() {

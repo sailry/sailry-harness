@@ -210,7 +210,7 @@ func (s *State) footer(c *ui.Context, t *Turn, over bool, actions Actions) {
 			exportMenu(c, "export-"+t.ID, t.ID, t.Controls.NoExport, actions)
 		}
 		if hovered && !t.Reply.Finished.IsZero() {
-			ui.Text(c, t.Reply.Finished.Format("15:04")).FontSize(14).SingleLine()
+			ui.Text(c, t.Reply.Finished.Format("15:04")).FontSize(kit.RowFont).SingleLine()
 		}
 	})
 }
@@ -271,7 +271,7 @@ func (s *State) userFooterAligned(c *ui.Context, t *Turn, over bool, fold userFo
 	hovered := over || row.Hovered()
 	row.Children(func() {
 		if hovered && !t.Sent.IsZero() {
-			ui.Text(c, t.Sent.Format("15:04")).FontSize(14).SingleLine()
+			ui.Text(c, t.Sent.Format("15:04")).FontSize(kit.RowFont).SingleLine()
 		}
 		if fold.long {
 			label, chevron := i18n.T(c, "message_expand"), icons.ChevronDown
@@ -281,7 +281,7 @@ func (s *State) userFooterAligned(c *ui.Context, t *Turn, over bool, fold userFo
 			session := s.renderSession
 			quiet(c, kit.GhostLook(c, ui.ButtonBase(c.Key("fold")).Label(label).Expanded(fold.open), false)).
 				Height(28).PaddingX(8).Gap(4).Children(func() {
-				ui.Text(c, label).FontSize(14).SingleLine()
+				ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
 				ui.Icon(c, chevron).FontSize(14)
 			}).OnClick(func() { s.toggleFor(session, fold.key) })
 		}

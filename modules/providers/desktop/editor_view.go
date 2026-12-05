@@ -39,7 +39,7 @@ func providerEditorDialog(c *ui.Context, m *Controller) {
 			if e.step != stepBrand && e.editing == "" {
 				kit.Action(c.Key("back"), icons.ChevronLeft, t("provider_step_back"), false).OnClick(e.back)
 			}
-			ui.Text(c, t(title)).FontSize(16).FontWeight(600).TextColor(p.PopoverForeground)
+			ui.Text(c, t(title)).FontSize(kit.DialogTitleFont).TextColor(p.PopoverForeground)
 		})
 		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Children(func() {
 			switch e.step {
@@ -126,7 +126,7 @@ func brandPicker(c *ui.Context, m *Controller, node string, before, after func()
 		}
 		b.Children(func() {
 			kit.Logo(c, mark, label, 16)
-			ui.Text(c, label).FontSize(14).SingleLine()
+			ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
 		})
 	}
 	group := func(key string, n int, fill func()) {
@@ -134,7 +134,7 @@ func brandPicker(c *ui.Context, m *Controller, node string, before, after func()
 			return
 		}
 		ui.Column(c.Key(key)).Gap(8).FillWidth().Children(func() {
-			ui.Text(c, i18n.T(c, key)).FontSize(14).TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T(c, key)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 			ui.Row(c).Wrap().Gap(8).Children(fill)
 		})
 	}
@@ -187,7 +187,7 @@ func methodList(c *ui.Context, m *Controller) {
 	ui.Column(c.Key("methods")).Padding(15, 12, 30, 12).Children(func() {
 		ui.Row(c).Gap(12).Padding(0, 0, 22, 0).Children(func() {
 			ui.Row(c).Size(29, 29).Center().Children(func() { kit.Tile(c, e.brand.Name, icons.Brand(e.brand.ID)) })
-			ui.Text(c, e.brand.Name).FontSize(18).FontWeight(500).SingleLine()
+			ui.Text(c, e.brand.Name).FontSize(kit.PageTitleFont).SingleLine()
 		})
 		settings.ModalList(c, "list", "", "", "", len(e.methods), func() {
 			for _, x := range e.methods {
@@ -272,7 +272,7 @@ func providerForm(c *ui.Context, m *Controller, e *providerEditor) {
 		// plain name of a method that names its only one.
 		if !routeField(c, e, "api", t("provider_api"), axisProtocol) && len(e.method.Routes) == 0 && e.method.API != "" {
 			kit.Field(c, "api", t("provider_api"), "", func() {
-				ui.Text(c, protocolName(c, e.method.API)).FontSize(14).Height(32).Padding(6, 0).FillWidth().TextColor(p.MutedForeground)
+				ui.Text(c, protocolName(c, e.method.API)).FontSize(kit.RowFont).Height(32).Padding(6, 0).FillWidth().TextColor(p.MutedForeground)
 			})
 		}
 		if e.current().Custom && !e.bedrock() && !e.vertex() {
@@ -309,7 +309,7 @@ func providerForm(c *ui.Context, m *Controller, e *providerEditor) {
 					settings.PreviewNotice(c)
 				}
 			})
-			b.Children(func() { ui.Text(c, t("provider_get_key")).FontSize(12).TextColor(p.Link) })
+			b.Children(func() { ui.Text(c, t("provider_get_key")).FontSize(kit.CaptionFont).TextColor(p.Link) })
 		}
 		if e.billsByRate() {
 			label := t("provider_billing_rate")
@@ -323,7 +323,7 @@ func providerForm(c *ui.Context, m *Controller, e *providerEditor) {
 			}
 			kit.GhostLook(c, ui.ButtonBase(c.Key("advanced")).Label(label).Expanded(e.advanced), false).Height(28).PaddingX(4).Gap(4).AlignSelf(ui.Start).
 				Children(func() {
-					ui.Text(c, label).FontSize(14).SingleLine()
+					ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
 					ui.Icon(c, chevron).FontSize(14).TextColor(theme.Of(c).MutedForeground)
 				}).OnClick(func() {
 				e.advanced = !e.advanced
@@ -346,7 +346,7 @@ func providerForm(c *ui.Context, m *Controller, e *providerEditor) {
 					// and its removal; Add header is the + beside the title.
 					ui.Column(c.Key("headers")).Gap(8).Children(func() {
 						ui.Row(c.Key("title")).Gap(4).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, t("provider_headers")).FontSize(14).FontWeight(500).TextColor(theme.Of(c).PopoverForeground)
+							ui.Text(c, t("provider_headers")).FontSize(kit.RowFont).TextColor(theme.Of(c).PopoverForeground)
 							kit.Action(c.Key("add"), icons.Plus, t("mcp_add_header"), e.probing).Size(24, 24).
 								OnClick(func() { e.headers = append(e.headers, header{}) })
 						})
@@ -375,7 +375,7 @@ func providerForm(c *ui.Context, m *Controller, e *providerEditor) {
 			return
 		}
 		ui.Row(c.Key("models-heading")).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, t("provider_models")).FontSize(14).FontWeight(500).Grow(1)
+			ui.Text(c, t("provider_models")).FontSize(kit.RowFont).Grow(1)
 			label := t("provider_discover")
 			if e.probing {
 				label = t("provider_querying")
@@ -437,7 +437,7 @@ func billingRateInput(c *ui.Context, e *providerEditor, label string) {
 		ui.TextInput(c.Key("input"), &e.billingRate).Label(label + " (%)").Placeholder(formatBillingRate(nil)).
 			Invalid(!valid).PaddingEnd(32).FillWidth().Disabled(e.probing)
 		ui.Row(c.Key("unit")).Absolute().Top(0).Bottom(0).End(12).AlignItems(ui.Center).IgnoreInput(true).Children(func() {
-			ui.Text(c, "%").FontSize(14).TextColor(theme.Of(c).MutedForeground)
+			ui.Text(c, "%").FontSize(kit.RowFont).TextColor(theme.Of(c).MutedForeground)
 		})
 	})
 }
@@ -553,12 +553,12 @@ func modelForm(c *ui.Context, d *modelDraft, api string) {
 		// them at full width.
 		ui.Column(c.Key("context")).Gap(8).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, t("provider_context")).FontSize(14).FontWeight(500).Grow(1).Shrink(1).MinWidth(0).SingleLine().
+				ui.Text(c, t("provider_context")).FontSize(kit.RowFont).Grow(1).Shrink(1).MinWidth(0).SingleLine().
 					TextColor(p.PopoverForeground)
 				for _, n := range []int{128000, 200000, 400000, 1000000} {
 					s := strconv.Itoa(n)
 					b := kit.Ghost(c.Key(n), tokens(c, n), d.context == s).Height(24).PaddingX(8).Border(1, p.Border).Shrink(0).Disabled(d.pending)
-					b.Children(func() { ui.Text(c, tokens(c, n)).FontSize(12) }).OnClick(func() { d.context = s })
+					b.Children(func() { ui.Text(c, tokens(c, n)).FontSize(kit.CaptionFont) }).OnClick(func() { d.context = s })
 				}
 			})
 			ui.TextInput(c.Key("input"), &d.context).Label(t("provider_context")).Placeholder(t("form_tokens_hint")).FillWidth().Disabled(d.pending)
@@ -657,7 +657,7 @@ func effortTag(c *ui.Context, j int, name string, isDefault, pending bool, choos
 			if isDefault {
 				ui.Icon(c, icons.Check).FontSize(12).Shrink(0)
 			}
-			ui.Text(c, name).FontSize(13).SingleLine()
+			ui.Text(c, name).FontSize(kit.RowFont).SingleLine()
 		})
 		switch {
 		case isDefault:
@@ -723,7 +723,7 @@ func capabilityForm(c *ui.Context, d *modelDraft, api string) {
 	// A group is a row of the capability table: its label in the first
 	// column, sized to the longest, with its tooltip, and its boxes beside it.
 	group := func(key, tip string, boxes func()) {
-		label := ui.Text(c.Key(key+"-label"), t(key)).FontSize(14).TextColor(p.MutedForeground).SingleLine().AlignSelf(ui.Center)
+		label := ui.Text(c.Key(key+"-label"), t(key)).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine().AlignSelf(ui.Center)
 		if tip != "" {
 			kit.Tooltip(c, label, t(tip))
 		}
@@ -733,11 +733,11 @@ func capabilityForm(c *ui.Context, d *modelDraft, api string) {
 		// The heading with Follow catalog at its right, which wraps under it
 		// in a narrow form.
 		ui.Row(c.Key("head")).Wrap().GapX(12).GapY(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c.Key("heading"), t("provider_capabilities")).FontSize(14).FontWeight(500).SingleLine().Grow(1).
+			ui.Text(c.Key("heading"), t("provider_capabilities")).FontSize(kit.RowFont).SingleLine().Grow(1).
 				TextColor(p.PopoverForeground)
 			ui.Row(c.Key("follow")).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
 				follow := !x.CustomCapabilities
-				label := ui.Text(c.Key("label"), t("provider_cap_follow_catalog")).FontSize(13).SingleLine().TextColor(p.MutedForeground)
+				label := ui.Text(c.Key("label"), t("provider_cap_follow_catalog")).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
 				if follow && x.Inputs == nil && strings.TrimSpace(d.id) != "" {
 					kit.Tooltip(c, label, t("provider_cap_catalog_unknown"))
 				}
@@ -774,7 +774,7 @@ func capabilityForm(c *ui.Context, d *modelDraft, api string) {
 				}
 				if len(outputs) != 0 {
 					group("provider_cap_output", "", func() {
-						ui.Text(c.Key("native"), strings.Join(outputs, ", ")).FontSize(14).TextColor(p.PopoverForeground)
+						ui.Text(c.Key("native"), strings.Join(outputs, ", ")).FontSize(kit.RowFont).TextColor(p.PopoverForeground)
 					})
 				}
 				group("provider_cap_functions", "", func() {

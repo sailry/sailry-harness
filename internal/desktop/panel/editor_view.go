@@ -186,7 +186,7 @@ func (pr *Project) editorFooter(c *ui.Context, path string, markdown bool) {
 	}
 	palette := theme.Of(c)
 	ui.Row(c.Key("footer")).Height(footer).Shrink(0).PaddingX(12).Gap(12).BorderWidth(1, 0, 0, 0).BorderColor(palette.Border).TextColor(palette.MutedForeground).Children(func() {
-		ui.Text(c, path).FontSize(12).SingleLine().Grow(1).Shrink(1).ContextMenu(func(menu *ui.Menu) {
+		ui.Text(c, path).FontSize(kit.CaptionFont).SingleLine().Grow(1).Shrink(1).ContextMenu(func(menu *ui.Menu) {
 			if menu.Item(i18n.T(c, "files_copy_path")).Chosen() {
 				c.WriteClipboard(path)
 			}
@@ -195,16 +195,16 @@ func (pr *Project) editorFooter(c *ui.Context, path string, markdown bool) {
 			}
 		})
 		if state.saving {
-			ui.Text(c, i18n.T(c, "files_saving")).FontSize(12).SingleLine()
+			ui.Text(c, i18n.T(c, "files_saving")).FontSize(kit.CaptionFont).SingleLine()
 		} else if state.changed {
-			ui.Text(c, i18n.T(c, "files_changed_on_disk")).FontSize(12).SingleLine()
+			ui.Text(c, i18n.T(c, "files_changed_on_disk")).FontSize(kit.CaptionFont).SingleLine()
 		} else if state.partial {
-			ui.Text(c, i18n.T(c, "files_content_partial")).FontSize(12).SingleLine()
+			ui.Text(c, i18n.T(c, "files_content_partial")).FontSize(kit.CaptionFont).SingleLine()
 		}
-		ui.Text(c, i18n.T(c, "files_cursor_position", "line", line, "column", column)).FontSize(12).SingleLine()
-		ui.Text(c, "UTF-8").FontSize(12).SingleLine()
+		ui.Text(c, i18n.T(c, "files_cursor_position", "line", line, "column", column)).FontSize(kit.CaptionFont).SingleLine()
+		ui.Text(c, "UTF-8").FontSize(kit.CaptionFont).SingleLine()
 		if language != "" {
-			ui.Text(c, language).FontSize(12).SingleLine()
+			ui.Text(c, language).FontSize(kit.CaptionFont).SingleLine()
 		}
 	})
 }

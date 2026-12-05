@@ -144,7 +144,7 @@ func (s *State) draftRecovery(c *ui.Context, ctx *Context) {
 			for i, d := range r.drafts {
 				ui.Column(c.Key(i)).Gap(4).Children(func() {
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, d.text).FontSize(14).Grow(1).MinWidth(0).MaxLines(3).Selectable()
+						ui.Text(c, d.text).FontSize(kit.RowFont).Grow(1).MinWidth(0).MaxLines(3).Selectable()
 						blocked := func() bool {
 							return ctx.Readonly || s.attachmentsLocked() || s.Dictation.Phase != Idle || !s.draftEmpty() || !d.onHost(s.Host)
 						}

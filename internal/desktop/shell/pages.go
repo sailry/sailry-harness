@@ -169,6 +169,7 @@ func (a *App) ClosePage() bool {
 func (a *App) closePageTab(c *ui.Context) bool {
 	if close := a.workspaceSlots().Close; close != nil {
 		close(c)
+		a.mainPane.Focus(c)
 		return true
 	}
 	k, pr := a.paged(), a.project()
@@ -291,7 +292,7 @@ func (a *App) projectPrompt(c *ui.Context, k panel.Kind) {
 		label := i18n.T(c, "project_new")
 		kit.Primary(c.Key("new-project"), label, false).Children(func() {
 			ui.Icon(c, icons.Plus).FontSize(16)
-			ui.Text(c, label).FontSize(14)
+			ui.Text(c, label).FontSize(kit.RowFont)
 		}).OnClick(func() { a.Sidebar.OpenEditor(nil) })
 	}}).Grow(1).Justify(ui.Center)
 	sidebar.Dialogs(c, a.Sidebar)

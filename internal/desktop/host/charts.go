@@ -183,15 +183,15 @@ func hover(c *ui.Context, area ui.Element, top float64, read readout, all []seri
 		kit.Anchored(tip, guide, kit.TipLayer)
 		kit.Attach(kit.Floating(c, tip), guide, kit.Right, 8)
 		tip.Radius(p.Radius).Padding(6, 10).Gap(4).IgnoreInput(true).Children(func() {
-			ui.Text(c, Clock(read.history[at].At)).FontSize(12).Font("monospace").SingleLine().TextColor(p.MutedForeground)
+			ui.Text(c, Clock(read.history[at].At)).FontSize(kit.CaptionFont).Font("monospace").SingleLine().TextColor(p.MutedForeground)
 			for i, s := range all {
 				if at >= len(s.values) {
 					continue
 				}
 				ui.Row(c.Key(i)).Gap(6).AlignItems(ui.Center).Children(func() {
 					tick(c, s.color)
-					ui.Text(c, s.name).FontSize(12).SingleLine().Grow(1).TextColor(p.MutedForeground)
-					ui.Text(c, read.text(s.values[at])).FontSize(14).Font("monospace").SingleLine().MinWidth(read.width).TextAlign(ui.End)
+					ui.Text(c, s.name).FontSize(kit.CaptionFont).SingleLine().Grow(1).TextColor(p.MutedForeground)
+					ui.Text(c, read.text(s.values[at])).FontSize(kit.RowFont).Font("monospace").SingleLine().MinWidth(read.width).TextAlign(ui.End)
 				})
 			}
 		})

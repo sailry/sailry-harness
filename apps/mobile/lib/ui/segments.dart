@@ -81,7 +81,7 @@ class Segments<T> extends StatelessWidget {
     final onBrand =
         ThemeData.estimateBrightnessForColor(brand) == Brightness.dark
         ? Colors.white
-        : const Color(0xff1c1b17);
+        : SailryTheme.darkInk;
     final color = chosen ? onBrand : colors.onSurfaceVariant;
     final text = label(value);
     final content = icon == null

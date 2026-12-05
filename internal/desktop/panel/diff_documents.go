@@ -89,7 +89,7 @@ func (pr *Project) gitDocumentLabel(id, fallback string) string {
 func gitDocumentFile(c *ui.Context, box ui.Element, file GitDocumentFile, fit, narrow bool) {
 	if file.Binary {
 		box.Children(func() {
-			ui.Text(c, binaryDiff(c, file.Size)).FontSize(14).TextColor(theme.Of(c).MutedForeground)
+			ui.Text(c, binaryDiff(c, file.Size)).FontSize(kit.RowFont).TextColor(theme.Of(c).MutedForeground)
 		})
 		return
 	}
@@ -144,7 +144,7 @@ func (pr *Project) gitDocument(c *ui.Context, id string, narrow bool) bool {
 	} else if !document.combined {
 		gitDocumentFile(c, ui.Column(c.Key(id)).Grow(1).MinHeight(0), document.files[0], false, narrow)
 		if document.files[0].Truncated && !document.files[0].Binary {
-			ui.Text(c, i18n.T(c, "git_diff_partial")).FontSize(14).Padding(8, 12).TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T(c, "git_diff_partial")).FontSize(kit.RowFont).Padding(8, 12).TextColor(p.MutedForeground)
 		}
 	} else {
 		ui.Scroll(c.Key(id)).Grow(1).MinHeight(0).Padding(8).Gap(8).Children(func() {
@@ -162,9 +162,9 @@ func (pr *Project) gitDocument(c *ui.Context, id string, narrow bool) bool {
 						}
 						ui.Icon(c, arrow).FontSize(12).Shrink(0).TextColor(p.MutedForeground)
 						ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
-							ui.Text(c, baseName(file.Path)).FontSize(14).SingleLine().Shrink(1).MinWidth(0)
+							ui.Text(c, baseName(file.Path)).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0)
 							if directory := parentDir(file.Path); directory != "" {
-								ui.Text(c, directory).FontSize(14).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+								ui.Text(c, directory).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 							}
 						})
 						stats(c, p, file.Added, file.Removed)
@@ -172,13 +172,13 @@ func (pr *Project) gitDocument(c *ui.Context, id string, narrow bool) bool {
 					if open {
 						gitDocumentFile(c, ui.Column(c.Key("diff")).BorderWidth(1, 0, 0, 0).BorderColor(p.Border), file, true, narrow)
 						if file.Truncated && !file.Binary {
-							ui.Text(c, i18n.T(c, "git_diff_partial")).FontSize(14).Padding(8, 12).TextColor(p.MutedForeground)
+							ui.Text(c, i18n.T(c, "git_diff_partial")).FontSize(kit.RowFont).Padding(8, 12).TextColor(p.MutedForeground)
 						}
 					}
 				})
 			}
 			if document.truncated {
-				ui.Text(c, i18n.T(c, "git_diff_partial")).FontSize(14).Padding(8, 12).TextColor(p.MutedForeground)
+				ui.Text(c, i18n.T(c, "git_diff_partial")).FontSize(kit.RowFont).Padding(8, 12).TextColor(p.MutedForeground)
 			}
 		})
 	}
@@ -195,9 +195,9 @@ const allChanges = ":changes"
 // stats is a change's +N −M, each only when not 0.
 func stats(c *ui.Context, p *theme.Palette, add, del int) {
 	if add > 0 {
-		ui.Textf(c, "+%d", add).FontSize(12).Shrink(0).TextColor(p.Success)
+		ui.Textf(c, "+%d", add).FontSize(kit.CaptionFont).Shrink(0).TextColor(p.Success)
 	}
 	if del > 0 {
-		ui.Textf(c, "−%d", del).FontSize(12).Shrink(0).TextColor(p.Danger)
+		ui.Textf(c, "−%d", del).FontSize(kit.CaptionFont).Shrink(0).TextColor(p.Danger)
 	}
 }

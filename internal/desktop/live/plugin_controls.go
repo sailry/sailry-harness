@@ -475,7 +475,7 @@ func (r *Runtime) renderPluginControl(view *ui.Context, registry *plugins.Regist
 				} else {
 					ui.Icon(view, icon).FontSize(16)
 				}
-				ui.Text(view, label).FontSize(14)
+				ui.Text(view, label).FontSize(kit.RowFont)
 			})
 			return
 		}
@@ -495,7 +495,7 @@ func (r *Runtime) renderPluginControl(view *ui.Context, registry *plugins.Regist
 					ui.Icon(view, icon).FontSize(16)
 				}
 				if entry.Declaration.Slot != "model" && entry.Declaration.Kind != "indicator" {
-					ui.Text(view, label).FontSize(14).SingleLine()
+					ui.Text(view, label).FontSize(kit.RowFont).SingleLine()
 				}
 			})
 		if entry.Declaration.Slot == "model" || entry.Declaration.Kind == "indicator" {
@@ -581,7 +581,7 @@ func (r *Runtime) renderPluginControl(view *ui.Context, registry *plugins.Regist
 				value = text
 			}
 		}
-		kit.Tooltip(view, ui.Text(view, value).FontSize(12).TextColor(palette.MutedForeground), label)
+		kit.Tooltip(view, ui.Text(view, value).FontSize(kit.CaptionFont).TextColor(palette.MutedForeground), label)
 	default:
 		button := ui.ButtonBase(view)
 		look(button)

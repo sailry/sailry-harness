@@ -88,7 +88,7 @@ type App struct {
 	Mode    theme.Mode
 	Effects bool // the theme's animated effects
 	// Surfaces are the window materials' opacities (Appearance).
-	Surfaces    theme.Surfaces
+	Surfaces        theme.Surfaces
 	Page            Page
 	defaultPage     Page
 	projectsEnabled bool
@@ -161,9 +161,9 @@ type App struct {
 	// ProviderUI is installed with the optional model channels page.
 	ProviderUI     ProviderUI
 	sshHostInstall bool
-	Website    string
-	Feedback   string
-	Messages   *conversation.State
+	Website        string
+	Feedback       string
+	Messages       *conversation.State
 	// overviews are the session overview popovers by conversation, each
 	// opened by its conversation's own button (conversationActions); band
 	// is the header's main region as the activity strip fits into it
@@ -225,12 +225,12 @@ type App struct {
 	overview     *projectOverview
 	// The panes that take the focus: the main column, where the
 	// conversation or a page shows, and the right panel (pane).
-	mainPane, panelPane ui.Handle
-	sent                []string // the native menu's commands (Do)
-	modal               bool     // a modal dialog of Kit's showed in the last frame
-	fileSaveEnabled     bool
-	fileSaveMenu        func(bool)
-	menuKeys            []menuKey // the native menu's items with a key (syncMenuKeys)
+	mainPane, panelPane, panelHeaderPane ui.Handle
+	sent                                 []string // the native menu's commands (Do)
+	modal                                bool     // a modal dialog of Kit's showed in the last frame
+	fileSaveEnabled                      bool
+	fileSaveMenu                         func(bool)
+	menuKeys                             []menuKey // the native menu's items with a key (syncMenuKeys)
 	// minimizeWindow minimizes the window the Window menu's Minimize was
 	// chosen in (WindowMinimize).
 	minimizeWindow func()
@@ -420,7 +420,7 @@ func (a *App) View(c *ui.Context) {
 	kit.SetEffects(a.Effects)
 	if a.panels.focusMain {
 		a.panels.focusMain = false
-		if c.FocusWithin(a.panelPane) {
+		if a.panelFocused(c) {
 			a.mainPane.Focus(c)
 		}
 	}
@@ -745,6 +745,8 @@ func (a *App) details(c *ui.Context, f frame, fill ui.Color) {
 				var pr *panel.Project
 				if a.Page == ConversationPage {
 					pr = a.panels.project
+				} else {
+					pr = a.modulePanelProject()
 				}
 				panel.View(c, a.Panel, pr, kit.KeyText)
 			}
@@ -763,6 +765,7 @@ func (a *App) syncPanel() {
 		} else {
 			a.Panel.Scope = ""
 		}
+		a.Panel.BindProject(a.modulePanelProject())
 	} else {
 		a.Panel.Scope = ""
 		switch target := a.ActiveWorkspacePane(); {
@@ -789,6 +792,9 @@ func (a *App) syncPanel() {
 		}
 		a.panels.project = a.project()
 		a.Panel.BindProject(a.panels.project)
+	}
+	if !a.sampled() && a.Hooks.RenderChild != nil {
+		a.Panel.Child = a.Hooks.RenderChild
 	}
 	a.Panel.Focus = func(c *ui.Context) {
 		if a.PanelOpen {
@@ -916,6 +922,10 @@ func (a *App) pane(c *ui.Context, e ui.Element, ref *ui.Handle, closes bool, clo
 	if closes && e.Shortcut(CloseFocused.Mods, CloseFocused.Key) && !c.ShortcutRepeated() {
 		close()
 	}
+}
+
+func (a *App) panelFocused(c *ui.Context) bool {
+	return c.FocusWithin(a.panelPane) || c.FocusWithin(a.panelHeaderPane)
 }
 
 // closeTab is ⌘W in the right panel: its active tab, the focus staying in the

@@ -282,7 +282,7 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState) {
 				if cur.KeyConfigured && st.apiKey == "" {
 					ui.Row(c.Key("clear-key")).AlignItems(ui.Center).Gap(8).Children(func() {
 						ui.Switch(c.Key("switch"), &st.clearKey).Label(t("search_remove_key")).Disabled(locked)
-						ui.Text(c, t("search_remove_key")).FontSize(13).TextColor(p.MutedForeground)
+						ui.Text(c, t("search_remove_key")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 					})
 				}
 			})
@@ -309,7 +309,7 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState) {
 					if cur.BasicConfigured && st.username == "" && st.password == "" {
 						ui.Row(c.Key("clear-basic")).AlignItems(ui.Center).Gap(8).Children(func() {
 							ui.Switch(c.Key("switch"), &st.clearBasic).Label(t("search_remove_basic")).Disabled(locked)
-							ui.Text(c, t("search_remove_basic")).FontSize(13).TextColor(p.MutedForeground)
+							ui.Text(c, t("search_remove_basic")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 						})
 					}
 				})

@@ -209,21 +209,21 @@ func (s *State) gitChanges(c *ui.Context, ch Changes, actions Actions) {
 	placeStart(kit.Popover(c, b, &s.act.changes, func() {
 		// The files' count leads; the totals end the line, over the rows'.
 		ui.Row(c.Key("totals")).Gap(8).Padding(6, 4, 8, 4).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, i18n.T(c, "directory_count_files", "count", ch.Files)).FontSize(13).SingleLine().TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T(c, "directory_count_files", "count", ch.Files)).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
 			ui.Spacer(c)
-			ui.Textf(c, "+%d", ch.Added).FontSize(13).FontWeight(600).SingleLine().TextColor(p.Success)
-			ui.Textf(c, "-%d", ch.Removed).FontSize(13).FontWeight(600).SingleLine().TextColor(p.Danger)
+			ui.Textf(c, "+%d", ch.Added).FontSize(kit.RowFont).SingleLine().TextColor(p.Success)
+			ui.Textf(c, "-%d", ch.Removed).FontSize(kit.RowFont).SingleLine().TextColor(p.Danger)
 		})
 		for _, f := range ch.Recent {
 			dir, base := path.Split(f.Path)
 			kit.Ghost(c.Key(f.Path), f.Path, false).FillWidth().Height(32).PaddingX(4).Gap(8).Children(func() {
 				ui.Icon(c, icons.File).FontSize(14).TextColor(p.MutedForeground)
 				ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, base).FontSize(14).SingleLine().Shrink(0).MaxWidth(200).TextColor(p.Foreground)
-					ui.Text(c, strings.TrimSuffix(dir, "/")).FontSize(12).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+					ui.Text(c, base).FontSize(kit.RowFont).SingleLine().Shrink(0).MaxWidth(200).TextColor(p.Foreground)
+					ui.Text(c, strings.TrimSuffix(dir, "/")).FontSize(kit.CaptionFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 				})
-				ui.Textf(c, "+%d", f.Added).FontSize(12).SingleLine().TextColor(p.Success)
-				ui.Textf(c, "-%d", f.Removed).FontSize(12).SingleLine().TextColor(p.Danger)
+				ui.Textf(c, "+%d", f.Added).FontSize(kit.CaptionFont).SingleLine().TextColor(p.Success)
+				ui.Textf(c, "-%d", f.Removed).FontSize(kit.CaptionFont).SingleLine().TextColor(p.Danger)
 			}).OnClick(func() {
 				s.act.changes = false
 				actions.OpenChange(f.Path)
@@ -311,9 +311,9 @@ func (s *State) badge(c *ui.Context, b StatusBadge, actions Actions) {
 			return
 		}
 		if body := pn.Body.in(c); body != "" {
-			ui.Text(c, body).FontSize(14).Selectable().TextColor(p.Foreground)
+			ui.Text(c, body).FontSize(kit.RowFont).Selectable().TextColor(p.Foreground)
 		} else {
-			ui.Text(c, pn.Empty.in(c)).FontSize(14).TextColor(p.MutedForeground)
+			ui.Text(c, pn.Empty.in(c)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 		}
 		if len(pn.Buttons) > 0 {
 			ui.Row(c.Key("footer")).Gap(8).Padding(8, 0, 0, 0).Justify(ui.End).Children(func() {
@@ -321,7 +321,7 @@ func (s *State) badge(c *ui.Context, b StatusBadge, actions Actions) {
 					text := x.Label.in(c)
 					var bt ui.Element
 					if x.Ghost {
-						bt = kit.Ghost(c.Key(x.ID), text, false).PaddingX(8).Children(func() { ui.Text(c, text).FontSize(14) })
+						bt = kit.Ghost(c.Key(x.ID), text, false).PaddingX(8).Children(func() { ui.Text(c, text).FontSize(kit.RowFont) })
 					} else {
 						bt = kit.Secondary(c.Key(x.ID), text)
 					}
@@ -409,7 +409,7 @@ func (s *State) commandActivity(c *ui.Context, a Activity, actions Actions) {
 	placeStart(kit.Popover(c, trigger, &s.act.commands, func() {
 		c.After(time.Second) // the elapsed times tick while it shows
 		if unavailable {
-			ui.Text(c, i18n.T(c, "background_unavailable")).FontSize(14).TextColor(theme.Of(c).MutedForeground)
+			ui.Text(c, i18n.T(c, "background_unavailable")).FontSize(kit.RowFont).TextColor(theme.Of(c).MutedForeground)
 		}
 		ui.Scroll(c.Key("background-rows")).MaxHeight(320).Gap(4).Children(func() {
 			for _, cmd := range running {
@@ -522,7 +522,7 @@ func (s *State) commandRow(c *ui.Context, cmd Command, connected bool, actions A
 			text := strings.Join(strings.Fields(cmd.Command), " ")
 			ui.ButtonBase(c.Key("toggle")).Label(text).Grow(1).Shrink(1).MinWidth(0).Height(24).Justify(ui.Start).
 				Cursor(ui.CursorPointer).Children(func() {
-				ui.Text(c, text).FontSize(14).SingleLine().TextColor(p.MutedForeground)
+				ui.Text(c, text).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
 			}).OnClick(func() {
 				if open {
 					s.act.command = ""
@@ -530,7 +530,7 @@ func (s *State) commandRow(c *ui.Context, cmd Command, connected bool, actions A
 					s.act.command = cmd.ID
 				}
 			})
-			ui.Text(c, conversation.Elapsed(c.Now().Sub(cmd.Started))).FontSize(12).Shrink(0).TextColor(p.MutedForeground)
+			ui.Text(c, conversation.Elapsed(c.Now().Sub(cmd.Started))).FontSize(kit.CaptionFont).Shrink(0).TextColor(p.MutedForeground)
 			icon := icons.ChevronRight
 			switch {
 			case hovered:
@@ -542,11 +542,11 @@ func (s *State) commandRow(c *ui.Context, cmd Command, connected bool, actions A
 				Disabled(!connected || cmd.Status == CommandStopping || s.ActivityCallbacks != nil && s.ActivityCallbacks.CommandBusy != nil && s.ActivityCallbacks.CommandBusy(cmd.ID)).OnClick(func() { actions.StopCommand(cmd.ID) })
 		})
 		if open && s.ActivityCallbacks != nil && s.ActivityCallbacks.CommandError != nil && s.ActivityCallbacks.CommandError(cmd.ID) {
-			ui.Text(c, i18n.T(c, "background_unavailable")).FontSize(14).TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T(c, "background_unavailable")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 		} else if open && cmd.Output != "" {
 			ui.Scroll(c.Key("output")).MaxHeight(160).Margin(6, 0, 4, 0).Padding(8, 12).Radius(p.Radius).
 				Background(p.Background).Children(func() {
-				ui.Text(c, cmd.Output).Font("monospace").FontSize(12).LineHeight(18.0 / 12).Selectable().
+				ui.Text(c, cmd.Output).Font("monospace").FontSize(kit.CaptionFont).LineHeight(18.0 / 12).Selectable().
 					TextColor(p.MutedForeground)
 			})
 		}
@@ -600,10 +600,10 @@ func (s *State) subagentRow(c *ui.Context, k conversation.Child, name string, li
 	row := kit.Ghost(c.Key(k.ID), name, false).Height(26).PaddingX(8).Gap(8).Justify(ui.Start).
 		Children(func() {
 			kit.ChildAvatar(c, k.ID, k.Avatar, 16)
-			ui.Text(c, name).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(theme.Of(c).MutedForeground)
+			ui.Text(c, name).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(theme.Of(c).MutedForeground)
 			if live && !k.Unsynced && s.ActivityCallbacks != nil && s.ActivityCallbacks.ChildElapsed != nil {
 				if elapsed := s.ActivityCallbacks.ChildElapsed(k.ID, c.Now()); elapsed != "" {
-					ui.Text(c, elapsed).FontSize(12).Shrink(0).TextColor(theme.Of(c).MutedForeground)
+					ui.Text(c, elapsed).FontSize(kit.CaptionFont).Shrink(0).TextColor(theme.Of(c).MutedForeground)
 				}
 			}
 		}).OnClick(func() {

@@ -659,7 +659,7 @@ func teamDialog(c *ui.Context, m *page) {
 		kit.DialogHeader(c, title)
 		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(16).Disabled(e.pending || e.locked).Children(func() {
 			if e.def {
-				ui.Text(c, t("team_default_description")).FontSize(14).TextColor(theme.Of(c).MutedForeground)
+				ui.Text(c, t("team_default_description")).FontSize(kit.RowFont).TextColor(theme.Of(c).MutedForeground)
 			} else {
 				kit.Field(c, "name", t("settings_name"), "", func() {
 					ui.TextInput(c.Key("input"), &e.team.Name).Label(t("settings_name")).Placeholder(t("form_name_hint")).FillWidth()
@@ -701,9 +701,9 @@ func teamDialog(c *ui.Context, m *page) {
 						b.Children(func() {
 							if leadRole != nil {
 								kit.RoleAvatar(c, leadRole.ID, leadRole.Avatar, 20)
-								ui.Text(c, leadRole.Name).FontSize(14).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+								ui.Text(c, leadRole.Name).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 							} else {
-								ui.Text(c, t("team_group_lead_none")).FontSize(14).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+								ui.Text(c, t("team_group_lead_none")).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 							}
 							ui.Icon(c, chevron).FontSize(14).Shrink(0).TextColor(p.MutedForeground)
 						})
@@ -959,8 +959,8 @@ func roleDialog(c *ui.Context, m *page) {
 				ui.Row(c.Key("market-banner")).FillWidth().Padding(12, 14).Gap(12).AlignItems(ui.Center).Radius(p.Radius).Border(1, p.Border).Background(p.Surface).Children(func() {
 					ui.Icon(c, icons.Bot).FontSize(18).TextColor(p.MutedForeground)
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-						ui.Text(c, t("role_browse_market")).FontSize(14).FontWeight(500).SingleLine()
-						ui.Text(c, t("role_browse_market_hint")).FontSize(14).TextColor(p.MutedForeground).FillWidth()
+						ui.Text(c, t("role_browse_market")).FontSize(kit.RowFont).SingleLine()
+						ui.Text(c, t("role_browse_market_hint")).FontSize(kit.RowFont).TextColor(p.MutedForeground).FillWidth()
 					})
 					kit.Secondary(c.Key("open-market"), t("role_browse_market")).Disabled(locked).OnClick(func() {
 						e.open = false
@@ -1007,9 +1007,9 @@ func roleDialog(c *ui.Context, m *page) {
 							ui.Row(c.Key(sk.ID)).FillWidth().Padding(10, 12).Gap(10).AlignItems(ui.Center).Radius(p.Radius).Border(1, p.Border).Background(p.Surface).Children(func() {
 								ui.Icon(c, icons.BookOpen).FontSize(14).TextColor(p.MutedForeground).Shrink(0)
 								ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-									ui.Text(c, sk.Name).FontSize(14).FontWeight(500).SingleLine()
+									ui.Text(c, sk.Name).FontSize(kit.RowFont).SingleLine()
 									if sk.Description != "" {
-										ui.Text(c, sk.Description).FontSize(14).TextColor(p.MutedForeground).FillWidth()
+										ui.Text(c, sk.Description).FontSize(kit.RowFont).TextColor(p.MutedForeground).FillWidth()
 									}
 								})
 							})

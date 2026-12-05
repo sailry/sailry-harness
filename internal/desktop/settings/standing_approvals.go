@@ -117,7 +117,7 @@ func standingApprovalsSection(c *ui.Context, m *Model) {
 			label := t("standing_approvals_show_history")
 			kit.GhostLook(c, ui.ButtonBase(c.Key("history")).Label(label), s.ShowHistory).
 				Height(28).PaddingX(8).Gap(6).Shrink(0).Children(func() {
-				ui.Text(c, label).FontSize(13).SingleLine()
+				ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
 			}).OnClick(func() {
 				s.ShowHistory = !s.ShowHistory
 			})
@@ -168,7 +168,7 @@ func standingApprovalsSection(c *ui.Context, m *Model) {
 			if s.ShowHistory && len(history) > 0 {
 				p := theme.Of(c)
 				ui.Column(c.Key("history-list")).Gap(8).Margin(4, 0, 0, 0).Children(func() {
-					ui.Text(c, t("standing_approvals_history_title")).FontSize(12).TextColor(p.MutedForeground)
+					ui.Text(c, t("standing_approvals_history_title")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 					kit.Card(c, func() {
 						for _, g := range history {
 							standingApprovalRow(c, m, g, false)

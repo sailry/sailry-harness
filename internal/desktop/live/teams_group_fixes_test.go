@@ -285,25 +285,70 @@ func TestOrdinaryComposerBlocksUnsetBotAndUnsetTeamLeadModel(t *testing.T) {
 	comp := composer.New(modelKey(provider, "claude-sonnet"))
 	ctx := &composer.Context{Models: []composer.Model{{ID: modelKey(provider, "claude-sonnet"), Name: "Claude Sonnet"}}}
 
-	// Unset Bot must block sending.
+	// Unset Bot must block sending on a fresh draft.
 	comp.Role, comp.Team = unsetBotID.String(), ""
-	if blocked, notice := r.composerRecipientModelIssue(nil, comp, ctx); !blocked || notice == nil || !notice.Warning {
+	if blocked, notice := r.composerRecipientModelIssue(nil, nil, comp, ctx); !blocked || notice == nil || !notice.Warning {
 		t.Fatalf("expected unset Bot to block sending with warning notice, got blocked=%v notice=%+v", blocked, notice)
 	}
 	// Configured Bot must allow sending.
 	comp.Role, comp.Team = setBotID.String(), ""
-	if blocked, notice := r.composerRecipientModelIssue(nil, comp, ctx); blocked || notice != nil {
+	if blocked, notice := r.composerRecipientModelIssue(nil, nil, comp, ctx); blocked || notice != nil {
 		t.Fatalf("expected configured Bot to allow sending, got blocked=%v notice=%+v", blocked, notice)
 	}
-	// Team whose Lead has no model must block sending.
+	// Team whose Lead has no model must block sending on a fresh draft.
 	comp.Role, comp.Team = "", unsetTeamID.String()
-	if blocked, notice := r.composerRecipientModelIssue(nil, comp, ctx); !blocked || notice == nil || !notice.Warning {
+	if blocked, notice := r.composerRecipientModelIssue(nil, nil, comp, ctx); !blocked || notice == nil || !notice.Warning {
 		t.Fatalf("expected team with unset lead model to block sending, got blocked=%v notice=%+v", blocked, notice)
 	}
 	// Team whose Lead has a model must allow sending (even when another member is unset).
 	comp.Role, comp.Team = "", setTeamID.String()
-	if blocked, notice := r.composerRecipientModelIssue(nil, comp, ctx); blocked || notice != nil {
+	if blocked, notice := r.composerRecipientModelIssue(nil, nil, comp, ctx); blocked || notice != nil {
 		t.Fatalf("expected team with configured lead model to allow sending, got blocked=%v notice=%+v", blocked, notice)
+	}
+
+	// Persisted single-role task session whose role inherited a working model
+	// onto session.Config (or session.Roles.Models) must NOT block sending or
+	// show a missing-model notice even when the catalog role has no model.
+	taskSessID := protocol.NewSessionID()
+	overrideSessID := protocol.NewSessionID()
+	snap2 := snap
+	snap2.Sessions = []protocol.Session{
+		{
+			ID: taskSessID,
+			Config: protocol.SessionConfig{
+				Provider: provider,
+				Model:    "claude-sonnet",
+			},
+			Roles: protocol.RoleSnapshot{
+				Execution:    protocol.ConversationExecutionTeam,
+				SelectedRole: unsetBotID,
+				Profiles:     []protocol.RoleProfile{{ID: unsetBotID, Key: "unset-bot", Name: "Unset Bot", Revision: 1}},
+			},
+		},
+		{
+			ID: overrideSessID,
+			Roles: protocol.RoleSnapshot{
+				Execution:    protocol.ConversationExecutionTeam,
+				SelectedRole: unsetBotID,
+				Profiles:     []protocol.RoleProfile{{ID: unsetBotID, Key: "unset-bot", Name: "Unset Bot", Revision: 1}},
+				Models:       map[protocol.RoleID]protocol.RoleModel{unsetBotID: {Provider: provider, Model: "claude-sonnet"}},
+			},
+		},
+	}
+	local2 := client.New(&conversationTestTransport{snapshot: snap2})
+	if err := local2.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = local2.Close() })
+	r2, _ := mountSettingsPageFixture(t, local2, shell.Assemble(teamsdesktop.Register))
+	r2.initTeams()
+
+	comp.Role, comp.Team = unsetBotID.String(), ""
+	if blocked, notice := r2.composerRecipientModelIssue(nil, &viewmodel.Conversation{ID: taskSessID.String()}, comp, ctx); blocked || notice != nil {
+		t.Fatalf("expected persisted task session with session.Config model to allow sending, got blocked=%v notice=%+v", blocked, notice)
+	}
+	if blocked, notice := r2.composerRecipientModelIssue(nil, &viewmodel.Conversation{ID: overrideSessID.String()}, comp, ctx); blocked || notice != nil {
+		t.Fatalf("expected persisted session with session.Roles.Models override to allow sending, got blocked=%v notice=%+v", blocked, notice)
 	}
 }
 

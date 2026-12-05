@@ -99,7 +99,7 @@ func (s *State) terminal(c *ui.Context, t Terminal, title string) {
 	b.ContextMenu(func(m *ui.Menu) { s.terminalMenu(c, m, t, title) }).OnClick(func() { s.openTerminal(t.ID) })
 	b.TextColor(text).Children(func() {
 		status(c, t.Status)
-		kit.Level(c, ui.Text(c, title).FontSize(14).SingleLine().Grow(1).Shrink(1), 14, title)
+		kit.Level(c, ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1), 14, title)
 		ui.Icon(c, icons.Terminal).FontSize(12).TextColor(p.MutedForeground.Alpha(0.6)).PassThrough()
 	})
 }

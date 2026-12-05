@@ -220,10 +220,10 @@ func (card ActionCard) renderDataCard(c *ui.Context) {
 						titleBtn := ui.ButtonBase(c.Key("title")).Label(card.Title).Grow(1).MinWidth(0).
 							Cursor(ui.CursorPointer).OnClick(card.Open)
 						titleBtn.Children(func() {
-							ui.Text(c, card.Title).FontSize(kit.RowFont).FontWeight(600).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+							ui.Text(c, card.Title).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 						})
 					} else {
-						ui.Text(c.Key("title"), card.Title).FontSize(kit.RowFont).FontWeight(600).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+						ui.Text(c.Key("title"), card.Title).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 					}
 				} else {
 					ui.Spacer(c)
@@ -335,7 +335,7 @@ func (card ActionCard) renderRows(c *ui.Context, p *theme.Palette, standalone bo
 				if row.Code != "" {
 					ui.Text(rowCtx.Key("code"), row.Code).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine().Shrink(0)
 				}
-				ui.Text(rowCtx.Key("title"), row.Title).FontSize(kit.RowFont).FontWeight(500).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+				ui.Text(rowCtx.Key("title"), row.Title).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 				if row.Badge != "" {
 					kit.Badge(rowCtx.Key("badge"), row.Badge, kit.Neutral)
 				}

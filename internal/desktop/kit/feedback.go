@@ -44,10 +44,10 @@ func Details(c *ui.Context, open *bool, title, subtitle, detail string) {
 	p := theme.Of(c)
 	w, h := c.Size()
 	Dialog(c, open, func() {
-		ui.Text(c, title).FontSize(16).FontWeight(600).TextColor(p.PopoverForeground).PaddingEnd(24)
+		ui.Text(c, title).FontSize(DialogTitleFont).TextColor(p.PopoverForeground).PaddingEnd(24)
 		ui.Scroll(c.Key("detail")).Grow(1).Shrink(1).Gap(12).Children(func() {
 			if subtitle != "" {
-				ui.Text(c, subtitle).FontSize(14).TextColor(p.MutedForeground)
+				ui.Text(c, subtitle).FontSize(RowFont).TextColor(p.MutedForeground)
 			}
 			Markdown(c, detail, MarkdownProps{})
 		})

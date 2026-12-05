@@ -335,7 +335,7 @@ func (r *Runtime) attachmentOutcome(c *ui.Context, err error) {
 	outcome, toastKey := outcomeKey(err, key, "files_upload_changed", "chat_attachment_unknown")
 	kit.Toast(c, outcome, i18n.T(c, toastKey))
 	attrs := []slog.Attr{slog.String("reason", sourceError.reason), slog.String("cause_code", "attachment_"+sourceError.reason)}
-	if sourceError.reason == "directory" || sourceError.reason == "special_source" {
+	if sourceError.reason == "directory" || sourceError.reason == "special_source" || sourceError.reason == "too_large" {
 		attrs = append(attrs, slog.String("area", "desktop"), slog.String("operation", key),
 			slog.String("phase", logging.Failed), slog.String("code", string(faultCode(err))), slog.String("detail", err.Error()))
 		logging.Emit(slog.LevelWarn, attrs...)

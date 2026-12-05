@@ -583,3 +583,99 @@ func childTray(t *testing.T) {
 		t.Error("a subagent's tray sent or edited a message")
 	}
 }
+
+func TestSendQueuedInNamedGroupChatSendsQueuedTurn(t *testing.T) {
+	node, project, worktree, provider := protocol.NodeID{1}, protocol.ProjectID{2}, protocol.WorktreeID{3}, protocol.ProviderID{4}
+	session, running, queued := protocol.SessionID{5}, protocol.TurnID{6}, protocol.TurnID{7}
+	config := protocol.DefaultSessionConfig()
+	config.Provider, config.Model, config.Mode, config.Permission = provider, "fixture", "code", "ask"
+	config.Effort = protocol.Effort{Kind: "default"}
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node = node
+	snapshot.Projects = []protocol.Project{{ID: project, Name: "Workspace", Path: "/fixture/project"}}
+	snapshot.Worktrees = []protocol.Worktree{{ID: worktree, Project: &project, Path: "/fixture/project", Main: true}}
+	snapshot.Sessions = []protocol.Session{{
+		ID:          session,
+		Project:     &project,
+		Worktree:    worktree,
+		Revision:    1,
+		Config:      config,
+		Roles:       protocol.DefaultRoleSnapshot(),
+		Association: &protocol.ConversationAssociation{Kind: protocol.NamedGroupChatAssociationKind, ID: "group-1"},
+	}}
+	run := protocol.ConversationRun{Session: session, Turn: running, Worktree: worktree, Sequence: 1, Revision: 1, Kind: protocol.ConversationRunKindTask, Status: protocol.ConversationStatusRunning}
+	snapshot.Sessions[0].Activity.Title = "Group Chat"
+	snapshot.Sessions[0].Activity.Run = &run
+	queue := protocol.ConversationQueue{
+		Revision: 3,
+		Items: []protocol.ConversationPending{{
+			Turn:           queued,
+			Kind:           protocol.ConversationRunKindTask,
+			Revision:       1,
+			ConfigRevision: 1,
+			Ready:          true,
+			Preview:        "@bot follow up",
+		}},
+	}
+	transport := &conversationTestTransport{snapshot: snapshot}
+	transport.conversation = protocol.DefaultConversationSnapshot()
+	transport.conversation.Node, transport.conversation.Sequence = node, 4
+	transport.conversation.Page.Session, transport.conversation.Page.Revision = session, 9
+	transport.conversation.Page.Runs = []protocol.ConversationRun{run}
+	transport.conversation.Page.Queue = queue
+	transport.handle = func(request protocol.Request) (link.Response, bool) {
+		switch request.Command.Kind {
+		case "guide_queued_turn", "send_queued_turn":
+			return link.Response{Output: protocol.Output{Kind: "queue", Data: protocol.ConversationQueueUpdate{Session: session, Queue: queue}}}, true
+		}
+		return link.Response{}, false
+	}
+
+	controller := client.New(transport)
+	if err := controller.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	r, err := NewWithPreferences(t.Context(), controller, preferences.Open(t.TempDir()+"/preferences.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	r.startConversationFeed(session, "en")
+	feed := r.conversationFeeds[session]
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		r.takeConversationFeed(session, feed)
+		if st, ok := r.controller.Conversation(session); ok && len(st.Snapshot.Page.Queue.Items) == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			st, ok := r.controller.Conversation(session)
+			t.Fatalf("timed out waiting for group chat conversation snapshot (ok=%v connected=%v items=%d)", ok, st.Connected, len(st.Snapshot.Page.Queue.Items))
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	cv := &viewmodel.Conversation{Node: node.String(), ID: session.String()}
+	ran := false
+	actionWindow := ui.NewTester(func(c *ui.Context) {
+		if ran {
+			return
+		}
+		ran = true
+		(&conversationActions{r: r, c: c, cv: cv, comp: r.App.Composer(cv.ID)}).SendQueued(queued.String())
+	}, 320, 120)
+	actionWindow.Frame()
+	r.workers.Wait()
+
+	var kinds []string
+	for _, req := range transport.requests {
+		if req.Command.Kind == "guide_queued_turn" || req.Command.Kind == "send_queued_turn" {
+			kinds = append(kinds, req.Command.Kind)
+		}
+	}
+	if len(kinds) != 1 || kinds[0] != "send_queued_turn" {
+		t.Fatalf("SendQueued in named group chat sent %v, want [send_queued_turn]", kinds)
+	}
+}

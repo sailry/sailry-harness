@@ -56,7 +56,7 @@ func processPanel(c *ui.Context, s *State, h *Host, m *Metrics, t tones, act Act
 	panel(c, "processes", false, func() {
 		kit.Toolbar(c, i18n.T(c, "metrics_processes"), total, &s.query, i18n.T(c, "host_process_search"), nil)
 		if total > len(m.Processes) && len(m.Processes) > 0 {
-			ui.Text(c.Key("limited"), i18n.T(c, "host_process_limited")).FontSize(12).TextColor(p.MutedForeground)
+			ui.Text(c.Key("limited"), i18n.T(c, "host_process_limited")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 		}
 		if len(rows) == 0 {
 			empty := "host_process_empty"
@@ -96,7 +96,7 @@ func processTable(c *ui.Context, s *State, t tones, columns []ui.TableColumn, ro
 		cell.Children(func() {
 			switch col {
 			case 0:
-				ui.Text(c, x.Name).FontSize(14).SingleLine()
+				ui.Text(c, x.Name).FontSize(kit.RowFont).SingleLine()
 			case 1:
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 					top := 100.0
@@ -106,16 +106,16 @@ func processTable(c *ui.Context, s *State, t tones, columns []ui.TableColumn, ro
 						}
 					}
 					sparkline(c, x.History, top, t.cpu, 96, 20)
-					ui.Text(c, orDash(Percent(x.CPU))).FontSize(12).Font("monospace").SingleLine().MinWidth(48).TextAlign(ui.End)
+					ui.Text(c, orDash(Percent(x.CPU))).FontSize(kit.CaptionFont).Font("monospace").SingleLine().MinWidth(48).TextAlign(ui.End)
 				})
 			case 2:
-				ui.Text(c, orDash(Bytes(float64(x.Memory)))).FontSize(12).Font("monospace").SingleLine()
+				ui.Text(c, orDash(Bytes(float64(x.Memory)))).FontSize(kit.CaptionFont).Font("monospace").SingleLine()
 			case 3:
 				pid := dash
 				if x.PID != 0 {
 					pid = strconv.FormatUint(uint64(x.PID), 10)
 				}
-				ui.Text(c, pid).FontSize(12).Font("monospace").SingleLine().TextColor(p.MutedForeground)
+				ui.Text(c, pid).FontSize(kit.CaptionFont).Font("monospace").SingleLine().TextColor(p.MutedForeground)
 			}
 		})
 	})

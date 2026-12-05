@@ -785,7 +785,7 @@ func (s *State) systemParticipantMessage(c *ui.Context, session string, sess *Se
 			ui.Column(c.Key("main")).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
 				ui.Row(c.Key("head")).FillWidth().MinHeight(rowHeight(size)).AlignItems(ui.Center).Gap(8).Children(func() {
 					if name != "" {
-						ui.Text(c.Key("name"), name).FontSize(size).FontWeight(500).TextColor(p.Foreground).SingleLine()
+						ui.Text(c.Key("name"), name).FontSize(size).TextColor(p.Foreground).SingleLine()
 					}
 					if channel != "" {
 						kit.Tag(c.Key("channel"), channel)
@@ -1327,7 +1327,7 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 			case CompactionBlock:
 				s.compaction(c, &Turn{ID: turn + "-" + b.Label, Compaction: &Compaction{State: Compacted, Summary: b.Text}})
 			case ScreenWaitBlock:
-				ui.Text(c.Key("screen-wait"), i18n.T(c, "chat_screen_wait", "owner", b.Text)).FontSize(14).TextColor(p.MutedForeground)
+				ui.Text(c.Key("screen-wait"), i18n.T(c, "chat_screen_wait", "owner", b.Text)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 			case LimitBlock:
 				// Label names another runtime limit; none is the output limit.
 				label := "chat_output_limit"

@@ -298,7 +298,7 @@ func (s *State) card(c *ui.Context, a *Attachment, list []*Attachment, actions A
 			if busy {
 				ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Background(p.Background.Alpha(0.6)).Children(func() {
 					if a.Status == Sending {
-						ui.Text(c, fmt.Sprintf("%d%%", int(a.Progress*100))).FontSize(12).FontWeight(500)
+						ui.Text(c, fmt.Sprintf("%d%%", int(a.Progress*100))).FontSize(kit.CaptionFont)
 					} else {
 						kit.Busy(c).Label(tip)
 					}
@@ -312,7 +312,7 @@ func (s *State) card(c *ui.Context, a *Attachment, list []*Attachment, actions A
 		} else {
 			media(40, 40)
 			ui.Column(c.Key("text")).MaxWidth(180).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-				ui.Text(c, a.Name).FontSize(14).SingleLine()
+				ui.Text(c, a.Name).FontSize(kit.RowFont).SingleLine()
 				line := status(c, a)
 				if line == "" {
 					kind := i18n.T(c, "chat_attachment_file")
@@ -321,7 +321,7 @@ func (s *State) card(c *ui.Context, a *Attachment, list []*Attachment, actions A
 					}
 					line = i18n.T(c, "chat_attachment_metadata", "kind", kind, "size", size(c, a.Size))
 				}
-				t := ui.Text(c, line).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+				t := ui.Text(c, line).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
 				if failed {
 					t.TextColor(p.Danger)
 				}

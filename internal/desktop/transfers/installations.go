@@ -31,7 +31,7 @@ func Button(c *ui.Context, q *Queue, open *bool, retry func(e Entry)) {
 		attention = attention || e.Terminal()
 	}
 	b := kit.GhostLook(c, ui.ButtonBase(c.Key("installations")).Label(label), *open).Size(36, 36)
-	kit.Tooltip(c, b, label)
+	kit.Tooltip(c, b, label, kit.TooltipProps{Placement: kit.Right})
 	b.OnClick(func() { *open = !*open })
 	b.HasPopup(ui.PopupDialog).Expanded(*open)
 	b.Children(func() {
@@ -53,7 +53,7 @@ func Button(c *ui.Context, q *Queue, open *bool, retry func(e Entry)) {
 	w, h := c.Size()
 	panel := kit.Popover(c, b, open, func() {
 		ui.Row(c.Key("heading")).Height(40).PaddingX(8).Shrink(0).Children(func() {
-			ui.Text(c, label).FontSize(14).FontWeight(600)
+			ui.Text(c, label).FontSize(kit.RowFont)
 		})
 		if len(q.Entries) == 0 {
 			kit.Result(c, kit.ResultProps{Icon: icons.Download, Title: i18n.T(c, "installation_empty")})
@@ -141,7 +141,7 @@ func row(c *ui.Context, e Entry, remove, retry func()) {
 		})
 		ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
 			ui.Row(c.Key("line")).Height(20).Gap(4).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, e.Title).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+				ui.Text(c, e.Title).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 				if slots > 0 {
 					trailing(c, e, tone, hovered, slots, queued, remove, retry)
 				}

@@ -256,9 +256,51 @@ type workspaceTurnReview struct {
 	path string
 }
 
+func (r *Runtime) ensureSessionWorkspace(session protocol.Session) *workspaceProject {
+	if r.workspace == nil {
+		r.initWorkspace()
+	}
+	worktree, found := r.workspaceWorktree(session.Worktree)
+	if !found {
+		return nil
+	}
+	p := r.workspace.projects[worktree.ID]
+	if p == nil {
+		p = r.workspaceFor(worktree)
+	}
+	p.owner = worktree
+	if p.session != session.ID {
+		p.session = session.ID
+		p.turnView = nil
+		p.reviewTarget = nil
+		p.reviewTurns = map[string]protocol.TurnID{}
+	}
+	return p
+}
+
 func (r *Runtime) openWorkspaceChange(x *conversationActions, relative string) {
 	session, ok := r.session(x.cv.ID)
 	if !ok {
+		return
+	}
+	if x.resourceSource != nil {
+		p := r.ensureSessionWorkspace(session)
+		if p == nil {
+			return
+		}
+		p.turnView = nil
+		p.reviewTarget = nil
+		p.reviewTurns = map[string]protocol.TurnID{}
+		p.resetWorkingChanges()
+		p.panel.DiffOpen(relative, "all")
+		tab := panel.Tab{Kind: panel.Changes, ID: relative}
+		if r.App.OpenScopedPanel(x.resourceSource.host, func(ps *panel.State) {
+			r.App.SetModulePanelProject(x.resourceSource.host, p.panel)
+			ps.BindProject(p.panel)
+			ps.Show(tab)
+		}) {
+			x.resourceSource.track(tab)
+		}
 		return
 	}
 	r.App.Sidebar.Selected = x.cv.ID
@@ -284,16 +326,29 @@ func (r *Runtime) reviewWorkspaceTurn(x *conversationActions, turn, path string)
 	if err != nil {
 		return
 	}
-	r.App.Sidebar.Selected = x.cv.ID
-	r.workspaceFrame(nil)
-	p := r.workspace.projects[session.Worktree]
+	source := x.resourceSource
+	var p *workspaceProject
+	if source != nil {
+		p = r.ensureSessionWorkspace(session)
+	} else {
+		r.App.Sidebar.Selected = x.cv.ID
+		r.workspaceFrame(nil)
+		p = r.workspace.projects[session.Worktree]
+	}
 	if p == nil {
 		return
 	}
 	p.reviewTarget = &workspaceTurnReview{turn: id, path: path}
 	p.read("review-turn/"+session.ID.String()+"/"+turn, protocol.Command{Kind: "read_turn_diff", Data: protocol.CommandReadTurnDiffPayload{Session: session.ID, Turn: id}}, func(c *ui.Context, out protocol.Output) {
 		value, ok := detail[protocol.ConversationCheckpointTurnDiff](out.Data)
-		if !ok || p.session != session.ID || r.App.Sidebar.Selected != session.ID.String() || r.selectedRuntime() != r || p.reviewTarget == nil || p.reviewTarget.turn != id {
+		if !ok || p.session != session.ID || p.reviewTarget == nil || p.reviewTarget.turn != id {
+			return
+		}
+		if source != nil {
+			if !r.resourceSourceAlive(source) {
+				return
+			}
+		} else if r.App.Sidebar.Selected != session.ID.String() || r.selectedRuntime() != r {
 			return
 		}
 		changes := workspaceTurnFiles(value)
@@ -312,8 +367,19 @@ func (r *Runtime) reviewWorkspaceTurn(x *conversationActions, turn, path string)
 		} else {
 			p.panel.Git.Show(target)
 		}
+		tab := panel.Tab{Kind: panel.Changes, ID: target}
+		if source != nil {
+			if r.App.OpenScopedPanel(source.host, func(ps *panel.State) {
+				r.App.SetModulePanelProject(source.host, p.panel)
+				ps.BindProject(p.panel)
+				ps.Show(tab)
+			}) {
+				source.track(tab)
+			}
+			return
+		}
 		r.App.RevealConversationPanel()
-		r.App.Panel.Show(panel.Tab{Kind: panel.Changes, ID: target})
+		r.App.Panel.Show(tab)
 	})
 }
 

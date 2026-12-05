@@ -20,7 +20,7 @@ func loading(c *ui.Context) {
 	p := theme.Of(c)
 	ui.Column(c.Key("loading")).Grow(1).Center().Gap(12).Children(func() {
 		kit.Loader(c, 20)
-		ui.Text(c, i18n.T(c, "chat_history_loading")).FontSize(14).TextColor(p.MutedForeground)
+		ui.Text(c, i18n.T(c, "chat_history_loading")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 	})
 }
 
@@ -38,7 +38,7 @@ func (s *State) older(c *ui.Context, id, turn string, sess *Session) {
 	l.olderTurn = turn
 	ui.Row(c.Key("older")).Bind(&l.olderMarker).Height(32).Gap(8).Justify(ui.Center).AlignItems(ui.Center).TextColor(p.MutedForeground).Children(func() {
 		if sess.OlderFailed {
-			ui.Text(c, i18n.T(c, "chat_history_failed")).FontSize(14).TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T(c, "chat_history_failed")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 		} else {
 			kit.Loader(c, 14)
 		}
@@ -60,7 +60,7 @@ func banner(c *ui.Context, sess *Session) {
 			kit.Shimmer(c, i18n.T(c, "chat_reconnecting"), 14, p.MutedForeground).Grow(1)
 		} else {
 			ui.Icon(c, icons.TriangleAlert).FontSize(16).TextColor(p.Danger)
-			ui.Text(c, i18n.T(c, "plugins_view_offline")).FontSize(14).Grow(1).TextColor(p.Danger)
+			ui.Text(c, i18n.T(c, "plugins_view_offline")).FontSize(kit.RowFont).Grow(1).TextColor(p.Danger)
 		}
 	})
 }
@@ -77,7 +77,7 @@ func (s *State) diagnostic(c *ui.Context, d *Diagnostic) {
 		Background(p.Danger.Alpha(0.06)).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icons.TriangleAlert).FontSize(rowIcon(size)).TextColor(p.Danger)
-			ui.Text(c, d.Title).FontSize(size).FontWeight(500).Grow(1).TextColor(p.Danger)
+			ui.Text(c, d.Title).FontSize(size).Grow(1).TextColor(p.Danger)
 			kit.IconButton(c.Key("copy"), icons.Copy, i18n.T(c, "content_copy"), 28, false).OnClick(func() {
 				s.copyText(c, DiagnosticText(d))
 				kit.Copied(c)
@@ -369,7 +369,7 @@ func (s *State) selection(c *ui.Context, session string, turn ui.Element, readon
 	pill.Children(func() {
 		button := func(key, label string, do func()) ui.Element {
 			return kit.Ghost(c.Key(key), label, false).Height(28).PaddingX(10).Radius(14).
-				Children(func() { ui.Text(c, label).FontSize(14) }).OnClick(func() {
+				Children(func() { ui.Text(c, label).FontSize(kit.RowFont) }).OnClick(func() {
 				do()
 				at.hidden = true
 			})

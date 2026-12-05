@@ -161,13 +161,13 @@ func toast(c *ui.Context, t ui.Toast, heights map[string]float32, l toastLayout)
 			ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
 					if t.Title != "" {
-						ui.Text(c, t.Title).FontWeight(500).LineHeight(1.5).Shrink(1).MinWidth(0)
+						ui.Text(c, t.Title).LineHeight(1.5).Shrink(1).MinWidth(0)
 					} else {
 						ui.Text(c, t.Description).LineHeight(1.5).Shrink(1).MinWidth(0)
 					}
 				})
 				if t.Title != "" && t.Description != "" {
-					ui.Text(c, t.Description).FontSize(13).LineHeight(1.5).MaxLines(2).Ellipsis("…").TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
+					ui.Text(c, t.Description).FontSize(RowFont).LineHeight(1.5).MaxLines(2).Ellipsis("…").TextColor(p.MutedForeground).Margin(4, 0, 0, 0)
 				}
 			})
 		})

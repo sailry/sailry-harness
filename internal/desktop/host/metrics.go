@@ -28,9 +28,9 @@ func MetricsPanel(c *ui.Context, s *State, h *Host) {
 	t := tonesOf(p)
 	ui.Scroll(c.Key("metrics")).Grow(1).MinHeight(0).Padding(16).Gap(16).Children(func() {
 		if !h.plain(c) {
-			ui.Text(c, i18n.T(c, "metrics_preview")).FontSize(14).TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T(c, "metrics_preview")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 		}
-		ui.Text(c, h.label(c, h.Name)).FontSize(14).SingleLine()
+		ui.Text(c, h.label(c, h.Name)).FontSize(kit.RowFont).SingleLine()
 		m := h.Metrics
 		if h.Live && h.MetricsError != "" {
 			m = nil
@@ -43,7 +43,7 @@ func MetricsPanel(c *ui.Context, s *State, h *Host) {
 				}
 				ui.Progress(c.Key("loading"), -1).FillWidth().Height(4).Label(i18n.T(c, loading))
 				ui.Column(c.Key("processes")).Gap(12).Children(func() {
-					ui.Text(c, i18n.T(c, "metrics_processes")).FontSize(14).FontWeight(600)
+					ui.Text(c, i18n.T(c, "metrics_processes")).FontSize(kit.RowFont)
 					processSkeleton(c)
 				})
 			}
@@ -68,7 +68,7 @@ func MetricsPanel(c *ui.Context, s *State, h *Host) {
 			down, up = float64(m.Received)/m.Interval.Seconds(), float64(m.Transmitted)/m.Interval.Seconds()
 		}
 		ui.Column(c.Key("network")).Gap(8).Children(func() {
-			ui.Text(c, i18n.T(c, "metrics_network")).FontSize(14).FontWeight(600)
+			ui.Text(c, i18n.T(c, "metrics_network")).FontSize(kit.RowFont)
 			top := ceiling(received, sent)
 			fact(c, i18n.T(c, "metrics_download"), rate(c, down), t.download)
 			fact(c, i18n.T(c, "metrics_upload"), rate(c, up), t.upload)
@@ -76,7 +76,7 @@ func MetricsPanel(c *ui.Context, s *State, h *Host) {
 				series{received, t.download, i18n.T(c, "metrics_download")}, series{sent, t.upload, i18n.T(c, "metrics_upload")})
 		})
 		ui.Column(c.Key("disks")).Gap(12).Children(func() {
-			ui.Text(c, i18n.T(c, "metrics_disks")).FontSize(14).FontWeight(600)
+			ui.Text(c, i18n.T(c, "metrics_disks")).FontSize(kit.RowFont)
 			volumes := m.Disks
 			if len(volumes) == 0 {
 				kit.Result(c, kit.ResultProps{Icon: icons.HardDrive, Title: i18n.T(c, "metrics_no_disks"), Card: true})
@@ -92,16 +92,16 @@ func MetricsPanel(c *ui.Context, s *State, h *Host) {
 			}
 		})
 		ui.Column(c.Key("processes")).Gap(8).Children(func() {
-			ui.Text(c, i18n.T(c, "metrics_processes")).FontSize(14).FontWeight(600)
+			ui.Text(c, i18n.T(c, "metrics_processes")).FontSize(kit.RowFont)
 			if len(m.Processes) == 0 {
 				kit.Result(c, kit.ResultProps{Icon: icons.Cpu, Title: i18n.T(c, "metrics_no_processes"), Card: true})
 			}
 			rows := SortProcesses(m.Processes, "", "cpu", true)
 			for i, x := range rows[:min(len(rows), summaryProcesses)] {
 				ui.Row(c.Key(i)).Gap(12).Children(func() {
-					ui.Text(c, h.label(c, x.Name)).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-					ui.Text(c, orDash(Percent(x.CPU))).FontSize(12).Font("monospace").SingleLine().TextColor(p.MutedForeground)
-					ui.Text(c, orDash(Bytes(float64(x.Memory)))).FontSize(12).Font("monospace").SingleLine().Width(72).TextAlign(ui.End).TextColor(p.MutedForeground)
+					ui.Text(c, h.label(c, x.Name)).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+					ui.Text(c, orDash(Percent(x.CPU))).FontSize(kit.CaptionFont).Font("monospace").SingleLine().TextColor(p.MutedForeground)
+					ui.Text(c, orDash(Bytes(float64(x.Memory)))).FontSize(kit.CaptionFont).Font("monospace").SingleLine().Width(72).TextAlign(ui.End).TextColor(p.MutedForeground)
 				})
 			}
 		})
@@ -136,7 +136,7 @@ func fact(c *ui.Context, label, value string, tone ui.Color) {
 		if tone != (ui.Color{}) {
 			tick(c, tone)
 		}
-		ui.Text(c, label).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-		ui.Text(c, value).FontSize(14).Font("monospace").SingleLine()
+		ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		ui.Text(c, value).FontSize(kit.RowFont).Font("monospace").SingleLine()
 	})
 }

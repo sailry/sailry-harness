@@ -16,6 +16,6 @@ func NewSessionButton(c *ui.Context, key any, label string) ui.Element {
 	}
 	return NewSessionArt(c, b).Children(func() {
 		ui.Icon(c, icons.Plus).FontSize(16)
-		ui.Text(c, label).FontSize(14).SingleLine()
+		ui.Text(c, label).FontSize(RowFont).SingleLine()
 	})
 }

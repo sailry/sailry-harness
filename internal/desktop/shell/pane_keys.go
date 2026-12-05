@@ -200,7 +200,7 @@ func (a *App) enlargedSlot(c *ui.Context, t panes.Target) {
 	p := theme.Of(c)
 	ui.Column(c.Key("enlarged-slot")).Grow(1).MinWidth(0).MinHeight(0).Center().Gap(8).Padding(16).Background(p.Muted).Children(func() {
 		ui.Icon(c, icons.Maximize).FontSize(24).TextColor(p.MutedForeground)
-		ui.Text(c, a.paneTitle(c, t)).FontSize(14).SingleLine().MaxWidth(320).TextColor(p.MutedForeground)
+		ui.Text(c, a.paneTitle(c, t)).FontSize(kit.RowFont).SingleLine().MaxWidth(320).TextColor(p.MutedForeground)
 	})
 }
 
@@ -237,7 +237,7 @@ func (a *App) enlargedPane(c *ui.Context) {
 	a.paneKeys(c, col, t)
 	col.Children(func() {
 		ui.Row(c.Key("pane-header")).Height(HeaderHeight).Shrink(0).PaddingX(12).Gap(4).Children(func() {
-			ui.Text(c, a.paneTitle(c, t)).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.Primary)
+			ui.Text(c, a.paneTitle(c, t)).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.Primary)
 			a.conversationActions(c, cv, 28)
 			a.paneSizeButton(c, t, true)
 		})

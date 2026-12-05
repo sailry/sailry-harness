@@ -25,7 +25,7 @@ func monitor(c *ui.Context, s *State, h *Host, act Actions) {
 	room := column.Bounds().W - 2*panelPad
 	column.Children(func() {
 		if !h.plain(c) {
-			ui.Text(c.Key("preview"), i18n.T(c, "metrics_preview")).FontSize(14).TextColor(p.MutedForeground)
+			ui.Text(c.Key("preview"), i18n.T(c, "metrics_preview")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 		}
 		m := h.Metrics
 		if h.Live && h.MetricsError != "" {
@@ -112,7 +112,7 @@ func tick(c *ui.Context, tone ui.Color) {
 
 // title is a card's title.
 func title(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).FontSize(14).FontWeight(600).SingleLine().TextColor(theme.Of(c).SurfaceTitle)
+	return ui.Text(c, text).FontSize(kit.RowFont).SingleLine().TextColor(theme.Of(c).SurfaceTitle)
 }
 
 // heading is a metric's label after its series' mark.
@@ -120,7 +120,7 @@ func heading(c *ui.Context, label string, tone ui.Color) {
 	p := theme.Of(c)
 	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 		tick(c, tone)
-		ui.Text(c, label).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+		ui.Text(c, label).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
 	})
 }
 
@@ -129,9 +129,9 @@ func heading(c *ui.Context, label string, tone ui.Color) {
 func figure(c *ui.Context, value, unit string) {
 	p := theme.Of(c)
 	ui.Row(c).Gap(4).AlignItems(ui.Baseline).Children(func() {
-		ui.Text(c, value).FontSize(32).FontWeight(700).Font("monospace").SingleLine().LineHeight(1.2)
+		ui.Text(c, value).FontSize(32).Font("monospace").SingleLine().LineHeight(1.2)
 		if unit != "" {
-			ui.Text(c, unit).FontSize(14).SingleLine().TextColor(p.MutedForeground)
+			ui.Text(c, unit).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
 		}
 	})
 }
@@ -141,8 +141,8 @@ func legend(c *ui.Context, label, value string, tone ui.Color) {
 	p := theme.Of(c)
 	ui.Row(c.Key(label)).Gap(6).AlignItems(ui.Center).Children(func() {
 		tick(c, tone)
-		ui.Text(c, label).FontSize(12).SingleLine().TextColor(p.MutedForeground)
-		ui.Text(c, value).FontSize(12).Font("monospace").SingleLine()
+		ui.Text(c, label).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
+		ui.Text(c, value).FontSize(kit.CaptionFont).Font("monospace").SingleLine()
 	})
 }
 
@@ -152,9 +152,9 @@ func stat(c *ui.Context, label, value, total string, tone ui.Color) {
 	p := theme.Of(c)
 	ui.Column(c.Key(label)).Grow(1).Shrink(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
 		heading(c, label, tone)
-		ui.Text(c, value).FontSize(18).Font("monospace").SingleLine()
+		ui.Text(c, value).FontSize(kit.PageTitleFont).Font("monospace").SingleLine()
 		if total != "" {
-			ui.Text(c, total).FontSize(12).Font("monospace").SingleLine().TextColor(p.MutedForeground)
+			ui.Text(c, total).FontSize(kit.CaptionFont).Font("monospace").SingleLine().TextColor(p.MutedForeground)
 		}
 	})
 }
@@ -204,12 +204,12 @@ func cpuCard(c *ui.Context, m *Metrics, t tones, room float32) {
 					figure(c, value, unit)
 					ui.Row(c.Key("detail")).Wrap().GapX(16).GapY(2).Children(func() {
 						if len(m.Cores) > 0 {
-							ui.Text(c, i18n.T(c, "host_cores", "count", len(m.Cores))).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+							ui.Text(c, i18n.T(c, "host_cores", "count", len(m.Cores))).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
 						}
 						if m.Load != nil {
 							ui.Row(c).Gap(4).Children(func() {
-								ui.Text(c, i18n.T(c, "host_load")).FontSize(12).SingleLine().TextColor(p.MutedForeground)
-								ui.Text(c, Load(m.Load[0])+"  "+Load(m.Load[1])+"  "+Load(m.Load[2])).FontSize(12).Font("monospace").SingleLine()
+								ui.Text(c, i18n.T(c, "host_load")).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
+								ui.Text(c, Load(m.Load[0])+"  "+Load(m.Load[1])+"  "+Load(m.Load[2])).FontSize(kit.CaptionFont).Font("monospace").SingleLine()
 							})
 						}
 					})
@@ -225,7 +225,7 @@ func cpuCard(c *ui.Context, m *Metrics, t tones, room float32) {
 			})
 			detail(c, "cores", room).Children(func() {
 				if len(m.Cores) == 0 {
-					ui.Text(c, i18n.T(c, "host_sampling")).FontSize(12).TextColor(p.MutedForeground)
+					ui.Text(c, i18n.T(c, "host_sampling")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 					return
 				}
 				cores(c, m.Cores, t)
@@ -294,12 +294,12 @@ func gpuCard(c *ui.Context, s *State, h *Host, m *Metrics, t tones, room float32
 						}
 						kit.Select(c.Key("choice"), "host-gpu-"+h.ID, label, &s.gpu, names, false, ids)
 					} else {
-						ui.Text(c, g.Name).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+						ui.Text(c, g.Name).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
 					}
 				})
 				if !math.IsNaN(g.Usage) {
 					ring(c, 84, 9, t.track, label, func() {
-						ui.Text(c, strconv.Itoa(int(math.Round(g.Usage)))+"%").FontSize(14).FontWeight(600).Font("monospace").SingleLine()
+						ui.Text(c, strconv.Itoa(int(math.Round(g.Usage)))+"%").FontSize(kit.RowFont).Font("monospace").SingleLine()
 					}, arc{g.Usage / 100, t.load(g.Usage, t.gpu)})
 				}
 			})
@@ -336,17 +336,17 @@ func memoryCard(c *ui.Context, m *Metrics, t tones, room float32) {
 					heading(c, i18n.T(c, "metrics_memory"), t.memory)
 					if m.Memory == 0 {
 						figure(c, dash, "")
-						ui.Text(c, i18n.T(c, "host_metric_unavailable")).FontSize(12).TextColor(p.MutedForeground)
+						ui.Text(c, i18n.T(c, "host_metric_unavailable")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 						return
 					}
 					value, unit := Scaled(float64(m.MemoryUsed))
 					figure(c, value, unit)
-					ui.Text(c, i18n.T(c, "host_memory_total", "value", Bytes(float64(m.Memory)))).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+					ui.Text(c, i18n.T(c, "host_memory_total", "value", Bytes(float64(m.Memory)))).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
 				})
 				if used, ok := Usage(m.MemoryUsed, m.Memory); ok {
 					cached, _ := Usage(m.MemoryCached, m.Memory)
 					ring(c, 84, 9, t.track, i18n.T(c, "metrics_memory"), func() {
-						ui.Text(c, strconv.Itoa(int(math.Round(used)))+"%").FontSize(14).FontWeight(600).Font("monospace").SingleLine()
+						ui.Text(c, strconv.Itoa(int(math.Round(used)))+"%").FontSize(kit.RowFont).Font("monospace").SingleLine()
 					}, arc{used / 100, t.load(used, t.memory)}, arc{cached / 100, t.cache})
 				}
 			})
@@ -417,7 +417,7 @@ func networkCard(c *ui.Context, m *Metrics, t tones) {
 		ui.Row(c.Key("head")).Gap(8).AlignItems(ui.Center).Children(func() {
 			title(c, i18n.T(c, "metrics_network")).Grow(1)
 			if m.Totals {
-				ui.Text(c, i18n.T(c, "host_network_total")).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+				ui.Text(c, i18n.T(c, "host_network_total")).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
 			}
 		})
 		down, up := math.NaN(), math.NaN()
@@ -456,7 +456,7 @@ func diskCard(c *ui.Context, s *State, h *Host, m *Metrics, t tones) {
 			}
 		})
 		if !ok {
-			ui.Text(c, i18n.T(c, "metrics_no_disks")).FontSize(12).TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T(c, "metrics_no_disks")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 			return
 		}
 		ui.Row(c.Key("stats")).Gap(20).Children(func() {
@@ -498,10 +498,10 @@ func storageCard(c *ui.Context, s *State, h *Host, m *Metrics, t tones) {
 	panel(c, "storage", false, func() {
 		ui.Row(c.Key("head")).Gap(8).AlignItems(ui.Center).Children(func() {
 			title(c, i18n.T(c, "host_storage")).Grow(1)
-			ui.Text(c, i18n.T(c, "host_partition_count", "count", len(volumes))).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T(c, "host_partition_count", "count", len(volumes))).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
 		})
 		if len(volumes) == 0 {
-			ui.Text(c, i18n.T(c, "metrics_no_disks")).FontSize(12).TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T(c, "metrics_no_disks")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 			return
 		}
 		ui.Row(c.Key("volumes")).Wrap().Gap(8).AlignItems(ui.Stretch).Children(func() {
@@ -513,11 +513,11 @@ func storageCard(c *ui.Context, s *State, h *Host, m *Metrics, t tones) {
 				tile.Children(func() {
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
 						ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, d.Mount).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+							ui.Text(c, d.Mount).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 							ui.Text(c, i18n.T(c, "host_read_short")+" "+transfer(c, h, d.ReadBytes)+"  "+i18n.T(c, "host_write_short")+" "+transfer(c, h, d.Written)).
 								FontSize(12).Font("monospace").SingleLine().Shrink(0).TextColor(p.MutedForeground)
 						})
-						ui.Text(c, detail).FontSize(12).Font("monospace").SingleLine().TextColor(p.MutedForeground)
+						ui.Text(c, detail).FontSize(kit.CaptionFont).Font("monospace").SingleLine().TextColor(p.MutedForeground)
 						ui.Progress(c.Key("capacity"), percent/100).FillWidth().Height(4).Label(d.Mount).TextColor(t.capacity(percent))
 					})
 				}).OnClick(func() { s.disk = d.Mount })

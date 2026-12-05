@@ -68,36 +68,36 @@ func EntryTransferDialog(c *ui.Context, d *EntryTransfer, actions EntryTransferA
 		ui.Column(c.Key("body")).Gap(12).Children(func() {
 			if !d.Upload {
 				ui.Column(c.Key("source")).Gap(4).Children(func() {
-					ui.Text(c, i18n.T(c, "files_paste_source")).FontSize(14).TextColor(p.MutedForeground)
-					ui.Text(c, d.SourceLabel).FontSize(14)
+					ui.Text(c, i18n.T(c, "files_paste_source")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+					ui.Text(c, d.SourceLabel).FontSize(kit.RowFont)
 				})
 			}
 			if d.Upload {
-				ui.Text(c, d.Destination).FontSize(14).SingleLine()
+				ui.Text(c, d.Destination).FontSize(kit.RowFont).SingleLine()
 			}
-			ui.Text(c, d.SourcePath).FontSize(14).TextColor(p.MutedForeground)
+			ui.Text(c, d.SourcePath).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 			if len(d.Remaining) > 0 {
 				ui.Scroll(c.Key("remaining")).MaxHeight(128).Gap(4).Children(func() {
 					for index, relative := range d.Remaining {
-						ui.Text(c.Key(index), relative).FontSize(14).TextColor(p.MutedForeground)
+						ui.Text(c.Key(index), relative).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 					}
 				})
 			}
 			if !d.Upload {
 				ui.Column(c.Key("destination")).Gap(4).Children(func() {
-					ui.Text(c, i18n.T(c, "files_paste_directory")).FontSize(14).TextColor(p.MutedForeground)
+					ui.Text(c, i18n.T(c, "files_paste_directory")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 					directory := path.Dir(d.Destination)
 					if directory == "." {
 						directory = i18n.T(c, "files_worktree_root")
 					}
-					ui.Text(c, directory).FontSize(14)
+					ui.Text(c, directory).FontSize(kit.RowFont)
 				})
 			}
 			if !d.Upload {
 				ui.TextInput(c.Key("path"), &d.Destination).Label(i18n.T(c, "files_paste_directory")).FillWidth().Disabled(d.Status != EntryReady && d.Status != EntryFailed)
 			}
 			if d.Move && d.Status == EntryReady {
-				ui.Text(c, i18n.T(c, "files_move_recycle")).FontSize(14).TextColor(p.MutedForeground)
+				ui.Text(c, i18n.T(c, "files_move_recycle")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 			}
 			if d.Status == EntryRunning || d.Upload && d.Status == EntryDone {
 				progress := -1.0
@@ -113,7 +113,7 @@ func EntryTransferDialog(c *ui.Context, d *EntryTransfer, actions EntryTransferA
 				}
 				ui.Progress(c.Key("progress"), progress).FillWidth().Height(4).Label(title)
 				if d.Status == EntryRunning {
-					ui.Text(c, i18n.T(c, key)).FontSize(14).TextColor(p.MutedForeground)
+					ui.Text(c, i18n.T(c, key)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 				}
 			}
 		})
@@ -144,7 +144,7 @@ func EntryTransferDialog(c *ui.Context, d *EntryTransfer, actions EntryTransferA
 				} else if d.Status == EntryFailed || d.Status == EntryCancelled {
 					label = i18n.T(c, "files_upload_retry")
 				}
-				kit.Primary(c.Key("start"), label, false).Children(func() { ui.Text(c, label).FontSize(14) }).OnClick(func() {
+				kit.Primary(c.Key("start"), label, false).Children(func() { ui.Text(c, label).FontSize(kit.RowFont) }).OnClick(func() {
 					if d.Status == EntryUncertain {
 						if actions.Check != nil {
 							actions.Check()

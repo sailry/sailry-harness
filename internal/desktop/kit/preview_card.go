@@ -36,11 +36,11 @@ func SessionCard(c *ui.Context, anchor ui.Element, s Session, detailed bool, sid
 		Floating(c, card).Width(min(width, w-48) + 2*12).Padding(12).Gap(8)
 		card.Children(func() {
 			if !detailed {
-				ui.Text(c, s.Title).FontSize(14).FontWeight(600).LineHeight(20.0 / 14).MaxLines(2)
-				ui.Text(c, s.Project).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+				ui.Text(c, s.Title).FontSize(RowFont).LineHeight(20.0 / 14).MaxLines(2)
+				ui.Text(c, s.Project).FontSize(CaptionFont).SingleLine().TextColor(p.MutedForeground)
 				return
 			}
-			ui.Text(c, s.Title).FontSize(14).FontWeight(500).MaxLines(3)
+			ui.Text(c, s.Title).FontSize(RowFont).MaxLines(3)
 			if s.Project == "" && s.Branch == "" && s.Path == "" {
 				return
 			}
@@ -51,13 +51,13 @@ func SessionCard(c *ui.Context, anchor ui.Element, s Session, detailed bool, sid
 					}
 					ui.Row(c).Gap(6).MinWidth(0).Children(func() {
 						ui.Icon(c, icon).FontSize(14).Shrink(0)
-						ui.Text(c, text).FontSize(13).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+						ui.Text(c, text).FontSize(RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 					})
 				}
 				line(icons.Folder, s.Project)
 				line(icons.GitBranch, s.Branch)
 				if s.Path != "" {
-					ui.Text(c, s.Path).Font("monospace").FontSize(13)
+					ui.Text(c, s.Path).Font("monospace").FontSize(RowFont)
 				}
 			})
 		})

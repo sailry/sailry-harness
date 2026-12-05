@@ -37,8 +37,8 @@ func TestWarningNoticeTrayStacksAboveSurfaceAndTriggersAction(t *testing.T) {
 	if !ok {
 		t.Fatalf("action button missing in %q", tt.Texts())
 	}
-	if btn.Bounds.Y+btn.Bounds.H > field.Bounds.Y-12 {
-		t.Fatalf("notice tray action %+v overlaps composer surface (field %+v)", btn.Bounds, field.Bounds)
+	if btn.Bounds.Y+btn.Bounds.H > field.Bounds.Y-20 {
+		t.Fatalf("notice tray action %+v sits too close to or overlaps composer surface (field %+v)", btn.Bounds, field.Bounds)
 	}
 	tt.ClickAt(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
 	settle(tt)

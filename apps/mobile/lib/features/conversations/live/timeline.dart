@@ -6,6 +6,7 @@ import '../../../l10n/strings.dart';
 import '../../../runtime/json.dart';
 import '../../../runtime/session.dart';
 import '../../../ui/identity_avatar.dart';
+import '../../../ui/theme.dart';
 import '../user_message.dart';
 import '../../../content/markdown.dart';
 import '../../../content/attachment.dart';
@@ -304,7 +305,7 @@ class _LiveTimelineState extends State<LiveTimeline> {
                     .tr('computerScreenWait')
                     .replaceAll('{owner}', text(resource['owner'])),
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: TypeScale.secondary,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),

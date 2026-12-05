@@ -186,7 +186,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 		}
 	}
 	if hasSession && session.Revision != r.composerRevisions[cv.ID] && !r.composerSaving[cv.ID] {
-		if key := r.composerKey(comp); key == r.composerObserved[cv.ID] {
+		if key := r.effectiveComposerKey(comp, session, hasSession, clampMode); key == r.composerObserved[cv.ID] {
 			r.applyComposer(comp, session.Config)
 			if clampMode {
 				comp.Mode = composer.Code
@@ -196,7 +196,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 					comp.Permission = composer.AskFirst
 				}
 			}
-			r.composerObserved[cv.ID] = r.composerKey(comp)
+			r.composerObserved[cv.ID] = r.effectiveComposerKey(comp, session, hasSession, clampMode)
 			delete(r.composerObservedConfig, cv.ID)
 		}
 		r.composerRevisions[cv.ID] = session.Revision
@@ -353,7 +353,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	r.projectCommands(cv.ID, comp, &ctx.Activity)
 	r.projectTeamComposer(cv, comp, ctx, c.Locale())
 	if !ctx.SingleModel && !ctx.Readonly && !comp.Running && len(ctx.Models) > 0 {
-		if blocked, notice := r.composerRecipientModelIssue(c, comp, ctx); blocked {
+		if blocked, notice := r.composerRecipientModelIssue(c, cv, comp, ctx); blocked {
 			ctx.SendBlocked = true
 			if ctx.Notice == nil && notice != nil {
 				ctx.Notice = notice
@@ -421,7 +421,11 @@ func (r *Runtime) composerPermissionOverride(comp *composer.State) (composer.Per
 	if fn == nil {
 		return composer.AskFirst, false
 	}
-	return permissionChoice(fn()), true
+	perm := fn()
+	if perm == "" {
+		perm = protocol.PermissionSmart
+	}
+	return permissionChoice(perm), true
 }
 func (r *Runtime) applyComposer(c *composer.State, config protocol.SessionConfig) {
 	r.setComposerBase(c, config)
@@ -503,6 +507,9 @@ func (r *Runtime) effectiveComposerMessage(comp *composer.State, session protoco
 				break
 			}
 		}
+	}
+	if settings.Model == "" && exists && session.Config.Provider != (protocol.ProviderID{}) && session.Config.Model != "" {
+		settings.Model = modelKey(session.Config.Provider, session.Config.Model)
 	}
 	return settings
 }

@@ -32,20 +32,35 @@ func IconButton(c *ui.Context, icon *ui.SVG, label string, size float32, selecte
 	return IconButtonHint(c, icon, label, "", size, selected)
 }
 
+// IconButtonPlaced is an IconButton whose tooltip opens on placement.
+func IconButtonPlaced(c *ui.Context, icon *ui.SVG, label string, size float32, selected bool, placement Placement) ui.Element {
+	return IconButtonHintPlaced(c, icon, label, "", size, selected, placement)
+}
+
 // IconButtonHint is an IconButton whose tooltip also shows the shortcut
 // that does the same, hint.
 func IconButtonHint(c *ui.Context, icon *ui.SVG, label, hint string, size float32, selected bool) ui.Element {
 	return IconLook(c, ui.ButtonBase(c), icon, label, hint, size, selected)
 }
 
+// IconButtonHintPlaced is an IconButtonHint whose tooltip opens on placement.
+func IconButtonHintPlaced(c *ui.Context, icon *ui.SVG, label, hint string, size float32, selected bool, placement Placement) ui.Element {
+	return IconLookPlaced(c, ui.ButtonBase(c), icon, label, hint, size, selected, placement)
+}
+
 // IconLook gives a button without a look, as a MenuButton's trigger, the
 // look of an IconButtonHint.
 func IconLook(c *ui.Context, b ui.Element, icon *ui.SVG, label, hint string, size float32, selected bool) ui.Element {
+	return IconLookPlaced(c, b, icon, label, hint, size, selected, Top)
+}
+
+// IconLookPlaced is IconLook with an explicit tooltip Placement.
+func IconLookPlaced(c *ui.Context, b ui.Element, icon *ui.SVG, label, hint string, size float32, selected bool, placement Placement) ui.Element {
 	tip := label
 	if hint != "" {
 		tip += " " + hint
 	}
-	Tooltip(c, GhostLook(c, b.Label(label), selected).Size(size, size), tip)
+	Tooltip(c, GhostLook(c, b.Label(label), selected).Size(size, size), tip, TooltipProps{Placement: placement})
 	glyph := float32(15)
 	if size < 24 {
 		glyph = 14
@@ -80,14 +95,14 @@ func PrimaryLook(c *ui.Context, b ui.Element, disabled bool) ui.Element {
 // Tag is Kit's small Tag: a rounded label in the emphasis color at 12%.
 func Tag(c *ui.Context, text string) ui.Element {
 	p := theme.Of(c)
-	return ui.Text(c, text).FontSize(12).SingleLine().Padding(1, 6).Radius(999).
+	return ui.Text(c, text).FontSize(CaptionFont).SingleLine().Padding(1, 6).Radius(999).
 		Background(p.Primary.Alpha(0.12)).TextColor(p.Primary)
 }
 
 // Secondary is Kit's outline button: a 1 DIP border over the
 // button.secondary fill, 32 high, its label 14.
 func Secondary(c *ui.Context, label string) ui.Element {
-	return SecondaryLook(c, ui.ButtonBase(c).Label(label)).Children(func() { ui.Text(c, label).FontSize(14).SingleLine() })
+	return SecondaryLook(c, ui.ButtonBase(c).Label(label)).Children(func() { ui.Text(c, label).FontSize(RowFont).SingleLine() })
 }
 
 // SecondaryIcon is Secondary with a leading 16 DIP icon before its 14 DIP
@@ -95,7 +110,7 @@ func Secondary(c *ui.Context, label string) ui.Element {
 func SecondaryIcon(c *ui.Context, icon *ui.SVG, label string) ui.Element {
 	return SecondaryLook(c, ui.ButtonBase(c).Label(label)).Children(func() {
 		ui.Icon(c, icon).FontSize(16).PassThrough()
-		ui.Text(c, label).FontSize(14).SingleLine()
+		ui.Text(c, label).FontSize(RowFont).SingleLine()
 	})
 }
 
@@ -106,7 +121,7 @@ func PrimaryBusy(c *ui.Context, label string, disabled, busy bool) ui.Element {
 		if busy {
 			Busy(c)
 		}
-		ui.Text(c, label).FontSize(14).SingleLine()
+		ui.Text(c, label).FontSize(RowFont).SingleLine()
 	})
 }
 
@@ -125,7 +140,7 @@ func SecondaryBusy(c *ui.Context, label string, busy bool) ui.Element {
 		if busy {
 			Busy(c)
 		}
-		ui.Text(c, label).FontSize(14).SingleLine()
+		ui.Text(c, label).FontSize(RowFont).SingleLine()
 	})
 }
 
@@ -146,7 +161,7 @@ func SecondaryLook(c *ui.Context, b ui.Element) ui.Element {
 
 // Danger is Kit's danger button, for what removes something.
 func Danger(c *ui.Context, label string) ui.Element {
-	return dangerLook(c, label).Children(func() { ui.Text(c, label).FontSize(14).SingleLine() })
+	return dangerLook(c, label).Children(func() { ui.Text(c, label).FontSize(RowFont).SingleLine() })
 }
 
 // DangerBusy is Danger, and while the removal it started runs the busy
@@ -156,7 +171,7 @@ func DangerBusy(c *ui.Context, label string, busy bool) ui.Element {
 		if busy {
 			BusyIn(c, theme.Of(c).DangerForeground)
 		}
-		ui.Text(c, label).FontSize(14).SingleLine()
+		ui.Text(c, label).FontSize(RowFont).SingleLine()
 	})
 }
 
@@ -199,7 +214,7 @@ func (t Tone) color(p *theme.Palette) ui.Color {
 // Badge is a Tag in a tone: the tone's color on 12% of it.
 func Badge(c *ui.Context, text string, tone Tone) ui.Element {
 	col := tone.color(theme.Of(c))
-	return ui.Text(c, text).FontSize(12).SingleLine().Padding(1, 6).Radius(999).
+	return ui.Text(c, text).FontSize(CaptionFont).SingleLine().Padding(1, 6).Radius(999).
 		Background(col.Alpha(0.12)).TextColor(col)
 }
 
@@ -228,7 +243,7 @@ func badgeWithGlyph(c *ui.Context, text string, col ui.Color, glyph func(float32
 	return ui.Row(c).Shrink(1).MinWidth(0).Gap(4).AlignItems(ui.Center).Padding(1, 7, 1, 6).Radius(999).
 		Background(col.Alpha(0.12)).TextColor(col).Children(func() {
 		glyph(11)
-		ui.Text(c, text).FontSize(12).TextColor(col).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+		ui.Text(c, text).FontSize(CaptionFont).TextColor(col).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 	})
 }
 

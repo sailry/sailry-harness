@@ -103,7 +103,7 @@ func Nav(c *ui.Context, s *State) {
 				continue
 			}
 			ui.Column(c.Key(g.Title)).Gap(2).Margin(0, 0, 12, 0).Children(func() {
-				ui.Text(c, i18n.T(c, g.Title)).FontSize(14).Height(32).PaddingX(8).AlignSelf(ui.Stretch).
+				ui.Text(c, i18n.T(c, g.Title)).FontSize(kit.RowFont).Height(32).PaddingX(8).AlignSelf(ui.Stretch).
 					TextColor(p.MutedForeground.Alpha(0.7)).SingleLine()
 				for _, entry := range entries {
 					settingsNavigation(c, s, entry, entry.Section == active)

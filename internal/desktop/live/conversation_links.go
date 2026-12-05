@@ -248,6 +248,9 @@ func (r *Runtime) routeChatLink(c *ui.Context, session, link string, turnOwner *
 				if session != "" && r.App != nil && r.App.Data != nil {
 					cv = r.App.Data.FindOn(owner.controller.Target().String(), session)
 				}
+				if cv == nil && source.target != nil {
+					cv = source.target
+				}
 			}
 		}
 	} else {
@@ -337,7 +340,7 @@ func (r *Runtime) routeChatLink(c *ui.Context, session, link string, turnOwner *
 		target.Node, target.Turn = owner.controller.Target(), id
 		target.Worktree = owner.fileReferenceWorktree(current, id)
 	}
-	r.openMarkdownFileLink(c, owner, target)
+	r.openMarkdownFileLink(c, owner, target, source)
 	return true
 }
 
@@ -418,8 +421,13 @@ func unavailableLink() error {
 }
 
 func (r *Runtime) reportLink(c *ui.Context, err error, key string) {
-	if faultCode(err) == protocol.ErrorCodeUnavailable {
+	switch faultCode(err) {
+	case protocol.ErrorCodeUnavailable:
 		kit.Toast(c, kit.Failed, i18n.T(c, key))
+		return
+	case protocol.ErrorCodeNotFound:
+		kit.Toast(c, kit.Failed, i18n.T(c, key))
+		kit.RecordWarning("desktop", key, err)
 		return
 	}
 	r.reportKeys(c, err, key, "workspace_changed", key)

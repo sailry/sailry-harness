@@ -57,7 +57,7 @@ func (v *Viewer[T]) chrome(c *ui.Context, act func(ImageAction)) {
 	if n := v.Counter(); n != "" {
 		ui.Row(c.Key("counter")).Absolute().Top(16).Left(0).Right(0).Justify(ui.Center).IgnoreInput(true).Children(func() {
 			viewerPill(c, "count").Padding(4, 12).Children(func() {
-				ui.Text(c, n).FontSize(12).FontFeatures("tnum").TextColor(p.MutedForeground)
+				ui.Text(c, n).FontSize(CaptionFont).FontFeatures("tnum").TextColor(p.MutedForeground)
 			})
 		})
 		ui.Column(c.Key("prev")).Absolute().Left(16).Top(0).Bottom(0).Justify(ui.Center).Children(func() {
@@ -74,7 +74,7 @@ func (v *Viewer[T]) chrome(c *ui.Context, act func(ImageAction)) {
 	ui.Row(c.Key("toolbar")).Absolute().Bottom(24).Left(0).Right(0).Justify(ui.Center).Children(func() {
 		viewerPill(c, "bar").Padding(4, 6).Children(func() {
 			btn("out", icons.Minus, "chat_image_zoom_out", v.Zoom <= MinZoom, func() { v.ZoomBy(ZoomOut) })
-			ui.Text(c, fmt.Sprintf("%d%%", int(v.Zoom*100+0.5))).FontSize(12).FontFeatures("tnum").Width(44).
+			ui.Text(c, fmt.Sprintf("%d%%", int(v.Zoom*100+0.5))).FontSize(CaptionFont).FontFeatures("tnum").Width(44).
 				TextAlign(ui.Center).TextColor(p.MutedForeground)
 			btn("in", icons.Plus, "chat_image_zoom_in", v.Zoom >= MaxZoom, func() { v.ZoomBy(ZoomIn) })
 			btn("fit", icons.Minimize, "chat_image_fit", false, v.Fit)

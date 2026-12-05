@@ -2,6 +2,7 @@ package live
 
 import (
 	"iter"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -41,6 +42,7 @@ type childTabScope struct {
 	parent   protocol.SessionID
 	revision uint64
 	target   client.ConversationChildTarget
+	source   *conversationResourceSource
 }
 
 type childOriginCheck struct {
@@ -205,6 +207,10 @@ func (r *Runtime) openLiveChild(parent *viewmodel.Conversation, id string) {
 	if parse != nil || childID.String() != id || !ready || state.Removed || !found {
 		if r.App.Page == shell.ConversationPage {
 			r.localRuntime().openDraftOn(parent.Node)
+		} else {
+			r.enqueue(func(c *ui.Context) {
+				kit.Toast(c, kit.Conflict, i18n.T(c, "chat_child_unavailable"))
+			})
 		}
 		return
 	}
@@ -250,6 +256,14 @@ func (r *Runtime) openLiveChild(parent *viewmodel.Conversation, id string) {
 			}
 			current, valid := detail[protocol.Session](out.Data)
 			fresh, ready := r.controller.Conversation(parentID)
+			if fresh.Snapshot.Page.Revision != scope.revision && ready && !fresh.Removed &&
+				fresh.Snapshot.Node == scope.node && fresh.Snapshot.Page.Session == parentID {
+				if updated, stillFound := client.ConversationChildOpenTarget(r.snapshot(), fresh.Snapshot, target.Session.ID); stillFound && updated.MatchesSession(current) {
+					target = updated
+					scope.revision = fresh.Snapshot.Page.Revision
+					scope.target = updated
+				}
+			}
 			listed, inScope := target.CheckScope(r.snapshot(), scope.node)
 			if out.Kind != "session" || !valid || !target.MatchesSession(current) || !ready || fresh.Removed ||
 				fresh.Snapshot.Node != scope.node || fresh.Snapshot.Page.Session != parentID || fresh.Snapshot.Page.Revision != scope.revision || !inScope {
@@ -282,8 +296,10 @@ func (r *Runtime) pruneClosedChildTabs() {
 		return
 	}
 	var removed []string
-	for k := range tabs {
-		if !r.App.HasPanelTab(panel.Tab{Kind: panel.Subagent, ID: k.id}) {
+	for k, scope := range tabs {
+		tab := panel.Tab{Kind: panel.Subagent, ID: k.id}
+		if !slices.Contains(r.App.ConversationTabs(k.selected), tab) {
+			retireConversationResourceSource(scope.source)
 			delete(tabs, k)
 			removed = append(removed, k.id)
 		}
@@ -293,6 +309,66 @@ func (r *Runtime) pruneClosedChildTabs() {
 			r.releaseDraftComposer(id)
 		}
 	}
+}
+
+func (r *Runtime) bindChildResources(scope *childTabScope, cv *viewmodel.Conversation) *conversationResourceSource {
+	if r == nil || r.App == nil || !r.App.IsModulePanelPage() {
+		if scope.source != nil {
+			retireConversationResourceSource(scope.source)
+			scope.source = nil
+		}
+		return nil
+	}
+	s := scope.source
+	if s != nil && (s.session != cv.ID || !s.alive()) {
+		retireConversationResourceSource(s)
+		scope.source = nil
+		s = nil
+	}
+	if s == nil {
+		host := r.App.CaptureActiveModulePanelHost()
+		if host != (shell.PanelHost{}) && cv.Node == r.controller.Target().String() {
+			if current, found := r.session(cv.ID); found {
+				sessionID := cv.ID
+				s = &conversationResourceSource{
+					id:       protocol.NewRequestID().String(),
+					host:     host,
+					owner:    r,
+					target:   cv,
+					session:  sessionID,
+					readOnly: true,
+					canWrite: func() bool { return false },
+					valid: func() bool {
+						if r.ctx.Err() != nil || !r.controller.Connected() ||
+							!r.App.PanelHostOwnsTab(host, panel.Tab{Kind: panel.Subagent, ID: sessionID}) {
+							return false
+						}
+						next, ok := r.session(sessionID)
+						return ok && next.Worktree == current.Worktree
+					},
+				}
+				if s.alive() {
+					scope.source = s
+					root := r.localRuntime()
+					if root.conversationResourceSources == nil {
+						root.conversationResourceSources = make(map[*conversationResourceSource]struct{})
+					}
+					root.conversationResourceSources[s] = struct{}{}
+				} else {
+					s = nil
+				}
+			}
+		}
+	}
+	if s != nil {
+		for tab := range s.tabs {
+			if !r.App.HasPanelTab(tab) {
+				delete(s.tabs, tab)
+			}
+		}
+		s.target = cv
+	}
+	return s
 }
 
 func (r *Runtime) renderLiveChild(c *ui.Context, id string) {
@@ -307,9 +383,17 @@ func (r *Runtime) renderLiveChild(c *ui.Context, id string) {
 		kit.Result(c, kit.ResultProps{Title: i18n.T(c, "chat_child_unavailable")}).Grow(1).Justify(ui.Center)
 		return
 	}
+	retireScopeSource := func() {
+		if scope.source != nil {
+			retireConversationResourceSource(scope.source)
+			scope.source = nil
+			root.teams.childScopes.tabs[key] = scope
+		}
+	}
 	session, exists := r.session(id)
 	listed, inScope := scope.target.CheckScope(r.snapshot(), scope.node)
 	if !exists || !inScope || !scope.target.MatchesSession(session) {
+		retireScopeSource()
 		kit.Result(c, kit.ResultProps{Title: i18n.T(c, "chat_child_unavailable")}).Grow(1).Justify(ui.Center)
 		return
 	}
@@ -324,14 +408,37 @@ func (r *Runtime) renderLiveChild(c *ui.Context, id string) {
 		return
 	}
 	page := &state.Snapshot.Page
-	if state.Removed || state.Snapshot.Node != scope.node || page.Session != scope.parent || page.Revision != scope.revision {
+	if state.Removed || state.Snapshot.Node != scope.node || page.Session != scope.parent {
+		retireScopeSource()
 		kit.Result(c, kit.ResultProps{Title: i18n.T(c, "chat_child_unavailable")}).Grow(1).Justify(ui.Center)
 		return
+	}
+	if page.Revision != scope.revision {
+		updated, stillFound := client.ConversationChildOpenTarget(r.snapshot(), state.Snapshot, session.ID)
+		if !stillFound || !updated.MatchesSession(session) {
+			retireScopeSource()
+			kit.Result(c, kit.ResultProps{Title: i18n.T(c, "chat_child_unavailable")}).Grow(1).Justify(ui.Center)
+			return
+		}
+		scope.revision = page.Revision
+		scope.target = updated
+		root.teams.childScopes.tabs[key] = scope
 	}
 	cv := r.childConversationView(session.ID, liveChildTitle(page, scope.target, c.Locale()))
 	comp := r.App.Composer(id)
 	ctx, actions := r.conversation(c, cv, comp)
 	ctx.Readonly = true
+	resourceSource := r.bindChildResources(&scope, cv)
+	root.teams.childScopes.tabs[key] = scope
+	if resourceSource != nil {
+		if ca, ok := actions.(*conversationActions); ok {
+			ca.resourceSource = resourceSource
+		}
+		cv.Session.OpenTurnLink = resourceSource.openTurnLink
+		if childState, ok := r.conversationState(session.ID); ok && !childState.Removed {
+			cv.Session.References = r.scopedConversationReferences(resourceSource, childState.Snapshot.Page)
+		}
+	}
 	conversation.Docked(c, r.App.Messages, id, cv.Turns, &cv.Session, actions, func() {
 		composer.View(c, comp, ctx, actions)
 	})

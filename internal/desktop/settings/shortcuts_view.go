@@ -129,7 +129,7 @@ func shortcutControl(c *ui.Context, k *Keys, s Shortcut) {
 	}
 	b.Children(func() {
 		if panel && ch.Key == 0 && !recording {
-			ui.Text(c, label).FontSize(12).Shrink(0)
+			ui.Text(c, label).FontSize(kit.CaptionFont).Shrink(0)
 			return
 		}
 		typography.Kbd(c, label, recording || k.landed == s.ID).Shrink(0)

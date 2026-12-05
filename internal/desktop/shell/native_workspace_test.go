@@ -89,6 +89,11 @@ func TestNativeWorkspaceSlots(t *testing.T) {
 	if closes != 2 || a.Page != route {
 		t.Fatal("Close Tab from the title did not invoke the native workspace action")
 	}
+	a.Do(CloseFocused.ID)
+	tester.Frame()
+	if closes != 3 || a.Page != route {
+		t.Fatal("consecutive Close Tab after closing a header tab did not keep focus in the workspace")
+	}
 	a.Navigate(ConversationPage)
 	still(tester)
 	if tester.HasText("Fixture files") || tester.HasText("Fixture session") || tester.HasText("Fixture tab") {

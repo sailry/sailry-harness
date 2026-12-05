@@ -83,20 +83,24 @@ func queueLabel(c *ui.Context, q Queued) string {
 	return q.Text
 }
 
-// noticeTray stacks a status strip onto the top edge of the composer surface
-// (or over the queue tray when both are visible) using the same tucked geometry
-// and motion as queueTray.
+// noticeTray renders a status strip cleanly above the composer surface (or
+// above the queue tray when both are visible) with an 8 DIP gap so its tinted
+// fill never tucks behind or bleeds through the frosted composer box.
 func (s *State) noticeTray(c *ui.Context, ctx *Context) {
 	p := theme.Of(c)
-	r := p.Radius2xl()
-	below, tuck := float32(0), min(r, float32(6))
+	const gap float32 = 8
 	shown := ctx.Notice != nil && strings.TrimSpace(ctx.Notice.Text) != ""
 	queueShown := len(ctx.Queue) > 0 || s.queue.editing != "" || ctx.Outgoing != nil
 	inset := float32(18)
 	if queueShown {
 		inset = 26
 	}
-	room := func() float32 { return max(s.noticeBox.Bounds(c).H-tuck, 0) }
+	room := func() float32 {
+		if h := s.noticeBox.Bounds(c).H; h > 0 {
+			return h + gap
+		}
+		return 0
+	}
 	ui.Column(c.Key("notice-slot")).FillWidth().Children(func() {
 		reserve := ui.Box(c.Key("notice-room")).FillWidth()
 		var held float32
@@ -106,25 +110,27 @@ func (s *State) noticeTray(c *ui.Context, ctx *Context) {
 			held = reserve.AnimateTo("room", 0, ui.Animation{Duration: trayMotion.Duration, Ease: trayMotion.Ease})
 		}
 		reserve.Height(held)
-		ui.Column(c.Key("notice-edge")).FillWidth().Height(tuck).Margin(0, 0, -tuck, 0).Children(func() {
+		ui.Column(c.Key("notice-edge")).FillWidth().Height(0).Children(func() {
 			if !shown {
 				return
 			}
 			notice := ctx.Notice
 			fill := surfaceFill(p)
+			borderColor := p.Border
 			textColor := p.MutedForeground
 			if !p.Dark {
 				fill = fill.Alpha(0.5)
 			}
-			tray := ui.Column(c.Key("notice")).Absolute().Left(inset).Right(inset).Bottom(0).Padding(4, 4, 4+tuck, 4).Radius(r, r, below, below)
 			if notice.Warning {
 				wash, ink := float32(0.12), float32(0.45)
 				if p.Dark {
 					wash, ink = 0.16, 0.2
 				}
 				fill = p.Warning.Alpha(wash)
+				borderColor = p.Warning.Alpha(0.28)
 				textColor = p.Warning.Mix(p.Foreground, ink)
 			}
+			tray := ui.Column(c.Key("notice")).Absolute().Left(inset).Right(inset).Bottom(gap).Padding(4).Radius(p.RadiusLg).Border(1, borderColor)
 			tray = kit.Frost(c, tray, fill, kit.SurfaceTint)
 			tray.Bind(&s.noticeBox).Label(notice.Text).Transition(trayMotion).DrawOver(func(*ui.Painter, ui.Rect) {
 				if d := room() - held; d > 0.5 || d < -0.5 {
@@ -137,7 +143,7 @@ func (s *State) noticeTray(c *ui.Context, ctx *Context) {
 							ui.Icon(c, icons.TriangleAlert).FontSize(14).TextColor(textColor)
 						})
 					}
-					ui.Text(c.Key("msg"), notice.Text).FontSize(13).TextColor(textColor).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+					ui.Text(c.Key("msg"), notice.Text).FontSize(kit.RowFont).TextColor(textColor).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 					if notice.ActionLabel != "" && notice.OnAction != nil {
 						btn := ui.ButtonBase(c.Key("action")).Label(notice.ActionLabel).Height(24).PaddingX(10).Radius(p.RadiusLg).
 							Cursor(ui.CursorPointer).Center().Shrink(0).FocusRingColor(p.Ring)
@@ -154,7 +160,7 @@ func (s *State) noticeTray(c *ui.Context, ctx *Context) {
 							btn.Background(p.Hover)
 						}
 						btn.Children(func() {
-							ui.Text(c, notice.ActionLabel).FontSize(12).FontWeight(500).TextColor(textColor).SingleLine()
+							ui.Text(c, notice.ActionLabel).FontSize(kit.CaptionFont).TextColor(textColor).SingleLine()
 						}).OnClick(notice.OnAction)
 					}
 				})
@@ -285,7 +291,7 @@ func (s *State) queueHeader(c *ui.Context, ctx *Context, open bool) {
 	}
 	t.Children(func() {
 		queueLead(c, false, chevron)
-		ui.Text(c, label).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+		ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 	}).OnClick(func() { s.queueOpen = !s.queueOpen })
 }
 
@@ -395,10 +401,10 @@ func (s *State) queueRow(c *ui.Context, ctx *Context, actions Actions, item Queu
 			queueLead(c, false, icons.Chat)
 		}
 		if item.Marker != nil && strings.TrimSpace(item.Summary) != "" {
-			ui.Text(c.Key("label"), label).FontSize(14).FontWeight(500).SingleLine().Shrink(0)
-			ui.Text(c.Key("summary"), strings.TrimSpace(item.Summary)).FontSize(14).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+			ui.Text(c.Key("label"), label).FontSize(kit.RowFont).SingleLine().Shrink(0)
+			ui.Text(c.Key("summary"), strings.TrimSpace(item.Summary)).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 		} else {
-			ui.Text(c, label).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 		}
 		if len(item.Attachments) > 0 {
 			ui.Icon(c, icons.File).FontSize(16).Shrink(0)
@@ -432,7 +438,7 @@ func (s *State) outgoingRow(c *ui.Context, item Queued) {
 	ui.Row(c.Key("outgoing")).FillWidth().MinWidth(0).Height(32).PaddingX(8).Gap(8).Radius(p.Radius2xl()).
 		AlignItems(ui.Center).Shrink(0).Label(label).Transition(queueFade).Children(func() {
 		queueLead(c, true, nil)
-		ui.Text(c, label).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+		ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 		if len(item.Attachments) > 0 {
 			ui.Icon(c, icons.File).FontSize(16).Shrink(0)
 		}
@@ -534,7 +540,7 @@ func (s *State) queueEditor(c *ui.Context, ctx *Context, actions Actions) {
 			ui.Spacer(c)
 			button := func(key, label string) ui.Element {
 				return kit.Ghost(c.Key(key), label, false).Height(28).PaddingX(12).Radius(14).Border(1, p.Border).
-					Children(func() { ui.Text(c, label).FontSize(14) })
+					Children(func() { ui.Text(c, label).FontSize(kit.RowFont) })
 			}
 			if ctx.Child {
 				kit.IconButton(c.Key("copy"), icons.Copy, i18n.T(c, "message_copy"), 28, false).Radius(14).Disabled(q.loading).

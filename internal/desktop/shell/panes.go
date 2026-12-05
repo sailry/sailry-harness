@@ -429,7 +429,7 @@ func (a *App) paneHeader(c *ui.Context, t panes.Target) {
 		ink = p.Primary
 	}
 	ui.Row(c.Key("pane-header")).Height(HeaderHeight).Shrink(0).PaddingX(12).Gap(4).Children(func() {
-		ui.Text(c, title).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(ink)
+		ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(ink)
 		// The band has no Find or overview over a split, where they would
 		// name no pane: each conversation's are here, acting on it alone. A
 		// terminal has none.

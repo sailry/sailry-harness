@@ -129,4 +129,13 @@ func TestScopedModulePanelOpensLauncherWithoutTabs(t *testing.T) {
 	if a.PanelOpen || a.nativePanelActive() {
 		t.Fatalf("second toggle did not fold scoped panel: PanelOpen=%v active=%v", a.PanelOpen, a.nativePanelActive())
 	}
+	host := a.CaptureActiveModulePanelHost()
+	if host == (PanelHost{}) || !a.ShowsPanelHost(host) {
+		t.Fatalf("CaptureActiveModulePanelHost failed on module panel page: %+v", host)
+	}
+	pr := panel.NewProjects(&viewmodel.Workspace{}).Of("proj-1")
+	a.SetModulePanelProject(host, pr)
+	if a.modulePanelProject() != pr {
+		t.Fatal("SetModulePanelProject did not retain project for module panel host")
+	}
 }

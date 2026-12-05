@@ -81,7 +81,7 @@ func nativeIconOr(name string, fallback *ui.SVG) *ui.SVG {
 }
 
 func nativeText(view *ui.Context, text string) ui.Element {
-	return ui.Text(view, text).FontSize(14)
+	return ui.Text(view, text).FontSize(kit.RowFont)
 }
 
 func (binding *NativeBinding) renderHeader(view *ui.Context, element NativeElement, _ func(), _ func(CallbackRef, json.RawMessage)) (ui.Element, error) {

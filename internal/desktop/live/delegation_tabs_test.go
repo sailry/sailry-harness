@@ -10,8 +10,11 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
+	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -81,7 +84,15 @@ func TestOpenLiveChildRevealsPanel(t *testing.T) {
 	app.Sidebar.Selected = cv.ID
 	app.MountPanel()
 	runtime := &Runtime{App: app, ctx: ctx, controller: controller, teams: newTeamState(),
-		busy: map[string]bool{}, admittedSessions: map[string]protocol.Session{}}
+		busy: map[string]bool{}, admittedSessions: map[string]protocol.Session{},
+		conversationWatches: map[protocol.SessionID]func(){}, conversationSeen: map[protocol.SessionID]bool{}}
+	t.Cleanup(func() {
+		for _, stop := range runtime.conversationWatches {
+			stop()
+		}
+		runtime.observers.Wait()
+		runtime.workers.Wait()
+	})
 	tester := ui.NewTester(func(c *ui.Context) {
 		for _, apply := range runtime.queue {
 			apply(c)
@@ -127,6 +138,7 @@ func TestOpenLiveChildRevealsPanel(t *testing.T) {
 		},
 	})
 	modApp.BindWindow(ctx)
+	modApp.Hooks.RenderChild = runtime.renderLiveChild
 	modApp.Sidebar.Selected = "draft/first"
 	modApp.Navigate(modRoute)
 	sessTab := panel.Tab{Kind: panel.Kind("module:assistant-session"), ID: "session/1"}
@@ -137,6 +149,15 @@ func TestOpenLiveChildRevealsPanel(t *testing.T) {
 	tester.Frame()
 	if modApp.Page != modRoute || !modApp.PanelOpen || modApp.Panel.Active != tab || len(modApp.Panel.Tabs) != 2 {
 		t.Fatalf("module page child open navigated away or missed tab: page=%q open=%v active=%+v tabs=%v", modApp.Page, modApp.PanelOpen, modApp.Panel.Active, modApp.Panel.Tabs)
+	}
+	modTester := ui.NewTesterWith(modApp.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	modTester.SetLocale("en")
+	modTester.Frame()
+	if modApp.Panel.Child == nil {
+		t.Fatal("module page panel did not wire Panel.Child from Hooks.RenderChild")
+	}
+	if modTester.HasText(i18n.In("en", "chat_child_unavailable")) {
+		t.Fatalf("module page subagent tab rendered chat_child_unavailable: %q", modTester.Texts())
 	}
 }
 
@@ -532,5 +553,209 @@ func TestOpenLiveChildRejectsUnrelatedScope(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func TestLiveChildTabSurvivesParentPageRevisionAdvance(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		snapshot, history := liveChildFixture()
+		childSession := snapshot.Sessions[1]
+		childID := childSession.ID
+		r, source, cv := childTestRuntime(t, snapshot, history)
+		r.Preferences = &preferences.Store{}
+		r.initCommands()
+		t.Cleanup(r.closeCommands)
+		r.conversationSeen = map[protocol.SessionID]bool{}
+		r.composerBases = map[*composer.State]protocol.SessionConfig{}
+		r.composerInitialized = map[string]bool{}
+		r.composerRevisions = map[string]uint64{}
+		t.Cleanup(func() {
+			for _, stop := range r.conversationWatches {
+				stop()
+			}
+			r.observers.Wait()
+			r.workers.Wait()
+		})
+		source.handle = func(request protocol.Request) (link.Response, bool) {
+			if request.Command.Kind == "read_session" {
+				return link.Response{Output: protocol.Output{Kind: "session", Data: childSession}}, true
+			}
+			return link.Response{}, false
+		}
+		r.openLiveChild(cv, childID.String())
+		synctest.Wait()
+		childTestFrame(r, nil).Frame()
+		tab := panel.Tab{Kind: panel.Subagent, ID: childID.String()}
+		if !r.App.HasPanelTab(tab) {
+			t.Fatalf("expected child tab %v to open", tab)
+		}
+		// Advance parent Page.Revision (e.g. a follow-up turn completed) while
+		// the child delegation remains valid -> child tab must keep rendering.
+		history.Sequence++
+		history.Page.Revision = 2
+		source.chat.updates <- protocol.Update{Kind: "conversation_snapshot", Data: history}
+		synctest.Wait()
+		tt := childTestFrame(r, func(c *ui.Context) {
+			theme.Apply(c, "", theme.Light)
+			r.renderLiveChild(c, childID.String())
+		})
+		tt.Frame()
+		if tt.HasText(i18n.In("en", "chat_child_unavailable")) {
+			t.Fatalf("child tab became unavailable after benign parent Page.Revision advance: %v", tt.Texts())
+		}
+		// Removing the child from parent (rewind) must still invalidate the tab.
+		history.Sequence++
+		history.Page.Revision = 3
+		history.Page.Children = nil
+		snapshot.Sessions = snapshot.Sessions[:1]
+		source.chat.updates <- protocol.Update{Kind: "conversation_snapshot", Data: history}
+		source.node.updates <- protocol.Update{Kind: "snapshot", Data: snapshot}
+		synctest.Wait()
+		tt2 := childTestFrame(r, func(c *ui.Context) {
+			theme.Apply(c, "", theme.Light)
+			r.renderLiveChild(c, childID.String())
+		})
+		tt2.Frame()
+		if !tt2.HasText(i18n.In("en", "chat_child_unavailable")) {
+			t.Fatalf("expected child tab to become unavailable after child removal: %v", tt2.Texts())
+		}
+	})
+}
+
+func TestModulePageChildTabScopedResourcesAndUnavailableToast(t *testing.T) {
+	snapshot, history := liveChildFixture()
+	node, parent, child := snapshot.Node, history.Page.Session, snapshot.Sessions[1].ID
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	controller := client.New(&conversationTestTransport{snapshot: snapshot, conversation: history})
+	defer controller.Close()
+	if err := controller.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	changed := make(chan struct{}, 1)
+	release, err := controller.WatchConversation(ctx, parent, func() {
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		state, ok := controller.Conversation(parent)
+		if ok && state.Err != nil {
+			t.Fatal(state.Err)
+		}
+		if ok && state.Connected {
+			break
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+
+	modRoute := shell.Page("page:assistant")
+	panelScope := "team:tech"
+	modApp := shell.NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, shell.NativePage{
+		Page:    modRoute,
+		Feature: shell.Feature{ID: string(modRoute), Label: "Bots"},
+		BindWindow: func(shell.WindowContext) shell.WindowBinding {
+			return shell.WindowBinding{
+				Render: func(*ui.Context) {},
+				Slots: func() shell.WorkspaceSlots {
+					return shell.WorkspaceSlots{PanelScope: func() string { return panelScope }}
+				},
+			}
+		},
+	})
+	modApp.BindWindow(ctx)
+	modApp.Navigate(modRoute)
+
+	r := &Runtime{
+		App:                 modApp,
+		ctx:                 ctx,
+		controller:          controller,
+		Preferences:         &preferences.Store{},
+		teams:               newTeamState(),
+		busy:                map[string]bool{},
+		admittedSessions:    map[string]protocol.Session{},
+		conversationWatches: map[protocol.SessionID]func(){parent: release},
+		conversationSeen:    map[protocol.SessionID]bool{},
+		composerBases:       map[*composer.State]protocol.SessionConfig{},
+		composerInitialized: map[string]bool{},
+		composerRevisions:   map[string]uint64{},
+	}
+	r.initCommands()
+	r.initAttachments()
+	t.Cleanup(func() {
+		r.closeCommands()
+		r.closeAttachments()
+		for _, stop := range r.conversationWatches {
+			stop()
+		}
+		r.observers.Wait()
+		r.workers.Wait()
+	})
+	modApp.Hooks.BeforeFrame = func(c *ui.Context) {
+		r.mu.Lock()
+		queue := r.queue
+		r.queue = nil
+		r.mu.Unlock()
+		for _, apply := range queue {
+			apply(c)
+		}
+	}
+	modApp.Hooks.RenderChild = r.renderLiveChild
+
+	modTester := ui.NewTesterWith(modApp.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	modTester.SetLocale("en")
+	cv := &viewmodel.Conversation{Node: node.String(), ID: parent.String()}
+
+	// Early unavailable child open on a module page must stay on the page and toast.
+	r.openLiveChild(cv, protocol.SessionID{99}.String())
+	modTester.Frame()
+	if modApp.Page != modRoute {
+		t.Fatalf("unavailable child open navigated away: page=%q", modApp.Page)
+	}
+	if !modTester.HasText(i18n.In("en", "chat_child_unavailable")) {
+		t.Fatalf("unavailable child open on module page did not toast: %v", modTester.Texts())
+	}
+
+	// Valid child tab on a module page must bind a live scoped conversationResourceSource
+	// and retire it cleanly when the tab closes.
+	tab := panel.Tab{Kind: panel.Subagent, ID: child.String()}
+	r.openLiveChild(cv, tab.ID)
+	r.workers.Wait()
+	modTester.Frame()
+	if modApp.Page != modRoute || !modApp.PanelOpen || modApp.Panel.Active != tab {
+		t.Fatalf("valid child tab did not open on module page: page=%q open=%v active=%+v", modApp.Page, modApp.PanelOpen, modApp.Panel.Active)
+	}
+	key := r.childTabKey(tab.ID)
+	scope, ok := r.teams.childScopes.tabs[key]
+	if !ok || scope.source == nil || !scope.source.alive() {
+		t.Fatalf("module page child tab did not bind a live conversationResourceSource: ok=%v source=%+v", ok, scope.source)
+	}
+	if _, tracked := r.conversationResourceSources[scope.source]; !tracked {
+		t.Fatalf("bound child resource source was not registered in conversationResourceSources")
+	}
+
+	// Closing the subagent tab on this scope must prune and retire its
+	// resource source even if another parked scope still has the same child ID.
+	otherScope := "team:other"
+	panelScope = otherScope
+	modApp.OpenChildPanelTab(tab.ID, "Child")
+	panelScope = "team:tech"
+	modApp.MountPanel()
+	modApp.Panel.Close(tab)
+	r.pruneClosedChildTabs()
+	if !scope.source.retired {
+		t.Fatal("closing child tab did not retire its conversationResourceSource while another scope parked the same child")
+	}
+	if len(r.conversationResourceSources) != 0 {
+		t.Fatalf("conversationResourceSources retained retired child source: %d", len(r.conversationResourceSources))
 	}
 }

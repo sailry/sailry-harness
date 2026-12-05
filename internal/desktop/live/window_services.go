@@ -138,9 +138,9 @@ func (h *windowViewHost) services() view.Services {
 			}
 			(*r.Preferences.Data.DismissedHints)[key] = true
 		},
-		OnChange:         h.onChange,
-		Usage:            h.usageServices(),
-		ProjectActions:   h.projectActions(),
+		OnChange:       h.onChange,
+		Usage:          h.usageServices(),
+		ProjectActions: h.projectActions(),
 		TerminalLaunch: func(c *ui.Context) any {
 			return protocol.SshTerminalLaunch{Viewport: terminalViewport, Appearance: pluginNativeAppearance(theme.Of(c))}
 		},
@@ -903,10 +903,12 @@ func (h *windowViewHost) openPanelTab(spec view.PanelTabSpec) bool {
 			return
 		}
 		root.App.OpenModulePanelTab(tab, panel.ModuleTab{
-			Title:  spec.Title,
-			Icon:   spec.Icon,
-			Busy:   spec.Busy,
-			Render: spec.Render,
+			Title:     spec.Title,
+			TitleFunc: spec.TitleFunc,
+			Icon:      spec.Icon,
+			Busy:      spec.Busy,
+			BusyFunc:  spec.BusyFunc,
+			Render:    spec.Render,
 			OnClose: func() {
 				h.mu.Lock()
 				if h.panelTabs[tab] == seq {
@@ -951,10 +953,12 @@ func (h *windowViewHost) updatePanelTab(spec view.PanelTabSpec) bool {
 			return
 		}
 		root.App.Panel.UpdateModuleTab(tab, panel.ModuleTab{
-			Title:  spec.Title,
-			Icon:   spec.Icon,
-			Busy:   spec.Busy,
-			Render: spec.Render,
+			Title:     spec.Title,
+			TitleFunc: spec.TitleFunc,
+			Icon:      spec.Icon,
+			Busy:      spec.Busy,
+			BusyFunc:  spec.BusyFunc,
+			Render:    spec.Render,
 			OnClose: func() {
 				h.mu.Lock()
 				if h.panelTabs[tab] == seq {

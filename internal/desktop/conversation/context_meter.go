@@ -336,8 +336,8 @@ func renderSimpleContextBody(c *ui.Context, d *ContextStats, quotaMetrics []Metr
 				if percent >= 0 && !d.Compacting {
 					share = strings.ReplaceAll(i18n.T(c, "meter_used_percent"), "%{value}", percentLabel(percent))
 				}
-				ui.Text(c, share).FontSize(14).FontWeight(500).Grow(1).MinWidth(0).SingleLine()
-				ui.Text(c, tokenLabel(d.Tokens, d.Estimated)+" / "+contextBoundLabel(d.Limit)).FontSize(13).
+				ui.Text(c, share).FontSize(kit.RowFont).Grow(1).MinWidth(0).SingleLine()
+				ui.Text(c, tokenLabel(d.Tokens, d.Estimated)+" / "+contextBoundLabel(d.Limit)).FontSize(kit.RowFont).
 					FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.MutedForeground)
 			})
 			ui.Progress(c.Key("bar"), max(percent, 0)/100).FillWidth().Height(4).Label(i18n.T(c, "meter_title"))
@@ -349,7 +349,7 @@ func renderSimpleContextBody(c *ui.Context, d *ContextStats, quotaMetrics []Metr
 				notes = append(notes, strings.ReplaceAll(i18n.T(c, "meter_compactions"), "%{count}", fmt.Sprint(d.Compactions)))
 			}
 			if len(notes) > 0 {
-				ui.Text(c.Key("notes"), strings.Join(notes, " · ")).FontSize(12).TextColor(p.MutedForeground)
+				ui.Text(c.Key("notes"), strings.Join(notes, " · ")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 			}
 		})
 
@@ -366,8 +366,8 @@ func renderSimpleContextBody(c *ui.Context, d *ContextStats, quotaMetrics []Metr
 				} {
 					ui.Column(c.Key(fmt.Sprintf("pace-%d", i))).Grow(1).Basis(0).MinWidth(0).Padding(8, 10).Gap(4).Radius(10).
 						Background(telemetryTileBackground(p)).Children(func() {
-						ui.Text(c, tile[0]).FontSize(12).SingleLine().TextColor(p.MutedForeground)
-						ui.Text(c, tile[1]).FontSize(13).FontWeight(500).FontFeatures("tnum").SingleLine()
+						ui.Text(c, tile[0]).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
+						ui.Text(c, tile[1]).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine()
 					})
 				}
 			})
@@ -402,7 +402,7 @@ func renderContextRingChip(c *ui.Context, s *ContextMeterState, d *ContextStats)
 		Children(func() {
 			kit.Ring(c, percent, d.Compacting, tone, "")
 			if d.percent() >= 0 {
-				ui.Text(c, percentLabel(d.percent())).FontSize(13).FontFeatures("tnum").SingleLine().
+				ui.Text(c, percentLabel(d.percent())).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().
 					TextColor(theme.Of(c).MutedForeground)
 			}
 		}).
@@ -470,8 +470,8 @@ func contextSummary(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 				if percent >= 0 && !d.Compacting {
 					share = strings.ReplaceAll(i18n.T(c, "meter_used_percent"), "%{value}", percentLabel(percent))
 				}
-				ui.Text(c, share).FontSize(14).FontWeight(500).Grow(1).MinWidth(0).SingleLine()
-				ui.Text(c, tokenLabel(d.Tokens, d.Estimated)+" / "+contextBoundLabel(d.Limit)).FontSize(13).
+				ui.Text(c, share).FontSize(kit.RowFont).Grow(1).MinWidth(0).SingleLine()
+				ui.Text(c, tokenLabel(d.Tokens, d.Estimated)+" / "+contextBoundLabel(d.Limit)).FontSize(kit.RowFont).
 					FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.MutedForeground)
 			})
 			ui.Progress(c.Key("bar"), max(percent, 0)/100).FillWidth().Height(4).Label(i18n.T(c, "meter_title"))
@@ -483,7 +483,7 @@ func contextSummary(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 				notes = append(notes, i18n.T(c, "meter_cache_hit")+" "+rate)
 			}
 			if len(notes) > 0 {
-				ui.Text(c.Key("notes"), strings.Join(notes, " · ")).FontSize(12).TextColor(p.MutedForeground)
+				ui.Text(c.Key("notes"), strings.Join(notes, " · ")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 			}
 		})
 		contextPace(c, d)
@@ -527,8 +527,8 @@ func contextPace(c *ui.Context, d *ContextStats) {
 				for _, tile := range tiles[row : row+2] {
 					ui.Column(c.Key(tile[0])).Grow(1).Basis(0).MinWidth(0).Padding(8, 10).Gap(4).Radius(10).
 						Background(telemetryTileBackground(p)).Children(func() {
-						ui.Text(c, tile[0]).FontSize(12).SingleLine().TextColor(p.MutedForeground)
-						ui.Text(c, tile[1]).FontSize(14).FontWeight(500).FontFeatures("tnum").SingleLine()
+						ui.Text(c, tile[0]).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
+						ui.Text(c, tile[1]).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine()
 					})
 				}
 			})
@@ -572,8 +572,8 @@ func meterFigures(c *ui.Context, set MetricSet) {
 					if m.Icon != nil {
 						ui.Icon(c, m.Icon).FontSize(14).Shrink(0).TextColor(p.MutedForeground)
 					}
-					ui.Text(c, m.Label).FontSize(13).Grow(1).MinWidth(0).SingleLine().TextColor(p.MutedForeground)
-					ui.Text(c, m.Value).FontSize(13).Shrink(0).FontFeatures("tnum").SingleLine()
+					ui.Text(c, m.Label).FontSize(kit.RowFont).Grow(1).MinWidth(0).SingleLine().TextColor(p.MutedForeground)
+					ui.Text(c, m.Value).FontSize(kit.RowFont).Shrink(0).FontFeatures("tnum").SingleLine()
 				})
 			}
 		})
@@ -622,7 +622,7 @@ func contextToggle(c *ui.Context, s *ContextMeterState) {
 		b.TextColor(p.Foreground)
 	}
 	b.OnClick(func() { s.Expanded = !s.Expanded }).Children(func() {
-		ui.Text(c, label).FontSize(13).Grow(1).SingleLine()
+		ui.Text(c, label).FontSize(kit.RowFont).Grow(1).SingleLine()
 		ui.Icon(c, icon).FontSize(14)
 	})
 }

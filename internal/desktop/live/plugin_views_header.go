@@ -209,7 +209,7 @@ func (r *Runtime) renderPluginTitle(view *ui.Context) bool {
 	if content.Title == nil {
 		return false
 	}
-	ui.Text(view.Key("plugin-title"), *content.Title).FontSize(14).SingleLine().Shrink(1).TextColor(theme.Of(view).Foreground)
+	ui.Text(view.Key("plugin-title"), *content.Title).FontSize(kit.RowFont).SingleLine().Shrink(1).TextColor(theme.Of(view).Foreground)
 	return true
 }
 
@@ -281,7 +281,7 @@ func (r *Runtime) renderPluginHeader(view *ui.Context) {
 		}
 		for index, item := range content.Items {
 			ui.Row(current.Key(index)).Gap(8).Children(func() {
-				ui.Text(current, item.Label).FontSize(14).TextColor(palette.MutedForeground)
+				ui.Text(current, item.Label).FontSize(kit.RowFont).TextColor(palette.MutedForeground)
 				color := palette.Foreground
 				switch item.Tone {
 				case "success":
@@ -289,7 +289,7 @@ func (r *Runtime) renderPluginHeader(view *ui.Context) {
 				case "danger":
 					color = palette.Danger
 				}
-				ui.Text(current, item.Value).FontSize(14).FontWeight(600).TextColor(color)
+				ui.Text(current, item.Value).FontSize(kit.RowFont).TextColor(color)
 			})
 		}
 		if len(content.Actions) == 0 && configure == nil {

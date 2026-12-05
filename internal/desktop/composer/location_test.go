@@ -218,3 +218,43 @@ func TestCapturedLocationCannotChange(t *testing.T) {
 		})
 	}
 }
+
+func TestLockedProjectNameHiddenInNarrowComposer(t *testing.T) {
+	uitest.Parallel(t)
+	projects := []Project{{
+		Host: "local", ID: "p1", Name: "sailry-code-product",
+		Worktrees: []Worktree{{Branch: "task/4ae65e59", Main: true}},
+	}}
+	for _, tc := range []struct {
+		name     string
+		width    int
+		locked   bool
+		wantProj bool
+	}{
+		{"narrow locked hides project", 480, true, false},
+		{"wide locked shows project", 680, true, true},
+		{"narrow unlocked keeps project picker", 480, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := New("m1")
+			state.Host, state.Project, state.Worktree = "local", "p1", "task/4ae65e59"
+			ctx := &Context{
+				Models:         []Model{{ID: "m1", Name: "Model"}},
+				Projects:       projects,
+				Repository:     Repository{Kind: Git, Branch: "task/4ae65e59"},
+				LocationLocked: tc.locked,
+			}
+			tt := uitest.Fast(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Dark)
+				View(c, state, ctx, &discussionActions{})
+			}, tc.width, 240, "en")
+			tt.Frame()
+			if got := tt.HasText("sailry-code-product"); got != tc.wantProj {
+				t.Fatalf("HasText(project) = %v, want %v (texts=%v)", got, tc.wantProj, tt.Texts())
+			}
+			if !tt.HasText("task/4ae65e59") {
+				t.Fatalf("worktree branch missing: %v", tt.Texts())
+			}
+		})
+	}
+}

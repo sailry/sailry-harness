@@ -203,7 +203,7 @@ func (a *App) overflow(c *ui.Context, l lane, list []*preview.Conversation, rest
 		b.HasPopup(ui.PopupDialog).Expanded(*open)
 		kit.Tooltip(c, b, name)
 		b.Children(func() {
-			ui.Textf(c, "+%d", rest).FontSize(12).TextColor(color)
+			ui.Textf(c, "+%d", rest).FontSize(kit.CaptionFont).TextColor(color)
 		})
 		_, h := c.Size()
 		panel := kit.Popover(c, b, open, func() {
@@ -228,7 +228,7 @@ func (a *App) overflowRow(c *ui.Context, cv *preview.Conversation, l lane, open 
 	row := kit.Ghost(c.Key(sidebar.RowKey(cv)), title+" · "+i18n.T(c, l.key()), false).Height(36).PaddingX(8).Gap(8).Shrink(0).Justify(ui.Start)
 	row.Children(func() {
 		kit.Agent(c, cv.ID, kit.AgentColor(c, cv.ID), false, 16)
-		ui.Text(c, title).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 		ui.Icon(c, glyph).FontSize(16).TextColor(color).Shrink(0)
 	}).OnClick(func() {
 		*open = false

@@ -91,14 +91,14 @@ func (a *App) projectView(c *ui.Context) {
 	ui.Scroll(c.Key("project-overview")).Grow(1).MinHeight(0).Padding(24).Children(func() {
 		ui.Column(c.Key("content")).FillWidth().MaxWidth(theme.ContentWidth).Margin(16, ui.Auto).Gap(16).Children(func() {
 			ui.Row(c.Key("heading")).Gap(12).Children(func() {
-				ui.Text(c, project.Name).FontSize(20).FontWeight(600).SingleLine().Shrink(1).MinWidth(0)
+				ui.Text(c, project.Name).FontSize(20).SingleLine().Shrink(1).MinWidth(0)
 				if project.Offline {
-					badge := ui.Text(c, i18n.T(c, "resource_offline")).FontSize(14).TextColor(palette.MutedForeground)
+					badge := ui.Text(c, i18n.T(c, "resource_offline")).FontSize(kit.RowFont).TextColor(palette.MutedForeground)
 					kit.Tooltip(c, badge, i18n.T(c, "resource_offline_action"))
 				}
 				for _, host := range a.Data.Hosts {
 					if host.ID == project.Host {
-						ui.Text(c, a.hostName(c, host.Name)).FontSize(14).SingleLine().Shrink(1).TextColor(palette.MutedForeground)
+						ui.Text(c, a.hostName(c, host.Name)).FontSize(kit.RowFont).SingleLine().Shrink(1).TextColor(palette.MutedForeground)
 						break
 					}
 				}
@@ -112,12 +112,12 @@ func (a *App) projectView(c *ui.Context) {
 				// text level with each other's.
 				ui.Row(c.Key("path")).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
 					ui.Icon(c, icons.Folder).FontSize(16).Shrink(0).TextColor(palette.MutedForeground)
-					ui.Text(c, project.Path).FontSize(14).SingleLine().Shrink(1).MinWidth(0).TextColor(palette.MutedForeground)
+					ui.Text(c, project.Path).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(palette.MutedForeground)
 				})
 				if repository.Branch != "" && !(repository.Known && repository.Directory) {
 					ui.Row(c.Key("repository")).Gap(8).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, icons.GitBranch).FontSize(16).Shrink(0).TextColor(palette.MutedForeground)
-						ui.Text(c, repository.Branch).FontSize(14).TextColor(palette.MutedForeground)
+						ui.Text(c, repository.Branch).FontSize(kit.RowFont).TextColor(palette.MutedForeground)
 					})
 				}
 			})
@@ -125,7 +125,7 @@ func (a *App) projectView(c *ui.Context) {
 				label := i18n.T(c, "workspace_new_session")
 				kit.Primary(c.Key("new-session"), label, state.actions.NewSession == nil).Children(func() {
 					ui.Icon(c, icons.Plus).FontSize(16)
-					ui.Text(c, label).FontSize(14)
+					ui.Text(c, label).FontSize(kit.RowFont)
 				}).OnClick(func() { state.actions.NewSession(project) })
 				if state.actions.NewTerminal != nil {
 					projectResourceButton(c, project, "", sidebar.ProjectResourceAction{
@@ -147,7 +147,7 @@ func (a *App) projectView(c *ui.Context) {
 						} else {
 							ui.Icon(c, icons.GitBranch).FontSize(16)
 						}
-						ui.Text(c, label).FontSize(14)
+						ui.Text(c, label).FontSize(kit.RowFont)
 					}).OnClick(func() {
 						if len(repository.Repositories) > 0 {
 							state.repositories = append([]string(nil), repository.Repositories...)
@@ -173,7 +173,7 @@ func projectResourceButton(c *ui.Context, project *viewmodel.Project, path strin
 		if action.Icon != nil {
 			ui.Icon(c, action.Icon).FontSize(16)
 		}
-		ui.Text(c, label).FontSize(14)
+		ui.Text(c, label).FontSize(kit.RowFont)
 	}).OnClick(func() { action.Open(project, path) })
 }
 

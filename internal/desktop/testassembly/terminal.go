@@ -103,7 +103,7 @@ func terminal(c *ui.Context, state *settings.State) {
 				ui.Row(c).FillWidth().Gap(12).Children(func() {
 					ui.Slider(c.Key("slider"), &m.FontSize, 8, 32).Step(1).Label(title).Grow(1)
 					m.FontSize = float64(int(m.FontSize + 0.5))
-					ui.Textf(c, "%d", int(m.FontSize)).FontSize(14).TextColor(theme.Of(c).SurfaceForeground)
+					ui.Textf(c, "%d", int(m.FontSize)).FontSize(kit.RowFont).TextColor(theme.Of(c).SurfaceForeground)
 				})
 			})
 			kit.WideRow(c, "font", i18n.T(c, "settings_font_family"), "", func() {

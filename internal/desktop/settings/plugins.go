@@ -220,7 +220,7 @@ func plugins(c *ui.Context, s *State) {
 		kit.Secondary(c.Key("download"), t("plugins_download")).OnClick(func() {
 			m.download = pluginDownload{open: true, generation: m.download.generation + 1}
 		})
-		kit.Primary(c.Key("install"), t("plugins_install"), false).Children(func() { ui.Text(c, t("plugins_install")).FontSize(14) }).
+		kit.Primary(c.Key("install"), t("plugins_install"), false).Children(func() { ui.Text(c, t("plugins_install")).FontSize(kit.RowFont) }).
 			OnClick(func() { m.install = pluginInstall{open: true, generation: m.install.generation + 1} })
 	}, func() {
 		if len(shown) == 0 {
@@ -379,7 +379,7 @@ func PackageConfigurationDialog(c *ui.Context, m *Model) {
 		}
 		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
 			if len(e.fields) == 0 {
-				ui.Text(c, t("plugins_settings_none")).FontSize(14).TextColor(pal.MutedForeground)
+				ui.Text(c, t("plugins_settings_none")).FontSize(kit.RowFont).TextColor(pal.MutedForeground)
 			}
 			// A required setting is checked on Save, as a toast names it,
 			// not marked under every field.
@@ -413,9 +413,9 @@ func PackageConfigurationDialog(c *ui.Context, m *Model) {
 						case !f.Set || action == 1:
 							ui.TextInput(c.Key("input"), &f.Value).Password().Label(label).Placeholder(t("plugins_settings_input_hint", "field", label)).FillWidth().Disabled(e.pending)
 						case action == 0:
-							ui.Text(c, t("plugins_settings_configured")).FontSize(14).TextColor(pal.MutedForeground)
+							ui.Text(c, t("plugins_settings_configured")).FontSize(kit.RowFont).TextColor(pal.MutedForeground)
 						default:
-							ui.Text(c, t("plugins_settings_clear_effect")).FontSize(12).TextColor(pal.Warning)
+							ui.Text(c, t("plugins_settings_clear_effect")).FontSize(kit.CaptionFont).TextColor(pal.Warning)
 						}
 					default:
 						ui.TextInput(c.Key("input"), &f.Value).Label(label).Placeholder(t("plugins_settings_input_hint", "field", label)).FillWidth().Disabled(e.pending)
@@ -560,7 +560,7 @@ func pluginDownloadDialog(c *ui.Context, m *Model) {
 			if m.PackageActions != nil {
 				ui.Column(c.Key("progress")).Gap(6).Children(func() {
 					ui.Progress(c, -1).FillWidth().Height(4)
-					ui.Text(c, t("plugins_preparing_package")).FontSize(12).TextColor(pal.MutedForeground)
+					ui.Text(c, t("plugins_preparing_package")).FontSize(kit.CaptionFont).TextColor(pal.MutedForeground)
 				})
 			} else {
 				// The preview's download: progress over two seconds, then the
@@ -573,7 +573,7 @@ func pluginDownloadDialog(c *ui.Context, m *Model) {
 					c.After(time.Second / kit.FPS)
 					ui.Column(c.Key("progress")).Gap(6).Children(func() {
 						ui.Progress(c, frac).FillWidth().Height(4)
-						ui.Text(c, t("plugins_preparing_package")).FontSize(12).TextColor(pal.MutedForeground)
+						ui.Text(c, t("plugins_preparing_package")).FontSize(kit.CaptionFont).TextColor(pal.MutedForeground)
 					})
 				}
 			}
@@ -589,7 +589,7 @@ func pluginDownloadDialog(c *ui.Context, m *Model) {
 				}
 				e.open, e.pending = false, false
 			})
-			kit.Primary(c.Key("ok"), label, e.pending).Children(func() { ui.Text(c, label).FontSize(14) }).OnClick(func() {
+			kit.Primary(c.Key("ok"), label, e.pending).Children(func() { ui.Text(c, label).FontSize(kit.RowFont) }).OnClick(func() {
 				if !strings.HasPrefix(e.repository, "https://") {
 					kit.Toast(c, kit.Failed, t("skills_invalid"))
 					return
@@ -638,8 +638,8 @@ func pluginUpdatesDialog(c *ui.Context, m *Model) {
 						}
 						IconTile(c, p.Name, p.Icon, p.Tint, icons.Puzzle, 28)
 						ui.Column(c).Grow(1).Gap(kit.TitleGap).Children(func() {
-							ui.Text(c, p.Name).FontSize(14).FontWeight(500)
-							ui.Text(c, t("plugins_update_version", "version", p.Latest)).FontSize(12).TextColor(pal.MutedForeground)
+							ui.Text(c, p.Name).FontSize(kit.RowFont)
+							ui.Text(c, t("plugins_update_version", "version", p.Latest)).FontSize(kit.CaptionFont).TextColor(pal.MutedForeground)
 						})
 					})
 					releaseNotes(c, p.Notes)
@@ -656,7 +656,7 @@ func pluginUpdatesDialog(c *ui.Context, m *Model) {
 		kit.DialogFooter(c, func() {
 			kit.Secondary(c.Key("later"), t("plugins_updates_later")).OnClick(func() { e.open = false })
 			label := t("plugins_updates_selected", "count", n)
-			kit.Primary(c.Key("ok"), label, n == 0).Children(func() { ui.Text(c, label).FontSize(14) }).OnClick(func() {
+			kit.Primary(c.Key("ok"), label, n == 0).Children(func() { ui.Text(c, label).FontSize(kit.RowFont) }).OnClick(func() {
 				e.open = false
 				if m.PackageActions != nil && m.PackageActions.Update != nil {
 					var names []string
@@ -683,7 +683,7 @@ func addedPermissions(c *ui.Context, p *preview.Package) {
 	pal := theme.Of(c)
 	ui.Row(c.Key("added-permissions")).Gap(8).Padding(8, 12).AlignItems(ui.Start).Children(func() {
 		ui.Icon(c, icons.Shield).FontSize(16).Shrink(0).TextColor(pal.Warning)
-		ui.Text(c, i18n.T(c, "market_details_added_permissions")+": "+strings.Join(labels(c, p.AddedPermissions), ", ")).FontSize(14).Grow(1).Shrink(1).TextColor(pal.Warning)
+		ui.Text(c, i18n.T(c, "market_details_added_permissions")+": "+strings.Join(labels(c, p.AddedPermissions), ", ")).FontSize(kit.RowFont).Grow(1).Shrink(1).TextColor(pal.Warning)
 	})
 }
 
@@ -696,7 +696,7 @@ func releaseNotes(c *ui.Context, notes string) {
 		for i, line := range strings.Split(notes, "\n") {
 			line = strings.TrimPrefix(strings.TrimSpace(line), "- ")
 			if line != "" {
-				ui.Text(c.Key(i), line).FontSize(14).Selectable()
+				ui.Text(c.Key(i), line).FontSize(kit.RowFont).Selectable()
 			}
 		}
 	})

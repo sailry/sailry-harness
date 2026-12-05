@@ -58,27 +58,37 @@ func (r *Runtime) activeConversationResourceSource(node protocol.NodeID, session
 	return found
 }
 
+func retireConversationResourceSource(s *conversationResourceSource) {
+	if s == nil {
+		return
+	}
+	s.retired = true
+	if s.owner != nil {
+		delete(s.owner.localRuntime().conversationResourceSources, s)
+		for tab := range s.tabs {
+			s.owner.App.TakePanelTab(tab)
+			s.owner.App.DropPanelTab(tab)
+		}
+		if len(s.tabs) != 0 {
+			s.owner.pruneDocumentPreviews()
+		}
+	}
+	s.tabs = nil
+}
+
 func (mounted *windowDockedConversation) retireResources() {
 	s := mounted.resourceSource
 	if s == nil {
 		return
 	}
 	mounted.resourceSource = nil
-	s.retired = true
-	delete(s.owner.localRuntime().conversationResourceSources, s)
-	for tab := range s.tabs {
-		s.owner.App.TakePanelTab(tab)
-		s.owner.App.DropPanelTab(tab)
-	}
-	if len(s.tabs) != 0 {
-		s.owner.pruneDocumentPreviews()
-	}
-	s.tabs = nil
+	retireConversationResourceSource(s)
 }
 
 func (mounted *windowDockedConversation) bindResources(target *viewmodel.Conversation, readOnly bool) *conversationResourceSource {
 	scope := mounted.spec.ResourcePanelScope
-	if scope == nil {
+	owner := mounted.runtime
+	if scope == nil && (owner == nil || owner.App == nil || !owner.App.IsModulePanelPage()) {
 		return nil
 	}
 	id := target.ID
@@ -88,8 +98,13 @@ func (mounted *windowDockedConversation) bindResources(target *viewmodel.Convers
 		s = nil
 	}
 	if s == nil {
-		owner, selected := mounted.runtime, mounted.session
-		host := owner.App.CapturePanelHost(scope())
+		selected := mounted.session
+		var host shell.PanelHost
+		if scope != nil {
+			host = owner.App.CapturePanelHost(scope())
+		} else {
+			host = owner.App.CaptureActiveModulePanelHost()
+		}
 		s = &conversationResourceSource{host: host, owner: owner, target: target, session: id, readOnly: readOnly}
 		if selected != (protocol.SessionID{}) && id == selected.String() && host != (shell.PanelHost{}) && target.Node == owner.controller.Target().String() {
 			current, found := owner.session(id)

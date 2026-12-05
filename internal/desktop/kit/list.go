@@ -28,7 +28,7 @@ func Toolbar(c *ui.Context, title string, count int, query *string, placeholder 
 		ui.Row(c).AlignItems(ui.Baseline).Gap(6).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			ui.Text(c, title).FontSize(RowFont).SingleLine()
 			if count >= 0 {
-				ui.Textf(c, "%d", count).FontSize(14).TextColor(p.MutedForeground)
+				ui.Textf(c, "%d", count).FontSize(RowFont).TextColor(p.MutedForeground)
 			}
 		})
 		if query != nil {

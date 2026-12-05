@@ -150,7 +150,7 @@ func catalog(c *ui.Context, m *Controller) {
 			} else if bundled {
 				key = "provider_catalog_bundled"
 			}
-			ui.Text(c, i18n.T(c, key)).FontSize(14).TextColor(col)
+			ui.Text(c, i18n.T(c, key)).FontSize(kit.RowFont).TextColor(col)
 		}
 	}
 	kit.Group(c, "catalog", i18n.T(c, "provider_catalog"), "", func() {
@@ -169,12 +169,12 @@ func catalog(c *ui.Context, m *Controller) {
 				last = i18n.T(c, "provider_catalog_never")
 			}
 			kit.Row(c, "last", i18n.T(c, "provider_catalog_last_update"), "", func() {
-				ui.Text(c, last).FontSize(14).TextColor(p.MutedForeground)
+				ui.Text(c, last).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 			})
 			t := i18n.T(c, "provider_compaction_threshold")
 			kit.Row(c, "compaction", t, "", func() {
 				if m.Live && m.Compaction.Saved == 0 {
-					ui.Text(c, i18n.T(c, "unavailable")).FontSize(14).TextColor(p.MutedForeground)
+					ui.Text(c, i18n.T(c, "unavailable")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 					return
 				}
 				ui.Row(c).Width(240).Gap(12).Children(func() {
@@ -188,7 +188,7 @@ func catalog(c *ui.Context, m *Controller) {
 					if m.Live && m.Compaction.Pending {
 						kit.Busy(c) // the threshold is being saved
 					}
-					ui.Textf(c, "%.0f%%", m.Compaction.Draft).FontSize(14).Width(40).TextAlign(ui.End)
+					ui.Textf(c, "%.0f%%", m.Compaction.Draft).FontSize(kit.RowFont).Width(40).TextAlign(ui.End)
 				})
 			})
 			concurrency(c, m)
@@ -203,7 +203,7 @@ func concurrency(c *ui.Context, m *Controller) {
 	kit.Row(c, "concurrency", t, i18n.T(c, "teams_concurrency_description"), func() {
 		// Child concurrency is at least one, so a zero means not read yet.
 		if m.Live && m.Concurrency.Saved == 0 {
-			ui.Text(c, i18n.T(c, "unavailable")).FontSize(14).TextColor(theme.Of(c).MutedForeground)
+			ui.Text(c, i18n.T(c, "unavailable")).FontSize(kit.RowFont).TextColor(theme.Of(c).MutedForeground)
 			return
 		}
 		save := m.ProviderActions.SaveConcurrency
@@ -220,7 +220,7 @@ func concurrency(c *ui.Context, m *Controller) {
 			if m.Live && m.Concurrency.Pending {
 				kit.Busy(c) // the limit is being saved
 			}
-			ui.Textf(c, "%.0f", m.Concurrency.Draft).FontSize(14).Width(40).TextAlign(ui.End)
+			ui.Textf(c, "%.0f", m.Concurrency.Draft).FontSize(kit.RowFont).Width(40).TextAlign(ui.End)
 		})
 	})
 }
@@ -362,12 +362,12 @@ func channelRow(c *ui.Context, m *Controller, ch *preview.Channel) {
 			if ch.DiscoveringModels {
 				ui.Row(c.Key("discovering")).Shrink(0).PaddingX(8).Gap(6).AlignItems(ui.Center).Children(func() {
 					kit.BusySized(c, 12)
-					ui.Text(c, i18n.T(c, "provider_discovering_models")).FontSize(13).SingleLine().TextColor(p.MutedForeground)
+					ui.Text(c, i18n.T(c, "provider_discovering_models")).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
 				})
 			} else if st := ProviderStatus(ch); st != "" {
 				ui.Row(c.Key("status")).Shrink(0).PaddingX(8).Gap(6).AlignItems(ui.Center).Children(func() {
 					ui.Box(c).Size(6, 6).Radius(3).Background(p.Warning)
-					ui.Text(c, i18n.T(c, st)).FontSize(14).TextColor(p.MutedForeground)
+					ui.Text(c, i18n.T(c, st)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 				})
 			} else if m.Live && m.ProviderActions.SyncModels != nil && !ch.ConfigurationReadOnly && isAccountAuth(ch.Auth) && ch.SignedIn && (len(ch.Models) == 0 || ch.ModelError != "") {
 				label := i18n.T(c, "provider_discover")
@@ -377,7 +377,7 @@ func channelRow(c *ui.Context, m *Controller, ch *preview.Channel) {
 				retryBtn := kit.SecondaryLook(c, ui.ButtonBase(c.Key("retry-models")).Label(label)).Height(26).PaddingX(10).Gap(5).Radius(13).Shrink(0).
 					Children(func() {
 						ui.Icon(c.Key("ico"), icons.Reload).FontSize(12).Shrink(0).PassThrough()
-						ui.Text(c.Key("lbl"), label).FontSize(12).SingleLine()
+						ui.Text(c.Key("lbl"), label).FontSize(kit.CaptionFont).SingleLine()
 					}).OnClick(func() {
 					m.ProviderActions.SyncModels(ch.Node, ch.ID)
 				})
@@ -423,16 +423,16 @@ func channelUsage(c *ui.Context, ch *preview.Channel, usage *settings.ChannelUsa
 					if usage.Icon != nil {
 						ui.Icon(c, usage.Icon).FontSize(13).Shrink(0).TextColor(p.MutedForeground)
 					}
-					ui.Text(c, line.Value).FontSize(12).FontWeight(500).SingleLine().FontFeatures("tnum").TextColor(p.Foreground)
+					ui.Text(c, line.Value).FontSize(kit.CaptionFont).SingleLine().FontFeatures("tnum").TextColor(p.Foreground)
 				})
 				continue
 			}
 			pill.Padding(0, 9, 0, 7).Children(func() {
 				kit.RingSized(c, 13, 2, line.Progress, false, usageMeterTone(line.Progress), line.Label)
 				if line.Label != "" {
-					ui.Text(c, line.Label).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+					ui.Text(c, line.Label).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
 				}
-				ui.Text(c, line.Value).FontSize(12).FontWeight(500).SingleLine().FontFeatures("tnum").TextColor(p.Foreground)
+				ui.Text(c, line.Value).FontSize(kit.CaptionFont).SingleLine().FontFeatures("tnum").TextColor(p.Foreground)
 			})
 		}
 	})
@@ -457,18 +457,18 @@ func channelModels(c *ui.Context, ch *preview.Channel) {
 	ids = ids[:min(len(ids), chips)]
 	ui.Row(c.Key("models")).Wrap().Gap(6).Padding(0, 0, 12, kit.TileSize+12).Children(func() {
 		if len(ids) == 0 {
-			ui.Text(c, i18n.T(c, "provider_models_empty")).FontSize(14).TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T(c, "provider_models_empty")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 		}
 		for _, x := range ids {
 			// The model's ID, then the marks of what it understands and
 			// generates.
 			ui.Row(c.Key(x.ID)).Height(24).Padding(4, 8).Gap(4).AlignItems(ui.Center).Border(1, p.Border).Radius(p.Radius).Children(func() {
-				ui.Text(c, x.ID).FontSize(12).SingleLine()
+				ui.Text(c, x.ID).FontSize(kit.CaptionFont).SingleLine()
 				capabilityMarks(c, x)
 			})
 		}
 		if hidden > 0 {
-			ui.Textf(c, "+%d", hidden).FontSize(12).Height(24).Padding(4, 8).TextColor(p.MutedForeground)
+			ui.Textf(c, "+%d", hidden).FontSize(kit.CaptionFont).Height(24).Padding(4, 8).TextColor(p.MutedForeground)
 		}
 	})
 }

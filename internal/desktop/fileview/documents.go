@@ -84,13 +84,13 @@ func (d Document) Draw(c *ui.Context, key string) {
 			for index, part := range d.sections {
 				ui.Column(c.Key(index)).Gap(6).Children(func() {
 					if part.Name != "" {
-						ui.Text(c, part.Name).FontWeight(600)
+						ui.Text(c, part.Name)
 					}
 					ui.Text(c, part.Text).Wrap()
 				})
 			}
 			if d.partial {
-				ui.Text(c, i18n.T(c, "artifact_preview_partial")).FontSize(12).TextColor(p.MutedForeground)
+				ui.Text(c, i18n.T(c, "artifact_preview_partial")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 			}
 		})
 	})

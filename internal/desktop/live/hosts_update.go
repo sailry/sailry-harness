@@ -175,7 +175,7 @@ func (r *Runtime) hostUpdateFrame(c *ui.Context, state *liveHost) {
 	open := true
 	kit.Dialog(c.Key("host-update-credentials-"+state.view.ID), &open, func() {
 		kit.DialogHeader(c, title)
-		ui.Text(c, i18n.T(c, "host_update_restart")).FontSize(14)
+		ui.Text(c, i18n.T(c, "host_update_restart")).FontSize(kit.RowFont)
 		if pending {
 			stage := sshProgressKey(state.install.stage)
 			kit.Shimmer(c, i18n.T(c, stage), 14, theme.Of(c).MutedForeground)
@@ -200,7 +200,7 @@ func (r *Runtime) hostUpdateFrame(c *ui.Context, state *liveHost) {
 				label = i18n.T(c, "live_update_retry")
 			}
 			// The stage and the bar above show the progress: the button only looks disabled.
-			kit.Primary(c.Key("apply"), label, pending).Children(func() { ui.Text(c, label).FontSize(14) }).OnClick(func() {
+			kit.Primary(c.Key("apply"), label, pending).Children(func() { ui.Text(c, label).FontSize(kit.RowFont) }).OnClick(func() {
 				if recovery {
 					state.install.active = true
 					r.recoverSSH(state.install)

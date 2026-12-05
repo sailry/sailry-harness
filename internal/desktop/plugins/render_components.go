@@ -117,11 +117,11 @@ func (mounted *Mounted) renderField(context *ui.Context, element *NativeElement,
 	result := ui.Column(context).Gap(6)
 	result.Children(func() {
 		if label != "" {
-			ui.Text(context, label).FontSize(14).FontWeight(500)
+			ui.Text(context, label).FontSize(kit.RowFont)
 		}
 		children()
 		if description := runtimeString(properties["description"]); description != "" {
-			ui.Text(context, description).FontSize(12).TextColor(theme.Of(context).MutedForeground)
+			ui.Text(context, description).FontSize(kit.CaptionFont).TextColor(theme.Of(context).MutedForeground)
 		}
 	})
 	return result, nil
@@ -293,7 +293,7 @@ func (mounted *Mounted) renderDiff(context *ui.Context, element *NativeElement, 
 					if name == "" {
 						name = file.OldName
 					}
-					ui.Text(context, name).FontSize(12).TextColor(theme.Of(context).MutedForeground)
+					ui.Text(context, name).FontSize(kit.CaptionFont).TextColor(theme.Of(context).MutedForeground)
 				}
 				diff := *ui.Local(box, "patch", func() *editor.DiffState {
 					value := &editor.DiffState{Layout: editor.DiffUnified, Indicators: editor.DiffClassic, FitContent: true}

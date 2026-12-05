@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -110,6 +111,10 @@ func IconBadge(c *ui.Context, icon *ui.SVG, text string, tone Tone) ui.Element {
 }
 
 const (
+	// PageTitleFont is the font size of a page's main heading.
+	PageTitleFont = kit.PageTitleFont
+	// DialogTitleFont is the font size of a modal dialog's title.
+	DialogTitleFont = kit.DialogTitleFont
 	// RowFont is the font size of a list row's title and description.
 	RowFont = kit.RowFont
 	// CaptionFont is the font size of quiet metadata such as timestamps and tags.
@@ -117,6 +122,10 @@ const (
 	// TitleGap is the vertical space between a row's title and description or tags.
 	TitleGap = kit.TitleGap
 )
+
+// DashedBorder returns a clearly legible semantic border color for dashed
+// empty-state boxes across dark and light themes.
+func DashedBorder(p *theme.Palette) ui.Color { return kit.DashedBorder(p) }
 
 // Floating applies the same frosted surface as the desktop's menus and popovers.
 func Floating(c *ui.Context, el ui.Element) ui.Element { return kit.Floating(c, el) }

@@ -75,7 +75,7 @@ func appearance(c *ui.Context, look Look, m *Model) {
 			appearanceNotice(c, look.Live)
 		})
 		label := i18n.T(c, "appearance_import")
-		kit.Primary(c.Key("import"), label, false).Children(func() { ui.Text(c, label).FontSize(14) }).OnClick(func() {
+		kit.Primary(c.Key("import"), label, false).Children(func() { ui.Text(c, label).FontSize(kit.RowFont) }).OnClick(func() {
 			if look.Actions != nil && look.Actions.Import != nil {
 				look.Actions.Import()
 				return
@@ -183,7 +183,7 @@ func themeCard(c *ui.Context, pkg *theme.Package, look Look, d *themeDetails) {
 		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
 			ThemeMiniature(c, pkg, p.Dark)
 			ui.Row(c).FillWidth().Padding(12).Gap(8).Background(p.Surface).Children(func() {
-				ui.Text(c, title).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.SurfaceForeground)
+				ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.SurfaceForeground)
 				if selected {
 					ui.Icon(c, icons.CircleCheck).FontSize(16).TextColor(p.Orange).Label(i18n.T(c, "appearance_selected"))
 				} else {
@@ -280,18 +280,18 @@ func details(c *ui.Context, d *themeDetails, look Look) {
 					label := i18n.T(c, map[bool]string{false: "appearance_light", true: "appearance_dark"}[dark])
 					ui.Column(c.Key(dark)).MinWidth(0).Radius(p.RadiusLg).Border(1, p.Border).Clip().Children(func() {
 						ThemeMiniature(c, pkg, dark)
-						ui.Text(c, label).FontSize(14).Padding(8, 12).TextColor(p.MutedForeground)
+						ui.Text(c, label).FontSize(kit.RowFont).Padding(8, 12).TextColor(p.MutedForeground)
 					})
 				}
 			})
 			if pkg.Description != "" {
-				ui.Text(c, pkg.Description).FontSize(14).TextColor(p.MutedForeground)
+				ui.Text(c, pkg.Description).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 			}
 			kit.Group(c, "information", i18n.T(c, "appearance_information"), "", nil, func() {
 				kit.Card(c, func() {
 					info := func(key, label, value string) {
 						kit.Row(c, key, label, "", func() {
-							ui.Text(c, value).FontSize(14).Selectable().TextAlign(ui.End).MaxWidth((w - 88) * 0.55).
+							ui.Text(c, value).FontSize(kit.RowFont).Selectable().TextAlign(ui.End).MaxWidth((w - 88) * 0.55).
 								TextColor(p.MutedForeground)
 						})
 					}
@@ -307,15 +307,15 @@ func details(c *ui.Context, d *themeDetails, look Look) {
 			kit.Card(c, func() {
 				parts := ui.CollapsibleBase(c, &d.license)
 				parts.Trigger.FillWidth().MinHeight(48).Gap(12).Cursor(ui.CursorPointer).Children(func() {
-					ui.Text(c, i18n.T(c, "settings_license")).FontSize(14).TextColor(p.SurfaceForeground)
+					ui.Text(c, i18n.T(c, "settings_license")).FontSize(kit.RowFont).TextColor(p.SurfaceForeground)
 					ui.Spacer(c)
 					if pkg.License.Name != "" {
-						ui.Text(c, pkg.License.Name).FontSize(14).TextColor(p.MutedForeground)
+						ui.Text(c, pkg.License.Name).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 					}
 					ui.Icon(c, icons.ChevronDown).FontSize(14).TextColor(p.MutedForeground).Rotate(-90 * (1 - parts.Progress()))
 				})
 				parts.Panel(func() {
-					ui.Text(c, pkg.License.Text).FontSize(12).Selectable().Padding(0, 0, 16, 0).TextColor(p.MutedForeground)
+					ui.Text(c, pkg.License.Text).FontSize(kit.CaptionFont).Selectable().Padding(0, 0, 16, 0).TextColor(p.MutedForeground)
 				})
 			})
 		})
@@ -355,7 +355,7 @@ func transparency(c *ui.Context, s *theme.Surfaces) {
 						if ui.Slider(c.Key("slider"), &v, 0, 100).Label(title).Grow(1).Changed() {
 							*row.opacity = float32(1 - v*0.55/100)
 						}
-						ui.Textf(c, "%d%%", int(v+0.5)).FontSize(14).Width(40).TextAlign(ui.End).TextColor(p.SurfaceForeground)
+						ui.Textf(c, "%d%%", int(v+0.5)).FontSize(kit.RowFont).Width(40).TextAlign(ui.End).TextColor(p.SurfaceForeground)
 					})
 				})
 			}
@@ -367,7 +367,7 @@ func transparency(c *ui.Context, s *theme.Surfaces) {
 					if ui.Slider(c.Key("slider"), &v, 0, 100).Label(title).Grow(1).Changed() {
 						s.Blur = float32(v / 100)
 					}
-					ui.Textf(c, "%d%%", int(v+0.5)).FontSize(14).Width(40).TextAlign(ui.End).TextColor(p.SurfaceForeground)
+					ui.Textf(c, "%d%%", int(v+0.5)).FontSize(kit.RowFont).Width(40).TextAlign(ui.End).TextColor(p.SurfaceForeground)
 				})
 			})
 		})

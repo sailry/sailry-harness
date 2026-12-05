@@ -2,6 +2,7 @@ package live
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -21,6 +22,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	nodefiles "github.com/sailry/sailry-harness/internal/node/files"
+	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -543,5 +545,32 @@ func TestConversationLinkSchemesCoexist(t *testing.T) {
 	if !slices.Equal(routes, []string{"example-module://destination", "sailry-knowledge://collection/chunk?revision=1"}) ||
 		!slices.Equal(window.OpenedURLs(), []string{"https://example.invalid/", "mailto:example@example.invalid", "tel:1234"}) {
 		t.Fatalf("registered and default scheme routes did not coexist: %v, %v", routes, window.OpenedURLs())
+	}
+}
+
+func TestReportLinkNotFoundLogsWarningNotError(t *testing.T) {
+	closeLog, err := logging.Install(filepath.Join(t.TempDir(), "profile"), "desktop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(closeLog)
+	var level slog.Level
+	var fields logging.Fields
+	logging.SetReport(func(severity slog.Level, values logging.Fields) { level, fields = severity, values })
+	t.Cleanup(func() { logging.SetReport(nil) })
+
+	r := &Runtime{}
+	ran := false
+	window := ui.NewTester(func(c *ui.Context) {
+		if ran {
+			return
+		}
+		ran = true
+		r.reportLink(c, fileActionFault(protocol.ErrorCodeNotFound, "file no longer exists"), "files_open_failed")
+	}, 320, 120)
+	window.SetLocale("en")
+	window.Frame()
+	if fields == nil || level != slog.LevelWarn || fields["operation"] != "files_open_failed" || fields["code"] != string(protocol.ErrorCodeNotFound) {
+		t.Fatalf("not_found link logged %v %v, want WARN files_open_failed/not_found", level, fields)
 	}
 }

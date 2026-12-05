@@ -140,7 +140,7 @@ func newUsagePageRenderer() *usagePageRenderer {
 func usageWorkspaceSlots(refreshing func() bool, onRefresh func()) shell.WorkspaceSlots {
 	return shell.WorkspaceSlots{
 		Title: func(c *ui.Context) {
-			ui.Text(c, i18n.T(c, "usage")).FontSize(14).SingleLine().Shrink(1).TextColor(theme.Of(c).Foreground)
+			ui.Text(c, i18n.T(c, "usage")).FontSize(kit.RowFont).SingleLine().Shrink(1).TextColor(theme.Of(c).Foreground)
 		},
 		Header: func(c *ui.Context) {
 			busy := refreshing != nil && refreshing()
@@ -351,7 +351,7 @@ func (r *usagePageRenderer) renderSummary(c *ui.Context, data *usageData, t tran
 
 	tokensSection := func() {
 		ui.Column(c.Key("tokens")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Text(c, t("composer_tokens")).FontSize(12).TextColor(p.MutedForeground)
+			ui.Text(c, t("composer_tokens")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 			compactStr := ""
 			groupedStr := ""
 			if ov.hasTotal {
@@ -359,11 +359,11 @@ func (r *usagePageRenderer) renderSummary(c *ui.Context, data *usageData, t tran
 				groupedStr = formatGrouped(ov.total)
 			}
 			totalEl := ui.Text(c.Key("usage-total"), tokenLabelText(t, compactStr, ov.hasTotal, partialTokens)).
-				FontSize(30).FontWeight(600).SingleLine().FontFeatures("tnum").Margin(4, 0, 0, 0)
+				FontSize(30).SingleLine().FontFeatures("tnum").Margin(4, 0, 0, 0)
 			kit.Tooltip(c, totalEl, tokenLabelText(t, groupedStr, ov.hasTotal, partialTokens))
 
 			if partialTokens {
-				ui.Text(c.Key("usage-token-coverage"), coverageText).FontSize(12).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
+				ui.Text(c.Key("usage-token-coverage"), coverageText).FontSize(kit.CaptionFont).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 			}
 
 			// 3-part proportional composition bar (Cached chart_3, Uncached chart_2, Output chart_4).
@@ -385,10 +385,10 @@ func (r *usagePageRenderer) renderSummary(c *ui.Context, data *usageData, t tran
 			legendCell := func(key string, dotColor ui.Color, name string, val string, share string, showShare bool) {
 				ui.Row(c.Key(key)).Grow(1).Shrink(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
 					ui.Box(c).Size(8, 8).Shrink(0).Radius(2).Background(dotColor)
-					ui.Text(c, name).FontSize(12).SingleLine().TextColor(p.MutedForeground)
-					ui.Text(c, val).FontSize(12).FontWeight(500).SingleLine().FontFeatures("tnum")
+					ui.Text(c, name).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
+					ui.Text(c, val).FontSize(kit.CaptionFont).SingleLine().FontFeatures("tnum")
 					if showShare && share != "" {
-						ui.Text(c, share).FontSize(12).SingleLine().FontFeatures("tnum").TextColor(p.MutedForeground)
+						ui.Text(c, share).FontSize(kit.CaptionFont).SingleLine().FontFeatures("tnum").TextColor(p.MutedForeground)
 					}
 				})
 			}
@@ -421,9 +421,9 @@ func (r *usagePageRenderer) renderSummary(c *ui.Context, data *usageData, t tran
 
 	statBlock := func(key, name, value string, extra func(), under func()) {
 		ui.Column(c.Key("usage-stat-" + key)).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-			ui.Text(c, name).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+			ui.Text(c, name).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
 			ui.Row(c).AlignItems(ui.Center).Gap(6).MinWidth(0).Children(func() {
-				ui.Text(c, value).FontSize(18).FontWeight(600).SingleLine().FontFeatures("tnum").Shrink(1).MinWidth(0)
+				ui.Text(c, value).FontSize(kit.PageTitleFont).SingleLine().FontFeatures("tnum").Shrink(1).MinWidth(0)
 				if extra != nil {
 					extra()
 				}
@@ -468,7 +468,9 @@ func (r *usagePageRenderer) renderSummary(c *ui.Context, data *usageData, t tran
 	renderSpeed := func() {
 		var extra func()
 		if ov.hasSpeed {
-			extra = func() { ui.Text(c, t("usage_speed_unit")).FontSize(12).SingleLine().TextColor(p.MutedForeground) }
+			extra = func() {
+				ui.Text(c, t("usage_speed_unit")).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
+			}
 		}
 		statBlock("speed", t("usage_speed"), speedVal, extra, nil)
 	}
@@ -519,24 +521,24 @@ func (r *usagePageRenderer) renderTrend(c *ui.Context, st *usagePageState, data 
 	trend := r.trendFor(data, granularity, i18n.Match(c.Locale()), t)
 
 	ui.Row(c.Key("header")).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(12).Children(func() {
-		ui.Text(c, t("usage_trend")).FontSize(14).FontWeight(600)
+		ui.Text(c, t("usage_trend")).FontSize(kit.RowFont)
 		ui.Row(c.Key("swatches")).Wrap().Gap(12).Children(func() {
 			for _, spec := range tokenSeries {
 				ui.Row(c.Key(spec.id)).Gap(6).AlignItems(ui.Center).Children(func() {
 					ui.Box(c).Size(8, 8).Shrink(0).Radius(2).Background(p.Chart[spec.colorIdx])
-					ui.Text(c, t(spec.labelKey)).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+					ui.Text(c, t(spec.labelKey)).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
 				})
 			}
 		})
 	})
 	renderStackedChart(c.Key("trend-"+granularity), trend)
 	ui.Row(c.Key("caption")).FillWidth().Justify(ui.End).Children(func() {
-		ui.Text(c, t("usage_local_time")).FontSize(12).TextColor(p.MutedForeground)
+		ui.Text(c, t("usage_local_time")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 	})
 }
 
 func (r *usagePageRenderer) renderActivity(c *ui.Context, host usagePageHost, st *usagePageState, data *usageData, t translateFunc) {
-	ui.Text(c, t("usage_heatmap")).FontSize(14).FontWeight(600)
+	ui.Text(c, t("usage_heatmap")).FontSize(kit.RowFont)
 
 	container := ui.Column(c.Key("usage-activity-width")).FillWidth().MinWidth(0)
 	measured := container.LayoutBounds().W
@@ -570,7 +572,7 @@ func (r *usagePageRenderer) renderBreakdown(c *ui.Context, host usagePageHost, s
 	modeLabels := []string{t("usage_column_model"), t("usage_column_provider"), t("usage_column_project")}
 
 	ui.Row(c.Key("header")).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(12).Children(func() {
-		ui.Text(c, t("usage_breakdown")).FontSize(14).FontWeight(600)
+		ui.Text(c, t("usage_breakdown")).FontSize(kit.RowFont)
 		if kit.Segmented(c, "usage-breakdown-tabs", &modeIdx, modeLabels, kit.SegmentedProps{}).Label(t("usage_breakdown")).Changed() {
 			if modeIdx >= 0 && modeIdx < len(breakdownModes) {
 				host.SelectBreakdown(breakdownModes[modeIdx])
@@ -650,9 +652,9 @@ func (r *usagePageRenderer) renderBreakdown(c *ui.Context, host usagePageHost, s
 					}
 					cell.Tooltip(tip).Children(func() {
 						ui.Row(c).Gap(6).MinWidth(0).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, item.name).FontSize(14).SingleLine().TextColor(p.Foreground)
+							ui.Text(c, item.name).FontSize(kit.RowFont).SingleLine().TextColor(p.Foreground)
 							if showNotes && item.note != "" {
-								ui.Text(c, item.note).FontSize(14).SingleLine().TextColor(p.MutedForeground)
+								ui.Text(c, item.note).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
 							}
 						})
 					})
@@ -664,11 +666,11 @@ func (r *usagePageRenderer) renderBreakdown(c *ui.Context, host usagePageHost, s
 					}
 					cell.Tooltip(tip).Children(func() {
 						if !hasShare {
-							ui.Text(c, unknown).FontSize(14).SingleLine().TextColor(p.MutedForeground)
+							ui.Text(c, unknown).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
 							return
 						}
 						ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, shareStr).FontSize(14).SingleLine().FontFeatures("tnum").TextColor(p.Foreground)
+							ui.Text(c, shareStr).FontSize(kit.RowFont).SingleLine().FontFeatures("tnum").TextColor(p.Foreground)
 							ui.Progress(c, min(max(item.share, 0), 100)/100).Width(72).Height(4).Label(shareStr)
 						})
 					})
@@ -686,40 +688,40 @@ func (r *usagePageRenderer) renderBreakdown(c *ui.Context, host usagePageHost, s
 					}
 					cell.Tooltip(tip).Children(func() {
 						ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-							txt := ui.Text(c, display).FontSize(14).SingleLine().FontFeatures("tnum")
+							txt := ui.Text(c, display).FontSize(kit.RowFont).SingleLine().FontFeatures("tnum")
 							if !item.hasTotal {
 								txt.TextColor(p.MutedForeground)
 							}
 							if partial {
-								ui.Text(c, formatGrouped(item.reported)+"/"+formatGrouped(item.responses)).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+								ui.Text(c, formatGrouped(item.reported)+"/"+formatGrouped(item.responses)).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
 							}
 						})
 					})
 				case 3:
 					if !item.hasHit {
 						cell.Tooltip(unknown).Children(func() {
-							ui.Text(c, unknown).FontSize(14).SingleLine().TextColor(p.MutedForeground)
+							ui.Text(c, unknown).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
 						})
 					} else {
 						hitStr := fmt.Sprintf("%.0f%%", math.Round(item.hit))
 						cell.Tooltip(hitStr).Children(func() {
-							ui.Text(c, hitStr).FontSize(14).SingleLine().FontFeatures("tnum")
+							ui.Text(c, hitStr).FontSize(kit.RowFont).SingleLine().FontFeatures("tnum")
 						})
 					}
 				case 4:
 					respStr := formatGrouped(item.responses)
 					cell.Tooltip(strconv.FormatUint(item.responses, 10)).Children(func() {
-						ui.Text(c, respStr).FontSize(14).SingleLine().FontFeatures("tnum")
+						ui.Text(c, respStr).FontSize(kit.RowFont).SingleLine().FontFeatures("tnum")
 					})
 				case 5:
 					if !item.hasCost {
 						cell.Tooltip(unknown).Children(func() {
-							ui.Text(c, unknown).FontSize(14).SingleLine().TextColor(p.MutedForeground)
+							ui.Text(c, unknown).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
 						})
 					} else {
 						costStr := "$" + item.cost
 						cell.Tooltip(costStr).Children(func() {
-							ui.Text(c, costStr).FontSize(14).SingleLine().FontFeatures("tnum")
+							ui.Text(c, costStr).FontSize(kit.RowFont).SingleLine().FontFeatures("tnum")
 						})
 					}
 				}
@@ -747,7 +749,7 @@ func (r *usagePageRenderer) renderBreakdown(c *ui.Context, host usagePageHost, s
 
 func (r *usagePageRenderer) renderRequests(c *ui.Context, host usagePageHost, st *usagePageState, data *usageData, t translateFunc) {
 	p := theme.Of(c)
-	ui.Text(c, t("usage_requests")).FontSize(14).FontWeight(600)
+	ui.Text(c, t("usage_requests")).FontSize(kit.RowFont)
 
 	rows, rowIDs := r.requestsFor(data, st.now(), i18n.Match(c.Locale()), t)
 	rev := fmt.Sprintf("%d:%s:%d", st.generation, st.resourceCursor(), st.page)
@@ -801,7 +803,7 @@ func (r *usagePageRenderer) renderRequests(c *ui.Context, host usagePageHost, st
 					cell.AlignItems(ui.End)
 				}
 				cell.Tooltip(rc.tooltip).Children(func() {
-					txt := ui.Text(c, rc.text).FontSize(14).SingleLine().TextColor(toneColor(rc.tone))
+					txt := ui.Text(c, rc.text).FontSize(kit.RowFont).SingleLine().TextColor(toneColor(rc.tone))
 					if col == 0 || col >= 3 {
 						txt.FontFeatures("tnum")
 					}
@@ -829,7 +831,7 @@ func (r *usagePageRenderer) renderRequests(c *ui.Context, host usagePageHost, st
 
 	// Pagination footer
 	ui.Row(c.Key("usage-pagination")).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Children(func() {
-		ui.Text(c, t("usage_count", "count", formatGrouped(data.totals.Responses))).FontSize(12).TextColor(p.MutedForeground)
+		ui.Text(c, t("usage_count", "count", formatGrouped(data.totals.Responses))).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 		if st.page > 1 || data.requests.HasMore {
 			totalPages := len(st.cursors)
 			nextPage := st.page
@@ -850,7 +852,7 @@ func (r *usagePageRenderer) renderRequests(c *ui.Context, host usagePageHost, st
 					pageNum := pg
 					kit.Ghost(c.Key(pageNum), strconv.Itoa(pageNum), pageNum == st.page).
 						Size(28, 28).Disabled(disabled).
-						Children(func() { ui.Text(c, strconv.Itoa(pageNum)).FontSize(13).SingleLine() }).
+						Children(func() { ui.Text(c, strconv.Itoa(pageNum)).FontSize(kit.RowFont).SingleLine() }).
 						OnClick(func() { host.TurnPage(pageNum) })
 				}
 

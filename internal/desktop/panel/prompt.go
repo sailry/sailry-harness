@@ -114,10 +114,10 @@ func (pr *Project) ActionDialog(c *ui.Context) {
 		kit.DialogHeader(c, title)
 		ui.Column(c.Key("body")).Gap(16).Children(func() {
 			if form.message != "" {
-				ui.Text(c, i18n.T(c, form.message)).FontSize(14).TextColor(palette.PopoverForeground)
+				ui.Text(c, i18n.T(c, form.message)).FontSize(kit.RowFont).TextColor(palette.PopoverForeground)
 			}
 			if form.target != "" {
-				ui.Text(c, form.target).FontSize(14).TextColor(palette.PopoverForeground)
+				ui.Text(c, form.target).FontSize(kit.RowFont).TextColor(palette.PopoverForeground)
 			}
 			for index, key := range form.labels {
 				label := i18n.T(c, key)

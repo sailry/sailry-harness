@@ -297,4 +297,45 @@ func TestComposerPlaceholderOverridesDefaultAndPerMount(t *testing.T) {
 	if box2.Placeholder != "Assign a task in Squad" {
 		t.Fatalf("custom placeholder = %q, want %q", box2.Placeholder, "Assign a task in Squad")
 	}
+
+	// Mounted project execution session uses standard project composer placeholder
+	// (not the Bot-oriented product default) and renders the project context bar.
+	projID := protocol.NewProjectID()
+	wtID := protocol.NewWorktreeID()
+	sessID := protocol.NewSessionID()
+	snap3 := protocol.DefaultSnapshot()
+	snap3.Node = protocol.NodeID{1}
+	snap3.Projects = []protocol.Project{{ID: projID, Name: "demo-repo"}}
+	snap3.Worktrees = []protocol.Worktree{{ID: wtID, Project: &projID, Path: "/tmp/demo-repo", Main: true}}
+	snap3.Sessions = []protocol.Session{{ID: sessID, Project: &projID, Worktree: wtID}}
+	r3, _, _ := newWindowServicesFixture(t, &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snap3}}, nil)
+	r3.App.ComposerPlaceholder = func(*ui.Context) string {
+		return "Ask a Bot or dispatch project tasks"
+	}
+	projMounted := &windowDockedConversation{
+		runtime: r3,
+		session: sessID,
+		spec: view.ConversationSpec{
+			Node:           snap3.Node,
+			Session:        sessID,
+			HideNewSession: true,
+			HideHistory:    true,
+		},
+	}
+	defer projMounted.close()
+	w3 := ui.NewTester(func(c *ui.Context) {
+		r3.drain(c)
+		ui.Column(c).Fill().Children(func() { projMounted.render(c) })
+		r3.finishFrame()
+	}, 640, 420)
+	w3.SetLocale("en")
+	w3.Frame()
+	w3.Frame()
+	box3, ok := w3.AccessByRole(ui.RoleTextField, i18n.In("en", "composer"))
+	if !ok {
+		t.Fatalf("project session composer textbox not found: %v", w3.Texts())
+	}
+	if box3.Placeholder == "Ask a Bot or dispatch project tasks" {
+		t.Fatalf("mounted project session leaked Bot placeholder: %q", box3.Placeholder)
+	}
 }

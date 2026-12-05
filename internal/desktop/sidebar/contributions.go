@@ -118,7 +118,7 @@ func (s *State) sections(c *ui.Context, sections []Section, top bool) {
 					}
 					kit.Ghost(c.Key(key+"/more"), label, false).FillWidth().Height(28).PaddingStart(10).Justify(ui.Start).
 						TextColor(p.MutedForeground.Alpha(0.7)).Children(func() {
-						ui.Text(c, label).FontSize(14).SingleLine()
+						ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
 					}).OnClick(func() { s.more[key] = !s.more[key] })
 				}
 			})

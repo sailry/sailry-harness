@@ -226,11 +226,10 @@ func ChartTooltip(c *ui.Context, anchor ui.Element, tip ChartTip) ui.Element {
 			if r.Swatch != (ui.Color{}) {
 				ui.Box(c).Size(8, 8).Radius(2).Shrink(0).Background(r.Swatch)
 			}
-			label := ui.Text(c, r.Label).FontSize(12).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
-			value := ui.Text(c, r.Value).FontSize(12).SingleLine().Shrink(0).TextColor(p.Foreground)
+			label := ui.Text(c, r.Label).FontSize(CaptionFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+			ui.Text(c, r.Value).FontSize(CaptionFont).SingleLine().Shrink(0).TextColor(p.Foreground)
 			if strong {
 				label.TextColor(p.Foreground)
-				value.FontWeight(600)
 			}
 		})
 	}
@@ -240,9 +239,9 @@ func ChartTooltip(c *ui.Context, anchor ui.Element, tip ChartTip) ui.Element {
 		panel.Radius(p.Radius).MinWidth(160).MaxWidth(t.Space(80)).Padding(t.Space(2), t.Space(2.5))
 		panel.Children(func() {
 			ui.Column(c.Key(text)).Gap(6).Transition(tipContent).Children(func() {
-				ui.Text(c, tip.Heading).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+				ui.Text(c, tip.Heading).FontSize(CaptionFont).SingleLine().TextColor(p.MutedForeground)
 				if tip.Title != "" {
-					ui.Text(c, tip.Title).FontSize(14).FontWeight(600).SingleLine().TextColor(p.Foreground)
+					ui.Text(c, tip.Title).FontSize(RowFont).SingleLine().TextColor(p.Foreground)
 				}
 				if len(tip.Rows) > 0 {
 					ui.Column(c).FillWidth().Gap(4).Children(func() {

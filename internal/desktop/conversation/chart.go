@@ -371,10 +371,10 @@ func tipLine(c *ui.Context, swatch *ui.Color, name, value string) {
 			ui.Box(c).Size(8, 8).Shrink(0).Radius(2).Background(*swatch)
 		}
 		if name = clip(name, tipRunes); name != "" {
-			ui.Text(c, name).FontSize(12).NoWrap().Shrink(0).TextColor(p.MutedForeground)
+			ui.Text(c, name).FontSize(kit.CaptionFont).NoWrap().Shrink(0).TextColor(p.MutedForeground)
 		}
 		if value != "" {
-			ui.Text(c, value).FontSize(12).NoWrap().Shrink(0).FontWeight(500)
+			ui.Text(c, value).FontSize(kit.CaptionFont).NoWrap().Shrink(0)
 		}
 	})
 }

@@ -263,7 +263,7 @@ func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.
 			}
 			ui.Box(c.Key("gap")).Grow(1)
 			kit.Primary(c.Key("memory-create"), t("memory_create"), busy || st.editorSaving || st.deleteSaving).
-				Children(func() { ui.Text(c, t("memory_create")).FontSize(14).SingleLine() }).
+				Children(func() { ui.Text(c, t("memory_create")).FontSize(kit.RowFont).SingleLine() }).
 				OnClick(func() {
 					if act != nil && act.ForgetPending != nil {
 						act.ForgetPending()
@@ -397,16 +397,16 @@ func renderCatalog(c *ui.Context, s *settings.State, st *pageState, m *settings.
 				entry := entry
 				kit.Entry(c, entry.ID, func() {
 					ui.Column(c).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-						ui.Text(c, entry.Title).FontSize(14).FontWeight(500).SingleLine().TextColor(p.SurfaceForeground)
+						ui.Text(c, entry.Title).FontSize(kit.RowFont).SingleLine().TextColor(p.SurfaceForeground)
 						if entry.NeedsReview {
 							reviewKey := "memory_needs_review"
 							if entry.DuplicateOf != "" {
 								reviewKey = "memory_possible_duplicate"
 							}
-							ui.Text(c, t(reviewKey)).FontSize(12).TextColor(p.MutedForeground)
+							ui.Text(c, t(reviewKey)).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 						}
 						ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-							ui.Text(c, kindLabel(c, entry.Kind)).FontSize(12).TextColor(p.MutedForeground)
+							ui.Text(c, kindLabel(c, entry.Kind)).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 							if entry.Project != "" || entry.Bot == "" {
 								kit.Tag(c, projectLabel(entry.Project))
 							}
@@ -540,7 +540,7 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState, m *settings.M
 			if st.editingRev > 0 {
 				ui.Row(c.Key("archive-row")).AlignItems(ui.Center).Gap(8).Children(func() {
 					ui.Switch(c.Key("switch"), &st.archived).Label(t("memory_archived")).Disabled(locked || len(st.sources) > 0)
-					ui.Text(c, t("memory_archived")).FontSize(14).TextColor(p.PopoverForeground)
+					ui.Text(c, t("memory_archived")).FontSize(kit.RowFont).TextColor(p.PopoverForeground)
 				})
 				var candidates []settings.MemoryEntryItem
 				for _, cand := range m.AllActive {
@@ -551,7 +551,7 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState, m *settings.M
 				if !st.archived && len(candidates) > 0 {
 					kit.MenuButton(c, "memory-merge-source", func(b ui.Element) {
 						kit.SecondaryLook(c, b.Label(t("memory_merge_source")).Disabled(locked || len(st.sources) > 0)).Children(func() {
-							ui.Text(c, t("memory_merge_source")).FontSize(14).SingleLine()
+							ui.Text(c, t("memory_merge_source")).FontSize(kit.RowFont).SingleLine()
 							ui.Icon(c, icons.ChevronDown).FontSize(12)
 						})
 					}, func(menu *kit.Menu) {
@@ -579,7 +579,7 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState, m *settings.M
 					}, kit.MenuOptions{MaxHeight: 280})
 				}
 				if len(st.sources) > 0 {
-					ui.Text(c, t("memory_merge_description")).FontSize(13).TextColor(p.MutedForeground)
+					ui.Text(c, t("memory_merge_description")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 				}
 			}
 		}
@@ -658,8 +658,8 @@ func renderDelete(c *ui.Context, s *settings.State, st *pageState, m *settings.M
 	title := t("memory_delete")
 	kit.Dialog(c.Key("memory-delete-dialog"), &open, func() {
 		kit.DialogHeader(c, title)
-		ui.Text(c, st.deleteTarget.Title).FontSize(14).FontWeight(500).TextColor(p.PopoverForeground)
-		ui.Text(c, t("memory_delete_confirm")).FontSize(13).TextColor(p.MutedForeground)
+		ui.Text(c, st.deleteTarget.Title).FontSize(kit.RowFont).TextColor(p.PopoverForeground)
+		ui.Text(c, t("memory_delete_confirm")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 		kit.DialogFooter(c, func() {
 			kit.Secondary(c.Key("cancel"), t("settings_cancel")).Disabled(st.deleteSaving).OnClick(func() {
 				if st.deleteRetry && act != nil && act.ForgetPending != nil {

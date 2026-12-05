@@ -26,12 +26,9 @@ func track(c *ui.Context, value *float64, steps int, highest bool) ui.Element {
 		tx := inner.X + inner.W*frac
 		trackFill := surface.Mix(p.Slider, 0.16)
 		if p.Dark {
-			trackFill = ui.RGBA(0, 0, 0, 0.42)
+			trackFill = p.Background.Alpha(0.42)
 		}
 		pt.Fill(base, trackFill, 13)
-		if p.Dark {
-			pt.Stroke(base, ui.RGBA(255, 255, 255, 0.08), 13, 1)
-		}
 		if frac > 0 {
 			pt.Clip(base, 13, func() {
 				// The fill ends under the thumb's center at every width, so the

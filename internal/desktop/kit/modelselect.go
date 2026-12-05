@@ -236,7 +236,7 @@ func ModelSelect(c *ui.Context, o ModelSelectProps) ui.Element {
 	b.Children(func() {
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
 			text := func(s string) ui.Element {
-				return ui.Text(c, s).FontSize(14).SingleLine().Shrink(1).MinWidth(0)
+				return ui.Text(c, s).FontSize(RowFont).SingleLine().Shrink(1).MinWidth(0)
 			}
 			switch {
 			case chosenRole != nil:
@@ -256,7 +256,7 @@ func ModelSelect(c *ui.Context, o ModelSelectProps) ui.Element {
 				modelMark(c, chosen, 16, p.Foreground)
 				text(name)
 				if effort != "" {
-					ui.Text(c, effort).FontSize(14).SingleLine().Shrink(0).TextColor(p.MutedForeground)
+					ui.Text(c, effort).FontSize(RowFont).SingleLine().Shrink(0).TextColor(p.MutedForeground)
 				}
 				if o.OnSpeedChange != nil && o.Speed != "" && o.Speed != "off" && len(chosen.SpeedOptions) > 0 {
 					zap := icons.Zap
@@ -447,7 +447,7 @@ func modelMark(c *ui.Context, m ModelOption, size float32, color ui.Color) {
 		return
 	}
 	ui.Row(c).Size(size, size).Shrink(0).Radius(4).Center().Background(theme.Of(c).Secondary).Children(func() {
-		ui.Text(c, string(unicode.ToUpper(initial[0]))).FontSize(size * 0.62).FontWeight(600).SingleLine().TextColor(color)
+		ui.Text(c, string(unicode.ToUpper(initial[0]))).FontSize(size * 0.62).SingleLine().TextColor(color)
 	})
 }
 
@@ -475,7 +475,7 @@ func modelRow(c *ui.Context, key any, label string, selected bool, content func(
 		b.Background(p.Hover)
 	}
 	return b.Children(func() {
-		ui.Text(c, label).FontSize(14).LineHeight(20.0 / 14).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+		ui.Text(c, label).FontSize(RowFont).LineHeight(20.0 / 14).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 		if content != nil {
 			content()
 		}
@@ -539,7 +539,7 @@ func (o ModelPickerPanelProps) speedToggle(c *ui.Context, m ModelOption, change 
 // ModelColumnHeading heads a column of model choices.
 func ModelColumnHeading(c *ui.Context, text string) ui.Element {
 	return ui.Row(c.Key("heading")).FillWidth().Height(modelRowHeight).Shrink(0).PaddingX(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, text).FontSize(14).LineHeight(20.0 / 14).SingleLine().Shrink(1).MinWidth(0).TextColor(theme.Of(c).MutedForeground)
+		ui.Text(c, text).FontSize(RowFont).LineHeight(20.0 / 14).SingleLine().Shrink(1).MinWidth(0).TextColor(theme.Of(c).MutedForeground)
 	})
 }
 
@@ -860,13 +860,13 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 					}
 					row.Children(func() {
 						RoleAvatar(c, r.ID, r.Avatar, 18)
-						ui.Text(c, r.Name).FontSize(14).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+						ui.Text(c, r.Name).FontSize(RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 						if r.Summary != "" {
 							mName, mEffort := splitSummaryInline(r.Summary)
 							ui.Row(c.Key("sum")).AlignItems(ui.Center).Gap(4).MaxWidth(140).Shrink(0).Children(func() {
-								ui.Text(c.Key("n"), mName).FontSize(12).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.PopoverForeground.Alpha(0.85))
+								ui.Text(c.Key("n"), mName).FontSize(CaptionFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.PopoverForeground.Alpha(0.85))
 								if mEffort != "" {
-									ui.Text(c.Key("e"), mEffort).FontSize(12).SingleLine().Shrink(0).TextColor(p.MutedForeground)
+									ui.Text(c.Key("e"), mEffort).FontSize(CaptionFont).SingleLine().Shrink(0).TextColor(p.MutedForeground)
 								}
 							})
 						}
@@ -880,7 +880,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 					}
 				}
 				if matched == 0 {
-					ui.Text(c, i18n.T(c, "composer_model_empty")).FontSize(14).LineHeight(20.0/14).Padding(6, 8).TextColor(p.MutedForeground)
+					ui.Text(c, i18n.T(c, "composer_model_empty")).FontSize(RowFont).LineHeight(20.0/14).Padding(6, 8).TextColor(p.MutedForeground)
 				}
 				return
 			}
@@ -905,9 +905,9 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 					}
 					row.Children(func() {
 						SquadAvatar(c, tm.ID, tm.Members, 18)
-						ui.Text(c, tm.Name).FontSize(14).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+						ui.Text(c, tm.Name).FontSize(RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 						if tm.Summary != "" {
-							ui.Text(c, tm.Summary).FontSize(12).SingleLine().Ellipsis("…").MaxWidth(110).Shrink(0).TextColor(p.MutedForeground)
+							ui.Text(c, tm.Summary).FontSize(CaptionFont).SingleLine().Ellipsis("…").MaxWidth(110).Shrink(0).TextColor(p.MutedForeground)
 						}
 					}).OnClick(func() {
 						if o.OnSelectTeam != nil {
@@ -919,7 +919,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 					}
 				}
 				if matched == 0 {
-					ui.Text(c, i18n.T(c, "composer_model_empty")).FontSize(14).LineHeight(20.0/14).Padding(6, 8).TextColor(p.MutedForeground)
+					ui.Text(c, i18n.T(c, "composer_model_empty")).FontSize(RowFont).LineHeight(20.0/14).Padding(6, 8).TextColor(p.MutedForeground)
 				}
 				return
 			}
@@ -932,7 +932,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 				rows[""] = first
 			}
 			if len(groups) == 0 && first == (ui.Element{}) {
-				ui.Text(c, i18n.T(c, "composer_model_empty")).FontSize(14).LineHeight(20.0/14).Padding(6, 8).TextColor(p.MutedForeground)
+				ui.Text(c, i18n.T(c, "composer_model_empty")).FontSize(RowFont).LineHeight(20.0/14).Padding(6, 8).TextColor(p.MutedForeground)
 				return
 			}
 
@@ -952,7 +952,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 					}
 					sectionIdx++
 					ui.Row(c.Key("sec-"+group.Brand)).FillWidth().Padding(topPad, 8, 2, 8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, secLabel).FontSize(14).FontWeight(500).SingleLine().TextColor(p.MutedForeground)
+						ui.Text(c, secLabel).FontSize(RowFont).SingleLine().TextColor(p.MutedForeground)
 					})
 				}
 				if len(group.Entries) == 1 {
@@ -969,9 +969,9 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 					}
 					row.Children(func() {
 						modelMark(c, m, 15, p.MutedForeground)
-						ui.Text(c, group.Name).FontSize(14).LineHeight(20.0 / 14).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+						ui.Text(c, group.Name).FontSize(RowFont).LineHeight(20.0 / 14).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 						if m.Provider != "" {
-							ui.Text(c, m.Provider).FontSize(14).SingleLine().Ellipsis("…").MaxWidth(128).Shrink(0).TextColor(p.MutedForeground)
+							ui.Text(c, m.Provider).FontSize(RowFont).SingleLine().Ellipsis("…").MaxWidth(128).Shrink(0).TextColor(p.MutedForeground)
 						}
 						o.speedToggle(c, m, change)
 					}).OnClick(func() { choose(m) })
@@ -1002,11 +1002,11 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 				}
 				hdr.Children(func() {
 					modelMark(c, group.Entries[0], 15, p.MutedForeground)
-					ui.Text(c, group.Name).FontSize(14).LineHeight(20.0 / 14).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+					ui.Text(c, group.Name).FontSize(RowFont).LineHeight(20.0 / 14).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 					if !open && activeEntry != nil && activeEntry.Provider != "" {
-						ui.Text(c, activeEntry.Provider).FontSize(14).SingleLine().Ellipsis("…").MaxWidth(104).Shrink(0).TextColor(p.Primary)
+						ui.Text(c, activeEntry.Provider).FontSize(RowFont).SingleLine().Ellipsis("…").MaxWidth(104).Shrink(0).TextColor(p.Primary)
 					}
-					ui.Text(c, fmt.Sprintf("%d", len(group.Entries))).FontSize(12).SingleLine().Shrink(0).Padding(0, 5).Radius(999).
+					ui.Text(c, fmt.Sprintf("%d", len(group.Entries))).FontSize(CaptionFont).SingleLine().Shrink(0).Padding(0, 5).Radius(999).
 						Background(p.Foreground.Alpha(0.06)).TextColor(p.MutedForeground)
 					chevron := icons.ChevronRight
 					if open {
@@ -1058,12 +1058,9 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 						ui.Row(c.Key("dot-slot")).Size(15, 15).Shrink(0).Center().Children(func() {
 							ui.Box(c.Key("dot")).Size(6, 6).Radius(3).Background(dotColor)
 						})
-						nameEl := ui.Text(c, chLabel).FontSize(14).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
-						if selected {
-							nameEl.FontWeight(500)
-						}
+						ui.Text(c, chLabel).FontSize(RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 						if m.ProviderTag != "" {
-							ui.Text(c, m.ProviderTag).FontSize(12).SingleLine().Shrink(0).Padding(0, 6).Radius(999).
+							ui.Text(c, m.ProviderTag).FontSize(CaptionFont).SingleLine().Shrink(0).Padding(0, 6).Radius(999).
 								Background(p.Foreground.Alpha(0.06)).TextColor(p.MutedForeground)
 						}
 						o.speedToggle(c, m, change)
@@ -1133,7 +1130,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 		}
 		ui.Divider(c.Key("effort-sep")).Shrink(0).Background(p.Border)
 		ui.Row(c.Key("effort-bar")).FillWidth().MinWidth(0).Shrink(0).Padding(4, 2, 0, 2).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(c, i18n.T(c, "model_effort")).FontSize(14).SingleLine().Shrink(0).TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T(c, "model_effort")).FontSize(RowFont).SingleLine().Shrink(0).TextColor(p.MutedForeground)
 			prev := selectedIdx
 			ui.ScrollHorizontal(c.Key("efforts-scroll")).MinWidth(0).Shrink(1).Scrollbars(false).Children(func() {
 				Segmented(c, "efforts", &selectedIdx, labels, SegmentedProps{Size: SizeSmall}).Label(i18n.T(c, "composer_effort")).Shrink(0)

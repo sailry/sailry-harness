@@ -229,13 +229,19 @@ type ConversationOverview struct {
 
 // PanelTabSpec registers a dynamic module-owned tab in the window's right panel.
 type PanelTabSpec struct {
-	Kind    string
-	Key     string
-	Title   string
-	Icon    *ui.SVG
-	Busy    bool
-	Render  func(*ui.Context)
-	OnClose func()
+	Kind string
+	Key  string
+	// Title is the static fallback tab title when TitleFunc is nil or returns empty.
+	Title string
+	// TitleFunc, when non-nil, is evaluated live on every frame for the tab title.
+	TitleFunc func() string
+	Icon      *ui.SVG
+	// Busy is the static fallback spinner flag when BusyFunc is nil.
+	Busy bool
+	// BusyFunc, when non-nil, is evaluated live on every frame for the tab spinner.
+	BusyFunc func() bool
+	Render   func(*ui.Context)
+	OnClose  func()
 }
 
 // MessageReference attaches a structured @mention (role, team, project, entity,
@@ -543,12 +549,12 @@ type Services struct {
 	// away, no new windows. key names the page, so one kept page reloads
 	// only when html changes. It reports false where no web view can show
 	// it, and the caller draws its fallback. UI thread only.
-	HTMLView func(c *ui.Context, key, html string) bool
+	HTMLView      func(c *ui.Context, key, html string) bool
 	Unread        func(string) int
 	HintDismissed func(string) bool
 	DismissHint   func(string)
 	OnChange      func(func()) func()
-	Usage    *UsageServices
+	Usage         *UsageServices
 	// ProjectActions opens the shared editor and confirmation on the UI thread.
 	ProjectActions ProjectActions
 

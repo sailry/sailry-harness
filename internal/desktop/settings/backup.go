@@ -179,7 +179,7 @@ func backupStorageRows(c *ui.Context, m *Model) {
 	t := func(k string) string { return i18n.T(c, k) }
 	target := b.Saved.PassphraseSet && (b.Saved.Tab == 2 && b.Saved.Directory != "" || b.Saved.Tab < 2 && b.Saved.Endpoint != "")
 	entry := func(key, title, action string, run func()) {
-		kit.Entry(c, key, func() { ui.Text(c, title).FontSize(14) }, nil, func() {
+		kit.Entry(c, key, func() { ui.Text(c, title).FontSize(kit.RowFont) }, nil, func() {
 			kit.TextActionBusy(c.Key("action"), action, b.Pending, m.Busy[BusyBackup+key]).OnClick(run)
 		})
 	}
@@ -253,7 +253,7 @@ func backupStorageRows(c *ui.Context, m *Model) {
 		}
 		a.Import(func(path string) { d.openRestore(BackupRestore{File: path}) })
 	})
-	kit.Entry(c, "storage-restore", func() { ui.Text(c, t("backup_restore_storage")).FontSize(14) }, nil, func() {
+	kit.Entry(c, "storage-restore", func() { ui.Text(c, t("backup_restore_storage")).FontSize(kit.RowFont) }, nil, func() {
 		kit.TextAction(c.Key("action"), t("backup_restore"), b.Pending || !target).OnClick(func() {
 			if a == nil {
 				notice(c)
@@ -269,10 +269,10 @@ func backupArchiveRows(c *ui.Context, m *Model) {
 	d, a := &m.backups, m.BackupActions
 	t := func(k string) string { return i18n.T(c, k) }
 	locked := a != nil && (a.ArchiveUnavailable || a.ArchiveBusy)
-	kit.Entry(c, "archives", func() { ui.Text(c, t("backup_archived_sessions")).FontSize(14) }, nil, func() {
+	kit.Entry(c, "archives", func() { ui.Text(c, t("backup_archived_sessions")).FontSize(kit.RowFont) }, nil, func() {
 		kit.TextAction(c.Key("action"), t("backup_manage"), locked).OnClick(func() { d.archives = true })
 	})
-	kit.Entry(c, "archive-all", func() { ui.Text(c, t("backup_archive_all")).FontSize(14) }, nil, func() {
+	kit.Entry(c, "archive-all", func() { ui.Text(c, t("backup_archive_all")).FontSize(kit.RowFont) }, nil, func() {
 		kit.TextActionBusy(c.Key("action"), t("backup_archive_all_action"), locked || m.Sessions == 0 || a != nil && a.ArchiveBlocked, m.Busy[BusyBackup+"archive"]).OnClick(func() {
 			if a == nil {
 				notice(c)
@@ -281,7 +281,7 @@ func backupArchiveRows(c *ui.Context, m *Model) {
 			a.ArchiveAll()
 		})
 	})
-	kit.Entry(c, "delete-all", func() { ui.Text(c, t("backup_delete_all")).FontSize(14) }, func() {
+	kit.Entry(c, "delete-all", func() { ui.Text(c, t("backup_delete_all")).FontSize(kit.RowFont) }, func() {
 		noSessions := m.Live && m.Sessions == 0 && len(m.Archived) == 0
 		kit.DangerBusy(c.Key("action"), t("backup_delete_all_action"), m.Busy[BusyBackup+"delete"]).Height(28).Disabled(locked || noSessions || m.Busy[BusyBackup+"delete"]).OnClick(func() {
 			if a == nil {

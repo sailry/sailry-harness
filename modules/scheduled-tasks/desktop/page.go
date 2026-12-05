@@ -73,7 +73,7 @@ func (ctrl *controller) render(c *ui.Context) {
 				ctrl.mu.Unlock()
 			}
 			kit.Primary(c.Key("create"), t("scheduled_tasks_create"), disabled).Children(func() {
-				ui.Text(c, t("scheduled_tasks_create")).FontSize(14).SingleLine()
+				ui.Text(c, t("scheduled_tasks_create")).FontSize(kit.RowFont).SingleLine()
 			}).OnClick(func() {
 				ctrl.openEditor(nil)
 			})
@@ -198,7 +198,7 @@ func (ctrl *controller) renderTaskCard(c *ui.Context, item TaskItem, nowMs int64
 		// Status & next/running time.
 		ui.Row(c.Key("status")).Shrink(0).AlignItems(ui.Center).Gap(8).Children(func() {
 			if timeLine != "" {
-				ui.Text(c, timeLine).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+				ui.Text(c, timeLine).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
 			}
 			renderTaskStatusBadge(c, item, t)
 		})
@@ -246,7 +246,7 @@ func renderTaskStatusBadge(c *ui.Context, item TaskItem, t Translate) {
 	badge := TaskStatus(item)
 	label := t(badge.LabelKey)
 	if badge.Outline {
-		ui.Text(c, label).FontSize(12).SingleLine().Padding(1, 6).Radius(999).
+		ui.Text(c, label).FontSize(kit.CaptionFont).SingleLine().Padding(1, 6).Radius(999).
 			Border(1, p.Border).TextColor(p.MutedForeground)
 		return
 	}
@@ -380,12 +380,12 @@ func (ctrl *controller) renderEditorDialog(c *ui.Context, t Translate) {
 								b := ui.ButtonBase(c.Key(day)).Label(label).Disabled(disabled).
 									Height(30).PaddingX(10).Radius(p.Radius).Center().Cursor(ui.CursorPointer)
 								if active {
-									b.Background(p.ButtonPrimary).TextColor(p.OnPrimary)
+									b.Background(p.ButtonPrimary).Border(1, ui.Transparent).TextColor(p.OnPrimary)
 								} else {
 									b.Border(1, p.Border).Background(p.Surface).TextColor(p.Foreground)
 								}
 								b.Children(func() {
-									ui.Text(c, label).FontSize(13).SingleLine()
+									ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
 								}).OnClick(func() {
 									if active {
 										ed.weekdays = slices.DeleteFunc(ed.weekdays, func(v uint8) bool { return v == day })

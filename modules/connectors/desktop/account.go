@@ -175,7 +175,7 @@ func connectorDialog(c *ui.Context, m *page) {
 				kit.Action(c.Key("back"), icons.ArrowLeft, t("provider_step_back"), e.pending).OnClick(func() { e.kind = nil })
 			}
 			ui.Row(c).Size(32, 32).Center().Children(func() { serviceTile(c, k.Name, k.Icon) })
-			ui.Text(c, k.Name).FontSize(16).FontWeight(600).TextColor(p.PopoverForeground)
+			ui.Text(c, k.Name).FontSize(kit.DialogTitleFont).TextColor(p.PopoverForeground)
 		})
 		// A saved connection shows the same methods, on the one it uses.
 		if len(k.Methods) > 1 {
@@ -209,7 +209,7 @@ func connectorDialog(c *ui.Context, m *page) {
 			} else if method == "connector_oauth" && len(fields) == 0 {
 				ui.Column(c.Key("browser")).AlignItems(ui.Center).Gap(12).Padding(12).Children(func() {
 					ui.Icon(c, icons.Globe).FontSize(32).TextColor(p.MutedForeground)
-					ui.Text(c, t("connector_browser")).FontSize(14)
+					ui.Text(c, t("connector_browser")).FontSize(kit.RowFont)
 				})
 			}
 			if (method != "connector_cli" || configuring) && len(fields) > 0 {
@@ -409,7 +409,7 @@ func pendingButton(c *ui.Context, key any, label string, disabled, pending bool)
 		if pending {
 			kit.Busy(c)
 		}
-		ui.Text(c, label).FontSize(14)
+		ui.Text(c, label).FontSize(kit.RowFont)
 	})
 }
 

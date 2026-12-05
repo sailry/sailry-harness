@@ -796,7 +796,7 @@ func tableRows(c *ui.Context, p *theme.Palette, size float32, columns []string, 
 					cell := ui.Text(c, v).FontSize(size).SingleLine().Width(180).PaddingX(8)
 					kit.Tooltip(c, cell, v)
 					if head {
-						cell.FontWeight(500).TextColor(p.MutedForeground)
+						cell.TextColor(p.MutedForeground)
 					}
 				}
 			})

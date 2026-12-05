@@ -346,7 +346,7 @@ func ChipText(c *ui.Context, text string) ui.Element { return chipText(c, text) 
 // chipText is a chip's text, 14 DIPs on one line, level with the chip's
 // icon (kit.Level).
 func chipText(c *ui.Context, text string) ui.Element {
-	return kit.Level(c, ui.Text(c, text).FontSize(14).SingleLine(), 14, text)
+	return kit.Level(c, ui.Text(c, text).FontSize(kit.RowFont).SingleLine(), 14, text)
 }
 
 // place puts a capsule's popover (MyGo's, as it is) anchored at its bottom
@@ -408,7 +408,7 @@ func (s *State) questionReceipts(c *ui.Context, list []QuestionReceipt) {
 		ui.Scroll(c).MaxHeight(240).Gap(8).Children(func() {
 			for _, receipt := range list {
 				ui.Row(c.Key(receipt.ID)).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, receipt.Prompt).FontSize(14).Grow(1).MinWidth(0).MaxLines(3)
+					ui.Text(c, receipt.Prompt).FontSize(kit.RowFont).Grow(1).MinWidth(0).MaxLines(3)
 					kit.Primary(c.Key("check"), label, receipt.Check == nil || receipt.Busy).Height(28).Radius(14).
 						Children(func() { busyLabel(c, label, receipt.Busy) }).OnClick(func() {
 						if receipt.Check != nil {
@@ -444,7 +444,7 @@ func (s *State) approvals(c *ui.Context, list []Approval, actions Actions) {
 	place(c, kit.Popover(c, trigger, &s.in.approvals, func() {
 		if len(list) > 1 {
 			ui.Row(c.Key("pager")).Gap(4).Children(func() {
-				ui.Textf(c, "%d/%d", s.in.at+1, len(list)).FontSize(14).TextColor(p.MutedForeground)
+				ui.Textf(c, "%d/%d", s.in.at+1, len(list)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 				ui.Spacer(c)
 				kit.IconButton(c.Key("previous"), icons.ChevronLeft, i18n.T(c, "knowledge_previous"), 24, false).
 					Disabled(s.in.at == 0).OnClick(func() { s.in.at-- })
@@ -470,12 +470,12 @@ func (s *State) approval(c *ui.Context, a Approval, actions Actions) {
 			title = a.Child + " · " + title
 		}
 		// The title keeps its width beside a context and gives way alone.
-		shown := ui.Text(c, title).FontSize(14).FontWeight(500).SingleLine().Shrink(0)
+		shown := ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Shrink(0)
 		if a.Context == "" {
 			shown.Shrink(1).MinWidth(0)
 		}
 		if a.Context != "" {
-			ui.Text(c, a.Context).FontSize(13).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+			ui.Text(c, a.Context).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 		}
 	})
 	description := a.Description
@@ -493,14 +493,14 @@ func (s *State) approval(c *ui.Context, a Approval, actions Actions) {
 				case len(a.Changes) > 0:
 					changes(c, a.Changes)
 				case a.Code && a.Trust == nil:
-					ui.Text(c, description).Font("monospace").FontSize(13).Selectable()
+					ui.Text(c, description).Font("monospace").FontSize(kit.RowFont).Selectable()
 				default:
-					ui.Text(c, description).FontSize(14).Selectable()
+					ui.Text(c, description).FontSize(kit.RowFont).Selectable()
 				}
 			})
 	}
 	for _, n := range a.Notices {
-		ui.Text(c, n).FontSize(13).MaxLines(3).TextColor(p.MutedForeground)
+		ui.Text(c, n).FontSize(kit.RowFont).MaxLines(3).TextColor(p.MutedForeground)
 	}
 	retry := i18n.T(c, "chat_retry")
 	switch {
@@ -528,7 +528,7 @@ func (s *State) approval(c *ui.Context, a Approval, actions Actions) {
 		// The decision's buttons are one family: pills 28 tall, Deny and the
 		// options outlined, Allow filled.
 		kit.Ghost(c.Key("deny"), deny, false).Height(28).PaddingX(12).MinWidth(48).Radius(14).Border(1, theme.Of(c).Border).Disabled(locked).
-			Children(func() { ui.Text(c, deny).FontSize(14) }).
+			Children(func() { ui.Text(c, deny).FontSize(kit.RowFont) }).
 			OnClick(func() { actions.Decide(a.ID, Deny, "") })
 		ui.Row(c.Key("allow-group")).Gap(4).AlignItems(ui.Center).Children(func() {
 			allow := i18n.T(c, "approval_allow_once")
@@ -536,7 +536,7 @@ func (s *State) approval(c *ui.Context, a Approval, actions Actions) {
 			if a.Unrestricted {
 				kit.Tooltip(c, b, i18n.T(c, "approval_unrestricted"))
 			}
-			b.MinWidth(48).Children(func() { ui.Text(c, allow).FontSize(14) }).OnClick(func() { actions.Decide(a.ID, Allow, "") })
+			b.MinWidth(48).Children(func() { ui.Text(c, allow).FontSize(kit.RowFont) }).OnClick(func() { actions.Decide(a.ID, Allow, "") })
 			if a.Remember {
 				kit.MenuButton(c.Key("allow-options"), "allow-"+a.ID, func(b ui.Element) {
 					kit.IconLook(c, b, icons.ChevronDown, i18n.T(c, "approval_allow_session"), "", 28, false).
@@ -558,7 +558,7 @@ func (s *State) approval(c *ui.Context, a Approval, actions Actions) {
 func outlined(c *ui.Context, label string) ui.Element {
 	p := theme.Of(c)
 	return kit.Ghost(c, label, false).Height(28).PaddingX(12).MinWidth(48).Radius(14).Border(1, p.Border).
-		Children(func() { ui.Text(c, label).FontSize(14) })
+		Children(func() { ui.Text(c, label).FontSize(kit.RowFont) })
 }
 
 // busyLabel is a button's label, behind a spinner while its action runs.
@@ -566,7 +566,7 @@ func busyLabel(c *ui.Context, label string, busy bool) {
 	if busy {
 		kit.Busy(c)
 	}
-	ui.Text(c, label).FontSize(14)
+	ui.Text(c, label).FontSize(kit.RowFont)
 }
 
 // changesShown is how many of a change set's files the approval lists.
@@ -583,10 +583,10 @@ func changes(c *ui.Context, list []Change) {
 			if f.Destination != "" {
 				path += " → " + f.Destination
 			}
-			ui.Text(c.Key(i), path).Font("monospace").FontSize(13).SingleLine().TruncateMiddle().FillWidth().MinWidth(0)
+			ui.Text(c.Key(i), path).Font("monospace").FontSize(kit.RowFont).SingleLine().TruncateMiddle().FillWidth().MinWidth(0)
 		}
 		if len(list) > changesShown {
-			ui.Text(c.Key("more"), "…").FontSize(13).TextColor(p.MutedForeground)
+			ui.Text(c.Key("more"), "…").FontSize(kit.RowFont).TextColor(p.MutedForeground)
 		}
 	})
 }
@@ -615,7 +615,7 @@ func (s *State) ask(c *ui.Context, q *Ask, actions Actions) {
 			if q.Kind == AskPlan {
 				prompt = i18n.T(c, "plan_execute_confirm")
 			}
-			ui.Text(c, prompt).FontSize(14).FontWeight(500)
+			ui.Text(c, prompt).FontSize(kit.RowFont)
 			// MyGo fills an unchecked box or radio with the theme's
 			// Background, the window's darkest color; on the panel they
 			// take the panel's surface instead.
@@ -624,7 +624,7 @@ func (s *State) ask(c *ui.Context, q *Ask, actions Actions) {
 			switch q.Kind {
 			case AskPlan:
 			case AskLink:
-				ui.Text(c, q.URL).FontSize(13).MaxLines(2).TextColor(p.MutedForeground).Selectable()
+				ui.Text(c, q.URL).FontSize(kit.RowFont).MaxLines(2).TextColor(p.MutedForeground).Selectable()
 			case AskForm:
 				ui.Themed(c, &t).Background(ui.Transparent).Children(func() {
 					ui.Column(c.Key("fields")).Gap(16).Children(func() {
@@ -717,12 +717,12 @@ func (s *State) ask(c *ui.Context, q *Ask, actions Actions) {
 func field(c *ui.Context, f Field, d *fieldDraft, locked bool) {
 	p := theme.Of(c)
 	if f.Required {
-		ui.Text(c, f.Title+" *").FontSize(14).FontWeight(500)
+		ui.Text(c, f.Title+" *").FontSize(kit.RowFont)
 	} else {
 		ui.Checkbox(c.Key("include"), &d.include, i18n.T(c, "question_optional", "field", f.Title)).Disabled(locked)
 	}
 	if f.Description != "" {
-		ui.Text(c, f.Description).FontSize(13).TextColor(p.MutedForeground)
+		ui.Text(c, f.Description).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 	}
 	off := locked || !d.include
 	switch f.Kind {

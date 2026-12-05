@@ -172,21 +172,21 @@ func botDetails(c *ui.Context, s *State, d *Detail) {
 	})
 	if bot.Instructions != "" {
 		ui.Column(c.Key("instructions-section")).FillWidth().Gap(8).Children(func() {
-			ui.Text(c, t("market_bot_prompt")).FontSize(14).TextColor(p.MutedForeground)
+			ui.Text(c, t("market_bot_prompt")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 			kit.Markdown(c.Key("instructions"), bot.Instructions, kit.MarkdownProps{})
 		})
 	}
 	if len(bot.Skills) > 0 {
 		ui.Column(c.Key("skills-section")).FillWidth().Gap(10).Children(func() {
-			ui.Text(c, t("market_bot_private_skills")).FontSize(14).TextColor(p.MutedForeground)
+			ui.Text(c, t("market_bot_private_skills")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 			for _, sk := range bot.Skills {
 				ui.Column(c.Key(sk.ID)).FillWidth().Padding(12).Gap(6).Radius(p.Radius).Border(1, p.Border).Background(p.Surface).Children(func() {
 					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, icons.BookOpen).FontSize(14).TextColor(p.MutedForeground)
-						ui.Text(c, sk.Name).FontSize(14).FontWeight(500).SingleLine()
+						ui.Text(c, sk.Name).FontSize(kit.RowFont).SingleLine()
 					})
 					if sk.Description != "" {
-						ui.Text(c, sk.Description).FontSize(14).TextColor(p.MutedForeground).FillWidth()
+						ui.Text(c, sk.Description).FontSize(kit.RowFont).TextColor(p.MutedForeground).FillWidth()
 					}
 				})
 			}
@@ -251,9 +251,9 @@ func summary(c *ui.Context, title, description string, tile, action func()) {
 	ui.Row(c.Key("summary")).Gap(12).MinWidth(0).AlignItems(ui.Center).Children(func() {
 		ui.Row(c).Size(56, 56).Shrink(0).Center().Children(tile)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-			ui.Text(c, title).FontSize(18).FontWeight(600).SingleLine()
+			ui.Text(c, title).FontSize(kit.PageTitleFont).SingleLine()
 			if description != "" {
-				ui.Text(c, description).FontSize(14).TextColor(p.MutedForeground)
+				ui.Text(c, description).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 			}
 		})
 		if action != nil {
@@ -268,8 +268,8 @@ func facts(c *ui.Context, rows [][2]string) {
 	ui.Column(c.Key("facts")).Border(1, p.Border).Radius(p.RadiusLg).Dividers(1, p.Border).Children(func() {
 		for i, r := range rows {
 			ui.Row(c.Key(i)).Gap(12).Padding(10, 12).Children(func() {
-				ui.Text(c, r[0]).FontSize(14).Width(96).Shrink(0).TextColor(p.MutedForeground)
-				ui.Text(c, r[1]).FontSize(14).Grow(1).Shrink(1).Selectable()
+				ui.Text(c, r[0]).FontSize(kit.RowFont).Width(96).Shrink(0).TextColor(p.MutedForeground)
+				ui.Text(c, r[1]).FontSize(kit.RowFont).Grow(1).Shrink(1).Selectable()
 			})
 		}
 	})
@@ -306,7 +306,7 @@ func pluginDetails(c *ui.Context, s *State, pk *preview.Package, d *Detail) {
 	summary(c, pk.Name, pk.Description, func() { IconTile(c, pk.Name, pk.Icon, pk.Tint, icons.Puzzle, 48) }, action)
 	if msg := compatibility(c, pk); msg != "" {
 		ui.Row(c.Key("required")).Gap(8).Children(func() {
-			ui.Text(c, msg).FontSize(14).Grow(1).TextColor(p.MutedForeground)
+			ui.Text(c, msg).FontSize(kit.RowFont).Grow(1).TextColor(p.MutedForeground)
 			if pk.Requires == "" {
 				return
 			}
@@ -369,18 +369,18 @@ func pluginDetails(c *ui.Context, s *State, pk *preview.Package, d *Detail) {
 		}
 		if len(groups) > 0 {
 			ui.Column(c.Key("contents-section")).Gap(8).Children(func() {
-				ui.Text(c, t("market_details_contents")).FontSize(14).TextColor(p.MutedForeground)
+				ui.Text(c, t("market_details_contents")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 				ui.Column(c.Key("contents")).Border(1, p.Border).Radius(p.RadiusLg).Dividers(1, p.Border).Children(func() {
 					for _, g := range groups {
 						ui.Column(c.Key(g.key)).Padding(10, 12).Gap(8).Children(func() {
 							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 								ui.Icon(c, g.icon).FontSize(16).TextColor(p.MutedForeground)
-								ui.Text(c, t(g.key)).FontSize(14).Grow(1)
-								ui.Textf(c, "%d", len(g.items)).FontSize(14).TextColor(p.MutedForeground)
+								ui.Text(c, t(g.key)).FontSize(kit.RowFont).Grow(1)
+								ui.Textf(c, "%d", len(g.items)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 							})
 							ui.Row(c).Wrap().Gap(6).Children(func() {
 								for _, item := range g.items {
-									ui.Text(c.Key(item), item).FontSize(14).Font("monospace").Padding(3, 8).Border(1, p.Border).Radius(p.Radius)
+									ui.Text(c.Key(item), item).FontSize(kit.RowFont).Font("monospace").Padding(3, 8).Border(1, p.Border).Radius(p.Radius)
 								}
 							})
 						})
@@ -389,18 +389,18 @@ func pluginDetails(c *ui.Context, s *State, pk *preview.Package, d *Detail) {
 			})
 		}
 		ui.Column(c.Key("permissions-section")).Gap(8).Children(func() {
-			ui.Text(c, t("market_details_permissions")).FontSize(14).TextColor(p.MutedForeground)
+			ui.Text(c, t("market_details_permissions")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 			ui.Column(c.Key("permissions")).Border(1, p.Border).Radius(p.RadiusLg).Dividers(1, p.Border).Children(func() {
 				if len(pk.Permissions) == 0 {
 					ui.Row(c.Key("none")).Padding(10, 12).Children(func() {
-						ui.Text(c, t("market_details_permission_none")).FontSize(14).TextColor(p.MutedForeground)
+						ui.Text(c, t("market_details_permission_none")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 					})
 					return
 				}
 				for _, k := range pk.Permissions {
 					ui.Row(c.Key(k)).Gap(10).Padding(10, 12).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, icons.Shield).FontSize(16).TextColor(p.MutedForeground)
-						ui.Text(c, t(k)).FontSize(14).Grow(1).Shrink(1)
+						ui.Text(c, t(k)).FontSize(kit.RowFont).Grow(1).Shrink(1)
 					})
 				}
 			})
@@ -423,7 +423,7 @@ func pluginVersions(c *ui.Context, s *State, pk *preview.Package) {
 			ui.Column(c.Key(version.Version)).Children(func() {
 				current := pk.Installed && version.Version == pk.Version
 				ui.Row(c).Gap(8).Padding(10, 12).Children(func() {
-					ui.Text(c, version.Version).FontSize(14).Font("monospace").Grow(1)
+					ui.Text(c, version.Version).FontSize(kit.RowFont).Font("monospace").Grow(1)
 					if version.Version == pk.MarketVersion || !pk.Official && i == 0 {
 						kit.Badge(c, t("market_details_latest"), kit.Info)
 					}
@@ -461,7 +461,7 @@ func pluginVersions(c *ui.Context, s *State, pk *preview.Package) {
 						case version.Unsupported != "":
 							status = t("plugins_version_unsupported", "reason", version.Unsupported)
 						}
-						ui.Text(c, status).FontSize(12).Grow(1).Shrink(1).TextColor(p.MutedForeground)
+						ui.Text(c, status).FontSize(kit.CaptionFont).Grow(1).Shrink(1).TextColor(p.MutedForeground)
 					})
 				}
 				notes := version.Notes
@@ -517,7 +517,7 @@ func themeAction(c *ui.Context, m *Model, th *preview.MarketTheme) {
 	}
 	label := i18n.T(c, action)
 	if action == "market_theme_current" {
-		ui.Text(c, label).FontSize(14).TextColor(theme.Of(c).MutedForeground)
+		ui.Text(c, label).FontSize(kit.RowFont).TextColor(theme.Of(c).MutedForeground)
 		return
 	}
 	kit.SecondaryBusy(c.Key("theme-action"), label, m.Busy[BusyPackage+th.ID]).Height(28).OnClick(func() {

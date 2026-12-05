@@ -72,6 +72,8 @@ class SailryBrand extends ThemeExtension<SailryBrand> {
 
 abstract final class SailryTheme {
   static final sheetBackdrop = ImageFilter.blur(sigmaX: 5, sigmaY: 5);
+  static const Color darkInk = Color(0xff1c1b17);
+  static const Color modalBarrier = Color(0x52000000);
 
   static Color accentColor(BuildContext context, AccentTone tone) =>
       _accent(Theme.of(context).brightness, tone);

@@ -175,7 +175,7 @@ func mcpDialog(c *ui.Context, m *page) {
 	live := m.Live && m.ConnectorActions != nil
 	kit.Dialog(c.Key("mcp-editor"), &e.open, func() {
 		kit.DialogHeaderRow(c, func() {
-			ui.Text(c, title).FontSize(16).FontWeight(600).TextColor(p.PopoverForeground)
+			ui.Text(c, title).FontSize(kit.DialogTitleFont).TextColor(p.PopoverForeground)
 			if e.loading {
 				kit.Busy(c)
 			}
@@ -244,7 +244,7 @@ func mcpDialog(c *ui.Context, m *page) {
 			})
 		})
 		if e.details && e.detail != "" {
-			ui.Text(c.Key("detail"), e.detail).FontSize(12).TextColor(p.MutedForeground).Selectable()
+			ui.Text(c.Key("detail"), e.detail).FontSize(kit.CaptionFont).TextColor(p.MutedForeground).Selectable()
 		}
 		reload := func() {
 			if live && m.ConnectorActions.ConfigureMCP != nil && !e.loading {

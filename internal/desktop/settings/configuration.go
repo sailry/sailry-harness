@@ -90,7 +90,7 @@ func configurationRows(c *ui.Context, m *Model) {
 			a.Export()
 		})
 	})
-	kit.Entry(c, "configuration-import", func() { ui.Text(c, t("configuration_import")).FontSize(14) }, nil, func() {
+	kit.Entry(c, "configuration-import", func() { ui.Text(c, t("configuration_import")).FontSize(kit.RowFont) }, nil, func() {
 		kit.TextActionBusy(c.Key("action"), t("configuration_import_action"), pending, m.Busy[BusyBackup+"configuration-import"]).OnClick(func() {
 			if a == nil {
 				notice(c)
@@ -148,7 +148,7 @@ func configurationDialog(c *ui.Context, m *Model) {
 				for _, area := range areas {
 					label := configurationArea(c, area)
 					ui.Column(c.Key(area)).Gap(4).Children(func() {
-						ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(p.MutedForeground)
+						ui.Text(c, label).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 						kit.Card(c, func() {
 							for i, item := range grouped[area] {
 								name := item.Name

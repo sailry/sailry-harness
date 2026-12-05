@@ -91,7 +91,13 @@ func (s *State) look(c *ui.Context, t Tab) (*ui.SVG, string) {
 		if icon == nil {
 			icon = icons.FileText
 		}
-		return icon, mt.Title
+		title := mt.Title
+		if mt.TitleFunc != nil {
+			if live := strings.TrimSpace(mt.TitleFunc()); live != "" {
+				title = live
+			}
+		}
+		return icon, title
 	}
 	switch t.Kind {
 	case Artifact:
@@ -137,6 +143,9 @@ func (s *State) look(c *ui.Context, t Tab) (*ui.SVG, string) {
 
 func (s *State) busy(t Tab) bool {
 	if mt := s.moduleTabs[t]; mt != nil {
+		if mt.BusyFunc != nil {
+			return mt.BusyFunc()
+		}
 		return mt.Busy
 	}
 	resource, ok := s.resource(t.Kind)
@@ -347,7 +356,12 @@ func Strip(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 				}
 				keep, release := s.keeper(t)
 				tab(c, t, tabLook{icon: icon, label: label, tip: tip, active: t == s.Active, busy: s.busy(t), passing: s.passes(t), menu: s.tabMenu(c, t)},
-					func() { s.Show(t) }, func() {
+					func() {
+						s.Show(t)
+						if s.Focus != nil {
+							s.Focus(c)
+						}
+					}, func() {
 						// The button that closed is in the header: the focus
 						// goes to the panel, where ⌘W closes the next tab.
 						s.Close(t)
@@ -368,6 +382,9 @@ func Strip(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 				_, label := s.look(c, t)
 				if m.Item(label).Checked(t == s.Active).Chosen() {
 					s.Show(t)
+					if s.Focus != nil {
+						s.Focus(c)
+					}
 				}
 			}
 		})
@@ -388,6 +405,9 @@ func Strip(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 			}
 			if it.Chosen() {
 				s.Open(r.Kind)
+				if s.Focus != nil {
+					s.Focus(c)
+				}
 			}
 		}
 	}, kit.MenuOptions{CheckRight: true})
@@ -411,7 +431,7 @@ func launcher(c *ui.Context, s *State, keys Shortcut) {
 				}
 				b.Children(func() {
 					ui.Icon(c, r.Icon).FontSize(16)
-					ui.Text(c, label).FontSize(14).SingleLine().Grow(1)
+					ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Grow(1)
 					if mods, key := s.Shortcut(r); key != 0 && keys != nil {
 						kbd(c, keys(mods, key))
 					}
@@ -424,7 +444,7 @@ func launcher(c *ui.Context, s *State, keys Shortcut) {
 // kbd is Kit's Kbd: a shortcut in a small outlined box.
 func kbd(c *ui.Context, text string) {
 	p := theme.Of(c)
-	ui.Text(c, text).FontSize(12).SingleLine().Padding(1, 6).Radius(4).Border(1, p.Border).TextColor(p.MutedForeground)
+	ui.Text(c, text).FontSize(kit.CaptionFont).SingleLine().Padding(1, 6).Radius(4).Border(1, p.Border).TextColor(p.MutedForeground)
 }
 
 // toolbar is a column's 40 DIP bar under the strip.
@@ -485,7 +505,7 @@ func statusBar(c *ui.Context, path string, end float32, after func(), system ...
 	p := theme.Of(c)
 	ui.Row(c.Key("footer")).Height(footer).Shrink(0).PaddingStart(12).PaddingEnd(end).Gap(12).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).
 		TextColor(p.MutedForeground).Children(func() {
-		ui.Text(c, path).FontSize(12).SingleLine().Grow(1).Shrink(1).ContextMenu(func(m *ui.Menu) {
+		ui.Text(c, path).FontSize(kit.CaptionFont).SingleLine().Grow(1).Shrink(1).ContextMenu(func(m *ui.Menu) {
 			if m.Item(i18n.T(c, "files_copy_path")).Chosen() {
 				c.WriteClipboard(path)
 			}
@@ -592,9 +612,9 @@ func (pr *Project) filePreview(c *ui.Context, path string, own bool) {
 		lang = "Go Module"
 	}
 	status(c, f.Path, func() {
-		ui.Text(c, i18n.T(c, "files_cursor_position", "line", 1, "column", 1)).FontSize(12).SingleLine()
-		ui.Text(c, "UTF-8").FontSize(12).SingleLine()
-		ui.Text(c, lang).FontSize(12).SingleLine()
+		ui.Text(c, i18n.T(c, "files_cursor_position", "line", 1, "column", 1)).FontSize(kit.CaptionFont).SingleLine()
+		ui.Text(c, "UTF-8").FontSize(kit.CaptionFont).SingleLine()
+		ui.Text(c, lang).FontSize(kit.CaptionFont).SingleLine()
 	})
 }
 
@@ -619,14 +639,14 @@ func (pr *Project) RenderChangeDiff(c *ui.Context, path string, narrow bool, act
 	}
 	metadata := ch.Diff
 	counts := func() {
-		ui.Textf(c, "+%d", ch.Added).FontSize(12).TextColor(p.Success)
-		ui.Textf(c, "−%d", ch.Removed).FontSize(12).TextColor(p.Danger)
+		ui.Textf(c, "+%d", ch.Added).FontSize(kit.CaptionFont).TextColor(p.Success)
+		ui.Textf(c, "−%d", ch.Removed).FontSize(kit.CaptionFont).TextColor(p.Danger)
 	}
 	system := func() { pr.ApplyFileAction(c, FileAction{Kind: "files_open_system", Paths: []string{ch.Path}}) }
 	if metadata.Scope == pr.Git.scope && metadata.Binary {
 		// No diff shows, so the footer has no layout to choose.
 		ui.Column(c.Key("binary")).Grow(1).MinHeight(0).Children(func() {
-			ui.Text(c, binaryDiff(c, metadata.Size)).FontSize(14).Padding(12).TextColor(p.MutedForeground)
+			ui.Text(c, binaryDiff(c, metadata.Size)).FontSize(kit.RowFont).Padding(12).TextColor(p.MutedForeground)
 		})
 		status(c, ch.Path, counts, system)
 		return
@@ -642,7 +662,7 @@ func (pr *Project) RenderChangeDiff(c *ui.Context, path string, narrow bool, act
 				editor.DefaultHunkActions(c, ui.Row(c.Key("hunk")), a)
 				stage := i18n.T(c, "hunks_stage")
 				kit.Ghost(c.Key("stage"), stage, false).Height(20).PaddingX(8).Children(func() {
-					ui.Text(c, stage).FontSize(12)
+					ui.Text(c, stage).FontSize(kit.CaptionFont)
 				}).OnClick(func() {
 					if action != nil {
 						action(c, ch, selected, "stage")
@@ -665,7 +685,7 @@ func (pr *Project) RenderChangeDiff(c *ui.Context, path string, narrow bool, act
 	}
 	kit.Diff(c, box, old, new, options)
 	if metadata.Scope == pr.Git.scope && metadata.Partial {
-		ui.Text(c, i18n.T(c, "git_diff_partial")).FontSize(12).Padding(8, 12).TextColor(p.MutedForeground)
+		ui.Text(c, i18n.T(c, "git_diff_partial")).FontSize(kit.CaptionFont).Padding(8, 12).TextColor(p.MutedForeground)
 	}
 	diffStatus(c, ch.Path, narrow, counts, system)
 }
@@ -710,22 +730,22 @@ func (s *State) history(c *ui.Context) {
 		for _, cp := range s.Data.Checkpoints {
 			kit.Frost(c, ui.Column(c.Key(cp.ID)).Padding(12).Gap(8).Radius(p.RadiusLg).Border(1, p.Border), p.Surface, kit.CardTint).Children(func() {
 				ui.Row(c).Gap(8).Children(func() {
-					ui.Text(c, cp.Turn).FontSize(14).FontWeight(500).SingleLine().Grow(1).Shrink(1)
-					ui.Text(c, ago(c, cp.Time, now)).FontSize(12).TextColor(p.MutedForeground)
+					ui.Text(c, cp.Turn).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1)
+					ui.Text(c, ago(c, cp.Time, now)).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 				})
 				ui.Column(c).Gap(2).Children(func() {
 					for _, f := range cp.Files {
-						ui.Text(c, f).FontSize(12).Font("monospace").SingleLine().TextColor(p.MutedForeground)
+						ui.Text(c, f).FontSize(kit.CaptionFont).Font("monospace").SingleLine().TextColor(p.MutedForeground)
 					}
 				})
 				ui.Row(c).Gap(8).Children(func() {
-					ui.Textf(c, "+%d", cp.Added).FontSize(12).TextColor(p.Success)
-					ui.Textf(c, "−%d", cp.Removed).FontSize(12).TextColor(p.Danger)
+					ui.Textf(c, "+%d", cp.Added).FontSize(kit.CaptionFont).TextColor(p.Success)
+					ui.Textf(c, "−%d", cp.Removed).FontSize(kit.CaptionFont).TextColor(p.Danger)
 					ui.Spacer(c)
 					undo := i18n.T(c, "turn_changes_undo_all")
 					kit.Ghost(c.Key("undo"), undo, false).Height(28).PaddingX(8).Gap(6).Border(1, p.Border).Children(func() {
 						ui.Icon(c, icons.Restore).FontSize(14)
-						ui.Text(c, undo).FontSize(14)
+						ui.Text(c, undo).FontSize(kit.RowFont)
 					}).OnClick(func() {
 						if s.Actions != nil && s.Actions.Restore != nil {
 							actions := s.Actions
@@ -795,6 +815,6 @@ func placeholder(c *ui.Context, icon *ui.SVG, text string, fill ui.Color) {
 	p := theme.Of(c)
 	ui.Column(c.Key("placeholder")).Grow(1).Background(fill).Center().Gap(8).Padding(24).Children(func() {
 		ui.Icon(c, icon).FontSize(32).TextColor(p.MutedForeground)
-		ui.Text(c, text).FontSize(14).TextAlign(ui.Center).TextColor(p.MutedForeground)
+		ui.Text(c, text).FontSize(kit.RowFont).TextAlign(ui.Center).TextColor(p.MutedForeground)
 	})
 }

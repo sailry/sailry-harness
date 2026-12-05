@@ -103,7 +103,7 @@ func (s *State) artifactVersions(c *ui.Context, f conversation.File) {
 	kit.MenuButton(c.Key("versions"), "artifact-versions/"+f.ID, func(b ui.Element) {
 		label := version(shown)
 		kit.GhostLook(c, b.Label(label), false).Row().Height(28).PaddingX(8).Gap(4).Children(func() {
-			ui.Text(c, label).FontSize(13).SingleLine()
+			ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
 			ui.Icon(c, icons.ChevronDown).FontSize(14).Shrink(0)
 		})
 	}, func(m *kit.Menu) {
@@ -121,7 +121,7 @@ func (s *State) artifactVersions(c *ui.Context, f conversation.File) {
 
 // ForgetArtifact removes a closed or revoked file projection and its content.
 func (s *State) ForgetArtifact(id string) {
-	s.Tabs, s.Active = Closed(s.Tabs, Tab{Artifact, id}, s.Active)
+	s.closeTab(Tab{Artifact, id})
 	delete(s.artifacts, id)
 }
 

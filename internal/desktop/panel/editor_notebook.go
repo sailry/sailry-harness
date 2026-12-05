@@ -37,8 +37,8 @@ func (pr *Project) notebookEditorPreview(c *ui.Context, path string, own bool) {
 			label := i18n.T(c, "notebook_cell", "number", cell.Index+1)
 			ui.Column(c.Key(cell.Index)).Gap(8).Padding(12).Border(1, palette.Border).Radius(palette.Radius).Children(func() {
 				ui.Row(c).Gap(8).Children(func() {
-					ui.Text(c, label).FontWeight(500)
-					ui.Text(c, cell.Kind).FontSize(12).TextColor(palette.MutedForeground)
+					ui.Text(c, label)
+					ui.Text(c, cell.Kind).FontSize(kit.CaptionFont).TextColor(palette.MutedForeground)
 				})
 				if cell.Kind == "markdown" {
 					kit.Markdown(c, cell.Source, kit.MarkdownProps{})
@@ -55,7 +55,7 @@ func (pr *Project) notebookEditorPreview(c *ui.Context, path string, own bool) {
 					}
 				}
 				if cell.Truncated {
-					ui.Text(c, i18n.T(c, "files_content_partial")).FontSize(12).TextColor(palette.MutedForeground)
+					ui.Text(c, i18n.T(c, "files_content_partial")).FontSize(kit.CaptionFont).TextColor(palette.MutedForeground)
 				}
 			})
 		}
@@ -65,7 +65,7 @@ func (pr *Project) notebookEditorPreview(c *ui.Context, path string, own bool) {
 		if page.Failed {
 			label = "chat_retry"
 		}
-		kit.Ghost(c.Key("notebook-more"), i18n.T(c, label), false).Height(32).FillWidth().Disabled(page.Loading || pr.Actions.ReadNotebook == nil).Children(func() { ui.Text(c, i18n.T(c, label)).FontSize(12) }).OnClick(func() {
+		kit.Ghost(c.Key("notebook-more"), i18n.T(c, label), false).Height(32).FillWidth().Disabled(page.Loading || pr.Actions.ReadNotebook == nil).Children(func() { ui.Text(c, i18n.T(c, label)).FontSize(kit.CaptionFont) }).OnClick(func() {
 			offset := uint64(0)
 			if page.Next != nil {
 				offset = *page.Next

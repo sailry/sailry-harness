@@ -81,7 +81,7 @@ func (ctrl *controller) render(c *ui.Context) {
 				ctrl.mu.Unlock()
 			}
 			kit.Primary(c.Key("create"), t("reminders_create"), disabled).Children(func() {
-				ui.Text(c, t("reminders_create")).FontSize(14).SingleLine()
+				ui.Text(c, t("reminders_create")).FontSize(kit.RowFont).SingleLine()
 			}).OnClick(func() {
 				ctrl.openEditor(nil)
 			})
@@ -137,8 +137,8 @@ func (ctrl *controller) render(c *ui.Context) {
 				label := t("reminders_completed") + " " + strconv.Itoa(len(doneItems))
 				kit.Ghost(c.Key("completed-toggle"), label, false).Height(28).PaddingX(8).Gap(6).AlignSelf(ui.Start).Children(func() {
 					ui.Icon(c, chev).FontSize(14).TextColor(p.MutedForeground)
-					ui.Text(c, t("reminders_completed")).FontSize(13).FontWeight(500).TextColor(p.Foreground)
-					ui.Text(c, strconv.Itoa(len(doneItems))).FontSize(13).TextColor(p.MutedForeground)
+					ui.Text(c, t("reminders_completed")).FontSize(kit.RowFont).TextColor(p.Foreground)
+					ui.Text(c, strconv.Itoa(len(doneItems))).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 				}).OnClick(func() {
 					ctrl.mu.Lock()
 					ctrl.showCompleted = !ctrl.showCompleted
@@ -220,7 +220,7 @@ func (ctrl *controller) renderReminderRow(c *ui.Context, item ReminderItem, nowM
 
 		// Title (strikethrough when completed) + project subtitle.
 		ui.Column(c.Key("summary")).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-			titleEl := ui.Text(c, item.Reminder.Title).FontSize(14).FontWeight(600).SingleLine()
+			titleEl := ui.Text(c, item.Reminder.Title).FontSize(kit.RowFont).SingleLine()
 			if item.Reminder.Completed {
 				titleEl.Strikethrough().TextColor(p.MutedForeground)
 			} else {
@@ -228,7 +228,7 @@ func (ctrl *controller) renderReminderRow(c *ui.Context, item ReminderItem, nowM
 			}
 			ui.Row(c.Key("project")).AlignItems(ui.Center).Gap(4).MinWidth(0).Children(func() {
 				ui.Icon(c, icons.Folder).FontSize(12).TextColor(p.MutedForeground).Shrink(0)
-				ui.Text(c, projName).FontSize(12).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+				ui.Text(c, projName).FontSize(kit.CaptionFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 			})
 		})
 
@@ -244,7 +244,7 @@ func (ctrl *controller) renderReminderRow(c *ui.Context, item ReminderItem, nowM
 			if late {
 				timeCol = p.Danger
 			}
-			ui.Text(c, timeText).FontSize(12).SingleLine().TextColor(timeCol)
+			ui.Text(c, timeText).FontSize(kit.CaptionFont).SingleLine().TextColor(timeCol)
 			if late {
 				kit.Badge(c, t("reminders_overdue"), kit.Negative)
 			}

@@ -171,11 +171,11 @@ func profileModelPlaceholder(c *ui.Context, ctx *Context, inline bool) {
 				button.MaxWidth(96).MinWidth(0).Shrink(1)
 			}
 			kit.Tooltip(c, button, i18n.T(c, "composer_manage_models"))
-			button.Children(func() { ui.Text(c, label).FontSize(14).SingleLine().MinWidth(0).Shrink(1) }).OnClick(ctx.SelectModel)
+			button.Children(func() { ui.Text(c, label).FontSize(kit.RowFont).SingleLine().MinWidth(0).Shrink(1) }).OnClick(ctx.SelectModel)
 			return
 		}
 	}
-	notice := ui.Text(c.Key("no-model"), i18n.T(c, key)).FontSize(12).TextColor(theme.Of(c).MutedForeground)
+	notice := ui.Text(c.Key("no-model"), i18n.T(c, key)).FontSize(kit.CaptionFont).TextColor(theme.Of(c).MutedForeground)
 	if inline {
 		notice.SingleLine().MaxWidth(96)
 	}
@@ -194,7 +194,9 @@ func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 			label := i18n.T(c, "composer_select_model")
 			kit.GhostLook(c, ui.ButtonBase(c.Key("model")), false).Label(label).Height(32).PaddingX(10).Gap(8).Radius(16).
 				MaxWidth(width).MinWidth(0).Shrink(1).Disabled(ctx.Readonly).
-				Children(func() { ui.Text(c, label).FontSize(14).LineHeight(20.0 / 14).SingleLine().Shrink(1).MinWidth(0) }).
+				Children(func() {
+					ui.Text(c, label).FontSize(kit.RowFont).LineHeight(20.0 / 14).SingleLine().Shrink(1).MinWidth(0)
+				}).
 				OnClick(ctx.SelectModel)
 		}
 		return
@@ -278,7 +280,7 @@ func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 		if f.icon != nil {
 			kit.Tooltip(c, ui.Icon(c, f.icon).FontSize(16).Shrink(0).TextColor(p.Foreground), f.label)
 		} else {
-			kit.Tooltip(c, ui.Text(c, f.label).FontSize(14).SingleLine().Shrink(0).TextColor(p.Primary), f.label)
+			kit.Tooltip(c, ui.Text(c, f.label).FontSize(kit.RowFont).SingleLine().Shrink(0).TextColor(p.Primary), f.label)
 		}
 	}
 	chip.HasPopup(ui.PopupDialog).Expanded(s.picker).Children(func() {
@@ -293,23 +295,23 @@ func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 		switch {
 		case unscopedRole != nil && team == nil:
 			kit.RoleAvatar(c, unscopedRole.ID, unscopedRole.Avatar, 20)
-			ui.Text(c, unscopedRole.Name).FontSize(14).SingleLine().Shrink(1).MinWidth(0)
+			ui.Text(c, unscopedRole.Name).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0)
 			if unscopedRole.ModelSummary == "" && (choice == nil || choice.Model == "") {
-				ui.Text(c, "· "+i18n.T(c, "composer_no_model")).FontSize(12).SingleLine().Shrink(0).TextColor(p.Warning)
+				ui.Text(c, "· "+i18n.T(c, "composer_no_model")).FontSize(kit.CaptionFont).SingleLine().Shrink(0).TextColor(p.Warning)
 			}
 		case team != nil:
 			teamAvatar(c, *team, 20)
-			ui.Text(c, team.Name).FontSize(14).SingleLine().Shrink(1).MinWidth(0)
+			ui.Text(c, team.Name).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0)
 			if teamLeadMissing {
-				ui.Text(c, "· "+i18n.T(c, "composer_no_model")).FontSize(12).SingleLine().Shrink(0).TextColor(p.Warning)
+				ui.Text(c, "· "+i18n.T(c, "composer_no_model")).FontSize(kit.CaptionFont).SingleLine().Shrink(0).TextColor(p.Warning)
 			}
 		default:
-			ui.Text(c, m.Name).FontSize(14).SingleLine().Shrink(1).MinWidth(0)
+			ui.Text(c, m.Name).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0)
 			if effort != "" {
 				if narrow {
 					kit.Tooltip(c, ui.Icon(c, icons.Brain).FontSize(16).Shrink(0).TextColor(p.MutedForeground), effort)
 				} else {
-					ui.Text(c, effort).FontSize(14).SingleLine().Shrink(0).TextColor(p.MutedForeground)
+					ui.Text(c, effort).FontSize(kit.RowFont).SingleLine().Shrink(0).TextColor(p.MutedForeground)
 				}
 			}
 		}
@@ -645,9 +647,9 @@ func modelSummaryPillContent(c *ui.Context, summary string) {
 	p := theme.Of(c)
 	name, effort := splitModelSummary(summary)
 	ui.Icon(c, icons.Cpu).FontSize(13).Shrink(0).TextColor(p.MutedForeground)
-	ui.Text(c.Key("model-name"), name).FontSize(12).FontWeight(500).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.Foreground)
+	ui.Text(c.Key("model-name"), name).FontSize(kit.CaptionFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.Foreground)
 	if effort != "" {
-		ui.Text(c.Key("model-effort"), effort).FontSize(12).SingleLine().Shrink(0).TextColor(p.MutedForeground)
+		ui.Text(c.Key("model-effort"), effort).FontSize(kit.CaptionFont).SingleLine().Shrink(0).TextColor(p.MutedForeground)
 	}
 }
 
@@ -668,16 +670,16 @@ func (s *State) botCard(c *ui.Context, ctx *Context, role Role, _ Model, _ *Memb
 		})
 		if !scoped {
 			kit.Ghost(c.Key("choose-execution"), role.Name, false).Height(32).PaddingX(12).Gap(4).Radius(16).MaxWidthPercent(100).Children(func() {
-				ui.Text(c, role.Name).FontSize(16).FontWeight(600).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.PopoverForeground)
+				ui.Text(c, role.Name).FontSize(kit.DialogTitleFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.PopoverForeground)
 				ui.Icon(c, icons.ChevronRight).FontSize(13).Shrink(0).TextColor(p.MutedForeground)
 			}).OnClick(func() {
 				s.openUnifiedPicker(s.Chosen(ctx.Models), railBots)
 			})
 		} else {
-			ui.Text(c.Key("bot-name"), role.Name).FontSize(16).FontWeight(600).SingleLine().Ellipsis("…").MaxWidthPercent(100).TextColor(p.PopoverForeground)
+			ui.Text(c.Key("bot-name"), role.Name).FontSize(kit.DialogTitleFont).SingleLine().Ellipsis("…").MaxWidthPercent(100).TextColor(p.PopoverForeground)
 		}
 		if desc := strings.TrimSpace(role.Description); desc != "" {
-			ui.Text(c.Key("bot-desc"), desc).FontSize(12).LineHeight(1.45).MaxLines(2).TextAlign(ui.Center).
+			ui.Text(c.Key("bot-desc"), desc).FontSize(kit.CaptionFont).LineHeight(1.45).MaxLines(2).TextAlign(ui.Center).
 				MaxWidth(240).TextColor(p.MutedForeground).Margin(2, 0, 0, 0)
 		}
 		if modelSummary != "" {
@@ -689,7 +691,7 @@ func (s *State) botCard(c *ui.Context, ctx *Context, role Role, _ Model, _ *Memb
 			ui.Row(c.Key("bot-model-pill")).FillWidth().Height(36).PaddingX(14).Radius(18).Background(p.Secondary).
 				Center().Gap(6).Margin(12, 0, 0, 0).Children(func() {
 				ui.Icon(c, icons.Cpu).FontSize(13).Shrink(0).TextColor(p.Warning)
-				ui.Text(c.Key("bot-model-empty"), i18n.T(c, "composer_no_model")).FontSize(12).SingleLine().Shrink(0).TextColor(p.Warning)
+				ui.Text(c.Key("bot-model-empty"), i18n.T(c, "composer_no_model")).FontSize(kit.CaptionFont).SingleLine().Shrink(0).TextColor(p.Warning)
 			})
 		}
 	})
@@ -754,13 +756,13 @@ func (s *State) teamCard(c *ui.Context, ctx *Context, team Team, scoped bool) {
 		}
 		if !scoped {
 			kit.Ghost(c.Key("choose-execution"), team.Name, false).Height(32).PaddingX(12).Gap(4).Radius(16).MaxWidthPercent(100).Children(func() {
-				ui.Text(c, team.Name).FontSize(16).FontWeight(600).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.PopoverForeground)
+				ui.Text(c, team.Name).FontSize(kit.DialogTitleFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.PopoverForeground)
 				ui.Icon(c, icons.ChevronRight).FontSize(13).Shrink(0).TextColor(p.MutedForeground)
 			}).OnClick(func() {
 				s.openUnifiedPicker(s.Chosen(ctx.Models), railTeams)
 			})
 		} else {
-			ui.Text(c.Key("team-name"), team.Name).FontSize(16).FontWeight(600).SingleLine().Ellipsis("…").MaxWidthPercent(100).TextColor(p.PopoverForeground)
+			ui.Text(c.Key("team-name"), team.Name).FontSize(kit.DialogTitleFont).SingleLine().Ellipsis("…").MaxWidthPercent(100).TextColor(p.PopoverForeground)
 		}
 		if active != nil {
 			summary := s.memberModelSummary(c, ctx, *active)
@@ -770,7 +772,7 @@ func (s *State) teamCard(c *ui.Context, ctx *Context, team Team, scoped bool) {
 					modelSummaryPillContent(c, summary)
 				} else {
 					ui.Icon(c, icons.Cpu).FontSize(13).Shrink(0).TextColor(p.Warning)
-					ui.Text(c.Key("member-model-empty"), i18n.T(c, "composer_no_model")).FontSize(12).SingleLine().Shrink(0).TextColor(p.Warning)
+					ui.Text(c.Key("member-model-empty"), i18n.T(c, "composer_no_model")).FontSize(kit.CaptionFont).SingleLine().Shrink(0).TextColor(p.Warning)
 				}
 			})
 		}
@@ -778,7 +780,7 @@ func (s *State) teamCard(c *ui.Context, ctx *Context, team Team, scoped bool) {
 }
 
 func noModels(c *ui.Context) {
-	ui.Text(c, i18n.T(c, "composer_model_empty")).FontSize(14).Padding(8).TextColor(theme.Of(c).MutedForeground)
+	ui.Text(c, i18n.T(c, "composer_model_empty")).FontSize(kit.RowFont).Padding(8).TextColor(theme.Of(c).MutedForeground)
 }
 
 // teamAvatarMetrics scales member avatar buttons to stay on a single centered
@@ -816,7 +818,7 @@ func (s *State) mainPanel(c *ui.Context, m Model, choice *MemberModel, scoped, s
 				if !scoped || len(list) > 0 {
 					effort := s.controlEffortName(c, m, choice)
 					ui.Row(c.Key("effort-label")).FillWidth().Height(28).Center().Gap(4).Children(func() {
-						e := ui.Text(c.Key("effort"), effort).FontSize(16).SingleLine().TextColor(p.Primary)
+						e := ui.Text(c.Key("effort"), effort).FontSize(kit.DialogTitleFont).SingleLine().TextColor(p.Primary)
 						if highest {
 							e.TextColor(p.Warning)
 						}
@@ -836,7 +838,7 @@ func (s *State) mainPanel(c *ui.Context, m Model, choice *MemberModel, scoped, s
 			})
 		}
 		kit.Ghost(c.Key("choose"), m.Name, false).Height(28).PaddingX(8).Gap(4).Radius(14).MaxWidthPercent(100).Children(func() {
-			ui.Text(c, m.Name).FontSize(14).SingleLine().Shrink(1).MinWidth(0)
+			ui.Text(c, m.Name).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0)
 			ui.Icon(c, icons.ChevronRight).FontSize(12).TextColor(p.MutedForeground)
 		}).OnClick(func() {
 			s.openUnifiedPicker(m, "")

@@ -67,8 +67,8 @@ func render(c *ui.Context, m *settings.State) {
 						for _, preparation := range m.PythonPreparing {
 							ui.Row(c.Key(preparation.Package)).Gap(8).MinWidth(0).Children(func() {
 								kit.Busy(c)
-								ui.Text(c, preparation.Package).FontSize(14).SingleLine().TextColor(p.MutedForeground)
-								ui.Text(c, i18n.T(c, "python_"+preparation.Stage)).FontSize(14).SingleLine().TextColor(p.MutedForeground)
+								ui.Text(c, preparation.Package).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
+								ui.Text(c, i18n.T(c, "python_"+preparation.Stage)).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
 							})
 						}
 					})

@@ -115,7 +115,7 @@ func avatarPickerChoices(c *ui.Context, st *avatarPickerState, current *string, 
 			}
 			none.Children(func() {
 				o.Draw(c, "", 20)
-				ui.Text(c, o.None).FontSize(14).SingleLine()
+				ui.Text(c, o.None).FontSize(RowFont).SingleLine()
 			}).OnClick(func() { choose("") })
 			cells = append(cells, none)
 			IconButton(c.Key("shuffle"), icons.Shuffle, o.Shuffle, 32, false).OnClick(func() { st.deal(*current) })

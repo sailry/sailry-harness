@@ -60,6 +60,22 @@ func (r *Runtime) composerKey(c *composer.State) string {
 	return string(value)
 }
 
+func (r *Runtime) effectiveComposerKey(c *composer.State, session protocol.Session, exists bool, hideModeControls bool) string {
+	effort := ""
+	if chosen := c.Chosen(r.models()); chosen.Reasoning {
+		effort = c.EffortName(nil, chosen)
+	}
+	effective := r.effectiveComposerMessage(c, session, exists, protocol.RoleID{}, hideModeControls, false, composer.Message{
+		Model: c.Model, Mode: c.Mode, Permission: c.Permission, Features: c.Features, Effort: effort,
+	})
+	config, _, err := r.composerConfig(c, effective)
+	if err != nil {
+		return ""
+	}
+	value, _ := json.Marshal(config)
+	return string(value)
+}
+
 func (r *Runtime) defaultComposer(c *composer.State) {
 	snapshot := r.snapshot()
 	if config := snapshot.Defaults.Config; config != nil {

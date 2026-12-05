@@ -74,7 +74,7 @@ func (s *State) View(c *ui.Context) {
 						// Without the sidebar, whose first group names a
 						// remote host, the title's line does.
 						if s.o.Remote && s.o.Host != "" {
-							ui.Text(c.Key("host"), s.o.Host).FontSize(13).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+							ui.Text(c.Key("host"), s.o.Host).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 						}
 					})
 				}
@@ -92,7 +92,7 @@ func (s *State) View(c *ui.Context) {
 				}
 				if notice != "" {
 					ui.Row(c.Key("notice")).Height(28).Shrink(0).PaddingX(16).AlignItems(ui.Center).Background(p.Muted).Children(func() {
-						ui.Text(c, i18n.T(c, notice)).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+						ui.Text(c, i18n.T(c, notice)).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
 					})
 				}
 				s.entries(c, valid, width)
@@ -141,7 +141,7 @@ func (s *State) View(c *ui.Context) {
 // heading is the dialog's title alone, on one line in the size of the app's
 // dialog titles: what the picker chooses.
 func (s *State) heading(c *ui.Context, title string) {
-	ui.Text(c.Key("heading"), title).FontSize(16).FontWeight(600).SingleLine().Shrink(1).MinWidth(0)
+	ui.Text(c.Key("heading"), title).FontSize(kit.DialogTitleFont).SingleLine().Shrink(1).MinWidth(0)
 }
 
 // group is a group of the host's locations: its i18n key, and the locations
@@ -226,7 +226,7 @@ func (s *State) places(c *ui.Context, valid bool, title string) {
 		ui.Scroll(c.Key("locations")).Grow(1).MinHeight(0).Padding(0, 8, 12, 8).Gap(2).Children(func() {
 			groups, near := s.groups()
 			for n, g := range groups {
-				ui.Text(c.Key(g.key), s.title(c, g, n == 0)).FontSize(12).SingleLine().Padding(10, 8, 4, 8).TextColor(p.MutedForeground)
+				ui.Text(c.Key(g.key), s.title(c, g, n == 0)).FontSize(kit.CaptionFont).SingleLine().Padding(10, 8, 4, 8).TextColor(p.MutedForeground)
 				for i, loc := range g.items {
 					label := placeName(c, loc)
 					place := kit.Ghost(c.Key([2]any{g.key, i}), label, false).FillWidth().Height(30).PaddingX(8).Gap(8)
@@ -236,7 +236,7 @@ func (s *State) places(c *ui.Context, valid bool, title string) {
 					}
 					place.Justify(ui.Start).Disabled(s.busy || !valid).Children(func() {
 						ui.Icon(c, glyph(loc)).FontSize(15).Shrink(0)
-						ui.Text(c, label).FontSize(13).SingleLine().Shrink(1).MinWidth(0)
+						ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0)
 					}).OnClick(func() { s.navigate(loc.Path, push, 0) })
 				}
 			}
@@ -457,7 +457,7 @@ func (s *State) addressBar(c *ui.Context, off bool) {
 		if !s.loaded {
 			// The path that is read, or failed to show, takes a click to
 			// change as any other does.
-			ui.Text(c, s.target).FontSize(13).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+			ui.Text(c, s.target).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 			ui.ButtonBase(c.Key("edit")).Label(i18n.T(c, "directory_address")).Grow(1).MinWidth(16).Height(24).
 				Disabled(off).OnClick(func() { s.editing, s.address = true, s.target })
 			reading()
@@ -470,10 +470,7 @@ func (s *State) addressBar(c *ui.Context, off bool) {
 				btn := kit.Ghost(c.Key([2]any{"crumb", i}), crumb.Path, false).Height(24).PaddingX(6).MaxWidth(160).Shrink(0).Disabled(off)
 				kit.Tooltip(c, btn, crumb.Path)
 				btn.Children(func() {
-					text := ui.Text(c, crumb.Label).FontSize(13).SingleLine()
-					if i == len(crumbs)-1 {
-						text.FontWeight(600)
-					}
+					ui.Text(c, crumb.Label).FontSize(kit.RowFont).SingleLine()
 				}).OnClick(func() {
 					if crumb.Path != s.listing.Path {
 						s.navigate(crumb.Path, push, 0)
@@ -642,7 +639,7 @@ func (s *State) entries(c *ui.Context, valid bool, width float32) {
 			return i == s.row
 		}
 		detail := func(text string) ui.Element {
-			return ui.Text(c, text).FontSize(13).SingleLine().TextColor(p.MutedForeground)
+			return ui.Text(c, text).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
 		}
 		// Hidden entries are dimmed, and so is what the mode cannot choose:
 		// the files of a directory picker.
@@ -674,7 +671,7 @@ func (s *State) entries(c *ui.Context, valid bool, width float32) {
 						s.tile(c, e, 36, 48)
 						// Two lines within the cell keep a long name's start
 						// and its end, the extension; the tip has the rest.
-						kit.Tooltip(c, ui.Text(c, e.Name).FontSize(12).FillWidth().MinWidth(0).MaxLines(2).TruncateMiddle().TextAlign(ui.Center), e.Name)
+						kit.Tooltip(c, ui.Text(c, e.Name).FontSize(kit.CaptionFont).FillWidth().MinWidth(0).MaxLines(2).TruncateMiddle().TextAlign(ui.Center), e.Name)
 					})
 				}).Grow(1).Padding(8)
 			} else {
@@ -704,7 +701,7 @@ func (s *State) entries(c *ui.Context, valid bool, width float32) {
 						dim(e, cell)
 						cell.Children(func() {
 							s.tile(c, e, 16, 16)
-							ui.Text(c, e.Name).FontSize(13).SingleLine().Shrink(1).MinWidth(0)
+							ui.Text(c, e.Name).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0)
 						})
 					case "kind":
 						detail(kind(c, e))
@@ -798,7 +795,7 @@ func (s *State) status(c *ui.Context) {
 	if hidden > 0 {
 		text = i18n.T(c, "directory_counts_hidden", "directories", dirs, "files", files, "hidden", hidden)
 	}
-	ui.Text(c.Key("status"), text).FontSize(12).SingleLine().Shrink(0).Role(ui.RoleStatus).TextColor(p.MutedForeground)
+	ui.Text(c.Key("status"), text).FontSize(kit.CaptionFont).SingleLine().Shrink(0).Role(ui.RoleStatus).TextColor(p.MutedForeground)
 }
 
 // footer is the footer bar, 52 high under a hairline: what Confirm would
@@ -840,10 +837,10 @@ func (s *State) footer(c *ui.Context, valid bool) {
 			}
 			ui.Icon(c, icon).FontSize(14).Shrink(0)
 			if path == "" {
-				ui.Text(c, text).FontSize(12).SingleLine().Shrink(1).MinWidth(0)
+				ui.Text(c, text).FontSize(kit.CaptionFont).SingleLine().Shrink(1).MinWidth(0)
 				return
 			}
-			kit.Tooltip(c, ui.Text(c, path).Font("monospace").FontSize(12).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0), path)
+			kit.Tooltip(c, ui.Text(c, path).Font("monospace").FontSize(kit.CaptionFont).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0), path)
 		})
 		if s.loaded {
 			s.status(c)
@@ -854,7 +851,7 @@ func (s *State) footer(c *ui.Context, valid bool) {
 			if pending {
 				kit.Busy(c)
 			}
-			ui.Text(c, confirm).FontSize(14)
+			ui.Text(c, confirm).FontSize(kit.RowFont)
 		}).OnClick(s.confirm)
 		// The button says what it chooses: the path beside it, to assistive
 		// technology and in its tip.
@@ -884,7 +881,7 @@ func (s *State) nameDialog(c *ui.Context) {
 		kit.DialogFooter(c, func() {
 			kit.Secondary(c.Key("cancel"), i18n.T(c, "settings_cancel")).OnClick(func() { n.open = false })
 			save := i18n.T(c, "settings_save")
-			kit.Primary(c.Key("save"), save, false).Children(func() { ui.Text(c, save).FontSize(14) }).OnClick(s.saveName)
+			kit.Primary(c.Key("save"), save, false).Children(func() { ui.Text(c, save).FontSize(kit.RowFont) }).OnClick(s.saveName)
 		})
 	}).Width(400).Label(title)
 }

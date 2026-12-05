@@ -20,7 +20,7 @@ func dictation(c *ui.Context, m *Model) {
 		kit.Card(c, func() {
 			kit.WideRow(c, "access", i18n.T(c, "dictation_access"), i18n.T(c, "dictation_access_hint"), func() {
 				if m.MicrophoneGranted {
-					ui.Text(c, i18n.T(c, "dictation_access_granted")).FontSize(14).TextColor(p.MutedForeground)
+					ui.Text(c, i18n.T(c, "dictation_access_granted")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 					return
 				}
 				// Asking the system for the microphone is the system's
@@ -194,7 +194,7 @@ func modelRow(c *ui.Context, m *Model, kind string, x *preview.LocalModel, name 
 				m.RunModelAction(c, func(a *ModelActions) { a.Install(kind, x.ID) })
 			})
 		case preview.ModelDownloading:
-			ui.Textf(c, "%.0f%%", x.Percent).FontSize(14).Width(40).TextAlign(ui.End).TextColor(theme.Of(c).MutedForeground)
+			ui.Textf(c, "%.0f%%", x.Percent).FontSize(kit.RowFont).Width(40).TextAlign(ui.End).TextColor(theme.Of(c).MutedForeground)
 			kit.Action(c.Key("cancel"), icons.CircleX, i18n.T(c, "settings_cancel"), false).OnClick(func() {
 				m.RunModelAction(c, func(a *ModelActions) { a.Cancel(kind, x.ID) })
 			})
@@ -245,7 +245,7 @@ func modelDetails(c *ui.Context, m *Model) {
 			if x.Status == preview.ModelDownloading {
 				ui.Row(c.Key("progress")).Gap(12).AlignItems(ui.Center).Children(func() {
 					ui.Progress(c, x.Percent/100).Grow(1).Height(4)
-					ui.Textf(c, "%.0f%%", x.Percent).FontSize(14).TextColor(theme.Of(c).MutedForeground)
+					ui.Textf(c, "%.0f%%", x.Percent).FontSize(kit.RowFont).TextColor(theme.Of(c).MutedForeground)
 				})
 			}
 			kit.DialogFooter(c, func() {

@@ -91,9 +91,9 @@ func Treemap(c *ui.Context, key any, groups []TreemapGroup, o TreemapOptions) ui
 				}
 				ui.Row(c.Key("legend-" + group.ID)).Gap(8).AlignItems(ui.Center).Children(func() {
 					ui.Box(c).Size(10, 10).Radius(3).Background(p.Series(i))
-					ui.Text(c, group.Label).FontSize(13)
+					ui.Text(c, group.Label).FontSize(RowFont)
 					if group.Detail != "" {
-						ui.Text(c, group.Detail).FontSize(13).TextColor(p.MutedForeground)
+						ui.Text(c, group.Detail).FontSize(RowFont).TextColor(p.MutedForeground)
 					}
 				})
 			}
@@ -132,13 +132,13 @@ func treemapTile(c *ui.Context, group TreemapGroup, item TreemapItem, r ui.Rect,
 			return
 		}
 		ui.Column(c).Fill().Padding(10, 12).Gap(2).Children(func() {
-			ui.Text(c, item.Label).FontSize(13).FontWeight(500).TextColor(color).SingleLine()
+			ui.Text(c, item.Label).FontSize(RowFont).TextColor(color).SingleLine()
 			if r.H >= treemapDetailH {
 				detail := item.Detail
 				if group.Label != "" {
 					detail = joinDetail(detail, group.Label)
 				}
-				ui.Text(c, detail).FontSize(12).TextColor(color.Alpha(0.72)).SingleLine()
+				ui.Text(c, detail).FontSize(CaptionFont).TextColor(color.Alpha(0.72)).SingleLine()
 			}
 		})
 	})

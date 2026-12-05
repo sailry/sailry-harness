@@ -227,11 +227,43 @@ func testClosedChoosesNext(t *testing.T) {
 	if out, active := Closed(tabs, page, files); active != files || len(out) != 2 {
 		t.Errorf("closing another kept %v, %v", active, out)
 	}
+	if _, active := Closed(tabs, page, page); active != changes {
+		t.Errorf("closing the last active chose %v, want previous tab %v", active, changes)
+	}
 	if _, active := Closed(tabs, changes, changes); active != files {
-		t.Errorf("closing the active chose %v, want the first", active)
+		t.Errorf("closing the middle active chose %v, want previous tab %v", active, files)
+	}
+	if _, active := Closed(tabs, files, files); active != changes {
+		t.Errorf("closing the first active chose %v, want next tab %v", active, changes)
 	}
 	if out, active := Closed([]Tab{files}, files, files); len(out) != 0 || active != (Tab{}) {
 		t.Errorf("closing the last left %v %v", out, active)
+	}
+}
+
+func TestStateCloseReturnsToMostRecentlyVisitedTab(t *testing.T) {
+	s := NewSample(preview.Load().Workspace)
+	a := Tab{Kind: Subagent, ID: "a"}
+	b := Tab{Kind: Subagent, ID: "b"}
+	c := Tab{Kind: Subagent, ID: "c"}
+	d := Tab{Kind: Subagent, ID: "d"}
+	s.Show(a)
+	s.Show(b)
+	s.Show(c)
+	// Return to A, then open D at the end: closing D must go back to A (MRU), not C.
+	s.Show(a)
+	s.Show(d)
+	if !s.Close(d) || s.Active != a {
+		t.Fatalf("closing D chose %v, want previously visited %v", s.Active, a)
+	}
+	if !s.Close(a) || s.Active != c {
+		t.Fatalf("closing A chose %v, want %v", s.Active, c)
+	}
+	if !s.Close(c) || s.Active != b {
+		t.Fatalf("closing C chose %v, want %v", s.Active, b)
+	}
+	if s.Close(b) || s.Active != (Tab{}) {
+		t.Fatalf("closing last tab left active=%v tabs=%v", s.Active, s.Tabs)
 	}
 }
 
@@ -368,5 +400,38 @@ func TestPassingFileTab(t *testing.T) {
 	}
 	if NewProjects(&preview.Workspace{}).Of("q").CloseShown(Files) {
 		t.Fatal("a page without a tab closed one")
+	}
+}
+
+func TestModuleTabLiveTitleAndBusyFunc(t *testing.T) {
+	s := NewSample(preview.Load().Workspace)
+	tab := Tab{Kind: Kind("module:task"), ID: "task:2"}
+	title := "#2 Running task"
+	running := true
+	s.OpenModuleTab(tab, ModuleTab{
+		Title:     "fallback",
+		TitleFunc: func() string { return title },
+		Busy:      false,
+		BusyFunc:  func() bool { return running },
+	})
+	if got := s.Title(nil, tab); got != "#2 Running task" {
+		t.Fatalf("initial live title = %q, want %q", got, "#2 Running task")
+	}
+	if !s.busy(tab) {
+		t.Fatal("expected initial live busy = true")
+	}
+	// Transition backing state without calling UpdateModuleTab.
+	title = "#2 Completed task"
+	running = false
+	if got := s.Title(nil, tab); got != "#2 Completed task" {
+		t.Fatalf("updated live title = %q, want %q", got, "#2 Completed task")
+	}
+	if s.busy(tab) {
+		t.Fatal("expected updated live busy = false")
+	}
+	// Empty TitleFunc result falls back to static Title.
+	title = "   "
+	if got := s.Title(nil, tab); got != "fallback" {
+		t.Fatalf("empty TitleFunc fallback = %q, want %q", got, "fallback")
 	}
 }

@@ -171,7 +171,7 @@ func WelcomeIdentity(c *ui.Context, s *State, composer func(), name string, avat
 				}
 				kit.Banner(c, "hero.new_session")
 				welcomeMark(c, s)
-				ui.Text(c, i18n.T(c, "welcome_title")).FontSize(welcomeTitle).FontWeight(500).LineHeight(1.25).
+				ui.Text(c, i18n.T(c, "welcome_title")).FontSize(welcomeTitle).LineHeight(1.25).
 					TextAlign(ui.Center).FillWidth()
 				ui.Text(c, i18n.T(c, "welcome_subtitle")).FontSize(kit.RowFont).TextColor(theme.Of(c).MutedForeground).
 					TextAlign(ui.Center).FillWidth()
@@ -244,15 +244,15 @@ func recentRow(c *ui.Context, s *State, r RecentSession) {
 			}
 		})
 		ui.Column(c.Key("texts")).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-			ui.Text(c, r.Title).FontSize(kit.RowFont).FontWeight(500).SingleLine().Ellipsis("…").FillWidth().Shrink(1).MinWidth(0)
+			ui.Text(c, r.Title).FontSize(kit.RowFont).SingleLine().Ellipsis("…").FillWidth().Shrink(1).MinWidth(0)
 			if r.Place != "" {
-				ui.Text(c, r.Place).FontSize(12).TextColor(p.Description()).SingleLine().Ellipsis("…").FillWidth().Shrink(1).MinWidth(0)
+				ui.Text(c, r.Place).FontSize(kit.CaptionFont).TextColor(p.Description()).SingleLine().Ellipsis("…").FillWidth().Shrink(1).MinWidth(0)
 			}
 		})
 		if r.Running {
-			ui.Text(c.Key("when"), i18n.T(c, "chat_running")).FontSize(12).TextColor(p.Primary).Shrink(0)
+			ui.Text(c.Key("when"), i18n.T(c, "chat_running")).FontSize(kit.CaptionFont).TextColor(p.Primary).Shrink(0)
 		} else if !r.Updated.IsZero() {
-			ui.Text(c.Key("when"), i18n.Ago(c, r.Updated, c.Now())).FontSize(12).TextColor(p.Description()).Shrink(0)
+			ui.Text(c.Key("when"), i18n.Ago(c, r.Updated, c.Now())).FontSize(kit.CaptionFont).TextColor(p.Description()).Shrink(0)
 		}
 	}).OnClick(func() { s.OpenRecent(r) })
 }
@@ -269,7 +269,7 @@ func agentHero(c *ui.Context, name, description string, avatar func(*ui.Context,
 		if avatar != nil {
 			ui.Box(c.Key("avatar")).Margin(0, 0, 6, 0).Children(func() { avatar(c, picture) })
 		}
-		ui.Text(c, name).FontSize(size).FontWeight(600).MinWidth(0).TextAlign(ui.Center)
+		ui.Text(c, name).FontSize(size).MinWidth(0).TextAlign(ui.Center)
 		if description != "" {
 			ui.Text(c, description).
 				FontSize(kit.RowFont).

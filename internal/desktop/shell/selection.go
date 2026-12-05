@@ -74,7 +74,7 @@ func (a *App) selectionDialog(c *ui.Context) {
 	kit.Dialog(c.Key("selection"), &s.open, func() {
 		kit.DialogHeader(c, title)
 		ui.Scroll(c.Key("text")).MaxHeight(260).Children(func() {
-			ui.Text(c, s.text).FontSize(14).Selectable()
+			ui.Text(c, s.text).FontSize(kit.RowFont).Selectable()
 		})
 		kit.DialogFooter(c, func() {
 			icon, label := icons.Volume, "reader_read"

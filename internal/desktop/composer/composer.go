@@ -38,6 +38,7 @@ const (
 	compactWidth           = 480
 	discussionCompactWidth = 320
 	iconWidth              = 380
+	lockedProjectWidth     = 600
 )
 
 func (s *State) compactThreshold(ctx *Context) float32 {
@@ -737,7 +738,9 @@ func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 				return
 			}
 			if !narrow {
-				s.projectButton(c, ctx, actions, toolbarForm)
+				if !ctx.LocationLocked || s.width == 0 || s.width >= lockedProjectWidth {
+					s.projectButton(c, ctx, actions, toolbarForm)
+				}
 				s.hostButton(c, ctx, toolbarForm)
 				s.worktreeMenu(c, ctx, actions, toolbarForm)
 				if ctx.CheckoutControl != nil {

@@ -5,14 +5,11 @@
   viewBox="0 0 24 24"
   fill="none"
   stroke="currentColor"
-  stroke-width="2"
+  stroke-width="1.85"
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <path d="M12 8V4H8" />
-  <rect width="16" height="12" x="4" y="8" rx="2" />
-  <path d="M2 14h2" />
-  <path d="M20 14h2" />
-  <path d="M15 13v2" />
-  <path d="M9 13v2" />
+  <path d="M12 3.25C8.55 3.25 6.45 6.2 5.45 9.65C4.55 12.75 3.75 15.65 4.85 18.1C5.9 20.4 8.65 20.75 12 20.75C15.35 20.75 18.1 20.4 19.15 18.1C20.25 15.65 19.45 12.75 18.55 9.65C17.55 6.2 15.45 3.25 12 3.25Z" />
+  <rect x="8.65" y="11.2" width="2.1" height="3.1" rx="1.05" fill="currentColor" stroke="none" />
+  <rect x="13.25" y="11.2" width="2.1" height="3.1" rx="1.05" fill="currentColor" stroke="none" />
 </svg>

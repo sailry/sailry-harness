@@ -42,7 +42,7 @@ func Field(c *ui.Context, key any, label, hint string, control func()) {
 	p := theme.Of(c)
 	size := c.Theme().FontSize
 	ui.Column(c.Key(key)).Gap(8).Children(func() {
-		ui.Text(c, label).FontSize(size).FontWeight(500).TextColor(p.PopoverForeground)
+		ui.Text(c, label).FontSize(size).TextColor(p.PopoverForeground)
 		control()
 		if hint != "" {
 			ui.Text(c, hint).FontSize(size).TextColor(p.MutedForeground)
@@ -103,9 +103,8 @@ func DialogBody(c *ui.Context) ui.Element {
 // the modal body.
 func DialogHeader(c *ui.Context, title string) ui.Element {
 	p := theme.Of(c)
-	size := c.Theme().FontSize
 	return ui.Column(c.Key("head")).FillWidth().Shrink(0).Padding(0, dialogHeaderInset, dialogHeaderBottom, 0).Children(func() {
-		ui.Text(c, title).FontSize(size).FontWeight(600).TextColor(p.PopoverForeground)
+		ui.Text(c, title).FontSize(DialogTitleFont).TextColor(p.PopoverForeground)
 	})
 }
 

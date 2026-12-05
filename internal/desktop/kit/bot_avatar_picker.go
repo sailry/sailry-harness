@@ -115,7 +115,7 @@ func botPickerChoices(c *ui.Context, avatar *string, shown string, o BotAvatarPi
 
 	ui.Column(c.Key("bot-avatars")).Width(width).Gap(10).Children(func() {
 		ui.Row(c.Key("head")).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, o.Label).FontSize(14).SingleLine().Grow(1)
+			ui.Text(c, o.Label).FontSize(RowFont).SingleLine().Grow(1)
 			IconButton(c.Key("shuffle"), icons.Shuffle, o.Shuffle, 28, false).OnClick(func() {
 				s := shapes[rand.IntN(len(shapes))]
 				cName := protocol.BotAvatarDefaultColor

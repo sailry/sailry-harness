@@ -43,16 +43,13 @@ func (ctrl *controller) currentPanelItemLocked() (ReminderItem, string, []protoc
 func (ctrl *controller) renderDetailsHeader(c *ui.Context) {
 	t := func(key string, args ...any) string { return i18n.T(c, key, args...) }
 	ctrl.mu.Lock()
-	_, tab, jobs, loaded, ok := ctrl.currentPanelItemLocked()
+	_, tab, _, _, ok := ctrl.currentPanelItemLocked()
 	ctrl.mu.Unlock()
 	if !ok {
 		return
 	}
 
 	recordsLabel := t("reminders_records")
-	if loaded {
-		recordsLabel = t("reminders_records_count", "count", len(jobs))
-	}
 	tabs := []string{"details", "records"}
 	idx := max(slices.Index(tabs, tab), 0)
 
@@ -86,12 +83,12 @@ func (ctrl *controller) renderDetailsBody(c *ui.Context) {
 			ui.Column(c.Key("summary")).FillWidth().Gap(8).Padding(16, 16, 12, 16).
 				BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(8).Children(func() {
-					ui.Text(c, item.Reminder.Title).FontSize(16).FontWeight(600).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.Foreground)
+					ui.Text(c, item.Reminder.Title).FontSize(kit.DialogTitleFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.Foreground)
 					kit.Badge(c, t(status.LabelKey), status.Tone)
 				})
 				ui.Row(c).AlignItems(ui.Center).Gap(4).MinWidth(0).Children(func() {
 					ui.Icon(c, icons.Folder).FontSize(12).TextColor(p.MutedForeground).Shrink(0)
-					ui.Text(c, projName).FontSize(12).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+					ui.Text(c, projName).FontSize(kit.CaptionFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 				})
 			})
 
@@ -133,23 +130,23 @@ func (ctrl *controller) renderDetailsTab(c *ui.Context, item ReminderItem, nowMs
 			Border(1, p.Border).Background(p.Muted).Children(func() {
 			ui.Column(c.Key("tile")).Width(46).Shrink(0).Radius(p.Radius).Border(1, p.Border).Background(p.Background).Clip().AlignItems(ui.Center).Children(func() {
 				ui.Row(c).FillWidth().Center().Padding(2, 0).Background(bandColor).Children(func() {
-					ui.Text(c, monthStr).FontSize(11).FontWeight(600).TextColor(bandText)
+					ui.Text(c, monthStr).FontSize(kit.CaptionFont).TextColor(bandText)
 				})
-				ui.Text(c, dayStr).FontSize(16).FontWeight(700).Font("monospace").Padding(4, 0).TextColor(p.Foreground)
+				ui.Text(c, dayStr).FontSize(kit.DialogTitleFont).Font("monospace").Padding(4, 0).TextColor(p.Foreground)
 			})
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 				if item.Reminder.DueMs == nil {
-					ui.Text(c, t("reminders_no_due")).FontSize(14).FontWeight(500).TextColor(p.Foreground)
-					ui.Text(c, t("reminders_no_notice")).FontSize(12).TextColor(p.MutedForeground)
+					ui.Text(c, t("reminders_no_due")).FontSize(kit.RowFont).TextColor(p.Foreground)
+					ui.Text(c, t("reminders_no_notice")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 				} else {
 					at := *item.Reminder.DueMs
 					ui.Text(c, FormatDate(at, ctrl.loc, t)+" "+FormatClock(at, false, ctrl.loc)).
-						FontSize(14).FontWeight(500).Font("monospace").TextColor(p.Foreground)
+						FontSize(14).Font("monospace").TextColor(p.Foreground)
 					relCol := p.MutedForeground
 					if late {
 						relCol = p.Danger
 					}
-					ui.Text(c, FormatRelative(at, nowMs, t)).FontSize(12).TextColor(relCol)
+					ui.Text(c, FormatRelative(at, nowMs, t)).FontSize(kit.CaptionFont).TextColor(relCol)
 				}
 			})
 		})
@@ -185,10 +182,10 @@ func (ctrl *controller) renderDetailsTab(c *ui.Context, item ReminderItem, nowMs
 		ui.Box(c.Key("notes-section")).FillWidth().Padding(12, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
 			if item.Reminder.Message != "" {
 				ui.Box(c).FillWidth().Radius(p.Radius).Background(p.Muted).Padding(10, 12).Children(func() {
-					ui.Text(c, item.Reminder.Message).FontSize(13).TextColor(p.Foreground)
+					ui.Text(c, item.Reminder.Message).FontSize(kit.RowFont).TextColor(p.Foreground)
 				})
 			} else {
-				ui.Text(c, t("reminders_no_notes")).FontSize(13).TextColor(p.MutedForeground)
+				ui.Text(c, t("reminders_no_notes")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 			}
 		})
 	})
@@ -197,7 +194,7 @@ func (ctrl *controller) renderDetailsTab(c *ui.Context, item ReminderItem, nowMs
 func renderFactRow(c *ui.Context, key, label, value, note string, dot *ui.Color, icon *ui.SVG) {
 	p := theme.Of(c)
 	ui.Row(c.Key(key)).FillWidth().MinHeight(28).AlignItems(ui.Center).Gap(12).Children(func() {
-		ui.Text(c, label).Width(76).Shrink(0).FontSize(13).TextColor(p.MutedForeground)
+		ui.Text(c, label).Width(76).Shrink(0).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(6).Children(func() {
 			if dot != nil {
 				ui.Box(c).Size(8, 8).Shrink(0).Radius(4).Background(*dot)
@@ -205,9 +202,9 @@ func renderFactRow(c *ui.Context, key, label, value, note string, dot *ui.Color,
 			if icon != nil {
 				ui.Icon(c, icon).FontSize(13).TextColor(p.MutedForeground).Shrink(0)
 			}
-			ui.Text(c, value).FontSize(13).SingleLine().Shrink(1).MinWidth(0).TextColor(p.Foreground)
+			ui.Text(c, value).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.Foreground)
 			if note != "" {
-				ui.Text(c, note).FontSize(12).SingleLine().Shrink(0).TextColor(p.MutedForeground)
+				ui.Text(c, note).FontSize(kit.CaptionFont).SingleLine().Shrink(0).TextColor(p.MutedForeground)
 			}
 		})
 	})
@@ -238,7 +235,7 @@ func (ctrl *controller) renderRecordsTab(c *ui.Context, jobs []protocol.Dispatch
 				renderTimelineRail(c, fmt.Sprintf("day-%d", i), false, 10, func() {
 					ui.Box(c).Margin(4, 0, 0, 0).Size(8, 8).Shrink(0).Radius(4).Border(2, p.Border).Background(p.Background)
 				}, func() {
-					ui.Text(c, day).FontSize(12).FontWeight(600).TextColor(p.MutedForeground)
+					ui.Text(c, day).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 				})
 			}
 
@@ -257,15 +254,15 @@ func (ctrl *controller) renderRecordsTab(c *ui.Context, jobs []protocol.Dispatch
 				}
 				ui.Column(c).FillWidth().MinWidth(0).Gap(6).Padding(8, 10).Radius(p.Radius).Border(1, borderCol).Background(bgCol).Children(func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-						ui.Text(c, t(DeliveryLabelKey(job.Status))).FontSize(13).FontWeight(500).TextColor(titleCol)
-						ui.Text(c, FormatClock(at, true, ctrl.loc)).FontSize(12).Font("monospace").TextColor(p.MutedForeground)
+						ui.Text(c, t(DeliveryLabelKey(job.Status))).FontSize(kit.RowFont).TextColor(titleCol)
+						ui.Text(c, FormatClock(at, true, ctrl.loc)).FontSize(kit.CaptionFont).Font("monospace").TextColor(p.MutedForeground)
 					})
 					if job.Error != nil && job.Error.Message != "" {
 						errCol := p.MutedForeground
 						if failed {
 							errCol = p.Danger
 						}
-						ui.Text(c, job.Error.Message).FontSize(12).TextColor(errCol)
+						ui.Text(c, job.Error.Message).FontSize(kit.CaptionFont).TextColor(errCol)
 					}
 				})
 			})

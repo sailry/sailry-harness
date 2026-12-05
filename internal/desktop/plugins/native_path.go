@@ -33,10 +33,7 @@ func (binding *NativeBinding) renderPath(view *ui.Context, element NativeElement
 				if index == 0 && segment == "/" {
 					ui.Icon(view, icons.HardDrive).FontSize(13).Shrink(0).TextColor(tone)
 				}
-				label := ui.Text(view, segment).FontSize(13).TextColor(tone).MinWidth(0).SingleLine()
-				if isCurrent {
-					label.FontWeight(500)
-				}
+				ui.Text(view, segment).FontSize(kit.RowFont).TextColor(tone).MinWidth(0).SingleLine()
 			})
 			button.OnClick(func() { binding.emit("control", map[string]any{"id": identity, "value": index}) })
 		}

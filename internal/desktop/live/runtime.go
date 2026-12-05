@@ -1517,6 +1517,8 @@ func (r *Runtime) saveProject(e sidebar.Editor, host string, done func(bool)) {
 				outcome, key = kit.Uncertain, "project_outcome_unknown"
 			case code == protocol.ErrorCodeRevisionConflict:
 				outcome, key = kit.Conflict, "project_changed"
+			case code == protocol.ErrorCodeConflict:
+				outcome, key = kit.Conflict, "project_path_in_use"
 			case code == protocol.ErrorCodeBusy:
 				key = "project_path_in_use"
 			case clone && code == protocol.ErrorCodePermissionDenied:

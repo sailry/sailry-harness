@@ -220,9 +220,9 @@ func renderQuotaChip(c *ui.Context, s *ContextMeterState, chip quotaChipChoice, 
 	b.HasPopup(ui.PopupDialog).Expanded(s.quotaOpen).Children(func() {
 		kit.Ring(c, chip.Percent, false, quotaRingTone(chip.Percent), "")
 		ui.Row(c.Key("val")).Gap(2).AlignItems(ui.Start).Children(func() {
-			ui.Text(c.Key("pct"), pctText).FontSize(13).FontFeatures("tnum").SingleLine().TextColor(quotaToneColor(p, chip.Percent))
+			ui.Text(c.Key("pct"), pctText).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().TextColor(quotaToneColor(p, chip.Percent))
 			if chip.Label != "" {
-				ui.Text(c.Key("win"), chip.Label).FontSize(9).FontWeight(500).SingleLine().Margin(-1, 0, 0, 0).TextColor(p.MutedForeground)
+				ui.Text(c.Key("win"), chip.Label).FontSize(9).SingleLine().Margin(-1, 0, 0, 0).TextColor(p.MutedForeground)
 			}
 		})
 	}).OnClick(func() {
@@ -299,28 +299,28 @@ func renderQuotaMeterTile(c *ui.Context, key string, row Row, single bool) ui.El
 		kit.RingSized(c, 22, 2.5, remPct, false, quotaRingTone(remPct), row.Label)
 		if single {
 			ui.Column(c.Key("meta")).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c.Key("lbl"), row.Label).FontSize(12).FontWeight(500).SingleLine().Ellipsis("…").TextColor(p.Foreground)
+				ui.Text(c.Key("lbl"), row.Label).FontSize(kit.CaptionFont).SingleLine().Ellipsis("…").TextColor(p.Foreground)
 				if row.Detail != "" {
 					ui.Row(c.Key("rst-row")).Gap(4).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c.Key("clk"), icons.Clock).FontSize(11).Shrink(0).TextColor(p.MutedForeground)
-						ui.Text(c.Key("rst"), shortResetLabel(row.Detail)).FontSize(12).FontFeatures("tnum").SingleLine().TextColor(p.MutedForeground)
+						ui.Text(c.Key("rst"), shortResetLabel(row.Detail)).FontSize(kit.CaptionFont).FontFeatures("tnum").SingleLine().TextColor(p.MutedForeground)
 					})
 				}
 			})
-			ui.Text(c.Key("rem"), formatQuotaPercent(remPct)).FontSize(13).FontWeight(600).FontFeatures("tnum").
+			ui.Text(c.Key("rem"), formatQuotaPercent(remPct)).FontSize(kit.RowFont).FontFeatures("tnum").
 				SingleLine().Shrink(0).TextColor(quotaTileValueColor(p, remPct))
 			return
 		}
 		ui.Column(c.Key("meta")).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			ui.Row(c.Key("top")).FillWidth().MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c.Key("lbl"), row.Label).FontSize(12).FontWeight(500).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).TextColor(p.Foreground)
-				ui.Text(c.Key("rem"), formatQuotaPercent(remPct)).FontSize(12).FontWeight(600).FontFeatures("tnum").
+				ui.Text(c.Key("lbl"), row.Label).FontSize(kit.CaptionFont).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).TextColor(p.Foreground)
+				ui.Text(c.Key("rem"), formatQuotaPercent(remPct)).FontSize(kit.CaptionFont).FontFeatures("tnum").
 					SingleLine().Shrink(0).TextColor(quotaTileValueColor(p, remPct))
 			})
 			if row.Detail != "" {
-				ui.Text(c.Key("rst"), shortResetLabel(row.Detail)).FontSize(12).FontFeatures("tnum").SingleLine().Ellipsis("…").TextColor(p.MutedForeground)
+				ui.Text(c.Key("rst"), shortResetLabel(row.Detail)).FontSize(kit.CaptionFont).FontFeatures("tnum").SingleLine().Ellipsis("…").TextColor(p.MutedForeground)
 			} else {
-				ui.Text(c.Key("rst-none"), "—").FontSize(12).SingleLine().TextColor(p.MutedForeground.Alpha(0.6))
+				ui.Text(c.Key("rst-none"), "—").FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground.Alpha(0.6))
 			}
 		})
 	})
@@ -352,14 +352,14 @@ func renderQuotaPopoverBody(c *ui.Context, metrics []Metric) {
 						icon = icons.Gauge
 					}
 					ui.Icon(c.Key("ico"), icon).FontSize(15).Shrink(0).TextColor(p.Foreground)
-					ui.Text(c.Key("name"), m.Label).FontSize(14).FontWeight(500).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).TextColor(p.Foreground)
+					ui.Text(c.Key("name"), m.Label).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).TextColor(p.Foreground)
 					if creditRow != nil {
 						ui.Row(c.Key("cred-pill")).Height(22).Padding(0, 8).Radius(11).Gap(5).Shrink(0).AlignItems(ui.Center).
 							Background(telemetryTileBackground(p)).Children(func() {
 							if creditRow.Label != "" {
-								ui.Text(c.Key("clbl"), creditRow.Label).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+								ui.Text(c.Key("clbl"), creditRow.Label).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
 							}
-							ui.Text(c.Key("cred"), creditRow.Value).FontSize(12).FontWeight(500).FontFeatures("tnum").SingleLine().TextColor(p.Foreground)
+							ui.Text(c.Key("cred"), creditRow.Value).FontSize(kit.CaptionFont).FontFeatures("tnum").SingleLine().TextColor(p.Foreground)
 						})
 					}
 				})
@@ -394,7 +394,7 @@ func renderTPSChip(c *ui.Context, s *ContextMeterState, d *ContextStats, chipSpe
 	}
 	b.HasPopup(ui.PopupDialog).Expanded(s.tpsOpen).Children(func() {
 		ui.Icon(c.Key("ico"), icons.Gauge).FontSize(14).TextColor(p.MutedForeground).Shrink(0)
-		ui.Text(c, text).FontSize(13).FontFeatures("tnum").SingleLine().TextColor(p.MutedForeground)
+		ui.Text(c, text).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().TextColor(p.MutedForeground)
 	}).OnClick(func() {
 		toggleChipPopover(s, popoverTPS)
 	})
@@ -429,7 +429,6 @@ func renderTPSChip(c *ui.Context, s *ContextMeterState, d *ContextStats, chipSpe
 }
 
 func renderTPSPopoverBody(c *ui.Context, d *ContextStats) {
-	p := theme.Of(c)
 	unit := i18n.T(c, "meter_speed_unit")
 	recentSp, avgSp := contextUnknown, contextUnknown
 	if d.RecentSpeed != nil {
@@ -454,12 +453,6 @@ func renderTPSPopoverBody(c *ui.Context, d *ContextStats) {
 		avgTTFT = contextDuration(c, *d.FirstToken)
 	}
 	ui.Column(c.Key("tps-body")).FillWidth().Padding(14, 0).Gap(8).Children(func() {
-		ui.Row(c.Key("head")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c.Key("title"), contextTPSLabel).FontSize(14).FontWeight(500).Grow(1).SingleLine()
-			if d.Model != "" {
-				ui.Text(c.Key("model"), d.Model).FontSize(12).SingleLine().Ellipsis("…").TextColor(p.MutedForeground)
-			}
-		})
 		renderTelemetryTileRow(c, "tps-row", [2][2]string{
 			{i18n.T(c, "meter_recent_tps"), recentSp},
 			{i18n.T(c, "meter_avg_tps"), avgSp},
@@ -477,8 +470,8 @@ func renderTelemetryTileRow(c *ui.Context, key string, pair [2][2]string) {
 		for i, tile := range pair {
 			ui.Column(c.Key(fmt.Sprintf("tile-%d", i))).Grow(1).Basis(0).MinWidth(0).Padding(8, 10).Gap(4).Radius(10).
 				Background(telemetryTileBackground(p)).Children(func() {
-				ui.Text(c, tile[0]).FontSize(12).SingleLine().TextColor(p.MutedForeground)
-				ui.Text(c, tile[1]).FontSize(13).FontWeight(500).FontFeatures("tnum").SingleLine()
+				ui.Text(c, tile[0]).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
+				ui.Text(c, tile[1]).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine()
 			})
 		}
 	})
@@ -497,7 +490,7 @@ func renderTurnsChip(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 	kit.Tooltip(c, b, turnsLabel)
 	b.HasPopup(ui.PopupDialog).Expanded(s.turnsOpen).Children(func() {
 		ui.Icon(c.Key("ico"), icons.MessagesSquare).FontSize(14).TextColor(p.MutedForeground).Shrink(0)
-		ui.Text(c, turnsCount).FontSize(13).FontFeatures("tnum").SingleLine().TextColor(p.MutedForeground)
+		ui.Text(c, turnsCount).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().TextColor(p.MutedForeground)
 	}).OnClick(func() {
 		toggleChipPopover(s, popoverTurns)
 	})
@@ -539,7 +532,6 @@ func formatAvgTurns(v float64) string {
 }
 
 func renderTurnsPopoverBody(c *ui.Context, d *ContextStats) {
-	p := theme.Of(c)
 	totalTurns, recentTurns, avgTurns := contextUnknown, contextUnknown, contextUnknown
 	if d.Turns != nil {
 		totalTurns = fmt.Sprint(*d.Turns)
@@ -567,12 +559,6 @@ func renderTurnsPopoverBody(c *ui.Context, d *ContextStats) {
 	}
 	// Fixed 2x2 grid matching TPS popover height so switching Bots never jumps vertically.
 	ui.Column(c.Key("turns-body")).FillWidth().Padding(14, 0).Gap(8).Children(func() {
-		ui.Row(c.Key("head")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c.Key("title"), i18n.T(c, "composer_turns")).FontSize(14).FontWeight(500).Grow(1).SingleLine()
-			if d.Model != "" {
-				ui.Text(c.Key("model"), d.Model).FontSize(12).SingleLine().Ellipsis("…").TextColor(p.MutedForeground)
-			}
-		})
 		renderTelemetryTileRow(c, "turns-row-1", [2][2]string{
 			{i18n.T(c, "meter_recent_turns"), recentTurns},
 			{i18n.T(c, "meter_avg_turns"), avgTurns},

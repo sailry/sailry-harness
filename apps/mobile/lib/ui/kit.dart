@@ -413,7 +413,7 @@ Future<T?> showAppDialog<T>({
   required WidgetBuilder builder,
 }) => showDialog<T>(
   context: context,
-  barrierColor: const Color(0x52000000),
+  barrierColor: SailryTheme.modalBarrier,
   builder: (context) => BackdropFilter(
     filter: SailryTheme.glassFilter(context, SurfaceKind.sheet),
     child: builder(context),
@@ -433,7 +433,7 @@ Future<T?> showAppSheet<T>(
   isDismissible: true,
   enableDrag: true,
   constraints: const BoxConstraints(maxWidth: 520),
-  barrierColor: const Color(0x52000000),
+  barrierColor: SailryTheme.modalBarrier,
   builder: (sheetContext) => Padding(
     padding: EdgeInsets.fromLTRB(
       12,

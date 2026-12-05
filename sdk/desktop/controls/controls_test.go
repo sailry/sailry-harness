@@ -24,6 +24,7 @@ func TestControlsSDKExports(t *testing.T) {
 	var _ func(*ui.Context, float32, func()) = controls.ReplyingRing
 	var _ func(*ui.Context, any, string, string, *bool, bool) bool = controls.FormSwitch
 	var _ func(*ui.Context, any, string) ui.Element = controls.EmptyBox
+	var _ func(*ui.Context, any, string, []controls.TimelineItem) ui.Element = controls.Timeline
 	var _ = controls.ListRowProps{Actions: []controls.ListRowAction{{Label: "Archive"}}}
 
 	if controls.TitleGap != 5 {
@@ -31,6 +32,12 @@ func TestControlsSDKExports(t *testing.T) {
 	}
 	if controls.InspectorSpace != 24 {
 		t.Fatalf("InspectorSpace = %d, want 24", controls.InspectorSpace)
+	}
+	if controls.PageTitleFont != 18 {
+		t.Fatalf("PageTitleFont = %d, want 18", controls.PageTitleFont)
+	}
+	if controls.DialogTitleFont != 16 {
+		t.Fatalf("DialogTitleFont = %d, want 16", controls.DialogTitleFont)
 	}
 	if controls.RowFont != 14 {
 		t.Fatalf("RowFont = %d, want 14", controls.RowFont)

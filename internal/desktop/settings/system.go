@@ -118,7 +118,7 @@ type PermissionActions struct {
 func ghostIcon(c *ui.Context, icon *ui.SVG, label string) ui.Element {
 	return kit.GhostLook(c, ui.ButtonBase(c.Key(label)).Label(label), false).Height(28).PaddingX(8).Gap(6).Shrink(0).Children(func() {
 		ui.Icon(c, icon).FontSize(14)
-		ui.Text(c, label).FontSize(14).SingleLine()
+		ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
 	})
 }
 
@@ -127,7 +127,7 @@ func ghostIcon(c *ui.Context, icon *ui.SVG, label string) ui.Element {
 func about(c *ui.Context, m *Model) {
 	p := theme.Of(c)
 	text := func(s string) func() {
-		return func() { ui.Text(c, s).FontSize(14).Selectable().TextColor(p.MutedForeground) }
+		return func() { ui.Text(c, s).FontSize(kit.RowFont).Selectable().TextColor(p.MutedForeground) }
 	}
 	kit.Group(c, "app", cmp.Or(m.ProductName, i18n.T(c, "app")), "", nil, func() {
 		kit.Card(c, func() {

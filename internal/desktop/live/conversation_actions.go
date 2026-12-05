@@ -67,13 +67,16 @@ func (x *conversationActions) SendQueued(id string) {
 		x.r.sendQueuedTurn(session.ID, page.Queue.Revision, item)
 		return
 	}
-	if run, active := activeConversationRun(page); active && !page.Queue.Paused && run.Status != protocol.ConversationStatusStopping && !item.Notice && item.Kind == protocol.ConversationRunKindTask {
-		if !acceptsGuidance(run) {
-			kit.Toast(x.c, kit.Conflict, i18n.T(x.c, "session_changed"))
+	namedGroup := session.Association != nil && session.Association.Kind == protocol.NamedGroupChatAssociationKind
+	if !namedGroup {
+		if run, active := activeConversationRun(page); active && !page.Queue.Paused && run.Status != protocol.ConversationStatusStopping && !item.Notice && item.Kind == protocol.ConversationRunKindTask {
+			if !acceptsGuidance(run) {
+				kit.Toast(x.c, kit.Conflict, i18n.T(x.c, "session_changed"))
+				return
+			}
+			x.queueCommand(protocol.Command{Kind: "guide_queued_turn", Data: protocol.CommandGuideQueuedTurnPayload{Turn: item.Turn, Recipient: run.Turn, ExpectedRevision: item.Revision}})
 			return
 		}
-		x.queueCommand(protocol.Command{Kind: "guide_queued_turn", Data: protocol.CommandGuideQueuedTurnPayload{Turn: item.Turn, Recipient: run.Turn, ExpectedRevision: item.Revision}})
-		return
 	}
 	x.r.sendQueuedTurn(session.ID, page.Queue.Revision, item)
 }

@@ -100,7 +100,7 @@ func Command(c *ui.Context, key any, open *bool, query *string, sel *int, items 
 		ui.Column(c.Key("rows-inset")).Padding(8, 0).Shrink(1).MinHeight(0).Children(func() {
 			ui.Scroll(c.Key("rows")).MaxHeight(344).Padding(0, 8).Shrink(1).MinHeight(0).Children(func() {
 				if n == 0 {
-					ui.Text(c, props.Empty).FontSize(14).Padding(12).TextColor(p.MutedForeground)
+					ui.Text(c, props.Empty).FontSize(RowFont).Padding(12).TextColor(p.MutedForeground)
 					return
 				}
 				for i := range items {
@@ -110,7 +110,7 @@ func Command(c *ui.Context, key any, open *bool, query *string, sel *int, items 
 							ui.Box(c.Key(fmt.Sprint("divider-", i))).FillWidth().Height(1).Shrink(0).Margin(4, 0).Background(p.Border)
 						}
 						if it.Group != "" {
-							ui.Text(c, it.Group).FontSize(14).Height(28).PaddingX(8).Shrink(0).TextColor(p.MutedForeground)
+							ui.Text(c, it.Group).FontSize(RowFont).Height(28).PaddingX(8).Shrink(0).TextColor(p.MutedForeground)
 						}
 					}
 					id := it.ID
@@ -132,9 +132,9 @@ func Command(c *ui.Context, key any, open *bool, query *string, sel *int, items 
 						if it.Icon != nil {
 							ui.Icon(c, it.Icon).FontSize(16).Shrink(0)
 						}
-						ui.Text(c, it.Label).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+						ui.Text(c, it.Label).FontSize(RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 						if it.Detail != "" {
-							ui.Text(c, it.Detail).FontSize(12).SingleLine().Shrink(0).TextColor(p.MutedForeground)
+							ui.Text(c, it.Detail).FontSize(CaptionFont).SingleLine().Shrink(0).TextColor(p.MutedForeground)
 						}
 						switch {
 						case it.Folder:

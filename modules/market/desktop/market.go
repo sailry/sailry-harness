@@ -126,7 +126,7 @@ func (r *renderer) render(c *ui.Context, m settings.MarketScope) {
 		// The cards' columns follow the width the page had in the last frame.
 		r.width = page.LayoutBounds().W - 48
 		page.Children(func() {
-			ui.Text(c, t("market_title")).FontSize(14).FontWeight(600)
+			ui.Text(c, t("market_title")).FontSize(kit.RowFont)
 			searchKeys := []string{"market_search_plugins", "market_search_skills", "market_search_themes", "market_search_bots"}
 			search := searchKeys[0]
 			if m.MarketKind >= 0 && m.MarketKind < len(searchKeys) {
@@ -182,7 +182,7 @@ func (r *renderer) filters(c *ui.Context, m settings.MarketScope) {
 	p := theme.Of(c)
 	chip := func(key, label string, on bool, pick func()) {
 		b := kit.Ghost(c.Key(key), label, on).Height(28).PaddingX(10).Radius(999).Border(1, p.Border)
-		b.Children(func() { ui.Text(c, label).FontSize(14) }).OnClick(pick)
+		b.Children(func() { ui.Text(c, label).FontSize(kit.RowFont) }).OnClick(pick)
 	}
 	ui.Row(c.Key("filters")).Wrap().Gap(6).Children(func() {
 		switch m.MarketKind {
@@ -293,8 +293,8 @@ func marketCard(c *ui.Context, key, title, desc string, tile func(), action stri
 		b.Children(func() {
 			ui.Row(c).Shrink(0).Children(tile)
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-				ui.Text(c, title).FontSize(14).FontWeight(500).SingleLine()
-				ui.Text(c, desc).FontSize(14).SingleLine().TextColor(p.MutedForeground)
+				ui.Text(c, title).FontSize(kit.RowFont).SingleLine()
+				ui.Text(c, desc).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
 			})
 		})
 		// The action is an icon: install or update, the spinner while it
@@ -439,9 +439,9 @@ func marketSkillCard(c *ui.Context, m settings.MarketScope, x *viewmodel.Skill, 
 							publisher = x.Origin
 						}
 						if publisher != "" {
-							ui.Text(c, publisher).FontSize(12).Font("monospace").TextColor(p.MutedForeground).SingleLine()
+							ui.Text(c, publisher).FontSize(kit.CaptionFont).Font("monospace").TextColor(p.MutedForeground).SingleLine()
 						}
-						ui.Text(c, x.Name).FontSize(15).FontWeight(600).SingleLine()
+						ui.Text(c, x.Name).FontSize(kit.RowFont).SingleLine()
 					})
 					if x.Verified {
 						kit.Badge(c, t("market_verified"), kit.Positive).Shrink(0).AlignSelf(ui.Start)
@@ -451,7 +451,7 @@ func marketSkillCard(c *ui.Context, m settings.MarketScope, x *viewmodel.Skill, 
 				if desc == "" {
 					desc = x.Origin
 				}
-				ui.Text(c, desc).FontSize(13).TextColor(p.MutedForeground).MaxLines(2).Height(36).FillWidth()
+				ui.Text(c, desc).FontSize(kit.RowFont).TextColor(p.MutedForeground).MaxLines(2).Height(36).FillWidth()
 			})
 		})
 		ui.Row(c.Key("footer")).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
@@ -462,7 +462,7 @@ func marketSkillCard(c *ui.Context, m settings.MarketScope, x *viewmodel.Skill, 
 				text := compactCount(c.Locale(), *value)
 				ui.Row(c.Key(label)).Gap(4).AlignItems(ui.Center).Label(label + " " + text).Children(func() {
 					ui.Icon(c, icon).FontSize(13).TextColor(p.MutedForeground)
-					ui.Text(c, text).FontSize(12).FontFeatures("tnum").TextColor(p.MutedForeground).SingleLine()
+					ui.Text(c, text).FontSize(kit.CaptionFont).FontFeatures("tnum").TextColor(p.MutedForeground).SingleLine()
 				})
 			}
 			count(icons.Download, t("market_installs"), x.Installs)
@@ -474,7 +474,7 @@ func marketSkillCard(c *ui.Context, m settings.MarketScope, x *viewmodel.Skill, 
 			case m.Busy(settings.BusyPackage + x.ID):
 				kit.PrimaryBusy(c.Key("action"), label, false, true).Height(28)
 			case action == "market_installed":
-				ui.Text(c, label).FontSize(13).TextColor(p.MutedForeground).SingleLine()
+				ui.Text(c, label).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine()
 			default:
 				kit.PrimaryBusy(c.Key("action"), label, false, false).Height(28).OnClick(func() {
 					if m.Skill != nil {
@@ -584,8 +584,8 @@ func marketThemeCard(c *ui.Context, m settings.MarketScope, x *viewmodel.MarketT
 		})
 		ui.Row(c.Key("body")).FillWidth().MinWidth(0).Padding(10, 8, 12, 12).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-				ui.Text(c, x.Name).FontSize(14).FontWeight(600).SingleLine()
-				ui.Text(c, x.Description).FontSize(12).TextColor(p.MutedForeground).SingleLine()
+				ui.Text(c, x.Name).FontSize(kit.RowFont).SingleLine()
+				ui.Text(c, x.Description).FontSize(kit.CaptionFont).TextColor(p.MutedForeground).SingleLine()
 			})
 			themeIconAction(c, m, x)
 		})
@@ -639,19 +639,19 @@ func marketBotCard(c *ui.Context, m settings.MarketScope, x *viewmodel.MarketBot
 					kit.RoleAvatar(c, x.ID, x.Avatar, kit.TileSize)
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 						if key := strings.TrimSpace(x.ID); key != "" {
-							ui.Text(c, key).FontSize(12).Font("monospace").TextColor(p.MutedForeground).SingleLine()
+							ui.Text(c, key).FontSize(kit.CaptionFont).Font("monospace").TextColor(p.MutedForeground).SingleLine()
 						}
-						ui.Text(c, x.Name).FontSize(15).FontWeight(600).SingleLine()
+						ui.Text(c, x.Name).FontSize(kit.RowFont).SingleLine()
 					})
 				})
-				ui.Text(c, x.Description).FontSize(13).TextColor(p.MutedForeground).MaxLines(2).Height(36).FillWidth()
+				ui.Text(c, x.Description).FontSize(kit.RowFont).TextColor(p.MutedForeground).MaxLines(2).Height(36).FillWidth()
 			})
 		})
 		ui.Row(c.Key("footer")).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
 			if len(x.Skills) > 0 {
 				ui.Row(c.Key("skills-count")).Gap(4).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, icons.BookOpen).FontSize(13).TextColor(p.MutedForeground)
-					ui.Text(c, t("market_bot_skills_count", "count", len(x.Skills))).FontSize(12).FontFeatures("tnum").TextColor(p.MutedForeground).SingleLine()
+					ui.Text(c, t("market_bot_skills_count", "count", len(x.Skills))).FontSize(kit.CaptionFont).FontFeatures("tnum").TextColor(p.MutedForeground).SingleLine()
 				})
 			}
 			ui.Spacer(c)
@@ -672,7 +672,7 @@ func marketBotCard(c *ui.Context, m settings.MarketScope, x *viewmodel.MarketBot
 				}
 				kit.PrimaryBusy(c.Key("action"), label, false, true).Height(28)
 			case x.Installed && !x.Update:
-				ui.Text(c, t("market_installed")).FontSize(13).TextColor(p.MutedForeground).SingleLine()
+				ui.Text(c, t("market_installed")).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine()
 			case x.Update:
 				kit.PrimaryBusy(c.Key("action"), t("market_update"), false, false).Height(28).OnClick(add)
 			default:

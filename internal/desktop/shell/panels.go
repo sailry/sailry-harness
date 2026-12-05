@@ -24,6 +24,7 @@ type ConversationPanel struct {
 	// Width is the column's width when the conversation was left, 0 for the
 	// window's.
 	Width   float32        `json:"width,omitempty"`
+	History []panel.Tab    `json:"-"`
 	project *panel.Project // mounted workspace, when known
 }
 
@@ -32,10 +33,11 @@ type ConversationPanel struct {
 type conversationPanels struct {
 	// mounted is the owner whose panel the State holds, "" before the first
 	// one.
-	mounted   string
-	parked    map[string]*ConversationPanel
-	project   *panel.Project
-	focusMain bool
+	mounted        string
+	parked         map[string]*ConversationPanel
+	project        *panel.Project
+	moduleProjects map[string]*panel.Project
+	focusMain      bool
 	// pendingCloses holds the origin of a confirmed asynchronous tab close.
 	pendingCloses map[panel.Tab]string
 }
@@ -92,6 +94,41 @@ func (a *App) CapturePanelHost(scope string) PanelHost {
 		return PanelHost{}
 	}
 	return PanelHost{page: a.Page, key: key}
+}
+
+// IsModulePanelPage reports whether the active page hosts a native module right panel.
+func (a *App) IsModulePanelPage() bool {
+	return a.isModulePanelPage()
+}
+
+// CaptureActiveModulePanelHost captures the active native module page's right panel host.
+func (a *App) CaptureActiveModulePanelHost() PanelHost {
+	if !a.isModulePanelPage() {
+		return PanelHost{}
+	}
+	return PanelHost{page: a.Page, key: a.modulePanelKey()}
+}
+
+// SetModulePanelProject associates a panel.Project with a native module panel host
+// so embedded project sessions can render Files/Changes tabs in the right panel.
+func (a *App) SetModulePanelProject(host PanelHost, pr *panel.Project) {
+	if host.key == "" {
+		return
+	}
+	if a.panels.moduleProjects == nil {
+		a.panels.moduleProjects = map[string]*panel.Project{}
+	}
+	a.panels.moduleProjects[host.key] = pr
+	if a.panels.mounted == host.key {
+		a.Panel.BindProject(pr)
+	}
+}
+
+func (a *App) modulePanelProject() *panel.Project {
+	if !a.isModulePanelPage() || a.panels.moduleProjects == nil {
+		return nil
+	}
+	return a.panels.moduleProjects[a.modulePanelKey()]
 }
 
 func (a *App) ShowsPanelHost(host PanelHost) bool {
@@ -180,12 +217,12 @@ func (a *App) MountPanel() {
 			}
 		} else {
 			if len(a.Panel.Tabs) > 0 || a.PanelOpen {
-				a.park(p.mounted, &ConversationPanel{Tabs: slices.Clone(a.Panel.Tabs), Active: a.Panel.Active, Open: a.PanelOpen, Width: a.PanelWidth, project: p.project})
+				a.park(p.mounted, &ConversationPanel{Tabs: slices.Clone(a.Panel.Tabs), Active: a.Panel.Active, History: a.Panel.History(), Open: a.PanelOpen, Width: a.PanelWidth, project: p.project})
 			}
 			if kept == nil {
 				kept = &ConversationPanel{}
 			}
-			a.Panel.Mount(kept.Tabs, kept.Active)
+			a.Panel.MountWithHistory(kept.Tabs, kept.Active, kept.History)
 			a.PanelOpen = kept.Open
 			if kept.Width > 0 {
 				a.PanelWidth = max(kept.Width, PanelMin)
@@ -369,11 +406,11 @@ func (a *App) foldPanelOf(owner string, t panel.Tab) {
 
 func (a *App) dropPanelTab(t panel.Tab) {
 	if slices.Contains(a.Panel.Tabs, t) {
-		a.Panel.Tabs, a.Panel.Active = panel.Closed(a.Panel.Tabs, t, a.Panel.Active)
+		a.Panel.DropTab(t)
 	}
 	for _, kept := range a.panels.parked {
 		if slices.Contains(kept.Tabs, t) {
-			kept.Tabs, kept.Active = panel.Closed(kept.Tabs, t, kept.Active)
+			kept.Tabs, kept.History, kept.Active = panel.ClosedWithHistory(kept.Tabs, kept.History, t, kept.Active)
 		}
 	}
 }

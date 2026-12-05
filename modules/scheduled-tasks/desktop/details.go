@@ -43,20 +43,13 @@ func (ctrl *controller) currentPanelItemLocked() (TaskItem, string, []protocol.S
 func (ctrl *controller) renderDetailsHeader(c *ui.Context) {
 	t := func(key string, args ...any) string { return i18n.T(c, key, args...) }
 	ctrl.mu.Lock()
-	_, tab, runs, loaded, more, ok := ctrl.currentPanelItemLocked()
+	_, tab, _, _, _, ok := ctrl.currentPanelItemLocked()
 	ctrl.mu.Unlock()
 	if !ok {
 		return
 	}
 
 	recordsLabel := t("scheduled_tasks_records")
-	if loaded {
-		if more {
-			recordsLabel = t("scheduled_tasks_records_more_count", "count", len(runs))
-		} else {
-			recordsLabel = t("scheduled_tasks_records_count", "count", len(runs))
-		}
-	}
 	tabs := []string{"details", "records"}
 	idx := max(slices.Index(tabs, tab), 0)
 
@@ -97,15 +90,15 @@ func (ctrl *controller) renderDetailsBody(c *ui.Context) {
 			ui.Column(c.Key("summary")).FillWidth().Gap(8).Padding(16, 16, 12, 16).
 				BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(8).Children(func() {
-					ui.Text(c, item.Task.Name).FontSize(16).FontWeight(600).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.Foreground)
+					ui.Text(c, item.Task.Name).FontSize(kit.DialogTitleFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.Foreground)
 					renderTaskStatusBadge(c, item, t)
 				})
 				ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(12).Children(func() {
-					ui.Text(c, FormatScheduleSummary(item.Task.Timing, nowMs, ctrl.loc, t)).FontSize(12).Font("monospace").
+					ui.Text(c, FormatScheduleSummary(item.Task.Timing, nowMs, ctrl.loc, t)).FontSize(kit.CaptionFont).Font("monospace").
 						SingleLine().Shrink(0).TextColor(p.MutedForeground)
 					ui.Row(c).AlignItems(ui.Center).Gap(4).MinWidth(0).Shrink(1).Children(func() {
 						ui.Icon(c, icons.Folder).FontSize(12).TextColor(p.MutedForeground).Shrink(0)
-						ui.Text(c, projName).FontSize(12).SingleLine().MinWidth(0).Shrink(1).TextColor(p.MutedForeground)
+						ui.Text(c, projName).FontSize(kit.CaptionFont).SingleLine().MinWidth(0).Shrink(1).TextColor(p.MutedForeground)
 					})
 				})
 			})
@@ -143,12 +136,12 @@ func (ctrl *controller) renderDetailsTab(
 				Border(1, p.Danger.Alpha(0.35)).Background(p.Danger.Alpha(0.08)).Children(func() {
 				ui.Icon(c, icons.CircleAlert).FontSize(16).TextColor(p.Danger).Shrink(0)
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-					ui.Text(c, t("scheduled_tasks_last_failed")).FontSize(14).FontWeight(600).TextColor(p.Foreground)
+					ui.Text(c, t("scheduled_tasks_last_failed")).FontSize(kit.RowFont).TextColor(p.Foreground)
 					if failed.Job.Error != nil && failed.Job.Error.Message != "" {
-						ui.Text(c, failed.Job.Error.Message).FontSize(12).TextColor(p.Foreground)
+						ui.Text(c, failed.Job.Error.Message).FontSize(kit.CaptionFont).TextColor(p.Foreground)
 					}
 					meta := FormatWhen(at, nowMs, ctrl.loc, t) + " · " + t("scheduled_tasks_failed_streak", "count", streak)
-					ui.Text(c, meta).FontSize(12).TextColor(p.MutedForeground)
+					ui.Text(c, meta).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 				})
 			})
 		}
@@ -169,7 +162,7 @@ func (ctrl *controller) renderDetailsTab(
 			})
 		}, func() {
 			ui.Box(c.Key("prompt-box")).FillWidth().Radius(p.Radius).Background(p.Muted).Padding(10, 12).Children(func() {
-				ui.Text(c, item.Task.Prompt).FontSize(13).MaxLines(5).TextColor(p.Foreground)
+				ui.Text(c, item.Task.Prompt).FontSize(kit.RowFont).MaxLines(5).TextColor(p.Foreground)
 			})
 		})
 
@@ -204,18 +197,18 @@ func (ctrl *controller) renderDetailsTab(
 		upcomingTimes := Upcoming(item, nowMs, 5)
 		renderDetailSection(c, "upcoming", t("scheduled_tasks_upcoming"), nil, func() {
 			if !item.Task.Enabled {
-				ui.Text(c, t("scheduled_tasks_resume_note")).FontSize(12).TextColor(p.MutedForeground)
+				ui.Text(c, t("scheduled_tasks_resume_note")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 				return
 			}
 			if len(upcomingTimes) == 0 {
-				ui.Text(c, t("scheduled_tasks_no_upcoming")).FontSize(12).TextColor(p.MutedForeground)
+				ui.Text(c, t("scheduled_tasks_no_upcoming")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 				return
 			}
 			ui.Column(c).FillWidth().Gap(4).Children(func() {
 				for i, at := range upcomingTimes {
 					ui.Row(c.Key(i)).FillWidth().Height(24).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Children(func() {
-						ui.Text(c, FormatWhen(at, nowMs, ctrl.loc, t)).FontSize(12).Font("monospace").TextColor(p.Foreground)
-						ui.Text(c, FormatRelative(at, nowMs, ctrl.loc, t)).FontSize(12).TextColor(p.MutedForeground)
+						ui.Text(c, FormatWhen(at, nowMs, ctrl.loc, t)).FontSize(kit.CaptionFont).Font("monospace").TextColor(p.Foreground)
+						ui.Text(c, FormatRelative(at, nowMs, ctrl.loc, t)).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 					})
 				}
 			})
@@ -265,8 +258,8 @@ func (ctrl *controller) renderScheduleCard(c *ui.Context, item TaskItem, nowMs i
 	ui.Column(c.Key("plan-card")).FillWidth().Radius(p.Radius).Border(1, p.Border).Background(p.Muted).Clip().Children(func() {
 		// Hero row.
 		ui.Row(c).FillWidth().AlignItems(ui.End).Justify(ui.SpaceBetween).Gap(8).Padding(12, 12, 8, 12).Children(func() {
-			ui.Text(c, hero).FontSize(22).FontWeight(700).Font("monospace").TextColor(p.Foreground)
-			ui.Text(c, side).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+			ui.Text(c, hero).FontSize(22).Font("monospace").TextColor(p.Foreground)
+			ui.Text(c, side).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
 		})
 
 		// Mode-specific visual body.
@@ -281,7 +274,7 @@ func (ctrl *controller) renderScheduleCard(c *ui.Context, item TaskItem, nowMs i
 						labelColor = p.Foreground
 					}
 					ui.Column(c.Key(day)).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(4).Children(func() {
-						ui.Text(c, t(fmt.Sprintf("scheduled_tasks_weekday_%d", day))).FontSize(11).SingleLine().TextColor(labelColor)
+						ui.Text(c, t(fmt.Sprintf("scheduled_tasks_weekday_%d", day))).FontSize(kit.CaptionFont).SingleLine().TextColor(labelColor)
 						pillBg := p.Background
 						if active {
 							pillBg = p.Primary.Alpha(0.16)
@@ -321,7 +314,7 @@ func (ctrl *controller) renderScheduleCard(c *ui.Context, item TaskItem, nowMs i
 				})
 				ui.Row(c).FillWidth().Justify(ui.SpaceBetween).Children(func() {
 					for _, hour := range []string{"00", "06", "12", "18", "24"} {
-						ui.Text(c, hour).FontSize(11).Font("monospace").TextColor(p.MutedForeground)
+						ui.Text(c, hour).FontSize(kit.CaptionFont).Font("monospace").TextColor(p.MutedForeground)
 					}
 				})
 			})
@@ -332,11 +325,11 @@ func (ctrl *controller) renderScheduleCard(c *ui.Context, item TaskItem, nowMs i
 			ui.Row(c.Key("plan-once")).FillWidth().AlignItems(ui.Center).Gap(12).Padding(0, 12, 12, 12).Children(func() {
 				ui.Column(c).Width(46).Shrink(0).Radius(p.Radius).Border(1, p.Border).Background(p.Background).Clip().AlignItems(ui.Center).Children(func() {
 					ui.Row(c).FillWidth().Center().Padding(2, 0).Background(p.Primary).Children(func() {
-						ui.Text(c, monthLabel).FontSize(11).FontWeight(600).TextColor(p.PrimaryForeground)
+						ui.Text(c, monthLabel).FontSize(kit.CaptionFont).TextColor(p.PrimaryForeground)
 					})
-					ui.Text(c, strconv.Itoa(dt.Day())).FontSize(16).FontWeight(700).Font("monospace").Padding(4, 0).TextColor(p.Foreground)
+					ui.Text(c, strconv.Itoa(dt.Day())).FontSize(kit.DialogTitleFont).Font("monospace").Padding(4, 0).TextColor(p.Foreground)
 				})
-				ui.Text(c, weekdayLabel+" "+FormatClock(once.AtMs, false, ctrl.loc)).FontSize(12).TextColor(p.MutedForeground)
+				ui.Text(c, weekdayLabel+" "+FormatClock(once.AtMs, false, ctrl.loc)).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 			})
 		}
 
@@ -349,8 +342,8 @@ func (ctrl *controller) renderScheduleCard(c *ui.Context, item TaskItem, nowMs i
 						box.BorderWidth(0, 0, 0, 1).BorderColor(p.Border)
 					}
 					box.Children(func() {
-						ui.Text(c, cell[0]).FontSize(11).TextColor(p.MutedForeground)
-						ui.Text(c, cell[1]).FontSize(12).Font("monospace").SingleLine().TextColor(p.Foreground)
+						ui.Text(c, cell[0]).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
+						ui.Text(c, cell[1]).FontSize(kit.CaptionFont).Font("monospace").SingleLine().TextColor(p.Foreground)
 					})
 				}
 			})
@@ -432,7 +425,7 @@ func (ctrl *controller) renderFacts(
 func renderFactRow(c *ui.Context, key, label, value, note string, dot *ui.Color, icon *ui.SVG) {
 	p := theme.Of(c)
 	ui.Row(c.Key(key)).FillWidth().MinHeight(28).AlignItems(ui.Center).Gap(12).Children(func() {
-		ui.Text(c, label).Width(76).Shrink(0).FontSize(13).TextColor(p.MutedForeground)
+		ui.Text(c, label).Width(76).Shrink(0).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(6).Children(func() {
 			if dot != nil {
 				ui.Box(c).Size(8, 8).Shrink(0).Radius(4).Background(*dot)
@@ -440,9 +433,9 @@ func renderFactRow(c *ui.Context, key, label, value, note string, dot *ui.Color,
 			if icon != nil {
 				ui.Icon(c, icon).FontSize(13).TextColor(p.MutedForeground).Shrink(0)
 			}
-			ui.Text(c, value).FontSize(13).SingleLine().Shrink(1).MinWidth(0).TextColor(p.Foreground)
+			ui.Text(c, value).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.Foreground)
 			if note != "" {
-				ui.Text(c, note).FontSize(12).SingleLine().Shrink(0).TextColor(p.MutedForeground)
+				ui.Text(c, note).FontSize(kit.CaptionFont).SingleLine().Shrink(0).TextColor(p.MutedForeground)
 			}
 		})
 	})
@@ -452,7 +445,7 @@ func renderDetailSection(c *ui.Context, key, title string, trailing, body func()
 	p := theme.Of(c)
 	ui.Column(c.Key(key)).FillWidth().Gap(8).Padding(12, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
-			ui.Text(c, title).FontSize(12).FontWeight(600).TextColor(p.MutedForeground)
+			ui.Text(c, title).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 			if trailing != nil {
 				trailing()
 			}
@@ -499,7 +492,7 @@ func (ctrl *controller) renderRecordsTab(
 				renderTimelineRail(c, fmt.Sprintf("day-%d", i), false, 10, func() {
 					ui.Box(c).Margin(4, 0, 0, 0).Size(8, 8).Shrink(0).Radius(4).Border(2, p.Border).Background(p.Background)
 				}, func() {
-					ui.Text(c, day).FontSize(12).FontWeight(600).TextColor(p.MutedForeground)
+					ui.Text(c, day).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 				})
 			}
 
@@ -520,8 +513,8 @@ func (ctrl *controller) renderRecordsTab(
 				}
 				ui.Column(c).FillWidth().MinWidth(0).Gap(6).Padding(8, 10).Radius(p.Radius).Border(1, borderCol).Background(bgCol).Children(func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-						ui.Text(c, t(RunLabelKey(run.Job.Status))).FontSize(13).FontWeight(500).TextColor(titleCol)
-						ui.Text(c, FormatClock(at, true, ctrl.loc)).FontSize(12).Font("monospace").TextColor(p.MutedForeground)
+						ui.Text(c, t(RunLabelKey(run.Job.Status))).FontSize(kit.RowFont).TextColor(titleCol)
+						ui.Text(c, FormatClock(at, true, ctrl.loc)).FontSize(kit.CaptionFont).Font("monospace").TextColor(p.MutedForeground)
 						ui.Spacer(c)
 						if stoppable {
 							label := t("scheduled_tasks_stop")
@@ -550,7 +543,7 @@ func (ctrl *controller) renderRecordsTab(
 						if failed {
 							errCol = p.Danger
 						}
-						ui.Text(c, run.Job.Error.Message).FontSize(12).TextColor(errCol)
+						ui.Text(c, run.Job.Error.Message).FontSize(kit.CaptionFont).TextColor(errCol)
 					}
 				})
 			})

@@ -117,7 +117,7 @@ func (state *pluginNativeState) renderConversation(view *ui.Context, element plu
 			// In the Shell's right sidebar the heading and the session
 			// controls are the sidebar header's.
 			state.native.SetDetailsHeading(func(header *ui.Context) error {
-				ui.Text(header, heading).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+				ui.Text(header, heading).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 				state.sessionControls(header, identity, mounted, target, suspended)
 				return nil
 			})
@@ -125,11 +125,11 @@ func (state *pluginNativeState) renderConversation(view *ui.Context, element plu
 			// An assistant's panel moves between its own sessions: the
 			// heading, then New and the session history.
 			ui.Row(view.Key("session-controls")).FillWidth().MinWidth(0).Gap(4).AlignItems(ui.Center).Children(func() {
-				ui.Text(view, heading).FontSize(14).FontWeight(600).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+				ui.Text(view, heading).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 				state.sessionControls(view, identity, mounted, target, suspended)
 			})
 		} else if heading != "" {
-			ui.Text(view, heading).FontSize(14).FontWeight(600).SingleLine()
+			ui.Text(view, heading).FontSize(kit.RowFont).SingleLine()
 		}
 		if !suspended {
 			if mounted.draft != nil && mounted.session == (protocol.SessionID{}) {

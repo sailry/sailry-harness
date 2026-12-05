@@ -240,7 +240,7 @@ func (r *Runtime) renderPluginSchema(view *ui.Context, entry pluginSettingsEntry
 					if action == 2 {
 						key = "plugins_settings_clear_effect"
 					}
-					ui.Text(view, i18n.T(view, key)).FontSize(14).TextColor(theme.Of(view).MutedForeground)
+					ui.Text(view, i18n.T(view, key)).FontSize(kit.RowFont).TextColor(theme.Of(view).MutedForeground)
 				}
 			default:
 				ui.TextInput(view.Key(field.Name), &field.Value).Label(label).FillWidth().Disabled(disabled)

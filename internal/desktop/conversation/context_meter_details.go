@@ -46,9 +46,9 @@ func contextSection(c *ui.Context, id, title, aside string, first bool, body fun
 	}
 	ui.Column(c.Key("section/"+id)).FillWidth().MinWidth(0).Padding(16, 0, 16, 0).Gap(12).Children(func() {
 		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, title).FontSize(14).FontWeight(500).Grow(1).SingleLine()
+			ui.Text(c, title).FontSize(kit.RowFont).Grow(1).SingleLine()
 			if aside != "" {
-				kit.Level(c, ui.Text(c, aside).FontSize(12).TextColor(p.MutedForeground).SingleLine().MinWidth(0).Shrink(1), 12, aside)
+				kit.Level(c, ui.Text(c, aside).FontSize(kit.CaptionFont).TextColor(p.MutedForeground).SingleLine().MinWidth(0).Shrink(1), 12, aside)
 			}
 		})
 		body()
@@ -67,8 +67,8 @@ func contextRow(c *ui.Context, label, value string, chart int, note string) {
 		if chart != 0 {
 			ui.Box(c).Size(7, 7).Shrink(0).Radius(2).Background(chartColor(p, chart))
 		}
-		ui.Text(c, label).FontSize(13).Grow(1).MinWidth(0).SingleLine().TextColor(p.MutedForeground)
-		ui.Text(c, value).FontSize(13).MinWidth(0).MaxWidthPercent(65).Shrink(1).FontFeatures("tnum").SingleLine().TextAlign(ui.End)
+		ui.Text(c, label).FontSize(kit.RowFont).Grow(1).MinWidth(0).SingleLine().TextColor(p.MutedForeground)
+		ui.Text(c, value).FontSize(kit.RowFont).MinWidth(0).MaxWidthPercent(65).Shrink(1).FontFeatures("tnum").SingleLine().TextAlign(ui.End)
 	})
 }
 
@@ -88,9 +88,9 @@ func contextFold(c *ui.Context, s *ContextMeterState, id, label, value string, b
 			b.TextColor(p.Foreground)
 		}
 		b.OnClick(func() { s.toggle(id) }).Children(func() {
-			ui.Text(c, label).FontSize(13).Grow(1).MinWidth(0).SingleLine()
+			ui.Text(c, label).FontSize(kit.RowFont).Grow(1).MinWidth(0).SingleLine()
 			if value != "" {
-				ui.Text(c, value).FontSize(13).FontFeatures("tnum").TextColor(p.Foreground).SingleLine()
+				ui.Text(c, value).FontSize(kit.RowFont).FontFeatures("tnum").TextColor(p.Foreground).SingleLine()
 			}
 			ui.Icon(c, icon).FontSize(14)
 		})
@@ -129,8 +129,8 @@ func contextFigures(c *ui.Context, id string, size float32, figures []contextFig
 				color = p.Foreground
 			}
 			cell.Children(func() {
-				ui.Text(c, f.label).FontSize(12).TextColor(p.MutedForeground).SingleLine()
-				ui.Text(c, f.value).FontSize(size).FontWeight(500).FontFeatures("tnum").TextColor(color).SingleLine()
+				ui.Text(c, f.label).FontSize(kit.CaptionFont).TextColor(p.MutedForeground).SingleLine()
+				ui.Text(c, f.value).FontSize(size).FontFeatures("tnum").TextColor(color).SingleLine()
 			})
 		}
 	})
@@ -200,13 +200,13 @@ func contextOccupancy(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 			kit.Tooltip(c, head, i18n.T(c, basis))
 		}
 		head.Children(func() {
-			ui.Text(c, tokenLabel(d.Tokens, d.Estimated)).FontSize(26).FontWeight(500).FontFeatures("tnum").SingleLine()
+			ui.Text(c, tokenLabel(d.Tokens, d.Estimated)).FontSize(26).FontFeatures("tnum").SingleLine()
 			if d.Limit > 0 {
-				ui.Text(c, "/ "+Count(int(d.Limit))).FontSize(13).TextColor(p.MutedForeground).Margin(0, 0, 4, 0).SingleLine()
+				ui.Text(c, "/ "+Count(int(d.Limit))).FontSize(kit.RowFont).TextColor(p.MutedForeground).Margin(0, 0, 4, 0).SingleLine()
 			}
 			ui.Box(c).Grow(1)
 			if v := d.percent(); v >= 0 {
-				ui.Text(c, percentLabel(v)).FontSize(15).FontWeight(500).TextColor(p.MutedForeground).Margin(0, 0, 3, 0).SingleLine()
+				ui.Text(c, percentLabel(v)).FontSize(kit.RowFont).TextColor(p.MutedForeground).Margin(0, 0, 3, 0).SingleLine()
 			}
 		})
 		ui.Box(c.Key("meter")).FillWidth().Height(12).Label(i18n.T(c, "meter_title")).Draw(func(pt *ui.Painter, r ui.Rect) {
@@ -230,8 +230,8 @@ func contextOccupancy(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 		})
 		if room != "" || reserve != "" {
 			ui.Row(c.Key("notes")).FillWidth().Gap(12).Children(func() {
-				ui.Text(c, room).FontSize(12).TextColor(p.MutedForeground).Grow(1).SingleLine()
-				ui.Text(c, reserve).FontSize(12).TextColor(p.MutedForeground).SingleLine()
+				ui.Text(c, room).FontSize(kit.CaptionFont).TextColor(p.MutedForeground).Grow(1).SingleLine()
+				ui.Text(c, reserve).FontSize(kit.CaptionFont).TextColor(p.MutedForeground).SingleLine()
 			})
 		}
 		chosen := contextHistory(c, s, d)
@@ -257,7 +257,7 @@ func contextOccupancy(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 				contextRow(c.Key("part/"+part.Key), i18n.T(c, part.Key), tokenLabel(part.Tokens, true), part.Chart, note)
 			}
 			if !complete && len(shown) > 0 {
-				ui.Text(c.Key("partial"), i18n.T(c, "meter_payload_partial")).FontSize(12).TextColor(p.MutedForeground).Padding(4, 0, 0, 0)
+				ui.Text(c.Key("partial"), i18n.T(c, "meter_payload_partial")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground).Padding(4, 0, 0, 0)
 			}
 			if record := d.LastCompaction; record != nil {
 				outcome := i18n.T(c, "meter_failed")
@@ -348,7 +348,7 @@ func contextHistory(c *ui.Context, s *ContextMeterState, d *ContextStats) *Conte
 	if chosen != nil {
 		title, tokens, tps, ttft := fields(chosen)
 		field := func(text string) ui.Element {
-			return ui.Text(c, text).FontSize(12).TextColor(p.MutedForeground).FontFeatures("tnum").SingleLine()
+			return ui.Text(c, text).FontSize(kit.CaptionFont).TextColor(p.MutedForeground).FontFeatures("tnum").SingleLine()
 		}
 		ui.Column(c.Key("chosen")).FillWidth().MinWidth(0).Gap(3).Children(func() {
 			ui.Row(c.Key("identity")).FillWidth().MinWidth(0).Gap(10).Children(func() {
@@ -485,8 +485,8 @@ func contextTiming(c *ui.Context, d *ContextStats) {
 			item := func(c *ui.Context, phase ContextPhase) {
 				ui.Row(c).Grow(1).Basis(0).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
 					ui.Box(c).Size(7, 7).Shrink(0).Radius(2).Background(chartColor(p, phase.Chart))
-					ui.Text(c, i18n.T(c, phase.Key)).FontSize(12).TextColor(p.MutedForeground).Grow(1).MinWidth(0).SingleLine()
-					ui.Text(c, contextDuration(c, phase.Micros)).FontSize(12).FontFeatures("tnum").SingleLine()
+					ui.Text(c, i18n.T(c, phase.Key)).FontSize(kit.CaptionFont).TextColor(p.MutedForeground).Grow(1).MinWidth(0).SingleLine()
+					ui.Text(c, contextDuration(c, phase.Micros)).FontSize(kit.CaptionFont).FontFeatures("tnum").SingleLine()
 				})
 			}
 			for i := 0; i < len(phases); i += 2 {
@@ -583,7 +583,7 @@ func contextConnectionPath(c *ui.Context, response, waiting uint64) {
 				// keeps the link at the stations' centre; the link stops short
 				// of both stations.
 				ui.Column(c.Key(i)).Grow(1).Basis(0).MinWidth(0).Padding(0, 8).Gap(3).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, contextDuration(c, value)).FontSize(12).FontFeatures("tnum").Height(linkLabel).SingleLine()
+					ui.Text(c, contextDuration(c, value)).FontSize(kit.CaptionFont).FontFeatures("tnum").Height(linkLabel).SingleLine()
 					ui.Box(c).FillWidth().Height(1.5).Radius(1).Background(color)
 					ui.Box(c).Height(linkLabel)
 				})
@@ -600,7 +600,7 @@ func contextConnectionPath(c *ui.Context, response, waiting uint64) {
 				case len(stops) - 1:
 					align = ui.End
 				}
-				ui.Text(c.Key(stop.key), i18n.T(c, stop.key)).FontSize(12).TextColor(p.MutedForeground).TextAlign(align).Grow(1).Basis(0).MinWidth(0).SingleLine()
+				ui.Text(c.Key(stop.key), i18n.T(c, stop.key)).FontSize(kit.CaptionFont).TextColor(p.MutedForeground).TextAlign(align).Grow(1).Basis(0).MinWidth(0).SingleLine()
 			}
 		})
 	})

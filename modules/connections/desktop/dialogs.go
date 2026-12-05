@@ -218,7 +218,7 @@ func installProgress(c *ui.Context, stage string, installing bool) {
 				if state != 0 {
 					color = p.MutedForeground
 				}
-				ui.Text(c, label).FontSize(14).SingleLine().TextColor(color)
+				ui.Text(c, label).FontSize(kit.RowFont).SingleLine().TextColor(color)
 			})
 		}
 		if !installing || current < 0 {
@@ -303,7 +303,7 @@ func wslFields(c *ui.Context, pr *settings.ConnectionForm, locked bool) {
 		case len(status.Distributions) > 0:
 			settings.Pick(c, "distribution", label, &pr.DistributionChoice, status.Distributions, locked).Fill()
 		case status.DistributionsLoaded:
-			ui.Text(c, i18n.T(c, "host_wsl_empty")).FontSize(14).TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T(c, "host_wsl_empty")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 		}
 	})
 }
@@ -348,7 +348,7 @@ func invitation(c *ui.Context, m *settings.Model, phone bool) {
 						// The original 48-wide cells share spare room and can shrink on narrow windows.
 						ui.Row(c.Key(i)).Grow(1).Basis(48).Shrink(1).MinWidth(0).Height(56).AlignItems(ui.Center).Justify(ui.Center).Radius(p.RadiusLg).
 							Background(c.Theme().Surface).Border(1, p.Input).Children(func() {
-							ui.Text(c, digit).FontSize(24).FontWeight(600).FontFeatures("tnum").TextColor(color)
+							ui.Text(c, digit).FontSize(24).FontFeatures("tnum").TextColor(color)
 						})
 					}
 				})
@@ -356,7 +356,7 @@ func invitation(c *ui.Context, m *settings.Model, phone bool) {
 		}
 		switch {
 		case !m.Live:
-			ui.Text(c, i18n.T(c, "pairing_preview_disabled")).FontSize(14).TextColor(p.SecondaryInk()).TextAlign(ui.Center)
+			ui.Text(c, i18n.T(c, "pairing_preview_disabled")).FontSize(kit.RowFont).TextColor(p.SecondaryInk()).TextAlign(ui.Center)
 		case m.Share.Kind == "failed":
 			kit.Secondary(c.Key("retry"), i18n.T(c, "update_retry")).OnClick(func() {
 				if m.ConnectionActions != nil && m.ConnectionActions.RetryShare != nil {
@@ -366,11 +366,11 @@ func invitation(c *ui.Context, m *settings.Model, phone bool) {
 		case phone && m.Share.PhoneQR != "":
 			kit.QRCode(c, "phone-qr", m.Share.PhoneQR, 184)
 			ui.Column(c.Key("phone-caption")).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
-				ui.Text(c.Key("scan-hint"), i18n.T(c, "pairing_phone_scan_hint")).FontSize(14).FontWeight(500).TextColor(p.BodyInk()).TextAlign(ui.Center)
-				ui.Text(c.Key("refresh-hint"), i18n.T(c, "pairing_refresh_hint")).FontSize(14).TextColor(p.SecondaryInk()).TextAlign(ui.Center)
+				ui.Text(c.Key("scan-hint"), i18n.T(c, "pairing_phone_scan_hint")).FontSize(kit.RowFont).TextColor(p.BodyInk()).TextAlign(ui.Center)
+				ui.Text(c.Key("refresh-hint"), i18n.T(c, "pairing_refresh_hint")).FontSize(kit.RowFont).TextColor(p.SecondaryInk()).TextAlign(ui.Center)
 			})
 		case !phone && ready:
-			ui.Text(c, i18n.T(c, "pairing_refresh_hint")).FontSize(14).TextColor(p.SecondaryInk())
+			ui.Text(c, i18n.T(c, "pairing_refresh_hint")).FontSize(kit.RowFont).TextColor(p.SecondaryInk())
 		default:
 			key := "pairing_preparing"
 			if m.Share.Kind == "checking" {

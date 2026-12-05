@@ -207,15 +207,15 @@ func (m *page) skillInstallDialog(c *ui.Context) {
 		kit.Segmented(c, "source", &e.source, settings.Labels(c, skillSources), kit.SegmentedProps{Block: true}).Label(t("skill_source_origin")).Disabled(e.pending)
 		switch e.source {
 		case 0:
-			ui.Text(c, t("skill_source_git_help")).FontSize(12).TextColor(theme.Of(c).MutedForeground)
+			ui.Text(c, t("skill_source_git_help")).FontSize(kit.CaptionFont).TextColor(theme.Of(c).MutedForeground)
 			input("repository", "skills_repository", "skills_repository_hint", &e.repository)
 			input("rev", "skills_revision", "skills_revision_hint", &e.rev)
 			input("path", "skills_subdirectory", "skills_path_hint", &e.path)
 		case 1:
-			ui.Text(c, t("skill_source_skills_help")).FontSize(12).TextColor(theme.Of(c).MutedForeground)
+			ui.Text(c, t("skill_source_skills_help")).FontSize(kit.CaptionFont).TextColor(theme.Of(c).MutedForeground)
 			input("link", "skill_source_link", "skill_source_skills_hint", &e.link)
 		case 2:
-			ui.Text(c, t("skill_source_hub_help")).FontSize(12).TextColor(theme.Of(c).MutedForeground)
+			ui.Text(c, t("skill_source_hub_help")).FontSize(kit.CaptionFont).TextColor(theme.Of(c).MutedForeground)
 			input("link", "skill_source_link", "skill_source_hub_hint", &e.link)
 		default:
 			key := "skill_source_choose_directory"

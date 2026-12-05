@@ -470,17 +470,17 @@ func marker(c *ui.Context, m *Marker) {
 				Gap(8).Justify(ui.Start).AlignItems(ui.Center).Cursor(ui.CursorPointer).
 				OnClick(func() { *expanded = !*expanded })
 			head.Children(func() {
-				ui.Text(c.Key("label"), label).FontSize(14).FontWeight(500).LineHeight(20.0 / 14).TextColor(p.Foreground).SingleLine().Ellipsis("…")
+				ui.Text(c.Key("label"), label).FontSize(kit.RowFont).LineHeight(20.0 / 14).TextColor(p.Foreground).SingleLine().Ellipsis("…")
 				ui.Spacer(c)
 				ui.Icon(c.Key("chevron"), chevron).FontSize(14).TextColor(p.MutedForeground).Shrink(0)
 			})
 			if *expanded {
-				ui.Text(c.Key("detail-text"), detail).FontSize(14).LineHeight(20.0 / 14).TextColor(p.Foreground).FillWidth()
+				ui.Text(c.Key("detail-text"), detail).FontSize(kit.RowFont).LineHeight(20.0 / 14).TextColor(p.Foreground).FillWidth()
 			} else if preview != "" {
 				prevBtn := ui.ButtonBase(c.Key("preview-btn")).Label(preview).FillWidth().MinWidth(0).
 					Justify(ui.Start).Cursor(ui.CursorPointer).OnClick(func() { *expanded = true })
 				prevBtn.Children(func() {
-					ui.Text(c.Key("preview"), preview).FontSize(14).LineHeight(20.0 / 14).TextColor(p.MutedForeground).FillWidth().MaxLines(2).Ellipsis("…")
+					ui.Text(c.Key("preview"), preview).FontSize(kit.RowFont).LineHeight(20.0 / 14).TextColor(p.MutedForeground).FillWidth().MaxLines(2).Ellipsis("…")
 				})
 			}
 		})
@@ -605,7 +605,7 @@ func (s *State) changes(c *ui.Context, turn string, ch *Changes, actions Actions
 			}
 			kit.GhostLook(c, ui.ButtonBase(c.Key("undo")).Label(undo).Disabled(all), false).Height(28).PaddingX(8).Gap(6).Children(func() {
 				ui.Icon(c, icons.Undo).FontSize(14)
-				ui.Text(c, undo).FontSize(14)
+				ui.Text(c, undo).FontSize(kit.RowFont)
 			}).OnClick(func() { actions.Undo(turn, "") })
 			kit.Secondary(c.Key("review"), i18n.T(c, "turn_changes_review")).Height(28).OnClick(func() { actions.Review(turn, "") })
 		})

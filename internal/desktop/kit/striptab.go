@@ -58,7 +58,7 @@ func StripTabBodyWith(c *ui.Context, b ui.Element, lead func(), label string, ac
 		// At rest a long title ends in an ellipsis; under the button it is
 		// clipped instead.
 		title := ui.Row(c.Key("title")).Shrink(1).MinWidth(0).PaddingEnd(StripTabTextPadding).ClipX().Children(func() {
-			text := ui.Text(c, label).FontSize(14).SingleLine().MinWidth(0)
+			text := ui.Text(c, label).FontSize(RowFont).SingleLine().MinWidth(0)
 			if close != nil && hovered {
 				text.Shrink(0)
 			}

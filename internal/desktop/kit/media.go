@@ -74,7 +74,7 @@ func Tile(c *ui.Context, name string, glyph *ui.SVG) {
 		}
 		// A name not given yet has no initial: the tile shows its tint alone.
 		if r := []rune(name); len(r) > 0 {
-			ui.Text(c, string(r[:1])).FontSize(TileSize * 5 / 9).FontWeight(600)
+			ui.Text(c, string(r[:1])).FontSize(TileSize * 5 / 9)
 		}
 	})
 }
@@ -87,7 +87,7 @@ func Logo(c *ui.Context, brand, label string, size float32) {
 		if mark := icons.BrandColor(brand); mark != nil {
 			ui.Image(c, mark).Size(size, size)
 		} else if r := []rune(label); len(r) > 0 {
-			ui.Text(c, string(r[:1])).FontSize(size * 3 / 4).FontWeight(600)
+			ui.Text(c, string(r[:1])).FontSize(size * 3 / 4)
 		}
 	})
 }

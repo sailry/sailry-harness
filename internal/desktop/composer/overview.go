@@ -176,7 +176,7 @@ func OverviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32, 
 			if o.Attention {
 				kit.Badge(c.Key("count"), strconv.Itoa(o.Badge), kit.Caution)
 			} else {
-				ui.Text(c, strconv.Itoa(o.Badge)).FontSize(12).FontWeight(500).SingleLine().Shrink(0)
+				ui.Text(c, strconv.Itoa(o.Badge)).FontSize(kit.CaptionFont).SingleLine().Shrink(0)
 			}
 		})
 		trigger = btn
@@ -291,10 +291,10 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 		if o.empty() {
 			// One quiet line: what will come, not instructions.
 			ui.Column(c.Key("empty")).FillWidth().Padding(16, 12).Gap(8).AlignItems(ui.Center).
-				Radius(p.Radius).Border(1, p.Border).BorderStyle(ui.BorderDashed).
+				Radius(p.Radius).Border(1, kit.DashedBorder(p)).BorderStyle(ui.BorderDashed).
 				TextColor(p.MutedForeground).Children(func() {
 				ui.Icon(c, icons.Tasks).FontSize(18)
-				ui.Text(c, i18n.T(c, "chat_assets_waiting")).FontSize(13).TextAlign(ui.Center)
+				ui.Text(c, i18n.T(c, "chat_assets_waiting")).FontSize(kit.RowFont).TextAlign(ui.Center)
 			})
 			return
 		}
@@ -308,7 +308,7 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 						Justify(ui.Start).Cursor(ui.CursorPointer).TextColor(p.MutedForeground)
 					hovered := toggle.Hovered()
 					toggle.Children(func() {
-						ui.Text(c, title).FontSize(13).SingleLine().Shrink(1).MinWidth(0)
+						ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0)
 						chevron := icons.ChevronRight
 						if open {
 							chevron = icons.ChevronDown
@@ -355,7 +355,7 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 			})
 		}
 		name := func(text string) ui.Element {
-			return ui.Text(c, text).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			return ui.Text(c, text).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 		}
 		// capped lists a section's first rows, then a row showing it whole.
 		// A foldable section shown whole ends in a row folding it back, so a
@@ -396,7 +396,7 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 		}
 		tally := func(text string) func() {
 			return func() {
-				ui.Text(c, text).FontSize(13).FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.MutedForeground)
+				ui.Text(c, text).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.MutedForeground)
 			}
 		}
 		if n := len(o.Steps); n > 0 {
@@ -523,7 +523,7 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 						ui.Icon(c, icons.Globe).FontSize(16).Shrink(0).TextColor(p.MutedForeground)
 						name(label)
 						if host := siteOf(source.URI); host != "" && host != label {
-							ui.Text(c, host).FontSize(13).SingleLine().Shrink(1).MinWidth(0).MaxWidth(120).TextColor(p.MutedForeground)
+							ui.Text(c, host).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).MaxWidth(120).TextColor(p.MutedForeground)
 						}
 					}, func() { o.OpenSource(source.URI) })
 					kit.Tooltip(c, b, source.URI)
@@ -538,7 +538,7 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 			ui.Row(c.Key("loading")).PaddingX(8).Children(func() { kit.Loader(c, 14) })
 		case o.Failed:
 			ui.Row(c.Key("retry")).FillWidth().Gap(8).PaddingX(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, i18n.T(c, "chat_assets_failed")).FontSize(13).Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+				ui.Text(c, i18n.T(c, "chat_assets_failed")).FontSize(kit.RowFont).Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 				kit.Secondary(c, i18n.T(c, "chat_retry")).Height(28).OnClick(func() { o.Load(s.more) })
 			})
 		case o.More && s.all["output"] || o.More && s.all["sources"] || o.More && len(o.Output)+len(o.Sources) <= overviewRows:
@@ -579,9 +579,9 @@ func (s *OverviewState) head(c *ui.Context, o *Overview) {
 			if o.Turn {
 				state = i18n.T(c, conversation.StatusKey(o.Status))
 			}
-			ui.Text(c, state).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			ui.Text(c, state).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 			if o.Turn && o.Elapsed > 0 {
-				ui.Text(c, conversation.Elapsed(o.Elapsed)).FontSize(13).FontFeatures("tnum").SingleLine().Shrink(0).
+				ui.Text(c, conversation.Elapsed(o.Elapsed)).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().Shrink(0).
 					TextColor(p.MutedForeground)
 			}
 		})
@@ -594,10 +594,10 @@ func lines(c *ui.Context, added, removed int) {
 	p := theme.Of(c)
 	ui.Row(c.Key("lines")).Gap(4).Shrink(0).Children(func() {
 		if added > 0 {
-			ui.Text(c, "+"+strconv.Itoa(added)).FontSize(13).FontFeatures("tnum").SingleLine().TextColor(p.Success)
+			ui.Text(c, "+"+strconv.Itoa(added)).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().TextColor(p.Success)
 		}
 		if removed > 0 {
-			ui.Text(c, "−"+strconv.Itoa(removed)).FontSize(13).FontFeatures("tnum").SingleLine().TextColor(p.Danger)
+			ui.Text(c, "−"+strconv.Itoa(removed)).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().TextColor(p.Danger)
 		}
 	})
 }

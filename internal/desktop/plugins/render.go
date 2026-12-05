@@ -434,7 +434,7 @@ func (mounted *Mounted) renderCore(context *ui.Context, element *NativeElement, 
 			look.border = [4]float32{1, 1, 1, 1}
 		}
 		if !labeled && len(element.Children) == 0 && label != "" {
-			result.Children(func() { ui.Text(context, label).FontSize(14).SingleLine() })
+			result.Children(func() { ui.Text(context, label).FontSize(kit.RowFont).SingleLine() })
 		}
 	case "Checkbox", "Radio", "Toggle", "Switch":
 		identifier := mounted.widgetID(element)

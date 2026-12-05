@@ -101,8 +101,8 @@ func processDialogs(c *ui.Context, s *State, h *Host, act Actions) {
 				{"metrics_cpu", orDash(Percent(x.CPU))}, {"metrics_memory", orDash(Bytes(float64(x.Memory)))},
 			} {
 				ui.Row(c.Key(f.Label)).Gap(12).AlignItems(ui.Start).Children(func() {
-					ui.Text(c, i18n.T(c, f.Label)).FontSize(14).Width(96).Shrink(0).TextColor(p.MutedForeground)
-					ui.Text(c, f.Value).FontSize(14).Grow(1).Shrink(1).MinWidth(0).Selectable().TextColor(p.PopoverForeground)
+					ui.Text(c, i18n.T(c, f.Label)).FontSize(kit.RowFont).Width(96).Shrink(0).TextColor(p.MutedForeground)
+					ui.Text(c, f.Value).FontSize(kit.RowFont).Grow(1).Shrink(1).MinWidth(0).Selectable().TextColor(p.PopoverForeground)
 				})
 			}
 		})

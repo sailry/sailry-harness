@@ -526,7 +526,7 @@ func (mounted *windowDockedConversation) header(c *ui.Context, heading string) {
 		return
 	}
 	if heading != "" {
-		ui.Text(c, heading).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		ui.Text(c, heading).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 	}
 	r := mounted.runtime
 	overviewKey, overview := mounted.overview(c)
@@ -705,7 +705,21 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 				}
 			}
 		}
-		context.LocationLocked, context.Docked, context.HideExecutionLocation = true, true, true
+		projectSessionMode := false
+		if mounted.spec.Session != (protocol.SessionID{}) && !mounted.spec.HideModeControls &&
+			mounted.spec.ComposerToolbar == nil && mounted.spec.Profile == nil {
+			if s, ok := r.session(target.ID); ok && s.Project != nil && !isDiscussionOnlySession(s) && !delegated(s) {
+				projectSessionMode = true
+			}
+		}
+		if projectSessionMode {
+			context.LocationLocked, context.Docked, context.HideExecutionLocation = true, false, false
+			if mounted.spec.ComposerPlaceholder == nil {
+				context.Placeholder = ""
+			}
+		} else {
+			context.LocationLocked, context.Docked, context.HideExecutionLocation = true, true, true
+		}
 		context.HideModelPicker = mounted.spec.HideModelControls
 		context.ExecutorMentions = mounted.spec.ExecutorMentions
 		if mounted.spec.ComposerPlaceholder != nil {

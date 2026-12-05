@@ -23,14 +23,14 @@ func DownloadDialog(c *ui.Context, d *Download, cancel func()) {
 	open := d.Open
 	kit.Dialog(c.Key("download"), &d.Open, func() {
 		kit.DialogHeader(c, title)
-		ui.Text(c, d.Name).FontSize(14)
-		ui.Text(c, d.Destination).FontSize(14).TextColor(p.MutedForeground)
+		ui.Text(c, d.Name).FontSize(kit.RowFont)
+		ui.Text(c, d.Destination).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 		key, value := d.Key()
 		if !(finished && d.Error != "") {
 			ui.Progress(c.Key("progress"), value).FillWidth().Height(4).Label(title)
 		}
 		if !finished {
-			ui.Text(c, i18n.T(c, key)).FontSize(14).TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T(c, key)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 		}
 		kit.DialogFooter(c, func() {
 			label := i18n.T(c, "settings_cancel")

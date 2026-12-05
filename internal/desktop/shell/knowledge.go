@@ -163,15 +163,15 @@ func (a *App) knowledge(c *ui.Context) {
 	title := i18n.T(c, "knowledge_source")
 	kit.Dialog(c.Key("knowledge"), &r.open, func() {
 		kit.DialogHeader(c, title)
-		ui.Text(c, ct.Title).FontSize(14).FontWeight(500)
+		ui.Text(c, ct.Title).FontSize(kit.RowFont)
 		if path != "" {
-			ui.Text(c, path).FontSize(14).TextColor(p.MutedForeground)
+			ui.Text(c, path).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 		}
 		if r.live != nil && r.live.Unavailable {
-			ui.Text(c, i18n.T(c, "knowledge_citation_unavailable")).FontSize(12).TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T(c, "knowledge_citation_unavailable")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 		}
 		ui.Scroll(c.Key("text")).MaxHeight(max(160, h-260)).Padding(12).Radius(p.Radius).Background(p.Muted).Children(func() {
-			ui.Text(c, text).FontSize(12).Font("monospace").PreserveSpaces().Selectable()
+			ui.Text(c, text).FontSize(kit.CaptionFont).Font("monospace").PreserveSpaces().Selectable()
 		})
 		kit.DialogFooter(c, func() {
 			kit.Secondary(c.Key("previous"), i18n.T(c, "knowledge_previous")).Disabled(first).OnClick(previous)

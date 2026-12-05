@@ -23,7 +23,7 @@ func InspectorSection(c *ui.Context, key, title string, count int, body func()) 
 	return ui.Column(c.Key(key)).FillWidth().MinWidth(0).Gap(8).Children(func() {
 		if title != "" {
 			ui.Row(c.Key("title")).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, title).FontSize(14).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+				ui.Text(c, title).FontSize(RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 				if count > 0 {
 					Tags(c, strconv.Itoa(count)).Shrink(0)
 				}
@@ -177,5 +177,5 @@ func ListGroup(c *ui.Context, key any, rows func()) ui.Element {
 // ListHeading is the heading over a ListGroup, as a day of an inbox: the
 // body size, muted, 8 above the group.
 func ListHeading(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).FontSize(14).SingleLine().TextColor(theme.Of(c).MutedForeground).Padding(0, 0, 8, 0)
+	return ui.Text(c, text).FontSize(RowFont).SingleLine().TextColor(theme.Of(c).MutedForeground).Padding(0, 0, 8, 0)
 }

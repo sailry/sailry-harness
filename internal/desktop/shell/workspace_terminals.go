@@ -155,6 +155,6 @@ func (a *App) terminalPane(c *ui.Context, id string) {
 	ui.Column(c.Key("terminal")).Grow(1).MinHeight(0).Background(p.Muted).Center().Gap(8).Padding(24).Children(func() {
 		ui.Icon(c, icons.Terminal).FontSize(32).TextColor(p.MutedForeground)
 		kit.Tag(c, i18n.T(c, "preview"))
-		ui.Text(c, i18n.T(c, "workspace_terminal_preview")).FontSize(14).TextAlign(ui.Center).TextColor(p.MutedForeground)
+		ui.Text(c, i18n.T(c, "workspace_terminal_preview")).FontSize(kit.RowFont).TextAlign(ui.Center).TextColor(p.MutedForeground)
 	})
 }

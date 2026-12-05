@@ -26,7 +26,7 @@ func render(c *ui.Context, s *settings.State) {
 	kit.Group(c, "executors", i18n.T(c, "connections_hosts"), "", func() {
 		kit.Secondary(c.Key("join"), i18n.T(c, "connections_share_executor")).OnClick(s.JoinExecutor)
 		label := i18n.T(c, "connections_add_executor")
-		kit.Primary(c.Key("add"), label, false).Children(func() { ui.Text(c, label).FontSize(14) }).OnClick(s.AddHost)
+		kit.Primary(c.Key("add"), label, false).Children(func() { ui.Text(c, label).FontSize(kit.RowFont) }).OnClick(s.AddHost)
 	}, func() { devices(c, m, true) })
 	kit.Group(c, "phones", i18n.T(c, "connections_mobile"), "", func() {
 		kit.Secondary(c.Key("connect-phone"), i18n.T(c, "connections_connect_phone")).OnClick(s.ConnectPhone)

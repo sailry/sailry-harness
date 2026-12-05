@@ -35,7 +35,7 @@ func (r *Runtime) skillSelectionDialog(c *ui.Context) {
 				candidate := &selection.Candidates[index]
 				ui.Row(c.Key(index)).Padding(8).Gap(8).Children(func() {
 					ui.Checkbox(c.Key("selected"), &candidate.Selected, candidate.Name).Disabled(selection.Pending)
-					ui.Text(c, candidate.Description).FontSize(14).TextColor(theme.Of(c).MutedForeground).Grow(1).Shrink(1)
+					ui.Text(c, candidate.Description).FontSize(kit.RowFont).TextColor(theme.Of(c).MutedForeground).Grow(1).Shrink(1)
 				})
 			}
 		})

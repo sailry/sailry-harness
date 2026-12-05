@@ -133,7 +133,7 @@ func header(c *ui.Context, s *State, h *Host, act Actions) {
 			})
 			ui.Column(c.Key("name")).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
 				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, h.label(c, h.Name)).FontSize(18).FontWeight(600).SingleLine().Shrink(1).MinWidth(0)
+					ui.Text(c, h.label(c, h.Name)).FontSize(kit.PageTitleFont).SingleLine().Shrink(1).MinWidth(0)
 					if h.plain(c) {
 						feedback.ConnectionStatus(c, h.Connection(), feedback.ConnectionStatusOptions{
 							Online: i18n.T(c, "live_connected"), Reconnecting: i18n.T(c, "connection_connecting"), Offline: i18n.T(c, "connections_offline"),
@@ -141,7 +141,7 @@ func header(c *ui.Context, s *State, h *Host, act Actions) {
 					}
 				})
 				if !h.plain(c) {
-					ui.Text(c, i18n.T(c, "workspace_host_status")).FontSize(12).SingleLine().TextColor(p.MutedForeground)
+					ui.Text(c, i18n.T(c, "workspace_host_status")).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
 				}
 				kit.Tags(c.Key("platform"), h.detail(c)...)
 			})
@@ -190,8 +190,8 @@ func (h *Host) detail(c *ui.Context) []string {
 func headerFact(c *ui.Context, label, value string) {
 	p := theme.Of(c)
 	ui.Column(c.Key(label)).Gap(2).Children(func() {
-		ui.Text(c, label).FontSize(12).SingleLine().TextColor(p.MutedForeground)
-		ui.Text(c, value).FontSize(14).Font("monospace").SingleLine().Label(value)
+		ui.Text(c, label).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
+		ui.Text(c, value).FontSize(kit.RowFont).Font("monospace").SingleLine().Label(value)
 	})
 }
 
@@ -249,7 +249,7 @@ func activity(c *ui.Context, h *Host, act Actions) {
 						}
 					})
 					if r.Model != "" {
-						ui.Text(c, r.Model).FontSize(12).SingleLine().MaxWidth(160).Shrink(1).TextColor(p.MutedForeground)
+						ui.Text(c, r.Model).FontSize(kit.CaptionFont).SingleLine().MaxWidth(160).Shrink(1).TextColor(p.MutedForeground)
 					}
 					tone := kit.Positive
 					if r.Waiting {
@@ -281,7 +281,7 @@ func small(c *ui.Context, key any, icon *ui.SVG, label string, disabled, outline
 			ui.Icon(c, icon).FontSize(14)
 		}
 		if label != "" {
-			ui.Text(c, label).FontSize(14).SingleLine()
+			ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
 		}
 	})
 }

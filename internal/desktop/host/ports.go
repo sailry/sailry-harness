@@ -36,7 +36,7 @@ func portsHeader(c *ui.Context, s *State, h *Host, actions Actions) {
 		p := theme.Of(c)
 		kit.GhostLook(c, b.Label(label), false).Height(28).PaddingX(8).Gap(6).Children(func() {
 			ui.Icon(c, icons.Network).FontSize(14)
-			ui.Text(c, label).FontSize(14).SingleLine()
+			ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
 			ui.Icon(c, icons.ChevronDown).FontSize(12).TextColor(p.MutedForeground)
 		})
 	}, func(m *kit.Menu) { s.PortMenu(c, m, h, actions) }, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})

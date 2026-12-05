@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/transfers"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	"lukechampine.com/blake3"
 )
@@ -303,5 +305,31 @@ func TestAttachmentSourceProjection(t *testing.T) {
 	}
 	if width, height := bitmap.Size(); width != 3 || height != 2 {
 		t.Fatalf("decoded image size changed: %dx%d", width, height)
+	}
+}
+
+func TestAttachmentTooLargeLogsWarningNotError(t *testing.T) {
+	closeLog, err := logging.Install(filepath.Join(t.TempDir(), "profile"), "desktop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(closeLog)
+	var level slog.Level
+	var fields logging.Fields
+	logging.SetReport(func(severity slog.Level, values logging.Fields) { level, fields = severity, values })
+	t.Cleanup(func() { logging.SetReport(nil) })
+
+	r := &Runtime{}
+	ran := false
+	window := ui.NewTester(func(c *ui.Context) {
+		if ran {
+			return
+		}
+		ran = true
+		r.attachmentOutcome(c, sourceAttachmentFault("files_upload_too_large", "too_large", protocol.ErrorCodeInvalidRequest, "attachment exceeds the size limit"))
+	}, 320, 120)
+	window.Frame()
+	if fields == nil || level != slog.LevelWarn || fields["operation"] != "files_upload_too_large" || fields["cause_code"] != "attachment_too_large" {
+		t.Fatalf("too_large attachment logged %v %v, want WARN files_upload_too_large", level, fields)
 	}
 }

@@ -162,7 +162,7 @@ func (a *App) rail(c *ui.Context, width float32) {
 				continue
 			}
 			label := i18n.T(c, f.Label)
-			btn := railChosen(c, kit.IconButton(c.Key(f.ID), f.Icon, label, RailButton, a.feature() == f.ID), a.feature() == f.ID).OnClick(func() { a.openFeature(c, f.ID) })
+			btn := railChosen(c, kit.IconButtonPlaced(c.Key(f.ID), f.Icon, label, RailButton, a.feature() == f.ID, kit.Right), a.feature() == f.ID).OnClick(func() { a.openFeature(c, f.ID) })
 			if page := a.pageForFeature(f.ID); page != nil && a.pageUnreadCount(page.Page) > 0 {
 				p := theme.Of(c)
 				btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
@@ -182,9 +182,9 @@ func (a *App) rail(c *ui.Context, width float32) {
 			}
 			transfers.Button(c, a.installs, &a.installsOpen, retry)
 		}
-		railChosen(c, kit.IconButtonHint(c.Key("search"), icons.Search, i18n.T(c, "search"), a.hint("app.search"), RailButton, a.search.open), a.search.open).
+		railChosen(c, kit.IconButtonHintPlaced(c.Key("search"), icons.Search, i18n.T(c, "search"), a.hint("app.search"), RailButton, a.search.open, kit.Right), a.search.open).
 			OnClick(func() { a.openSearch() })
-		settings := railChosen(c, kit.IconButtonHint(c.Key("settings"), icons.Settings, i18n.T(c, "settings"), a.hint("app.settings"), RailButton, a.Page == SettingsPage), a.Page == SettingsPage).
+		settings := railChosen(c, kit.IconButtonHintPlaced(c.Key("settings"), icons.Settings, i18n.T(c, "settings"), a.hint("app.settings"), RailButton, a.Page == SettingsPage, kit.Right), a.Page == SettingsPage).
 			OnClick(a.ToggleSettings)
 		// A found update marks Settings until About shows it.
 		if a.Settings.Updater.Attention() {
@@ -205,7 +205,7 @@ type featureDrag struct{ id string }
 func (a *App) moreButton(c *ui.Context) {
 	p := theme.Of(c)
 	label := i18n.T(c, "features_all")
-	b := railChosen(c, kit.IconButton(c.Key("more"), icons.EllipsisVertical, label, RailButton, a.more), a.more).OnClick(func() { a.more = !a.more })
+	b := railChosen(c, kit.IconButtonPlaced(c.Key("more"), icons.EllipsisVertical, label, RailButton, a.more, kit.Right), a.more).OnClick(func() { a.more = !a.more })
 	b.HasPopup(ui.PopupMenu).Expanded(a.more)
 	panel := kit.Popover(c, b, &a.more, func() {
 		ui.Scroll(c.Key("features")).Gap(1).Children(func() {
@@ -240,7 +240,7 @@ func (a *App) moreButton(c *ui.Context) {
 						featureDropLine(c, p, edge)
 					}
 					ui.Icon(c, f.Icon).FontSize(16)
-					ui.Text(c, name).FontSize(14).SingleLine().Grow(1).Shrink(1)
+					ui.Text(c, name).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1)
 					if f.Fixed || dragging {
 						return
 					}

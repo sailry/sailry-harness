@@ -5,6 +5,7 @@ import '../../demo/connection.dart';
 import '../../l10n/strings.dart';
 import '../../runtime/session.dart';
 import '../../ui/form.dart';
+import '../../ui/theme.dart';
 
 class PairForm extends StatefulWidget {
   const PairForm({super.key, required this.session});
@@ -129,21 +130,21 @@ class _PairFormState extends State<PairForm> {
       final scheme = Theme.of(context).colorScheme;
       return FormBody(
         children: [
-          Text(context.tr('pairHelp'), style: const TextStyle(fontSize: 14)),
+          Text(context.tr('pairHelp'), style: const TextStyle(fontSize: TypeScale.secondary)),
           if (_failure != null)
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
                   context.tr(_failure!),
-                  style: TextStyle(fontSize: 14, color: scheme.error),
+                  style: TextStyle(fontSize: TypeScale.secondary, color: scheme.error),
                 ),
                 if (_networkHint) ...[
                   const SizedBox(height: 4),
                   Text(
                     context.tr('pairNetworkHint'),
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: TypeScale.caption,
                       color: scheme.onSurfaceVariant,
                     ),
                   ),
@@ -162,7 +163,7 @@ class _PairFormState extends State<PairForm> {
                     child: SelectableText(
                       _failureDetail!,
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: TypeScale.caption,
                         color: scheme.onSurfaceVariant,
                         height: 1.35,
                       ),

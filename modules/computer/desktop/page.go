@@ -113,7 +113,7 @@ func render(c *ui.Context, s *settings.State) {
 				label := t("permission_show_app")
 				kit.GhostLook(c, ui.ButtonBase(c.Key("show-app")).Label(label), false).Height(28).PaddingX(8).Gap(6).Shrink(0).Children(func() {
 					ui.Icon(c, icons.FolderOpen).FontSize(14)
-					ui.Text(c, label).FontSize(14).SingleLine()
+					ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
 				}).OnClick(func() {
 					if act != nil && act.ShowApp != nil {
 						act.ShowApp()
