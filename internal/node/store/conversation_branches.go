@@ -263,6 +263,9 @@ func replaceConversationTurn(ctx context.Context, db *sql.Conn, node, caller pro
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}
+	if isolatedTaskInput(target) {
+		return protocol.Output{}, nil, new(queueInputNotEditable)
+	}
 	if target.Kind != protocol.ConversationRunKindTask {
 		return protocol.Output{}, nil, invalid("only task turns can be edited")
 	}

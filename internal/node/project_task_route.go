@@ -25,32 +25,7 @@ func (h nodeModuleHost) SubmitProjectTaskFollowUp(ctx context.Context, task prot
 	if task == (protocol.RequestID{}) || revision == 0 || strings.TrimSpace(text) == "" {
 		return protocol.TurnID{}, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "task, delivery revision and follow-up text are required"}
 	}
-	var work protocol.ProjectTaskWork
-	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
-		var err error
-		work, err = store.RoutedTaskDelivery(ctx, db, h.node.ID(), task, revision)
-		return err
-	})
-	if err != nil {
-		return protocol.TurnID{}, err
-	}
-	if h.node.network == nil {
-		return protocol.TurnID{}, resourceUnavailable()
-	}
-	remote := h.node.network.Remote(link.EndpointAddress{ID: *work.ExecutionNode})
-	input := protocol.DefaultConversationInput()
-	input.Text = text
-	req := protocol.NewRequest(remote.Target(), protocol.Command{Kind: "submit_task", Data: &protocol.CommandSubmitTaskPayload{
-		Session: *work.Session, ExpectedDeliveryRevision: &revision, Message: input,
-	}})
-	queued, err := remoteTaskRequest[protocol.QueuedTurn](ctx, remote, req, "queued_turn")
-	if err != nil {
-		return protocol.TurnID{}, err
-	}
-	if queued.Session != *work.Session || queued.ID == (protocol.TurnID{}) {
-		return protocol.TurnID{}, errors.New("invalid executor follow-up receipt")
-	}
-	return queued.ID, nil
+	return h.SubmitIsolatedProjectTaskFollowUp(ctx, task, revision, text)
 }
 
 func (h nodeModuleHost) QueueProjectTaskStop(ctx context.Context, task protocol.RequestID, session protocol.SessionID) error {

@@ -426,6 +426,7 @@ func QueueModuleTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, mo
 	if _, err := db.ExecContext(ctx, "DELETE FROM module_turn_idempotency WHERE expires_ms<=?1", nowMs); err != nil {
 		return protocol.TurnID{}, nil, err
 	}
+	taskPermission, bound := ctx.Value(taskTurnPermissionKey{}).(protocol.Permission)
 	// Check idempotency BEFORE enforcing daily limits so retries return the
 	// already-admitted turn without consuming budget.
 	if idempotencyKey != "" {
@@ -435,13 +436,30 @@ func QueueModuleTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, mo
 			existingTurn, parseErr := protocol.ParseTurnID(existingText)
 			if parseErr == nil {
 				var exists bool
-				if scanErr := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM turns WHERE id=?1 AND session=?2)", existingTurn.String(), sessionID.String()).Scan(&exists); scanErr == nil && exists {
+				if scanErr := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM turns WHERE id=?1 AND session=?2)", existingTurn.String(), sessionID.String()).Scan(&exists); scanErr != nil {
+					return protocol.TurnID{}, nil, scanErr
+				} else if exists {
+					if bound {
+						run, err := ReadAgentRun(ctx, db, existingTurn)
+						if err != nil {
+							return protocol.TurnID{}, nil, err
+						}
+						if run.TurnOrigin == nil || run.TurnOrigin.TaskPermission == "" {
+							return protocol.TurnID{}, nil, fault(protocol.ErrorCodeConflict, "idempotency key already admitted an unbound turn")
+						}
+					}
 					return existingTurn, nil, nil
 				}
 			}
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return protocol.TurnID{}, nil, err
 		}
+	}
+	if bound {
+		if err := validateTaskTurnSession(session, taskPermission); err != nil {
+			return protocol.TurnID{}, nil, err
+		}
+		normalizedOrigin.TaskPermission = taskPermission
 	}
 	if err := validateModuleAgentInput(message); err != nil {
 		return protocol.TurnID{}, nil, err
@@ -461,6 +479,17 @@ func QueueModuleTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, mo
 		settingsList[i], err = captureTaskSettings(ctx, db, node, request, session, input)
 		if err != nil {
 			return protocol.TurnID{}, nil, err
+		}
+		if bound {
+			settings := &settingsList[i]
+			if !allowsTaskTurnPermission(settings.turn.Config.Permission, taskPermission) {
+				return protocol.TurnID{}, nil, fault(protocol.ErrorCodePermissionDenied, "task policy exceeds the captured permission")
+			}
+			settings.turn.Config.Permission = taskPermission
+			settings.configOverride, err = encode(settings.turn.Config)
+			if err != nil {
+				return protocol.TurnID{}, nil, err
+			}
 		}
 	}
 	if err := checkAndConsumeModuleTurnBudget(ctx, db, local.ID, moduleID, now); err != nil {

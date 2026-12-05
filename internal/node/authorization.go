@@ -50,7 +50,7 @@ var commandPolicies = func() map[string]commandPolicy {
 	add(accessResource, ordinaryCommand, protocol.CallNativeModule)
 	add(accessResource, ordinaryCommand, protocol.CallPackageSource)
 	add(accessResource, ordinaryCommand, "stop_project_task")
-	add(accessDirectSync, ordinaryCommand, "configuration_sync")
+	add(accessDirectSync, ordinaryCommand, "configuration_sync check_project_task_follow_up queue_project_task_follow_up read_project_task_follow_up")
 	add(accessCreateProject, ordinaryCommand, `create_project register_project`)
 	add(accessManageProject, ordinaryCommand, `update_project remove_project`)
 	// A configuration transfer is personal; its machine settings are included

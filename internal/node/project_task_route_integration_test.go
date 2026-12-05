@@ -21,9 +21,25 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+type routedFollowUpTestPolicy struct {
+	serviceTestModule
+	task       protocol.RequestID
+	session    protocol.SessionID
+	rejectPull atomic.Bool
+	calls      atomic.Int32
+}
+
+func (p *routedFollowUpTestPolicy) ProjectTaskFollowUpPermission(ctx context.Context, host moduleapi.Host, task protocol.RequestID, revision uint64, session protocol.SessionID) (protocol.Permission, error) {
+	if task != p.task || revision == 0 || session != p.session || p.rejectPull.Load() && p.calls.Add(1) > 1 {
+		return "", permissionDenied()
+	}
+	return protocol.PermissionAsk, nil
+}
+
 type routedTaskModel struct {
 	harnessToolScript
-	refuse atomic.Bool
+	streams atomic.Int32
+	refuse  atomic.Bool
 }
 
 type taskReceiptRecorder struct {
@@ -111,6 +127,7 @@ func TestProjectTaskObserverReplaysOnlyDesktopOwnerReceiptsOnRestart(t *testing.
 }
 
 func (m *routedTaskModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.StreamResponse, error) {
+	m.streams.Add(1)
 	if m.refuse.Load() {
 		return nil, &model.Failure{Kind: model.InvalidRequest, Message: "Executor declined the model request"}
 	}
@@ -209,7 +226,10 @@ func TestRoutedProjectTaskRunsOnExecutorAndReconcilesAfterDesktopRestart(t *test
 		p := readWork(executor, owned)
 		return len(p.Tasks) == 1 && p.Tasks[0].State == protocol.ProjectTaskWorkSubmitted
 	})
-	restarted := start(deskDir, Options{})
+	policy := &routedFollowUpTestPolicy{serviceTestModule: "fixture", task: id, session: *receipt.Session}
+	desktopOptions := Options{}
+	desktopOptions.Assembly.Modules = append(desktopOptions.Assembly.Modules, policy)
+	restarted := start(deskDir, desktopOptions)
 	wait("controller receipt", func() bool {
 		p := readWork(restarted, ctx)
 		return len(p.Tasks) == 1 && p.Tasks[0].Detail == "Verified on the executor" && p.Tasks[0].State == protocol.ProjectTaskWorkSubmitted
@@ -367,6 +387,58 @@ func TestRoutedProjectTaskRunsOnExecutorAndReconcilesAfterDesktopRestart(t *test
 			work := readWork(restarted, ctx).Tasks[0]
 			return work.State == protocol.ProjectTaskWorkFailed && work.ReportTurn != nil && *work.ReportTurn == failedTurn &&
 				work.FollowUpRevision == current.Revision && strings.Contains(work.Detail, "Executor declined")
+		})
+		t.Run("controller revocation after admission releases no correction", func(t *testing.T) {
+			script.refuse.Store(false)
+			script.mu.Lock()
+			script.replies = append(script.replies, "Fresh delivery for revocation check")
+			script.mu.Unlock()
+			message := protocol.DefaultConversationInput()
+			message.Text = "Submit another delivery."
+			req := protocol.NewRequest(peerID, protocol.Command{Kind: "submit_task", Data: &protocol.CommandSubmitTaskPayload{Session: *receipt.Session, Message: message}})
+			fresh, err := remoteTaskRequest[protocol.QueuedTurn](ctx, restarted.network.Remote(address), req, "queued_turn")
+			if err != nil {
+				t.Fatal(err)
+			}
+			wait("fresh delivery", func() bool {
+				w := readWork(restarted, ctx).Tasks[0]
+				return w.State == protocol.ProjectTaskWorkSubmitted && w.ReportTurn != nil && *w.ReportTurn == fresh.ID
+			})
+			w := readWork(restarted, ctx).Tasks[0]
+			before := script.streams.Load()
+			policy.rejectPull.Store(true)
+			defer policy.rejectPull.Store(false)
+			const canary = "Controller-only correction must never reach the executor"
+			turn, err := host.SubmitIsolatedProjectTaskFollowUp(ctx, id, w.Revision, canary)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wait("quarantined routed correction", func() bool {
+				w := readWork(restarted, ctx).Tasks[0]
+				return w.State == protocol.ProjectTaskWorkFailed && w.ReportTurn != nil && *w.ReportTurn == turn
+			})
+			if script.streams.Load() != before || policy.calls.Load() < 2 {
+				t.Fatalf("execution escaped live controller permission: model %d -> %d, policy calls %d", before, script.streams.Load(), policy.calls.Load())
+			}
+			err = executor.profile.Store.Node.Read(owned, func(db *sql.Conn) error {
+				var pending, requestLeak, runLeak bool
+				if err := db.QueryRowContext(owned, `SELECT EXISTS(SELECT 1 FROM agent_pending WHERE turn=?1)`, turn.String()).Scan(&pending); err != nil {
+					return err
+				}
+				if err := db.QueryRowContext(owned, `SELECT EXISTS(SELECT 1 FROM requests WHERE instr(body,?1)<>0)`, canary).Scan(&requestLeak); err != nil {
+					return err
+				}
+				if err := db.QueryRowContext(owned, `SELECT EXISTS(SELECT 1 FROM agent_runs WHERE instr(input,?1)<>0)`, canary).Scan(&runLeak); err != nil {
+					return err
+				}
+				if pending || requestLeak || runLeak {
+					t.Errorf("quarantine: retained=%v request body disclosed=%v run input disclosed=%v", pending, requestLeak, runLeak)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
 		})
 		t.Run("executor rechecks current project access", func(t *testing.T) {
 			private := commandFixture(t, executor, protocol.Command{Kind: "update_project", Data: protocol.CommandUpdateProjectPayload{

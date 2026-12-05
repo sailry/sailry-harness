@@ -648,7 +648,9 @@ func saveProjectTaskReport(ctx context.Context, db *sql.Conn, work *protocol.Pro
 	}
 	err := db.QueryRowContext(ctx, `SELECT coalesce((
 		SELECT CASE WHEN json_valid(r.body) AND json_extract(r.body,'$.command.kind')='submit_task'
-		THEN json_extract(r.body,'$.command.data.expected_delivery_revision') END
+		THEN json_extract(r.body,'$.command.data.expected_delivery_revision')
+		WHEN json_valid(r.body) AND json_extract(r.body,'$.command.kind')='queue_project_task_follow_up'
+		THEN json_extract(r.body,'$.command.data.revision') END
 		FROM turns t JOIN requests r ON r.id=t.request AND r.caller=t.caller WHERE t.id=?1
 	),0)`, run.Turn.String()).Scan(&work.FollowUpRevision)
 	if err != nil {
@@ -782,6 +784,6 @@ func isProjectTaskUserFollowUp(ctx context.Context, db *sql.Conn, run protocol.C
 	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM turns t JOIN requests r ON r.id=t.request AND r.caller=t.caller
 	WHERE t.id=?1 AND t.rowid>coalesce((SELECT rowid FROM turns WHERE id=?2),0)
 	AND CASE WHEN json_valid(r.body) THEN json_extract(r.body,'$.plugin') IS NULL
-	AND json_extract(r.body,'$.command.kind') IN ('submit_task','submit_turn','queue_turn') ELSE 0 END)`, run.Turn.String(), previous.String()).Scan(&followUp)
+	AND json_extract(r.body,'$.command.kind') IN ('submit_task','submit_turn','queue_turn','queue_project_task_follow_up') ELSE 0 END)`, run.Turn.String(), previous.String()).Scan(&followUp)
 	return followUp, err
 }

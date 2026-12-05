@@ -25,6 +25,9 @@ func (id RequestID) CreatedAt() (time.Time, bool) {
 
 // Durable follows the v1 admission classification shared by Node and controllers.
 func (command Command) Durable() bool {
+	if ProjectTaskFollowUpResource(command.Kind) {
+		return false
+	} // The resource channel returns a turn keyed by task and delivery, not a request receipt.
 	if command.Kind == "call_host_handler" {
 		call, ok := HostHandlerPayload(command)
 		return !ok || !call.ReadOnly

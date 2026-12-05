@@ -514,6 +514,8 @@ type TurnOrigin struct {
 	Module  string            `json:"module"`
 	Label   string            `json:"label"`
 	Locales map[string]string `json:"locales,omitempty"`
+	// TaskPermission is stamped by Node, never taken from the caller's origin.
+	TaskPermission Permission `json:"task_permission,omitempty"`
 }
 
 func DefaultTurnOrigin() TurnOrigin {

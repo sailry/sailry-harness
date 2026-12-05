@@ -43,6 +43,7 @@ type Options struct {
 	Clock                clock.Clock
 	Model                func(context.Context, model.Binding) (fantasy.LanguageModel, error)
 	Cooldowns            *model.Cooldowns
+	LoadRoutedFollowUp   func(context.Context, *store.AgentInvocation) error
 	AuthorizeProvider    func(context.Context, *store.AgentInvocation) error
 	Tools                []Tool
 	ModelContextForTurn  func(context.Context, *store.AgentInvocation) ([]string, error)
@@ -109,6 +110,7 @@ type Runtime struct {
 	clock               clock.Clock
 	model               func(context.Context, model.Binding) (fantasy.LanguageModel, error)
 	cooldowns           *model.Cooldowns
+	loadRoutedFollowUp  func(context.Context, *store.AgentInvocation) error
 	authorizeProvider   func(context.Context, *store.AgentInvocation) error
 	tools               []Tool
 	ctx                 context.Context
@@ -240,6 +242,7 @@ func New(db *store.Handle, node protocol.NodeID, profile string, frames *feed.Hu
 	ctx, cancel := context.WithCancel(base)
 	r := &Runtime{systemPrompt: strings.TrimSpace(options.SystemPrompt), telemetry: options.Telemetry, working: options.Working, stopCommands: options.StopCommands, stopTransient: options.StopTransient, maxModelSteps: maxSteps, followUps: options.FollowUps, nativeSkills: options.NativeSkills, python: options.Python, validateWorktree: options.ValidateWorktree, attachment: options.Attachment, attachmentBytes: options.AttachmentBytes, db: db, node: node, profile: profile, feed: frames, publish: publish, clock: options.Clock, model: options.Model, cooldowns: options.Cooldowns, authorizeProvider: options.AuthorizeProvider, tools: options.Tools, toolsForTurn: options.ToolsForTurn, modelContextForTurn: options.ModelContextForTurn, hooksForTurn: options.HooksForTurn, afterTurn: options.AfterTurn, turnCompletion: options.TurnCompletion, onApprovalPending: options.OnApprovalPending, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), active: map[protocol.TurnID]*execution{}, children: map[protocol.TurnID]*delegatedChild{}, activity: make(chan struct{}), statistics: map[protocol.SessionID]statisticsFlight{}, stateIndex: map[protocol.SessionID]*list.Element{}}
 	r.claimTaskChanged = options.ClaimTaskChanged
+	r.loadRoutedFollowUp = options.LoadRoutedFollowUp
 	weakRuntime := weak.Make(r)
 	r.stopMemory = memory.Default().Register("engine.agent_states", func(level memory.Level) {
 		if owner := weakRuntime.Value(); owner != nil {

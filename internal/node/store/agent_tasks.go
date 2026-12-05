@@ -166,6 +166,9 @@ func submitTask(ctx context.Context, db *sql.Conn, node, caller protocol.NodeID,
 	var followUp *protocol.ProjectTaskWork
 	var fingerprint [sha256.Size]byte
 	if input.ExpectedDeliveryRevision != nil {
+		if caller != node {
+			return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "routed corrections require isolated admission")
+		}
 		user, err := CurrentUser(ctx, db)
 		if err != nil {
 			return protocol.Output{}, nil, err

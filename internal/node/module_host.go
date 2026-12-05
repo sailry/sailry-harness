@@ -38,6 +38,7 @@ type nodeModuleHost struct {
 	wakeNamespace     string
 	turnSession       protocol.SessionID
 	discussionProject bool // Set only for the registered discussion project module.
+	projectWorkPolicy bool // Derived from the assembled module, not its request.
 }
 
 var _ moduleapi.Host = nodeModuleHost{}
@@ -48,6 +49,7 @@ func (node *Node) moduleHostFor(m moduleapi.Module) nodeModuleHost {
 		return host
 	}
 	host.moduleID = m.ID()
+	_, host.projectWorkPolicy = m.(moduleapi.ProjectWorkDefaultsProvider)
 	if provider, ok := m.(moduleapi.WakeProvider); ok {
 		host.wakeNamespace = provider.WakeNamespace()
 	}
@@ -2186,6 +2188,10 @@ func (h nodeModuleHost) StartModuleSession(ctx context.Context, req moduleapi.Mo
 }
 
 func (h nodeModuleHost) QueueModuleTurn(ctx context.Context, req moduleapi.ModuleTurn) (protocol.TurnID, error) {
+	return h.queueModuleTurn(ctx, req, nil)
+}
+
+func (h nodeModuleHost) queueModuleTurn(ctx context.Context, req moduleapi.ModuleTurn, taskPermission *protocol.Permission) (protocol.TurnID, error) {
 	if h.node == nil || h.moduleID == "" {
 		return protocol.TurnID{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "module identity is required"}
 	}
@@ -2211,7 +2217,11 @@ func (h nodeModuleHost) QueueModuleTurn(ctx context.Context, req moduleapi.Modul
 			return err
 		}
 		localCtx := store.WithCapturedUser(store.WithUser(ctx, local), local.ID)
-		turnID, changes, err = store.QueueModuleTurn(localCtx, db, h.node.ID(), h.moduleID, req.Session, req.Message, origin, req.IdempotencyKey, req.AutoStart, h.Now())
+		if taskPermission != nil {
+			turnID, changes, err = store.QueueTaskModuleTurn(localCtx, db, h.node.ID(), h.moduleID, req.Session, req.Message, origin, req.IdempotencyKey, req.AutoStart, *taskPermission, h.Now())
+		} else {
+			turnID, changes, err = store.QueueModuleTurn(localCtx, db, h.node.ID(), h.moduleID, req.Session, req.Message, origin, req.IdempotencyKey, req.AutoStart, h.Now())
+		}
 		if err != nil || len(changes) == 0 {
 			return err
 		}
@@ -2706,6 +2716,13 @@ func (h nodeModuleHost) ResolveSessionApproval(ctx context.Context, session prot
 
 func (node *Node) moduleModelContext(ctx context.Context, inv *store.AgentInvocation) ([]string, error) {
 	var parts []string
+	owner := ""
+	if origin := inv.Run.TurnOrigin; origin != nil && origin.TaskPermission != "" {
+		if err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error { return store.CheckTaskTurnPermission(ctx, db, inv) }); err != nil {
+			return nil, err
+		}
+		owner = origin.Module
+	}
 	running := node.runningModuleServices()
 	for _, registered := range node.registeredModules {
 		provider, ok := registered.Module.(moduleapi.ModelContextProvider)
@@ -2719,6 +2736,12 @@ func (node *Node) moduleModelContext(ctx context.Context, inv *store.AgentInvoca
 			return nil, err
 		}
 		parts = append(parts, contextParts...)
+		if host.projectWorkPolicy && registered.ID() == owner {
+			owner = ""
+		}
+	}
+	if owner != "" {
+		return nil, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "task policy provider unavailable before execution"}
 	}
 	return parts, nil
 }

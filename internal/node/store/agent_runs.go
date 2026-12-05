@@ -725,6 +725,11 @@ func FinishTurn(ctx context.Context, db *sql.Conn, turn protocol.TurnID, status 
 			failure = nil
 		}
 	}
+	if status != protocol.ConversationStatusCompleted {
+		if err = QuarantineFollowUp(ctx, db, run); err != nil {
+			return run, nil, err
+		}
+	}
 	run.Status = status
 	run.Waiting = nil
 	run.Error = failure

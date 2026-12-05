@@ -142,6 +142,9 @@ func ExecuteAgentCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}
+		if isolatedTaskInput(target) {
+			return protocol.Output{}, nil, new(guidanceScopeMismatch)
+		}
 		origin, err := readDelegation(ctx, db, target.Turn)
 		if err != nil {
 			return protocol.Output{}, nil, err
@@ -279,6 +282,9 @@ func executeQueueCommand(ctx context.Context, db *sql.Conn, caller protocol.Node
 		run, err := checkQueueItem(ctx, db, v.Turn, v.ExpectedRevision)
 		if err != nil {
 			return protocol.Output{}, nil, err
+		}
+		if isolatedTaskInput(run) {
+			return protocol.Output{}, nil, new(queueInputNotEditable)
 		}
 		if err = validateAgentInput(v.Message); err != nil {
 			return protocol.Output{}, nil, err

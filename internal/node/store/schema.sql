@@ -183,6 +183,16 @@ CREATE TABLE IF NOT EXISTS project_task_followups (
     turn TEXT NOT NULL REFERENCES turns(id) ON DELETE CASCADE,
     PRIMARY KEY(task,revision)
 );
+-- Only the controller retains the correction; the executor queues a fingerprint.
+CREATE TABLE IF NOT EXISTS project_task_followup_sources (
+    task TEXT NOT NULL REFERENCES project_task_routes(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    module TEXT NOT NULL,
+    permission TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    body TEXT NOT NULL,
+    PRIMARY KEY(task,revision)
+);
 CREATE TABLE IF NOT EXISTS events (
     cursor INTEGER PRIMARY KEY,
     audience BLOB,

@@ -487,6 +487,12 @@ func sameCapture(ctx context.Context, db *sql.Conn, a, b protocol.TurnID) (bool,
 	return bytes.Equal(frozen[0], frozen[1]), nil
 }
 
+// Both policies bind the original input to an independent turn. A routed
+// delivery is not a local provider turn and deliberately has no TaskPermission.
+func isolatedTaskInput(run protocol.ConversationRun) bool {
+	return RoutedFollowUpTurn(run) || run.TurnOrigin != nil && run.TurnOrigin.TaskPermission != ""
+}
+
 // tagGuidance addresses a queued input to the running turn under the running
 // turn's frozen settings, placed after the guidance already waiting for it and
 // ahead of ordinary items.
@@ -510,6 +516,11 @@ func addressGuidance(ctx context.Context, db *sql.Conn, turn, recipient protocol
 	}
 	if turn == recipient {
 		return nil, new(guidanceRecipientIsSource)
+	}
+	// A policy-bound input must run its own pre-model authorization, and a
+	// bound recipient must not acquire inputs outside its approved request.
+	if isolatedTaskInput(source) || isolatedTaskInput(target) {
+		return nil, new(guidanceScopeMismatch)
 	}
 	if source.Kind != protocol.ConversationRunKindTask || source.Notice || source.Continuation != nil || target.Session != source.Session || target.Worktree != source.Worktree {
 		return nil, new(guidanceScopeMismatch)
@@ -858,6 +869,9 @@ func TakeGuidance(ctx context.Context, db *sql.Conn, recipient protocol.TurnID, 
 	if target.Status != protocol.ConversationStatusRunning {
 		return nil, nil, new(guidanceRecipientNotRunning)
 	}
+	if isolatedTaskInput(target) {
+		return nil, nil, nil
+	}
 	// The selected input takes priority within the same bounded batch, and
 	// each group follows queue order. Unconsumed input keeps its position.
 	priority, err := encode(selected)
@@ -872,6 +886,13 @@ func TakeGuidance(ctx context.Context, db *sql.Conn, recipient protocol.TurnID, 
 	out := []AgentGuidance{}
 	size := 0
 	for _, id := range ids {
+		run, e := ReadAgentRun(ctx, db, id)
+		if e != nil {
+			return nil, nil, e
+		}
+		if isolatedTaskInput(run) {
+			continue
+		}
 		message, e := queuedInvocationInput(ctx, db, id)
 		if e != nil {
 			return nil, nil, e
@@ -883,10 +904,6 @@ func TakeGuidance(ctx context.Context, db *sql.Conn, recipient protocol.TurnID, 
 		// A single message larger than the budget still joins alone.
 		if size += len(body); size > backgroundBatchBytes && len(out) > 0 {
 			break
-		}
-		run, e := ReadAgentRun(ctx, db, id)
-		if e != nil {
-			return nil, nil, e
 		}
 		run.Joined = &recipient
 		if run.Guidance == nil {

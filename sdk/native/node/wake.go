@@ -20,7 +20,8 @@ type (
 	//     queue contention and is NOT terminal.
 	//   - protocol.ErrorCodeConflict is never terminal and must never be treated
 	//     as "session archived or gone".
-	ModuleTurn = moduleapi.ModuleTurn
+	ModuleTurn             = moduleapi.ModuleTurn
+	TaskTurnPermissionHost = moduleapi.TaskTurnPermissionHost
 )
 
 const (

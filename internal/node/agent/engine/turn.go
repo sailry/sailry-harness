@@ -43,10 +43,20 @@ func (r *Runtime) execute(x *execution) {
 		defer r.working()()
 	}
 	x.timeline = newTimeline(r.clock)
-	if r.hooksForTurn != nil && !store.DiscussionOnly(x.inv.Session) {
-		x.hooks = r.hooksForTurn(x.ctx, x.inv)
+	var err error
+	if store.RoutedFollowUpTurn(x.inv.Run) {
+		if r.loadRoutedFollowUp == nil || x.inv.AuthorizationFailure != nil {
+			err = &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "routed task follow-up authority is unavailable"}
+		} else {
+			err = r.loadRoutedFollowUp(x.ctx, x.inv)
+		}
 	}
-	err := r.recoveredTurn(x)
+	if err == nil {
+		if r.hooksForTurn != nil && !store.DiscussionOnly(x.inv.Session) {
+			x.hooks = r.hooksForTurn(x.ctx, x.inv)
+		}
+		err = r.recoveredTurn(x)
+	}
 	r.drainOperations(x)
 	// Final effects use the Node lifetime, independently of the stopped request.
 	ctx := context.WithoutCancel(x.ctx)
