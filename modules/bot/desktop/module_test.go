@@ -290,6 +290,9 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 	if !mountedSpec.HideModelControls {
 		t.Fatal("Bot conversation should set HideModelControls=true")
 	}
+	if mountedSpec.HideNewSession || mountedSpec.HideHistory {
+		t.Fatalf("Bot conversation should expose New Session and History header icon buttons: HideNewSession=%v HideHistory=%v", mountedSpec.HideNewSession, mountedSpec.HideHistory)
+	}
 	if tt.HasText("Projects Tab Body") || tt.HasText("External IM") {
 		t.Fatal("1-on-1 Bot empty card should not show group-only Projects or empty External IM section")
 	}

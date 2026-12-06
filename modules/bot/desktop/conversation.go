@@ -140,8 +140,6 @@ func (p *controller) mountConversation(ct ContactView) viewapi.Conversation {
 		Association:          assoc,
 		ProjectMentions:      p.cfg.projectMentions,
 		HideWelcomeShortcuts: true,
-		HideNewSession:       true,
-		HideHistory:          true,
 		HideModeControls:     true,
 		HideModelControls:    true,
 		HideTurnMenus:        true,

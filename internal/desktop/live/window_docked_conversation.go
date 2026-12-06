@@ -569,6 +569,9 @@ func (mounted *windowDockedConversation) header(c *ui.Context, heading string) {
 					} else if selected != (protocol.SessionID{}) {
 						mounted.newDraft(r.App.Composer(target.ID))
 					}
+					if mounted.draft != nil {
+						r.App.Composer(mounted.draft.ID).Focus()
+					}
 					return
 				}
 				mounted.focusSession(session.ID)
