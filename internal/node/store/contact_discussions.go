@@ -218,6 +218,10 @@ func archivePreviousDirectorySessions(ctx context.Context, db *sql.Conn, a *prot
 // A directory group plans one reply per distinct addressed member in mention
 // order. The original input is retained in the request ledger for all replies.
 func contactReplyInputs(ctx context.Context, db *sql.Conn, a *protocol.ConversationAssociation, input protocol.ConversationInput) ([]protocol.ConversationInput, int, error) {
+	return contactReplyInputsWithMode(ctx, db, a, input, false)
+}
+
+func contactReplyInputsWithMode(ctx context.Context, db *sql.Conn, a *protocol.ConversationAssociation, input protocol.ConversationInput, allowSequentialWithLead bool) ([]protocol.ConversationInput, int, error) {
 	if !a.IsDirectoryDiscussion() {
 		return []protocol.ConversationInput{input}, 0, nil
 	}
@@ -257,11 +261,17 @@ func contactReplyInputs(ctx context.Context, db *sql.Conn, a *protocol.Conversat
 		return []protocol.ConversationInput{input}, 0, nil
 	}
 	// When a coordinator-led group message addresses 2+ non-lead members
-	// (e.g. "@Reviewer @Security review @repo and cross-check"), route a single
-	// orchestration turn directly to the coordinator so it can interpret intent,
-	// batch-dispatch parallel member tasks, or synthesize opinions—while the
+	// (e.g. "@Reviewer @Security review @repo" or "@Lead @Reviewer @Security ..."),
+	// route a single orchestration turn directly to the coordinator so it can
+	// interpret intent, dispatch parallel tasks, or request opinions—while the
 	// stored message retains all original @member references for context.
-	if len(addressed) >= 2 && lead != (protocol.RoleID{}) && !seen[lead] {
+	// Module-queued multi-turn discussions (allowSequentialWithLead) preserve
+	// explicit [member..., lead] sequential reply sequences.
+	nonLeadCount := len(addressed)
+	if seen[lead] {
+		nonLeadCount--
+	}
+	if lead != (protocol.RoleID{}) && nonLeadCount >= 2 && (!allowSequentialWithLead || !seen[lead]) {
 		return []protocol.ConversationInput{input}, 0, nil
 	}
 	inputs := make([]protocol.ConversationInput, len(addressed))

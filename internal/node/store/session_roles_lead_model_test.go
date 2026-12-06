@@ -10,7 +10,7 @@ import (
 
 func TestTeamLeadModelInheritanceAndMemberModelIsolation(t *testing.T) {
 	t.Parallel()
-	storage, node, base, _, _ := agentHistoryFixture(t, protocol.WorkModeCode)
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
 	ctx := context.Background()
 
 	leadRole := protocol.DefaultRoleProfile()
@@ -116,6 +116,48 @@ func TestTeamLeadModelInheritanceAndMemberModelIsolation(t *testing.T) {
 		}
 		if got, err := resolveTeamMemberModel(ctx, db, nil, unsetMember.ID, nil); err != nil || got != nil {
 			t.Fatalf("standalone bot without Role.Model = %+v, err=%v, want nil", got, err)
+		}
+
+		// CaptureGroupSpeakerRoles must capture ALL members' effective models and
+		// local providers so Group Lead can spawn_agent(role: "<member>") across providers.
+		speakerSnap, err := CaptureGroupSpeakerRoles(ctx, db, node, sel, team.MemberModels, leadRole.ID)
+		if err != nil {
+			return err
+		}
+		if got := speakerSnap.Models[customMember.ID]; got.Provider != base.Config.Provider || got.Model != base.Config.Model {
+			t.Fatalf("CaptureGroupSpeakerRoles customMember model = %+v, want %s", got, base.Config.Model)
+		}
+		if got := speakerSnap.Models[unsetMember.ID]; got.Provider != secondProvider || got.Model != "lead-override" {
+			t.Fatalf("CaptureGroupSpeakerRoles unsetMember model = %+v, want lead-override", got)
+		}
+		if len(speakerSnap.Providers) != 2 {
+			t.Fatalf("CaptureGroupSpeakerRoles providers len = %d, want 2 (both lead and member providers)", len(speakerSnap.Providers))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// StartModuleSession with draft.Role != nil and credentialed providers must
+	// honor draft.Models[role] > role.Model > defaults (regression for zero NodeID bug).
+	err = storage.Node.Write(ctx, func(db *sql.Conn) error {
+		draft := protocol.DefaultConversationStart()
+		draft.Execution = protocol.ConversationExecutionTeam
+		draft.Role = &protocol.RoleReference{ID: customMember.ID, Revision: customMember.Revision}
+		draft.Models = map[protocol.RoleID]protocol.RoleModel{
+			customMember.ID: {Provider: secondProvider, Model: "lead-override"},
+		}
+		sid, _, err := StartModuleSession(ctx, db, node, storage.Profile, "mod/test", draft, "", now)
+		if err != nil {
+			return err
+		}
+		sess, err := ReadSession(ctx, db, sid)
+		if err != nil {
+			return err
+		}
+		if sess.Config.Provider != secondProvider || sess.Config.Model != "lead-override" {
+			t.Fatalf("StartModuleSession role+Models = %s/%s, want %s/lead-override", sess.Config.Provider, sess.Config.Model, secondProvider)
 		}
 		return nil
 	})

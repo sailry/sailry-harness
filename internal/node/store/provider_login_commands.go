@@ -191,11 +191,19 @@ func startSessionConfig(ctx context.Context, db *sql.Conn, draft protocol.Conver
 		selected.Permission = protocol.PermissionAsk
 	}
 	if !draft.UseExplicitConfig && draft.Role != nil && draft.Role.ID != (protocol.RoleID{}) {
-		initial := protocol.DefaultRoleSnapshot()
-		initial.Models = draft.Models
-		if roles, rerr := SelectSessionRoles(ctx, db, protocol.NodeID{}, initial, []protocol.RoleReference{*draft.Role}); rerr == nil && len(roles.Profiles) == 1 {
-			if cfg, _, gerr := groupRoleConfig(selected, roles, roles.Profiles[0]); gerr == nil {
-				selected = cfg
+		if role, rerr := readSelectedRole(ctx, db, *draft.Role); rerr == nil && role != nil {
+			if role.ReadOnly {
+				selected.Mode = protocol.WorkModePlan
+			}
+			selection := role.Model
+			if override, ok := draft.Models[role.ID]; ok && isValidRoleModel(&override) {
+				cp := override
+				selection = &cp
+			}
+			if isValidRoleModel(selection) {
+				if cfg, cerr := startModelConfig(ctx, db, selected, *selection); cerr == nil {
+					selected = cfg
+				}
 			}
 		}
 	}
@@ -264,6 +272,10 @@ func fallbackStartModel(ctx context.Context, db *sql.Conn, draft protocol.Conver
 		return nil, nil
 	}
 	if draft.Role != nil {
+		if override, ok := draft.Models[draft.Role.ID]; ok && isValidRoleModel(&override) {
+			cp := override
+			return &cp, nil
+		}
 		role, err := readSelectedRole(ctx, db, *draft.Role)
 		if err != nil {
 			return nil, err

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -894,7 +895,9 @@ func TestModuleSessionCoordinatorGroupCaptureAndMultiMentionQueue(t *testing.T) 
 		if err != nil {
 			return err
 		}
-		if sess.Roles.SelectedRole != lead.ID || len(sess.Roles.Profiles) != 2 || len(sess.Roles.Providers) != 1 || sess.Roles.Providers[0].ID != leadProv {
+		if sess.Roles.SelectedRole != lead.ID || len(sess.Roles.Profiles) != 2 || len(sess.Roles.Providers) != 2 ||
+			!slices.ContainsFunc(sess.Roles.Providers, func(p protocol.ConversationProvider) bool { return p.ID == leadProv }) ||
+			!slices.ContainsFunc(sess.Roles.Providers, func(p protocol.ConversationProvider) bool { return p.ID == memberProv }) {
 			return fmt.Errorf("StartModuleSession did not capture coordinator group speaker roles: %+v", sess.Roles)
 		}
 
@@ -977,6 +980,26 @@ func TestModuleSessionCoordinatorGroupCaptureAndMultiMentionQueue(t *testing.T) 
 		}
 		if coordQueued.Turn.Roles.SelectedRole != lead.ID || coordQueued.Turn.Roles.GroupObserver || coordQueued.Turn.Roles.GroupReplyTo != nil || len(coordQueued.Message.References) != 2 {
 			return fmt.Errorf("two non-lead mentions routed unexpectedly: roles=%+v refs=%d", coordQueued.Turn.Roles, len(coordQueued.Message.References))
+		}
+
+		// Interactive user message mentioning @Lead + 2 non-lead members collapses
+		// into 1 coordinator orchestration turn; QueueModuleTurn (allowSequentialWithLead)
+		// still queues 3 sequential turns for request_member_opinions.
+		leadPlusTwo := protocol.ConversationInput{
+			Text: "@Coordinator @Developer @Security audit this",
+			References: []protocol.ConversationReference{
+				{Label: "@Coordinator", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: lead.ID, Revision: lead.Revision}}},
+				{Label: "@Developer", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: member.ID, Revision: member.Revision}}},
+				{Label: "@Security", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: peer.ID, Revision: peer.Revision}}},
+			},
+		}
+		interactiveInputs, _, err := contactReplyInputs(ctx, db, sess.Association, leadPlusTwo)
+		if err != nil || len(interactiveInputs) != 1 {
+			return fmt.Errorf("interactive @Lead @Member1 @Member2 = (%d, %v), want 1 coordinator turn", len(interactiveInputs), err)
+		}
+		moduleInputs, _, err := contactReplyInputsWithMode(ctx, db, sess.Association, leadPlusTwo, true)
+		if err != nil || len(moduleInputs) != 3 {
+			return fmt.Errorf("module [member1, member2, lead] = (%d, %v), want 3 sequential turns", len(moduleInputs), err)
 		}
 		return nil
 	}); err != nil {

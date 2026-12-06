@@ -57,6 +57,7 @@ type TaskDeliveryPost = moduleapi.TaskDeliveryPost
 type SessionContextStats = moduleapi.SessionContextStats
 type SessionBotSwitch = moduleapi.SessionBotSwitch
 type SessionHandoffHost = moduleapi.SessionHandoffHost
+type ProjectTaskSessionHandoffHost = moduleapi.ProjectTaskSessionHandoffHost
 
 const (
 	DirectoryRole = store.DirectoryRole

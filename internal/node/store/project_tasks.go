@@ -105,22 +105,35 @@ func PrepareProjectTaskApproval(ctx context.Context, db *sql.Conn, approval prot
 // active authenticated source turn and its declaring module.
 type directoryTaskSourceKey struct{}
 
+var startProjectTaskFields = map[string]struct{}{
+	"execution_node":    {},
+	"task":              {},
+	"item":              {},
+	"revision":          {},
+	"project":           {},
+	"worktree":          {},
+	"isolation":         {},
+	"team":              {},
+	"role":              {},
+	"parent_task":       {},
+	"source_group":      {},
+	"mode":              {},
+	"message":           {},
+	"title":             {},
+	"source_model":      {},
+	"source_permission": {},
+}
+
 // NormalizeProjectTaskArguments strips optional "role:" / "team:" prefixes
 // from role.id and team.id so callers forwarding board owner tokens (such as
-// "role:<uuid>") decode cleanly as bare UUIDs, and strips product-layer
-// orchestration extension keys so strict Harness decoding stays clean.
+// "role:<uuid>") decode cleanly as bare UUIDs while preserving unknown keys so
+// strict tool argument validation still rejects unexpected fields.
 func NormalizeProjectTaskArguments(raw json.RawMessage) json.RawMessage {
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(raw, &obj) != nil || obj == nil {
 		return raw
 	}
 	changed := false
-	for _, extKey := range []string{"batch_id", "batch_goal", "reviewer_role", "supersedes", "resolves", "repair", "repair_item"} {
-		if _, ok := obj[extKey]; ok {
-			delete(obj, extKey)
-			changed = true
-		}
-	}
 	for _, spec := range [2]struct{ key, prefix string }{{"role", "role:"}, {"team", "team:"}} {
 		field, ok := obj[spec.key]
 		if !ok {
@@ -154,13 +167,39 @@ func NormalizeProjectTaskArguments(raw json.RawMessage) json.RawMessage {
 	return out
 }
 
+// normalizeStoredStartProjectTaskArguments normalizes role/team prefixes and
+// keeps only StartProjectTaskInput fields when re-decoding prepared approval
+// arguments that may carry product-layer wrapper keys.
+func normalizeStoredStartProjectTaskArguments(raw json.RawMessage) json.RawMessage {
+	normalized := NormalizeProjectTaskArguments(raw)
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(normalized, &obj) != nil || obj == nil {
+		return normalized
+	}
+	changed := false
+	for key := range obj {
+		if _, known := startProjectTaskFields[key]; !known {
+			delete(obj, key)
+			changed = true
+		}
+	}
+	if !changed {
+		return normalized
+	}
+	out, err := json.Marshal(obj)
+	if err != nil {
+		return normalized
+	}
+	return out
+}
+
 func displayedProjectTask(ctx context.Context, db *sql.Conn, approval protocol.ConversationApproval) (protocol.StartProjectTaskInput, error) {
 	var input protocol.StartProjectTaskInput
 	call, err := approvalRequest(ctx, db, approval)
 	if err != nil {
 		return input, err
 	}
-	if err = protocol.DecodeObject(NormalizeProjectTaskArguments(call.Arguments), &input, []string{"message"}, true); err != nil {
+	if err = protocol.DecodeObject(normalizeStoredStartProjectTaskArguments(call.Arguments), &input, []string{"message"}, true); err != nil {
 		return input, invalid("invalid project task arguments")
 	}
 	queued, err := queuedInvocationInput(ctx, db, approval.Turn)
@@ -614,7 +653,7 @@ func StartProjectTaskBound(ctx context.Context, db *sql.Conn, node protocol.Node
 	if err != nil {
 		return result, nil, err
 	}
-	if sourceSession.IsSailryBotDiscussion() {
+	if strings.TrimSpace(input.Mode) == "" && sourceSession.IsSailryBotDiscussion() {
 		// The discussion mode controls only the source turn. Preserve the
 		// saved mode at that turn's revision for an independent executor that
 		// falls back to the source configuration; never re-read current mode.

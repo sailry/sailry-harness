@@ -2942,6 +2942,10 @@ func (h nodeModuleHost) ReadSessionContextStats(ctx context.Context, session pro
 }
 
 func (h nodeModuleHost) ReadRoleContextWindow(ctx context.Context, role protocol.RoleReference) (uint32, error) {
+	return h.ReadRoleContextWindowInTeam(ctx, role, nil)
+}
+
+func (h nodeModuleHost) ReadRoleContextWindowInTeam(ctx context.Context, role protocol.RoleReference, team *protocol.TeamID) (uint32, error) {
 	if h.node == nil || h.moduleID == "" {
 		return 0, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "module identity is required"}
 	}
@@ -2956,10 +2960,28 @@ func (h nodeModuleHost) ReadRoleContextWindow(ctx context.Context, role protocol
 			return err
 		}
 		localCtx := store.WithCapturedUser(store.WithUser(ctx, local), local.ID)
-		limit, err = store.ReadRoleContextWindow(localCtx, db, role)
+		limit, err = store.ReadRoleContextWindowInTeam(localCtx, db, role, team)
 		return err
 	})
 	return limit, err
+}
+
+func (h nodeModuleHost) RebindProjectTaskWorkSession(ctx context.Context, previousSession, nextSession protocol.SessionID, role *protocol.RoleReference, worktree protocol.WorktreeID) error {
+	if h.node == nil || h.moduleID == "" {
+		return &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "module identity is required"}
+	}
+	if err := requireLocalOrInternalCaller(ctx); err != nil {
+		return err
+	}
+	ctx = h.node.pluginContext(ctx)
+	return h.node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
+		local, err := store.LocalUser(ctx, db)
+		if err != nil {
+			return err
+		}
+		localCtx := store.WithCapturedUser(store.WithUser(ctx, local), local.ID)
+		return store.RebindProjectTaskWorkSession(localCtx, db, h.moduleID, previousSession, nextSession, role, worktree)
+	})
 }
 
 func (h nodeModuleHost) SwitchModuleSessionBot(ctx context.Context, req moduleapi.SessionBotSwitch) (protocol.Session, error) {

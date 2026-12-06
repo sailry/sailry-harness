@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -287,6 +288,61 @@ func TestChannelCanRecordGroupMessagesWithoutStartingWork(t *testing.T) {
 		}
 		_, _, err = QueueModuleTurn(ctx, db, node, rule.Module, session, message, protocol.TurnOrigin{Label: "Channel"}, "owner-event", true, now)
 		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPostTaskDeliveryRefreshesDirectoryGroupRoster(t *testing.T) {
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	rule := DirectoryDiscussionRegistration{DirectoryDiscussion: DirectoryDiscussion{Namespace: "example-product", Kind: "team_contact", Directory: DirectoryTeam}, Module: "assistant"}
+	ctx := WithDirectoryDiscussions(t.Context(), DirectoryDiscussions{{rule.Namespace, rule.Kind}: rule})
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		team, _, err := putGroupRecipient(ctx, db, "roster-refresh", base.Config)
+		if err != nil {
+			return err
+		}
+		draft := protocol.DefaultConversationStart()
+		draft.Association = &protocol.ConversationAssociation{Namespace: rule.Namespace, Kind: rule.Kind, ID: team.ID.String()}
+		draft.Config = &base.Config
+		session, _, err := StartModuleSession(ctx, db, node, storage.Profile, rule.Module, draft, "group", now)
+		if err != nil {
+			return err
+		}
+		extra := protocol.DefaultRoleProfile()
+		extra.ID = protocol.NewRoleID()
+		extra.Key = "roster-extra"
+		extra.Name = "Extra Member"
+		extra.Model = &protocol.RoleModel{Provider: base.Config.Provider, Model: base.Config.Model}
+		extraOut, _, err := ExecuteTeamCommandAt(ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: extra}}, now)
+		if err != nil {
+			return err
+		}
+		savedExtra := extraOut.Data.(protocol.RoleProfile)
+		team.Members = append(team.Members, savedExtra.ID)
+		if _, _, err := ExecuteTeamCommandAt(ctx, db, protocol.Command{Kind: "put_team", Data: &protocol.CommandPutTeamPayload{Team: team, ExpectedRevision: team.Revision}}, now); err != nil {
+			return err
+		}
+		added, run, _, _, err := PostTaskDelivery(ctx, db, node, TaskDeliveryPost{
+			Session:  session,
+			DedupKey: "after-member-add",
+			Text:     "Delivery after roster update",
+		}, now)
+		if err != nil || !added {
+			return fmt.Errorf("PostTaskDelivery: added=%v err=%w", added, err)
+		}
+		var rolesRaw []byte
+		if err := db.QueryRowContext(ctx, "SELECT roles FROM turns WHERE id=?1", run.Turn.String()).Scan(&rolesRaw); err != nil {
+			return err
+		}
+		var captured protocol.RoleSnapshot
+		if err := json.Unmarshal(rolesRaw, &captured); err != nil {
+			return err
+		}
+		if len(captured.Profiles) != len(team.Members) {
+			return fmt.Errorf("delivery turn captured %d profiles, want %d", len(captured.Profiles), len(team.Members))
+		}
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}

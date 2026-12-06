@@ -186,10 +186,118 @@ func TestNormalizeProjectTaskArgumentsStripsRoleAndTeamPrefixes(t *testing.T) {
 		projID.String(), roleID.String(),
 	))
 	var decodedOrch protocol.StartProjectTaskInput
-	if err := protocol.DecodeObject(NormalizeProjectTaskArguments(withOrch), &decodedOrch, []string{"project", "message"}, true); err != nil {
+	if err := protocol.DecodeObject(normalizeStoredStartProjectTaskArguments(withOrch), &decodedOrch, []string{"project", "message"}, true); err != nil {
 		t.Fatalf("DecodeObject with orchestration keys failed: %v", err)
 	}
 	if decodedOrch.Role == nil || decodedOrch.Role.ID != roleID {
 		t.Fatalf("unexpected decodedOrch role: %+v", decodedOrch.Role)
+	}
+}
+
+func TestReadRoleContextWindowInTeamAndRebindProjectTaskWork(t *testing.T) {
+	t.Parallel()
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+
+	err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		second := protocol.DefaultConversationProvider()
+		second.ID = protocol.NewProviderID()
+		second.Name = "BigCtx"
+		second.Endpoint = "https://bigctx.example.test/v1"
+		second.Api = protocol.ConversationModelApiResponses
+		second.Authentication = protocol.AuthenticationApiKey
+		second.Enabled = true
+		m := protocol.DefaultConversationModel()
+		m.ID, m.Context, m.Output, m.Tools = "big-256k", 256000, 16384, true
+		second.Models = []protocol.ConversationModel{m}
+		second.DefaultModel = m.ID
+		secret := protocol.NewSecret("big-key")
+		out, _, err := ExecuteProviderCommand(ctx, db, node, protocol.Request{Command: protocol.Command{Kind: "save_provider", Data: &protocol.CommandSaveProviderPayload{
+			Provider: second, Secret: &secret,
+		}}}, nil)
+		if err != nil {
+			return err
+		}
+		bigProv := out.Data.(protocol.ConversationProvider).ID
+
+		leadRole := protocol.DefaultRoleProfile()
+		leadRole.ID, leadRole.Key, leadRole.Name = protocol.NewRoleID(), "lead", "Lead"
+		leadRole.Model = &protocol.RoleModel{Provider: bigProv, Model: "big-256k"}
+		leadRole, err = putRole(ctx, db, leadRole, 0)
+		if err != nil {
+			return err
+		}
+		memberRole := protocol.DefaultRoleProfile()
+		memberRole.ID, memberRole.Key, memberRole.Name = protocol.NewRoleID(), "worker", "Worker"
+		memberRole, err = putRole(ctx, db, memberRole, 0)
+		if err != nil {
+			return err
+		}
+		team := protocol.DefaultTeamProfile()
+		team.ID, team.Key, team.Name = protocol.NewTeamID(), "grp", "Group"
+		team.Members = []protocol.RoleID{leadRole.ID, memberRole.ID}
+		team.Lead = &leadRole.ID
+		team, err = putTeam(ctx, db, team, 0)
+		if err != nil {
+			return err
+		}
+
+		// ReadRoleContextWindowInTeam inherits Lead's 256k context window for unset member.
+		win, err := ReadRoleContextWindowInTeam(ctx, db, protocol.RoleReference{ID: memberRole.ID, Revision: memberRole.Revision}, &team.ID)
+		if err != nil || win != 256000 {
+			return fmt.Errorf("ReadRoleContextWindowInTeam = (%d, %v), want 256000", win, err)
+		}
+
+		// RebindProjectTaskWorkSession updates project_task_work.session while preserving SourceGroup.
+		local, err := LocalUser(ctx, db)
+		if err != nil {
+			return err
+		}
+		workID := protocol.NewRequestID()
+		prevSess := base.ID
+		projID := protocol.NewProjectID()
+		if base.Project != nil {
+			projID = *base.Project
+		} else {
+			if _, err := db.ExecContext(ctx, "INSERT INTO projects(id,name,path,appearance,visibility,owner) VALUES(?1,'rebind','/tmp/rebind',X'7B7D','private',?2)", projID.String(), local.ID.String()); err != nil {
+				return err
+			}
+			wtID := protocol.NewWorktreeID()
+			if _, err := db.ExecContext(ctx, "INSERT INTO worktrees(id,project,path,main) VALUES(?1,?2,'/tmp/rebind',1)", wtID.String(), projID.String()); err != nil {
+				return err
+			}
+		}
+		work := protocol.ProjectTaskWork{
+			ID:          workID,
+			Project:     projID,
+			Session:     &prevSess,
+			SourceGroup: &team.ID,
+			State:       protocol.ProjectTaskWorkSubmitted,
+		}
+		workBody, _ := encode(work)
+		if _, err := db.ExecContext(ctx, `INSERT INTO project_task_work(id,owner,project,session,input,body) VALUES(?1,?2,?3,?4,X'7B7D',?5)`,
+			workID.String(), local.ID.String(), projID.String(), prevSess.String(), workBody); err != nil {
+			return err
+		}
+		nextDraft := protocol.DefaultConversationStart()
+		nextDraft.Project = &projID
+		nextDraft.Execution = protocol.ConversationExecutionTeam
+		nextDraft.Role = &protocol.RoleReference{ID: memberRole.ID, Revision: memberRole.Revision}
+		nextDraft.Config = &base.Config
+		nextSess, _, err := StartModuleSession(ctx, db, node, storage.Profile, "mod/tasks", nextDraft, "", now)
+		if err != nil {
+			return err
+		}
+		if err := RebindProjectTaskWorkSession(ctx, db, "mod/tasks", prevSess, nextSess, &protocol.RoleReference{ID: memberRole.ID, Revision: memberRole.Revision}, protocol.WorktreeID{}); err != nil {
+			return err
+		}
+		rebound, err := readProjectTaskWorkForSession(ctx, db, local.ID, nextSess)
+		if err != nil || rebound == nil || rebound.ID != workID || rebound.SourceGroup == nil || *rebound.SourceGroup != team.ID {
+			return fmt.Errorf("rebound project_task_work = (%+v, %v), want workID=%s sourceGroup=%s", rebound, err, workID, team.ID)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

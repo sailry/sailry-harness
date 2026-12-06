@@ -84,16 +84,32 @@ func ReadSessionContextStats(ctx context.Context, db *sql.Conn, sessionID protoc
 // a role's configured model, falling back to the node's default model. Returns
 // 0 when unknown.
 func ReadRoleContextWindow(ctx context.Context, db *sql.Conn, roleRef protocol.RoleReference) (uint32, error) {
+	return ReadRoleContextWindowInTeam(ctx, db, roleRef, nil)
+}
+
+// ReadRoleContextWindowInTeam resolves the effective context window (in tokens)
+// for a role using the unified model inheritance chain (Team.MemberModels[role]
+// > Role.Model > Team Lead model), falling back to the node's default model.
+// Returns 0 when unknown.
+func ReadRoleContextWindowInTeam(ctx context.Context, db *sql.Conn, roleRef protocol.RoleReference, teamID *protocol.TeamID) (uint32, error) {
 	type modelTarget struct {
 		provider protocol.ProviderID
 		model    string
 	}
 	var candidates [2]modelTarget
 	n := 0
-	if role, err := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", roleRef.ID.String()); err != nil {
+	var team *protocol.TeamProfile
+	if teamID != nil && *teamID != (protocol.TeamID{}) {
+		var err error
+		team, err = readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", teamID.String())
+		if err != nil {
+			return 0, err
+		}
+	}
+	if resolved, err := resolveTeamMemberModel(ctx, db, team, roleRef.ID, nil); err != nil {
 		return 0, err
-	} else if role != nil && role.Model != nil {
-		candidates[n] = modelTarget{provider: role.Model.Provider, model: role.Model.Model}
+	} else if isValidRoleModel(resolved) {
+		candidates[n] = modelTarget{provider: resolved.Provider, model: resolved.Model}
 		n++
 	}
 	if defaults, err := ReadDefaults(ctx, db); err != nil {
@@ -211,11 +227,16 @@ func SwitchModuleSessionBot(ctx context.Context, db *sql.Conn, node protocol.Nod
 	}
 	if !roleReadOnly {
 		if req.Mode != "" {
-			switch req.Mode {
-			case protocol.WorkModePlan, protocol.WorkModeCode, protocol.WorkModeFlagship:
-				session.Config.Mode = req.Mode
-			default:
-				return protocol.Session{}, nil, invalid("unsupported work mode")
+			if req.Mode == protocol.WorkModePlan {
+				session.Config.Mode = protocol.WorkModePlan
+				session.Config.Options = nil
+			} else {
+				resolvedMode, resolvedOpts, merr := resolveProjectTaskMode(ctx, db, string(req.Mode))
+				if merr != nil {
+					return protocol.Session{}, nil, merr
+				}
+				session.Config.Mode = resolvedMode
+				session.Config.Options = resolvedOpts
 			}
 		} else if req.Role.ID != (protocol.RoleID{}) && session.Config.Mode == protocol.WorkModePlan {
 			session.Config.Mode = protocol.WorkModeCode
@@ -274,4 +295,57 @@ func SwitchModuleSessionBot(ctx context.Context, db *sql.Conn, node protocol.Nod
 		}
 	}
 	return revised, events, nil
+}
+
+// RebindProjectTaskWorkSession rebinds an existing project_task_work record
+// from previousSession to nextSession when a native module continues a task in
+// a fresh session, preserving SourceGroup and project task metadata.
+func RebindProjectTaskWorkSession(ctx context.Context, db *sql.Conn, moduleID string, previousSession, nextSession protocol.SessionID, role *protocol.RoleReference, worktree protocol.WorktreeID) error {
+	if moduleID == "" {
+		return fault(protocol.ErrorCodePermissionDenied, "module identity is required")
+	}
+	if caller, ok := UserFromContext(ctx); ok && !caller.Local {
+		return fault(protocol.ErrorCodePermissionDenied, "operation is restricted to the local user")
+	}
+	if previousSession == (protocol.SessionID{}) || nextSession == (protocol.SessionID{}) || previousSession == nextSession {
+		return nil
+	}
+	local, err := LocalUser(ctx, db)
+	if err != nil {
+		return err
+	}
+	ctx = WithCapturedUser(WithUser(ctx, local), local.ID)
+	if _, err := ReadSession(ctx, db, nextSession); err != nil {
+		return err
+	}
+	var workID string
+	var workBody []byte
+	qerr := db.QueryRowContext(ctx, `SELECT id, body FROM project_task_work WHERE owner=?1 AND session=?2`, local.ID.String(), previousSession.String()).Scan(&workID, &workBody)
+	if errors.Is(qerr, sql.ErrNoRows) {
+		return nil
+	}
+	if qerr != nil {
+		return qerr
+	}
+	var work protocol.ProjectTaskWork
+	if err := json.Unmarshal(workBody, &work); err != nil {
+		return err
+	}
+	next := nextSession
+	work.Session = &next
+	work.State = protocol.ProjectTaskWorkInProgress
+	if role != nil && role.ID != (protocol.RoleID{}) {
+		ref := *role
+		work.Role = &ref
+		work.Team = nil
+	}
+	if worktree != (protocol.WorktreeID{}) {
+		work.Worktree = worktree
+	}
+	enc, err := encode(work)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `UPDATE project_task_work SET session=?2, execution_stopped=0, body=?3 WHERE id=?1`, workID, nextSession.String(), enc)
+	return err
 }

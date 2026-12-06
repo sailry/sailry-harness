@@ -185,3 +185,10 @@ type SessionHandoffHost interface {
 	ReadRoleContextWindow(ctx context.Context, role protocol.RoleReference) (uint32, error)
 	SwitchModuleSessionBot(ctx context.Context, req SessionBotSwitch) (protocol.Session, error)
 }
+
+// ProjectTaskSessionHandoffHost extends SessionHandoffHost with team-aware
+// context-window resolution and fresh-session project_task_work rebinding.
+type ProjectTaskSessionHandoffHost interface {
+	ReadRoleContextWindowInTeam(ctx context.Context, role protocol.RoleReference, team *protocol.TeamID) (uint32, error)
+	RebindProjectTaskWorkSession(ctx context.Context, previousSession, nextSession protocol.SessionID, role *protocol.RoleReference, worktree protocol.WorktreeID) error
+}

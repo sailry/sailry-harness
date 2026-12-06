@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,6 +29,57 @@ func cloneOptionalRoleID(id *protocol.RoleID) *protocol.RoleID {
 	}
 	copied := *id
 	return &copied
+}
+
+// deliveryTurnRoles refreshes a directory discussion's roster snapshot when
+// posting a delivery turn so member additions or removals stay consistent
+// without mutating session_revisions or bumping ExpectedRevision.
+func deliveryTurnRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID, session protocol.Session) protocol.RoleSnapshot {
+	if !session.Association.IsDirectoryDiscussion() {
+		return session.Roles
+	}
+	target, name, _, err := contactSelection(ctx, db, session.Association)
+	if err != nil {
+		return session.Roles
+	}
+	if target.Team != nil {
+		teamProfile, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", target.Team.ID.String())
+		if err != nil || teamProfile == nil {
+			return session.Roles
+		}
+		if teamProfile.Lead != nil && slices.Contains(teamProfile.Members, *teamProfile.Lead) {
+			roles, err := CaptureGroupSpeakerRoles(ctx, db, node, target.Team, teamProfile.MemberModels, *teamProfile.Lead)
+			if err != nil {
+				return session.Roles
+			}
+			roles.SelectedRole = *teamProfile.Lead
+			roles.ReplySpeaker = name
+			for _, p := range roles.Profiles {
+				if p.ID == *teamProfile.Lead && strings.TrimSpace(p.Name) != "" {
+					roles.ReplySpeaker = p.Name
+					break
+				}
+			}
+			return roles
+		}
+		roles, err := CaptureSessionRoles(ctx, db, node, protocol.ConversationExecutionTeam, target.Team, nil)
+		if err != nil {
+			return session.Roles
+		}
+		roles.ReplySpeaker = name
+		return roles
+	}
+	if target.Role != nil {
+		roles, err := SelectSessionRoles(ctx, db, node, session.Roles, []protocol.RoleReference{*target.Role})
+		if err != nil {
+			return session.Roles
+		}
+		roles.SelectedRole = target.Role.ID
+		roles.Team = nil
+		roles.ReplySpeaker = name
+		return roles
+	}
+	return session.Roles
 }
 
 // LatestDirectorySession returns the newest active owner session bound to
@@ -110,7 +162,7 @@ func PostTaskDelivery(ctx context.Context, db *sql.Conn, node protocol.NodeID, p
 	if _, err := db.ExecContext(ctx, "INSERT INTO requests(caller,id,body,status) VALUES(?1,?2,?3,'completed')", node[:], request.ID.String(), reqBody); err != nil {
 		return false, protocol.ConversationRun{}, protocol.ConversationEntry{}, nil, err
 	}
-	rolesBody, err := encode(session.Roles)
+	rolesBody, err := encode(deliveryTurnRoles(ctx, db, node, session))
 	if err != nil {
 		return false, protocol.ConversationRun{}, protocol.ConversationEntry{}, nil, err
 	}

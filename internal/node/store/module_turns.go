@@ -498,7 +498,7 @@ func queueModuleTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, mo
 		Message:          message,
 		AutoStart:        autoStart,
 	}})
-	inputs, ownerIndex, err := contactReplyInputs(ctx, db, session.Association, message)
+	inputs, ownerIndex, err := contactReplyInputsWithMode(ctx, db, session.Association, message, true)
 	if err != nil {
 		return protocol.TurnID{}, nil, err
 	}

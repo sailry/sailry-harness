@@ -25,12 +25,16 @@ func CaptureSessionRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		return value, invalid("invalid execution selection")
 	}
 	var err error
+	var requiredSpeaker protocol.RoleID
 	if team == nil {
 		value.Profiles, err = ReadRoles(ctx, db)
 	} else {
 		selected, e := readSelectedTeam(ctx, db, *team)
 		if e != nil {
 			return value, e
+		}
+		if selected.Lead != nil {
+			requiredSpeaker = *selected.Lead
 		}
 		value.Team = &protocol.TeamReference{ID: selected.ID, Revision: selected.Revision}
 		value.Instructions = selected.Instructions
@@ -73,7 +77,7 @@ func CaptureSessionRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	if err != nil {
 		return value, err
 	}
-	return completeRoleSnapshot(ctx, db, node, value)
+	return completeRoleSnapshotForSpeaker(ctx, db, node, value, requiredSpeaker)
 }
 func CaptureGroupSpeakerRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID, team *protocol.TeamSelection, models map[protocol.RoleID]protocol.RoleModel, speaker protocol.RoleID) (protocol.RoleSnapshot, error) {
 	value := protocol.DefaultRoleSnapshot()
@@ -98,28 +102,29 @@ func CaptureGroupSpeakerRoles(ctx context.Context, db *sql.Conn, node protocol.N
 		}
 		value.Profiles = append(value.Profiles, *role)
 	}
-	if override, ok := models[speaker]; ok && isValidRoleModel(&override) {
-		value.Models = map[protocol.RoleID]protocol.RoleModel{speaker: override}
-	} else if memberModel, ok := selected.MemberModels[speaker]; ok && isValidRoleModel(&memberModel) {
-		value.Models = map[protocol.RoleID]protocol.RoleModel{speaker: memberModel}
-	} else {
-		var speakerRole *protocol.RoleProfile
-		for i := range value.Profiles {
-			if value.Profiles[i].ID == speaker {
-				speakerRole = &value.Profiles[i]
-				break
-			}
+	leadModel, e := resolveTeamLeadModel(ctx, db, *selected, value.Profiles)
+	if e != nil {
+		return value, e
+	}
+	effectiveModels := map[protocol.RoleID]protocol.RoleModel{}
+	for id, model := range selected.MemberModels {
+		if isValidRoleModel(&model) {
+			effectiveModels[id] = model
 		}
-		if speakerRole == nil || !isValidRoleModel(speakerRole.Model) {
-			leadModel, e := resolveTeamLeadModel(ctx, db, *selected, value.Profiles)
-			if e != nil {
-				return value, e
-			}
-			if leadModel != nil {
-				value.Models = map[protocol.RoleID]protocol.RoleModel{speaker: *leadModel}
+	}
+	for id, model := range models {
+		if isValidRoleModel(&model) {
+			effectiveModels[id] = model
+		}
+	}
+	if leadModel != nil {
+		for _, role := range value.Profiles {
+			if _, ok := effectiveModels[role.ID]; !ok && !isValidRoleModel(role.Model) {
+				effectiveModels[role.ID] = *leadModel
 			}
 		}
 	}
+	value.Models = effectiveModels
 	return completeRoleSnapshotForSpeaker(ctx, db, node, value, speaker)
 }
 
@@ -129,6 +134,7 @@ func completeRoleSnapshot(ctx context.Context, db *sql.Conn, node protocol.NodeI
 
 func completeRoleSnapshotForSpeaker(ctx context.Context, db *sql.Conn, node protocol.NodeID, value protocol.RoleSnapshot, speaker protocol.RoleID) (protocol.RoleSnapshot, error) {
 	required := map[protocol.ProviderID]bool{}
+	optional := map[protocol.ProviderID]bool{}
 	ids := map[protocol.RoleID]bool{}
 	keys := map[string]bool{}
 	for _, role := range value.Profiles {
@@ -139,8 +145,12 @@ func completeRoleSnapshotForSpeaker(ctx context.Context, db *sql.Conn, node prot
 			return value, invalid("session roles must have distinct identities and keys")
 		}
 		ids[role.ID], keys[role.Key] = true, true
-		if role.Model != nil && (speaker == (protocol.RoleID{}) || role.ID == speaker) {
-			required[role.Model.Provider] = true
+		if role.Model != nil {
+			if speaker == (protocol.RoleID{}) || role.ID == speaker {
+				required[role.Model.Provider] = true
+			} else {
+				optional[role.Model.Provider] = true
+			}
 		}
 	}
 	for id, model := range value.Models {
@@ -149,6 +159,8 @@ func completeRoleSnapshotForSpeaker(ctx context.Context, db *sql.Conn, node prot
 		}
 		if speaker == (protocol.RoleID{}) || id == speaker {
 			required[model.Provider] = true
+		} else {
+			optional[model.Provider] = true
 		}
 	}
 	captured := value.Providers
@@ -191,6 +203,33 @@ func completeRoleSnapshotForSpeaker(ctx context.Context, db *sql.Conn, node prot
 			}
 		}
 		value.Providers = append(value.Providers, provider)
+	}
+	if speaker != (protocol.RoleID{}) && len(optional) > 0 {
+		optOrdered := []protocol.ProviderID{}
+		for id := range optional {
+			if !required[id] {
+				optOrdered = append(optOrdered, id)
+			}
+		}
+		sort.Slice(optOrdered, func(i, j int) bool { return optOrdered[i].String() < optOrdered[j].String() })
+		for _, id := range optOrdered {
+			provider, err := listedRoleProvider(ctx, db, id)
+			if err != nil {
+				index := slices.IndexFunc(captured, func(p protocol.ConversationProvider) bool { return p.ID == id })
+				if index < 0 {
+					continue
+				}
+				provider = captured[index]
+			}
+			provider, err = CaptureProvider(ctx, db, provider)
+			if err != nil {
+				continue
+			}
+			if provider.Credential != nil && provider.Credential.Node != node {
+				continue
+			}
+			value.Providers = append(value.Providers, provider)
+		}
 	}
 	return value, nil
 }
