@@ -3,6 +3,7 @@ package live
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
@@ -11,6 +12,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/protocol"
+	teamsdesktop "github.com/sailry/sailry-harness/modules/teams/desktop"
 )
 
 func TestMountedBotConversationSlashNewStartsFreshDraft(t *testing.T) {
@@ -431,5 +433,163 @@ func TestComposerPlaceholderOverridesDefaultAndPerMount(t *testing.T) {
 	}
 	if box3.Placeholder == "Ask a Bot or dispatch project tasks" {
 		t.Fatalf("mounted project session leaked Bot placeholder: %q", box3.Placeholder)
+	}
+}
+
+func TestMountedBotSlashNewResolvesUpdatedRoleModelAndActionableNotice(t *testing.T) {
+	snapshot := conversationDefaultsSnapshot()
+	if len(snapshot.Providers) == 0 || len(snapshot.Providers[0].Models) == 0 {
+		t.Fatal("conversationDefaultsSnapshot has no provider/model")
+	}
+	validProvider := snapshot.Providers[0].ID
+	validModel := snapshot.Providers[0].Models[0].ID
+	staleProvider := protocol.ProviderID{99}
+
+	botID := protocol.RoleID{42}
+	snapshot.Roles = []protocol.RoleProfile{{
+		ID:       botID,
+		Revision: 2,
+		Key:      "qwen-bot",
+		Name:     "千问",
+		Model: &protocol.RoleModel{
+			Provider: validProvider,
+			Model:    validModel,
+		},
+	}}
+	existing := protocol.DefaultSession()
+	existing.ID = protocol.SessionID{17}
+	existing.Revision = 1
+	existing.Config.Provider = staleProvider
+	existing.Config.Model = "deleted-old-model"
+	snapshot.Sessions = []protocol.Session{existing}
+
+	source := &conversationTestTransport{snapshot: snapshot}
+	controller := client.New(source)
+	if err := controller.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = controller.Close() })
+	r, err := NewWithAssembly(t.Context(), controller, preferences.Open(filepath.Join(t.TempDir(), "prefs.json")), shell.Assembly{EnableProjects: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.workers.Wait(); _ = r.Close() })
+
+	mounted := &windowDockedConversation{
+		runtime: r,
+		spec: view.ConversationSpec{
+			Draft: &view.ConversationDraft{
+				Role: botID,
+			},
+			Match:             func(view.Session) bool { return true },
+			HideNewSession:    true,
+			HideHistory:       true,
+			HideModeControls:  true,
+			HideModelControls: true,
+		},
+	}
+	defer mounted.close()
+
+	window := ui.NewTester(func(c *ui.Context) {
+		r.drain(c)
+		ui.Column(c).Fill().Children(func() { mounted.render(c) })
+		r.finishFrame()
+	}, 720, 480)
+	window.SetLocale("zh-CN")
+	window.Frame()
+	window.Frame()
+
+	// Seed the existing session's composer with the deleted old model to
+	// mirror changing a Bot's model before typing /new.
+	oldComp := r.App.Composer(existing.ID.String())
+	oldComp.Model = modelKey(staleProvider, "deleted-old-model")
+	oldComp.Draft = "/new"
+	oldComp.Focus()
+	window.Frame()
+	window.Key(0, ui.KeyEnter)
+	window.Frame()
+	window.Frame()
+
+	if mounted.draft == nil {
+		t.Fatal("after /new, expected a fresh draft")
+	}
+	if window.HasText(i18n.In("zh-CN", "composer_notice_select_model")) {
+		t.Fatalf("after /new on Bot with valid updated model, unexpectedly showed missing-model notice: %v", window.Texts())
+	}
+	freshComp := r.App.Composer(mounted.draft.ID)
+	wantModel := modelKey(validProvider, validModel)
+	if freshComp.Model != wantModel {
+		t.Fatalf("fresh Bot draft model = %q, want %q", freshComp.Model, wantModel)
+	}
+
+	// Now verify that when a Bot genuinely points to a missing/deleted model
+	// and HideModelControls is true, the Select Model notice action opens the
+	// Bot editor instead of the hidden inline model picker.
+	brokenSnap := conversationDefaultsSnapshot()
+	brokenSnap.Roles = []protocol.RoleProfile{{
+		ID:       botID,
+		Revision: 3,
+		Key:      "qwen-bot",
+		Name:     "千问",
+		Model: &protocol.RoleModel{
+			Provider: staleProvider,
+			Model:    "deleted-old-model",
+		},
+	}}
+	source2 := &conversationTestTransport{snapshot: brokenSnap}
+	controller2 := client.New(source2)
+	if err := controller2.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = controller2.Close() })
+	assembly2 := shell.Assemble(teamsdesktop.Register)
+	assembly2.EnableProjects = true
+	r2, err := NewWithAssembly(t.Context(), controller2, preferences.Open(filepath.Join(t.TempDir(), "prefs2.json")), assembly2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r2.workers.Wait(); _ = r2.Close() })
+
+	mounted2 := &windowDockedConversation{
+		runtime: r2,
+		spec: view.ConversationSpec{
+			Draft: &view.ConversationDraft{
+				Role: botID,
+			},
+			Match:             func(view.Session) bool { return true },
+			HideNewSession:    true,
+			HideHistory:       true,
+			HideModeControls:  true,
+			HideModelControls: true,
+		},
+	}
+	defer mounted2.close()
+
+	w2 := ui.NewTester(func(c *ui.Context) {
+		r2.drain(c)
+		ui.Column(c).Fill().Children(func() { mounted2.render(c) })
+		r2.finishFrame()
+	}, 720, 480)
+	w2.SetLocale("zh-CN")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		r2.workers.Wait()
+		w2.Frame()
+		if w2.HasText(i18n.In("zh-CN", "composer_notice_select_model")) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if !w2.HasText(i18n.In("zh-CN", "composer_notice_select_model")) {
+		t.Fatalf("expected missing-model notice for Bot with deleted model (connected=%v ready=%v models=%d): %v", r2.controller.Connected(), r2.modelProjection.ready, len(r2.models()), w2.Texts())
+	}
+	if err := w2.Click(i18n.In("zh-CN", "composer_select_model")); err != nil {
+		t.Fatalf("click select model notice button: %v", err)
+	}
+	w2.Frame()
+	w2.Frame()
+	if r2.App.Settings.Floating == nil || !r2.App.Settings.Floating.Current() {
+		t.Fatalf("clicking Select Model on hidden-picker Bot notice did not open floating Bot editor: floating=%+v", r2.App.Settings.Floating)
 	}
 }

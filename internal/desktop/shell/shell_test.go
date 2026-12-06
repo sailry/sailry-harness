@@ -551,7 +551,7 @@ func TestChinese(t *testing.T) {
 	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
 	tt.SetLocale("zh-CN")
 	tt.Frame()
-	for _, want := range []string{i18n.In("zh-CN", "project_add"), i18n.In("zh-CN", "preview")} {
+	for _, want := range []string{i18n.In("zh-CN", "conversation"), i18n.In("zh-CN", "preview")} {
 		if !tt.HasText(want) {
 			t.Errorf("zh-CN lacks %q: %q", want, tt.Texts())
 		}

@@ -663,7 +663,11 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			}
 			r.composerPermissions[comp] = mounted.spec.Permission
 		}
-		context, actions := r.scopedConversation(c, target, comp, draftScope, mounted.spec.ProjectMentions, mounted.spec.HideModeControls)
+		var fixedRole protocol.RoleID
+		if mounted.spec.Draft != nil {
+			fixedRole = mounted.spec.Draft.Role
+		}
+		context, actions := r.scopedConversation(c, target, comp, draftScope, fixedRole, mounted.spec.ProjectMentions, mounted.spec.HideModeControls)
 		if profile := mounted.spec.Profile; profile != nil {
 			context.SingleModel, context.HideDevelopment = true, profile.HideDevelopment
 			context.Models, context.Teams = models, nil
@@ -730,6 +734,23 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			context.LocationLocked, context.Docked, context.HideExecutionLocation = true, true, true
 		}
 		context.HideModelPicker = mounted.spec.HideModelControls
+		if context.HideModelPicker && context.Notice != nil && context.Notice.ActionLabel == i18n.T(c, "composer_select_model") {
+			// When the composer's inline model picker chip is hidden, OpenModelPicker
+			// has no rendered anchor; route the notice action to the Bot/Group editor
+			// or provider settings instead of a dead button.
+			switch {
+			case mounted.spec.Draft != nil && mounted.spec.Draft.Role != (protocol.RoleID{}) && context.EditRole != nil:
+				roleID := mounted.spec.Draft.Role.String()
+				context.Notice.OnAction = func() { context.EditRole(roleID) }
+			case mounted.spec.Draft != nil && mounted.spec.Draft.Team != (protocol.TeamID{}) && context.EditTeam != nil:
+				teamID := mounted.spec.Draft.Team.String()
+				context.Notice.OnAction = func() { context.EditTeam(teamID) }
+			case context.SelectModel != nil:
+				context.Notice.OnAction = context.SelectModel
+			default:
+				context.Notice.ActionLabel, context.Notice.OnAction = "", nil
+			}
+		}
 		context.ExecutorMentions = mounted.spec.ExecutorMentions
 		if mounted.spec.ComposerPlaceholder != nil {
 			if ph := strings.TrimSpace(mounted.spec.ComposerPlaceholder(c)); ph != "" {
@@ -1386,10 +1407,15 @@ func (mounted *windowDockedConversation) scopeDraft(comp *composer.State) {
 			comp.Team, comp.Mode, comp.Permission = "", composer.Code, composer.AskFirst
 		case draft.Team != (protocol.TeamID{}):
 			comp.Team = draft.Team.String()
-			for _, team := range r.snapshot().Teams {
-				if team.ID == draft.Team && team.Model != nil {
-					choice := memberChoice(comp, protocol.RoleProfile{Model: team.Model}, protocol.DefaultRoleSnapshot(), r.models())
-					comp.Model, comp.Effort, comp.Features = choice.Model, choice.Effort, choice.Features
+			snapshot := r.snapshot()
+			for _, team := range snapshot.Teams {
+				if team.ID == draft.Team {
+					if leadModel := teamLeadRoleModel(team, snapshot.Roles); leadModel != nil {
+						choice := roleModelChoice(comp, leadModel, r.models())
+						comp.Model, comp.Effort, comp.Features = choice.Model, choice.Effort, choice.Features
+					} else {
+						comp.Model, comp.Effort, comp.Features = "", 0, nil
+					}
 					break
 				}
 			}
@@ -1397,6 +1423,17 @@ func (mounted *windowDockedConversation) scopeDraft(comp *composer.State) {
 			// A team execution with no named team also represents a captured
 			// single role. The start request supplies the actual roster.
 			comp.Team = defaultTeamID
+			for _, role := range r.snapshot().Roles {
+				if role.ID == draft.Role {
+					if role.Model != nil {
+						choice := roleModelChoice(comp, role.Model, r.models())
+						comp.Model, comp.Effort, comp.Features = choice.Model, choice.Effort, choice.Features
+					} else {
+						comp.Model, comp.Effort, comp.Features = "", 0, nil
+					}
+					break
+				}
+			}
 		}
 	}
 	if mounted.resource != nil {

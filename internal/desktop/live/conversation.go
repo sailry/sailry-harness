@@ -91,10 +91,10 @@ func (r *Runtime) session(id string) (protocol.Session, bool) {
 }
 
 func (r *Runtime) conversation(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State) (*composer.Context, shell.ConversationActions) {
-	return r.scopedConversation(c, cv, comp, nil, false, false)
+	return r.scopedConversation(c, cv, comp, nil, protocol.RoleID{}, false, false)
 }
 
-func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State, draft *viewapi.ConversationDraft, projectMentions, hideModeControls bool) (*composer.Context, shell.ConversationActions) {
+func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State, draft *viewapi.ConversationDraft, fixedRole protocol.RoleID, projectMentions, hideModeControls bool) (*composer.Context, shell.ConversationActions) {
 	if root := r.localRuntime(); unsentDraft(cv) && root.draftsShown != nil {
 		root.draftsShown[cv.ID] = true
 	}
@@ -308,7 +308,11 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	}
 	teamUnsettled := r.teams != nil && r.teams.composers[cv.ID] != nil && (r.teams.composers[cv.ID].saving || r.teams.composers[cv.ID].pending != nil)
 	s, hasSession := r.session(cv.ID)
-	effective := r.effectiveComposerMessage(comp, s, hasSession, protocol.RoleID{}, ctx.DiscussionOnly || ctx.HideModeControls, false, composer.Message{
+	if fixedRole == (protocol.RoleID{}) && draft != nil {
+		fixedRole = draft.Role
+	}
+	includeTeamLead := (draft != nil && draft.Team != (protocol.TeamID{})) || (hasSession && isFixedRosterSession(s))
+	effective := r.effectiveComposerMessage(comp, s, hasSession, fixedRole, ctx.DiscussionOnly || ctx.HideModeControls, includeTeamLead, composer.Message{
 		Model: comp.Model, Mode: comp.Mode, Permission: comp.Permission, Features: comp.Features, Effort: selectedEffort,
 	})
 	config, _, err := r.composerConfig(comp, effective)
@@ -375,7 +379,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	r.projectInteractionStates(cv, ctx, c.Locale())
 	r.projectPluginComposer(c, cv, comp, ctx)
 	meterConfig := config
-	if meterEffective := r.effectiveComposerMessage(comp, s, hasSession, protocol.RoleID{}, ctx.DiscussionOnly || ctx.HideModeControls, true, composer.Message{
+	if meterEffective := r.effectiveComposerMessage(comp, s, hasSession, fixedRole, ctx.DiscussionOnly || ctx.HideModeControls, true, composer.Message{
 		Model: comp.Model, Mode: comp.Mode, Permission: comp.Permission, Features: comp.Features, Effort: selectedEffort,
 	}); meterEffective.Model != "" {
 		if resolved, _, cfgErr := r.composerConfig(comp, meterEffective); cfgErr == nil {
@@ -481,6 +485,31 @@ func (r *Runtime) effectiveComposerMessage(comp *composer.State, session protoco
 			settings.Permission = composer.AskFirst
 		}
 	}
+	if fixedRole != (protocol.RoleID{}) {
+		// Mounted Bot conversations bind their speaker directly to fixedRole;
+		// always resolve the role's current configured model from the live
+		// roster so editing the Bot's model or running /new never sticks to a
+		// stale or deleted model from an earlier session.
+		for _, role := range r.snapshot().Roles {
+			if role.ID != fixedRole {
+				continue
+			}
+			if role.Model == nil {
+				settings.Model, settings.Features, settings.Effort = "", nil, ""
+				return settings
+			}
+			member := roleModelChoice(comp, role.Model, r.models())
+			settings.Model, settings.Features, settings.Effort = member.Model, member.Features, ""
+			if member.Model != "" {
+				choice := composer.New(member.Model)
+				choice.Effort = member.Effort
+				if selected := choice.Chosen(r.models()); selected.Reasoning {
+					settings.Effort = choice.EffortName(nil, selected)
+				}
+			}
+			return settings
+		}
+	}
 	roleTarget := ""
 	if fixedRole != (protocol.RoleID{}) {
 		roleTarget = fixedRole.String()
@@ -492,7 +521,16 @@ func (r *Runtime) effectiveComposerMessage(comp *composer.State, session protoco
 		roleTarget = session.Roles.Profiles[0].ID.String()
 	}
 	if roleTarget != "" {
-		if member := comp.MemberModels[roleTarget]; member != nil && member.Model != "" {
+		member := comp.MemberModels[roleTarget]
+		if member == nil || member.Model == "" {
+			for _, role := range r.snapshot().Roles {
+				if role.ID.String() == roleTarget && role.Model != nil {
+					member = roleModelChoice(comp, role.Model, r.models())
+					break
+				}
+			}
+		}
+		if member != nil && member.Model != "" {
 			choice := composer.New(member.Model)
 			choice.Effort = member.Effort
 			settings.Model, settings.Features, settings.Effort = member.Model, member.Features, ""

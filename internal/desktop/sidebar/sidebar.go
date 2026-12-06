@@ -240,7 +240,7 @@ func View(c *ui.Context, s *State) {
 	kit.SidebarPane{
 		Key: "sessions",
 		Header: func() {
-			s.newSessionButton(c, i18n.T(c, "project_add"))
+			s.newSessionButton(c, i18n.T(c, "conversation"))
 		},
 		Footer: func() {
 			s.footer(c)

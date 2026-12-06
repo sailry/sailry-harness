@@ -227,19 +227,22 @@ func TestPanelLauncherCentred(t *testing.T) {
 	}
 }
 
-// sessionsShown reports whether the session sidebar shows: its Add project
-// header button and Projects section in the column beside the rail.
+// sessionsShown reports whether the session sidebar shows: its New session
+// header button and Projects section Add project button in the column beside the rail.
 func sessionsShown(tt *ui.Tester) bool {
-	addButtons := 0
+	hasNew, hasAdd := false, false
 	for _, info := range tt.AccessAll() {
 		if info.Role != ui.RoleButton || info.Bounds.X < RailWidth || info.Bounds.X >= RailWidth+NavMax {
 			continue
 		}
-		if info.Name == i18n.In("en", "project_add") {
-			addButtons++
+		switch info.Name {
+		case i18n.In("en", "conversation"):
+			hasNew = true
+		case i18n.In("en", "project_add"):
+			hasAdd = true
 		}
 	}
-	return addButtons >= 2
+	return hasNew && hasAdd
 }
 
 // headerButton finds a button of the header's band by its name, apart from
