@@ -24,6 +24,7 @@ func TestRunRequestObservation(t *testing.T) {
 	ok := reply{status: http.StatusOK}
 	unauthorized := reply{status: http.StatusUnauthorized, failure: Authentication}
 	busy := reply{status: http.StatusServiceUnavailable, failure: Unavailable}
+	busyHTML := reply{status: http.StatusBadGateway, failure: Unavailable, body: "<html><body>502 Bad Gateway</body></html>"}
 	busyWithEcho := reply{status: http.StatusBadGateway, failure: Unavailable, body: `{"error":{"code":"server_error","message":"Bad gateway"},"request":{"input":"context_length_exceeded"}}`}
 	limited := reply{status: http.StatusTooManyRequests, failure: RateLimited}
 	dial := reply{failure: Network}
@@ -44,40 +45,44 @@ func TestRunRequestObservation(t *testing.T) {
 		{name: "first attempt success", script: []reply{ok}},
 		{
 			name: "permanent HTTP failure after one resend", script: []reply{unauthorized, unauthorized}, waits: 1,
-			want: RequestObservation{Outcome: RequestFailed, Attempts: 2, Failure: Authentication, Status: http.StatusUnauthorized},
+			want: RequestObservation{Outcome: RequestFailed, Attempts: 2, Failure: Authentication, Status: http.StatusUnauthorized, ResponseFormat: ResponseFormatJSON},
 		},
 		{name: "permanent failure without observer", script: []reply{unauthorized, unauthorized}, waits: 1, noObserver: true},
 		{
 			name: "HTTP rejection recovers", script: []reply{unauthorized, ok}, waits: 1,
-			want: RequestObservation{Outcome: RequestRecovered, Attempts: 2, Failure: Authentication, Status: http.StatusUnauthorized},
+			want: RequestObservation{Outcome: RequestRecovered, Attempts: 2, Failure: Authentication, Status: http.StatusUnauthorized, ResponseFormat: ResponseFormatJSON},
 		},
 		{
 			name: "HTTP rejection with wait beyond budget", script: []reply{{status: http.StatusUnauthorized, failure: Authentication, retryAfter: "3600"}},
-			want: RequestObservation{Outcome: RequestFailed, Attempts: 1, Failure: Authentication, Status: http.StatusUnauthorized},
+			want: RequestObservation{Outcome: RequestFailed, Attempts: 1, Failure: Authentication, Status: http.StatusUnauthorized, ResponseFormat: ResponseFormatJSON},
 		},
 		{
 			name: "attempts exhausted", script: slices.Repeat([]reply{busy}, MainRetries+1), waits: MainRetries, exhausted: true,
-			want: RequestObservation{Outcome: RequestFailed, Attempts: MainRetries + 1, Failure: Unavailable, Status: http.StatusServiceUnavailable},
+			want: RequestObservation{Outcome: RequestFailed, Attempts: MainRetries + 1, Failure: Unavailable, Status: http.StatusServiceUnavailable, ResponseFormat: ResponseFormatJSON},
+		},
+		{
+			name: "html gateway outage classifies format and class", script: []reply{busyHTML, ok}, waits: 1,
+			want: RequestObservation{Outcome: RequestRecovered, Attempts: 2, Failure: Unavailable, Status: http.StatusBadGateway, ResponseFormat: ResponseFormatHTML, UpstreamClass: UpstreamErrorHTMLGateway},
 		},
 		{
 			name: "outage with context code in echoed input recovers", script: []reply{busyWithEcho, busyWithEcho, ok}, waits: 2,
-			want: RequestObservation{Outcome: RequestRecovered, Attempts: 3, Failure: Unavailable, Status: http.StatusBadGateway},
+			want: RequestObservation{Outcome: RequestRecovered, Attempts: 3, Failure: Unavailable, Status: http.StatusBadGateway, ResponseFormat: ResponseFormatJSON},
 		},
 		{
 			name: "wait exhausted", script: []reply{{status: http.StatusTooManyRequests, failure: RateLimited, retryAfter: "3600"}}, waitExhausted: true,
-			want: RequestObservation{Outcome: RequestFailed, Attempts: 1, Failure: RateLimited, Status: http.StatusTooManyRequests},
+			want: RequestObservation{Outcome: RequestFailed, Attempts: 1, Failure: RateLimited, Status: http.StatusTooManyRequests, ResponseFormat: ResponseFormatJSON, UpstreamClass: UpstreamErrorRateLimit},
 		},
 		{
 			name: "different failures then success", script: []reply{busy, limited, ok}, waits: 2,
-			want: RequestObservation{Outcome: RequestRecovered, Attempts: 3, Failure: RateLimited, Status: http.StatusTooManyRequests},
+			want: RequestObservation{Outcome: RequestRecovered, Attempts: 3, Failure: RateLimited, Status: http.StatusTooManyRequests, ResponseFormat: ResponseFormatJSON, UpstreamClass: UpstreamErrorRateLimit},
 		},
 		{
 			name: "no stale status from an earlier failure", script: []reply{limited, dial, ok}, waits: 2,
-			want: RequestObservation{Outcome: RequestRecovered, Attempts: 3, Failure: Network},
+			want: RequestObservation{Outcome: RequestRecovered, Attempts: 3, Failure: Network, UpstreamClass: UpstreamErrorDialTimeout},
 		},
 		{
 			name: "retry ends with a different permanent failure", script: []reply{busy, unauthorized, unauthorized}, waits: 2,
-			want: RequestObservation{Outcome: RequestFailed, Attempts: 3, Failure: Authentication, Status: http.StatusUnauthorized},
+			want: RequestObservation{Outcome: RequestFailed, Attempts: 3, Failure: Authentication, Status: http.StatusUnauthorized, ResponseFormat: ResponseFormatJSON},
 		},
 		{name: "cancel during retry wait", script: []reply{busy}, waits: 1, cancelInWait: true},
 		{name: "cancel during HTTP rejection wait", script: []reply{unauthorized}, waits: 1, cancelInWait: true},

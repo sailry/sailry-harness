@@ -25,5 +25,11 @@ func recordModelRequest(result model.RequestObservation) {
 	if result.Status != 0 {
 		attrs = append(attrs, slog.Uint64("http_status", uint64(result.Status)))
 	}
+	if result.ResponseFormat != "" {
+		attrs = append(attrs, slog.String("response_format", string(result.ResponseFormat)))
+	}
+	if result.UpstreamClass != "" {
+		attrs = append(attrs, slog.String("upstream_error_class", string(result.UpstreamClass)))
+	}
 	logging.Emit(level, attrs...)
 }

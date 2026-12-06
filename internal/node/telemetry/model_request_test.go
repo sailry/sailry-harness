@@ -228,3 +228,62 @@ func TestModelRequestReportFingerprint(t *testing.T) {
 		t.Error("distinct model request reasons shared a fingerprint")
 	}
 }
+
+func TestModelRequestStructuredEnumsAndCompactionBreadcrumb(t *testing.T) {
+	c, endpoint := control(true, false)
+	defer c.Close()
+
+	// Compaction summary warning becomes a safe structural breadcrumb with no raw text.
+	c.Record(slog.LevelWarn, logging.Fields{
+		"area": "agent", "operation": "compaction_summary", "phase": logging.Failed,
+		"session": "private-session", "turn": "private-turn", "provider": plantedName, "model": "private-model",
+		"response":     "Submit Appeal: https://private.invalid/appeal",
+		"output_bytes": uint64(42), "output_bytes_bucket": "tiny", "response_format": "plain_text",
+		"has_fence": false, "has_brace": false, "has_heading": false,
+	})
+
+	// Valid enums pass through and appear as tags + context.
+	valid := modelRequestFields("failed", "model_unavailable", 3, http.StatusBadGateway)
+	valid["response_format"] = "html"
+	valid["upstream_error_class"] = "html_gateway"
+	c.Record(slog.LevelError, valid)
+	c.reports.Wait()
+
+	// Arbitrary/planted strings in those keys are strictly dropped.
+	planted := modelRequestFields("failed", "model_authentication", 1, http.StatusUnauthorized)
+	planted["response_format"] = plantedSecret
+	planted["upstream_error_class"] = "raw upstream message " + plantedPath
+	c.Record(slog.LevelError, planted)
+	c.reports.Wait()
+	_, reports := endpoint.sent()
+	if len(reports) != 2 {
+		t.Fatalf("got %d reports, want 2", len(reports))
+	}
+
+	first := checkModelRequestReport(t, reports[0], sentry.LevelError, valid)
+	if first.Tags["sailry.response_format"] != "html" || first.Tags["sailry.upstream_error_class"] != "html_gateway" {
+		t.Fatalf("missing structured tags on first report: %v", first.Tags)
+	}
+	if len(first.Breadcrumbs) != 1 {
+		t.Fatalf("expected 1 compaction_summary breadcrumb, got %d", len(first.Breadcrumbs))
+	}
+	crumb := first.Breadcrumbs[0].Data
+	if crumb["response_format"] != "plain_text" || crumb["output_bytes_bucket"] != "tiny" ||
+		crumb["has_fence"] != false || crumb["has_brace"] != false || crumb["has_heading"] != false {
+		t.Fatalf("compaction_summary breadcrumb lost safe structural fields: %v", crumb)
+	}
+	for _, forbidden := range []string{"session", "turn", "provider", "model", "response", "output_bytes"} {
+		if _, exists := crumb[forbidden]; exists {
+			t.Fatalf("compaction_summary breadcrumb leaked %q", forbidden)
+		}
+	}
+
+	wantSecond := modelRequestFields("failed", "model_authentication", 1, http.StatusUnauthorized)
+	second := checkModelRequestReport(t, reports[1], sentry.LevelError, wantSecond)
+	if _, ok := second.Tags["sailry.response_format"]; ok {
+		t.Fatalf("planted response_format leaked into tags: %v", second.Tags)
+	}
+	if _, ok := second.Tags["sailry.upstream_error_class"]; ok {
+		t.Fatalf("planted upstream_error_class leaked into tags: %v", second.Tags)
+	}
+}

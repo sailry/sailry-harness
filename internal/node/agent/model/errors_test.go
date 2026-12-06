@@ -228,3 +228,69 @@ func TestFaultRecoveryExhaustionReason(t *testing.T) {
 		})
 	}
 }
+
+func TestClassifyResponseFormatAndUpstreamClass(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		err        error
+		wantFormat ResponseFormat
+		wantClass  UpstreamErrorClass
+	}{
+		{
+			name:       "html gateway page",
+			err:        &fantasy.ProviderError{StatusCode: 502, ResponseBody: []byte("<!DOCTYPE html><html><body>502 Bad Gateway</body></html>")},
+			wantFormat: ResponseFormatHTML,
+			wantClass:  UpstreamErrorHTMLGateway,
+		},
+		{
+			name:       "plain text appeal on 200",
+			err:        &fantasy.ProviderError{StatusCode: 200, ResponseBody: []byte("Submit Appeal: https://example.invalid/appeal")},
+			wantFormat: ResponseFormatPlainText,
+			wantClass:  "",
+		},
+		{
+			name:       "empty body on 503",
+			err:        &fantasy.ProviderError{StatusCode: 503},
+			wantFormat: ResponseFormatEmpty,
+			wantClass:  "",
+		},
+		{
+			name:       "json invalid key",
+			err:        &fantasy.ProviderError{StatusCode: 401, ResponseBody: []byte(`{"error":{"code":"invalid_api_key","message":"bad key"}}`)},
+			wantFormat: ResponseFormatJSON,
+			wantClass:  UpstreamErrorInvalidKey,
+		},
+		{
+			name:       "json forbidden rotation",
+			err:        &fantasy.ProviderError{StatusCode: 403, ResponseBody: []byte(`{"error":{"message":"account restricted"}}`)},
+			wantFormat: ResponseFormatJSON,
+			wantClass:  UpstreamErrorForbidden,
+		},
+		{
+			name:       "json concurrency limit",
+			err:        &fantasy.ProviderError{StatusCode: 429, ResponseBody: []byte(`{"error":{"message":"Concurrency limit exceeded"}}`)},
+			wantFormat: ResponseFormatJSON,
+			wantClass:  UpstreamErrorConcurrencyLimit,
+		},
+		{
+			name:       "json overloaded",
+			err:        &fantasy.ProviderError{StatusCode: 529, ResponseBody: []byte(`{"error":{"type":"overloaded_error","message":"busy"}}`)},
+			wantFormat: ResponseFormatJSON,
+			wantClass:  UpstreamErrorOverloaded,
+		},
+		{
+			name:       "json context overflow",
+			err:        &fantasy.ProviderError{StatusCode: 400, ResponseBody: []byte(`{"error":{"code":"context_length_exceeded","message":"too long"}}`)},
+			wantFormat: ResponseFormatJSON,
+			wantClass:  UpstreamErrorContextOverflow,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := Classify(tc.err)
+			if f.ResponseFormat() != tc.wantFormat || f.UpstreamClass() != tc.wantClass {
+				t.Fatalf("Classify() format=%q class=%q, want format=%q class=%q", f.ResponseFormat(), f.UpstreamClass(), tc.wantFormat, tc.wantClass)
+			}
+		})
+	}
+}

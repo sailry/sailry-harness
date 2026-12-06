@@ -12,10 +12,12 @@ const (
 // RequestObservation contains classifications and counters, never provider
 // diagnostics, model names or request identity. Attempts include the first call.
 type RequestObservation struct {
-	Outcome  RequestOutcome
-	Attempts uint64
-	Failure  FailureKind
-	Status   uint16
+	Outcome        RequestOutcome
+	Attempts       uint64
+	Failure        FailureKind
+	Status         uint16
+	ResponseFormat ResponseFormat
+	UpstreamClass  UpstreamErrorClass
 }
 
 type requestObserverKey struct{}
@@ -30,10 +32,12 @@ func RequestObserver(ctx context.Context) func(RequestObservation) {
 }
 
 type requestObservation struct {
-	attempts  uint64
-	failure   FailureKind
-	status    uint16
-	cancelled bool
+	attempts       uint64
+	failure        FailureKind
+	status         uint16
+	responseFormat ResponseFormat
+	upstreamClass  UpstreamErrorClass
+	cancelled      bool
 }
 
 func (r *requestObservation) record(attempt Attempt) {
@@ -43,6 +47,8 @@ func (r *requestObservation) record(attempt Attempt) {
 	}
 	r.cancelled = attempt.Failure.Kind == Cancelled
 	r.failure, r.status = attempt.Failure.Kind, 0
+	r.responseFormat = attempt.Failure.ResponseFormat()
+	r.upstreamClass = attempt.Failure.UpstreamClass()
 	if attempt.Status != nil && *attempt.Status >= 100 && *attempt.Status <= 599 {
 		r.status = *attempt.Status
 	}
@@ -57,6 +63,13 @@ func (r *requestObservation) finish(ctx context.Context, failed bool) bool {
 	if failed {
 		outcome = RequestFailed
 	}
-	observe(RequestObservation{Outcome: outcome, Attempts: r.attempts, Failure: r.failure, Status: r.status})
+	observe(RequestObservation{
+		Outcome:        outcome,
+		Attempts:       r.attempts,
+		Failure:        r.failure,
+		Status:         r.status,
+		ResponseFormat: r.responseFormat,
+		UpstreamClass:  r.upstreamClass,
+	})
 	return true
 }

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -37,6 +38,57 @@ const (
 	Other           FailureKind = "other"
 )
 
+type ResponseFormat string
+
+const (
+	ResponseFormatEmpty     ResponseFormat = "empty"
+	ResponseFormatJSON      ResponseFormat = "json"
+	ResponseFormatHTML      ResponseFormat = "html"
+	ResponseFormatPlainText ResponseFormat = "plain_text"
+)
+
+type UpstreamErrorClass string
+
+const (
+	UpstreamErrorInvalidKey        UpstreamErrorClass = "invalid_key"
+	UpstreamErrorForbidden         UpstreamErrorClass = "forbidden"
+	UpstreamErrorQuota             UpstreamErrorClass = "quota"
+	UpstreamErrorRateLimit         UpstreamErrorClass = "rate_limit"
+	UpstreamErrorConcurrencyLimit  UpstreamErrorClass = "concurrency_limit"
+	UpstreamErrorOverloaded        UpstreamErrorClass = "overloaded"
+	UpstreamErrorContextOverflow   UpstreamErrorClass = "context_overflow"
+	UpstreamErrorUsageMissing      UpstreamErrorClass = "usage_missing"
+	UpstreamErrorHTMLGateway       UpstreamErrorClass = "html_gateway"
+	UpstreamErrorStreamInterrupted UpstreamErrorClass = "stream_interrupted"
+	UpstreamErrorTruncated         UpstreamErrorClass = "truncated"
+	UpstreamErrorDialTimeout       UpstreamErrorClass = "dial_timeout"
+	UpstreamErrorStreamStalled     UpstreamErrorClass = "stream_stalled"
+)
+
+// ClassifyResponseFormat categorizes a response body's shape into a closed-set
+// enum suitable for privacy-safe diagnostics without retaining any body text.
+func ClassifyResponseFormat(body []byte) ResponseFormat {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
+		return ResponseFormatEmpty
+	}
+	if json.Valid(trimmed) {
+		return ResponseFormatJSON
+	}
+	if trimmed[0] == '<' {
+		head := trimmed
+		if len(head) > 512 {
+			head = head[:512]
+		}
+		lower := strings.ToLower(string(head))
+		if strings.Contains(lower, "<!doctype html") || strings.Contains(lower, "<html") ||
+			strings.Contains(lower, "<head") || strings.Contains(lower, "<body") {
+			return ResponseFormatHTML
+		}
+	}
+	return ResponseFormatPlainText
+}
+
 type Failure struct {
 	Kind            FailureKind
 	Message         string
@@ -62,12 +114,38 @@ type Failure struct {
 	// concurrencyLimited marks an upstream rejection caused by too many
 	// concurrent in-flight requests for the same credential.
 	concurrencyLimited bool
+	responseFormat     ResponseFormat
+	upstreamClass      UpstreamErrorClass
 }
 
 func (f *Failure) Error() string            { return f.Message }
 func (f *Failure) RequestObserved() bool    { return f.requestObserved }
 func (f *Failure) StreamStalled() bool      { return f != nil && f.streamIdle > 0 }
 func (f *Failure) ConcurrencyLimited() bool { return f != nil && f.concurrencyLimited }
+func (f *Failure) ResponseFormat() ResponseFormat {
+	if f == nil {
+		return ""
+	}
+	return f.responseFormat
+}
+func (f *Failure) UpstreamClass() UpstreamErrorClass {
+	if f == nil {
+		return ""
+	}
+	if f.upstreamClass != "" {
+		return f.upstreamClass
+	}
+	switch {
+	case f.streamIdle > 0:
+		return UpstreamErrorStreamStalled
+	case f.truncated:
+		return UpstreamErrorTruncated
+	case f.tcpDialTimeout:
+		return UpstreamErrorDialTimeout
+	default:
+		return ""
+	}
+}
 func (f *Failure) Retryable() bool {
 	return f.Kind == RateLimited || f.Kind == Quota || f.Kind == Network || f.Kind == Unavailable || f.truncated || f.Kind == Authentication && f.forbidden
 }
@@ -212,6 +290,9 @@ func Classify(err error, secrets ...protocol.Secret) *Failure {
 			v := uint16(status)
 			f.status = &v
 		}
+		if status != 0 || len(provider.ResponseBody) > 0 {
+			f.responseFormat = ClassifyResponseFormat(provider.ResponseBody)
+		}
 		var body map[string]any
 		json.Unmarshal(provider.ResponseBody, &body)
 		code := provider.ErrorType
@@ -311,6 +392,28 @@ func Classify(err error, secrets ...protocol.Secret) *Failure {
 			f.Kind = InvalidResponse
 		}
 		f.overloaded = overloaded
+		switch {
+		case f.responseFormat == ResponseFormatHTML:
+			f.upstreamClass = UpstreamErrorHTMLGateway
+		case f.Kind == ContextOverflow:
+			f.upstreamClass = UpstreamErrorContextOverflow
+		case f.Kind == Quota:
+			f.upstreamClass = UpstreamErrorQuota
+		case f.Kind == Authentication && f.forbidden:
+			f.upstreamClass = UpstreamErrorForbidden
+		case f.Kind == Authentication && invalidKey:
+			f.upstreamClass = UpstreamErrorInvalidKey
+		case f.Kind == RateLimited && f.concurrencyLimited:
+			f.upstreamClass = UpstreamErrorConcurrencyLimit
+		case f.Kind == RateLimited:
+			f.upstreamClass = UpstreamErrorRateLimit
+		case usageMissing:
+			f.upstreamClass = UpstreamErrorUsageMissing
+		case f.overloaded:
+			f.upstreamClass = UpstreamErrorOverloaded
+		case anyCode(codes, "upstream_stream_interrupted") || strings.EqualFold(strings.TrimSpace(message), "Upstream response stream was interrupted"):
+			f.upstreamClass = UpstreamErrorStreamInterrupted
+		}
 	case errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &malformed):
 		f.Kind = InvalidResponse
 	case http2Interrupted(err) || errors.As(err, &network) || errors.Is(err, context.DeadlineExceeded):

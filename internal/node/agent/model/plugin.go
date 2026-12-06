@@ -331,6 +331,23 @@ func (model *pluginModel) classify(ctx context.Context, response *http.Response,
 		classifiedFailure.status = &status
 		failure = classifiedFailure
 	}
+	failure.responseFormat = ClassifyResponseFormat(body)
+	switch {
+	case failure.responseFormat == ResponseFormatHTML:
+		failure.upstreamClass = UpstreamErrorHTMLGateway
+	case failure.Kind == ContextOverflow:
+		failure.upstreamClass = UpstreamErrorContextOverflow
+	case failure.Kind == Quota:
+		failure.upstreamClass = UpstreamErrorQuota
+	case failure.Kind == Authentication && failure.forbidden:
+		failure.upstreamClass = UpstreamErrorForbidden
+	case failure.Kind == RateLimited && failure.concurrencyLimited:
+		failure.upstreamClass = UpstreamErrorConcurrencyLimit
+	case failure.Kind == RateLimited:
+		failure.upstreamClass = UpstreamErrorRateLimit
+	case failure.overloaded:
+		failure.upstreamClass = UpstreamErrorOverloaded
+	}
 	return failure
 }
 

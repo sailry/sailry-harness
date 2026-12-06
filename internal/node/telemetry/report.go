@@ -285,6 +285,8 @@ func (c *Control) eventLocked(kind string, fields logging.Fields, trace *sentry.
 		{"tool", "sailry.tool"},
 		{"stage", "sailry.stage"},
 		{"cause_code", "sailry.cause_code"},
+		{"response_format", "sailry.response_format"},
+		{"upstream_error_class", "sailry.upstream_error_class"},
 	} {
 		if value, ok := fields[tag.field].(string); ok && value != "" {
 			event.Tags[tag.name] = value

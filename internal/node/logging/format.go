@@ -267,11 +267,59 @@ func Remote(values Fields) Fields {
 					if status, ok := boundedInteger(values["http_status"], 100, 599); ok {
 						safe["http_status"] = status
 					}
+					if format, _ := values["response_format"].(string); validResponseFormat(format) {
+						safe["response_format"] = format
+					}
+					if class, _ := values["upstream_error_class"].(string); validUpstreamErrorClass(class) {
+						safe["upstream_error_class"] = class
+					}
 				}
 			}
 		}
 	}
+	if safe["area"] == "agent" && safe["operation"] == "compaction_summary" && safe["phase"] == Failed {
+		if format, _ := values["response_format"].(string); validResponseFormat(format) {
+			safe["response_format"] = format
+		}
+		if bucket, _ := values["output_bytes_bucket"].(string); validOutputBytesBucket(bucket) {
+			safe["output_bytes_bucket"] = bucket
+		}
+		for _, key := range []string{"has_fence", "has_brace", "has_heading"} {
+			if value, ok := values[key].(bool); ok {
+				safe[key] = value
+			}
+		}
+	}
 	return safe
+}
+
+func validResponseFormat(value string) bool {
+	switch value {
+	case "empty", "json", "html", "plain_text":
+		return true
+	default:
+		return false
+	}
+}
+
+func validUpstreamErrorClass(value string) bool {
+	switch value {
+	case "invalid_key", "forbidden", "quota", "rate_limit", "concurrency_limit",
+		"overloaded", "context_overflow", "usage_missing", "html_gateway",
+		"stream_interrupted", "truncated", "dial_timeout", "stream_stalled":
+		return true
+	default:
+		return false
+	}
+}
+
+func validOutputBytesBucket(value string) bool {
+	switch value {
+	case "empty", "tiny", "small", "medium", "large":
+		return true
+	default:
+		return false
+	}
 }
 
 func boundedInteger(value any, minimum, maximum uint64) (uint64, bool) {
