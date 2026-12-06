@@ -457,7 +457,37 @@ func (r *Runtime) deferTools(x *execution) error {
 			tool.Deferred = !(tool.Binding.Owner.Name == selected || visibleTool(*tool) || !tool.Deferred)
 		}
 	}
+	explicitRole := x.inv != nil && x.inv.ProjectTaskRole() != nil && x.inv.ProjectTaskRole().Tools != nil
+	if !explicitRole && x.contextLimit > 0 && x.contextLimit <= smallToolSurfaceContextLimit {
+		for index := range x.tools {
+			tool := &x.tools[index]
+			if !smallContextCoreTool(*tool) {
+				tool.Deferred = true
+			}
+		}
+	}
 	return nil
+}
+
+const smallToolSurfaceContextLimit uint32 = 16_384
+
+// smallContextCoreTool keeps essential interactive tools eager on small context
+// windows (<= 16K) while deferring heavy file/command/subagent schemas to
+// tool_search so Turn 1 stays comfortably inside tight local model budgets.
+func smallContextCoreTool(tool Tool) bool {
+	if tool.Definition.Name == "read_tool_output" || tool.Definition.Name == "ask_user" {
+		return true
+	}
+	if tool.Binding != nil && tool.Binding.Operation != nil {
+		switch *tool.Binding.Operation {
+		case protocol.ToolOperationProgress,
+			protocol.ToolOperationStartProjectTask,
+			protocol.ToolOperationCreateProjectTodo,
+			protocol.ToolOperationReadProjectTask:
+			return true
+		}
+	}
+	return false
 }
 
 // declaredOperations lists the operations a package tool declares: its bound

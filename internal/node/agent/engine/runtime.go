@@ -184,6 +184,7 @@ type execution struct {
 	// sessionRoute: the model keeps the session's history and receives only
 	// new messages, so rewriting earlier ones would replay all of it.
 	sessionRoute          bool
+	contextLimit          uint32
 	childBudget           uint64
 	finishing             bool
 	commandsStopped       bool                    // guarded by Runtime.publication

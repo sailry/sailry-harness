@@ -250,6 +250,65 @@ func TestDiscoveryKeepsTheCachedPrefix(t *testing.T) {
 	}
 }
 
+func TestSmallContextWindowDefersNonCoreTools(t *testing.T) {
+	t.Parallel()
+	makeOp := func(name string, op protocol.ToolOperation) Tool {
+		o := op
+		return Tool{
+			Definition: fantasy.FunctionTool{Name: name},
+			Binding:    &store.ApprovalBinding{Tool: name, Operation: &o},
+		}
+	}
+	makeTools := func() []Tool {
+		return []Tool{
+			{Definition: fantasy.FunctionTool{Name: "read_tool_output"}},
+			{Definition: fantasy.FunctionTool{Name: "ask_user"}},
+			makeOp("update_plan", protocol.ToolOperationProgress),
+			makeOp("dispatch_project_task", protocol.ToolOperationStartProjectTask),
+			makeOp("create_project_todo", protocol.ToolOperationCreateProjectTodo),
+			makeOp("list_project_tasks", protocol.ToolOperationReadProjectTask),
+			makeOp("read_file", protocol.ToolOperationReadFile),
+			makeOp("run_command", protocol.ToolOperationRunCommand),
+			{Definition: fantasy.FunctionTool{Name: "spawn_agent"}, Delegation: true},
+		}
+	}
+
+	r := &Runtime{}
+	// 1. Small context window (8K) defers heavy tools while keeping core tools eager.
+	small := &execution{inv: &store.AgentInvocation{}, contextLimit: 8192, tools: makeTools()}
+	if err := r.deferTools(small); err != nil {
+		t.Fatalf("deferTools(8192): %v", err)
+	}
+	wantDeferred := map[string]bool{
+		"read_tool_output":      false,
+		"ask_user":              false,
+		"update_plan":           false,
+		"dispatch_project_task": false,
+		"create_project_todo":   false,
+		"list_project_tasks":    false,
+		"read_file":             true,
+		"run_command":           true,
+		"spawn_agent":           true,
+	}
+	for _, tool := range small.tools {
+		if got := tool.Deferred; got != wantDeferred[tool.Definition.Name] {
+			t.Errorf("8K window tool %q Deferred=%v, want %v", tool.Definition.Name, got, wantDeferred[tool.Definition.Name])
+		}
+	}
+
+	// 2. Normal context window (32K) keeps standard visibleOperation tools eager.
+	normal := &execution{inv: &store.AgentInvocation{}, contextLimit: 32768, tools: makeTools()}
+	if err := r.deferTools(normal); err != nil {
+		t.Fatalf("deferTools(32768): %v", err)
+	}
+	for _, name := range []string{"read_file", "run_command", "update_plan", "create_project_todo"} {
+		tool := findTool(normal.tools, name)
+		if tool == nil || tool.Deferred {
+			t.Errorf("32K window tool %q should stay eager, got %+v", name, tool)
+		}
+	}
+}
+
 // requestText joins the text of a request's system messages or of the rest
 // of its prompt.
 func requestText(request fantasy.Call, system bool) string {

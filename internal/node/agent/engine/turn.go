@@ -380,6 +380,7 @@ func (r *Runtime) turn(x *execution) error {
 		return wrapTurnStage("model_capture", "", err)
 	}
 	binding.Discussion = inv.Session.IsSailryBotDiscussion()
+	x.contextLimit = model.ContextLimit(binding)
 	if r.modelContextForTurn != nil {
 		x.modelContext, err = r.modelContextForTurn(x.ctx, inv)
 		if err != nil {
