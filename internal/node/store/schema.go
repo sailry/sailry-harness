@@ -6,12 +6,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/sailry/sailry-harness/internal/core"
@@ -103,12 +105,47 @@ func OpenWithSchema(ctx context.Context, profile string, node protocol.NodeID, e
 			return nil, err
 		}
 	}
-	if err := handle.Write(ctx, func(connection *sql.Conn) error {
-		return definition.initialize(ctx, connection, node)
-	}); err != nil {
+	if err := applySchemaInitialization(ctx, handle, definition, node); err != nil {
 		return nil, err
 	}
-	knowledge, err := OpenHandle(ctx, filepath.Join(storage, "knowledge.turso"))
+	knowledge, err := openOrRecoverKnowledge(ctx, storage)
+	if err != nil {
+		return nil, err
+	}
+	return &Store{Node: handle, Knowledge: knowledge, NodeID: node, Profile: profile}, nil
+}
+
+func applySchemaInitialization(ctx context.Context, handle *Handle, definition currentSchema, node protocol.NodeID) error {
+	if !definition.plan.needsFKOff {
+		return handle.Write(ctx, func(connection *sql.Conn) error {
+			return definition.initialize(ctx, connection, node)
+		})
+	}
+	exclusive, err := handle.Exclusive(ctx)
+	if err != nil {
+		return err
+	}
+	defer exclusive.Close()
+	conn := exclusive.Connection()
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys=OFF"); err != nil {
+		return err
+	}
+	defer func() {
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), "PRAGMA foreign_keys=ON")
+	}()
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return err
+	}
+	if err := definition.initialize(ctx, conn, node); err != nil {
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), "ROLLBACK")
+		return err
+	}
+	_, err = conn.ExecContext(ctx, "COMMIT")
+	return err
+}
+
+func openKnowledge(ctx context.Context, path string) (*Handle, error) {
+	knowledge, err := OpenHandle(ctx, path)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +165,29 @@ func OpenWithSchema(ctx context.Context, profile string, node protocol.NodeID, e
 		_ = knowledge.Close()
 		return nil, err
 	}
-	return &Store{Node: handle, Knowledge: knowledge, NodeID: node, Profile: profile}, nil
+	return knowledge, nil
+}
+
+func openOrRecoverKnowledge(ctx context.Context, storage string) (*Handle, error) {
+	path := filepath.Join(storage, "knowledge.turso")
+	knowledge, err := openKnowledge(ctx, path)
+	if err == nil {
+		return knowledge, nil
+	}
+	log.Printf("WARN sailry area=store operation=recover_knowledge path=%q err=%q", path, err.Error())
+	archiveDir := filepath.Join(storage, "backups", "knowledge-recovered-"+time.Now().UTC().Format("20060102-150405.000000000"))
+	_ = core.PrivateDirectory(filepath.Join(storage, "backups"))
+	_ = core.PrivateDirectory(archiveDir)
+	for _, member := range core.DatabaseFiles(path) {
+		if _, statErr := os.Lstat(member); errors.Is(statErr, os.ErrNotExist) {
+			continue
+		}
+		dest := filepath.Join(archiveDir, filepath.Base(member))
+		if renameErr := os.Rename(member, dest); renameErr != nil {
+			_ = os.Remove(member)
+		}
+	}
+	return openKnowledge(ctx, path)
 }
 
 type schemaState uint8
@@ -369,9 +428,7 @@ func rehearseSchemaUpdate(ctx context.Context, handle *Handle, definition curren
 	if err != nil {
 		return err
 	}
-	rehearsalError := rehearsal.Write(ctx, func(connection *sql.Conn) error {
-		return definition.initialize(ctx, connection, node)
-	})
+	rehearsalError := applySchemaInitialization(ctx, rehearsal, definition, node)
 	if err := errors.Join(rehearsalError, rehearsal.Close()); err != nil {
 		return err
 	}
@@ -598,7 +655,7 @@ func verifySchemaObjects(ctx context.Context, connection *sql.Conn, path string,
 			}
 		}
 		for _, field := range sortedKeys(stored.columns) {
-			if _, exists := wanted.columns[field]; !exists {
+			if _, exists := wanted.columns[field]; !exists && !extraColumnCompatible(stored.columns[field]) {
 				return incompatibleDatabase(path, fmt.Sprintf("column %s.%s is not part of the current schema", identity.name, field))
 			}
 		}

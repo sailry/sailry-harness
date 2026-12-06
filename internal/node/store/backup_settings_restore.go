@@ -81,6 +81,17 @@ func prepareRestored(ctx context.Context, handle *Handle, node protocol.NodeID, 
 			return err
 		}
 	}
+	if definition.plan.needsFKOff {
+		if err := applySchemaInitialization(ctx, handle, definition, node); err != nil {
+			return err
+		}
+		return handle.Write(ctx, func(connection *sql.Conn) error {
+			if err := pruneIncompatiblePlugins(ctx, connection); err != nil {
+				return err
+			}
+			return relocateRestored(ctx, connection, original, target)
+		})
+	}
 	return handle.Write(ctx, func(connection *sql.Conn) error {
 		if err := pruneIncompatiblePlugins(ctx, connection); err != nil {
 			return err
