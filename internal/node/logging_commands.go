@@ -315,6 +315,11 @@ func rejectCommand(span *logging.Span, kind string, fault *protocol.Fault, aband
 		if fault.Code == protocol.ErrorCodeConflict && (fault.GitInspectionReason == protocol.GitInspectionHeadChanged || fault.GitInspectionReason == protocol.GitInspectionIndexChanged) {
 			expected = true
 		}
+	case "read_turn", "read_conversation_run":
+		// History pagination checks ExpectedRevision and the client refreshes on conflict.
+		if fault.Code == protocol.ErrorCodeRevisionConflict {
+			expected = true
+		}
 	case "read_provider_account_usage":
 		// Best-effort background OAuth usage polling; upstream HTTP/network unavailability is expected.
 		if fault.Code == protocol.ErrorCodeUnavailable || fault.Code == protocol.ErrorCodeOutcomeUnknown {

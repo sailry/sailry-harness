@@ -666,12 +666,21 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 		context, actions := r.scopedConversation(c, target, comp, draftScope, mounted.spec.ProjectMentions, mounted.spec.HideModeControls)
 		if profile := mounted.spec.Profile; profile != nil {
 			context.SingleModel, context.HideDevelopment = true, profile.HideDevelopment
-			context.Models, context.Teams, context.Commands = models, nil, nil
+			context.Models, context.Teams = models, nil
+			context.Commands = slices.DeleteFunc(slices.Clone(context.Commands), func(ref composer.Reference) bool {
+				return ref.Kind != composer.Compact
+			})
 			comp.Team, comp.MemberModels = "", nil
 			if len(models) == 0 {
 				context.ProfileModels = r.emptyProfileModelStatus(target.ID)
 				context.SendBlocked = true
 			}
+		}
+		if mounted.spec.HideModelControls && len(context.Commands) > 0 {
+			context.Commands = slices.DeleteFunc(slices.Clone(context.Commands), func(ref composer.Reference) bool {
+				return ref.Kind == composer.ModelCommand || ref.Kind == composer.EffortCommand ||
+					ref.Kind == composer.Page && (ref.ID == "model" || ref.ID == "reasoning")
+			})
 		}
 		if mounted.spec.Session != (protocol.SessionID{}) || mounted.spec.ReadOnly || mounted.readOnlyHistory ||
 			mounted.session == (protocol.SessionID{}) || target.Running() || r.draftSubmitted(target) {

@@ -432,9 +432,13 @@ func (r *Runtime) summarize(x *execution, binding model.Binding, route model.Rou
 	summary, err := handoff.Parse(rawSummary, cap)
 	if err != nil {
 		reason := protocol.ConversationCompactionReasonUnexpectedOutput
+		message := err.Error()
 		if strings.TrimSpace(rawSummary) == "" {
 			reason = protocol.ConversationCompactionReasonEmptySummary
 		} else {
+			if preview := compactionSummaryPreview(rawSummary, 180); preview != "" {
+				message += ": " + preview
+			}
 			logging.Emit(slog.LevelWarn,
 				slog.String("area", "agent"),
 				slog.String("operation", "compaction_summary"),
@@ -450,9 +454,21 @@ func (r *Runtime) summarize(x *execution, binding model.Binding, route model.Rou
 				slog.Bool("has_heading", strings.Contains(rawSummary, "## ")),
 			)
 		}
-		return failed(protocol.ConversationCompactionStageSummary, reason, &model.Failure{Kind: model.InvalidResponse, Message: err.Error()})
+		return failed(protocol.ConversationCompactionStageSummary, reason, &model.Failure{Kind: model.InvalidResponse, Message: message})
 	}
 	return r.compactSession(x, binding, route, save(summaryBinding, summary.Render(), compactedFiles(summary), plan.carry))
+}
+
+func compactionSummaryPreview(raw string, maxRunes int) string {
+	collapsed := strings.Join(strings.Fields(raw), " ")
+	if collapsed == "" || maxRunes <= 0 {
+		return ""
+	}
+	runes := []rune(collapsed)
+	if len(runes) <= maxRunes {
+		return collapsed
+	}
+	return strings.TrimSpace(string(runes[:maxRunes])) + "…"
 }
 
 func compactedFiles(summary handoff.Summary) []canonical.CompactedFile {

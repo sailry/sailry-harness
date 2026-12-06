@@ -28,6 +28,18 @@ func TestRejectCommandExpectedClassifications(t *testing.T) {
 		wantStage string
 	}{
 		{
+			name:  "read turn revision conflict",
+			kind:  "read_turn",
+			fault: &protocol.Fault{Code: protocol.ErrorCodeRevisionConflict, Message: "history revision changed"},
+			want:  slog.LevelWarn,
+		},
+		{
+			name:  "read conversation run revision conflict",
+			kind:  "read_conversation_run",
+			fault: &protocol.Fault{Code: protocol.ErrorCodeRevisionConflict, Message: "history revision changed"},
+			want:  slog.LevelWarn,
+		},
+		{
 			name:  "provider usage unavailable",
 			kind:  "read_provider_account_usage",
 			fault: &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "upstream 429"},

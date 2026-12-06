@@ -244,3 +244,46 @@ func TestDiscussionComposerStaysExpandedAtMediumWidth(t *testing.T) {
 		t.Fatalf("discussion composer hid model chip at 500px width: %q", tt.Texts())
 	}
 }
+
+func TestPickerKeySyncsSlashCompactBeforeStaleNewSession(t *testing.T) {
+	uitest.Parallel(t)
+	tt, state, ctx, _ := discussionComposer(t, true, 760)
+	ctx.HideModelPicker = true
+	var newCount int
+	var compactFocuses []string
+	ctx.NewSession = func() { newCount++ }
+	ctx.Compact = func(focus string) { compactFocuses = append(compactFocuses, focus) }
+	ctx.Commands = []Reference{
+		{ID: "model", Kind: Page, Label: "/model"},
+		{ID: "reasoning", Kind: Page, Label: "/reasoning"},
+		{ID: "new", Kind: NewSession, Label: "/new"},
+		{ID: "compact", Kind: Compact, Label: "/compact"},
+	}
+	tt.Frame()
+	if err := tt.Click(i18n.In("en", "composer")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("/")
+	tt.Frame()
+	options := discussionOptions(tt)
+	if slices.Contains(options, "/model") || slices.Contains(options, "/reasoning") {
+		t.Fatalf("HideModelPicker still offered model/reasoning commands: %q", options)
+	}
+	if !slices.Contains(options, "/new") || !slices.Contains(options, "/compact") {
+		t.Fatalf("expected /new and /compact in slash commands: %q", options)
+	}
+	// Simulate typing "/compact keep API notes" before a frame updates st.at:
+	// Enter must run Compact with the focus, never the stale /new row at index 0.
+	tt.Type("compact keep API notes")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if newCount != 0 {
+		t.Fatalf("Enter on /compact triggered NewSession %d times", newCount)
+	}
+	if !slices.Equal(compactFocuses, []string{"keep API notes"}) {
+		t.Fatalf("compact focuses = %q, want [\"keep API notes\"]", compactFocuses)
+	}
+	if state.Draft != "" {
+		t.Fatalf("draft not cleared after /compact: %q", state.Draft)
+	}
+}

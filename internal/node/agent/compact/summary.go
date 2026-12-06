@@ -117,6 +117,9 @@ func Parse(text string, limit uint64) (Summary, error) {
 		}
 		appendCandidate(object(tail))
 		appendCandidate(xmlWrappedObject(tail))
+		for _, block := range embeddedObjects(tail) {
+			appendCandidate(block)
+		}
 	}
 	if candidate := object(text); candidate != "" {
 		if _, ok := seen[candidate]; !ok {
@@ -235,10 +238,53 @@ func xmlWrappedObject(text string) string {
 		openTag, closeTag := "<"+tag+">", "</"+tag+">"
 		if strings.HasPrefix(strings.ToLower(trimmed), openTag) && strings.HasSuffix(strings.ToLower(trimmed), closeTag) {
 			inner := trimmed[len(openTag) : len(trimmed)-len(closeTag)]
-			return object(inner)
+			if obj := object(inner); obj != "" {
+				return obj
+			}
+			if embedded := embeddedObjects(inner); len(embedded) > 0 {
+				return embedded[0]
+			}
+			return ""
 		}
 	}
 	return ""
+}
+
+// embeddedObjects finds balanced top-level JSON objects that begin on their own
+// line and end at a line boundary, recovering unfenced JSON preceded by prose
+// while rejecting inline quoted examples inside ordinary sentences.
+func embeddedObjects(text string) []string {
+	var blocks []string
+	for i := 0; i < len(text); {
+		lineStart := i
+		for i < len(text) && (text[i] == ' ' || text[i] == '\t') {
+			i++
+		}
+		if i < len(text) && text[i] == '{' {
+			if candidate := object(text[i:]); candidate != "" {
+				after := i + len(candidate)
+				tail := after
+				for tail < len(text) && (text[tail] == ' ' || text[tail] == '\t' || text[tail] == '\r') {
+					tail++
+				}
+				if tail == len(text) || text[tail] == '\n' {
+					blocks = append(blocks, candidate)
+					i = tail
+					if i < len(text) && text[i] == '\n' {
+						i++
+					}
+					continue
+				}
+			}
+		}
+		next := strings.IndexByte(text[lineStart:], '\n')
+		if next < 0 {
+			break
+		}
+		i = lineStart + next + 1
+	}
+	slices.Reverse(blocks)
+	return blocks
 }
 
 // stripTrailingCommas removes trailing commas before closing '}' or ']' tokens
@@ -329,44 +375,43 @@ func parseMarkdownHandoff(text string) (Summary, bool) {
 			}
 			continue
 		}
-		if strings.HasPrefix(trimmed, "## ") || strings.HasPrefix(trimmed, "### ") {
-			heading := strings.ToLower(strings.TrimSpace(strings.TrimLeft(trimmed, "#")))
+		if heading, isTop, ok := markdownHandoffHeading(trimmed); ok {
 			subSection = ""
 			switch heading {
-			case "goal", "goals", "user intent":
+			case "goal", "goals", "user intent", "目标", "用户目标", "用户意图", "任务目标":
 				section = "goal"
 				matchedHeadings++
 				continue
-			case "open tasks", "pending tasks":
+			case "open tasks", "pending tasks", "remaining tasks", "待办", "待办任务", "未完成任务", "剩余任务":
 				section = "pending"
 				matchedHeadings++
 				continue
-			case "constraints", "user messages", "requirements":
+			case "constraints", "user messages", "requirements", "约束", "约束条件", "要求", "用户要求", "用户消息":
 				section = "constraints"
 				matchedHeadings++
 				continue
-			case "state", "current work", "current state":
+			case "state", "current work", "current state", "progress", "状态", "当前状态", "当前工作", "当前进展", "进展":
 				section = "state"
 				matchedHeadings++
 				continue
-			case "decisions", "problem solving":
+			case "decisions", "problem solving", "key decisions", "决策", "关键决策", "问题排查", "解决方案":
 				section = "decisions"
 				matchedHeadings++
 				continue
-			case "next steps", "next step":
+			case "next steps", "next step", "下一步", "后续步骤", "接下来":
 				section = "next"
 				matchedHeadings++
 				continue
-			case "essential context", "files", "key files", "context":
+			case "essential context", "files", "key files", "context", "关键上下文", "核心上下文", "关键文件", "相关文件", "上下文":
 				section = "essential"
 				matchedHeadings++
 				continue
-			case "errors and fixes", "errors":
+			case "errors and fixes", "errors", "issues", "错误与修复", "错误和修复", "问题与修复", "报错与修复":
 				section = "errors"
 				matchedHeadings++
 				continue
 			default:
-				if strings.HasPrefix(trimmed, "## ") {
+				if isTop {
 					section = ""
 				}
 				continue
@@ -427,6 +472,62 @@ func parseMarkdownHandoff(text string) (Summary, bool) {
 		return Summary{}, false
 	}
 	return summary, true
+}
+
+func markdownHandoffHeading(trimmed string) (heading string, isTop bool, ok bool) {
+	switch {
+	case strings.HasPrefix(trimmed, "## "):
+		heading, isTop, ok = strings.TrimSpace(strings.TrimPrefix(trimmed, "## ")), true, true
+	case strings.HasPrefix(trimmed, "### "):
+		heading, ok = strings.TrimSpace(strings.TrimPrefix(trimmed, "### ")), true
+	case strings.HasPrefix(trimmed, "#### "):
+		heading, ok = strings.TrimSpace(strings.TrimPrefix(trimmed, "#### ")), true
+	case len(trimmed) > 4 && strings.HasPrefix(trimmed, "**") && strings.HasSuffix(trimmed, "**") && !strings.Contains(trimmed[2:len(trimmed)-2], "**"):
+		heading, isTop, ok = strings.TrimSpace(trimmed[2:len(trimmed)-2]), true, true
+	default:
+		return "", false, false
+	}
+	heading = strings.TrimSpace(strings.Trim(heading, "*"))
+	heading = strings.TrimRight(heading, ":：")
+	heading = stripHeadingIndex(heading)
+	heading = strings.ToLower(strings.TrimSpace(heading))
+	return heading, isTop, heading != ""
+}
+
+func stripHeadingIndex(s string) string {
+	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "(") {
+		if end := strings.IndexByte(s, ')'); end > 1 && end <= 4 {
+			allDigits := true
+			for _, r := range s[1:end] {
+				if r < '0' || r > '9' {
+					allDigits = false
+					break
+				}
+			}
+			if allDigits {
+				return strings.TrimSpace(s[end+1:])
+			}
+		}
+	}
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	if i > 0 && i < len(s) {
+		rest := s[i:]
+		for _, sep := range []string{". ", ".", ") ", ")", "、", " "} {
+			if strings.HasPrefix(rest, sep) {
+				return strings.TrimSpace(strings.TrimPrefix(rest, sep))
+			}
+		}
+	}
+	for _, prefix := range []string{"一、", "二、", "三、", "四、", "五、", "六、", "七、", "八、", "九、", "十、"} {
+		if strings.HasPrefix(s, prefix) {
+			return strings.TrimSpace(strings.TrimPrefix(s, prefix))
+		}
+	}
+	return s
 }
 
 func object(text string) string {

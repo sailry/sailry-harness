@@ -153,6 +153,23 @@ func TestParseHandlesFencesProseTrailingCommasAndRenderedMarkdown(t *testing.T) 
 			t.Fatalf("markdown round-trip lost fields: %+v", parsed)
 		}
 	})
+	t.Run("prose-prefixed unfenced json and numbered/Chinese markdown", func(t *testing.T) {
+		rawJSON := "好的，交接摘要如下：\n{\"user_intent\":[\"继续迁移\"],\"next_step\":\"运行测试\"}\n"
+		s, err := Parse(rawJSON, 4000)
+		if err != nil || len(s.UserIntent) != 1 || s.UserIntent[0] != "继续迁移" || s.NextStep == nil || *s.NextStep != "运行测试" {
+			t.Fatalf("Parse(prose+json) = (%+v, %v)", s, err)
+		}
+		numbered := "## 1. Goal\n- Finish migration\n\n## 2. Current State\nHalfway done.\n\n## 3. Next Steps\nRun verification.\n"
+		s, err = Parse(numbered, 4000)
+		if err != nil || len(s.UserIntent) != 1 || s.CurrentWork == nil || s.NextStep == nil {
+			t.Fatalf("Parse(numbered markdown) = (%+v, %v)", s, err)
+		}
+		chinese := "## 一、目标\n- 完成 callie_migration\n\n**当前状态**\n已完成基础结构迁移。\n\n### 下一步\n执行回归测试。\n\n**关键文件**\n- `internal/node/agent/compact/summary.go`: 增强摘要解析\n"
+		s, err = Parse(chinese, 4000)
+		if err != nil || len(s.UserIntent) != 1 || s.CurrentWork == nil || s.NextStep == nil || len(s.Files) != 1 {
+			t.Fatalf("Parse(Chinese markdown) = (%+v, %v)", s, err)
+		}
+	})
 	t.Run("rejects malformed json and non-handoff prose", func(t *testing.T) {
 		for _, invalid := range []string{
 			`{"user_intent":["unfinished`,
@@ -161,6 +178,7 @@ func TestParseHandlesFencesProseTrailingCommasAndRenderedMarkdown(t *testing.T) 
 			`A quoted example {"user_intent":["Wrong"]} is not a handoff`,
 			"Sure, I can review your recent unpushed commits right now.",
 			"## Summary\nJust a regular single-heading reply without handoff structure.",
+			"Your account has been suspended. Submit Appeal: https://antigravity.google.com/appeal",
 		} {
 			if _, err := Parse(invalid, 4000); err == nil {
 				t.Fatalf("Parse(%q) unexpectedly succeeded", invalid)

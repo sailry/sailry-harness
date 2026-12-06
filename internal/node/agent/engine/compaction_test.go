@@ -268,6 +268,18 @@ func TestCompactionHandoff(t *testing.T) {
 				}
 			})
 		}
+		t.Run("unexpected output includes response preview", func(t *testing.T) {
+			reply := "Account restricted.\nSubmit Appeal: https://example.com/appeal"
+			f, x, binding, before := compactionFixture(t, &scriptedModel{scripts: []script{response(text(reply), finish())}})
+			if err := f.r.compact(x, binding, model.Route{}, before, true); err == nil {
+				t.Fatal("non-handoff response unexpectedly succeeded")
+			}
+			after := f.state()
+			failure := compactionFailed(t, f, after.Records[len(after.Records)-1])
+			if failure.Cause == nil || !strings.Contains(*failure.Cause, "compaction summary was not a structured handoff") || !strings.Contains(*failure.Cause, "Submit Appeal: https://example.com/appeal") {
+				t.Fatalf("failure cause = %v, want structured handoff error with preview", failure.Cause)
+			}
+		})
 	})
 	t.Run("failures are recorded", func(t *testing.T) {
 		status := func(code int) script {

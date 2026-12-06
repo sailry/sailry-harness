@@ -519,8 +519,17 @@ func (s *State) rows(c *ui.Context, ctx *Context) []Reference {
 		list = append(list, page.Children...)
 	case st.at.marker == '/':
 		list = ctx.Commands
-		if ctx.modeHidden() {
-			list = slices.DeleteFunc(slices.Clone(list), func(r Reference) bool { return r.Kind == ModeCommand })
+		if ctx.modeHidden() || ctx.HideModelPicker {
+			list = slices.DeleteFunc(slices.Clone(list), func(r Reference) bool {
+				if ctx.modeHidden() && r.Kind == ModeCommand {
+					return true
+				}
+				if ctx.HideModelPicker && (r.Kind == ModelCommand || r.Kind == EffortCommand ||
+					r.Kind == Page && (r.ID == "model" || r.ID == "reasoning")) {
+					return true
+				}
+				return false
+			})
 		}
 	default:
 		return rootReferences(c, ctx, q)
@@ -1020,6 +1029,27 @@ func modelOf(ctx *Context, id string) Model {
 // pickerKey takes the picker's keys from the draft.
 func (s *State) pickerKey(c *ui.Context, ctx *Context, actions Actions, k ui.TextKey) bool {
 	st := &s.ref
+	if len(st.path) == 0 {
+		text := k.Text()
+		if k.Key == ui.KeyEnter && k.Mods == 0 {
+			if isNewSessionCommand(text) && canStartNewSession(ctx) {
+				st.shown, st.path = false, nil
+				return false
+			}
+			if _, typed := compactFocus(text); typed && compacts(ctx) {
+				st.shown, st.path = false, nil
+				return false
+			}
+		}
+		t := parseTrigger(text, utf8.RuneCountInString(text))
+		if !t.ok || t.marker != st.at.marker {
+			st.shown, st.path = false, nil
+			return false
+		}
+		if t.query != st.at.query || t.start != st.at.start {
+			st.at, st.sel = t, 0
+		}
+	}
 	rows := s.rows(c, ctx)
 	switch {
 	case k.Mods != 0:

@@ -66,6 +66,100 @@ func TestMountedBotConversationSlashNewStartsFreshDraft(t *testing.T) {
 	}
 }
 
+func TestMountedBotConversationSlashCompactStaysOnSession(t *testing.T) {
+	snapshot := conversationDefaultsSnapshot()
+	existing := protocol.DefaultSession()
+	existing.ID = protocol.SessionID{7}
+	existing.Revision = 1
+	existing.Activity.Title = "Active Bot history"
+	snapshot.Sessions = []protocol.Session{existing}
+
+	source := &conversationTestTransport{snapshot: snapshot}
+	controller := client.New(source)
+	if err := controller.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = controller.Close() })
+	r, err := NewWithAssembly(t.Context(), controller, preferences.Open(filepath.Join(t.TempDir(), "prefs.json")), shell.Assembly{EnableProjects: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.workers.Wait(); _ = r.Close() })
+
+	mounted := &windowDockedConversation{
+		runtime: r,
+		spec: view.ConversationSpec{
+			Draft:             &view.ConversationDraft{},
+			Match:             func(view.Session) bool { return true },
+			HideNewSession:    true,
+			HideHistory:       true,
+			HideModeControls:  true,
+			HideModelControls: true,
+		},
+	}
+	defer mounted.close()
+
+	window := ui.NewTester(func(c *ui.Context) {
+		r.drain(c)
+		ui.Column(c).Fill().Children(func() { mounted.render(c) })
+		r.finishFrame()
+	}, 720, 480)
+	window.SetLocale("zh-CN")
+	window.Frame()
+	window.Frame()
+
+	if mounted.selectedSession() != existing.ID {
+		t.Fatalf("initial selectedSession = %v, want %v", mounted.selectedSession(), existing.ID)
+	}
+	if err := window.Click(i18n.In("zh-CN", "composer")); err != nil {
+		t.Fatal(err)
+	}
+	window.Type("/")
+	window.Frame()
+	var options []string
+	for _, info := range window.AccessAll() {
+		if info.Role == ui.RoleOption {
+			options = append(options, info.Name)
+		}
+	}
+	for _, forbidden := range []string{"/model", "/reasoning"} {
+		for _, opt := range options {
+			if opt == forbidden {
+				t.Fatalf("Bot slash menu offered %q: %q", forbidden, options)
+			}
+		}
+	}
+	// Type "compact" and immediately press Enter before an intermediate frame updates st.at.
+	window.Type("compact")
+	window.Key(0, ui.KeyEnter)
+	for range 4 {
+		r.workers.Wait()
+		window.Frame()
+	}
+
+	if mounted.selectedSession() != existing.ID || mounted.draft != nil {
+		t.Fatalf("after /compact, Bot jumped to new session: selected=%v draft=%v", mounted.selectedSession(), mounted.draft)
+	}
+	source.mu.Lock()
+	var compacts, submits int
+	for _, req := range source.requests {
+		switch req.Command.Kind {
+		case "compact_context":
+			compacts++
+			payload := req.Command.Data.(protocol.CommandCompactContextPayload)
+			if payload.Session != existing.ID {
+				t.Fatalf("compact_context session = %v, want %v", payload.Session, existing.ID)
+			}
+		case "submit_turn":
+			submits++
+		}
+	}
+	source.mu.Unlock()
+	if compacts != 1 || submits != 0 {
+		t.Fatalf("after /compact: compact_context=%d submit_turn=%d, want 1 and 0", compacts, submits)
+	}
+}
+
 func TestReplacementGroupDraftPreservesItsDirectoryTeam(t *testing.T) {
 	session := protocol.DefaultSession()
 	team := protocol.TeamID{8}
