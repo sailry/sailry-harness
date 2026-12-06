@@ -767,3 +767,55 @@ func TestWatchViewCarriesSessionLanes(t *testing.T) {
 		}
 	}
 }
+
+func TestSmartPermissionSuppressesTransientApprovalNotice(t *testing.T) {
+	t.Parallel()
+	var feed activityFeed
+	smartSess := projectionSession(1, 1)
+	smartSess.Config.Permission = protocol.PermissionSmart
+	askSess := projectionSession(2, 1)
+	askSess.Config.Permission = protocol.PermissionAsk
+
+	snap := projectionSnapshot(1)
+	snap.Sessions = []protocol.Session{smartSess, askSess}
+	feed.observe(snap)
+	if len(feed.notices) != 0 {
+		t.Fatalf("initial primed notices = %+v, want empty", feed.notices)
+	}
+
+	// 1. Smart Permission entering ActivityWaitingApproval emits no transient notice;
+	// PermissionAsk entering ActivityWaitingApproval still emits an "approval" notice.
+	snap.Cursor = 2
+	smartSess.Activity = protocol.ActivitySummary{
+		Run:     &protocol.ConversationRun{Sequence: 1, Status: protocol.ConversationStatusRunning},
+		Waiting: new(protocol.ActivityWaitingApproval),
+	}
+	askSess.Activity = protocol.ActivitySummary{
+		Run:     &protocol.ConversationRun{Sequence: 1, Status: protocol.ConversationStatusRunning},
+		Waiting: new(protocol.ActivityWaitingApproval),
+	}
+	snap.Sessions = []protocol.Session{smartSess, askSess}
+	feed.observe(snap)
+	if len(feed.notices) != 1 || feed.notices[0].Kind != "approval" || feed.notices[0].Session == nil || *feed.notices[0].Session != askSess.ID {
+		t.Fatalf("expected only PermissionAsk approval notice, got %+v", feed.notices)
+	}
+
+	// 2. Smart Permission entering ActivityWaitingInput still emits an "input" notice.
+	snap.Cursor = 3
+	smartSess.Activity = protocol.ActivitySummary{
+		Run:     &protocol.ConversationRun{Sequence: 2, Status: protocol.ConversationStatusRunning},
+		Waiting: new(protocol.ActivityWaitingInput),
+	}
+	snap.Sessions = []protocol.Session{smartSess, askSess}
+	feed.observe(snap)
+	foundSmartQuestion := false
+	for _, n := range feed.notices {
+		if n.Kind == "input" && n.Session != nil && *n.Session == smartSess.ID {
+			foundSmartQuestion = true
+			break
+		}
+	}
+	if !foundSmartQuestion {
+		t.Fatalf("expected Smart Permission question notice, got %+v", feed.notices)
+	}
+}

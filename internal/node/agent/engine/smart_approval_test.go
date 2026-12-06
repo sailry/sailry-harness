@@ -1,6 +1,13 @@
 package engine
 
-import "testing"
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/sailry/sailry-harness/internal/node/store"
+	"github.com/sailry/sailry-harness/internal/protocol"
+)
 
 func TestSmartApprovalDecisionParsing(t *testing.T) {
 	t.Parallel()
@@ -24,5 +31,17 @@ func TestSmartApprovalDecisionParsing(t *testing.T) {
 				t.Fatalf("parseSmartApprovalDecision(%q) = (%q, %v), want (%q, %v)", tc.raw, dec, ok, tc.wantDec, tc.wantOK)
 			}
 		})
+	}
+}
+
+func TestReviewSmartApprovalReturnsFalseWhenProviderMissing(t *testing.T) {
+	t.Parallel()
+	r := &Runtime{}
+	x := &execution{
+		ctx: context.Background(),
+		inv: &store.AgentInvocation{},
+	}
+	if r.reviewSmartApproval(x, protocol.ConversationApproval{}, "run_command", json.RawMessage(`{"command":"ls"}`)) {
+		t.Fatal("expected reviewSmartApproval to return false when provider/model is unavailable so fallback alert fires")
 	}
 }

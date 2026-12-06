@@ -498,6 +498,9 @@ func (feed *activityFeed) observe(snapshot protocol.Snapshot) {
 		}
 		kind := "input"
 		if *activity.Waiting == protocol.ActivityWaitingApproval {
+			if session.Config.Permission == protocol.PermissionSmart {
+				continue
+			}
 			kind = "approval"
 		}
 		// The Node already told this wait durably; one notice per wait.

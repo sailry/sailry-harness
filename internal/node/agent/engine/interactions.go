@@ -83,7 +83,31 @@ func (r *Runtime) approval(x *execution, step context.Context, call canonical.To
 		r.RefreshCommitted((*x.inv.Session.Delegation).Session, x.inv.Run.Turn)
 	}
 	publication()
-	if value.State == protocol.ConversationApprovalStatePending && r.onApprovalPending != nil {
+	smartAutoReview := value.State == protocol.ConversationApprovalStatePending &&
+		x.inv.Turn.Config.Permission == protocol.PermissionSmart &&
+		x.inv.ProjectTask == nil &&
+		x.inv.Provider != nil &&
+		r.model != nil
+	if smartAutoReview {
+		inv := x.inv
+		approval := value
+		toolName := call.Name
+		args := append(json.RawMessage(nil), call.Arguments...)
+		obsCtx := x.ctx
+		r.workers.Add(1)
+		go func() {
+			defer r.workers.Done()
+			if r.reviewSmartApproval(x, approval, toolName, args) || obsCtx.Err() != nil {
+				return
+			}
+			// Automated Smart Permission review could not reach a verdict;
+			// surface a manual approval alert now that human input is needed.
+			r.notifyManualApprovalFallback(x, approval)
+			if r.onApprovalPending != nil {
+				r.onApprovalPending(obsCtx, inv, approval, toolName, args)
+			}
+		}()
+	} else if value.State == protocol.ConversationApprovalStatePending && r.onApprovalPending != nil {
 		inv := x.inv
 		approval := value
 		toolName := call.Name
@@ -93,20 +117,6 @@ func (r *Runtime) approval(x *execution, step context.Context, call canonical.To
 		go func() {
 			defer r.workers.Done()
 			r.onApprovalPending(obsCtx, inv, approval, toolName, args)
-		}()
-	}
-	if value.State == protocol.ConversationApprovalStatePending &&
-		x.inv.Turn.Config.Permission == protocol.PermissionSmart &&
-		x.inv.ProjectTask == nil &&
-		x.inv.Provider != nil &&
-		r.model != nil {
-		approval := value
-		toolName := call.Name
-		args := append(json.RawMessage(nil), call.Arguments...)
-		r.workers.Add(1)
-		go func() {
-			defer r.workers.Done()
-			r.reviewSmartApproval(x, approval, toolName, args)
 		}()
 	}
 	expired, cancel := r.deadline(x.ctx, 300*time.Second)

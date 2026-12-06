@@ -93,10 +93,10 @@ func smartApprovalPrompt(inv *store.AgentInvocation, toolName string, arguments 
 	return b.String()
 }
 
-func (r *Runtime) reviewSmartApproval(x *execution, approval protocol.ConversationApproval, toolName string, arguments json.RawMessage) {
+func (r *Runtime) reviewSmartApproval(x *execution, approval protocol.ConversationApproval, toolName string, arguments json.RawMessage) bool {
 	inv := x.inv
 	if inv == nil || inv.Provider == nil || r.model == nil {
-		return
+		return false
 	}
 	ctx, cancel := context.WithTimeout(x.ctx, smartApprovalTimeout)
 	defer cancel()
@@ -104,13 +104,12 @@ func (r *Runtime) reviewSmartApproval(x *execution, approval protocol.Conversati
 	// Never let the automated reviewer approve arguments whose tail was
 	// truncated out of its prompt; fail closed with an explicit denial.
 	if len(strings.TrimSpace(string(arguments))) > smartApprovalMaxArgBytes {
-		r.resolveSmartApproval(x, inv, approval, "deny", "Smart Permission refused to auto-approve tool arguments exceeding automatic inspection limit")
-		return
+		return r.resolveSmartApproval(x, inv, approval, "deny", "Smart Permission refused to auto-approve tool arguments exceeding automatic inspection limit")
 	}
 
 	binding, err := model.Capture(*inv.Provider, inv.Turn.Config, inv.Secret, approval.Session)
 	if err != nil {
-		return
+		return false
 	}
 	if inv.EffectiveCredential != nil {
 		ref := *inv.EffectiveCredential
@@ -120,18 +119,18 @@ func (r *Runtime) reviewSmartApproval(x *execution, approval protocol.Conversati
 	binding, output := model.Lightweight(binding, smartApprovalMaxTokens)
 	languageModel, err := r.model(ctx, binding)
 	if err != nil {
-		return
+		return x.ctx.Err() != nil
 	}
 	if model.RouteOf(languageModel, binding.Session).Session {
 		binding.Session = protocol.SessionID{}
 		if languageModel, err = r.model(ctx, binding); err != nil {
-			return
+			return x.ctx.Err() != nil
 		}
 	}
 	req := canonical.NewRecord(approval.Turn, "message", canonical.NewMessage(canonical.User, canonical.Text(0, smartApprovalPrompt(inv, toolName, arguments))), r.clock.Now())
 	call, err := model.BuildCall(binding, model.Request{System: smartApprovalSystem, Records: []canonical.Record{req}, MaxOutputTokens: &output})
 	if err != nil {
-		return
+		return false
 	}
 	var text strings.Builder
 	collect := func(part fantasy.StreamPart) bool {
@@ -141,7 +140,7 @@ func (r *Runtime) reviewSmartApproval(x *execution, approval protocol.Conversati
 		return true
 	}
 	if err = model.Run(model.WithCooldown(ctx, r.cooldowns, model.CredentialCooldownKey(binding)), languageModel, call, model.SummaryPurpose, r.clock, nil, collect, nil); err != nil {
-		return
+		return x.ctx.Err() != nil
 	}
 	decisionKind, reason, ok := parseSmartApprovalDecision(text.String())
 	if !ok {
@@ -149,10 +148,10 @@ func (r *Runtime) reviewSmartApproval(x *execution, approval protocol.Conversati
 		reason = "Smart Permission AI reviewer returned an inconclusive verdict"
 	}
 
-	r.resolveSmartApproval(x, inv, approval, decisionKind, reason)
+	return r.resolveSmartApproval(x, inv, approval, decisionKind, reason)
 }
 
-func (r *Runtime) resolveSmartApproval(x *execution, inv *store.AgentInvocation, approval protocol.ConversationApproval, decisionKind, reason string) {
+func (r *Runtime) resolveSmartApproval(x *execution, inv *store.AgentInvocation, approval protocol.ConversationApproval, decisionKind, reason string) bool {
 	r.decisions.Lock()
 	defer r.decisions.Unlock()
 	publication := r.LockPublication()
@@ -160,10 +159,15 @@ func (r *Runtime) resolveSmartApproval(x *execution, inv *store.AgentInvocation,
 
 	var resolved protocol.ConversationApproval
 	var changed bool
+	var alreadySettled bool
 	err := r.db.Write(x.ctx, func(db *sql.Conn) error {
 		cur, err := store.ReadApproval(x.ctx, db, approval.ID)
-		if err != nil || cur.State != protocol.ConversationApprovalStatePending {
+		if err != nil {
 			return err
+		}
+		if cur.State != protocol.ConversationApprovalStatePending {
+			alreadySettled = true
+			return nil
 		}
 		dec := protocol.ConversationDecision{Kind: decisionKind}
 		if decisionKind == "deny" && reason != "" {
@@ -183,8 +187,14 @@ func (r *Runtime) resolveSmartApproval(x *execution, inv *store.AgentInvocation,
 		_, err = store.RecordEvents(x.ctx, db, r.node, events)
 		return err
 	})
-	if err != nil || !changed {
-		return
+	if err != nil {
+		return x.ctx.Err() != nil
+	}
+	if alreadySettled {
+		return true
+	}
+	if !changed {
+		return false
 	}
 	r.publish()
 	r.feed.Publish(resolved.Session, protocol.ConversationChange{Kind: "approval", Data: resolved})
@@ -195,4 +205,25 @@ func (r *Runtime) resolveSmartApproval(x *execution, inv *store.AgentInvocation,
 	case x.wake <- struct{}{}:
 	default:
 	}
+	return true
+}
+
+func (r *Runtime) notifyManualApprovalFallback(x *execution, approval protocol.ConversationApproval) {
+	publication := r.LockPublication()
+	defer publication()
+	var emitted bool
+	err := r.db.Write(x.ctx, func(db *sql.Conn) error {
+		events, err := store.NotifyWaitingApproval(x.ctx, db, approval.Session, approval.Turn, r.clock.Now())
+		if err != nil || len(events) == 0 {
+			return err
+		}
+		emitted = true
+		_, err = store.RecordEvents(x.ctx, db, r.node, events)
+		return err
+	})
+	if err != nil || !emitted {
+		return
+	}
+	r.publish()
+	r.RefreshCommitted(approval.Session)
 }

@@ -619,3 +619,97 @@ func TestDispatchNotices(t *testing.T) {
 		})
 	})
 }
+
+func TestWaitingNoticeSkipsApprovalUnderSmartPermission(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	profile := t.TempDir()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		local, err := LocalUser(ctx, db)
+		if err != nil {
+			return err
+		}
+		projID := protocol.NewProjectID()
+		if base.Project != nil {
+			projID = *base.Project
+		} else {
+			if _, err := db.ExecContext(ctx, "INSERT INTO projects(id,name,path,appearance,visibility,owner) VALUES(?1,'smart-notice','/tmp/smart-notice',X'7B7D','private',?2)", projID.String(), local.ID.String()); err != nil {
+				return err
+			}
+			wtID := protocol.NewWorktreeID()
+			if _, err := db.ExecContext(ctx, "INSERT INTO worktrees(id,project,path,main) VALUES(?1,?2,'/tmp/smart-notice',1)", wtID.String(), projID.String()); err != nil {
+				return err
+			}
+		}
+		cfg := base.Config
+		cfg.Permission = protocol.PermissionSmart
+		start := protocol.DefaultConversationStart()
+		start.Project = &projID
+		start.Config = &cfg
+		start.Message = protocol.DefaultConversationInput()
+		start.Message.Text = "Smart permission task"
+		sid, _, err := StartModuleSession(ctx, db, node, profile, "mod/tasks", start, "", now)
+		if err != nil {
+			return err
+		}
+		inv, _, err := ClaimNext(ctx, db, now)
+		if err != nil || inv == nil || inv.Session.ID != sid {
+			return fmt.Errorf("claim smart turn: inv=%+v err=%v", inv, err)
+		}
+		workID := protocol.NewRequestID()
+		workBody, _ := encode(protocol.ProjectTaskWork{ID: workID, Project: projID, Session: &sid, State: protocol.ProjectTaskWorkInProgress})
+		if _, err := db.ExecContext(ctx, `INSERT INTO project_task_work(id,owner,project,session,input,body) VALUES(?1,?2,?3,?4,X'7B7D',?5)`,
+			workID.String(), local.ID.String(), projID.String(), sid.String(), workBody); err != nil {
+			return err
+		}
+
+		// 1. Pending approval under Smart Permission must NOT auto-emit a durable warning notice.
+		approvalID := protocol.NewApprovalID()
+		if _, err := db.ExecContext(ctx, "INSERT INTO agent_approvals(id,turn,call,body,binding,request,claimed) VALUES(?1,?2,?1,?3,X'6E756C6C','',0)", approvalID.String(), inv.Run.Turn.String(), `{"state":"pending"}`); err != nil {
+			return err
+		}
+		if _, err := activityEvent(ctx, db, sid); err != nil {
+			return err
+		}
+		list, err := readBodies[protocol.NotificationNotice](ctx, db, `SELECT body FROM notifications WHERE json_extract(body,'$.content.session')=?1`, sid.String())
+		if err != nil {
+			return err
+		}
+		if len(list) != 0 {
+			return fmt.Errorf("smart permission approval unexpectedly emitted durable notice: %+v", list)
+		}
+
+		// 2. Explicit NotifyWaitingApproval (fallback when AI reviewer fails) DOES emit a warning notice,
+		// and settling the approval clears and marks it read.
+		fallbackEvents, err := NotifyWaitingApproval(ctx, db, sid, inv.Run.Turn, now)
+		if err != nil || len(fallbackEvents) != 1 {
+			return fmt.Errorf("NotifyWaitingApproval: events=%+v err=%v", fallbackEvents, err)
+		}
+		if _, err := db.ExecContext(ctx, `UPDATE agent_approvals SET body=json_object('state','approved') WHERE id=?1`, approvalID.String()); err != nil {
+			return err
+		}
+		if _, err := activityEvent(ctx, db, sid); err != nil {
+			return err
+		}
+		list, err = readBodies[protocol.NotificationNotice](ctx, db, `SELECT body FROM notifications WHERE json_extract(body,'$.content.session')=?1`, sid.String())
+		if err != nil || len(list) != 1 || !list[0].Read {
+			return fmt.Errorf("fallback approval notice was not settled read: %+v err=%v", list, err)
+		}
+
+		// 3. Pending user question under Smart Permission STILL emits a durable info notice.
+		if _, err := db.ExecContext(ctx, "INSERT INTO agent_questions(id,turn,call,body) VALUES(?1,?2,?1,?3)", protocol.NewQuestionID().String(), inv.Run.Turn.String(), `{"state":{"kind":"pending"}}`); err != nil {
+			return err
+		}
+		if _, err := activityEvent(ctx, db, sid); err != nil {
+			return err
+		}
+		list, err = readBodies[protocol.NotificationNotice](ctx, db, `SELECT body FROM notifications WHERE json_extract(body,'$.content.session')=?1 AND json_extract(body,'$.content.kind')='info'`, sid.String())
+		if err != nil || len(list) != 1 || list[0].Read {
+			return fmt.Errorf("smart permission question did not emit unread info notice: %+v err=%v", list, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
