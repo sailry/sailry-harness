@@ -3,6 +3,13 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.2](https://github.com/sailry/sailry-harness/releases/tag/v0.4.2)
+
+- Harden Bot and Group model inheritance across credentialed providers, group-chat `spawn_agent` delegation, team session capture (skipping disabled inactive member providers), and session handoff (`ReadRoleContextWindowInTeam`, `RebindProjectTaskWorkSession`, plugin-mode switches).
+- Fix `StartProjectTaskBound` preserving explicit `mode` on legacy Bot discussions, collapse interactive `@Lead @Member1 @Member2` multi-mentions to one coordinator turn while preserving sequential `QueueModuleTurn` opinions, refresh delivery rosters without bumping session revision, and remove product-specific field/tool coupling from Harness.
+- Separate standard (`code`) and `flagship` workflows, stop unconditionally re-emitting unchanged `discussion_identity` into `<turn-context>` for better KV-cache reuse, and slim redundant Bot/squad prompt instructions.
+- Unify Desktop dark-mode blue accent tokens and composer mention pills onto `LinkInk()` (`#82c1f1`) and fix composer `@`/`/` triggers and candidate keyboard navigation.
+
 ## [0.4.1](https://github.com/sailry/sailry-harness/releases/tag/v0.4.1)
 
 - Include module databases (`storage/modules/*.turso`, both open and unopened on disk) in profile backup snapshots, archive validation, and restore integrity checks.
