@@ -77,6 +77,18 @@ func init() {
 }
 
 func (session *session) execute(ctx context.Context, action protocol.ExternalBrowserAction, arguments map[string]any) (map[string]any, error) {
+	if session.appleScript != nil {
+		result, err := session.appleScript.execute(ctx, action, arguments)
+		if err != nil {
+			var known *protocol.Fault
+			if errors.As(err, &known) {
+				return nil, known
+			}
+			return nil, unavailable(err.Error())
+		}
+		plain, _ := normalize(result).(map[string]any)
+		return plain, nil
+	}
 	run := operations[action]
 	if run == nil {
 		return nil, fault(protocol.ErrorCodeInvalidRequest, "unknown browser action")

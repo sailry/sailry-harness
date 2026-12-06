@@ -556,6 +556,14 @@ func TestManagedBrowserIntegration(t *testing.T) {
 	attachedBrowsers := New(Options{Profile: t.TempDir(), Node: node, Headless: true})
 	attachedBrowsers.discover = func(context.Context) string { return wsURL }
 	attachedSession := protocol.NewSessionID()
+	// Attached mode opens its own dedicated background tab (starting at
+	// about:blank) so it never steals focus or navigates the user's active tab.
+	if _, err := attachedBrowsers.Execute(context.Background(), Call{
+		Request: protocol.NewRequestID(), Session: attachedSession, Root: worktree,
+		Action: protocol.ExternalBrowserActionNavigate, Arguments: json.RawMessage(fmt.Sprintf(`{"url":%q}`, server.URL+"/")),
+	}); err != nil {
+		t.Fatalf("attached navigate: %v", err)
+	}
 	out, err := attachedBrowsers.Execute(context.Background(), Call{
 		Request: protocol.NewRequestID(), Session: attachedSession, Root: worktree,
 		Action: protocol.ExternalBrowserActionSnapshot, Arguments: json.RawMessage(`{}`),
@@ -564,11 +572,11 @@ func TestManagedBrowserIntegration(t *testing.T) {
 		t.Fatalf("attached snapshot: %v", err)
 	}
 	if !strings.Contains(string(out.Data.(json.RawMessage)), "Sailry fixture") {
-		t.Fatalf("attached snapshot did not read existing tab: %s", string(out.Data.(json.RawMessage)))
+		t.Fatalf("attached snapshot did not read background tab: %s", string(out.Data.(json.RawMessage)))
 	}
 	attachedBrowsers.Close(attachedSession)
 	attachedBrowsers.Shutdown()
-	// The external Chrome process must still be alive and responsive!
+	// The external Chrome process and the user's original tab must still be alive and responsive!
 	if title, err := chromedp.Run(extRoot, chromedp.Title()); err != nil || title != "Sailry fixture" {
 		t.Fatalf("attached shutdown disturbed user's Chrome: title=%q err=%v", title, err)
 	}

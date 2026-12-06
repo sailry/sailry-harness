@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"runtime"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -80,6 +82,13 @@ func render(c *ui.Context, s *settings.State) {
 				}
 			})
 		})
+		if !b.ExternalLoaded || b.ExternalAvailable {
+			hintKey := "browser_external_connect_hint"
+			if runtime.GOOS == "darwin" {
+				hintKey = "browser_external_connect_hint_macos"
+			}
+			kit.Alert(c, "external_connect_hint", kit.Info, t(hintKey), nil)
+		}
 	})
 
 	open := len(b.Profiles) > 0

@@ -93,8 +93,9 @@ func (sb *sharedBrowser) shutdown(graceful bool) {
 type session struct {
 	ctx       context.Context // the browser; done when its process/connection exits
 	cancel    context.CancelFunc
-	shared    *sharedBrowser
-	usesRoot  bool
+	shared      *sharedBrowser
+	appleScript *appleScriptSession
+	usesRoot    bool
 	attached  bool
 	profile   string // user data directory (managed mode)
 	temporary string // uploads and downloads, removed with the session
@@ -144,7 +145,86 @@ type dialogs struct {
 	seen   bool // a dialog opened since the policy was last set
 }
 
-func (browsers *Browsers) acquireShared(ctx context.Context, executable string) (*sharedBrowser, bool, bool, error) {
+func (browsers *Browsers) tryAttachCDP(ctx context.Context) *sharedBrowser {
+	browsers.mu.Lock()
+	if browsers.shared != nil && browsers.shared.rootCtx.Err() == nil && browsers.shared.attached {
+		browsers.shared.refs++
+		sb := browsers.shared
+		browsers.mu.Unlock()
+		return sb
+	}
+	browsers.mu.Unlock()
+
+	if browsers.options.DisableAttach || browsers.discover == nil {
+		return nil
+	}
+	browsers.sharedMu.Lock()
+	defer browsers.sharedMu.Unlock()
+
+	browsers.mu.Lock()
+	if browsers.shared != nil && browsers.shared.rootCtx.Err() == nil && browsers.shared.attached {
+		browsers.shared.refs++
+		sb := browsers.shared
+		browsers.mu.Unlock()
+		return sb
+	}
+	browsers.mu.Unlock()
+
+	probeCtx, probeCancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	wsURL := browsers.discover(probeCtx)
+	probeCancel()
+	if wsURL == "" {
+		return nil
+	}
+	allocCtx, allocCancel := remote.NewAllocator(browsers.processes, wsURL, remote.NoModifyURL, remote.WithDialTimeout(3*time.Second))
+	rootCtx, rootCancel := chromedp.NewContext(allocCtx, chromedp.WithDetachOnCancel())
+	ready := make(chan error, 1)
+	go func() {
+		_, err := chromedp.Targets(rootCtx)
+		ready <- err
+	}()
+	var err error
+	select {
+	case err = <-ready:
+	case <-ctx.Done():
+		rootCancel()
+		allocCancel()
+		<-ready
+		return nil
+	case <-browsers.ctx.Done():
+		rootCancel()
+		allocCancel()
+		<-ready
+		return nil
+	}
+	if err != nil {
+		rootCancel()
+		allocCancel()
+		return nil
+	}
+	sb := &sharedBrowser{
+		browsers:    browsers,
+		allocCtx:    allocCtx,
+		allocCancel: allocCancel,
+		rootCtx:     rootCtx,
+		rootCancel:  rootCancel,
+		attached:    true,
+		refs:        1,
+	}
+	browsers.mu.Lock()
+	if browsers.shared != nil && browsers.shared.rootCtx.Err() == nil {
+		browsers.shared.refs++
+		existing := browsers.shared
+		browsers.mu.Unlock()
+		sb.shutdown(false)
+		return existing
+	}
+	browsers.shared = sb
+	browsers.mu.Unlock()
+	return sb
+}
+
+func (browsers *Browsers) acquireManaged(ctx context.Context, executable string) (*sharedBrowser, bool, bool, error) {
 	browsers.mu.Lock()
 	if browsers.shared != nil && browsers.shared.rootCtx.Err() == nil {
 		browsers.shared.refs++
@@ -173,61 +253,7 @@ func (browsers *Browsers) acquireShared(ctx context.Context, executable string) 
 		browsers.mu.Unlock()
 	}
 
-	// 1. Try attaching directly to an already-running local browser via CDP.
-	if !browsers.options.DisableAttach && browsers.discover != nil {
-		probeCtx, probeCancel := context.WithTimeout(ctx, 300*time.Millisecond)
-		wsURL := browsers.discover(probeCtx)
-		probeCancel()
-		if wsURL != "" {
-			allocCtx, allocCancel := remote.NewAllocator(browsers.processes, wsURL, remote.NoModifyURL, remote.WithDialTimeout(3*time.Second))
-			rootCtx, rootCancel := chromedp.NewContext(allocCtx, chromedp.WithDetachOnCancel())
-			ready := make(chan error, 1)
-			go func() {
-				_, err := chromedp.Targets(rootCtx)
-				ready <- err
-			}()
-			var err error
-			select {
-			case err = <-ready:
-			case <-ctx.Done():
-				rootCancel()
-				allocCancel()
-				<-ready
-				return nil, false, false, fault(protocol.ErrorCodeCancelled, "external browser startup cancelled")
-			case <-browsers.ctx.Done():
-				rootCancel()
-				allocCancel()
-				<-ready
-				return nil, false, false, unavailable("execution Node is shutting down")
-			}
-			if err == nil {
-				sb := &sharedBrowser{
-					browsers:    browsers,
-					allocCtx:    allocCtx,
-					allocCancel: allocCancel,
-					rootCtx:     rootCtx,
-					rootCancel:  rootCancel,
-					attached:    true,
-					refs:        1,
-				}
-				browsers.mu.Lock()
-				if browsers.shared != nil && browsers.shared.rootCtx.Err() == nil {
-					browsers.shared.refs++
-					existing := browsers.shared
-					browsers.mu.Unlock()
-					sb.shutdown(false)
-					return existing, false, false, nil
-				}
-				browsers.shared = sb
-				browsers.mu.Unlock()
-				return sb, true, false, nil
-			}
-			rootCancel()
-			allocCancel()
-		}
-	}
-
-	// 2. Fallback: launch a local browser with a shared persistent profile.
+	// Fallback: launch a local browser with a shared persistent profile.
 	failed := func(err error) (*sharedBrowser, bool, bool, error) {
 		return nil, false, false, unavailable("managed browser startup failed: " + err.Error())
 	}
@@ -335,9 +361,31 @@ func (browsers *Browsers) start(ctx context.Context, id protocol.SessionID, exec
 	failed := func(err error) (*session, error) {
 		return nil, unavailable("managed browser startup failed: " + err.Error())
 	}
-	shared, createdShared, profileExisted, err := browsers.acquireShared(ctx, executable)
-	if err != nil {
-		return nil, err
+	// 1. Priority #1: attach to a running local browser via CDP (background tab).
+	shared := browsers.tryAttachCDP(ctx)
+	createdShared, profileExisted := false, false
+	// 2. Priority #2 (macOS): attach to a running local browser via AppleScript
+	//    background tab when "Allow JavaScript from Apple Events" is enabled.
+	if shared == nil && !browsers.options.DisableAttach && browsers.discoverAppleScript != nil && browsers.startAppleScript != nil {
+		if app := browsers.discoverAppleScript(ctx); app != "" {
+			if as, err := browsers.startAppleScript(ctx, app, browsers.clock); err == nil {
+				return &session{
+					ctx:         browsers.ctx,
+					cancel:      func() {},
+					attached:    true,
+					appleScript: as,
+					clock:       browsers.clock,
+				}, nil
+			}
+		}
+	}
+	// 3. Priority #3: launch a managed local browser with a shared persistent profile.
+	if shared == nil {
+		var err error
+		shared, createdShared, profileExisted, err = browsers.acquireManaged(ctx, executable)
+		if err != nil {
+			return nil, err
+		}
 	}
 	releaseShared := func() {
 		browsers.mu.Lock()
@@ -403,7 +451,10 @@ func (browsers *Browsers) start(ctx context.Context, id protocol.SessionID, exec
 	browsers.mu.Unlock()
 
 	if shared.attached {
-		if claimRoot {
+		// Open a dedicated background tab so the user's active tab and window
+		// focus are never disturbed. Fall back to attaching an existing tab
+		// only if creating a background tab fails.
+		if _, err = started.open(false); err != nil && claimRoot {
 			started.usesRoot = true
 			infos, _ := chromedp.Targets(shared.rootCtx)
 			chosen := pickAttachedPageTarget(infos, "")
@@ -414,11 +465,7 @@ func (browsers *Browsers) start(ctx context.Context, id protocol.SessionID, exec
 				} else {
 					tabCancel()
 				}
-			} else {
-				_, err = started.open(false)
 			}
-		} else {
-			_, err = started.open(false)
 		}
 	} else {
 		if claimRoot && initialTarget != "" {
@@ -442,6 +489,10 @@ func (browsers *Browsers) start(ctx context.Context, id protocol.SessionID, exec
 // browser process and pre-existing tabs are never closed.
 func (session *session) close(graceful bool) {
 	session.closing.Do(func() {
+		if session.appleScript != nil {
+			session.appleScript.close()
+			return
+		}
 		for id, w := range session.windows {
 			w.leave(0)
 			if session.ownedTargets[id] {
@@ -529,8 +580,33 @@ func (session *session) pages(ctx context.Context) ([]*target.Info, error) {
 	return listed, nil
 }
 
-// open creates a page target and switches to it.
+// open creates a page target and switches to it. When attached to a user's
+// running browser and opening a tab (not a separate window), it creates a
+// background tab so the browser does not steal foreground focus.
 func (session *session) open(separate bool) (*window, error) {
+	if session.attached && !separate {
+		bg := true
+		created, err := chromedp.CallBrowser(session.ctx, target.CreateTarget, target.CreateTargetParams{
+			URL:        "about:blank",
+			Background: &bg,
+		})
+		if err == nil && created.TargetID != "" {
+			ctx, cancel := chromedp.NewContext(session.ctx, chromedp.WithTargetID(created.TargetID), chromedp.WithDetachOnCancel())
+			if err := chromedp.Do(ctx); err == nil {
+				opened := &window{id: created.TargetID, ctx: ctx, cancel: cancel}
+				if session.ownedTargets == nil {
+					session.ownedTargets = map[target.ID]bool{}
+				}
+				session.ownedTargets[opened.id] = true
+				if err := session.adopt(opened); err != nil {
+					cancel()
+					return nil, err
+				}
+				return opened, nil
+			}
+			cancel()
+		}
+	}
 	ctx, cancel := chromedp.NewContext(session.ctx, chromedp.WithNewWindow(separate))
 	if err := chromedp.Do(ctx); err != nil {
 		cancel()

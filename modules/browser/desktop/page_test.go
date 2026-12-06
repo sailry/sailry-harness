@@ -36,6 +36,9 @@ func TestBrowserSettingsPageInChinese(t *testing.T) {
 	if !view.HasText("从 Chrome 导入") {
 		t.Fatalf("the native browser settings page did not show its import control: %q", view.Texts())
 	}
+	if !view.HasText("chrome://inspect/#remote-debugging") {
+		t.Fatalf("the external browser connect hint alert is missing: %q", view.Texts())
+	}
 	retainTitle := catalog.In(locale, "browser_data_local")
 	if retain, ok := view.AccessByRole(ui.RoleSwitch, retainTitle); !ok || retain.Disabled {
 		t.Fatalf("the persistence switch is missing or disabled: %q", view.Texts())

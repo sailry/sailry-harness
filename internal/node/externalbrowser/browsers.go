@@ -72,9 +72,11 @@ type Browsers struct {
 	sessions map[protocol.SessionID]*slot
 	shared   *sharedBrowser
 
-	find     func() string // the installed browser; tests replace it
-	discover func(context.Context) string
-	launch   func(ctx context.Context, id protocol.SessionID, executable string) (*session, error)
+	find                func() string // the installed browser; tests replace it
+	discover            func(context.Context) string
+	discoverAppleScript func(context.Context) string
+	startAppleScript    func(context.Context, string, clockwork.Clock) (*appleScriptSession, error)
+	launch              func(ctx context.Context, id protocol.SessionID, executable string) (*session, error)
 }
 
 // slot serialises the operations of one conversation session. It exists
@@ -99,11 +101,13 @@ func New(options Options) *Browsers {
 	processes, kill := context.WithCancel(context.Background())
 	ctx, stop := context.WithCancel(processes)
 	discover := discoverRunningCDP
+	discoverAS := probeAppleScriptBrowser
 	if options.DisableAttach {
 		discover = func(context.Context) string { return "" }
+		discoverAS = func(context.Context) string { return "" }
 	}
 	browsers := &Browsers{options: options, clock: options.Clock, ctx: ctx, stop: stop, processes: processes, kill: kill,
-		sessions: map[protocol.SessionID]*slot{}, find: Installed, discover: discover}
+		sessions: map[protocol.SessionID]*slot{}, find: Installed, discover: discover, discoverAppleScript: discoverAS, startAppleScript: startAppleScriptSession}
 	browsers.launch = browsers.start
 	browsers.recover()
 	return browsers
