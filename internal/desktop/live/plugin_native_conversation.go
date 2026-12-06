@@ -327,10 +327,7 @@ func (c *dockedHistoryPreviewCache) ensure(r *Runtime, sessions []protocol.Sessi
 			continue
 		}
 		fp := historySessionFingerprint(s)
-		if cur, ok := c.entries[s.ID]; ok && cur.fp == fp && (cur.inflight || !cur.failed || cur.text != "") {
-			continue
-		}
-		if cur, ok := c.entries[s.ID]; ok && cur.fp == fp && cur.failed {
+		if cur, ok := c.entries[s.ID]; ok && cur.fp == fp {
 			continue
 		}
 		c.entries[s.ID] = dockedHistoryPreviewEntry{fp: fp, inflight: true}

@@ -146,6 +146,18 @@ type dialogs struct {
 
 func (browsers *Browsers) acquireShared(ctx context.Context, executable string) (*sharedBrowser, bool, bool, error) {
 	browsers.mu.Lock()
+	if browsers.shared != nil && browsers.shared.rootCtx.Err() == nil {
+		browsers.shared.refs++
+		sb := browsers.shared
+		browsers.mu.Unlock()
+		return sb, false, false, nil
+	}
+	browsers.mu.Unlock()
+
+	browsers.sharedMu.Lock()
+	defer browsers.sharedMu.Unlock()
+
+	browsers.mu.Lock()
 	if browsers.shared != nil {
 		if browsers.shared.rootCtx.Err() == nil {
 			browsers.shared.refs++
@@ -355,12 +367,14 @@ func (browsers *Browsers) start(ctx context.Context, id protocol.SessionID, exec
 		releaseShared()
 		return failed(err)
 	}
-	if _, dlErr := chromedp.CallBrowser(shared.rootCtx, browser.SetDownloadBehavior, browser.SetDownloadBehaviorParams{
-		Behavior: browser.SetDownloadBehaviorBehaviorAllow, DownloadPath: downloads,
-	}); dlErr != nil && !shared.attached {
-		_ = os.RemoveAll(temporary)
-		releaseShared()
-		return failed(dlErr)
+	if !shared.attached {
+		if _, dlErr := chromedp.CallBrowser(shared.rootCtx, browser.SetDownloadBehavior, browser.SetDownloadBehaviorParams{
+			Behavior: browser.SetDownloadBehaviorBehaviorAllow, DownloadPath: downloads,
+		}); dlErr != nil {
+			_ = os.RemoveAll(temporary)
+			releaseShared()
+			return failed(dlErr)
+		}
 	}
 	started := &session{
 		ctx:          shared.rootCtx,
@@ -378,8 +392,13 @@ func (browsers *Browsers) start(ctx context.Context, id protocol.SessionID, exec
 
 	browsers.mu.Lock()
 	claimRoot := !shared.rootInUse
+	var initialTarget target.ID
 	if claimRoot {
 		shared.rootInUse = true
+		if !shared.attached && shared.rootTarget != "" {
+			initialTarget = shared.rootTarget
+			shared.rootTarget = ""
+		}
 	}
 	browsers.mu.Unlock()
 
@@ -402,9 +421,9 @@ func (browsers *Browsers) start(ctx context.Context, id protocol.SessionID, exec
 			_, err = started.open(false)
 		}
 	} else {
-		if claimRoot && shared.rootTarget != "" {
+		if claimRoot && initialTarget != "" {
 			started.usesRoot = true
-			err = started.adopt(&window{id: shared.rootTarget, ctx: shared.rootCtx, cancel: func() {}})
+			err = started.adopt(&window{id: initialTarget, ctx: shared.rootCtx, cancel: func() {}})
 		} else {
 			_, err = started.open(false)
 		}

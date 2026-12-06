@@ -3,6 +3,13 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.4](https://github.com/sailry/sailry-harness/releases/tag/v0.4.4)
+
+- Enable the native external browser by default, attach directly to a running local Chrome/Edge/Brave/Arc via CDP (`DevToolsActivePort` / port `9222`) without disturbing user tabs or processes, and fall back to launching a visible local Chrome window with a shared persistent login profile.
+- Replace external browser screenshot-driven interaction with a read-only CDP DOM `external_browser_snapshot` tool and element `ref` targeting across click/type/select/inspect actions, mark core CDP tools eager, and remove `external_browser_screenshot` from the external browser catalog.
+- Restore Bot and Group header `+` New Session and History icon buttons, resolve live Bot/Group models on `/new` and wire hidden-picker model notices to the role/team editor, and restore the sidebar primary `+ New conversation` action.
+- Show single-line session titles or normalized message previews (with ellipsis truncation, search matching, and right-aligned relative age) in docked conversation history pickers.
+
 ## [0.4.3](https://github.com/sailry/sailry-harness/releases/tag/v0.4.3)
 
 - Allow DNS-resolved Fake-IP placeholders (`198.18.0.0/15`) for direct public hostname `web_fetch` requests while still rejecting literal private/reserved IP URLs.

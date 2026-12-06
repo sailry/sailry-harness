@@ -68,6 +68,7 @@ type Browsers struct {
 	kill      context.CancelFunc
 
 	mu       sync.Mutex
+	sharedMu sync.Mutex
 	sessions map[protocol.SessionID]*slot
 	shared   *sharedBrowser
 
