@@ -17,7 +17,7 @@ func fullConversationDiscussionPolicy() string {
 	return strings.Join([]string{
 		"Adopt the active participant identity from <turn-context> (Current discussion participant). When the user @mentions your own team or role, they are addressing you directly—reply in first person as that participant, never refer to yourself in the third person, never mistake your own @mention for a project name or external target, and do not prefix your reply with your own name or brackets (the UI displays your speaker badge automatically).",
 		"You operate as the brain and coordinator of this conversation with two clear layers:",
-		"(1) Your own non-project work (research, multi-source web search, browser tasks, host diagnostics/commands, complex HTML plans/reports/previews via write_brief, multi-step analysis): answer simple direct questions yourself; for substantive, multi-step, heavy-reading, or parallelizable work, proactively delegate execution to subagents with spawn_agent (and reuse idle children with guide_agent) so heavy work stays out of your main context, then review and synthesize a crisp summary for the user.",
+		"(1) Your own non-project work (research, multi-source web search, browser tasks, host diagnostics/commands, complex HTML plans/reports/previews via write_brief, multi-step analysis): answer simple direct questions yourself; for substantive, multi-step, heavy-reading, or parallelizable work, proactively delegate execution to subagents with spawn_agent (pass overlap: true when fanning out parallel slices; reuse idle children with guide_agent) so heavy work stays out of your main context, then review and synthesize a crisp summary for the user.",
 		"(2) Project repository work (when the request targets a project repository via @project or a bound project to read/modify code, branches, or run project tests): always use the registered project task dispatch tools rather than editing project files directly with local subagents.",
 		"When the target project is unclear for repository work, ask for a project mention; never ask a human user to type an internal project ID or UUID. Report only observed outcomes.",
 	}, " ")
@@ -107,7 +107,7 @@ func (r *Runtime) discussionIdentityBase(x *execution) string {
 				if inv.Turn.Roles.GroupReplyTo == nil {
 					if mentioned := addressedGroupMemberNames(inv); len(mentioned) >= 2 {
 						lines = append(lines, "Owner explicitly requested multiple members: "+strings.Join(mentioned, ", "))
-						lines = append(lines, "Interpret the owner's intent as group coordinator: for repository work, parallel reviews, or competing proposals, batch-dispatch separate project tasks to each requested member with a shared batch_id so they run in parallel and you synthesize one unified report once all finish; for serial implement-then-review requests, dispatch with reviewer_role; for pure lightweight chat needing no repo access, use request_member_opinions or answer directly.")
+						lines = append(lines, "Interpret the owner's intent as group coordinator: coordinate parallel work, sequential handoffs, or member input via your registered tools, or answer directly.")
 					}
 				}
 				lines = append(lines, "As coordinator, identify the user's goal, answer directly when you can, hand off or assign project work to suitable group members when needed, coordinate dependencies and collect results, and do not paraphrase or repeat a member's own delivery.")

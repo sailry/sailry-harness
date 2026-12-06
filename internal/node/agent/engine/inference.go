@@ -110,7 +110,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 	parts := []prompt.Part{
 		{Key: "workflow", Text: workflow},
 		{Key: "execution_identity", Text: identity},
-		{Key: "discussion_identity", Text: r.discussionIdentity(x), RefreshOnInput: discussion},
+		{Key: "discussion_identity", Text: r.discussionIdentity(x)},
 		{Key: "delegation", Text: delegation},
 		{Key: "skills", Text: skills},
 		{Key: "child_budget", Text: budgetText},
