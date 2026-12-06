@@ -289,10 +289,11 @@ var glyphFade = ui.ElementTransition{Duration: 220 * time.Millisecond, Ease: flo
 // slides there rather than jumping.
 var rowGlide = ui.ElementTransition{Duration: 240 * time.Millisecond, Ease: kit.EaseOut, Position: true}
 
-// childAvatar is a subagent's avatar (kit.ChildAvatar). Its title's sweep says it runs.
+// childAvatar is a subagent's avatar (kit.ChildAvatarState): colored while
+// running, neutral gray when not running.
 func childAvatar(c *ui.Context, k Child, size float32) {
 	ui.Box(c.Key("child-avatar")).Size(size, size).Shrink(0).Children(func() {
-		kit.ChildAvatar(c, k.ID, k.Avatar, size)
+		kit.ChildAvatarState(c, k.ID, k.Avatar, size, !k.Unsynced && k.Status.Active())
 	})
 }
 

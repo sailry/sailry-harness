@@ -10,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/transfers"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
 // Feature is a rail entry.
@@ -163,11 +164,8 @@ func (a *App) rail(c *ui.Context, width float32) {
 			}
 			label := i18n.T(c, f.Label)
 			btn := railChosen(c, kit.IconButtonPlaced(c.Key(f.ID), f.Icon, label, RailButton, a.feature() == f.ID, kit.Right), a.feature() == f.ID).OnClick(func() { a.openFeature(c, f.ID) })
-			if page := a.pageForFeature(f.ID); page != nil && a.pageUnreadCount(page.Page) > 0 {
-				p := theme.Of(c)
-				btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-					pt.Fill(ui.Rect{X: r.X + r.W - 12, Y: r.Y + 6, W: 6, H: 6}, p.Danger, 3)
-				})
+			if page := a.pageForFeature(f.ID); page != nil && a.pageRailUnread(c, page.Page) > 0 {
+				drawRailDot(c, btn)
 			}
 		}
 		a.moreButton(c)
@@ -188,10 +186,7 @@ func (a *App) rail(c *ui.Context, width float32) {
 			OnClick(a.ToggleSettings)
 		// A found update marks Settings until About shows it.
 		if a.Settings.Updater.Attention() {
-			p := theme.Of(c)
-			settings.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-				pt.Fill(ui.Rect{X: r.X + r.W - 12, Y: r.Y + 6, W: 6, H: 6}, p.Danger, 3)
-			})
+			drawRailDot(c, settings)
 		}
 	})
 }
@@ -207,6 +202,9 @@ func (a *App) moreButton(c *ui.Context) {
 	label := i18n.T(c, "features_all")
 	b := railChosen(c, kit.IconButtonPlaced(c.Key("more"), icons.EllipsisVertical, label, RailButton, a.more, kit.Right), a.more).OnClick(func() { a.more = !a.more })
 	b.HasPopup(ui.PopupMenu).Expanded(a.more)
+	if a.moreHasUnread(c) {
+		drawRailDot(c, b)
+	}
 	panel := kit.Popover(c, b, &a.more, func() {
 		ui.Scroll(c.Key("features")).Gap(1).Children(func() {
 			for _, id := range a.features {
@@ -241,6 +239,9 @@ func (a *App) moreButton(c *ui.Context) {
 					}
 					ui.Icon(c, f.Icon).FontSize(16)
 					ui.Text(c, name).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1)
+					if page := a.pageForFeature(f.ID); page != nil && a.pageRailUnread(c, page.Page) > 0 {
+						ui.Box(c.Key("unread-dot")).Size(6, 6).Radius(3).Background(p.Danger).Shrink(0)
+					}
 					if f.Fixed || dragging {
 						return
 					}
@@ -307,6 +308,60 @@ func railChosen(c *ui.Context, b ui.Element, chosen bool) ui.Element {
 		b.Background(p.SidebarAccent).TextColor(p.SidebarAccentForeground)
 	}
 	return b
+}
+
+func drawRailDot(c *ui.Context, el ui.Element) {
+	p := theme.Of(c)
+	el.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+		pt.Fill(ui.Rect{X: r.X + r.W - 12, Y: r.Y + 6, W: 6, H: 6}, p.Danger, 3)
+	})
+}
+
+func (a *App) conversationUnreadCount() int {
+	if a.Data == nil {
+		return 0
+	}
+	count := 0
+	check := func(cv *viewmodel.Conversation) {
+		if cv != nil && !cv.Archived && (cv.Status == viewmodel.Unread || cv.Status == viewmodel.Waiting) {
+			count++
+		}
+	}
+	for _, pr := range a.Data.Projects {
+		for _, cv := range pr.Conversations {
+			check(cv)
+		}
+	}
+	for _, cv := range a.Data.Unassigned {
+		check(cv)
+	}
+	return count
+}
+
+func (a *App) pageRailUnread(c *ui.Context, page Page) int {
+	if page == "" {
+		return 0
+	}
+	if page == ConversationPage {
+		return a.conversationUnreadCount() + a.pageUnreadCount(ConversationPage)
+	}
+	np := a.nativePage(page)
+	if binding, ok := a.nativeWindowBindings[page]; ok && binding.RailUnread != nil && (!a.DemoOn() || (np != nil && np.SupportsDemo)) {
+		return binding.RailUnread(c)
+	}
+	return a.pageUnreadCount(page)
+}
+
+func (a *App) moreHasUnread(c *ui.Context) bool {
+	for _, id := range a.features {
+		if !a.unpinned[id] {
+			continue
+		}
+		if page := a.pageForFeature(id); page != nil && a.pageRailUnread(c, page.Page) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) pageUnreadCount(page Page) int {

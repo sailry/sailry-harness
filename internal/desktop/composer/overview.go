@@ -435,7 +435,7 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 							for i := range shown {
 								k := o.Children[i]
 								ui.Box(c.Key(k.ID)).Absolute().Left(float32(12 * i)).Top(0).Children(func() {
-									kit.ChildAvatar(c, k.ID, k.Avatar, 18)
+									kit.ChildAvatarState(c, k.ID, k.Avatar, 18, k.Running)
 								})
 							}
 						})
@@ -452,7 +452,7 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 						label = i18n.T(c, "chat_child")
 					}
 					b := row("child-"+k.ID, label, func() {
-						kit.ChildAvatar(c, k.ID, k.Avatar, 16)
+						kit.ChildAvatarState(c, k.ID, k.Avatar, 16, k.Running)
 						name(label)
 						if k.Completed {
 							ui.Icon(c, icons.Check).FontSize(16).Shrink(0).TextColor(p.Success)

@@ -81,16 +81,25 @@ func boringUnit(n, span int64, index int) float64 {
 }
 
 var (
-	boringDarkPalette   [len(theme.Identicon)]string
-	boringLightPalette  [len(theme.Identicon)]string
-	boringDarkLightYIQ  [len(theme.Identicon)]bool
-	boringLightLightYIQ [len(theme.Identicon)]bool
+	boringDarkPalette       [len(theme.Identicon)]string
+	boringLightPalette      [len(theme.Identicon)]string
+	boringMutedDarkPalette  [len(theme.Identicon)]string
+	boringMutedLightPalette [len(theme.Identicon)]string
+	boringDarkLightYIQ      [len(theme.Identicon)]bool
+	boringLightLightYIQ     [len(theme.Identicon)]bool
 )
+
+func grayscaleColor(c ui.Color) ui.Color {
+	y := uint8((int(c.R)*299 + int(c.G)*587 + int(c.B)*114) / 1000)
+	return ui.Color{R: y, G: y, B: y, A: c.A}
+}
 
 func init() {
 	for i, pair := range theme.Identicon {
 		boringDarkPalette[i] = svgHex(pair[0])
 		boringLightPalette[i] = svgHex(pair[1])
+		boringMutedDarkPalette[i] = svgHex(grayscaleColor(pair[0]))
+		boringMutedLightPalette[i] = svgHex(grayscaleColor(pair[1]))
 		boringDarkLightYIQ[i] = yiqLight(pair[0])
 		boringLightLightYIQ[i] = yiqLight(pair[1])
 	}
@@ -107,6 +116,13 @@ func boringColors(dark bool) []string {
 		return boringDarkPalette[:]
 	}
 	return boringLightPalette[:]
+}
+
+func boringMutedColors(dark bool) []string {
+	if dark {
+		return boringMutedDarkPalette[:]
+	}
+	return boringMutedLightPalette[:]
 }
 
 func svgHex(c ui.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
@@ -193,6 +209,7 @@ func bauhausSVG(name string, colors []string) string {
 const (
 	boringKindBeam uint8 = iota
 	boringKindBauhaus
+	boringKindBauhausMuted
 	boringCacheLimit = 256
 )
 
@@ -312,5 +329,15 @@ func BauhausAvatar(c *ui.Context, id string, size float32) ui.Element {
 	key := boringCacheKey{kind: boringKindBauhaus, seed: id, dark: dark}
 	return boringTile(c, key, func() string {
 		return bauhausSVG(id, boringColors(dark))
+	}, size)
+}
+
+// BauhausAvatarMuted renders BauhausAvatar in neutral grayscale for inactive
+// subagents.
+func BauhausAvatarMuted(c *ui.Context, id string, size float32) ui.Element {
+	dark := theme.Of(c).Dark
+	key := boringCacheKey{kind: boringKindBauhausMuted, seed: id, dark: dark}
+	return boringTile(c, key, func() string {
+		return bauhausSVG(id, boringMutedColors(dark))
 	}, size)
 }

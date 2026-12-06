@@ -599,7 +599,7 @@ func (s *State) subagents(c *ui.Context, a Activity, actions Actions) {
 func (s *State) subagentRow(c *ui.Context, k conversation.Child, name string, live bool, actions Actions) ui.Element {
 	row := kit.Ghost(c.Key(k.ID), name, false).Height(26).PaddingX(8).Gap(8).Justify(ui.Start).
 		Children(func() {
-			kit.ChildAvatar(c, k.ID, k.Avatar, 16)
+			kit.ChildAvatarState(c, k.ID, k.Avatar, 16, live && !k.Unsynced && k.Status.Active())
 			ui.Text(c, name).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(theme.Of(c).MutedForeground)
 			if live && !k.Unsynced && s.ActivityCallbacks != nil && s.ActivityCallbacks.ChildElapsed != nil {
 				if elapsed := s.ActivityCallbacks.ChildElapsed(k.ID, c.Now()); elapsed != "" {

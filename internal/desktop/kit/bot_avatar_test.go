@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -141,5 +142,57 @@ func TestStoredBotAndLegacyRolePortraits(t *testing.T) {
 	mark := picture(func(c *ui.Context) { ChildAvatar(c, "owner", "", 64) })
 	if want := picture(func(c *ui.Context) { BauhausAvatar(c, "child:owner", 64) }); !bytes.Equal(mark, want) {
 		t.Error("a subagent without a Bot does not show its generated mark")
+	}
+}
+
+func TestChildAvatarStateRunningAndMuted(t *testing.T) {
+	render := func(draw func(c *ui.Context)) []byte {
+		tt := ui.NewTesterWith(func(c *ui.Context) {
+			theme.Apply(c, "", theme.Dark)
+			draw(c)
+		}, 64, 64, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+		tt.Frame()
+		return append([]byte(nil), tt.Image().Pix...)
+	}
+	maxChroma := func(pix []byte) int {
+		best := 0
+		for i := 0; i+3 < len(pix); i += 4 {
+			if pix[i+3] == 0 {
+				continue
+			}
+			r, g, b := int(pix[i]), int(pix[i+1]), int(pix[i+2])
+			hi := max(r, max(g, b))
+			lo := min(r, min(g, b))
+			if d := hi - lo; d > best {
+				best = d
+			}
+		}
+		return best
+	}
+
+	running := render(func(c *ui.Context) { ChildAvatarState(c, "child-1", "bot-flower-green", 64, true) })
+	wantRunning := render(func(c *ui.Context) { ChildAvatar(c, "child-1", "bot-flower-green", 64) })
+	if !bytes.Equal(running, wantRunning) {
+		t.Fatal("running ChildAvatarState should match ChildAvatar pixel-for-pixel")
+	}
+	if chroma := maxChroma(running); chroma <= 40 {
+		t.Fatalf("expected running bot avatar to be chromatic, maxChroma=%d", chroma)
+	}
+
+	muted := render(func(c *ui.Context) { ChildAvatarState(c, "child-1", "bot-flower-green", 64, false) })
+	if bytes.Equal(muted, running) {
+		t.Fatal("inactive ChildAvatarState should differ from running colored avatar")
+	}
+	if chroma := maxChroma(muted); chroma > 25 {
+		t.Fatalf("expected inactive bot avatar to be neutral gray (<=25 including dark ink), maxChroma=%d", chroma)
+	}
+
+	bauhausRunning := render(func(c *ui.Context) { ChildAvatarState(c, "child-2", "", 64, true) })
+	bauhausMuted := render(func(c *ui.Context) { ChildAvatarState(c, "child-2", "", 64, false) })
+	if bytes.Equal(bauhausMuted, bauhausRunning) {
+		t.Fatal("inactive Bauhaus ChildAvatarState should differ from running colored avatar")
+	}
+	if chroma := maxChroma(bauhausMuted); chroma > 2 {
+		t.Fatalf("expected inactive Bauhaus avatar to be grayscale, maxChroma=%d", chroma)
 	}
 }

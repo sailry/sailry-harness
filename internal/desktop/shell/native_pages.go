@@ -205,6 +205,12 @@ type WindowBinding struct {
 	ProjectRowBadge func(*ui.Context, *viewmodel.Project) string
 	// ProjectMenuEntry contributes an action to the row's native context menu.
 	ProjectMenuEntry func(*ui.Context, *viewmodel.Project) SidebarMenuEntry
+	// RailUnread reports how many unread/attention items this page currently
+	// displays so the left rail can show a consistent red dot. When non-nil,
+	// it is the authoritative source for this page's rail dot (avoiding ghost
+	// dots from stale notices); when nil, the rail falls back to unread
+	// notices targeting this page.
+	RailUnread func(*ui.Context) int
 }
 
 // SidebarSection, SidebarSectionRow and NewSessionEntry are a native page's
@@ -409,7 +415,7 @@ func (a *App) installPages(assembly Assembly) {
 	a.nativePages = nil
 	if assembly.EnableProjects {
 		convFeature := Feature{
-			ID: string(ConversationPage), Icon: icons.Folder, Label: "projects", Fixed: true, DefaultPinned: true,
+			ID: string(ConversationPage), Icon: icons.Chat, Label: "projects", Fixed: true, DefaultPinned: true,
 		}
 		a.nativePages = append(a.nativePages, NativePage{Page: ConversationPage, Feature: convFeature})
 	}

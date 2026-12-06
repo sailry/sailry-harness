@@ -387,16 +387,7 @@ func (p *controller) renderSidebar(c *ui.Context) {
 			for _, contact := range filtered {
 				ct := contact
 				selected := p.selectedKey == ct.Key && p.activeNode() == ct.Node
-				var badge SidebarBadge
-				for _, dec := range p.cfg.sidebarDecorators {
-					b := dec(c, ct)
-					badge.WaitingCount += b.WaitingCount
-					badge.Running = badge.Running || b.Running
-					badge.Failed = badge.Failed || b.Failed
-					if b.Trailing != nil {
-						badge.Trailing = b.Trailing
-					}
-				}
+				badge := p.contactBadge(c, ct)
 				rowKey := ct.Node.String() + "/" + ct.Key
 				editLabel := i18n.T(c, "bot_contact_edit")
 				deleteLabel := i18n.T(c, "bot_contact_delete")

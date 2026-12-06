@@ -159,3 +159,77 @@ func TestOpenConversationOnRoutesToNativePageSessionHandler(t *testing.T) {
 		t.Fatalf("unclaimed session: Page=%q Selected=%q, want (%q, project-session-1)", app.Page, app.Sidebar.Selected, ConversationPage)
 	}
 }
+
+func TestUniversalRailUnreadHooks(t *testing.T) {
+	botPage := Page("page:bot-rail-fixture")
+	botUnread := 0
+	assembly := Assemble(func(a *Assembly) {
+		a.EnableProjects = true
+		a.WorkspacePages = append(a.WorkspacePages, NativePage{
+			Page: botPage,
+			Feature: Feature{
+				ID:            string(botPage),
+				Icon:          icons.Bot,
+				Label:         "bots",
+				DefaultPinned: true,
+			},
+			BindWindow: func(WindowContext) WindowBinding {
+				return WindowBinding{
+					RailUnread: func(*ui.Context) int { return botUnread },
+					Render:     func(*ui.Context) {},
+				}
+			},
+		})
+	})
+
+	conv := &viewmodel.Conversation{ID: "c1", Title: "Project Chat", Status: viewmodel.Unread}
+	archived := &viewmodel.Conversation{ID: "c2", Title: "Archived", Status: viewmodel.Unread, Archived: true}
+	staleNotice := &viewmodel.Notice{
+		ID:     "n-stale-bot",
+		Title:  "Stale bot notice",
+		Target: &protocol.NotificationTarget{Page: string(botPage)},
+	}
+	data := &viewmodel.Data{
+		Projects:  []*viewmodel.Project{{ID: "p1", Name: "P1", Conversations: []*viewmodel.Conversation{conv, archived}}},
+		Workspace: &viewmodel.Workspace{Notices: []*viewmodel.Notice{staleNotice}},
+	}
+	app := NewLiveWithAssembly(data, assembly)
+	app.BindWindow(t.Context())
+
+	// Projects rail item uses icons.Chat.
+	if f, ok := app.lookupFeature(string(ConversationPage)); !ok || f.Icon != icons.Chat {
+		t.Fatalf("ConversationPage feature icon = %v (ok=%v), want icons.Chat", f.Icon, ok)
+	}
+
+	// Bot WindowBinding.RailUnread is authoritative: 0 suppresses stale-notice ghost dot.
+	if got := app.pageRailUnread(nil, botPage); got != 0 {
+		t.Fatalf("bot pageRailUnread with RailUnread=0 and stale notice = %d, want 0", got)
+	}
+	botUnread = 2
+	if got := app.pageRailUnread(nil, botPage); got != 2 {
+		t.Fatalf("bot pageRailUnread with RailUnread=2 = %d, want 2", got)
+	}
+
+	// Unpinned feature with unread propagates to the More button.
+	app.unpinned[string(botPage)] = true
+	if !app.moreHasUnread(nil) {
+		t.Fatal("moreHasUnread = false for unpinned page with RailUnread=2, want true")
+	}
+	botUnread = 0
+	if app.moreHasUnread(nil) {
+		t.Fatal("moreHasUnread = true after RailUnread cleared, want false")
+	}
+
+	// ConversationPage counts non-archived Unread/Waiting conversations and clears when Idle.
+	if got := app.pageRailUnread(nil, ConversationPage); got != 1 {
+		t.Fatalf("ConversationPage pageRailUnread = %d, want 1", got)
+	}
+	conv.Status = viewmodel.Waiting
+	if got := app.pageRailUnread(nil, ConversationPage); got != 1 {
+		t.Fatalf("ConversationPage pageRailUnread (Waiting) = %d, want 1", got)
+	}
+	conv.Status = viewmodel.Idle
+	if got := app.pageRailUnread(nil, ConversationPage); got != 0 {
+		t.Fatalf("ConversationPage pageRailUnread (Idle) = %d, want 0", got)
+	}
+}

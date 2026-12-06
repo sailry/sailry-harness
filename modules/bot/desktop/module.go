@@ -61,6 +61,7 @@ func Register(opts ...Option) shell.Module {
 				ctrl := newController(window.Context, services, window.Visible, cfg, router)
 				return shell.WindowBinding{
 					OpenSession: ctrl.openSession,
+					RailUnread:  ctrl.railUnread,
 					Render:      ctrl.render,
 					Slots:       ctrl.slots,
 					Sync:        ctrl.sync,
@@ -358,6 +359,34 @@ func (p *controller) activeNode() protocol.NodeID {
 
 func (p *controller) connected() bool {
 	return p.services.Connected != nil && p.services.Connected()
+}
+
+func (p *controller) contactBadge(c *ui.Context, ct ContactView) SidebarBadge {
+	var badge SidebarBadge
+	if c == nil {
+		return badge
+	}
+	for _, dec := range p.cfg.sidebarDecorators {
+		b := dec(c, ct)
+		badge.WaitingCount += b.WaitingCount
+		badge.Running = badge.Running || b.Running
+		badge.Failed = badge.Failed || b.Failed
+		if b.Trailing != nil {
+			badge.Trailing = b.Trailing
+		}
+	}
+	return badge
+}
+
+func (p *controller) railUnread(c *ui.Context) int {
+	n := 0
+	for _, ct := range p.contacts {
+		badge := p.contactBadge(c, ct)
+		if ct.Unread || badge.WaitingCount > 0 || badge.Failed {
+			n++
+		}
+	}
+	return n
 }
 
 func (p *controller) sync() {

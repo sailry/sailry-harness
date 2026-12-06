@@ -70,6 +70,21 @@ func TeamAvatar(c *ui.Context, id, avatar string, size float32) ui.Element {
 	return BauhausAvatar(c, id, size)
 }
 
+// botAvatarMuted draws a static neutral-gray Runeglow Flat bot avatar, keeping
+// the bot's shape recognizable while indicating the subagent is not running.
+func botAvatarMuted(c *ui.Context, avatar string, size float32) ui.Element {
+	shape, _, seed := resolveBotAvatarSpec(avatar)
+	gray := svgHex(grayscaleColor(Opaque(theme.Of(c).MutedForeground)))
+	return BotAvatarCustom(c, BotAvatarOptions{
+		Shape:  shape,
+		Color:  gray,
+		Size:   size,
+		State:  BotStateDefault,
+		Paused: true,
+		Seed:   seed,
+	})
+}
+
 // ChildAvatar is how a subagent shows everywhere: its Bot's portrait, or,
 // for one that runs as the turn's own model, the mark its ID generates.
 func ChildAvatar(c *ui.Context, id, avatar string, size float32) ui.Element {
@@ -77,6 +92,27 @@ func ChildAvatar(c *ui.Context, id, avatar string, size float32) ui.Element {
 		return BauhausAvatar(c, "child:"+id, size)
 	}
 	return RoleAvatar(c, id, avatar, size)
+}
+
+// ChildAvatarState renders a subagent avatar in full color while running and in
+// neutral gray when not running.
+func ChildAvatarState(c *ui.Context, id, avatar string, size float32, running bool) ui.Element {
+	if running {
+		return ChildAvatar(c, id, avatar, size)
+	}
+	if avatar == "" {
+		return BauhausAvatarMuted(c, "child:"+id, size)
+	}
+	if protocol.ValidBotAvatar(avatar) {
+		return botAvatarMuted(c, avatar, size)
+	}
+	if seed, ok := protocol.RoleAvatarSeed(avatar); ok {
+		return botAvatarMuted(c, BotAvatarFor(seed), size)
+	}
+	if picture := icons.Avatar(avatar); picture != nil {
+		return face(c, picture.Face, grayscaleColor(theme.Of(c).MutedForeground).Alpha(avatarTint(c)), size).Opacity(0.55)
+	}
+	return botAvatarMuted(c, BotAvatarFor(id), size)
 }
 
 // SquadAvatar is how a squad shows everywhere: its members' animated Runeglow
