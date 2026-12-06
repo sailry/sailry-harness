@@ -111,3 +111,51 @@ func TestActionableNoticeLinkPageRoutingAndRailUnread(t *testing.T) {
 		t.Fatalf("pageUnreadCount after read = %d, want 0", got)
 	}
 }
+
+func TestOpenConversationOnRoutesToNativePageSessionHandler(t *testing.T) {
+	botPage := Page("page:bot-fixture")
+	var openedNode, openedSession string
+	assembly := Assemble(func(a *Assembly) {
+		a.EnableProjects = true
+		a.WorkspacePages = append(a.WorkspacePages, NativePage{
+			Page:    botPage,
+			Feature: Feature{ID: string(botPage), Icon: icons.Info, Label: "notifications"},
+			BindWindow: func(WindowContext) WindowBinding {
+				return WindowBinding{
+					OpenSession: func(node, sessionID string) bool {
+						if sessionID == "bot-session-1" {
+							openedNode, openedSession = node, sessionID
+							return true
+						}
+						return false
+					},
+				}
+			},
+			Render: func(*ui.Context, *App) {},
+		})
+	})
+	data := &viewmodel.Data{
+		Workspace: &viewmodel.Workspace{},
+		Unassigned: []*viewmodel.Conversation{
+			{ID: "project-session-1", Title: "Project Task"},
+		},
+	}
+	app := NewLiveWithAssembly(data, assembly)
+	app.BindWindow(t.Context())
+	app.Page = HostPage
+
+	// Claimed Bot session routes to the native page handler instead of ConversationPage.
+	app.OpenConversationOn("node-a", "bot-session-1")
+	if openedNode != "node-a" || openedSession != "bot-session-1" {
+		t.Fatalf("OpenSession handler got (%q, %q), want (node-a, bot-session-1)", openedNode, openedSession)
+	}
+	if app.Page == ConversationPage {
+		t.Fatalf("claimed session should not switch App.Page to ConversationPage")
+	}
+
+	// Unclaimed project session falls back to ConversationPage and selects the conversation.
+	app.OpenConversationOn("", "project-session-1")
+	if app.Page != ConversationPage || app.Sidebar.Selected != "project-session-1" {
+		t.Fatalf("unclaimed session: Page=%q Selected=%q, want (%q, project-session-1)", app.Page, app.Sidebar.Selected, ConversationPage)
+	}
+}

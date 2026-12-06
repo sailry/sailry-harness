@@ -537,3 +537,83 @@ func TestBotAskMarkdownBlockImmediateSend(t *testing.T) {
 		t.Fatal("expected sailry-ask card to hide option rows after confirmation")
 	}
 }
+
+func TestOpenSessionClaimsBotAndGroupDesksOnly(t *testing.T) {
+	nodeID := protocol.NodeID{7}
+	botRole := protocol.RoleProfile{ID: protocol.NewRoleID(), Key: "assistant", Name: "General Assistant"}
+	groupTeam := protocol.TeamProfile{ID: protocol.NewTeamID(), Key: "dev", Name: "Dev Group", Members: []protocol.RoleID{botRole.ID}}
+	botSessionID := protocol.NewSessionID()
+	groupSessionID := protocol.NewSessionID()
+	projectID := protocol.NewProjectID()
+	projectSessionID := protocol.NewSessionID()
+
+	snap := &protocol.Snapshot{
+		Roles: []protocol.RoleProfile{botRole},
+		Teams: []protocol.TeamProfile{groupTeam},
+		Sessions: []protocol.Session{
+			{
+				ID: botSessionID,
+				Association: &protocol.ConversationAssociation{
+					Namespace: bot.DefaultAssociationNamespace,
+					Kind:      bot.BotDeskAssociation,
+					ID:        botRole.ID.String(),
+				},
+				Roles: protocol.RoleSnapshot{Profiles: []protocol.RoleProfile{botRole}},
+			},
+			{
+				ID: groupSessionID,
+				Association: &protocol.ConversationAssociation{
+					Namespace: bot.DefaultAssociationNamespace,
+					Kind:      bot.SquadDeskAssociation,
+					ID:        groupTeam.ID.String(),
+				},
+				Roles: protocol.RoleSnapshot{Team: &protocol.TeamReference{ID: groupTeam.ID}},
+			},
+			{
+				ID:      projectSessionID,
+				Project: &projectID,
+			},
+		},
+	}
+
+	var openedPages []string
+	visible := false
+	services := viewapi.Services{
+		Node: nodeID,
+		Snapshot: func(id protocol.NodeID) (*protocol.Snapshot, bool) {
+			if id == nodeID {
+				return snap, true
+			}
+			return nil, false
+		},
+		OpenPage: func(page string) {
+			openedPages = append(openedPages, page)
+		},
+	}
+	ctrl := newController(t.Context(), services, func() bool { return visible }, defaultConfig(), nil)
+	defer ctrl.close()
+
+	// 1. Bot DM session is claimed, switches to page:bot, and selects the Bot contact.
+	if !ctrl.openSession(nodeID.String(), botSessionID.String()) {
+		t.Fatal("openSession did not claim Bot desk session")
+	}
+	if ctrl.selectedKey != "role:"+botRole.ID.String() {
+		t.Fatalf("selectedKey = %q, want %q", ctrl.selectedKey, "role:"+botRole.ID.String())
+	}
+	if len(openedPages) != 1 || openedPages[0] != string(PageID) {
+		t.Fatalf("openedPages = %v, want [%s]", openedPages, PageID)
+	}
+
+	// 2. Group chat session (with empty node = local node) is claimed and selects the Group contact.
+	if !ctrl.openSession("", groupSessionID.String()) {
+		t.Fatal("openSession did not claim Group desk session")
+	}
+	if ctrl.selectedKey != "team:"+groupTeam.ID.String() {
+		t.Fatalf("selectedKey = %q, want %q", ctrl.selectedKey, "team:"+groupTeam.ID.String())
+	}
+
+	// 3. Regular project session is NOT claimed, so it falls through to ConversationPage.
+	if ctrl.openSession(nodeID.String(), projectSessionID.String()) {
+		t.Fatal("openSession unexpectedly claimed a project session")
+	}
+}

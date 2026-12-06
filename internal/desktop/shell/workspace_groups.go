@@ -184,6 +184,17 @@ func (a *App) OpenConversation(id string) {
 // OpenConversationOn resolves an explicit session on its source Node. Stale
 // links open the same editable draft as the sidebar's New session button.
 func (a *App) OpenConversationOn(node, id string) {
+	if id != "" {
+		for _, page := range a.nativePages {
+			binding, ok := a.nativeWindowBindings[page.Page]
+			if !ok || binding.OpenSession == nil || a.DemoOn() && !page.SupportsDemo {
+				continue
+			}
+			if binding.OpenSession(node, id) {
+				return
+			}
+		}
+	}
 	if !a.projectsEnabled {
 		return
 	}

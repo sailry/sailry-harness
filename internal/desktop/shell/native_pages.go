@@ -183,6 +183,10 @@ type WindowBinding struct {
 	// OpenSubview selects a window-local destination for a page#subview welcome
 	// shortcut. Return false for an unknown subview to keep the current page.
 	OpenSubview func(string) bool
+	// OpenSession lets a native workspace page claim sessions that belong to it
+	// (such as Bot/Group desk chats) when opened from notifications, links, or
+	// global session openers. Return true if this page handled the session.
+	OpenSession func(node, sessionID string) bool
 	Render      func(*ui.Context)
 	Slots       func() WorkspaceSlots
 	Sync        func()

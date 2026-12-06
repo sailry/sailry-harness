@@ -1624,7 +1624,7 @@ func (r *Runtime) OpenSession(id string) {
 		return
 	}
 	r.App.OpenConversation(id)
-	if r.App.Data.Find(id) == nil {
+	if r.App.Page == shell.ConversationPage && r.App.Data.Find(id) == nil {
 		r.pendingSession, r.pendingSelected = id, r.App.Sidebar.Selected
 	}
 }

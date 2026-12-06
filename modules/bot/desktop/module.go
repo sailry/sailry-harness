@@ -3,6 +3,7 @@ package botdesktop
 import (
 	"cmp"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -59,10 +60,11 @@ func Register(opts ...Option) shell.Module {
 				}
 				ctrl := newController(window.Context, services, window.Visible, cfg, router)
 				return shell.WindowBinding{
-					Render: ctrl.render,
-					Slots:  ctrl.slots,
-					Sync:   ctrl.sync,
-					Close:  ctrl.close,
+					OpenSession: ctrl.openSession,
+					Render:      ctrl.render,
+					Slots:       ctrl.slots,
+					Sync:        ctrl.sync,
+					Close:       ctrl.close,
 				}
 			},
 			Render: func(c *ui.Context, _ *shell.App) {
@@ -651,10 +653,54 @@ func (p *controller) selectContact(node protocol.NodeID, key string) {
 		p.selectedNode = node
 	}
 	p.selectedKey = key
-	if p.visible != nil && !p.visible() && p.services.OpenPage != nil {
+	if p.services.OpenPage != nil && (p.visible == nil || !p.visible()) {
 		p.services.OpenPage(string(PageID))
 	}
 	p.invalidate()
+}
+
+func (p *controller) openSession(node, sessionID string) bool {
+	if p == nil || strings.TrimSpace(sessionID) == "" {
+		return false
+	}
+	var targetNode protocol.NodeID
+	if node != "" {
+		raw, err := hex.DecodeString(node)
+		if err != nil || len(raw) != len(targetNode) {
+			return false
+		}
+		copy(targetNode[:], raw)
+	} else if p.services.Node != (protocol.NodeID{}) {
+		targetNode = p.services.Node
+	} else {
+		targetNode = p.activeNode()
+	}
+	if p.services.Snapshot != nil {
+		if snap, ok := p.services.Snapshot(targetNode); ok && snap != nil {
+			for i := range snap.Sessions {
+				s := snap.Sessions[i]
+				if s.ID.String() != sessionID {
+					continue
+				}
+				if key := p.deskRecipient(s); key != "" {
+					p.selectedNode = targetNode
+					p.rebuildCatalog()
+					p.selectContact(targetNode, key)
+					return true
+				}
+				return false
+			}
+		}
+	}
+	if sid, err := protocol.ParseSessionID(sessionID); err == nil {
+		if s, ok := p.sessions[sid]; ok {
+			if key := p.deskRecipient(s); key != "" {
+				p.selectContact(targetNode, key)
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (p *controller) postToast(outcome kit.Outcome, msg string) {
