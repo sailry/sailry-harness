@@ -4,9 +4,10 @@
 
 <h1 align="center">Sailry Harness</h1>
 
-<p align="center">面向原生应用的开源 AI 智能体运行时与 SDK。</p>
+<p align="center">面向原生应用的开源纯 Go AI 智能体运行时、多 Bot 引擎与 SDK。</p>
 
 <p align="center">
+  <a href="#核心特点">核心特点</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="ARCHITECTURE.md">架构文档</a> ·
   <a href="sdk/plugins.md">插件 SDK</a> ·
@@ -21,10 +22,19 @@
   <a href="https://awesomemygo.dev/apps/sailry"><img src="https://awesomemygo.dev/badge.svg" height="20" alt="已被 Awesome MyGo 收录"></a>
 </p>
 
-**Sailry Harness**（`github.com/sailry/sailry-harness`）提供共享的智能体运行时、桌面和移动端底座，以及 Go、Flutter 和插件公共 SDK。它也可以作为通用基础应用独立运行。
+**Sailry Harness**（`github.com/sailry/sailry-harness`）提供共享的纯 Go 智能体运行时、多 Bot 与群组编排、原生 GPU 桌面与 Flutter 移动端底座、端到端加密 P2P 网络，以及 Go、Flutter 和 QuickJS 插件公共 SDK。它也可以作为通用基础应用独立运行。
 
 > [!TIP]
 > 想使用 AI 研发工作站？请前往 [Sailry Code](https://github.com/sailry/sailry-code) 和[产品发布页](https://github.com/sailry/sailry-code/releases)。
+
+## 核心特点
+
+- **纯 Go 原生 GPU 桌面（零 Electron / 零 Node.js）：** 基于 Go 与 [MyGo](https://github.com/egoist/mygo) 构建，启动快、内存占用低，零 WebView 与浏览器套壳负担。
+- **多 Bot 与群组运行时 + Bot 市场：** 可复用的 Bot 与团队编排模块（`modules/bot`），支持按角色独立配置指令与私有技能、并行子代理、群主统筹群聊，以及内置 Bot 市场一键安装。
+- **模型自由（BYOK）与统一模型继承：** 自由接入主流服务商、OpenAI/Anthropic 兼容端点、Amazon Bedrock、Google Vertex AI 或插件协议；支持按群组成员、角色、群主逐级继承模型，内置单列模型选择器与思考强度切换、原生上下文压缩，以及 Prompt Cache / TTFT / TPS 实时遥测。
+- **端到端加密 P2P 与移动端底座：** 基于 libp2p 的 Link v2 加密直连，支持 6 位配对码与自动中继兜底（免公网 IP / 免 VPN）；自带系统托盘无界面 `Host` 服务与可复用的 [Flutter](apps/mobile/) iOS/Android 控制端包。
+- **QuickJS 隔离原生 GUI 插件：** 轻量 QuickJS 沙箱插件（`agent-plugins`）直接渲染原生 GUI 控件（零 WebView），按需扩展工具、技能、MCP 服务、模型协议、主题，以及可交互的原生小应用与小游戏。
+- **本地优先存储与完整备份：** 内嵌 Turso 存储将凭据与会话历史留在用户自己的机器上，支持包含模块数据库（`storage/modules/*.turso`）在内的完整配置快照备份与恢复。
 
 ## 架构概览
 
@@ -141,7 +151,7 @@ Harness API 仍处于早期预览阶段。今后的 [Harness 发行版本](https
 
 ## 下游产品与生态仓库
 
-- **[Sailry Code](https://github.com/sailry/sailry-code)**：基于 Harness 的 AI 研发工作站，提供文件工作台、Git 与 worktree、终端、数据库和 SSH。
+- **[Sailry Code](https://github.com/sailry/sailry-code)**：基于 Harness 的纯 Go AI 研发工作站与多 Bot 协同工作台，提供跨项目任务卡片、文件与 Git worktree、集成终端、数据库和 SSH。
 - **[Sailry Plugins](https://github.com/sailry/sailry-plugins)**：可选运行时插件。
 - **[Sailry Themes](https://github.com/sailry/sailry-themes)**：官方亮色和暗色主题。
 

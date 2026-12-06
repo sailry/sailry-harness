@@ -4,9 +4,10 @@
 
 <h1 align="center">Sailry Harness</h1>
 
-<p align="center">An open-source AI agent runtime and SDK for native apps.</p>
+<p align="center">An open-source, pure-Go AI agent runtime, multi-Bot engine, and native app SDK.</p>
 
 <p align="center">
+  <a href="#highlights">Highlights</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="ARCHITECTURE.md">Architecture</a> ·
   <a href="sdk/plugins.md">Plugin SDK</a> ·
@@ -21,10 +22,19 @@
   <a href="https://awesomemygo.dev/apps/sailry"><img src="https://awesomemygo.dev/badge.svg" height="20" alt="Listed on Awesome MyGo"></a>
 </p>
 
-**Sailry Harness** (`github.com/sailry/sailry-harness`) provides the shared agent runtime, desktop and mobile foundations, and public Go, Flutter, and plugin SDKs. It can also run as a standalone base app.
+**Sailry Harness** (`github.com/sailry/sailry-harness`) provides the shared pure-Go agent runtime, multi-Bot & Group orchestration, native GPU desktop and Flutter mobile foundations, encrypted P2P networking, and public Go, Flutter, and QuickJS plugin SDKs. It can also run as a standalone base app.
 
 > [!TIP]
-> Looking for the coding app? See [Sailry Code](https://github.com/sailry/sailry-code) and its [end-user releases](https://github.com/sailry/sailry-code/releases).
+> Looking for the AI coding workstation? See [Sailry Code](https://github.com/sailry/sailry-code) and its [end-user releases](https://github.com/sailry/sailry-code/releases).
+
+## Highlights
+
+- **Pure Go + Native GPU Desktop (Zero Electron / Zero Node.js):** Built on Go and [MyGo](https://github.com/egoist/mygo) for fast startup, low memory footprint, and smooth native rendering without WebView or browser-shell overhead.
+- **Multi-Bot & Group Runtime + Bot Market:** Reusable Bot and Squad orchestration (`modules/bot`) with dedicated per-role instructions, private skills, parallel subagents, coordinator-led group chats, and one-click Bot Market installation.
+- **Model Freedom (BYOK) & Unified Model Inheritance:** Connect mainstream providers, OpenAI/Anthropic-compatible endpoints, Amazon Bedrock, Google Vertex AI, or plugin protocols—with unified per-member, per-role, and group-lead model inheritance, single-column model picker with reasoning effort controls, native compaction, and live Prompt Cache / TTFT / TPS telemetry.
+- **Encrypted P2P Networking & Mobile Foundation:** End-to-end encrypted libp2p Link v2 with 6-digit pairing and automatic relay fallback (no public IP or VPN), headless `Host` daemon with system tray, and reusable [Flutter](apps/mobile/) iOS/Android controller packages.
+- **QuickJS-Isolated Native GUI Plugins:** Sandboxed JavaScript plugins (`agent-plugins`) render native GUI controls with zero WebView—extending tools, skills, MCP servers, model protocols, themes, and interactive native mini-apps or games.
+- **Local-First Storage & Full Profile Backup:** Embedded Turso storage keeps credentials and history on your own machines, with full profile backup and restore including module databases (`storage/modules/*.turso`).
 
 ## Architecture
 
@@ -139,7 +149,7 @@ Harness APIs are in early preview. New [Harness releases](https://github.com/sai
 
 ## Products and ecosystem
 
-- **[Sailry Code](https://github.com/sailry/sailry-code):** the AI coding workstation built on Harness, with a file workbench, Git and worktrees, terminals, databases, and SSH.
+- **[Sailry Code](https://github.com/sailry/sailry-code):** the pure-Go AI coding workstation and multi-Bot team desk built on Harness, with cross-project task cards, Git and worktrees, integrated terminals, databases, and SSH.
 - **[Sailry Plugins](https://github.com/sailry/sailry-plugins):** optional runtime plugins.
 - **[Sailry Themes](https://github.com/sailry/sailry-themes):** official light and dark themes.
 
