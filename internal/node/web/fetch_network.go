@@ -4,9 +4,7 @@ import (
 	"context"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 )
@@ -31,11 +29,14 @@ func newPublicHTTPSClient(fetcher *Fetcher, timeout time.Duration, maxRedirects 
 }
 
 // publicHTTPS checks every request, redirects included, before it leaves.
-// A direct connection is checked at dial time against the address it uses.
+// A direct connection is checked at dial time against the address it uses;
+// DNS answers for public hostnames in the standard TUN/transparent-proxy
+// Fake-IP range (198.18.0.0/15) are permitted as long as they do not match a
+// local interface address, while literal Fake-IP URLs remain refused.
 // A proxy resolves the target itself, so the target is resolved here and
-// refused when it names a private or local address; as for model web reads,
-// a target only the proxy can resolve, or that resolves only to a TUN proxy's
-// placeholder range, is handed to the proxy, which then owns the final address.
+// refused when it names a private or local address; a target only the proxy
+// can resolve, or that resolves to a TUN proxy's placeholder range, is handed
+// to the proxy, which then owns the final address.
 type publicHTTPS struct{ fetcher *Fetcher }
 
 func (transport publicHTTPS) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -72,30 +73,19 @@ func (fetcher *Fetcher) validateDestination(ctx context.Context, parsed *url.URL
 		ctx, cancel = context.WithTimeout(ctx, 500*time.Millisecond)
 		defer cancel()
 	}
-	addresses, err := fetcher.options.Resolve(ctx, parsed.Hostname())
+	host := parsed.Hostname()
+	addresses, err := fetcher.options.Resolve(ctx, host)
 	if err != nil {
 		if proxied {
 			return nil
 		}
 		return err
 	}
-	if proxied {
-		addresses = slices.DeleteFunc(slices.Clone(addresses), func(address netip.Addr) bool {
-			if address.Is4() {
-				v := address.As4()
-				return v[0] == 198 && (v[1] == 18 || v[1] == 19)
-			}
-			return false
-		})
-		if len(addresses) == 0 {
-			return nil
-		}
-	}
 	local, err := fetcher.options.LocalAddresses()
 	if err != nil {
 		return err
 	}
-	return checkAddresses(addresses, local)
+	return checkResolvedAddresses(host, addresses, local)
 }
 
 func (fetcher *Fetcher) transport(proxy *url.URL) (http.RoundTripper, error) {
@@ -146,7 +136,8 @@ func (fetcher *Fetcher) dialPublic(ctx context.Context, network, address string)
 	if err != nil {
 		return nil, webInvalid("invalid web destination")
 	}
-	addresses, err := fetcher.options.Resolve(ctx, strings.Trim(host, "[]"))
+	trimmed := strings.Trim(host, "[]")
+	addresses, err := fetcher.options.Resolve(ctx, trimmed)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +145,7 @@ func (fetcher *Fetcher) dialPublic(ctx context.Context, network, address string)
 	if err != nil {
 		return nil, err
 	}
-	if err = checkAddresses(addresses, local); err != nil {
+	if err = checkResolvedAddresses(trimmed, addresses, local); err != nil {
 		return nil, err
 	}
 	for _, address := range addresses {

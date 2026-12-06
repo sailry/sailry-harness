@@ -127,6 +127,20 @@ func publicAddress(ip netip.Addr) bool {
 	return first&0xe000 == 0x2000 && !(first == 0x2001 && second < 0x0200) && !(first == 0x2001 && second == 0x0db8) && first != 0x2002 && !(first == 0x3fff && second&0xf000 == 0)
 }
 
+// transparentProxyPlaceholder reports whether ip is in RFC 2544
+// 198.18.0.0/15, the standard Fake-IP placeholder range returned by
+// transparent/TUN proxy resolvers (such as Sing-box, Mihomo, OpenClash, Surge,
+// and Open-Box). Literal URLs targeting this range are still rejected by
+// publicURL; only DNS answers for public hostnames may use it.
+func transparentProxyPlaceholder(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if !ip.Is4() {
+		return false
+	}
+	v := ip.As4()
+	return v[0] == 198 && (v[1] == 18 || v[1] == 19)
+}
+
 func checkAddresses(addresses, local []netip.Addr) error {
 	if len(addresses) == 0 {
 		return addressDenied()
@@ -139,6 +153,30 @@ func checkAddresses(addresses, local []netip.Addr) error {
 			if address.Unmap() == own.Unmap() {
 				return addressDenied()
 			}
+		}
+	}
+	return nil
+}
+
+func checkResolvedAddresses(host string, addresses, local []netip.Addr) error {
+	trimmed := strings.Trim(host, "[]")
+	if _, err := netip.ParseAddr(trimmed); err == nil {
+		return checkAddresses(addresses, local)
+	}
+	if _, numeric, _ := numericHost(strings.ToLower(trimmed)); numeric {
+		return checkAddresses(addresses, local)
+	}
+	if len(addresses) == 0 {
+		return addressDenied()
+	}
+	for _, address := range addresses {
+		for _, own := range local {
+			if address.Unmap() == own.Unmap() {
+				return addressDenied()
+			}
+		}
+		if !publicAddress(address) && !transparentProxyPlaceholder(address) {
+			return addressDenied()
 		}
 	}
 	return nil

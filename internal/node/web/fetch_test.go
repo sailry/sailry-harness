@@ -231,6 +231,117 @@ func TestProxyNoDirectFallback(t *testing.T) {
 	}
 }
 
+func TestTransparentProxyFakeIPAllowedForHostnames(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(writer, "fake-ip page")
+	}))
+	defer server.Close()
+
+	// 1. Direct Fetch (no system HTTP proxy) to a public hostname resolving to
+	// RFC 2544 198.18.0.0/15 Fake-IP succeeds and dials that resolved address.
+	var mu sync.Mutex
+	var dialed []string
+	options := fetchFixture()
+	options.Resolve = func(_ context.Context, host string) ([]netip.Addr, error) {
+		if host == "fakeip.test" {
+			return []netip.Addr{netip.MustParseAddr("198.18.1.79")}, nil
+		}
+		return []netip.Addr{netip.MustParseAddr("8.8.8.8")}, nil
+	}
+	options.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		mu.Lock()
+		dialed = append(dialed, address)
+		mu.Unlock()
+		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+	}
+	fetcher := NewFetcher(options)
+	defer fetcher.Close()
+	page, err := fetcher.Fetch(context.Background(), protocol.WebRequest{Url: "http://fakeip.test/"})
+	if err != nil || page.Content != "fake-ip page" {
+		t.Fatalf("direct Fake-IP hostname fetch failed: page=%+v err=%v", page, err)
+	}
+	mu.Lock()
+	gotDialed := append([]string(nil), dialed...)
+	mu.Unlock()
+	if len(gotDialed) != 1 || gotDialed[0] != "198.18.1.79:80" {
+		t.Fatalf("expected direct dial to 198.18.1.79:80, got %v", gotDialed)
+	}
+
+	// 2. Direct newPublicHTTPSClient (no system HTTP proxy) to a Fake-IP
+	// hostname reaches DialContext with the resolved Fake-IP address.
+	httpsOpts := fetchFixture()
+	httpsOpts.Resolve = func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("198.18.0.4")}, nil
+	}
+	var httpsDialed []string
+	httpsOpts.DialContext = func(_ context.Context, _, address string) (net.Conn, error) {
+		httpsDialed = append(httpsDialed, address)
+		return nil, errors.New("fixture stop after dial")
+	}
+	client := newPublicHTTPSClient(NewFetcher(httpsOpts), time.Second, 4)
+	defer client.CloseIdleConnections()
+	if resp, err := client.Get("https://fakeip.test/icon.png"); err == nil {
+		resp.Body.Close()
+		t.Fatal("expected fixture dial error")
+	}
+	if len(httpsDialed) != 1 || httpsDialed[0] != "198.18.0.4:443" {
+		t.Fatalf("expected automatic HTTPS dial to 198.18.0.4:443, got %v", httpsDialed)
+	}
+
+	// 3. Literal Fake-IP URLs remain rejected with PermissionDenied.
+	for _, literal := range []string{"http://198.18.1.79/", "https://198.19.1.1/"} {
+		_, err := fetcher.Fetch(context.Background(), protocol.WebRequest{Url: literal})
+		var fault *protocol.Fault
+		if !errors.As(err, &fault) || fault.Code != protocol.ErrorCodePermissionDenied {
+			t.Fatalf("literal Fake-IP %q: want permission_denied, got %v", literal, err)
+		}
+	}
+
+	// 4. Mixed DNS answers containing Fake-IP + private/loopback remain rejected.
+	for _, mixed := range [][]netip.Addr{
+		{netip.MustParseAddr("198.18.1.79"), netip.MustParseAddr("127.0.0.1")},
+		{netip.MustParseAddr("198.18.1.79"), netip.MustParseAddr("10.0.0.1")},
+	} {
+		mOpts := fetchFixture()
+		mOpts.Resolve = func(context.Context, string) ([]netip.Addr, error) { return mixed, nil }
+		mOpts.DialContext = func(context.Context, string, string) (net.Conn, error) {
+			t.Errorf("mixed DNS %v reached DialContext", mixed)
+			return nil, errors.New("should not dial")
+		}
+		_, err := NewFetcher(mOpts).Fetch(context.Background(), protocol.WebRequest{Url: "http://mixed-fakeip.test/"})
+		var fault *protocol.Fault
+		if !errors.As(err, &fault) || fault.Code != protocol.ErrorCodePermissionDenied {
+			t.Fatalf("mixed DNS %v: want permission_denied, got %v", mixed, err)
+		}
+	}
+
+	// 5. Hostname resolving to a Fake-IP that matches a local interface IP is rejected.
+	localOpts := fetchFixture()
+	localOpts.Resolve = func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("198.18.1.79")}, nil
+	}
+	localOpts.LocalAddresses = func() ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("198.18.1.79")}, nil
+	}
+	_, err = NewFetcher(localOpts).Fetch(context.Background(), protocol.WebRequest{Url: "http://local-fakeip.test/"})
+	var fault *protocol.Fault
+	if !errors.As(err, &fault) || fault.Code != protocol.ErrorCodePermissionDenied {
+		t.Fatalf("local interface Fake-IP collision: want permission_denied, got %v", err)
+	}
+
+	// 6. Direct dialPublic with a literal Fake-IP host is rejected.
+	literalOpts := FetchOptions{
+		LocalAddresses: func() ([]netip.Addr, error) { return nil, nil },
+		Proxy:          func(*http.Request) (*url.URL, error) { return nil, nil },
+	}
+	_, err = NewFetcher(literalOpts).dialPublic(context.Background(), "tcp", "198.18.1.79:80")
+	fault = nil
+	if !errors.As(err, &fault) || fault.Code != protocol.ErrorCodePermissionDenied {
+		t.Fatalf("direct dialPublic literal Fake-IP: want permission_denied, got %v", err)
+	}
+}
+
 func TestWebSnapshotAndExtraction(t *testing.T) {
 	t.Parallel()
 	now := time.Unix(100, 0)
