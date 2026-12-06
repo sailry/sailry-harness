@@ -1,4 +1,4 @@
 browser_external_section: "Navegador externo"
 browser_external_enabled: "Habilitar navegador externo"
-browser_external_description: "Permitir que el agente automatice un navegador Chromium aislado en el host seleccionado"
-browser_external_unavailable: "El asistente de Chromium no está disponible en este host"
+browser_external_description: "Se conecta a un Chrome en ejecución con depuración remota activada (chrome://inspect/#remote-debugging) o abre una ventana visible de Chrome con un perfil reutilizable"
+browser_external_unavailable: "No se encontró ningún navegador compatible (Chrome, Edge, Brave, Arc o Chromium) en este host"

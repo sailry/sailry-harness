@@ -65,6 +65,26 @@ func TestBrowserModuleAdapters(t *testing.T) {
 	if tools, err := External().ToolsForTurn(t.Context(), host, inv); err != nil || len(tools) == 0 {
 		t.Fatalf("external browser tools = %d, %v", len(tools), err)
 	}
+	if _, exists := host.external["external_browser_screenshot"]; exists {
+		t.Fatal("external_browser_screenshot should be removed from external browser tools")
+	}
+	for _, meta := range External().Catalog() {
+		if meta.Name == "external_browser_screenshot" {
+			t.Fatal("external_browser_screenshot should be removed from External().Catalog()")
+		}
+	}
+	for _, name := range []string{"external_browser_navigate", "external_browser_snapshot", "external_browser_click", "external_browser_type"} {
+		cfg, ok := host.external[name]
+		if !ok {
+			t.Fatalf("missing core external browser tool %q", name)
+		}
+		if !cfg.Spec.Initial {
+			t.Fatalf("core external browser tool %q must be initial", name)
+		}
+		if cfg.Instruction == "" {
+			t.Fatalf("core external browser tool %q missing instructions", name)
+		}
+	}
 	wait := host.external["external_browser_wait"]
 	if wait.Close == nil || wait.PrepareArgs == nil || wait.Spec.LegacyAlias() == "" {
 		t.Fatal("external browser tool lost its cancel lifecycle or legacy alias")

@@ -1,6 +1,7 @@
-// Package externalbrowser owns the managed Chromium sessions of one Node. Each
-// conversation session drives one browser process tree with its own user data
-// directory through chromedp. It never attaches to a browser the user runs.
+// Package externalbrowser owns the external Chromium/Chrome browser sessions of
+// one Node. When a local Chrome/Edge/Brave/Arc exposes CDP remote debugging it
+// attaches directly without disturbing the user's browser process; otherwise it
+// launches a visible local browser with a shared persistent profile.
 package externalbrowser
 
 import (
@@ -36,6 +37,12 @@ type Options struct {
 	Changed func(root string)
 	// Clock times idle browsers and plain waits. Nil is the real clock.
 	Clock clockwork.Clock
+	// Headless forces headless mode when launching a managed browser. When
+	// false, desktop hosts launch a visible window.
+	Headless bool
+	// DisableAttach skips probing running local browsers for CDP remote
+	// debugging endpoints.
+	DisableAttach bool
 }
 
 // Call is one admitted use_external_browser operation.
@@ -62,9 +69,11 @@ type Browsers struct {
 
 	mu       sync.Mutex
 	sessions map[protocol.SessionID]*slot
+	shared   *sharedBrowser
 
-	find   func() string // the installed browser; tests replace it
-	launch func(ctx context.Context, id protocol.SessionID, executable string) (*session, error)
+	find     func() string // the installed browser; tests replace it
+	discover func(context.Context) string
+	launch   func(ctx context.Context, id protocol.SessionID, executable string) (*session, error)
 }
 
 // slot serialises the operations of one conversation session. It exists
@@ -88,8 +97,12 @@ func New(options Options) *Browsers {
 	}
 	processes, kill := context.WithCancel(context.Background())
 	ctx, stop := context.WithCancel(processes)
+	discover := discoverRunningCDP
+	if options.DisableAttach {
+		discover = func(context.Context) string { return "" }
+	}
 	browsers := &Browsers{options: options, clock: options.Clock, ctx: ctx, stop: stop, processes: processes, kill: kill,
-		sessions: map[protocol.SessionID]*slot{}, find: Installed}
+		sessions: map[protocol.SessionID]*slot{}, find: Installed, discover: discover}
 	browsers.launch = browsers.start
 	browsers.recover()
 	return browsers
@@ -454,17 +467,20 @@ func (browsers *Browsers) sessionsRoot() string {
 	return filepath.Join(browsers.options.Profile, "browser", "sessions")
 }
 
+func (browsers *Browsers) sharedProfileDir() string {
+	return filepath.Join(browsers.options.Profile, "browser", "profile")
+}
+
 // recover removes what a Node that did not stop cleanly left behind: browser
-// processes that still use a session profile, and session temporary files.
-// No process ID is recorded, so none can be mistaken after reuse: a process
-// is reaped only when its own command line names a profile below this Node's
-// private sessions directory, which nothing but a browser started here has.
+// processes that still use a managed profile below this Node's private browser
+// directory, and session temporary files.
 func (browsers *Browsers) recover() {
 	if browsers.options.Profile == "" {
 		return
 	}
-	if _, err := os.Stat(browsers.sessionsRoot()); err == nil {
-		killProcessesUsing(browsers.sessionsRoot() + string(filepath.Separator))
+	browserRoot := filepath.Join(browsers.options.Profile, "browser")
+	if _, err := os.Stat(browserRoot); err == nil {
+		killProcessesUsing(browserRoot + string(filepath.Separator))
 	}
 	entries, _ := os.ReadDir(filepath.Join(browsers.options.Profile, "tmp"))
 	for _, entry := range entries {

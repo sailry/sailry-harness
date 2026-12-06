@@ -48,6 +48,7 @@ func init() {
 		protocol.ExternalBrowserActionElementState:           elementState,
 		protocol.ExternalBrowserActionPageInfo:               pageInfo,
 		protocol.ExternalBrowserActionPageSource:             pageSource,
+		protocol.ExternalBrowserActionSnapshot:               snapshot,
 		protocol.ExternalBrowserActionEvaluateJs:             evaluate,
 		protocol.ExternalBrowserActionScreenshot:             screenshot,
 		protocol.ExternalBrowserActionPrintToPdf:             printToPDF,
@@ -290,8 +291,62 @@ func history(action chromedp.Action[chromedp.Void], prefix string) operation {
 	}
 }
 
+func validElementRef(ref string) bool {
+	if len(ref) < 2 || ref[0] != 'e' {
+		return false
+	}
+	for i := 1; i < len(ref); i++ {
+		if ref[i] < '0' || ref[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func elementSelectorKeys(arguments map[string]any, refKey, selectorKey string) (string, error) {
+	if rawRef, ok := argument[string](arguments, refKey); ok {
+		ref := strings.TrimSpace(rawRef)
+		if ref != "" {
+			if !validElementRef(ref) {
+				return "", invalid("invalid element ref: " + ref)
+			}
+			return `[data-sailry-ref="` + ref + `"]`, nil
+		}
+	}
+	return required(arguments, selectorKey)
+}
+
+func elementSelector(arguments map[string]any) (string, error) {
+	return elementSelectorKeys(arguments, "ref", "selector")
+}
+
+func optionalElementSelector(arguments map[string]any) (string, bool, error) {
+	if rawRef, ok := argument[string](arguments, "ref"); ok {
+		ref := strings.TrimSpace(rawRef)
+		if ref != "" {
+			if !validElementRef(ref) {
+				return "", false, invalid("invalid element ref: " + ref)
+			}
+			return `[data-sailry-ref="` + ref + `"]`, true, nil
+		}
+	}
+	if sel, ok := argument[string](arguments, "selector"); ok && sel != "" {
+		return sel, true, nil
+	}
+	return "", false, nil
+}
+
+func withResolvedSelector(arguments map[string]any, selector string) map[string]any {
+	out := make(map[string]any, len(arguments)+1)
+	for k, v := range arguments {
+		out[k] = v
+	}
+	out["selector"] = selector
+	return out
+}
+
 func click(ctx context.Context, session *session, arguments map[string]any) (map[string]any, error) {
-	selector, err := required(arguments, "selector")
+	selector, err := elementSelector(arguments)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +365,7 @@ func click(ctx context.Context, session *session, arguments map[string]any) (map
 }
 
 func doubleClick(ctx context.Context, session *session, arguments map[string]any) (map[string]any, error) {
-	selector, err := required(arguments, "selector")
+	selector, err := elementSelector(arguments)
 	if err != nil {
 		return nil, err
 	}
@@ -326,7 +381,7 @@ func doubleClick(ctx context.Context, session *session, arguments map[string]any
 }
 
 func rightClick(ctx context.Context, session *session, arguments map[string]any) (map[string]any, error) {
-	selector, err := required(arguments, "selector")
+	selector, err := elementSelector(arguments)
 	if err != nil {
 		return nil, err
 	}
@@ -341,7 +396,7 @@ func rightClick(ctx context.Context, session *session, arguments map[string]any)
 }
 
 func hover(ctx context.Context, session *session, arguments map[string]any) (map[string]any, error) {
-	selector, err := required(arguments, "selector")
+	selector, err := elementSelector(arguments)
 	if err != nil {
 		return nil, err
 	}
@@ -360,7 +415,7 @@ func hover(ctx context.Context, session *session, arguments map[string]any) (map
 }
 
 func focus(ctx context.Context, session *session, arguments map[string]any) (map[string]any, error) {
-	selector, err := required(arguments, "selector")
+	selector, err := elementSelector(arguments)
 	if err != nil {
 		return nil, err
 	}
@@ -377,7 +432,7 @@ func focus(ctx context.Context, session *session, arguments map[string]any) (map
 const clearElement = `function(){this.focus();if('value' in this){this.value='';}else if(this.isContentEditable){this.textContent='';}this.dispatchEvent(new Event('input',{bubbles:true}));this.dispatchEvent(new Event('change',{bubbles:true}));}`
 
 func typeText(ctx context.Context, session *session, arguments map[string]any) (map[string]any, error) {
-	selector, err := required(arguments, "selector")
+	selector, err := elementSelector(arguments)
 	if err != nil {
 		return nil, err
 	}
@@ -416,7 +471,7 @@ func typeText(ctx context.Context, session *session, arguments map[string]any) (
 }
 
 func clearField(ctx context.Context, session *session, arguments map[string]any) (map[string]any, error) {
-	selector, err := required(arguments, "selector")
+	selector, err := elementSelector(arguments)
 	if err != nil {
 		return nil, err
 	}
@@ -446,7 +501,7 @@ return {text:o[i].text};
 }`
 
 func selectOption(ctx context.Context, session *session, arguments map[string]any) (map[string]any, error) {
-	selector, err := required(arguments, "selector")
+	selector, err := elementSelector(arguments)
 	if err != nil {
 		return nil, err
 	}
@@ -456,7 +511,7 @@ func selectOption(ctx context.Context, session *session, arguments map[string]an
 	if !byValue && !byText && !byIndex {
 		return nil, unavailable("Must specify 'value', 'text', or 'index'")
 	}
-	chosen, err := session.call(ctx, scriptTimeout, chooseOption, arguments)
+	chosen, err := session.call(ctx, scriptTimeout, chooseOption, withResolvedSelector(arguments, selector))
 	if err != nil {
 		return nil, failed("Select failed", err)
 	}
@@ -514,7 +569,10 @@ func pressKey(ctx context.Context, session *session, arguments map[string]any) (
 			modifiers = append(modifiers, chromedp.ModifierMeta)
 		}
 	}
-	selector, targeted := argument[string](arguments, "selector")
+	selector, targeted, err := optionalElementSelector(arguments)
+	if err != nil {
+		return nil, err
+	}
 	if targeted {
 		err = session.element(ctx, selector, 0, false, func(ctx context.Context, t *chromedp.Target, node *chromedp.Node) error {
 			_, err := chromedp.KeyEventNode(node, keys, chromedp.KeyModifiers(modifiers...))(ctx, t)
@@ -540,11 +598,11 @@ func pressKey(ctx context.Context, session *session, arguments map[string]any) (
 }
 
 func dragAndDrop(ctx context.Context, session *session, arguments map[string]any) (map[string]any, error) {
-	from, err := required(arguments, "source_selector")
+	from, err := elementSelectorKeys(arguments, "source_ref", "source_selector")
 	if err != nil {
 		return nil, err
 	}
-	to, err := required(arguments, "target_selector")
+	to, err := elementSelectorKeys(arguments, "target_ref", "target_selector")
 	if err != nil {
 		return nil, err
 	}
@@ -561,7 +619,7 @@ func dragAndDrop(ctx context.Context, session *session, arguments map[string]any
 }
 
 func fileUpload(ctx context.Context, session *session, arguments map[string]any) (map[string]any, error) {
-	selector, err := required(arguments, "selector")
+	selector, err := elementSelector(arguments)
 	if err != nil {
 		return nil, err
 	}
@@ -580,7 +638,7 @@ func fileUpload(ctx context.Context, session *session, arguments map[string]any)
 }
 
 const scrollPage = `function(a){
-if(typeof a.selector==='string'){const e=document.querySelector(a.selector);if(!e)return {missing:true};e.scrollIntoView({block:'center'});return {};}
+if(typeof a.selector==='string'&&a.selector!==''){const e=document.querySelector(a.selector);if(!e)return {missing:true};e.scrollIntoView({block:'center'});return {};}
 if(a.direction==='up')window.scrollBy(0,-a.amount);
 else if(a.direction==='down')window.scrollBy(0,a.amount);
 else if(a.direction==='top')window.scrollTo(0,0);
@@ -589,15 +647,22 @@ return {};
 }`
 
 func scroll(ctx context.Context, session *session, arguments map[string]any) (map[string]any, error) {
-	selector, bySelector := argument[string](arguments, "selector")
+	selector, bySelector, err := optionalElementSelector(arguments)
+	if err != nil {
+		return nil, err
+	}
 	direction, byDirection := argument[string](arguments, "direction")
 	if !bySelector && !byDirection {
-		return nil, unavailable("Must specify either 'direction' or 'selector'")
+		return nil, unavailable("Must specify either 'direction', 'ref', or 'selector'")
 	}
 	if !bySelector && direction != "up" && direction != "down" && direction != "top" && direction != "bottom" {
 		return nil, unavailable("Invalid direction: " + direction)
 	}
-	moved, err := session.call(ctx, scriptTimeout, scrollPage, map[string]any{"selector": arguments["selector"], "direction": direction, "amount": integer(arguments, "amount", 500)})
+	var targetSelector any
+	if bySelector {
+		targetSelector = selector
+	}
+	moved, err := session.call(ctx, scriptTimeout, scrollPage, map[string]any{"selector": targetSelector, "direction": direction, "amount": integer(arguments, "amount", 500)})
 	if err != nil {
 		return nil, failed("Scroll failed", err)
 	}
@@ -631,11 +696,11 @@ return e?{success:true,text:text(e)}:{missing:true};
 }`
 
 func extractText(ctx context.Context, session *session, arguments map[string]any) (map[string]any, error) {
-	selector, err := required(arguments, "selector")
+	selector, err := elementSelector(arguments)
 	if err != nil {
 		return nil, err
 	}
-	return session.inspect(ctx, readText, arguments, selector)
+	return session.inspect(ctx, readText, withResolvedSelector(arguments, selector), selector)
 }
 
 const readAttribute = `function(a){
@@ -644,14 +709,14 @@ return e?{success:true,attribute:a.attribute,value:e.getAttribute(a.attribute)}:
 }`
 
 func extractAttribute(ctx context.Context, session *session, arguments map[string]any) (map[string]any, error) {
-	selector, err := required(arguments, "selector")
+	selector, err := elementSelector(arguments)
 	if err != nil {
 		return nil, err
 	}
 	if _, err := required(arguments, "attribute"); err != nil {
 		return nil, err
 	}
-	return session.inspect(ctx, readAttribute, arguments, selector)
+	return session.inspect(ctx, readAttribute, withResolvedSelector(arguments, selector), selector)
 }
 
 const readLinks = `function(a){
@@ -674,11 +739,109 @@ return {success:true,selector:a.selector,is_displayed:shown,is_enabled:enabled,i
 }`
 
 func elementState(ctx context.Context, session *session, arguments map[string]any) (map[string]any, error) {
-	selector, err := required(arguments, "selector")
+	selector, err := elementSelector(arguments)
 	if err != nil {
 		return nil, err
 	}
-	return session.inspect(ctx, readState, arguments, selector)
+	return session.inspect(ctx, readState, withResolvedSelector(arguments, selector), selector)
+}
+
+const snapshotScript = `function(a){
+const doc=document,view=window;
+for(const prev of doc.querySelectorAll('[data-sailry-ref]'))prev.removeAttribute('data-sailry-ref');
+const maxEl=Math.max(1,Math.min(Number(a.max_elements)||100,120));
+const viewportOnly=a.viewport_only===true;
+const isVisible=el=>{
+  const r=el.getBoundingClientRect();
+  if(r.width<=0||r.height<=0)return false;
+  const s=view.getComputedStyle(el);
+  return s.visibility!=='hidden'&&s.display!=='none'&&s.opacity!=='0';
+};
+const inViewport=el=>{
+  const r=el.getBoundingClientRect();
+  return r.bottom>0&&r.right>0&&r.top<view.innerHeight&&r.left<view.innerWidth;
+};
+const query='a[href],button,input:not([type="hidden"]),textarea,select,iframe,[role="button"],[role="link"],[role="textbox"],[role="checkbox"],[role="radio"],[role="combobox"],[role="menuitem"],[role="tab"],[contenteditable="true"],summary,[tabindex]:not([tabindex="-1"])';
+const visible=[];
+for(const el of doc.querySelectorAll(query)){
+  if(!isVisible(el))continue;
+  const inView=inViewport(el);
+  if(viewportOnly&&!inView)continue;
+  visible.push({el,inView});
+}
+visible.sort((x,y)=>(x.inView===y.inView)?0:(x.inView?-1:1));
+const elements=[];
+let truncated=visible.length>maxEl;
+for(let i=0;i<Math.min(visible.length,maxEl);i++){
+  const {el,inView}=visible[i];
+  const ref='e'+(i+1);
+  el.setAttribute('data-sailry-ref',ref);
+  const tag=el.tagName.toLowerCase();
+  const type=(el.getAttribute('type')||'').toLowerCase();
+  const label=(el.getAttribute('aria-label')||el.innerText||el.getAttribute('placeholder')||el.getAttribute('title')||el.getAttribute('name')||'').replace(/\s+/g,' ').trim().slice(0,200);
+  const item={ref,tag,in_viewport:inView};
+  if(label)item.label=label;
+  const role=el.getAttribute('role');
+  if(role)item.role=role;
+  if(type)item.type=type;
+  const name=el.getAttribute('name');
+  if(name)item.name=name;
+  const placeholder=el.getAttribute('placeholder');
+  if(placeholder)item.placeholder=placeholder;
+  if(el.disabled)item.disabled=true;
+  if(tag==='input'&&(type==='checkbox'||type==='radio'))item.checked=!!el.checked;
+  if((tag==='input'||tag==='textarea'||tag==='select')&&type!=='password'){
+    const val=String(el.value||'').slice(0,200);
+    if(val)item.value=val;
+  }
+  if(tag==='a'&&el.href)item.href=el.href;
+  if(tag==='select'&&el.options){
+    item.options=Array.from(el.options).slice(0,30).map(o=>({value:o.value,label:String(o.label||'').slice(0,120),selected:o.selected,disabled:o.disabled}));
+  }
+  elements.push(item);
+}
+const parts=[];
+let textLen=0,visited=0;
+const walker=doc.createTreeWalker(doc.body||doc.documentElement,NodeFilter.SHOW_TEXT);
+while(walker.nextNode()&&textLen<12000&&visited++<15000){
+  const node=walker.currentNode;
+  const t=(node.textContent||'').replace(/\s+/g,' ').trim();
+  if(!t)continue;
+  const parent=node.parentElement;
+  if(!parent)continue;
+  const ptag=parent.tagName;
+  if(ptag==='SCRIPT'||ptag==='STYLE'||ptag==='NOSCRIPT')continue;
+  const st=view.getComputedStyle(parent);
+  if(st.visibility==='hidden'||st.display==='none')continue;
+  parts.push(t);
+  textLen+=t.length+1;
+}
+if(textLen>=12000||visited>=15000)truncated=true;
+return {
+  success:true,
+  url:view.location.href,
+  title:doc.title,
+  viewport:{width:view.innerWidth,height:view.innerHeight,scroll_x:view.scrollX,scroll_y:view.scrollY,scroll_height:doc.documentElement?doc.documentElement.scrollHeight:0},
+  text:parts.join('\n').slice(0,12000),
+  elements:elements,
+  count:elements.length,
+  truncated:truncated
+};
+}`
+
+func snapshot(ctx context.Context, session *session, arguments map[string]any) (map[string]any, error) {
+	value, err := session.call(ctx, scriptTimeout, snapshotScript, map[string]any{
+		"viewport_only": boolean(arguments, "viewport_only", false),
+		"max_elements":  integer(arguments, "max_elements", 100),
+	})
+	if err != nil {
+		return nil, failed("Snapshot failed", err)
+	}
+	result, _ := value.(map[string]any)
+	if result == nil {
+		return nil, unavailable("Snapshot returned empty result")
+	}
+	return result, nil
 }
 
 func pageInfo(ctx context.Context, session *session, _ map[string]any) (map[string]any, error) {
@@ -824,7 +987,7 @@ func wait(ctx context.Context, session *session, arguments map[string]any) (map[
 }
 
 func waitForElement(ctx context.Context, session *session, arguments map[string]any) (map[string]any, error) {
-	selector, err := required(arguments, "selector")
+	selector, err := elementSelector(arguments)
 	if err != nil {
 		return nil, err
 	}
@@ -1013,9 +1176,12 @@ func setWindowSize(ctx context.Context, session *session, arguments map[string]a
 
 func switchToFrame(ctx context.Context, session *session, arguments map[string]any) (map[string]any, error) {
 	index, byIndex := argument[float64](arguments, "index")
-	selector, bySelector := argument[string](arguments, "selector")
+	selector, bySelector, err := optionalElementSelector(arguments)
+	if err != nil {
+		return nil, err
+	}
 	if !byIndex && !bySelector {
-		return nil, unavailable("Must provide either 'index' or 'selector'")
+		return nil, unavailable("Must provide either 'index', 'ref', or 'selector'")
 	}
 	scope, owner, err := session.scope()
 	if err != nil {

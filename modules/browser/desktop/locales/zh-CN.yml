@@ -1,4 +1,4 @@
 browser_external_section: "外部浏览器"
 browser_external_enabled: "启用外部浏览器"
-browser_external_description: "允许智能体在所选主机上自动化独立的 Chromium 浏览器"
-browser_external_unavailable: "当前主机上 Chromium 辅助程序不可用"
+browser_external_description: "优先连接已开启远程调试的 Chrome（chrome://inspect/#remote-debugging），否则自动打开可见 Chrome 窗口并复用登录态"
+browser_external_unavailable: "当前主机未检测到可用的 Chrome、Edge、Brave、Arc 或 Chromium 浏览器"

@@ -5,7 +5,7 @@ package protocol
 func (value ExternalBrowserAction) ReadOnly() bool {
 	switch value {
 	case ExternalBrowserActionExtractText, ExternalBrowserActionExtractAttribute, ExternalBrowserActionExtractLinks,
-		ExternalBrowserActionPageInfo, ExternalBrowserActionPageSource,
+		ExternalBrowserActionPageInfo, ExternalBrowserActionPageSource, ExternalBrowserActionSnapshot,
 		ExternalBrowserActionSwitchToFrame, ExternalBrowserActionSwitchToParentFrame, ExternalBrowserActionSwitchToDefaultContent,
 		ExternalBrowserActionNavigate, ExternalBrowserActionBack, ExternalBrowserActionForward, ExternalBrowserActionRefresh,
 		ExternalBrowserActionWaitForElement, ExternalBrowserActionWait, ExternalBrowserActionWaitForPageLoad, ExternalBrowserActionWaitForText,

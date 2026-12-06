@@ -1,4 +1,4 @@
-browser_external_section: "外部ブラウザ"
-browser_external_enabled: "外部ブラウザを有効にする"
-browser_external_description: "選択したホスト上で独立した Chromium ブラウザをエージェントが自動操作できるようにします"
-browser_external_unavailable: "このホストでは Chromium ヘルパーを利用できません"
+browser_external_section: "外部ブラウザー"
+browser_external_enabled: "外部ブラウザーを有効にする"
+browser_external_description: "リモートデバッグ有効の実行中 Chrome（chrome://inspect/#remote-debugging）に接続するか、再利用可能なプロファイルで表示可能な Chrome ウィンドウを起動します"
+browser_external_unavailable: "このホストで対応ブラウザー（Chrome、Edge、Brave、Arc、Chromium）が見つかりません"

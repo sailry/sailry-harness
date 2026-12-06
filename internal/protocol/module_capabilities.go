@@ -62,7 +62,7 @@ type ExternalBrowserSettings struct {
 }
 
 func DefaultExternalBrowserSettings() ExternalBrowserSettings {
-	return ExternalBrowserSettings{}
+	return ExternalBrowserSettings{Enabled: true}
 }
 
 func (value *ExternalBrowserSettings) UnmarshalJSON(data []byte) error {

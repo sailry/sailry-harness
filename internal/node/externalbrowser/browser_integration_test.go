@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/remote"
 	"github.com/shirou/gopsutil/v4/process"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -132,7 +134,7 @@ func TestManagedBrowserIntegration(t *testing.T) {
 	}
 	defer os.Remove(outside)
 	node := protocol.NodeID{}
-	browsers := New(Options{Profile: profile, Node: node})
+	browsers := New(Options{Profile: profile, Node: node, Headless: true, DisableAttach: true})
 	defer browsers.Shutdown()
 	if !browsers.Available() {
 		t.Fatal("a Node with a profile must own browser sessions")
@@ -188,6 +190,31 @@ func TestManagedBrowserIntegration(t *testing.T) {
 		t.Fatal("the browser must run with a user data directory below the Node profile")
 	}
 	expect(len(browsers.Sessions()), 1, "running sessions")
+
+	// Structured CDP snapshot + ref-based interaction without screenshots.
+	snap := do(protocol.ExternalBrowserActionSnapshot, map[string]any{})
+	expect(snap["title"], "Sailry fixture", "snapshot title")
+	if !strings.Contains(fmt.Sprint(snap["text"]), "Fixture heading") {
+		t.Fatalf("snapshot text = %v", snap["text"])
+	}
+	elems, _ := snap["elements"].([]any)
+	var nameRef, goRef string
+	for _, raw := range elems {
+		el, _ := raw.(map[string]any)
+		if el["tag"] == "input" && el["type"] == nil && nameRef == "" {
+			nameRef, _ = el["ref"].(string)
+		}
+		if el["tag"] == "button" && el["label"] == "Go" {
+			goRef, _ = el["ref"].(string)
+		}
+	}
+	if nameRef == "" || goRef == "" {
+		t.Fatalf("snapshot did not tag input/button refs: %v", elems)
+	}
+	typedByRef := do(protocol.ExternalBrowserActionType, map[string]any{"ref": nameRef, "text": "ViaRef"})
+	expect(typedByRef["field_value"], "ViaRef", "typed field value via ref")
+	do(protocol.ExternalBrowserActionClick, map[string]any{"ref": goRef})
+	expect(text("#out"), "ViaRef", "clicked output via ref")
 
 	// Typing, clicking and reading.
 	typed := do(protocol.ExternalBrowserActionType, map[string]any{"selector": "#name", "text": "Sailry"})
@@ -462,57 +489,42 @@ func TestManagedBrowserIntegration(t *testing.T) {
 		t.Fatalf("after an interrupted control action %d processes remain", running)
 	}
 
-	// At the session limit the browser idle longest gives up its place,
-	// and its conversation keeps its profile: a cookie set before is there
-	// when the conversation's next call starts a browser again.
+	// Shared persistent profile keeps cookies across conversations and
+	// explicit Close/Remove never deletes the shared login profile.
 	do(protocol.ExternalBrowserActionNavigate, map[string]any{"url": server.URL + "/other"})
 	do(protocol.ExternalBrowserActionAddCookie, map[string]any{"name": "kept", "value": "yes", "expiry": float64(time.Now().Add(time.Hour).Unix())})
-	others := []protocol.SessionID{protocol.NewSessionID(), protocol.NewSessionID(), protocol.NewSessionID(), protocol.NewSessionID()}
-	for _, other := range others {
-		if _, err := browsers.Execute(context.Background(), Call{Request: protocol.NewRequestID(), Session: other, Root: worktree, Action: protocol.ExternalBrowserActionPageInfo, Arguments: json.RawMessage(`{}`)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	directory := filepath.Join(profile, "browser", "sessions", conversation.String())
-	if running := browsers.Sessions(); len(running) != maxSessions || slices.Contains(running, conversation) {
-		t.Fatalf("sessions at the limit = %v, want the four later ones", running)
-	}
-	if running := processesUsing(t, directory); running != 0 {
-		t.Fatalf("the browser that gave up its place keeps %d processes", running)
-	}
-	resumed, err := use(context.Background(), protocol.ExternalBrowserActionNavigate, map[string]any{"url": server.URL + "/other"})
-	if err != nil || !strings.Contains(fmt.Sprint(resumed["notice"]), "a new browser was started") {
-		t.Fatalf("resumed conversation = %v, %v", resumed["notice"], err)
-	}
-	expect(do(protocol.ExternalBrowserActionGetCookie, map[string]any{"name": "kept"})["cookie"].(map[string]any)["value"], "yes", "cookie kept across browsers")
-	if running := browsers.Sessions(); len(running) != maxSessions || slices.Contains(running, others[0]) {
-		t.Fatalf("sessions after the resumed conversation = %v", running)
-	}
-
-	// An explicit close keeps the profile, a removed conversation loses it,
-	// and Node shutdown closes the rest.
 	closed, err := use(context.Background(), protocol.ExternalBrowserActionCloseSession, map[string]any{})
 	if err != nil || closed["closed"] != true {
 		t.Fatalf("close session = %v, %v", closed, err)
 	}
-	expect(len(browsers.Sessions()), 3, "sessions after close")
-	if running := processesUsing(t, directory); running != 0 {
-		t.Fatalf("closed session keeps %d processes", running)
+	if running, sessions := processesUsing(t, profile), browsers.Sessions(); running != 0 || len(sessions) != 0 {
+		t.Fatalf("after closing last session %d processes and %d sessions remain", running, len(sessions))
 	}
-	if _, err := os.Stat(filepath.Join(directory, "profile")); err != nil {
-		t.Fatalf("a closed session lost its profile: %v", err)
+	sharedProfile := filepath.Join(profile, "browser", "profile")
+	if _, err := os.Stat(sharedProfile); err != nil {
+		t.Fatalf("shared profile missing after close: %v", err)
 	}
-	removed := filepath.Join(profile, "browser", "sessions", others[1].String())
 	browsers.Remove(conversation)
-	browsers.Remove(others[1])
-	for _, gone := range []string{directory, removed} {
-		if _, err := os.Stat(gone); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("the profile of a removed conversation remains at %s: %v", gone, err)
+	if _, err := os.Stat(sharedProfile); err != nil {
+		t.Fatalf("Remove deleted shared profile: %v", err)
+	}
+	// A brand-new conversation reuses the shared persistent profile and cookies.
+	secondSession := protocol.NewSessionID()
+	execSecond := func(action protocol.ExternalBrowserAction, args map[string]any) map[string]any {
+		t.Helper()
+		encoded, _ := json.Marshal(args)
+		out, err := browsers.Execute(context.Background(), Call{Request: protocol.NewRequestID(), Session: secondSession, Root: worktree, Action: action, Arguments: encoded})
+		if err != nil {
+			t.Fatalf("second session %s: %v", action, err)
 		}
+		var v map[string]any
+		_ = json.Unmarshal(out.Data.(json.RawMessage), &v)
+		res, _ := v["result"].(map[string]any)
+		return res
 	}
-	if running := processesUsing(t, removed); running != 0 || len(browsers.Sessions()) != 2 {
-		t.Fatalf("a removed conversation keeps %d processes; sessions %v", running, browsers.Sessions())
-	}
+	execSecond(protocol.ExternalBrowserActionNavigate, map[string]any{"url": server.URL + "/other"})
+	expect(execSecond(protocol.ExternalBrowserActionGetCookie, map[string]any{"name": "kept"})["cookie"].(map[string]any)["value"], "yes", "cookie reused in new conversation")
+
 	browsers.Shutdown()
 	if running := processesUsing(t, profile); running != 0 {
 		t.Fatalf("after Node shutdown %d browser processes remain", running)
@@ -521,16 +533,56 @@ func TestManagedBrowserIntegration(t *testing.T) {
 		t.Fatal("a stopped Node must refuse browser calls")
 	}
 
+	// Attaching to an already-running browser via CDP must never kill that browser on Close/Shutdown.
+	externalDir := t.TempDir()
+	extOpts := append([]chromedp.ExecAllocatorOption{}, chromedp.DefaultExecAllocatorOptions[:]...)
+	extOpts = append(extOpts, chromedp.ExecPath(Installed()), chromedp.UserDataDir(externalDir), remote.WebSocket)
+	extAlloc, extCancel := chromedp.NewExecAllocator(context.Background(), extOpts...)
+	defer extCancel()
+	extRoot, extRootCancel := chromedp.NewContext(extAlloc)
+	defer extRootCancel()
+	if err := chromedp.Do(extRoot, chromedp.Navigate(server.URL+"/")); err != nil {
+		t.Fatalf("start external chrome fixture: %v", err)
+	}
+	activePortBytes, err := os.ReadFile(filepath.Join(externalDir, "DevToolsActivePort"))
+	if err != nil {
+		t.Fatalf("read fixture DevToolsActivePort: %v", err)
+	}
+	port, wsPath, ok := parseDevToolsActivePort(string(activePortBytes))
+	if !ok {
+		t.Fatalf("parse fixture DevToolsActivePort: %q", string(activePortBytes))
+	}
+	wsURL := fmt.Sprintf("ws://127.0.0.1:%d%s", port, wsPath)
+	attachedBrowsers := New(Options{Profile: t.TempDir(), Node: node, Headless: true})
+	attachedBrowsers.discover = func(context.Context) string { return wsURL }
+	attachedSession := protocol.NewSessionID()
+	out, err := attachedBrowsers.Execute(context.Background(), Call{
+		Request: protocol.NewRequestID(), Session: attachedSession, Root: worktree,
+		Action: protocol.ExternalBrowserActionSnapshot, Arguments: json.RawMessage(`{}`),
+	})
+	if err != nil {
+		t.Fatalf("attached snapshot: %v", err)
+	}
+	if !strings.Contains(string(out.Data.(json.RawMessage)), "Sailry fixture") {
+		t.Fatalf("attached snapshot did not read existing tab: %s", string(out.Data.(json.RawMessage)))
+	}
+	attachedBrowsers.Close(attachedSession)
+	attachedBrowsers.Shutdown()
+	// The external Chrome process must still be alive and responsive!
+	if title, err := chromedp.Run(extRoot, chromedp.Title()); err != nil || title != "Sailry fixture" {
+		t.Fatalf("attached shutdown disturbed user's Chrome: title=%q err=%v", title, err)
+	}
+
 	// A Node that died leaves a browser behind; the next owner of the profile
 	// reclaims it on start.
-	abandoned := New(Options{Profile: profile, Node: node})
+	abandoned := New(Options{Profile: profile, Node: node, Headless: true, DisableAttach: true})
 	if _, err := abandoned.Execute(context.Background(), Call{Request: protocol.NewRequestID(), Session: conversation, Root: worktree, Action: protocol.ExternalBrowserActionPageInfo, Arguments: json.RawMessage(`{}`)}); err != nil {
 		t.Fatal(err)
 	}
 	if processesUsing(t, profile) == 0 {
 		t.Fatal("the abandoned browser must be running")
 	}
-	recovered := New(Options{Profile: profile, Node: node})
+	recovered := New(Options{Profile: profile, Node: node, Headless: true, DisableAttach: true})
 	for deadline := time.Now().Add(5 * time.Second); processesUsing(t, profile) != 0 && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 	}
 	if running := processesUsing(t, profile); running != 0 {

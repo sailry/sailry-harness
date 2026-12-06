@@ -163,17 +163,23 @@ func TestExternalBrowserRouting(t *testing.T) {
 			t.Fatalf("refused calls left browser sessions %v", sessions)
 		}
 
-		// Native external browser is disabled by default; enabling it via
-		// save_external_browser_settings makes the native module tools active.
+		// Native external browser is enabled by default; toggling via
+		// save_external_browser_settings persists cleanly.
 		extCfg := commandFixture(t, node, protocol.Command{Kind: "read_external_browser_settings"}).Data.(protocol.ExternalBrowserSettings)
-		if extCfg.Enabled {
-			t.Fatal("native external browser is enabled by default")
+		if !extCfg.Enabled {
+			t.Fatal("native external browser should be enabled by default")
+		}
+		disabledExt := commandFixture(t, node, protocol.Command{Kind: "save_external_browser_settings", Data: protocol.ExternalBrowserSettings{
+			Revision: extCfg.Revision, Enabled: false,
+		}}).Data.(protocol.ExternalBrowserSettings)
+		if disabledExt.Enabled {
+			t.Fatalf("save_external_browser_settings did not disable: %+v", disabledExt)
 		}
 		savedExt := commandFixture(t, node, protocol.Command{Kind: "save_external_browser_settings", Data: protocol.ExternalBrowserSettings{
-			Revision: extCfg.Revision, Enabled: true,
+			Revision: disabledExt.Revision, Enabled: true,
 		}}).Data.(protocol.ExternalBrowserSettings)
 		if !savedExt.Enabled {
-			t.Fatalf("save_external_browser_settings did not enable: %+v", savedExt)
+			t.Fatalf("save_external_browser_settings did not re-enable: %+v", savedExt)
 		}
 
 		// A third-party package may still use the browser only while enabled

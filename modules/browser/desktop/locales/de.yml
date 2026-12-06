@@ -1,4 +1,4 @@
 browser_external_section: "Externer Browser"
 browser_external_enabled: "Externen Browser aktivieren"
-browser_external_description: "Dem Agenten erlauben, einen isolierten Chromium-Browser auf dem ausgewählten Host zu automatisieren"
-browser_external_unavailable: "Das Chromium-Hilfsprogramm ist auf diesem Host nicht verfügbar"
+browser_external_description: "Verbindet sich mit einem laufenden Chrome mit aktiviertem Remote-Debugging (chrome://inspect/#remote-debugging) oder startet ein sichtbares Chrome-Fenster mit wiederverwendbarem Profil"
+browser_external_unavailable: "Kein unterstützter Browser (Chrome, Edge, Brave, Arc oder Chromium) auf diesem Host gefunden"

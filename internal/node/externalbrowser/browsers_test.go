@@ -52,10 +52,14 @@ func TestCallsWithoutBrowser(t *testing.T) {
 			protocol.ExternalBrowserActionNavigate: `{"url":"https://example.com/a?b=c"}`,
 			protocol.ExternalBrowserActionWait:     `{"seconds":0.5}`,
 			protocol.ExternalBrowserActionPageInfo: `{}`,
+			protocol.ExternalBrowserActionSnapshot: `{"viewport_only":true,"max_elements":50}`,
 		} {
 			if _, err := Validate(action, json.RawMessage(arguments)); err != nil {
 				t.Fatalf("%s %s was refused: %v", action, arguments, err)
 			}
+		}
+		if !protocol.ExternalBrowserActionSnapshot.ReadOnly() {
+			t.Fatal("snapshot action must be read-only")
 		}
 	})
 
@@ -92,7 +96,7 @@ func TestCallsWithoutBrowser(t *testing.T) {
 			}
 		}
 		node := protocol.NodeID{7}
-		browsers := New(Options{Profile: profile, Node: node})
+		browsers := New(Options{Profile: profile, Node: node, Headless: true, DisableAttach: true})
 		browsers.find = func() string { return filepath.Join(profile, "browser-not-started") }
 		if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("stale browser files survived recovery: %v", err)
@@ -161,11 +165,11 @@ func TestCallsWithoutBrowser(t *testing.T) {
 			}
 			return names
 		}
-		browsers := New(Options{Profile: profile, Node: protocol.NodeID{7}})
+		browsers := New(Options{Profile: profile, Node: protocol.NodeID{7}, Headless: true, DisableAttach: true})
 		defer browsers.Shutdown()
 		browsers.find = func() string { return "" }
 		before := tree()
-		const message = "no supported browser is installed on the execution Node; install Google Chrome, Chromium or Microsoft Edge"
+		const message = "no supported browser is installed on the execution Node; install Google Chrome, Microsoft Edge, Brave, Arc or Chromium"
 		_, err := browsers.Browser()
 		refused(t, err, protocol.ErrorCodeNotConfigured, message)
 		for action, arguments := range map[protocol.ExternalBrowserAction]string{
@@ -209,7 +213,7 @@ type lifetimeFixture struct {
 func newLifetimeFixture(t *testing.T) *lifetimeFixture {
 	t.Helper()
 	fixture := &lifetimeFixture{t: t, clock: clockwork.NewFakeClock(), profile: t.TempDir(), entered: make(chan protocol.SessionID, 16)}
-	fixture.browsers = New(Options{Profile: fixture.profile, Node: protocol.NodeID{7}, Clock: fixture.clock})
+	fixture.browsers = New(Options{Profile: fixture.profile, Node: protocol.NodeID{7}, Clock: fixture.clock, Headless: true, DisableAttach: true})
 	fixture.browsers.find = func() string { return filepath.Join(fixture.profile, "browser-not-started") }
 	fixture.browsers.launch = func(ctx context.Context, id protocol.SessionID, _ string) (*session, error) {
 		fixture.mu.Lock()
