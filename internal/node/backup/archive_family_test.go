@@ -136,3 +136,60 @@ func TestInvalidDatabaseFamilyArchive(t *testing.T) {
 		})
 	}
 }
+
+func TestModuleDatabaseFamilyArchive(t *testing.T) {
+	t.Parallel()
+	profile, files := fixtureProfile(t)
+	snapshot := fixtureSnapshot(t, profile, files, fixtureRoots)
+	moduleDB := []byte("module database content")
+	moduleLog := []byte("module logical log")
+	if err := snapshot.Freeze(t.Context(), "modules/sailry-code-tasks.turso", func(_ context.Context, target string) error {
+		if err := os.WriteFile(target, moduleDB, 0o600); err != nil {
+			return err
+		}
+		return os.WriteFile(strings.TrimSuffix(target, ".turso")+".db-log", moduleLog, 0o600)
+	}); err != nil {
+		t.Fatalf("Freeze module DB: %v", err)
+	}
+	var archive bytes.Buffer
+	if err := snapshot.archive(t.Context(), &archive); err != nil {
+		t.Fatal(err)
+	}
+	restored := t.TempDir()
+	manifest, err := Unpack(t.Context(), &archive, restored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotDB, err := os.ReadFile(filepath.Join(restored, "storage", "modules", "sailry-code-tasks.turso"))
+	if err != nil || !bytes.Equal(gotDB, moduleDB) {
+		t.Fatalf("restored module DB = %q, %v", gotDB, err)
+	}
+	updatedLog := []byte("updated module log")
+	if err := os.WriteFile(filepath.Join(restored, "storage", "modules", "sailry-code-tasks.db-log"), updatedLog, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := manifest.RefreshDatabases(t.Context(), restored); err != nil {
+		t.Fatalf("RefreshDatabases with module DB: %v", err)
+	}
+	if !slices.ContainsFunc(manifest.Files, func(f File) bool { return f.Path == "storage/modules/sailry-code-tasks.turso" }) {
+		t.Fatal("RefreshDatabases dropped module DB from manifest")
+	}
+	sum := sha256.Sum256(updatedLog)
+	idx := slices.IndexFunc(manifest.Files, func(f File) bool { return f.Path == "storage/modules/sailry-code-tasks.db-log" })
+	if idx < 0 || manifest.Files[idx].SHA256 != hex.EncodeToString(sum[:]) {
+		t.Fatal("RefreshDatabases did not refresh module DB log")
+	}
+
+	// Reject orphan module DB logs and invalid module database filenames.
+	digest := strings.Repeat("0", 64)
+	for _, bad := range []string{"storage/modules/orphan.db-log", "storage/modules/bad.sqlite", "storage/modules/sub/tasks.turso"} {
+		m := Manifest{Version: 1, OriginalProfile: t.TempDir(), Files: []File{
+			{Path: "link.key", SHA256: digest, Mode: 0o600},
+			{Path: "storage/node.turso", SHA256: digest, Mode: 0o600},
+			{Path: bad, SHA256: digest, Mode: 0o600},
+		}}
+		if err := m.Validate(); code(err) != protocol.ErrorCodeInvalidRequest {
+			t.Fatalf("Manifest.Validate(%q) = %v, want invalid_request", bad, err)
+		}
+	}
+}

@@ -98,6 +98,96 @@ func Parse(text string, limit uint64) (Summary, error) {
 	if len(cuts) == 0 {
 		cuts = []int{0}
 	}
+	parseCandidates := func(candidates []string) (Summary, bool) {
+		for _, candidate := range candidates {
+			var fields map[string]any
+			stripped := stripTrailingCommas(candidate)
+			variants := []string{
+				candidate,
+				stripped,
+				repair(candidate),
+				escape(candidate),
+				stripTrailingCommas(escape(candidate)),
+				repair(escape(candidate)),
+			}
+			parsed := false
+			for _, variant := range variants {
+				decoder := json.NewDecoder(strings.NewReader(variant))
+				decoder.UseNumber()
+				if decoder.Decode(&fields) == nil && fields != nil {
+					parsed = true
+					break
+				}
+			}
+			if !parsed {
+				continue
+			}
+			summary := Summary{UserIntent: texts(fields["user_intent"]), TechnicalConcepts: texts(fields["technical_concepts"]), ErrorsAndFixes: texts(fields["errors_and_fixes"]), ProblemSolving: texts(fields["problem_solving"]), UserMessages: texts(fields["user_messages"]), PendingTasks: texts(fields["pending_tasks"]), CurrentWork: optional(fields["current_work"]), NextStep: optional(fields["next_step"]), Files: []File{}}
+			files := []any{}
+			if items, ok := fields["files"].([]any); ok {
+				files = items
+			} else if fields["files"] != nil {
+				files = append(files, fields["files"])
+			}
+			for _, file := range files {
+				value := File{}
+				if fields, ok := file.(map[string]any); ok {
+					value = File{Path: stringify(fields["path"]), Summary: stringify(fields["summary"]), KeyCode: optional(fields["key_code"])}
+				} else {
+					value.Path = stringify(file)
+				}
+				if strings.TrimSpace(value.Path) != "" || strings.TrimSpace(value.Summary) != "" || value.KeyCode != nil {
+					summary.Files = append(summary.Files, value)
+				}
+			}
+			if !summary.nonEmpty() {
+				continue
+			}
+			summary.Bound(limit)
+			if tokens.Text(summary.Render()) > limit {
+				continue
+			}
+			return summary, true
+		}
+		return Summary{}, false
+	}
+
+	// First try direct top-level JSON envelopes (raw JSON or XML-wrapped JSON).
+	var directCandidates []string
+	seenDirect := map[string]struct{}{}
+	for i := len(cuts) - 1; i >= 0; i-- {
+		tail := text[cuts[i]:]
+		later := strings.Count(tail, "</analysis>")
+		appendDirect := func(candidate string) {
+			if candidate == "" || strings.Count(candidate, "</analysis>") != later {
+				return
+			}
+			if _, ok := seenDirect[candidate]; ok {
+				return
+			}
+			seenDirect[candidate] = struct{}{}
+			directCandidates = append(directCandidates, candidate)
+		}
+		if strings.HasPrefix(strings.TrimSpace(tail), "{") {
+			appendDirect(object(tail))
+		}
+		appendDirect(xmlWrappedObject(tail))
+	}
+	if summary, ok := parseCandidates(directCandidates); ok {
+		return summary, nil
+	}
+
+	// Next, recognize a structured Markdown handoff before scanning fenced or
+	// embedded JSON snippets so code examples inside a file's KeyCode section
+	// cannot hijack the entire handoff.
+	if summary, ok := parseMarkdownHandoff(text[cuts[len(cuts)-1]:]); ok {
+		summary.Bound(limit)
+		if tokens.Text(summary.Render()) <= limit {
+			return summary, nil
+		}
+	}
+
+	// Fall back to fenced JSON blocks and prose-prefixed JSON objects.
 	seen := map[string]struct{}{}
 	for i := len(cuts) - 1; i >= 0; i-- {
 		tail := text[cuts[i]:]
@@ -116,7 +206,6 @@ func Parse(text string, limit uint64) (Summary, error) {
 			appendCandidate(object(block))
 		}
 		appendCandidate(object(tail))
-		appendCandidate(xmlWrappedObject(tail))
 		for _, block := range embeddedObjects(tail) {
 			appendCandidate(block)
 		}
@@ -126,61 +215,8 @@ func Parse(text string, limit uint64) (Summary, error) {
 			candidates = append(candidates, candidate)
 		}
 	}
-	for _, candidate := range candidates {
-		var fields map[string]any
-		stripped := stripTrailingCommas(candidate)
-		variants := []string{
-			candidate,
-			stripped,
-			repair(candidate),
-			escape(candidate),
-			stripTrailingCommas(escape(candidate)),
-			repair(escape(candidate)),
-		}
-		parsed := false
-		for _, variant := range variants {
-			decoder := json.NewDecoder(strings.NewReader(variant))
-			decoder.UseNumber()
-			if decoder.Decode(&fields) == nil && fields != nil {
-				parsed = true
-				break
-			}
-		}
-		if !parsed {
-			continue
-		}
-		summary := Summary{UserIntent: texts(fields["user_intent"]), TechnicalConcepts: texts(fields["technical_concepts"]), ErrorsAndFixes: texts(fields["errors_and_fixes"]), ProblemSolving: texts(fields["problem_solving"]), UserMessages: texts(fields["user_messages"]), PendingTasks: texts(fields["pending_tasks"]), CurrentWork: optional(fields["current_work"]), NextStep: optional(fields["next_step"]), Files: []File{}}
-		files := []any{}
-		if items, ok := fields["files"].([]any); ok {
-			files = items
-		} else if fields["files"] != nil {
-			files = append(files, fields["files"])
-		}
-		for _, file := range files {
-			value := File{}
-			if fields, ok := file.(map[string]any); ok {
-				value = File{Path: stringify(fields["path"]), Summary: stringify(fields["summary"]), KeyCode: optional(fields["key_code"])}
-			} else {
-				value.Path = stringify(file)
-			}
-			if strings.TrimSpace(value.Path) != "" || strings.TrimSpace(value.Summary) != "" || value.KeyCode != nil {
-				summary.Files = append(summary.Files, value)
-			}
-		}
-		if !summary.nonEmpty() {
-			continue
-		}
-		summary.Bound(limit)
-		if tokens.Text(summary.Render()) > limit {
-			continue
-		}
+	if summary, ok := parseCandidates(candidates); ok {
 		return summary, nil
-	}
-	if summary, ok := parseMarkdownHandoff(text[cuts[len(cuts)-1]:]); ok {
-		summary.Bound(limit)
-		if tokens.Text(summary.Render()) <= limit {
-			return summary, nil
-		}
 	}
 	return Summary{}, fmt.Errorf("compaction summary was not a structured handoff")
 }

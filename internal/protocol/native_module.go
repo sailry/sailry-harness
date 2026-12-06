@@ -12,7 +12,7 @@ const (
 	NativeModuleResultKind   = "native_module_result"
 	NativeModuleScopeProfile = "profile"
 	// NativeModuleJSONLimit bounds each invocation's input and durable output.
-	NativeModuleJSONLimit = 256 << 10
+	NativeModuleJSONLimit = 1 << 20
 )
 
 var moduleCallName = regexp.MustCompile(`^[a-z0-9][a-z0-9._/-]{0,63}$`)

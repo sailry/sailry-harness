@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"sort"
@@ -28,6 +29,46 @@ import (
 const manifestName = "sailry-backup.json"
 
 var databaseNames = [2]string{"node.turso", "knowledge.turso"}
+
+var validModuleDBNamespace = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+
+func isValidModuleDBBase(base string) bool {
+	if !strings.HasSuffix(base, ".turso") || strings.Contains(base, "/") {
+		return false
+	}
+	return validModuleDBNamespace.MatchString(strings.TrimSuffix(base, ".turso"))
+}
+
+func isValidDatabaseName(name string) bool {
+	if name == databaseNames[0] || name == databaseNames[1] {
+		return true
+	}
+	if base, ok := strings.CutPrefix(name, "modules/"); ok {
+		return isValidModuleDBBase(base)
+	}
+	return false
+}
+
+func moduleDatabaseBase(path string) (string, bool) {
+	rest, ok := strings.CutPrefix(path, "storage/modules/")
+	if !ok || strings.Contains(rest, "/") {
+		return "", false
+	}
+	var base string
+	switch {
+	case strings.HasSuffix(rest, ".turso"):
+		base = rest
+	case strings.HasSuffix(rest, ".turso-wal"):
+		base = strings.TrimSuffix(rest, "-wal")
+	case strings.HasSuffix(rest, ".turso-tshm"):
+		base = strings.TrimSuffix(rest, "-tshm")
+	case strings.HasSuffix(rest, ".db-log"):
+		base = strings.TrimSuffix(rest, ".db-log") + ".turso"
+	default:
+		return "", false
+	}
+	return base, isValidModuleDBBase(base)
+}
 
 type File struct {
 	Path   string `json:"path"`
@@ -130,13 +171,18 @@ func (snapshot *Snapshot) skip(path, reason string) {
 // Freeze adds one database family. The storage owner writes a consistent,
 // closed native snapshot at the supplied base path before returning.
 func (snapshot *Snapshot) Freeze(ctx context.Context, name string, write func(ctx context.Context, target string) error) error {
-	if name != databaseNames[0] && name != databaseNames[1] {
+	if !isValidDatabaseName(name) {
 		return invalid("invalid native backup database name")
 	}
 	if err := cancelled(ctx); err != nil {
 		return err
 	}
-	if err := write(ctx, filepath.Join(snapshot.Directory, "storage", name)); err != nil {
+	if strings.HasPrefix(name, "modules/") {
+		if err := core.PrivateDirectory(filepath.Join(snapshot.Directory, "storage", "modules")); err != nil {
+			return ioFault(err)
+		}
+	}
+	if err := write(ctx, filepath.Join(snapshot.Directory, "storage", filepath.FromSlash(name))); err != nil {
 		if ctx.Err() != nil {
 			return cancelled(ctx)
 		}
@@ -610,8 +656,22 @@ func (manifest *Manifest) RefreshDatabases(ctx context.Context, root string) err
 		return ioFault(err)
 	}
 	defer directory.Close()
+	var names []string
+	names = append(names, databaseNames[0], databaseNames[1])
+	if entries, err := os.ReadDir(filepath.Join(root, "storage", "modules")); err == nil {
+		var moduleNames []string
+		for _, entry := range entries {
+			if entry.Type().IsRegular() && isValidModuleDBBase(entry.Name()) {
+				moduleNames = append(moduleNames, "modules/"+entry.Name())
+			}
+		}
+		slices.Sort(moduleNames)
+		names = append(names, moduleNames...)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return ioFault(err)
+	}
 	var files []File
-	for _, name := range databaseNames {
+	for _, name := range names {
 		for index, member := range core.DatabaseFiles(name) {
 			if err := cancelled(ctx); err != nil {
 				return err
@@ -730,6 +790,13 @@ func (manifest *Manifest) Validate() error {
 		}
 	}
 	for _, file := range manifest.Files {
+		if base, ok := strings.CutPrefix(file.Path, "storage/modules/"); ok && isValidModuleDBBase(base) {
+			for _, member := range core.DatabaseFiles(file.Path) {
+				allowed[member] = true
+			}
+		}
+	}
+	for _, file := range manifest.Files {
 		if database(file.Path) && !allowed[file.Path] {
 			return invalid("backup database or logical log is missing")
 		}
@@ -751,7 +818,8 @@ func database(path string) bool {
 			}
 		}
 	}
-	return false
+	_, ok := moduleDatabaseBase(path)
+	return ok
 }
 
 // Unpack verifies an archive into an empty private directory. Transfer creates

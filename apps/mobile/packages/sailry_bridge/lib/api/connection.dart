@@ -132,7 +132,7 @@ class Connection extends NativeHandle {
   }) async {
     final value = await invoke('watch_topic', {
       'topic': topic,
-      if (data != null) 'data': data,
+      'data': ?data,
     });
     return TopicUpdates.internal(
       bridge,

@@ -613,3 +613,100 @@ func TestScheduleNextRun(t *testing.T) {
 		t.Fatalf("outcome of the failed backup = %#v", outcome)
 	}
 }
+
+func TestBackupAndRestorePreservesModuleDatabases(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	profile := filepath.Join(t.TempDir(), "profile")
+	backupDir := filepath.Join(t.TempDir(), "backups")
+	node := backupFixtureNode(t, profile, nil)
+	settings := backupFixtureConfigure(t, node, backupDir)
+
+	// Write data into an open module DB (e.g. sailry-code-tasks).
+	tasksDB, err := node.profile.Store.OpenModuleDB(ctx, "sailry-code-tasks")
+	if err != nil {
+		t.Fatalf("OpenModuleDB(sailry-code-tasks): %v", err)
+	}
+	if err := tasksDB.Write(ctx, func(db *sql.Conn) error {
+		if _, err := db.ExecContext(ctx, `CREATE TABLE tasks_items (id INTEGER PRIMARY KEY, title TEXT NOT NULL)`); err != nil {
+			return err
+		}
+		_, err := db.ExecContext(ctx, `INSERT INTO tasks_items (id, title) VALUES (1, 'preserve across backup')`)
+		return err
+	}); err != nil {
+		t.Fatalf("seed tasks module DB: %v", err)
+	}
+
+	// Also create a second on-disk module DB that is NOT opened in Store.moduleDBs yet.
+	unopenedPath := filepath.Join(profile, "storage", "modules", "unopened-mod.turso")
+	unopened, err := store.OpenHandle(ctx, unopenedPath)
+	if err != nil {
+		t.Fatalf("OpenHandle(unopened-mod): %v", err)
+	}
+	if err := unopened.Write(ctx, func(db *sql.Conn) error {
+		if _, err := db.ExecContext(ctx, `CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)`); err != nil {
+			return err
+		}
+		_, err := db.ExecContext(ctx, `INSERT INTO kv (k, v) VALUES ('saved', 'yes')`)
+		return err
+	}); err != nil {
+		_ = unopened.Close()
+		t.Fatalf("seed unopened module DB: %v", err)
+	}
+	if err := unopened.Close(); err != nil {
+		t.Fatalf("close unopened module DB: %v", err)
+	}
+
+	exportReq := protocol.NewRequest(node.ID(), protocol.Command{
+		Kind: "export_backup",
+		Data: protocol.CommandExportBackupPayload{ExpectedRevision: settings.Revision},
+	})
+	exported := dispatchFixture(t, node, node.ID(), exportReq)
+	if exported.Fault != nil {
+		t.Fatalf("export_backup fault: %v", exported.Fault)
+	}
+	record := exported.Output.Data.(protocol.BackupRecord)
+
+	target := filepath.Join(t.TempDir(), "restored")
+	restored := dispatchFixture(t, node, node.ID(), protocol.NewRequest(node.ID(), protocol.Command{
+		Kind: "restore_backup",
+		Data: protocol.CommandRestoreBackupPayload{
+			ID:               record.ID,
+			ExpectedRevision: settings.Revision,
+			Target:           target,
+			Location:         protocol.BackupLocationLocal,
+		},
+	}))
+	if restored.Fault != nil {
+		t.Fatalf("restore_backup fault: %v", restored.Fault)
+	}
+
+	restoredNode := backupFixtureNode(t, target, nil)
+	restoredTasks, err := restoredNode.profile.Store.OpenModuleDB(ctx, "sailry-code-tasks")
+	if err != nil {
+		t.Fatalf("OpenModuleDB on restored node: %v", err)
+	}
+	var gotTitle string
+	if err := restoredTasks.Read(ctx, func(db *sql.Conn) error {
+		return db.QueryRowContext(ctx, `SELECT title FROM tasks_items WHERE id = 1`).Scan(&gotTitle)
+	}); err != nil {
+		t.Fatalf("read restored tasks row: %v", err)
+	}
+	if gotTitle != "preserve across backup" {
+		t.Fatalf("restored task title = %q, want %q", gotTitle, "preserve across backup")
+	}
+
+	restoredUnopened, err := restoredNode.profile.Store.OpenModuleDB(ctx, "unopened-mod")
+	if err != nil {
+		t.Fatalf("OpenModuleDB(unopened-mod) on restored node: %v", err)
+	}
+	var gotVal string
+	if err := restoredUnopened.Read(ctx, func(db *sql.Conn) error {
+		return db.QueryRowContext(ctx, `SELECT v FROM kv WHERE k = 'saved'`).Scan(&gotVal)
+	}); err != nil {
+		t.Fatalf("read restored unopened-mod row: %v", err)
+	}
+	if gotVal != "yes" {
+		t.Fatalf("restored unopened-mod value = %q, want %q", gotVal, "yes")
+	}
+}

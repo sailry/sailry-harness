@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -37,6 +39,9 @@ func PrepareRestored(ctx context.Context, staging string, node protocol.NodeID, 
 		return nil, err
 	}
 	if err := checkRestoredKnowledge(ctx, filepath.Join(storage, "knowledge.turso")); err != nil {
+		return nil, err
+	}
+	if err := checkRestoredModuleDBs(ctx, filepath.Join(storage, "modules")); err != nil {
 		return nil, err
 	}
 	var retained []string
@@ -127,6 +132,41 @@ func checkRestoredKnowledge(ctx context.Context, path string) error {
 		}
 	}
 	return errors.Join(err, handle.Close())
+}
+
+func checkRestoredModuleDBs(ctx context.Context, dir string) error {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var names []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.Type().IsRegular() && strings.HasSuffix(name, ".turso") && validModuleDBNamespace.MatchString(strings.TrimSuffix(name, ".turso")) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		handle, err := OpenHandle(ctx, filepath.Join(dir, name))
+		if err != nil {
+			return err
+		}
+		err = checkIntegrity(ctx, handle, "restored module database is corrupt")
+		if err == nil {
+			var closed *Closed
+			if closed, err = handle.Pause(ctx); err == nil {
+				err = closed.Close()
+			}
+		}
+		if err = errors.Join(err, handle.Close()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RelocateProfile rewrites the stored paths that point into the profile at

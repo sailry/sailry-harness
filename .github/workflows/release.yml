@@ -30,8 +30,10 @@ jobs:
             echo "Release $tag already exists; leaving it unchanged."
             exit 0
           fi
-          # Keep historical /releases/latest/download application links intact.
-          # Go resolves @latest from module tags, not GitHub's Latest badge.
-          options=(--verify-tag --latest=false --title "$tag" --notes-file "$RUNNER_TEMP/notes.md")
-          if [[ $tag == *-* ]]; then options+=(--prerelease); fi
+          options=(--verify-tag --title "$tag" --notes-file "$RUNNER_TEMP/notes.md")
+          if [[ $tag == *-* ]]; then
+            options+=(--prerelease --latest=false)
+          else
+            options+=(--latest)
+          fi
           gh release create "$tag" "${options[@]}"

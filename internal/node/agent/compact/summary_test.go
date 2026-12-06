@@ -153,6 +153,27 @@ func TestParseHandlesFencesProseTrailingCommasAndRenderedMarkdown(t *testing.T) 
 			t.Fatalf("markdown round-trip lost fields: %+v", parsed)
 		}
 	})
+	t.Run("rendered markdown with embedded json example preserves full handoff", func(t *testing.T) {
+		keyCode := `{"next_step":"example from the file"}`
+		orig := Summary{
+			UserIntent: []string{"Preserve full handoff"},
+			Files:      []File{{Path: "testdata/sample.json", Summary: "Example payload fixture", KeyCode: &keyCode}},
+		}
+		rendered := orig.Render()
+		parsed, err := Parse(rendered, 4000)
+		if err != nil {
+			t.Fatalf("Parse(rendered markdown with json key_code) failed: %v\nrendered:\n%s", err, rendered)
+		}
+		if len(parsed.UserIntent) != 1 || parsed.UserIntent[0] != "Preserve full handoff" {
+			t.Fatalf("UserIntent = %#v, want [Preserve full handoff]", parsed.UserIntent)
+		}
+		if len(parsed.Files) != 1 || parsed.Files[0].Path != "testdata/sample.json" || parsed.Files[0].KeyCode == nil || *parsed.Files[0].KeyCode != keyCode {
+			t.Fatalf("Files = %#v, want sample.json with embedded JSON key_code", parsed.Files)
+		}
+		if parsed.NextStep != nil {
+			t.Fatalf("NextStep = %q, want nil (embedded JSON example hijacked handoff)", *parsed.NextStep)
+		}
+	})
 	t.Run("prose-prefixed unfenced json and numbered/Chinese markdown", func(t *testing.T) {
 		rawJSON := "好的，交接摘要如下：\n{\"user_intent\":[\"继续迁移\"],\"next_step\":\"运行测试\"}\n"
 		s, err := Parse(rawJSON, 4000)

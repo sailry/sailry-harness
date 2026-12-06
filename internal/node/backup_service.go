@@ -216,6 +216,19 @@ func (node *Node) captureBackup(ctx context.Context, revision uint64) (backup.Pl
 		return backup.Plan{}, nil, err
 	}
 	defer knowledge.Close()
+	moduleHandles, err := storage.OpenAllModuleDBs(ctx)
+	if err != nil {
+		return backup.Plan{}, nil, err
+	}
+	moduleLeases := make([]*store.Exclusive, 0, len(moduleHandles))
+	for _, handle := range moduleHandles {
+		lease, err := handle.Exclusive(ctx)
+		if err != nil {
+			return backup.Plan{}, nil, err
+		}
+		defer lease.Close()
+		moduleLeases = append(moduleLeases, lease)
+	}
 	plan, roots, err := store.BackupSource(ctx, main.Connection(), node.ID(), profile, revision)
 	if err != nil {
 		return backup.Plan{}, nil, err
@@ -229,7 +242,7 @@ func (node *Node) captureBackup(ctx context.Context, revision uint64) (backup.Pl
 	if err != nil {
 		return backup.Plan{}, nil, err
 	}
-	err = freezeBackup(ctx, snapshot, main, knowledge)
+	err = freezeBackup(ctx, snapshot, main, knowledge, moduleLeases...)
 	if err == nil {
 		err = snapshot.Capture(ctx, roots)
 	}
@@ -244,9 +257,9 @@ func (node *Node) captureBackup(ctx context.Context, revision uint64) (backup.Pl
 	return plan, packed, nil
 }
 
-// freezeBackup retains both leases through the file copies and reopens every
+// freezeBackup retains all leases through the file copies and reopens every
 // closed database before returning, even after cancellation or a copy failure.
-func freezeBackup(ctx context.Context, snapshot *backup.Snapshot, main, knowledge *store.Exclusive) (result error) {
+func freezeBackup(ctx context.Context, snapshot *backup.Snapshot, main, knowledge *store.Exclusive, extra ...*store.Exclusive) (result error) {
 	var closed []*store.Closed
 	defer func() {
 		cleanup := context.WithoutCancel(ctx)
@@ -254,7 +267,10 @@ func freezeBackup(ctx context.Context, snapshot *backup.Snapshot, main, knowledg
 			result = errors.Join(result, closed[index].Reopen(cleanup))
 		}
 	}()
-	for _, exclusive := range []*store.Exclusive{main, knowledge} {
+	leases := make([]*store.Exclusive, 0, 2+len(extra))
+	leases = append(leases, main, knowledge)
+	leases = append(leases, extra...)
+	for _, exclusive := range leases {
 		state, err := exclusive.Pause(ctx)
 		if err != nil {
 			return err
@@ -262,9 +278,17 @@ func freezeBackup(ctx context.Context, snapshot *backup.Snapshot, main, knowledg
 		closed = append(closed, state)
 	}
 	for _, database := range closed {
-		if err := snapshot.Freeze(ctx, filepath.Base(database.Path()), database.Copy); err != nil {
+		if err := snapshot.Freeze(ctx, backupDatabaseName(database.Path()), database.Copy); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func backupDatabaseName(path string) string {
+	base := filepath.Base(path)
+	if filepath.Base(filepath.Dir(path)) == "modules" {
+		return "modules/" + base
+	}
+	return base
 }
