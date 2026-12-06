@@ -3,6 +3,13 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.5](https://github.com/sailry/sailry-harness/releases/tag/v0.4.5)
+
+- Automatically reconcile extra columns, changed table definitions/constraints, changed indexes, and corrupt or mismatched derived `knowledge.turso` databases during startup instead of blocking launch.
+- Open dedicated background tabs in CDP attached mode, add a macOS AppleScript background tab backend as priority #2 after CDP, and show an inline connection hint alert with concise copy in Browser settings.
+- Add ACP degeneration circuit breakers, runtime exploration-streak guidance, and whole-file `read_file` guidance.
+- Render inactive subagent avatars in neutral gray, restore the `Chat` icon for Projects, add universal `WindowBinding.RailUnread` rail unread dots (eliminating ghost Bot/Projects dots), hoist sidebar dialogs to window overlays, and reuse the unified model picker for mounted profiles.
+
 ## [0.4.4](https://github.com/sailry/sailry-harness/releases/tag/v0.4.4)
 
 - Enable the native external browser by default, attach directly to a running local Chrome/Edge/Brave/Arc via CDP (`DevToolsActivePort` / port `9222`) without disturbing user tabs or processes, and fall back to launching a visible local Chrome window with a shared persistent login profile.

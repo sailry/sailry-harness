@@ -1,6 +1,6 @@
 browser_external_section: "Externer Browser"
 browser_external_enabled: "Externen Browser aktivieren"
-browser_external_description: "Verbindet sich mit einem laufenden Chrome mit aktiviertem Remote-Debugging (chrome://inspect/#remote-debugging) oder startet ein sichtbares Chrome-Fenster mit wiederverwendbarem Profil"
+browser_external_description: "Ermöglicht Agenten, Webseiten über Ihr lokales Chrome zu öffnen und zu bedienen"
 browser_external_unavailable: "Kein unterstützter Browser (Chrome, Edge, Brave, Arc oder Chromium) auf diesem Host gefunden"
 browser_external_connect_hint: "Um Ihr angemeldetes Chrome im Hintergrund zu nutzen, öffnen Sie chrome://inspect/#remote-debugging in Chrome und aktivieren Sie das Remote-Debugging."
 browser_external_connect_hint_macos: "Um Ihr angemeldetes Chrome im Hintergrund zu nutzen, öffnen Sie chrome://inspect/#remote-debugging in Chrome und aktivieren Sie das Remote-Debugging oder aktivieren Sie Darstellung > Entwickler > JavaScript aus Apple Events zulassen."

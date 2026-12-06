@@ -1,6 +1,6 @@
 browser_external_section: "Navigateur externe"
 browser_external_enabled: "Activer le navigateur externe"
-browser_external_description: "Se connecte à un Chrome actif avec le débogage distant activé (chrome://inspect/#remote-debugging), ou ouvre une fenêtre Chrome visible avec un profil réutilisable"
+browser_external_description: "Permet aux agents d'ouvrir et de contrôler des pages web via votre Chrome local"
 browser_external_unavailable: "Aucun navigateur pris en charge (Chrome, Edge, Brave, Arc ou Chromium) n'a été trouvé sur cet hôte"
 browser_external_connect_hint: "Pour réutiliser votre Chrome connecté en arrière-plan, ouvrez chrome://inspect/#remote-debugging dans Chrome et activez le débogage distant."
 browser_external_connect_hint_macos: "Pour réutiliser votre Chrome connecté en arrière-plan, ouvrez chrome://inspect/#remote-debugging dans Chrome et activez le débogage distant, ou activez Affichage > Développeur > Autoriser JavaScript à partir des événements Apple."

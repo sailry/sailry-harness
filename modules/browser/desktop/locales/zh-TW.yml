@@ -1,6 +1,6 @@
 browser_external_section: "外部瀏覽器"
 browser_external_enabled: "啟用外部瀏覽器"
-browser_external_description: "優先連線已開啟遠端偵錯的 Chrome（chrome://inspect/#remote-debugging），否則自動開啟可見 Chrome 視窗並複用登入狀態"
+browser_external_description: "允許智能體透過本機 Chrome 瀏覽器瀏覽與操作網頁"
 browser_external_unavailable: "目前主機未偵測到可用的 Chrome、Edge、Brave、Arc 或 Chromium 瀏覽器"
 browser_external_connect_hint: "如需在背景複用目前登入中的 Chrome，請在 Chrome 開啟 chrome://inspect/#remote-debugging 並開啟遠端偵錯。"
 browser_external_connect_hint_macos: "如需在背景複用目前登入中的 Chrome，請在 Chrome 開啟 chrome://inspect/#remote-debugging 開啟遠端偵錯，或在選單列開啟「檢視 > 開發人員 > 允許來自 Apple Events 的 JavaScript」。"
