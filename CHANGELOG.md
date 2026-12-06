@@ -3,6 +3,13 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.1](https://github.com/sailry/sailry-harness/releases/tag/v0.4.1)
+
+- Include module databases (`storage/modules/*.turso`, both open and unopened on disk) in profile backup snapshots, archive validation, and restore integrity checks.
+- Fix Bot and mounted conversation `/compact` routing, keep `/compact` available on `Profile`-scoped mounts, hide `/model` and `/reasoning` when model controls are hidden, and silence expected `read_turn`/`read_conversation_run` `revision_conflict` warnings.
+- Harden agent compaction handoff parsing against embedded JSON examples inside rendered Markdown, prose-prefixed unfenced JSON, and numbered/localized Markdown headings, and include a bounded response preview in local compaction failure diagnostics.
+- Raise `NativeModuleJSONLimit` to 1 MiB for large native module responses, add zero-PII `response_format` and `upstream_error_class` telemetry enums, fix the mobile bridge lint issue, and mark stable library releases as GitHub Latest.
+
 ## [0.4.0](https://github.com/sailry/sailry-harness/releases/tag/v0.4.0)
 
 - Introduce Bots, Squads, inbox discussions, and market Bots discovery and installation across Node, Desktop, and Mobile, with standalone Host system tray controls and the macOS Permission Guide window.
