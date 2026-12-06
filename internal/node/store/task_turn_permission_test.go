@@ -358,6 +358,89 @@ func TestGuideTaskModuleTurnAdmissionInvariant(t *testing.T) {
 	}
 }
 
+func TestGuideTaskModuleTurnPreservesLowerPermissionOnRelease(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	storage, node, base, parentTurn, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	profile := t.TempDir()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		const module = "fixture-policy"
+		local, err := LocalUser(ctx, db)
+		if err != nil {
+			return err
+		}
+		projID := protocol.NewProjectID()
+		if base.Project != nil {
+			projID = *base.Project
+		} else {
+			if _, err := db.ExecContext(ctx, "INSERT INTO projects(id,name,path,appearance,visibility,owner) VALUES(?1,'release-perm','/tmp/release-perm',X'7B7D','private',?2)", projID.String(), local.ID.String()); err != nil {
+				return err
+			}
+			wtID := protocol.NewWorktreeID()
+			if _, err := db.ExecContext(ctx, "INSERT INTO worktrees(id,project,path,main) VALUES(?1,?2,'/tmp/release-perm',1)", wtID.String(), projID.String()); err != nil {
+				return err
+			}
+		}
+
+		cfg := base.Config
+		cfg.Permission = protocol.PermissionFull
+		start := protocol.DefaultConversationStart()
+		start.Project = &projID
+		start.Config = &cfg
+		start.Message = protocol.DefaultConversationInput()
+		start.Message.Text = "Full-permission project task"
+		sid, _, err := StartModuleSession(ctx, db, node, profile, module, start, "", now)
+		if err != nil {
+			return err
+		}
+		inv1, _, err := ClaimNext(ctx, db, now)
+		if err != nil || inv1 == nil || inv1.Session.ID != sid {
+			return fmt.Errorf("claim full turn: inv=%+v err=%v", inv1, err)
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO project_tasks(session,turn,source_turn) VALUES(?1,?2,?3)`, sid.String(), inv1.Run.Turn.String(), parentTurn.String()); err != nil {
+			return err
+		}
+		run1, err := ReadAgentRun(ctx, db, inv1.Run.Turn)
+		if err != nil {
+			return err
+		}
+		run1.TurnOrigin = nil
+		if err := putAgentRun(ctx, db, run1); err != nil {
+			return err
+		}
+
+		// Attach lower-permission (Smart) guidance onto the running Full turn.
+		steer := protocol.DefaultConversationInput()
+		steer.Text = "Continue with smart permission if released"
+		guidedID, recipient, guided, _, _, _, err := GuideTaskModuleTurn(ctx, db, node, module, sid, steer, protocol.TurnOrigin{Label: "Steer"}, "lower-perm-release", protocol.PermissionSmart, now)
+		if err != nil || !guided || recipient != inv1.Run.Turn {
+			return fmt.Errorf("GuideTaskModuleTurn(lower perm): id=%v recipient=%v guided=%v err=%v", guidedID, recipient, guided, err)
+		}
+
+		// Finish the running Full turn BEFORE consuming the guidance so
+		// releaseGuidance detaches guidedID to run as its own standalone turn.
+		if _, _, err := FinishTurn(ctx, db, inv1.Run.Turn, protocol.ConversationStatusCompleted, nil, now.Add(time.Second)); err != nil {
+			return fmt.Errorf("finish target turn: %w", err)
+		}
+		inv2, _, err := ClaimNext(ctx, db, now.Add(2*time.Second))
+		if err != nil || inv2 == nil || inv2.Run.Turn != guidedID {
+			return fmt.Errorf("claim released guidance turn: inv=%+v err=%v", inv2, err)
+		}
+		if inv2.Turn.Config.Permission != protocol.PermissionSmart {
+			return fmt.Errorf("released turn permission = %q, want %q", inv2.Turn.Config.Permission, protocol.PermissionSmart)
+		}
+		if inv2.Run.TurnOrigin == nil || inv2.Run.TurnOrigin.TaskPermission != protocol.PermissionSmart {
+			return fmt.Errorf("released turn origin = %+v, want TaskPermission=%q", inv2.Run.TurnOrigin, protocol.PermissionSmart)
+		}
+		if err := CheckTaskTurnPermission(ctx, db, inv2); err != nil {
+			return fmt.Errorf("CheckTaskTurnPermission on released lower-perm guidance: %w", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestForkConversationAtHonorsThroughTurn(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

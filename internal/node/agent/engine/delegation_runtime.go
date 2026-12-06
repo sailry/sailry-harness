@@ -352,28 +352,43 @@ func (r *Runtime) settleQueuedChildren() {
 }
 
 func (r *Runtime) foregroundStep(x *execution, finishing bool) (bool, error) {
-	delivered, guidance, err := r.waitForeground(x, finishing, true)
-	if err != nil || delivered {
+	for {
+		delivered, guidance, err := r.waitForeground(x, finishing, true)
+		if err != nil || delivered {
+			return delivered, err
+		}
+		if !guidance {
+			return false, nil
+		}
+		joined, err := r.guidance(x)
+		if err != nil {
+			return false, err
+		}
+		if joined {
+			x.foregroundSteered = true
+			x.doomSignature = ""
+			x.doomStreak = 0
+			x.modelSteps = 0
+			return true, nil
+		}
+		// Distinguish a withdrawn/already-consumed guidance race (where
+		// PendingGuidance is now false and future guidance must still wake
+		// waitForeground) from an unconsumable pending row (where re-entering
+		// with acceptGuidance=true would spin).
+		var stillPending bool
+		if err := r.db.Read(x.ctx, func(db *sql.Conn) error {
+			var err error
+			stillPending, err = store.PendingGuidance(x.ctx, db, x.inv.Run.Turn)
+			return err
+		}); err != nil {
+			return false, err
+		}
+		if !stillPending {
+			continue
+		}
+		delivered, _, err = r.waitForeground(x, finishing, false)
 		return delivered, err
 	}
-	if !guidance {
-		return false, nil
-	}
-	joined, err := r.guidance(x)
-	if err != nil {
-		return false, err
-	}
-	if joined {
-		x.foregroundSteered = true
-		x.doomSignature = ""
-		x.doomStreak = 0
-		x.modelSteps = 0
-		return true, nil
-	}
-	// Avoid livelocking the turn loop if pending guidance cannot be consumed
-	// right now; collect or wait on foreground children without spinning.
-	delivered, _, err = r.waitForeground(x, finishing, false)
-	return delivered, err
 }
 
 // waitForeground delivers the next settled foreground child. With

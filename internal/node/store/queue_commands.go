@@ -577,6 +577,14 @@ func addressGuidanceInternal(ctx context.Context, db *sql.Conn, turn, recipient 
 			return nil, err
 		}
 		targetSettings.turn.Roles.GroupReplyTo, targetSettings.turn.Roles.GroupObserver = nil, false
+		if allowTaskPolicy && source.TurnOrigin != nil && source.TurnOrigin.TaskPermission != "" &&
+			targetSettings.turn.Config.Permission != source.TurnOrigin.TaskPermission {
+			targetSettings.turn.Config.Permission = source.TurnOrigin.TaskPermission
+			targetSettings.configOverride, err = encode(targetSettings.turn.Config)
+			if err != nil {
+				return nil, err
+			}
+		}
 		session, err := ReadSession(ctx, db, source.Session)
 		if err != nil {
 			return nil, err
@@ -968,7 +976,8 @@ func TakeGuidance(ctx context.Context, db *sql.Conn, recipient protocol.TurnID, 
 	if err != nil {
 		return nil, nil, err
 	}
-	ids, err := pendingTurns(ctx, db, `SELECT p.turn FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE p.recipient=?1
+	ids, err := pendingTurns(ctx, db, `SELECT p.turn FROM agent_pending p JOIN agent_runs a ON a.turn=p.turn JOIN turns t ON t.id=p.turn
+		WHERE p.recipient=?1 AND json_extract(a.body,'$.status')='queued'
 		ORDER BY EXISTS(SELECT 1 FROM json_each(?3) WHERE value=p.turn) DESC, p.position, t.rowid LIMIT ?2`, recipient.String(), backgroundBatch, string(priority))
 	if err != nil {
 		return nil, nil, err
