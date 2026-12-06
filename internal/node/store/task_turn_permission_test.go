@@ -240,6 +240,9 @@ func TestGuideTaskModuleTurnConsumedOnInitialAndReboundProjectTasks(t *testing.T
 		if err := putAgentRun(ctx, db, escRun); err != nil {
 			return err
 		}
+		if pending, err := PendingGuidance(ctx, db, inv1.Run.Turn); err != nil || pending {
+			return fmt.Errorf("PendingGuidance for escalated guidance = (%v, %v), want (false, nil)", pending, err)
+		}
 		if gotEsc, _, err := TakeGuidance(ctx, db, inv1.Run.Turn, escTurn); err != nil || len(gotEsc) != 0 {
 			return fmt.Errorf("TakeGuidance consumed escalated guidance: got=%+v err=%v", gotEsc, err)
 		}
@@ -293,6 +296,61 @@ func TestGuideTaskModuleTurnConsumedOnInitialAndReboundProjectTasks(t *testing.T
 		got2, _, err := TakeGuidance(ctx, db, inv2.Run.Turn, guided2)
 		if err != nil || len(got2) != 1 || got2[0].Turn.ID != guided2 || got2[0].Message.Text != steer2.Text {
 			return fmt.Errorf("TakeGuidance(rebound project task): got=%+v err=%v", got2, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGuideTaskModuleTurnAdmissionInvariant(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	profile := t.TempDir()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		const module = "fixture-policy"
+		cfg := base.Config
+		cfg.Permission = protocol.PermissionFull
+		start := protocol.DefaultConversationStart()
+		start.Config = &cfg
+		start.Message = protocol.DefaultConversationInput()
+		start.Message.Text = "Ordinary non-project-task turn"
+		sid, _, err := StartModuleSession(ctx, db, node, profile, module, start, "", now)
+		if err != nil {
+			return err
+		}
+		inv, _, err := ClaimNext(ctx, db, now)
+		if err != nil || inv == nil || inv.Session.ID != sid {
+			return fmt.Errorf("claim unbound turn: inv=%+v err=%v", inv, err)
+		}
+		// Clear TurnOrigin so the running turn is an ordinary unbound turn on a non-project-task session.
+		run, err := ReadAgentRun(ctx, db, inv.Run.Turn)
+		if err != nil {
+			return err
+		}
+		run.TurnOrigin = nil
+		if err := putAgentRun(ctx, db, run); err != nil {
+			return err
+		}
+
+		// GuideTaskModuleTurn must NOT attach an unconsumable recipient row; it
+		// falls back to queueing an independent follow-up turn.
+		steer := protocol.DefaultConversationInput()
+		steer.Text = "Follow-up on unbound session"
+		turnID, recipient, guided, _, _, _, err := GuideTaskModuleTurn(ctx, db, node, module, sid, steer, protocol.TurnOrigin{Label: "Steer"}, "unbound-fallback", protocol.PermissionSmart, now)
+		if err != nil || guided || recipient != (protocol.TurnID{}) || turnID == (protocol.TurnID{}) {
+			return fmt.Errorf("GuideTaskModuleTurn(unbound) = (turn=%v, recipient=%v, guided=%v, err=%v), want standalone queued turn", turnID, recipient, guided, err)
+		}
+		if pending, err := PendingGuidance(ctx, db, inv.Run.Turn); err != nil || pending {
+			return fmt.Errorf("PendingGuidance(unbound) = (%v, %v), want (false, nil)", pending, err)
+		}
+
+		// Direct addressGuidanceInternal with allowTaskPolicy=true must also
+		// enforce the write-boundary invariant and reject unconsumable pairings.
+		var faultErr *protocol.Fault
+		if _, err := addressGuidanceInternal(ctx, db, turnID, inv.Run.Turn, &now, true); !errors.As(err, &faultErr) || faultErr.Code != guidanceScopeMismatch.Code {
+			return fmt.Errorf("addressGuidanceInternal(unconsumable) = %v, want %v", err, guidanceScopeMismatch)
 		}
 		return nil
 	}); err != nil {

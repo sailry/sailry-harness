@@ -35,39 +35,42 @@ func GuideTaskModuleTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	}
 	if len(active) == 1 && active[0].Kind == protocol.ConversationRunKindTask && !active[0].Notice {
 		target := active[0]
-		settings, err := readTurnSettings(ctx, db, target.Turn)
+		checker := newGuidanceConsumability(target)
+		ceiling, eligible, err := checker.taskCeiling(ctx, db)
 		if err != nil {
 			return protocol.TurnID{}, protocol.TurnID{}, false, protocol.ConversationQueue{}, nil, nil, err
 		}
-		if !allowsTaskTurnPermission(settings.turn.Config.Permission, permission) {
-			return protocol.TurnID{}, protocol.TurnID{}, false, protocol.ConversationQueue{}, nil, nil, fault(protocol.ErrorCodePermissionDenied, "guidance permission exceeds running task turn")
-		}
-		admitted, admitEvents, err := QueueTaskModuleTurn(ctx, db, node, moduleID, sessionID, message, origin, key, false, permission, now)
-		if err != nil {
-			return protocol.TurnID{}, protocol.TurnID{}, false, protocol.ConversationQueue{}, nil, nil, err
-		}
-		// Idempotent replay produces no new events.
-		if len(admitEvents) == 0 {
-			return admitted, target.Turn, true, protocol.ConversationQueue{}, nil, nil, nil
-		}
-		changed, gerr := addressGuidanceInternal(ctx, db, admitted, target.Turn, &now, true)
-		if gerr == nil {
-			if len(changed) == 0 {
-				if r, rerr := ReadAgentRun(ctx, db, admitted); rerr == nil {
-					changed = append(changed, r)
+		if eligible {
+			if !allowsTaskTurnPermission(ceiling, permission) {
+				return protocol.TurnID{}, protocol.TurnID{}, false, protocol.ConversationQueue{}, nil, nil, fault(protocol.ErrorCodePermissionDenied, "guidance permission exceeds running task turn")
+			}
+			admitted, admitEvents, err := QueueTaskModuleTurn(ctx, db, node, moduleID, sessionID, message, origin, key, false, permission, now)
+			if err != nil {
+				return protocol.TurnID{}, protocol.TurnID{}, false, protocol.ConversationQueue{}, nil, nil, err
+			}
+			// Idempotent replay produces no new events.
+			if len(admitEvents) == 0 {
+				return admitted, target.Turn, true, protocol.ConversationQueue{}, nil, nil, nil
+			}
+			changed, gerr := addressGuidanceInternal(ctx, db, admitted, target.Turn, &now, true)
+			if gerr == nil {
+				if len(changed) == 0 {
+					if r, rerr := ReadAgentRun(ctx, db, admitted); rerr == nil {
+						changed = append(changed, r)
+					}
 				}
+				q, qerr := ReadQueue(ctx, db, sessionID)
+				if qerr != nil {
+					return protocol.TurnID{}, protocol.TurnID{}, false, protocol.ConversationQueue{}, nil, nil, qerr
+				}
+				allEvents := append([]protocol.Event(nil), admitEvents...)
+				if actEvents, aerr := activityEvent(ctx, db, sessionID); aerr == nil {
+					allEvents = append(allEvents, actEvents...)
+				}
+				return admitted, target.Turn, true, q, changed, allEvents, nil
 			}
-			q, qerr := ReadQueue(ctx, db, sessionID)
-			if qerr != nil {
-				return protocol.TurnID{}, protocol.TurnID{}, false, protocol.ConversationQueue{}, nil, nil, qerr
-			}
-			allEvents := append([]protocol.Event(nil), admitEvents...)
-			if actEvents, aerr := activityEvent(ctx, db, sessionID); aerr == nil {
-				allEvents = append(allEvents, actEvents...)
-			}
-			return admitted, target.Turn, true, q, changed, allEvents, nil
+			return protocol.TurnID{}, protocol.TurnID{}, false, protocol.ConversationQueue{}, nil, nil, gerr
 		}
-		return protocol.TurnID{}, protocol.TurnID{}, false, protocol.ConversationQueue{}, nil, nil, gerr
 	}
 	admitted, admitEvents, err := QueueTaskModuleTurn(ctx, db, node, moduleID, sessionID, message, origin, key, true, permission, now)
 	if err != nil {

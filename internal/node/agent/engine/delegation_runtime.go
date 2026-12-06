@@ -353,7 +353,27 @@ func (r *Runtime) settleQueuedChildren() {
 
 func (r *Runtime) foregroundStep(x *execution, finishing bool) (bool, error) {
 	delivered, guidance, err := r.waitForeground(x, finishing, true)
-	return delivered || guidance, err
+	if err != nil || delivered {
+		return delivered, err
+	}
+	if !guidance {
+		return false, nil
+	}
+	joined, err := r.guidance(x)
+	if err != nil {
+		return false, err
+	}
+	if joined {
+		x.foregroundSteered = true
+		x.doomSignature = ""
+		x.doomStreak = 0
+		x.modelSteps = 0
+		return true, nil
+	}
+	// Avoid livelocking the turn loop if pending guidance cannot be consumed
+	// right now; collect or wait on foreground children without spinning.
+	delivered, _, err = r.waitForeground(x, finishing, false)
+	return delivered, err
 }
 
 // waitForeground delivers the next settled foreground child. With

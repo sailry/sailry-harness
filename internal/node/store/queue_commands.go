@@ -487,23 +487,6 @@ func sameCapture(ctx context.Context, db *sql.Conn, a, b protocol.TurnID) (bool,
 	return bytes.Equal(frozen[0], frozen[1]), nil
 }
 
-// Both policies bind the original input to an independent turn. A routed
-// delivery is not a local provider turn and deliberately has no TaskPermission.
-func canConsumeTaskGuidance(target, run protocol.ConversationRun) bool {
-	return !RoutedFollowUpTurn(target) && !RoutedFollowUpTurn(run) &&
-		run.Guidance != nil && *run.Guidance == target.Turn &&
-		target.TurnOrigin != nil && target.TurnOrigin.TaskPermission != "" &&
-		run.TurnOrigin != nil && run.TurnOrigin.TaskPermission != "" &&
-		allowsTaskTurnPermission(target.TurnOrigin.TaskPermission, run.TurnOrigin.TaskPermission)
-}
-
-func canConsumeProjectTaskGuidance(target, run protocol.ConversationRun, targetPerm protocol.Permission) bool {
-	return !RoutedFollowUpTurn(target) && !RoutedFollowUpTurn(run) &&
-		run.Guidance != nil && *run.Guidance == target.Turn &&
-		run.TurnOrigin != nil && run.TurnOrigin.TaskPermission != "" &&
-		allowsTaskTurnPermission(targetPerm, run.TurnOrigin.TaskPermission)
-}
-
 func isProjectTaskSession(ctx context.Context, db *sql.Conn, sessionID protocol.SessionID) (bool, error) {
 	var exists bool
 	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_tasks WHERE session=?1) OR EXISTS(SELECT 1 FROM project_task_work WHERE session=?1)`, sessionID.String()).Scan(&exists); err != nil {
@@ -548,6 +531,18 @@ func addressGuidanceInternal(ctx context.Context, db *sql.Conn, turn, recipient 
 	// bound recipient must not acquire inputs outside its approved request.
 	if !allowTaskPolicy && (isolatedTaskInput(source) || isolatedTaskInput(target)) {
 		return nil, new(guidanceScopeMismatch)
+	}
+	if allowTaskPolicy {
+		checker := newGuidanceConsumability(target)
+		candidate := source
+		candidate.Guidance = &recipient
+		ok, err := checker.canConsume(ctx, db, candidate)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, new(guidanceScopeMismatch)
+		}
 	}
 	if source.Kind != protocol.ConversationRunKindTask || source.Notice || source.Continuation != nil || target.Session != source.Session || target.Worktree != source.Worktree {
 		return nil, new(guidanceScopeMismatch)
@@ -888,6 +883,73 @@ func pendingTurns(ctx context.Context, db *sql.Conn, query string, args ...any) 
 	}
 	return ids, errors.Join(rows.Err(), rows.Close())
 }
+
+// guidanceConsumability is the single source of truth shared across admission,
+// PendingGuidance, and TakeGuidance for whether a queued guidance turn can join
+// a running recipient turn.
+type guidanceConsumability struct {
+	target             protocol.ConversationRun
+	targetIsolated     bool
+	checkedProjectTask bool
+	isProjectTask      bool
+	targetTurnPerm     protocol.Permission
+}
+
+func newGuidanceConsumability(target protocol.ConversationRun) guidanceConsumability {
+	return guidanceConsumability{
+		target:         target,
+		targetIsolated: isolatedTaskInput(target),
+	}
+}
+
+// taskCeiling returns the running turn's effective task-policy permission
+// ceiling and whether it is eligible to consume policy-bound guidance.
+func (g *guidanceConsumability) taskCeiling(ctx context.Context, db *sql.Conn) (protocol.Permission, bool, error) {
+	if RoutedFollowUpTurn(g.target) {
+		return "", false, nil
+	}
+	if g.target.TurnOrigin != nil && g.target.TurnOrigin.TaskPermission != "" {
+		return g.target.TurnOrigin.TaskPermission, true, nil
+	}
+	if !g.checkedProjectTask {
+		g.checkedProjectTask = true
+		ok, err := isProjectTaskSession(ctx, db, g.target.Session)
+		if err != nil {
+			return "", false, err
+		}
+		g.isProjectTask = ok
+		if g.isProjectTask {
+			settings, err := readTurnSettings(ctx, db, g.target.Turn)
+			if err != nil {
+				return "", false, err
+			}
+			g.targetTurnPerm = settings.turn.Config.Permission
+		}
+	}
+	if !g.isProjectTask {
+		return "", false, nil
+	}
+	return g.targetTurnPerm, true, nil
+}
+
+func (g *guidanceConsumability) canConsume(ctx context.Context, db *sql.Conn, run protocol.ConversationRun) (bool, error) {
+	if RoutedFollowUpTurn(g.target) {
+		return false, nil
+	}
+	if !g.targetIsolated && !isolatedTaskInput(run) {
+		return true, nil
+	}
+	if RoutedFollowUpTurn(run) || run.Guidance == nil || *run.Guidance != g.target.Turn ||
+		run.TurnOrigin == nil || run.TurnOrigin.TaskPermission == "" {
+		return false, nil
+	}
+	ceiling, ok, err := g.taskCeiling(ctx, db)
+	if err != nil || !ok {
+		return false, err
+	}
+	return allowsTaskTurnPermission(ceiling, run.TurnOrigin.TaskPermission), nil
+}
+
 func TakeGuidance(ctx context.Context, db *sql.Conn, recipient protocol.TurnID, selected ...protocol.TurnID) ([]AgentGuidance, []protocol.Event, error) {
 	target, err := ReadAgentRun(ctx, db, recipient)
 	if err != nil {
@@ -899,12 +961,7 @@ func TakeGuidance(ctx context.Context, db *sql.Conn, recipient protocol.TurnID, 
 	if RoutedFollowUpTurn(target) {
 		return nil, nil, nil
 	}
-	targetIsolated := isolatedTaskInput(target)
-	var (
-		checkedProjectTask bool
-		isProjectTask      bool
-		targetTurnPerm     protocol.Permission
-	)
+	checker := newGuidanceConsumability(target)
 	// The selected input takes priority within the same bounded batch, and
 	// each group follows queue order. Unconsumed input keeps its position.
 	priority, err := encode(selected)
@@ -923,30 +980,12 @@ func TakeGuidance(ctx context.Context, db *sql.Conn, recipient protocol.TurnID, 
 		if e != nil {
 			return nil, nil, e
 		}
-		if targetIsolated || isolatedTaskInput(run) {
-			if !canConsumeTaskGuidance(target, run) {
-				if targetIsolated || !isolatedTaskInput(run) {
-					continue
-				}
-				if !checkedProjectTask {
-					checkedProjectTask = true
-					ok, perr := isProjectTaskSession(ctx, db, target.Session)
-					if perr != nil {
-						return nil, nil, perr
-					}
-					isProjectTask = ok
-					if isProjectTask {
-						settings, serr := readTurnSettings(ctx, db, target.Turn)
-						if serr != nil {
-							return nil, nil, serr
-						}
-						targetTurnPerm = settings.turn.Config.Permission
-					}
-				}
-				if !isProjectTask || !canConsumeProjectTaskGuidance(target, run, targetTurnPerm) {
-					continue
-				}
-			}
+		consumable, e := checker.canConsume(ctx, db, run)
+		if e != nil {
+			return nil, nil, e
+		}
+		if !consumable {
+			continue
 		}
 		message, e := queuedInvocationInput(ctx, db, id)
 		if e != nil {

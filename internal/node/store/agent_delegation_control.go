@@ -505,9 +505,32 @@ func childResponseWithSpeakerRole(ctx context.Context, db *sql.Conn, turn protoc
 	return fallback, fallbackSpeaker, fallbackRole, nil
 }
 func PendingGuidance(ctx context.Context, db *sql.Conn, recipient protocol.TurnID) (bool, error) {
-	var pending bool
-	err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agent_pending p JOIN agent_runs a ON a.turn=p.turn WHERE p.recipient=?1 AND json_extract(a.body,'$.status')='queued')", recipient.String()).Scan(&pending)
-	return pending, err
+	ids, err := pendingTurns(ctx, db, "SELECT p.turn FROM agent_pending p JOIN agent_runs a ON a.turn=p.turn JOIN turns t ON t.id=p.turn WHERE p.recipient=?1 AND json_extract(a.body,'$.status')='queued' ORDER BY p.position,t.rowid", recipient.String())
+	if err != nil || len(ids) == 0 {
+		return false, err
+	}
+	target, err := ReadAgentRun(ctx, db, recipient)
+	if err != nil {
+		return false, err
+	}
+	if target.Status != protocol.ConversationStatusRunning || RoutedFollowUpTurn(target) {
+		return false, nil
+	}
+	checker := newGuidanceConsumability(target)
+	for _, id := range ids {
+		run, err := ReadAgentRun(ctx, db, id)
+		if err != nil {
+			return false, err
+		}
+		ok, err := checker.canConsume(ctx, db, run)
+		if err != nil {
+			return false, err
+		}
+		if ok {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // GuideChild guides or resumes a child of the parent turn. identity is the
