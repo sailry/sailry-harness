@@ -3,6 +3,14 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.3](https://github.com/sailry/sailry-harness/releases/tag/v0.4.3)
+
+- Allow DNS-resolved Fake-IP placeholders (`198.18.0.0/15`) for direct public hostname `web_fetch` requests while still rejecting literal private/reserved IP URLs.
+- Unify mid-flight task guidance consumability across admission, `PendingGuidance`, and `TakeGuidance`, enable task policy guidance on initial and rebound project task turns, preserve lower task permissions when guidance is released, and prevent foreground-child turn livelocks.
+- Automatically prune incompatible stored plugins during startup and backup restore instead of blocking launch.
+- Route Bot and Group system notification clicks to `page:bot` and suppress Smart Permission approval alerts unless human review is required.
+- Automatically defer non-core tool schemas on small context window models (`<= 16K`) while keeping core interactive and planning tools eager, and refresh bundled model metadata.
+
 ## [0.4.2](https://github.com/sailry/sailry-harness/releases/tag/v0.4.2)
 
 - Harden Bot and Group model inheritance across credentialed providers, group-chat `spawn_agent` delegation, team session capture (skipping disabled inactive member providers), and session handoff (`ReadRoleContextWindowInTeam`, `RebindProjectTaskWorkSession`, plugin-mode switches).
