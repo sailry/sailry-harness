@@ -82,6 +82,9 @@ func prepareRestored(ctx context.Context, handle *Handle, node protocol.NodeID, 
 		}
 	}
 	return handle.Write(ctx, func(connection *sql.Conn) error {
+		if err := pruneIncompatiblePlugins(ctx, connection); err != nil {
+			return err
+		}
 		// A current database is validated as strictly as an upgraded one.
 		if definition.state == schemaCurrent {
 			if err := validateStored(ctx, connection); err != nil {
