@@ -22,14 +22,7 @@ func runeTrigger(text string, caret int) trigger {
 			}
 			continue
 		}
-		if i > 0 && !unicode.IsSpace(rs[i-1]) || caret < len(rs) && !unicode.IsSpace(rs[caret]) {
-			return trigger{}
-		}
-		query := string(rs[i+1 : caret])
-		if r == '/' && strings.Contains(query, "/") {
-			return trigger{}
-		}
-		return trigger{start: i, marker: r, query: query, ok: true}
+		return trigger{start: i, marker: r, query: string(rs[i+1 : caret]), ok: true}
 	}
 	return trigger{}
 }
@@ -60,6 +53,56 @@ func TestParseTriggerMatchesRuneScan(t *testing.T) {
 			if got, want := parseTrigger(draft, caret), runeTrigger(draft, caret); got != want {
 				t.Errorf("parseTrigger(%q, %d) = %+v, want %+v", draft, caret, got, want)
 			}
+		}
+	}
+}
+
+func TestParseTriggerWithoutSurroundingSpaces(t *testing.T) {
+	cases := []struct {
+		draft string
+		caret int
+		want  trigger
+	}{
+		{"正文@", 3, trigger{start: 2, marker: '@', query: "", ok: true}},
+		{"正文@fi", 5, trigger{start: 2, marker: '@', query: "fi", ok: true}},
+		{"hello@", 6, trigger{start: 5, marker: '@', query: "", ok: true}},
+		{"正文/", 3, trigger{start: 2, marker: '/', query: "", ok: true}},
+		{"正文/comp", 7, trigger{start: 2, marker: '/', query: "comp", ok: true}},
+		{"hello/", 6, trigger{start: 5, marker: '/', query: "", ok: true}},
+		{"@正文", 1, trigger{start: 0, marker: '@', query: "", ok: true}},
+		{"/正文", 1, trigger{start: 0, marker: '/', query: "", ok: true}},
+		{"前文@后文", 3, trigger{start: 2, marker: '@', query: "", ok: true}},
+		{"前文/后文", 3, trigger{start: 2, marker: '/', query: "", ok: true}},
+		{"前文@ab后文", 5, trigger{start: 2, marker: '@', query: "ab", ok: true}},
+		{"@ 正文", 2, trigger{}},
+		{"正文@a b", 6, trigger{}},
+	}
+	for _, tc := range cases {
+		if got := parseTrigger(tc.draft, tc.caret); got != tc.want {
+			t.Errorf("parseTrigger(%q, %d) = %+v, want %+v", tc.draft, tc.caret, got, tc.want)
+		}
+	}
+}
+
+func TestKeyCaretTracksEdits(t *testing.T) {
+	cases := []struct {
+		before, after    string
+		selStart, selEnd int
+		want             int
+	}{
+		{"@正文", "@正文", 1, 1, 1},
+		{"正文内容", "@正文内容", 0, 0, 1},
+		{"正文内容", "@正文内容", 4, 4, 1},
+		{"@正文内容", "@a正文内容", 1, 1, 2},
+		{"前文后文", "前文@后文", 2, 2, 3},
+		{"@foo", "@@foo", 0, 0, 1},
+		{"hello @", "hello @@", 7, 7, 8},
+		{"@ab正文", "@a正文", 3, 3, 2},
+		{"/", "/compact keep notes", 1, 1, 19},
+	}
+	for _, tc := range cases {
+		if got := keyCaret(tc.before, tc.after, tc.selStart, tc.selEnd); got != tc.want {
+			t.Errorf("keyCaret(%q, %q, %d, %d) = %d, want %d", tc.before, tc.after, tc.selStart, tc.selEnd, got, tc.want)
 		}
 	}
 }

@@ -523,15 +523,34 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 	s.drawInlineChipPills(c, area, selStart, selEnd)
 	s.pluginEdit.composing = composing
 	s.pluginEdit.selection = [2]int{selStart, selEnd}
+	curSelStart, curSelEnd := selStart, selEnd
 	area.OnTextKey(func(k ui.TextKey) bool {
 		if composing {
 			return false
 		}
 		// The key may come before the frame that takes what was typed.
 		prevDraft := s.Draft
-		s.Draft = k.Text()
-		if s.ref.shown && s.pickerKey(c, ctx, actions, k) {
-			return true
+		text := k.Text()
+		caret := curSelEnd
+		if text != prevDraft {
+			caret = keyCaret(prevDraft, text, curSelStart, curSelEnd)
+			curSelStart, curSelEnd = caret, caret
+		}
+		s.Draft = text
+		if s.referenceDraft != "" && s.referenceDraft != s.Draft {
+			s.syncChipPositions(caret)
+			s.syncReferences()
+		}
+		if !ctx.Readonly {
+			if text != prevDraft {
+				s.applyTrigger(parseTrigger(text, caret))
+			}
+			if s.ref.shown && s.pickerKey(c, ctx, actions, k, caret) {
+				if s.caret >= 0 {
+					curSelStart, curSelEnd = s.caret, s.caret
+				}
+				return true
+			}
 		}
 		switch {
 		case k.Key == ui.KeyEnter && k.Mods == 0:
@@ -562,34 +581,51 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 		case k.Key == ui.KeyUp && k.Mods == 0:
 			s.arrowMoved = true
 			// recall_message: an empty draft takes the last message.
-			if k.Text() != "" || ctx.Last == "" || ctx.Readonly {
+			if text != "" || ctx.Last == "" || ctx.Readonly {
 				return false
 			}
 			k.SetText(ctx.Last)
 			s.caret = len([]rune(ctx.Last))
+			curSelStart, curSelEnd = s.caret, s.caret
 			return true
 		case k.Key == ui.KeyTab && k.Mods == ui.Shift:
 			// Mode selection is removed; swallow Shift+Tab so focus stays in the composer.
 			return true
 		case k.Key == ui.KeyBackspace && k.Mods == 0:
-			if k.Text() != prevDraft {
+			if text != prevDraft {
 				return false
 			}
-			return s.deleteChip(selStart, selEnd, k)
-		case k.Key == ui.KeyDelete && k.Mods == 0:
-			if k.Text() != prevDraft {
-				return false
-			}
-			return s.deleteChipForward(selStart, selEnd, k)
-		case k.Key == ui.KeyLeft || k.Key == ui.KeyRight || k.Key == ui.KeyUp || k.Key == ui.KeyDown || k.Key == ui.KeyHome || k.Key == ui.KeyEnd:
-			s.arrowMoved = true
-			if k.Mods == 0 && (k.Key == ui.KeyLeft || k.Key == ui.KeyRight) && selStart < selEnd && s.hasExactChipSpan(selStart, selEnd) {
-				if k.Key == ui.KeyLeft {
-					s.caret = selStart
-				} else {
-					s.caret = selEnd
+			if s.deleteChip(curSelStart, curSelEnd, k) {
+				if s.caret >= 0 {
+					curSelStart, curSelEnd = s.caret, s.caret
 				}
 				return true
+			}
+			return false
+		case k.Key == ui.KeyDelete && k.Mods == 0:
+			if text != prevDraft {
+				return false
+			}
+			if s.deleteChipForward(curSelStart, curSelEnd, k) {
+				if s.caret >= 0 {
+					curSelStart, curSelEnd = s.caret, s.caret
+				}
+				return true
+			}
+			return false
+		case k.Key == ui.KeyLeft || k.Key == ui.KeyRight || k.Key == ui.KeyUp || k.Key == ui.KeyDown || k.Key == ui.KeyHome || k.Key == ui.KeyEnd:
+			s.arrowMoved = true
+			if k.Mods == 0 && (k.Key == ui.KeyLeft || k.Key == ui.KeyRight) && curSelStart < curSelEnd && s.hasExactChipSpan(curSelStart, curSelEnd) {
+				if k.Key == ui.KeyLeft {
+					s.caret = curSelStart
+				} else {
+					s.caret = curSelEnd
+				}
+				curSelStart, curSelEnd = s.caret, s.caret
+				return true
+			}
+			if k.Mods == 0 {
+				curSelStart, curSelEnd = stepSelection(text, curSelStart, curSelEnd, k.Key)
 			}
 		}
 		return false

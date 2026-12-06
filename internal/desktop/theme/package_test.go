@@ -126,6 +126,10 @@ func TestPaletteOverlaysNeutral(t *testing.T) {
 		t.Errorf("built-in dark palette does not match Lobe MyGo tokens: bg=%v title=%v sidebar=%v primary=%v",
 			n.Background, n.TitleBar, n.Sidebar, n.Primary)
 	}
+	if n.Primary != n.LinkInk() || n.Info != n.Primary {
+		t.Errorf("built-in dark blues are not unified with LinkInk: primary=%v info=%v linkInk=%v",
+			n.Primary, n.Info, n.LinkInk())
+	}
 	nl := palette(Builtin, false)
 	if nl.Background != LobeTokens(false).BgContainer || nl.TitleBar != LobeTokens(false).BgLayout ||
 		nl.Sidebar != LobeTokens(false).BgLayout || nl.Primary != LobeTokens(false).Primary {

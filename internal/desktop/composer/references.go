@@ -15,7 +15,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// The @ and / pickers and the inline chips: typing @ or / after a space opens
+// The @ and / pickers and the inline chips: typing @ or / at the caret opens
 // a picker over the surface listing the page's rows the text after it
 // matches; Up and Down move, Enter or Tab chooses, Escape closes it until the
 // trigger changes, Backspace on an empty query goes back a page. A chosen
@@ -46,10 +46,10 @@ type trigger struct {
 	ok     bool
 }
 
-// parseTrigger is the marker before the caret starts the draft or follows a
-// space; the query after it holds no space or @, and the caret ends a word.
-// The caret and start count runes; the draft is scanned in place, as this
-// runs every frame however long the draft is.
+// parseTrigger finds the nearest @ or / before the caret with no whitespace
+// between it and the caret, regardless of adjacent text before the marker or
+// after the caret. The caret and start count runes; the draft is scanned in
+// place, as this runs every frame however long the draft is.
 func parseTrigger(text string, caret int) trigger {
 	if caret < 0 {
 		return trigger{}
@@ -72,17 +72,7 @@ func parseTrigger(text string, caret int) trigger {
 			}
 			continue
 		}
-		if before, _ := utf8.DecodeLastRuneInString(text[:at]); at > 0 && !unicode.IsSpace(before) {
-			return trigger{}
-		}
-		if after, _ := utf8.DecodeRuneInString(text[end:]); end < len(text) && !unicode.IsSpace(after) {
-			return trigger{}
-		}
-		query := text[at+size : end]
-		if r == '/' && strings.Contains(query, "/") {
-			return trigger{}
-		}
-		return trigger{start: index, marker: r, query: query, ok: true}
+		return trigger{start: index, marker: r, query: text[at+size : end], ok: true}
 	}
 	return trigger{}
 }
@@ -163,9 +153,9 @@ func (s *State) chips(c *ui.Context, area ui.Element) {
 	if len(s.References) == 0 {
 		return
 	}
-	p := theme.Of(c)
+	link := theme.Of(c).LinkInk()
 	s.chipRanges(func(start, end int) {
-		area.TextRanges(ui.TextRange{Start: start, End: end, Color: p.Primary, Weight: 500})
+		area.TextRanges(ui.TextRange{Start: start, End: end, Color: link, Weight: 500})
 	})
 }
 
@@ -242,6 +232,18 @@ func (s *State) chipContaining(caret int) (chipSpan, bool) {
 func (s *State) hasExactChipSpan(start, end int) bool {
 	for _, sp := range s.chipOccurrences() {
 		if sp.start == start && sp.end == end {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *State) hasChipAt(start int) bool {
+	if s.hasChipStart(start) {
+		return true
+	}
+	for _, sp := range s.chipOccurrences() {
+		if sp.start == start {
 			return true
 		}
 	}
@@ -362,9 +364,10 @@ func (s *State) drawInlineChipPills(c *ui.Context, area ui.Element, selStart, se
 					uEnd := runeOffsetToUTF16(para, le)
 					rects := layout.SelectionRects(ui.TextInputRange{Start: uStart, End: uEnd})
 					selected := selStart == sp.start && selEnd == sp.end
-					fill := p.Primary.Alpha(0.11)
+					link := p.LinkInk()
+					fill := link.Alpha(0.12)
 					if selected {
-						fill = p.Primary.Alpha(0.24)
+						fill = link.Alpha(0.24)
 					}
 					for _, sr := range rects {
 						x0 := max(r.X, r.X+padX+sr.X-pillPadX)
@@ -406,7 +409,7 @@ func (s *State) drawInlineChipPills(c *ui.Context, area ui.Element, selStart, se
 					}
 					pt.Fill(pill.rect, pill.fill, 6)
 					if pill.selected {
-						pt.Stroke(pill.rect, p.Primary.Alpha(0.55), 6, 1)
+						pt.Stroke(pill.rect, p.LinkInk().Alpha(0.55), 6, 1)
 					}
 				}
 			}
@@ -669,13 +672,12 @@ func description(c *ui.Context, r Reference) string {
 	return r.Description
 }
 
-// track follows the trigger at the caret: a new one opens the picker at
-// its root; Escape's dismissal holds until it changes.
-func (s *State) trackTrigger(area ui.Element) {
+// applyTrigger updates the picker state from the parsed trigger at the caret:
+// a new trigger opens the picker at its root; Escape's dismissal holds until
+// the trigger moves or changes marker.
+func (s *State) applyTrigger(t trigger) {
 	st := &s.ref
-	_, caret := area.TextSelection()
-	t := parseTrigger(s.Draft, caret)
-	if t.ok && t.marker == '@' && s.hasChipStart(t.start) {
+	if t.ok && t.marker == '@' && s.hasChipAt(t.start) {
 		t = trigger{}
 	}
 	if t.start != st.at.start || t.marker != st.at.marker || t.ok != st.at.ok {
@@ -689,6 +691,79 @@ func (s *State) trackTrigger(area ui.Element) {
 	}
 	st.at = t
 	st.shown = t.ok && !(st.dismissed.ok && st.dismissed.start == t.start && st.dismissed.marker == t.marker)
+}
+
+// trackTrigger follows the trigger at the caret.
+func (s *State) trackTrigger(area ui.Element) {
+	selStart, caret := area.TextSelection()
+	if selStart != caret {
+		s.applyTrigger(trigger{})
+		return
+	}
+	s.applyTrigger(parseTrigger(s.Draft, caret))
+}
+
+// keyCaret infers the current rune caret offset inside after from the last
+// observed draft (before) and selection (selStart, selEnd). When text changed
+// since the last frame, the common prefix/suffix locates the edit; repeated
+// characters disambiguate using the prior selection.
+func keyCaret(before, after string, selStart, selEnd int) int {
+	newLen := utf8.RuneCountInString(after)
+	if before == after {
+		return min(max(selEnd, 0), newLen)
+	}
+	oldLen := utf8.RuneCountInString(before)
+	var prefix, suffix int
+	l, r := before, after
+	for len(l) != 0 && len(r) != 0 {
+		x, n := utf8.DecodeRuneInString(l)
+		y, m := utf8.DecodeRuneInString(r)
+		if x != y {
+			break
+		}
+		prefix++
+		l, r = l[n:], r[m:]
+	}
+	l, r = before, after
+	for len(l) != 0 && len(r) != 0 {
+		x, n := utf8.DecodeLastRuneInString(l)
+		y, m := utf8.DecodeLastRuneInString(r)
+		if x != y {
+			break
+		}
+		suffix++
+		l, r = l[:len(l)-n], r[:len(r)-m]
+	}
+	shorter := min(oldLen, newLen)
+	if prefix+suffix <= shorter {
+		return newLen - suffix
+	}
+	low := shorter - suffix
+	if newLen >= oldLen {
+		p := min(max(selStart, low), prefix)
+		return p + (newLen - oldLen)
+	}
+	return min(max(selEnd-(oldLen-newLen), low), prefix)
+}
+
+// stepSelection tracks single-rune Left/Right caret steps between frames when
+// multiple keys arrive before the next render pass.
+func stepSelection(text string, selStart, selEnd int, key ui.Key) (int, int) {
+	switch key {
+	case ui.KeyLeft:
+		if selStart < selEnd {
+			return selStart, selStart
+		}
+		next := max(0, selStart-1)
+		return next, next
+	case ui.KeyRight:
+		if selStart < selEnd {
+			return selEnd, selEnd
+		}
+		next := min(utf8.RuneCountInString(text), selEnd+1)
+		return next, next
+	}
+	return selStart, selEnd
 }
 
 // replace puts with in place of the trigger, the caret after it.
@@ -757,26 +832,30 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 	trackChips := s.referenceDraft != "" || r.Kind == ProjectReference || r.Kind == Entity ||
 		slices.ContainsFunc(ctx.References, isProjectsPage) || slices.ContainsFunc(ctx.References, isEntityPage)
 	if scoped {
-		s.chip(c, ctx, r, trackChips || ctx.GroupMemberMentions)
+		if s.chip(c, ctx, r, trackChips || ctx.GroupMemberMentions) {
+			st.shown, st.at = false, trigger{}
+		}
 		st.path = nil
 		return
 	}
 	if s.pluginCommand != nil {
 		if replacement, handled := s.pluginCommand(r); handled {
 			s.replace(replacement)
-			st.path = nil
+			st.shown, st.at, st.path = false, trigger{}, nil
 			return
 		}
 	}
+	closePicker := true
 	switch r.Kind {
 	case Page, Folder:
 		if r.Kind == Folder && r.Insert != "" {
 			// Select current: the folder itself.
-			s.chip(c, ctx, Reference{ID: r.ID, Kind: Folder, Label: r.Insert, Icon: icons.Folder}, trackChips)
+			closePicker = s.chip(c, ctx, Reference{ID: r.ID, Kind: Folder, Label: r.Insert, Icon: icons.Folder}, trackChips)
 			break
 		}
 		// Enter the page: the query starts over after the marker.
 		s.replace(string(st.at.marker))
+		st.at.query = ""
 		st.path = append(st.path, r)
 		st.sel = 0
 		return
@@ -787,6 +866,7 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 		s.inFrame(c, func(c *ui.Context) {
 			s.ref.at = at
 			s.replace(i18n.T(c, r.Insert))
+			s.ref.shown, s.ref.at = false, trigger{}
 		})
 	case ModeCommand:
 		if !ctx.modeHidden() {
@@ -829,7 +909,10 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 			// Select current: the database page itself.
 			r.Label, r.Description, r.Key = r.Insert, "", false
 		}
-		s.chip(c, ctx, r, trackChips || ctx.GroupMemberMentions)
+		closePicker = s.chip(c, ctx, r, trackChips || ctx.GroupMemberMentions)
+	}
+	if closePicker {
+		st.shown, st.at = false, trigger{}
 	}
 	st.path = nil
 }
@@ -874,7 +957,7 @@ func (s *State) compact(ctx *Context, actions Actions, focus string) {
 }
 
 // chip inserts an offered reference and enforces the recipient scope of the conversation.
-func (s *State) chip(c *ui.Context, ctx *Context, r Reference, track bool) {
+func (s *State) chip(c *ui.Context, ctx *Context, r Reference, track bool) bool {
 	if r.isRecipient() && !ctx.ExecutorMentions {
 		s.syncReferences()
 		for _, x := range s.References {
@@ -883,7 +966,7 @@ func (s *State) chip(c *ui.Context, ctx *Context, r Reference, track bool) {
 			}
 			if x.isRecipient() && (x.Kind != r.Kind || x.ID != r.ID) {
 				s.inFrame(c, func(c *ui.Context) { kit.Toast(c, kit.Failed, i18n.T(c, "reference_one_recipient")) })
-				return
+				return false
 			}
 		}
 	}
@@ -902,6 +985,7 @@ func (s *State) chip(c *ui.Context, ctx *Context, r Reference, track bool) {
 		current := &s.References[i]
 		current.chipStarts = append(slices.Clone(current.chipStarts), s.ref.at.start)
 	}
+	return true
 }
 
 // InsertMention places a recipient with the leading mentions and focuses the draft.
@@ -1027,28 +1111,23 @@ func modelOf(ctx *Context, id string) Model {
 }
 
 // pickerKey takes the picker's keys from the draft.
-func (s *State) pickerKey(c *ui.Context, ctx *Context, actions Actions, k ui.TextKey) bool {
+func (s *State) pickerKey(c *ui.Context, ctx *Context, actions Actions, k ui.TextKey, caret int) bool {
 	st := &s.ref
-	if len(st.path) == 0 {
-		text := k.Text()
-		if k.Key == ui.KeyEnter && k.Mods == 0 {
-			if isNewSessionCommand(text) && canStartNewSession(ctx) {
-				st.shown, st.path = false, nil
-				return false
-			}
-			if _, typed := compactFocus(text); typed && compacts(ctx) {
-				st.shown, st.path = false, nil
-				return false
-			}
-		}
-		t := parseTrigger(text, utf8.RuneCountInString(text))
-		if !t.ok || t.marker != st.at.marker {
+	text := k.Text()
+	if len(st.path) == 0 && k.Key == ui.KeyEnter && k.Mods == 0 {
+		if isNewSessionCommand(text) && canStartNewSession(ctx) {
 			st.shown, st.path = false, nil
 			return false
 		}
-		if t.query != st.at.query || t.start != st.at.start {
-			st.at, st.sel = t, 0
+		if _, typed := compactFocus(text); typed && compacts(ctx) {
+			st.shown, st.path = false, nil
+			return false
 		}
+	}
+	marker := st.at.marker
+	s.applyTrigger(parseTrigger(text, caret))
+	if !st.shown || st.at.marker != marker {
+		return false
 	}
 	rows := s.rows(c, ctx)
 	switch {
@@ -1062,9 +1141,11 @@ func (s *State) pickerKey(c *ui.Context, ctx *Context, actions Actions, k ui.Tex
 		if st.sel < 0 || st.sel >= len(rows) {
 			return k.Key == ui.KeyEnter
 		}
-		s.Draft = k.Text()
+		s.Draft = text
 		s.choose(c, ctx, actions, rows[st.sel])
-		k.SetText(s.Draft)
+		if s.Draft != text {
+			k.SetText(s.Draft)
+		}
 	case k.Key == ui.KeyEscape:
 		st.dismissed, st.shown, st.path = st.at, false, nil
 	case k.Key == ui.KeyBackspace && st.at.query == "" && len(st.path) > 0:
