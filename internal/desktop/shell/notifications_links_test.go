@@ -184,17 +184,25 @@ func TestUniversalRailUnreadHooks(t *testing.T) {
 
 	conv := &viewmodel.Conversation{ID: "c1", Title: "Project Chat", Status: viewmodel.Unread}
 	archived := &viewmodel.Conversation{ID: "c2", Title: "Archived", Status: viewmodel.Unread, Archived: true}
+	hiddenOwned := &viewmodel.Conversation{ID: "c-hidden", Title: "Hidden Module Chat", Status: viewmodel.Unread}
+	unassigned := &viewmodel.Conversation{ID: "c-unassigned", Title: "Unassigned Chat", Status: viewmodel.Unread}
 	staleNotice := &viewmodel.Notice{
 		ID:     "n-stale-bot",
 		Title:  "Stale bot notice",
 		Target: &protocol.NotificationTarget{Page: string(botPage)},
 	}
 	data := &viewmodel.Data{
-		Projects:  []*viewmodel.Project{{ID: "p1", Name: "P1", Conversations: []*viewmodel.Conversation{conv, archived}}},
-		Workspace: &viewmodel.Workspace{Notices: []*viewmodel.Notice{staleNotice}},
+		Projects:   []*viewmodel.Project{{ID: "p1", Name: "P1", Conversations: []*viewmodel.Conversation{conv, archived, hiddenOwned}}},
+		Unassigned: []*viewmodel.Conversation{unassigned},
+		Workspace:  &viewmodel.Workspace{Notices: []*viewmodel.Notice{staleNotice}},
 	}
 	app := NewLiveWithAssembly(data, assembly)
 	app.BindWindow(t.Context())
+	// Simulate listSidebar() filtering module-owned sessions out of Sidebar.Data.
+	app.Sidebar.Data = &viewmodel.Data{
+		Projects:  []*viewmodel.Project{{ID: "p1", Name: "P1", Conversations: []*viewmodel.Conversation{conv, archived}}},
+		Workspace: data.Workspace,
+	}
 
 	// Projects rail item uses icons.Chat.
 	if f, ok := app.lookupFeature(string(ConversationPage)); !ok || f.Icon != icons.Chat {

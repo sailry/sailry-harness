@@ -318,22 +318,20 @@ func drawRailDot(c *ui.Context, el ui.Element) {
 }
 
 func (a *App) conversationUnreadCount() int {
-	if a.Data == nil {
+	data := a.Data
+	if a.Sidebar != nil && a.Sidebar.Data != nil {
+		data = a.Sidebar.Data
+	}
+	if data == nil {
 		return 0
 	}
 	count := 0
-	check := func(cv *viewmodel.Conversation) {
-		if cv != nil && !cv.Archived && (cv.Status == viewmodel.Unread || cv.Status == viewmodel.Waiting) {
-			count++
-		}
-	}
-	for _, pr := range a.Data.Projects {
+	for _, pr := range data.Projects {
 		for _, cv := range pr.Conversations {
-			check(cv)
+			if cv != nil && !cv.Archived && (cv.Status == viewmodel.Unread || cv.Status == viewmodel.Waiting) {
+				count++
+			}
 		}
-	}
-	for _, cv := range a.Data.Unassigned {
-		check(cv)
 	}
 	return count
 }
@@ -343,7 +341,7 @@ func (a *App) pageRailUnread(c *ui.Context, page Page) int {
 		return 0
 	}
 	if page == ConversationPage {
-		return a.conversationUnreadCount() + a.pageUnreadCount(ConversationPage)
+		return a.conversationUnreadCount()
 	}
 	np := a.nativePage(page)
 	if binding, ok := a.nativeWindowBindings[page]; ok && binding.RailUnread != nil && (!a.DemoOn() || (np != nil && np.SupportsDemo)) {
