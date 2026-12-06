@@ -145,6 +145,155 @@ func TestGuideTaskModuleTurn(t *testing.T) {
 		if err != nil || run.Guidance == nil || *run.Guidance != firstID {
 			return fmt.Errorf("guided run = %+v, err=%v", run, err)
 		}
+		got, takeEvents, err := TakeGuidance(ctx, db, firstID, guidedID)
+		if err != nil || len(got) != 1 || got[0].Turn.ID != guidedID || got[0].Message.Text != steerMsg.Text || len(takeEvents) == 0 {
+			return fmt.Errorf("TakeGuidance(queued target): got=%+v events=%d err=%v", got, len(takeEvents), err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGuideTaskModuleTurnConsumedOnInitialAndReboundProjectTasks(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	storage, node, base, parentTurn, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	profile := t.TempDir()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		const module = "fixture-policy"
+		local, err := LocalUser(ctx, db)
+		if err != nil {
+			return err
+		}
+		projID := protocol.NewProjectID()
+		if base.Project != nil {
+			projID = *base.Project
+		} else {
+			if _, err := db.ExecContext(ctx, "INSERT INTO projects(id,name,path,appearance,visibility,owner) VALUES(?1,'steer','/tmp/steer',X'7B7D','private',?2)", projID.String(), local.ID.String()); err != nil {
+				return err
+			}
+			wtID := protocol.NewWorktreeID()
+			if _, err := db.ExecContext(ctx, "INSERT INTO worktrees(id,project,path,main) VALUES(?1,?2,'/tmp/steer',1)", wtID.String(), projID.String()); err != nil {
+				return err
+			}
+		}
+
+		// 1. Initial project task session (session.ProjectTask != nil via project_tasks, target.TurnOrigin == nil).
+		cfg := base.Config
+		cfg.Permission = protocol.PermissionSmart
+		initialStart := protocol.DefaultConversationStart()
+		initialStart.Project = &projID
+		initialStart.Config = &cfg
+		initialStart.Message = protocol.DefaultConversationInput()
+		initialStart.Message.Text = "Initial project task turn"
+		initialSess, _, err := StartModuleSession(ctx, db, node, profile, module, initialStart, "", now)
+		if err != nil {
+			return fmt.Errorf("start initial session: %w", err)
+		}
+		inv1, _, err := ClaimNext(ctx, db, now)
+		if err != nil || inv1 == nil || inv1.Session.ID != initialSess {
+			return fmt.Errorf("claim initial turn: inv=%+v err=%v", inv1, err)
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO project_tasks(session,turn,source_turn) VALUES(?1,?2,?3)`, initialSess.String(), inv1.Run.Turn.String(), parentTurn.String()); err != nil {
+			return err
+		}
+		// Clear TurnOrigin to match StartProjectTask's initial turn (TurnOrigin == nil).
+		run1, err := ReadAgentRun(ctx, db, inv1.Run.Turn)
+		if err != nil {
+			return err
+		}
+		run1.TurnOrigin = nil
+		if err := putAgentRun(ctx, db, run1); err != nil {
+			return err
+		}
+		steer1 := protocol.DefaultConversationInput()
+		steer1.Text = "Check external browser modules first"
+		if _, _, _, _, _, _, err := GuideTaskModuleTurn(ctx, db, node, module, initialSess, steer1, protocol.TurnOrigin{Label: "Steer"}, "init-deny", protocol.PermissionFull, now); !providerFixtureFault(err, protocol.ErrorCodePermissionDenied) {
+			return fmt.Errorf("expected permission_denied for Full>Smart on initial task turn, got %v", err)
+		}
+		guided1, recipient1, ok1, _, _, _, err := GuideTaskModuleTurn(ctx, db, node, module, initialSess, steer1, protocol.TurnOrigin{Label: "Steer"}, "init-ok", protocol.PermissionSmart, now)
+		if err != nil || !ok1 || recipient1 != inv1.Run.Turn {
+			return fmt.Errorf("GuideTaskModuleTurn(initial): id=%v recipient=%v guided=%v err=%v", guided1, recipient1, ok1, err)
+		}
+		got1, _, err := TakeGuidance(ctx, db, inv1.Run.Turn, guided1)
+		if err != nil || len(got1) != 1 || got1[0].Turn.ID != guided1 || got1[0].Message.Text != steer1.Text {
+			return fmt.Errorf("TakeGuidance(initial project task): got=%+v err=%v", got1, err)
+		}
+		if pending, err := PendingGuidance(ctx, db, inv1.Run.Turn); err != nil || pending {
+			return fmt.Errorf("PendingGuidance after consume = (%v, %v), want (false, nil)", pending, err)
+		}
+
+		// 2. Escalated permission manually linked on project task turn must still be refused by TakeGuidance.
+		escTurn, _, err := QueueTaskModuleTurn(ctx, db, node, module, initialSess, steer1, protocol.TurnOrigin{Label: "Steer"}, "init-esc", false, protocol.PermissionSmart, now)
+		if err != nil {
+			return err
+		}
+		if _, err := addressGuidanceInternal(ctx, db, escTurn, inv1.Run.Turn, &now, true); err != nil {
+			return err
+		}
+		escRun, err := ReadAgentRun(ctx, db, escTurn)
+		if err != nil {
+			return err
+		}
+		escRun.TurnOrigin.TaskPermission = protocol.PermissionFull
+		if err := putAgentRun(ctx, db, escRun); err != nil {
+			return err
+		}
+		if gotEsc, _, err := TakeGuidance(ctx, db, inv1.Run.Turn, escTurn); err != nil || len(gotEsc) != 0 {
+			return fmt.Errorf("TakeGuidance consumed escalated guidance: got=%+v err=%v", gotEsc, err)
+		}
+
+		// 3. Rebound fresh continuation session (session.ProjectTask == nil, linked in project_task_work, target.TurnOrigin == nil).
+		workID := protocol.NewRequestID()
+		work := protocol.ProjectTaskWork{
+			ID:      workID,
+			Project: projID,
+			Session: &initialSess,
+			State:   protocol.ProjectTaskWorkInProgress,
+		}
+		workBody, err := encode(work)
+		if err != nil {
+			return err
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO project_task_work(id,owner,project,session,input,body) VALUES(?1,?2,?3,?4,X'7B7D',?5)`,
+			workID.String(), local.ID.String(), projID.String(), initialSess.String(), workBody); err != nil {
+			return err
+		}
+		contStart := protocol.DefaultConversationStart()
+		contStart.Project = &projID
+		contStart.Config = &cfg
+		contStart.Message = protocol.DefaultConversationInput()
+		contStart.Message.Text = "Fresh continuation turn"
+		contSess, _, err := StartModuleSession(ctx, db, node, profile, module, contStart, "", now)
+		if err != nil {
+			return fmt.Errorf("start continuation session: %w", err)
+		}
+		if err := RebindProjectTaskWorkSession(ctx, db, module, initialSess, contSess, nil, protocol.WorktreeID{}); err != nil {
+			return fmt.Errorf("rebind work session: %w", err)
+		}
+		inv2, _, err := ClaimNext(ctx, db, now)
+		if err != nil || inv2 == nil || inv2.Session.ID != contSess {
+			return fmt.Errorf("claim rebound turn: inv=%+v err=%v", inv2, err)
+		}
+		run2, err := ReadAgentRun(ctx, db, inv2.Run.Turn)
+		if err != nil {
+			return err
+		}
+		run2.TurnOrigin = nil
+		if err := putAgentRun(ctx, db, run2); err != nil {
+			return err
+		}
+		steer2 := protocol.DefaultConversationInput()
+		steer2.Text = "Also verify rebound continuation guidance"
+		guided2, recipient2, ok2, _, _, _, err := GuideTaskModuleTurn(ctx, db, node, module, contSess, steer2, protocol.TurnOrigin{Label: "Steer"}, "rebind-ok", protocol.PermissionSmart, now)
+		if err != nil || !ok2 || recipient2 != inv2.Run.Turn {
+			return fmt.Errorf("GuideTaskModuleTurn(rebound): id=%v recipient=%v guided=%v err=%v", guided2, recipient2, ok2, err)
+		}
+		got2, _, err := TakeGuidance(ctx, db, inv2.Run.Turn, guided2)
+		if err != nil || len(got2) != 1 || got2[0].Turn.ID != guided2 || got2[0].Message.Text != steer2.Text {
+			return fmt.Errorf("TakeGuidance(rebound project task): got=%+v err=%v", got2, err)
+		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)

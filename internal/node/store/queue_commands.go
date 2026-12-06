@@ -497,6 +497,21 @@ func canConsumeTaskGuidance(target, run protocol.ConversationRun) bool {
 		allowsTaskTurnPermission(target.TurnOrigin.TaskPermission, run.TurnOrigin.TaskPermission)
 }
 
+func canConsumeProjectTaskGuidance(target, run protocol.ConversationRun, targetPerm protocol.Permission) bool {
+	return !RoutedFollowUpTurn(target) && !RoutedFollowUpTurn(run) &&
+		run.Guidance != nil && *run.Guidance == target.Turn &&
+		run.TurnOrigin != nil && run.TurnOrigin.TaskPermission != "" &&
+		allowsTaskTurnPermission(targetPerm, run.TurnOrigin.TaskPermission)
+}
+
+func isProjectTaskSession(ctx context.Context, db *sql.Conn, sessionID protocol.SessionID) (bool, error) {
+	var exists bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_tasks WHERE session=?1) OR EXISTS(SELECT 1 FROM project_task_work WHERE session=?1)`, sessionID.String()).Scan(&exists); err != nil {
+		return false, err
+	}
+	return exists, nil
+}
+
 func isolatedTaskInput(run protocol.ConversationRun) bool {
 	return RoutedFollowUpTurn(run) || run.TurnOrigin != nil && run.TurnOrigin.TaskPermission != ""
 }
@@ -885,6 +900,11 @@ func TakeGuidance(ctx context.Context, db *sql.Conn, recipient protocol.TurnID, 
 		return nil, nil, nil
 	}
 	targetIsolated := isolatedTaskInput(target)
+	var (
+		checkedProjectTask bool
+		isProjectTask      bool
+		targetTurnPerm     protocol.Permission
+	)
 	// The selected input takes priority within the same bounded batch, and
 	// each group follows queue order. Unconsumed input keeps its position.
 	priority, err := encode(selected)
@@ -905,7 +925,27 @@ func TakeGuidance(ctx context.Context, db *sql.Conn, recipient protocol.TurnID, 
 		}
 		if targetIsolated || isolatedTaskInput(run) {
 			if !canConsumeTaskGuidance(target, run) {
-				continue
+				if targetIsolated || !isolatedTaskInput(run) {
+					continue
+				}
+				if !checkedProjectTask {
+					checkedProjectTask = true
+					ok, perr := isProjectTaskSession(ctx, db, target.Session)
+					if perr != nil {
+						return nil, nil, perr
+					}
+					isProjectTask = ok
+					if isProjectTask {
+						settings, serr := readTurnSettings(ctx, db, target.Turn)
+						if serr != nil {
+							return nil, nil, serr
+						}
+						targetTurnPerm = settings.turn.Config.Permission
+					}
+				}
+				if !isProjectTask || !canConsumeProjectTaskGuidance(target, run, targetTurnPerm) {
+					continue
+				}
 			}
 		}
 		message, e := queuedInvocationInput(ctx, db, id)
