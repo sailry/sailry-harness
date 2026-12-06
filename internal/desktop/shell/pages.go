@@ -8,7 +8,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
-	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -285,8 +284,7 @@ func (a *App) RenderResource(c *ui.Context, render func(*panel.Project)) {
 }
 
 // projectPrompt fills a Files or Git page without a project: the resource's
-// empty state and New project, which opens the project editor. The page has
-// no sidebar to build the editor, so it builds the sidebar's dialogs.
+// empty state and New project, which opens the window's project editor.
 func (a *App) projectPrompt(c *ui.Context, k panel.Kind) {
 	kit.Result(c, kit.ResultProps{Icon: panel.ResourceOf(k).Icon, Title: i18n.T(c, "resource_project_empty"), Extra: func() {
 		label := i18n.T(c, "project_new")
@@ -295,7 +293,6 @@ func (a *App) projectPrompt(c *ui.Context, k panel.Kind) {
 			ui.Text(c, label).FontSize(kit.RowFont)
 		}).OnClick(func() { a.Sidebar.OpenEditor(nil) })
 	}}).Grow(1).Justify(ui.Center)
-	sidebar.Dialogs(c, a.Sidebar)
 }
 
 // paged is the project resource the page shows, "" for none.

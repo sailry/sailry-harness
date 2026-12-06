@@ -10,7 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
-// Dialogs builds the sidebar's editor and confirmations when View is absent.
+// Dialogs builds the sidebar's editor and confirmations independently of Navigation.
 func Dialogs(c *ui.Context, s *State) { s.dialogs(c) }
 
 func (s *State) dialogs(c *ui.Context) {

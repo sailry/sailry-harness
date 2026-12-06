@@ -668,7 +668,7 @@ func (a *App) nav(c *ui.Context, f frame, panel ui.Color) {
 				}
 			} else {
 				a.Sidebar.Terminal = a.ActiveTerminal()
-				sidebar.View(c, a.Sidebar)
+				sidebar.Navigation(c, a.Sidebar)
 			}
 		})
 	})

@@ -128,31 +128,107 @@ func Badge(name string) string {
 	return string(b)
 }
 
+type profileModelOpenKey struct{}
+
+func (s *State) initProfileModelPicker(selected Model) {
+	expanded := map[string]bool{}
+	if selected.ID != "" {
+		expanded[kit.CanonicalModelKey(kit.ModelOption{
+			ID:          selected.ID,
+			Name:        selected.Name,
+			CanonicalID: selected.CanonicalID,
+		})] = true
+	}
+	s.modelPickerState = kit.ModelPickerState{
+		Expanded: expanded,
+		Cursor:   selected.ID,
+		Enter:    true,
+	}
+}
+
+func profileModelOptions(models []Model) []kit.ModelOption {
+	options := make([]kit.ModelOption, 0, len(models))
+	for _, m := range models {
+		options = append(options, kit.ModelOption{
+			ID:            m.ID,
+			Name:          m.Name,
+			CanonicalID:   m.CanonicalID,
+			CanonicalName: m.Name,
+			Provider:      m.Provider,
+			ProviderTag:   m.ProviderTag,
+			Brand:         m.Family,
+			ReleaseDate:   m.ReleaseDate,
+		})
+	}
+	return options
+}
+
 // profileModelMenu selects a single model for a mounted composer.
 func (s *State) profileModelMenu(c *ui.Context, ctx *Context) {
 	selected := s.Chosen(ctx.Models)
 	inline := ctx.ToolbarSlot != nil || ctx.ToolbarCompactSlot != nil
 	if selected.ID == "" {
+		s.picker = false
 		profileModelPlaceholder(c, ctx, inline)
 		return
 	}
-	kit.MenuButton(c.Key("profile-model"), s.menuID("profile-model"), func(b ui.Element) {
-		b.Disabled(ctx.Readonly)
-		if inline && s.inlineToolbarCompact() {
-			kit.IconLook(c, b, icons.Bot, selected.Name, selected.Name, 32, false)
-		} else {
-			subtle(c, b, icons.Bot, selected.Name, theme.Of(c).Foreground)
-			if inline {
-				b.MaxWidth(144)
-			}
+	b := ui.ButtonBase(c.Key("profile-model"))
+	wasOpen := ui.Local(b, profileModelOpenKey{}, func() bool { return false })
+	if ctx.Readonly {
+		s.picker = false
+	}
+	if s.picker && !*wasOpen {
+		s.initProfileModelPicker(selected)
+	}
+	b.Disabled(ctx.Readonly)
+	if inline && s.inlineToolbarCompact() {
+		kit.IconLook(c, b, icons.Bot, selected.Name, "", 32, s.picker).Radius(16)
+	} else {
+		maxWidth := float32(chipWidth)
+		if inline {
+			maxWidth = 144
 		}
-	}, func(menu *kit.Menu) {
-		for _, model := range ctx.Models {
-			if menu.Item(model.Name).Description(model.Provider).Checked(model.ID == s.Model).Chosen() {
-				s.Model, s.Effort, s.Features = model.ID, 0, nil
-			}
+		kit.Subtle(c, b, kit.SubtleProps{
+			Text:     selected.Name,
+			Icon:     icons.Bot,
+			Color:    theme.Of(c).Foreground,
+			Selected: s.picker,
+			MaxWidth: maxWidth,
+		})
+	}
+	b.HasPopup(ui.PopupListBox).Expanded(s.picker).OnClick(func() {
+		if ctx.Readonly {
+			return
 		}
-	}, kit.MenuOptions{At: ui.AnchorTopEnd, Self: ui.AnchorBottomEnd, CheckRight: true})
+		s.picker = !s.picker
+		if s.picker {
+			s.initProfileModelPicker(selected)
+		}
+	})
+	panel := kit.Popover(c, b, &s.picker, func() {
+		_, wh := c.Size()
+		maxList := min(float32(300), max(120, wh-220))
+		kit.ModelPickerPanel(c, &s.modelPickerState, kit.ModelPickerPanelProps{
+			Label:         i18n.T(c, "composer_model_settings"),
+			Models:        profileModelOptions(ctx.Models),
+			SelectedModel: selected.ID,
+			MaxListHeight: maxList,
+			OnSelectModel: func(id, _ string, close bool) {
+				if slices.ContainsFunc(ctx.Models, func(m Model) bool { return m.ID == id }) {
+					s.Model, s.Effort, s.Features = id, 0, nil
+				}
+				if close {
+					s.picker = false
+				}
+			},
+		})
+	})
+	if panel != (ui.Element{}) {
+		w, _ := c.Size()
+		width := min(float32(pickerWidth), max(0, w-2*windowInset))
+		kit.Snapped(panel.AttachTo(b, ui.AnchorTopEnd, ui.AnchorBottomEnd).Margin(0, 0, 8, 0).Padding(8).Width(width))
+	}
+	*wasOpen = s.picker
 }
 
 func profileModelPlaceholder(c *ui.Context, ctx *Context, inline bool) {

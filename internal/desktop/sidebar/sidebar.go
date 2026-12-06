@@ -229,8 +229,15 @@ func (s *State) Order() []string {
 	return ids
 }
 
-// View builds the navigation column's content.
+// View builds the navigation column and its dialogs for standalone embedding.
 func View(c *ui.Context, s *State) {
+	Navigation(c, s)
+	s.dialogs(c)
+}
+
+// Navigation builds only the navigation column. Window shells draw Dialogs in
+// their overlay layer, including when this column is hidden or replaced.
+func Navigation(c *ui.Context, s *State) {
 	s.drawn = false
 	if s.Actions != nil && s.Actions.Terminals != nil {
 		s.terminalName = i18n.T(c, "terminal")
@@ -271,7 +278,6 @@ func View(c *ui.Context, s *State) {
 			})
 		})
 	})
-	s.dialogs(c)
 }
 
 // footerHost is the host the rail's host button names: the runtime's,

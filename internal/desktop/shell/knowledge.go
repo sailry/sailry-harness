@@ -10,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
+	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -181,8 +182,9 @@ func (a *App) knowledge(c *ui.Context) {
 	}).Width(min(800, w-48)).Label(title)
 }
 
-// overlays are the window's search and knowledge viewer.
+// overlays are the window-level dialogs and viewers, independent of the page.
 func (a *App) overlays(c *ui.Context) {
+	sidebar.Dialogs(c, a.Sidebar)
 	a.searchOverlay(c)
 	a.knowledge(c)
 	a.downloadDialog(c)

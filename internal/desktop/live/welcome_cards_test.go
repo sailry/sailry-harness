@@ -219,11 +219,20 @@ func TestMountedComposerInlineToolbarAndFirstSend(t *testing.T) {
 	window := ui.NewTester(render, 700, 460)
 	window.SetLocale("en")
 	window.Frame()
-	click(t, window, ui.RoleMenuButton, provider.Models[0].ID)
+	trigger := click(t, window, ui.RoleButton, provider.Models[0].ID)
+	if trigger.HasPopup != ui.PopupListBox {
+		t.Fatalf("mounted model picker trigger HasPopup = %v, want %v", trigger.HasPopup, ui.PopupListBox)
+	}
 	window.Advance(300 * time.Millisecond)
-	click(t, window, ui.RoleMenuItem, alternate.ID)
+	window.Frame()
+	click(t, window, ui.RoleOption, alternate.ID)
 	if comp.Model != modelKey(provider.ID, alternate.ID) {
 		t.Fatalf("mounted model picker chose %q", comp.Model)
+	}
+	window.Advance(300 * time.Millisecond)
+	window.Frame()
+	if _, open := window.AccessByRole(ui.RoleOption, alternate.ID); open {
+		t.Fatal("mounted model picker stayed open after selecting a model")
 	}
 	parameter = "xlsx"
 	click(t, window, ui.RoleButton, i18n.In("en", "send"))
