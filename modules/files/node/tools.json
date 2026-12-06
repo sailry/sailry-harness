@@ -116,7 +116,7 @@
     {
       "name": "read_file",
       "legacy_package": "files",
-      "description": "Read UTF-8 file lines (0-based offset, default/max 2000 lines, ~48 KiB model budget, returns 1-based line numbers and file revision). Read whole small/medium files at once and page large files via next_offset; use read_tool_output for clipped captured text. Image paths (.png/.jpg/.jpeg/.gif/.webp/.bmp, <=5 MiB) return image content + revision/dimensions (non-vision models receive metadata only).",
+      "description": "Read UTF-8 file lines (0-based offset, default/max 2000 lines, ~48 KiB model budget, returns 1-based line numbers and file revision). Omit limit to read small/medium files in one call instead of paging in small 100–250 line chunks across multiple turns; page truly large files via next_offset and use read_tool_output for clipped captured text. Image paths (.png/.jpg/.jpeg/.gif/.webp/.bmp, <=5 MiB) return image content + revision/dimensions (non-vision models receive metadata only).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -133,7 +133,7 @@
             "type": "integer",
             "minimum": 1,
             "default": 2000,
-            "description": "Requested rows; each response has an independent output budget and may return a continuation"
+            "description": "Requested rows (omit to read up to 2000 lines in one call; avoid small 100–250 line slices across turns); each response has an independent output budget and may return a continuation"
           }
         },
         "required": [

@@ -368,6 +368,8 @@ func (r *Runtime) foregroundStep(x *execution, finishing bool) (bool, error) {
 			x.foregroundSteered = true
 			x.doomSignature = ""
 			x.doomStreak = 0
+			x.exploreStreak = 0
+			x.exploreReads = 0
 			x.modelSteps = 0
 			return true, nil
 		}

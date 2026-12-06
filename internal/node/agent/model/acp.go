@@ -1068,6 +1068,10 @@ func (model *acpModel) stream(ctx context.Context, request protocol.PluginModelA
 				abandon()
 				return err
 			}
+			if parser.truncated {
+				abandon()
+				return model.finishTruncated(parser, acpPrompted{}, emit)
+			}
 		case finished := <-done:
 			if finished.err != nil {
 				keep = false
@@ -1076,6 +1080,13 @@ func (model *acpModel) stream(ctx context.Context, request protocol.PluginModelA
 			// The reply's last chunks were queued before its answer.
 			if open, err := deliver(drain()); err != nil || !open {
 				return err
+			}
+			if parser.truncated {
+				if spent != nil {
+					finished.prompted.last = finished.prompted.Usage
+				}
+				finished.prompted.Usage = spent.plus(finished.prompted.Usage)
+				return model.finishTruncated(parser, finished.prompted, emit)
 			}
 			// A call the agent wrote wrong is asked for again in the same
 			// session; the calls read before it stand.
@@ -1139,33 +1150,7 @@ func (model *acpModel) finish(agent *acpAgent, slot *acpSlot, digests []string, 
 	if rest != "" {
 		deltas = append(deltas, protocol.PluginModelAdapterWireDelta{Kind: "text", Data: &protocol.PluginModelAdapterWireDeltaTextPayload{Text: rest}})
 	}
-	if usage := prompted.Usage; usage != nil {
-		// The agent counts cached tokens beside its input and thought tokens
-		// inside its output; a prompt's input is all three input counts.
-		count := func(values ...*int64) *uint64 {
-			var total uint64
-			for _, value := range values {
-				if value != nil && *value > 0 {
-					total += uint64(*value)
-				}
-			}
-			if values[0] == nil {
-				return nil
-			}
-			return &total
-		}
-		payload := &protocol.PluginModelAdapterWireDeltaUsagePayload{
-			InputTokens: count(usage.InputTokens, usage.CachedReadTokens, usage.CachedWriteTokens), OutputTokens: count(usage.OutputTokens),
-			CachedInputTokens: count(usage.CachedReadTokens), ReasoningTokens: count(usage.ThoughtTokens),
-		}
-		if last := prompted.last; last != nil && last.InputTokens != nil && last.OutputTokens != nil {
-			// Thoughts are not replayed, so they leave the next window.
-			occupied := *count(last.InputTokens, last.CachedReadTokens, last.CachedWriteTokens) + *count(last.OutputTokens)
-			if thought := count(last.ThoughtTokens); thought != nil {
-				occupied -= min(occupied, *thought)
-			}
-			payload.ContextTokens = &occupied
-		}
+	if payload := acpUsagePayload(prompted); payload != nil {
 		deltas = append(deltas, protocol.PluginModelAdapterWireDelta{Kind: "usage", Data: payload})
 	}
 	if len(parser.calls) > 0 && reason == protocol.PluginModelAdapterWireFinishStop {
@@ -1191,4 +1176,55 @@ func (model *acpModel) finish(agent *acpAgent, slot *acpSlot, digests []string, 
 		model.keep(agent, slot)
 	}
 	return nil
+}
+
+// acpUsagePayload maps ACP prompt usage to the model adapter wire payload.
+func acpUsagePayload(prompted acpPrompted) *protocol.PluginModelAdapterWireDeltaUsagePayload {
+	usage := prompted.Usage
+	if usage == nil {
+		return nil
+	}
+	// The agent counts cached tokens beside its input and thought tokens
+	// inside its output; a prompt's input is all three input counts.
+	count := func(values ...*int64) *uint64 {
+		var total uint64
+		for _, value := range values {
+			if value != nil && *value > 0 {
+				total += uint64(*value)
+			}
+		}
+		if values[0] == nil {
+			return nil
+		}
+		return &total
+	}
+	payload := &protocol.PluginModelAdapterWireDeltaUsagePayload{
+		InputTokens: count(usage.InputTokens, usage.CachedReadTokens, usage.CachedWriteTokens), OutputTokens: count(usage.OutputTokens),
+		CachedInputTokens: count(usage.CachedReadTokens), ReasoningTokens: count(usage.ThoughtTokens),
+	}
+	if last := prompted.last; last != nil && last.InputTokens != nil && last.OutputTokens != nil {
+		// Thoughts are not replayed, so they leave the next window.
+		occupied := *count(last.InputTokens, last.CachedReadTokens, last.CachedWriteTokens) + *count(last.OutputTokens)
+		if thought := count(last.ThoughtTokens); thought != nil {
+			occupied -= min(occupied, *thought)
+		}
+		payload.ContextTokens = &occupied
+	}
+	return payload
+}
+
+// finishTruncated ends a reply stopped by the parser's degeneration guard.
+// Already-emitted valid calls stand, while slot.seen stays nil so the next
+// step discards the cancelled or degenerate agent session instead of extending it.
+func (model *acpModel) finishTruncated(parser *acpParser, prompted acpPrompted, emit func(...protocol.PluginModelAdapterWireDelta) (bool, error)) error {
+	if len(parser.calls) == 0 {
+		return errACPCall
+	}
+	var deltas []protocol.PluginModelAdapterWireDelta
+	if payload := acpUsagePayload(prompted); payload != nil {
+		deltas = append(deltas, protocol.PluginModelAdapterWireDelta{Kind: "usage", Data: payload})
+	}
+	deltas = append(deltas, protocol.PluginModelAdapterWireDelta{Kind: "finish", Data: &protocol.PluginModelAdapterWireDeltaFinishPayload{Reason: protocol.PluginModelAdapterWireFinishToolCalls}})
+	_, err := emit(deltas...)
+	return err
 }

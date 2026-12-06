@@ -278,6 +278,12 @@ type acpParser struct {
 	failed  *acpMalformed
 	attempt int
 	asked   int
+	// seenCalls counts identical (name, compact arguments) calls in one reply,
+	// trailing accumulates text discarded after the first call, and truncated
+	// trips when the reply degenerates into a tool-call or chatter loop.
+	seenCalls map[string]int
+	trailing  strings.Builder
+	truncated bool
 }
 
 var errACPCall = &Failure{Kind: InvalidResponse, Message: "The model sent a malformed tool call"}
@@ -294,6 +300,36 @@ func (malformed *acpMalformed) Error() string { return errACPCall.Message + ": "
 // acpResends bounds the corrections one reply may take.
 const acpResends = 2
 
+// Circuit breakers for plain-text <tool_call> degeneration loops in one reply:
+// cap total calls, stop on the 3rd identical (name, arguments) call, and stop
+// when stray closing tags or excessive non-whitespace chatter appear after a
+// tool call.
+const (
+	acpMaxToolCalls      = 32
+	acpMaxDuplicateCalls = 2
+	acpMaxTrailingBytes  = 2048
+)
+
+func acpCallKey(name, arguments string) string {
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, []byte(arguments)); err == nil {
+		return name + "\x00" + compact.String()
+	}
+	return name + "\x00" + strings.TrimSpace(arguments)
+}
+
+func acpNonSpaceLen(text string) int {
+	count := 0
+	for i := 0; i < len(text); i++ {
+		switch text[i] {
+		case ' ', '\t', '\r', '\n':
+		default:
+			count++
+		}
+	}
+	return count
+}
+
 // acpCorrection asks the agent, in the same session, to write again the
 // call it got wrong and every call after it.
 func acpCorrection(malformed *acpMalformed) string {
@@ -307,7 +343,7 @@ func (parser *acpParser) feed(chunk string) (text string, calls []acpToolCall, e
 		parser.text.WriteString(chunk)
 		return chunk, nil, nil
 	}
-	if parser.failed != nil {
+	if parser.failed != nil || parser.truncated {
 		return "", nil, nil
 	}
 	parser.buffer += chunk
@@ -325,16 +361,28 @@ func (parser *acpParser) feed(chunk string) (text string, calls []acpToolCall, e
 					}
 				}
 				parser.emit(&out, parser.buffer[:len(parser.buffer)-keep])
+				if parser.truncated {
+					parser.buffer, parser.inside = "", false
+					break
+				}
 				parser.buffer = parser.buffer[len(parser.buffer)-keep:]
 				break
 			}
 			end := strings.IndexByte(parser.buffer[open:], '>')
 			if end < 0 {
 				parser.emit(&out, parser.buffer[:open])
+				if parser.truncated {
+					parser.buffer, parser.inside = "", false
+					break
+				}
 				parser.buffer = parser.buffer[open:]
 				break
 			}
 			parser.emit(&out, parser.buffer[:open])
+			if parser.truncated {
+				parser.buffer, parser.inside = "", false
+				break
+			}
 			parser.buffer, parser.inside = parser.buffer[open+end+1:], true
 		}
 		call, rest, complete, err := acpCallBody(parser.buffer)
@@ -352,6 +400,15 @@ func (parser *acpParser) feed(chunk string) (text string, calls []acpToolCall, e
 		if !complete {
 			break
 		}
+		key := acpCallKey(call.Name, call.Arguments)
+		if len(parser.calls) >= acpMaxToolCalls || parser.seenCalls[key] >= acpMaxDuplicateCalls {
+			parser.truncated, parser.inside, parser.buffer = true, false, ""
+			break
+		}
+		if parser.seenCalls == nil {
+			parser.seenCalls = make(map[string]int)
+		}
+		parser.seenCalls[key]++
 		parser.buffer, parser.inside, parser.called = rest, false, true
 		parser.calls = append(parser.calls, call.ID)
 		parser.attempt++
@@ -364,6 +421,11 @@ func (parser *acpParser) feed(chunk string) (text string, calls []acpToolCall, e
 // call is not part of its answer: it was told to stop and wait.
 func (parser *acpParser) emit(out *strings.Builder, text string) {
 	if parser.called {
+		parser.trailing.WriteString(text)
+		trailing := parser.trailing.String()
+		if strings.Contains(trailing, acpCallClose) || acpNonSpaceLen(trailing) > acpMaxTrailingBytes {
+			parser.truncated = true
+		}
 		return
 	}
 	parser.text.WriteString(text)
@@ -404,7 +466,8 @@ func (parser *acpParser) pending() *acpMalformed {
 // after those already received.
 func (parser *acpParser) resume(malformed *acpMalformed) {
 	parser.asked, parser.failed, parser.inside, parser.buffer, parser.attempt = malformed.index, nil, false, "", 0
-	parser.called = true
+	parser.called, parser.truncated = true, false
+	parser.trailing.Reset()
 }
 
 type acpCallJSON struct {

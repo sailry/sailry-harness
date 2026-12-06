@@ -1000,6 +1000,7 @@ func (r *Runtime) runToolBatch(x *execution, step context.Context, state store.A
 	doomAborted := false
 	if step.Err() == nil && batchErr == nil && len(calls) > 0 {
 		doomAborted = trackDoomLoop(x, calls, results)
+		trackExploreStreak(x, calls)
 	}
 	for i, call := range calls {
 		if results[i].HistoryValue != nil {
@@ -1108,9 +1109,110 @@ func recordToolFailure(step context.Context, tool *Tool, result ToolResult) {
 }
 
 const (
-	doomLoopWarnAt  = 3
-	doomLoopAbortAt = 5
+	doomLoopWarnAt             = 3
+	doomLoopAbortAt            = 5
+	exploreEditWarnAt          = 5
+	exploreEditRepeatEvery     = 3
+	exploreReadOnlyWarnAt      = 8
+	exploreReadOnlyRepeatEvery = 4
 )
+
+func toolHasOperation(tool *Tool, ops ...protocol.ToolOperation) bool {
+	if tool == nil {
+		return false
+	}
+	if tool.Binding != nil && tool.Binding.Operation != nil && slices.Contains(ops, *tool.Binding.Operation) {
+		return true
+	}
+	for _, op := range tool.Flow {
+		if slices.Contains(ops, op) {
+			return true
+		}
+	}
+	return false
+}
+
+func isExplorationCall(tools []Tool, call canonical.ToolRequest) (exploration bool, isRead bool) {
+	if tool := findTool(tools, call.Name); tool != nil {
+		if toolHasOperation(tool, protocol.ToolOperationReadFile, protocol.ToolOperationReadFileLines) {
+			return true, true
+		}
+		if toolHasOperation(tool, protocol.ToolOperationListDirectory, protocol.ToolOperationFindFiles, protocol.ToolOperationSearchFiles) {
+			return true, false
+		}
+	}
+	switch call.Name {
+	case "read_file", "read_tool_output", "read_session", "read_skill_resource":
+		return true, true
+	case "list_directory", "find_files", "search_files", "list_sessions", "list_subagents", "tool_search", "load_skill":
+		return true, false
+	case "call_tool":
+		var payload struct {
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(call.Arguments, &payload) == nil {
+			switch payload.Name {
+			case "read_session", "read_file":
+				return true, true
+			case "list_sessions", "search_files", "list_directory", "find_files":
+				return true, false
+			}
+		}
+	}
+	return false, false
+}
+
+// trackExploreStreak counts consecutive purely read-only exploration batches so
+// inference can nudge long read/search streaks into editing or synthesizing.
+func trackExploreStreak(x *execution, calls []canonical.ToolRequest) {
+	if len(calls) == 0 {
+		return
+	}
+	reads := 0
+	for _, call := range calls {
+		exploration, isRead := isExplorationCall(x.tools, call)
+		if !exploration {
+			x.exploreStreak = 0
+			x.exploreReads = 0
+			return
+		}
+		if isRead {
+			reads++
+		}
+	}
+	x.exploreStreak++
+	x.exploreReads += reads
+}
+
+func exploreNudge(x *execution, mode protocol.WorkMode, discussion bool) string {
+	if x.exploreStreak == 0 {
+		return ""
+	}
+	canEdit := !discussion && mode != protocol.WorkModePlan && slices.ContainsFunc(x.tools, func(t Tool) bool {
+		if t.ReadOnly {
+			return false
+		}
+		if toolHasOperation(&t, protocol.ToolOperationWriteFile, protocol.ToolOperationEditFile, protocol.ToolOperationApplyChanges) {
+			return true
+		}
+		switch t.Definition.Name {
+		case "write_file", "edit_file", "apply_patch":
+			return true
+		}
+		return false
+	})
+	warnAt, repeatEvery := exploreReadOnlyWarnAt, exploreReadOnlyRepeatEvery
+	if canEdit {
+		warnAt, repeatEvery = exploreEditWarnAt, exploreEditRepeatEvery
+	}
+	if x.exploreStreak < warnAt || (x.exploreStreak-warnAt)%repeatEvery != 0 {
+		return ""
+	}
+	if canEdit {
+		return fmt.Sprintf("<runtime-guidance>Exploration check: you have spent %d consecutive steps reading or searching (%d reads). If you already have enough evidence, start implementing on this step (or answer concisely if this is a read-only task) instead of broadening exploration.</runtime-guidance>", x.exploreStreak, x.exploreReads)
+	}
+	return fmt.Sprintf("<runtime-guidance>Exploration check: you have spent %d consecutive steps reading or searching (%d reads). If you already have enough evidence, synthesize your findings and answer concisely now instead of broadening exploration.</runtime-guidance>", x.exploreStreak, x.exploreReads)
+}
 
 func toolResultFailed(result ToolResult) bool {
 	return result.Failure != nil || result.Error || result.ReturnedError

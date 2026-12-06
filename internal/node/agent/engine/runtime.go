@@ -217,6 +217,8 @@ type execution struct {
 	inferenceCause        error
 	doomSignature         string
 	doomStreak            int
+	exploreStreak         int
+	exploreReads          int
 }
 
 func New(db *store.Handle, node protocol.NodeID, profile string, frames *feed.Hub, publish func(), options Options) *Runtime {
