@@ -51,8 +51,9 @@ type windowDockedConversation struct {
 	pickToken       uint64
 	// starterSeed chooses the starters shown over starterFor, the empty
 	// conversation they were chosen for.
-	starterFor  string
-	starterSeed uint64
+	starterFor      string
+	starterSeed     uint64
+	historyPreviews *dockedHistoryPreviewCache
 }
 
 func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conversation {
@@ -556,6 +557,13 @@ func (mounted *windowDockedConversation) header(c *ui.Context, heading string) {
 		hideNew := mounted.spec.HideNewSession
 		hideHistory := mounted.spec.HideHistory
 		if !hideNew || !hideHistory {
+			if mounted.historyPreviews == nil {
+				mounted.historyPreviews = &dockedHistoryPreviewCache{}
+			}
+			var identityName string
+			if mounted.spec.Identity != nil {
+				identityName = mounted.spec.Identity().Name
+			}
 			dockedSessionControls(c, &state.dockedSessionHistory, blocked(), selected == (protocol.SessionID{}), hideNew, hideHistory, selected, mounted.sessions, func(session *protocol.Session) {
 				if state.retired || mounted.closed || blocked() || mounted.target() != target || mounted.session != selected || mounted.readOnlyHistory != readOnly {
 					return
@@ -575,7 +583,7 @@ func (mounted *windowDockedConversation) header(c *ui.Context, heading string) {
 					return
 				}
 				mounted.focusSession(session.ID)
-			})
+			}, dockedHistoryOptions{runtime: r, identityName: identityName, previews: mounted.historyPreviews})
 		}
 		if overview != nil {
 			r.App.RenderOverviewButton(c, overviewKey, overview, shell.HeaderButton)

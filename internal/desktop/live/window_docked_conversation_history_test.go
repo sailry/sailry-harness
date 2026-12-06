@@ -2,10 +2,12 @@ package live
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
@@ -258,6 +260,183 @@ func TestWindowConversationReadOnlyHistoryTranscript(t *testing.T) {
 		defer requests.Unlock()
 		if len(requests.writes) != 0 {
 			t.Fatalf("opening and leaving history made unexpected requests: %v", requests.writes)
+		}
+	})
+}
+
+func TestDockedConversationHistoryDisplaysSingleLineTitleOrPreview(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		now := time.Now()
+		fiveMinAgo := now.Add(-5 * time.Minute).UnixMilli()
+		twoHoursAgo := now.Add(-2 * time.Hour).UnixMilli()
+
+		genericID := protocol.SessionID{11}
+		emptyID := protocol.SessionID{12}
+		titledID := protocol.SessionID{13}
+		userOnlyID := protocol.SessionID{14}
+
+		mkRun := func(id protocol.SessionID, turnByte byte, finishedMs int64) *protocol.ConversationRun {
+			run := protocol.DefaultConversationRun()
+			run.Session = id
+			run.Turn = protocol.TurnID{turnByte}
+			run.Revision = 1
+			run.Sequence = 1
+			run.Status = protocol.ConversationStatusCompleted
+			run.FinishedMs = &finishedMs
+			return &run
+		}
+
+		generic := protocol.DefaultSession()
+		generic.ID, generic.Revision, generic.Activity.Title = genericID, 1, "千问"
+		generic.Activity.Run = mkRun(genericID, 1, fiveMinAgo)
+
+		emptyTitle := protocol.DefaultSession()
+		emptyTitle.ID, emptyTitle.Revision, emptyTitle.Activity.Title = emptyID, 1, ""
+		emptyTitle.Activity.Run = mkRun(emptyID, 2, twoHoursAgo)
+
+		titled := protocol.DefaultSession()
+		titled.ID, titled.Revision, titled.Activity.Title = titledID, 1, "Fix model picker"
+		titled.Activity.Run = mkRun(titledID, 3, fiveMinAgo)
+
+		userOnly := protocol.DefaultSession()
+		userOnly.ID, userOnly.Revision, userOnly.Activity.Title = userOnlyID, 1, ""
+		userOnly.Activity.Run = mkRun(userOnlyID, 4, fiveMinAgo)
+
+		inventory := protocol.DefaultSnapshot()
+		inventory.Node = protocol.NodeID{7}
+		inventory.Sessions = []protocol.Session{generic, emptyTitle, titled, userOnly}
+
+		var requestedIDs []protocol.SessionID
+		var reqMu sync.Mutex
+		genericReply := "## Hello\n\n**World** from bot"
+		emptyReply := "Follow up `config.go` [details](https://example.com)"
+
+		userOnlyPage := protocol.DefaultConversationPage()
+		userOnlyPage.Session, userOnlyPage.Revision = userOnlyID, 1
+		userOnlyPage.Runs = []protocol.ConversationRun{*userOnly.Activity.Run}
+		userOnlyPage.Entries = []protocol.ConversationEntry{{
+			ID:       "u1",
+			Turn:     userOnly.Activity.Run.Turn,
+			Sequence: 1,
+			Author:   "user",
+			Parts:    []protocol.ConversationPart{{Kind: "text", Data: "Pending user question\nwith newline"}},
+		}}
+		userOnlySnap := protocol.DefaultConversationSnapshot()
+		userOnlySnap.Node, userOnlySnap.Sequence, userOnlySnap.Page = inventory.Node, 1, userOnlyPage
+
+		source := &liveWorkspaceBenchmarkTransport{
+			conversationTestTransport: conversationTestTransport{
+				snapshot: inventory,
+				handle: func(request protocol.Request) (link.Response, bool) {
+					if request.Command.Kind != "read_activity" {
+						return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeUnavailable}}, true
+					}
+					payload, ok := request.Command.Data.(*protocol.CommandReadActivityPayload)
+					if !ok {
+						t.Errorf("read_activity data type = %T, want *protocol.CommandReadActivityPayload", request.Command.Data)
+						return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest}}, true
+					}
+					reqMu.Lock()
+					requestedIDs = append(requestedIDs, payload.Sessions...)
+					reqMu.Unlock()
+					var out []protocol.ActivityPreview
+					for _, id := range payload.Sessions {
+						switch id {
+						case genericID:
+							out = append(out, protocol.ActivityPreview{Session: id, Text: &genericReply})
+						case emptyID:
+							out = append(out, protocol.ActivityPreview{Session: id, Text: &emptyReply})
+						case userOnlyID:
+							out = append(out, protocol.ActivityPreview{Session: id})
+						}
+					}
+					return link.Response{Output: protocol.Output{Kind: "activity", Data: out}}, true
+				},
+			},
+			conversations: map[protocol.SessionID]protocol.ConversationSnapshot{
+				userOnlyID: userOnlySnap,
+			},
+		}
+
+		controller := client.New(source)
+		if err := controller.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer controller.Close()
+		r, err := NewWithPreferences(t.Context(), controller, preferences.Open(filepath.Join(t.TempDir(), "preferences.json")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+
+		mounted := &windowDockedConversation{
+			runtime: r,
+			spec: view.ConversationSpec{
+				Draft: &view.ConversationDraft{},
+				Match: func(view.Session) bool { return true },
+				Identity: func() view.ConversationIdentity {
+					return view.ConversationIdentity{Name: "千问"}
+				},
+			},
+		}
+		defer mounted.close()
+
+		tester := uitest.Fast(func(c *ui.Context) {
+			theme.Apply(c, "", theme.Light)
+			r.beginConversationFrame()
+			ui.Column(c).Fill().Children(func() {
+				ui.Row(c).Children(func() { mounted.header(c, "") })
+				mounted.render(c)
+			})
+			r.finishFrame()
+			r.finishConversationFrame()
+		}, 640, 680, "en")
+
+		tester.Frame()
+		synctest.Wait()
+		tester.Frame()
+		if err := tester.Click(i18n.In("en", "chat_connection_history")); err != nil {
+			t.Fatalf("open history: %v, texts: %v", err, tester.Texts())
+		}
+		for range 8 {
+			synctest.Wait()
+			tester.Frame()
+			if tester.HasText("Hello World from bot") && tester.HasText("Pending user question with newline") {
+				break
+			}
+		}
+
+		if !tester.HasText("Hello World from bot") {
+			t.Fatalf("generic title did not resolve to single-line read_activity preview: %v", tester.Texts())
+		}
+		if tester.HasText("千问") {
+			t.Fatalf("bare identity name should be replaced by message preview: %v", tester.Texts())
+		}
+		if !tester.HasText("Follow up config.go details") {
+			t.Fatalf("empty title did not resolve to normalized preview: %v", tester.Texts())
+		}
+		if !tester.HasText("Fix model picker") {
+			t.Fatalf("distinct session title missing: %v", tester.Texts())
+		}
+		if !tester.HasText("Pending user question with newline") {
+			t.Fatalf("user-only cached fallback missing: %v", tester.Texts())
+		}
+		if !tester.HasText("5m") || !tester.HasText("2h") {
+			t.Fatalf("expected relative age details (5m, 2h), got: %v", tester.Texts())
+		}
+
+		reqMu.Lock()
+		requested := slices.Clone(requestedIDs)
+		reqMu.Unlock()
+		if slices.Contains(requested, titledID) {
+			t.Fatalf("read_activity should not be requested for sessions with distinct titles: %v", requested)
+		}
+
+		// Search matches against the fetched message preview text.
+		tester.Type("World from bot")
+		tester.Frame()
+		if !tester.HasText("Hello World from bot") || tester.HasText("Fix model picker") {
+			t.Fatalf("history search did not filter by message preview: %v", tester.Texts())
 		}
 	})
 }

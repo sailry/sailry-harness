@@ -132,7 +132,7 @@ func Command(c *ui.Context, key any, open *bool, query *string, sel *int, items 
 						if it.Icon != nil {
 							ui.Icon(c, it.Icon).FontSize(16).Shrink(0)
 						}
-						ui.Text(c, it.Label).FontSize(RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+						ui.Text(c, it.Label).FontSize(RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 						if it.Detail != "" {
 							ui.Text(c, it.Detail).FontSize(CaptionFont).SingleLine().Shrink(0).TextColor(p.MutedForeground)
 						}

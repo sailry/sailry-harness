@@ -6,6 +6,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -20,15 +22,16 @@ import (
 )
 
 type pluginNativeConversation struct {
-	request  string
-	session  protocol.SessionID
-	draft    *protocol.Session
-	draftID  string
-	view     *viewmodel.Conversation
-	composer *composer.State
-	context  *composer.Context
-	actions  shell.ConversationActions
-	history  dockedSessionHistory
+	request         string
+	session         protocol.SessionID
+	draft           *protocol.Session
+	draftID         string
+	view            *viewmodel.Conversation
+	composer        *composer.State
+	context         *composer.Context
+	actions         shell.ConversationActions
+	history         dockedSessionHistory
+	historyPreviews *dockedHistoryPreviewCache
 }
 
 type pluginNativeConversationRequest struct {
@@ -218,9 +221,12 @@ func (state *pluginNativeState) sessionControls(view *ui.Context, identity strin
 		state.releaseConversation(mounted)
 		state.conversations[identity] = next
 	}
+	if mounted.historyPreviews == nil {
+		mounted.historyPreviews = &dockedHistoryPreviewCache{}
+	}
 	dockedSessionControls(view, &mounted.history, blocked, mounted.draft != nil, false, false, like.ID, func() []protocol.Session {
 		return state.assistantSessions(like)
-	}, move)
+	}, move, dockedHistoryOptions{runtime: state.runtime, previews: mounted.historyPreviews})
 }
 
 func (state *pluginNativeState) startNewAssistantSession(identity string, mounted *pluginNativeConversation, like protocol.Session) {
@@ -256,10 +262,365 @@ type dockedSessionHistory struct {
 	row   int
 }
 
+type dockedHistoryPreviewEntry struct {
+	fp       string
+	text     string
+	inflight bool
+	failed   bool
+}
+
+type dockedHistoryPreviewCache struct {
+	mu      sync.Mutex
+	entries map[protocol.SessionID]dockedHistoryPreviewEntry
+}
+
+type dockedHistoryOptions struct {
+	runtime      *Runtime
+	identityName string
+	previews     *dockedHistoryPreviewCache
+}
+
+func (c *dockedHistoryPreviewCache) clearFailed() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	for id, entry := range c.entries {
+		if entry.failed && !entry.inflight {
+			delete(c.entries, id)
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *dockedHistoryPreviewCache) get(id protocol.SessionID, fp string) string {
+	if c == nil {
+		return ""
+	}
+	c.mu.Lock()
+	entry, ok := c.entries[id]
+	c.mu.Unlock()
+	if !ok || entry.fp != fp {
+		return ""
+	}
+	return entry.text
+}
+
+func (c *dockedHistoryPreviewCache) ensure(r *Runtime, sessions []protocol.Session, identityName string) {
+	if c == nil || r == nil || r.controller == nil || !r.controller.Connected() {
+		return
+	}
+	type pendingItem struct {
+		id protocol.SessionID
+		fp string
+	}
+	var toFetch []pendingItem
+	c.mu.Lock()
+	if c.entries == nil {
+		c.entries = make(map[protocol.SessionID]dockedHistoryPreviewEntry)
+	}
+	for _, s := range sessions {
+		if s.Activity.Run == nil {
+			continue
+		}
+		if !historyTitleIsGeneric(normalizeHistoryPreview(s.Activity.Title), identityName) {
+			continue
+		}
+		fp := historySessionFingerprint(s)
+		if cur, ok := c.entries[s.ID]; ok && cur.fp == fp && (cur.inflight || !cur.failed || cur.text != "") {
+			continue
+		}
+		if cur, ok := c.entries[s.ID]; ok && cur.fp == fp && cur.failed {
+			continue
+		}
+		c.entries[s.ID] = dockedHistoryPreviewEntry{fp: fp, inflight: true}
+		toFetch = append(toFetch, pendingItem{id: s.ID, fp: fp})
+	}
+	c.mu.Unlock()
+	if len(toFetch) == 0 {
+		return
+	}
+	started := r.async(func() {
+		changed := false
+		for start := 0; start < len(toFetch); start += 8 {
+			end := min(start+8, len(toFetch))
+			chunk := toFetch[start:end]
+			if r.ctx.Err() != nil {
+				c.mu.Lock()
+				for _, item := range toFetch[start:] {
+					if cur, ok := c.entries[item.id]; ok && cur.fp == item.fp && cur.inflight {
+						delete(c.entries, item.id)
+					}
+				}
+				c.mu.Unlock()
+				return
+			}
+			ids := make([]protocol.SessionID, len(chunk))
+			for i, item := range chunk {
+				ids[i] = item.id
+			}
+			req := r.controller.Prepare(protocol.Command{
+				Kind: "read_activity",
+				Data: &protocol.CommandReadActivityPayload{Sessions: ids},
+			})
+			out, err := r.controller.Execute(r.ctx, req)
+			if err != nil || out.Kind != "activity" {
+				c.mu.Lock()
+				for _, item := range chunk {
+					if cur, ok := c.entries[item.id]; ok && cur.fp == item.fp {
+						cur.inflight = false
+						cur.failed = true
+						c.entries[item.id] = cur
+					}
+				}
+				c.mu.Unlock()
+				continue
+			}
+			var previews []protocol.ActivityPreview
+			switch v := out.Data.(type) {
+			case []protocol.ActivityPreview:
+				previews = v
+			default:
+				if raw, merr := json.Marshal(out.Data); merr == nil {
+					_ = json.Unmarshal(raw, &previews)
+				}
+			}
+			byID := make(map[protocol.SessionID]string, len(previews))
+			for _, p := range previews {
+				if p.Text != nil {
+					if txt := normalizeHistoryPreview(*p.Text); txt != "" {
+						byID[p.Session] = txt
+					}
+				}
+			}
+			c.mu.Lock()
+			for _, item := range chunk {
+				if cur, ok := c.entries[item.id]; ok && cur.fp == item.fp {
+					txt := byID[item.id]
+					if txt != cur.text {
+						changed = true
+					}
+					c.entries[item.id] = dockedHistoryPreviewEntry{fp: item.fp, text: txt}
+				}
+			}
+			c.mu.Unlock()
+		}
+		if changed {
+			r.wake()
+		}
+	})
+	if !started {
+		c.mu.Lock()
+		for _, item := range toFetch {
+			if cur, ok := c.entries[item.id]; ok && cur.fp == item.fp && cur.inflight {
+				delete(c.entries, item.id)
+			}
+		}
+		c.mu.Unlock()
+	}
+}
+
+func historySessionFingerprint(s protocol.Session) string {
+	if s.Activity.Run == nil {
+		return fmt.Sprintf("r:%d", s.Revision)
+	}
+	run := s.Activity.Run
+	return fmt.Sprintf("r:%d:%s:%d:%d:%s", s.Revision, run.Turn, run.Revision, run.Sequence, run.Status)
+}
+
+func historyTitleIsGeneric(title, identityName string) bool {
+	if title == "" {
+		return true
+	}
+	name := strings.TrimSpace(identityName)
+	return name != "" && strings.EqualFold(title, name)
+}
+
+func extractHistoryAskPreview(raw string) string {
+	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
+	var out []string
+	for i := 0; i < len(lines); i++ {
+		trimmed := strings.TrimSpace(lines[i])
+		if strings.HasPrefix(trimmed, "```") {
+			lang := strings.ToLower(strings.TrimSpace(strings.TrimLeft(trimmed, "`")))
+			if lang == "sailry-ask" || lang == "sailry-task-ask" {
+				end := -1
+				for j := i + 1; j < len(lines); j++ {
+					if strings.HasPrefix(strings.TrimSpace(lines[j]), "```") {
+						end = j
+						break
+					}
+				}
+				if end > i {
+					var ask struct {
+						Question string `json:"question"`
+					}
+					body := strings.TrimSpace(strings.Join(lines[i+1:end], "\n"))
+					if json.Unmarshal([]byte(body), &ask) == nil && strings.TrimSpace(ask.Question) != "" {
+						out = append(out, strings.TrimSpace(ask.Question))
+					}
+					i = end
+					continue
+				}
+			}
+		}
+		out = append(out, lines[i])
+	}
+	return strings.Join(out, "\n")
+}
+
+func stripHistoryInlineMarkdown(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	atLineStart := true
+	for i := 0; i < len(s); {
+		if atLineStart {
+			j := i
+			for j < len(s) && s[j] == '#' {
+				j++
+			}
+			if j > i && j < len(s) && s[j] == ' ' {
+				i = j + 1
+				atLineStart = false
+				continue
+			}
+			atLineStart = false
+		}
+		if s[i] == '\n' {
+			b.WriteByte(' ')
+			i++
+			atLineStart = true
+			continue
+		}
+		if s[i] == '`' {
+			if end := strings.IndexByte(s[i+1:], '`'); end >= 0 {
+				b.WriteString(s[i+1 : i+1+end])
+				i = i + 1 + end + 1
+				continue
+			}
+			i++
+			continue
+		}
+		linkStart := i
+		if s[i] == '!' && i+1 < len(s) && s[i+1] == '[' {
+			linkStart = i + 1
+		}
+		if s[linkStart] == '[' {
+			depth := 0
+			closeBracket := -1
+			for k := linkStart; k < len(s) && s[k] != '\n'; k++ {
+				if s[k] == '[' {
+					depth++
+				} else if s[k] == ']' {
+					depth--
+					if depth == 0 {
+						closeBracket = k
+						break
+					}
+				}
+			}
+			if closeBracket > linkStart && closeBracket+1 < len(s) && s[closeBracket+1] == '(' {
+				pDepth := 0
+				closeParen := -1
+				for k := closeBracket + 1; k < len(s) && s[k] != '\n'; k++ {
+					if s[k] == '(' {
+						pDepth++
+					} else if s[k] == ')' {
+						pDepth--
+						if pDepth == 0 {
+							closeParen = k
+							break
+						}
+					}
+				}
+				if closeParen > closeBracket+1 {
+					b.WriteString(stripHistoryInlineMarkdown(s[linkStart+1 : closeBracket]))
+					i = closeParen + 1
+					continue
+				}
+			}
+		}
+		if (s[i] == '*' || s[i] == '~') && i+1 < len(s) && s[i+1] == s[i] {
+			i += 2
+			continue
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
+func normalizeHistoryPreview(raw string) string {
+	s := strings.TrimSpace(stripHistoryInlineMarkdown(extractHistoryAskPreview(raw)))
+	if s == "" {
+		return ""
+	}
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func cachedSessionPreview(r *Runtime, id protocol.SessionID) string {
+	if r == nil {
+		return ""
+	}
+	entry, ok := r.conversationCache[id]
+	if !ok {
+		return ""
+	}
+	entries := entry.state.Snapshot.Page.Entries
+	for i := len(entries) - 1; i >= 0; i-- {
+		if entries[i].Author != "assistant" {
+			continue
+		}
+		for _, part := range entries[i].Parts {
+			if part.Kind != "text" {
+				continue
+			}
+			if value, ok := detail[string](part.Data); ok {
+				if text := normalizeHistoryPreview(value); text != "" {
+					return text
+				}
+			}
+		}
+	}
+	for i := range entries {
+		if entries[i].Author != "user" {
+			continue
+		}
+		for _, part := range entries[i].Parts {
+			if part.Kind != "text" {
+				continue
+			}
+			if value, ok := detail[string](part.Data); ok {
+				if text := normalizeHistoryPreview(value); text != "" {
+					return text
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func historySessionAge(view *ui.Context, s protocol.Session) string {
+	ms := lastRun(s)
+	if ms == nil || *ms <= 0 {
+		return ""
+	}
+	d := max(view.Now().Sub(time.UnixMilli(*ms)), 0)
+	switch {
+	case d < time.Minute:
+		return i18n.T(view, "sidebar_age_seconds", "count", int(d.Seconds()))
+	case d < time.Hour:
+		return i18n.T(view, "sidebar_age_minutes", "count", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return i18n.T(view, "sidebar_age_hours", "count", int(d.Hours()))
+	}
+	return i18n.T(view, "sidebar_age_days", "count", int(d.Hours()/24))
+}
+
 // dockedSessionControls is a docked conversation's header: New (unless
 // hideNew, for a continuous conversation) and the history picker (unless
 // hideHistory). move gets nil for New, or the session chosen.
-func dockedSessionControls(view *ui.Context, history *dockedSessionHistory, blocked, draft, hideNew, hideHistory bool, current protocol.SessionID, list func() []protocol.Session, move func(*protocol.Session)) {
+func dockedSessionControls(view *ui.Context, history *dockedSessionHistory, blocked, draft, hideNew, hideHistory bool, current protocol.SessionID, list func() []protocol.Session, move func(*protocol.Session), opts dockedHistoryOptions) {
 	// A new conversation is already new: it offers only its history.
 	if !hideNew && !draft {
 		kit.IconButton(view.Key("session-new"), icons.Plus, i18n.T(view, "chat_new"), 28, false).
@@ -270,7 +631,10 @@ func dockedSessionControls(view *ui.Context, history *dockedSessionHistory, bloc
 		return
 	}
 	kit.IconButton(view.Key("session-history"), icons.History, i18n.T(view, "chat_connection_history"), 28, history.open).
-		Disabled(blocked).OnClick(func() { history.open, history.query, history.row = true, "", 0 })
+		Disabled(blocked).OnClick(func() {
+		opts.previews.clearFailed()
+		history.open, history.query, history.row = true, "", 0
+	})
 	if !history.open {
 		return
 	}
@@ -279,6 +643,8 @@ func dockedSessionControls(view *ui.Context, history *dockedSessionHistory, bloc
 		return
 	}
 	sessions := list()
+	identityName := strings.TrimSpace(opts.identityName)
+	opts.previews.ensure(opts.runtime, sessions, identityName)
 	var shown []protocol.Session
 	var items []kit.CommandItem
 	query := strings.ToLower(history.query)
@@ -291,13 +657,30 @@ func dockedSessionControls(view *ui.Context, history *dockedSessionHistory, bloc
 		}
 	}
 	for _, session := range sessions {
-		title := session.Activity.Title
-		if title == "" {
-			title = i18n.T(view, "conversation")
+		rawTitle := normalizeHistoryPreview(session.Activity.Title)
+		label := ""
+		switch {
+		case !historyTitleIsGeneric(rawTitle, identityName):
+			label = rawTitle
+		default:
+			if preview := opts.previews.get(session.ID, historySessionFingerprint(session)); preview != "" {
+				label = preview
+			} else if cached := cachedSessionPreview(opts.runtime, session.ID); cached != "" {
+				label = cached
+			} else if rawTitle != "" {
+				label = rawTitle
+			} else {
+				label = i18n.T(view, "conversation")
+			}
 		}
-		if strings.Contains(strings.ToLower(title), query) {
+		if query == "" || strings.Contains(strings.ToLower(label), query) || (rawTitle != "" && rawTitle != label && strings.Contains(strings.ToLower(rawTitle), query)) {
 			shown = append(shown, session)
-			items = append(items, kit.CommandItem{ID: session.ID.String(), Label: title, Checked: session.ID == current})
+			items = append(items, kit.CommandItem{
+				ID:      session.ID.String(),
+				Label:   label,
+				Detail:  historySessionAge(view, session),
+				Checked: session.ID == current,
+			})
 		}
 	}
 	empty := "connection_search_empty"
