@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/protocol"
+	"lukechampine.com/blake3"
 )
 
 // DemoToolCall describes one synthetic completed tool call/result pair inside
@@ -253,6 +253,10 @@ func SeedDemoSession(ctx context.Context, db *sql.Conn, nodeID protocol.NodeID, 
 		if len(t.ToolCalls) > 0 {
 			reqBlocks := make([]canonical.Block, 0, len(t.ToolCalls))
 			resBlocks := make([]canonical.Block, 0, len(t.ToolCalls))
+			toolPres := &canonical.Presentation{
+				Tools:    map[string]protocol.ToolPresentation{},
+				Displays: map[string]protocol.ToolDisplay{},
+			}
 			for k, tc := range t.ToolCalls {
 				if strings.TrimSpace(tc.Name) == "" {
 					continue
@@ -266,7 +270,14 @@ func SeedDemoSession(ctx context.Context, db *sql.Conn, nodeID protocol.NodeID, 
 				if len(res) == 0 {
 					res = json.RawMessage(`{}`)
 				}
-				sum := sha256.Sum256(res)
+				if !json.Valid(res) {
+					return protocol.Session{}, protocol.TurnID{}, invalid("demo tool result must be valid json")
+				}
+				body, err := encode(agentJSON(res))
+				if err != nil {
+					return protocol.Session{}, protocol.TurnID{}, err
+				}
+				sum := blake3.Sum256(body)
 				idx := uint64(len(reqBlocks))
 				reqBlocks = append(reqBlocks, canonical.Block{
 					Index: idx,
@@ -281,10 +292,12 @@ func SeedDemoSession(ctx context.Context, db *sql.Conn, nodeID protocol.NodeID, 
 						Name:     tc.Name,
 						Status:   canonical.ToolSuccess,
 						Format:   canonical.JSON,
-						Result:   canonical.Payload{Value: res},
+						Result:   canonical.Payload{Value: body},
 						Revision: hex.EncodeToString(sum[:]),
 					},
 				})
+				toolPres.Tools[tc.Name] = protocol.ToolPresentationDetails
+				toolPres.Displays[tc.Name] = protocol.ToolDisplay{RawResult: true}
 			}
 			if len(reqBlocks) > 0 {
 				tcTime := started.Add(4 * time.Second)
@@ -294,6 +307,7 @@ func SeedDemoSession(ctx context.Context, db *sql.Conn, nodeID protocol.NodeID, 
 					Created:    tcTime,
 					Turn:       turnID,
 					Provenance: canonical.Provenance{Author: "assistant", Branch: "main"},
+					Metadata:   canonical.Metadata{Presentation: toolPres},
 					Kind:       "message",
 					Data: &canonical.Message{
 						Role:      canonical.Assistant,
@@ -309,6 +323,7 @@ func SeedDemoSession(ctx context.Context, db *sql.Conn, nodeID protocol.NodeID, 
 					Created:    trTime,
 					Turn:       turnID,
 					Provenance: canonical.Provenance{Author: "user", Branch: "main"},
+					Metadata:   canonical.Metadata{Presentation: toolPres},
 					Kind:       "message",
 					Data: &canonical.Message{
 						Role:      canonical.User,

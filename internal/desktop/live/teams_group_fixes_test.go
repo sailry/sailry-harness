@@ -9,6 +9,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	teamsdesktop "github.com/sailry/sailry-harness/modules/teams/desktop"
 )
@@ -486,5 +487,140 @@ func TestTeamComposerStaleModelBlocksAndRecovers(t *testing.T) {
 	}
 	if gotCtx == nil || gotCtx.SendBlocked {
 		t.Fatalf("expected recovered single-model draft to be sendable, got ctx=%+v", gotCtx)
+	}
+}
+
+func TestSetSessionTeamRevisionConflictRetriesAndClearsStaleSelection(t *testing.T) {
+	provider := protocol.NewProviderID()
+	leadID := protocol.NewRoleID()
+	teamID := protocol.NewTeamID()
+	sessID := protocol.NewSessionID()
+	baseConfig := protocol.DefaultSessionConfig()
+	baseConfig.Provider, baseConfig.Model = provider, "model-a"
+
+	initialSession := protocol.Session{
+		ID:       sessID,
+		Revision: 2,
+		Config:   baseConfig,
+		Roles:    protocol.DefaultRoleSnapshot(),
+	}
+	fresherSession := initialSession
+	fresherSession.Revision = 3
+
+	attempts := 0
+	transport := &conversationTestTransport{
+		snapshot: protocol.Snapshot{
+			Node: protocol.NodeID{1},
+			Providers: []protocol.ConversationProvider{{
+				ID:           provider,
+				Enabled:      true,
+				DefaultModel: "model-a",
+				Models:       []protocol.ConversationModel{{ID: "model-a"}},
+			}},
+			Roles: []protocol.RoleProfile{{
+				ID: leadID, Key: "lead", Name: "Lead", Revision: 1,
+				Model: &protocol.RoleModel{Provider: provider, Model: "model-a"},
+			}},
+			Teams: []protocol.TeamProfile{{
+				ID: teamID, Key: "team-a", Name: "Team A", Lead: &leadID, Members: []protocol.RoleID{leadID}, Revision: 5,
+			}},
+			Sessions: []protocol.Session{initialSession},
+		},
+	}
+	transport.handle = func(req protocol.Request) (link.Response, bool) {
+		if req.Command.Kind != "set_session_team" {
+			return link.Response{}, false
+		}
+		attempts++
+		payload := req.Command.Data.(protocol.CommandSetSessionExecutionPayload)
+		if payload.ExpectedRevision == 2 {
+			return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeRevisionConflict, Message: "session revision changed"}}, true
+		}
+		updated := fresherSession
+		updated.Revision = 4
+		updated.Roles = protocol.RoleSnapshot{
+			Execution: protocol.ConversationExecutionTeam,
+			Team:      &protocol.TeamReference{ID: teamID, Revision: 5},
+			Profiles:  []protocol.RoleProfile{{ID: leadID, Key: "lead", Name: "Lead", Revision: 1}},
+		}
+		return link.Response{Output: protocol.Output{Kind: "session", Data: updated}}, true
+	}
+
+	local := client.New(transport)
+	if err := local.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = local.Close() })
+	r, _ := mountSettingsPageFixture(t, local, shell.Assemble(teamsdesktop.Register))
+	r.initTeams()
+
+	drain := func() {
+		tester := ui.NewTester(func(c *ui.Context) {
+			for {
+				r.mu.Lock()
+				if len(r.queue) == 0 {
+					r.mu.Unlock()
+					break
+				}
+				pending := r.queue
+				r.queue = nil
+				r.mu.Unlock()
+				for _, fn := range pending {
+					fn(c)
+				}
+			}
+		}, 120, 120)
+		r.workers.Wait()
+		tester.Frame()
+		r.workers.Wait()
+		tester.Frame()
+	}
+
+	// Case 1: session revision advances while set_session_team is in flight -> retries once and succeeds.
+	comp := composer.New(modelKey(provider, "model-a"))
+	comp.Team = teamID.String()
+	staleTeamRev := uint64(4)
+	r.teams.composers[sessID.String()] = &teamComposer{
+		composer:  comp,
+		revision:  2,
+		selecting: true,
+		selection: &protocol.TeamSelection{ID: teamID, Revision: &staleTeamRev},
+	}
+	r.admittedSessions[sessID.String()] = fresherSession
+
+	succeeded := false
+	failed := false
+	r.withComposerTeam(initialSession, comp, func(protocol.Session) { succeeded = true }, func() { failed = true })
+	drain()
+	if !succeeded || failed || attempts != 2 {
+		t.Fatalf("expected single retry to succeed: succeeded=%v failed=%v attempts=%d", succeeded, failed, attempts)
+	}
+
+	// Case 2: persistent revision_conflict with no fresher revision clears selecting/selection instead of looping.
+	attempts = 0
+	transport.handle = func(req protocol.Request) (link.Response, bool) {
+		if req.Command.Kind != "set_session_team" {
+			return link.Response{}, false
+		}
+		attempts++
+		return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeRevisionConflict, Message: "conflict"}}, true
+	}
+	delete(r.admittedSessions, sessID.String())
+	teamRev := uint64(5)
+	state := &teamComposer{
+		composer:  comp,
+		revision:  2,
+		selecting: true,
+		selection: &protocol.TeamSelection{ID: teamID, Revision: &teamRev},
+	}
+	r.teams.composers[sessID.String()] = state
+	succeeded, failed = false, false
+	r.withComposerTeam(initialSession, comp, func(protocol.Session) { succeeded = true }, func() { failed = true })
+	drain()
+	if succeeded || !failed || attempts != 1 {
+		t.Fatalf("expected definite failure without loop: succeeded=%v failed=%v attempts=%d", succeeded, failed, attempts)
+	}
+	if state.selecting || state.selection != nil {
+		t.Fatalf("expected stale selecting/selection cleared on failure, got selecting=%v selection=%+v", state.selecting, state.selection)
 	}
 }

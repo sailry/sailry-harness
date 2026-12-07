@@ -3,6 +3,7 @@ package application
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -483,4 +484,110 @@ func demoProjectCommand(path, name string) protocol.Command {
 	return protocol.Command{Kind: "create_project", Data: protocol.ProjectsDraft{
 		Name: name, Path: path, Source: protocol.ProjectsSource{Kind: "local"}, Appearance: protocol.DefaultProjectsAppearance(),
 	}}
+}
+
+func TestDesktopDemoSeedSessionAppendWithToolCalls(t *testing.T) {
+	isolateDesktopDemoConfig(t)
+	var seededSession protocol.SessionID
+	var seededProject protocol.ProjectID
+	config := Options{
+		Identity: identity.Desktop{ID: "example-tool-cards", DefaultProfile: filepath.Join(t.TempDir(), "regular")},
+		DemoSeed: func(ctx context.Context, w DemoWorkspace) error {
+			dir := filepath.Join(w.ProjectRoot, "docs-demo")
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return err
+			}
+			out, err := w.DoJSON(ctx, "create_project", map[string]any{
+				"name":       "Docs Demo",
+				"path":       dir,
+				"source":     map[string]any{"kind": "local"},
+				"appearance": protocol.DefaultProjectsAppearance(),
+			})
+			if err != nil {
+				return err
+			}
+			proj := out.Data.(protocol.Project)
+			seededProject = proj.ID
+			sess, _, err := w.SeedSession(ctx, DemoSession{
+				Project: &proj.ID,
+				Title:   "Docs Demo Chat",
+			})
+			if err != nil {
+				return err
+			}
+			seededSession = sess.ID
+			args, err := json.Marshal(map[string]any{
+				"project_id": proj.ID.String(),
+				"title":      "发布会简报",
+				"format":     "md",
+			})
+			if err != nil {
+				return err
+			}
+			res, err := json.Marshal(map[string]any{
+				"id":         "doc-demo-1",
+				"project_id": proj.ID.String(),
+				"title":      "发布会简报",
+				"format":     "md",
+				"revision":   1,
+			})
+			if err != nil {
+				return err
+			}
+			_, _, err = w.SeedSession(ctx, DemoSession{
+				Session: &sess.ID,
+				Turns: []DemoTurn{{
+					User:      "帮我起草发布会简报",
+					Assistant: "已为你起草发布会简报。",
+					ToolCalls: []DemoToolCall{{
+						Name:      "create_document",
+						Arguments: args,
+						Result:    res,
+					}},
+				}},
+			})
+			return err
+		},
+	}
+
+	demo, _ := startDemoTestDesktop(t, []string{"--demo", "--demo-lang", "zh"}, config)
+	convOut, err := demo.Client.Do(t.Context(), protocol.Command{
+		Kind: "read_conversation",
+		Data: protocol.CommandReadConversationPayload{Session: seededSession, Limit: 20},
+	})
+	if err != nil {
+		t.Fatalf("read seeded conversation: %v", err)
+	}
+	history := convOut.Data.(protocol.ConversationHistory)
+	calls := client.ToolCalls(history.Page)
+	if len(calls) != 1 {
+		t.Fatalf("seeded tool calls = %d, want 1", len(calls))
+	}
+	call := calls[0]
+	if call.Name != "create_document" || call.State != "returned" {
+		t.Fatalf("seeded tool call = %+v, want create_document returned", call)
+	}
+	if call.Reference == nil || call.Summary == nil || !call.Summary.HasDetails {
+		t.Fatalf("seeded tool call missing details: ref=%+v summary=%+v", call.Reference, call.Summary)
+	}
+	detail, err := demo.Client.ReadToolDetail(t.Context(), *call.Reference)
+	if err != nil {
+		t.Fatalf("read seeded tool detail: %v", err)
+	}
+	var gotArgs, gotRes map[string]any
+	if err := json.Unmarshal(detail.Arguments, &gotArgs); err != nil {
+		t.Fatalf("unmarshal detail arguments: %v", err)
+	}
+	if detail.Result == nil {
+		t.Fatalf("seeded tool detail result is nil")
+	}
+	if err := json.Unmarshal(*detail.Result, &gotRes); err != nil {
+		t.Fatalf("unmarshal detail result: %v", err)
+	}
+	if gotArgs["project_id"] != seededProject.String() || gotArgs["format"] != "md" {
+		t.Fatalf("detail arguments = %+v", gotArgs)
+	}
+	if gotRes["id"] != "doc-demo-1" || gotRes["project_id"] != seededProject.String() || gotRes["format"] != "md" {
+		t.Fatalf("detail result = %+v", gotRes)
+	}
 }

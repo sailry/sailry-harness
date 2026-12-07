@@ -765,6 +765,10 @@ func selectedMemberModels(comp *composer.State, models []composer.Model, roles p
 
 // withComposerTeam serializes exact team writes before admitting user input.
 func (r *Runtime) withComposerTeam(session protocol.Session, comp *composer.State, done func(protocol.Session), failed func()) {
+	r.withComposerTeamAttempt(session, comp, false, done, failed)
+}
+
+func (r *Runtime) withComposerTeamAttempt(session protocol.Session, comp *composer.State, retried bool, done func(protocol.Session), failed func()) {
 	if r.teams == nil || delegated(session) {
 		if !delegated(session) {
 			done(session)
@@ -879,6 +883,36 @@ func (r *Runtime) withComposerTeam(session protocol.Session, comp *composer.Stat
 		waiters := state.waiters
 		state.waiters = nil
 		if err != nil {
+			if !retried && state.pending == nil && faultCode(err) == protocol.ErrorCodeRevisionConflict {
+				current, exists := r.session(id)
+				teamRefreshed := false
+				if state.selection != nil {
+					found := false
+					for _, tm := range r.snapshot().Teams {
+						if tm.ID == state.selection.ID {
+							found = true
+							if state.selection.Revision == nil || *state.selection.Revision != tm.Revision {
+								rev := tm.Revision
+								state.selection = &protocol.TeamSelection{ID: tm.ID, Revision: &rev}
+								teamRefreshed = true
+							}
+							break
+						}
+					}
+					if !found {
+						state.selection = nil
+					}
+				}
+				if exists && (current.Revision > session.Revision || teamRefreshed) {
+					state.waiters = append(waiters, state.waiters...)
+					r.withComposerTeamAttempt(current, comp, true, done, failed)
+					return
+				}
+			}
+			if state.pending == nil {
+				state.selecting = false
+				state.selection = nil
+			}
 			if !r.failUnsubmitted(c, id, err) {
 				r.report(c, err, "session_changed")
 			}

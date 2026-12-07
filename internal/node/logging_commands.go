@@ -320,6 +320,11 @@ func rejectCommand(span *logging.Span, kind string, fault *protocol.Fault, aband
 		if fault.Code == protocol.ErrorCodeRevisionConflict {
 			expected = true
 		}
+	case "set_session_team", "set_session_config", "set_session_member_model":
+		// Optimistic-concurrency composer saves check ExpectedRevision and retry/refresh on conflict.
+		if fault.Code == protocol.ErrorCodeRevisionConflict {
+			expected = true
+		}
 	case "read_provider_account_usage":
 		// Best-effort background OAuth usage polling; upstream HTTP/network unavailability is expected.
 		if fault.Code == protocol.ErrorCodeUnavailable || fault.Code == protocol.ErrorCodeOutcomeUnknown {

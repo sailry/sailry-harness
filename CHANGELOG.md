@@ -3,6 +3,11 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.7](https://github.com/sailry/sailry-harness/releases/tag/v0.4.7)
+
+- Retry composer `set_session_team` once on stale session or team `revision_conflict`, clear stale `TeamSelection` state on definite failure, and classify optimistic-concurrency composer `revision_conflict` rejections as expected warnings instead of Sentry errors.
+- Include `DocumentFile` in Harness demo preview fixtures and format Go sources.
+
 ## [0.4.6](https://github.com/sailry/sailry-harness/releases/tag/v0.4.6)
 
 - Add an embedded offline document previewer (`docviewer`) supporting 44 rich document formats (PDF, Word/Excel/PowerPoint, OFD, EPUB, email, mindmap, and more) with Sailry dark/light theme synchronization, strict CSP without inline scripts, unified delayed loading feedback, and third-party license notices.
