@@ -399,6 +399,17 @@ func (r *Runtime) InsertWorkspaceReferences(worktree protocol.WorktreeID, paths 
 
 func safePreviewBaseName(name string) string {
 	base := path.Base(strings.ReplaceAll(strings.TrimSpace(name), "\\", "/"))
+	base = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return '_'
+		}
+		switch r {
+		case '<', '>', ':', '"', '|', '?', '*':
+			return '_'
+		}
+		return r
+	}, base)
+	base = strings.TrimRight(strings.TrimSpace(base), ". ")
 	if base == "" || base == "." || base == ".." || base == "/" {
 		return "document"
 	}

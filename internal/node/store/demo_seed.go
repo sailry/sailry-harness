@@ -97,7 +97,7 @@ func SeedDemoSession(ctx context.Context, db *sql.Conn, nodeID protocol.NodeID, 
 	if spec.Session != nil && *spec.Session != (protocol.SessionID{}) {
 		session = protocol.Session{ID: *spec.Session}
 		var worktreeText string
-		if err := db.QueryRowContext(ctx, "SELECT revision, worktree FROM sessions WHERE id=?1 AND state!='removed'", session.ID.String()).Scan(&session.Revision, &worktreeText); err != nil {
+		if err := db.QueryRowContext(ctx, "SELECT revision, COALESCE(worktree, '') FROM sessions WHERE id=?1 AND state!='removed'", session.ID.String()).Scan(&session.Revision, &worktreeText); err != nil {
 			return protocol.Session{}, protocol.TurnID{}, err
 		}
 		if worktreeText != "" {
@@ -265,6 +265,9 @@ func SeedDemoSession(ctx context.Context, db *sql.Conn, nodeID protocol.NodeID, 
 				args := tc.Arguments
 				if len(args) == 0 || string(args) == "null" {
 					args = json.RawMessage(`{}`)
+				}
+				if !json.Valid(args) {
+					return protocol.Session{}, protocol.TurnID{}, invalid("demo tool arguments must be valid json")
 				}
 				res := tc.Result
 				if len(res) == 0 {

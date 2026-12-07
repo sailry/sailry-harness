@@ -3,6 +3,11 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.8](https://github.com/sailry/sailry-harness/releases/tag/v0.4.8)
+
+- Provide default `Save as` and `Open` actions for `Services.OpenDocumentTab` and modal file previews, with cross-platform filename sanitization in `safePreviewBaseName`.
+- Support `DemoToolCall` and appending turns to existing (including projectless/nullable-worktree) sessions in `SeedDemoSession`, with JSON validation on seeded tool arguments and results.
+
 ## [0.4.7](https://github.com/sailry/sailry-harness/releases/tag/v0.4.7)
 
 - Retry composer `set_session_team` once on stale session or team `revision_conflict`, clear stale `TeamSelection` state on definite failure, and classify optimistic-concurrency composer `revision_conflict` rejections as expected warnings instead of Sentry errors.

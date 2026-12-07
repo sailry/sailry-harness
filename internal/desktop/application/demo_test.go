@@ -546,6 +546,18 @@ func TestDesktopDemoSeedSessionAppendWithToolCalls(t *testing.T) {
 					}},
 				}},
 			})
+			if err != nil {
+				return err
+			}
+			// Appending to a projectless session (NULL worktree) must also succeed.
+			projectless, _, err := w.SeedSession(ctx, DemoSession{Title: "Projectless Demo Chat"})
+			if err != nil {
+				return err
+			}
+			_, _, err = w.SeedSession(ctx, DemoSession{
+				Session: &projectless.ID,
+				Turns:   []DemoTurn{{User: "hi", Assistant: "hello"}},
+			})
 			return err
 		},
 	}
