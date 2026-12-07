@@ -8,6 +8,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 )
 
@@ -97,3 +98,37 @@ func TestAttachAsksTheWindowPicker(t *testing.T) {
 }
 
 func first(tt *ui.Tester, _ *composer.State) *ui.Tester { return tt }
+
+func TestAttachMenuReplacesDirectClick(t *testing.T) {
+	uitest.Parallel(t)
+	asked := 0
+	extra := 0
+	state := composer.New(preview.DemoModel)
+	state.SetAttachmentCallbacks(&composer.AttachmentCallbacks{Pick: func() { asked++ }})
+	tt := trayOf(state, &owner{}, "en", func() *composer.Context {
+		return &composer.Context{
+			AttachMenu: func(_ *ui.Context, m *kit.Menu, pickLocal func()) {
+				if m.Item("Upload local files").Disabled(pickLocal == nil).Chosen() {
+					pickLocal()
+				}
+				if m.Item("Pick from library").Chosen() {
+					extra++
+				}
+			},
+		}
+	})
+	tt.Frame()
+	if err := tt.Click(i18n.In("en", "composer_attachment")); err != nil {
+		t.Fatal(err)
+	}
+	if asked != 0 {
+		t.Fatalf("clicking + with AttachMenu called Pick directly (%d times)", asked)
+	}
+	if err := tt.Click("Upload local files"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if asked != 1 || extra != 0 {
+		t.Fatalf("menu local upload: asked=%d extra=%d, want 1, 0", asked, extra)
+	}
+}

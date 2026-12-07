@@ -18,7 +18,10 @@ type Context struct {
 	SingleModel, HideDevelopment, HideModelPicker bool
 	TopSlot, ToolbarSlot                          func(*ui.Context)
 	ToolbarCompactSlot                            func(*ui.Context)
-	Models                                        []Model
+	// AttachMenu, when set, turns the "+" attach button into a host-built popup
+	// menu. pickLocal invokes the native file picker when available (nil if not).
+	AttachMenu func(c *ui.Context, m *kit.Menu, pickLocal func())
+	Models     []Model
 	// ProfileModels explains an empty Models list on a single-model mount.
 	ProfileModels ProfileModelStatus
 	// MemberModels are the models a team member may take, nil for Models:

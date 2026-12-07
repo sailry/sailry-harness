@@ -770,6 +770,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 		}
 		context.TopSlot, context.ToolbarSlot = mounted.spec.ComposerTop, mounted.spec.ComposerToolbar
 		context.ToolbarCompactSlot = mounted.spec.ComposerToolbarCompact
+		context.AttachMenu = mounted.spec.ComposerAttachMenu
 		if mounted.spec.ComposerNotice != nil && (context.Notice == nil || len(context.Models) > 0) {
 			if notice := mounted.spec.ComposerNotice(c); notice != nil && strings.TrimSpace(notice.Text) != "" {
 				context.Notice = &composer.TrayNotice{

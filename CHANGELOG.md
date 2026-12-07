@@ -3,6 +3,11 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.9](https://github.com/sailry/sailry-harness/releases/tag/v0.4.9)
+
+- Sanitize top-level `oneOf`, `allOf`, and `anyOf` combinators from Anthropic Messages tool `input_schema` definitions (merging branch properties and unconditional `allOf` required fields while preserving nested combinators and local engine validation).
+- Add `ConversationSpec.ComposerAttachMenu` and `composer.Context.AttachMenu` so host pages can replace the direct-click `+` attach button with a custom popup menu, and extend `WorkspaceSlots.WideDetails` sizing and drag-resize support to scoped native right panels.
+
 ## [0.4.8](https://github.com/sailry/sailry-harness/releases/tag/v0.4.8)
 
 - Provide default `Save as` and `Open` actions for `Services.OpenDocumentTab` and modal file previews, with cross-platform filename sanitization in `safePreviewBaseName`.

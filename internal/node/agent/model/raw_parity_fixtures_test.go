@@ -347,6 +347,14 @@ func checkRawRustCapture(t *testing.T, golden rawRustCapture, actual capturedReq
 		// Production Responses requests with tools explicitly enable parallel tool calls.
 		expected = bytes.Replace(expected, []byte(`,"stream":true`), []byte(`,"parallel_tool_calls":true,"stream":true`), 1)
 	}
+	if golden.Case == "schema-anthropic" || golden.Case == "anthropic-oauth" {
+		// Anthropic /v1/messages rejects oneOf, allOf, and anyOf at the top level of tools.*.input_schema (HTTP 400).
+		expected = bytes.Replace(expected, []byte(`,"oneOf":[{"properties":{"action":{"const":"read"}}},{"properties":{"action":{"const":"write"}},"required":["path"]}]`), nil, 1)
+		if golden.Case == "anthropic-oauth" {
+			// Removing top-level oneOf changes the serialized request body hash in x-anthropic-billing-header.
+			expected = bytes.Replace(expected, []byte(`cch=955a9`), []byte(`cch=bedd3`), 1)
+		}
+	}
 	if !bytes.Equal(actual.Raw, expected) {
 		offset := 0
 		for offset < len(actual.Raw) && offset < len(expected) && actual.Raw[offset] == expected[offset] {

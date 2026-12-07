@@ -343,10 +343,10 @@ type WorkspaceSlots struct {
 	DetailsHeader       func(*ui.Context)
 	Title               func(*ui.Context)
 	Header              func(*ui.Context)
-	// WideDetails lets the details share the main area instead of keeping to
-	// a side column: they open at half of it and may be dragged past the
-	// usual maximum, as a preview beside a conversation. DefaultDetailsWidth
-	// is then ignored.
+	// WideDetails lets the details or a scoped right panel (PanelScope) share
+	// the main area instead of keeping to a side column: it opens at half of
+	// the workspace area and may be dragged past the usual maximum, as a
+	// preview beside a conversation. DefaultDetailsWidth is then ignored.
 	WideDetails bool
 	// HideDetailsToggle omits the Shell header's details toggle without
 	// affecting the details panel.

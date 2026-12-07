@@ -177,3 +177,47 @@ func TestCanHostModulePanel(t *testing.T) {
 		t.Fatal("HostPage must not host module panel tabs")
 	}
 }
+
+func TestWideNativePanelDefaultsToHalfWorkspaceWidth(t *testing.T) {
+	const route Page = "example.com/studio-wide"
+	page := NativePage{
+		Page: route, Feature: Feature{ID: string(route), Label: "Studio", Icon: icons.FileText},
+		BindWindow: func(WindowContext) WindowBinding {
+			return WindowBinding{
+				Render: func(*ui.Context) {},
+				Slots: func() WorkspaceSlots {
+					return WorkspaceSlots{
+						PreferenceKey:   "studio-wide/panel",
+						MinDetailsWidth: 360,
+						WideDetails:     true,
+						Navigation:      func(*ui.Context) {},
+						PanelScope:      func() string { return "session-1" },
+					}
+				},
+			}
+		},
+	}
+	a := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, page)
+	a.BindWindow(t.Context())
+	a.Navigate(route)
+	a.SyncNativePages()
+	a.syncNativeWorkspace()
+	a.OpenModulePanelTab(panel.Tab{Kind: panel.Kind("module:preview"), ID: "img-1"}, panel.ModuleTab{
+		Title: "img-1",
+		Icon:  icons.FileText,
+	})
+	if !a.wideNativePanel() {
+		t.Fatal("expected wideNativePanel active")
+	}
+	// On a 1600px window with 240px nav and 56px rail: room = 1304, 50% = 652.
+	want := (float32(1600) - RailWidth - NavWidth) / 2
+	got := a.clampPluginDetails(a.pluginWorkspacePrefs().Width, 1600, NavWidth)
+	if got != want {
+		t.Fatalf("expected 50%% default width %v, got %v", want, got)
+	}
+	// Custom dragged width is preserved.
+	a.pluginWorkspacePrefs().Width = 520
+	if got := a.clampPluginDetails(a.pluginWorkspacePrefs().Width, 1600, NavWidth); got != 520 {
+		t.Fatalf("expected dragged width 520 preserved, got %v", got)
+	}
+}

@@ -579,7 +579,7 @@ func (a *App) frame(c *ui.Context, root ui.Element) frame {
 	// sidebar's motion does not toggle it.
 	nav := f.navWidth * navTarget
 	f.panelW = ClampPanel(a.PanelWidth, w, nav)
-	if a.workspaceDetails() {
+	if a.workspaceDetails() || a.wideNativePanel() {
 		f.panelW = a.clampPluginDetails(a.pluginWorkspacePrefs().Width, w, nav)
 	}
 	f.fitted = PanelFits(w, nav, f.panelW)
@@ -691,7 +691,7 @@ func (a *App) details(c *ui.Context, f frame, fill ui.Color) {
 		clamp := func(v float32) float32 {
 			return ClampPanel(v, f.window, nav)
 		}
-		if a.workspaceDetails() {
+		if a.workspaceDetails() || a.wideNativePanel() {
 			width, reset = &a.pluginWorkspacePrefs().Width, a.pluginDetailsDefault
 			clamp = func(v float32) float32 { return a.clampPluginDetails(v, f.window, nav) }
 		}
@@ -881,6 +881,10 @@ func (a *App) hasNativePanel() bool {
 
 func (a *App) nativePanelActive() bool {
 	return a.hasNativePanel() && a.PanelOpen && (a.hasScopedModulePanel() || len(a.Panel.Tabs) > 0)
+}
+
+func (a *App) wideNativePanel() bool {
+	return a.nativePanelActive() && a.pluginDetailsWide
 }
 
 // togglePageDetails handles pages with their own right column, not the

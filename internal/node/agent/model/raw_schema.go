@@ -36,7 +36,7 @@ func SetToolSchemas(call *fantasy.Call, schemas map[string]json.RawMessage) {
 	call.ProviderOptions[toolSchemasKey] = &toolSchemas{Values: values}
 }
 
-func declarationSchema(call fantasy.Call, name string, schema any, chat bool) (json.RawMessage, error) {
+func declarationSchema(call fantasy.Call, name string, schema any, kind string) (json.RawMessage, error) {
 	var raw json.RawMessage
 	if source, ok := call.ProviderOptions[toolSchemasKey].(*toolSchemas); ok {
 		raw = source.Values[name]
@@ -48,7 +48,8 @@ func declarationSchema(call fantasy.Call, name string, schema any, chat bool) (j
 			return nil, err
 		}
 	}
-	if chat {
+	switch kind {
+	case "chat":
 		if len(bytes.TrimSpace(raw)) > 0 && bytes.TrimSpace(raw)[0] == '{' {
 			fields, err := schemaMembers(raw)
 			if err != nil {
@@ -64,12 +65,173 @@ func declarationSchema(call fantasy.Call, name string, schema any, chat bool) (j
 			raw = schemaJSON(fields)
 		}
 		return chatSchemaJSON(raw)
+	case "anthropic":
+		return anthropicSchemaJSON(raw)
+	default:
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, raw); err != nil {
+			return nil, err
+		}
+		return compact.Bytes(), nil
 	}
-	var compact bytes.Buffer
-	if err := json.Compact(&compact, raw); err != nil {
+}
+
+// anthropicSchemaJSON adapts a tool input_schema for Anthropic's Messages API,
+// which rejects oneOf, allOf, and anyOf at the top level of input_schema with
+// HTTP 400 while allowing them inside nested properties and $defs.
+func anthropicSchemaJSON(raw []byte) (json.RawMessage, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, raw); err != nil {
+			return nil, err
+		}
+		return compact.Bytes(), nil
+	}
+	fields, err := schemaMembers(trimmed)
+	if err != nil {
 		return nil, err
 	}
-	return compact.Bytes(), nil
+	hasType := false
+	hasTopCombinator := false
+	for _, field := range fields {
+		switch field.name {
+		case "type":
+			hasType = true
+		case "oneOf", "allOf", "anyOf":
+			hasTopCombinator = true
+		}
+	}
+	if hasType && !hasTopCombinator {
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, trimmed); err != nil {
+			return nil, err
+		}
+		return compact.Bytes(), nil
+	}
+
+	var (
+		props        []schemaMember
+		propSeen     = map[string]bool{}
+		propsChanged bool
+		required     []string
+		reqSeen      = map[string]bool{}
+		reqChanged   bool
+	)
+	for _, field := range fields {
+		switch field.name {
+		case "properties":
+			if t := bytes.TrimSpace(field.raw); len(t) > 0 && t[0] == '{' {
+				if existing, err := schemaMembers(t); err == nil {
+					props = existing
+					for _, p := range existing {
+						propSeen[p.name] = true
+					}
+				}
+			}
+		case "required":
+			var existing []string
+			if json.Unmarshal(field.raw, &existing) == nil {
+				required = existing
+				for _, r := range existing {
+					reqSeen[r] = true
+				}
+			}
+		}
+	}
+
+	kept := make([]schemaMember, 0, len(fields)+1)
+	for _, field := range fields {
+		if field.name != "oneOf" && field.name != "allOf" && field.name != "anyOf" {
+			kept = append(kept, field)
+			continue
+		}
+		var branches []json.RawMessage
+		if json.Unmarshal(field.raw, &branches) == nil {
+			for _, branch := range branches {
+				bt := bytes.TrimSpace(branch)
+				if len(bt) == 0 || bt[0] != '{' {
+					continue
+				}
+				bFields, err := schemaMembers(bt)
+				if err != nil {
+					continue
+				}
+				hasIf := false
+				for _, bf := range bFields {
+					if bf.name == "if" {
+						hasIf = true
+						break
+					}
+				}
+				for _, bf := range bFields {
+					switch bf.name {
+					case "properties":
+						if pt := bytes.TrimSpace(bf.raw); len(pt) > 0 && pt[0] == '{' {
+							if bProps, err := schemaMembers(pt); err == nil {
+								for _, bp := range bProps {
+									if !propSeen[bp.name] {
+										props = append(props, bp)
+										propSeen[bp.name] = true
+										propsChanged = true
+									}
+								}
+							}
+						}
+					case "required":
+						if field.name == "allOf" && !hasIf {
+							var bReq []string
+							if json.Unmarshal(bf.raw, &bReq) == nil {
+								for _, r := range bReq {
+									if !reqSeen[r] {
+										required = append(required, r)
+										reqSeen[r] = true
+										reqChanged = true
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if propsChanged {
+		encodedProps := json.RawMessage(schemaJSON(props))
+		updated := false
+		for i := range kept {
+			if kept[i].name == "properties" {
+				kept[i].raw = encodedProps
+				updated = true
+				break
+			}
+		}
+		if !updated {
+			kept = append(kept, schemaMember{"properties", encodedProps})
+		}
+	}
+	if reqChanged {
+		encodedReq, err := json.Marshal(required)
+		if err != nil {
+			return nil, err
+		}
+		updated := false
+		for i := range kept {
+			if kept[i].name == "required" {
+				kept[i].raw = encodedReq
+				updated = true
+				break
+			}
+		}
+		if !updated {
+			kept = append(kept, schemaMember{"required", encodedReq})
+		}
+	}
+	if !hasType {
+		kept = append(kept, schemaMember{"type", json.RawMessage(`"object"`)})
+	}
+	return schemaJSON(kept), nil
 }
 
 // A schema member retains the declaration's lexical object order. This walker

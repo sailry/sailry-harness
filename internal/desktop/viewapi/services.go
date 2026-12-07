@@ -187,6 +187,10 @@ type ConversationSpec struct {
 	// ComposerToolbarCompact replaces it when the editor gets narrow.
 	ComposerTop, ComposerToolbar func(*ui.Context)
 	ComposerToolbarCompact       func(*ui.Context)
+	// ComposerAttachMenu, when set, turns the composer's "+" attach button into
+	// a popup menu populated by the host. pickLocal triggers the native OS file
+	// picker (nil when file picking is unavailable). nil keeps direct-click attach.
+	ComposerAttachMenu func(c *ui.Context, m *kit.Menu, pickLocal func())
 	// ComposerNotice, when non-nil and returning a non-empty notice, renders a
 	// status tray stacked onto the top edge of the composer surface (sharing the
 	// queue tray's tucked layout).

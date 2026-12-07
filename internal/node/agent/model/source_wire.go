@@ -311,7 +311,7 @@ func sourceTools(kind string, value any, call fantasy.Call) (any, error) {
 		}
 		for i := range result {
 			var err error
-			result[i].InputSchema, err = declarationSchema(call, result[i].Name, result[i].InputSchema, false)
+			result[i].InputSchema, err = declarationSchema(call, result[i].Name, result[i].InputSchema, "anthropic")
 			if err != nil {
 				return nil, err
 			}
@@ -324,7 +324,7 @@ func sourceTools(kind string, value any, call fantasy.Call) (any, error) {
 		}
 		for i := range result {
 			var err error
-			result[i].Parameters, err = declarationSchema(call, result[i].Name, result[i].Parameters, false)
+			result[i].Parameters, err = declarationSchema(call, result[i].Name, result[i].Parameters, "responses")
 			if err != nil {
 				return nil, err
 			}
@@ -345,7 +345,7 @@ func sourceTools(kind string, value any, call fantasy.Call) (any, error) {
 		for i := range result.FunctionDeclarations {
 			var err error
 			tool := &result.FunctionDeclarations[i]
-			tool.ParametersJSONSchema, err = declarationSchema(call, tool.Name, tool.ParametersJSONSchema, false)
+			tool.ParametersJSONSchema, err = declarationSchema(call, tool.Name, tool.ParametersJSONSchema, "google")
 			if err != nil {
 				return nil, err
 			}
@@ -359,7 +359,7 @@ func sourceTools(kind string, value any, call fantasy.Call) (any, error) {
 		for i := range result {
 			var err error
 			tool := &result[i].Function
-			tool.Parameters, err = declarationSchema(call, tool.Name, tool.Parameters, true)
+			tool.Parameters, err = declarationSchema(call, tool.Name, tool.Parameters, "chat")
 			if err != nil {
 				return nil, err
 			}

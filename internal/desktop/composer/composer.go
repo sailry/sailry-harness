@@ -654,8 +654,21 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 			start.MinWidth(0).Shrink(1)
 		}
 		start.Children(func() {
-			kit.IconButton(c.Key("attach"), icons.Plus, i18n.T(c, "composer_attachment"), 32, false).Radius(16).
-				Shrink(0).Disabled(!s.canPickFiles(ctx)).OnClick(func() { s.openFiles(c, ctx) })
+			if ctx.AttachMenu != nil && !ctx.Readonly {
+				var pickLocal func()
+				if s.canPickFiles(ctx) {
+					pickLocal = func() { s.openFiles(c, ctx) }
+				}
+				kit.MenuButton(c.Key("attach"), "composer-attach", func(b ui.Element) {
+					kit.IconLook(c, b, icons.Plus, i18n.T(c, "composer_attachment"), "", 32, false)
+					b.Radius(16).Shrink(0)
+				}, func(m *kit.Menu) {
+					ctx.AttachMenu(c, m, pickLocal)
+				}, kit.MenuOptions{At: ui.AnchorTopStart, Self: ui.AnchorBottomStart, Fill: true, MaxHeight: 360})
+			} else {
+				kit.IconButton(c.Key("attach"), icons.Plus, i18n.T(c, "composer_attachment"), 32, false).Radius(16).
+					Shrink(0).Disabled(!s.canPickFiles(ctx)).OnClick(func() { s.openFiles(c, ctx) })
+			}
 			if slot != nil {
 				slot(c.Key("native-toolbar"))
 			}
