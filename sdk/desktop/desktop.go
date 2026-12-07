@@ -18,6 +18,7 @@ type DemoWorkspace = application.DemoWorkspace
 // DemoSession, DemoTurn, and DemoTaskWork describe synthetic conversation and
 // task-work records seeded into an isolated --demo Node profile.
 type (
+	DemoToolCall = application.DemoToolCall
 	DemoSession  = application.DemoSession
 	DemoTurn     = application.DemoTurn
 	DemoTaskWork = application.DemoTaskWork

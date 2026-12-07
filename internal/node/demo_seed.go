@@ -9,6 +9,7 @@ import (
 )
 
 type (
+	DemoToolCall = store.DemoToolCall
 	DemoTurn     = store.DemoTurn
 	DemoSession  = store.DemoSession
 	DemoTaskWork = store.DemoTaskWork

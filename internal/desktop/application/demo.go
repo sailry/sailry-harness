@@ -27,6 +27,7 @@ import (
 type DemoSeed func(context.Context, DemoWorkspace) error
 
 type (
+	DemoToolCall = node.DemoToolCall
 	DemoTurn     = node.DemoTurn
 	DemoSession  = node.DemoSession
 	DemoTaskWork = node.DemoTaskWork

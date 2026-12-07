@@ -27,12 +27,12 @@ import (
 // the controller side of each Node's browser calls, and the sandboxed
 // document views. Everything but serving runs on MyGo's main thread.
 type browserState struct {
-	window     *mygo.Window
-	available  bool
-	tabs       map[string]*browserTab
-	watching   bool
-	watchTimer *time.Timer
-	serving    map[*Runtime]context.CancelFunc
+	window          *mygo.Window
+	available       bool
+	tabs            map[string]*browserTab
+	watching        bool
+	watchTimer      *time.Timer
+	serving         map[*Runtime]context.CancelFunc
 	documents       map[string]*documentView
 	docServer       *docviewer.Server
 	docServerFailed bool

@@ -23,6 +23,7 @@ const Limit = 2 << 20
 // Open out, as for a file on no disk another app can read.
 type Callbacks struct {
 	OpenExternal func()
+	Download     func()
 	Image        func(kit.ImageAction, conversation.Image)
 	Markdown     *markdown.Options
 	// Render draws a preview the owner draws itself (a published artifact's
@@ -57,6 +58,9 @@ func Tools(c *ui.Context, f conversation.File, cb Callbacks) {
 			kit.Copied(c)
 		})
 	}
+	if cb.Download != nil {
+		kit.IconButton(c.Key("download"), icons.Download, i18n.T(c, "files_download"), 28, false).OnClick(cb.Download)
+	}
 	if cb.OpenExternal != nil {
 		kit.IconButton(c.Key("open"), icons.ExternalLink, i18n.T(c, "files_open_system"), 28, false).OnClick(cb.OpenExternal)
 	}
@@ -87,8 +91,15 @@ func Content(c *ui.Context, v *View, key string, f conversation.File, cb Callbac
 				}
 				ui.Progress(c.Key("progress"), value).FillWidth().MaxWidth(360).Height(4).Label(i18n.T(c, name))
 			}
-			if name != "artifact_preview_loading" && cb.OpenExternal != nil {
-				kit.Secondary(c.Key("system"), i18n.T(c, "files_open_system")).AlignSelf(ui.Start).OnClick(cb.OpenExternal)
+			if name != "artifact_preview_loading" && (cb.Download != nil || cb.OpenExternal != nil) {
+				ui.Row(c.Key("actions")).Gap(8).AlignSelf(ui.Start).Children(func() {
+					if cb.Download != nil {
+						kit.Secondary(c.Key("download"), i18n.T(c, "files_download")).OnClick(cb.Download)
+					}
+					if cb.OpenExternal != nil {
+						kit.Secondary(c.Key("system"), i18n.T(c, "files_open_system")).OnClick(cb.OpenExternal)
+					}
+				})
 			}
 		})
 	}
@@ -120,8 +131,15 @@ func Content(c *ui.Context, v *View, key string, f conversation.File, cb Callbac
 		// Nothing here can draw it: the preview names the file, and Open
 		// hands it to its app where there is one.
 		kit.Result(c, kit.ResultProps{Icon: conversation.FileIcon(f), Title: f.Name(), SubTitle: conversation.Kind(c, f), Extra: func() {
-			if cb.OpenExternal != nil {
-				kit.Secondary(c.Key("system"), i18n.T(c, "files_open_system")).OnClick(cb.OpenExternal)
+			if cb.Download != nil || cb.OpenExternal != nil {
+				ui.Row(c.Key("actions")).Gap(8).Children(func() {
+					if cb.Download != nil {
+						kit.Secondary(c.Key("download"), i18n.T(c, "files_download")).OnClick(cb.Download)
+					}
+					if cb.OpenExternal != nil {
+						kit.Secondary(c.Key("system"), i18n.T(c, "files_open_system")).OnClick(cb.OpenExternal)
+					}
+				})
 			}
 		}}).Grow(1).Justify(ui.Center)
 		return

@@ -2,6 +2,8 @@ package live
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -256,4 +258,71 @@ func TestOpenDocumentTabFallbackWhenPageOwnsDetails(t *testing.T) {
 	if rt.App.HasPanelTab(tab) || rt.App.Panel.IsModuleTab(tab) {
 		t.Fatalf("fallback must not dump tab into background panel: tabs=%v", rt.App.Panel.Tabs)
 	}
+}
+
+func TestOpenDocumentTabDefaultOpenExternalAndDownload(t *testing.T) {
+	const route shell.Page = "example.com/studio-docs"
+	page := shell.NativePage{
+		Page:    route,
+		Feature: shell.Feature{ID: string(route), Label: "Docs"},
+		BindWindow: func(shell.WindowContext) shell.WindowBinding {
+			return shell.WindowBinding{Render: func(*ui.Context) {}}
+		},
+	}
+	rt, host, drain := newDocumentTabTestHarness(t, page)
+	rt.App.Navigate(route)
+	rt.App.SyncNativePages()
+
+	openedCh := make(chan string, 1)
+	saveDest := filepath.Join(t.TempDir(), "saved-deck.pptx")
+	rt.attachments = &attachmentState{
+		ctx: rt.ctx,
+		native: NativeFileActions{
+			OpenLocal: func(p string) { openedCh <- p },
+			SaveFile:  func(_ string, reply func(string)) { reply(saveDest) },
+		},
+	}
+
+	payload := []byte("PK\x03\x04test-pptx-content")
+	if !host.openDocumentTab(view.DocumentTabSpec{
+		Key:  "deck-1",
+		Name: "发布会演示稿.pptx",
+		Data: payload,
+	}) {
+		t.Fatal("openDocumentTab returned false")
+	}
+	drain()
+
+	tt := ui.NewTesterWith(rt.App.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tt.SetLocale("en")
+	tt.Frame()
+
+	// Default external open writes bytes to a managed temp file and invokes OpenLocal.
+	if err := tt.Click("Open"); err != nil {
+		t.Fatalf("click open external: %v (texts=%v)", err, tt.Texts())
+	}
+	drain()
+	select {
+	case opened := <-openedCh:
+		got, err := os.ReadFile(opened)
+		if err != nil || string(got) != string(payload) {
+			t.Fatalf("opened file %q content=%q err=%v", opened, got, err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for OpenLocal")
+	}
+
+	// Default download invokes SaveFile and writes exact bytes.
+	if err := tt.Click("Save as"); err != nil {
+		t.Fatalf("click download: %v (texts=%v)", err, tt.Texts())
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		drain()
+		if got, err := os.ReadFile(saveDest); err == nil && string(got) == string(payload) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("saved file %q did not receive payload", saveDest)
 }

@@ -157,6 +157,14 @@ func (h *windowViewHost) openDocumentTab(spec view.DocumentTabSpec) bool {
 				callbacks := fileview.Callbacks{
 					OpenExternal: spec.OpenExternal,
 				}
+				if curFile.State == conversation.PreviewReady && len(raw) > 0 {
+					if callbacks.OpenExternal == nil && root.canOpenLocalBytes() {
+						callbacks.OpenExternal = func() { root.openLocalBytes(base, raw) }
+					}
+					if root.canSaveLocalBytes() {
+						callbacks.Download = func() { root.saveLocalBytes(base, raw) }
+					}
+				}
 				if curFile.Kind == conversation.DocumentFile && curFile.State == conversation.PreviewReady {
 					callbacks.Render = func(c *ui.Context, f conversation.File) bool {
 						if root.richDocumentView(c, richDocumentSource{id: tabID, name: f.Name(), digest: digest, data: raw}) {
@@ -244,6 +252,9 @@ func (h *windowViewHost) openDocumentTab(spec view.DocumentTabSpec) bool {
 				loaded.Kind = conversation.OtherFile
 			default:
 				loaded.Text = string(data)
+			}
+			if loaded.State == conversation.PreviewReady && len(data) > 0 && len(raw) == 0 {
+				raw = data
 			}
 			root.enqueue(func(c *ui.Context) {
 				state.mu.Lock()

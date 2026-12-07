@@ -91,17 +91,17 @@ func (sb *sharedBrowser) shutdown(graceful bool) {
 
 // session is one conversation session's handle on the Node's shared browser.
 type session struct {
-	ctx       context.Context // the browser; done when its process/connection exits
-	cancel    context.CancelFunc
+	ctx         context.Context // the browser; done when its process/connection exits
+	cancel      context.CancelFunc
 	shared      *sharedBrowser
 	appleScript *appleScriptSession
 	usesRoot    bool
-	attached  bool
-	profile   string // user data directory (managed mode)
-	temporary string // uploads and downloads, removed with the session
-	group     *processGroup
-	closing   sync.Once
-	clock     clockwork.Clock
+	attached    bool
+	profile     string // user data directory (managed mode)
+	temporary   string // uploads and downloads, removed with the session
+	group       *processGroup
+	closing     sync.Once
+	clock       clockwork.Clock
 	// resumed says the shared profile already existed when this managed
 	// browser started.
 	resumed bool

@@ -1,10 +1,12 @@
 package live
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -218,6 +220,9 @@ func (r *Runtime) ownedDownloadDirectory() (string, func(), error) {
 		release()
 		return "", nil, context.Canceled
 	}
+	if state.temporary == nil {
+		state.temporary = map[string]func(){}
+	}
 	state.temporary[directory] = release
 	state.mu.Unlock()
 	return directory, func() { state.mu.Lock(); delete(state.temporary, directory); state.mu.Unlock(); release() }, nil
@@ -389,5 +394,86 @@ func (r *Runtime) InsertWorkspaceReferences(worktree protocol.WorktreeID, paths 
 			}
 		}
 		r.App.Composer(selected).InsertFiles(paths, "")
+	})
+}
+
+func safePreviewBaseName(name string) string {
+	base := path.Base(strings.ReplaceAll(strings.TrimSpace(name), "\\", "/"))
+	if base == "" || base == "." || base == ".." || base == "/" {
+		return "document"
+	}
+	return base
+}
+
+func (r *Runtime) canOpenLocalBytes() bool {
+	root := r.localRuntime()
+	return root != nil && root.attachments != nil && root.attachments.native.OpenLocal != nil
+}
+
+func (r *Runtime) canSaveLocalBytes() bool {
+	root := r.localRuntime()
+	return root != nil && root.attachments != nil && root.attachments.native.SaveFile != nil
+}
+
+func (r *Runtime) openLocalBytes(name string, data []byte) {
+	root := r.localRuntime()
+	if root == nil || root.attachments == nil || root.attachments.native.OpenLocal == nil || len(data) == 0 {
+		return
+	}
+	native := root.attachments.native
+	payload := bytes.Clone(data)
+	base := safePreviewBaseName(name)
+	root.async(func() {
+		directory, release, err := root.ownedDownloadDirectory()
+		if err != nil {
+			root.enqueue(func(c *ui.Context) { root.downloadOutcome(c, err) })
+			return
+		}
+		dest := filepath.Join(directory, base)
+		target, err := prepareDownloadDestination(dest)
+		if err == nil {
+			defer target.close()
+			_, err = target.file.Write(payload)
+			if err == nil {
+				err = target.publish(root.attachments.ctx)
+			}
+		}
+		if err != nil {
+			release()
+			root.enqueue(func(c *ui.Context) { root.downloadOutcome(c, err) })
+			return
+		}
+		root.enqueue(func(*ui.Context) { native.OpenLocal(dest) })
+	})
+}
+
+func (r *Runtime) saveLocalBytes(name string, data []byte) {
+	root := r.localRuntime()
+	if root == nil || root.attachments == nil || root.attachments.native.SaveFile == nil || len(data) == 0 {
+		return
+	}
+	native := root.attachments.native
+	payload := bytes.Clone(data)
+	native.SaveFile(safePreviewBaseName(name), func(dest string) {
+		if strings.TrimSpace(dest) == "" {
+			return
+		}
+		root.async(func() {
+			target, err := prepareDownloadDestination(dest)
+			if err == nil {
+				defer target.close()
+				_, err = target.file.Write(payload)
+				if err == nil {
+					err = target.publish(root.attachments.ctx)
+				}
+			}
+			root.enqueue(func(c *ui.Context) {
+				if err != nil {
+					root.downloadOutcome(c, err)
+					return
+				}
+				kit.Toast(c, kit.Done, i18n.T(c, "files_download_done"))
+			})
+		})
 	})
 }

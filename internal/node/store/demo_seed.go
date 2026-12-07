@@ -2,7 +2,10 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -11,6 +14,14 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+// DemoToolCall describes one synthetic completed tool call/result pair inside
+// a DemoTurn so product observers render real action cards in --demo mode.
+type DemoToolCall struct {
+	Name      string
+	Arguments json.RawMessage
+	Result    json.RawMessage
+}
+
 // DemoTurn describes one synthetic completed user/assistant turn inserted into
 // an isolated demo workspace without making any model or network call.
 type DemoTurn struct {
@@ -18,13 +29,17 @@ type DemoTurn struct {
 	Assistant  string
 	Speaker    string // Optional speaker label for team/role turns.
 	References []protocol.ConversationReference
+	ToolCalls  []DemoToolCall
 	StartedAt  time.Time
 	FinishedAt time.Time
 }
 
 // DemoSession describes a synthetic conversation seeded into an isolated --demo
 // Node profile so products can showcase realistic transcripts and Kanban links.
+// When Session is set, Turns are appended to that existing session instead of
+// creating a new one.
 type DemoSession struct {
+	Session     *protocol.SessionID
 	Project     *protocol.ProjectID
 	Title       string
 	Association *protocol.ConversationAssociation
@@ -75,50 +90,68 @@ func SeedDemoSession(ctx context.Context, db *sql.Conn, nodeID protocol.NodeID, 
 		}
 	}
 	var (
-		roles protocol.RoleSnapshot
-		err   error
+		session protocol.Session
+		roles   protocol.RoleSnapshot
+		err     error
 	)
-	switch {
-	case execution == protocol.ConversationExecutionModel && (spec.Team != nil || spec.Role != nil):
-		return protocol.Session{}, protocol.TurnID{}, invalid("model execution cannot select a team or role")
-	case spec.Team != nil:
-		roles, err = CaptureSessionRoles(ctx, db, nodeID, execution, spec.Team, nil)
-	case spec.Role != nil:
-		roles, err = SelectSessionRoles(ctx, db, nodeID, protocol.DefaultRoleSnapshot(), []protocol.RoleReference{*spec.Role})
-	default:
-		roles, err = CaptureSessionRoles(ctx, db, nodeID, execution, nil, nil)
-	}
-	if err != nil {
-		return protocol.Session{}, protocol.TurnID{}, err
-	}
-	out, _, err := insertProfiledSession(ctx, db, nodeID, profile, protocol.CommandCreateSessionPayload{
-		Project: spec.Project,
-		Config:  &cfg,
-	}, cfg, nil, &roles)
-	if err != nil {
-		return protocol.Session{}, protocol.TurnID{}, err
-	}
-	session := out.Data.(protocol.Session)
-	if title := strings.TrimSpace(spec.Title); title != "" {
-		renamed, _, err := renameSession(ctx, db, protocol.CommandRenameSessionPayload{
-			Session:          session.ID,
-			ExpectedRevision: session.Revision,
-			Title:            title,
-		})
+	if spec.Session != nil && *spec.Session != (protocol.SessionID{}) {
+		session = protocol.Session{ID: *spec.Session}
+		var worktreeText string
+		if err := db.QueryRowContext(ctx, "SELECT revision, worktree FROM sessions WHERE id=?1 AND state!='removed'", session.ID.String()).Scan(&session.Revision, &worktreeText); err != nil {
+			return protocol.Session{}, protocol.TurnID{}, err
+		}
+		if worktreeText != "" {
+			if wt, err := protocol.ParseWorktreeID(worktreeText); err == nil {
+				session.Worktree = wt
+			}
+		}
+		roles, err = CaptureSessionRoles(ctx, db, nodeID, protocol.ConversationExecutionModel, nil, nil)
 		if err != nil {
 			return protocol.Session{}, protocol.TurnID{}, err
 		}
-		session = renamed.Data.(protocol.Session)
-	}
-	if spec.Association != nil {
-		if err := validateSessionAssociation(*spec.Association); err != nil {
+	} else {
+		switch {
+		case execution == protocol.ConversationExecutionModel && (spec.Team != nil || spec.Role != nil):
+			return protocol.Session{}, protocol.TurnID{}, invalid("model execution cannot select a team or role")
+		case spec.Team != nil:
+			roles, err = CaptureSessionRoles(ctx, db, nodeID, execution, spec.Team, nil)
+		case spec.Role != nil:
+			roles, err = SelectSessionRoles(ctx, db, nodeID, protocol.DefaultRoleSnapshot(), []protocol.RoleReference{*spec.Role})
+		default:
+			roles, err = CaptureSessionRoles(ctx, db, nodeID, execution, nil, nil)
+		}
+		if err != nil {
 			return protocol.Session{}, protocol.TurnID{}, err
 		}
-		if err := insertSessionAssociation(ctx, db, session.ID, *spec.Association); err != nil {
+		out, _, err := insertProfiledSession(ctx, db, nodeID, profile, protocol.CommandCreateSessionPayload{
+			Project: spec.Project,
+			Config:  &cfg,
+		}, cfg, nil, &roles)
+		if err != nil {
 			return protocol.Session{}, protocol.TurnID{}, err
 		}
-		assoc := *spec.Association
-		session.Association = &assoc
+		session = out.Data.(protocol.Session)
+		if title := strings.TrimSpace(spec.Title); title != "" {
+			renamed, _, err := renameSession(ctx, db, protocol.CommandRenameSessionPayload{
+				Session:          session.ID,
+				ExpectedRevision: session.Revision,
+				Title:            title,
+			})
+			if err != nil {
+				return protocol.Session{}, protocol.TurnID{}, err
+			}
+			session = renamed.Data.(protocol.Session)
+		}
+		if spec.Association != nil {
+			if err := validateSessionAssociation(*spec.Association); err != nil {
+				return protocol.Session{}, protocol.TurnID{}, err
+			}
+			if err := insertSessionAssociation(ctx, db, session.ID, *spec.Association); err != nil {
+				return protocol.Session{}, protocol.TurnID{}, err
+			}
+			assoc := *spec.Association
+			session.Association = &assoc
+		}
 	}
 
 	user, err := CurrentUser(ctx, db)
@@ -215,6 +248,77 @@ func SeedDemoSession(ctx context.Context, db *sql.Conn, nodeID protocol.NodeID, 
 			}
 			if _, _, err := AppendCanonicalWithProvider(ctx, db, session.ID, userRec, nil); err != nil {
 				return protocol.Session{}, protocol.TurnID{}, err
+			}
+		}
+		if len(t.ToolCalls) > 0 {
+			reqBlocks := make([]canonical.Block, 0, len(t.ToolCalls))
+			resBlocks := make([]canonical.Block, 0, len(t.ToolCalls))
+			for k, tc := range t.ToolCalls {
+				if strings.TrimSpace(tc.Name) == "" {
+					continue
+				}
+				callID := fmt.Sprintf("demo-call-%s-%d-%d", turnID.String(), i, k)
+				args := tc.Arguments
+				if len(args) == 0 || string(args) == "null" {
+					args = json.RawMessage(`{}`)
+				}
+				res := tc.Result
+				if len(res) == 0 {
+					res = json.RawMessage(`{}`)
+				}
+				sum := sha256.Sum256(res)
+				idx := uint64(len(reqBlocks))
+				reqBlocks = append(reqBlocks, canonical.Block{
+					Index: idx,
+					Kind:  "tool_request",
+					Data:  &canonical.ToolRequest{ID: callID, Name: tc.Name, Arguments: args},
+				})
+				resBlocks = append(resBlocks, canonical.Block{
+					Index: idx,
+					Kind:  "tool_response",
+					Data: &canonical.ToolResponse{
+						ID:       callID,
+						Name:     tc.Name,
+						Status:   canonical.ToolSuccess,
+						Format:   canonical.JSON,
+						Result:   canonical.Payload{Value: res},
+						Revision: hex.EncodeToString(sum[:]),
+					},
+				})
+			}
+			if len(reqBlocks) > 0 {
+				tcTime := started.Add(4 * time.Second)
+				trTime := started.Add(8 * time.Second)
+				tcRec := canonical.Record{
+					ID:         fmt.Sprintf("demo-tc-%s-%d", turnID.String(), i),
+					Created:    tcTime,
+					Turn:       turnID,
+					Provenance: canonical.Provenance{Author: "assistant", Branch: "main"},
+					Kind:       "message",
+					Data: &canonical.Message{
+						Role:      canonical.Assistant,
+						PartCount: uint64(len(reqBlocks)),
+						Content:   reqBlocks,
+					},
+				}
+				if _, _, err := AppendCanonicalWithProvider(ctx, db, session.ID, tcRec, nil); err != nil {
+					return protocol.Session{}, protocol.TurnID{}, err
+				}
+				trRec := canonical.Record{
+					ID:         fmt.Sprintf("demo-tr-%s-%d", turnID.String(), i),
+					Created:    trTime,
+					Turn:       turnID,
+					Provenance: canonical.Provenance{Author: "user", Branch: "main"},
+					Kind:       "message",
+					Data: &canonical.Message{
+						Role:      canonical.User,
+						PartCount: uint64(len(resBlocks)),
+						Content:   resBlocks,
+					},
+				}
+				if _, _, err := AppendCanonicalWithProvider(ctx, db, session.ID, trRec, nil); err != nil {
+					return protocol.Session{}, protocol.TurnID{}, err
+				}
 			}
 		}
 		if text := strings.TrimSpace(t.Assistant); text != "" {

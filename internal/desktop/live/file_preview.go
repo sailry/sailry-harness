@@ -135,6 +135,9 @@ func (r *Runtime) openFilePreviewWithCallbacks(path string, callbacks fileview.C
 		default:
 			loaded.Text = string(data)
 		}
+		if loaded.State == conversation.PreviewReady && len(data) > 0 && len(raw) == 0 {
+			raw = data
+		}
 		root.enqueue(func(c *ui.Context) {
 			if root.filePreview != preview || !preview.open || ctx.Err() != nil {
 				releasePreviewImage(loaded.Image)
@@ -146,6 +149,14 @@ func (r *Runtime) openFilePreviewWithCallbacks(path string, callbacks fileview.C
 			preview.file = loaded
 			preview.raw, preview.digest = raw, digest
 			preview.doc, preview.hasFallback = doc, hasFallback
+			if loaded.State == conversation.PreviewReady && len(preview.raw) > 0 {
+				if preview.callbacks.OpenExternal == nil && root.canOpenLocalBytes() {
+					preview.callbacks.OpenExternal = func() { root.openLocalBytes(path, preview.raw) }
+				}
+				if preview.callbacks.Download == nil && root.canSaveLocalBytes() {
+					preview.callbacks.Download = func() { root.saveLocalBytes(path, preview.raw) }
+				}
+			}
 			if loaded.Kind == conversation.DocumentFile {
 				preview.callbacks.Render = func(c *ui.Context, f conversation.File) bool {
 					if root.richDocumentView(c, richDocumentSource{id: "dialog-preview/" + f.Path, name: f.Name(), digest: preview.digest, data: preview.raw}) {
