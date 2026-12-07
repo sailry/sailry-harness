@@ -173,6 +173,11 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	}
 	if comp.Model == "" {
 		r.defaultComposer(comp)
+	} else if unsentDraft(cv) && draft == nil && fixedRole == (protocol.RoleID{}) &&
+		((comp.Team == "" && comp.Role == "") || comp.Team == defaultTeamID) {
+		if _, _, ok := r.composerModel(comp.Model); !ok {
+			r.defaultComposerModel(comp)
+		}
 	}
 	session, hasSession := r.session(cv.ID)
 	clampMode := hideModeControls || (hasSession && isDiscussionOnlySession(session))
@@ -311,8 +316,10 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	if fixedRole == (protocol.RoleID{}) && draft != nil {
 		fixedRole = draft.Role
 	}
-	includeTeamLead := (draft != nil && draft.Team != (protocol.TeamID{})) || (hasSession && isFixedRosterSession(s))
-	effective := r.effectiveComposerMessage(comp, s, hasSession, fixedRole, ctx.DiscussionOnly || ctx.HideModeControls, includeTeamLead, composer.Message{
+	if hasSession && comp.Team == "" && comp.Role == "" && s.Roles.Team != nil && s.Roles.Team.ID != (protocol.TeamID{}) {
+		comp.Team = s.Roles.Team.ID.String()
+	}
+	effective := r.effectiveComposerMessage(comp, s, hasSession, fixedRole, ctx.DiscussionOnly || ctx.HideModeControls, composer.Message{
 		Model: comp.Model, Mode: comp.Mode, Permission: comp.Permission, Features: comp.Features, Effort: selectedEffort,
 	})
 	config, _, err := r.composerConfig(comp, effective)
@@ -337,7 +344,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 			ctx.Notice = &composer.TrayNotice{
 				Text:        i18n.T(c, "composer_notice_select_model"),
 				ActionLabel: i18n.T(c, "composer_select_model"),
-				OnAction:    func() { comp.OpenModelPicker() },
+				OnAction:    func() { comp.OpenModelList() },
 				Warning:     true,
 			}
 		}
@@ -370,7 +377,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	if !ctx.SingleModel && !ctx.Readonly && !comp.Running && len(ctx.Models) > 0 {
 		if blocked, notice := r.composerRecipientModelIssue(c, cv, comp, ctx); blocked {
 			ctx.SendBlocked = true
-			if ctx.Notice == nil && notice != nil {
+			if notice != nil && (ctx.Notice == nil || ctx.Notice.Text == i18n.T(c, "composer_notice_select_model")) {
 				ctx.Notice = notice
 			}
 		}
@@ -379,7 +386,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	r.projectInteractionStates(cv, ctx, c.Locale())
 	r.projectPluginComposer(c, cv, comp, ctx)
 	meterConfig := config
-	if meterEffective := r.effectiveComposerMessage(comp, s, hasSession, fixedRole, ctx.DiscussionOnly || ctx.HideModeControls, true, composer.Message{
+	if meterEffective := r.effectiveComposerMessage(comp, s, hasSession, fixedRole, ctx.DiscussionOnly || ctx.HideModeControls, composer.Message{
 		Model: comp.Model, Mode: comp.Mode, Permission: comp.Permission, Features: comp.Features, Effort: selectedEffort,
 	}); meterEffective.Model != "" {
 		if resolved, _, cfgErr := r.composerConfig(comp, meterEffective); cfgErr == nil {
@@ -472,7 +479,7 @@ func (r *Runtime) clearComposerBase(comp *composer.State) {
 	}
 }
 
-func (r *Runtime) effectiveComposerMessage(comp *composer.State, session protocol.Session, exists bool, fixedRole protocol.RoleID, hideModeControls, includeTeamLead bool, m composer.Message) composer.Message {
+func (r *Runtime) effectiveComposerMessage(comp *composer.State, session protocol.Session, exists bool, fixedRole protocol.RoleID, hideModeControls bool, m composer.Message) composer.Message {
 	// In a role DM the visible member model is the speaker, not merely a
 	// delegation override. Keep frame observation and turn submission using
 	// the exact same resolved model so auto-save never races submit_turn.
@@ -538,22 +545,25 @@ func (r *Runtime) effectiveComposerMessage(comp *composer.State, session protoco
 				settings.Effort = choice.EffortName(nil, selected)
 			}
 		}
-	} else if includeTeamLead && comp.Team != "" && comp.Team != defaultTeamID && (!exists || isFixedRosterSession(session)) {
-		snapshot := r.snapshot()
-		for _, tm := range snapshot.Teams {
-			if tm.ID.String() == comp.Team {
-				if leadModel := teamLeadRoleModel(tm, snapshot.Roles); leadModel != nil {
-					member := roleModelChoice(comp, leadModel, r.models())
-					if member.Model != "" {
-						choice := composer.New(member.Model)
-						choice.Effort = member.Effort
-						settings.Model, settings.Features, settings.Effort = member.Model, member.Features, ""
-						if selected := choice.Chosen(r.models()); selected.Reasoning {
-							settings.Effort = choice.EffortName(nil, selected)
+	} else if comp.Team != "" && comp.Team != defaultTeamID {
+		_, _, compModelValid := r.composerModel(comp.Model)
+		if !exists || isFixedRosterSession(session) || !compModelValid {
+			snapshot := r.snapshot()
+			for _, tm := range snapshot.Teams {
+				if tm.ID.String() == comp.Team {
+					if leadModel := teamLeadRoleModel(tm, snapshot.Roles); leadModel != nil && (!exists || isFixedRosterSession(session) || r.validRoleModel(leadModel)) {
+						member := roleModelChoice(comp, leadModel, r.models())
+						if member.Model != "" {
+							choice := composer.New(member.Model)
+							choice.Effort = member.Effort
+							settings.Model, settings.Features, settings.Effort = member.Model, member.Features, ""
+							if selected := choice.Chosen(r.models()); selected.Reasoning {
+								settings.Effort = choice.EffortName(nil, selected)
+							}
 						}
 					}
+					break
 				}
-				break
 			}
 		}
 	}
@@ -1055,7 +1065,7 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 		})
 		return
 	}
-	settings := x.r.effectiveComposerMessage(x.comp, session, exists, x.fixedRole, x.hideModeControls, true, m)
+	settings := x.r.effectiveComposerMessage(x.comp, session, exists, x.fixedRole, x.hideModeControls, m)
 	config, _, err := x.r.composerConfig(x.comp, settings)
 	if err != nil {
 		x.r.discardCapturedOutgoing(x.cv.ID, pending)

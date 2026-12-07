@@ -38,6 +38,7 @@ type nodeModuleHost struct {
 	moduleID          string
 	wakeNamespace     string
 	turnSession       protocol.SessionID
+	browserBg         *browserBackgroundTracker
 	discussionProject bool // Set only for the registered discussion project module.
 	projectWorkPolicy bool // Derived from the assembled module, not its request.
 }
@@ -50,6 +51,7 @@ func (node *Node) moduleHostFor(m moduleapi.Module) nodeModuleHost {
 		return host
 	}
 	host.moduleID = m.ID()
+	host.browserBg = &browserBackgroundTracker{}
 	_, host.projectWorkPolicy = m.(moduleapi.ProjectWorkDefaultsProvider)
 	if provider, ok := m.(moduleapi.WakeProvider); ok {
 		host.wakeNamespace = provider.WakeNamespace()
@@ -1337,11 +1339,21 @@ func (h nodeModuleHost) buildBrowserTool(inv *store.AgentInvocation, owner proto
 		if err != nil {
 			return workspaceToolFault(err)
 		}
+		if h.browserBg != nil {
+			h.browserBg.record(current.Command.Data.(*protocol.CommandUseBrowserPayload).Action, output.Data)
+		}
 		res := engine.ToolResult{Value: map[string]any{"kind": output.Kind, "data": output.Data}}
 		if cfg.FormatResult != nil {
 			res = cfg.FormatResult(ctx, res)
 		}
 		return res
+	}
+	if h.browserBg != nil {
+		tracker := h.browserBg
+		tool.Close = func() error {
+			tracker.cleanup(h.node.ctx, &h.node.browsers, inv.Caller, inv.Session.ID)
+			return nil
+		}
 	}
 	return tool, nil
 }

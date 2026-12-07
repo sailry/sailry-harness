@@ -65,7 +65,7 @@ func (r *Runtime) effectiveComposerKey(c *composer.State, session protocol.Sessi
 	if chosen := c.Chosen(r.models()); chosen.Reasoning {
 		effort = c.EffortName(nil, chosen)
 	}
-	effective := r.effectiveComposerMessage(c, session, exists, protocol.RoleID{}, hideModeControls, false, composer.Message{
+	effective := r.effectiveComposerMessage(c, session, exists, protocol.RoleID{}, hideModeControls, composer.Message{
 		Model: c.Model, Mode: c.Mode, Permission: c.Permission, Features: c.Features, Effort: effort,
 	})
 	config, _, err := r.composerConfig(c, effective)
@@ -96,6 +96,56 @@ func (r *Runtime) defaultComposer(c *composer.State) {
 		}
 		c.Model = modelKey(p.ID, model.ID)
 		c.Effort = 0
+		c.Features = nil
+		for _, display := range r.models() {
+			if display.ID == c.Model {
+				if i := slices.Index(display.Efforts, effortName(model.DefaultEffort)); i >= 0 {
+					c.Effort = float64(i)
+				}
+				break
+			}
+		}
+		return
+	}
+}
+
+// defaultComposerModel replaces only the selected model, effort, and features
+// with the current default model without overwriting Mode, Permission, or the
+// session's preserved composerBases (Options/Resource/Assistant).
+func (r *Runtime) defaultComposerModel(c *composer.State) {
+	snapshot := r.snapshot()
+	if config := snapshot.Defaults.Config; config != nil {
+		for _, p := range snapshot.Providers {
+			if p.Enabled && r.hasLocalProviderCredential(p) && p.ID == config.Provider && slices.ContainsFunc(p.Models, func(m protocol.ConversationModel) bool { return m.ID == config.Model }) {
+				c.Model = modelKey(config.Provider, config.Model)
+				c.Effort = 0
+				c.Features = map[string]string{}
+				for k, v := range config.Features {
+					c.Features[k] = v
+				}
+				for _, display := range r.models() {
+					if display.ID == c.Model {
+						if i := slices.Index(display.Efforts, effortName(config.Effort)); i >= 0 {
+							c.Effort = float64(i)
+						}
+						break
+					}
+				}
+				return
+			}
+		}
+	}
+	for _, p := range snapshot.Providers {
+		if !p.Enabled || !r.hasLocalProviderCredential(p) || len(p.Models) == 0 {
+			continue
+		}
+		model := p.Models[0]
+		if i := slices.IndexFunc(p.Models, func(m protocol.ConversationModel) bool { return m.ID == p.DefaultModel }); i >= 0 {
+			model = p.Models[i]
+		}
+		c.Model = modelKey(p.ID, model.ID)
+		c.Effort = 0
+		c.Features = nil
 		for _, display := range r.models() {
 			if display.ID == c.Model {
 				if i := slices.Index(display.Efforts, effortName(model.DefaultEffort)); i >= 0 {

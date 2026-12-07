@@ -1083,7 +1083,7 @@ func listWindows(ctx context.Context, session *session, _ map[string]any) (map[s
 
 func newWindow(separate bool) operation {
 	return func(ctx context.Context, session *session, arguments map[string]any) (map[string]any, error) {
-		opened, err := session.open(separate)
+		opened, err := session.openWithContext(ctx, separate)
 		if err != nil {
 			return nil, failed("Failed to open new tab", err)
 		}
@@ -1218,10 +1218,18 @@ func switchToFrame(ctx context.Context, session *session, arguments map[string]a
 		session.current.frames = append(session.current.frames, frame{ctx: scope, owner: element})
 	case element.FrameID != "":
 		// A frame from another site renders in its own process and target.
+		if err := ctx.Err(); err != nil {
+			return nil, failed("Failed to switch to frame", err)
+		}
 		attached, detach := chromedp.NewContext(session.ctx, chromedp.WithTargetID(target.ID(element.FrameID)), chromedp.WithDetachOnCancel())
 		// The attachment outlives this call, so it starts without a deadline;
-		// an interrupted call closes the session, which ends it.
-		if err := chromedp.Do(attached); err != nil {
+		// cancel it if the caller is interrupted while attaching.
+		stopDo := context.AfterFunc(ctx, detach)
+		err := chromedp.Do(attached)
+		if !stopDo() && err == nil {
+			err = ctx.Err()
+		}
+		if err != nil {
 			detach()
 			return nil, failed("Failed to switch to frame", err)
 		}

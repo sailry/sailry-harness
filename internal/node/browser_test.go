@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -166,4 +167,80 @@ func TestBrowserCallRouting(t *testing.T) {
 		}
 		_ = again.Close()
 	})
+}
+
+func TestBrowserBackgroundTrackerCleanup(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	var registry browserRegistry
+	caller := protocol.NodeID{1}
+	session := protocol.NewSessionID()
+	stream, err := registry.subscribe(caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = stream.Close() }()
+
+	var closedTabs []uint64
+	var calls atomic.Int32
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			upd, err := stream.Next(ctx)
+			if err != nil {
+				return
+			}
+			call := upd.Data.(protocol.BrowserCall)
+			calls.Add(1)
+			switch call.Action.Kind {
+			case "tabs":
+				raw := json.RawMessage(`{"tabs":[{"id":1,"background":true},{"id":2,"background":false},{"id":3,"background":true},{"id":4,"background":true},{"id":5,"background":true}]}`)
+				_ = registry.complete(caller, call.ID, protocol.BrowserResult{Ok: &raw})
+			case "close":
+				p := call.Action.Data.(*protocol.BrowserActionClosePayload)
+				closedTabs = append(closedTabs, p.Tab)
+				raw := json.RawMessage(`{"closed":true}`)
+				_ = registry.complete(caller, call.ID, protocol.BrowserResult{Ok: &raw})
+			}
+		}
+	}()
+
+	// Empty tracker makes zero controller calls.
+	var empty browserBackgroundTracker
+	empty.cleanup(ctx, &registry, caller, session)
+	if calls.Load() != 0 {
+		t.Fatalf("empty tracker made %d calls, want 0", calls.Load())
+	}
+
+	// Track tabs:
+	// - tab 1: opened in background, still background -> should be closed.
+	// - tab 2: opened in background, user brought it to foreground (tabs reports background=false) -> must stay open.
+	// - tab 3: opened in background, agent focused it -> must stay open.
+	// - tab 4: pre-existing tab navigated in background (opened=false) -> must stay open.
+	// - tab 5: newly created by navigate(background=true, opened=true) -> should be closed.
+	var tracker browserBackgroundTracker
+	tracker.record(protocol.BrowserAction{Kind: "open", Data: &protocol.BrowserActionOpenPayload{Url: "https://a.test", Background: true}}, json.RawMessage(`{"tab":1,"opened":true}`))
+	tracker.record(protocol.BrowserAction{Kind: "open", Data: &protocol.BrowserActionOpenPayload{Url: "https://b.test", Background: true}}, json.RawMessage(`{"tab":2,"opened":true}`))
+	tracker.record(protocol.BrowserAction{Kind: "open", Data: &protocol.BrowserActionOpenPayload{Url: "https://c.test", Background: true}}, json.RawMessage(`{"tab":3,"opened":true}`))
+	tracker.record(protocol.BrowserAction{Kind: "focus", Data: &protocol.BrowserActionFocusPayload{Tab: 3}}, json.RawMessage(`{"tab":3}`))
+	tab4 := uint64(4)
+	tracker.record(protocol.BrowserAction{Kind: "navigate", Data: &protocol.BrowserActionNavigatePayload{Tab: &tab4, Url: "https://d.test", Background: true}}, json.RawMessage(`{"tab":4,"opened":false}`))
+	tracker.record(protocol.BrowserAction{Kind: "navigate", Data: &protocol.BrowserActionNavigatePayload{Url: "https://e.test", Background: true}}, json.RawMessage(`{"tab":5,"opened":true}`))
+
+	tracker.cleanup(ctx, &registry, caller, session)
+	// Second cleanup is a no-op.
+	tracker.cleanup(ctx, &registry, caller, session)
+
+	cancel()
+	<-done
+
+	if len(closedTabs) != 2 || closedTabs[0] != 1 || closedTabs[1] != 5 {
+		t.Fatalf("closed tabs = %v, want [1 5]", closedTabs)
+	}
+	if calls.Load() != 3 {
+		t.Fatalf("controller calls = %d, want 3 (1 tabs + 2 close)", calls.Load())
+	}
 }

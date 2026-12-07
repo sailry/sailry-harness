@@ -294,14 +294,24 @@ func TestNativeFeatureGatesIgnoreThirdPartyNames(t *testing.T) {
 	for _, row := range []struct {
 		name, historical string
 		check            func(nodeModuleHost, context.Context) error
+		disable          func(context.Context, *sql.Conn) error
 		enable           func(context.Context, *sql.Conn) error
 	}{
 		{"external-browser", "6497ac89905032fcf6d52ef20a5117249dec20134bfd0e489f4dfd97673873a2", nodeModuleHost.checkExternalBrowserEnabled,
 			func(ctx context.Context, db *sql.Conn) error {
-				_, _, err := store.SaveExternalBrowserSettings(ctx, db, protocol.ExternalBrowserSettings{Enabled: true})
+				_, _, err := store.SaveExternalBrowserSettings(ctx, db, protocol.ExternalBrowserSettings{Enabled: false})
+				return err
+			},
+			func(ctx context.Context, db *sql.Conn) error {
+				cur, err := store.ReadExternalBrowserSettings(ctx, db)
+				if err != nil {
+					return err
+				}
+				_, _, err = store.SaveExternalBrowserSettings(ctx, db, protocol.ExternalBrowserSettings{Revision: cur.Revision, Enabled: true})
 				return err
 			}},
 		{"computer", "54088aee4e65672c71ce0441db389a31183108949d292df0b5599913599bdb4b", nodeModuleHost.checkComputerEnabled,
+			nil,
 			func(ctx context.Context, db *sql.Conn) error {
 				_, _, err := store.SaveComputerSettings(ctx, db, protocol.ComputerSettings{Enabled: true})
 				return err
@@ -310,6 +320,11 @@ func TestNativeFeatureGatesIgnoreThirdPartyNames(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			node := moduleFixtureNode(t, row.name)
 			host, ctx := nodeModuleHost{node: node}, node.pluginContext(t.Context())
+			if row.disable != nil {
+				if err := node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error { return row.disable(ctx, db) }); err != nil {
+					t.Fatal(err)
+				}
+			}
 			info := protocol.DefaultPluginInfo()
 			info.Summary.Name, info.Summary.Digest = row.name, strings.Repeat("f", 64)
 			info.Origin = &protocol.PluginOrigin{Kind: "official"}

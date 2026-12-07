@@ -71,6 +71,16 @@ module, which follows the indicators of loading-dev
 Provenance and the retained notice are in third_party_licenses/loading-dev.md
 and third_party_licenses/loading-dev-MIT.txt.
 
+Offline document preview
+Desktop embeds flyfish-dev/file-viewer (@file-viewer/* v3.3.7, Apache-2.0,
+https://github.com/flyfish-dev/file-viewer) with build-time theme and palette
+modifications in internal/desktop/docviewer/web/vite.config.ts, along with
+@fontsource-variable/noto-sans-sc (SIL OFL-1.1) and transitive vendor libraries
+bundled in internal/desktop/docviewer/bundle.tar.gz. Provenance, modification
+notices, and retained licenses are in third_party_licenses/file-viewer.md,
+third_party_licenses/file-viewer-Apache-2.0.txt, and
+third_party_licenses/noto-sans-sc-OFL-1.1.txt.
+
 Offline conversation export
 html2canvas, Apache ECharts, MathJax and Mermaid retain their licenses and
 source checksums in internal/desktop/exporter/assets/.

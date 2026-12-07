@@ -111,3 +111,31 @@ func TestWorkspaceFileClickOpensOnlyPreviewableContent(t *testing.T) {
 		}
 	})
 }
+
+func TestWorkspaceOpenFilePreviewsRichDocumentWhenUnmanaged(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fixture := newPluginLocationTestFixture(t)
+		root := fixture.root
+		root.busy, root.uncertain = map[string]bool{}, map[string]protocol.Request{}
+		root.initAttachments()
+		t.Cleanup(root.closeAttachments)
+		project := root.workspaceFor(fixture.main)
+		project.initialized = true
+		root.workspace.selected = fixture.main.ID
+		readFileCalled := false
+		fixture.source.dispatch = func(request protocol.Request) (link.Admission, error) {
+			if request.Command.Kind == "read_file" {
+				readFileCalled = true
+			}
+			return workspaceFilesAdmission(request, protocol.Output{}, fileActionFault(protocol.ErrorCodeInvalidRequest, "unexpected file action"))
+		}
+		project.openWorkspaceFile("docs/spec.docx", 0)
+		synctest.Wait()
+		if readFileCalled {
+			t.Fatal("unmanaged openWorkspaceFile tried to read_file a rich document instead of opening document preview")
+		}
+		if !project.panel.HasFilePreview("docs/spec.docx") {
+			t.Fatal("unmanaged openWorkspaceFile did not open document preview for docs/spec.docx")
+		}
+	})
+}

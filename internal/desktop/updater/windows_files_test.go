@@ -1,10 +1,12 @@
 package updater
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWindowsPackageReconcilesOnlyOwnedFiles(t *testing.T) {
@@ -79,4 +81,66 @@ func TestWindowsPackageReconcilesOnlyOwnedFiles(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRetryWindowsFileOp(t *testing.T) {
+	origMax, origDelay, origCheck := windowsFileRetryMax, windowsFileRetryDelay, windowsRetryableError
+	t.Cleanup(func() {
+		windowsFileRetryMax, windowsFileRetryDelay, windowsRetryableError = origMax, origDelay, origCheck
+	})
+	transientErr := errors.New("transient lock")
+	permanentErr := errors.New("permanent failure")
+	windowsFileRetryMax = 3
+	windowsFileRetryDelay = time.Millisecond
+	windowsRetryableError = func(err error) bool { return errors.Is(err, transientErr) }
+
+	t.Run("retries transient error until success", func(t *testing.T) {
+		attempts := 0
+		err := retryWindowsFileOp(func() error {
+			attempts++
+			if attempts < 3 {
+				return transientErr
+			}
+			return nil
+		})
+		if err != nil || attempts != 3 {
+			t.Fatalf("err=%v attempts=%d, want nil, 3", err, attempts)
+		}
+	})
+
+	t.Run("stops immediately on non-transient error", func(t *testing.T) {
+		attempts := 0
+		err := retryWindowsFileOp(func() error {
+			attempts++
+			return permanentErr
+		})
+		if !errors.Is(err, permanentErr) || attempts != 1 {
+			t.Fatalf("err=%v attempts=%d, want permanentErr, 1", err, attempts)
+		}
+	})
+
+	t.Run("retries ioFailure wrapping transient error", func(t *testing.T) {
+		attempts := 0
+		err := retryWindowsFileOp(func() error {
+			attempts++
+			if attempts < 3 {
+				return ioFailure(transientErr)
+			}
+			return nil
+		})
+		if err != nil || attempts != 3 {
+			t.Fatalf("ioFailure unwrap retry: err=%v attempts=%d, want nil, 3", err, attempts)
+		}
+	})
+
+	t.Run("returns error after exhausting retries", func(t *testing.T) {
+		attempts := 0
+		err := retryWindowsFileOp(func() error {
+			attempts++
+			return transientErr
+		})
+		if !errors.Is(err, transientErr) || attempts != 4 {
+			t.Fatalf("err=%v attempts=%d, want transientErr, 4", err, attempts)
+		}
+	})
 }

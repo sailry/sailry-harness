@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
+	"github.com/sailry/sailry-harness/internal/desktop/fileview"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
@@ -68,6 +69,7 @@ type windowViewHost struct {
 	watches         map[*usageWatchEntry]struct{}
 	panelTabs       map[panel.Tab]uint64
 	panelTabSeq     uint64
+	docTabs         map[string]*documentTabPreview
 }
 
 func (h *windowViewHost) services() view.Services {
@@ -112,6 +114,7 @@ func (h *windowViewHost) services() view.Services {
 		Credentials:      h.credentials,
 		OpenSession:      h.openSession,
 		OpenArtifact:     h.openArtifact,
+		OpenDocumentTab:  h.openDocumentTab,
 		OpenDraftAt:      h.openDraftAt,
 		OpenRosterEditor: h.openRosterEditor,
 		ReadMemories:     h.readMemories,
@@ -125,6 +128,7 @@ func (h *windowViewHost) services() view.Services {
 		FillSessionDraft: h.fillSessionDraft,
 		OpenPage:         h.openPage,
 		HTMLView:         h.htmlView,
+		DocumentView:     h.documentView,
 		Unread:           h.unread,
 		HintDismissed: func(key string) bool {
 			return h.open() && r.Preferences.Data.DismissedHints != nil && (*r.Preferences.Data.DismissedHints)[key]
@@ -183,6 +187,11 @@ func (h *windowViewHost) close() {
 		panelTabs = append(panelTabs, tab)
 	}
 	h.panelTabs = nil
+	docTabs := make([]*documentTabPreview, 0, len(h.docTabs))
+	for _, entry := range h.docTabs {
+		docTabs = append(docTabs, entry)
+	}
+	h.docTabs = nil
 	h.mu.Unlock()
 
 	if len(panelTabs) > 0 && h.runtime != nil {
@@ -191,6 +200,9 @@ func (h *windowViewHost) close() {
 				root.App.CloseModulePanelTab(tab)
 			}
 		}
+	}
+	for _, entry := range docTabs {
+		entry.close()
 	}
 
 	if netUnsub != nil {
@@ -853,6 +865,20 @@ func (h *windowViewHost) htmlView(c *ui.Context, key, html string) bool {
 	return h.runtime.localRuntime().documentView(c, documentSource{content: protocol.ArtifactContent{Html: html}, page: "html-view:" + key})
 }
 
+func (h *windowViewHost) documentView(c *ui.Context, key, name string, data []byte) bool {
+	if !h.open() || len(data) == 0 || len(data) > fileview.DocumentLimit {
+		return false
+	}
+	root := h.runtime.localRuntime()
+	id := "doc-view:" + key
+	return root.richDocumentView(c, richDocumentSource{
+		id:     id,
+		name:   name,
+		digest: cachedRichDocumentDigest(root.browser, id, data),
+		data:   data,
+	})
+}
+
 func (h *windowViewHost) openPage(target string) {
 	if !h.open() {
 		return
@@ -889,47 +915,66 @@ func (h *windowViewHost) openPanelTab(spec view.PanelTabSpec) bool {
 		return false
 	}
 	tab := modulePanelTabKey(spec.Kind, spec.Key)
+	seq := h.trackPanelTab(tab)
+	ok := h.post(func(*ui.Context) {
+		h.mountModulePanelTab(tab, seq, spec)
+	})
+	if !ok {
+		h.untrackPanelTab(tab, seq)
+	}
+	return ok
+}
+
+func (h *windowViewHost) openPanelTabOnUI(spec view.PanelTabSpec) {
+	if !h.open() || strings.TrimSpace(spec.Kind) == "" || strings.TrimSpace(spec.Key) == "" {
+		return
+	}
+	tab := modulePanelTabKey(spec.Kind, spec.Key)
+	seq := h.trackPanelTab(tab)
+	h.mountModulePanelTab(tab, seq, spec)
+}
+
+func (h *windowViewHost) trackPanelTab(tab panel.Tab) uint64 {
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	if h.panelTabs == nil {
 		h.panelTabs = map[panel.Tab]uint64{}
 	}
 	h.panelTabSeq++
 	seq := h.panelTabSeq
 	h.panelTabs[tab] = seq
-	h.mu.Unlock()
-	onClose := spec.OnClose
-	ok := h.post(func(*ui.Context) {
-		root := h.runtime.localRuntime()
-		if root == nil || root.App == nil {
-			return
-		}
-		root.App.OpenModulePanelTab(tab, panel.ModuleTab{
-			Title:     spec.Title,
-			TitleFunc: spec.TitleFunc,
-			Icon:      spec.Icon,
-			Busy:      spec.Busy,
-			BusyFunc:  spec.BusyFunc,
-			Render:    spec.Render,
-			OnClose: func() {
-				h.mu.Lock()
-				if h.panelTabs[tab] == seq {
-					delete(h.panelTabs, tab)
-				}
-				h.mu.Unlock()
-				if onClose != nil {
-					onClose()
-				}
-			},
-		})
-	})
-	if !ok {
-		h.mu.Lock()
-		if h.panelTabs[tab] == seq {
-			delete(h.panelTabs, tab)
-		}
-		h.mu.Unlock()
+	return seq
+}
+
+func (h *windowViewHost) untrackPanelTab(tab panel.Tab, seq uint64) {
+	h.mu.Lock()
+	if h.panelTabs[tab] == seq {
+		delete(h.panelTabs, tab)
 	}
-	return ok
+	h.mu.Unlock()
+}
+
+func (h *windowViewHost) mountModulePanelTab(tab panel.Tab, seq uint64, spec view.PanelTabSpec) {
+	root := h.runtime.localRuntime()
+	if root == nil || root.App == nil {
+		h.untrackPanelTab(tab, seq)
+		return
+	}
+	onClose := spec.OnClose
+	root.App.OpenModulePanelTab(tab, panel.ModuleTab{
+		Title:     spec.Title,
+		TitleFunc: spec.TitleFunc,
+		Icon:      spec.Icon,
+		Busy:      spec.Busy,
+		BusyFunc:  spec.BusyFunc,
+		Render:    spec.Render,
+		OnClose: func() {
+			h.untrackPanelTab(tab, seq)
+			if onClose != nil {
+				onClose()
+			}
+		},
+	})
 }
 
 func (h *windowViewHost) updatePanelTab(spec view.PanelTabSpec) bool {

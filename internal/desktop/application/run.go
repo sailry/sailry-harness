@@ -547,7 +547,7 @@ func configureMyGo(app *mygo.Application, config Options) {
 }
 
 func applyProduct(app *shell.App, product identity.Desktop, name string) {
-	app.Settings.ProductName, app.Settings.Version = name, product.Version
+	app.Settings.ProductName, app.Settings.Version, app.Settings.Website = name, product.Version, product.Website
 	app.Website, app.Feedback = product.Website, product.Feedback
 	app.Messages.Logo = icons.Logo(product.WelcomeLogo)
 }

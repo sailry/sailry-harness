@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
+	"github.com/sailry/sailry-harness/internal/desktop/fileview"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -51,7 +52,7 @@ func (p *workspaceProject) openFile(relative string, line int, managed bool, sho
 	}
 	// Capture edits delivered since the last editor frame before replacing its tab.
 	p.panel.FileDraft(p.panel.Files.File())
-	if managed && line == 0 && isDocumentPreview(relative) {
+	if fileview.IsRichDocument(relative) || (line == 0 && managed && htmlFile(relative)) {
 		if p.panel.HasFilePreview(relative) {
 			p.showItem(panel.Files, relative)
 		} else if _, dirty := p.panel.FileDraft(relative); dirty {

@@ -15,13 +15,17 @@ import (
 // filePreview is the window's file or image preview, read by the captured
 // source owner. A newer preview replaces it and cancels its pending read.
 type filePreview struct {
-	owner     *Runtime
-	worktree  protocol.WorktreeID
-	open      bool
-	file      conversation.File
-	view      fileview.View
-	callbacks fileview.Callbacks
-	cancel    context.CancelFunc
+	owner       *Runtime
+	worktree    protocol.WorktreeID
+	open        bool
+	file        conversation.File
+	view        fileview.View
+	callbacks   fileview.Callbacks
+	cancel      context.CancelFunc
+	raw         []byte
+	digest      string
+	doc         fileview.Document
+	hasFallback bool
 }
 
 func (r *Runtime) beginFilePreview(file conversation.File, callbacks fileview.Callbacks) (*filePreview, context.Context) {
@@ -68,9 +72,13 @@ func (*previewBuffer) Close() error { return nil }
 // reports its progress as it goes. A file no preview can draw is not read:
 // the dialog names it.
 func (r *Runtime) openFilePreview(path string, read func(context.Context, func(copied, size uint64)) ([]byte, error)) {
+	r.openFilePreviewWithCallbacks(path, fileview.Callbacks{}, read)
+}
+
+func (r *Runtime) openFilePreviewWithCallbacks(path string, callbacks fileview.Callbacks, read func(context.Context, func(copied, size uint64)) ([]byte, error)) {
 	root := r.localRuntime()
 	file := conversation.File{ID: "file-preview", Path: path, Kind: attachmentFileKind(path, "")}
-	preview, ctx := r.beginFilePreview(file, fileview.Callbacks{})
+	preview, ctx := r.beginFilePreview(file, callbacks)
 	if file.Kind == conversation.OtherFile {
 		return
 	}
@@ -93,6 +101,10 @@ func (r *Runtime) openFilePreview(path string, read func(context.Context, func(c
 		}
 		loaded := file
 		loaded.State = conversation.PreviewReady
+		var raw []byte
+		var digest string
+		var doc fileview.Document
+		var hasFallback bool
 		switch {
 		case errors.Is(err, errPreviewLarge):
 			loaded.State, err = conversation.PreviewLarge, nil
@@ -108,6 +120,14 @@ func (r *Runtime) openFilePreview(path string, read func(context.Context, func(c
 			}
 			width, height := bitmap.Size()
 			loaded.Image = &conversation.Image{ID: loaded.ID, Name: loaded.Name(), Width: width, Height: height, Source: bitmap}
+		case loaded.Kind == conversation.DocumentFile:
+			raw = data
+			digest = richDocumentDigest(raw)
+			if !root.richDocumentAvailable() {
+				if parsed, readErr := fileview.ReadDocument(ctx, path, raw); readErr == nil {
+					doc, hasFallback = parsed, true
+				}
+			}
 		case !utf8.Valid(data):
 			// Named as text or code and holding something else: there is
 			// no text to show.
@@ -124,6 +144,20 @@ func (r *Runtime) openFilePreview(path string, read func(context.Context, func(c
 				root.downloadOutcome(c, err)
 			}
 			preview.file = loaded
+			preview.raw, preview.digest = raw, digest
+			preview.doc, preview.hasFallback = doc, hasFallback
+			if loaded.Kind == conversation.DocumentFile {
+				preview.callbacks.Render = func(c *ui.Context, f conversation.File) bool {
+					if root.richDocumentView(c, richDocumentSource{id: "dialog-preview/" + f.Path, name: f.Name(), digest: preview.digest, data: preview.raw}) {
+						return true
+					}
+					if preview.hasFallback {
+						preview.doc.Draw(c, f.ID)
+						return true
+					}
+					return false
+				}
+			}
 		})
 	}) {
 		preview.cancel()

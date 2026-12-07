@@ -282,7 +282,10 @@ func (s *Service) check(required string, quiet bool) {
 					s.failed(err)
 				}
 			} else {
-				s.config, s.selection, s.failure = &config, selection, nil
+				s.config, s.selection = &config, selection
+				if !quiet {
+					s.failure = nil
+				}
 				s.state = s.resting()
 				if selection == nil && !quiet {
 					s.notice("updates_current", false)

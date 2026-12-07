@@ -179,6 +179,16 @@ func (r *Runtime) documentFrame() {
 			}
 			document.shown = false
 		}
+		for id, doc := range state.docViews {
+			if !doc.shown || (doc.resource != nil && !doc.resource.alive()) {
+				doc.close()
+				delete(state.docViews, id)
+				delete(state.docDigests, id)
+				delete(state.docFailed, id)
+				continue
+			}
+			doc.shown = false
+		}
 	}
 }
 
@@ -216,6 +226,7 @@ func (r *Runtime) documentView(c *ui.Context, source documentSource) bool {
 			view, err := state.window.NewWebView(mygo.WebViewOptions{Page: documentOptions(), BackgroundColor: mount.Theme["background"]})
 			if err != nil {
 				state.available = false
+				root.browserAvailable.Store(false)
 				root.Report(err)
 				return
 			}

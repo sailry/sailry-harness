@@ -3,6 +3,7 @@ package live
 import (
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
@@ -265,6 +266,12 @@ func TestOrdinaryComposerBlocksUnsetBotAndUnsetTeamLeadModel(t *testing.T) {
 	setTeamID := protocol.NewTeamID()
 	snap := protocol.DefaultSnapshot()
 	snap.Node = protocol.NodeID{1}
+	snap.Providers = []protocol.ConversationProvider{{
+		ID:           provider,
+		Enabled:      true,
+		DefaultModel: "claude-sonnet",
+		Models:       []protocol.ConversationModel{{ID: "claude-sonnet"}},
+	}}
 	snap.Roles = []protocol.RoleProfile{
 		{ID: unsetBotID, Key: "unset-bot", Name: "Unset Bot", Revision: 1},
 		{ID: setBotID, Key: "set-bot", Name: "Set Bot", Revision: 1, Model: &protocol.RoleModel{Provider: provider, Model: "claude-sonnet"}},
@@ -386,5 +393,98 @@ func TestSingleRoleSessionSnapshotDropsStaleOverride(t *testing.T) {
 	kept := singleRoleSessionSnapshot(explicitSession, updated)
 	if got, ok := kept.Models[roleID]; !ok || got.Model != explicitModel.Model {
 		t.Fatalf("expected explicit session override to be preserved, got %+v", kept.Models)
+	}
+}
+
+func TestTeamComposerStaleModelBlocksAndRecovers(t *testing.T) {
+	provider := protocol.NewProviderID()
+	staleProvider := protocol.NewProviderID()
+	staleLeadID := protocol.NewRoleID()
+	validLeadID := protocol.NewRoleID()
+	staleTeamID := protocol.NewTeamID()
+	validTeamID := protocol.NewTeamID()
+
+	snap := protocol.Snapshot{
+		Node: protocol.NodeID{1},
+		Providers: []protocol.ConversationProvider{{
+			ID:           provider,
+			Enabled:      true,
+			DefaultModel: "new-model",
+			Models:       []protocol.ConversationModel{{ID: "new-model"}},
+		}},
+		Roles: []protocol.RoleProfile{
+			{ID: staleLeadID, Key: "stale-lead", Name: "Stale Lead", Revision: 1, Model: &protocol.RoleModel{Provider: staleProvider, Model: "deleted-model"}},
+			{ID: validLeadID, Key: "valid-lead", Name: "Valid Lead", Revision: 1, Model: &protocol.RoleModel{Provider: provider, Model: "new-model"}},
+		},
+		Teams: []protocol.TeamProfile{
+			{ID: staleTeamID, Key: "stale-team", Name: "Stale Team", Lead: &staleLeadID, Members: []protocol.RoleID{staleLeadID}, Revision: 1},
+			{ID: validTeamID, Key: "valid-team", Name: "Valid Team", Lead: &validLeadID, Members: []protocol.RoleID{validLeadID}, Revision: 1},
+		},
+	}
+
+	local := client.New(&conversationTestTransport{snapshot: snap})
+	if err := local.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = local.Close() })
+	r, _ := mountSettingsPageFixture(t, local, shell.Assemble(teamsdesktop.Register))
+	r.initTeams()
+
+	// 1. Named Team whose Lead references a deleted/disabled model must be blocked with a notice.
+	comp := composer.New(modelKey(provider, "new-model"))
+	comp.Team = staleTeamID.String()
+	ctx := &composer.Context{Models: []composer.Model{{ID: modelKey(provider, "new-model"), Name: "New Model"}}}
+	if blocked, notice := r.composerRecipientModelIssue(nil, nil, comp, ctx); !blocked || notice == nil || !notice.Warning {
+		t.Fatalf("expected team with deleted lead model to block sending, got blocked=%v notice=%+v", blocked, notice)
+	}
+
+	// 2. Ordinary unsent draft in Default Team with stale comp.Model auto-recovers to valid default model.
+	cv := &viewmodel.Conversation{ID: "draft/stale-team", Node: snap.Node.String()}
+	staleComp := composer.New(modelKey(staleProvider, "deleted-model"))
+	staleComp.Team = defaultTeamID
+	r.composerInitialized[cv.ID] = true
+	var gotCtx *composer.Context
+	tester := ui.NewTester(func(c *ui.Context) {
+		gotCtx, _ = r.conversation(c, cv, staleComp)
+	}, 720, 480)
+	tester.Frame()
+	if staleComp.Model != modelKey(provider, "new-model") {
+		t.Fatalf("expected stale default-team draft model to recover to %q, got %q", modelKey(provider, "new-model"), staleComp.Model)
+	}
+	if gotCtx == nil || gotCtx.SendBlocked {
+		t.Fatalf("expected recovered default-team draft to be sendable, got ctx=%+v", gotCtx)
+	}
+
+	// 3. Ordinary unsent draft with valid named Team and stale comp.Model is sendable (includeTeamLead parity)
+	//    WITHOUT overwriting namedComp.Model to the global default model.
+	cv2 := &viewmodel.Conversation{ID: "draft/named-team", Node: snap.Node.String()}
+	staleKey := modelKey(staleProvider, "deleted-model")
+	namedComp := composer.New(staleKey)
+	namedComp.Team = validTeamID.String()
+	r.composerInitialized[cv2.ID] = true
+	tester2 := ui.NewTester(func(c *ui.Context) {
+		gotCtx, _ = r.conversation(c, cv2, namedComp)
+	}, 720, 480)
+	tester2.Frame()
+	if namedComp.Model != staleKey {
+		t.Fatalf("named-team draft should not overwrite comp.Model with global default: got %q, want %q", namedComp.Model, staleKey)
+	}
+	if gotCtx == nil || gotCtx.SendBlocked {
+		t.Fatalf("expected named team with valid lead model to be sendable, got ctx=%+v", gotCtx)
+	}
+
+	// 4. Ordinary unsent single-model draft with stale comp.Model also auto-recovers.
+	cv3 := &viewmodel.Conversation{ID: "draft/single-model-stale", Node: snap.Node.String()}
+	singleComp := composer.New(staleKey)
+	r.composerInitialized[cv3.ID] = true
+	tester3 := ui.NewTester(func(c *ui.Context) {
+		gotCtx, _ = r.conversation(c, cv3, singleComp)
+	}, 720, 480)
+	tester3.Frame()
+	if singleComp.Model != modelKey(provider, "new-model") {
+		t.Fatalf("expected stale single-model draft to recover to %q, got %q", modelKey(provider, "new-model"), singleComp.Model)
+	}
+	if gotCtx == nil || gotCtx.SendBlocked {
+		t.Fatalf("expected recovered single-model draft to be sendable, got ctx=%+v", gotCtx)
 	}
 }

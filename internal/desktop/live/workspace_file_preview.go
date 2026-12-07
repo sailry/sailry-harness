@@ -3,7 +3,6 @@ package live
 import (
 	"fmt"
 	"path"
-	"strings"
 	"unicode/utf8"
 
 	htmltomarkdown "github.com/JohannesKaufmann/html-to-markdown/v2"
@@ -12,17 +11,8 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/fileview"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
-	"github.com/sailry/sailry-harness/internal/office"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
-
-func isDocumentPreview(name string) bool {
-	switch strings.ToLower(path.Ext(name)) {
-	case ".htm", ".html", ".pdf", ".docx", ".xlsx", ".pptx":
-		return true
-	}
-	return false
-}
 
 func (p *workspaceProject) openDocumentPreview(relative string) {
 	r := p.runtime
@@ -31,11 +21,15 @@ func (p *workspaceProject) openDocumentPreview(relative string) {
 	}
 	descriptor := attachmentDescriptor{worktree: p.owner.ID, path: relative, name: path.Base(relative)}
 	id := "worktree-file/" + r.controller.Target().String() + "/" + p.owner.ID.String() + "/" + relative
+	initialKind := conversation.OtherFile
+	if fileview.IsRichDocument(relative) {
+		initialKind = conversation.DocumentFile
+	}
 	var preview *worktreeDocumentPreview
 	p.panel.ShowFilePreview(relative, func(c *ui.Context, view *fileview.View) {
 		if preview == nil {
 			preview = &worktreeDocumentPreview{
-				file:   conversation.File{ID: id, Path: relative, Kind: conversation.OtherFile, State: conversation.PreviewLoading},
+				file:   conversation.File{ID: id, Path: relative, Kind: initialKind, State: conversation.PreviewLoading},
 				images: newDocumentImages(r.attachments.ctx, r, descriptor, ""),
 			}
 			r.readWorktreeDocument(descriptor, preview)
@@ -56,11 +50,14 @@ func (p *workspaceProject) openDocumentPreview(relative string) {
 }
 
 type worktreeDocumentPreview struct {
-	file     conversation.File
-	revision *string
-	images   *documentImages
-	html     protocol.ArtifactContent
-	document fileview.Document
+	file        conversation.File
+	revision    *string
+	images      *documentImages
+	html        protocol.ArtifactContent
+	document    fileview.Document
+	hasFallback bool
+	raw         []byte
+	digest      string
 }
 
 func (p *worktreeDocumentPreview) draw(c *ui.Context, view *fileview.View, r *Runtime, open func()) {
@@ -71,8 +68,14 @@ func (p *worktreeDocumentPreview) draw(c *ui.Context, view *fileview.View, r *Ru
 			if htmlFile(file.Path) {
 				return r.documentView(c, documentSource{content: p.html, page: file.ID})
 			}
-			p.document.Draw(c, file.ID)
-			return true
+			if r.richDocumentView(c, richDocumentSource{id: file.ID, name: file.Name(), digest: p.digest, data: p.raw}) {
+				return true
+			}
+			if p.hasFallback {
+				p.document.Draw(c, file.ID)
+				return true
+			}
+			return false
 		},
 	}
 	ui.Column(c.Key(file.ID)).Grow(1).MinHeight(0).Children(func() {
@@ -89,7 +92,7 @@ func (r *Runtime) readWorktreeDocument(descriptor attachmentDescriptor, preview 
 	isHTML := htmlFile(descriptor.path)
 	if !r.async(func() {
 		stream, size, revision, err := r.prepareAttachmentDownload(ctx, descriptor)
-		limit := uint64(office.Limit)
+		limit := uint64(fileview.DocumentLimit)
 		if isHTML {
 			limit = fileview.Limit
 		}
@@ -103,6 +106,9 @@ func (r *Runtime) readWorktreeDocument(descriptor attachmentDescriptor, preview 
 			return
 		}
 		var loaded fileview.Document
+		var hasFallback bool
+		var raw []byte
+		var digest string
 		var fragment, text string
 		if err == nil {
 			sink := &imageDownloadSink{limit: size}
@@ -116,7 +122,13 @@ func (r *Runtime) readWorktreeDocument(descriptor attachmentDescriptor, preview 
 						fragment = preview.images.inlineHTML(string(sink.data))
 					}
 				} else {
-					loaded, err = fileview.ReadDocument(ctx, descriptor.path, sink.data)
+					raw = sink.data
+					digest = richDocumentDigest(raw)
+					if !r.richDocumentAvailable() {
+						if doc, readErr := fileview.ReadDocument(ctx, descriptor.path, raw); readErr == nil {
+							loaded, hasFallback = doc, true
+						}
+					}
 				}
 			}
 		}
@@ -135,7 +147,9 @@ func (r *Runtime) readWorktreeDocument(descriptor attachmentDescriptor, preview 
 				preview.file.Kind, preview.file.Text = conversation.MarkdownFile, text
 				preview.html.Html = fragment
 			} else {
-				preview.document = loaded
+				preview.file.Kind = conversation.DocumentFile
+				preview.raw, preview.digest = raw, digest
+				preview.document, preview.hasFallback = loaded, hasFallback
 			}
 		})
 	}) {

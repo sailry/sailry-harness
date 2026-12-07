@@ -171,7 +171,7 @@ func (r *Runtime) showCapturedPreview(file conversation.File, descriptor attachm
 		}
 	}
 	r.async(func() {
-		loaded, content, err := r.readAttachmentPreview(ctx, descriptor, file)
+		loaded, content, richDoc, err := r.readAttachmentPreview(ctx, descriptor, file)
 		if content != nil && err == nil && document != nil {
 			content.Html = document.inlineHTML(content.Html)
 		}
@@ -222,12 +222,20 @@ func (r *Runtime) showCapturedPreview(file conversation.File, descriptor attachm
 			tab.shown = document
 			if content != nil {
 				r.attachments.previewContent[file.ID] = *content
+				delete(r.attachments.previewRichDocs, file.ID)
 				if descriptor.artifact != nil {
 					// The version read is the one the preview's actions use.
 					descriptor.artifact = &content.Artifact
 				}
+			} else if richDoc != nil {
+				delete(r.attachments.previewContent, file.ID)
+				if r.attachments.previewRichDocs == nil {
+					r.attachments.previewRichDocs = map[string]richDocumentPayload{}
+				}
+				r.attachments.previewRichDocs[file.ID] = *richDoc
 			} else {
 				delete(r.attachments.previewContent, file.ID)
+				delete(r.attachments.previewRichDocs, file.ID)
 				version := fmt.Sprintf("%x", blake3.Sum256([]byte(loaded.Text)))
 				document.version, document.origin.version = version, version
 			}
@@ -286,6 +294,7 @@ func (r *Runtime) forgetDocumentPreview(id string) {
 	}
 	delete(r.attachments.previewDocuments, id)
 	delete(r.attachments.previewContent, id)
+	delete(r.attachments.previewRichDocs, id)
 	delete(r.attachments.previews, id)
 	root := r.localRuntime()
 	if root.browser != nil {
@@ -306,54 +315,75 @@ func (r *Runtime) invalidateDocumentPreviews(worktree *protocol.WorktreeID) {
 		}
 	}
 }
-func (r *Runtime) readAttachmentPreview(ctx context.Context, descriptor attachmentDescriptor, file conversation.File) (conversation.File, *protocol.ArtifactContent, error) {
+func (r *Runtime) readAttachmentPreview(ctx context.Context, descriptor attachmentDescriptor, file conversation.File) (conversation.File, *protocol.ArtifactContent, *richDocumentPayload, error) {
 	file.State = conversation.PreviewReady
 	if descriptor.artifact != nil {
 		content, err := r.readPublishedArtifact(ctx, descriptor)
 		if err != nil {
-			return file, nil, err
+			return file, nil, nil, err
 		}
 		file.Kind = conversation.MarkdownFile
 		file.Text, err = htmltomarkdown.ConvertString(content.Html)
-		return file, &content, err
+		return file, &content, nil, err
 	}
 	if file.Kind == conversation.ImageFile {
 		data, _, err := r.readAttachmentImage(ctx, descriptor)
 		if err != nil {
-			return file, nil, err
+			return file, nil, nil, err
 		}
 		bitmap, err := decodeAttachmentBitmap(data)
 		if err != nil {
-			return file, nil, err
+			return file, nil, nil, err
 		}
 		width, height := bitmap.Size()
 		file.Image = &conversation.Image{ID: file.ID, Name: file.Name(), Width: width, Height: height, Source: bitmap}
-		return file, nil, nil
+		return file, nil, nil, nil
 	}
 	stream, size, digest, err := r.prepareAttachmentDownload(ctx, descriptor)
 	if err != nil {
-		return file, nil, err
+		return file, nil, nil, err
 	}
 	file.Size = int64(size)
-	if size > attachmentPreviewMaximum {
+	limit := uint64(attachmentPreviewMaximum)
+	if file.Kind == conversation.DocumentFile {
+		limit = uint64(fileview.DocumentLimit)
+	}
+	if size > limit {
 		r.cancelAttachmentStream(stream)
 		file.State = conversation.PreviewLarge
-		return file, nil, nil
+		return file, nil, nil, nil
 	}
 	sink := &imageDownloadSink{limit: size}
 	if err = r.controller.Download(ctx, stream, size, digest, sink, nil); err != nil {
-		return file, nil, err
+		return file, nil, nil, err
+	}
+	if file.Kind == conversation.DocumentFile {
+		viewerName := file.Name()
+		if file.Mime == "application/pdf" && strings.ToLower(filepath.Ext(viewerName)) != ".pdf" {
+			viewerName += ".pdf"
+		}
+		payload := &richDocumentPayload{
+			name:   viewerName,
+			digest: richDocumentDigest(sink.data),
+			data:   sink.data,
+		}
+		if !r.richDocumentAvailable() {
+			if doc, readErr := fileview.ReadDocument(ctx, viewerName, sink.data); readErr == nil {
+				payload.fallback, payload.hasFallback = doc, true
+			}
+		}
+		return file, nil, payload, nil
 	}
 	if !utf8.Valid(sink.data) {
-		return file, nil, fileActionFault(protocol.ErrorCodeInvalidRequest, "file preview is not UTF-8 text")
+		return file, nil, nil, fileActionFault(protocol.ErrorCodeInvalidRequest, "file preview is not UTF-8 text")
 	}
 	file.Text = string(sink.data)
 	if htmlFile(descriptor.path) {
 		// A delivered page renders as a published document does; its
 		// source stays the text that Copy and the code fallback use.
-		return file, &protocol.ArtifactContent{Html: file.Text}, nil
+		return file, &protocol.ArtifactContent{Html: file.Text}, nil, nil
 	}
-	return file, nil, nil
+	return file, nil, nil, nil
 }
 func (r *Runtime) readPublishedArtifact(ctx context.Context, descriptor attachmentDescriptor) (protocol.ArtifactContent, error) {
 	artifact := descriptor.artifact
@@ -563,6 +593,27 @@ func (r *Runtime) renderArtifactPreview(c *ui.Context, file conversation.File) b
 	if r.attachments == nil {
 		return false
 	}
+	var source *conversationResourceSource
+	if tab := r.attachments.previewDocuments[file.ID]; tab != nil {
+		source = tab.source
+		if !r.resourceSourceAlive(source) {
+			return false
+		}
+	}
+	if rich, ok := r.attachments.previewRichDocs[file.ID]; ok {
+		viewID := scopedDocumentViewID(file.ID, source)
+		if viewID == "" {
+			viewID = file.ID
+		}
+		if r.richDocumentView(c, richDocumentSource{id: viewID, name: rich.name, digest: rich.digest, data: rich.data, resource: source}) {
+			return true
+		}
+		if rich.hasFallback {
+			rich.fallback.Draw(c, file.ID)
+			return true
+		}
+		return false
+	}
 	if r.attachments.native.DocumentView == nil {
 		return false
 	}
@@ -570,13 +621,6 @@ func (r *Runtime) renderArtifactPreview(c *ui.Context, file conversation.File) b
 	content, loaded := r.attachments.previewContent[file.ID]
 	if !ok || !loaded {
 		return false
-	}
-	var source *conversationResourceSource
-	if tab := r.attachments.previewDocuments[file.ID]; tab != nil {
-		source = tab.source
-		if !r.resourceSourceAlive(source) {
-			return false
-		}
 	}
 	if descriptor.artifact == nil {
 		if !htmlFile(descriptor.path) {

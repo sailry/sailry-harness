@@ -607,3 +607,35 @@ func TestBrowserLifetime(t *testing.T) {
 		}
 	})
 }
+
+func TestExecuteTimesOutHungStartup(t *testing.T) {
+	browsers := New(Options{Profile: t.TempDir(), Node: protocol.NodeID{1}, DisableAttach: true})
+	browsers.startupTimeout = 50 * time.Millisecond
+	t.Cleanup(browsers.Shutdown)
+	browsers.find = func() string { return "/usr/bin/fake-chrome" }
+	browsers.launch = func(ctx context.Context, _ protocol.SessionID, _ string) (*session, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+
+	start := time.Now()
+	_, err := browsers.Execute(t.Context(), Call{
+		Request:   protocol.NewRequestID(),
+		Session:   protocol.NewSessionID(),
+		Action:    protocol.ExternalBrowserActionNavigate,
+		Arguments: json.RawMessage(`{"url":"https://example.com"}`),
+	})
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("hung startup took %v, expected prompt timeout", time.Since(start))
+	}
+	var f *protocol.Fault
+	if !errors.As(err, &f) || f.Code != protocol.ErrorCodeUnavailable || !strings.Contains(f.Message, "timed out") {
+		t.Fatalf("err = %v, want unavailable timeout fault", err)
+	}
+	browsers.mu.Lock()
+	remaining := len(browsers.sessions)
+	browsers.mu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("remaining slots after timed-out startup = %d, want 0", remaining)
+	}
+}

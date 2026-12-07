@@ -233,7 +233,8 @@ const (
 	CodeFile                     // highlighted by its extension
 	MarkdownFile                 // rendered Markdown
 	ImageFile                    // Image
-	OtherFile                    // no native preview (PDF, office...): the system's app opens it
+	OtherFile                    // no native preview: the system's app opens it
+	DocumentFile                 // rich document previewed by the embedded file-viewer
 )
 
 // PreviewState is what the preview of a file has come to.

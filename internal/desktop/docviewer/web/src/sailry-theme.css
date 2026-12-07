@@ -1,0 +1,404 @@
+:root {
+  --sailry-bg: #ffffff;
+  --sailry-fg: #171717;
+  --sailry-secondary: #f5f5f5;
+  --sailry-muted: #f5f5f5;
+  --sailry-muted-fg: #737373;
+  --sailry-accent: rgba(0, 0, 0, 0.06);
+  --sailry-border: rgba(0, 0, 0, 0.09);
+  --sailry-primary: #171717;
+  --sailry-ring: rgba(0, 0, 0, 0.22);
+  --sailry-radius: 6px;
+  --sailry-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --sailry-surface: #f7f7f7;
+  --sailry-grid-border: #e5e5e5;
+  --sailry-scroller: #d4d4d4;
+  --sailry-scroller-hover: #a3a3a3;
+  --sailry-scrollbar-thumb: rgba(0, 0, 0, 0.18);
+  --sailry-scrollbar-thumb-hover: rgba(0, 0, 0, 0.32);
+  --file-viewer-docx-page-background: #ffffff;
+}
+
+:root[data-sailry-dark="true"] {
+  --sailry-bg: #141414;
+  --sailry-fg: #e5e5e5;
+  --sailry-secondary: #1f1f1f;
+  --sailry-muted: #1c1c1c;
+  --sailry-muted-fg: #a3a3a3;
+  --sailry-accent: rgba(255, 255, 255, 0.08);
+  --sailry-border: rgba(255, 255, 255, 0.10);
+  --sailry-primary: #e5e5e5;
+  --sailry-ring: rgba(255, 255, 255, 0.24);
+  --sailry-surface: #1b1b1b;
+  --sailry-grid-border: #272727;
+  --sailry-scroller: #3a3a3a;
+  --sailry-scroller-hover: #525252;
+  --sailry-scrollbar-thumb: rgba(255, 255, 255, 0.16);
+  --sailry-scrollbar-thumb-hover: rgba(255, 255, 255, 0.30);
+  --file-viewer-docx-page-background: #1a1a1a;
+}
+
+html,
+body,
+#viewer {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--sailry-bg);
+  color: var(--sailry-fg);
+  font-family: var(--sailry-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Clean, native-feeling thin scrollbars matching Sailry's light/dark theme */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--sailry-scrollbar-thumb) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--sailry-scrollbar-thumb);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--sailry-scrollbar-thumb-hover);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+/* Unify @file-viewer/web shell tokens with Sailry's exact neutral palette */
+#viewer .file-viewer-web-shell,
+#viewer .file-viewer-web-shell[data-viewer-theme="light"],
+#viewer .file-viewer-web-shell[data-viewer-theme="dark"] {
+  --file-viewer-bg: var(--sailry-bg);
+  --file-viewer-content-bg: var(--sailry-bg);
+  --file-viewer-render-surface-background: var(--sailry-bg);
+  --file-viewer-text: var(--sailry-fg);
+  --file-viewer-muted: var(--sailry-muted-fg);
+  --file-viewer-border: var(--sailry-border);
+  --file-viewer-font: 13px/1.45 var(--sailry-font);
+  --file-viewer-toolbar-bg: var(--sailry-bg);
+  --file-viewer-toolbar-border: var(--sailry-border);
+  --file-viewer-toolbar-shadow: none;
+  --file-viewer-toolbar-radius: 0px;
+  --file-viewer-toolbar-min-height: 36px;
+  --file-viewer-toolbar-padding: 4px 10px;
+  --file-viewer-toolbar-gap: 6px;
+  --file-viewer-group-bg: transparent;
+  --file-viewer-group-border: var(--sailry-border);
+  --file-viewer-group-gap: 2px;
+  --file-viewer-group-padding: 2px;
+  --file-viewer-button-color: var(--sailry-muted-fg);
+  --file-viewer-button-hover-bg: var(--sailry-accent);
+  --file-viewer-button-hover-color: var(--sailry-fg);
+  --file-viewer-button-disabled-color: var(--sailry-muted-fg);
+  --file-viewer-button-radius: 6px;
+  --file-viewer-button-height: 26px;
+  --file-viewer-button-min-width: 26px;
+  --file-viewer-button-padding: 0 7px;
+  --file-viewer-icon-button-size: 26px;
+  --file-viewer-zoom-meter-min-width: 44px;
+  --file-viewer-zoom-meter-padding: 0 6px;
+  --file-viewer-search-input-height: 26px;
+  --file-viewer-search-input-padding: 0 8px;
+  --file-viewer-search-button-min-width: 26px;
+  --file-viewer-search-button-padding: 0 6px;
+  --file-viewer-search-count-min-width: 34px;
+  --file-viewer-input-bg: var(--sailry-secondary);
+  --file-viewer-input-color: var(--sailry-fg);
+  --file-viewer-focus-ring: var(--sailry-ring);
+  background: var(--sailry-bg);
+  color: var(--sailry-fg);
+  font-family: var(--sailry-font);
+}
+
+/* Hide noisy spreadsheet status hint ("共 X 行，Y 列，按视口预取平滑加载") */
+#viewer .excel-wrapper .summary,
+#viewer .excel-wrapper[data-spreadsheet-theme="dark"] .summary {
+  display: none !important;
+}
+
+/* Unify spreadsheet bottom sheet bar, tabs, and loading overlay (light + dark) */
+#viewer .excel-wrapper,
+#viewer .excel-wrapper[data-file-viewer-spreadsheet-root],
+#viewer .excel-wrapper[data-spreadsheet-theme="dark"] {
+  background: var(--sailry-bg) !important;
+  color: var(--sailry-fg) !important;
+  font-family: var(--sailry-font) !important;
+}
+
+#viewer .excel-wrapper .table-wrapper,
+#viewer .excel-wrapper[data-spreadsheet-theme="dark"] .table-wrapper {
+  background: var(--sailry-bg) !important;
+}
+
+/* Hide bottom bar completely when workbook has only a single sheet */
+#viewer .excel-wrapper .toolbar:has(.sheet-tab:only-child),
+#viewer .excel-wrapper[data-spreadsheet-theme="dark"] .toolbar:has(.sheet-tab:only-child) {
+  display: none !important;
+}
+
+#viewer .excel-wrapper .toolbar,
+#viewer .excel-wrapper[data-spreadsheet-theme="dark"] .toolbar {
+  min-height: 34px !important;
+  padding: 4px 10px !important;
+  background: var(--sailry-bg) !important;
+  border-top: 1px solid var(--sailry-border) !important;
+  color: var(--sailry-muted-fg) !important;
+}
+
+#viewer .excel-wrapper .sheet-tab,
+#viewer .excel-wrapper[data-spreadsheet-theme="dark"] .sheet-tab {
+  height: 26px !important;
+  min-width: 60px !important;
+  padding: 0 10px !important;
+  border-radius: 6px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--sailry-muted-fg) !important;
+  font-size: 12px !important;
+  font-weight: 400 !important;
+}
+
+#viewer .excel-wrapper .sheet-tab:hover,
+#viewer .excel-wrapper[data-spreadsheet-theme="dark"] .sheet-tab:hover {
+  background: var(--sailry-accent) !important;
+  color: var(--sailry-fg) !important;
+}
+
+#viewer .excel-wrapper .sheet-tab.active,
+#viewer .excel-wrapper .sheet-tab[aria-selected="true"],
+#viewer .excel-wrapper[data-spreadsheet-theme="dark"] .sheet-tab.active,
+#viewer .excel-wrapper[data-spreadsheet-theme="dark"] .sheet-tab[aria-selected="true"] {
+  background: var(--sailry-secondary) !important;
+  border-color: var(--sailry-border) !important;
+  color: var(--sailry-fg) !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+}
+
+@keyframes sailry-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sailry-delayed-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Unify all transient loading overlays into one quiet, delayed (280ms) neutral spinner */
+#viewer .file-viewer-web-source-status[data-file-viewer-source-state="loading"]:not([hidden]):not(.hidden),
+#viewer .excel-wrapper .loading:not([hidden]):not(.hidden),
+#viewer .excel-wrapper[data-spreadsheet-theme="dark"] .loading:not([hidden]):not(.hidden),
+#viewer .file-viewer-web-shell .pdf-state:not(.pdf-state--error):not([hidden]):not(.hidden),
+#viewer .pptx-loading:not([hidden]):not(.hidden) {
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 20 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  transform: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: var(--sailry-bg) !important;
+  backdrop-filter: none !important;
+  box-shadow: none !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  font-size: 0 !important;
+  color: transparent !important;
+  pointer-events: none !important;
+}
+
+#viewer .file-viewer-web-source-status[data-file-viewer-source-state="loading"]:not([hidden]):not(.hidden) > *,
+#viewer .excel-wrapper .loading:not([hidden]):not(.hidden) > *,
+#viewer .excel-wrapper[data-spreadsheet-theme="dark"] .loading:not([hidden]):not(.hidden) > *,
+#viewer .file-viewer-web-shell .pdf-state:not(.pdf-state--error):not([hidden]):not(.hidden) > *,
+#viewer .pptx-loading:not([hidden]):not(.hidden) > * {
+  display: none !important;
+}
+
+#viewer .file-viewer-web-source-status[data-file-viewer-source-state="loading"]:not([hidden]):not(.hidden)::after,
+#viewer .excel-wrapper .loading:not([hidden]):not(.hidden)::after,
+#viewer .excel-wrapper[data-spreadsheet-theme="dark"] .loading:not([hidden]):not(.hidden)::after,
+#viewer .file-viewer-web-shell .pdf-state:not(.pdf-state--error):not([hidden]):not(.hidden)::after,
+#viewer .pptx-loading:not([hidden]):not(.hidden)::after {
+  content: "" !important;
+  width: 18px !important;
+  height: 18px !important;
+  border-radius: 999px !important;
+  border: 2px solid var(--sailry-border) !important;
+  border-top-color: var(--sailry-muted-fg) !important;
+  animation: sailry-spin 0.75s linear infinite, sailry-delayed-fade-in 150ms ease 280ms both !important;
+}
+
+/* Delay secondary sheet-switch pill so instant switches never flash */
+#viewer .excel-wrapper .sheet-loading:not([hidden]):not(.hidden),
+#viewer .excel-wrapper[data-spreadsheet-theme="dark"] .sheet-loading:not([hidden]):not(.hidden) {
+  background: var(--sailry-secondary) !important;
+  border: 1px solid var(--sailry-border) !important;
+  border-radius: 6px !important;
+  color: var(--sailry-muted-fg) !important;
+  box-shadow: none !important;
+  font-size: 12px !important;
+  animation: sailry-delayed-fade-in 150ms ease 350ms both !important;
+}
+
+#viewer .excel-wrapper .sheet-loading-dot {
+  display: none !important;
+}
+
+#viewer .excel-wrapper .hidden,
+#viewer .file-viewer-web-shell [hidden] {
+  display: none !important;
+}
+
+/* Unify PDF renderer backdrop and single-column viewport layout with Sailry tokens */
+#viewer .file-viewer-web-shell .pdf-shell,
+#viewer .pdf-shell {
+  background: var(--sailry-bg) !important;
+  color: var(--sailry-fg) !important;
+  font-family: var(--sailry-font) !important;
+}
+
+#viewer .file-viewer-web-shell .pdf-content,
+#viewer .pdf-content {
+  display: block !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  background: var(--sailry-bg) !important;
+}
+
+#viewer .file-viewer-web-shell .pdf-viewport,
+#viewer .file-viewer-web-shell .pdf-wrapper,
+#viewer .file-viewer-web-shell .pdf-canvas-area,
+#viewer .file-viewer-web-shell .pdf-pages,
+#viewer .file-viewer-web-shell .pdf-viewer-container,
+#viewer .pdf-viewport,
+#viewer .pdf-wrapper {
+  background: var(--sailry-bg) !important;
+}
+
+#viewer .file-viewer-web-shell .pdf-state.pdf-state--error {
+  background: var(--sailry-secondary) !important;
+  border: 1px solid var(--sailry-border) !important;
+  color: var(--sailry-fg) !important;
+  box-shadow: none !important;
+}
+
+/* Unify PPTX / DOCX / eBook / Email / Mindmap wrappers */
+#viewer .file-viewer-web-shell .pptx-viewer-shell,
+#viewer .file-viewer-web-shell .docx-wrapper,
+#viewer .file-viewer-web-shell .epub-viewer-shell {
+  background: var(--sailry-bg) !important;
+  color: var(--sailry-fg) !important;
+  font-family: var(--sailry-font) !important;
+}
+
+/* Unify document page cards (PDF, DOCX, DOC, ODT, RTF, FB2) to #1a1a1a in dark mode */
+:root[data-sailry-dark="true"] #viewer .pdfViewer .page,
+:root[data-sailry-dark="true"] #viewer .docx-fit-viewer .docx-page-frame > section.docx,
+:root[data-sailry-dark="true"] #viewer .docx-fit-viewer .docx-flow-frame > section.docx {
+  box-shadow: none !important;
+  outline: 1px solid var(--sailry-border) !important;
+  outline-offset: -1px;
+}
+
+:root[data-sailry-dark="false"] #viewer .pdfViewer .page,
+:root[data-sailry-dark="false"] #viewer .docx-fit-viewer .docx-page-frame > section.docx,
+:root[data-sailry-dark="false"] #viewer .docx-fit-viewer .docx-flow-frame > section.docx {
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06) !important;
+  outline: 1px solid var(--sailry-border) !important;
+  outline-offset: -1px;
+}
+
+:root[data-sailry-dark="true"] #viewer .msdoc-page > .msdoc-root,
+:root[data-sailry-dark="true"] #viewer .odf-page,
+:root[data-sailry-dark="true"] #viewer .flyfish-rtf-paper,
+:root[data-sailry-dark="true"] #viewer .fb2-paper {
+  background: #1a1a1a !important;
+  color: var(--sailry-fg) !important;
+  border: 1px solid var(--sailry-border) !important;
+  box-shadow: none !important;
+}
+
+/* Style non-configurable PPTX slideshow button with Sailry neutral tokens */
+#viewer .pptx-slideshow-button {
+  border: 1px solid var(--sailry-border) !important;
+  background: var(--sailry-secondary) !important;
+  color: var(--sailry-muted-fg) !important;
+  box-shadow: none !important;
+  font-family: var(--sailry-font) !important;
+  font-size: 12px !important;
+  font-weight: 400 !important;
+  padding: 4px 10px !important;
+  border-radius: 6px !important;
+}
+
+#viewer .pptx-slideshow-button:hover {
+  background: var(--sailry-accent) !important;
+  border-color: var(--sailry-border) !important;
+  color: var(--sailry-fg) !important;
+}
+
+#viewer .pptx-slideshow-button-key {
+  background: var(--sailry-accent) !important;
+  color: var(--sailry-muted-fg) !important;
+  border-radius: 4px !important;
+  font-weight: 400 !important;
+}
+
+/* PPTX slides: reset default text color (no !important) and adapt light slides in dark mode */
+#viewer .file-viewer-web-shell .flyfish-pptx-content .slide {
+  color: #171717;
+  box-shadow: none !important;
+}
+
+:root[data-sailry-dark="false"] #viewer .file-viewer-web-shell .flyfish-pptx-content .slide {
+  outline: 1px solid var(--sailry-border);
+  outline-offset: -1px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06) !important;
+}
+
+:root[data-sailry-dark="true"] #viewer .file-viewer-web-shell .flyfish-pptx-content .slide:not([data-sailry-slide-tone]) {
+  visibility: hidden;
+}
+
+:root[data-sailry-dark="true"] #viewer .file-viewer-web-shell .flyfish-pptx-content .slide[data-sailry-slide-tone="light"] {
+  filter: invert(0.9) hue-rotate(180deg);
+  outline: 1px solid rgba(0, 0, 0, 0.12);
+  outline-offset: -1px;
+}
+
+:root[data-sailry-dark="true"] #viewer .file-viewer-web-shell .flyfish-pptx-content .slide[data-sailry-slide-tone="light"] :is(img, video, picture, svg image) {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+:root[data-sailry-dark="true"] #viewer .file-viewer-web-shell .flyfish-pptx-content .slide[data-sailry-slide-tone="authored"] {
+  outline: 1px solid var(--sailry-border);
+  outline-offset: -1px;
+}

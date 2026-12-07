@@ -1,0 +1,26 @@
+{
+  "name": "sailry-docviewer-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "copy-assets": "file-viewer-copy-assets ./public/file-viewer --renderers pdf,office-word-openxml,office-presentation,office-presentation-binary,spreadsheet-openxml,apple-pages,apple-numbers,apple-keynote,office-hangul,office-wordperfect,chm --clean --confirm",
+    "build": "vite build && COPYFILE_DISABLE=1 tar -czf ../bundle.tar.gz -C dist ."
+  },
+  "dependencies": {
+    "@file-viewer/capability-pdf-identity-repair": "3.3.7",
+    "@file-viewer/capability-pptx-charts": "3.3.7",
+    "@file-viewer/capability-rtf": "3.3.7",
+    "@file-viewer/core": "3.3.7",
+    "@file-viewer/preset-office": "3.3.7",
+    "@file-viewer/renderer-chm": "3.3.7",
+    "@file-viewer/renderer-email": "3.3.7",
+    "@file-viewer/renderer-epub": "3.3.7",
+    "@file-viewer/renderer-mindmap": "3.3.7",
+    "@file-viewer/web": "3.3.7",
+    "file-viewer-copy-assets": "3.3.7"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.0",
+    "vite": "^6.2.0"
+  }
+}

@@ -23,6 +23,7 @@
         ]
       },
       "operation": "web.fetch",
+      "initial": true,
       "presentation": "summary",
       "display": {
         "label": "Fetch page",
@@ -99,6 +100,7 @@
         ]
       },
       "operation": "web.search",
+      "initial": true,
       "presentation": "summary",
       "display": {
         "label": "Search web",

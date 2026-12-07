@@ -10,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/localmodels/ocr"
 	"github.com/sailry/sailry-harness/internal/office"
 )
@@ -17,7 +18,16 @@ import (
 const (
 	pdfPreviewPages = 8
 	pdfPreviewEdge  = 1200
+	// DocumentLimit is the maximum size loaded for rich document previews (64 MiB).
+	DocumentLimit = viewapi.RichDocumentLimit
 )
+
+// IsRichDocument reports whether name is a rich document format handled by
+// the embedded document previewer (PDF, Office, OFD, eBook, email, mindmap,
+// etc.; excludes media, images, HTML, Markdown, and source code).
+func IsRichDocument(name string) bool {
+	return viewapi.IsRichDocument(name)
+}
 
 type Document struct {
 	sections []office.Part

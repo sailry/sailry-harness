@@ -31,16 +31,49 @@ const (
 // Kind is a file's kind label (content/files kind): the office formats,
 // PDF, notebooks, HTML and Markdown by extension, else its MIME type.
 func Kind(c *ui.Context, f File) string {
-	ext := strings.ToLower(f.Path[strings.LastIndexByte(f.Path, '.')+1:])
+	base := f.Path[strings.LastIndexByte(f.Path, '/')+1:]
+	dot := strings.LastIndexByte(base, '.')
+	if dot <= 0 {
+		return f.Mime
+	}
+	ext := strings.ToLower(base[dot+1:])
 	switch ext {
-	case "docx", "doc":
+	case "docx", "doc", "dot", "dotx", "docm", "wps", "wpt":
 		return "Word"
-	case "xlsx", "xls":
+	case "rtf":
+		return "RTF"
+	case "odt", "ott":
+		return "OpenDocument Text"
+	case "wpd":
+		return "WordPerfect"
+	case "hwp", "hwpx":
+		return "Hangul"
+	case "pages":
+		return "Pages"
+	case "xlsx", "xls", "xlsm", "xlsb", "xltx", "et", "ett":
 		return "Excel"
-	case "pptx", "ppt":
+	case "ods", "ots":
+		return "OpenDocument Spreadsheet"
+	case "numbers":
+		return "Numbers"
+	case "pptx", "ppt", "pptm", "ppsx", "potx", "dps", "dpt":
 		return "PowerPoint"
+	case "odp", "otp":
+		return "OpenDocument Presentation"
+	case "key":
+		return "Keynote"
 	case "pdf":
 		return "PDF"
+	case "ofd":
+		return "OFD"
+	case "epub", "mobi", "azw3", "fb2":
+		return "eBook"
+	case "eml", "msg":
+		return "Email"
+	case "xmind":
+		return "Mindmap"
+	case "chm":
+		return "CHM"
 	case "ipynb":
 		return "Notebook"
 	case "html", "htm":
@@ -58,7 +91,7 @@ func FileIcon(f File) *ui.SVG {
 		return icons.FileCode
 	case ImageFile:
 		return icons.FileImage
-	case MarkdownFile, TextFile:
+	case MarkdownFile, TextFile, DocumentFile:
 		return icons.FileText
 	}
 	return icons.File

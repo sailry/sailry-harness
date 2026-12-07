@@ -73,13 +73,15 @@ func TestBrowserModuleAdapters(t *testing.T) {
 			t.Fatal("external_browser_screenshot should be removed from External().Catalog()")
 		}
 	}
+	for name, cfg := range host.external {
+		if cfg.Spec.Initial {
+			t.Fatalf("external browser tool %q must be deferred", name)
+		}
+	}
 	for _, name := range []string{"external_browser_navigate", "external_browser_snapshot", "external_browser_click", "external_browser_type"} {
 		cfg, ok := host.external[name]
 		if !ok {
 			t.Fatalf("missing core external browser tool %q", name)
-		}
-		if !cfg.Spec.Initial {
-			t.Fatalf("core external browser tool %q must be initial", name)
 		}
 		if cfg.Instruction == "" {
 			t.Fatalf("core external browser tool %q missing instructions", name)

@@ -45,3 +45,7 @@ node_modules/
 __pycache__/
 *.py[cod]
 *.log
+
+# Generated docviewer web build staging (embedded artifact is bundle.tar.gz).
+/internal/desktop/docviewer/web/dist/
+/internal/desktop/docviewer/web/public/file-viewer/

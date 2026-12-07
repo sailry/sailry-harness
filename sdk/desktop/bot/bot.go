@@ -4,12 +4,12 @@
 package bot
 
 import (
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	botdesktop "github.com/sailry/sailry-harness/modules/bot/desktop"
-	"github.com/sailry/sailry-harness/sdk/desktop"
 )
 
 // PageID is the stable navigation ID for the Harness Bot & Group workspace ("page:bot").
-const PageID desktop.Page = botdesktop.PageID
+const PageID shell.Page = botdesktop.PageID
 
 // Public UI slot and view types re-exported for product modules.
 type (
@@ -35,7 +35,7 @@ type (
 
 // Register returns a desktop.Module that installs the native Bot & Group
 // workspace page, its embedded locales, and the sailry-bot:// deep-link scheme.
-func Register(opts ...Option) desktop.Module {
+func Register(opts ...Option) shell.Module {
 	return botdesktop.Register(opts...)
 }
 

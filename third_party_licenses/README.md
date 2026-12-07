@@ -20,6 +20,7 @@ single owning package, and this index lists every location.
 | OneWorks Avatar animal portraits | MIT | [oneworks-avatar.md](oneworks-avatar.md), [oneworks-avatar-MIT.txt](oneworks-avatar-MIT.txt) |
 | Runeglow border beam, drawn by `internal/desktop/kit` as the composer's running light | MIT | [runeglow.md](runeglow.md), [runeglow-MIT.txt](runeglow-MIT.txt) |
 | loading-dev indicators, followed by the MyGo loading plugin that draws Desktop's loading marks | MIT | [loading-dev.md](loading-dev.md), [loading-dev-MIT.txt](loading-dev-MIT.txt) |
+| `flyfish-dev/file-viewer` (`@file-viewer/*` v3.3.7, modified at build time) and `@fontsource-variable/noto-sans-sc` in `internal/desktop/docviewer/bundle.tar.gz` | Apache-2.0, OFL-1.1, transitive MIT/MPL-2.0/BSD/ISC | [file-viewer.md](file-viewer.md), [file-viewer-Apache-2.0.txt](file-viewer-Apache-2.0.txt), [noto-sans-sc-OFL-1.1.txt](noto-sans-sc-OFL-1.1.txt) |
 | llama.cpp and ggml runtime | MIT | [llama.md](llama.md) |
 | LLVM OpenMP runtime in the Windows llama.cpp packages | Apache-2.0 with LLVM exceptions, MIT | [llvm-OpenMP-LICENSE](llvm-OpenMP-LICENSE) |
 | agent-desktop computer-use helper | Apache-2.0 | [agent-desktop.md](agent-desktop.md) |

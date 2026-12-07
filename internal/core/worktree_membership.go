@@ -9,8 +9,6 @@ import (
 	"strings"
 	"unicode"
 
-	gogit "github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/storage/filesystem"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -71,32 +69,99 @@ func VerifyWorktreeMembership(ctx context.Context, root, destination string) err
 	return nil
 }
 
+const maxGitMetadataFileBytes = 8192
+
+func readBoundedGitFile(path string) (string, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return "", &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "Git repository is unavailable"}
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	data, readErr := io.ReadAll(io.LimitReader(file, maxGitMetadataFileBytes+1))
+	closeErr := file.Close()
+	if err := errors.Join(readErr, closeErr); err != nil {
+		return "", err
+	}
+	if len(data) > maxGitMetadataFileBytes {
+		return "", &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "Git repository is unavailable"}
+	}
+	text := strings.TrimRight(string(data), "\r\n")
+	if strings.ContainsFunc(text, unicode.IsControl) {
+		return "", &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "Git repository is unavailable"}
+	}
+	return strings.TrimSpace(text), nil
+}
+
+func resolveGitDir(root string) (string, error) {
+	dotGit := filepath.Join(root, ".git")
+	info, err := os.Lstat(dotGit)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 {
+		return "", &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "Git repository is unavailable"}
+	}
+	var gitDir string
+	switch {
+	case info.IsDir():
+		gitDir = dotGit
+	case info.Mode().IsRegular():
+		line, err := readBoundedGitFile(dotGit)
+		if err != nil {
+			return "", &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "Git repository is unavailable"}
+		}
+		rest, ok := strings.CutPrefix(line, "gitdir:")
+		if !ok {
+			return "", &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "Git repository is unavailable"}
+		}
+		target := strings.TrimSpace(rest)
+		if target == "" {
+			return "", &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "Git repository is unavailable"}
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(root, target)
+		}
+		gitDir = filepath.Clean(target)
+	default:
+		return "", &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "Git repository is unavailable"}
+	}
+	headInfo, err := os.Stat(filepath.Join(gitDir, "HEAD"))
+	if err != nil || headInfo.IsDir() {
+		return "", &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "Git repository is unavailable"}
+	}
+	return gitDir, nil
+}
+
 func gitCommon(root string) (string, error) {
-	repository, err := gogit.PlainOpenWithOptions(root, &gogit.PlainOpenOptions{EnableDotGitCommonDir: true})
+	gitDir, err := resolveGitDir(root)
+	if err != nil {
+		return "", err
+	}
+	resolvedGitDir, err := filepath.EvalSymlinks(gitDir)
 	if err != nil {
 		return "", &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "Git repository is unavailable"}
 	}
-	storage, ok := repository.Storer.(*filesystem.Storage)
-	if !ok {
-		return "", &protocol.Fault{Code: protocol.ErrorCodeInternal, Message: "Git filesystem is unavailable"}
-	}
-	fs := storage.Filesystem()
-	directory := fs.Root()
-	file, err := fs.Open("commondir")
-	if err == nil {
-		data, readErr := io.ReadAll(file)
-		closeErr := file.Close()
-		if err := errors.Join(readErr, closeErr); err != nil {
-			return "", err
+	common := resolvedGitDir
+	commonFile := filepath.Join(resolvedGitDir, "commondir")
+	if _, err := os.Lstat(commonFile); err == nil {
+		target, err := readBoundedGitFile(commonFile)
+		if err != nil || target == "" {
+			return "", &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "Git repository is unavailable"}
 		}
-		common := strings.TrimSpace(string(data))
-		if filepath.IsAbs(common) {
-			directory = common
+		if filepath.IsAbs(target) {
+			common = filepath.Clean(target)
 		} else {
-			directory = filepath.Join(directory, common)
+			common = filepath.Clean(filepath.Join(resolvedGitDir, target))
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return "", err
+		return "", &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "Git repository is unavailable"}
 	}
-	return filepath.EvalSymlinks(directory)
+	resolved, err := filepath.EvalSymlinks(common)
+	if err != nil {
+		return "", &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "Git repository is unavailable"}
+	}
+	return resolved, nil
 }

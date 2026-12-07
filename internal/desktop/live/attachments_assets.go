@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
+	"github.com/sailry/sailry-harness/internal/desktop/fileview"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -43,6 +44,9 @@ func attachmentFileKind(name, media string) conversation.FileKind {
 	}
 	if editor.LanguageFor(name) != nil {
 		return conversation.CodeFile
+	}
+	if fileview.IsRichDocument(name) || media == "application/pdf" {
+		return conversation.DocumentFile
 	}
 	if strings.HasPrefix(media, "text/") || media == "application/json" || media == "application/xml" {
 		return conversation.TextFile

@@ -3,6 +3,13 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.6](https://github.com/sailry/sailry-harness/releases/tag/v0.4.6)
+
+- Add an embedded offline document previewer (`docviewer`) supporting 44 rich document formats (PDF, Word/Excel/PowerPoint, OFD, EPUB, email, mindmap, and more) with Sailry dark/light theme synchronization, strict CSP without inline scripts, unified delayed loading feedback, and third-party license notices.
+- Expose reusable downstream document preview SDK primitives (`view.IsRichDocument`, `view.RichDocumentLimit`, `Services.DocumentView`, and `Services.OpenDocumentTab` with automatic modal dialog fallback on pages that own `WorkspaceSlots.Details`) while keeping `docviewer` isolated to `internal/desktop/live`.
+- Harden external browser CDP multi-session cancellation and lifecycle (`newWindow`, `switchTo`, `switchToFrame`, `shared.rootInUse` cleanup, orphan Chrome cleanup) and built-in browser background-tab tracking and focus state synchronization.
+- Improve Windows updater reliability (`Failure.Unwrap()`, backoff retries, hardened install log), fix Composer role/team model resolution and Bot/Group notices, reconcile worktree membership, and harden Settings website URL validation.
+
 ## [0.4.5](https://github.com/sailry/sailry-harness/releases/tag/v0.4.5)
 
 - Automatically reconcile extra columns, changed table definitions/constraints, changed indexes, and corrupt or mismatched derived `knowledge.turso` databases during startup instead of blocking launch.

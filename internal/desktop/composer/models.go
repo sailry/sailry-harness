@@ -412,6 +412,12 @@ func (s *State) OpenModelPicker() {
 	s.layer = layerMain
 }
 
+// OpenModelList opens the unified model picker directly (used by missing/stale model notices).
+func (s *State) OpenModelList() {
+	s.picker = true
+	s.openUnifiedPicker(Model{}, "")
+}
+
 // sizePopover gives a popover of the controls the model picker's size in
 // the frame the picker shows: a popover easing to it, as it eases between
 // its other pages and back from this one, would have the picker's columns

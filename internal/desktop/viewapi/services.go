@@ -244,6 +244,33 @@ type PanelTabSpec struct {
 	OnClose  func()
 }
 
+// DocumentTabSpec opens a read-only file or rich document preview in the
+// window's right panel, falling back to the modal preview dialog when the
+// active page cannot host dynamic panel tabs (for example, pages that own a
+// custom WorkspaceSlots.Details column). Either Data (non-nil) or Read must
+// be provided.
+type DocumentTabSpec struct {
+	// Key uniquely identifies the tab within the document-preview tab kind.
+	// Re-opening the same Key focuses and refreshes the existing tab.
+	Key string
+	// Title is the tab display title; when empty, the base name of Name is used.
+	Title string
+	// Name is the file name or path with extension (e.g. "report.docx",
+	// "notes.md") used to select the preview renderer and size limit.
+	Name string
+	// Icon overrides the default document tab icon when non-nil.
+	Icon *ui.SVG
+	// Data provides already-loaded bytes directly without an async reader.
+	// Ignored when Read is non-nil.
+	Data []byte
+	// Read asynchronously loads the file bytes within limit (64 MiB for rich
+	// documents, 4 MiB for text/images) and reports optional progress. Cancelled
+	// automatically if the tab is closed or superseded.
+	Read func(ctx context.Context, limit uint64, progress func(copied, total uint64)) ([]byte, error)
+	// OpenExternal, when non-nil, adds an external-open action to the preview toolbar.
+	OpenExternal func()
+}
+
 // MessageReference attaches a structured @mention (role, team, project, entity,
 // or session) to a programmatically sent message.
 type MessageReference struct {
@@ -517,6 +544,10 @@ type Services struct {
 	// OpenArtifact opens a session-owned HTML artifact read-only in the current
 	// page's right panel (works on Bot, Tasks, and Conversation pages).
 	OpenArtifact func(node protocol.NodeID, session protocol.SessionID, artifact protocol.ArtifactID, title string) bool
+	// OpenDocumentTab opens a read-only file or rich document preview in the
+	// active page's right panel, falling back to the modal preview dialog when
+	// the active page cannot host dynamic panel tabs. Safe to call from any goroutine.
+	OpenDocumentTab func(DocumentTabSpec) bool
 	// OpenDraftAt opens an unsent conversation on this Node in the given
 	// project and worktree. Zero IDs select the Node's ordinary draft location.
 	OpenDraftAt func(protocol.NodeID, protocol.ProjectID, protocol.WorktreeID)
@@ -552,7 +583,13 @@ type Services struct {
 	// away, no new windows. key names the page, so one kept page reloads
 	// only when html changes. It reports false where no web view can show
 	// it, and the caller draws its fallback. UI thread only.
-	HTMLView      func(c *ui.Context, key, html string) bool
+	HTMLView func(c *ui.Context, key, html string) bool
+	// DocumentView draws a rich document (PDF, Office, OFD, eBook, etc.) in the
+	// element's place using the sandboxed offline file-viewer. key identifies
+	// the slot so the WebView reloads only when name or content changes. It
+	// reports false where no WebView or bundle is available, and the caller
+	// draws its fallback. UI thread only.
+	DocumentView  func(c *ui.Context, key, name string, data []byte) bool
 	Unread        func(string) int
 	HintDismissed func(string) bool
 	DismissHint   func(string)

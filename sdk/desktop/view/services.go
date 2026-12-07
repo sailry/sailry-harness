@@ -25,6 +25,7 @@ type (
 	ConversationIdentity    = viewapi.ConversationIdentity
 	ConversationPrompt      = viewapi.ConversationPrompt
 	PanelTabSpec            = viewapi.PanelTabSpec
+	DocumentTabSpec         = viewapi.DocumentTabSpec
 	MessageReference        = viewapi.MessageReference
 	SendMessageRequest      = viewapi.SendMessageRequest
 	ComposerProfile         = viewapi.ComposerProfile
@@ -60,6 +61,15 @@ const GroupChatAssociationKind = protocol.GroupChatAssociationKind
 const NamedGroupChatAssociationKind = protocol.NamedGroupChatAssociationKind
 const ProjectLeadAssociationKind = protocol.ProjectLeadAssociationKind
 const BotAssociationKind = protocol.BotAssociationKind
+
+// RichDocumentLimit is the maximum size loaded for rich document previews (64 MiB).
+const RichDocumentLimit = viewapi.RichDocumentLimit
+
+// IsRichDocument reports whether name is a rich document format handled by
+// the embedded offline document previewer.
+func IsRichDocument(name string) bool {
+	return viewapi.IsRichDocument(name)
+}
 
 func WithServices(ctx context.Context, services Services) context.Context {
 	return viewapi.WithServices(ctx, services)

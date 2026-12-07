@@ -219,3 +219,50 @@ func TestUpdaterQuietCheck(t *testing.T) {
 	}
 	s.Close()
 }
+
+func TestUpdaterQuietCheckSuccessKeepsShownFailure(t *testing.T) {
+	unsignedBundles(t)
+	for _, hasUpdate := range []bool{false, true} {
+		name := "current"
+		if hasUpdate {
+			name = "available"
+		}
+		t.Run(name, func(t *testing.T) {
+			source := newFeed(t)
+			if hasUpdate {
+				source.publish(fixtureRelease{version: "1.1.0"})
+			}
+			s := New(Options{Version: "1.0.0", Channel: func() Channel { return Stable }})
+			defer s.Close()
+			s.release = func(Channel, string) (Config, error) {
+				return Config{}, failure("updates_install_failed", "prior update failed")
+			}
+			s.Check()
+			s.work.Wait()
+			if _, f := s.Snapshot(); f == nil || f.Key != "updates_install_failed" {
+				t.Fatalf("setup failure = %v, want updates_install_failed", f)
+			}
+			_ = s.Notices()
+
+			s.release = func(channel Channel, version string) (Config, error) {
+				return source.config(channel, version), nil
+			}
+			s.check("", true)
+			s.work.Wait()
+			state, f := s.Snapshot()
+			wantKind := Idle
+			if hasUpdate {
+				wantKind = Available
+			}
+			if state.Kind != wantKind || f == nil || f.Key != "updates_install_failed" || len(s.Notices()) != 0 {
+				t.Fatalf("quiet check success = state:%+v failure:%v notices:%+v", state, f, s.Notices())
+			}
+
+			s.Check()
+			s.work.Wait()
+			if state, f := s.Snapshot(); state.Kind != wantKind || f != nil {
+				t.Fatalf("requested check success = state:%+v failure:%v, want nil failure", state, f)
+			}
+		})
+	}
+}

@@ -150,18 +150,30 @@ func (r *Runtime) executeBrowserCall(ctx context.Context, owner *Runtime, call p
 			return browserEnded(ctx)
 		}
 	}
-	if failure := browserLoaded(ctx, plan, deadline); failure != nil {
-		if plan.opened {
-			if ctx.Err() == nil {
-				browserMain(ctx, func() struct{} {
-					r.dropBrowserTab(plan.tab.id)
-					r.wake()
-					return struct{}{}
-				})
-			} else {
-				r.enqueue(func(*ui.Context) { r.dropBrowserTab(plan.tab.id) })
+	dropOpened := func(onlyIfBackground bool) {
+		if !plan.opened || plan.tab == nil {
+			return
+		}
+		tab := plan.tab
+		drop := func() {
+			if onlyIfBackground && !tab.background {
+				return
+			}
+			r.dropBrowserTab(tab.id)
+		}
+		if ctx.Err() == nil {
+			if _, ran := browserMain(ctx, func() struct{} {
+				drop()
+				r.wake()
+				return struct{}{}
+			}); ran {
+				return
 			}
 		}
+		r.enqueue(func(*ui.Context) { drop() })
+	}
+	if failure := browserLoaded(ctx, plan, deadline); failure != nil {
+		dropOpened(false)
 		return *failure
 	}
 	for request.Action == "wait" {
@@ -182,9 +194,13 @@ func (r *Runtime) executeBrowserCall(ctx context.Context, owner *Runtime, call p
 	read, _ := json.Marshal(map[string]string{"action": "read", "snapshot": protocol.NewRequestID().String()})
 	value, failure := browserEvaluate(ctx, plan.view, read)
 	if failure != nil {
+		dropOpened(true)
 		return *failure
 	}
 	value["tab"] = plan.tab.id
+	if plan.opened {
+		value["opened"] = true
+	}
 	return browserValue(value)
 }
 
@@ -325,6 +341,7 @@ func (r *Runtime) planBrowserCall(node protocol.NodeID, session string, request 
 			if add(false) == nil {
 				return settled(browserUnavailable())
 			}
+			opened = true
 		}
 		// Without a tab named, the one the session's own panel shows.
 		target = tabs[0]
@@ -346,11 +363,13 @@ func (r *Runtime) planBrowserCall(node protocol.NodeID, session string, request 
 		r.dropBrowserTab(target.id)
 		return settled(browserValue(map[string]any{"closed": target.id}))
 	case request.Action == "focus" && target.url == "":
+		target.background = false
 		r.browserReveal(target)
 		return settled(browserValue(map[string]any{"tab": target.id, "url": ""}))
 	case request.Action != "navigate" && target.url == "":
 		return settled(browserFailure(protocol.ErrorCodeNotFound, "browser tab is empty; navigate to a URL before reading or interacting"))
 	case request.Action == "focus":
+		target.background = false
 		r.browserReveal(target)
 	}
 	address := target.url

@@ -9,7 +9,41 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
+
+var (
+	windowsFileRetryMax   = 12
+	windowsFileRetryDelay = 50 * time.Millisecond
+	windowsRetryableError = isTransientWindowsFileError
+)
+
+const (
+	windowsFileRetryMaxDelay = 500 * time.Millisecond
+	windowsFileRetryBudget   = 5 * time.Second
+)
+
+func retryWindowsFileOp(op func() error) error {
+	var err error
+	delay := windowsFileRetryDelay
+	deadline := time.Now().Add(windowsFileRetryBudget)
+	for attempt := 0; attempt <= windowsFileRetryMax; attempt++ {
+		err = op()
+		if err == nil || !windowsRetryableError(err) || attempt == windowsFileRetryMax {
+			return err
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return err
+		}
+		sleep := min(delay, remaining)
+		if sleep > 0 {
+			time.Sleep(sleep)
+		}
+		delay = min(delay*2, windowsFileRetryMaxDelay)
+	}
+	return err
+}
 
 // A portable app can share its directory with user files. Only the incoming
 // payload and the old build's package inventory are owned by the updater.
@@ -133,7 +167,12 @@ func applyWindowsFiles(incoming, installed, backup string) (result error) {
 			if err := os.MkdirAll(filepath.Dir(saved), 0o700); err != nil {
 				return err
 			}
-			if err := copyTree(filepath.Join(installed, file.name), saved); err != nil {
+			if err := retryWindowsFileOp(func() error {
+				if err := os.Remove(saved); err != nil && !errors.Is(err, os.ErrNotExist) {
+					return err
+				}
+				return copyTree(filepath.Join(installed, file.name), saved)
+			}); err != nil {
 				return err
 			}
 		}
@@ -146,9 +185,11 @@ func applyWindowsFiles(incoming, installed, backup string) (result error) {
 		for _, file := range slices.Backward(applied) {
 			var err error
 			if file.original {
-				err = os.Rename(filepath.Join(backup, file.name), filepath.Join(installed, file.name))
+				err = retryWindowsFileOp(func() error {
+					return os.Rename(filepath.Join(backup, file.name), filepath.Join(installed, file.name))
+				})
 			} else {
-				err = target.Remove(file.name)
+				err = retryWindowsFileOp(func() error { return target.Remove(file.name) })
 			}
 			if err != nil {
 				result = failure("updates_install_uncertain", errors.Join(result, err).Error())
@@ -160,10 +201,12 @@ func applyWindowsFiles(incoming, installed, backup string) (result error) {
 			if err := target.MkdirAll(filepath.Dir(file.name), 0o755); err != nil {
 				return err
 			}
-			if err := os.Rename(filepath.Join(incoming, file.name), filepath.Join(installed, file.name)); err != nil {
+			if err := retryWindowsFileOp(func() error {
+				return os.Rename(filepath.Join(incoming, file.name), filepath.Join(installed, file.name))
+			}); err != nil {
 				return err
 			}
-		} else if err := target.Remove(file.name); err != nil {
+		} else if err := retryWindowsFileOp(func() error { return target.Remove(file.name) }); err != nil {
 			return err
 		}
 		applied = append(applied, file)

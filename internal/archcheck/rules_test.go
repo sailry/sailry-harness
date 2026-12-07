@@ -28,14 +28,16 @@ func repoRoot(t *testing.T) string {
 func walkGoFiles(t *testing.T, root string, fn func(rel, abs string, isTest bool)) {
 	t.Helper()
 	skipDirs := map[string]bool{
-		".git":     true,
-		".runtime": true,
-		".sailry":  true,
-		".claude":  true,
-		"apps":     true,
-		"plugins":  true,
-		"themes":   true,
-		"testdata": true,
+		".git":         true,
+		".runtime":     true,
+		".sailry":      true,
+		".claude":      true,
+		"apps":         true,
+		"dist":         true,
+		"node_modules": true,
+		"plugins":      true,
+		"themes":       true,
+		"testdata":     true,
 	}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -133,6 +135,20 @@ func TestInternalPackageDAG(t *testing.T) {
 					imp == "github.com/sailry/sailry-harness/internal/desktop" ||
 					strings.HasPrefix(imp, "github.com/sailry/sailry-harness/internal/desktop/") {
 					t.Errorf("%s violates internal/client DAG: imports %q", rel, imp)
+				}
+			}
+		}
+		if strings.HasPrefix(rel, "internal/desktop/docviewer/") {
+			for _, imp := range imps {
+				if strings.HasPrefix(imp, "github.com/sailry/sailry-harness/internal/") {
+					t.Errorf("%s violates docviewer leaf isolation: imports %q", rel, imp)
+				}
+			}
+		} else if !strings.HasPrefix(rel, "internal/desktop/live/") {
+			for _, imp := range imps {
+				if imp == "github.com/sailry/sailry-harness/internal/desktop/docviewer" ||
+					strings.HasPrefix(imp, "github.com/sailry/sailry-harness/internal/desktop/docviewer/") {
+					t.Errorf("%s violates docviewer containment (only internal/desktop/live may import docviewer): imports %q", rel, imp)
 				}
 			}
 		}

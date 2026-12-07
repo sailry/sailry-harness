@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/sailry/sailry-harness/internal/identity"
@@ -101,10 +102,15 @@ func (s *Service) handoffWindows(update *staged, config *Config, installed, root
 	}
 	defer os.RemoveAll(tmp)
 	name := filepath.Join(tmp, windowsHelper)
-	if err := copyTree(filepath.Join(bundle, windowsHelper), name); err != nil {
+	if err := retryWindowsFileOp(func() error {
+		if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return copyTree(filepath.Join(bundle, windowsHelper), name)
+	}); err != nil {
 		return false, err
 	}
-	if err := os.Rename(name, helper); err != nil {
+	if err := retryWindowsFileOp(func() error { return os.Rename(name, helper) }); err != nil {
 		return false, ioFailure(err)
 	}
 	plan := windowsInstall{Installed: installed, Backup: backup, Receipt: filepath.Join(root, "receipt.json"), Bundle: release.Bundle,
@@ -167,11 +173,15 @@ func FinishWindowsInstall(args []string) error {
 	if !filepath.IsAbs(plan.Installed) || filepath.Dir(plan.Backup) != filepath.Dir(plan.Installed) ||
 		!strings.HasPrefix(filepath.Base(plan.Backup), ".sailry-update-backup-") ||
 		filepath.Join(plan.Backup, "install.json") != args[1] || !packageComponent(plan.Bundle) ||
-		!strings.EqualFold(plan.Executable, plan.Bundle+".exe") {
+		!strings.EqualFold(plan.Executable, plan.Bundle+".exe") ||
+		!filepath.IsAbs(plan.Receipt) || filepath.Clean(plan.Receipt) != plan.Receipt || filepath.Base(plan.Receipt) != "receipt.json" {
 		return fmt.Errorf("invalid Windows installation plan")
 	}
+	logPath := filepath.Join(filepath.Dir(plan.Receipt), "windows-install.log")
+	logWindowsUpdate(logPath, "starting Windows update version=%s installed=%q backup=%q", plan.Version, plan.Installed, plan.Backup)
 	event, err := windows.WaitForSingleObject(handle, windows.INFINITE)
 	if err != nil || event != windows.WAIT_OBJECT_0 {
+		logWindowsUpdate(logPath, "wait for desktop process failed: result=%d err=%v", event, err)
 		return fmt.Errorf("waiting for the desktop process: result %d, error %v", event, err)
 	}
 	original := filepath.Join(plan.Backup, plan.Bundle)
@@ -181,12 +191,19 @@ func FinishWindowsInstall(args []string) error {
 	uncertain := true
 	pending := receipt{Version: 1, Result: "failure", Message: &message, Uncertain: &uncertain, Backup: &plan.Backup}
 	executable := filepath.Join(plan.Installed, plan.Executable)
-	if err := writeReceipt(plan.Receipt, pending); err != nil {
+	if err := retryWindowsFileOp(func() error {
+		if err := os.Remove(plan.Receipt); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return writeReceipt(plan.Receipt, pending)
+	}); err != nil {
+		logWindowsUpdate(logPath, "write pending receipt %q failed: %v", plan.Receipt, err)
 		return errors.Join(err, relaunch(executable, plan.Arguments))
 	}
 	err = applyWindowsFiles(filepath.Join(plan.Backup, "incoming", plan.Bundle), plan.Installed, original)
 	result := receipt{Version: 1, Result: "success", ApplicationVersion: &plan.Version, Backup: &plan.Backup}
 	if err != nil {
+		logWindowsUpdate(logPath, "applyWindowsFiles failed: %v", err)
 		message = fmt.Sprintf("%s; installation backup retained at %s", err, original)
 		var f *Failure
 		uncertain = errors.As(err, &f) && f.Key == "updates_install_uncertain"
@@ -195,12 +212,24 @@ func FinishWindowsInstall(args []string) error {
 		refreshWindowsRegistration(plan)
 	}
 	recordErr := replaceWindowsReceipt(plan.Receipt, result)
+	if recordErr != nil {
+		logWindowsUpdate(logPath, "replaceWindowsReceipt %q failed: %v", plan.Receipt, recordErr)
+	}
 	launchErr := relaunch(executable, plan.Arguments)
+	if launchErr != nil {
+		logWindowsUpdate(logPath, "relaunch %q failed: %v", executable, launchErr)
+	}
 	if launchErr != nil && err == nil && recordErr == nil {
 		installed := true
 		message = fmt.Sprintf("%s; backup retained at %s", launchErr, original)
 		result.Result, result.Message, result.Installed = "failure", &message, &installed
 		recordErr = replaceWindowsReceipt(plan.Receipt, result)
+		if recordErr != nil {
+			logWindowsUpdate(logPath, "replaceWindowsReceipt %q after relaunch error failed: %v", plan.Receipt, recordErr)
+		}
+	}
+	if err == nil && recordErr == nil && launchErr == nil {
+		logWindowsUpdate(logPath, "completed Windows update version=%s", plan.Version)
 	}
 	return errors.Join(err, recordErr, launchErr)
 }
@@ -215,7 +244,46 @@ func replaceWindowsReceipt(path string, result receipt) error {
 	if err := writeReceipt(temp, result); err != nil {
 		return err
 	}
-	return os.Rename(temp, path)
+	return retryWindowsFileOp(func() error { return os.Rename(temp, path) })
+}
+
+func isTransientWindowsFileError(err error) bool {
+	var errno syscall.Errno
+	if !errors.As(err, &errno) {
+		return false
+	}
+	switch errno {
+	case windows.ERROR_ACCESS_DENIED,
+		windows.ERROR_SHARING_VIOLATION,
+		windows.ERROR_LOCK_VIOLATION:
+		return true
+	default:
+		return false
+	}
+}
+
+const windowsUpdateLogMaxBytes = 256 * 1024
+
+func logWindowsUpdate(logPath, format string, args ...any) {
+	if logPath == "" {
+		return
+	}
+	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
+	if info, err := os.Lstat(logPath); err == nil {
+		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			return
+		}
+		if info.Size() >= windowsUpdateLogMaxBytes {
+			flags = os.O_CREATE | os.O_WRONLY | os.O_TRUNC
+		}
+	}
+	file, err := os.OpenFile(logPath, flags, 0o600)
+	if err != nil {
+		return
+	}
+	msg := strings.NewReplacer("\r", " ", "\n", " ").Replace(fmt.Sprintf(format, args...))
+	_, _ = fmt.Fprintf(file, "%s %s\n", time.Now().UTC().Format(time.RFC3339Nano), msg)
+	_ = file.Close()
 }
 
 // Update an existing per-user NSIS registration only for its exact install

@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/docviewer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -32,8 +33,13 @@ type browserState struct {
 	watching   bool
 	watchTimer *time.Timer
 	serving    map[*Runtime]context.CancelFunc
-	documents  map[string]*documentView
-	sources    map[string]documentSource
+	documents       map[string]*documentView
+	docServer       *docviewer.Server
+	docServerFailed bool
+	docViews        map[string]*richDocView
+	docFailed       map[string]string
+	docDigests      map[string]cachedDocDigest
+	sources         map[string]documentSource
 	// drafts are the unsent form answers of document revisions, by form,
 	// kept while the app runs so a reloaded page restores them.
 	drafts map[documentDraftKey]map[string]json.RawMessage
@@ -157,8 +163,10 @@ func (r *Runtime) SetWebViewWindow(window *mygo.Window) {
 	if r.parent != nil || window == nil {
 		return
 	}
-	r.browser = &browserState{window: window, available: mygo.WebViewAvailable(), documents: map[string]*documentView{}, sources: map[string]documentSource{},
+	avail := mygo.WebViewAvailable()
+	r.browser = &browserState{window: window, available: avail, documents: map[string]*documentView{}, docViews: map[string]*richDocView{}, docFailed: map[string]string{}, docDigests: map[string]cachedDocDigest{}, sources: map[string]documentSource{},
 		drafts: map[documentDraftKey]map[string]json.RawMessage{}, sent: map[documentDraftKey]map[string]bool{}}
+	r.browserAvailable.Store(avail)
 	if r.browserPanel {
 		r.browser.tabs = make(map[string]*browserTab)
 		r.browser.serving = make(map[*Runtime]context.CancelFunc)
@@ -267,11 +275,23 @@ func (r *Runtime) releaseBrowserTab(id string) {
 }
 
 func (r *Runtime) closeDocuments() {
+	r.browserAvailable.Store(false)
 	if state := r.browser; state != nil {
 		for id, doc := range state.documents {
 			doc.close()
 			delete(state.documents, id)
 		}
+		for id, doc := range state.docViews {
+			doc.close()
+			delete(state.docViews, id)
+		}
+		if state.docServer != nil {
+			_ = state.docServer.Close()
+			state.docServer = nil
+		}
+		state.docServerFailed = false
+		clear(state.docFailed)
+		clear(state.docDigests)
 		clear(state.sources)
 		clear(state.drafts)
 		clear(state.sent)

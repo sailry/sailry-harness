@@ -155,7 +155,7 @@ func (node *Node) externalBrowserTools(ctx context.Context, inv *store.AgentInvo
 					Name:       name,
 					Operation:  operation,
 					Parameters: browserToolSchema,
-					Initial:    true,
+					Initial:    false,
 				},
 				Close: closeStopped,
 			}, func(ctx context.Context) error {

@@ -27,13 +27,21 @@ const (
 type Failure struct {
 	Key    string
 	Detail string
+	Err    error
 }
 
 func (f *Failure) Error() string { return f.Detail }
 
+func (f *Failure) Unwrap() error { return f.Err }
+
 func failure(key, detail string) *Failure { return &Failure{Key: key, Detail: detail} }
 
-func ioFailure(err error) *Failure { return failure("updates_io_failed", err.Error()) }
+func ioFailure(err error) *Failure {
+	if err == nil {
+		return failure("updates_io_failed", "")
+	}
+	return &Failure{Key: "updates_io_failed", Detail: err.Error(), Err: err}
+}
 
 // asFailure keeps a Failure and files anything else under I/O.
 func asFailure(err error) *Failure {

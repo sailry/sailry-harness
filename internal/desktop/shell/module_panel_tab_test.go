@@ -10,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
@@ -130,5 +131,49 @@ func TestRenderOverviewLayoutSweepsOpenedLifecycleOnUnmount(t *testing.T) {
 	tt.Frame()
 	if !slices.Equal(events, []bool{true, false}) {
 		t.Fatalf("expected sweepOverviews to emit Opened(false) on unmount, got %v", events)
+	}
+}
+
+func TestCanHostModulePanel(t *testing.T) {
+	const route Page = "example.com/studio"
+	showDetails := false
+	page := NativePage{
+		Page: route, Feature: Feature{ID: string(route), Label: "Studio", Icon: icons.FileText},
+		BindWindow: func(WindowContext) WindowBinding {
+			return WindowBinding{
+				Render: func(*ui.Context) {},
+				Slots: func() WorkspaceSlots {
+					var s WorkspaceSlots
+					if showDetails {
+						s.Details = func(*ui.Context) {}
+					}
+					return s
+				},
+			}
+		},
+	}
+	a := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, page)
+	a.BindWindow(t.Context())
+	if !a.CanHostModulePanel() {
+		t.Fatal("ConversationPage should host module panel tabs")
+	}
+
+	a.Navigate(route)
+	a.SyncNativePages()
+	a.syncNativeWorkspace()
+	if !a.CanHostModulePanel() {
+		t.Fatal("native module page without WorkspaceSlots.Details should host module panel tabs")
+	}
+
+	showDetails = true
+	a.syncNativeWorkspace()
+	if a.CanHostModulePanel() {
+		t.Fatal("native module page with WorkspaceSlots.Details must not host module panel tabs")
+	}
+
+	showDetails = false
+	a.Navigate(HostPage)
+	if a.CanHostModulePanel() {
+		t.Fatal("HostPage must not host module panel tabs")
 	}
 }

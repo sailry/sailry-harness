@@ -224,6 +224,16 @@ func (browsers *Browsers) tryAttachCDP(ctx context.Context) *sharedBrowser {
 	return sb
 }
 
+func waitKillProcessesUsing(profileDir string) {
+	if profileDir == "" {
+		return
+	}
+	deadline := time.Now().Add(1500 * time.Millisecond)
+	for killProcessesUsing(profileDir) > 0 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 func (browsers *Browsers) acquireManaged(ctx context.Context, executable string) (*sharedBrowser, bool, bool, error) {
 	browsers.mu.Lock()
 	if browsers.shared != nil && browsers.shared.rootCtx.Err() == nil {
@@ -290,11 +300,19 @@ func (browsers *Browsers) acquireManaged(ctx context.Context, executable string)
 		rootCancel()
 		allocCancel()
 		<-ready
+		if allocated := chromedp.FromContext(rootCtx); allocated != nil && allocated.Allocator != nil {
+			allocated.Allocator.Wait()
+		}
+		waitKillProcessesUsing(profileDir)
 		return nil, false, false, fault(protocol.ErrorCodeCancelled, "external browser startup cancelled")
 	case <-browsers.ctx.Done():
 		rootCancel()
 		allocCancel()
 		<-ready
+		if allocated := chromedp.FromContext(rootCtx); allocated != nil && allocated.Allocator != nil {
+			allocated.Allocator.Wait()
+		}
+		waitKillProcessesUsing(profileDir)
 		return nil, false, false, unavailable("execution Node is shutting down")
 	}
 	var group *processGroup
@@ -307,6 +325,10 @@ func (browsers *Browsers) acquireManaged(ctx context.Context, executable string)
 		if group != nil {
 			group.kill()
 		}
+		if allocated := chromedp.FromContext(rootCtx); allocated != nil && allocated.Allocator != nil {
+			allocated.Allocator.Wait()
+		}
+		waitKillProcessesUsing(profileDir)
 		return failed(err)
 	}
 	var rootTarget target.ID
@@ -416,9 +438,14 @@ func (browsers *Browsers) start(ctx context.Context, id protocol.SessionID, exec
 		return failed(err)
 	}
 	if !shared.attached {
-		if _, dlErr := chromedp.CallBrowser(shared.rootCtx, browser.SetDownloadBehavior, browser.SetDownloadBehaviorParams{
+		dlCtx, dlCancel := context.WithTimeout(shared.rootCtx, 10*time.Second)
+		stopCancel := context.AfterFunc(ctx, dlCancel)
+		_, dlErr := chromedp.CallBrowser(dlCtx, browser.SetDownloadBehavior, browser.SetDownloadBehaviorParams{
 			Behavior: browser.SetDownloadBehaviorBehaviorAllow, DownloadPath: downloads,
-		}); dlErr != nil {
+		})
+		stopCancel()
+		dlCancel()
+		if dlErr != nil {
 			_ = os.RemoveAll(temporary)
 			releaseShared()
 			return failed(dlErr)
@@ -454,13 +481,22 @@ func (browsers *Browsers) start(ctx context.Context, id protocol.SessionID, exec
 		// Open a dedicated background tab so the user's active tab and window
 		// focus are never disturbed. Fall back to attaching an existing tab
 		// only if creating a background tab fails.
-		if _, err = started.open(false); err != nil && claimRoot {
+		if _, err = started.openWithContext(ctx, false); err != nil && claimRoot && ctx.Err() == nil {
 			started.usesRoot = true
-			infos, _ := chromedp.Targets(shared.rootCtx)
+			probeCtx, cancelProbe := context.WithCancel(shared.rootCtx)
+			stopProbe := context.AfterFunc(ctx, cancelProbe)
+			infos, _ := chromedp.Targets(probeCtx)
+			stopProbe()
+			cancelProbe()
 			chosen := pickAttachedPageTarget(infos, "")
-			if chosen != "" {
+			if chosen != "" && ctx.Err() == nil {
 				tabCtx, tabCancel := chromedp.NewContext(shared.rootCtx, chromedp.WithTargetID(chosen), chromedp.WithDetachOnCancel())
-				if err = chromedp.Do(tabCtx); err == nil {
+				stopDo := context.AfterFunc(ctx, tabCancel)
+				err = chromedp.Do(tabCtx)
+				if !stopDo() && err == nil {
+					err = ctx.Err()
+				}
+				if err == nil {
 					err = started.adopt(&window{id: chosen, ctx: tabCtx, cancel: tabCancel})
 				} else {
 					tabCancel()
@@ -472,8 +508,16 @@ func (browsers *Browsers) start(ctx context.Context, id protocol.SessionID, exec
 			started.usesRoot = true
 			err = started.adopt(&window{id: initialTarget, ctx: shared.rootCtx, cancel: func() {}})
 		} else {
-			_, err = started.open(false)
+			_, err = started.openWithContext(ctx, false)
 		}
+	}
+	if claimRoot && !started.usesRoot {
+		browsers.mu.Lock()
+		shared.rootInUse = false
+		if initialTarget != "" && shared.rootTarget == "" {
+			shared.rootTarget = initialTarget
+		}
+		browsers.mu.Unlock()
 	}
 	if err != nil {
 		started.close(false)
@@ -584,15 +628,40 @@ func (session *session) pages(ctx context.Context) ([]*target.Info, error) {
 // running browser and opening a tab (not a separate window), it creates a
 // background tab so the browser does not steal foreground focus.
 func (session *session) open(separate bool) (*window, error) {
+	return session.openWithContext(session.ctx, separate)
+}
+
+func (session *session) openWithContext(callCtx context.Context, separate bool) (*window, error) {
+	if callCtx == nil {
+		callCtx = session.ctx
+	}
+	if err := callCtx.Err(); err != nil {
+		return nil, err
+	}
 	if session.attached && !separate {
 		bg := true
-		created, err := chromedp.CallBrowser(session.ctx, target.CreateTarget, target.CreateTargetParams{
+		callOpCtx, cancelCallOp := context.WithCancel(session.ctx)
+		stopCallOp := context.AfterFunc(callCtx, cancelCallOp)
+		created, err := chromedp.CallBrowser(callOpCtx, target.CreateTarget, target.CreateTargetParams{
 			URL:        "about:blank",
 			Background: &bg,
 		})
+		stopCallOp()
+		cancelCallOp()
 		if err == nil && created.TargetID != "" {
+			if callErr := callCtx.Err(); callErr != nil {
+				closeCtx, closeCancel := context.WithTimeout(session.ctx, 2*time.Second)
+				_, _ = chromedp.CallBrowser(closeCtx, target.CloseTarget, target.CloseTargetParams{TargetID: created.TargetID})
+				closeCancel()
+				return nil, callErr
+			}
 			ctx, cancel := chromedp.NewContext(session.ctx, chromedp.WithTargetID(created.TargetID), chromedp.WithDetachOnCancel())
-			if err := chromedp.Do(ctx); err == nil {
+			stopDo := context.AfterFunc(callCtx, cancel)
+			doErr := chromedp.Do(ctx)
+			if !stopDo() && doErr == nil {
+				doErr = callCtx.Err()
+			}
+			if doErr == nil {
 				opened := &window{id: created.TargetID, ctx: ctx, cancel: cancel}
 				if session.ownedTargets == nil {
 					session.ownedTargets = map[target.ID]bool{}
@@ -604,11 +673,25 @@ func (session *session) open(separate bool) (*window, error) {
 				}
 				return opened, nil
 			}
+			closeCtx, closeCancel := context.WithTimeout(session.ctx, 2*time.Second)
+			_, _ = chromedp.CallBrowser(closeCtx, target.CloseTarget, target.CloseTargetParams{TargetID: created.TargetID})
+			closeCancel()
 			cancel()
 		}
+		if err := callCtx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	if err := callCtx.Err(); err != nil {
+		return nil, err
 	}
 	ctx, cancel := chromedp.NewContext(session.ctx, chromedp.WithNewWindow(separate))
-	if err := chromedp.Do(ctx); err != nil {
+	stopDo := context.AfterFunc(callCtx, cancel)
+	err := chromedp.Do(ctx)
+	if !stopDo() && err == nil {
+		err = callCtx.Err()
+	}
+	if err != nil {
 		cancel()
 		return nil, err
 	}
@@ -643,8 +726,16 @@ func (session *session) switchTo(ctx context.Context, handle string) error {
 		if session.attached {
 			opts = append(opts, chromedp.WithDetachOnCancel())
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		attached, cancel := chromedp.NewContext(session.ctx, opts...)
-		if err := chromedp.Do(attached); err != nil {
+		stopDo := context.AfterFunc(ctx, cancel)
+		err := chromedp.Do(attached)
+		if !stopDo() && err == nil {
+			err = ctx.Err()
+		}
+		if err != nil {
 			cancel()
 			return err
 		}

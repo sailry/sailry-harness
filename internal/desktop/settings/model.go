@@ -361,7 +361,8 @@ type Model struct {
 	ProductName string
 	Version     string
 	Build       string // the build row's message key, "" for the preview
-	Channel     int    // 0 stable, 1 experience
+	Website     string
+	Channel     int // 0 stable, 1 experience
 	// Updater is the app's updater (About).
 	Updater Updater
 	// UpdateActions drive the real updater; nil plays the preview's.

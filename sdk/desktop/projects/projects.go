@@ -3,15 +3,15 @@
 package projects
 
 import (
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	projectsdesktop "github.com/sailry/sailry-harness/modules/projects/desktop"
-	"github.com/sailry/sailry-harness/sdk/desktop"
 )
 
 // PageID is the stable navigation ID for the Projects workspace page.
-const PageID desktop.Page = projectsdesktop.PageID
+const PageID shell.Page = projectsdesktop.PageID
 
 // Register enables the Projects workspace (ConversationPage) in assembly and
 // registers the "project" memory kind and scope for Memory settings UI.
-func Register(assembly *desktop.Assembly) {
+func Register(assembly *shell.Assembly) {
 	projectsdesktop.Register(assembly)
 }

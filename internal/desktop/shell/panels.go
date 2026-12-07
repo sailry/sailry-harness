@@ -101,6 +101,17 @@ func (a *App) IsModulePanelPage() bool {
 	return a.isModulePanelPage()
 }
 
+// CanHostModulePanel reports whether the active page can display a dynamic
+// module-owned tab in the window's right panel. Pages with a custom
+// WorkspaceSlots.Details column, HostPage, Settings extension details, or
+// paged plugin views return false.
+func (a *App) CanHostModulePanel() bool {
+	if a.extensionDetails() || a.workspaceDetails() || a.paged() != "" {
+		return false
+	}
+	return a.Page == ConversationPage || a.isModulePanelPage()
+}
+
 // CaptureActiveModulePanelHost captures the active native module page's right panel host.
 func (a *App) CaptureActiveModulePanelHost() PanelHost {
 	if !a.isModulePanelPage() {

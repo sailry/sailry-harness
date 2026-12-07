@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"weak"
 
@@ -46,6 +47,7 @@ type Runtime struct {
 	// by conversation: what the statistics package reads as its model.
 	demoModels          sync.Map
 	browser             *browserState
+	browserAvailable    atomic.Bool
 	browserPanel        bool
 	browserSources      *browserSources // a test's Chrome profile, key and cookie store
 	authorizations      *authorizationState

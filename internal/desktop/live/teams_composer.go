@@ -395,6 +395,11 @@ func (r *Runtime) projectTeamComposer(cv *viewmodel.Conversation, comp *composer
 		}
 		state.selecting, state.selection, state.autoAttempt = exists, nil, ""
 		comp.Team, comp.Role, comp.MemberModels = id, "", nil
+		if id == defaultTeamID {
+			if _, _, ok := r.composerModel(comp.Model); !ok {
+				r.defaultComposerModel(comp)
+			}
+		}
 		for _, team := range snapshot.Teams {
 			if team.ID.String() != id {
 				continue
@@ -403,7 +408,7 @@ func (r *Runtime) projectTeamComposer(cv *viewmodel.Conversation, comp *composer
 			if exists {
 				state.selection = &protocol.TeamSelection{ID: team.ID, Revision: &revision}
 			}
-			if leadModel := teamLeadRoleModel(team, snapshot.Roles); !exists && leadModel != nil {
+			if leadModel := teamLeadRoleModel(team, snapshot.Roles); !exists && r.validRoleModel(leadModel) {
 				models := r.models()
 				if catalog := r.composerCatalogs[sessionID]; catalog != nil && len(catalog.models) > 0 {
 					models = catalog.models
@@ -433,14 +438,16 @@ func (r *Runtime) projectTeamComposer(cv *viewmodel.Conversation, comp *composer
 		comp.Role, comp.Team, comp.MemberModels = id, "", nil
 		snapshot := r.snapshot()
 		for _, role := range snapshot.Roles {
-			if role.ID.String() == id && role.Model != nil {
-				models := r.models()
-				if catalog := r.composerCatalogs[sessionID]; catalog != nil && len(catalog.models) > 0 {
-					models = catalog.models
-				}
-				choice := roleModelChoice(comp, role.Model, models)
-				if choice.Model != "" {
-					comp.Model, comp.Effort, comp.Features = choice.Model, choice.Effort, choice.Features
+			if role.ID.String() == id {
+				if !exists && r.validRoleModel(role.Model) {
+					models := r.models()
+					if catalog := r.composerCatalogs[sessionID]; catalog != nil && len(catalog.models) > 0 {
+						models = catalog.models
+					}
+					choice := roleModelChoice(comp, role.Model, models)
+					if choice.Model != "" {
+						comp.Model, comp.Effort, comp.Features = choice.Model, choice.Effort, choice.Features
+					}
 				}
 				break
 			}
@@ -615,8 +622,16 @@ func singleRoleSessionSnapshot(session protocol.Session, catalogRole protocol.Ro
 	return roles
 }
 
+func (r *Runtime) validRoleModel(m *protocol.RoleModel) bool {
+	if m == nil || m.Provider == (protocol.ProviderID{}) || m.Model == "" {
+		return false
+	}
+	_, _, ok := r.composerModel(modelKey(m.Provider, m.Model))
+	return ok
+}
+
 func (r *Runtime) resolvedRoleModelForComposer(session protocol.Session, hasSession bool, role protocol.RoleProfile, comp *composer.State) bool {
-	if role.Model != nil && role.Model.Provider != (protocol.ProviderID{}) && role.Model.Model != "" {
+	if r.validRoleModel(role.Model) {
 		return true
 	}
 	if comp != nil {
@@ -627,10 +642,13 @@ func (r *Runtime) resolvedRoleModelForComposer(session protocol.Session, hasSess
 		}
 	}
 	if hasSession {
-		if m, ok := session.Roles.Models[role.ID]; ok && m.Provider != (protocol.ProviderID{}) && m.Model != "" {
+		if m, ok := session.Roles.Models[role.ID]; ok && r.validRoleModel(&m) {
 			return true
 		}
-		if session.Config.Provider != (protocol.ProviderID{}) && session.Config.Model != "" &&
+		if role.Model != nil {
+			return false
+		}
+		if r.validRoleModel(&protocol.RoleModel{Provider: session.Config.Provider, Model: session.Config.Model}) &&
 			(session.Roles.SelectedRole == role.ID || (len(session.Roles.Profiles) == 1 && session.Roles.Profiles[0].ID == role.ID)) {
 			return true
 		}
@@ -639,10 +657,17 @@ func (r *Runtime) resolvedRoleModelForComposer(session protocol.Session, hasSess
 }
 
 func (r *Runtime) resolvedTeamModelForComposer(session protocol.Session, hasSession bool, tm protocol.TeamProfile, roles []protocol.RoleProfile) bool {
-	if teamLeadRoleModel(tm, roles) != nil {
+	leadModel := teamLeadRoleModel(tm, roles)
+	if r.validRoleModel(leadModel) {
 		return true
 	}
-	if hasSession && session.Config.Provider != (protocol.ProviderID{}) && session.Config.Model != "" &&
+	if hasSession && isFixedRosterSession(session) && session.Roles.Team != nil && session.Roles.Team.ID == tm.ID && leadModel != nil {
+		// Fixed-roster Team sessions resolve the Team Lead's configured model
+		// at submit time; a stale Lead model cannot be worked around by
+		// session.Config and must surface the Team configuration notice.
+		return false
+	}
+	if hasSession && r.validRoleModel(&protocol.RoleModel{Provider: session.Config.Provider, Model: session.Config.Model}) &&
 		session.Roles.Team != nil && session.Roles.Team.ID == tm.ID {
 		return true
 	}

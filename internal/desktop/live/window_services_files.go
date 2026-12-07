@@ -163,8 +163,12 @@ func (h *windowViewHost) preview(path string, read func(context.Context, uint64,
 			return
 		}
 		h.runtime.openFilePreview(path, func(ctx context.Context, progress func(uint64, uint64)) ([]byte, error) {
-			data, err := read(ctx, fileview.Limit, progress)
-			if err == nil && len(data) > fileview.Limit {
+			limit := uint64(fileview.Limit)
+			if fileview.IsRichDocument(path) {
+				limit = uint64(fileview.DocumentLimit)
+			}
+			data, err := read(ctx, limit, progress)
+			if err == nil && uint64(len(data)) > limit {
 				return nil, errPreviewLarge
 			}
 			return data, err

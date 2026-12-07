@@ -368,20 +368,11 @@ func (p *controller) renderSidebar(c *ui.Context) {
 
 		ui.Scroll(c.Key("list")).Grow(1).MinHeight(0).Padding(2, 8, 8, 8).Gap(2).Children(func() {
 			if len(p.contacts) == 0 {
-				ui.Column(c.Key("empty")).FillWidth().Padding(32, 16).Gap(10).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, i18n.T(c, "bot_sidebar_empty")).FontSize(kit.RowFont).TextColor(pal.Foreground)
-					ui.Text(c, i18n.T(c, "bot_sidebar_empty_hint")).FontSize(kit.RowFont).TextColor(pal.MutedForeground).TextAlign(ui.Center)
-					kit.PrimaryBusy(c.Key("create-first"), i18n.T(c, "bot_contact_new_bot"), false, false).OnClick(openEditor("bot"))
-				})
+				kit.EmptyBox(c, "empty", i18n.T(c, "bot_sidebar_empty"))
 				return
 			}
 			if len(filtered) == 0 {
-				ui.Column(c.Key("no-matches")).FillWidth().Padding(28, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, i18n.T(c, "bot_sidebar_no_matches")).FontSize(kit.RowFont).TextColor(pal.MutedForeground)
-					kit.Secondary(c.Key("reset-filter"), i18n.T(c, "bot_filter_clear")).OnClick(func() {
-						p.sidebarQuery = ""
-					})
-				})
+				kit.EmptyBox(c, "no-matches", i18n.T(c, "bot_sidebar_no_matches"))
 				return
 			}
 			for _, contact := range filtered {

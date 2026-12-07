@@ -2,7 +2,9 @@ package settings
 
 import (
 	"cmp"
+	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -134,9 +136,44 @@ func about(c *ui.Context, m *Model) {
 			kit.Row(c, "version", i18n.T(c, "settings_version"), "", text(m.Version))
 			kit.Row(c, "build", i18n.T(c, "settings_build"), "", text(i18n.T(c, cmp.Or(m.Build, "preview"))))
 			kit.Row(c, "license", i18n.T(c, "settings_license"), "", text("Apache-2.0"))
+			if website, display, ok := safeWebsiteURL(m.Website); ok {
+				kit.Row(c, "website", i18n.T(c, "menu_website"), "", func() {
+					btn := ui.ButtonBase(c.Key("open-website")).Label(display).Cursor(ui.CursorPointer).
+						AlignItems(ui.Center).Gap(6).Padding(4, 6).Radius(p.Radius)
+					color := p.MutedForeground
+					if btn.Hovered() {
+						color = p.Foreground
+						btn.Background(p.Hover)
+					}
+					btn.OnClick(func() { c.OpenURL(website) }).Children(func() {
+						ui.Text(c, display).FontSize(kit.RowFont).TextColor(color).SingleLine()
+						ui.Icon(c, icons.ExternalLink).FontSize(13).TextColor(color).Shrink(0)
+					})
+				})
+			}
 		})
 	})
 	if !m.Live || m.UpdateActions != nil {
 		updates(c, m)
 	}
+}
+
+func safeWebsiteURL(raw string) (string, string, bool) {
+	website := strings.TrimSpace(raw)
+	if website == "" {
+		return "", "", false
+	}
+	u, err := url.Parse(website)
+	if err != nil || u.User != nil || u.Hostname() == "" {
+		return "", "", false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", "", false
+	}
+	display := u.Host + strings.TrimRight(u.EscapedPath(), "/")
+	if u.RawQuery != "" {
+		display += "?" + u.RawQuery
+	}
+	return website, display, true
 }

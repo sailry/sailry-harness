@@ -119,9 +119,15 @@ func (registry *browserRegistry) call(ctx context.Context, caller protocol.NodeI
 	}
 	reply := make(chan protocol.BrowserResult, 1)
 	connection.replies[id] = reply
+	expiresAt := uint64(time.Now().UnixMilli()) + uint64(browserCallTimeout/time.Millisecond)
+	if deadline, ok := ctx.Deadline(); ok {
+		if d := deadline.UnixMilli(); d > 0 && uint64(d) < expiresAt {
+			expiresAt = uint64(d)
+		}
+	}
 	sent := false
 	select {
-	case connection.calls <- protocol.BrowserCall{ID: id, Session: session, Action: action, ExpiresAtMs: uint64(time.Now().UnixMilli()) + uint64(browserCallTimeout/time.Millisecond)}:
+	case connection.calls <- protocol.BrowserCall{ID: id, Session: session, Action: action, ExpiresAtMs: expiresAt}:
 		sent = true
 	default:
 		delete(connection.replies, id)
@@ -417,4 +423,126 @@ func (node *Node) dispatchBrowser(ctx context.Context, caller protocol.NodeID, r
 		completion <- node.settle(caller, request.ID, response(output, effectErr))
 	}()
 	return result, nil
+}
+
+const browserCleanupTimeout = 2 * time.Second
+
+// browserBackgroundTracker tracks built-in browser tabs opened in the
+// background during one agent turn and closes any that are still in the
+// background when the turn finishes.
+type browserBackgroundTracker struct {
+	mu     sync.Mutex
+	tabs   map[uint64]bool
+	closed sync.Once
+}
+
+func (t *browserBackgroundTracker) track(id uint64) {
+	if id == 0 {
+		return
+	}
+	t.mu.Lock()
+	if t.tabs == nil {
+		t.tabs = map[uint64]bool{}
+	}
+	t.tabs[id] = true
+	t.mu.Unlock()
+}
+
+func (t *browserBackgroundTracker) untrack(id uint64) {
+	if id == 0 {
+		return
+	}
+	t.mu.Lock()
+	delete(t.tabs, id)
+	t.mu.Unlock()
+}
+
+func (t *browserBackgroundTracker) record(action protocol.BrowserAction, data any) {
+	var tabID uint64
+	var opened bool
+	if raw, ok := data.(json.RawMessage); ok && len(raw) > 0 {
+		var payload struct {
+			Tab    uint64 `json:"tab"`
+			Opened bool   `json:"opened"`
+		}
+		if json.Unmarshal(raw, &payload) == nil {
+			tabID = payload.Tab
+			opened = payload.Opened
+		}
+	}
+	switch action.Kind {
+	case "open":
+		if p, ok := action.Data.(*protocol.BrowserActionOpenPayload); ok && p != nil && p.Background {
+			t.track(tabID)
+		}
+	case "navigate":
+		if p, ok := action.Data.(*protocol.BrowserActionNavigatePayload); ok && p != nil {
+			if tabID == 0 && p.Tab != nil {
+				tabID = *p.Tab
+			}
+			if p.Background {
+				if opened {
+					t.track(tabID)
+				}
+			} else {
+				t.untrack(tabID)
+			}
+		}
+	case "focus":
+		if p, ok := action.Data.(*protocol.BrowserActionFocusPayload); ok && p != nil {
+			t.untrack(p.Tab)
+		}
+	case "close":
+		if p, ok := action.Data.(*protocol.BrowserActionClosePayload); ok && p != nil {
+			t.untrack(p.Tab)
+		}
+	}
+}
+
+func (t *browserBackgroundTracker) cleanup(parentCtx context.Context, registry *browserRegistry, caller protocol.NodeID, session protocol.SessionID) {
+	t.closed.Do(func() {
+		if registry == nil {
+			return
+		}
+		if parentCtx == nil {
+			parentCtx = context.Background()
+		}
+		if parentCtx.Err() != nil {
+			return
+		}
+		t.mu.Lock()
+		if len(t.tabs) == 0 {
+			t.mu.Unlock()
+			return
+		}
+		tracked := make(map[uint64]bool, len(t.tabs))
+		for id := range t.tabs {
+			tracked[id] = true
+		}
+		t.mu.Unlock()
+
+		ctx, cancel := context.WithTimeout(parentCtx, browserCleanupTimeout)
+		defer cancel()
+		raw, err := registry.call(ctx, caller, session, protocol.NewRequestID(), protocol.BrowserAction{Kind: "tabs"})
+		if err != nil {
+			return
+		}
+		var listed struct {
+			Tabs []struct {
+				ID         uint64 `json:"id"`
+				Background bool   `json:"background"`
+			} `json:"tabs"`
+		}
+		if json.Unmarshal(raw, &listed) != nil {
+			return
+		}
+		for _, tab := range listed.Tabs {
+			if tracked[tab.ID] && tab.Background {
+				_, _ = registry.call(ctx, caller, session, protocol.NewRequestID(), protocol.BrowserAction{
+					Kind: "close",
+					Data: &protocol.BrowserActionClosePayload{Tab: tab.ID},
+				})
+			}
+		}
+	})
 }

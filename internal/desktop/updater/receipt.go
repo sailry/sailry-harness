@@ -29,7 +29,12 @@ type receipt struct {
 // failure it recorded. No receipt is no notice.
 func readReceipt(directory, installed, running, bundle string) (string, error) {
 	path := filepath.Join(directory, "receipt.json")
-	file, err := os.Open(path)
+	var file *os.File
+	err := retryWindowsFileOp(func() error {
+		var openErr error
+		file, openErr = os.Open(path)
+		return openErr
+	})
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}
@@ -53,7 +58,7 @@ func readReceipt(directory, installed, running, bundle string) (string, error) {
 		return "", ioFailure(err)
 	}
 	archived.Close()
-	if err := os.Rename(path, archived.Name()); err != nil {
+	if err := retryWindowsFileOp(func() error { return os.Rename(path, archived.Name()) }); err != nil {
 		_ = os.Remove(archived.Name())
 		return "", ioFailure(err)
 	}

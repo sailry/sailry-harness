@@ -116,7 +116,7 @@ func Content(c *ui.Context, v *View, key string, f conversation.File, cb Callbac
 			cb.Image(action, image)
 		}
 	})
-	if f.Kind == conversation.OtherFile {
+	if f.Kind == conversation.OtherFile || f.Kind == conversation.DocumentFile {
 		// Nothing here can draw it: the preview names the file, and Open
 		// hands it to its app where there is one.
 		kit.Result(c, kit.ResultProps{Icon: conversation.FileIcon(f), Title: f.Name(), SubTitle: conversation.Kind(c, f), Extra: func() {

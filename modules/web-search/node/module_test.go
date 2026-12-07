@@ -15,19 +15,27 @@ import (
 type webToolHost struct {
 	moduleapi.Host
 	operations map[string]protocol.ToolOperation
+	initial    map[string]bool
 }
 
 func (host webToolHost) WorkspaceTool(_ *store.AgentInvocation, cfg moduleapi.WorkspaceToolConfig) (engine.Tool, error) {
 	host.operations[cfg.Spec.Name] = cfg.Spec.Operation
+	host.initial[cfg.Spec.Name] = cfg.Spec.Initial
 	return engine.Tool{Definition: fantasy.FunctionTool{Name: cfg.Spec.Name}}, nil
 }
 
 func TestWebToolsAndResearchSkill(t *testing.T) {
 	module := Module()
-	host := webToolHost{operations: make(map[string]protocol.ToolOperation)}
+	host := webToolHost{
+		operations: make(map[string]protocol.ToolOperation),
+		initial:    make(map[string]bool),
+	}
 	tools, err := module.ToolsForTurn(t.Context(), host, &store.AgentInvocation{})
 	if err != nil || len(tools) != 2 || host.operations["web_fetch"] != protocol.ToolOperationFetchWeb || host.operations["web_search"] != protocol.ToolOperationSearchWeb {
 		t.Fatalf("web tools = %v, %v", host.operations, err)
+	}
+	if !host.initial["web_fetch"] || !host.initial["web_search"] {
+		t.Fatalf("web tools must be initial: %v", host.initial)
 	}
 	skills := module.(moduleapi.SkillProvider).Skills()
 	if len(skills) != 1 || skills[0].Package != "web-search" || skills[0].Skill.Name != "research" || skills[0].Skill.Description == "" {
