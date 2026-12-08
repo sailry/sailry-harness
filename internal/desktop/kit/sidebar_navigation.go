@@ -47,7 +47,7 @@ func (g SidebarGroup) Draw(c *ui.Context, children func()) {
 		g.Open = ui.Local(group, "open", func() bool { return true })
 	}
 	group.Children(func() {
-		muted := p.HeadingInk()
+		muted := p.SecondaryInk()
 		var parts ui.CollapsibleParts
 		ui.Row(c).Height(26).AlignItems(ui.Center).Children(func() {
 			parts = ui.CollapsibleBase(c, g.Open)
@@ -56,7 +56,7 @@ func (g SidebarGroup) Draw(c *ui.Context, children func()) {
 				if g.Art != "" && HasArtIcon(c, g.Art) {
 					ArtIcon(c, g.Art, nil, 14, ui.Color{}).Margin(0, 4, 0, 0)
 				}
-				Level(c, ui.Text(c, g.Title).FontSize(CaptionFont).SingleLine(), 12, g.Title)
+				Level(c, ui.Text(c, g.Title).FontSize(RowFont).SingleLine(), RowFont, g.Title)
 				chevron := ui.Icon(c, icons.ChevronDown).FontSize(12).Rotate(-90 * (1 - parts.Progress()))
 				if !hovered {
 					if *g.Open {
