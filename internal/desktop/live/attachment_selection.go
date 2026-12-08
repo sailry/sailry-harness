@@ -13,11 +13,12 @@ import (
 
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 const maxPickedDirectories = 64
 
-var errPickedChanged = errors.New("selected attachment changed; select it again")
+var errPickedChanged = sourceAttachmentFault("files_upload_source", "changed", protocol.ErrorCodeRevisionConflict, "selected attachment changed; select it again")
 
 type pickedBatch struct {
 	view.AttachmentSelection
@@ -26,17 +27,24 @@ type pickedBatch struct {
 
 // Bound enumeration itself: a very large directory must not be materialized or
 // sorted before the limit is enforced. No upload starts until admission succeeds.
-func collectPicked(ctx context.Context, mode view.AttachmentPickMode, paths []string, capacity int) (pickedBatch, error) {
-	var batch pickedBatch
+func collectPicked(ctx context.Context, mode view.AttachmentPickMode, paths []string, capacity int) (batch pickedBatch, err error) {
+	defer func() {
+		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			var sourceError *attachmentSourceError
+			if !errors.As(err, &sourceError) {
+				err = &attachmentSourceError{key: "files_upload_source", reason: "read_failed", err: err}
+			}
+		}
+	}()
 	if err := ctx.Err(); err != nil {
 		return pickedBatch{}, err
 	}
 	if mode > view.PickDirectory || (mode != view.PickMultipleFiles && len(paths) > 1) || (mode != view.PickDirectory && len(paths) > capacity) {
-		return pickedBatch{}, errors.New("invalid number of selected attachments")
+		return pickedBatch{}, sourceAttachmentFault("chat_attachment_limit", "too_many", protocol.ErrorCodeInvalidRequest, "invalid number of selected attachments")
 	}
 	for _, p := range paths {
 		if !filepath.IsAbs(p) || filepath.Clean(p) != p {
-			return pickedBatch{}, errors.New("invalid attachment selection")
+			return pickedBatch{}, sourceAttachmentFault("files_upload_source", "not_absolute", protocol.ErrorCodeInvalidRequest, "invalid attachment selection")
 		}
 		dir, rel := filepath.Dir(p), filepath.Base(p)
 		if mode == view.PickDirectory {
@@ -53,7 +61,7 @@ func collectPicked(ctx context.Context, mode view.AttachmentPickMode, paths []st
 		}
 	}
 	if mode == view.PickDirectory && len(paths) > 0 && batch.Files == 0 {
-		return pickedBatch{}, errors.New("selected folder has no regular files")
+		return pickedBatch{}, sourceAttachmentFault("files_upload_source", "empty_directory", protocol.ErrorCodeInvalidRequest, "selected folder has no regular files")
 	}
 	if mode == view.PickDirectory {
 		slices.SortFunc(batch.cards, func(a, b *composer.Attachment) int { return strings.Compare(a.PickedName, b.PickedName) })
@@ -87,7 +95,7 @@ func (b *pickedBatch) collectRoot(ctx context.Context, root *os.Root, dir, rel s
 		if info.IsDir() && folder {
 			b.Directories++
 			if b.Directories > maxPickedDirectories {
-				return fmt.Errorf("selection exceeds %d directories", maxPickedDirectories)
+				return sourceAttachmentFault("files_upload_too_large", "too_large", protocol.ErrorCodeInvalidRequest, fmt.Sprintf("selection exceeds %d directories", maxPickedDirectories))
 			}
 			d, err := openPickedAt(root, name)
 			if err != nil {
@@ -114,14 +122,17 @@ func (b *pickedBatch) collectRoot(ctx context.Context, root *os.Root, dir, rel s
 			}
 		}
 		if !info.Mode().IsRegular() {
-			return errors.New("select regular files or a folder containing only regular files and directories")
+			if info.IsDir() {
+				return sourceAttachmentFault("files_upload_directory", "directory", protocol.ErrorCodeInvalidRequest, "directories cannot be attached")
+			}
+			return sourceAttachmentFault("files_upload_special_source", "special_source", protocol.ErrorCodeInvalidRequest, "select regular files or a folder containing only regular files and directories")
 		}
 		if b.Files >= capacity {
-			return fmt.Errorf("a message supports up to %d attachments", composer.MaxAttachments)
+			return sourceAttachmentFault("chat_attachment_limit", "too_many", protocol.ErrorCodeInvalidRequest, fmt.Sprintf("a message supports up to %d attachments", composer.MaxAttachments))
 		}
 		size := uint64(info.Size())
 		if size > attachmentMaximum-b.Bytes {
-			return fmt.Errorf("selection exceeds %d MiB", attachmentMaximum>>20)
+			return sourceAttachmentFault("files_upload_too_large", "too_large", protocol.ErrorCodeInvalidRequest, fmt.Sprintf("selection exceeds %d MiB", attachmentMaximum>>20))
 		}
 		// Recheck both the root and the opened file on every upload or retry.
 		// Moving a parent, changing a link or swapping the file cannot broaden the grant.

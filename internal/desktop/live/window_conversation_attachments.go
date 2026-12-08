@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -146,7 +147,7 @@ func (m *windowDockedConversation) pickAttachments(h *windowViewHost, mode view.
 			var p string
 			p, err = h.pickFolder(ctx)
 			if p != "" {
-				paths = []string{p}
+				paths = []string{filepath.Clean(p)}
 			}
 		}
 		var batch pickedBatch
@@ -170,7 +171,7 @@ func (m *windowDockedConversation) pickAttachments(h *windowViewHost, mode view.
 				return
 			}
 			if err == nil && len(batch.cards) > composer.MaxAttachments-len(current.comp.Attachments) {
-				err = errors.New("attachment capacity changed")
+				err = sourceAttachmentFault("chat_attachment_limit", "too_many", protocol.ErrorCodeInvalidRequest, "attachment capacity changed")
 				batch = pickedBatch{}
 			}
 			if err == nil && len(batch.cards) > 0 {

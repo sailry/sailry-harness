@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
@@ -244,11 +245,11 @@ func (r *Runtime) attachFolders(x *conversationActions, folders []string) {
 		var err error
 		for _, folder := range folders {
 			var batch pickedBatch
-			if batch, err = collectPicked(r.ctx, view.PickDirectory, []string{folder}, capacity-len(cards)); err != nil {
+			if batch, err = collectPicked(r.ctx, view.PickDirectory, []string{filepath.Clean(folder)}, capacity-len(cards)); err != nil {
 				break
 			}
 			if total += batch.Bytes; total > attachmentMaximum {
-				err = fmt.Errorf("selection exceeds %d MiB", attachmentMaximum>>20)
+				err = sourceAttachmentFault("files_upload_too_large", "too_large", protocol.ErrorCodeInvalidRequest, fmt.Sprintf("selection exceeds %d MiB", attachmentMaximum>>20))
 				break
 			}
 			cards = append(cards, batch.cards...)
@@ -263,7 +264,7 @@ func (r *Runtime) attachFolders(x *conversationActions, folders []string) {
 				return
 			}
 			if err == nil && len(cards) > composer.MaxAttachments-len(comp.Attachments) {
-				err = errors.New("attachment capacity changed")
+				err = sourceAttachmentFault("chat_attachment_limit", "too_many", protocol.ErrorCodeInvalidRequest, "attachment capacity changed")
 			}
 			if err != nil {
 				r.attachmentOutcome(c, err)
@@ -336,7 +337,7 @@ func (r *Runtime) attachmentOutcome(c *ui.Context, err error) {
 	outcome, toastKey := outcomeKey(err, key, "files_upload_changed", "chat_attachment_unknown")
 	kit.Toast(c, outcome, i18n.T(c, toastKey))
 	attrs := []slog.Attr{slog.String("reason", sourceError.reason), slog.String("cause_code", "attachment_"+sourceError.reason)}
-	if sourceError.reason == "directory" || sourceError.reason == "special_source" || sourceError.reason == "too_large" {
+	if sourceError.reason == "directory" || sourceError.reason == "special_source" || sourceError.reason == "too_large" || sourceError.reason == "too_many" || sourceError.reason == "empty_directory" {
 		attrs = append(attrs, slog.String("area", "desktop"), slog.String("operation", key),
 			slog.String("phase", logging.Failed), slog.String("code", string(faultCode(err))), slog.String("detail", err.Error()))
 		logging.Emit(slog.LevelWarn, attrs...)
