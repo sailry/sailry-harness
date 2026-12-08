@@ -139,7 +139,9 @@ func (r SidebarFolderRow) Draw(c *ui.Context, children func()) {
 			}
 			ui.Box(c.Key("end")).Size(14, 14).Shrink(0).Children(func() {
 				chevron := ui.Icon(c, icons.ChevronDown).FontSize(14).TextColor(p.MutedForeground).Label(i18n.T(c, label)).Rotate(-90 * (1 - parts.Progress()))
-				hasBadge := false
+				if !hovered {
+					chevron.Opacity(0)
+				}
 				if r.Badge != nil {
 					badge := ui.Row(c.Key("badge")).Absolute().Top(0).Right(0).Height(14).AlignItems(ui.Center).PassThrough()
 					if hovered {
@@ -147,17 +149,9 @@ func (r SidebarFolderRow) Draw(c *ui.Context, children func()) {
 					}
 					badge.Children(func() {
 						if description := r.Badge(); description != "" {
-							hasBadge = true
 							b.Description(description)
 						}
 					})
-				}
-				if !hovered {
-					if *r.Open || hasBadge {
-						chevron.Opacity(0)
-					} else {
-						chevron.Opacity(0.55)
-					}
 				}
 			})
 		})
@@ -290,7 +284,9 @@ func (r SidebarProjectRow) Draw(c *ui.Context, children func()) {
 			// otherwise, which ends where other rows' marks do.
 			ui.Box(c.Key("end")).Size(14, 14).Shrink(0).Children(func() {
 				chevron := ui.Icon(c, icons.ChevronDown).FontSize(14).TextColor(p.MutedForeground).Label(i18n.T(c, label)).Rotate(-90 * (1 - parts.Progress()))
-				hasBadge := false
+				if !hovered {
+					chevron.Opacity(0)
+				}
 				if r.Badge != nil {
 					badge := ui.Row(c.Key("badge")).Absolute().Top(0).Right(0).Height(14).AlignItems(ui.Center).PassThrough()
 					if hovered {
@@ -298,17 +294,9 @@ func (r SidebarProjectRow) Draw(c *ui.Context, children func()) {
 					}
 					badge.Children(func() {
 						if description := r.Badge(); description != "" {
-							hasBadge = true
 							b.Description(description)
 						}
 					})
-				}
-				if !hovered {
-					if *r.Open || hasBadge {
-						chevron.Opacity(0)
-					} else {
-						chevron.Opacity(0.55)
-					}
 				}
 			})
 		})

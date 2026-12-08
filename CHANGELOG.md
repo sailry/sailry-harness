@@ -3,6 +3,10 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.13](https://github.com/sailry/sailry-harness/releases/tag/v0.4.13)
+
+- Restore hover-only disclosure chevron visibility on `SidebarProjectRow` to preserve accepted sidebar pixel parity.
+
 ## [0.4.12](https://github.com/sailry/sailry-harness/releases/tag/v0.4.12)
 
 - Classify folder attachment selection rejections (`too_many`, `too_large`, `empty_directory`, `directory`, `special_source`, `changed`) as structured `attachmentSourceError` values with user-facing toasts and warning logs instead of reporting `desktop.files_upload_failed:internal` to Sentry, and normalize folder paths with `filepath.Clean` for Windows trailing slashes.
