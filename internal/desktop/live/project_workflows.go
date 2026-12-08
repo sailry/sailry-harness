@@ -151,12 +151,18 @@ func (r *Runtime) workflowProjectWorkspace(project *viewmodel.Project) (shell.Wo
 func (p *workspaceProject) workflowConversationWorkspace(id string, comp *composer.State) shell.WorkflowWorkspace {
 	r := p.runtime
 	root := r.localRuntime()
-	path := comp.Worktree
+	effectivePath := func(value string) string {
+		if value == "" {
+			return p.owner.Path
+		}
+		return value
+	}
+	path := effectivePath(comp.Worktree)
 	viewCurrent := func() bool {
 		return r.workflowWindowCurrent() && !root.showingResourcePage() && r.App.Sidebar.Selected == id
 	}
 	current := func() bool {
-		if !viewCurrent() || r.selectedWorkspace() != p || comp.Worktree != path {
+		if !viewCurrent() || r.selectedWorkspace() != p || effectivePath(comp.Worktree) != path {
 			return false
 		}
 		if session, exists := r.session(id); exists {

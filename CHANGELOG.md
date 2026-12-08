@@ -3,6 +3,10 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.14](https://github.com/sailry/sailry-harness/releases/tag/v0.4.14)
+
+- Normalize empty draft worktree path to the selected workspace path in `workflowConversationWorkspace` so async project menu workflows do not drop when the default worktree resolves mid-flight.
+
 ## [0.4.13](https://github.com/sailry/sailry-harness/releases/tag/v0.4.13)
 
 - Restore hover-only disclosure chevron visibility on `SidebarProjectRow` to preserve accepted sidebar pixel parity.
