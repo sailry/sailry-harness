@@ -87,8 +87,11 @@ func (x *conversationActions) startSessionBase(start *sessionBaseStart, done fun
 // draftWorktree resolves the checkout a draft starts in, including a worktree
 // this controller created before its snapshot reports it.
 func (r *Runtime) draftWorktree(comp *composer.State, project *protocol.ProjectID) *protocol.WorktreeID {
+	if project == nil {
+		return nil
+	}
 	matches := func(tree protocol.Worktree) bool {
-		return (project == nil && tree.Project == nil || project != nil && tree.Project != nil && *project == *tree.Project) &&
+		return tree.Project != nil && *project == *tree.Project &&
 			(tree.Path == comp.Worktree || comp.Worktree == "" && tree.Main)
 	}
 	for _, tree := range r.snapshot().Worktrees {

@@ -3,6 +3,11 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.15](https://github.com/sailry/sailry-harness/releases/tag/v0.4.15)
+
+- Remove the default 200-step cap on main conversation turns (`Options.MaxModelSteps == 0` now allows unbounded main turns while preserving explicit positive caps and delegated subagent turn budgets).
+- Prevent docked connection and plugin assistant drafts from borrowing a local project in `scopedConversation`, clear stale project/worktree state for resource and projectless assistant drafts, stop sending `Project` with `Config.Resource` or stale `Worktree` when `Project` is nil in `start_session`, and block project retargeting on plugin assistant drafts.
+
 ## [0.4.14](https://github.com/sailry/sailry-harness/releases/tag/v0.4.14)
 
 - Normalize empty draft worktree path to the selected workspace path in `workflowConversationWorkspace` so async project menu workflows do not drop when the default worktree resolves mid-flight.

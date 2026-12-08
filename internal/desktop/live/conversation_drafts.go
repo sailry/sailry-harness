@@ -86,9 +86,12 @@ func (r *Runtime) draftLocation(project protocol.ProjectID, worktree protocol.Wo
 			}
 		}
 	}
+	if location == nil {
+		return nil, ""
+	}
 	if worktree != (protocol.WorktreeID{}) {
 		for _, tree := range r.snapshot().Worktrees {
-			if tree.ID == worktree && (location == nil && tree.Project == nil || location != nil && tree.Project != nil && *tree.Project == project) {
+			if tree.ID == worktree && tree.Project != nil && *tree.Project == project {
 				return location, tree.Path
 			}
 		}

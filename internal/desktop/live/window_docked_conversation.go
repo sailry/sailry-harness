@@ -662,6 +662,9 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			draftScope = mounted.spec.Draft
 			if mounted.project != nil {
 				comp.Project = mounted.project.String()
+			} else if mounted.resource != nil {
+				comp.Project = ""
+				comp.Worktree = ""
 			}
 		}
 		models := mounted.profileModels(target.ID)

@@ -229,7 +229,8 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	}
 	ctx.Hosts = r.composerHosts(c)
 	ctx.Projects = r.composerProjects()
-	if draft == nil && unsentDraft(cv) && !ctx.LocationLocked && len(comp.Attachments) == 0 && len(ctx.Projects) > 0 {
+	dockedDraft := r.localRuntime().pluginViews != nil && r.localRuntime().pluginViews.drafts[cv.ID] != nil
+	if !dockedDraft && draft == nil && unsentDraft(cv) && !ctx.LocationLocked && len(comp.Attachments) == 0 && len(ctx.Projects) > 0 {
 		hasSelected := false
 		for _, pr := range ctx.Projects {
 			if pr.ID == comp.Project && (comp.Host == "" || pr.Host == comp.Host) {

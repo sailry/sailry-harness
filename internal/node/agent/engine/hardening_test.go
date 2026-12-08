@@ -274,15 +274,19 @@ func TestMainTurnStepLimitResetsOnGuidanceAndCanDisable(t *testing.T) {
 		}
 	})
 
-	t.Run("negative_option_disables_limit", func(t *testing.T) {
+	t.Run("default_and_nonpositive_options_disable_limit", func(t *testing.T) {
 		t.Parallel()
-		r := New(nil, protocol.NodeID{}, "", nil, nil, Options{MaxModelSteps: -1})
-		if r.maxModelSteps != 0 {
-			t.Fatalf("negative MaxModelSteps should disable limit, got %d", r.maxModelSteps)
-		}
 		def := New(nil, protocol.NodeID{}, "", nil, nil, Options{})
-		if def.maxModelSteps != defaultMaxMainModelSteps {
-			t.Fatalf("default MaxModelSteps = %d, want %d", def.maxModelSteps, defaultMaxMainModelSteps)
+		if def.maxModelSteps != 0 {
+			t.Fatalf("default MaxModelSteps = %d, want 0 (unlimited)", def.maxModelSteps)
+		}
+		neg := New(nil, protocol.NodeID{}, "", nil, nil, Options{MaxModelSteps: -1})
+		if neg.maxModelSteps != 0 {
+			t.Fatalf("negative MaxModelSteps should disable limit, got %d", neg.maxModelSteps)
+		}
+		explicit := New(nil, protocol.NodeID{}, "", nil, nil, Options{MaxModelSteps: 50})
+		if explicit.maxModelSteps != 50 {
+			t.Fatalf("explicit MaxModelSteps = %d, want 50", explicit.maxModelSteps)
 		}
 	})
 }

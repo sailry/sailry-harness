@@ -135,7 +135,7 @@ const (
 	// Runtime-managed default step budgets for delegated children when no role
 	// MaxTurns is set, preventing unbounded serial loops without requiring users
 	// to tune turn caps per role.
-	defaultChildMaxTurns                = defaultMaxMainModelSteps
+	defaultChildMaxTurns         uint32 = 200
 	defaultReadOnlyChildMaxTurns uint32 = 12
 )
 

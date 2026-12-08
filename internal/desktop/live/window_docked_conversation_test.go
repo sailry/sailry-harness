@@ -308,3 +308,59 @@ func TestWindowConversationSendGateKeepsComposerInput(t *testing.T) {
 		t.Fatal("a stale send action lost text, attachments or references")
 	}
 }
+
+func TestDockedConnectionResourceDraftDoesNotBorrowLocalProject(t *testing.T) {
+	localProject := protocol.ProjectID{9}
+	localTree := protocol.WorktreeID{10}
+	sshID := protocol.NewSshID()
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node = protocol.NodeID{7}
+	snapshot.Projects = []protocol.Project{{ID: localProject, Name: "Local Repo", Path: "/local-repo"}}
+	snapshot.Worktrees = []protocol.Worktree{{ID: localTree, Project: &localProject, Path: "/local-repo", Main: true}}
+	snapshot.Ssh = []protocol.SshProfile{{ID: sshID, Name: "Test Server"}}
+	r, _, _ := newWindowServicesFixture(t, &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot}}, nil)
+
+	resource := &protocol.ConnectionResource{Kind: "ssh", Data: sshID}
+	mounted := &windowDockedConversation{
+		runtime:  r,
+		resource: resource,
+		spec: view.ConversationSpec{
+			Match: func(session protocol.Session) bool {
+				return pluginNativeResourceEqual(session.Config.Resource, resource)
+			},
+			Config: func(base protocol.SessionConfig) protocol.SessionConfig {
+				base.Resource = resource
+				return base
+			},
+		},
+	}
+	defer mounted.close()
+	mounted.newDraft(nil)
+	comp := r.App.Composer(mounted.draftID)
+
+	// Render through scopedConversation (the exact path that previously
+	// auto-populated comp.Project with the most recent local project).
+	tester := ui.NewTester(func(c *ui.Context) {
+		_, _ = r.scopedConversation(c, mounted.draft, comp, nil, protocol.RoleID{}, false, false, false)
+	}, 400, 300)
+	tester.Frame()
+	if comp.Project != "" || comp.Worktree != "" {
+		t.Fatalf("docked connection draft borrowed local project/worktree: project=%q worktree=%q", comp.Project, comp.Worktree)
+	}
+
+	// Even if a stale project lingers on the composer, start_session for a
+	// connection resource must never send both Project/Worktree and Resource.
+	comp.Project = localProject.String()
+	comp.Worktree = "/local-repo"
+	cfg := mounted.spec.Config(protocol.DefaultSessionConfig())
+	x := &conversationActions{r: r, cv: mounted.draft, comp: comp, mountedDraft: mounted}
+	x.start(composer.Message{Text: "你好"}, cfg, false)
+	pending := r.conversationCreations[mounted.draftID]
+	if pending == nil || pending.request.Command.Kind != "start_session" {
+		t.Fatal("connection resource start_session was not prepared")
+	}
+	input, ok := detail[protocol.ConversationStart](pending.request.Command.Data)
+	if !ok || input.Project != nil || input.Worktree != nil || input.Config == nil || !pluginNativeResourceEqual(input.Config.Resource, resource) {
+		t.Fatalf("connection resource start_session leaked project/worktree or lost resource: %#v", input)
+	}
+}

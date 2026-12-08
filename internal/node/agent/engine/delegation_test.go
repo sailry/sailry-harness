@@ -1154,8 +1154,8 @@ func TestDefaultChildTurnBudgetsAndWrapUpCue(t *testing.T) {
 
 	for _, role := range []*protocol.RoleProfile{nil, {Key: "writer"}} {
 		x.inv.ChildRole = role
-		if limit, bounded := effectiveChildMaxTurns(x); !bounded || limit != defaultMaxMainModelSteps {
-			t.Fatalf("write child with role %+v: limit = %d (%t), want %d", role, limit, bounded, defaultMaxMainModelSteps)
+		if limit, bounded := effectiveChildMaxTurns(x); !bounded || limit != defaultChildMaxTurns {
+			t.Fatalf("write child with role %+v: limit = %d (%t), want %d", role, limit, bounded, defaultChildMaxTurns)
 		}
 	}
 	x.inv.ChildRole = &protocol.RoleProfile{Key: "reader", ReadOnly: true}

@@ -145,7 +145,7 @@ func (location *pluginNativeLocation) selectComposer(view *ui.Context, selection
 		delete(state.runtime.sessionBases, comp)
 	}
 	if len(selection.Project) > 0 {
-		if existing || config.Resource != nil || len(comp.Attachments) != 0 {
+		if existing || config.Resource != nil || config.Assistant != nil || len(comp.Attachments) != 0 {
 			return nil, pluginNativeFault(protocol.ErrorCodePermissionDenied, "conversation project is fixed")
 		}
 		comp.Project, comp.Worktree = "", ""
@@ -165,7 +165,7 @@ func (location *pluginNativeLocation) selectComposer(view *ui.Context, selection
 		return pluginNativeJSON(true)
 	}
 	if selection.Projects {
-		if existing || config.Resource != nil || len(comp.Attachments) != 0 {
+		if existing || config.Resource != nil || config.Assistant != nil || len(comp.Attachments) != 0 {
 			return nil, pluginNativeFault(protocol.ErrorCodePermissionDenied, "conversation project is fixed")
 		}
 		comp.OpenProjectPicker()

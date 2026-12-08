@@ -72,16 +72,14 @@ type Options struct {
 	// running turn commits: a user stop, Send now or a disabled package.
 	StopTransient func(protocol.SessionID)
 	// MaxModelSteps bounds how many main-turn model inference steps a single
-	// turn may execute before halting cleanly with a turn-limit note. Zero uses
-	// defaultMaxMainModelSteps; a negative value disables the limit.
+	// turn may execute before halting cleanly with a turn-limit note. Zero or
+	// negative values disable the limit (the default).
 	MaxModelSteps int
 	// FollowUps lets a completed main turn request its follow-up
 	// suggestions, one extra model request beside the queue, when the
 	// turn's user has them on.
 	FollowUps bool
 }
-
-const defaultMaxMainModelSteps uint32 = 200
 
 type Runtime struct {
 	systemPrompt        string
@@ -233,11 +231,8 @@ func New(db *store.Handle, node protocol.NodeID, profile string, frames *feed.Hu
 		options.Cooldowns = model.NewCooldowns()
 	}
 	var maxSteps uint32
-	switch {
-	case options.MaxModelSteps > 0:
+	if options.MaxModelSteps > 0 {
 		maxSteps = uint32(options.MaxModelSteps)
-	case options.MaxModelSteps == 0:
-		maxSteps = defaultMaxMainModelSteps
 	}
 	base := store.WithPluginAvailability(plugins.WithRuntime(context.Background(), options.PluginRuntime), options.PluginAvailability)
 	base = store.WithDirectoryDiscussions(base, options.DirectoryDiscussions)

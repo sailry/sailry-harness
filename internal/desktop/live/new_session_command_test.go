@@ -298,10 +298,11 @@ func TestSlashNewKeepsExecutorAndWorktree(t *testing.T) {
 	remote.Projects = []protocol.Project{project}
 	main := protocol.Worktree{ID: protocol.NewWorktreeID(), Project: &project.ID, Path: "/sample", Main: true}
 	topic := protocol.Worktree{ID: protocol.NewWorktreeID(), Project: &project.ID, Path: "/topic"}
-	remote.Worktrees = []protocol.Worktree{main, topic}
+	unassignedTree := protocol.Worktree{ID: protocol.NewWorktreeID(), Path: "/unassigned/session", Main: true}
+	remote.Worktrees = []protocol.Worktree{main, topic, unassignedTree}
 	projectSession, unassigned := protocol.DefaultSession(), protocol.DefaultSession()
 	projectSession.ID, projectSession.Project, projectSession.Worktree = protocol.NewSessionID(), &project.ID, topic.ID
-	unassigned.ID = protocol.NewSessionID()
+	unassigned.ID, unassigned.Worktree = protocol.NewSessionID(), unassignedTree.ID
 	remote.Sessions = []protocol.Session{projectSession, unassigned}
 	root := pluginViewFixture(t, &pluginViewTestNode{snapshot: local})
 	bound := root.newBinding(ownershipClient(t, remote))
@@ -324,8 +325,18 @@ func TestSlashNewKeepsExecutorAndWorktree(t *testing.T) {
 		if session.Project != nil && (comp.Project != project.ID.String() || comp.Worktree != topic.Path) {
 			t.Fatalf("/new lost the branch: project=%q, worktree=%q", comp.Project, comp.Worktree)
 		}
-		if comp.Host != remote.Node.String() || comp.Draft != "" || session.Project == nil && comp.Project != "" {
-			t.Fatalf("/new opened the wrong editor: host=%q, project=%q, draft=%q", comp.Host, comp.Project, comp.Draft)
+		if comp.Host != remote.Node.String() || comp.Draft != "" || session.Project == nil && (comp.Project != "" || comp.Worktree != "") {
+			t.Fatalf("/new opened the wrong editor: host=%q, project=%q, worktree=%q, draft=%q", comp.Host, comp.Project, comp.Worktree, comp.Draft)
+		}
+		if session.Project == nil {
+			if got := bound.draftWorktree(comp, nil); got != nil {
+				t.Fatalf("draftWorktree(comp, nil) with empty worktree = %v, want nil", *got)
+			}
+			comp.Worktree = unassignedTree.Path
+			if got := bound.draftWorktree(comp, nil); got != nil {
+				t.Fatalf("draftWorktree(comp, nil) with stale unassigned path = %v, want nil", *got)
+			}
+			comp.Worktree = ""
 		}
 	}
 	if root.App.Composer(other.ID).Draft != "Independent local draft" {

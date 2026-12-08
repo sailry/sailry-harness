@@ -188,18 +188,20 @@ func (x *conversationActions) start(m composer.Message, config protocol.SessionC
 		return
 	}
 	var project *protocol.ProjectID
-	if draft := x.draft; draft != nil {
-		if id := draft.Project; id != (protocol.ProjectID{}) {
+	if config.Resource == nil {
+		if draft := x.draft; draft != nil {
+			if id := draft.Project; id != (protocol.ProjectID{}) {
+				project = &id
+			}
+		} else if x.comp.Project != "" {
+			id, err := protocol.ParseProjectID(x.comp.Project)
+			if err != nil {
+				r.discardUnsubmitted(x.cv.ID)
+				x.unavailable()
+				return
+			}
 			project = &id
 		}
-	} else if x.comp.Project != "" {
-		id, err := protocol.ParseProjectID(x.comp.Project)
-		if err != nil {
-			r.discardUnsubmitted(x.cv.ID)
-			x.unavailable()
-			return
-		}
-		project = &id
 	}
 	for _, a := range m.Attachments {
 		var record *attachmentRecord
