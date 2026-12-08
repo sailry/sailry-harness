@@ -859,6 +859,9 @@ func (r *Runtime) withComposerTeamAttempt(session protocol.Session, comp *compos
 		}
 	}
 	if err != nil {
+		if faultCode(err) == protocol.ErrorCodeNotFound {
+			r.reconcileNotFoundTeamSelection(id, comp, state, false)
+		}
 		r.enqueue(func(c *ui.Context) {
 			if !r.failUnsubmitted(c, id, err) {
 				r.report(c, err, "session_changed")
@@ -933,56 +936,7 @@ func (r *Runtime) withComposerTeamAttempt(session protocol.Session, comp *compos
 			// Reconcile stale deleted team/role selection on ErrorCodeNotFound
 			// so subsequent sends do not loop on the missing catalog entry.
 			if faultCode(err) == protocol.ErrorCodeNotFound && command.Kind == "set_session_team" {
-				if current, exists := r.session(id); exists {
-					snap := r.snapshot()
-					hasTeam := func(tid string) bool {
-						if tid == "" || tid == defaultTeamID {
-							return true
-						}
-						for _, tm := range snap.Teams {
-							if tm.ID.String() == tid {
-								return true
-							}
-						}
-						return false
-					}
-					hasRole := func(rid string) bool {
-						if rid == "" {
-							return true
-						}
-						for _, rl := range snap.Roles {
-							if rl.ID.String() == rid {
-								return true
-							}
-						}
-						return false
-					}
-					changed := false
-					if !hasTeam(comp.Team) || (comp.Team != "" && comp.Team != defaultTeamID) {
-						fallback := selectedTeam(current.Roles)
-						if !hasTeam(fallback) {
-							fallback = ""
-						}
-						if comp.Team != fallback {
-							comp.Team = fallback
-							changed = true
-						}
-					}
-					if !hasRole(comp.Role) {
-						fallback := selectedRole(current.Roles)
-						if !hasRole(fallback) {
-							fallback = ""
-						}
-						if comp.Role != fallback {
-							comp.Role = fallback
-							changed = true
-						}
-					}
-					if changed {
-						state.observed = composerTeamKey(comp)
-						r.project()
-					}
-				}
+				r.reconcileNotFoundTeamSelection(id, comp, state, true)
 			}
 			if !r.failUnsubmitted(c, id, err) {
 				r.report(c, err, "session_changed")
@@ -1011,6 +965,66 @@ func (r *Runtime) withComposerTeamAttempt(session protocol.Session, comp *compos
 			waiter(true)
 		}
 	})
+}
+
+func (r *Runtime) reconcileNotFoundTeamSelection(id string, comp *composer.State, state *teamComposer, fromServer bool) {
+	state.selecting = false
+	state.selection = nil
+	snap := r.snapshot()
+	hasTeam := func(tid string) bool {
+		if tid == "" || tid == defaultTeamID {
+			return true
+		}
+		for _, tm := range snap.Teams {
+			if tm.ID.String() == tid {
+				return true
+			}
+		}
+		return false
+	}
+	hasRole := func(rid string) bool {
+		if rid == "" {
+			return true
+		}
+		for _, rl := range snap.Roles {
+			if rl.ID.String() == rid {
+				return true
+			}
+		}
+		return false
+	}
+	current, exists := r.session(id)
+	changed := false
+	if !hasTeam(comp.Team) || (fromServer && comp.Team != "" && comp.Team != defaultTeamID) {
+		fallback := ""
+		if exists {
+			candidate := selectedTeam(current.Roles)
+			if candidate != comp.Team && hasTeam(candidate) {
+				fallback = candidate
+			}
+		}
+		if comp.Team != fallback {
+			comp.Team = fallback
+			changed = true
+		}
+	}
+	if !hasRole(comp.Role) || (fromServer && comp.Role != "") {
+		fallback := ""
+		if exists {
+			candidate := selectedRole(current.Roles)
+			if candidate != comp.Role && hasRole(candidate) {
+				fallback = candidate
+			}
+		}
+		if comp.Role != fallback {
+			comp.Role = fallback
+			changed = true
+		}
+	}
+	if changed {
+		state.observed = composerTeamKey(comp)
+		r.project()
+	}
 }
 
 func composerMemberModel(choice *composer.MemberModel, models []composer.Model) (*protocol.RoleModel, error) {

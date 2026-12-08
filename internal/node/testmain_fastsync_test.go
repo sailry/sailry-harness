@@ -1,13 +1,7 @@
 package node
 
-import (
-	"os"
-	"testing"
+import "github.com/sailry/sailry-harness/internal/turso"
 
-	"github.com/sailry/sailry-harness/internal/turso"
-)
-
-func TestMain(m *testing.M) {
+func init() {
 	turso.EnableTestFastSync()
-	os.Exit(m.Run())
 }

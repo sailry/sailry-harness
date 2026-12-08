@@ -155,11 +155,21 @@ if test "$signing" = developer-id; then
 fi
 
 submit() {
-  result=$(xcrun notarytool submit "$1" "${credentials[@]}" --wait --timeout 45m --output-format json)
-  case "$result" in
-    *'"status":"Accepted"'* | *'"status": "Accepted"'*) ;;
-    *) echo "notarization did not succeed: $result" >&2; exit 1 ;;
-  esac
+  local attempt result
+  for attempt in 1 2 3; do
+    if result=$(xcrun notarytool submit "$1" "${credentials[@]}" --wait --timeout 45m --output-format json); then
+      case "$result" in
+        *'"status":"Accepted"'* | *'"status": "Accepted"'*) return 0 ;;
+        *) echo "notarization did not succeed: $result" >&2; exit 1 ;;
+      esac
+    fi
+    if test "$attempt" -eq 3; then
+      echo "notarization failed after 3 attempts" >&2
+      exit 1
+    fi
+    echo "notarytool attempt $attempt failed, retrying in 15s..." >&2
+    sleep 15
+  done
 }
 
 if test "$notarize" = 1; then

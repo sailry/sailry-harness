@@ -624,10 +624,9 @@ func TestSetSessionTeamRevisionConflictRetriesAndClearsStaleSelection(t *testing
 		t.Fatalf("expected stale selecting/selection cleared on failure, got selecting=%v selection=%+v", state.selecting, state.selection)
 	}
 
-	// Case 3: set_session_team returning not_found reconciles deleted team selection so next send does not loop.
+	// Case 3: set_session_team returning not_found from server reconciles stale team selection so next send does not loop.
 	attempts = 0
-	deletedTeamID := protocol.NewTeamID()
-	comp.Team = deletedTeamID.String()
+	comp.Team = teamID.String()
 	transport.handle = func(req protocol.Request) (link.Response, bool) {
 		if req.Command.Kind != "set_session_team" {
 			return link.Response{}, false
@@ -639,7 +638,7 @@ func TestSetSessionTeamRevisionConflictRetriesAndClearsStaleSelection(t *testing
 		composer:  comp,
 		revision:  2,
 		selecting: true,
-		selection: &protocol.TeamSelection{ID: deletedTeamID, Revision: &teamRev},
+		selection: &protocol.TeamSelection{ID: teamID, Revision: &teamRev},
 	}
 	succeeded, failed = false, false
 	r.withComposerTeam(initialSession, comp, func(protocol.Session) { succeeded = true }, func() { failed = true })
@@ -647,7 +646,31 @@ func TestSetSessionTeamRevisionConflictRetriesAndClearsStaleSelection(t *testing
 	if succeeded || !failed || attempts != 1 {
 		t.Fatalf("expected not_found failure without loop: succeeded=%v failed=%v attempts=%d", succeeded, failed, attempts)
 	}
+	if comp.Team == teamID.String() {
+		t.Fatalf("expected deleted team %s to be cleared from composer after server not_found, got %q", teamID, comp.Team)
+	}
+
+	// Case 4: local snapshot missing the selected team clears stale composer team/selecting state without looping.
+	attempts = 0
+	deletedTeamID := protocol.NewTeamID()
+	comp.Team = deletedTeamID.String()
+	missingState := &teamComposer{
+		composer:  comp,
+		revision:  2,
+		selecting: true,
+		selection: &protocol.TeamSelection{ID: deletedTeamID, Revision: &teamRev},
+	}
+	r.teams.composers[sessID.String()] = missingState
+	succeeded, failed = false, false
+	r.withComposerTeam(initialSession, comp, func(protocol.Session) { succeeded = true }, func() { failed = true })
+	drain()
+	if succeeded || !failed || attempts != 0 {
+		t.Fatalf("expected local not_found failure without server call: succeeded=%v failed=%v attempts=%d", succeeded, failed, attempts)
+	}
 	if comp.Team == deletedTeamID.String() {
-		t.Fatalf("expected deleted team %s to be cleared from composer after not_found, got %q", deletedTeamID, comp.Team)
+		t.Fatalf("expected deleted team %s to be cleared from composer after local not_found, got %q", deletedTeamID, comp.Team)
+	}
+	if missingState.selecting || missingState.selection != nil {
+		t.Fatalf("expected stale selecting/selection cleared on local not_found, got selecting=%v selection=%+v", missingState.selecting, missingState.selection)
 	}
 }

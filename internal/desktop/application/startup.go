@@ -13,7 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/egoist/mygo"
+	mygoi18n "github.com/egoist/mygo/i18n"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/core"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -257,8 +257,10 @@ func startupLocale(language *string) string {
 			return resolved
 		}
 	}
-	if preferred := mygo.App.PreferredLanguages(); len(preferred) > 0 {
-		return i18n.MatchPreferred(preferred...)
+	if locale := strings.TrimSpace(mygoi18n.Locale()); locale != "" {
+		if matched := i18n.MatchPreferred(locale); matched != "" {
+			return matched
+		}
 	}
 	var env []string
 	for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {

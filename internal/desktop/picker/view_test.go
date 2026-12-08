@@ -50,6 +50,7 @@ func newBench(t *testing.T, o Options) *bench {
 }
 
 func (b *bench) settle() {
+	b.tt.Frame()
 	b.tt.Advance(time.Second)
 	b.tt.Frame()
 }

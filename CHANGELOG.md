@@ -3,6 +3,12 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.11](https://github.com/sailry/sailry-harness/releases/tag/v0.4.11)
+
+- Fix `startupLocale` off-main-thread deadlock before `mygo.App.Run()` by resolving via `mygo/i18n.Locale()`.
+- Reconcile stale deleted team/role selection on both local and remote `not_found` paths in composer `withComposerTeam`.
+- Replace `TestMain` fast-sync hooks with `init()` to prevent `-tags integration` conflicts, settle `picker` UI transitions in `view_test.go`, and retry transient `notarytool` network timeouts in macOS packaging.
+
 ## [0.4.10](https://github.com/sailry/sailry-harness/releases/tag/v0.4.10)
 
 - Support project `@Bot` multi-mentions with parallel multi-subagent delegation, persisted explicit `set_session_roles` state (`sessionExplicitRolesKey`), and scoped role-refresh validation resilient to unrelated broken roles.
