@@ -971,6 +971,10 @@ settings_language_system: Как в системе
 settings_language_traditional_chinese: 繁體中文
 settings_message_display: Отображение сообщений
 settings_message_display_description: Компактный режим скрывает обоснования и группы смежных инструментов
+settings_message_send_mode: Способ отправки
+settings_message_send_mode_description: Во время ответа Tab ставит в очередь, а Enter направляет; переключение меняет клавиши местами
+message_send_mode_tab: Tab
+message_send_mode_enter: Enter
 settings_message_text_size: Размер текста
 settings_messages: Сообщения
 settings_name: Имя
@@ -1170,6 +1174,7 @@ market_theme_current: Используется
 market_details_source_official: Официальный каталог
 market_details_source_community: Сообщество
 skills_no_matches: Не соответствующие навыки
+skills_install_failed: Не удалось установить навык
 market_theme_apply: Применить
 market_theme_builtin: Встроенная
 plugins_settings_title: Настройка плагина

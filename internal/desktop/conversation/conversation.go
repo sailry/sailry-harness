@@ -23,8 +23,8 @@ import (
 // Layout metrics.
 const (
 	padX       = 24
-	turnGap    = 10 // user message to reply
-	turnBottom = 28 // between turns
+	turnGap    = 16 // user message to reply
+	turnBottom = 32 // between turns
 	bubbleMax  = 440
 	userLift   = 0.06 // the user message's lift toward the text on a dark page
 	workGap    = 16   // between the blocks of a reply
@@ -56,12 +56,14 @@ type State struct {
 	revealWaiting        bool                           // true while revealOpen awaits an async detail load
 	work                 map[string]bool                // work regions the user opened or closed
 	workOwner            map[string]map[string]struct{} // work keys owned per session
-	built                map[string]bool                // lists built once, so laid out
-	presses              map[string]*press              // the pointer's button over each conversation's transcript
-	spans                []textSpan                     // the turn being built's text boxes, for its selection pill
-	area                 map[string]ui.Rect             // each conversation's list above its dock: what shows of it
-	docks                map[string]*dock               // what floats over each conversation's end (Docked)
-	md                   markdown.Options               // the replies' (kit.Markdown fills the rest)
+	ownerOrder           map[string]uint64              // LRU touch order for openOwner/workOwner eviction
+	ownerClock           uint64
+	built                map[string]bool    // lists built once, so laid out
+	presses              map[string]*press  // the pointer's button over each conversation's transcript
+	spans                []textSpan         // the turn being built's text boxes, for its selection pill
+	area                 map[string]ui.Rect // each conversation's list above its dock: what shows of it
+	docks                map[string]*dock   // what floats over each conversation's end (Docked)
+	md                   markdown.Options   // the replies' (kit.Markdown fills the rest)
 	mdBase               *markdown.Theme
 	mdSize               float32
 	views                map[string]*Viewer // the image viewer of each conversation
@@ -221,6 +223,46 @@ func (s *State) Forget(id string) {
 		delete(s.work, key)
 	}
 	delete(s.workOwner, id)
+	delete(s.ownerOrder, id)
+}
+
+func (s *State) touchOwner(session string) {
+	if session == "" {
+		return
+	}
+	if s.ownerOrder == nil {
+		s.ownerOrder = map[string]uint64{}
+	}
+	s.ownerClock++
+	s.ownerOrder[session] = s.ownerClock
+	for len(s.openOwner) > transcriptBookmarks || len(s.workOwner) > transcriptBookmarks {
+		var oldest string
+		var oldestOrder uint64
+		for id, order := range s.ownerOrder {
+			if id == session {
+				continue
+			}
+			if oldest == "" || order < oldestOrder {
+				oldest, oldestOrder = id, order
+			}
+		}
+		if oldest == "" {
+			break
+		}
+		for key := range s.openOwner[oldest] {
+			delete(s.open, key)
+			if s.revealOpen == key {
+				s.revealOpen = ""
+				s.revealWaiting = false
+			}
+		}
+		delete(s.openOwner, oldest)
+		for key := range s.workOwner[oldest] {
+			delete(s.work, key)
+		}
+		delete(s.workOwner, oldest)
+		delete(s.ownerOrder, oldest)
+	}
 }
 
 func (s *State) setOpen(session, key string, open bool) {
@@ -236,6 +278,7 @@ func (s *State) setOpen(session, key string, open bool) {
 				s.openOwner[session] = keys
 			}
 			keys[key] = struct{}{}
+			s.touchOwner(session)
 		}
 		return
 	}
@@ -244,6 +287,9 @@ func (s *State) setOpen(session, key string, open bool) {
 		delete(keys, key)
 		if len(keys) == 0 {
 			delete(s.openOwner, session)
+			if len(s.workOwner[session]) == 0 {
+				delete(s.ownerOrder, session)
+			}
 		}
 	}
 }
@@ -260,6 +306,7 @@ func (s *State) setWork(session, key string, open bool) {
 			s.workOwner[session] = keys
 		}
 		keys[key] = struct{}{}
+		s.touchOwner(session)
 	}
 }
 
@@ -608,14 +655,19 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 		col.Transition(blockEnter)
 	}
 	s.spans = s.spans[:0]
+	renderedResult := false
+	renderResult := func(c *ui.Context) {
+		if !renderedResult && sess != nil && sess.RenderTurnResult != nil {
+			renderedResult = true
+			sess.RenderTurnResult(c.Key("turn-results"), t.ID)
+		}
+	}
 	col.Children(func() {
 		// The pill is built last, over the turn and knowing its text boxes.
 		// The session's state follows the last turn whatever it is, a
 		// compaction too.
 		defer func() {
-			if sess != nil && sess.RenderTurnResult != nil {
-				sess.RenderTurnResult(c.Key("turn-results"), t.ID)
-			}
+			renderResult(c)
 			if last && sess != nil {
 				s.diagnostic(c, sess.Diagnostic)
 				banner(c, sess)
@@ -637,14 +689,44 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 		if marked {
 			mark = q
 		}
+		cachedCited := func(blocks []Block, citations []Citation) []Block {
+			if len(citations) == 0 || len(blocks) == 0 {
+				return blocks
+			}
+			type citedCache struct {
+				blocksPtr    *Block
+				blocksLen    int
+				citationsPtr *Citation
+				citationsLen int
+				sig          uint64
+				out          []Block
+			}
+			cache := ui.Local(col, "cited-cache", func() citedCache { return citedCache{} })
+			sig := blocksSignature(blocks)
+			if cache.blocksPtr == &blocks[0] && cache.blocksLen == len(blocks) &&
+				cache.citationsPtr == &citations[0] && cache.citationsLen == len(citations) &&
+				cache.sig == sig {
+				return cache.out
+			}
+			out := cited(blocks, citations)
+			*cache = citedCache{
+				blocksPtr:    &blocks[0],
+				blocksLen:    len(blocks),
+				citationsPtr: &citations[0],
+				citationsLen: len(citations),
+				sig:          sig,
+				out:          out,
+			}
+			return out
+		}
 		if len(t.Segments) == 0 {
 			s.user(c, session, sess, t, q, current, marked, actions)
 			if !t.InputOnly {
-				s.reply(c, t, mark, actions)
+				s.replyPart(c, t, cachedCited(t.Reply.Blocks, t.Reply.Citations), mark, actions, true, t.ID, renderResult)
 			}
 			return
 		}
-		blocks := cited(t.Reply.Blocks, t.Reply.Citations)
+		blocks := cachedCited(t.Reply.Blocks, t.Reply.Citations)
 		for index, segment := range t.Segments {
 			key := fmt.Sprintf("%s-segment-%d", t.ID, index)
 			ui.Column(c.Key(key)).FillWidth().Gap(turnGap).Children(func() {
@@ -674,7 +756,7 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 					end = t.Segments[index+1].From
 				}
 				if latest || end > segment.From {
-					s.replyPart(c, t, blocks[segment.From:end], mark, actions, latest, key)
+					s.replyPart(c, t, blocks[segment.From:end], mark, actions, latest, key, renderResult)
 				}
 			})
 		}
@@ -1012,7 +1094,7 @@ func Elapsed(d time.Duration) string {
 // separator, the work region folded under it, the answer, and the footer once
 // the run ends.
 func (s *State) reply(c *ui.Context, t *Turn, mark string, actions Actions) {
-	s.replyPart(c, t, cited(t.Reply.Blocks, t.Reply.Citations), mark, actions, true, t.ID)
+	s.replyPart(c, t, cited(t.Reply.Blocks, t.Reply.Citations), mark, actions, true, t.ID, nil)
 }
 
 func (s *State) drawSpeakerAvatar(c *ui.Context, speaker, speakerRole string, size float32) bool {
@@ -1022,7 +1104,7 @@ func (s *State) drawSpeakerAvatar(c *ui.Context, speaker, speakerRole string, si
 	return s.SpeakerAvatar != nil && s.SpeakerAvatar(c, speaker, size)
 }
 
-func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, actions Actions, latest bool, key string) {
+func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, actions Actions, latest bool, key string, renderResult func(*ui.Context)) {
 	p := theme.Of(c)
 	size := textSize(c)
 	r := &t.Reply
@@ -1077,46 +1159,47 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 			{
 				ui.Column(c).Gap(8).Children(func() {
 					label := i18n.T(c, StatusKey(partStatus))
-					status := func() {
-						row := ui.Row(c).Gap(8).Shrink(1).MinWidth(0)
+					// A quiet line: the speaker name stays crisp and static, while
+					// the status and work disclosure sit beside it as a quiet pill.
+					statusText := func() {
+						row := ui.Row(c).Gap(6).Shrink(1).MinWidth(0).AlignItems(ui.Center)
 						if latest && (r.Status == Failed || r.Status == Interrupted) {
 							row.TextColor(p.Danger)
 						}
 						row.Children(func() {
-							if speaker != "" {
-								ui.Text(c, speaker).FontSize(size).SingleLine().Shrink(1).MinWidth(0).TextColor(p.Foreground)
-							}
 							if live && r.Phase == ExecutingTool && !parts.runningToolVisible() {
-								kit.Shimmer(c, label, size, p.MutedForeground)
+								kit.Shimmer(c, label, size-1, p.MutedForeground)
 							} else {
-								ui.Text(c, label).FontSize(size).SingleLine()
+								ui.Text(c, label).FontSize(size - 1).SingleLine()
 							}
 							if latest && r.Elapsed > 0 {
-								ui.Text(c, Elapsed(r.Elapsed)).FontSize(size).SingleLine()
+								ui.Text(c, Elapsed(r.Elapsed)).FontSize(size - 1).FontFeatures("tnum").SingleLine()
 							}
 						})
 					}
-					// A quiet line: the status in a lighter tone than the answer,
-					// the work region's chevron right after it, brightening on
-					// hover.
-					if !parts.hasWork {
-						ui.Row(c).Height(rowHeight(size)).TextColor(p.Description()).Children(status)
-					} else {
-						b := ui.ButtonBase(c.Key("work")).Label(label).Height(rowHeight(size)).MaxWidthPercent(100).Gap(6).
-							Justify(ui.Start).Expanded(workOpen).Cursor(ui.CursorPointer).TextColor(p.Description())
-						if b.Hovered() || b.FocusVisible() {
-							b.TextColor(p.MutedForeground)
+					ui.Row(c).Height(rowHeight(size)).Gap(8).AlignItems(ui.Center).Children(func() {
+						if speaker != "" {
+							ui.Text(c, speaker).FontSize(size).SingleLine().Shrink(1).MinWidth(0).TextColor(p.Foreground)
 						}
-						session := s.renderSession
-						b.Children(func() {
-							status()
-							chevron := icons.ChevronRight
-							if workOpen {
-								chevron = icons.ChevronDown
+						if !parts.hasWork {
+							ui.Row(c).AlignItems(ui.Center).TextColor(p.SecondaryInk()).Children(statusText)
+						} else {
+							b := ui.ButtonBase(c.Key("work")).Label(label).Height(rowHeight(size)).MaxWidthPercent(100).PaddingX(6).Gap(4).Radius(6).
+								Justify(ui.Start).AlignItems(ui.Center).Expanded(workOpen).Cursor(ui.CursorPointer).TextColor(p.SecondaryInk())
+							if b.Hovered() || b.FocusVisible() {
+								b.Background(p.Hover).TextColor(p.Foreground)
 							}
-							ui.Icon(c, chevron).FontSize(rowIcon(size) - 2).Shrink(0)
-						}).OnClick(func() { s.setWork(session, workKey, !workOpen) })
-					}
+							session := s.renderSession
+							b.Children(func() {
+								statusText()
+								chevron := icons.ChevronRight
+								if workOpen {
+									chevron = icons.ChevronDown
+								}
+								ui.Icon(c, chevron).FontSize(rowIcon(size) - 2).Shrink(0)
+							}).OnClick(func() { s.setWork(session, workKey, !workOpen) })
+						}
+					})
 					if parts.hasWork && workOpen {
 						ui.Column(c.Key("work-body")).Gap(workGap).Children(func() {
 							s.blocks(c, workKey, parts.work, live && len(parts.answer) == 0 && len(parts.failures) == 0, shimmerTools, r.Phase, actions)
@@ -1149,6 +1232,9 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 					s.blocks(c, key+"-errors", parts.failures, false, false, PhaseNone, actions)
 				})
 			}
+			if latest && renderResult != nil {
+				renderResult(c)
+			}
 			if latest && !active {
 				s.footer(c, t, over, actions)
 			}
@@ -1160,7 +1246,7 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 	}
 	// The avatar is a step smaller than the status line beside it, and its
 	// body starts where the speaker's name does.
-	avatar := rowHeight(size) - 2
+	avatar := rowHeight(size)
 	replying := latest && r.Status.Active() && r.Status != Unsynced
 	motion := kit.BotIdle
 	if replying {
@@ -1294,8 +1380,12 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 				}
 				head := Call{Label: i18n.T(c, "turn_reasoning"), Icon: "bot", Running: continuing && last && phase == Thinking}
 				s.disclosure(c, "reasoning-"+key, func(hovered, open bool, sw *kit.Sweep) { summary(c, head, hovered, true, open, sw) }, 4, 8, func() {
-					ui.Scroll(c).MaxHeight(160).Children(func() {
-						ui.Text(c, b.Text).FontSize(size).LineHeight(22.0 / 14).TextColor(p.MutedForeground)
+					scrollBox := ui.Scroll(c.Key("reasoning-scroll")).MaxHeight(160)
+					st := ui.Local(scrollBox, "scroll", func() *ui.ScrollState { return &ui.ScrollState{} })
+					scrollBox.TrackScroll(*st)
+					kit.ScrollFadeMask(scrollBox, (*st).Y, (*st).MaxY, 120, 0.12)
+					scrollBox.Children(func() {
+						ui.Text(c, b.Text).FontSize(size - 1).LineHeight(1.55).TextColor(p.MutedForeground)
 					})
 				})
 			case ToolsBlock:

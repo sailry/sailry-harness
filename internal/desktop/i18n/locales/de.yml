@@ -971,6 +971,10 @@ settings_language_system: System folgen
 settings_language_traditional_chinese: 繁體中文
 settings_message_display: Meldungsanzeige
 settings_message_display_description: Der kompakte Modus verbirgt Argumente und gruppiert benachbarte Werkzeuge
+settings_message_send_mode: Nachrichtenversand
+settings_message_send_mode_description: Während einer Antwort reiht Tab ein und Enter steuert; beim Wechsel tauschen beide Tasten
+message_send_mode_tab: Tab
+message_send_mode_enter: Enter
 settings_message_text_size: Textgröße
 settings_messages: Nachrichten
 settings_name: Name
@@ -1170,6 +1174,7 @@ market_theme_current: Aktiv
 market_details_source_official: Offizieller Katalog
 market_details_source_community: Community
 skills_no_matches: Keine passenden Fähigkeiten
+skills_install_failed: Skill-Installation fehlgeschlagen
 market_theme_apply: Anwenden
 market_theme_builtin: Integriert
 plugins_settings_title: Konfiguration des Plugins

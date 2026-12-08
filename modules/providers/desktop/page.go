@@ -154,7 +154,7 @@ func catalog(c *ui.Context, m *Controller) {
 		}
 	}
 	kit.Group(c, "catalog", i18n.T(c, "provider_catalog"), "", func() {
-		kit.PrimaryBusy(c.Key("update"), i18n.T(c, "provider_catalog_update"), false, m.Busy[settings.BusyCatalog]).OnClick(func() {
+		kit.SecondaryBusy(c.Key("update"), i18n.T(c, "provider_catalog_update"), m.Busy[settings.BusyCatalog]).OnClick(func() {
 			if m.Live && m.ProviderActions.RefreshCatalog != nil {
 				m.ProviderActions.RefreshCatalog()
 			} else {
@@ -322,15 +322,24 @@ func channelRow(c *ui.Context, m *Controller, ch *preview.Channel) {
 				badge = func() { kit.Tags(c, tags...) }
 			}
 			modelCount := i18n.T(c, "provider_model_count", "count", len(ch.Models))
-			b := ui.ButtonBase(c.Key("details")).Label(ch.Name).Grow(1).Shrink(1).MinWidth(0).Justify(ui.Start).Cursor(ui.CursorPointer).
-				Opacity(enabledOpacity(ch.Enabled)).OnClick(func() {
+			expanded := m.expanded == key
+			b := ui.ButtonBase(c.Key("details")).Label(ch.Name).Grow(1).Shrink(1).MinWidth(0).Padding(4, 6).Radius(p.Radius).Gap(6).
+				Justify(ui.Start).AlignItems(ui.Center).Expanded(expanded).Cursor(ui.CursorPointer).Opacity(enabledOpacity(ch.Enabled)).OnClick(func() {
 				if m.expanded == key {
 					m.expanded = ""
 				} else {
 					m.expanded = key
 				}
 			})
+			if b.Hovered() {
+				b.Background(p.Hover)
+			}
 			b.Children(func() {
+				chevron := icons.ChevronRight
+				if expanded {
+					chevron = icons.ChevronDown
+				}
+				ui.Icon(c, chevron).FontSize(12).Shrink(0).TextColor(p.MutedForeground)
 				kit.MediaRow(c, ch.Name, modelCount, func() { kit.Tile(c, ch.Name, channelMark(ch)) }, badge)
 			})
 			var usage *settings.ChannelUsage
@@ -459,11 +468,16 @@ func channelModels(c *ui.Context, ch *preview.Channel) {
 		if len(ids) == 0 {
 			ui.Text(c, i18n.T(c, "provider_models_empty")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 		}
-		for _, x := range ids {
+		for i, x := range ids {
 			// The model's ID, then the marks of what it understands and
 			// generates.
-			ui.Row(c.Key(x.ID)).Height(24).Padding(4, 8).Gap(4).AlignItems(ui.Center).Border(1, p.Border).Radius(p.Radius).Children(func() {
-				ui.Text(c, x.ID).FontSize(kit.CaptionFont).SingleLine()
+			isDefault := i == 0 && ch.Default >= 0 && ch.Default < len(ch.Models) && x == &ch.Models[ch.Default]
+			chip := ui.Row(c.Key(x.ID)).Height(24).Padding(4, 8).Gap(4).AlignItems(ui.Center).Border(1, p.Border).Radius(p.Radius)
+			if isDefault {
+				chip.Background(p.Primary.Alpha(0.12)).Border(1, p.Primary.Alpha(0.45)).TextColor(p.Primary)
+			}
+			chip.Children(func() {
+				ui.Text(c, x.ID).FontSize(kit.CaptionFont).Font("monospace").SingleLine()
 				capabilityMarks(c, x)
 			})
 		}

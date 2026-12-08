@@ -236,7 +236,7 @@ var darkTokens = Tokens{
 	TextBase:        ui.RGB(255, 255, 255),
 	TextHeading:     ui.RGB(230, 230, 230),
 	TextSecondary:   ui.RGB(180, 180, 180),
-	TextTertiary:    ui.RGB(143, 143, 143),
+	TextTertiary:    ui.RGB(124, 124, 124),
 	TextQuaternary:  ui.RGB(107, 107, 107),
 	TextDescription: ui.RGB(143, 143, 143),
 	TextPlaceholder: ui.RGB(107, 107, 107),

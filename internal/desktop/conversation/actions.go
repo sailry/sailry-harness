@@ -152,7 +152,10 @@ func (s *State) footer(c *ui.Context, t *Turn, over bool, actions Actions) {
 	text := replyText(t)
 	session := s.renderSession
 	row := ui.Row(c.Key("footer")).FillWidth().Gap(8).AlignItems(ui.Center).TextColor(p.Description())
-	hovered := over || row.Hovered()
+	hovered := over || row.Hovered() || row.FocusWithin()
+	if !hovered {
+		row.Opacity(0.55)
+	}
 	row.Children(func() {
 		if text != "" {
 			quiet(c, kit.IconButton(c.Key("copy"), icons.Copy, i18n.T(c, "turn_copy"), 28, false)).OnClick(func() {
@@ -268,7 +271,10 @@ func (s *State) userFooterAligned(c *ui.Context, t *Turn, over bool, fold userFo
 		justify = ui.Start
 	}
 	row := ui.Row(c.Key("user-footer")).FillWidth().Gap(8).Justify(justify).AlignItems(ui.Center).TextColor(p.Description())
-	hovered := over || row.Hovered()
+	hovered := over || row.Hovered() || row.FocusWithin()
+	if !hovered && !fold.long {
+		row.Opacity(0)
+	}
 	row.Children(func() {
 		if hovered && !t.Sent.IsZero() {
 			ui.Text(c, t.Sent.Format("15:04")).FontSize(kit.RowFont).SingleLine()

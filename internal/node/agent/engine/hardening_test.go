@@ -286,3 +286,82 @@ func TestMainTurnStepLimitResetsOnGuidanceAndCanDisable(t *testing.T) {
 		}
 	})
 }
+
+func TestExplorationCallAndNudgeBranches(t *testing.T) {
+	t.Parallel()
+	// Deferred call_tool unwrapping.
+	if exp, isRead := isExplorationCall(nil, canonical.ToolRequest{Name: "call_tool", Arguments: json.RawMessage(`{"name":"read_file"}`)}); !exp || !isRead {
+		t.Fatalf("call_tool(read_file) = (%v, %v), want (true, true)", exp, isRead)
+	}
+	if exp, isRead := isExplorationCall(nil, canonical.ToolRequest{Name: "call_tool", Arguments: json.RawMessage(`{"name":"search_files"}`)}); !exp || isRead {
+		t.Fatalf("call_tool(search_files) = (%v, %v), want (true, false)", exp, isRead)
+	}
+	if exp, _ := isExplorationCall(nil, canonical.ToolRequest{Name: "call_tool", Arguments: json.RawMessage(`{"name":"edit_file"}`)}); exp {
+		t.Fatal("call_tool(edit_file) must not be classified as exploration")
+	}
+
+	// Plan mode / discussion forces read-only threshold and periodic repeat.
+	x := &execution{
+		tools: []Tool{objectTool("edit_file", false, false, nil)},
+	}
+	x.exploreStreak = exploreEditWarnAt
+	if msg := exploreNudge(x, protocol.WorkModePlan, false); msg != "" {
+		t.Fatalf("WorkModePlan should not nudge at edit threshold %d: %q", exploreEditWarnAt, msg)
+	}
+	if msg := exploreNudge(x, protocol.WorkModeCode, true); msg != "" {
+		t.Fatalf("discussion should not nudge at edit threshold %d: %q", exploreEditWarnAt, msg)
+	}
+	x.exploreStreak = exploreReadOnlyWarnAt + exploreReadOnlyRepeatEvery
+	if msg := exploreNudge(x, protocol.WorkModePlan, false); !strings.Contains(msg, "synthesize your findings") {
+		t.Fatalf("expected repeat read-only nudge at streak %d, got %q", x.exploreStreak, msg)
+	}
+}
+
+func TestTrackDoomLoopPayloadVariantsAndCancelExclusion(t *testing.T) {
+	t.Parallel()
+	calls := []canonical.ToolRequest{{Name: "tool_x", Arguments: json.RawMessage(`{"a":1}`)}}
+
+	// Cancelled failures must never count toward doom loop.
+	x := &execution{}
+	cancelled := []ToolResult{{Failure: &protocol.Fault{Code: protocol.ErrorCodeCancelled, Message: "cancelled"}}}
+	for range doomLoopAbortAt + 1 {
+		if trackDoomLoop(x, calls, cancelled) {
+			t.Fatal("cancelled failure must not trigger doom loop")
+		}
+	}
+	if x.doomStreak != 0 {
+		t.Fatalf("doomStreak = %d after cancelled failures, want 0", x.doomStreak)
+	}
+
+	// map[string]any with nested error object gets warning appended at doomLoopWarnAt.
+	xMap := &execution{}
+	for i := 1; i <= doomLoopWarnAt; i++ {
+		res := []ToolResult{{Error: true, Value: map[string]any{"error": map[string]any{"message": "boom"}}}}
+		aborted := trackDoomLoop(xMap, calls, res)
+		if aborted {
+			t.Fatalf("unexpected abort at step %d", i)
+		}
+		if i == doomLoopWarnAt {
+			m := res[0].Value.(map[string]any)
+			if !strings.Contains(m["doom_loop_warning"].(string), "Repeated identical failure") {
+				t.Fatalf("missing doom_loop_warning in %+v", m)
+			}
+			if !strings.Contains(m["error"].(map[string]any)["message"].(string), "Repeated identical failure") {
+				t.Fatalf("missing appended error message in %+v", m)
+			}
+		}
+	}
+
+	// Generic scalar value falls back to structured warning map.
+	xGen := &execution{}
+	for i := 1; i <= doomLoopWarnAt; i++ {
+		res := []ToolResult{{ReturnedError: true, Value: "raw-error"}}
+		_ = trackDoomLoop(xGen, calls, res)
+		if i == doomLoopWarnAt {
+			m, ok := res[0].Value.(map[string]any)
+			if !ok || m["result"] != "raw-error" || !strings.Contains(m["doom_loop_warning"].(string), "Repeated identical failure") {
+				t.Fatalf("unexpected generic doom-loop wrapper: %#v", res[0].Value)
+			}
+		}
+	}
+}

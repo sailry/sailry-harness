@@ -48,7 +48,7 @@ func schemaFixture(t testing.TB) (string, protocol.NodeID, *Store) {
 	profile := t.TempDir()
 	var node protocol.NodeID
 	node[0] = 1
-	storage, err := OpenWithSchema(context.Background(), profile, node, testProfileSchemaDDL...)
+	storage, err := openWithSchemaSync(context.Background(), profile, node, false, testProfileSchemaDDL...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -790,4 +790,44 @@ func readOnlySchemaInteger(t *testing.T, path, query string) int64 {
 		t.Fatal(err)
 	}
 	return value
+}
+
+func TestSchemaPlanHelpersAndKnowledgeCancelPassthrough(t *testing.T) {
+	t.Parallel()
+
+	if canDropExtraColumn("id TEXT PRIMARY KEY") {
+		t.Fatal("PRIMARY KEY extra column must not be droppable via ALTER TABLE")
+	}
+	if canDropExtraColumn("code TEXT UNIQUE NOT NULL") {
+		t.Fatal("UNIQUE extra column must not be droppable via ALTER TABLE")
+	}
+	if !canDropExtraColumn("legacy TEXT NOT NULL") {
+		t.Fatal("plain NOT NULL extra column should be droppable")
+	}
+
+	if got := columnDefaultSQL("t", "n", "n INTEGER NOT NULL"); got != "0" {
+		t.Fatalf("INTEGER default = %q, want 0", got)
+	}
+	if got := columnDefaultSQL("t", "b", "b BLOB NOT NULL"); got != "X''" {
+		t.Fatalf("BLOB default = %q, want X''", got)
+	}
+	if got := columnDefaultSQL("t", "s", "s TEXT NOT NULL"); got != "''" {
+		t.Fatalf("TEXT default = %q, want ''", got)
+	}
+
+	// Cancelled context must pass through openOrRecoverKnowledge without archiving/wiping.
+	dir := t.TempDir()
+	kpath := filepath.Join(dir, "knowledge.turso")
+	if err := os.WriteFile(kpath, []byte("keep-me"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := openOrRecoverKnowledge(cancelled, dir); !errors.Is(err, context.Canceled) {
+		t.Fatalf("openOrRecoverKnowledge(cancelled) = %v, want context.Canceled", err)
+	}
+	data, err := os.ReadFile(kpath)
+	if err != nil || string(data) != "keep-me" {
+		t.Fatalf("cancelled openOrRecoverKnowledge unexpectedly modified knowledge.turso: %q, %v", string(data), err)
+	}
 }

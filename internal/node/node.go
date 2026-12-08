@@ -166,17 +166,18 @@ var _ link.Handler = (*Node)(nil)
 type Options struct {
 	// ProjectRoot, when set, restricts project registration to existing local
 	// directories in this tree. Empty keeps normal project admission unchanged.
-	ProjectRoot       string
-	ProductID         string
-	Headless          bool
-	SeedDefaultRoster bool
-	MCP               *mcp.Options
-	Python            *python.Options
-	DispatchClock     clockwork.Clock
-	Network           *link.NetworkScope
-	HostDeployment    *host.DeploymentOptions
-	HostRelease       identity.HostRelease
-	SoftwareVersion   string
+	ProjectRoot         string
+	ProductID           string
+	Headless            bool
+	SeedDefaultRoster   bool
+	DefaultRosterLocale string
+	MCP                 *mcp.Options
+	Python              *python.Options
+	DispatchClock       clockwork.Clock
+	Network             *link.NetworkScope
+	HostDeployment      *host.DeploymentOptions
+	HostRelease         identity.HostRelease
+	SoftwareVersion     string
 	// Model replaces the model transports for scripted turns. Such a Node
 	// requests no follow-up suggestions, which are no part of a turn.
 	Model       func(context.Context, model.Binding) (fantasy.LanguageModel, error)
@@ -227,7 +228,7 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 			}
 		}
 		if options.SeedDefaultRoster {
-			if err := store.EnsureDefaultRoster(ctx, db); err != nil {
+			if err := store.EnsureDefaultRosterForLocale(ctx, db, options.DefaultRosterLocale); err != nil {
 				return err
 			}
 		}
@@ -686,7 +687,7 @@ func (node *Node) admitCommand(ctx context.Context, caller protocol.NodeID, requ
 			}
 		}
 		node.publish()
-		node.agent.Committed()
+		node.notifyAgentCommitted(request.Command, result)
 		completion <- result
 		close(completion)
 		return accepted, nil
@@ -1017,7 +1018,7 @@ func (node *Node) run(lane *commandLane) {
 			result = node.unapplied(job.caller, job.request.ID, err)
 		} else {
 			node.publish()
-			node.agent.Committed()
+			node.notifyAgentCommitted(job.request.Command, result)
 			if job.request.Command.Kind == "remove_project" && result.Fault == nil {
 			}
 		}
@@ -1038,6 +1039,57 @@ func (node *Node) commandContext(job commandJob) context.Context {
 		}
 	}
 	return ctx
+}
+
+func (node *Node) notifyAgentCommitted(command protocol.Command, result link.Response) {
+	if result.Fault != nil {
+		return
+	}
+	if session, ok := commandWakeSession(command, result); ok {
+		node.agent.CommittedFor(session)
+		return
+	}
+	node.agent.Committed()
+}
+
+// commandWakeSession returns the single target session for commands whose
+// committed effects are strictly scoped to that session, avoiding unnecessary
+// wakes and SQLite reads on unrelated active turns.
+func commandWakeSession(command protocol.Command, result link.Response) (protocol.SessionID, bool) {
+	if result.Fault != nil {
+		return protocol.SessionID{}, false
+	}
+	switch v := command.Data.(type) {
+	case *protocol.CommandSubmitTurnPayload:
+		return v.Session, true
+	case *protocol.CommandQueueTurnPayload:
+		return v.Session, true
+	case *protocol.CommandCompactContextPayload:
+		return v.Session, true
+	case *protocol.CommandSetSessionConfigPayload:
+		return v.Session, true
+	case *protocol.CommandSetQueuePausedPayload:
+		return v.Session, true
+	case *protocol.CommandGuideTurnPayload:
+		switch q := result.Output.Data.(type) {
+		case protocol.QueuedTurn:
+			return q.Session, true
+		case *protocol.QueuedTurn:
+			if q != nil {
+				return q.Session, true
+			}
+		}
+	case *protocol.CommandStartQueuedTurnPayload:
+		switch run := result.Output.Data.(type) {
+		case protocol.ConversationRun:
+			return run.Session, true
+		case *protocol.ConversationRun:
+			if run != nil {
+				return run.Session, true
+			}
+		}
+	}
+	return protocol.SessionID{}, false
 }
 
 func (node *Node) execute(job commandJob, prepared store.PreparedPaths, prepareErr error) (link.Response, error) {

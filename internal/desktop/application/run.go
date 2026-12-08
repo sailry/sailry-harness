@@ -110,6 +110,7 @@ func Run(args []string, config Options) (failure error) {
 	if !options.Preview {
 		useSystemIcons()
 	}
+	mygo.App.SetLanguages(i18n.Languages...)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	backend, err := openBackend(ctx, options, product, config.Host)

@@ -144,7 +144,11 @@ while IFS=$'\t' read -r -a files; do
         extract_tests "$directory" "${files[@]:1}" | LC_ALL=C sort -u | awk -v package="$package" '{ print package "\t" $0 }' >> "$units"
       fi
       ;;
-    *) printf '%s\t*\n' "$package" >> "$units" ;;
+    *)
+      if [ "${#files[@]}" -gt 1 ]; then
+        printf '%s\t*\n' "$package" >> "$units"
+      fi
+      ;;
   esac
 done < "$RUNNER_TEMP/package-files.txt"
 
@@ -189,13 +193,13 @@ while IFS= read -r package; do
   esac
 done < <(awk -F '\t' -v lane="$batch" '$1 == lane && $3 == "*" { print $2 }' "$RUNNER_TEMP/test-plan.tsv")
 
-# Non-UI backend packages compile and execute concurrently; UI rasterizers
-# already fan out across runner cores and stay at -p 1.
+# Non-UI and independent desktop test packages run in separate OS processes, so
+# they have isolated mygo bitmap caches and can utilize all 4 runner vCPUs.
 if [ "${#backend_packages[@]}" -gt 0 ]; then
-  go test -p 2 -timeout 20m "${backend_packages[@]}"
+  go test -p 4 -timeout 20m "${backend_packages[@]}"
 fi
 if [ "${#desktop_packages[@]}" -gt 0 ]; then
-  go test -p 1 -timeout 20m "${desktop_packages[@]}"
+  go test -p 4 -timeout 20m "${desktop_packages[@]}"
 fi
 if [ "${#ui_packages[@]}" -gt 0 ]; then
   for package in "${ui_packages[@]}"; do

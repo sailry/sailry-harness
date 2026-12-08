@@ -24,12 +24,27 @@ type streamOutput struct {
 	sources   canonical.Sources
 	record    canonical.Record
 	blocks    []canonical.Block
+	builders  []*strings.Builder
 	slots     map[string]int
 	indices   map[string]uint64
 	calls     map[string]bool
 	toolSlots []int
 	finished  bool
 	limited   bool
+}
+
+func (out *streamOutput) flush() {
+	for i, b := range out.builders {
+		if b == nil || i >= len(out.blocks) {
+			continue
+		}
+		switch data := out.blocks[i].Data.(type) {
+		case *canonical.TextContent:
+			data.Text = b.String()
+		case *canonical.Thinking:
+			data.Text = b.String()
+		}
+	}
 }
 
 // credential resolves the captured account before each model call. The
@@ -509,7 +524,50 @@ func (out *streamOutput) slot(id, kind string) *canonical.Block {
 		out.toolSlots = append(out.toolSlots, index)
 	}
 	out.blocks = append(out.blocks, block)
+	out.builders = append(out.builders, nil)
 	return &out.blocks[index]
+}
+
+func (out *streamOutput) appendDelta(id, kind, delta string) {
+	if delta == "" {
+		return
+	}
+	key := id + "\x00" + kind
+	index, ok := out.slots[key]
+	if !ok {
+		out.slot(id, kind)
+		index = out.slots[key]
+	}
+	b := out.builders[index]
+	if b == nil {
+		b = &strings.Builder{}
+		switch data := out.blocks[index].Data.(type) {
+		case *canonical.TextContent:
+			if data.Text != "" {
+				b.WriteString(data.Text)
+			}
+		case *canonical.Thinking:
+			if data.Text != "" {
+				b.WriteString(data.Text)
+			}
+		}
+		out.builders[index] = b
+	}
+	b.WriteString(delta)
+}
+
+func (out *streamOutput) flushSlot(id, kind string) {
+	if index, ok := out.slots[id+"\x00"+kind]; ok && index < len(out.builders) && index < len(out.blocks) {
+		if b := out.builders[index]; b != nil {
+			switch data := out.blocks[index].Data.(type) {
+			case *canonical.TextContent:
+				data.Text = b.String()
+			case *canonical.Thinking:
+				data.Text = b.String()
+			}
+			out.builders[index] = nil
+		}
+	}
 }
 
 func (out *streamOutput) receive(part fantasy.StreamPart) error {
@@ -537,14 +595,13 @@ func (out *streamOutput) receive(part fantasy.StreamPart) error {
 	case fantasy.StreamPartTypeTextStart:
 		out.slot(part.ID, "text")
 	case fantasy.StreamPartTypeTextDelta:
-		block := out.slot(part.ID, "text")
-		block.Data.(*canonical.TextContent).Text += part.Delta
+		out.appendDelta(part.ID, "text", part.Delta)
 	case fantasy.StreamPartTypeReasoningStart:
 		out.slot(part.ID, "thinking")
 	case fantasy.StreamPartTypeReasoningDelta:
-		block := out.slot(part.ID, "thinking")
-		block.Data.(*canonical.Thinking).Text += part.Delta
+		out.appendDelta(part.ID, "thinking", part.Delta)
 	case fantasy.StreamPartTypeReasoningEnd:
+		out.flushSlot(part.ID, "thinking")
 		return model.ApplyStreamMetadata(out.slot(part.ID, "thinking"), part)
 	case fantasy.StreamPartTypeToolInputStart, fantasy.StreamPartTypeToolInputDelta:
 		out.slot(part.ID, "tool_request")
@@ -737,6 +794,7 @@ func (out *streamOutput) order() {
 		kind     int
 		position int
 	}
+	out.flush()
 	var slots []slot
 	for key, position := range out.slots {
 		block := out.blocks[position]

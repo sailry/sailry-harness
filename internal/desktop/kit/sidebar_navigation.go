@@ -47,19 +47,23 @@ func (g SidebarGroup) Draw(c *ui.Context, children func()) {
 		g.Open = ui.Local(group, "open", func() bool { return true })
 	}
 	group.Children(func() {
-		muted := p.MutedForeground.Alpha(.7)
+		muted := p.HeadingInk()
 		var parts ui.CollapsibleParts
-		ui.Row(c).Height(32).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Height(26).AlignItems(ui.Center).Children(func() {
 			parts = ui.CollapsibleBase(c, g.Open)
 			hovered := parts.Trigger.Hovered()
-			parts.Trigger.Grow(1).Shrink(1).MinWidth(0).Height(32).PaddingX(8).Gap(4).Radius(p.Radius).Cursor(ui.CursorPointer).TextColor(muted).Children(func() {
+			parts.Trigger.Grow(1).Shrink(1).MinWidth(0).Height(26).PaddingX(8).Gap(4).Radius(p.Radius).Cursor(ui.CursorPointer).TextColor(muted).Children(func() {
 				if g.Art != "" && HasArtIcon(c, g.Art) {
-					ArtIcon(c, g.Art, nil, 16, ui.Color{}).Margin(0, 4, 0, 0)
+					ArtIcon(c, g.Art, nil, 14, ui.Color{}).Margin(0, 4, 0, 0)
 				}
-				Level(c, ui.Text(c, g.Title).FontSize(RowFont).SingleLine(), 14, g.Title)
+				Level(c, ui.Text(c, g.Title).FontSize(CaptionFont).SingleLine(), 12, g.Title)
 				chevron := ui.Icon(c, icons.ChevronDown).FontSize(12).Rotate(-90 * (1 - parts.Progress()))
 				if !hovered {
-					chevron.Opacity(0)
+					if *g.Open {
+						chevron.Opacity(0)
+					} else {
+						chevron.Opacity(0.55)
+					}
 				}
 			})
 			if g.Actions != nil || g.AddProject != nil {
@@ -135,9 +139,7 @@ func (r SidebarFolderRow) Draw(c *ui.Context, children func()) {
 			}
 			ui.Box(c.Key("end")).Size(14, 14).Shrink(0).Children(func() {
 				chevron := ui.Icon(c, icons.ChevronDown).FontSize(14).TextColor(p.MutedForeground).Label(i18n.T(c, label)).Rotate(-90 * (1 - parts.Progress()))
-				if !hovered {
-					chevron.Opacity(0)
-				}
+				hasBadge := false
 				if r.Badge != nil {
 					badge := ui.Row(c.Key("badge")).Absolute().Top(0).Right(0).Height(14).AlignItems(ui.Center).PassThrough()
 					if hovered {
@@ -145,9 +147,17 @@ func (r SidebarFolderRow) Draw(c *ui.Context, children func()) {
 					}
 					badge.Children(func() {
 						if description := r.Badge(); description != "" {
+							hasBadge = true
 							b.Description(description)
 						}
 					})
+				}
+				if !hovered {
+					if *r.Open || hasBadge {
+						chevron.Opacity(0)
+					} else {
+						chevron.Opacity(0.55)
+					}
 				}
 			})
 		})
@@ -280,9 +290,7 @@ func (r SidebarProjectRow) Draw(c *ui.Context, children func()) {
 			// otherwise, which ends where other rows' marks do.
 			ui.Box(c.Key("end")).Size(14, 14).Shrink(0).Children(func() {
 				chevron := ui.Icon(c, icons.ChevronDown).FontSize(14).TextColor(p.MutedForeground).Label(i18n.T(c, label)).Rotate(-90 * (1 - parts.Progress()))
-				if !hovered {
-					chevron.Opacity(0)
-				}
+				hasBadge := false
 				if r.Badge != nil {
 					badge := ui.Row(c.Key("badge")).Absolute().Top(0).Right(0).Height(14).AlignItems(ui.Center).PassThrough()
 					if hovered {
@@ -290,9 +298,17 @@ func (r SidebarProjectRow) Draw(c *ui.Context, children func()) {
 					}
 					badge.Children(func() {
 						if description := r.Badge(); description != "" {
+							hasBadge = true
 							b.Description(description)
 						}
 					})
+				}
+				if !hovered {
+					if *r.Open || hasBadge {
+						chevron.Opacity(0)
+					} else {
+						chevron.Opacity(0.55)
+					}
 				}
 			})
 		})
@@ -305,7 +321,7 @@ func (r SidebarProjectRow) Draw(c *ui.Context, children func()) {
 func SidebarRowLook(c *ui.Context, row ui.Element, selected, active, editing bool, inset float32) ui.Color {
 	p := theme.Of(c)
 	hovered := row.Hovered()
-	row.Height(28).PaddingStart(inset).PaddingEnd(8).Gap(8).Radius(p.Radius).Background(p.SidebarItem(selected, hovered))
+	row.Height(28).PaddingStart(inset).PaddingEnd(8).Gap(8).Radius(p.Radius).Background(p.SidebarItem(selected, hovered)).Transition(controlHover)
 	if selected {
 		if !editing {
 			row.AccessSelected(true)

@@ -141,29 +141,39 @@ func liftToolMedia(payload canonical.Payload) (canonical.Payload, []canonical.At
 
 // toolMediaAssets loads the lifted tool media the request sends to this model.
 func (r *Runtime) toolMediaAssets(ctx context.Context, binding model.Binding, records []canonical.Record, assets map[string][]byte) error {
-	return r.db.Read(ctx, func(db *sql.Conn) error {
-		for i := range records {
-			message := records[i].MutableMessage()
-			if message == nil {
+	var missing []string
+	for i := range records {
+		message := records[i].MutableMessage()
+		if message == nil {
+			continue
+		}
+		for _, block := range message.Content {
+			response, ok := block.Data.(*canonical.ToolResponse)
+			if !ok {
 				continue
 			}
-			for _, block := range message.Content {
-				response, ok := block.Data.(*canonical.ToolResponse)
-				if !ok {
+			for _, attachment := range response.Attachments {
+				asset := attachment.Asset
+				if _, exists := assets[asset.Digest]; exists || !model.SendsToolMedia(binding, asset.Mime, asset.Size) {
 					continue
 				}
-				for _, attachment := range response.Attachments {
-					asset := attachment.Asset
-					if _, exists := assets[asset.Digest]; exists || !model.SendsToolMedia(binding, asset.Mime, asset.Size) {
-						continue
-					}
-					data, err := store.GetBlob(ctx, db, asset.Digest)
-					if err != nil {
-						return err
-					}
-					assets[asset.Digest] = data
-				}
+				missing = append(missing, asset.Digest)
 			}
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return r.db.Read(ctx, func(db *sql.Conn) error {
+		for _, digest := range missing {
+			if _, exists := assets[digest]; exists {
+				continue
+			}
+			data, err := store.GetBlob(ctx, db, digest)
+			if err != nil {
+				return err
+			}
+			assets[digest] = data
 		}
 		return nil
 	})

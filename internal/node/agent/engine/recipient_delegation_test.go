@@ -331,3 +331,490 @@ func TestAddressedRoleExecutesUnderCapturedPermissions(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectSessionMultiAddressedRolesSpawnParallelChildren(t *testing.T) {
+	t.Parallel()
+	main := &scriptedModel{scripts: []script{response(text("Parent summary"), finish())}}
+	reviewerModel := &scriptedModel{scripts: []script{response(text("Reviewer result"), finish())}}
+	testerModel := &scriptedModel{scripts: []script{response(text("Tester result"), finish())}}
+	f := newFixture(t, main)
+	initial := f.session
+
+	var reviewer, tester protocol.RoleProfile
+	var team protocol.TeamProfile
+	if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+		for _, name := range []string{"reviewer-model", "tester-model"} {
+			if err := addAddressedFixtureModel(f, db, name); err != nil {
+				return err
+			}
+		}
+		reviewer = protocol.DefaultRoleProfile()
+		reviewer.ID, reviewer.Key, reviewer.Name, reviewer.ReadOnly = protocol.NewRoleID(), "reviewer", "Reviewer", true
+		reviewer.Model = &protocol.RoleModel{Provider: initial.Config.Provider, Model: "reviewer-model"}
+		reviewer.Instructions = "Review code carefully."
+		out, _, err := store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: reviewer}})
+		if err != nil {
+			return err
+		}
+		reviewer = out.Data.(protocol.RoleProfile)
+
+		tester = protocol.DefaultRoleProfile()
+		tester.ID, tester.Key, tester.Name, tester.ReadOnly = protocol.NewRoleID(), "tester", "Tester", true
+		tester.Model = &protocol.RoleModel{Provider: initial.Config.Provider, Model: "tester-model"}
+		tester.Instructions = "Verify edge cases."
+		out, _, err = store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: tester}})
+		if err != nil {
+			return err
+		}
+		tester = out.Data.(protocol.RoleProfile)
+
+		team = protocol.DefaultTeamProfile()
+		team.ID, team.Key, team.Name = protocol.NewTeamID(), "dev-team", "Dev Team"
+		team.Members = []protocol.RoleID{reviewer.ID, tester.ID}
+		out, _, err = store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_team", Data: &protocol.CommandPutTeamPayload{Team: team}})
+		if err != nil {
+			return err
+		}
+		team = out.Data.(protocol.TeamProfile)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	f.session = f.command("set_session_team", &protocol.CommandSetSessionExecutionPayload{
+		Session:          initial.ID,
+		ExpectedRevision: initial.Revision,
+		Execution:        protocol.ConversationExecutionTeam,
+		Team:             &protocol.TeamSelection{ID: team.ID, Revision: &team.Revision},
+	}).Data.(protocol.Session)
+
+	message := protocol.ConversationInput{
+		Text: "@Reviewer @Tester inspect the PR",
+		References: []protocol.ConversationReference{
+			{Label: "@Reviewer", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: reviewer.ID, Revision: reviewer.Revision}}},
+			{Label: "@Tester", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: tester.ID, Revision: tester.Revision}}},
+		},
+	}
+	turn := f.command("submit_turn", &protocol.CommandSubmitTurnPayload{
+		Session:          f.session.ID,
+		ExpectedRevision: f.session.Revision,
+		Message:          message,
+	}).Data.(protocol.QueuedTurn)
+
+	f.r.model = func(_ context.Context, binding model.Binding) (fantasy.LanguageModel, error) {
+		switch binding.Config.Model {
+		case "reviewer-model":
+			return reviewerModel, nil
+		case "tester-model":
+			return testerModel, nil
+		default:
+			return main, nil
+		}
+	}
+	f.start()
+	f.waitRun(turn.ID, protocol.ConversationStatusCompleted)
+
+	if reviewerModel.count() != 1 || testerModel.count() != 1 || main.count() != 1 {
+		t.Fatalf("unexpected call counts: reviewer=%d tester=%d main=%d", reviewerModel.count(), testerModel.count(), main.count())
+	}
+	if got := promptText(reviewerModel.calls[0]); !strings.Contains(got, "Review code carefully.") || !strings.Contains(got, message.Text) {
+		t.Fatalf("reviewer lost instructions or input: %s", got)
+	}
+	if got := promptText(testerModel.calls[0]); !strings.Contains(got, "Verify edge cases.") || !strings.Contains(got, message.Text) {
+		t.Fatalf("tester lost instructions or input: %s", got)
+	}
+	if got := promptText(main.calls[0]); !strings.Contains(got, "Reviewer result") || !strings.Contains(got, "Tester result") {
+		t.Fatalf("parent model did not receive both child results: %s", got)
+	}
+	if err := f.db.Node.Read(f.ctx, func(db *sql.Conn) error {
+		var children int
+		if err := db.QueryRowContext(f.ctx, "SELECT count(*) FROM agent_delegations WHERE parent_turn=?1", turn.ID.String()).Scan(&children); err != nil {
+			return err
+		}
+		if children != 2 {
+			t.Errorf("expected 2 delegated children, got %d", children)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProjectSessionTeamRosterRefreshesForNewlyAddedBot(t *testing.T) {
+	t.Parallel()
+	main := &scriptedModel{scripts: []script{response(text("Parent reply"), finish())}}
+	newBotModel := &scriptedModel{scripts: []script{response(text("NewBot result"), finish())}}
+	f := newFixture(t, main)
+	initial := f.session
+
+	var reviewer, newBot protocol.RoleProfile
+	var team protocol.TeamProfile
+	if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+		if err := addAddressedFixtureModel(f, db, "newbot-model"); err != nil {
+			return err
+		}
+		reviewer = protocol.DefaultRoleProfile()
+		reviewer.ID, reviewer.Key, reviewer.Name = protocol.NewRoleID(), "reviewer", "Reviewer"
+		out, _, err := store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: reviewer}})
+		if err != nil {
+			return err
+		}
+		reviewer = out.Data.(protocol.RoleProfile)
+
+		team = protocol.DefaultTeamProfile()
+		team.ID, team.Key, team.Name = protocol.NewTeamID(), "dev-team", "Dev Team"
+		team.Members = []protocol.RoleID{reviewer.ID}
+		out, _, err = store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_team", Data: &protocol.CommandPutTeamPayload{Team: team}})
+		if err != nil {
+			return err
+		}
+		team = out.Data.(protocol.TeamProfile)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Bind the project session when the team has only 1 member.
+	f.session = f.command("set_session_team", &protocol.CommandSetSessionExecutionPayload{
+		Session:          initial.ID,
+		ExpectedRevision: initial.Revision,
+		Execution:        protocol.ConversationExecutionTeam,
+		Team:             &protocol.TeamSelection{ID: team.ID, Revision: &team.Revision},
+	}).Data.(protocol.Session)
+
+	// Add a 2nd Bot to the team in the catalog without calling set_session_team again.
+	if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+		newBot = protocol.DefaultRoleProfile()
+		newBot.ID, newBot.Key, newBot.Name, newBot.ReadOnly = protocol.NewRoleID(), "newbot", "NewBot", true
+		newBot.Model = &protocol.RoleModel{Provider: initial.Config.Provider, Model: "newbot-model"}
+		newBot.Instructions = "Handle fresh catalog Bot work."
+		out, _, err := store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: newBot}})
+		if err != nil {
+			return err
+		}
+		newBot = out.Data.(protocol.RoleProfile)
+
+		team.Members = append(team.Members, newBot.ID)
+		out, _, err = store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_team", Data: &protocol.CommandPutTeamPayload{Team: team, ExpectedRevision: team.Revision}})
+		if err != nil {
+			return err
+		}
+		team = out.Data.(protocol.TeamProfile)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	message := protocol.ConversationInput{
+		Text: "@NewBot check the newly added capability",
+		References: []protocol.ConversationReference{
+			{Label: "@NewBot", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: newBot.ID, Revision: newBot.Revision}}},
+		},
+	}
+	turn := f.command("submit_turn", &protocol.CommandSubmitTurnPayload{
+		Session:          f.session.ID,
+		ExpectedRevision: f.session.Revision,
+		Message:          message,
+	}).Data.(protocol.QueuedTurn)
+
+	f.r.model = func(_ context.Context, binding model.Binding) (fantasy.LanguageModel, error) {
+		if binding.Config.Model == "newbot-model" {
+			return newBotModel, nil
+		}
+		return main, nil
+	}
+	f.start()
+	f.waitRun(turn.ID, protocol.ConversationStatusCompleted)
+
+	if newBotModel.count() != 1 || main.count() != 1 {
+		t.Fatalf("unexpected call counts: newBot=%d main=%d", newBotModel.count(), main.count())
+	}
+	if got := promptText(main.calls[0]); !strings.Contains(got, "NewBot result") {
+		t.Fatalf("parent model did not receive NewBot result: %s", got)
+	}
+}
+
+func TestSetSessionRolesRejectsUnlistedCatalogRole(t *testing.T) {
+	t.Parallel()
+	main := &scriptedModel{scripts: []script{response(text("Parent reply"), finish())}}
+	f := newFixture(t, main)
+	initial := f.session
+
+	var allowed, excluded protocol.RoleProfile
+	if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+		allowed = protocol.DefaultRoleProfile()
+		allowed.ID, allowed.Key, allowed.Name = protocol.NewRoleID(), "allowed", "Allowed"
+		out, _, err := store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: allowed}})
+		if err != nil {
+			return err
+		}
+		allowed = out.Data.(protocol.RoleProfile)
+
+		excluded = protocol.DefaultRoleProfile()
+		excluded.ID, excluded.Key, excluded.Name = protocol.NewRoleID(), "excluded", "Excluded"
+		out, _, err = store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: excluded}})
+		if err != nil {
+			return err
+		}
+		excluded = out.Data.(protocol.RoleProfile)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	f.session = f.command("set_session_roles", &protocol.CommandSetSessionRolesPayload{
+		Session:          initial.ID,
+		ExpectedRevision: initial.Revision,
+		Roles:            []protocol.RoleReference{{ID: allowed.ID, Revision: allowed.Revision}},
+	}).Data.(protocol.Session)
+
+	err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+		req := protocol.NewRequest(f.node, protocol.Command{
+			Kind: "submit_turn",
+			Data: &protocol.CommandSubmitTurnPayload{
+				Session:          f.session.ID,
+				ExpectedRevision: f.session.Revision,
+				Message: protocol.ConversationInput{
+					Text: "@Excluded should be blocked",
+					References: []protocol.ConversationReference{{
+						Label:  "@Excluded",
+						Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: excluded.ID, Revision: excluded.Revision}},
+					}},
+				},
+			},
+		})
+		_, _, err := store.ExecuteAgentCommand(f.ctx, db, f.node, "", f.node, req, f.r.clock.Now())
+		return err
+	})
+	if err == nil {
+		t.Fatal("expected set_session_roles session to reject an excluded catalog role, but submit_turn succeeded")
+	}
+}
+
+func TestTeamSessionUnaddressedTurnSurvivesBrokenUnusedMemberModel(t *testing.T) {
+	t.Parallel()
+	main := &scriptedModel{scripts: []script{response(text("Normal reply"), finish())}}
+	f := newFixture(t, main)
+	initial := f.session
+
+	var reviewer, broken protocol.RoleProfile
+	var team protocol.TeamProfile
+	if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+		reviewer = protocol.DefaultRoleProfile()
+		reviewer.ID, reviewer.Key, reviewer.Name = protocol.NewRoleID(), "reviewer", "Reviewer"
+		out, _, err := store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: reviewer}})
+		if err != nil {
+			return err
+		}
+		reviewer = out.Data.(protocol.RoleProfile)
+
+		team = protocol.DefaultTeamProfile()
+		team.ID, team.Key, team.Name = protocol.NewTeamID(), "dev-team", "Dev Team"
+		team.Members = []protocol.RoleID{reviewer.ID}
+		out, _, err = store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_team", Data: &protocol.CommandPutTeamPayload{Team: team}})
+		if err != nil {
+			return err
+		}
+		team = out.Data.(protocol.TeamProfile)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	f.session = f.command("set_session_team", &protocol.CommandSetSessionExecutionPayload{
+		Session:          initial.ID,
+		ExpectedRevision: initial.Revision,
+		Execution:        protocol.ConversationExecutionTeam,
+		Team:             &protocol.TeamSelection{ID: team.ID, Revision: &team.Revision},
+	}).Data.(protocol.Session)
+
+	// Add a second member whose bound model is later removed from its provider.
+	if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+		if err := addAddressedFixtureModel(f, db, "ephemeral-model"); err != nil {
+			return err
+		}
+		broken = protocol.DefaultRoleProfile()
+		broken.ID, broken.Key, broken.Name = protocol.NewRoleID(), "broken", "Broken"
+		broken.Model = &protocol.RoleModel{Provider: initial.Config.Provider, Model: "ephemeral-model"}
+		out, _, err := store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: broken}})
+		if err != nil {
+			return err
+		}
+		broken = out.Data.(protocol.RoleProfile)
+
+		team.Members = append(team.Members, broken.ID)
+		out, _, err = store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_team", Data: &protocol.CommandPutTeamPayload{Team: team, ExpectedRevision: team.Revision}})
+		if err != nil {
+			return err
+		}
+		team = out.Data.(protocol.TeamProfile)
+		// Remove the ephemeral model from the provider catalog after adding the role.
+		_, err = db.ExecContext(f.ctx, `UPDATE providers SET body=json_remove(body,'$.provider.models[#-1]') WHERE id=?1`, initial.Config.Provider.String())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	turn := f.command("submit_turn", &protocol.CommandSubmitTurnPayload{
+		Session:          f.session.ID,
+		ExpectedRevision: f.session.Revision,
+		Message:          protocol.ConversationInput{Text: "Just a normal message without mentions"},
+	}).Data.(protocol.QueuedTurn)
+
+	f.start()
+	f.waitRun(turn.ID, protocol.ConversationStatusCompleted)
+	if main.count() != 1 {
+		t.Fatalf("expected normal unaddressed turn to succeed, main.count=%d", main.count())
+	}
+}
+
+func TestProjectSessionSetSessionRolesBlocksExcludedCatalogRole(t *testing.T) {
+	t.Parallel()
+	main := &scriptedModel{scripts: []script{response(text("Parent reply"), finish())}}
+	f := newFixture(t, main)
+	initial := f.session
+
+	var allowed, excluded protocol.RoleProfile
+	var project protocol.Project
+	if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+		allowed = protocol.DefaultRoleProfile()
+		allowed.ID, allowed.Key, allowed.Name = protocol.NewRoleID(), "allowed", "Allowed"
+		out, _, err := store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: allowed}})
+		if err != nil {
+			return err
+		}
+		allowed = out.Data.(protocol.RoleProfile)
+
+		excluded = protocol.DefaultRoleProfile()
+		excluded.ID, excluded.Key, excluded.Name = protocol.NewRoleID(), "excluded", "Excluded"
+		out, _, err = store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: excluded}})
+		if err != nil {
+			return err
+		}
+		excluded = out.Data.(protocol.RoleProfile)
+
+		project = protocol.DefaultProject()
+		project.ID = protocol.NewProjectID()
+		project.Name = "Scoped Project"
+		_, err = db.ExecContext(f.ctx, "INSERT INTO projects(id,name,path,appearance) VALUES(?1,?2,?3,'{}')", project.ID.String(), "Scoped Project", t.TempDir())
+		if err != nil {
+			return err
+		}
+		_, err = db.ExecContext(f.ctx, "UPDATE sessions SET project=?1 WHERE id=?2", project.ID.String(), initial.ID.String())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	f.session = f.command("set_session_roles", &protocol.CommandSetSessionRolesPayload{
+		Session:          initial.ID,
+		ExpectedRevision: initial.Revision,
+		Roles:            []protocol.RoleReference{{ID: allowed.ID, Revision: allowed.Revision}},
+	}).Data.(protocol.Session)
+	if f.session.Project == nil || *f.session.Project != project.ID {
+		t.Fatalf("expected project session, got %+v", f.session.Project)
+	}
+
+	err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+		req := protocol.NewRequest(f.node, protocol.Command{
+			Kind: "submit_turn",
+			Data: &protocol.CommandSubmitTurnPayload{
+				Session:          f.session.ID,
+				ExpectedRevision: f.session.Revision,
+				Message: protocol.ConversationInput{
+					Text: "@Excluded should stay blocked on project session",
+					References: []protocol.ConversationReference{{
+						Label:  "@Excluded",
+						Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: excluded.ID, Revision: excluded.Revision}},
+					}},
+				},
+			},
+		})
+		_, _, err := store.ExecuteAgentCommand(f.ctx, db, f.node, "", f.node, req, f.r.clock.Now())
+		return err
+	})
+	if err == nil {
+		t.Fatal("expected project session with set_session_roles to reject excluded catalog role")
+	}
+}
+
+func TestProjectSessionMentionSurvivesBrokenUnrelatedBotAndDeletedOverride(t *testing.T) {
+	t.Parallel()
+	main := &scriptedModel{scripts: []script{response(text("Parent reply"), finish())}}
+	f := newFixture(t, main)
+	initial := f.session
+
+	var good, broken, removed protocol.RoleProfile
+	if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+		projectID := protocol.NewProjectID()
+		if _, err := db.ExecContext(f.ctx, "INSERT INTO projects(id,name,path,appearance) VALUES(?1,?2,?3,'{}')", projectID.String(), "Refresh Project", t.TempDir()); err != nil {
+			return err
+		}
+		if _, err := db.ExecContext(f.ctx, "UPDATE sessions SET project=?1 WHERE id=?2", projectID.String(), initial.ID.String()); err != nil {
+			return err
+		}
+		removed = protocol.DefaultRoleProfile()
+		removed.ID, removed.Key, removed.Name = protocol.NewRoleID(), "removed", "Removed"
+		out, _, err := store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: removed}})
+		if err != nil {
+			return err
+		}
+		removed = out.Data.(protocol.RoleProfile)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Capture default team with `removed` and give it a member-model override, then delete `removed` and add `good` + `broken`.
+	f.session = f.command("set_session_team", &protocol.CommandSetSessionExecutionPayload{
+		Session:          initial.ID,
+		ExpectedRevision: initial.Revision,
+		Execution:        protocol.ConversationExecutionTeam,
+		Models: map[protocol.RoleID]protocol.RoleModel{
+			removed.ID: {Provider: initial.Config.Provider, Model: initial.Config.Model},
+		},
+	}).Data.(protocol.Session)
+
+	if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+		if _, _, err := store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "remove_role", Data: &protocol.CommandRemoveRolePayload{Role: removed.ID, ExpectedRevision: removed.Revision}}); err != nil {
+			return err
+		}
+		if err := addAddressedFixtureModel(f, db, "ephemeral-model"); err != nil {
+			return err
+		}
+		broken = protocol.DefaultRoleProfile()
+		broken.ID, broken.Key, broken.Name = protocol.NewRoleID(), "broken", "Broken"
+		broken.Model = &protocol.RoleModel{Provider: initial.Config.Provider, Model: "ephemeral-model"}
+		if _, _, err := store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: broken}}); err != nil {
+			return err
+		}
+		if _, err := db.ExecContext(f.ctx, `UPDATE providers SET body=json_remove(body,'$.provider.models[#-1]') WHERE id=?1`, initial.Config.Provider.String()); err != nil {
+			return err
+		}
+		good = protocol.DefaultRoleProfile()
+		good.ID, good.Key, good.Name = protocol.NewRoleID(), "good", "Good"
+		out, _, err := store.ExecuteTeamCommand(f.ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: good}})
+		if err != nil {
+			return err
+		}
+		good = out.Data.(protocol.RoleProfile)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	turn := f.command("submit_turn", &protocol.CommandSubmitTurnPayload{
+		Session:          f.session.ID,
+		ExpectedRevision: f.session.Revision,
+		Message: protocol.ConversationInput{
+			Text: "@Good please check this",
+			References: []protocol.ConversationReference{{
+				Label:  "@Good",
+				Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: protocol.RoleReference{ID: good.ID, Revision: good.Revision}},
+			}},
+		},
+	}).Data.(protocol.QueuedTurn)
+	if turn.ID == (protocol.TurnID{}) {
+		t.Fatal("expected submit_turn for @Good to succeed despite broken unrelated bot and deleted override")
+	}
+}

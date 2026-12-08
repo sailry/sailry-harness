@@ -73,7 +73,7 @@ func rowColor(p *theme.Palette, call Call) ui.Color {
 	case call.Pending || flagged(call):
 		return p.Warning
 	}
-	return p.MutedForeground.Alpha(0.65)
+	return p.MutedForeground
 }
 
 // flagged gives denied, interrupted and unexecuted calls, and background
@@ -104,10 +104,6 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 	size := textSize(c)
 	color := rowColor(p, call)
 	quiet := !call.Failed && !call.Pending && !flagged(call)
-	if call.Failed {
-		// The cross after the text says it failed; the row stays quiet.
-		color = p.MutedForeground.Alpha(0.65)
-	}
 
 	icon := icons.ByName(call.Icon)
 	if call.Pending {
@@ -194,7 +190,7 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 			ch.Margin((rowHeight(size)-caretSize(size))/2, 0, 0, 0)
 		}
 		if !hovered {
-			ch.Opacity(0)
+			ch.Opacity(0.45)
 		}
 	}
 }
@@ -650,10 +646,13 @@ func (s *State) output(c *ui.Context, o *Output, paths bool) {
 			lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 			full := ui.Local(box, "text-full", func() bool { return false })
 			shown, hidden := previewText(lines, *full, o.Command)
-			// Long lines wrap within the row rather than scrolling sideways.
-			el := ui.Text(c, strings.Join(shown, "\n")).Font("monospace").FontSize(size).LineHeight(20.0 / 14).
-				Selectable().TextColor(p.MutedForeground).PaddingEnd(28)
-			s.span(el, 0, 0, 0)
+			// Long lines wrap within a recessed surface rather than sitting raw on the canvas.
+			frame := ui.Column(c.Key("text-frame")).FillWidth().Background(p.Surface).Border(1, p.Separator()).Radius(p.Radius).Padding(8, 10)
+			frame.Children(func() {
+				el := ui.Text(c, strings.Join(shown, "\n")).Font("monospace").FontSize(max(size-1, kit.CaptionFont)).LineHeight(1.5).
+					Selectable().TextColor(p.MutedForeground).PaddingEnd(24)
+				s.span(el, 0, 0, 0)
+			})
 			s.previewToggle(c, "text-more", full, len(lines), hidden)
 		}
 		if len(o.Images) > 0 {
@@ -976,7 +975,7 @@ func (s *State) children(c *ui.Context, kids []Child, actions Actions) {
 	running := slices.ContainsFunc(kids, func(k Child) bool { return !k.Unsynced && k.Status.Active() })
 	label := i18n.T(c, "subagent_count", "completed", done, "total", total)
 	s.disclosure(c, "children-"+cmp.Or(kids[0].Turn, kids[0].ID), func(hovered, open bool, sw *kit.Sweep) {
-		color := p.MutedForeground.Alpha(0.65)
+		color := p.MutedForeground
 		childStack(c, kids, size)
 		// Laid out as the sweep draws it, running or not (summary).
 		span := ui.Span{Text: label, Size: size, Color: color}
@@ -986,10 +985,10 @@ func (s *State) children(c *ui.Context, kids []Child, actions Actions) {
 		}
 		ch := ui.Icon(c, map[bool]*ui.SVG{true: icons.ChevronDown, false: icons.ChevronRight}[open]).FontSize(caretSize(size)).TextColor(color)
 		if !hovered {
-			ch.Opacity(0)
+			ch.Opacity(0.5)
 		}
 	}, 8, 0, func() {
-		ui.Column(c).PaddingStart(16).Gap(8).Children(func() {
+		ui.Column(c).Gap(8).Children(func() {
 			for _, k := range kids {
 				child(c, k, actions)
 			}
@@ -997,7 +996,7 @@ func (s *State) children(c *ui.Context, kids []Child, actions Actions) {
 	})
 }
 
-// child is a subagent's row; a click opens its session.
+// child is a subagent's card; a click opens its session.
 func child(c *ui.Context, k Child, actions Actions) {
 	p := theme.Of(c)
 	size := textSize(c)
@@ -1005,27 +1004,29 @@ func child(c *ui.Context, k Child, actions Actions) {
 	if title == "" {
 		title = i18n.T(c, "chat_child")
 	}
-	// A failed child keeps the quiet row; the cross after its title says it.
-	color := p.MutedForeground.Alpha(0.65)
-	b := ui.ButtonBase(c.Key("child-" + cmp.Or(k.Turn, k.ID))).Label(title).Height(rowHeight(size)).Gap(8).AlignSelf(ui.Start).Justify(ui.Start).Cursor(ui.CursorPointer)
+	b := ui.ButtonBase(c.Key("child-"+cmp.Or(k.Turn, k.ID))).Label(title).Height(36).PaddingX(10).Gap(8).
+		Radius(p.RadiusLg).Border(1, p.Border).Background(p.Surface).AlignSelf(ui.Start).Justify(ui.Start).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 	hovered := b.Hovered()
+	if hovered || b.FocusVisible() {
+		b.Background(p.Hover).Border(1, p.Foreground.Alpha(0.16))
+	}
 	b.Children(func() {
 		if k.Status == ChildContinued {
-			ui.Icon(c, icons.ArrowRight).FontSize(rowIcon(size)).TextColor(color)
+			ui.Icon(c, icons.ArrowRight).FontSize(rowIcon(size)).TextColor(p.MutedForeground).Shrink(0)
 		} else {
 			childAvatar(c, k, rowIcon(size))
 		}
 		if !k.Unsynced && k.Status.Active() {
-			levelSpan(c, kit.Shimmer(c, title, size, color), ui.Span{Text: title, Size: size}, size, false)
+			levelSpan(c, kit.Shimmer(c, title, size, p.Foreground), ui.Span{Text: title, Size: size}, size, false)
 		} else {
-			level(c, ui.Text(c, title).FontSize(size).SingleLine().TextColor(color), size, false, title)
+			level(c, ui.Text(c, title).FontSize(size).SingleLine().Ellipsis("…").TextColor(p.Foreground), size, false, title)
 		}
 		if k.Status == ChildFailed || k.Status == ChildInterrupted {
 			failedMark(c, size)
 		}
-		ch := ui.Icon(c, icons.ChevronRight).FontSize(caretSize(size)).TextColor(color)
+		ch := ui.Icon(c, icons.ChevronRight).FontSize(caretSize(size)).TextColor(p.MutedForeground).Shrink(0)
 		if !hovered {
-			ch.Opacity(0)
+			ch.Opacity(0.55)
 		}
 	}).OnClick(func() { actions.OpenChild(k.ID) })
 	keys := [...]string{ChildRunning: "chat_running", ChildCompleted: "turn_completed", ChildFailed: "turn_failed",

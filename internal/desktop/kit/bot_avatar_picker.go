@@ -40,7 +40,10 @@ func BotAvatarPicker(c *ui.Context, key any, avatar *string, o BotAvatarPickerPr
 	}
 	holder.Children(func() {
 		b := ui.ButtonBase(c.Key("trigger")).Label(o.Label).Disabled(o.Disabled).HasPopup(ui.PopupDialog).Expanded(st.open)
-		b.Size(pickerTrigger, pickerTrigger).Radius(BotAvatarRadius(pickerTrigger)).Cursor(ui.CursorPointer).Center()
+		b.Size(pickerTrigger, pickerTrigger).Radius(BotAvatarRadius(pickerTrigger)).Cursor(ui.CursorPointer).Center().Transition(controlHover)
+		if !b.IsDisabled() && (st.open || b.Hovered()) {
+			b.Border(2, p.Primary.Alpha(0.65))
+		}
 		if b.IsDisabled() {
 			b.Opacity(0.5)
 		}

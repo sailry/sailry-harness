@@ -16,19 +16,35 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+type draftComposerSnap struct {
+	model         string
+	mode          composer.Mode
+	permission    composer.Permission
+	team          string
+	project       string
+	role          string
+	effort        float64
+	rootDelivered uint64
+	ownerCursor   uint64
+	baseRevision  uint64
+	features      map[string]string
+}
+
 type teamComposer struct {
-	composer    *composer.State
-	members     map[string]*composer.MemberModel
-	revision    uint64
-	observed    string
-	draftConfig string
-	autoAttempt string
-	saving      bool
-	selecting   bool
-	selection   *protocol.TeamSelection
-	baseConfig  protocol.SessionConfig
-	pending     *protocol.Command
-	waiters     []func(bool)
+	composer       *composer.State
+	members        map[string]*composer.MemberModel
+	revision       uint64
+	observed       string
+	draftConfig    string
+	draftSnapValid bool
+	draftSnap      draftComposerSnap
+	autoAttempt    string
+	saving         bool
+	selecting      bool
+	selection      *protocol.TeamSelection
+	baseConfig     protocol.SessionConfig
+	pending        *protocol.Command
+	waiters        []func(bool)
 }
 
 func (team *teamComposer) inFlight() bool {
@@ -368,6 +384,7 @@ func (r *Runtime) projectTeamComposer(cv *viewmodel.Conversation, comp *composer
 		state.observed = composerTeamKey(comp)
 		if !exists && unsentDraft(cv) {
 			state.draftConfig = r.composerKey(comp) + "\x00" + comp.Team
+			state.draftSnapValid = false
 		}
 	}
 	if exists && session.Revision != state.revision && !state.saving {
@@ -913,6 +930,60 @@ func (r *Runtime) withComposerTeamAttempt(session protocol.Session, comp *compos
 				state.selecting = false
 				state.selection = nil
 			}
+			// Reconcile stale deleted team/role selection on ErrorCodeNotFound
+			// so subsequent sends do not loop on the missing catalog entry.
+			if faultCode(err) == protocol.ErrorCodeNotFound && command.Kind == "set_session_team" {
+				if current, exists := r.session(id); exists {
+					snap := r.snapshot()
+					hasTeam := func(tid string) bool {
+						if tid == "" || tid == defaultTeamID {
+							return true
+						}
+						for _, tm := range snap.Teams {
+							if tm.ID.String() == tid {
+								return true
+							}
+						}
+						return false
+					}
+					hasRole := func(rid string) bool {
+						if rid == "" {
+							return true
+						}
+						for _, rl := range snap.Roles {
+							if rl.ID.String() == rid {
+								return true
+							}
+						}
+						return false
+					}
+					changed := false
+					if !hasTeam(comp.Team) || (comp.Team != "" && comp.Team != defaultTeamID) {
+						fallback := selectedTeam(current.Roles)
+						if !hasTeam(fallback) {
+							fallback = ""
+						}
+						if comp.Team != fallback {
+							comp.Team = fallback
+							changed = true
+						}
+					}
+					if !hasRole(comp.Role) {
+						fallback := selectedRole(current.Roles)
+						if !hasRole(fallback) {
+							fallback = ""
+						}
+						if comp.Role != fallback {
+							comp.Role = fallback
+							changed = true
+						}
+					}
+					if changed {
+						state.observed = composerTeamKey(comp)
+						r.project()
+					}
+				}
+			}
 			if !r.failUnsubmitted(c, id, err) {
 				r.report(c, err, "session_changed")
 			}
@@ -1186,6 +1257,14 @@ func mentionScope(s protocol.Session, exists bool, selected string, draft *viewa
 				if draft.Role != (protocol.RoleID{}) {
 					return recipientScope{role: draft.Role}
 				}
+			}
+		}
+		if s.Project != nil && s.Delegation == nil && s.Config.Resource == nil && s.Config.Assistant == nil && s.Roles.Execution == protocol.ConversationExecutionTeam {
+			if s.Roles.Team != nil {
+				return recipientScope{team: s.Roles.Team.ID.String()}
+			}
+			if s.Roles.SelectedRole == (protocol.RoleID{}) && (selected == "" || selected == defaultTeamID) {
+				return recipientScope{team: defaultTeamID}
 			}
 		}
 		return recipientScope{}

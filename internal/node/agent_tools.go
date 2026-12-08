@@ -36,9 +36,10 @@ func (node *Node) agentTools(inv *store.AgentInvocation) ([]engine.Tool, error) 
 	restricted := inv.Turn.Config.Resource != nil && inv.Turn.Config.Assistant == nil
 	if !restricted {
 		declared = append(declared, node.skillManager(inv), node.mcpManager(inv), node.pluginManager(inv))
-	}
-	if !restricted && inv.Worktree.Project != nil {
-		declared = append(declared, node.catalogTools(inv)...)
+		canApplyRoster := inv.Worktree.Project != nil &&
+			!inv.Session.Association.IsDirectoryDiscussion() &&
+			(inv.Session.Association == nil || inv.Session.Association.Kind != protocol.NamedGroupChatAssociationKind)
+		declared = append(declared, node.catalogTools(inv, canApplyRoster)...)
 	}
 	tools := make([]engine.Tool, 0, len(declared))
 	for _, declaration := range declared {

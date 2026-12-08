@@ -177,6 +177,14 @@ func EventPage(ctx context.Context, db *sql.Conn, node protocol.NodeID, after, t
 	defer rows.Close()
 	values := []protocol.EventEnvelope{}
 	size := 0
+	var local *protocol.User
+	vis := eventVisibility{
+		ctx:      ctx,
+		db:       db,
+		user:     user,
+		owners:   make(map[protocol.UserID]bool),
+		projects: make(map[protocol.ProjectID]sql.NullBool),
+	}
 	for rows.Next() {
 		value := protocol.EventEnvelope{Node: node}
 		var body, scope []byte
@@ -192,15 +200,18 @@ func EventPage(ctx context.Context, db *sql.Conn, node protocol.NodeID, after, t
 		}
 		var audience eventAudience
 		if scope == nil {
-			local, err := LocalUser(ctx, db)
-			if err != nil {
-				return through, nil, err
+			if local == nil {
+				resolved, err := LocalUser(ctx, db)
+				if err != nil {
+					return through, nil, err
+				}
+				local = &resolved
 			}
 			audience = eventAudience{Kind: "user", Owner: &local.ID}
 		} else if err := json.Unmarshal(scope, &audience); err != nil {
 			return through, nil, err
 		}
-		value.Event, err = filterEvent(ctx, db, value.Event, audience, user)
+		value.Event, err = filterEventWithVisibility(ctx, db, value.Event, audience, user, &vis)
 		if err != nil {
 			return through, nil, err
 		}

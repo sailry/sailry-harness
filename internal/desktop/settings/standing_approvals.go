@@ -274,9 +274,10 @@ func standingApprovalAddDialog(c *ui.Context, m *Model) {
 		t("standing_approvals_uses_unlimited"),
 	}
 	valid := strings.TrimSpace(d.Module) != "" && strings.TrimSpace(d.Operation) != ""
+	w, _ := c.Size()
 	kit.Dialog(c.Key("standing-approval-add"), &s.DialogOpen, func() {
 		kit.DialogHeader(c, t("standing_approvals_add_title"))
-		kit.DialogBody(c.Key("body")).Shrink(1).MinHeight(0).Gap(14).Children(func() {
+		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).MinHeight(0).Gap(16).Children(func() {
 			kit.Field(c, "module", t("standing_approvals_module"), "", func() {
 				ui.TextInput(c.Key("input"), &d.Module).Label(t("standing_approvals_module")).
 					Placeholder(t("standing_approvals_module_hint")).MaxLength(64).FillWidth().Disabled(s.Pending)
@@ -303,7 +304,7 @@ func standingApprovalAddDialog(c *ui.Context, m *Model) {
 			})
 		})
 		kit.DialogFooter(c, func() {
-			kit.Secondary(c.Key("cancel"), t("cancel")).Disabled(s.Pending).OnClick(func() {
+			kit.Secondary(c.Key("cancel"), t("settings_cancel")).Disabled(s.Pending).OnClick(func() {
 				s.DialogOpen = false
 			})
 			kit.PrimaryBusy(c.Key("create"), t("standing_approvals_create"), !valid, s.Pending).OnClick(func() {
@@ -318,5 +319,5 @@ func standingApprovalAddDialog(c *ui.Context, m *Model) {
 				m.StandingApprovalActions.Create(*d)
 			})
 		})
-	})
+	}).Width(min(560, w-48)).Label(t("standing_approvals_add_title"))
 }

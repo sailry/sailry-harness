@@ -196,9 +196,14 @@ func Code(c *ui.Context, box ui.Element, text string, o CodeOptions) ui.Element 
 // close, as MyGo's.
 func CodeBlock(c *ui.Context, b *markdown.CodeBlockView) {
 	p := theme.Of(c)
-	ui.Column(c).AlignSelf(ui.Stretch).Background(p.Background.Mix(p.Foreground, 0.035)).Border(1, p.Border).
+	tint := float32(0.035)
+	if p.Dark {
+		tint = 0.05
+	}
+	ui.Column(c).AlignSelf(ui.Stretch).Background(p.Background.Mix(p.Foreground, tint)).Border(1, p.Border).
 		Radius(p.Radius).Clip().Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Padding(4, 6, 0, 12).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Padding(4, 6, 4, 12).Background(p.Foreground.Alpha(0.03)).
+			BorderWidth(0, 0, 1, 0).BorderColor(p.Separator()).Children(func() {
 			Level(c, ui.Text(c, b.Language).FontSize(CaptionFont).TextColor(p.MutedForeground).Unselectable(), 12, b.Language)
 			ui.Spacer(c)
 			IconButton(c.Key("copy"), icons.Copy, i18n.T(c, "content_copy"), 24, false).TextColor(p.MutedForeground).

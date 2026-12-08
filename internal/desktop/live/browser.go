@@ -250,7 +250,7 @@ func (r *Runtime) browserFrame() {
 			if tab.view == nil {
 				continue
 			}
-			tab.endPick()
+			tab.endPickForDestroy()
 			tab.view.Destroy()
 			tab.view, tab.back, tab.forward = nil, false, false
 			if err := r.browserLoad(tab, tab.url); err != nil {

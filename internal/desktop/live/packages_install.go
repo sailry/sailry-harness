@@ -308,7 +308,7 @@ func (r *Runtime) installSkillSource(draft settings.SkillSourceDraft, done func(
 			}
 			if err != nil {
 				r.finishSkillSource(operation, false)
-				r.packageReport(c, err)
+				r.skillReport(c, err)
 				done(false)
 				return
 			}
@@ -320,7 +320,7 @@ func (r *Runtime) installSkillSource(draft settings.SkillSourceDraft, done func(
 func (r *Runtime) chooseDiscoveredSkills(discovery skillInstallation, done func(bool)) {
 	if len(discovery.candidates) == 0 {
 		r.finishSkillSource(discovery.operation, false)
-		r.enqueue(func(c *ui.Context) { r.packageReport(c, errors.New("the source contains no skills")); done(false) })
+		r.enqueue(func(c *ui.Context) { r.skillReport(c, errors.New("the source contains no skills")); done(false) })
 		return
 	}
 	if len(discovery.candidates) == 1 {
@@ -379,5 +379,5 @@ func (r *Runtime) installDiscoveredSkill(discovery skillInstallation, index int,
 		done(false)
 		return
 	}
-	r.packageCommand(command, func(_ protocol.Output, ok bool) { done(ok) })
+	r.packageCommandReport(command, "skills_install_failed", func(_ protocol.Output, ok bool) { done(ok) })
 }

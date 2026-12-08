@@ -265,20 +265,22 @@ func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 	if len(ctx.Models) == 0 {
 		if ctx.SelectModel != nil {
 			label := i18n.T(c, "composer_select_model")
+			tip := i18n.T(c, "composer_notice_no_model")
 			if narrow {
-				b := kit.GhostLook(c, ui.ButtonBase(c.Key("model")), false).Label(label).Size(32, 32).PaddingX(0).Center().Radius(16).
-					Shrink(0).Disabled(ctx.Readonly)
-				kit.Tooltip(c, b, label)
+				b := kit.GhostLook(c, ui.ButtonBase(c.Key("model")).Disabled(ctx.Readonly), false).Label(label).Size(32, 32).PaddingX(0).Center().Radius(16).
+					Shrink(0)
+				kit.Tooltip(c, b, tip)
 				b.Children(func() {
-					ui.Icon(c, icons.Cpu).FontSize(16).Shrink(0).TextColor(p.Foreground)
+					ui.Icon(c, icons.Cpu).FontSize(16).Shrink(0).TextColor(p.Warning)
 				}).OnClick(ctx.SelectModel)
 			} else {
-				kit.GhostLook(c, ui.ButtonBase(c.Key("model")), false).Label(label).Height(32).PaddingX(10).Gap(8).Radius(16).
-					MaxWidth(width).MinWidth(0).Shrink(1).Disabled(ctx.Readonly).
-					Children(func() {
-						ui.Text(c, label).FontSize(kit.RowFont).LineHeight(20.0 / 14).SingleLine().Shrink(1).MinWidth(0)
-					}).
-					OnClick(ctx.SelectModel)
+				b := kit.GhostLook(c, ui.ButtonBase(c.Key("model")).Disabled(ctx.Readonly), false).Label(label).Height(32).PaddingX(10).Gap(6).Radius(16).
+					MaxWidth(width).MinWidth(0).Shrink(1)
+				kit.Tooltip(c, b, tip)
+				b.Children(func() {
+					ui.Box(c).Size(6, 6).Radius(3).Background(p.Warning).Shrink(0)
+					ui.Text(c, label).FontSize(kit.RowFont).LineHeight(20.0 / 14).SingleLine().TextColor(p.MutedForeground).Shrink(1).MinWidth(0)
+				}).OnClick(ctx.SelectModel)
 			}
 		}
 		return

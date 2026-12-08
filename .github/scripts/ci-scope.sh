@@ -40,7 +40,8 @@ case "${1:-paths}" in
           android=true
           ios=true ;;
         apps/mobile/* | assets/catalogs/* | internal/client/* | internal/link/* | internal/protocol/* | \
-        internal/identity/* | .github/actions/go-cache/* | .github/workflows/ci.yml | .github/scripts/ci-scope.sh)
+        internal/identity/* | internal/memory/* | internal/portraits/* | .github/actions/go-cache/* | \
+        .github/workflows/ci.yml | .github/scripts/ci-scope.sh)
           mobile=true ;;
       esac
     done

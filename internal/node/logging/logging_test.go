@@ -230,8 +230,18 @@ func TestLogPrivacyFilter(t *testing.T) {
 		}
 
 		// A full file rotates; the active name never changes.
+		// Pre-fill most of the 10 MiB threshold directly to avoid tens of
+		// thousands of tiny syscalls, then emit real records across the
+		// rotation boundary.
+		inst := installed.Load()
+		chunk := []byte(strings.Repeat("x", 64*1024-1) + "\n")
+		for range (10*1024*1024 - 128*1024) / len(chunk) {
+			if _, err := inst.file.Write(chunk); err != nil {
+				t.Fatal(err)
+			}
+		}
 		filler := slog.String("detail", strings.Repeat("x", 256))
-		for range 10*1024*1024/300 + 2000 {
+		for range 800 {
 			Emit(slog.LevelInfo, slog.String("area", "fill"), filler)
 		}
 		entries, _ = os.ReadDir(directory)

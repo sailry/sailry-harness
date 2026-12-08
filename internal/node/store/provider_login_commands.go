@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"strings"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -46,9 +47,18 @@ func TaskInputProvider(ctx context.Context, db *sql.Conn, session protocol.Sessi
 	if err != nil {
 		return protocol.ProviderID{}, err
 	}
-	recipient, err := readInputRecipient(filtered)
-	if err != nil {
-		return protocol.ProviderID{}, err
+	var recipient inputRecipient
+	if allowMultiAgentRecipients(session) && !slices.ContainsFunc(filtered.References, func(ref protocol.ConversationReference) bool {
+		return ref.Target.Kind == "team"
+	}) {
+		if _, err = readInputRoles(filtered); err != nil {
+			return protocol.ProviderID{}, err
+		}
+	} else {
+		recipient, err = readInputRecipient(filtered)
+		if err != nil {
+			return protocol.ProviderID{}, err
+		}
 	}
 	if err = checkGroupChatRecipient(session, recipient); err != nil {
 		return protocol.ProviderID{}, err

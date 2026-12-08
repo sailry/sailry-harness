@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -357,10 +356,10 @@ func (r *Runtime) contextPeersCacheKey(parent protocol.Session) (bool, uint64) {
 		rid := sessionDelegatedRole(s)
 		h = catalogMixBytes(h, rid[:])
 		if r.controller != nil {
-			if hist, ok := r.controller.Conversation(s.ID); ok && hist.Snapshot.Statistics != nil {
+			if pageRev, statsVer, ok := r.controller.ConversationStatisticsVersion(s.ID); ok {
 				h = catalogMixBool(h, true)
-				h = catalogMixU64(h, hist.Snapshot.Page.Revision)
-				h = catalogMixU64(h, uint64(reflect.ValueOf(hist.Snapshot.Statistics).Pointer()))
+				h = catalogMixU64(h, pageRev)
+				h = catalogMixU64(h, statsVer)
 			} else {
 				h = catalogMixBool(h, false)
 			}
@@ -464,8 +463,8 @@ func (r *Runtime) buildContextPeers(parent protocol.Session, primaryStats *conve
 			}
 			var protoStat *protocol.ConversationStatistics
 			if r.controller != nil {
-				if hist, ok := r.controller.Conversation(childID); ok && hist.Snapshot.Statistics != nil {
-					protoStat = hist.Snapshot.Statistics
+				if _, stats, ok := r.controller.ConversationStatistics(childID); ok && stats != nil {
+					protoStat = stats
 				}
 			}
 			if protoStat == nil {

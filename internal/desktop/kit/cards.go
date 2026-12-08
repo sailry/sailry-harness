@@ -20,8 +20,11 @@ func Grid(c *ui.Context, cards func()) ui.Element {
 // actions shown only then; open and actions may be nil.
 func ResourceCard(c *ui.Context, key any, title, description string, tile func(), open func(), actions func(hovered bool)) {
 	p := theme.Of(c)
-	card := Frost(c, ui.Row(c.Key(key)).MinWidth(0).Gap(12).Padding(12, 16).Radius(p.RadiusLg).Border(1, p.Border), p.Surface, CardTint)
+	card := Frost(c, ui.Row(c.Key(key)).MinWidth(0).Gap(12).Padding(12, 16).Radius(p.RadiusLg).Border(1, p.Border).Transition(controlHover), p.Surface, CardTint)
 	hovered := card.Hovered() || card.FocusWithin()
+	if hovered && open != nil {
+		card.Background(p.Hover).Border(1, p.Foreground.Alpha(0.16))
+	}
 	card.Children(func() {
 		b := ui.ButtonBase(c.Key("summary")).Label(title).Grow(1).Shrink(1).MinWidth(0).Gap(12).Justify(ui.Start)
 		if open != nil {
@@ -33,7 +36,7 @@ func ResourceCard(c *ui.Context, key any, title, description string, tile func()
 			}
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(TitleGap).Children(func() {
 				ui.Text(c, title).FontSize(RowFont).SingleLine().TextColor(p.SurfaceForeground)
-				ui.Text(c, description).FontSize(RowFont).SingleLine().TextColor(p.MutedForeground.Alpha(0.75))
+				ui.Text(c, description).FontSize(CaptionFont).SingleLine().Ellipsis("…").TextColor(p.Description())
 			})
 		})
 		if actions != nil {

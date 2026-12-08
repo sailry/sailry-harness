@@ -417,26 +417,123 @@ func rebuildCanonicalState(ctx context.Context, db *sql.Conn, session protocol.S
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if _, err = db.ExecContext(ctx, "DELETE FROM agent_state WHERE owner=?1 AND key!=?2", session.String(), sessionTitleKey); err != nil {
+	if _, err = db.ExecContext(ctx, "DELETE FROM agent_state WHERE owner=?1 AND key NOT IN (?2,?3)", session.String(), sessionTitleKey, sessionExplicitRolesKey); err != nil {
 		return err
 	}
 	records, err := readBodies[canonical.Record](ctx, db, "SELECT e.body FROM conversation_events h JOIN agent_events e ON e.sequence=h.sequence WHERE h.session=?1 ORDER BY h.sequence", session.String())
 	if err != nil {
 		return err
 	}
-	for _, record := range records {
-		if state := record.Metadata.State; state != nil {
-			copy := *state
-			copy.Application = nil
-			copy.User = nil
-			record.Metadata.State = &copy
+	type stateEntry struct {
+		owner string
+		key   string
+	}
+	sessionID := session.String()
+	values := map[stateEntry][]byte{}
+	var loaded []string
+	var hasLoaded bool
+	put := func(key string, v any) {
+		if v == nil || strings.HasPrefix(key, "temp:") || key == "sailry.context.loaded_tools" {
+			return
 		}
-		if err = applyCanonicalState(ctx, db, session, record); err != nil {
-			return err
+		b, _ := json.Marshal(v)
+		owner := sessionID
+		if strings.HasPrefix(key, "app:") || strings.HasPrefix(key, "user:") {
+			owner = ""
+		}
+		values[stateEntry{owner: owner, key: key}] = b
+	}
+	for _, record := range records {
+		recCtx := record.Metadata.Context
+		if record.Kind == "configuration" {
+			if c, ok := record.Data.(*canonical.Configuration); ok {
+				recCtx = &c.Context
+			}
+		}
+		if recCtx != nil {
+			if recCtx.Title != nil {
+				put(sessionTitleKey, *recCtx.Title)
+			}
+			if recCtx.Policy != nil {
+				put("sailry.context.policy", *recCtx.Policy)
+			}
+			if recCtx.Environment != nil {
+				put("sailry.context.environment", *recCtx.Environment)
+			}
+			if recCtx.Personal != nil {
+				put("sailry.context.personal", *recCtx.Personal)
+			}
+			for _, key := range recCtx.RemovedGuides {
+				if !strings.HasPrefix(key, guideStatePrefix) {
+					continue
+				}
+				delete(values, stateEntry{owner: sessionID, key: key})
+			}
+			for k, v := range recCtx.Guides {
+				put(k, v)
+			}
+		}
+		if state := record.Metadata.State; state != nil {
+			for key, body := range state.Session {
+				if strings.HasPrefix(key, "temp:") || key == "sailry.context.loaded_tools" {
+					continue
+				}
+				owner := sessionID
+				if strings.HasPrefix(key, "app:") || strings.HasPrefix(key, "user:") {
+					owner = ""
+				}
+				values[stateEntry{owner: owner, key: key}] = []byte(body)
+			}
+		}
+		hasRequests := false
+		if message := record.Message(); message != nil {
+			for _, block := range message.Content {
+				if _, ok := block.Data.(*canonical.ToolRequest); ok {
+					hasRequests = true
+					break
+				}
+			}
+		}
+		if hasRequests || (recCtx != nil && recCtx.LoadedTools != nil) {
+			if recCtx != nil && recCtx.LoadedTools != nil {
+				if record.Kind == "compaction" {
+					loaded = nil
+				}
+				for _, name := range *recCtx.LoadedTools {
+					if !slices.Contains(loaded, name) {
+						loaded = append(loaded, name)
+					}
+				}
+			}
+			if hasRequests {
+				for _, block := range record.Message().Content {
+					if call, ok := block.Data.(*canonical.ToolRequest); ok && !slices.Contains(loaded, call.Name) {
+						loaded = append(loaded, call.Name)
+					}
+				}
+			}
+			hasLoaded = true
 		}
 	}
 	if named != nil {
-		_, err = db.ExecContext(ctx, "INSERT INTO agent_state(owner,key,body) VALUES(?1,?2,?3) ON CONFLICT(owner,key) DO UPDATE SET body=excluded.body", session.String(), sessionTitleKey, named)
+		values[stateEntry{owner: sessionID, key: sessionTitleKey}] = named
 	}
-	return err
+	for entry, body := range values {
+		if _, err = db.ExecContext(ctx, "INSERT INTO agent_state(owner,key,body) VALUES(?1,?2,?3) ON CONFLICT(owner,key) DO UPDATE SET body=excluded.body", entry.owner, entry.key, body); err != nil {
+			return err
+		}
+	}
+	if hasLoaded {
+		if loaded == nil {
+			loaded = []string{}
+		}
+		body, err := encode(loaded)
+		if err != nil {
+			return err
+		}
+		if _, err = db.ExecContext(ctx, "INSERT INTO agent_state(owner,key,body) VALUES(?1,'sailry.context.loaded_tools',?2) ON CONFLICT(owner,key) DO UPDATE SET body=excluded.body", sessionID, body); err != nil {
+			return err
+		}
+	}
+	return nil
 }

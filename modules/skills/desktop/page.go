@@ -142,7 +142,7 @@ func (m *page) skillCard(c *ui.Context, s *settings.State, sk *preview.Skill) {
 		desc = settings.SkillSource(c, sk)
 	}
 	busy := m.Busy[settings.BusyPackage+sk.ID]
-	kit.ResourceCard(c, sk.ID, sk.Name, desc, func() { kit.Tile(c, sk.Name, icons.Bot) }, func() { s.ShowDetails(settings.DetailSkill, sk.ID) }, func(bool) {
+	kit.ResourceCard(c, sk.ID, sk.Name, desc, func() { kit.Tile(c, sk.Name, icons.BookOpen) }, func() { s.ShowDetails(settings.DetailSkill, sk.ID) }, func(bool) {
 		if busy {
 			// Its update, import, switch or removal runs.
 			kit.BusyAction(c.Key("busy"), sk.Name)
@@ -204,32 +204,37 @@ func (m *page) skillInstallDialog(c *ui.Context) {
 	}
 	kit.Dialog(c.Key("skill-install"), &e.open, func() {
 		kit.DialogHeader(c, title)
-		kit.Segmented(c, "source", &e.source, settings.Labels(c, skillSources), kit.SegmentedProps{Block: true}).Label(t("skill_source_origin")).Disabled(e.pending)
-		switch e.source {
-		case 0:
-			ui.Text(c, t("skill_source_git_help")).FontSize(kit.CaptionFont).TextColor(theme.Of(c).MutedForeground)
-			input("repository", "skills_repository", "skills_repository_hint", &e.repository)
-			input("rev", "skills_revision", "skills_revision_hint", &e.rev)
-			input("path", "skills_subdirectory", "skills_path_hint", &e.path)
-		case 1:
-			ui.Text(c, t("skill_source_skills_help")).FontSize(kit.CaptionFont).TextColor(theme.Of(c).MutedForeground)
-			input("link", "skill_source_link", "skill_source_skills_hint", &e.link)
-		case 2:
-			ui.Text(c, t("skill_source_hub_help")).FontSize(kit.CaptionFont).TextColor(theme.Of(c).MutedForeground)
-			input("link", "skill_source_link", "skill_source_hub_hint", &e.link)
-		default:
-			key := "skill_source_choose_directory"
-			if e.source == 4 {
-				key = "skill_source_choose_archive"
-			}
-			kit.Secondary(c.Key("choose"), t(key)).AlignSelf(ui.Start).Disabled(e.pending).OnClick(func() {
-				if m.PackageActions != nil && m.PackageActions.ChooseSkill != nil {
-					m.PackageActions.ChooseSkill(e.source, func(path string) { e.path = path })
-					return
+		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).MinHeight(0).Gap(16).Children(func() {
+			kit.Segmented(c, "source", &e.source, settings.Labels(c, skillSources), kit.SegmentedProps{Block: true}).Label(t("skill_source_origin")).Disabled(e.pending)
+			switch e.source {
+			case 0:
+				ui.Text(c, t("skill_source_git_help")).FontSize(kit.CaptionFont).TextColor(theme.Of(c).MutedForeground)
+				input("repository", "skills_repository", "skills_repository_hint", &e.repository)
+				input("rev", "skills_revision", "skills_revision_hint", &e.rev)
+				input("path", "skills_subdirectory", "skills_path_hint", &e.path)
+			case 1:
+				ui.Text(c, t("skill_source_skills_help")).FontSize(kit.CaptionFont).TextColor(theme.Of(c).MutedForeground)
+				input("link", "skill_source_link", "skill_source_skills_hint", &e.link)
+			case 2:
+				ui.Text(c, t("skill_source_hub_help")).FontSize(kit.CaptionFont).TextColor(theme.Of(c).MutedForeground)
+				input("link", "skill_source_link", "skill_source_hub_hint", &e.link)
+			default:
+				key := "skill_source_choose_directory"
+				if e.source == 4 {
+					key = "skill_source_choose_archive"
 				}
-				settings.PreviewNotice(c)
-			})
-		}
+				kit.Secondary(c.Key("choose"), t(key)).AlignSelf(ui.Start).Disabled(e.pending).OnClick(func() {
+					if m.PackageActions != nil && m.PackageActions.ChooseSkill != nil {
+						m.PackageActions.ChooseSkill(e.source, func(path string) { e.path = path })
+						return
+					}
+					settings.PreviewNotice(c)
+				})
+				if e.path != "" {
+					ui.Text(c, e.path).FontSize(kit.CaptionFont).Font("monospace").SingleLine().Ellipsis("…").TextColor(theme.Of(c).MutedForeground)
+				}
+			}
+		})
 		settings.DialogFooter(c, t("plugins_install"), func() {
 			if m.PackageActions != nil && m.PackageActions.CancelSkill != nil {
 				m.PackageActions.CancelSkill()

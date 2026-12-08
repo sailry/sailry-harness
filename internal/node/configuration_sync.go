@@ -15,6 +15,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
+	"github.com/sailry/sailry-harness/internal/turso"
 )
 
 var interruptedSync = errors.New("configuration sync connection was interrupted")
@@ -115,19 +116,35 @@ func (node *Node) updateSyncWorkers() {
 			continue
 		}
 		if err := node.tasks.Submit(func(context.Context) {
-			tick := time.NewTicker(5 * time.Second)
-			defer tick.Stop()
+			const idleInterval = 5 * time.Second
+			activeInterval := 500 * time.Millisecond
+			if turso.TestFastSyncEnabled() {
+				activeInterval = 25 * time.Millisecond
+			}
+			timer := time.NewTimer(idleInterval)
+			defer timer.Stop()
 			for {
 				select {
 				case <-ctx.Done():
 					return
 				case <-peer.work:
-				case <-tick.C:
+					if !timer.Stop() {
+						select {
+						case <-timer.C:
+						default:
+						}
+					}
+				case <-timer.C:
 					if !peer.online.Load() {
+						timer.Reset(idleInterval)
 						continue
 					}
 				}
-				node.reconcileRoutedTasks(ctx, address)
+				if node.reconcileRoutedTasks(ctx, address) && peer.online.Load() {
+					timer.Reset(activeInterval)
+				} else {
+					timer.Reset(idleInterval)
+				}
 			}
 		}); err != nil {
 			cancel()

@@ -68,7 +68,7 @@ case "$1 ${2:-}" in
     cat "$SAILRY_CI_FIXTURE/integration.metadata"
     ;;
   'test -p')
-    test "$3" = 1 -o "$3" = 2
+    test "$3" = 1 -o "$3" = 2 -o "$3" = 4
     test "$4" = -timeout && test "$5" = 20m
     test "${SAILRY_CI_FAILURE:-}" != test || exit 37
     shift 5

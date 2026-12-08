@@ -11,12 +11,62 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/sailry/sailry-harness/internal/identity"
 )
 
+type cachedHostArchive struct {
+	once  sync.Once
+	stage string
+	err   error
+}
+
+var (
+	hostArchiveCacheMu   sync.Mutex
+	hostArchiveCacheRoot string
+	hostArchiveCache     = map[string]*cachedHostArchive{}
+)
+
+func TestMain(m *testing.M) {
+	var err error
+	hostArchiveCacheRoot, err = os.MkdirTemp("", "sailry-host-archive-cache-*")
+	if err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(hostArchiveCacheRoot)
+	os.Exit(code)
+}
+
+func copyTree(src, dst string) error {
+	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o700)
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		body, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, body, info.Mode().Perm())
+	})
+}
+
 func TestPublishedInstallerDefaultVersion(t *testing.T) {
+	t.Parallel()
 	const builtVersion = "4.5.6-rc.1"
 	const selectedVersion = "7.8.9"
 	const triple = "x86_64-unknown-linux-gnu"
@@ -27,6 +77,7 @@ func TestPublishedInstallerDefaultVersion(t *testing.T) {
 			name = "default-harness"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			directory, stage, environment := hostArchiveFixture(t, repository, builtVersion)
 			installer := filepath.Join(stage, "host", "install-host.sh")
 			successor := repository == strings.TrimSuffix(successorHost.Downloads(), "/releases/download")
@@ -110,6 +161,7 @@ func assertNoHarnessReleaseDownload(t *testing.T, directory string, output []byt
 }
 
 func TestInstalledSuccessorWrapperUpdate(t *testing.T) {
+	t.Parallel()
 	successorHost := identity.SuccessorHost("example/successor")
 	repository := strings.TrimSuffix(successorHost.Downloads(), "/releases/download")
 	const triple = "x86_64-unknown-linux-gnu"
@@ -216,6 +268,7 @@ func TestInstalledSuccessorWrapperUpdate(t *testing.T) {
 }
 
 func TestInstalledWrapperVersionCompatibility(t *testing.T) {
+	t.Parallel()
 	for _, fixture := range []struct {
 		name, repository string
 		args             []string
@@ -225,6 +278,7 @@ func TestInstalledWrapperVersionCompatibility(t *testing.T) {
 		{"successor-explicit", strings.TrimSuffix(identity.SuccessorHost("example/successor").Downloads(), "/releases/download"), []string{"--version", "v0.1.1"}},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
+			t.Parallel()
 			directory, stage, environment := hostArchiveFixture(t, fixture.repository, "0.1.0")
 			_, nextStage, _ := hostArchiveFixture(t, fixture.repository, "0.1.1")
 			publishInstallerArchive(t, directory, fixture.repository, "0.1.0", stage)
@@ -308,16 +362,47 @@ func hostArchiveFixture(t *testing.T, repository, version string) (directory, st
 		"SAILRY_HOST_COMMAND=./cmd/sailry-host",
 		"SAILRY_REVISION=fixture",
 	)
-	archiveScript, err := filepath.Abs("archive.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	archive := exec.CommandContext(t.Context(), "/bin/bash", archiveScript)
-	archive.Dir, archive.Env = product, environment
-	if output, err := archive.CombinedOutput(); err != nil {
-		t.Fatalf("archive entry point: %v\n%s", err, output)
-	}
 	stage = filepath.Join(product, ".runtime", "host", "x86_64-unknown-linux-gnu")
+	cacheKey := repository + "\x00" + version
+	hostArchiveCacheMu.Lock()
+	entry := hostArchiveCache[cacheKey]
+	if entry == nil {
+		entry = &cachedHostArchive{}
+		hostArchiveCache[cacheKey] = entry
+	}
+	hostArchiveCacheMu.Unlock()
+	entry.once.Do(func() {
+		cacheDir, mkErr := os.MkdirTemp(hostArchiveCacheRoot, "stage-*")
+		if mkErr != nil {
+			entry.err = mkErr
+			return
+		}
+		archiveScript, absErr := filepath.Abs("archive.sh")
+		if absErr != nil {
+			entry.err = absErr
+			return
+		}
+		archive := exec.Command("/bin/bash", archiveScript)
+		archive.Dir, archive.Env = product, environment
+		if output, runErr := archive.CombinedOutput(); runErr != nil {
+			entry.err = fmt.Errorf("archive entry point: %v\n%s", runErr, output)
+			return
+		}
+		cachedStage := filepath.Join(cacheDir, "stage")
+		if cpErr := copyTree(stage, cachedStage); cpErr != nil {
+			entry.err = cpErr
+			return
+		}
+		entry.stage = cachedStage
+	})
+	if entry.err != nil {
+		t.Fatal(entry.err)
+	}
+	if _, statErr := os.Stat(stage); os.IsNotExist(statErr) {
+		if err := copyTree(entry.stage, stage); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return directory, stage, environment
 }
 

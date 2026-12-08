@@ -19,6 +19,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/program"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
+	"github.com/sailry/sailry-harness/internal/turso"
 )
 
 // The test binary is also the fake agent program (acpfixture).
@@ -27,6 +28,7 @@ func TestMain(suite *testing.M) {
 		acpfixture.Serve(scenario)
 		return
 	}
+	turso.EnableTestFastSync()
 	os.Exit(suite.Run())
 }
 

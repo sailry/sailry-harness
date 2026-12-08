@@ -998,7 +998,14 @@ func (r *Runtime) runToolBatch(x *execution, step context.Context, state store.A
 		}
 	}
 	doomAborted := false
-	if step.Err() == nil && batchErr == nil && len(calls) > 0 {
+	allPlanUpdates := true
+	for _, call := range calls {
+		if !operations.IsUpdatePlanTool(call.Name) {
+			allPlanUpdates = false
+			break
+		}
+	}
+	if step.Err() == nil && batchErr == nil && len(calls) > 0 && !allPlanUpdates {
 		doomAborted = trackDoomLoop(x, calls, results)
 		trackExploreStreak(x, calls)
 	}

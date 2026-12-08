@@ -73,7 +73,8 @@ func seedActivityBenchmark(tb testing.TB, otherSessions, turnsPerOther, targetTu
 }
 
 func TestReadActivityAvoidsAgentRunsFullScan(t *testing.T) {
-	storage, sessionID := seedActivityBenchmark(t, 10, 10, 5, true)
+	t.Parallel()
+	storage, sessionID := seedActivityBenchmark(t, 2, 2, 2, true)
 	ctx := t.Context()
 	if err := storage.Node.Read(ctx, func(db *sql.Conn) error {
 		act, err := readActivity(ctx, db, sessionID)

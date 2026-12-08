@@ -333,7 +333,8 @@ func (n *Node) refreshRoutedTask(ctx context.Context, remote link.Transport, r s
 
 // Reconcile only task IDs this desktop actually submitted to this peer.
 // Replaying a pending outbound request uses the original ledger ID and body.
-func (n *Node) reconcileRoutedTasks(ctx context.Context, address link.EndpointAddress) {
+// Reports whether any active routed tasks or report cursors require follow-up polling.
+func (n *Node) reconcileRoutedTasks(ctx context.Context, address link.EndpointAddress) bool {
 	var routes []store.ProjectTaskRoute
 	var actor protocol.User
 	var cursor uint64
@@ -352,7 +353,7 @@ func (n *Node) reconcileRoutedTasks(ctx context.Context, address link.EndpointAd
 		return err
 	})
 	if err != nil || !reports && len(routes) == 0 {
-		return
+		return false
 	}
 	remote := n.network.Remote(address)
 	var workers sync.WaitGroup
@@ -391,6 +392,7 @@ func (n *Node) reconcileRoutedTasks(ctx context.Context, address link.EndpointAd
 	}
 	close(jobs)
 	workers.Wait()
+	return true
 }
 
 func (n *Node) importRoutedReports(ctx context.Context, remote link.Transport, owner protocol.UserID, cursor uint64) error {

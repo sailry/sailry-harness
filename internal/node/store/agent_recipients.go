@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"maps"
 	"math"
 	"reflect"
@@ -53,6 +54,156 @@ func readInputRecipient(input protocol.ConversationInput) (inputRecipient, error
 		}
 	}
 	return recipient, nil
+}
+
+func readInputRoles(input protocol.ConversationInput) ([]protocol.RoleReference, error) {
+	var roles []protocol.RoleReference
+	seen := map[protocol.RoleID]bool{}
+	for _, reference := range input.References {
+		if reference.Target.Kind != "agent" {
+			continue
+		}
+		role, ok := dispatchValue[protocol.RoleReference](reference.Target.Data)
+		if !ok || role.ID == (protocol.RoleID{}) || role.Revision == 0 || role.Revision > math.MaxInt64 {
+			return nil, invalid("agent recipient requires a role ID and revision")
+		}
+		if seen[role.ID] {
+			return nil, invalid("references require distinct targets and bounded labels")
+		}
+		seen[role.ID] = true
+		roles = append(roles, role)
+	}
+	return roles, nil
+}
+
+func allowMultiAgentRecipients(session protocol.Session) bool {
+	return session.Delegation == nil &&
+		!DiscussionOnly(session) && !IsTeamBotDiscussion(session) && !session.Association.IsDirectoryDiscussion()
+}
+
+// refreshProjectTeamRoles keeps an existing project session's team roster in
+// sync with newly added or updated team members in the catalog, while keeping
+// frozen rosters intact when an explicit older revision is referenced or the
+// team was deleted.
+func refreshProjectTeamRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID, session *protocol.Session, input protocol.ConversationInput, plugin bool) error {
+	if !allowMultiAgentRecipients(*session) || session.Profile != nil || session.Roles.Execution != protocol.ConversationExecutionTeam {
+		return nil
+	}
+	if explicit, err := hasSessionExplicitRoles(ctx, db, session.ID); err != nil {
+		return err
+	} else if explicit {
+		return nil
+	}
+	addressed, err := readInputRoles(input)
+	if err != nil {
+		return err
+	}
+	allInFrozen := true
+	requiredRoles := make(map[protocol.RoleID]bool, len(addressed)+1)
+	for _, ref := range addressed {
+		requiredRoles[ref.ID] = true
+		if !slices.ContainsFunc(session.Roles.Profiles, func(profile protocol.RoleProfile) bool {
+			return profile.ID == ref.ID && profile.Revision == ref.Revision
+		}) {
+			allInFrozen = false
+		}
+	}
+	if session.Roles.Team != nil {
+		// If the message explicitly addresses role revisions that are already
+		// present in the frozen snapshot, keep the frozen snapshot so callers
+		// pinning an older revision continue to match.
+		if len(addressed) > 0 && allInFrozen {
+			return nil
+		}
+		team, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", session.Roles.Team.ID.String())
+		if err != nil {
+			if len(addressed) == 0 {
+				return nil
+			}
+			return err
+		}
+		if team == nil {
+			return nil
+		}
+		if team.Lead != nil {
+			requiredRoles[*team.Lead] = true
+		}
+		var prevInherited *protocol.RoleModel
+		if team.Lead != nil {
+			if m, ok := session.Roles.Models[*team.Lead]; ok && isValidRoleModel(&m) {
+				copyModel := m
+				prevInherited = &copyModel
+			} else if idx := slices.IndexFunc(session.Roles.Profiles, func(p protocol.RoleProfile) bool { return p.ID == *team.Lead }); idx >= 0 && isValidRoleModel(session.Roles.Profiles[idx].Model) {
+				copyModel := *session.Roles.Profiles[idx].Model
+				prevInherited = &copyModel
+			}
+		} else if session.Config.Provider != (protocol.ProviderID{}) && session.Config.Model != "" {
+			prevInherited = &protocol.RoleModel{Provider: session.Config.Provider, Model: session.Config.Model}
+		}
+		frozenProfileHasModel := make(map[protocol.RoleID]bool, len(session.Roles.Profiles))
+		for _, p := range session.Roles.Profiles {
+			if isValidRoleModel(p.Model) {
+				frozenProfileHasModel[p.ID] = true
+			}
+		}
+		var filteredModels map[protocol.RoleID]protocol.RoleModel
+		for id, m := range session.Roles.Models {
+			if !slices.Contains(team.Members, id) {
+				continue
+			}
+			if _, hasCatalog := team.MemberModels[id]; hasCatalog {
+				continue
+			}
+			if prevInherited != nil && !frozenProfileHasModel[id] && m.Provider == prevInherited.Provider && m.Model == prevInherited.Model {
+				continue
+			}
+			if filteredModels == nil {
+				filteredModels = map[protocol.RoleID]protocol.RoleModel{}
+			}
+			filteredModels[id] = m
+		}
+		refreshed, err := captureSessionRoles(ctx, db, node, protocol.ConversationExecutionTeam, &protocol.TeamSelection{ID: session.Roles.Team.ID}, filteredModels, requiredRoles)
+		if err != nil {
+			if len(addressed) == 0 {
+				// Best-effort refresh for unaddressed turns: never block normal chat
+				// if an unused team member's provider or model is misconfigured.
+				return nil
+			}
+			var f *protocol.Fault
+			if errors.As(err, &f) && f.Code == protocol.ErrorCodeNotFound {
+				return nil
+			}
+			return err
+		}
+		session.Roles = refreshed
+		return nil
+	}
+	if session.Project != nil && !plugin && session.Roles.SelectedRole == (protocol.RoleID{}) && len(addressed) > 0 && !allInFrozen {
+		catalogRoles, err := ReadRoles(ctx, db)
+		if err != nil {
+			return err
+		}
+		catalogIDs := make(map[protocol.RoleID]bool, len(catalogRoles))
+		for _, r := range catalogRoles {
+			catalogIDs[r.ID] = true
+		}
+		var filteredModels map[protocol.RoleID]protocol.RoleModel
+		for id, m := range session.Roles.Models {
+			if !catalogIDs[id] {
+				continue
+			}
+			if filteredModels == nil {
+				filteredModels = map[protocol.RoleID]protocol.RoleModel{}
+			}
+			filteredModels[id] = m
+		}
+		refreshed, err := captureSessionRoles(ctx, db, node, protocol.ConversationExecutionTeam, nil, filteredModels, requiredRoles)
+		if err != nil {
+			return err
+		}
+		session.Roles = refreshed
+	}
+	return nil
 }
 
 func rejectAddressedGuidance(message protocol.ConversationInput) error {
@@ -189,9 +340,30 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 			}
 		}
 	}
-	recipient, err := readInputRecipient(input)
-	if err != nil {
-		return turnSettings{}, err
+	var recipient inputRecipient
+	var err error
+	if allowMultiAgentRecipients(session) {
+		hasTeamRef := slices.ContainsFunc(input.References, func(ref protocol.ConversationReference) bool {
+			return ref.Target.Kind == "team"
+		})
+		if hasTeamRef {
+			recipient, err = readInputRecipient(input)
+			if err != nil {
+				return turnSettings{}, err
+			}
+		} else {
+			if _, err = readInputRoles(input); err != nil {
+				return turnSettings{}, err
+			}
+			if err = refreshProjectTeamRoles(ctx, db, node, &session, input, request.Plugin != nil); err != nil {
+				return turnSettings{}, err
+			}
+		}
+	} else {
+		recipient, err = readInputRecipient(input)
+		if err != nil {
+			return turnSettings{}, err
+		}
 	}
 	group := session.Association.IsGroupChat() && DiscussionOnly(session)
 	teamBot := IsTeamBotDiscussion(session)

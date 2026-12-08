@@ -133,7 +133,7 @@ func activityTitleFallback(ctx context.Context, db *sql.Conn, sessionText string
 	err = db.QueryRowContext(ctx, `SELECT CASE
 		WHEN json_extract(record.body,'$.kind')='message' AND json_extract(part.value,'$.type')='text'
 		THEN json_extract(part.value,'$.text') END
-		FROM (SELECT body FROM agent_events WHERE turn=?1 AND json_extract(body,'$.provenance.author')='user'
+		FROM (SELECT body FROM agent_events WHERE turn=?1 AND json_extract(body,'$.kind')='message' AND json_extract(body,'$.provenance.author')='user'
 		ORDER BY sequence LIMIT 1) record
 		LEFT JOIN json_each(record.body,'$.content') part
 		ON json_extract(part.value,'$.index')=coalesce(json_extract(record.body,'$.metadata.input.text_part'),0)
@@ -155,7 +155,7 @@ func readActivitiesBatch(ctx context.Context, db *sql.Conn, sessionTexts []strin
 		}
 		parsedIDs[s] = id
 	}
-	attRows, err := db.QueryContext(ctx, "SELECT session,revision,unread FROM session_attention WHERE session IN (SELECT value FROM json_each(?1))", sessionsJSON)
+	attRows, err := db.QueryContext(ctx, "SELECT session,revision,unread FROM session_attention WHERE session IN (SELECT CAST(value AS TEXT) FROM json_each(?1))", sessionsJSON)
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +176,7 @@ func readActivitiesBatch(ctx context.Context, db *sql.Conn, sessionTexts []strin
 	}
 
 	titles := make(map[string]string, len(sessionTexts))
-	titleRows, err := db.QueryContext(ctx, "SELECT owner,body FROM agent_state WHERE owner IN (SELECT value FROM json_each(?1)) AND key=?2", sessionsJSON, sessionTitleKey)
+	titleRows, err := db.QueryContext(ctx, "SELECT owner,body FROM agent_state WHERE owner IN (SELECT CAST(value AS TEXT) FROM json_each(?1)) AND key=?2", sessionsJSON, sessionTitleKey)
 	if err != nil {
 		return nil, err
 	}
@@ -260,25 +260,61 @@ func readActivitiesBatch(ctx context.Context, db *sql.Conn, sessionTexts []strin
 			if err = errors.Join(msgRows.Err(), msgRows.Close()); err != nil {
 				return nil, err
 			}
+			var missingTurns []string
+			missingTurnToSessions := map[string][]string{}
 			for sessionText, turnID := range firstTurnBySession {
 				if msg, ok := turnMessages[turnID]; ok {
 					titles[sessionText] = msg
 					continue
 				}
-				var fallback sql.NullString
-				err = db.QueryRowContext(ctx, `SELECT CASE
-					WHEN json_extract(record.body,'$.kind')='message' AND json_extract(part.value,'$.type')='text'
-					THEN json_extract(part.value,'$.text') END
-					FROM (SELECT body FROM agent_events WHERE turn=?1 AND json_extract(body,'$.provenance.author')='user'
-					ORDER BY sequence LIMIT 1) record
-					LEFT JOIN json_each(record.body,'$.content') part
-					ON json_extract(part.value,'$.index')=coalesce(json_extract(record.body,'$.metadata.input.text_part'),0)
-					LIMIT 1`, turnID).Scan(&fallback)
-				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				if _, exists := missingTurnToSessions[turnID]; !exists {
+					missingTurns = append(missingTurns, turnID)
+				}
+				missingTurnToSessions[turnID] = append(missingTurnToSessions[turnID], sessionText)
+			}
+			if len(missingTurns) > 0 {
+				missingJSON, err := json.Marshal(missingTurns)
+				if err != nil {
 					return nil, err
 				}
-				if fallback.Valid {
-					titles[sessionText] = fallback.String
+				fbRows, err := db.QueryContext(ctx, `WITH first_user AS (
+					SELECT turn,body FROM (
+						SELECT turn,body,ROW_NUMBER() OVER (PARTITION BY turn ORDER BY sequence) AS rn
+						FROM agent_events
+						WHERE turn IN (SELECT CAST(value AS TEXT) FROM json_each(?1))
+							AND json_extract(body,'$.kind')='message'
+							AND json_extract(body,'$.provenance.author')='user'
+					) WHERE rn=1
+				)
+				SELECT record.turn,CASE
+					WHEN json_extract(record.body,'$.kind')='message' AND json_extract(part.value,'$.type')='text'
+					THEN json_extract(part.value,'$.text') END
+				FROM first_user record
+				LEFT JOIN json_each(record.body,'$.content') part
+					ON json_extract(part.value,'$.index')=coalesce(json_extract(record.body,'$.metadata.input.text_part'),0)`, string(missingJSON))
+				if err != nil {
+					return nil, err
+				}
+				resolved := make(map[string]bool, len(missingTurns))
+				for fbRows.Next() {
+					var turnID string
+					var fallback sql.NullString
+					if err = fbRows.Scan(&turnID, &fallback); err != nil {
+						_ = fbRows.Close()
+						return nil, err
+					}
+					if resolved[turnID] {
+						continue
+					}
+					resolved[turnID] = true
+					if fallback.Valid {
+						for _, sessionText := range missingTurnToSessions[turnID] {
+							titles[sessionText] = fallback.String
+						}
+					}
+				}
+				if err = errors.Join(fbRows.Err(), fbRows.Close()); err != nil {
+					return nil, err
 				}
 			}
 		}
@@ -291,7 +327,7 @@ func readActivitiesBatch(ctx context.Context, db *sql.Conn, sessionTexts []strin
 
 	bgRows, err := db.QueryContext(ctx, `SELECT agent_background.session, count(*)
 		FROM agent_background
-		WHERE agent_background.session IN (SELECT value FROM json_each(?1)) AND (
+		WHERE agent_background.session IN (SELECT CAST(value AS TEXT) FROM json_each(?1)) AND (
 			agent_background.state='running' AND `+backgroundFollowUp+` AND json_extract(agent_background.body,'$.task.suppressed')=0
 			OR `+backgroundReady+` AND NOT EXISTS(SELECT 1 FROM agent_queues WHERE agent_queues.session=agent_background.session AND agent_queues.paused=1)
 		)
@@ -314,7 +350,7 @@ func readActivitiesBatch(ctx context.Context, db *sql.Conn, sessionTexts []strin
 		return nil, err
 	}
 
-	pausedRows, err := db.QueryContext(ctx, "SELECT session FROM agent_queues WHERE session IN (SELECT value FROM json_each(?1)) AND paused=1", sessionsJSON)
+	pausedRows, err := db.QueryContext(ctx, "SELECT session FROM agent_queues WHERE session IN (SELECT CAST(value AS TEXT) FROM json_each(?1)) AND paused=1", sessionsJSON)
 	if err != nil {
 		return nil, err
 	}
@@ -340,7 +376,7 @@ func readActivitiesBatch(ctx context.Context, db *sql.Conn, sessionTexts []strin
 					(json_extract(a.body,'$.status')='queued'),t.rowid DESC
 			) AS rn
 		FROM conversation_turns h JOIN turns t ON t.id=h.turn JOIN agent_runs a ON a.turn=t.id
-		WHERE h.session IN (SELECT value FROM json_each(?1)) AND json_extract(a.body,'$.joined') IS NULL
+		WHERE h.session IN (SELECT CAST(value AS TEXT) FROM json_each(?1)) AND json_extract(a.body,'$.joined') IS NULL
 	) WHERE rn=1`, sessionsJSON)
 	if err != nil {
 		return nil, err
@@ -390,7 +426,7 @@ func readActivitiesBatch(ctx context.Context, db *sql.Conn, sessionTexts []strin
 			return nil, err
 		}
 		hasApproval := map[string]bool{}
-		appRows, err := db.QueryContext(ctx, "SELECT DISTINCT turn FROM agent_approvals WHERE turn IN (SELECT value FROM json_each(?1)) AND json_extract(body,'$.state')='pending'", string(turnsJSON))
+		appRows, err := db.QueryContext(ctx, "SELECT DISTINCT turn FROM agent_approvals WHERE turn IN (SELECT CAST(value AS TEXT) FROM json_each(?1)) AND json_extract(body,'$.state')='pending'", string(turnsJSON))
 		if err != nil {
 			return nil, err
 		}
@@ -406,7 +442,7 @@ func readActivitiesBatch(ctx context.Context, db *sql.Conn, sessionTexts []strin
 			return nil, err
 		}
 		hasQuestion := map[string]bool{}
-		qRows, err := db.QueryContext(ctx, "SELECT DISTINCT turn FROM agent_questions WHERE turn IN (SELECT value FROM json_each(?1)) AND json_extract(body,'$.state.kind')='pending'", string(turnsJSON))
+		qRows, err := db.QueryContext(ctx, "SELECT DISTINCT turn FROM agent_questions WHERE turn IN (SELECT CAST(value AS TEXT) FROM json_each(?1)) AND json_extract(body,'$.state.kind')='pending'", string(turnsJSON))
 		if err != nil {
 			return nil, err
 		}
@@ -446,7 +482,7 @@ func readActivitiesBatch(ctx context.Context, db *sql.Conn, sessionTexts []strin
 		if err != nil {
 			return nil, err
 		}
-		pendRows, err := db.QueryContext(ctx, "SELECT t.session, count(*) FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE t.session IN (SELECT value FROM json_each(?1)) AND "+firstPendingReplySQL+" GROUP BY t.session", string(withRunJSON))
+		pendRows, err := db.QueryContext(ctx, "SELECT t.session, count(*) FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE t.session IN (SELECT CAST(value AS TEXT) FROM json_each(?1)) AND "+firstPendingReplySQL+" GROUP BY t.session", string(withRunJSON))
 		if err != nil {
 			return nil, err
 		}

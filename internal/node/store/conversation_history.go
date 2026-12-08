@@ -48,7 +48,7 @@ const (
 	historyEntryLimit     = 100
 	historyEntryByteLimit = 3 * 1024 * 1024
 	historyTurnRows       = " FROM agent_events e CROSS JOIN conversation_events h ON h.sequence=e.sequence AND h.session=?1 WHERE e.turn=?2 AND e.sequence<?3 AND " + visibleCanonical + " ORDER BY e.sequence DESC LIMIT ?4"
-	historyHeadRows       = " FROM conversation_events h JOIN agent_events e ON e.sequence=h.sequence WHERE h.session=?1 AND e.turn IN (SELECT value FROM json_each(?2)) AND h.sequence<?3 AND " + visibleCanonical + " ORDER BY h.sequence DESC LIMIT ?4"
+	historyHeadRows       = " FROM conversation_events h JOIN agent_events e ON e.sequence=h.sequence WHERE h.session=?1 AND e.turn IN (SELECT CAST(value AS TEXT) FROM json_each(?2)) AND h.sequence<?3 AND " + visibleCanonical + " ORDER BY h.sequence DESC LIMIT ?4"
 )
 
 // ReadTurnReply returns the last visible assistant text from the originating
@@ -99,7 +99,7 @@ func hydratePublicRun(ctx context.Context, db *sql.Conn, run protocol.Conversati
 	var canonicalInput bool
 	var groupReplyTo sql.NullString
 	err := db.QueryRowContext(ctx, `SELECT a.input,
-		EXISTS(SELECT 1 FROM agent_events WHERE turn=?1 AND json_extract(body,'$.provenance.author')='user'),
+		EXISTS(SELECT 1 FROM agent_events WHERE turn=?1 AND json_extract(body,'$.kind')='message' AND json_extract(body,'$.provenance.author')='user'),
 		json_extract(t.roles,'$.group_reply_to')
 		FROM agent_runs a LEFT JOIN turns t ON t.id=a.turn WHERE a.turn=?1`, run.Turn.String()).Scan(&body, &canonicalInput, &groupReplyTo)
 	if err != nil {
@@ -136,6 +136,109 @@ func hydratePublicRun(ctx context.Context, db *sql.Conn, run protocol.Conversati
 		run.Input = &protocol.ConversationSentInput{Message: input, Attachments: attachments}
 	}
 	return run, nil
+}
+func hydratePublicRuns(ctx context.Context, db *sql.Conn, runs []protocol.ConversationRun) error {
+	var candidates []int
+	var turnTexts []string
+	for i := range runs {
+		runs[i].Input = nil
+		run := runs[i]
+		if run.Kind != protocol.ConversationRunKindTask || run.Continuation != nil || run.Notice {
+			continue
+		}
+		candidates = append(candidates, i)
+		turnTexts = append(turnTexts, run.Turn.String())
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	turnsJSON, err := json.Marshal(turnTexts)
+	if err != nil {
+		return err
+	}
+	type runInfo struct {
+		body           []byte
+		canonicalInput bool
+		groupReplyTo   sql.NullString
+	}
+	infos := make(map[string]runInfo, len(candidates))
+	rows, err := db.QueryContext(ctx, `SELECT a.turn,a.input,
+		EXISTS(SELECT 1 FROM agent_events WHERE turn=a.turn AND json_extract(body,'$.kind')='message' AND json_extract(body,'$.provenance.author')='user'),
+		json_extract(t.roles,'$.group_reply_to')
+		FROM agent_runs a LEFT JOIN turns t ON t.id=a.turn
+		WHERE a.turn IN (SELECT CAST(value AS TEXT) FROM json_each(?1))`, string(turnsJSON))
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var turnText string
+		var info runInfo
+		if err = rows.Scan(&turnText, &info.body, &info.canonicalInput, &info.groupReplyTo); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		infos[turnText] = info
+	}
+	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	type pendingHydrate struct {
+		index int
+		input protocol.ConversationInput
+	}
+	var needAttachments []pendingHydrate
+	var attTurns []protocol.TurnID
+	for _, idx := range candidates {
+		run := runs[idx]
+		turnKey := run.Turn.String()
+		info, ok := infos[turnKey]
+		if !ok {
+			return sql.ErrNoRows
+		}
+		if info.canonicalInput || (info.groupReplyTo.Valid && info.groupReplyTo.String != "" && info.groupReplyTo.String != turnKey) {
+			continue
+		}
+		body := info.body
+		if len(body) == 0 && run.Status == protocol.ConversationStatusQueued {
+			var guided bool
+			if err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agent_pending WHERE turn=?1 AND recipient IS NOT NULL)", turnKey).Scan(&guided); err != nil {
+				return err
+			}
+			if guided {
+				q, e := readQueuedMessage(ctx, db, run.Turn)
+				if e != nil {
+					return e
+				}
+				body, e = encode(q.Message)
+				if e != nil {
+					return e
+				}
+			}
+		}
+		if len(body) > 0 {
+			var input protocol.ConversationInput
+			if err = json.Unmarshal(body, &input); err != nil {
+				return err
+			}
+			needAttachments = append(needAttachments, pendingHydrate{index: idx, input: input})
+			attTurns = append(attTurns, run.Turn)
+		}
+	}
+	if len(attTurns) == 0 {
+		return nil
+	}
+	attMap, err := listTurnAttachmentsMap(ctx, db, attTurns)
+	if err != nil {
+		return err
+	}
+	for _, item := range needAttachments {
+		attachments := attMap[runs[item.index].Turn]
+		if attachments == nil {
+			attachments = []protocol.Attachment{}
+		}
+		runs[item.index].Input = &protocol.ConversationSentInput{Message: item.input, Attachments: attachments}
+	}
+	return nil
 }
 func historyEntries(ctx context.Context, db *sql.Conn, session protocol.SessionID, turns []protocol.TurnID, before *uint64, limit uint16, byTurn bool) ([]protocol.ConversationEntry, bool, error) {
 	boundary := uint64(math.MaxInt64)
@@ -247,11 +350,8 @@ func readConversationPage(ctx context.Context, db *sql.Conn, session protocol.Se
 		return page, err
 	}
 	retainConversationMetadata(&page)
-	for i := range page.Runs {
-		page.Runs[i], err = hydratePublicRun(ctx, db, page.Runs[i])
-		if err != nil {
-			return page, err
-		}
+	if err = hydratePublicRuns(ctx, db, page.Runs); err != nil {
+		return page, err
 	}
 	return page, nil
 }
@@ -261,14 +361,14 @@ func readConversationInteractions(ctx context.Context, db *sql.Conn, session pro
 	if err != nil {
 		return nil, nil, err
 	}
-	approvals, err := readBodies[protocol.ConversationApproval](ctx, db, "SELECT a.body FROM agent_approvals a JOIN conversation_turns h ON h.turn=a.turn WHERE h.session=?1 AND (json_extract(a.body,'$.state')='pending' OR json_extract(a.body,'$.entry') IN (SELECT value FROM json_each(?2))) ORDER BY a.rowid", session.String(), string(body))
+	approvals, err := readBodies[protocol.ConversationApproval](ctx, db, "SELECT a.body FROM agent_approvals a JOIN conversation_turns h ON h.turn=a.turn WHERE h.session=?1 AND (json_extract(a.body,'$.state')='pending' OR json_extract(a.body,'$.entry') IN (SELECT CAST(value AS TEXT) FROM json_each(?2))) ORDER BY a.rowid", session.String(), string(body))
 	if err != nil {
 		return nil, nil, err
 	}
 	for i := range approvals {
 		approvals[i].Session = session
 	}
-	questions, err := readBodies[protocol.ConversationQuestion](ctx, db, "SELECT q.body FROM agent_questions q JOIN conversation_turns h ON h.turn=q.turn WHERE h.session=?1 AND (json_extract(q.body,'$.state.kind')='pending' OR json_extract(q.body,'$.entry') IN (SELECT value FROM json_each(?2))) ORDER BY q.rowid", session.String(), string(body))
+	questions, err := readBodies[protocol.ConversationQuestion](ctx, db, "SELECT q.body FROM agent_questions q JOIN conversation_turns h ON h.turn=q.turn WHERE h.session=?1 AND (json_extract(q.body,'$.state.kind')='pending' OR json_extract(q.body,'$.entry') IN (SELECT CAST(value AS TEXT) FROM json_each(?2))) ORDER BY q.rowid", session.String(), string(body))
 	if err != nil {
 		return approvals, nil, err
 	}
@@ -362,8 +462,9 @@ AND `+historyUnjoined+` ORDER BY (json_extract(a.body,'$.status') IN ('running',
 		}
 		// A page from an older Node could already include a guidance run as
 		// its cursor. Fill in that run's recipient without repeating the cursor.
-		guidance, err := readBodies[protocol.ConversationRun](ctx, db, `SELECT a.body FROM conversation_turns h CROSS JOIN agent_runs a ON a.turn=h.turn
-WHERE h.session=?1 AND json_extract(a.body,'$.joined') IN (SELECT value FROM json_each(?2))
+		guidance, err := readBodies[protocol.ConversationRun](ctx, db, `SELECT a.body FROM agent_runs a JOIN conversation_turns h ON h.turn=a.turn
+WHERE h.session=?1 AND json_extract(a.body,'$.joined') IS NOT NULL
+AND json_extract(a.body,'$.joined') IN (SELECT CAST(value AS TEXT) FROM json_each(?2))
 AND h.turn!=?3`, session.String(), string(selected), cursor)
 		if err != nil {
 			return nil, nil, err

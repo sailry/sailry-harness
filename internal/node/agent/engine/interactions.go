@@ -4,9 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
+	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -32,6 +35,19 @@ func (r *Runtime) deadline(ctx context.Context, duration time.Duration) (<-chan 
 }
 func toolIdentity(call canonical.ToolRequest) canonical.ToolIdentity {
 	return canonical.ToolIdentity{ID: &call.ID, Name: call.Name, Arguments: call.Arguments}
+}
+
+func (r *Runtime) callApprovalPending(ctx context.Context, inv *store.AgentInvocation, approval protocol.ConversationApproval, toolName string, args json.RawMessage) {
+	if r.onApprovalPending == nil {
+		return
+	}
+	defer func() {
+		if rec := recover(); rec != nil {
+			logging.Emit(slog.LevelError, slog.String("area", "agent"), slog.String("operation", "approval_pending_callback"), slog.String("phase", logging.Failed),
+				slog.String("session", inv.Session.ID.String()), slog.String("turn", inv.Run.Turn.String()), slog.String("exception", fmt.Sprintf("panic: %v", rec)))
+		}
+	}()
+	r.onApprovalPending(ctx, inv, approval, toolName, args)
 }
 func (r *Runtime) approval(x *execution, step context.Context, call canonical.ToolRequest, tool *Tool) (bool, error) {
 	defer x.timeline.span(phaseExcluded, call.ID)()
@@ -97,15 +113,23 @@ func (r *Runtime) approval(x *execution, step context.Context, call canonical.To
 		r.workers.Add(1)
 		go func() {
 			defer r.workers.Done()
-			if r.reviewSmartApproval(x, approval, toolName, args) || obsCtx.Err() != nil {
+			handled := func() (ok bool) {
+				defer func() {
+					if rec := recover(); rec != nil {
+						logging.Emit(slog.LevelError, slog.String("area", "agent"), slog.String("operation", "smart_approval_review"), slog.String("phase", logging.Failed),
+							slog.String("session", inv.Session.ID.String()), slog.String("turn", inv.Run.Turn.String()), slog.String("exception", fmt.Sprintf("panic: %v", rec)))
+						ok = false
+					}
+				}()
+				return r.reviewSmartApproval(x, approval, toolName, args)
+			}()
+			if handled || obsCtx.Err() != nil {
 				return
 			}
 			// Automated Smart Permission review could not reach a verdict;
 			// surface a manual approval alert now that human input is needed.
 			r.notifyManualApprovalFallback(x, approval)
-			if r.onApprovalPending != nil {
-				r.onApprovalPending(obsCtx, inv, approval, toolName, args)
-			}
+			r.callApprovalPending(obsCtx, inv, approval, toolName, args)
 		}()
 	} else if value.State == protocol.ConversationApprovalStatePending && r.onApprovalPending != nil {
 		inv := x.inv
@@ -116,7 +140,7 @@ func (r *Runtime) approval(x *execution, step context.Context, call canonical.To
 		r.workers.Add(1)
 		go func() {
 			defer r.workers.Done()
-			r.onApprovalPending(obsCtx, inv, approval, toolName, args)
+			r.callApprovalPending(obsCtx, inv, approval, toolName, args)
 		}()
 	}
 	expired, cancel := r.deadline(x.ctx, 300*time.Second)

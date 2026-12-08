@@ -20,7 +20,7 @@ LEFT JOIN project_task_work w ON w.session=s.id AND w.owner=s.owner
 LEFT JOIN project_tasks task ON task.session=s.id
 LEFT JOIN turns origin ON origin.id=task.source_turn
 LEFT JOIN sessions src ON src.id=origin.session
-WHERE s.id IN (SELECT value FROM json_each(?1)) AND s.owner=?2 AND s.state!='removed'
+WHERE s.id IN (SELECT CAST(value AS TEXT) FROM json_each(?1)) AND s.owner=?2 AND s.state!='removed'
 AND (w.id IS NOT NULL OR src.owner=?2 AND src.state!='removed')
 AND NOT EXISTS(SELECT 1 FROM removed_projects WHERE project=p.id) AND `+sessionAccessPredicate, ids, user.String())
 	if err != nil {

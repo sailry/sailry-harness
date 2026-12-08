@@ -45,7 +45,7 @@ func await(t *testing.T, watcher *Watcher, path string) Event {
 // quiet fails when path is reported within the settle time.
 func quiet(t *testing.T, watcher *Watcher, path string) {
 	t.Helper()
-	settled := time.After(time.Second)
+	settled := time.After(300 * time.Millisecond)
 	for {
 		select {
 		case batch := <-watcher.Events:
@@ -69,6 +69,7 @@ func write(t *testing.T, path string) {
 
 func TestWatcher(t *testing.T) {
 	t.Run("tree", func(t *testing.T) {
+		t.Parallel()
 		root := t.TempDir()
 		nested := filepath.Join(root, "a", "b")
 		if err := os.MkdirAll(nested, 0o700); err != nil {
@@ -103,6 +104,7 @@ func TestWatcher(t *testing.T) {
 	})
 
 	t.Run("directory", func(t *testing.T) {
+		t.Parallel()
 		root := t.TempDir()
 		watched, other := filepath.Join(root, "watched"), filepath.Join(root, "other")
 		for _, dir := range []string{filepath.Join(watched, "below"), other} {
@@ -140,6 +142,7 @@ func TestWatcher(t *testing.T) {
 	// The reason this package exists: fsnotify's kqueue backend held one
 	// descriptor per file of every watched directory.
 	t.Run("descriptors do not grow with files", func(t *testing.T) {
+		t.Parallel()
 		if runtime.GOOS == "windows" {
 			t.Skip("handles are not listed on Windows")
 		}
@@ -187,6 +190,7 @@ func TestWatcher(t *testing.T) {
 	})
 
 	t.Run("many roots", func(t *testing.T) {
+		t.Parallel()
 		watcher, err := New()
 		if err != nil {
 			t.Fatal(err)

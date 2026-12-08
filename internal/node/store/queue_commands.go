@@ -101,24 +101,29 @@ func validateAgentInputOptions(message protocol.ConversationInput, allowExternal
 	return nil
 }
 func validateQueuedEdit(ctx context.Context, db *sql.Conn, owner protocol.Session, queued protocol.ConversationQueuedMessage, message protocol.ConversationInput, plugin bool) error {
-	recipient, err := readInputRecipient(queued.Message)
-	if err != nil {
-		return err
-	}
 	var team *protocol.TeamReference
-	if recipient.team.Revision != 0 {
-		team = &recipient.team
-	}
-	if owner.Association.IsGroupChat() {
-		selected, err := readInputRecipient(message)
+	hasTeamRef := slices.ContainsFunc(queued.Message.References, func(ref protocol.ConversationReference) bool {
+		return ref.Target.Kind == "team"
+	})
+	if !allowMultiAgentRecipients(owner) || hasTeamRef {
+		recipient, err := readInputRecipient(queued.Message)
 		if err != nil {
 			return err
 		}
-		if selected != recipient {
-			return invalid("queued input cannot change its group chat recipient")
+		if recipient.team.Revision != 0 {
+			team = &recipient.team
 		}
-		if plugin && selected != (inputRecipient{}) {
-			return fault(protocol.ErrorCodePermissionDenied, "group chat recipients require a native controller")
+		if owner.Association.IsGroupChat() {
+			selected, err := readInputRecipient(message)
+			if err != nil {
+				return err
+			}
+			if selected != recipient {
+				return invalid("queued input cannot change its group chat recipient")
+			}
+			if plugin && selected != (inputRecipient{}) {
+				return fault(protocol.ErrorCodePermissionDenied, "group chat recipients require a native controller")
+			}
 		}
 	}
 	owner.Config, owner.Roles = queued.Turn.Config, queued.Turn.Roles
@@ -210,7 +215,7 @@ func ReadQueue(ctx context.Context, db *sql.Conn, session protocol.SessionID) (p
 	if value.Paused && reason.Valid {
 		value.PauseReason = new(protocol.ConversationQueuePause(reason.String))
 	}
-	rows, err := db.QueryContext(ctx, "SELECT a.body,p.revision,a.ready,r.body,p.recipient,a.input,p.request FROM agent_pending p JOIN turns t ON t.id=p.turn JOIN agent_runs a ON a.turn=p.turn JOIN requests r ON r.id=p.request AND r.caller=p.caller WHERE t.session=?1 AND "+firstPendingReplySQL+" AND (json_extract(a.body,'$.status')='queued' OR (json_extract(a.body,'$.status') IN ('failed','cancelled','interrupted') AND NOT EXISTS(SELECT 1 FROM agent_events e WHERE e.turn=p.turn AND json_extract(e.body,'$.provenance.author')='user'))) ORDER BY p.position,t.rowid", session.String())
+	rows, err := db.QueryContext(ctx, "SELECT a.body,p.revision,a.ready,r.body,p.recipient,a.input,p.request FROM agent_pending p JOIN turns t ON t.id=p.turn JOIN agent_runs a ON a.turn=p.turn JOIN requests r ON r.id=p.request AND r.caller=p.caller WHERE t.session=?1 AND "+firstPendingReplySQL+" AND (json_extract(a.body,'$.status')='queued' OR (json_extract(a.body,'$.status') IN ('failed','cancelled','interrupted') AND NOT EXISTS(SELECT 1 FROM agent_events e WHERE e.turn=p.turn AND json_extract(e.body,'$.kind')='message' AND json_extract(e.body,'$.provenance.author')='user'))) ORDER BY p.position,t.rowid", session.String())
 	if err != nil {
 		return value, err
 	}
@@ -254,13 +259,29 @@ func ReadQueue(ctx context.Context, db *sql.Conn, session protocol.SessionID) (p
 			}
 			pending.Guidance = &id
 		}
-		pending.Attachments, err = ListTurnAttachments(ctx, db, run.Turn)
+		value.Items = append(value.Items, pending)
+	}
+	if err = rows.Err(); err != nil {
+		return value, err
+	}
+	if len(value.Items) > 0 {
+		turns := make([]protocol.TurnID, len(value.Items))
+		for i, item := range value.Items {
+			turns[i] = item.Turn
+		}
+		attMap, err := listTurnAttachmentsMap(ctx, db, turns)
 		if err != nil {
 			return value, err
 		}
-		value.Items = append(value.Items, pending)
+		for i := range value.Items {
+			attachments := attMap[value.Items[i].Turn]
+			if attachments == nil {
+				attachments = []protocol.Attachment{}
+			}
+			value.Items[i].Attachments = attachments
+		}
 	}
-	return value, rows.Err()
+	return value, nil
 }
 func checkQueueItem(ctx context.Context, db *sql.Conn, turn protocol.TurnID, expected uint64) (protocol.ConversationRun, error) {
 	run, err := ReadAgentRun(ctx, db, turn)
@@ -285,7 +306,7 @@ func checkQueueItem(ctx context.Context, db *sql.Conn, turn protocol.TurnID, exp
 // pending row until the input is recorded, so the row alone is not enough.
 func retainedTurn(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (bool, error) {
 	var retained bool
-	err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agent_pending p JOIN agent_runs a ON a.turn=p.turn WHERE p.turn=?1 AND json_extract(a.body,'$.status') IN ('failed','cancelled','interrupted') AND NOT EXISTS(SELECT 1 FROM agent_events e WHERE e.turn=p.turn AND json_extract(e.body,'$.provenance.author')='user'))", turn.String()).Scan(&retained)
+	err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agent_pending p JOIN agent_runs a ON a.turn=p.turn WHERE p.turn=?1 AND json_extract(a.body,'$.status') IN ('failed','cancelled','interrupted') AND NOT EXISTS(SELECT 1 FROM agent_events e WHERE e.turn=p.turn AND json_extract(e.body,'$.kind')='message' AND json_extract(e.body,'$.provenance.author')='user'))", turn.String()).Scan(&retained)
 	return retained, err
 }
 func startQueued(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (protocol.ConversationRun, error) {
@@ -956,6 +977,17 @@ func (g *guidanceConsumability) canConsume(ctx context.Context, db *sql.Conn, ru
 		return false, err
 	}
 	return allowsTaskTurnPermission(ceiling, run.TurnOrigin.TaskPermission), nil
+}
+
+func HasPendingGuidance(ctx context.Context, db *sql.Conn, recipient protocol.TurnID) (bool, error) {
+	var has bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(
+		SELECT 1 FROM agent_pending p JOIN agent_runs a ON a.turn=p.turn
+		WHERE p.recipient=?1 AND json_extract(a.body,'$.status')='queued'
+	) OR NOT EXISTS(
+		SELECT 1 FROM agent_runs WHERE turn=?1 AND json_extract(body,'$.status')='running'
+	)`, recipient.String()).Scan(&has)
+	return has, err
 }
 
 func TakeGuidance(ctx context.Context, db *sql.Conn, recipient protocol.TurnID, selected ...protocol.TurnID) ([]AgentGuidance, []protocol.Event, error) {

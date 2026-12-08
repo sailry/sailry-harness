@@ -623,4 +623,31 @@ func TestSetSessionTeamRevisionConflictRetriesAndClearsStaleSelection(t *testing
 	if state.selecting || state.selection != nil {
 		t.Fatalf("expected stale selecting/selection cleared on failure, got selecting=%v selection=%+v", state.selecting, state.selection)
 	}
+
+	// Case 3: set_session_team returning not_found reconciles deleted team selection so next send does not loop.
+	attempts = 0
+	deletedTeamID := protocol.NewTeamID()
+	comp.Team = deletedTeamID.String()
+	transport.handle = func(req protocol.Request) (link.Response, bool) {
+		if req.Command.Kind != "set_session_team" {
+			return link.Response{}, false
+		}
+		attempts++
+		return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "team does not exist"}}, true
+	}
+	r.teams.composers[sessID.String()] = &teamComposer{
+		composer:  comp,
+		revision:  2,
+		selecting: true,
+		selection: &protocol.TeamSelection{ID: deletedTeamID, Revision: &teamRev},
+	}
+	succeeded, failed = false, false
+	r.withComposerTeam(initialSession, comp, func(protocol.Session) { succeeded = true }, func() { failed = true })
+	drain()
+	if succeeded || !failed || attempts != 1 {
+		t.Fatalf("expected not_found failure without loop: succeeded=%v failed=%v attempts=%d", succeeded, failed, attempts)
+	}
+	if comp.Team == deletedTeamID.String() {
+		t.Fatalf("expected deleted team %s to be cleared from composer after not_found, got %q", deletedTeamID, comp.Team)
+	}
 }

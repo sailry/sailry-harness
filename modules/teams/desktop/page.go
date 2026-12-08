@@ -689,8 +689,8 @@ func teamDialog(c *ui.Context, m *page) {
 						p := theme.Of(c)
 						disabled := len(candidateRoles) == 0
 						open := kit.MenuOpen(c, menuID)
-						b.Label(t("team_group_lead")).FillWidth().Height(36).PaddingX(12).Gap(8).Radius(p.Radius).
-							Border(1, p.Border).Background(p.Surface).AlignItems(ui.Center).Disabled(disabled)
+						b.Label(t("team_group_lead")).FillWidth().Height(32).PaddingX(10).Gap(8).Radius(p.Radius).
+							Border(1, p.Input).Background(p.Surface).AlignItems(ui.Center).Disabled(disabled)
 						if !disabled && (open || b.Hovered() || b.Pressed()) {
 							b.Background(p.Hover)
 						}

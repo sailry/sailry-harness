@@ -7,8 +7,13 @@ import (
 	"github.com/sailry/sailry-harness/internal/core"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
+	"github.com/sailry/sailry-harness/internal/turso"
 	"github.com/sailry/sailry-harness/sdk/native/storage"
 )
+
+// EnableFastTestSync disables F_FULLFSYNC barriers on ephemeral Turso test
+// databases. Downstream test suites may call this from TestMain.
+func EnableFastTestSync() { turso.EnableTestFastSync() }
 
 type Store = store.Store
 

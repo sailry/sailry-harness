@@ -990,6 +990,10 @@ settings_language_system
 settings_language_traditional_chinese
 settings_message_display
 settings_message_display_description
+settings_message_send_mode
+settings_message_send_mode_description
+message_send_mode_tab
+message_send_mode_enter
 settings_message_text_size
 settings_messages
 settings_name
@@ -1189,6 +1193,7 @@ market_theme_current
 market_details_source_official
 market_details_source_community
 skills_no_matches
+skills_install_failed
 market_theme_apply
 market_theme_builtin
 plugins_settings_title

@@ -37,6 +37,10 @@ type connections struct {
 }
 
 func OpenHandle(ctx context.Context, path string) (*Handle, error) {
+	return openHandleWithSync(ctx, path, !turso.TestFastSyncEnabled())
+}
+
+func openHandleWithSync(ctx context.Context, path string, fullSync bool) (*Handle, error) {
 	if !utf8.ValidString(path) {
 		return nil, &core.InvalidProfileError{Path: path, Reason: "database path must be valid UTF-8"}
 	}
@@ -46,7 +50,7 @@ func OpenHandle(ctx context.Context, path string) (*Handle, error) {
 	}
 	handle := &Handle{path: path, leases: semaphore.NewWeighted(allLeases)}
 	handle.writeSeq.Store(1)
-	state, err := openConnections(ctx, path, &handle.writeSeq)
+	state, err := openConnectionsWithSync(ctx, path, &handle.writeSeq, fullSync)
 	if err != nil {
 		return nil, err
 	}
@@ -114,6 +118,10 @@ func (handle *Handle) acquire(ctx context.Context) (*connections, error) {
 }
 
 func openConnections(ctx context.Context, path string, writeSeq *atomic.Uint64) (_ *connections, result error) {
+	return openConnectionsWithSync(ctx, path, writeSeq, !turso.TestFastSyncEnabled())
+}
+
+func openConnectionsWithSync(ctx context.Context, path string, writeSeq *atomic.Uint64, fullSync bool) (_ *connections, result error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -127,7 +135,7 @@ func openConnections(ctx context.Context, path string, writeSeq *atomic.Uint64) 
 		return nil, err
 	}
 	// A missing native runtime must not leave an empty database that blocks startup.
-	connector, err := turso.Connector(path, false)
+	connector, err := turso.ConnectorWithSync(path, false, fullSync)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +173,7 @@ func openConnections(ctx context.Context, path string, writeSeq *atomic.Uint64) 
 			return nil, err
 		}
 	}
-	reader, err := turso.Connector(path, true)
+	reader, err := turso.ConnectorWithSync(path, true, fullSync)
 	if err != nil {
 		return nil, err
 	}

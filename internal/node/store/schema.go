@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/sailry/sailry-harness/internal/core"
 	"github.com/sailry/sailry-harness/internal/protocol"
+	"github.com/sailry/sailry-harness/internal/turso"
 )
 
 const applicationID = 0x5341494c
@@ -79,6 +80,10 @@ func Open(ctx context.Context, profile string, node protocol.NodeID) (*Store, er
 // OpenWithSchema opens the profile store and includes any additional module
 // SQLite DDL statements in node.turso's schema creation, upgrade, and audit.
 func OpenWithSchema(ctx context.Context, profile string, node protocol.NodeID, extraDDL ...string) (_ *Store, failure error) {
+	return openWithSchemaSync(ctx, profile, node, !turso.TestFastSyncEnabled(), extraDDL...)
+}
+
+func openWithSchemaSync(ctx context.Context, profile string, node protocol.NodeID, fullSync bool, extraDDL ...string) (_ *Store, failure error) {
 	storage := filepath.Join(profile, "storage")
 	if err := core.PrivateDirectory(storage); err != nil {
 		return nil, err
@@ -87,7 +92,7 @@ func OpenWithSchema(ctx context.Context, profile string, node protocol.NodeID, e
 	if err != nil {
 		return nil, err
 	}
-	handle, err := OpenHandle(ctx, path)
+	handle, err := openHandleWithSync(ctx, path, fullSync)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +113,7 @@ func OpenWithSchema(ctx context.Context, profile string, node protocol.NodeID, e
 	if err := applySchemaInitialization(ctx, handle, definition, node); err != nil {
 		return nil, err
 	}
-	knowledge, err := openOrRecoverKnowledge(ctx, storage)
+	knowledge, err := openOrRecoverKnowledgeSync(ctx, storage, fullSync)
 	if err != nil {
 		return nil, err
 	}
@@ -140,12 +145,19 @@ func applySchemaInitialization(ctx context.Context, handle *Handle, definition c
 		_, _ = conn.ExecContext(context.WithoutCancel(ctx), "ROLLBACK")
 		return err
 	}
-	_, err = conn.ExecContext(ctx, "COMMIT")
-	return err
+	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), "ROLLBACK")
+		return err
+	}
+	return nil
 }
 
 func openKnowledge(ctx context.Context, path string) (*Handle, error) {
-	knowledge, err := OpenHandle(ctx, path)
+	return openKnowledgeSync(ctx, path, !turso.TestFastSyncEnabled())
+}
+
+func openKnowledgeSync(ctx context.Context, path string, fullSync bool) (*Handle, error) {
+	knowledge, err := openHandleWithSync(ctx, path, fullSync)
 	if err != nil {
 		return nil, err
 	}
@@ -169,10 +181,17 @@ func openKnowledge(ctx context.Context, path string) (*Handle, error) {
 }
 
 func openOrRecoverKnowledge(ctx context.Context, storage string) (*Handle, error) {
+	return openOrRecoverKnowledgeSync(ctx, storage, !turso.TestFastSyncEnabled())
+}
+
+func openOrRecoverKnowledgeSync(ctx context.Context, storage string, fullSync bool) (*Handle, error) {
 	path := filepath.Join(storage, "knowledge.turso")
-	knowledge, err := openKnowledge(ctx, path)
+	knowledge, err := openKnowledgeSync(ctx, path, fullSync)
 	if err == nil {
 		return knowledge, nil
+	}
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrPermission) {
+		return nil, err
 	}
 	log.Printf("WARN sailry area=store operation=recover_knowledge path=%q err=%q", path, err.Error())
 	archiveDir := filepath.Join(storage, "backups", "knowledge-recovered-"+time.Now().UTC().Format("20060102-150405.000000000"))
@@ -187,7 +206,7 @@ func openOrRecoverKnowledge(ctx context.Context, storage string) (*Handle, error
 			_ = os.Remove(member)
 		}
 	}
-	return openKnowledge(ctx, path)
+	return openKnowledgeSync(ctx, path, fullSync)
 }
 
 type schemaState uint8

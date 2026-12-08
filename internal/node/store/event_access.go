@@ -376,14 +376,24 @@ func (v *eventVisibility) visible(a eventAudience) (bool, error) {
 }
 
 func filterEvent(ctx context.Context, db *sql.Conn, event protocol.Event, a eventAudience, user protocol.User) (protocol.Event, error) {
+	return filterEventWithVisibility(ctx, db, event, a, user, nil)
+}
+
+func filterEventWithVisibility(ctx context.Context, db *sql.Conn, event protocol.Event, a eventAudience, user protocol.User, shared *eventVisibility) (protocol.Event, error) {
 	if a.Kind == "reset" {
 		return protocol.Event{Kind: "projection_invalidated"}, nil
 	}
-	visibility := eventVisibility{ctx: ctx, db: db, user: user}
+	visibility := shared
+	if visibility == nil {
+		visibility = &eventVisibility{ctx: ctx, db: db, user: user}
+	}
 	if a.Kind == "members" {
-		// Members share this event's delivery snapshot, never a later cursor's.
-		visibility.owners = make(map[protocol.UserID]bool)
-		visibility.projects = make(map[protocol.ProjectID]sql.NullBool)
+		if visibility.owners == nil {
+			visibility.owners = make(map[protocol.UserID]bool)
+		}
+		if visibility.projects == nil {
+			visibility.projects = make(map[protocol.ProjectID]sql.NullBool)
+		}
 		switch event.Kind {
 		case "sessions_removed", "sessions_reordered":
 			body, err := json.Marshal(event.Data)
@@ -486,6 +496,13 @@ func NextEvents(ctx context.Context, db *sql.Conn, node protocol.NodeID, after, 
 		return through, nil, err
 	}
 	var local *protocol.User
+	vis := eventVisibility{
+		ctx:      ctx,
+		db:       db,
+		user:     user,
+		owners:   make(map[protocol.UserID]bool),
+		projects: make(map[protocol.ProjectID]sql.NullBool),
+	}
 	rows, err := db.QueryContext(ctx, "SELECT cursor,body,audience FROM events WHERE cursor>?1 AND cursor<=?2 ORDER BY cursor LIMIT ?3", after, through, limit)
 	if err != nil {
 		return through, nil, err
@@ -538,7 +555,7 @@ func NextEvents(ctx context.Context, db *sql.Conn, node protocol.NodeID, after, 
 			}
 			return through, nil, err
 		}
-		filtered, err := filterEvent(ctx, db, event.Event, audience, user)
+		filtered, err := filterEventWithVisibility(ctx, db, event.Event, audience, user, &vis)
 		if err != nil {
 			if len(values) > 0 {
 				return through, values, nil
@@ -589,11 +606,11 @@ func CheckResumeCursor(ctx context.Context, db *sql.Conn, cursor, maxGap uint64)
 		return head, false, err
 	}
 	if cursor < head {
-		var nextCursor sql.NullInt64
-		if err := db.QueryRowContext(ctx, "SELECT min(cursor) FROM events WHERE cursor>?1", cursor).Scan(&nextCursor); err != nil {
+		var count uint64
+		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM events WHERE cursor>=?1 AND cursor<=?2", cursor, head).Scan(&count); err != nil {
 			return head, false, err
 		}
-		if !nextCursor.Valid || uint64(nextCursor.Int64) != cursor+1 {
+		if count != head-cursor+1 {
 			return head, false, nil
 		}
 	}

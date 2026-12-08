@@ -424,11 +424,19 @@ func (a *App) paneView(c *ui.Context, t panes.Target, header bool) {
 func (a *App) paneHeader(c *ui.Context, t panes.Target) {
 	p := theme.Of(c)
 	title := a.paneTitle(c, t)
+	active := a.panes.Active == t
 	ink := p.MutedForeground
-	if a.panes.Active == t {
-		ink = p.Primary
+	if active {
+		ink = p.Foreground
 	}
-	ui.Row(c.Key("pane-header")).Height(HeaderHeight).Shrink(0).PaddingX(12).Gap(4).Children(func() {
+	header := ui.Row(c.Key("pane-header")).Height(36).Shrink(0).PaddingX(12).Gap(4).BorderWidth(0, 0, 1, 0).BorderColor(p.Separator())
+	if active {
+		header.Background(p.Surface.Alpha(0.5))
+	}
+	header.Children(func() {
+		if active {
+			ui.Box(c.Key("active-bar")).Absolute().Top(0).Left(0).Right(0).Height(2).Background(p.Primary).PassThrough()
+		}
 		ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(ink)
 		// The band has no Find or overview over a split, where they would
 		// name no pane: each conversation's are here, acting on it alone. A

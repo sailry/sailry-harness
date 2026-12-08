@@ -126,6 +126,7 @@ func TestAcceptanceProcessHelper(t *testing.T) {
 }
 
 func TestAcceptanceProcessStreamsBeforeChildExit(t *testing.T) {
+	t.Parallel()
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -149,6 +150,7 @@ func TestAcceptanceProcessStreamsBeforeChildExit(t *testing.T) {
 }
 
 func TestAcceptanceProcessHeldPipeHasBoundedExit(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("the inherited pipe fixture uses a Unix process group")
 	}
@@ -181,12 +183,14 @@ func TestAcceptanceProcessHeldPipeHasBoundedExit(t *testing.T) {
 }
 
 func TestAcceptanceProcessCancellationWaitsForCleanupAndKillsUnresponsiveChild(t *testing.T) {
+	t.Parallel()
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, mode := range []string{"interrupt", "ignore_interrupt"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			if runtime.GOOS == "windows" && mode == "interrupt" {
 				t.Skip("Windows cancels the child by terminating it")
 			}

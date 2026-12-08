@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/MoeForge/moego/base64"
@@ -356,76 +357,433 @@ func registryPackageName(source protocol.PluginSkillsRegistryResolved) string {
 	return fmt.Sprintf("skillhub-%x", digest[:12])
 }
 
-func normalizeRegistrySkill(data []byte, source protocol.PluginSkillsRegistryResolved) ([]byte, error) {
-	if len(data) > MaxSkillDocumentBytes {
-		return nil, packageFault("registry skill document exceeds its size limit")
+func registrySkillDocument(files map[string][]byte) (string, []byte, bool) {
+	if data, ok := files["SKILL.md"]; ok {
+		return "SKILL.md", data, true
 	}
-	text := strings.TrimLeft(strings.TrimPrefix(string(data), "\ufeff"), "\r\n \t")
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	if len(lines) == 0 || lines[0] != "---" {
-		return nil, packageFault("registry skill requires YAML frontmatter")
+	var names []string
+	for name := range files {
+		if !strings.Contains(name, "/") && strings.EqualFold(name, "SKILL.md") {
+			names = append(names, name)
+		}
 	}
-	end := -1
-	for index := 1; index < len(lines); index++ {
-		if lines[index] == "---" || lines[index] == "..." {
-			end = index
+	slices.Sort(names)
+	if len(names) == 0 {
+		return "", nil, false
+	}
+	return names[0], files[names[0]], true
+}
+
+func isFrontmatterKey(value string) bool {
+	if value == "" || len(value) > 128 {
+		return false
+	}
+	for index := 0; index < len(value); index++ {
+		c := value[index]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func unquoteFrontmatterScalar(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) >= 2 {
+		if value[0] == '"' && value[len(value)-1] == '"' {
+			var decoded string
+			if json.Unmarshal([]byte(value), &decoded) == nil {
+				return decoded
+			}
+			return value[1 : len(value)-1]
+		}
+		if value[0] == '\'' && value[len(value)-1] == '\'' {
+			return strings.ReplaceAll(value[1:len(value)-1], "''", "'")
+		}
+	}
+	if strings.HasPrefix(value, "\"") && !strings.HasSuffix(value, "\"") {
+		return strings.TrimSpace(strings.TrimPrefix(value, "\""))
+	}
+	if strings.HasPrefix(value, "'") && !strings.HasSuffix(value, "'") {
+		return strings.TrimSpace(strings.TrimPrefix(value, "'"))
+	}
+	return value
+}
+
+// parseLenientFrontmatter extracts top-level scalar fields and flat metadata
+// entries when third-party registry skills contain non-strict YAML (such as
+// unquoted ": " in descriptions, bracketed argument hints, or unbalanced quotes).
+func parseLenientFrontmatter(lines []string) map[string]any {
+	fields := map[string]any{}
+	metadata := map[string]any{}
+	currentKey := ""
+	inMetadata := false
+	var currentLines []string
+	flush := func() {
+		if currentKey == "" {
+			return
+		}
+		joined := strings.TrimSpace(strings.Join(currentLines, " "))
+		if joined != "" {
+			fields[currentKey] = unquoteFrontmatterScalar(joined)
+		}
+		currentKey = ""
+		currentLines = nil
+	}
+	for _, rawLine := range lines {
+		trimmed := strings.TrimSpace(rawLine)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		indented := len(rawLine) > 0 && (rawLine[0] == ' ' || rawLine[0] == '\t')
+		if !indented {
+			flush()
+			inMetadata = false
+			colon := strings.IndexByte(rawLine, ':')
+			if colon <= 0 {
+				continue
+			}
+			key := strings.TrimSpace(rawLine[:colon])
+			if !isFrontmatterKey(key) {
+				continue
+			}
+			rest := strings.TrimSpace(rawLine[colon+1:])
+			if key == "metadata" {
+				if strings.HasPrefix(rest, "{") {
+					var parsed map[string]any
+					if json.Unmarshal([]byte(rest), &parsed) == nil {
+						for mk, mv := range parsed {
+							metadata[mk] = mv
+						}
+					}
+				} else if rest == "" {
+					inMetadata = true
+				}
+				continue
+			}
+			if rest == "|" || rest == ">" || rest == "|-" || rest == ">-" || rest == "|+" || rest == ">+" {
+				currentKey = key
+				continue
+			}
+			if rest != "" {
+				fields[key] = unquoteFrontmatterScalar(rest)
+			} else {
+				currentKey = key
+			}
+			continue
+		}
+		if inMetadata {
+			// Only collect simple flat scalar metadata entries.
+			if strings.HasPrefix(rawLine, "    ") && !strings.HasPrefix(trimmed, "-") {
+				continue
+			}
+			colon := strings.IndexByte(trimmed, ':')
+			if colon <= 0 {
+				continue
+			}
+			subKey := strings.TrimSpace(trimmed[:colon])
+			subVal := strings.TrimSpace(trimmed[colon+1:])
+			if subKey != "" && subVal != "" && !strings.HasPrefix(subVal, "{") && !strings.HasPrefix(subVal, "[") {
+				metadata[subKey] = unquoteFrontmatterScalar(subVal)
+			}
+			continue
+		}
+		if currentKey != "" && !strings.HasPrefix(trimmed, "- ") {
+			currentLines = append(currentLines, trimmed)
+		}
+	}
+	flush()
+	if len(metadata) > 0 {
+		fields["metadata"] = metadata
+	}
+	return fields
+}
+
+func sanitizeSingleLine(value string, maxBytes int) string {
+	var b strings.Builder
+	for _, r := range value {
+		if r == '\r' || r == '\n' || r == '\t' {
+			b.WriteByte(' ')
+			continue
+		}
+		if unicode.IsControl(r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	cleaned := strings.TrimSpace(b.String())
+	if maxBytes > 0 && len(cleaned) > maxBytes {
+		cut := maxBytes
+		for cut > 0 && !utf8.RuneStart(cleaned[cut]) {
+			cut--
+		}
+		cleaned = strings.TrimSpace(cleaned[:cut])
+	}
+	return cleaned
+}
+
+func truncateRunes(value string, limit int) string {
+	value = strings.TrimSpace(strings.ReplaceAll(value, "\x00", ""))
+	if limit <= 0 || utf8.RuneCountInString(value) <= limit {
+		return value
+	}
+	runes := []rune(value)
+	if limit <= 3 {
+		return string(runes[:limit])
+	}
+	return strings.TrimSpace(string(runes[:limit-3])) + "..."
+}
+
+func markdownFallbackTitle(body string) string {
+	for _, line := range strings.Split(body, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "#") {
+			heading := strings.TrimSpace(strings.TrimLeft(trimmed, "#"))
+			if heading != "" {
+				return heading
+			}
+		}
+	}
+	return ""
+}
+
+func markdownFallbackDescription(body string) string {
+	var parts []string
+	inCode := false
+	for _, line := range strings.Split(body, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") {
+			inCode = !inCode
+			continue
+		}
+		if inCode {
+			continue
+		}
+		if trimmed == "" {
+			if len(parts) > 0 {
+				break
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "---") {
+			if len(parts) > 0 {
+				break
+			}
+			continue
+		}
+		parts = append(parts, trimmed)
+		if utf8.RuneCountInString(strings.Join(parts, " ")) >= 200 {
 			break
 		}
 	}
-	if end < 0 {
-		return nil, packageFault("registry skill frontmatter is unterminated")
+	return strings.TrimSpace(strings.Join(parts, " "))
+}
+
+func normalizeRegistrySkill(data []byte, source protocol.PluginSkillsRegistryResolved) ([]byte, error) {
+	if len(data) > MaxSkillDocumentBytes || !utf8.Valid(data) {
+		return nil, packageFault("registry skill document exceeds its size limit")
 	}
-	var document yaml.Node
-	count := 0
-	header := []byte(strings.Join(lines[1:end], "\n"))
-	if len(header) > 16*1024 || yaml.Unmarshal(header, &document) != nil || !validateYAML(&document, 0, &count) {
-		return nil, packageFault("invalid registry skill frontmatter")
+	if !skillName(source.Slug) {
+		return nil, packageFault("registry skill identity does not match")
 	}
+	text := strings.TrimLeft(strings.TrimPrefix(string(data), "\ufeff"), "\r\n \t")
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+
 	var fields map[string]any
-	if document.Decode(&fields) != nil || fields == nil {
-		return nil, packageFault("invalid registry skill metadata")
+	body := strings.Join(lines, "\n")
+	if len(lines) > 0 && strings.TrimSpace(lines[0]) == "---" {
+		end := -1
+		for index := 1; index < len(lines); index++ {
+			if lines[index] == "---" || lines[index] == "..." {
+				end = index
+				break
+			}
+		}
+		if end > 0 {
+			headerLines := lines[1:end]
+			header := []byte(strings.Join(headerLines, "\n"))
+			if len(header) > 64*1024 {
+				return nil, packageFault("invalid registry skill frontmatter")
+			}
+			body = strings.Join(lines[end+1:], "\n")
+			var document yaml.Node
+			count := 0
+			if len(header) <= 16*1024 && yaml.Unmarshal(header, &document) == nil && validateYAML(&document, 0, &count) {
+				var parsed map[string]any
+				if document.Decode(&parsed) == nil && parsed != nil {
+					fields = parsed
+				}
+			}
+			if fields == nil {
+				fields = parseLenientFrontmatter(headerLines)
+			}
+		}
+	}
+	if fields == nil {
+		fields = map[string]any{}
+	}
+	if slugRaw, exists := fields["slug"]; exists {
+		slug, ok := slugRaw.(string)
+		if !ok || strings.TrimSpace(slug) != "" && strings.TrimSpace(slug) != source.Slug {
+			return nil, packageFault("registry skill identity does not match")
+		}
 	}
 	// The signed archive is the slug's, which names the skill. A skill
 	// republished under another slug keeps its own name in its document.
-	title, ok := fields["name"].(string)
-	if !ok || strings.TrimSpace(title) == "" || len(title) > 256 || strings.ContainsFunc(title, unicode.IsControl) || !skillName(source.Slug) {
-		return nil, packageFault("registry skill identity does not match")
+	title := ""
+	for _, key := range []string{"name", "displayName", "display_name"} {
+		if raw, ok := fields[key].(string); ok {
+			if cleaned := sanitizeSingleLine(raw, 256); cleaned != "" {
+				title = cleaned
+				break
+			}
+		}
 	}
-	if slug, exists := fields["slug"]; exists && slug != source.Slug {
-		return nil, packageFault("registry skill identity does not match")
+	if title == "" {
+		title = sanitizeSingleLine(markdownFallbackTitle(body), 256)
+	}
+	if title == "" {
+		title = source.Slug
 	}
 	fields["name"] = source.Slug
-	metadata, exists := fields["metadata"]
-	if !exists {
-		metadata = map[string]any{}
-		fields["metadata"] = metadata
+
+	description := ""
+	for _, key := range []string{"description", "description_zh", "description_en", "summary"} {
+		if raw, ok := fields[key].(string); ok {
+			if cleaned := truncateRunes(raw, 1024); cleaned != "" {
+				description = cleaned
+				break
+			}
+		}
 	}
-	labels, ok := metadata.(map[string]any)
-	if !ok {
-		return nil, packageFault("invalid registry skill metadata")
+	if description == "" {
+		description = truncateRunes(markdownFallbackDescription(body), 1024)
 	}
+	if description == "" {
+		description = truncateRunes(title, 1024)
+	}
+	fields["description"] = description
+
+	if raw, exists := fields["license"]; exists {
+		if value, ok := raw.(string); !ok || strings.ContainsRune(value, 0) {
+			delete(fields, "license")
+		}
+	}
+	if raw, exists := fields["compatibility"]; exists {
+		if value, ok := raw.(string); ok {
+			cleaned := truncateRunes(value, 500)
+			if cleaned == "" {
+				delete(fields, "compatibility")
+			} else {
+				fields["compatibility"] = cleaned
+			}
+		} else {
+			delete(fields, "compatibility")
+		}
+	}
+	if raw, exists := fields["allowed-tools"]; exists {
+		switch value := raw.(type) {
+		case string:
+			if strings.ContainsRune(value, 0) {
+				delete(fields, "allowed-tools")
+			}
+		case []any:
+			filtered := make([]string, 0, len(value))
+			for _, item := range value {
+				if text, ok := item.(string); ok && !strings.ContainsRune(text, 0) {
+					filtered = append(filtered, text)
+				}
+			}
+			if len(filtered) > 0 {
+				fields["allowed-tools"] = filtered
+			} else {
+				delete(fields, "allowed-tools")
+			}
+		default:
+			delete(fields, "allowed-tools")
+		}
+	}
+
+	labels, ok := fields["metadata"].(map[string]any)
+	if !ok || labels == nil {
+		labels = map[string]any{}
+	}
+	fields["metadata"] = labels
 	for key, value := range labels {
-		if _, ok := value.(string); !ok {
-			if key == "display-name" || strings.HasPrefix(key, "display-name.") {
-				return nil, packageFault("invalid localized registry skill metadata")
+		if text, ok := value.(string); ok {
+			if key == "display-name" {
+				cleaned := sanitizeSingleLine(text, 256)
+				if cleaned == "" {
+					delete(labels, key)
+				} else {
+					labels[key] = cleaned
+				}
+			} else if strings.HasPrefix(key, "display-name.") {
+				cleaned := sanitizeSingleLine(text, 256)
+				if cleaned == "" {
+					delete(labels, key)
+				} else {
+					labels[key] = cleaned
+				}
 			}
-			data, err := json.Marshal(value)
-			if err != nil {
-				return nil, err
+			continue
+		}
+		if key == "display-name" || strings.HasPrefix(key, "display-name.") {
+			delete(labels, key)
+			continue
+		}
+		encodedVal, err := json.Marshal(value)
+		if err != nil {
+			delete(labels, key)
+			continue
+		}
+		labels[key] = string(encodedVal)
+	}
+	if _, exists := labels["display-name"]; !exists {
+		display := ""
+		for _, key := range []string{"displayName", "display_name"} {
+			if raw, ok := fields[key].(string); ok {
+				if cleaned := sanitizeSingleLine(raw, 256); cleaned != "" {
+					display = cleaned
+					break
+				}
 			}
-			labels[key] = string(data)
+		}
+		if display == "" && title != source.Slug {
+			display = title
+		}
+		if display != "" {
+			labels["display-name"] = display
 		}
 	}
-	if title != source.Slug {
-		if _, exists := labels["display-name"]; !exists {
-			labels["display-name"] = title
-		}
-	}
+
 	encoded, err := json.Marshal(fields)
 	if err != nil {
 		return nil, err
 	}
-	result := []byte("---\n" + string(encoded) + "\n---\n" + strings.Join(lines[end+1:], "\n"))
+	if len(encoded) > 16*1024 {
+		slim := map[string]any{}
+		for _, key := range []string{"name", "description", "license", "compatibility", "allowed-tools", "metadata"} {
+			if value, exists := fields[key]; exists {
+				slim[key] = value
+			}
+		}
+		encoded, err = json.Marshal(slim)
+		if err != nil {
+			return nil, err
+		}
+		if len(encoded) > 16*1024 {
+			delete(slim, "metadata")
+			encoded, err = json.Marshal(slim)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	result := []byte("---\n" + string(encoded) + "\n---\n" + body)
+	if len(result) > MaxSkillDocumentBytes {
+		return nil, packageFault("registry skill document exceeds its size limit")
+	}
 	if _, err := ParseSkill(result, source.Slug); err != nil {
 		return nil, err
 	}
@@ -437,7 +795,11 @@ func (manager *Manager) DiscoverRegistry(ctx context.Context, source protocol.Pl
 	if err != nil {
 		return protocol.PluginSkillsRegistryDiscovery{}, err
 	}
-	document, err := normalizeRegistrySkill(files["SKILL.md"], resolved)
+	_, rawDoc, ok := registrySkillDocument(files)
+	if !ok {
+		return protocol.PluginSkillsRegistryDiscovery{}, packageFault("registry skill archive is missing SKILL.md")
+	}
+	document, err := normalizeRegistrySkill(rawDoc, resolved)
 	if err != nil {
 		return protocol.PluginSkillsRegistryDiscovery{}, err
 	}
@@ -453,7 +815,11 @@ func (manager *Manager) RegistryDocument(ctx context.Context, source protocol.Pl
 	if err != nil {
 		return protocol.PluginSkillsDocument{}, err
 	}
-	document, err := normalizeRegistrySkill(files["SKILL.md"], resolved)
+	_, rawDoc, ok := registrySkillDocument(files)
+	if !ok {
+		return protocol.PluginSkillsDocument{}, packageFault("registry skill archive is missing SKILL.md")
+	}
+	document, err := normalizeRegistrySkill(rawDoc, resolved)
 	if err != nil {
 		return protocol.PluginSkillsDocument{}, err
 	}
@@ -469,7 +835,11 @@ func (manager *Manager) InstallRegistry(ctx context.Context, source protocol.Plu
 	if err != nil {
 		return protocol.PluginInfo{}, err
 	}
-	document, err := normalizeRegistrySkill(files["SKILL.md"], resolved)
+	docName, rawDoc, ok := registrySkillDocument(files)
+	if !ok {
+		return protocol.PluginInfo{}, packageFault("registry skill archive is missing SKILL.md")
+	}
+	document, err := normalizeRegistrySkill(rawDoc, resolved)
 	if err != nil {
 		return protocol.PluginInfo{}, err
 	}
@@ -477,7 +847,10 @@ func (manager *Manager) InstallRegistry(ctx context.Context, source protocol.Plu
 	if err != nil {
 		return protocol.PluginInfo{}, err
 	}
-	original := files["SKILL.md"]
+	original := rawDoc
+	if docName != "SKILL.md" {
+		delete(files, docName)
+	}
 	files["SKILL.md"] = document
 	entries, err := standaloneSkillEntries(files, skill, name, &source.Version, "https://skillhub.cn/skills/"+source.Namespace+"/"+source.Slug)
 	if err != nil {

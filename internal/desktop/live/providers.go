@@ -955,7 +955,7 @@ func presetRouteKey(route protocol.ConversationPresetsRoute) protocol.Conversati
 }
 
 func (r *Runtime) pruneProviderDraftBases(snapshot protocol.Snapshot) {
-	if len(r.providerDraftBases) == 0 {
+	if len(r.providerDraftBases) == 0 && len(r.providerModels) == 0 {
 		return
 	}
 	root := r.localRuntime()
@@ -979,5 +979,16 @@ func (r *Runtime) pruneProviderDraftBases(snapshot protocol.Snapshot) {
 		if rev, exists := current[id]; !exists || base.Revision != rev && !keepNew {
 			delete(r.providerDraftBases, key)
 		}
+	}
+	for id := range r.providerModels {
+		if _, exists := current[id]; exists {
+			continue
+		}
+		if keepNew {
+			if _, hasNewDraft := r.providerDraftBases[id+"/0"]; hasNewDraft {
+				continue
+			}
+		}
+		delete(r.providerModels, id)
 	}
 }

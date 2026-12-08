@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -515,9 +516,18 @@ func (r *Runtime) stopTurnCommands(session protocol.SessionID, x *execution) {
 // Committed wakes owners only after a controller transaction has committed.
 // The durable queue remains the sole source of admitted work.
 func (r *Runtime) Committed() {
+	r.CommittedFor()
+}
+
+// CommittedFor wakes only active owners for the given sessions (or all active
+// owners when no sessions are specified).
+func (r *Runtime) CommittedFor(sessions ...protocol.SessionID) {
 	r.mu.Lock()
 	owners := make([]*execution, 0, len(r.active))
 	for _, x := range r.active {
+		if len(sessions) > 0 && !slices.Contains(sessions, x.inv.Session.ID) {
+			continue
+		}
 		owners = append(owners, x)
 	}
 	r.mu.Unlock()

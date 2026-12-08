@@ -971,6 +971,10 @@ settings_language_system: Suivre le système
 settings_language_traditional_chinese: 繁體中文
 settings_message_display: Affichage de message
 settings_message_display_description: Le mode compact cache le raisonnement et regroupe les outils adjacents
+settings_message_send_mode: Envoi des messages
+settings_message_send_mode_description: Pendant une réponse, Tab met en file et Entrée guide par défaut ; basculer inverse les deux
+message_send_mode_tab: Tab
+message_send_mode_enter: Enter
 settings_message_text_size: Taille du texte
 settings_messages: Messages
 settings_name: Nom
@@ -1170,6 +1174,7 @@ market_theme_current: Actif
 market_details_source_official: Catalogue officiel
 market_details_source_community: Communauté
 skills_no_matches: Pas de compétences correspondantes
+skills_install_failed: Échec de l’installation de la compétence
 market_theme_apply: Appliquer
 market_theme_builtin: Intégré
 plugins_settings_title: Configuration du plugin

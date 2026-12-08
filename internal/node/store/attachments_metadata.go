@@ -96,6 +96,44 @@ func ListTurnAttachments(ctx context.Context, db *sql.Conn, turn protocol.TurnID
 	}
 	return values, err
 }
+func listTurnAttachmentsMap(ctx context.Context, db *sql.Conn, turns []protocol.TurnID) (map[protocol.TurnID][]protocol.Attachment, error) {
+	out := make(map[protocol.TurnID][]protocol.Attachment, len(turns))
+	if len(turns) == 0 {
+		return out, nil
+	}
+	turnTexts := make([]string, len(turns))
+	for i, turn := range turns {
+		turnTexts[i] = turn.String()
+	}
+	turnsJSON, err := json.Marshal(turnTexts)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, "SELECT r.turn,a.body FROM turn_attachments r JOIN attachments a ON a.id=r.attachment WHERE r.turn IN (SELECT CAST(value AS TEXT) FROM json_each(?1)) ORDER BY r.turn,r.position", string(turnsJSON))
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var turnText string
+		var body []byte
+		if err = rows.Scan(&turnText, &body); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		turnID, err := protocol.ParseTurnID(turnText)
+		if err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		var att protocol.Attachment
+		if err = json.Unmarshal(body, &att); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		out[turnID] = append(out[turnID], att)
+	}
+	return out, errors.Join(rows.Err(), rows.Close())
+}
 func GetTurnAttachment(ctx context.Context, db *sql.Conn, turn protocol.TurnID, id protocol.AttachmentID) (protocol.Attachment, error) {
 	var worktree string
 	err := db.QueryRowContext(ctx, "SELECT a.worktree FROM turn_attachments r JOIN attachments a ON a.id=r.attachment WHERE r.turn=?1 AND r.attachment=?2", turn.String(), id.String()).Scan(&worktree)

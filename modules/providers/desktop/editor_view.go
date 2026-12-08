@@ -184,9 +184,9 @@ func methodList(c *ui.Context, m *Controller) {
 	if e.brand == nil {
 		return
 	}
-	ui.Column(c.Key("methods")).Padding(15, 12, 30, 12).Children(func() {
-		ui.Row(c).Gap(12).Padding(0, 0, 22, 0).Children(func() {
-			ui.Row(c).Size(29, 29).Center().Children(func() { kit.Tile(c, e.brand.Name, icons.Brand(e.brand.ID)) })
+	ui.Column(c.Key("methods")).Padding(12, 12, 24, 12).Children(func() {
+		ui.Row(c).Gap(12).Padding(0, 0, 16, 0).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Size(32, 32).Center().Children(func() { kit.Tile(c, e.brand.Name, icons.Brand(e.brand.ID)) })
 			ui.Text(c, e.brand.Name).FontSize(kit.PageTitleFont).SingleLine()
 		})
 		settings.ModalList(c, "list", "", "", "", len(e.methods), func() {
@@ -352,11 +352,11 @@ func providerForm(c *ui.Context, m *Controller, e *providerEditor) {
 						})
 						ui.Column(c.Key("rows")).Gap(6).Children(func() {
 							for i := range e.headers {
-								ui.Row(c.Key([2]int{e.headersRemoved, i})).Gap(4).Children(func() {
+								ui.Row(c.Key([2]int{e.headersRemoved, i})).Gap(6).AlignItems(ui.Center).Children(func() {
 									ui.TextInput(c.Key("name"), &e.headers[i].Name).Label(t("provider_headers") + " " + t("mcp_slot_name")).
-										Placeholder(t("mcp_slot_name")).Width(200).Font("monospace").Disabled(e.probing)
+										Placeholder(t("mcp_slot_name")).Grow(2).Basis(0).MinWidth(0).Font("monospace").Disabled(e.probing)
 									ui.TextInput(c.Key("value"), &e.headers[i].Value).Label(t("provider_headers") + " " + t("mcp_slot_value")).
-										Placeholder(t("mcp_slot_value")).Grow(1).Font("monospace").Disabled(e.probing)
+										Placeholder(t("mcp_slot_value")).Grow(3).Basis(0).MinWidth(0).Font("monospace").Disabled(e.probing)
 									kit.Action(c.Key("remove"), icons.Close, t("settings_delete"), e.probing).OnClick(func() {
 										e.headers = slices.Delete(e.headers, i, i+1)
 										e.headersRemoved++

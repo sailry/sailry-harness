@@ -971,6 +971,10 @@ settings_language_system: システムに従う
 settings_language_traditional_chinese: 繁體中文
 settings_message_display: メッセージ表示
 settings_message_display_description: コンパクトモードは推論を隠し、同じツールを1行にまとめ、詳細を開きません
+settings_message_send_mode: メッセージ送信方法
+settings_message_send_mode_description: 応答中はデフォルトで Tab でキュー送信、Enter で即時ガイドします。切り替えると入れ替わります
+message_send_mode_tab: Tab
+message_send_mode_enter: Enter
 settings_message_text_size: 文字サイズ
 settings_messages: メッセージ
 settings_name: 名前
@@ -1170,6 +1174,7 @@ market_theme_current: 使用中
 market_details_source_official: 公式カタログ
 market_details_source_community: コミュニティ
 skills_no_matches: マッチングスキルなし
+skills_install_failed: スキルのインストールに失敗しました
 market_theme_apply: 適用
 market_theme_builtin: 内蔵
 plugins_settings_title: プラグイン設定

@@ -56,7 +56,7 @@ var Groups = []struct {
 }{
 	{"settings_group_app", []Item{
 		{General, icons.Settings}, {Appearance, icons.Palette}, {Conversation, icons.Chat},
-		{Shortcuts, icons.ALargeSmall}, {Dictation, icons.ALargeSmall},
+		{Shortcuts, icons.Command}, {Dictation, icons.Microphone},
 	}},
 	{"settings_group_ai", []Item{
 		{Plugins, icons.Gallery},
@@ -103,8 +103,8 @@ func Nav(c *ui.Context, s *State) {
 				continue
 			}
 			ui.Column(c.Key(g.Title)).Gap(2).Margin(0, 0, 12, 0).Children(func() {
-				ui.Text(c, i18n.T(c, g.Title)).FontSize(kit.RowFont).Height(32).PaddingX(8).AlignSelf(ui.Stretch).
-					TextColor(p.MutedForeground.Alpha(0.7)).SingleLine()
+				ui.Text(c, i18n.T(c, g.Title)).FontSize(kit.CaptionFont).Height(24).PaddingX(8).AlignSelf(ui.Stretch).
+					TextColor(p.HeadingInk()).SingleLine()
 				for _, entry := range entries {
 					settingsNavigation(c, s, entry, entry.Section == active)
 				}

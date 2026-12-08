@@ -20,7 +20,7 @@ const StripTabTextPadding = 4
 func StripTab(c *ui.Context, key any, label string, active bool, width float32) (ui.Element, bool) {
 	p := theme.Of(c)
 	b := ui.ButtonBase(c.Key(key)).Label(label).Height(StripTabHeight).MaxWidth(width).
-		PaddingX(8).Gap(6).Justify(ui.Start).Radius(p.Radius).Cursor(ui.CursorPointer).TextColor(p.MutedForeground)
+		PaddingX(8).Gap(6).Justify(ui.Start).Radius(p.Radius).Cursor(ui.CursorPointer).TextColor(p.MutedForeground).Transition(controlHover)
 	hovered := b.Hovered()
 	switch {
 	case active:

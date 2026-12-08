@@ -197,6 +197,7 @@ type Model struct {
 	ExecutionSettings []ExecutionSetting
 	SessionOrder      int     // 0 created, 1 updated, 2 name: a sidebar.Sort
 	MessageDisplay    int     // 0 detailed, 1 compact
+	MessageSendMode   int     // 0 tab_queue (Tab queues, Enter guides), 1 enter_queue (Enter queues, Tab guides)
 	TextSize          float64 // 12..18, a pixel a step; DefaultTextSize unless chosen
 	// ViewZoom is the interface size, an index of preferences.ViewZoomLevels:
 	// 0 for 100%.

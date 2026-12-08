@@ -1,9 +1,13 @@
 package kit
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
+
+var controlHover = ui.ElementTransition{Duration: 120 * time.Millisecond, Ease: EaseOut, Colors: true}
 
 // Ghost is Kit's ghost button with Sailry's subtle_button states:
 // transparent, accent on hover, secondary_active when pressed or selected. It
@@ -15,12 +19,17 @@ func Ghost(c *ui.Context, label string, selected bool) ui.Element {
 // GhostLook gives a button without a look Kit's ghost states, as Ghost.
 func GhostLook(c *ui.Context, b ui.Element, selected bool) ui.Element {
 	p := theme.Of(c)
-	b.Radius(p.Radius).Center().TextColor(p.Foreground).Cursor(ui.CursorPointer)
-	switch {
-	case b.Pressed() || selected:
+	b.Radius(p.Radius).Center().TextColor(p.Foreground)
+	if !b.IsDisabled() {
+		b.Cursor(ui.CursorPointer)
+		switch {
+		case b.Pressed() || selected:
+			b.Background(p.Active)
+		case b.Hovered():
+			b.Background(p.Hover)
+		}
+	} else if selected {
 		b.Background(p.Active)
-	case b.Hovered():
-		b.Background(p.Hover)
 	}
 	return b
 }
@@ -78,12 +87,15 @@ func Primary(c *ui.Context, label string, disabled bool) ui.Element {
 func PrimaryLook(c *ui.Context, b ui.Element, disabled bool) ui.Element {
 	p := theme.Of(c)
 	b.Disabled(disabled).DimDisabled(false).Radius(p.Radius).Center().Gap(6).
-		PaddingX(12).Height(32).TextColor(p.OnPrimary).Background(p.ButtonPrimary)
+		PaddingX(12).Height(32).TextColor(p.OnPrimary).Background(p.ButtonPrimary).Transition(controlHover)
+	if !disabled {
+		b.Cursor(ui.CursorPointer)
+	}
 	switch {
 	case disabled && !p.Dark:
-		b.Background(p.Active).TextColor(p.MutedForeground.Alpha(0.5))
+		b.Background(p.Muted).Border(1, p.Border).TextColor(p.MutedForeground.Alpha(0.75))
 	case disabled:
-		b.Background(p.ButtonPrimary.Alpha(0.15)).TextColor(p.MutedForeground.Alpha(0.5))
+		b.Background(p.ButtonPrimary.Alpha(0.15)).TextColor(p.MutedForeground.Alpha(0.65))
 	case b.Pressed():
 		b.Background(p.ButtonPrimaryActive)
 	case b.Hovered():
@@ -95,7 +107,7 @@ func PrimaryLook(c *ui.Context, b ui.Element, disabled bool) ui.Element {
 // Tag is Kit's small Tag: a rounded label in the emphasis color at 12%.
 func Tag(c *ui.Context, text string) ui.Element {
 	p := theme.Of(c)
-	return ui.Text(c, text).FontSize(CaptionFont).SingleLine().Padding(1, 6).Radius(999).
+	return ui.Text(c, text).FontSize(CaptionFont).SingleLine().Padding(2, 7).Radius(999).
 		Background(p.Primary.Alpha(0.12)).TextColor(p.Primary)
 }
 
@@ -149,25 +161,28 @@ func SecondaryBusy(c *ui.Context, label string, busy bool) ui.Element {
 func SecondaryLook(c *ui.Context, b ui.Element) ui.Element {
 	p := theme.Of(c)
 	b.Radius(p.Radius).Center().Gap(6).PaddingX(12).Height(32).
-		Border(1, p.Border).Background(p.ButtonSecondary).TextColor(p.ButtonSecondaryForeground).Cursor(ui.CursorPointer)
-	switch {
-	case b.Pressed():
-		b.Background(p.ButtonSecondaryActive)
-	case b.Hovered():
-		b.Background(p.ButtonSecondaryHover)
+		Border(1, p.Border).Background(p.ButtonSecondary).TextColor(p.ButtonSecondaryForeground).Transition(controlHover)
+	if !b.IsDisabled() {
+		b.Cursor(ui.CursorPointer)
+		switch {
+		case b.Pressed():
+			b.Background(p.ButtonSecondaryActive)
+		case b.Hovered():
+			b.Background(p.ButtonSecondaryHover)
+		}
 	}
 	return b
 }
 
 // Danger is Kit's danger button, for what removes something.
 func Danger(c *ui.Context, label string) ui.Element {
-	return dangerLook(c, label).Children(func() { ui.Text(c, label).FontSize(RowFont).SingleLine() })
+	return dangerLook(c, ui.ButtonBase(c).Label(label)).Children(func() { ui.Text(c, label).FontSize(RowFont).SingleLine() })
 }
 
 // DangerBusy is Danger, and while the removal it started runs the busy
 // mark before its label and no press.
 func DangerBusy(c *ui.Context, label string, busy bool) ui.Element {
-	return dangerLook(c, label).Disabled(busy).Busy(busy).Children(func() {
+	return dangerLook(c, ui.ButtonBase(c).Label(label).Disabled(busy).Busy(busy)).Children(func() {
 		if busy {
 			BusyIn(c, theme.Of(c).DangerForeground)
 		}
@@ -176,12 +191,18 @@ func DangerBusy(c *ui.Context, label string, busy bool) ui.Element {
 }
 
 // dangerLook is the destructive button without its content.
-func dangerLook(c *ui.Context, label string) ui.Element {
+func dangerLook(c *ui.Context, b ui.Element) ui.Element {
 	p := theme.Of(c)
-	b := ui.ButtonBase(c).Label(label).Radius(p.Radius).Center().Gap(6).PaddingX(12).Height(32).
-		Background(p.Danger).TextColor(p.DangerForeground).Cursor(ui.CursorPointer)
-	if b.Hovered() || b.Pressed() {
-		b.Background(p.Danger.Mix(p.Foreground, 0.12))
+	b.Radius(p.Radius).Center().Gap(6).PaddingX(12).Height(32).
+		Background(p.Danger).TextColor(p.DangerForeground).Transition(controlHover)
+	if !b.IsDisabled() {
+		b.Cursor(ui.CursorPointer)
+		switch {
+		case b.Pressed():
+			b.Background(p.Tokens.ErrorActive)
+		case b.Hovered():
+			b.Background(p.Tokens.ErrorHover)
+		}
 	}
 	return b
 }
@@ -214,7 +235,7 @@ func (t Tone) color(p *theme.Palette) ui.Color {
 // Badge is a Tag in a tone: the tone's color on 12% of it.
 func Badge(c *ui.Context, text string, tone Tone) ui.Element {
 	col := tone.color(theme.Of(c))
-	return ui.Text(c, text).FontSize(CaptionFont).SingleLine().Padding(1, 6).Radius(999).
+	return ui.Text(c, text).FontSize(CaptionFont).SingleLine().Padding(2, 7).Radius(999).
 		Background(col.Alpha(0.12)).TextColor(col)
 }
 
@@ -240,7 +261,7 @@ func IconBadge(c *ui.Context, icon *ui.SVG, text string, tone Tone) ui.Element {
 }
 
 func badgeWithGlyph(c *ui.Context, text string, col ui.Color, glyph func(float32)) ui.Element {
-	return ui.Row(c).Shrink(1).MinWidth(0).Gap(4).AlignItems(ui.Center).Padding(1, 7, 1, 6).Radius(999).
+	return ui.Row(c).Shrink(1).MinWidth(0).Gap(4).AlignItems(ui.Center).Padding(2, 7, 2, 6).Radius(999).
 		Background(col.Alpha(0.12)).TextColor(col).Children(func() {
 		glyph(11)
 		ui.Text(c, text).FontSize(CaptionFont).TextColor(col).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)

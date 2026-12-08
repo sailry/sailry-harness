@@ -213,42 +213,50 @@ func (r *Runtime) selectedAgent(x *execution, state store.AgentState) (bool, err
 	if store.DiscussionOnly(x.inv.Session) {
 		return false, nil // Its recipient is the speaker of this turn, not a child.
 	}
-	selected := x.inv.AddressedRole()
-	if selected == nil {
+	addressed := x.inv.AddressedRoles()
+	if len(addressed) == 0 {
 		return false, nil
 	}
 	if !delegationAvailable(x) {
 		return false, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "selected agent is unavailable in this turn"}
 	}
-	id := "sailry-selected-" + x.inv.Run.Turn.String()
+	prefix := "sailry-selected-" + x.inv.Run.Turn.String()
 	for _, record := range state.Records {
 		if record.Turn != x.inv.Run.Turn {
 			continue
 		}
 		if message := record.Message(); message != nil {
 			for _, block := range message.Content {
-				if call, ok := block.Data.(*canonical.ToolRequest); ok && call.ID == id {
+				if call, ok := block.Data.(*canonical.ToolRequest); ok && (call.ID == prefix || strings.HasPrefix(call.ID, prefix+"-")) {
 					return false, nil
 				}
 			}
 		}
 	}
-	index := slices.IndexFunc(x.inv.Turn.Roles.Profiles, func(role protocol.RoleProfile) bool {
-		return role.ID == selected.ID && role.Revision == selected.Revision
-	})
-	if index < 0 {
-		return false, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "selected role is absent from the frozen roster"}
-	}
-	role := x.inv.Turn.Roles.Profiles[index]
-	if reason := r.missingRoleRequirements(x, role).reason(); reason != "" {
-		return false, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: fmt.Sprintf("selected role %q is unavailable in this turn because %s", role.Key, reason)}
-	}
 	task := x.inv.Message.Text
 	if strings.TrimSpace(task) == "" {
 		task = "Complete the request using the selected context"
 	}
-	arguments, _ := json.Marshal(map[string]any{"role": role.Key, "task": task})
-	record := canonical.NewRecord(x.inv.Run.Turn, "message", canonical.NewMessage(canonical.Assistant, canonical.Block{Index: 0, Kind: "tool_request", Data: &canonical.ToolRequest{ID: id, Name: "spawn_agent", Arguments: arguments}}), r.clock.Now())
+	blocks := make([]canonical.Block, 0, len(addressed))
+	for i, selected := range addressed {
+		index := slices.IndexFunc(x.inv.Turn.Roles.Profiles, func(role protocol.RoleProfile) bool {
+			return role.ID == selected.ID && role.Revision == selected.Revision
+		})
+		if index < 0 {
+			return false, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "selected role is absent from the frozen roster"}
+		}
+		role := x.inv.Turn.Roles.Profiles[index]
+		if reason := r.missingRoleRequirements(x, role).reason(); reason != "" {
+			return false, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: fmt.Sprintf("selected role %q is unavailable in this turn because %s", role.Key, reason)}
+		}
+		id := prefix
+		if len(addressed) > 1 {
+			id = fmt.Sprintf("%s-%d", prefix, i)
+		}
+		arguments, _ := json.Marshal(map[string]any{"role": role.Key, "task": task})
+		blocks = append(blocks, canonical.Block{Index: uint64(i), Kind: "tool_request", Data: &canonical.ToolRequest{ID: id, Name: "spawn_agent", Arguments: arguments}})
+	}
+	record := canonical.NewRecord(x.inv.Run.Turn, "message", canonical.NewMessage(canonical.Assistant, blocks...), r.clock.Now())
 	record.Provenance.Author = "assistant"
 	record.Provenance.HostInitiated = true
 	return true, r.save(x.ctx, x.inv.Session.ID, record)
@@ -369,7 +377,8 @@ func (r *Runtime) spawnChild(x *execution, call canonical.ToolRequest, arguments
 	if args.Background && explicitOverlap {
 		return invalidTool("overlap requires a foreground child")
 	}
-	selectedCall := call.Name == "spawn_agent" && call.ID == "sailry-selected-"+x.inv.Run.Turn.String() && x.inv.AddressedRole() != nil
+	selectedPrefix := "sailry-selected-" + x.inv.Run.Turn.String()
+	selectedCall := call.Name == "spawn_agent" && (call.ID == selectedPrefix || strings.HasPrefix(call.ID, selectedPrefix+"-")) && len(x.inv.AddressedRoles()) > 0
 	defaultOverlap := args.Overlap == nil && call.Name == "spawn_agent" && !selectedCall
 	mode := childForeground
 	if args.Background {

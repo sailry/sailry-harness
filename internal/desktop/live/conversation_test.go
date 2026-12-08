@@ -1092,7 +1092,7 @@ func TestComposerSendRouting(t *testing.T) {
 			var context *ui.Context
 			var toastDuration time.Duration
 			var frame func(*ui.Context)
-			tester := ui.NewTester(func(c *ui.Context) {
+			tester := ui.NewTesterWith(func(c *ui.Context) {
 				context = c
 				r.drain(c)
 				toastDuration = kit.ToastDuration(c)
@@ -1102,8 +1102,9 @@ func TestComposerSendRouting(t *testing.T) {
 					r.finishFrame()
 					r.finishConversationFrame()
 				}
-			}, 640, 400)
+			}, 640, 400, liveTesterOptions(""))
 			tester.SetLocale("en")
+			tester.SetScale(0.125)
 			tester.Frame()
 			r.workers.Wait()
 			tester.Frame()

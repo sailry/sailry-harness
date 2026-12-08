@@ -4,11 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"maps"
 	"os"
 	"slices"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
+	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -75,9 +78,23 @@ func (r *Runtime) admitChild(x *execution, arguments json.RawMessage, mode child
 	go func() {
 		defer r.workers.Done()
 		defer release()
+		sent := false
+		sendResult := func(res ToolResult) {
+			sent = true
+			returned <- res
+		}
+		defer func() {
+			if rec := recover(); rec != nil {
+				logging.Emit(slog.LevelError, slog.String("area", "agent"), slog.String("operation", "child_admission"), slog.String("phase", logging.Failed),
+					slog.String("session", x.inv.Session.ID.String()), slog.String("turn", x.inv.Run.Turn.String()), slog.String("exception", fmt.Sprintf("panic: %v", rec)))
+				if !sent {
+					returned <- toolFault(&protocol.Fault{Code: protocol.ErrorCodeInternal, Message: fmt.Sprintf("child admission panic: %v", rec)})
+				}
+			}
+		}()
 		ctx := store.WithCapturedUser(store.WithUser(r.ctx, x.inv.User), x.inv.StorageUser)
 		if err := r.preflightChildWorkspace(parent, x, arguments); err != nil {
-			returned <- toolFault(err)
+			sendResult(toolFault(err))
 			return
 		}
 		unlock := r.LockPublication()
@@ -103,13 +120,13 @@ func (r *Runtime) admitChild(x *execution, arguments json.RawMessage, mode child
 			return err
 		})
 		if err != nil {
-			returned <- toolFault(err)
+			sendResult(toolFault(err))
 			return
 		}
 		if inv == nil {
 			r.publish()
 			r.RefreshCommitted(x.inv.Session.ID)
-			returned <- ToolResult{}
+			sendResult(ToolResult{})
 			r.Wake()
 			return
 		}
@@ -153,7 +170,7 @@ func (r *Runtime) admitChild(x *execution, arguments json.RawMessage, mode child
 			value := map[string]json.RawMessage{"foreground_subagent": json.RawMessage("true"), "subagent_session_id": session}
 			result.Meta = &value
 		}
-		returned <- result
+		sendResult(result)
 		r.Wake()
 	}()
 	select {
@@ -403,11 +420,13 @@ func (r *Runtime) waitForeground(x *execution, finishing, acceptGuidance bool) (
 		return false, false, nil
 	}
 	var release []protocol.TurnID
+	r.mu.Lock()
 	for _, child := range children {
 		if !child.released {
 			release = append(release, child.turn)
 		}
 	}
+	r.mu.Unlock()
 	if len(release) > 0 {
 		unlock := r.LockPublication()
 		err := r.db.Write(x.ctx, func(db *sql.Conn) error {
@@ -419,9 +438,11 @@ func (r *Runtime) waitForeground(x *execution, finishing, acceptGuidance bool) (
 			return err
 		})
 		if err == nil {
+			r.mu.Lock()
 			for _, child := range children {
 				child.released = true
 			}
+			r.mu.Unlock()
 			r.publish()
 		}
 		unlock()
@@ -525,17 +546,27 @@ func (r *Runtime) settleForeground(x *execution) error {
 // of being cancelled with the turn.
 func (r *Runtime) detachForeground(x *execution) error {
 	r.mu.Lock()
+	empty := len(x.foreground) == 0
+	r.mu.Unlock()
+	if empty {
+		return nil
+	}
+	unlock := r.LockPublication()
+	defer unlock()
+	r.mu.Lock()
 	children := slices.Clone(x.foreground)
+	turns := make([]protocol.TurnID, 0, len(children))
+	for _, child := range children {
+		current := child
+		for current.successor != nil {
+			current = current.successor
+		}
+		turns = append(turns, current.turn)
+	}
 	r.mu.Unlock()
 	if len(children) == 0 {
 		return nil
 	}
-	turns := make([]protocol.TurnID, len(children))
-	for i, child := range children {
-		turns[i] = child.turn
-	}
-	unlock := r.LockPublication()
-	defer unlock()
 	err := r.db.Write(x.ctx, func(db *sql.Conn) error {
 		events, err := store.DetachChildren(x.ctx, db, x.inv.Run.Turn, turns)
 		if err != nil {

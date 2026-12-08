@@ -294,126 +294,151 @@ func (s *State) drawInlineChipPills(c *ui.Context, area ui.Element, selStart, se
 	p := theme.Of(c)
 	bounds := area.LayoutBounds()
 	scrolled := bounds.H > 0 && s.draftLines.Height() > bounds.H+2
-	chipSelected := selStart < selEnd && s.hasExactChipSpan(selStart, selEnd)
+	chipSelected := false
+	if selStart < selEnd {
+		for _, sp := range spans {
+			if sp.start == selStart && sp.end == selEnd {
+				chipSelected = true
+				break
+			}
+		}
+	}
 	if chipSelected && !scrolled {
 		area.SelectionColor(ui.Transparent)
 	}
 	draft := s.Draft
 	const padX = float32(4)
+	type relPill struct {
+		rect  ui.Rect
+		start int
+		end   int
+	}
+	type pillCache struct {
+		draft    string
+		contentW float32
+		linesH   float32
+		spanHash uint64
+		pills    []relPill
+	}
+	cache := ui.Local(area, "chip-pills", func() pillCache { return pillCache{} })
+	spanHash := uint64(len(spans))
+	for _, sp := range spans {
+		spanHash = spanHash*1099511628211 ^ uint64(sp.start)
+		spanHash = spanHash*1099511628211 ^ uint64(sp.end)
+	}
 	area.Draw(func(pt *ui.Painter, r ui.Rect) {
-		if r.W <= padX*2 || s.draftLines.Height() > r.H+2 {
+		linesH := s.draftLines.Height()
+		if r.W <= padX*2 || linesH > r.H+2 {
 			return
 		}
 		contentW := r.W - padX*2
-		font := ui.Font{Size: 14, LineHeight: 1.5}
-		paras := strings.Split(draft, "\n")
-		paraStart := 0
-		for pi, para := range paras {
-			paraRunes := utf8.RuneCountInString(para)
-			paraEnd := paraStart + paraRunes
-			var local []chipSpan
-			for _, sp := range spans {
-				if sp.end <= paraStart || sp.start >= paraEnd {
-					continue
-				}
-				local = append(local, sp)
-			}
-			if len(local) > 0 && para != "" {
-				// Build rich spans matching TextRanges (Weight: 500 on chips)
-				// so shaped glyph positions align with TextAreaBase.
-				rs := []rune(para)
-				var rich []ui.Span
-				cursor := 0
-				for _, sp := range local {
-					ls := max(sp.start-paraStart, 0)
-					le := min(sp.end-paraStart, paraRunes)
-					if le <= cursor {
+		if cache.draft != draft || cache.contentW != contentW || cache.linesH != linesH || cache.spanHash != spanHash {
+			var built []relPill
+			font := ui.Font{Size: 14, LineHeight: 1.5}
+			paras := strings.Split(draft, "\n")
+			paraStart := 0
+			const pillPadX = float32(3)
+			const minPillGap = float32(3)
+			for pi, para := range paras {
+				paraRunes := utf8.RuneCountInString(para)
+				paraEnd := paraStart + paraRunes
+				var local []chipSpan
+				for _, sp := range spans {
+					if sp.end <= paraStart || sp.start >= paraEnd {
 						continue
 					}
-					if ls < cursor {
-						ls = cursor
-					}
-					if ls > cursor {
-						rich = append(rich, ui.Span{Text: string(rs[cursor:ls])})
-					}
-					if le > ls {
-						rich = append(rich, ui.Span{Text: string(rs[ls:le]), Weight: 500})
-					}
-					cursor = le
+					local = append(local, sp)
 				}
-				if cursor < paraRunes {
-					rich = append(rich, ui.Span{Text: string(rs[cursor:])})
-				}
-				layout := ui.ShapeRichText(rich, font, contentW)
-				paraTop := s.draftLines.Top(pi)
-				type paintedPill struct {
-					rect     ui.Rect
-					fill     ui.Color
-					selected bool
-				}
-				var pills []paintedPill
-				const pillPadX = float32(3)
-				const minPillGap = float32(3)
-				for _, sp := range local {
-					ls := max(sp.start-paraStart, 0)
-					le := min(sp.end-paraStart, paraRunes)
-					if le <= ls {
-						continue
-					}
-					uStart := runeOffsetToUTF16(para, ls)
-					uEnd := runeOffsetToUTF16(para, le)
-					rects := layout.SelectionRects(ui.TextInputRange{Start: uStart, End: uEnd})
-					selected := selStart == sp.start && selEnd == sp.end
-					link := p.LinkInk()
-					fill := link.Alpha(0.12)
-					if selected {
-						fill = link.Alpha(0.24)
-					}
-					for _, sr := range rects {
-						x0 := max(r.X, r.X+padX+sr.X-pillPadX)
-						x1 := min(r.X+r.W, r.X+padX+sr.X+sr.W+pillPadX)
-						pillRect := ui.Rect{
-							X: x0,
-							Y: r.Y + paraTop + sr.Y + 1,
-							W: max(x1-x0, 0),
-							H: max(sr.H-2, 0),
-						}
-						if pillRect.W <= 0 || pillRect.H <= 0 {
+				if len(local) > 0 && para != "" {
+					rs := []rune(para)
+					var rich []ui.Span
+					cursor := 0
+					for _, sp := range local {
+						ls := max(sp.start-paraStart, 0)
+						le := min(sp.end-paraStart, paraRunes)
+						if le <= cursor {
 							continue
 						}
-						pills = append(pills, paintedPill{rect: pillRect, fill: fill, selected: selected})
+						if ls < cursor {
+							ls = cursor
+						}
+						if ls > cursor {
+							rich = append(rich, ui.Span{Text: string(rs[cursor:ls])})
+						}
+						if le > ls {
+							rich = append(rich, ui.Span{Text: string(rs[ls:le]), Weight: 500})
+						}
+						cursor = le
+					}
+					if cursor < paraRunes {
+						rich = append(rich, ui.Span{Text: string(rs[cursor:])})
+					}
+					layout := ui.ShapeRichText(rich, font, contentW)
+					paraTop := s.draftLines.Top(pi)
+					startIdx := len(built)
+					for _, sp := range local {
+						ls := max(sp.start-paraStart, 0)
+						le := min(sp.end-paraStart, paraRunes)
+						if le <= ls {
+							continue
+						}
+						uStart := runeOffsetToUTF16(para, ls)
+						uEnd := runeOffsetToUTF16(para, le)
+						rects := layout.SelectionRects(ui.TextInputRange{Start: uStart, End: uEnd})
+						for _, sr := range rects {
+							x0 := max(float32(0), padX+sr.X-pillPadX)
+							x1 := min(r.W, padX+sr.X+sr.W+pillPadX)
+							pillRect := ui.Rect{
+								X: x0,
+								Y: paraTop + sr.Y + 1,
+								W: max(x1-x0, 0),
+								H: max(sr.H-2, 0),
+							}
+							if pillRect.W <= 0 || pillRect.H <= 0 {
+								continue
+							}
+							built = append(built, relPill{rect: pillRect, start: sp.start, end: sp.end})
+						}
+					}
+					// Prevent adjacent inline @mention pills on the same line from
+					// overlapping across a single space and keep a clean visual gap.
+					for i := startIdx; i+1 < len(built); i++ {
+						a, b := &built[i].rect, &built[i+1].rect
+						if a.Y+a.H <= b.Y || b.Y+b.H <= a.Y {
+							continue
+						}
+						aRight := a.X + a.W
+						if gap := b.X - aRight; gap < minPillGap {
+							mid := (aRight + b.X) / 2
+							half := minPillGap / 2
+							newARight := max(a.X+2, mid-half)
+							newBLeft := min(b.X+b.W-2, mid+half)
+							a.W = max(newARight-a.X, 0)
+							bRight := b.X + b.W
+							b.X = newBLeft
+							b.W = max(bRight-b.X, 0)
+						}
 					}
 				}
-				// Prevent adjacent inline @mention pills on the same line from
-				// overlapping across a single space and keep a clean visual gap.
-				for i := 0; i+1 < len(pills); i++ {
-					a, b := &pills[i].rect, &pills[i+1].rect
-					if a.Y+a.H <= b.Y || b.Y+b.H <= a.Y {
-						continue
-					}
-					aRight := a.X + a.W
-					if gap := b.X - aRight; gap < minPillGap {
-						mid := (aRight + b.X) / 2
-						half := minPillGap / 2
-						newARight := max(a.X+2, mid-half)
-						newBLeft := min(b.X+b.W-2, mid+half)
-						a.W = max(newARight-a.X, 0)
-						bRight := b.X + b.W
-						b.X = newBLeft
-						b.W = max(bRight-b.X, 0)
-					}
-				}
-				for _, pill := range pills {
-					if pill.rect.W <= 0 || pill.rect.H <= 0 {
-						continue
-					}
-					pt.Fill(pill.rect, pill.fill, 6)
-					if pill.selected {
-						pt.Stroke(pill.rect, p.LinkInk().Alpha(0.55), 6, 1)
-					}
-				}
+				paraStart = paraEnd + 1
 			}
-			paraStart = paraEnd + 1
+			*cache = pillCache{draft: draft, contentW: contentW, linesH: linesH, spanHash: spanHash, pills: built}
+		}
+		link := p.LinkInk()
+		for _, pill := range cache.pills {
+			rect := ui.Rect{X: r.X + pill.rect.X, Y: r.Y + pill.rect.Y, W: pill.rect.W, H: pill.rect.H}
+			if rect.W <= 0 || rect.H <= 0 {
+				continue
+			}
+			selected := selStart == pill.start && selEnd == pill.end
+			fill := link.Alpha(0.12)
+			stroke := link.Alpha(0.22)
+			if selected {
+				fill = link.Alpha(0.24)
+				stroke = link.Alpha(0.55)
+			}
+			pt.Fill(rect, fill, 6)
+			pt.Stroke(rect, stroke, 6, 1)
 		}
 	})
 }
@@ -552,7 +577,7 @@ func (s *State) rows(c *ui.Context, ctx *Context) []Reference {
 // rootReferences searches the supplied roles and projects as well as the root.
 // It never opens a page or reads any of its dynamic rows.
 func rootReferences(c *ui.Context, ctx *Context, q string) []Reference {
-	botMembers := ctx.DiscussionOnly || ctx.FixedRecipient.Team != ""
+	botMembers := ctx.DiscussionOnly || ctx.FixedRecipient.Team != "" || ctx.ShowRosterAtRoot
 	if q == "" && !botMembers && len(ctx.GroupChatTeams) == 0 && !slices.ContainsFunc(ctx.References, Reference.isScoped) {
 		return ctx.References
 	}
@@ -1196,13 +1221,33 @@ func (s *State) referencePicker(c *ui.Context, ctx *Context, actions Actions, su
 		w, _ := c.Size()
 		width = min(340, w-48)
 	}
+	width = min(width, 460)
 	ui.Overlay(c, func() {
 		kit.Floating(c, ui.Column(c.Key("reference-picker"))).AttachTo(surface, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 4, 0).
 			Width(width).Padding(4).Role(ui.RoleList).Label(title).Children(func() {
+			if len(st.path) > 0 {
+				back := ui.ButtonBase(c.Key("back")).Label(title).FillWidth().Height(28).PaddingX(8).Gap(6).Radius(p.Radius).
+					Justify(ui.Start).AlignItems(ui.Center).Cursor(ui.CursorPointer).TextColor(p.MutedForeground).
+					BorderWidth(0, 0, 1, 0).BorderColor(p.Separator())
+				if back.Hovered() {
+					back.Background(p.Hover).TextColor(p.Foreground)
+				}
+				back.Children(func() {
+					ui.Icon(c, icons.ChevronLeft).FontSize(12).Shrink(0)
+					ui.Text(c, title).FontSize(kit.CaptionFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+				}).OnClick(func() {
+					st.path = st.path[:len(st.path)-1]
+					st.sel = 0
+					s.focus = true
+				})
+			}
 			h := float32(max(len(rows), 1) * 36)
 			for i, r := range rows {
 				if r.Group != "" && (i == 0 || rows[i-1].Group != r.Group) {
 					h += 28
+					if i > 0 {
+						h += 9
+					}
 				}
 			}
 			list := ui.Scroll(c.Key(len(st.path))).Height(min(h, 320))
@@ -1218,12 +1263,15 @@ func (s *State) referencePicker(c *ui.Context, ctx *Context, actions Actions, su
 				}
 				for i, r := range rows {
 					if r.Group != "" && (i == 0 || rows[i-1].Group != r.Group) {
+						if i > 0 {
+							ui.Box(c.Key(fmt.Sprintf("group-sep-%d", i))).FillWidth().Height(1).Shrink(0).Margin(4, 8).Background(p.Separator())
+						}
 						heading := r.Group
 						if !r.GroupLiteral {
 							heading = i18n.T(c, r.Group)
 						}
 						ui.Text(c.Key(fmt.Sprintf("group-%d-%s", i, r.Group)), heading).FontSize(kit.CaptionFont).Height(28).Padding(10, 8, 0, 8).
-							SingleLine().TextColor(p.MutedForeground)
+							SingleLine().TextColor(p.HeadingInk())
 					}
 					s.referenceRow(c, ctx, actions, r, i)
 				}
@@ -1265,19 +1313,21 @@ func (s *State) referenceRow(c *ui.Context, ctx *Context, actions Actions, r Ref
 		}
 	}
 	b.Children(func() {
-		switch {
-		case r.Kind == TeamReference:
-			kit.SquadAvatar(c, r.ID, r.Members, 20)
-		case r.Kind == Agent:
-			kit.RoleAvatar(c, r.ID, r.Avatar, 20)
-		case r.DotColor.A > 0:
-			ui.Box(c.Key("dot")).Size(7, 7).Shrink(0).Radius(999).Background(r.DotColor)
-		default:
-			ui.Icon(c, icon).FontSize(16).Shrink(0).TextColor(p.MutedForeground)
-		}
+		ui.Box(c.Key("lead")).Size(20, 20).Shrink(0).Center().Children(func() {
+			switch {
+			case r.Kind == TeamReference:
+				kit.SquadAvatar(c, r.ID, r.Members, 20)
+			case r.Kind == Agent:
+				kit.RoleAvatar(c, r.ID, r.Avatar, 20)
+			case r.DotColor.A > 0:
+				ui.Box(c.Key("dot")).Size(7, 7).Shrink(0).Radius(999).Background(r.DotColor)
+			default:
+				ui.Icon(c, icon).FontSize(16).Shrink(0).TextColor(p.MutedForeground)
+			}
+		})
 		ui.Text(c, name).FontSize(kit.RowFont).SingleLine().Shrink(0).MaxWidth(240).Ellipsis("…")
 		if d := description(c, r); d != "" {
-			ui.Text(c, d).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+			ui.Text(c, d).FontSize(kit.CaptionFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0).TextColor(p.Description())
 		} else {
 			ui.Spacer(c)
 		}
@@ -1285,7 +1335,7 @@ func (s *State) referenceRow(c *ui.Context, ctx *Context, actions Actions, r Ref
 			kit.Badge(c.Key("badge"), r.Badge, kit.Neutral)
 		}
 		if r.Kind == Page || (r.Kind == Folder && r.Insert == "") {
-			ui.Icon(c, icons.ChevronRight).FontSize(12).Shrink(0)
+			ui.Icon(c, icons.ChevronRight).FontSize(12).Shrink(0).TextColor(p.MutedForeground)
 		}
 	}).OnClick(func() {
 		s.choose(c, ctx, actions, r)

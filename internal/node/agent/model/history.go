@@ -495,7 +495,17 @@ func repairToolPairs(records, visible []canonical.Record) []canonical.Record {
 	}
 	return repaired
 }
-func decodeBlock(value any, target any) error {
+func decodeBlock[T any](value any, target *T) error {
+	switch typed := value.(type) {
+	case *T:
+		if typed != nil {
+			*target = *typed
+			return nil
+		}
+	case T:
+		*target = typed
+		return nil
+	}
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return err

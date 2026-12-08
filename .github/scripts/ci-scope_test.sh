@@ -37,7 +37,7 @@ paths 'mixed documentation and code' 'go' README.zh-CN.md internal/node/node.go
 paths 'desktop native dependencies' 'go native' native/capture/sailry_capture.c
 paths 'workflow changes do not build apps' 'go native mobile' .github/workflows/ci.yml
 
-for path in internal/client/client.go internal/link/link.go internal/protocol/message.go internal/identity/identity.go; do
+for path in internal/client/client.go internal/link/link.go internal/protocol/message.go internal/identity/identity.go internal/memory/store.go internal/portraits/portraits.go; do
   paths "$path" 'go mobile' "$path"
   paths "${path%.go}_test.go" 'go' "${path%.go}_test.go"
 done

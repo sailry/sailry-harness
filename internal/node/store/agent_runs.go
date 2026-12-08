@@ -438,7 +438,7 @@ func ClaimNext(ctx context.Context, db *sql.Conn, now time.Time, held ...protoco
 		if err != nil {
 			return nil, nil, err
 		}
-		query += " AND t.session NOT IN (SELECT value FROM json_each(?1))"
+		query += " AND t.session NOT IN (SELECT CAST(value AS TEXT) FROM json_each(?1))"
 		bindings = append(bindings, string(sessions))
 	}
 	query += " ORDER BY p.position,t.rowid LIMIT 1"

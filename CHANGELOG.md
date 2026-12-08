@@ -3,6 +3,13 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.10](https://github.com/sailry/sailry-harness/releases/tag/v0.4.10)
+
+- Support project `@Bot` multi-mentions with parallel multi-subagent delegation, persisted explicit `set_session_roles` state (`sessionExplicitRolesKey`), and scoped role-refresh validation resilient to unrelated broken roles.
+- Improve Store, Engine, and Desktop UI performance with batched SQL queries, scoped wakeups, adaptive active-route task reconciliation, zero-alloc context meter caching, bounded session/markdown caches, and ACP inline error banner / compaction failure handling.
+- Polish Desktop UI across composer, sidebar, dialogs, and controls, and fix production Sentry issues (`SAILRY-HARNESS-BR`: omit `apply_agents`/`apply_team` on fixed-roster sessions; `SAILRY-HARNESS-BP`: reconcile deleted team/role selection on `not_found`).
+- Overhaul CI caching and test sharding (`go-cache` prefix restore-keys and rolling refresh, `-p 4` sharding, `archcheck` in `lint`, Android/CocoaPods caches) and expand fast realistic/acceptance test coverage.
+
 ## [0.4.9](https://github.com/sailry/sailry-harness/releases/tag/v0.4.9)
 
 - Sanitize top-level `oneOf`, `allOf`, and `anyOf` combinators from Anthropic Messages tool `input_schema` definitions (merging branch properties and unconditional `allOf` required fields while preserving nested combinators and local engine validation).

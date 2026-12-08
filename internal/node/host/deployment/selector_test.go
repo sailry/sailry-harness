@@ -16,6 +16,7 @@ import (
 )
 
 func TestInstalledSuccessorWrapperDiscoveryBounds(t *testing.T) {
+	t.Parallel()
 	successorHost := identity.SuccessorHost("example/successor")
 	repository := strings.TrimSuffix(successorHost.Downloads(), "/releases/download")
 	const maxBytes = 8 * 1024 * 1024

@@ -971,6 +971,10 @@ settings_language_system: Follow system
 settings_language_traditional_chinese: 繁體中文
 settings_message_display: Message display
 settings_message_display_description: Compact mode hides reasoning, shows one row per tool and opens no details
+settings_message_send_mode: Message delivery
+settings_message_send_mode_description: While replying, Tab queues and Enter guides by default; switching swaps both keys
+message_send_mode_tab: Tab
+message_send_mode_enter: Enter
 settings_message_text_size: Text size
 settings_messages: Messages
 settings_name: Name
@@ -1170,6 +1174,7 @@ market_theme_current: In use
 market_details_source_official: Official catalog
 market_details_source_community: Community
 skills_no_matches: No matching skills
+skills_install_failed: Skill installation failed
 market_theme_apply: Apply
 market_theme_builtin: Built-in
 plugins_settings_title: Plugin configuration

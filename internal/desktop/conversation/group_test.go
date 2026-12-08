@@ -356,11 +356,11 @@ func testRowColor(t *testing.T) {
 		call Call
 		want ui.Color
 	}{
-		{"settled", Call{}, p.MutedForeground.Alpha(0.65)},
-		{"running", Call{Running: true}, p.MutedForeground.Alpha(0.65)},
+		{"settled", Call{}, p.MutedForeground},
+		{"running", Call{Running: true}, p.MutedForeground},
 		{"awaiting approval", Call{Pending: true}, p.Warning},
 		{"interrupted", Call{Warning: true, State: NotExecuted}, p.Warning},
-		{"tool error", Call{Error: "exit status 1", Output: &Output{Failure: "boom", ToolFailure: true}}, p.MutedForeground.Alpha(0.65)},
+		{"tool error", Call{Error: "exit status 1", Output: &Output{Failure: "boom", ToolFailure: true}}, p.MutedForeground},
 		{"failed", Call{Failed: true}, p.Danger},
 	} {
 		t.Run(row.name, func(t *testing.T) {

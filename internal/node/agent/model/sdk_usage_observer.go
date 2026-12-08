@@ -1,6 +1,7 @@
 package model
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"sync"
@@ -31,7 +32,11 @@ func observeUsage(response *http.Response, family string) *usageObserverBody {
 		accumulator := sdkEmitter{}
 		accumulator.usage.Precise = true
 		for decoder.Next() {
-			value, err := decodeSDK(string(decoder.Event().Data))
+			data := decoder.Event().Data
+			if !bytes.Contains(data, []byte("usage")) {
+				continue
+			}
+			value, err := decodeSDK(string(data))
 			if err != nil {
 				continue
 			}

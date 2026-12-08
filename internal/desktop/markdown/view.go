@@ -366,6 +366,12 @@ func build(c *ui.Context, src string, o *Options, streaming bool) ui.Element {
 	clear(st.nested)
 	st.nested, st.cur = st.nested[:0], 0
 	st.numberNotes()
+	for _, cs := range st.codes {
+		cs.seen = false
+	}
+	for _, ts := range st.tables {
+		ts.seen = false
+	}
 	root.Children(func() {
 		prev := outerView(c)
 		setBuilding(c, st)
@@ -373,6 +379,16 @@ func build(c *ui.Context, src string, o *Options, streaming bool) ui.Element {
 		st.blocks(c, 0, false, spanStyle{})
 		st.footnotes(c)
 	})
+	for k, cs := range st.codes {
+		if !cs.seen {
+			delete(st.codes, k)
+		}
+	}
+	for k, ts := range st.tables {
+		if !ts.seen {
+			delete(st.tables, k)
+		}
+	}
 	if revealing || st.reveal.fading() {
 		c.AnimationFrame()
 	}
@@ -406,6 +422,7 @@ func (st *viewState) forget() {
 	clear(st.tables)
 	clear(st.tasks)
 	clear(st.wrapped)
+	clear(st.hovered)
 }
 
 func (st *viewState) note(id uint64, block, line int) {

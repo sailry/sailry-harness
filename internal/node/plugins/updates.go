@@ -101,7 +101,11 @@ func (manager *Manager) CheckUpdate(ctx context.Context, current protocol.Plugin
 			}
 			return report, nil
 		}
-		document, normalizeErr := normalizeRegistrySkill(files["SKILL.md"], resolved)
+		docName, rawDoc, ok := registrySkillDocument(files)
+		if !ok {
+			return report, packageFault("registry skill archive is missing SKILL.md")
+		}
+		document, normalizeErr := normalizeRegistrySkill(rawDoc, resolved)
 		if normalizeErr != nil {
 			return report, normalizeErr
 		}
@@ -109,7 +113,10 @@ func (manager *Manager) CheckUpdate(ctx context.Context, current protocol.Plugin
 		if parseErr != nil {
 			return report, parseErr
 		}
-		original := files["SKILL.md"]
+		original := rawDoc
+		if docName != "SKILL.md" {
+			delete(files, docName)
+		}
 		files["SKILL.md"] = document
 		entries, entriesErr := standaloneSkillEntries(files, skill, current.Summary.Name, &resolved.Version, "https://skillhub.cn/skills/"+resolved.Namespace+"/"+resolved.Slug)
 		if entriesErr != nil {

@@ -165,7 +165,7 @@ func ReadSessions(ctx context.Context, db *sql.Conn) ([]protocol.Session, error)
 		FROM sessions s
 		JOIN session_revisions r ON r.session=s.id AND r.revision=s.revision
 		LEFT JOIN projects p ON p.id=s.project
-		WHERE s.id IN (SELECT value FROM json_each(?1)) AND s.state!='removed'`, string(idsJSON), user.ID.String())
+		WHERE s.id IN (SELECT CAST(value AS TEXT) FROM json_each(?1)) AND s.state!='removed'`, string(idsJSON), user.ID.String())
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +245,7 @@ func ReadSessions(ctx context.Context, db *sql.Conn) ([]protocol.Session, error)
 		}); err != nil {
 			return nil, err
 		}
-		assocRows, err := db.QueryContext(ctx, "SELECT session,namespace,kind,identity,directory,group_members,channel FROM session_associations WHERE session IN (SELECT value FROM json_each(?1))", allowedArg)
+		assocRows, err := db.QueryContext(ctx, "SELECT session,namespace,kind,identity,directory,group_members,channel FROM session_associations WHERE session IN (SELECT CAST(value AS TEXT) FROM json_each(?1))", allowedArg)
 		if err != nil {
 			return nil, err
 		}
@@ -269,7 +269,7 @@ func ReadSessions(ctx context.Context, db *sql.Conn) ([]protocol.Session, error)
 			return nil, err
 		}
 
-		forkRows, err := db.QueryContext(ctx, "SELECT session,source,through_turn FROM session_forks WHERE session IN (SELECT value FROM json_each(?1))", allowedArg)
+		forkRows, err := db.QueryContext(ctx, "SELECT session,source,through_turn FROM session_forks WHERE session IN (SELECT CAST(value AS TEXT) FROM json_each(?1))", allowedArg)
 		if err != nil {
 			return nil, err
 		}
@@ -299,7 +299,7 @@ func ReadSessions(ctx context.Context, db *sql.Conn) ([]protocol.Session, error)
 
 		delRows, err := db.QueryContext(ctx, `SELECT session,body FROM (
 			SELECT t.session AS session,d.body AS body,ROW_NUMBER() OVER (PARTITION BY t.session ORDER BY t.rowid) AS rn
-			FROM agent_delegations d JOIN turns t ON t.id=d.turn WHERE t.session IN (SELECT value FROM json_each(?1))
+			FROM agent_delegations d JOIN turns t ON t.id=d.turn WHERE t.session IN (SELECT CAST(value AS TEXT) FROM json_each(?1))
 		) WHERE rn=1`, allowedArg)
 		if err != nil {
 			return nil, err
@@ -690,15 +690,59 @@ func removeSessionTrees(ctx context.Context, db *sql.Conn, ids []protocol.Sessio
 	if len(ids) == 0 {
 		return protocol.Output{Kind: "sessions_removed", Data: ids}, []protocol.Event{}, nil
 	}
+	idTexts := make([]string, len(ids))
+	for i, id := range ids {
+		idTexts[i] = id.String()
+	}
+	idsJSON, err := json.Marshal(idTexts)
+	if err != nil {
+		return protocol.Output{}, nil, err
+	}
 	private := []protocol.ProviderID{}
-	for _, id := range ids {
-		// Only a forwarded session owns providers; a child shares its parent's.
-		if session, err := ReadSession(ctx, db, id); err != nil {
+	seen := make(map[string]bool, len(ids))
+	rows, err := db.QueryContext(ctx, `SELECT s.id,r.profile,r.roles,
+		EXISTS(SELECT 1 FROM agent_delegations d JOIN turns t ON t.id=d.turn WHERE t.session=s.id)
+		FROM sessions s JOIN session_revisions r ON r.session=s.id AND r.revision=s.revision
+		WHERE s.id IN (SELECT CAST(value AS TEXT) FROM json_each(?1)) AND s.state!='removed'`, string(idsJSON))
+	if err != nil {
+		return protocol.Output{}, nil, err
+	}
+	for rows.Next() {
+		var idText string
+		var profileBytes, rolesBytes []byte
+		var delegated bool
+		if err = rows.Scan(&idText, &profileBytes, &rolesBytes, &delegated); err != nil {
+			_ = rows.Close()
 			return protocol.Output{}, nil, err
-		} else if session.Profile != nil && session.Delegation == nil {
+		}
+		seen[idText] = true
+		// Only a forwarded session owns providers; a child shares its parent's.
+		if len(profileBytes) == 0 || delegated {
+			continue
+		}
+		var session protocol.Session
+		if err = json.Unmarshal(profileBytes, &session.Profile); err != nil {
+			_ = rows.Close()
+			return protocol.Output{}, nil, err
+		}
+		if err = json.Unmarshal(rolesBytes, &session.Roles); err != nil {
+			_ = rows.Close()
+			return protocol.Output{}, nil, err
+		}
+		if session.Profile != nil {
 			private = append(private, session.Profile.Provider.ID)
 			for _, provider := range session.Roles.Providers {
 				private = append(private, provider.ID)
+			}
+		}
+	}
+	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+		return protocol.Output{}, nil, err
+	}
+	for _, id := range ids {
+		if !seen[id.String()] {
+			if _, err := ReadSession(ctx, db, id); err != nil {
+				return protocol.Output{}, nil, err
 			}
 		}
 	}

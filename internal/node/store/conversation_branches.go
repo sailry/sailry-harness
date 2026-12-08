@@ -206,12 +206,28 @@ func rewindConversation(ctx context.Context, db *sql.Conn, input protocol.Comman
 	if err != nil {
 		return value, nil, err
 	}
+	retainedSet := make(map[protocol.TurnID]bool, len(retainedGroups))
+	for _, id := range conversationGroupTurns(retainedGroups) {
+		retainedSet[id] = true
+	}
+	bgRecords, err := readBodies[BackgroundRecord](ctx, db, "SELECT body FROM agent_background WHERE session=?1 AND state IN ('running','pending')", input.Session.String())
+	if err != nil {
+		return value, nil, err
+	}
 	if backup {
 		saved, _, e := branchConversation(ctx, db, protocol.CommandForkConversationPayload{Session: input.Session, Through: *head, ExpectedRevision: current.Revision}, true)
 		if e != nil {
 			return value, nil, e
 		}
 		value.Backup = &saved
+	}
+	for _, bg := range bgRecords {
+		if bg.Task.Turn != (protocol.TurnID{}) && !retainedSet[bg.Task.Turn] {
+			bg.Task.State, bg.Task.Delivery = protocol.ConversationBackgroundStateDismissed, nil
+			if err := saveBackgroundRecord(ctx, db, &bg); err != nil {
+				return value, nil, err
+			}
+		}
 	}
 	// A turn that ended before its input was recorded still holds that input
 	// in the queue. Once the conversation no longer lists the turn, sending it

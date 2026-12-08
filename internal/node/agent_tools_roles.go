@@ -87,7 +87,7 @@ func catalogIdentity(input map[string]json.RawMessage, target any) error {
 // catalogTools declares the role and team catalog tools. Definitions come from
 // and return to the catalog the settings pages edit; application targets only
 // this conversation, for future turn admission.
-func (node *Node) catalogTools(inv *store.AgentInvocation) []agentTool {
+func (node *Node) catalogTools(inv *store.AgentInvocation, includeSessionApply bool) []agentTool {
 	invalid := func(message string) error { return connectionFault(protocol.ErrorCodeInvalidRequest, message) }
 	changed := connectionFault(protocol.ErrorCodeRevisionConflict, "catalog entry changed")
 	revision := map[string]any{"type": "string", "pattern": "^[1-9][0-9]*$"}
@@ -233,12 +233,12 @@ func (node *Node) catalogTools(inv *store.AgentInvocation) []agentTool {
 	declared := []agentTool{
 		{
 			name:        "list_agents",
-			description: "List public agent definitions and exact revisions in this execution Node's catalog. Catalog edits affect new conversations only until explicitly applied; they never rewrite this turn's roster or existing children. No provider configuration or credentials are returned.",
+			description: "List public Bot / agent definitions and exact revisions in this execution Node's catalog. Catalog edits affect new conversations only until explicitly applied; they never rewrite this turn's roster or existing children. No provider configuration or credentials are returned.",
 			parameters:  empty(), readOnly: true, prepare: list("list_roles"), project: listedAgents(true),
 		},
 		{
 			name:        "add_agent",
-			description: "Add an agent definition to this execution Node's catalog. Use a unique lowercase key, display name and instructions. Optional model identifies an existing provider/model, never credentials. This does not change this conversation's roster; use apply_agents only when explicitly requested.",
+			description: "Add a Bot / agent definition to this execution Node's catalog. Use a unique lowercase key, display name and instructions. Optional model identifies an existing provider/model, never credentials. This does not change this conversation's roster; use apply_agents only when explicitly requested.",
 			parameters:  object([]any{"key", "name", "instructions"}, agent(false)),
 			prepare: func(_ context.Context, arguments json.RawMessage) (protocol.Command, error) {
 				input, valid := catalogInput(arguments, agentFields, "key", "name", "instructions")
@@ -261,7 +261,7 @@ func (node *Node) catalogTools(inv *store.AgentInvocation) []agentTool {
 		},
 		{
 			name:        "edit_agent",
-			description: "Edit one catalog agent using its exact ID and decimal-string revision from list_agents. Omitted fields are preserved; explicit null clears optional fields. Inspect conflicts instead of silently rebasing. Existing conversations, queued turns and children keep their captures until explicit application for future admission.",
+			description: "Edit one catalog Bot / agent using its exact ID and decimal-string revision from list_agents. Omitted fields are preserved; explicit null clears optional fields. Inspect conflicts instead of silently rebasing. Existing conversations, queued turns and children keep their captures until explicit application for future admission.",
 			parameters:  object(identity, agent(true)),
 			prepare: func(ctx context.Context, arguments json.RawMessage) (protocol.Command, error) {
 				output, err := node.agentCommand(ctx, inv, protocol.Command{Kind: "list_roles"}, catalogLost)
@@ -300,7 +300,7 @@ func (node *Node) catalogTools(inv *store.AgentInvocation) []agentTool {
 		},
 		{
 			name:        "delete_agent",
-			description: "Remove exactly one agent definition from this execution Node's catalog using its ID and decimal-string revision from list_agents. Confirm the user's intent before deletion. Existing conversations, queued turns and children retain their immutable definitions and history; this does not delete any conversation or automatically change its roster.",
+			description: "Delete (remove) exactly one Bot / agent definition from this execution Node's catalog using its ID and decimal-string revision from list_agents. Confirm the user's intent before deletion. Existing conversations, queued turns and children retain their immutable definitions and history; this does not delete any conversation or automatically change its roster.",
 			parameters:  object(identity, map[string]any{"id": text, "expected_revision": revision}),
 			prepare: func(_ context.Context, arguments json.RawMessage) (protocol.Command, error) {
 				input, expected, err := removal(arguments, "Inspect the agent and use its exact revision")
@@ -345,12 +345,12 @@ func (node *Node) catalogTools(inv *store.AgentInvocation) []agentTool {
 		},
 		{
 			name:        "list_teams",
-			description: "List teams and exact revisions in this execution Node's catalog. A squad lists its member Bot IDs; it coordinates itself and assigns work by each member's description. The virtual Default team (key default) is not listed and always selects the whole agent catalog. No provider configuration or credentials are returned.",
+			description: "List groups / teams (squads) and exact revisions in this execution Node's catalog. A squad lists its member Bot IDs; it coordinates itself and assigns work by each member's description. The virtual Default team (key default) is not listed and always selects the whole agent catalog. No provider configuration or credentials are returned.",
 			parameters:  empty(), readOnly: true, prepare: list("list_teams"), project: listedTeams(true),
 		},
 		{
 			name:        "add_team",
-			description: "Add a team to this execution Node's catalog. Use a unique lowercase key other than default, a display name and member Bot IDs from list_agents. Optional instructions add to how the squad coordinates; optional model identifies an existing provider/model, never credentials. This does not change this conversation's team; use apply_team only when explicitly requested.",
+			description: "Add a group / team (squad) to this execution Node's catalog. Use a unique lowercase key other than default, a display name and member Bot IDs from list_agents. Optional instructions add to how the squad coordinates; optional model identifies an existing provider/model, never credentials. This does not change this conversation's team; use apply_team only when explicitly requested.",
 			parameters:  object([]any{"key", "name"}, team(false)),
 			prepare: func(_ context.Context, arguments json.RawMessage) (protocol.Command, error) {
 				input, valid := catalogInput(arguments, teamFields, "key", "name")
@@ -372,7 +372,7 @@ func (node *Node) catalogTools(inv *store.AgentInvocation) []agentTool {
 		},
 		{
 			name:        "edit_team",
-			description: "Edit one catalog team using its exact ID and decimal-string revision from list_teams. Omitted fields are preserved; explicit null clears optional fields; members replaces the complete member list. Inspect conflicts instead of silently rebasing. Existing conversations, queued turns and children keep their captures until explicit application for future admission.",
+			description: "Edit one catalog group / team (squad) using its exact ID and decimal-string revision from list_teams. Omitted fields are preserved; explicit null clears optional fields; members replaces the complete member list. Inspect conflicts instead of silently rebasing. Existing conversations, queued turns and children keep their captures until explicit application for future admission.",
 			parameters:  object(identity, team(true)),
 			prepare: func(ctx context.Context, arguments json.RawMessage) (protocol.Command, error) {
 				output, err := node.agentCommand(ctx, inv, protocol.Command{Kind: "list_teams"}, catalogLost)
@@ -411,7 +411,7 @@ func (node *Node) catalogTools(inv *store.AgentInvocation) []agentTool {
 		},
 		{
 			name:        "delete_team",
-			description: "Remove exactly one team from this execution Node's catalog using its ID and decimal-string revision from list_teams. Confirm the user's intent before deletion. Member agents stay in the catalog. Existing conversations, queued turns and children retain their immutable captures; this does not delete any conversation or automatically change its team.",
+			description: "Delete (remove) exactly one group / team (squad) from this execution Node's catalog using its ID and decimal-string revision from list_teams. Confirm the user's intent before deletion. Member Bots stay in the catalog. Existing conversations, queued turns and children retain their immutable captures; this does not delete any conversation or automatically change its team.",
 			parameters:  object(identity, map[string]any{"id": text, "expected_revision": revision}),
 			prepare: func(_ context.Context, arguments json.RawMessage) (protocol.Command, error) {
 				input, expected, err := removal(arguments, "Inspect the team and use its exact revision")
@@ -451,6 +451,11 @@ func (node *Node) catalogTools(inv *store.AgentInvocation) []agentTool {
 			},
 			project: applied(true),
 		},
+	}
+	if !includeSessionApply {
+		declared = slices.DeleteFunc(declared, func(tool agentTool) bool {
+			return tool.name == "apply_agents" || tool.name == "apply_team"
+		})
 	}
 	for index := range declared {
 		declared[index].lost = catalogLost

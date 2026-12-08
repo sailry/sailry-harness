@@ -274,9 +274,17 @@ func (s *WebSocketSupervisor) runOnce(ctx context.Context, spec WSDesiredConnect
 
 	var stateMu sync.Mutex
 	var tickErrCh chan error
+	var tickDone chan struct{}
 	if spec.Declaration.Handlers.OnTick != "" && pingInterval > 0 {
 		tickErrCh = make(chan error, 1)
+		tickDone = make(chan struct{})
+		defer func() {
+			cancelConn()
+			_ = conn.Close()
+			<-tickDone
+		}()
 		go func() {
+			defer close(tickDone)
 			ticker := time.NewTicker(pingInterval)
 			defer ticker.Stop()
 			for {

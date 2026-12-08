@@ -126,7 +126,7 @@ func (r *renderer) render(c *ui.Context, m settings.MarketScope) {
 		// The cards' columns follow the width the page had in the last frame.
 		r.width = page.LayoutBounds().W - 48
 		page.Children(func() {
-			ui.Text(c, t("market_title")).FontSize(kit.RowFont)
+			ui.Text(c, t("market_title")).FontSize(kit.PageTitleFont)
 			searchKeys := []string{"market_search_plugins", "market_search_skills", "market_search_themes", "market_search_bots"}
 			search := searchKeys[0]
 			if m.MarketKind >= 0 && m.MarketKind < len(searchKeys) {
@@ -434,14 +434,14 @@ func marketSkillCard(c *ui.Context, m settings.MarketScope, x *viewmodel.Skill, 
 				ui.Row(c).FillWidth().MinWidth(0).Gap(10).AlignItems(ui.Center).Children(func() {
 					skillPicture(c, m, x, card)
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
+						ui.Text(c, x.Name).FontSize(kit.RowFont).SingleLine().Ellipsis("…")
 						publisher := x.Publisher
 						if publisher == "" {
 							publisher = x.Origin
 						}
 						if publisher != "" {
-							ui.Text(c, publisher).FontSize(kit.CaptionFont).Font("monospace").TextColor(p.MutedForeground).SingleLine()
+							ui.Text(c, publisher).FontSize(kit.CaptionFont).Font("monospace").TextColor(p.Description()).SingleLine().Ellipsis("…")
 						}
-						ui.Text(c, x.Name).FontSize(kit.RowFont).SingleLine()
 					})
 					if x.Verified {
 						kit.Badge(c, t("market_verified"), kit.Positive).Shrink(0).AlignSelf(ui.Start)
@@ -451,7 +451,7 @@ func marketSkillCard(c *ui.Context, m settings.MarketScope, x *viewmodel.Skill, 
 				if desc == "" {
 					desc = x.Origin
 				}
-				ui.Text(c, desc).FontSize(kit.RowFont).TextColor(p.MutedForeground).MaxLines(2).Height(36).FillWidth()
+				ui.Text(c, desc).FontSize(kit.RowFont).LineHeight(1.45).TextColor(p.MutedForeground).MaxLines(2).Height(42).FillWidth()
 			})
 		})
 		ui.Row(c.Key("footer")).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
@@ -638,13 +638,13 @@ func marketBotCard(c *ui.Context, m settings.MarketScope, x *viewmodel.MarketBot
 				ui.Row(c).FillWidth().MinWidth(0).Gap(10).AlignItems(ui.Center).Children(func() {
 					kit.RoleAvatar(c, x.ID, x.Avatar, kit.TileSize)
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
+						ui.Text(c, x.Name).FontSize(kit.RowFont).SingleLine().Ellipsis("…")
 						if key := strings.TrimSpace(x.ID); key != "" {
-							ui.Text(c, key).FontSize(kit.CaptionFont).Font("monospace").TextColor(p.MutedForeground).SingleLine()
+							ui.Text(c, key).FontSize(kit.CaptionFont).Font("monospace").TextColor(p.Description()).SingleLine().Ellipsis("…")
 						}
-						ui.Text(c, x.Name).FontSize(kit.RowFont).SingleLine()
 					})
 				})
-				ui.Text(c, x.Description).FontSize(kit.RowFont).TextColor(p.MutedForeground).MaxLines(2).Height(36).FillWidth()
+				ui.Text(c, x.Description).FontSize(kit.RowFont).LineHeight(1.45).TextColor(p.MutedForeground).MaxLines(2).Height(42).FillWidth()
 			})
 		})
 		ui.Row(c.Key("footer")).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {

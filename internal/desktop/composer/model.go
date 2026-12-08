@@ -57,8 +57,11 @@ type Context struct {
 	// conversation's assistant: Send and Queue carry no recipient, and a
 	// draft may mention several.
 	ExecutorMentions bool
-	// GroupMemberMentions lets a directory group address several members in one message.
+	// GroupMemberMentions lets a directory group or project team session address several members in one message.
 	GroupMemberMentions bool
+	// ShowRosterAtRoot expands the current team's mentionable Bots directly at
+	// the top of the @ picker instead of nesting them behind the Agents subpage.
+	ShowRosterAtRoot bool
 	// Interactions are the approvals and question the run waits on.
 	Interactions Interactions
 	// Activity is what runs around the conversation: the activity strip.
@@ -154,6 +157,10 @@ type Context struct {
 	// Outgoing is the message being sent to the queue, shown as a disabled
 	// row until the Node lists it; nil for none.
 	Outgoing *Queued
+	// EnterQueuesWhenRunning swaps Enter and Tab while a reply is running:
+	// Enter queues the draft and Tab guides the running reply instead of the
+	// default (Enter guides, Tab queues).
+	EnterQueuesWhenRunning bool
 }
 
 // TrayNotice describes a status strip stacked directly onto the top edge of

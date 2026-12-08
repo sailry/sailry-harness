@@ -533,6 +533,25 @@ func (r *Runtime) packageReport(c *ui.Context, err error) {
 	r.reportKeys(c, err, "plugins_failed", "plugins_settings_conflict", "plugins_unknown")
 }
 
+func (r *Runtime) skillReport(c *ui.Context, err error) {
+	if err == nil {
+		return
+	}
+	outcome, key := outcomeKey(err, "skills_install_failed", "plugins_settings_conflict", "plugins_unknown")
+	text := i18n.T(c, key)
+	if outcome == kit.Failed && key == "skills_install_failed" {
+		detail := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(faultMessage(err), "\r", " "), "\n", " "))
+		if detail != "" {
+			if runes := []rune(detail); len(runes) > 140 {
+				detail = strings.TrimSpace(string(runes[:137])) + "..."
+			}
+			text += ": " + detail
+		}
+	}
+	kit.Toast(c, outcome, text)
+	kit.RecordFailure("desktop", "skills_install_failed", outcome, err)
+}
+
 func packageCommandKey(command protocol.Command) string {
 	encoded, _ := json.Marshal(command)
 	return string(encoded)
@@ -593,7 +612,11 @@ func (r *Runtime) packageCommandReport(command protocol.Command, failed string, 
 					kit.Toast(c, kit.Done, i18n.T(c, "plugins_uninstalled"))
 				}
 			}
-			r.reportKeys(c, err, failed, "plugins_settings_conflict", "plugins_unknown")
+			if failed == "skills_install_failed" {
+				r.skillReport(c, err)
+			} else {
+				r.reportKeys(c, err, failed, "plugins_settings_conflict", "plugins_unknown")
+			}
 			if done != nil {
 				done(output, err == nil)
 			}

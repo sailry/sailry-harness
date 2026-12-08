@@ -88,10 +88,18 @@ func (inv *AgentInvocation) DiscussionRole() (*protocol.RoleProfile, bool) {
 	return BotRecipientRosterFor(inv.Session.Association, inv.Session.Config.Silent, inv.Turn.Roles)
 }
 
-func (inv *AgentInvocation) AddressedRole() *protocol.RoleReference {
-	recipient, err := readInputRecipient(inv.Message)
-	if err != nil || recipient.role.Revision == 0 {
+func (inv *AgentInvocation) AddressedRoles() []protocol.RoleReference {
+	roles, err := readInputRoles(inv.Message)
+	if err != nil {
 		return nil
 	}
-	return &recipient.role
+	return roles
+}
+
+func (inv *AgentInvocation) AddressedRole() *protocol.RoleReference {
+	roles := inv.AddressedRoles()
+	if len(roles) == 0 {
+		return nil
+	}
+	return &roles[0]
 }

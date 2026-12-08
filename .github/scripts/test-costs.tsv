@@ -5,7 +5,7 @@
 internal/node	*	116
 internal/desktop/conversation	*	48
 internal/node/knowledge/service	*	46
-internal/node/store	*	36
+internal/node/store	*	28
 modules/connections/desktop	*	36
 internal/node/agent/engine	*	30
 internal/desktop/kit	*	28
@@ -13,12 +13,15 @@ modules/knowledge/desktop	*	26
 internal/desktop/plugins	*	24
 modules/providers/desktop	*	24
 internal/node/backup	*	20
+internal/node/plugins	*	20
 modules/teams/desktop	*	18
 internal/desktop/settings	*	18
 internal/desktop/kit/crychic	*	16
+internal/node/agent/model	*	15
+internal/acceptance	*	14
 modules/connectors/desktop	*	14
+internal/node/host/deployment	*	12
 internal/localmodels/ocr	*	12
-internal/node/fswatch	*	12
 internal/desktop/picker	*	11
 internal/node/agent/compact	*	10
 modules/skills/desktop	*	9
@@ -28,6 +31,8 @@ internal/desktop/fileview	*	5
 modules/market/desktop	*	5
 internal/desktop/composer	*	3
 internal/desktop/acceptance	*	3
+internal/node/fswatch	*	3
+internal/node/logging	*	2
 internal/desktop/live	TestDemoMode	120
 internal/desktop/live	TestComposerSendRouting	60
 internal/desktop/live	TestPanelProjection	35

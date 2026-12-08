@@ -678,7 +678,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 		if mounted.spec.Draft != nil {
 			fixedRole = mounted.spec.Draft.Role
 		}
-		context, actions := r.scopedConversation(c, target, comp, draftScope, fixedRole, mounted.spec.ProjectMentions, mounted.spec.HideModeControls)
+		context, actions := r.scopedConversation(c, target, comp, draftScope, fixedRole, mounted.spec.ProjectMentions, mounted.spec.HideModeControls, mounted.spec.HideModelControls)
 		if profile := mounted.spec.Profile; profile != nil {
 			context.SingleModel, context.HideDevelopment = true, profile.HideDevelopment
 			context.Models, context.Teams = models, nil

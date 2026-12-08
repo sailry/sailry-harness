@@ -32,7 +32,7 @@ func stopProjectTask(ctx context.Context, db *sql.Conn, input protocol.StopProje
 		return protocol.Output{}, nil, err
 	}
 	turns, err := readBodies[protocol.ConversationRun](ctx, db, `SELECT a.body FROM agent_runs a JOIN turns t ON t.id=a.turn
-		WHERE t.session IN (SELECT value FROM json_each(?)) AND json_extract(a.body,'$.status') IN ('running','queued','stopping') ORDER BY t.rowid`, string(scope))
+		WHERE t.session IN (SELECT CAST(value AS TEXT) FROM json_each(?)) AND json_extract(a.body,'$.status') IN ('running','queued','stopping') ORDER BY t.rowid`, string(scope))
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}

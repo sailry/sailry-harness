@@ -25,23 +25,58 @@ func sessionRemovalScope(ctx context.Context, db *sql.Conn, command protocol.Com
 			return sessionRemovalScope(ctx, db, protocol.Command{Kind: "remove_session", Data: &protocol.CommandRemoveSessionPayload{Session: entry.Session, ExpectedRevision: entry.Revision}})
 		}
 		seen := map[protocol.SessionID]bool{}
-		var roots, selectedChildren []protocol.SessionID
+		idTexts := make([]string, 0, len(input.Expected))
 		for _, entry := range input.Expected {
 			if seen[entry.Session] {
 				return nil, invalid("session batch contains duplicate sessions")
 			}
 			seen[entry.Session] = true
-			value, err := ReadSession(ctx, db, entry.Session)
-			if err == nil {
-				err = checkRevision(value.Revision, entry.Revision)
-			}
-			if err != nil {
+			idTexts = append(idTexts, entry.Session.String())
+		}
+		idsJSON, err := encode(idTexts)
+		if err != nil {
+			return nil, err
+		}
+		type sessionMeta struct {
+			revision  uint64
+			delegated bool
+		}
+		metaByID := make(map[string]sessionMeta, len(idTexts))
+		rows, err := db.QueryContext(ctx, `SELECT s.id,s.revision,
+			EXISTS(SELECT 1 FROM agent_delegations d JOIN turns t ON t.id=d.turn WHERE t.session=s.id)
+			FROM sessions s
+			WHERE s.id IN (SELECT CAST(value AS TEXT) FROM json_each(?1)) AND s.state!='removed'`, string(idsJSON))
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var idText string
+			var meta sessionMeta
+			if err = rows.Scan(&idText, &meta.revision, &meta.delegated); err != nil {
+				_ = rows.Close()
 				return nil, err
 			}
-			if value.Delegation == nil {
-				roots = append(roots, value.ID)
+			metaByID[idText] = meta
+		}
+		if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+			return nil, err
+		}
+		var roots, selectedChildren []protocol.SessionID
+		for _, entry := range input.Expected {
+			meta, ok := metaByID[entry.Session.String()]
+			if !ok {
+				if _, err := ReadSession(ctx, db, entry.Session); err != nil {
+					return nil, err
+				}
+				return nil, invalid("session is unavailable")
+			}
+			if err := checkRevision(meta.revision, entry.Revision); err != nil {
+				return nil, err
+			}
+			if !meta.delegated {
+				roots = append(roots, entry.Session)
 			} else {
-				selectedChildren = append(selectedChildren, value.ID)
+				selectedChildren = append(selectedChildren, entry.Session)
 			}
 		}
 		return sessionRemovalTree(ctx, db, roots, selectedChildren)
@@ -56,7 +91,7 @@ func activeRemovalRuns(ctx context.Context, db *sql.Conn, ids []protocol.Session
 	if err != nil {
 		return nil, err
 	}
-	return readBodies[protocol.ConversationRun](ctx, db, "SELECT a.body FROM agent_runs a JOIN turns t ON t.id=a.turn WHERE t.session IN (SELECT value FROM json_each(?1)) AND json_extract(a.body,'$.status') IN ('running','stopping') ORDER BY t.rowid", string(sessions))
+	return readBodies[protocol.ConversationRun](ctx, db, "SELECT a.body FROM agent_runs a JOIN turns t ON t.id=a.turn WHERE t.session IN (SELECT CAST(value AS TEXT) FROM json_each(?1)) AND json_extract(a.body,'$.status') IN ('running','stopping') ORDER BY t.rowid", string(sessions))
 }
 
 // ErrSessionRemovalActive marks the removing transaction's busy fault when a
@@ -141,7 +176,7 @@ func discardQueuedRuns(ctx context.Context, db *sql.Conn, session protocol.Sessi
 // them. A rewound turn of a remaining session keeps its own session and stays.
 const unreachableTurns = `SELECT x.turn FROM (SELECT turn FROM file_checkpoints UNION SELECT turn FROM turn_attachments) x
 JOIN turns t ON t.id=x.turn JOIN sessions owner ON owner.id=t.session WHERE owner.state='removed'
-AND NOT EXISTS(SELECT 1 FROM sessions s WHERE s.state!='removed' AND EXISTS(SELECT 1 FROM conversation_turns h WHERE h.session=s.id AND h.turn=x.turn))`
+AND NOT EXISTS(SELECT 1 FROM conversation_turns h JOIN sessions s ON s.id=h.session WHERE h.turn=x.turn AND s.state!='removed')`
 
 // pruneRemovedSessions reclaims what only removed sessions can reach: their
 // artifacts, the checkpoint text of their turns and the attachments bound to

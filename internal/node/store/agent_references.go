@@ -221,13 +221,16 @@ func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol
 	var targets []string
 	var recipient string
 	var matchedTeam bool
+	multiAgent := allowMultiAgentRecipients(session)
+	agentIDs := map[protocol.RoleID]bool{}
 	for _, reference := range message.References {
 		kind := reference.Target.Kind
 		if kind == "agent" || kind == "team" {
 			if recipient == "agent" && kind == "agent" {
-				return invalid(frozenRoleRecipientMessage)
-			}
-			if recipient != "" {
+				if !multiAgent {
+					return invalid(frozenRoleRecipientMessage)
+				}
+			} else if recipient != "" {
 				return invalid("select at most one agent or team recipient")
 			}
 			recipient = kind
@@ -311,6 +314,10 @@ func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol
 			}
 		case "agent":
 			selected, _ := dispatchValue[protocol.RoleReference](reference.Target.Data)
+			if agentIDs[selected.ID] {
+				return invalid("references require distinct targets and bounded labels")
+			}
+			agentIDs[selected.ID] = true
 			if !slices.ContainsFunc(session.Roles.Profiles, func(profile protocol.RoleProfile) bool {
 				return profile.ID == selected.ID && profile.Revision == selected.Revision
 			}) {

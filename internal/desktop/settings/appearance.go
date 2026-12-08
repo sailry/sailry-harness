@@ -56,7 +56,11 @@ func appearance(c *ui.Context, look Look, m *Model) {
 			kit.SegmentedRow(c, "view-size", i18n.T(c, "settings_view_size"), "", &m.ViewZoom, levels...)
 			title := i18n.T(c, "settings_message_text_size")
 			kit.WideRow(c, "text-size", title, "", func() {
-				ui.StepSlider(c.Key("slider"), &m.TextSize, MinTextSize, MaxTextSize, 1).Label(title).Grow(1).Shrink(1).MinWidth(0)
+				p := theme.Of(c)
+				ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+					ui.StepSlider(c.Key("slider"), &m.TextSize, MinTextSize, MaxTextSize, 1).Label(title).Grow(1).Shrink(1).MinWidth(0)
+					ui.Textf(c, "%dpx", int(m.TextSize+0.5)).FontSize(kit.RowFont).FontFeatures("tnum").Width(40).TextAlign(ui.End).TextColor(p.SurfaceForeground)
+				})
 			})
 			kit.SwitchRow(c, "effects", i18n.T(c, "appearance_effects"), "", look.Effects)
 			if look.WelcomeCompact != nil {
@@ -83,7 +87,15 @@ func appearance(c *ui.Context, look Look, m *Model) {
 			appearanceNotice(c, look.Live)
 		})
 	}, func() {
-		gallery := ui.Grid(c.Key("gallery")).Columns(3).Gap(12).FillWidth()
+		cols := 3
+		if w, _ := c.Size(); w > 0 {
+			if w < 640 {
+				cols = 1
+			} else if w < 900 {
+				cols = 2
+			}
+		}
+		gallery := ui.Grid(c.Key("gallery")).Columns(cols).Gap(12).FillWidth()
 		d := ui.Local(gallery, themeDetails{}, func() themeDetails { return themeDetails{} })
 		d.live = look.Live
 		d.actions = look.Actions
@@ -176,18 +188,25 @@ func themeCard(c *ui.Context, pkg *theme.Package, look Look, d *themeDetails) {
 	title := name(c, pkg)
 	b := ui.ButtonBase(c.Key(pkg.ID)).Label(title).MinWidth(0).Radius(p.RadiusLg).Border(1, p.Border).Clip().
 		Cursor(ui.CursorPointer).AccessSelected(selected)
-	if b.Hovered() || b.Pressed() || selected {
-		b.Background(p.Active)
+	hovered := b.Hovered() || b.Pressed() || b.FocusWithin()
+	if selected {
+		b.Border(2, p.Primary)
+	} else if hovered {
+		b.Border(1, p.Foreground.Alpha(0.2))
+	}
+	footerBg := p.Surface
+	if hovered {
+		footerBg = p.Hover.Over(p.Surface)
 	}
 	b.Children(func() {
 		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
 			ThemeMiniature(c, pkg, p.Dark)
-			ui.Row(c).FillWidth().Padding(12).Gap(8).Background(p.Surface).Children(func() {
-				ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.SurfaceForeground)
+			ui.Row(c).FillWidth().Padding(10, 12).Gap(8).AlignItems(ui.Center).Background(footerBg).Children(func() {
+				ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0).TextColor(p.SurfaceForeground)
 				if selected {
-					ui.Icon(c, icons.CircleCheck).FontSize(16).TextColor(p.Orange).Label(i18n.T(c, "appearance_selected"))
+					ui.Icon(c, icons.CircleCheck).FontSize(16).TextColor(p.Primary).Label(i18n.T(c, "appearance_selected")).Shrink(0)
 				} else {
-					ui.Icon(c, icons.Palette).FontSize(16).TextColor(p.MutedForeground)
+					ui.Icon(c, icons.Palette).FontSize(16).TextColor(p.MutedForeground).Shrink(0)
 				}
 			})
 		})
@@ -322,7 +341,7 @@ func details(c *ui.Context, d *themeDetails, look Look) {
 		kit.DialogFooter(c, func() {
 			kit.Secondary(c.Key("close"), i18n.T(c, "close")).OnClick(func() { d.open = false })
 			if d.importing != nil {
-				kit.SecondaryBusy(c.Key("install"), i18n.T(c, "plugins_install"), d.importing.Pending).OnClick(func() {
+				kit.PrimaryBusy(c.Key("install"), i18n.T(c, "plugins_install"), false, d.importing.Pending).OnClick(func() {
 					d.importing.Pending = true
 					d.importing.Install(func(ok bool) {
 						d.importing.Pending = false
@@ -332,7 +351,8 @@ func details(c *ui.Context, d *themeDetails, look Look) {
 					})
 				})
 			} else {
-				kit.Secondary(c.Key("apply"), i18n.T(c, "appearance_select")).OnClick(func() { apply(pkg, look) })
+				label := i18n.T(c, "appearance_select")
+				kit.Primary(c.Key("apply"), label, false).Children(func() { ui.Text(c, label).FontSize(kit.RowFont).SingleLine() }).OnClick(func() { apply(pkg, look) })
 			}
 		})
 	}).Width(w).Label(title)
@@ -349,25 +369,25 @@ func transparency(c *ui.Context, s *theme.Surfaces) {
 				opacity *float32
 			}{{"appearance_main_transparency", &s.Main}, {"appearance_sidebar_transparency", &s.Sidebar}} {
 				title := i18n.T(c, row.key)
-				kit.Row(c, row.key, title, "", func() {
+				kit.WideRow(c, row.key, title, "", func() {
 					v := float64(1-*row.opacity) * 100 / 0.55
-					ui.Row(c).Width(240).Gap(12).Children(func() {
-						if ui.Slider(c.Key("slider"), &v, 0, 100).Label(title).Grow(1).Changed() {
+					ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+						if ui.Slider(c.Key("slider"), &v, 0, 100).Label(title).Grow(1).Shrink(1).MinWidth(0).Changed() {
 							*row.opacity = float32(1 - v*0.55/100)
 						}
-						ui.Textf(c, "%d%%", int(v+0.5)).FontSize(kit.RowFont).Width(40).TextAlign(ui.End).TextColor(p.SurfaceForeground)
+						ui.Textf(c, "%d%%", int(v+0.5)).FontSize(kit.RowFont).FontFeatures("tnum").Width(40).TextAlign(ui.End).TextColor(p.SurfaceForeground)
 					})
 				})
 			}
 			// How much the columns blur a theme's window art, 0 to 100.
 			title := i18n.T(c, "appearance_blur")
-			kit.Row(c, "appearance_blur", title, "", func() {
+			kit.WideRow(c, "appearance_blur", title, "", func() {
 				v := float64(s.Blur) * 100
-				ui.Row(c).Width(240).Gap(12).Children(func() {
-					if ui.Slider(c.Key("slider"), &v, 0, 100).Label(title).Grow(1).Changed() {
+				ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+					if ui.Slider(c.Key("slider"), &v, 0, 100).Label(title).Grow(1).Shrink(1).MinWidth(0).Changed() {
 						s.Blur = float32(v / 100)
 					}
-					ui.Textf(c, "%d%%", int(v+0.5)).FontSize(kit.RowFont).Width(40).TextAlign(ui.End).TextColor(p.SurfaceForeground)
+					ui.Textf(c, "%d%%", int(v+0.5)).FontSize(kit.RowFont).FontFeatures("tnum").Width(40).TextAlign(ui.End).TextColor(p.SurfaceForeground)
 				})
 			})
 		})

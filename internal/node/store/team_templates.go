@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"slices"
+	"strings"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -60,11 +61,42 @@ func installTeamTemplate(ctx context.Context, db *sql.Conn, key string) (protoco
 // Existing profiles or profiles where the user later deleted the starter Bot
 // are left untouched.
 func EnsureDefaultRoster(ctx context.Context, db *sql.Conn) error {
+	return EnsureDefaultRosterForLocale(ctx, db, "")
+}
+
+// EnsureDefaultRosterForLocale seeds the starter Bot in the requested UI locale
+// on a brand-new profile, and keeps an unmodified built-in starter Bot aligned
+// with the current app locale on subsequent launches without touching
+// user-edited or deleted Bots.
+func EnsureDefaultRosterForLocale(ctx context.Context, db *sql.Conn, locale string) error {
 	settings, err := ReadTeamSettings(ctx, db)
 	if err != nil {
 		return err
 	}
 	if settings.DefaultRosterSeeded {
+		if strings.TrimSpace(locale) == "" {
+			return nil
+		}
+		roles, err := ReadRoles(ctx, db)
+		if err != nil {
+			return err
+		}
+		target := protocol.DefaultBotTemplateForLocale(locale)
+		for _, role := range roles {
+			if !protocol.IsUnmodifiedDefaultBot(role) {
+				continue
+			}
+			if role.Name == target.Name && role.Description == target.Description && role.Instructions == target.Instructions {
+				continue
+			}
+			updated := role
+			updated.Name = target.Name
+			updated.Description = target.Description
+			updated.Instructions = target.Instructions
+			if _, err := putRole(ctx, db, updated, role.Revision); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 	roles, err := ReadRoles(ctx, db)
@@ -76,7 +108,7 @@ func EnsureDefaultRoster(ctx context.Context, db *sql.Conn) error {
 		return err
 	}
 	if len(roles) == 0 && len(teams) == 0 {
-		r := protocol.DefaultBotTemplate()
+		r := protocol.DefaultBotTemplateForLocale(locale)
 		r.ID = protocol.NewRoleID()
 		if _, err := putRole(ctx, db, r, 0); err != nil {
 			return err

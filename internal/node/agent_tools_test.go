@@ -1195,3 +1195,130 @@ func TestWorkspaceRevisionsTrackPatchReceipts(t *testing.T) {
 		t.Fatalf("rewound history: %v", observed.paths)
 	}
 }
+
+func TestCatalogToolsAvailableInProjectlessBotSessions(t *testing.T) {
+	t.Parallel()
+	node, err := Start(t.Context(), filepath.Join(t.TempDir(), "profile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = node.Stop(context.Background()) })
+
+	toolNames := func(inv *store.AgentInvocation) map[string]string {
+		tools, err := node.agentTools(inv)
+		if err != nil {
+			t.Fatalf("agentTools: %v", err)
+		}
+		out := make(map[string]string, len(tools))
+		for _, tool := range tools {
+			out[tool.Definition.Name] = tool.Definition.Description
+		}
+		return out
+	}
+
+	// Projectless / Bot session gets all 8 catalog CRUD tools (no session-level apply_agents/apply_team).
+	projectless := &store.AgentInvocation{
+		Caller:  node.ID(),
+		Session: protocol.Session{ID: protocol.NewSessionID()},
+	}
+	botTools := toolNames(projectless)
+	for _, want := range []string{"list_agents", "add_agent", "edit_agent", "delete_agent"} {
+		desc, ok := botTools[want]
+		if !ok {
+			t.Fatalf("projectless session missing %q: %v", want, botTools)
+		}
+		if !strings.Contains(desc, "Bot") {
+			t.Fatalf("%q description missing Bot keyword for tool_search: %q", want, desc)
+		}
+	}
+	for _, want := range []string{"list_teams", "add_team", "edit_team", "delete_team"} {
+		desc, ok := botTools[want]
+		if !ok {
+			t.Fatalf("projectless session missing %q: %v", want, botTools)
+		}
+		if !strings.Contains(desc, "group") {
+			t.Fatalf("%q description missing group keyword for tool_search: %q", want, desc)
+		}
+	}
+	for _, forbidden := range []string{"apply_agents", "apply_team"} {
+		if _, exists := botTools[forbidden]; exists {
+			t.Fatalf("projectless session unexpectedly exposed %q", forbidden)
+		}
+	}
+
+	// Project session gets all 10 catalog tools including apply_agents and apply_team.
+	projID := protocol.NewProjectID()
+	withProject := &store.AgentInvocation{
+		Caller:   node.ID(),
+		Session:  protocol.Session{ID: protocol.NewSessionID()},
+		Worktree: protocol.Worktree{Project: &projID},
+	}
+	projTools := toolNames(withProject)
+	for _, want := range []string{"list_agents", "add_agent", "edit_agent", "delete_agent", "apply_agents", "list_teams", "add_team", "edit_team", "delete_team", "apply_team"} {
+		if _, ok := projTools[want]; !ok {
+			t.Fatalf("project session missing %q", want)
+		}
+	}
+
+	// Restricted resource session without assistant gets no catalog tools.
+	restricted := &store.AgentInvocation{
+		Caller:  node.ID(),
+		Session: protocol.Session{ID: protocol.NewSessionID()},
+	}
+	restricted.Turn.Config.Resource = &protocol.ConnectionResource{}
+	restrictedTools := toolNames(restricted)
+	for _, forbidden := range []string{"list_agents", "add_agent", "edit_agent", "delete_agent", "list_teams", "add_team", "edit_team", "delete_team"} {
+		if _, exists := restrictedTools[forbidden]; exists {
+			t.Fatalf("restricted session unexpectedly exposed %q", forbidden)
+		}
+	}
+
+	// Execute add_agent -> edit_agent -> delete_agent end-to-end from the projectless invocation.
+	tools, err := node.agentTools(projectless)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runTool := func(name, id, args string) map[string]any {
+		for i := range tools {
+			if tools[i].Definition.Name != name {
+				continue
+			}
+			req := canonical.ToolRequest{ID: id, Name: name, Arguments: json.RawMessage(args)}
+			if err := tools[i].Prepare(t.Context(), req); err != nil {
+				t.Fatalf("%s Prepare: %v", name, err)
+			}
+			res := tools[i].Execute(t.Context(), req)
+			if res.Failure != nil {
+				t.Fatalf("%s Execute: failure=%+v", name, res.Failure)
+			}
+			raw, err := json.Marshal(res.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var decoded map[string]any
+			if json.Unmarshal(raw, &decoded) == nil {
+				return decoded
+			}
+			return nil
+		}
+		t.Fatalf("tool %q not found", name)
+		return nil
+	}
+
+	added := runTool("add_agent", "c1", `{"key":"helper-bot","name":"Helper Bot","instructions":"Help with daily tasks"}`)
+	agentID, _ := added["id"].(string)
+	rev1, _ := added["revision"].(string)
+	if agentID == "" || rev1 != "1" {
+		t.Fatalf("add_agent result = %+v", added)
+	}
+	edited := runTool("edit_agent", "c2", `{"id":"`+agentID+`","expected_revision":"`+rev1+`","name":"Helper Bot v2"}`)
+	rev2, _ := edited["revision"].(string)
+	if edited["name"] != "Helper Bot v2" || rev2 != "2" {
+		t.Fatalf("edit_agent result = %+v", edited)
+	}
+	runTool("delete_agent", "c3", `{"id":"`+agentID+`","expected_revision":"`+rev2+`"}`)
+	remaining := commandFixture(t, node, protocol.Command{Kind: "list_roles"}).Data.([]protocol.RoleProfile)
+	if len(remaining) != 0 {
+		t.Fatalf("delete_agent left %+v", remaining)
+	}
+}

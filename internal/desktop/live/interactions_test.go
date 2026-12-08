@@ -226,18 +226,18 @@ func interactionKinds(t *testing.T) {
 	}
 	defer r.Close()
 	r.App.Mode = theme.Dark
-	tester := ui.NewTesterWith(r.App.View, 1280, 820, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceTransparency: true}})
+	tester := ui.NewTesterWith(r.App.View, 1280, 820, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: os.Getenv("SAILRY_UI_SHOTS") == ""}})
 	tester.SetLocale("zh-CN")
 	liveTesterScale(tester, "SAILRY_UI_SHOTS")
 	text := func(key string, args ...any) string { return i18n.In("zh-CN", key, args...) }
 	frames := func() {
-		for range 3 {
+		for range 2 {
 			tester.Advance(200 * time.Millisecond)
 			tester.Frame()
 		}
 	}
 	settle := func() {
-		for range 4 {
+		for range 2 {
 			r.workers.Wait()
 			tester.Advance(200 * time.Millisecond)
 			tester.Frame()
@@ -245,7 +245,7 @@ func interactionKinds(t *testing.T) {
 	}
 	wait := func(what string, done func() bool) {
 		t.Helper()
-		for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
 			settle()
 			if done() {
 				return

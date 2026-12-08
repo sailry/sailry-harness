@@ -198,8 +198,8 @@ func (state *State) ContributedPages(c *ui.Context) []PluginPage {
 
 func settingsNavigation(view *ui.Context, state *State, page PluginPage, selected bool) {
 	palette := theme.Of(view)
-	button := ui.ButtonBase(view.Key(string(page.Section))).Label(page.Label).Height(28).PaddingX(8).Gap(8).Radius(palette.Radius).
-		Justify(ui.Start).TextColor(palette.SidebarForeground)
+	button := ui.ButtonBase(view.Key(string(page.Section))).Label(page.Label).Height(32).PaddingX(8).Gap(8).Radius(palette.Radius).
+		Justify(ui.Start).Cursor(ui.CursorPointer).TextColor(palette.SidebarForeground)
 	button.Background(palette.SidebarItem(selected, button.Hovered())).AccessSelected(selected)
 	if selected {
 		button.TextColor(palette.SidebarAccentForeground)

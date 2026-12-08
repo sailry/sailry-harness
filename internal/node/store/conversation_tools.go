@@ -68,6 +68,7 @@ func (requests toolRequests) find(ctx context.Context, db *sql.Conn, record cano
 				return nil, e
 			}
 			rows, err = db.QueryContext(ctx, `SELECT sequence,body FROM agent_events WHERE turn=?1 AND sequence<=?2
+ AND json_extract(body,'$.kind')='message' AND json_extract(body,'$.provenance.author')='assistant'
  AND (typeof(body)!='blob' OR instr(body,?6)>0)
  AND json_extract(body,'$.provenance.branch')=?3 AND EXISTS(
  SELECT 1 FROM json_each(body,'$.content') part WHERE json_extract(part.value,'$.type')='tool_request'
@@ -77,7 +78,7 @@ func (requests toolRequests) find(ctx context.Context, db *sql.Conn, record cano
 			if e != nil {
 				return nil, e
 			}
-			rows, err = db.QueryContext(ctx, `SELECT sequence,body FROM agent_events WHERE turn=?1 AND EXISTS(
+			rows, err = db.QueryContext(ctx, `SELECT sequence,body FROM agent_events WHERE turn=?1 AND json_extract(body,'$.kind')='message' AND json_extract(body,'$.provenance.author')='assistant' AND EXISTS(
  SELECT 1 FROM json_each(body,'$.content') part WHERE json_extract(part.value,'$.type')='tool_request'
  AND json_extract(part.value,'$.id') IN (SELECT key FROM json_each(?2)))`, record.Turn.String(), string(ids))
 		}

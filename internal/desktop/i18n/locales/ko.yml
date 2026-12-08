@@ -971,6 +971,10 @@ settings_language_system: 시스템 설정 따르기
 settings_language_traditional_chinese: 繁體中文
 settings_message_display: 메시지 표시
 settings_message_display_description: 컴팩트 모드는 추론을 숨기고 같은 도구를 한 줄로 묶으며 세부 정보를 펼치지 않습니다
+settings_message_send_mode: 메시지 전송 방식
+settings_message_send_mode_description: 응답 중 기본값은 Tab 대기열 전송, Enter 즉시 안내이며 전환하면 서로 바뀝니다
+message_send_mode_tab: Tab
+message_send_mode_enter: Enter
 settings_message_text_size: 글자 크기
 settings_messages: 메시지
 settings_name: 이름
@@ -1170,6 +1174,7 @@ market_theme_current: 사용 중
 market_details_source_official: 공식 카탈로그
 market_details_source_community: 커뮤니티
 skills_no_matches: 일치하는 스킬이 없음
+skills_install_failed: 스킬 설치 실패
 market_theme_apply: 적용
 market_theme_builtin: 기본 제공
 plugins_settings_title: 플러그인 설정

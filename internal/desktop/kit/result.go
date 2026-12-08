@@ -97,9 +97,9 @@ func Result(c *ui.Context, p ResultProps) ui.Element {
 		ui.Row(c.Key("media")).Size(48, 48).Radius(24).Center().Background(bg).Shrink(0).Children(func() {
 			ui.Icon(c, glyph).FontSize(24).TextColor(fg)
 		})
-		ui.Text(c, p.Title).FontSize(RowFont).TextAlign(ui.Center).MaxWidth(resultWidth).TextColor(pal.MutedForeground)
+		ui.Text(c, p.Title).FontSize(RowFont).TextAlign(ui.Center).MaxWidth(resultWidth).TextColor(pal.HeadingInk())
 		if p.SubTitle != "" {
-			ui.Text(c, p.SubTitle).FontSize(RowFont).TextAlign(ui.Center).MaxWidth(resultWidth).TextColor(pal.Description())
+			ui.Text(c, p.SubTitle).FontSize(CaptionFont).LineHeight(1.45).TextAlign(ui.Center).MaxWidth(resultWidth).TextColor(pal.Description())
 		}
 		if p.Extra != nil {
 			ui.Row(c).Padding(4, 0, 0, 0).Gap(8).Wrap().Justify(ui.Center).AlignItems(ui.Center).Children(p.Extra)

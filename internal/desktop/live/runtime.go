@@ -90,6 +90,8 @@ type Runtime struct {
 	// besides their own keys.
 	delivered uint64
 
+	sidebarCache sidebarCacheState
+
 	controller *client.Client
 	ctx        context.Context
 	// filePreview is the window's preview dialog (file_preview.go).
@@ -391,6 +393,7 @@ func NewWithAssembly(ctx context.Context, controller *client.Client, prefs *pref
 	r.conversationPending = map[string]protocol.TurnID{}
 	r.conversationCreations = map[string]*conversationCreation{}
 	r.conversationCreating = map[string]bool{}
+	r.invalidateSidebar()
 	r.listSidebar()
 	r.ensureConversationSelection()
 	r.unsubscribe = controller.OnChange(r.changed)

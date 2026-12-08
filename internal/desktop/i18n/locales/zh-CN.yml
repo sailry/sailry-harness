@@ -971,6 +971,10 @@ settings_language_system: 跟随系统
 settings_language_traditional_chinese: 繁體中文
 settings_message_display: 消息显示
 settings_message_display_description: 简洁模式隐藏思考过程，同类工具合并为一行且不再展开
+settings_message_send_mode: 消息发送方式
+settings_message_send_mode_description: 回复进行中默认 Tab 排队发送、Enter 引导，切换后两者互换
+message_send_mode_tab: Tab
+message_send_mode_enter: Enter
 settings_message_text_size: 文字大小
 settings_messages: 消息
 settings_name: 名称
@@ -1170,6 +1174,7 @@ market_theme_current: 使用中
 market_details_source_official: 官方目录
 market_details_source_community: 社区
 skills_no_matches: 没有匹配的技能
+skills_install_failed: 技能安装失败
 market_theme_apply: 应用
 market_theme_builtin: 内置
 plugins_settings_title: 插件配置

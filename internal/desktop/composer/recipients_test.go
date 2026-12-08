@@ -358,3 +358,53 @@ func TestGroupMembersShareOneAddressedMessage(t *testing.T) {
 		t.Fatalf("group message %q addressed %v", message.Text, ids)
 	}
 }
+
+func TestProjectTeamComposerExpandsRosterAtRootAndAllowsMultiBotMentions(t *testing.T) {
+	uitest.Parallel(t)
+	roleA := composer.Reference{ID: "role-a", Kind: composer.Agent, Label: "Maya", Description: "UI", Insert: `{"id":"role-a","revision":1}`}
+	roleB := composer.Reference{ID: "role-b", Kind: composer.Agent, Label: "Liam", Description: "Backend", Insert: `{"id":"role-b","revision":2}`}
+	file := composer.Reference{ID: "notes", Kind: composer.File, Label: "notes.txt"}
+	ctx := &composer.Context{
+		ShowRosterAtRoot:    true,
+		GroupMemberMentions: true,
+		References: []composer.Reference{
+			file,
+			{ID: "context", Kind: composer.Page, Label: "reference_context", Key: true},
+			recipientRoster(roleA, roleB),
+		},
+	}
+	tt, _, actions := recipientComposer(t, ctx)
+	tt.Type("@")
+	tt.Frame()
+	var options []string
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleOption {
+			options = append(options, info.Name)
+		}
+	}
+	if len(options) < 3 || options[0] != "Maya" || options[1] != "Liam" {
+		t.Fatalf("bare @ in project team session listed %q; want team roles at top", options)
+	}
+	if slices.Contains(options, i18n.In("en", "reference_agents")) {
+		t.Fatalf("project team bare @ duplicated the agents sub-page: %q", options)
+	}
+	recipientKey(tt, ui.KeyEnter)
+	tt.Type("and @Liam")
+	tt.Frame()
+	recipientKey(tt, ui.KeyEnter)
+	tt.Type("check @notes")
+	tt.Frame()
+	recipientKey(tt, ui.KeyEnter)
+	recipientKey(tt, ui.KeyEnter)
+	if len(actions.sent) != 1 {
+		t.Fatalf("sent %d messages, want 1", len(actions.sent))
+	}
+	sent := actions.sent[0]
+	var ids []string
+	for _, ref := range sent.References {
+		ids = append(ids, ref.ID)
+	}
+	if sent.Text != "@Maya and @Liam check @notes.txt" || !slices.Equal(ids, []string{"role-a", "role-b", "notes"}) {
+		t.Fatalf("project team multi-bot send = %q refs=%v", sent.Text, ids)
+	}
+}

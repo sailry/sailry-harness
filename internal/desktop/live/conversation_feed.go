@@ -49,7 +49,10 @@ func samePageMetadata(a, b protocol.ConversationPage) bool {
 		return false
 	}
 	for i := range a.Runs {
-		if a.Runs[i].Turn != b.Runs[i].Turn || a.Runs[i].Status != b.Runs[i].Status || a.Runs[i].Sequence != b.Runs[i].Sequence {
+		if a.Runs[i].Turn != b.Runs[i].Turn || a.Runs[i].Status != b.Runs[i].Status || a.Runs[i].Sequence != b.Runs[i].Sequence ||
+			(a.Runs[i].Joined == nil) != (b.Runs[i].Joined == nil) ||
+			(a.Runs[i].Joined != nil && *a.Runs[i].Joined != *b.Runs[i].Joined) ||
+			(a.Runs[i].Input != nil) != (b.Runs[i].Input != nil) {
 			return false
 		}
 	}
@@ -64,7 +67,7 @@ func (r *Runtime) prepareConversationWith(id protocol.SessionID, state client.Co
 	r.enrichDetails(v, state, language)
 	r.enrichQueue(v, state.Snapshot.Page.Queue)
 	// Pure streaming draft deltas leave Page.Entries and Page.Runs untouched;
-	// reuse the previously scanned references, attachments and control facts.
+	// reuse the previously scanned references, attachments, and control facts.
 	if cached != nil && cached.language == language && samePageMetadata(state.Snapshot.Page, cached.state.Snapshot.Page) {
 		p.references = cached.references
 		p.attachments = cached.attachments

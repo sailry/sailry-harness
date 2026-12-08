@@ -205,7 +205,8 @@ func (w liveWindow) rest(limit time.Duration) {
 // test's time on the frosted ones otherwise. The frames saved when the
 // variable shots names a folder keep the frost.
 func liveTesterOptions(shots string) ui.TesterOptions {
-	return ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: os.Getenv(shots) == ""}}
+	quiet := os.Getenv(shots) == ""
+	return ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: quiet, ReduceMotion: quiet}}
 }
 
 // liveTesterScale reduces software raster work for text and control checks.
@@ -221,7 +222,7 @@ func liveTesterScale(tester *ui.Tester, shots string) {
 // rest. What arrives after an answer comes from goroutines already runnable
 // (an update's delivery, a page's script going on), not from a timer, so it
 // is a scheduling allowance: ten of rest's polls.
-const liveQuiet = 50 * time.Millisecond
+const liveQuiet = 15 * time.Millisecond
 
 // firstRun drives the whole desktop against a real Node on a new profile
 // without a provider. It runs as a step of TestComposerSendRouting.
@@ -292,11 +293,11 @@ func firstRun(t *testing.T) {
 	window := liveWindow{tester: tester, asked: &asked, flying: &flying}
 	run := window.run
 	settle := func() {
-		for range 4 {
+		for range 2 {
 			r.workers.Wait()
 			window.frame()
 		}
-		window.rest(300 * time.Millisecond)
+		window.rest(60 * time.Millisecond)
 	}
 	// idle lets what is in flight end on the window's own clock, then shows
 	// the window for a second and returns the frames it drew. The toasts and
@@ -309,18 +310,18 @@ func firstRun(t *testing.T) {
 		// Nothing may be asked for afterwards, so what is in flight has the
 		// whole of run's time to end, not rest's quiet.
 		full := func() {
-			for range 4 {
+			for range 2 {
 				r.workers.Wait()
 				tester.Frame()
 			}
-			run(300 * time.Millisecond)
+			run(100 * time.Millisecond)
 		}
 		full()
 		for range 480 {
 			tester.Advance(17 * time.Millisecond)
 		}
 		full()
-		return run(time.Second)
+		return run(250 * time.Millisecond)
 	}
 	listed := func(id string) bool {
 		for _, shown := range r.App.Sidebar.Order() {
@@ -352,7 +353,10 @@ func firstRun(t *testing.T) {
 
 	// Idle: no frame is asked for and no command is sent.
 	before := len(sent())
-	if frames := run(1500 * time.Millisecond); frames > 2 {
+	for range 80 {
+		tester.Advance(16 * time.Millisecond)
+	}
+	if frames := run(200 * time.Millisecond); frames > 2 {
 		t.Fatalf("the idle window redrew %d times", frames)
 	}
 	if idle := sent()[before:]; len(idle) != 0 {

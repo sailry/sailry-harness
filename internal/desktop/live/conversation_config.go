@@ -223,6 +223,40 @@ func (owner *Runtime) rememberOwnerDraftComposers(root *Runtime) {
 		if comp.Host != "" && comp.Host != cv.Node {
 			continue
 		}
+		ownerCursor := owner.snapshot().Cursor
+		if comp.Role == "" && len(comp.MemberModels) == 0 &&
+			state.draftSnapValid &&
+			state.draftSnap.rootDelivered == root.delivered &&
+			state.draftSnap.ownerCursor == ownerCursor &&
+			state.draftSnap.baseRevision == owner.composerBaseRevision &&
+			state.draftSnap.project == comp.Project &&
+			state.draftSnap.role == comp.Role &&
+			state.draftSnap.model == comp.Model &&
+			state.draftSnap.mode == comp.Mode &&
+			state.draftSnap.permission == comp.Permission &&
+			state.draftSnap.team == comp.Team &&
+			state.draftSnap.effort == comp.Effort &&
+			maps.Equal(state.draftSnap.features, comp.Features) {
+			continue
+		}
+		if comp.Role == "" && len(comp.MemberModels) == 0 {
+			state.draftSnap = draftComposerSnap{
+				model:         comp.Model,
+				mode:          comp.Mode,
+				permission:    comp.Permission,
+				team:          comp.Team,
+				project:       comp.Project,
+				role:          comp.Role,
+				effort:        comp.Effort,
+				rootDelivered: root.delivered,
+				ownerCursor:   ownerCursor,
+				baseRevision:  owner.composerBaseRevision,
+				features:      maps.Clone(comp.Features),
+			}
+			state.draftSnapValid = true
+		} else {
+			state.draftSnapValid = false
+		}
 		key := owner.composerKey(comp) + "\x00" + comp.Team
 		if key == state.draftConfig {
 			continue

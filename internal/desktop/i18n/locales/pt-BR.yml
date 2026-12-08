@@ -971,6 +971,10 @@ settings_language_system: Seguir o sistema
 settings_language_traditional_chinese: 繁體中文
 settings_message_display: Exibição de mensagem
 settings_message_display_description: O modo compacto oculta o raciocínio e agrupa ferramentas adjacentes
+settings_message_send_mode: Envio de mensagens
+settings_message_send_mode_description: Durante a resposta, Tab enfileira e Enter orienta por padrão; ao alternar, as teclas se invertem
+message_send_mode_tab: Tab
+message_send_mode_enter: Enter
 settings_message_text_size: Tamanho do texto
 settings_messages: Mensagens
 settings_name: Nome
@@ -1170,6 +1174,7 @@ market_theme_current: Em uso
 market_details_source_official: Catálogo oficial
 market_details_source_community: Comunidade
 skills_no_matches: Sem habilidades correspondentes
+skills_install_failed: Falha ao instalar a habilidade
 market_theme_apply: Aplicar
 market_theme_builtin: Integrado
 plugins_settings_title: Configuração do plugin

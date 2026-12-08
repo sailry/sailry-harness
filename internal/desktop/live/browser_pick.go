@@ -323,13 +323,21 @@ func browserPickMessage(raw, token string) (*browserElement, bool) {
 // endPick ends the tab's element selection, if any: its page stops selecting
 // and nothing more of it reaches the conversation.
 func (tab *browserTab) endPick() {
+	tab.endPickMode(false)
+}
+
+func (tab *browserTab) endPickForDestroy() {
+	tab.endPickMode(true)
+}
+
+func (tab *browserTab) endPickMode(destroying bool) {
 	pick := tab.pick
 	if pick == nil {
 		return
 	}
 	tab.pick = nil
 	pick.cancel()
-	if tab.view != nil && !tab.view.IsDestroyed() {
+	if !destroying && tab.view != nil && !tab.view.IsDestroyed() {
 		view := tab.view
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)

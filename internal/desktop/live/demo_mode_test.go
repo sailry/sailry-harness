@@ -119,6 +119,9 @@ func TestDemoMode(t *testing.T) {
 	}
 	defer r.Close()
 	r.App.NavOpen = true
+	if os.Getenv("SAILRY_SNAPSHOTS") == "" {
+		r.App.Effects = false
+	}
 	var asked atomic.Bool
 	r.SetUpdate(func(func()) { asked.Store(true) })
 	// Tall enough for the whole settings navigation.
@@ -144,7 +147,7 @@ func TestDemoMode(t *testing.T) {
 			}
 			tester.Frame()
 		}
-		window.rest(200 * time.Millisecond)
+		window.rest(60 * time.Millisecond)
 		r.workers.Wait()
 		tester.Frame()
 	}
@@ -259,7 +262,11 @@ func TestDemoMode(t *testing.T) {
 	}
 	pressContextButton := func(at ui.AccessInfo) {
 		tester.ClickAt(at.Bounds.X+at.Bounds.W/2, at.Bounds.Y+at.Bounds.H/2)
-		for range 4 {
+		rounds := 4
+		if os.Getenv("SAILRY_SNAPSHOTS") == "" {
+			rounds = 1
+		}
+		for range rounds {
 			tester.Advance(250 * time.Millisecond)
 			tester.Frame()
 		}

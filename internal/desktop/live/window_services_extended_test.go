@@ -18,6 +18,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -545,13 +546,12 @@ func TestNativeMetricContributionsAndLegacyReplacement(t *testing.T) {
 	root.projectComposerMetrics(&comp, registry, shell.ComposerMetricScope{
 		Node: nodeID.String(), Provider: providerID.String(), Connected: true, HasMessages: true,
 	})
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
 		open := false
 		set := comp.Metrics(c)
 		conversation.UsageBar(c, set.Lead, set.Groups, false, &open)
-	}, 960, 600)
-	tester.SetLocale("en")
+	}, 960, 600, "en")
 	tester.Frame()
 
 	if !tester.HasText("99%") || !tester.HasText("12.3k") || !tester.HasText("third-party-stat") {

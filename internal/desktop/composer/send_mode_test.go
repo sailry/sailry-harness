@@ -1,0 +1,77 @@
+package composer_test
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/composer"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
+)
+
+func TestRunningSendModeKeys(t *testing.T) {
+	t.Run("default Enter guides and Tab queues while running", func(t *testing.T) {
+		uitest.Parallel(t)
+		ctx := &composer.Context{EnterQueuesWhenRunning: false}
+		tt, s, actions := recipientComposer(t, ctx)
+		s.Running = true
+		tt.Frame()
+
+		tt.Type("steer now")
+		tt.Frame()
+		recipientKey(tt, ui.KeyEnter)
+		if len(actions.guided) != 1 || actions.guided[0].Text != "steer now" || len(actions.queued) != 0 {
+			t.Fatalf("default Enter while running: guided=%v queued=%v, want guided=[steer now]", actions.guided, actions.queued)
+		}
+
+		tt.Type("queue next")
+		tt.Frame()
+		recipientKey(tt, ui.KeyTab)
+		if len(actions.queued) != 1 || actions.queued[0].Text != "queue next" || len(actions.guided) != 1 {
+			t.Fatalf("default Tab while running: guided=%v queued=%v, want queued=[queue next]", actions.guided, actions.queued)
+		}
+	})
+
+	t.Run("swapped Enter queues and Tab guides while running", func(t *testing.T) {
+		uitest.Parallel(t)
+		ctx := &composer.Context{EnterQueuesWhenRunning: true}
+		tt, s, actions := recipientComposer(t, ctx)
+		s.Running = true
+		tt.Frame()
+
+		tt.Type("queue on enter")
+		tt.Frame()
+		recipientKey(tt, ui.KeyEnter)
+		if len(actions.queued) != 1 || actions.queued[0].Text != "queue on enter" || len(actions.guided) != 0 {
+			t.Fatalf("swapped Enter while running: guided=%v queued=%v, want queued=[queue on enter]", actions.guided, actions.queued)
+		}
+
+		tt.Type("guide on tab")
+		tt.Frame()
+		recipientKey(tt, ui.KeyTab)
+		if len(actions.guided) != 1 || actions.guided[0].Text != "guide on tab" || len(actions.queued) != 1 {
+			t.Fatalf("swapped Tab while running: guided=%v queued=%v, want guided=[guide on tab]", actions.guided, actions.queued)
+		}
+	})
+
+	t.Run("swapped still sends on Enter and queues on Tab when idle", func(t *testing.T) {
+		uitest.Parallel(t)
+		ctx := &composer.Context{EnterQueuesWhenRunning: true}
+		tt, s, actions := recipientComposer(t, ctx)
+		s.Running = false
+		tt.Frame()
+
+		tt.Type("normal send")
+		tt.Frame()
+		recipientKey(tt, ui.KeyEnter)
+		if len(actions.sent) != 1 || actions.sent[0].Text != "normal send" || len(actions.queued) != 0 || len(actions.guided) != 0 {
+			t.Fatalf("idle Enter with swapped mode: sent=%v guided=%v queued=%v", actions.sent, actions.guided, actions.queued)
+		}
+
+		tt.Type("idle queue")
+		tt.Frame()
+		recipientKey(tt, ui.KeyTab)
+		if len(actions.queued) != 1 || actions.queued[0].Text != "idle queue" || len(actions.guided) != 0 {
+			t.Fatalf("idle Tab with swapped mode: sent=%v guided=%v queued=%v", actions.sent, actions.guided, actions.queued)
+		}
+	})
+}

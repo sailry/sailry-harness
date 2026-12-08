@@ -1,0 +1,111 @@
+package live
+
+import (
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/client"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/preferences"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
+	"github.com/sailry/sailry-harness/internal/protocol"
+	providersdesktop "github.com/sailry/sailry-harness/modules/providers/desktop"
+)
+
+func TestExistingSessionAutoSelectsDefaultModelAndHidesTopBanner(t *testing.T) {
+	// Case 1: existing session with no bound model + available provider model
+	// auto-selects default model and shows no top warning banner.
+	snap := conversationDefaultsSnapshot()
+	sid := protocol.NewSessionID()
+	snap.Sessions = []protocol.Session{{ID: sid}}
+	source := &conversationTestTransport{snapshot: snap}
+	controller := client.New(source)
+	if err := controller.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = controller.Close() })
+	assembly := shell.Assemble(providersdesktop.Register)
+	r, err := NewWithAssembly(t.Context(), controller, preferences.Open(filepath.Join(t.TempDir(), "prefs1.json")), assembly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.workers.Wait(); _ = r.Close() })
+
+	mounted := &windowDockedConversation{
+		runtime: r,
+		spec: view.ConversationSpec{
+			Session:          sid,
+			HideModeControls: true,
+		},
+	}
+	defer mounted.close()
+
+	w := ui.NewTester(func(c *ui.Context) {
+		r.drain(c)
+		ui.Column(c).Fill().Children(func() { mounted.render(c) })
+		r.finishFrame()
+	}, 720, 480)
+	w.SetLocale("zh-CN")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		r.workers.Wait()
+		w.Frame()
+		if r.App.Composer(sid.String()).Model != "" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := r.App.Composer(sid.String()).Model; got == "" {
+		t.Fatal("expected existing session to auto-select default configured model")
+	}
+	if w.HasText(i18n.In("zh-CN", "composer_notice_select_model")) {
+		t.Fatalf("unexpected top select-model warning banner: %v", w.Texts())
+	}
+
+	// Case 2: zero configured models with visible inline model picker shows
+	// inline "Select model" control instead of top yellow warning banner.
+	emptySnap := protocol.Snapshot{}
+	sid2 := protocol.NewSessionID()
+	emptySnap.Sessions = []protocol.Session{{ID: sid2}}
+	source2 := &conversationTestTransport{snapshot: emptySnap}
+	controller2 := client.New(source2)
+	if err := controller2.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = controller2.Close() })
+	r2, err := NewWithAssembly(t.Context(), controller2, preferences.Open(filepath.Join(t.TempDir(), "prefs2.json")), assembly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r2.workers.Wait(); _ = r2.Close() })
+
+	mounted2 := &windowDockedConversation{
+		runtime: r2,
+		spec: view.ConversationSpec{
+			Session:          sid2,
+			HideModeControls: true,
+		},
+	}
+	defer mounted2.close()
+
+	w2 := ui.NewTester(func(c *ui.Context) {
+		r2.drain(c)
+		ui.Column(c).Fill().Children(func() { mounted2.render(c) })
+		r2.finishFrame()
+	}, 720, 480)
+	w2.SetLocale("zh-CN")
+	for range 5 {
+		r2.workers.Wait()
+		w2.Frame()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if w2.HasText(i18n.In("zh-CN", "composer_notice_no_model")) {
+		t.Fatalf("expected no top no-model warning banner when inline picker is visible: %v", w2.Texts())
+	}
+	if !w2.HasText(i18n.In("zh-CN", "composer_select_model")) {
+		t.Fatalf("expected inline model button in bottom-right corner: %v", w2.Texts())
+	}
+}

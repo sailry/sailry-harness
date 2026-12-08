@@ -142,6 +142,9 @@ type Data struct {
 	// WelcomeCompact keeps the new session page to its greeting and
 	// composer; nil is false. An optional Go presentation extension.
 	WelcomeCompact *bool `json:"welcome_compact,omitempty"`
+	// MessageSendMode controls Enter/Tab delivery while a reply is running:
+	// nil or "tab_queue" (Tab queues, Enter guides) vs "enter_queue" (Enter queues, Tab guides).
+	MessageSendMode *string `json:"message_send_mode,omitempty"`
 	// DismissedHints records optional UI hint cards dismissed by the user.
 	DismissedHints *map[string]bool `json:"dismissed_hints,omitempty"`
 	// Retained for preference round trips. Developer launch modes no longer
@@ -272,7 +275,7 @@ func (d Data) Validate() error {
 		value   *string
 		allowed []string
 	}{
-		{d.Language, Languages}, {d.MessageDisplay, []string{"detailed", "compact"}}, {d.SessionOrder, []string{"created", "updated", "name"}}, {d.UpdateChannel, []string{"stable", "experience"}},
+		{d.Language, Languages}, {d.MessageDisplay, []string{"detailed", "compact"}}, {d.MessageSendMode, []string{"tab_queue", "enter_queue"}}, {d.SessionOrder, []string{"created", "updated", "name"}}, {d.UpdateChannel, []string{"stable", "experience"}},
 	} {
 		if choice.value != nil && !slices.Contains(choice.allowed, *choice.value) {
 			return errors.New("invalid desktop preference choice")

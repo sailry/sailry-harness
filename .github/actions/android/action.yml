@@ -15,6 +15,15 @@ runs:
         cache-dependency-path: |
           apps/mobile/android/**/*.gradle*
           apps/mobile/android/gradle/wrapper/gradle-wrapper.properties
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      id: android-sdk
+      with:
+        path: |
+          ~/android-sdk/platform-tools
+          ~/android-sdk/platforms/android-36
+          ~/android-sdk/build-tools/36.0.0
+          ~/android-sdk/ndk/${{ inputs.ndk }}
+        key: android-sdk-v1-${{ runner.os }}-${{ runner.arch }}-15859902-36-36.0.0-${{ inputs.ndk }}
     - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.0
       with:
         cmdline-tools-version: '15859902'

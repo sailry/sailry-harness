@@ -45,7 +45,7 @@ func Field(c *ui.Context, key any, label, hint string, control func()) {
 		ui.Text(c, label).FontSize(size).TextColor(p.PopoverForeground)
 		control()
 		if hint != "" {
-			ui.Text(c, hint).FontSize(size).TextColor(p.MutedForeground)
+			ui.Text(c, hint).FontSize(CaptionFont).LineHeight(1.4).TextColor(p.Description())
 		}
 	})
 }

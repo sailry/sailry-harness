@@ -698,7 +698,7 @@ func (a *App) details(c *ui.Context, f frame, fill ui.Color) {
 		resize(c, "panel-handle", i18n.T(c, "details"), -1, width, reset, clamp, f.zoom)
 	}
 	ui.Row(c.Key("details")).Width(f.panelW * f.details).Shrink(0).ClipX().Justify(ui.End).AlignItems(ui.Stretch).Children(func() {
-		col := kit.Pane(c, ui.Column(c.Key("content")).Width(f.panelW).Shrink(0), fill, a.frosted, a.Surfaces.Blur*theme.PaneBlurMax).BorderWidth(0, 0, 0, 1).BorderColor(p.Border)
+		col := kit.Pane(c, ui.Column(c.Key("content")).Width(f.panelW).Shrink(0), fill, a.frosted, a.Surfaces.Blur*theme.PaneBlurMax).BorderWidth(0, 0, 0, 1).BorderColor(p.SidebarBorder)
 		a.pane(c, col, &a.panelPane, true, func() {
 			if a.extensionDetails() {
 				a.Settings.CloseDetails()
@@ -1096,6 +1096,7 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Han
 			}
 		}
 	}
+	ctx.EnterQueuesWhenRunning = a.Settings.MessageSendMode == 1
 	if ctx.Placeholder == "" && a.ComposerPlaceholder != nil {
 		ctx.Placeholder = strings.TrimSpace(a.ComposerPlaceholder(c))
 	}

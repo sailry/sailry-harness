@@ -167,6 +167,16 @@ func prepareCanonicalRecord(ctx context.Context, db *sql.Conn, record *canonical
 			p.Displays[name] = *display
 		}
 	}
+	hasToolResponse := false
+	for _, block := range message.Content {
+		if _, ok := block.Data.(*canonical.ToolResponse); ok {
+			hasToolResponse = true
+			break
+		}
+	}
+	if !hasToolResponse {
+		return nil
+	}
 	denials, err := readBodies[protocol.ConversationApproval](ctx, db, "SELECT body FROM agent_approvals WHERE turn=?1 AND json_extract(body,'$.state')='denied' AND json_type(body,'$.reason')='text' ORDER BY rowid", record.Turn.String())
 	if err != nil {
 		return err

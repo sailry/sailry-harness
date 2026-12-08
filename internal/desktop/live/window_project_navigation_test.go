@@ -65,8 +65,8 @@ func TestWindowProjectNavigationSharesSidebar(t *testing.T) {
 			tt.RightClickAt(a.Bounds.X+16, a.Bounds.Y+a.Bounds.H/2)
 			return slices.Clone(tt.Menu())
 		}
-		// The project follows the 32px group header directly.
-		if bounds := row("Atlas").Bounds; bounds.Y != 32 || bounds.H != 28 {
+		// The project follows the 26px group header directly.
+		if bounds := row("Atlas").Bounds; bounds.Y != 26 || bounds.H != 28 {
 			t.Fatalf("project bounds after the group header: %+v", bounds)
 		}
 		click("Atlas")

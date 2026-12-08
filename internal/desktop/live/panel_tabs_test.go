@@ -75,7 +75,7 @@ func panelTabs(t *testing.T) {
 	app := r.App
 	settle := func() {
 		t.Helper()
-		for range 6 {
+		for range 2 {
 			r.workers.Wait()
 			tester.Advance(200 * time.Millisecond)
 			tester.Frame()
@@ -83,7 +83,7 @@ func panelTabs(t *testing.T) {
 	}
 	wait := func(what string, done func() bool) {
 		t.Helper()
-		for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
 			settle()
 			if done() {
 				return

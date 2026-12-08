@@ -134,6 +134,7 @@ func (r *Runtime) openDraft(cv *viewmodel.Conversation, p *viewmodel.Project) {
 	}
 	r.App.Page = shell.ConversationPage
 	r.App.Sidebar.Selected = cv.ID
+	r.invalidateSidebar()
 	r.listSidebar()
 }
 
@@ -192,6 +193,7 @@ func (r *Runtime) createDraftIn(p *viewmodel.Project) *viewmodel.Conversation {
 	if list := r.draftList(p); list != nil {
 		*list = append([]*viewmodel.Conversation{cv}, *list...)
 	}
+	r.invalidateSidebar()
 	return cv
 }
 
@@ -265,6 +267,7 @@ func (r *Runtime) applyConversationData(data *viewmodel.Data) {
 	// A background selection change would make the shell leave the current
 	// resource page or terminal. Keep it until a conversation needs selection.
 	app.Sidebar.Selected = selected
+	r.invalidateSidebar()
 	r.listSidebar()
 	r.selectPendingSession()
 	if app.Page != shell.ConversationPage || data.Find(app.Sidebar.Selected) != nil {
@@ -323,6 +326,41 @@ func (r *Runtime) ensureConversationSelection() {
 	}
 }
 
+type sidebarCacheKey struct {
+	data      *viewmodel.Data
+	delivered uint64
+	stateHash uint64
+}
+
+type sidebarCacheState struct {
+	valid  bool
+	key    sidebarCacheKey
+	result *viewmodel.Data
+}
+
+func (r *Runtime) invalidateSidebar() {
+	if root := r.localRuntime(); root != nil {
+		root.sidebarCache.valid = false
+	}
+}
+
+func sidebarOwnerHash(owner *Runtime) uint64 {
+	snap := owner.snapshot()
+	node := owner.controller.Target().String()
+	h := catalogMixString(catalogHashOffset, node)
+	h = catalogMixU64(h, snap.Cursor)
+	h = catalogMixU64(h, uint64(len(snap.Sessions)))
+	var admittedXOR uint64
+	for _, session := range owner.admittedSessions {
+		if isOwnedConversation(session) {
+			eh := catalogMixString(catalogHashOffset, node)
+			eh = catalogMixBytes(eh, session.ID[:])
+			admittedXOR ^= eh
+		}
+	}
+	return catalogMixU64(h, admittedXOR)
+}
+
 // isOwnedConversation reports whether a session belongs to a dedicated surface
 // (plugin assistant, connection resource, or explicit association such as Bot
 // or group chat) and therefore stays out of ordinary sidebar navigation.
@@ -334,6 +372,25 @@ func isOwnedConversation(session protocol.Session) bool {
 // associated conversations from ordinary navigation. The shell keeps them in
 // App.Data for embedded views and explicit session links.
 func (r *Runtime) listSidebar() {
+	root := r.localRuntime()
+	stateHash := sidebarOwnerHash(root)
+	var bindingsXOR uint64
+	for id, owner := range root.bindings {
+		bh := catalogMixString(catalogHashOffset, id)
+		bh = catalogMixU64(bh, sidebarOwnerHash(owner))
+		bindingsXOR ^= bh
+	}
+	stateHash = catalogMixU64(stateHash, uint64(len(root.bindings)))
+	stateHash = catalogMixU64(stateHash, bindingsXOR)
+	cacheKey := sidebarCacheKey{
+		data:      r.App.Data,
+		delivered: root.delivered,
+		stateHash: stateHash,
+	}
+	if root.sidebarCache.valid && root.sidebarCache.key == cacheKey {
+		r.App.Sidebar.Data = root.sidebarCache.result
+		return
+	}
 	type key struct{ node, session string }
 	owned := map[key]bool{}
 	collect := func(owner *Runtime) {
@@ -351,7 +408,6 @@ func (r *Runtime) listSidebar() {
 			add(session)
 		}
 	}
-	root := r.localRuntime()
 	collect(root)
 	for _, owner := range root.bindings {
 		collect(owner)
@@ -374,9 +430,11 @@ func (r *Runtime) listSidebar() {
 	}
 	if !hidden {
 		r.App.Sidebar.Data = data
+		root.sidebarCache = sidebarCacheState{valid: true, key: cacheKey, result: data}
 		return
 	}
 	r.App.Sidebar.Data = &listed
+	root.sidebarCache = sidebarCacheState{valid: true, key: cacheKey, result: &listed}
 }
 
 func draftHasInput(comp *composer.State) bool {

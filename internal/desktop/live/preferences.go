@@ -35,7 +35,7 @@ func (r *Runtime) applyPreferences() {
 	m.Notify, m.SidebarMetrics = d.Notifications, d.SidebarMetrics
 	// Demo is a developer launch mode, not a persisted user preference.
 	m.DemoMode = false
-	m.Language, m.MessageDisplay, m.SessionOrder = 0, 0, int(sidebar.SortUpdated)
+	m.Language, m.MessageDisplay, m.MessageSendMode, m.SessionOrder = 0, 0, 0, int(sidebar.SortUpdated)
 	version := m.Version
 	if version == "" {
 		version = link.CurrentProductVersion()
@@ -53,6 +53,9 @@ func (r *Runtime) applyPreferences() {
 	}
 	if d.MessageDisplay != nil && *d.MessageDisplay == "compact" {
 		m.MessageDisplay = 1
+	}
+	if d.MessageSendMode != nil && *d.MessageSendMode == "enter_queue" {
+		m.MessageSendMode = 1
 	}
 	if d.SessionOrder != nil {
 		m.SessionOrder = int(sidebar.SortOf(*d.SessionOrder))
@@ -130,6 +133,7 @@ func (r *Runtime) savePreferences() {
 		setChoice(&d.Language, preferences.Languages[m.Language], "system")
 	}
 	setChoice(&d.MessageDisplay, [2]string{"detailed", "compact"}[min(max(m.MessageDisplay, 0), 1)], "detailed")
+	setChoice(&d.MessageSendMode, [2]string{"tab_queue", "enter_queue"}[min(max(m.MessageSendMode, 0), 1)], "tab_queue")
 	// The sidebar orders its rows by the choice; a profile that never chose
 	// keeps none, which is updated.
 	setChoice(&d.SessionOrder, sidebar.Sort(m.SessionOrder).Preference(), sidebar.SortUpdated.Preference())

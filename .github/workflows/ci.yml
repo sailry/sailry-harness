@@ -26,7 +26,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && (inputs.integration && 'manual-integration' || 'manual') || 'checks' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   GOTOOLCHAIN: go1.27.3
@@ -36,6 +36,7 @@ jobs:
   # Path selection must not wait for the compiler or cross-platform vet.
   scope:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       go: ${{ steps.scope.outputs.go }}
       native: ${{ steps.scope.outputs.native }}
@@ -80,6 +81,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.go == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     env:
       GO_CACHE_ROLE: lint
     defaults:
@@ -112,30 +114,24 @@ jobs:
           set -euo pipefail
           unset GOROOT
           export GOTOOLCHAIN=go1.27.3 CGO_ENABLED=0
-          bad=$(go list -f '{{.ImportPath}} {{range .Imports}}{{.}} {{end}}' ./internal/... | awk '$1 != "github.com/sailry/sailry-harness/internal/desktop/testassembly" && $0 ~ /github\.com\/sailry\/sailry-harness\/sdk\// { print $1 }')
-          if [ -n "$bad" ]; then
-            printf 'internal packages must not import sdk packages:\n%s\n' "$bad" >&2
-            exit 1
-          fi
+          go test ./internal/archcheck
       # The integration tag adds files and removes none, so one pass per OS also
-      # compiles the integration tests that no routine job runs. Run the three
-      # OS passes concurrently, plus cgo vet for the mobile C ABI exports.
+      # compiles the integration tests that no routine job runs. Run at most two
+      # OS passes at a time to avoid 4-way CPU/GOCACHE thrashing on 4-vCPU runners.
       - name: Vet
         run: |
           set -euo pipefail
           unset GOROOT
           export GOTOOLCHAIN=go1.27.3 CGO_ENABLED=0
-          pids=()
-          for goos in linux windows darwin; do
-            GOOS=$goos go vet -tags integration ./... &
-            pids+=($!)
-          done
-          CGO_ENABLED=1 go vet ./cmd/sailry-mobile &
-          pids+=($!)
           status=0
-          for pid in "${pids[@]}"; do
-            wait "$pid" || status=1
-          done
+          GOOS=linux go vet -tags integration ./... & p1=$!
+          GOOS=windows go vet -tags integration ./... & p2=$!
+          wait "$p1" || status=1
+          wait "$p2" || status=1
+          GOOS=darwin go vet -tags integration ./... & p3=$!
+          CGO_ENABLED=1 go vet ./cmd/sailry-mobile & p4=$!
+          wait "$p3" || status=1
+          wait "$p4" || status=1
           exit "$status"
       - uses: ./.github/actions/go-cache
         if: ${{ !cancelled() && steps.go-cache.outcome == 'success' }}
@@ -156,8 +152,9 @@ jobs:
           - { os: windows-2025, lane: platform, target: windows-amd64 }
           - { os: macos-15, lane: platform, target: darwin-arm64 }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     env:
-      GO_CACHE_ROLE: test
+      GO_CACHE_ROLE: test-${{ matrix.lane }}
     defaults:
       run:
         shell: bash
@@ -187,7 +184,7 @@ jobs:
           cd internal/localmodels/ocr
           "$RUNNER_TEMP/ocr.test" -test.run '^TestRenderPDF$' -test.v
       - uses: ./.github/actions/go-cache
-        if: ${{ !cancelled() && steps.go-cache.outcome == 'success' && (matrix.lane == 'linux-0' || matrix.lane == 'platform') }}
+        if: ${{ !cancelled() && steps.go-cache.outcome == 'success' }}
         with:
           phase: save
           modules-hit: ${{ steps.go-cache.outputs.modules-hit }}
@@ -197,6 +194,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.go == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     env:
       GO_CACHE_ROLE: race
     defaults:
@@ -211,8 +209,9 @@ jobs:
         run: |
           unset GOROOT
           export GOTOOLCHAIN=go1.27.3 CGO_ENABLED=1
-          go test -race -p 2 -parallel 4 \
-            ./internal/client ./internal/link ./internal/mobile ./internal/protocol/wire \
+          go test -race -p 4 -parallel 4 \
+            ./internal/client ./internal/link ./internal/mobile ./internal/protocol ./internal/protocol/wire \
+            ./internal/hostctl ./internal/node/host ./internal/node/plugins \
             ./internal/node/agent/engine ./internal/node/agent/model ./internal/node/agent/output \
             ./internal/node/mcp ./internal/node/process ./internal/node/web \
             ./internal/node/telemetry ./internal/node/fswatch ./internal/node/externalbrowser
@@ -357,6 +356,14 @@ jobs:
       - uses: ./.github/actions/flutter
       - name: Xcode version
         run: xcodebuild -version
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            apps/mobile/ios/Pods
+            ~/Library/Caches/CocoaPods
+          key: pods-${{ runner.os }}-${{ hashFiles('apps/mobile/ios/Podfile.lock') }}
+          restore-keys: |
+            pods-${{ runner.os }}-
       - run: flutter pub get --enforce-lockfile
       - name: Build unsigned iOS release
         run: flutter build ios --release --no-pub --no-codesign

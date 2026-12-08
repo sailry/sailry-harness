@@ -465,16 +465,10 @@ CREATE INDEX IF NOT EXISTS agent_usage ON agent_events(
     max(0,coalesce(coalesce(json_extract(body,'$.usage.cache_read'),json_extract(body,'$.summary.usage.cache_read')),0)),
     max(0,coalesce(coalesce(json_extract(body,'$.usage.reasoning'),json_extract(body,'$.summary.usage.reasoning')),0))
 ) WHERE coalesce(json_type(body,'$.usage'),json_type(body,'$.summary.usage'))='object';
-CREATE INDEX IF NOT EXISTS agent_usage_time ON agent_events(
-    substr(json_extract(body,'$.created'),1,19),
-    sequence,
-    turn,
-    json_extract(body,'$.created'),
-    max(0,coalesce(json_extract(body,'$.usage.input'),json_extract(body,'$.summary.usage.input'))),
-    max(0,coalesce(json_extract(body,'$.usage.output'),json_extract(body,'$.summary.usage.output'))),
-    max(0,coalesce(coalesce(json_extract(body,'$.usage.cache_read'),json_extract(body,'$.summary.usage.cache_read')),0)),
-    max(0,coalesce(coalesce(json_extract(body,'$.usage.reasoning'),json_extract(body,'$.summary.usage.reasoning')),0))
-) WHERE coalesce(json_type(body,'$.usage'),json_type(body,'$.summary.usage'))='object';
+CREATE INDEX IF NOT EXISTS conversation_events_sequence ON conversation_events(sequence,session);
+CREATE INDEX IF NOT EXISTS conversation_turns_turn ON conversation_turns(turn,session);
+CREATE INDEX IF NOT EXISTS sessions_state ON sessions(state);
+CREATE INDEX IF NOT EXISTS agent_runs_joined ON agent_runs(json_extract(body,'$.joined')) WHERE json_extract(body,'$.joined') IS NOT NULL;
 CREATE TABLE IF NOT EXISTS agent_usage_records (
     sequence INTEGER PRIMARY KEY REFERENCES agent_events(sequence),
     session TEXT NOT NULL REFERENCES sessions(id),

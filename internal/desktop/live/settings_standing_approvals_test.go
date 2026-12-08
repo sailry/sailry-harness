@@ -14,6 +14,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node"
@@ -112,7 +113,7 @@ func TestLiveStandingApprovalsLifecycle(t *testing.T) {
 
 	r.App.Navigate(shell.SettingsPage)
 	r.App.Settings.Open(settings.Permissions)
-	window := ui.NewTester(r.App.View, 900, 700)
+	window := uitest.Fast(r.App.View, 900, 700, "")
 
 	wait := func(desc string, ready func() bool) {
 		t.Helper()

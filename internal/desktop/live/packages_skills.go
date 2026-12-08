@@ -51,7 +51,7 @@ func (r *Runtime) installMarketSkill(id string) {
 			r.enqueue(func(c *ui.Context) {
 				if err != nil {
 					finish()
-					r.packageReport(c, err)
+					r.skillReport(c, err)
 					return
 				}
 				r.chooseDiscoveredSkills(skillInstallation{registry: &value.Source, candidates: value.Skills}, func(bool) { finish() })

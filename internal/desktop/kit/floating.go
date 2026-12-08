@@ -42,14 +42,25 @@ func floatingSurface(c *ui.Context, el ui.Element, tint float32, dialog bool) ui
 		tint = max(tint, FloatingTintLight)
 	}
 	m := frost{blur: FloatingBlur, base: surface, tint: surface.Alpha(tint)}
-	return m.on(c, el.Radius(p.RadiusLg)).TextColor(p.PopoverForeground).Border(1, floatingEdge(p))
+	el = m.on(c, el.Radius(p.RadiusLg)).TextColor(p.PopoverForeground).Border(1, floatingEdge(p))
+	switch {
+	case p.Dark && dialog:
+		el.Shadow(0, 14, 36, 0, ui.RGBA(0, 0, 0, 0.55))
+	case p.Dark:
+		el.Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.42))
+	case dialog:
+		el.Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.14))
+	default:
+		el.Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.10))
+	}
+	return el
 }
 
 // floatingEdge is a step off the frost: lighter in dark mode, darker in
 // light. It is translucent, so it follows what shows through.
 func floatingEdge(p *theme.Palette) ui.Color {
 	if p.Dark {
-		return p.Foreground.Alpha(0.08)
+		return p.Foreground.Alpha(0.11)
 	}
 	return p.Foreground.Alpha(0.10)
 }

@@ -95,8 +95,8 @@ func telemetry(c *ui.Context, m *Model) {
 					}
 				})
 			})
-			ui.Text(c, i18n.T(c, "telemetry_excludes")).FontSize(kit.RowFont).Padding(12, 0).TextColor(p.MutedForeground)
 		})
+		ui.Text(c, i18n.T(c, "telemetry_excludes")).FontSize(kit.CaptionFont).LineHeight(1.45).Padding(8, 4, 0, 4).TextColor(p.Description())
 	})
 }
 

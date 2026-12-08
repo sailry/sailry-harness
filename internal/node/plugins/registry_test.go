@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -88,5 +89,93 @@ func TestRegistrySkillTakesItsSlug(t *testing.T) {
 	}
 	if _, err := normalizeRegistrySkill([]byte("---\nname: x\nslug: other\ndescription: d\n---\n"), source); err == nil {
 		t.Fatal("a document naming another slug is accepted")
+	}
+}
+
+func TestNormalizeRegistrySkillResilientFrontmatter(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name        string
+		slug        string
+		document    string
+		wantDisplay string
+		wantDescSub string
+	}{
+		{
+			name:        "unquoted colon space in chinese description",
+			slug:        "ruodian-contract",
+			document:    "---\nname: 弱电合同专家\nversion: 1.1.0\ndescription: 专精弱电智能化工程，优先连接 IMA 知识库《弱电智能化AI》（ID: 7383010441698671）检索合同模板。\n---\n# 弱电合同专家\n",
+			wantDisplay: "弱电合同专家",
+			wantDescSub: "7383010441698671",
+		},
+		{
+			name:        "bracketed argument hint",
+			slug:        "trmnl-display",
+			document:    "---\nname: terminal display\ndescription: Send messages to an e-ink display.\nargument-hint: [title] [message]\nallowed-tools: Bash\n---\nBody\n",
+			wantDisplay: "terminal display",
+			wantDescSub: "e-ink display",
+		},
+		{
+			name:        "unbalanced quote in description",
+			slug:        "agent-browser",
+			document:    "---\nname: agent-browser\ndisplayName: 智能体浏览器自动化\ndescription: \"面向 AI 智能体的快速浏览器自动化工具\n---\nBody\n",
+			wantDisplay: "智能体浏览器自动化",
+			wantDescSub: "浏览器自动化",
+		},
+		{
+			name:        "missing frontmatter plain markdown",
+			slug:        "quick-translation",
+			document:    "# Quick Translation Skill\n\nTranslate text cleanly between languages.\n",
+			wantDisplay: "Quick Translation Skill",
+			wantDescSub: "Translate text cleanly",
+		},
+		{
+			name:        "overlong description truncated safely",
+			slug:        "long-desc",
+			document:    "---\nname: Long Skill\ndescription: " + strings.Repeat("测", 1200) + "\n---\nBody\n",
+			wantDisplay: "Long Skill",
+			wantDescSub: "...",
+		},
+		{
+			name:        "oversized extra frontmatter slimmed",
+			slug:        "huge-meta",
+			document:    "---\nname: Huge Meta\ndescription: Compact description\nextra: \"" + strings.Repeat("x", 18000) + "\"\n---\nBody\n",
+			wantDisplay: "Huge Meta",
+			wantDescSub: "Compact description",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			source := protocol.PluginSkillsRegistryResolved{Namespace: "team", Slug: tc.slug, Version: "1.0.0"}
+			normalized, err := normalizeRegistrySkill([]byte(tc.document), source)
+			if err != nil {
+				t.Fatalf("normalizeRegistrySkill failed: %v", err)
+			}
+			skill, err := ParseSkill(normalized, source.Slug)
+			if err != nil {
+				t.Fatalf("ParseSkill failed on normalized output: %v", err)
+			}
+			if skill.Name != source.Slug {
+				t.Fatalf("skill.Name = %q, want %q", skill.Name, source.Slug)
+			}
+			if tc.wantDisplay != "" && (skill.DisplayName == nil || *skill.DisplayName != tc.wantDisplay) {
+				t.Fatalf("DisplayName = %v, want %q", skill.DisplayName, tc.wantDisplay)
+			}
+			if !strings.Contains(skill.Description, tc.wantDescSub) {
+				t.Fatalf("Description = %q, want substring %q", skill.Description, tc.wantDescSub)
+			}
+		})
+	}
+}
+
+func TestRegistrySkillDocumentCaseInsensitive(t *testing.T) {
+	t.Parallel()
+	files := map[string][]byte{
+		"readme.md": []byte("readme"),
+		"skill.md":  []byte("# Lowercase Skill\n\nWorks.\n"),
+	}
+	name, data, ok := registrySkillDocument(files)
+	if !ok || name != "skill.md" || len(data) == 0 {
+		t.Fatalf("registrySkillDocument = (%q, %d bytes, %v), want skill.md", name, len(data), ok)
 	}
 }

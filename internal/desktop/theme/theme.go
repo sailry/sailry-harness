@@ -401,11 +401,11 @@ func (p *Palette) SidebarItem(selected, hovered bool) ui.Color {
 	a := float32(0)
 	switch {
 	case selected && hovered:
-		a = 0.12
+		a = 0.15
 	case selected:
-		a = 0.06
+		a = 0.11
 	case hovered:
-		a = 0.05
+		a = 0.06
 	}
 	return p.SidebarForeground.Alpha(a)
 }
@@ -486,8 +486,8 @@ func build(p *Palette) *ui.Theme {
 	t.InactiveAccent = p.Primary
 	t.Danger, t.Success, t.Warning = p.Danger, p.Success, p.Warning
 	t.Selection = p.Selection
-	t.Focus = p.Ring
-	t.Scrollbar = p.ScrollbarThumbHover.Alpha(0.5)
+	t.Focus = p.Primary.Alpha(0.75)
+	t.Scrollbar = p.ScrollbarThumbHover.Alpha(0.65)
 	t.Radius = p.Radius
 	// Kit: body text 14 (text_sm on a 16px rem).
 	t.FontSize = 14

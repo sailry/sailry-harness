@@ -240,6 +240,7 @@ func (r *Runtime) syncNetwork() {
 		}
 		if peer.controller != nil && r.bindings[id] == nil {
 			r.bindings[id] = r.newBinding(peer.controller)
+			r.invalidateSidebar()
 		}
 	}
 	for id, bound := range r.bindings {
@@ -270,6 +271,7 @@ func (r *Runtime) retireBinding(id string, bound *Runtime) {
 	}
 	_ = bound.Close()
 	delete(r.bindings, id)
+	r.invalidateSidebar()
 }
 
 func (r *Runtime) workspaceRuntime(worktree protocol.WorktreeID) *Runtime {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -368,11 +369,13 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 		if err != nil {
 			return empty, nil, err
 		}
-		recipient, err := readInputRecipient(input.Message)
+		roles, err := readInputRoles(input.Message)
 		if err != nil {
 			return empty, nil, err
 		}
-		if recipient.role.ID == role.ID && recipient.role.Revision == role.Revision {
+		if slices.ContainsFunc(roles, func(ref protocol.RoleReference) bool {
+			return ref.ID == role.ID && ref.Revision == role.Revision
+		}) {
 			turn.Roles.ReplySpeaker = role.Name
 		}
 	}

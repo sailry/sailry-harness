@@ -330,7 +330,11 @@ func View(c *ui.Context, s *State, ctx *Context, actions Actions) {
 		msg := s.message(ctx)
 		s.clear()
 		if s.Running {
-			actions.Guide(msg)
+			if ctx.EnterQueuesWhenRunning {
+				actions.Queue(msg)
+			} else {
+				actions.Guide(msg)
+			}
 		} else {
 			actions.Send(msg)
 		}
@@ -424,6 +428,21 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 		}
 		if v.Asset("composer.top_left") != nil || v.Asset("composer.bottom_right") != nil {
 			surface.Draw(func(pt *ui.Painter, r ui.Rect) { kit.Corners(pt, r, v, "composer") })
+		}
+	} else {
+		queueShown := len(ctx.Queue) > 0 || s.queue.editing != "" || ctx.Outgoing != nil
+		focused := surface.FocusWithin() && !ctx.Readonly
+		if focused || !queueShown {
+			edge, radius := p.Border, p.Radius2xl()
+			if focused {
+				edge = p.Primary.Alpha(0.45)
+			}
+			over = append(over, func(pt *ui.Painter, r ui.Rect) {
+				pt.Stroke(r, edge, radius, 1)
+			})
+		}
+		if !p.Dark {
+			surface.Shadow(0, 4, 12, -2, ui.RGBA(0, 0, 0, 0.06))
 		}
 	}
 	if beam := kit.BorderBeamLevel(surface, s.Running && s.Thinking && !ctx.Readonly); beam > 0 {
@@ -566,10 +585,20 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 			}
 			return true
 		case k.Key == ui.KeyTab && k.Mods == 0:
-			// Delivery::Queue: Tab sends the draft to the queue.
 			if !s.hasInput() || ctx.Readonly {
 				return false
 			}
+			if s.Running && ctx.EnterQueuesWhenRunning {
+				if !s.deliverable(ctx) {
+					return true
+				}
+				msg := s.message(ctx)
+				s.clear()
+				actions.Guide(msg)
+				k.SetText(s.Draft)
+				return true
+			}
+			// Delivery::Queue: Tab sends the draft to the queue.
 			if ctx.SendBlocked || !s.Running && len(ctx.Models) == 0 {
 				return true
 			}

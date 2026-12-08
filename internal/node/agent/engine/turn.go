@@ -6,9 +6,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -259,7 +261,15 @@ func (r *Runtime) execute(x *execution) {
 	unlock = nil
 	if mainTask && r.followUps && r.ctx.Err() == nil && followUpTurn(x.inv, run) {
 		inv := *x.inv
-		r.workers.Go(func() { r.suggestFollowUps(&inv, run) })
+		r.workers.Go(func() {
+			defer func() {
+				if rec := recover(); rec != nil {
+					logging.Emit(slog.LevelError, slog.String("area", "agent"), slog.String("operation", "follow_up_suggestions"), slog.String("phase", logging.Failed),
+						slog.String("session", run.Session.String()), slog.String("turn", run.Turn.String()), slog.String("exception", fmt.Sprintf("panic: %v", rec)))
+				}
+			}()
+			r.suggestFollowUps(&inv, run)
+		})
 	}
 	if mainTask && r.ctx.Err() == nil && (completion.Settle != nil || completion.Observe != nil || r.afterTurn != nil) {
 		x.observedMu.Lock()
@@ -527,8 +537,13 @@ func (r *Runtime) turn(x *execution) error {
 		turnRecords := state.Records
 		if groupInput != nil && *groupInput != inv.Run.Turn {
 			start := len(turnRecords)
-			for start > 0 && turnRecords[start-1].Turn == inv.Run.Turn {
-				start--
+			for start > 0 {
+				rec := turnRecords[start-1]
+				if rec.Turn == inv.Run.Turn || (rec.Metadata.Runtime != nil && rec.Metadata.Runtime.Steer) {
+					start--
+					continue
+				}
+				break
 			}
 			turnRecords = turnRecords[start:]
 		}
@@ -809,11 +824,31 @@ func (r *Runtime) saveWithProvider(ctx context.Context, session protocol.Session
 
 func (r *Runtime) guidance(x *execution) (bool, error) {
 	ctx := x.ctx
+	r.mu.Lock()
+	noLocalSteer := len(x.queuedSteer) == 0 && !x.directSteer
+	r.mu.Unlock()
+	if noLocalSteer {
+		var has bool
+		err := r.db.Read(ctx, func(db *sql.Conn) error {
+			var err error
+			has, err = store.HasPendingGuidance(ctx, db, x.inv.Run.Turn)
+			return err
+		})
+		if err != nil {
+			return false, err
+		}
+		if !has {
+			return false, nil
+		}
+	}
 	unlock := r.LockPublication()
 	defer unlock()
+	r.mu.Lock()
+	selected := slices.Clone(x.queuedSteer)
+	r.mu.Unlock()
 	var entries []protocol.ConversationEntry
 	err := r.db.Write(ctx, func(db *sql.Conn) error {
-		values, changes, err := store.TakeGuidance(ctx, db, x.inv.Run.Turn, x.queuedSteer...)
+		values, changes, err := store.TakeGuidance(ctx, db, x.inv.Run.Turn, selected...)
 		if err != nil {
 			return err
 		}
@@ -833,8 +868,10 @@ func (r *Runtime) guidance(x *execution) (bool, error) {
 		return err
 	})
 	if err == nil {
+		r.mu.Lock()
 		x.queuedSteer = nil
 		x.directSteer = false
+		r.mu.Unlock()
 	}
 	if err == nil && len(entries) > 0 {
 		r.publish()
@@ -875,14 +912,15 @@ func pending(records []canonical.Record) []canonical.ToolRequest {
 // was possible. A reused call ID begins a new observation after its response.
 func pendingCalls(records []canonical.Record, admitted map[string]bool) []canonical.ToolRequest {
 	start := 0
-	for i := range records {
+	for i := len(records) - 1; i >= 0; i-- {
 		if background := records[i].Background(); background != nil && background.Initial {
 			start = i
-			continue
+			break
 		}
 		input := records[i].Metadata.Input
 		if m := records[i].Message(); m != nil && m.Role == canonical.User && (records[i].Provenance.Author == "user" || input != nil && input.Source != nil && *input.Source == canonical.InputNotice) {
 			start = i
+			break
 		}
 	}
 	var requests []*canonical.ToolRequest

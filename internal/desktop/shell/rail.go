@@ -304,8 +304,14 @@ func featureDropLine(c *ui.Context, p *theme.Palette, after bool) {
 // navigation accent (sidebar.accent.*), as the sidebar marks its chosen row;
 // without one it keeps Kit's selected look.
 func railChosen(c *ui.Context, b ui.Element, chosen bool) ui.Element {
-	if p := theme.Of(c); chosen && p.SidebarAccent.A > 0 {
+	p := theme.Of(c)
+	switch {
+	case chosen && p.SidebarAccent.A > 0:
 		b.Background(p.SidebarAccent).TextColor(p.SidebarAccentForeground)
+	case chosen || b.Hovered():
+		b.TextColor(p.Foreground)
+	default:
+		b.TextColor(p.MutedForeground)
 	}
 	return b
 }

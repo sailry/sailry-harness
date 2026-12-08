@@ -11,7 +11,28 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+const sessionExplicitRolesKey = "sailry.session.explicit_roles"
+
+func setSessionExplicitRoles(ctx context.Context, db *sql.Conn, session protocol.SessionID, explicit bool) error {
+	if !explicit {
+		_, err := db.ExecContext(ctx, "DELETE FROM agent_state WHERE owner=?1 AND key=?2", session.String(), sessionExplicitRolesKey)
+		return err
+	}
+	_, err := db.ExecContext(ctx, "INSERT INTO agent_state(owner,key,body) VALUES(?1,?2,'true') ON CONFLICT(owner,key) DO UPDATE SET body=excluded.body", session.String(), sessionExplicitRolesKey)
+	return err
+}
+
+func hasSessionExplicitRoles(ctx context.Context, db *sql.Conn, session protocol.SessionID) (bool, error) {
+	var explicit bool
+	err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agent_state WHERE owner=?1 AND key=?2)", session.String(), sessionExplicitRolesKey).Scan(&explicit)
+	return explicit, err
+}
+
 func CaptureSessionRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID, execution protocol.ConversationExecution, team *protocol.TeamSelection, models map[protocol.RoleID]protocol.RoleModel) (protocol.RoleSnapshot, error) {
+	return captureSessionRoles(ctx, db, node, execution, team, models, nil)
+}
+
+func captureSessionRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID, execution protocol.ConversationExecution, team *protocol.TeamSelection, models map[protocol.RoleID]protocol.RoleModel, requiredRoles map[protocol.RoleID]bool) (protocol.RoleSnapshot, error) {
 	value := protocol.DefaultRoleSnapshot()
 	value.Execution = execution
 	value.Models = models
@@ -25,7 +46,6 @@ func CaptureSessionRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		return value, invalid("invalid execution selection")
 	}
 	var err error
-	var requiredSpeaker protocol.RoleID
 	if team == nil {
 		value.Profiles, err = ReadRoles(ctx, db)
 	} else {
@@ -33,8 +53,8 @@ func CaptureSessionRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		if e != nil {
 			return value, e
 		}
-		if selected.Lead != nil {
-			requiredSpeaker = *selected.Lead
+		if requiredRoles == nil && selected.Lead != nil {
+			requiredRoles = map[protocol.RoleID]bool{*selected.Lead: true}
 		}
 		value.Team = &protocol.TeamReference{ID: selected.ID, Revision: selected.Revision}
 		value.Instructions = selected.Instructions
@@ -77,7 +97,7 @@ func CaptureSessionRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	if err != nil {
 		return value, err
 	}
-	return completeRoleSnapshotForSpeaker(ctx, db, node, value, requiredSpeaker)
+	return completeRoleSnapshotForRoles(ctx, db, node, value, requiredRoles)
 }
 func CaptureGroupSpeakerRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID, team *protocol.TeamSelection, models map[protocol.RoleID]protocol.RoleModel, speaker protocol.RoleID) (protocol.RoleSnapshot, error) {
 	value := protocol.DefaultRoleSnapshot()
@@ -129,10 +149,21 @@ func CaptureGroupSpeakerRoles(ctx context.Context, db *sql.Conn, node protocol.N
 }
 
 func completeRoleSnapshot(ctx context.Context, db *sql.Conn, node protocol.NodeID, value protocol.RoleSnapshot) (protocol.RoleSnapshot, error) {
-	return completeRoleSnapshotForSpeaker(ctx, db, node, value, protocol.RoleID{})
+	return completeRoleSnapshotForRoles(ctx, db, node, value, nil)
 }
 
 func completeRoleSnapshotForSpeaker(ctx context.Context, db *sql.Conn, node protocol.NodeID, value protocol.RoleSnapshot, speaker protocol.RoleID) (protocol.RoleSnapshot, error) {
+	if speaker == (protocol.RoleID{}) {
+		return completeRoleSnapshotForRoles(ctx, db, node, value, nil)
+	}
+	return completeRoleSnapshotForRoles(ctx, db, node, value, map[protocol.RoleID]bool{speaker: true})
+}
+
+func completeRoleSnapshotForRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID, value protocol.RoleSnapshot, requiredRoles map[protocol.RoleID]bool) (protocol.RoleSnapshot, error) {
+	allRequired := requiredRoles == nil
+	isRequired := func(id protocol.RoleID) bool {
+		return allRequired || requiredRoles[id]
+	}
 	required := map[protocol.ProviderID]bool{}
 	optional := map[protocol.ProviderID]bool{}
 	ids := map[protocol.RoleID]bool{}
@@ -146,7 +177,7 @@ func completeRoleSnapshotForSpeaker(ctx context.Context, db *sql.Conn, node prot
 		}
 		ids[role.ID], keys[role.Key] = true, true
 		if role.Model != nil {
-			if speaker == (protocol.RoleID{}) || role.ID == speaker {
+			if isRequired(role.ID) {
 				required[role.Model.Provider] = true
 			} else {
 				optional[role.Model.Provider] = true
@@ -157,7 +188,7 @@ func completeRoleSnapshotForSpeaker(ctx context.Context, db *sql.Conn, node prot
 		if !ids[id] {
 			return value, invalid("member model requires a role in the session roster")
 		}
-		if speaker == (protocol.RoleID{}) || id == speaker {
+		if isRequired(id) {
 			required[model.Provider] = true
 		} else {
 			optional[model.Provider] = true
@@ -189,14 +220,14 @@ func completeRoleSnapshotForSpeaker(ctx context.Context, db *sql.Conn, node prot
 			}
 		}
 		for _, role := range value.Profiles {
-			if role.Model != nil && role.Model.Provider == id && (speaker == (protocol.RoleID{}) || role.ID == speaker) {
+			if role.Model != nil && role.Model.Provider == id && isRequired(role.ID) {
 				if err = validateRoleModel(provider, *role.Model); err != nil {
 					return value, err
 				}
 			}
 		}
 		for roleID, model := range value.Models {
-			if model.Provider == id && (speaker == (protocol.RoleID{}) || roleID == speaker) {
+			if model.Provider == id && isRequired(roleID) {
 				if err = validateRoleModel(provider, model); err != nil {
 					return value, err
 				}
@@ -204,7 +235,7 @@ func completeRoleSnapshotForSpeaker(ctx context.Context, db *sql.Conn, node prot
 		}
 		value.Providers = append(value.Providers, provider)
 	}
-	if speaker != (protocol.RoleID{}) && len(optional) > 0 {
+	if !allRequired && len(optional) > 0 {
 		optOrdered := []protocol.ProviderID{}
 		for id := range optional {
 			if !required[id] {
@@ -236,6 +267,8 @@ func completeRoleSnapshotForSpeaker(ctx context.Context, db *sql.Conn, node prot
 func SelectSessionRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID, previous protocol.RoleSnapshot, references []protocol.RoleReference) (protocol.RoleSnapshot, error) {
 	previous.Execution = protocol.ConversationExecutionTeam
 	previous.SelectedRole = protocol.RoleID{}
+	previous.Team = nil
+	previous.Instructions = ""
 	previous.Profiles = []protocol.RoleProfile{}
 	ids := map[protocol.RoleID]bool{}
 	for _, reference := range references {
@@ -359,6 +392,9 @@ func sessionTeamCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 	switch v := command.Data.(type) {
 	case *protocol.CommandSetSessionRolesPayload:
 		session.Roles, err = SelectSessionRoles(ctx, db, node, session.Roles, v.Roles)
+		if err == nil {
+			err = setSessionExplicitRoles(ctx, db, session.ID, true)
+		}
 	case *protocol.CommandSetSessionMemberModelPayload:
 		session.Roles, err = AssignSessionMemberModel(ctx, db, node, session.Roles, v.Role, v.Model)
 	case *protocol.CommandSetSessionExecutionPayload:
@@ -380,6 +416,9 @@ func sessionTeamCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 			if err == nil && v.Execution == protocol.ConversationExecutionTeam {
 				session.Config, err = configureSessionTeam(ctx, db, session.Config, v.Team)
 			}
+		}
+		if err == nil {
+			err = setSessionExplicitRoles(ctx, db, session.ID, false)
 		}
 	}
 	if err != nil {

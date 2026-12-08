@@ -591,6 +591,85 @@ func TestEnsureDefaultRosterAndTemplateDefaultLead(t *testing.T) {
 	}
 }
 
+func TestEnsureDefaultRosterForLocaleAndUntouchedSync(t *testing.T) {
+	t.Parallel()
+	t.Run("fresh profile seeds starter bot in active locale", func(t *testing.T) {
+		t.Parallel()
+		storage, _, _, _, _ := agentHistoryFixture(t, protocol.WorkModeCode)
+		ctx := t.Context()
+		if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+			if err := EnsureDefaultRosterForLocale(ctx, db, "zh-CN"); err != nil {
+				return err
+			}
+			roles, err := ReadRoles(ctx, db)
+			if err != nil {
+				return err
+			}
+			want := protocol.DefaultBotTemplateForLocale("zh-CN")
+			if len(roles) != 1 || roles[0].Key != "assistant" || roles[0].Name != want.Name || roles[0].Description != want.Description || roles[0].Instructions != want.Instructions {
+				return fmt.Errorf("seeded role = %+v, want %+v", roles, want)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("untouched starter bot syncs when app locale changes, edited or deleted bot is preserved", func(t *testing.T) {
+		t.Parallel()
+		storage, _, _, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+		ctx := t.Context()
+		if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+			if err := EnsureDefaultRosterForLocale(ctx, db, "en"); err != nil {
+				return err
+			}
+			roles, err := ReadRoles(ctx, db)
+			if err != nil || len(roles) != 1 || roles[0].Name != "Assistant" {
+				return fmt.Errorf("initial roles = %+v, err=%v", roles, err)
+			}
+			initialID := roles[0].ID
+
+			// Re-opening in zh-CN updates the untouched English starter in place.
+			if err := EnsureDefaultRosterForLocale(ctx, db, "zh-CN"); err != nil {
+				return err
+			}
+			roles, err = ReadRoles(ctx, db)
+			if err != nil || len(roles) != 1 || roles[0].ID != initialID || roles[0].Name != "助手" {
+				return fmt.Errorf("synced zh-CN roles = %+v, err=%v", roles, err)
+			}
+
+			// Once the user customizes the Bot, later launches never overwrite it.
+			custom := roles[0]
+			custom.Name = "My Custom Bot"
+			if _, _, err := ExecuteTeamCommandAt(ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: custom, ExpectedRevision: custom.Revision}}, now); err != nil {
+				return err
+			}
+			if err := EnsureDefaultRosterForLocale(ctx, db, "ja"); err != nil {
+				return err
+			}
+			roles, err = ReadRoles(ctx, db)
+			if err != nil || len(roles) != 1 || roles[0].Name != "My Custom Bot" {
+				return fmt.Errorf("custom bot was overwritten: %+v, err=%v", roles, err)
+			}
+
+			// Deleting the Bot never respawns it on a subsequent locale launch.
+			if _, _, err := ExecuteTeamCommandAt(ctx, db, protocol.Command{Kind: "remove_role", Data: &protocol.CommandRemoveRolePayload{Role: roles[0].ID, ExpectedRevision: roles[0].Revision}}, now); err != nil {
+				return err
+			}
+			if err := EnsureDefaultRosterForLocale(ctx, db, "zh-CN"); err != nil {
+				return err
+			}
+			roles, err = ReadRoles(ctx, db)
+			if err != nil || len(roles) != 0 {
+				return fmt.Errorf("deleted starter bot respawned: %+v, err=%v", roles, err)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 func TestSetSessionExecutionSingleRole(t *testing.T) {
 	t.Parallel()
 	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)

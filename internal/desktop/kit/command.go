@@ -57,7 +57,7 @@ func Command(c *ui.Context, key any, open *bool, query *string, sel *int, items 
 		width = 480
 	}
 	Dialog(c.Key(key), open, func() {
-		ui.Row(c.Key("query")).Height(45).PaddingX(12).Gap(8).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+		ui.Row(c.Key("query")).Height(45).PaddingX(12).Gap(8).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(p.Separator()).Children(func() {
 			ui.Icon(c, icons.Search).FontSize(16).TextColor(p.MutedForeground)
 			in := ui.TextInputBase(c.Key("input"), query).Grow(1).FontSize(14).TextColor(p.PopoverForeground).
 				Placeholder(props.Placeholder).Label(props.Placeholder).AutoFocus()
@@ -97,27 +97,28 @@ func Command(c *ui.Context, key any, open *bool, query *string, sel *int, items 
 		// The vertical inset sits outside the scroll: a selected row scrolled
 		// into view would otherwise touch the edge, and a dialog shorter
 		// than the list would cut the last row.
-		ui.Column(c.Key("rows-inset")).Padding(8, 0).Shrink(1).MinHeight(0).Children(func() {
-			ui.Scroll(c.Key("rows")).MaxHeight(344).Padding(0, 8).Shrink(1).MinHeight(0).Children(func() {
+		ui.Column(c.Key("rows-inset")).Padding(6, 0).Shrink(1).MinHeight(0).Children(func() {
+			ui.Scroll(c.Key("rows")).MaxHeight(344).Padding(0, 6).Shrink(1).MinHeight(0).Children(func() {
 				if n == 0 {
 					ui.Text(c, props.Empty).FontSize(RowFont).Padding(12).TextColor(p.MutedForeground)
 					return
 				}
+				rowRadius := max(p.RadiusLg-6, 4)
 				for i := range items {
 					it := &items[i]
 					if i == 0 || it.Group != items[i-1].Group {
 						if i > 0 {
-							ui.Box(c.Key(fmt.Sprint("divider-", i))).FillWidth().Height(1).Shrink(0).Margin(4, 0).Background(p.Border)
+							ui.Box(c.Key(fmt.Sprint("divider-", i))).FillWidth().Height(1).Shrink(0).Margin(4, 0).Background(p.Separator())
 						}
 						if it.Group != "" {
-							ui.Text(c, it.Group).FontSize(RowFont).Height(28).PaddingX(8).Shrink(0).TextColor(p.MutedForeground)
+							ui.Text(c, it.Group).FontSize(CaptionFont).Height(26).PaddingX(8).Shrink(0).TextColor(p.HeadingInk())
 						}
 					}
 					id := it.ID
 					if id == "" {
 						id = it.Label
 					}
-					row := ui.ButtonBase(c.Key(fmt.Sprint(i, "-", id))).Label(it.Label).Height(36).PaddingX(8).Gap(8).Radius(p.Radius).Shrink(0).
+					row := ui.ButtonBase(c.Key(fmt.Sprint(i, "-", id))).Label(it.Label).Height(36).PaddingX(8).Gap(8).Radius(rowRadius).Shrink(0).
 						Disabled(it.Disabled).TextColor(p.PopoverForeground)
 					if it.Disabled {
 						row.Opacity(0.5)

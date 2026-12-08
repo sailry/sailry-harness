@@ -62,6 +62,7 @@ type conversationBookmark struct {
 func (w *conversationWatch) discardHistory() {
 	w.cancelOlderRead()
 	w.projection.snapshot = nil
+	w.projection.statsVersion = nextConversationStatsVersion.Add(1)
 	w.projection.draftText.Reset()
 	w.projection.entryEpoch = nil
 	w.projection.liveStart = nil
@@ -83,6 +84,31 @@ func (w *conversationWatch) rememberExtent() {
 
 func (c *Client) Conversation(session protocol.SessionID) (ConversationState, bool) {
 	return c.readConversationState(session, nil)
+}
+
+// ConversationStatisticsVersion returns the watched conversation's page revision
+// and monotonic statistics version without copying ConversationStatistics.
+func (c *Client) ConversationStatisticsVersion(session protocol.SessionID) (uint64, uint64, bool) {
+	c.conversationMu.Lock()
+	defer c.conversationMu.Unlock()
+	w := c.conversations[session]
+	if w == nil || w.state.Removed || w.projection.snapshot == nil || w.projection.snapshot.Statistics == nil {
+		return 0, 0, false
+	}
+	return w.projection.snapshot.Page.Revision, w.projection.statsVersion, true
+}
+
+// ConversationStatistics returns the watched conversation's page revision and a
+// copy of its Statistics without cloning Page.Entries, Runs, or Drafts.
+func (c *Client) ConversationStatistics(session protocol.SessionID) (uint64, *protocol.ConversationStatistics, bool) {
+	c.conversationMu.Lock()
+	defer c.conversationMu.Unlock()
+	w := c.conversations[session]
+	if w == nil || w.state.Removed || w.projection.snapshot == nil || w.projection.snapshot.Statistics == nil {
+		return 0, nil, false
+	}
+	stats := copyValue(*w.projection.snapshot.Statistics)
+	return w.projection.snapshot.Page.Revision, &stats, true
 }
 
 // LatestLocalTurnStatus reports the status when turn is the latest run in the

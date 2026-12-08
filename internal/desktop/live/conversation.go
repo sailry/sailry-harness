@@ -91,10 +91,10 @@ func (r *Runtime) session(id string) (protocol.Session, bool) {
 }
 
 func (r *Runtime) conversation(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State) (*composer.Context, shell.ConversationActions) {
-	return r.scopedConversation(c, cv, comp, nil, protocol.RoleID{}, false, false)
+	return r.scopedConversation(c, cv, comp, nil, protocol.RoleID{}, false, false, false)
 }
 
-func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State, draft *viewapi.ConversationDraft, fixedRole protocol.RoleID, projectMentions, hideModeControls bool) (*composer.Context, shell.ConversationActions) {
+func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State, draft *viewapi.ConversationDraft, fixedRole protocol.RoleID, projectMentions, hideModeControls, hideModelControls bool) (*composer.Context, shell.ConversationActions) {
 	if root := r.localRuntime(); unsentDraft(cv) && root.draftsShown != nil {
 		root.draftsShown[cv.ID] = true
 	}
@@ -298,19 +298,22 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	ctx.References, ctx.Commands = r.scopedCatalogReferences(cv, comp, draft, projectMentions)
 	catalog := r.composerCatalog(cv.ID)
 	ctx.GroupChatTeams = catalog.groupTeams
-	ctx.GroupMemberMentions = r.groupMemberMentions(session, draft)
 	ctx.DiscussionOnly = catalog.referencesKey.recipientGroup
 	discussionSession := false
-	if s, exists := r.session(cv.ID); exists && isDiscussionOnlySession(s) {
+	sCur, existsCur := r.session(cv.ID)
+	if existsCur && isDiscussionOnlySession(sCur) {
 		discussionSession = true
 	}
+	projectTeamSession := !ctx.DiscussionOnly && !hideModeControls && !discussionSession &&
+		(existsCur && sCur.Project != nil && sCur.Delegation == nil && sCur.Config.Resource == nil && sCur.Config.Assistant == nil &&
+			sCur.Roles.Execution == protocol.ConversationExecutionTeam && sCur.Roles.SelectedRole == (protocol.RoleID{}) ||
+			!existsCur && (comp.Project != "" || (draft != nil && draft.Project != (protocol.ProjectID{}))) && comp.Role == "" && fixedRole == (protocol.RoleID{}))
+	ctx.ShowRosterAtRoot = projectTeamSession
+	ctx.GroupMemberMentions = r.groupMemberMentions(session, draft) || projectTeamSession
 	ctx.HideModeControls = hideModeControls || discussionSession
+	ctx.HideModelPicker = hideModelControls
 	comp.Running, comp.Thinking = cv.Running(), cv.Thinking()
 	// Keep model controls durable without treating UI-only location edits as config.
-	selectedEffort := ""
-	if chosen := comp.Chosen(ctx.Models); chosen.Reasoning {
-		selectedEffort = comp.EffortName(nil, chosen)
-	}
 	teamUnsettled := r.teams != nil && r.teams.composers[cv.ID] != nil && (r.teams.composers[cv.ID].saving || r.teams.composers[cv.ID].pending != nil)
 	s, hasSession := r.session(cv.ID)
 	if fixedRole == (protocol.RoleID{}) && draft != nil {
@@ -318,6 +321,13 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	}
 	if hasSession && comp.Team == "" && comp.Role == "" && s.Roles.Team != nil && s.Roles.Team.ID != (protocol.TeamID{}) {
 		comp.Team = s.Roles.Team.ID.String()
+	}
+	if comp.Model == "" && !ctx.Readonly && fixedRole == (protocol.RoleID{}) && comp.Role == "" && comp.Team == "" && len(ctx.Models) > 0 {
+		r.defaultComposerModel(comp)
+	}
+	selectedEffort := ""
+	if chosen := comp.Chosen(ctx.Models); chosen.Reasoning {
+		selectedEffort = comp.EffortName(nil, chosen)
 	}
 	effective := r.effectiveComposerMessage(comp, s, hasSession, fixedRole, ctx.DiscussionOnly || ctx.HideModeControls, composer.Message{
 		Model: comp.Model, Mode: comp.Mode, Permission: comp.Permission, Features: comp.Features, Effort: selectedEffort,
@@ -331,15 +341,17 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	}
 	if !ctx.SingleModel && !ctx.Readonly && !comp.Running && ctx.Notice == nil && r.controller.Connected() && r.modelProjection.ready {
 		if len(ctx.Models) == 0 {
-			notice := &composer.TrayNotice{
-				Text:    i18n.T(c, "composer_notice_no_model"),
-				Warning: true,
+			if ctx.HideModelPicker || ctx.SelectModel == nil {
+				notice := &composer.TrayNotice{
+					Text:    i18n.T(c, "composer_notice_no_model"),
+					Warning: true,
+				}
+				if ctx.SelectModel != nil {
+					notice.ActionLabel = i18n.T(c, "composer_manage_models")
+					notice.OnAction = ctx.SelectModel
+				}
+				ctx.Notice = notice
 			}
-			if ctx.SelectModel != nil {
-				notice.ActionLabel = i18n.T(c, "composer_manage_models")
-				notice.OnAction = ctx.SelectModel
-			}
-			ctx.Notice = notice
 		} else if err != nil {
 			ctx.Notice = &composer.TrayNotice{
 				Text:        i18n.T(c, "composer_notice_select_model"),
@@ -398,8 +410,11 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	actions := &conversationActions{r: r, c: c, cv: cv, comp: comp, hideModeControls: ctx.HideModeControls}
 	r.projectComposerModes(c, cv, comp, ctx)
 	r.projectComposerQueue(actions, ctx)
-	if r.App != nil && r.App.ComposerPlaceholder != nil {
-		ctx.Placeholder = strings.TrimSpace(r.App.ComposerPlaceholder(c))
+	if r.App != nil {
+		ctx.EnterQueuesWhenRunning = r.App.Settings.MessageSendMode == 1
+		if r.App.ComposerPlaceholder != nil {
+			ctx.Placeholder = strings.TrimSpace(r.App.ComposerPlaceholder(c))
+		}
 	}
 	ctx.Compact = actions.compact
 	if s, ok := r.session(cv.ID); ok && !delegated(s) {
@@ -451,7 +466,10 @@ func (r *Runtime) composerPermissionOverride(comp *composer.State) (composer.Per
 }
 func (r *Runtime) applyComposer(c *composer.State, config protocol.SessionConfig) {
 	r.setComposerBase(c, config)
-	c.Model = modelKey(config.Provider, config.Model)
+	c.Model = ""
+	if config.Provider != (protocol.ProviderID{}) && config.Model != "" {
+		c.Model = modelKey(config.Provider, config.Model)
+	}
 	c.Mode = modeChoice(config.Mode)
 	c.Permission = permissionChoice(config.Permission)
 	c.Features = map[string]string{}

@@ -219,7 +219,7 @@ func (s *State) queueTray(c *ui.Context, ctx *Context, actions Actions) {
 			}
 			fill := surfaceFill(p)
 			if !p.Dark {
-				fill = fill.Alpha(0.5)
+				fill = fill.Alpha(0.75)
 			}
 			folds := waiting(ctx) > 1
 			open := !folds || s.queueOpen || q.editing != ""
@@ -291,7 +291,7 @@ func (s *State) queueHeader(c *ui.Context, ctx *Context, open bool) {
 	}
 	t.Children(func() {
 		queueLead(c, false, chevron)
-		ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+		ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 	}).OnClick(func() { s.queueOpen = !s.queueOpen })
 }
 
@@ -404,7 +404,7 @@ func (s *State) queueRow(c *ui.Context, ctx *Context, actions Actions, item Queu
 			ui.Text(c.Key("label"), label).FontSize(kit.RowFont).SingleLine().Shrink(0)
 			ui.Text(c.Key("summary"), strings.TrimSpace(item.Summary)).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 		} else {
-			ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 		}
 		if len(item.Attachments) > 0 {
 			ui.Icon(c, icons.File).FontSize(16).Shrink(0)
@@ -438,7 +438,7 @@ func (s *State) outgoingRow(c *ui.Context, item Queued) {
 	ui.Row(c.Key("outgoing")).FillWidth().MinWidth(0).Height(32).PaddingX(8).Gap(8).Radius(p.Radius2xl()).
 		AlignItems(ui.Center).Shrink(0).Label(label).Transition(queueFade).Children(func() {
 		queueLead(c, true, nil)
-		ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+		ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 		if len(item.Attachments) > 0 {
 			ui.Icon(c, icons.File).FontSize(16).Shrink(0)
 		}
