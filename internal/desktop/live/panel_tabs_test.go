@@ -475,6 +475,7 @@ func panelTabs(t *testing.T) {
 	for _, tab := range []panel.Tab{first, second, third} {
 		app.Panel.Show(tab)
 	}
+	app.PanelWidth = 480
 	app.PanelOpen = true
 	settle()
 	button, found := strip(title(first))

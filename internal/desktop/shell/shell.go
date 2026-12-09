@@ -31,11 +31,11 @@ import (
 
 // Layout metrics.
 const (
-	HeaderHeight = 48
-	RailWidth    = 56
-	NavWidth     = 240
-	NavMin       = 200
-	NavMax       = 320
+	HeaderHeight    = 48
+	RailWidth       = 56
+	NavWidth        = 240
+	NavMin          = 200
+	NavMax          = 320
 	MainMin         = 320 // the conversation's least width
 	PanelWidth      = 420
 	PanelWidthRatio = 0.35

@@ -1054,7 +1054,7 @@ func testHeaderSplit(t *testing.T) {
 		}
 		return r
 	}
-	const split = 1280 - PanelWidth
+	var split float32
 	for _, inset := range []float32{0, 138} {
 		// MyGo reports the window buttons' room at the right on Windows and
 		// Linux: the cluster ends 12 before it.
@@ -1068,6 +1068,7 @@ func testHeaderSplit(t *testing.T) {
 			for _, open := range []bool{false, true} {
 				a.PanelOpen = open
 				still(tt)
+				split = 1280 - a.PanelWidth
 				name := fmt.Sprintf("inset %v, running %v, open %v", inset, running, open)
 				f := fold()
 				if f.Bounds.X != want || f.Bounds.Y != (HeaderHeight-HeaderButton)/2 || f.Disabled {
@@ -1133,6 +1134,7 @@ func testHeaderSplit(t *testing.T) {
 	}
 	a.PanelWidth = PanelWidth
 	still(tt)
+	split = 1280 - a.PanelWidth
 	// The panel's tabs show in the band over the panel: tabs, "+", the fold
 	// toggle, the session status staying in the main region; the column
 	// starts with the tab's content, not a second strip.

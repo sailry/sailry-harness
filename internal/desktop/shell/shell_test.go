@@ -479,7 +479,7 @@ func TestSettingsNavigation(t *testing.T) {
 	tt.Frame()
 	snapshot(t, tt, "plugin-details-light")
 	title, _ := tt.Find(i18n.In("en", "market_plugin_details"))
-	if title.Y+title.H > HeaderHeight || title.X != 1280-PanelWidth+12 {
+	if title.Y+title.H > HeaderHeight || title.X != 1280-a.PanelWidth+12 {
 		t.Errorf("the details' title is at %v, want in the header over the column", title)
 	}
 	if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "close")); ok {
