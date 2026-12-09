@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"slices"
+	"strings"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -91,6 +92,9 @@ func MediaProvider(ctx context.Context, db *sql.Conn, kind protocol.MediaKind, b
 	}
 	for _, entry := range provider.Models {
 		if entry.ID == binding.Model {
+			if entry.Locked {
+				return nil, true, nil
+			}
 			if _, supported := model.MediaChannelFor(kind, provider, entry); supported {
 				return &provider, true, nil
 			}
@@ -137,6 +141,9 @@ func MediaModels(ctx context.Context, db *sql.Conn) ([]protocol.MediaCandidate, 
 			continue
 		}
 		for _, entry := range provider.Models {
+			if entry.Locked {
+				continue
+			}
 			kinds := []protocol.MediaKind{}
 			for _, kind := range mediaKinds {
 				if _, supported := model.MediaChannelFor(kind, provider, entry); supported {
@@ -149,6 +156,41 @@ func MediaModels(ctx context.Context, db *sql.Conn) ([]protocol.MediaCandidate, 
 		}
 	}
 	return candidates, nil
+}
+
+// DefaultManagedMediaBinding returns the highest-priority enabled managed
+// provider model that can run kind, or nil when no managed model matches.
+func DefaultManagedMediaBinding(ctx context.Context, db *sql.Conn, kind protocol.MediaKind) (*protocol.MediaBinding, error) {
+	listed, err := providerList(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	var best *protocol.MediaBinding
+	bestProviderPriority, bestModelPriority := -1<<30, -1<<30
+	for _, provider := range listed {
+		if !provider.Enabled || strings.TrimSpace(provider.ManagedSource) == "" {
+			continue
+		}
+		captured, err := CaptureProvider(ctx, db, provider)
+		if err != nil {
+			continue
+		}
+		for _, entry := range captured.Models {
+			if entry.Locked {
+				continue
+			}
+			if _, supported := model.MediaChannelFor(kind, captured, entry); !supported {
+				continue
+			}
+			if best == nil || captured.Priority > bestProviderPriority ||
+				(captured.Priority == bestProviderPriority && entry.Priority > bestModelPriority) {
+				bestProviderPriority, bestModelPriority = captured.Priority, entry.Priority
+				b := protocol.MediaBinding{Provider: captured.ID, Model: entry.ID}
+				best = &b
+			}
+		}
+	}
+	return best, nil
 }
 
 func saveMediaSettings(ctx context.Context, db *sql.Conn, input protocol.MediaSettings) (protocol.Output, []protocol.Event, error) {

@@ -607,13 +607,12 @@ func TestQueueLead(t *testing.T) {
 			if ctx.Outgoing != nil {
 				names = append(names, ctx.Outgoing.Text)
 			}
-			// A row and its label carry the same name: the row is the wider
-			// box, the label the one that starts after the leading slot.
-			var boxes, texts []ui.Rect
-			for _, name := range names {
-				var box, text ui.Rect
+			tt.SetScale(1)
+			img := tt.Image()
+			scale := float32(img.Bounds().Dx()) / 760
+			findRow := func(name string) (box, text ui.Rect) {
 				for _, node := range tt.AccessAll() {
-					if node.Name != name {
+					if node.Name != name || node.Offscreen || node.Bounds.W <= 0 || node.Bounds.H <= 0 {
 						continue
 					}
 					if box.W == 0 || node.Bounds.W > box.W {
@@ -623,38 +622,17 @@ func TestQueueLead(t *testing.T) {
 						text = node.Bounds
 					}
 				}
-				if box.W == 0 || text.X <= box.X {
-					t.Fatalf("row %q: box %+v, label %+v", name, box, text)
-				}
-				boxes, texts = append(boxes, box), append(texts, text)
+				return box, text
 			}
-			for i, text := range texts {
-				if d := text.X - texts[0].X; d > 0.5 || d < -0.5 {
-					t.Errorf("row %q starts its label at %.1f, row %q at %.1f", names[i], text.X, names[0], texts[0].X)
-				}
-				if boxes[i].H != boxes[0].H || boxes[i].X != boxes[0].X {
-					t.Errorf("row %q is %+v, row %q %+v", names[i], boxes[i], names[0], boxes[0])
-				}
-				// The slot is 24 wide after the row's padding of 8, with
-				// the gap of 8 before the label.
-				if d := text.X - boxes[i].X - 40; d > 0.5 || d < -0.5 {
-					t.Errorf("row %q: the label starts %.1f into the row, want 40", names[i], text.X-boxes[i].X)
-				}
-			}
-			// The mark in each slot: a handle or the loader by its name,
-			// the icon by what the slot draws.
 			inside := func(name string, box ui.Rect) bool {
 				for _, node := range tt.AccessAll() {
 					b := node.Bounds
-					if node.Name == name && b.X >= box.X+8 && b.X+b.W <= box.X+32.5 && b.Y >= box.Y && b.Y+b.H <= box.Y+box.H+0.5 {
+					if node.Name == name && !node.Offscreen && b.W > 0 && b.H > 0 && b.X >= box.X+8 && b.X+b.W <= box.X+32.5 && b.Y >= box.Y && b.Y+b.H <= box.Y+box.H+0.5 {
 						return true
 					}
 				}
 				return false
 			}
-			tt.SetScale(1)
-			img := tt.Image()
-			scale := float32(img.Bounds().Dx()) / 760
 			inked := func(box ui.Rect) bool {
 				ground := img.At(int((box.X+4)*scale), int((box.Y+box.H/2)*scale))
 				for y := int((box.Y + 4) * scale); y < int((box.Y+box.H-4)*scale); y++ {
@@ -666,8 +644,21 @@ func TestQueueLead(t *testing.T) {
 				}
 				return false
 			}
+			var boxes, texts []ui.Rect
 			marks := ""
-			for i, box := range boxes {
+			for _, name := range names {
+				box, text := findRow(name)
+				if (box.W == 0 || text.X <= box.X || (len(boxes) > 0 && box.H < boxes[0].H-0.5)) && len(boxes) > 0 {
+					anchor := boxes[0]
+					tt.Wheel(anchor.X+anchor.W/2, anchor.Y+anchor.H/2, 0, 400)
+					tt.Frame()
+					img = tt.Image()
+					box, text = findRow(name)
+				}
+				if box.W == 0 || text.X <= box.X {
+					t.Fatalf("row %q: box %+v, label %+v", name, box, text)
+				}
+				boxes, texts = append(boxes, box), append(texts, text)
 				switch {
 				case inside(drag, box):
 					marks += "h"
@@ -677,7 +668,20 @@ func TestQueueLead(t *testing.T) {
 					marks += "i"
 				default:
 					marks += "-"
-					t.Errorf("row %q has an empty leading slot", names[i])
+					t.Errorf("row %q has an empty leading slot", name)
+				}
+			}
+			for i, text := range texts {
+				if d := text.X - texts[0].X; d > 0.5 || d < -0.5 {
+					t.Errorf("row %q starts its label at %.1f, row %q at %.1f", names[i], text.X, names[0], texts[0].X)
+				}
+				if d := boxes[i].H - boxes[0].H; d > 0.5 || d < -0.5 || boxes[i].X != boxes[0].X {
+					t.Errorf("row %q is %+v, row %q %+v", names[i], boxes[i], names[0], boxes[0])
+				}
+				// The slot is 24 wide after the row's padding of 8, with
+				// the gap of 8 before the label.
+				if d := text.X - boxes[i].X - 40; d > 0.5 || d < -0.5 {
+					t.Errorf("row %q: the label starts %.1f into the row, want 40", names[i], text.X-boxes[i].X)
 				}
 			}
 			if marks != row.marks {

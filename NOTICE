@@ -101,9 +101,9 @@ native/onnxruntime-LICENSE.
 
 agent-desktop
 -------------
-The computer-use helper uses unmodified official agent-desktop v1.2.0 release
+The computer-use helper uses unmodified official agent-desktop v1.4.0 release
 executables (Apache-2.0) from https://github.com/vercel-labs/agent-desktop,
-built from commit 2b0a7334fc111730454b726e6800aa41cdafc093. Archive and member
+built from commit 43d839c169979447d3f2773193fc99e41ee7fcde. Archive and member
 checksums are recorded in native/agent-desktop.lock.json. Provenance is in
 third_party_licenses/agent-desktop.md and the license text in
 native/agent-desktop-LICENSE.

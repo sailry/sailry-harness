@@ -257,7 +257,7 @@ func TestPreviewSkillMarketFiltersLocally(t *testing.T) {
 	s := settings.New()
 	r := &renderer{}
 	s.MarketKind, s.MarketQuery, s.MarketLoad = 1, "pdf", preview.Fetch{Loaded: true}
-	s.MarketSkills = []preview.Skill{{ID: "a", Name: "PDF tools", Origin: "skillhub.cn/hub"}, {ID: "b", Name: "Zeta", Description: "Reads documents", Origin: "skillhub.cn/hub"}}
+	s.MarketSkills = []preview.Skill{{ID: "a", Name: "PDF tools", Origin: "skills.sh/hub"}, {ID: "b", Name: "Zeta", Description: "Reads documents", Origin: "skills.sh/hub"}}
 	s.MarketMore, s.MarketFailed = true, true
 	tt := ui.NewTesterWith(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
@@ -278,29 +278,47 @@ func TestPreviewSkillMarketFiltersLocally(t *testing.T) {
 func TestSkillMarketSourceSelector(t *testing.T) {
 	s := settings.New()
 	r := &renderer{}
-	s.MarketKind, s.MarketSource, s.MarketLoad = 1, 1, preview.Fetch{Loaded: true}
+	s.MarketKind, s.MarketLoad = 0, preview.Fetch{Loaded: true}
 	tt := ui.NewTesterWith(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		r.render(c, s.MarketScope())
 	}, 640, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	tt.SetLocale("en")
 	tt.Frame()
-	if s.MarketSkillSource != settings.SkillMarketSkillhub || !tt.HasText("pr-describe") || tt.HasText("changelog") {
-		t.Fatalf("default skill source does not show skillhub catalog: %q", tt.Texts())
-	}
 	label := func(key string) string { return testCatalog.In("en", key) }
+	// Single-source plugins tab hides the source selector.
+	if _, ok := tt.AccessByRole(ui.RoleMenuButton, label("market_details_source")); ok {
+		t.Fatal("single-source plugins tab should hide the source selector")
+	}
+
+	// English defaults to skills.sh.
+	s.MarketKind = 1
+	tt.Frame()
+	if !tt.HasText("changelog") || tt.HasText("pr-describe") {
+		t.Fatalf("english default skill source should show skills.sh catalog: %q", tt.Texts())
+	}
+
+	// Chinese defaults to SkillHub when the user has not manually picked a source.
+	tt.SetLocale("zh-CN")
+	tt.Frame()
+	if !tt.HasText("pr-describe") || tt.HasText("changelog") {
+		t.Fatalf("chinese default skill source should show SkillHub catalog: %q", tt.Texts())
+	}
+
+	// Switch back to English and verify manual selection between the 2 configured skill sources.
+	tt.SetLocale("en")
+	tt.Frame()
 	search, found := tt.Access(label("market_search_skills"))
 	if !found {
 		t.Fatal("no search field in the skills market")
 	}
 	for _, want := range []struct {
-		key       string
-		selection int
-		shown     string
-		hidden    string
+		name   string
+		shown  string
+		hidden string
 	}{
-		{"skill_source_skills", settings.SkillMarketSkillsSh, "changelog", "pr-describe"},
-		{"skill_source_hub", settings.SkillMarketSkillhub, "pr-describe", "changelog"},
+		{"SkillHub", "pr-describe", "changelog"},
+		{"skills.sh", "changelog", "pr-describe"},
 	} {
 		source, ok := tt.AccessByRole(ui.RoleMenuButton, label("market_details_source"))
 		if !ok {
@@ -319,19 +337,19 @@ func TestSkillMarketSourceSelector(t *testing.T) {
 			switch control.Role {
 			case ui.RoleMenuItem, ui.RoleMenuItemRadio, ui.RoleMenuItemCheckBox:
 				names = append(names, control.Name)
-				if control.Name == label(want.key) {
+				if control.Name == want.name {
 					choice = control
 				}
 			}
 		}
-		if !slices.Equal(names, []string{label("market_all"), label("skill_source_skills"), label("skill_source_hub")}) {
+		if !slices.Equal(names, []string{"SkillHub", "skills.sh"}) {
 			t.Fatalf("skill source choices: %q", names)
 		}
 		tt.ClickAt(choice.Bounds.X+choice.Bounds.W/2, choice.Bounds.Y+choice.Bounds.H/2)
 		tt.Frame()
 		tt.Advance(time.Second)
-		if s.MarketSkillSource != want.selection || s.MarketSource != 1 || !tt.HasText(want.shown) || tt.HasText(want.hidden) {
-			t.Fatalf("source %q did not filter skills independently of plugins: %q", want.key, tt.Texts())
+		if !tt.HasText(want.shown) || tt.HasText(want.hidden) {
+			t.Fatalf("source %q did not filter skills: %q", want.name, tt.Texts())
 		}
 	}
 }

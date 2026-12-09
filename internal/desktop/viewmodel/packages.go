@@ -83,6 +83,8 @@ type Skill struct {
 
 type MarketTheme struct {
 	ID, Name, Description       string
+	LightPreviewURL             string
+	DarkPreviewURL              string
 	Dark, Light                 bool
 	Installed, Builtin, Current bool
 	Update                      bool

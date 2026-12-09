@@ -97,7 +97,7 @@ func (w *liveWindow) visibleStreamParagraph(sample string) bool {
 		// Exact paragraph text excludes matching prompt substrings. Requiring
 		// its whole box inside the transcript and its committed clip also keeps
 		// growth below the viewport from counting as visible streamed output.
-		if info.Role == ui.RoleText && info.Name == sample && !info.Offscreen && box.W > 0 && box.H > 0 &&
+		if info.Role == ui.RoleText && info.Name == sample && !info.Offscreen && box.W > 0 && box.H >= 8 &&
 			box.X >= viewport.X && box.Y >= viewport.Y && box.X+box.W <= viewport.X+viewport.W && box.Y+box.H <= viewport.Y+viewport.H &&
 			clipped.X <= box.X && clipped.Y <= box.Y && clipped.X+clipped.W >= box.X+box.W && clipped.Y+clipped.H >= box.Y+box.H {
 			return true

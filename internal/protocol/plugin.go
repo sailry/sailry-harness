@@ -207,6 +207,7 @@ type PluginExtension struct {
 	ApiVersion          string                             `json:"api_version"`
 	Permissions         []PermissionsContribution          `json:"permissions,omitempty"`
 	Connectors          []PluginConnectorDeclaration       `json:"connectors,omitempty"`
+	MarketSources       []PluginMarketSourceDeclaration    `json:"market_sources,omitempty"`
 	Category            *PluginCategory                    `json:"category,omitempty"`
 	Tint                *PluginTint                        `json:"tint,omitempty"`
 	Instructions        *string                            `json:"instructions,omitempty"`

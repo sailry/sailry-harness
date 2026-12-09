@@ -1,6 +1,7 @@
 package live
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -15,6 +16,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
@@ -868,9 +870,29 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 				context.AboveSlot = r.App.WelcomeShortcutSlot(func(prompt string) { comp.FillPrompt(prompt) })
 			}
 			renderWithOverview(func() {
-				conversation.WelcomeIdentity(c, r.App.Messages, func() {
+				renderComposer := func() {
 					composer.View(c, comp, context, actions)
-				}, identity.Name, identity.Avatar, context.DiscussionOnly, identity.Description)
+				}
+				renderDefault := func() {
+					conversation.WelcomeIdentity(c, r.App.Messages, renderComposer, identity.Name, identity.Avatar, context.DiscussionOnly, identity.Description)
+				}
+				if r.App.WelcomeRenderer != nil {
+					wctx := shell.WelcomeContext{
+						ConversationID: target.ID,
+						NodeID:         cmp.Or(target.Node, r.App.Host),
+						AgentName:      identity.Name,
+						Description:    identity.Description,
+						Compact:        r.App.Messages.WelcomeCompact,
+						RenderComposer: renderComposer,
+						RenderDefault:  renderDefault,
+						FillPrompt:     func(prompt string) { comp.FillPrompt(prompt) },
+						OpenSettings:   func(sec settings.Section) { r.App.Settings.Open(sec); r.App.Navigate(shell.SettingsPage) },
+					}
+					if r.App.WelcomeRenderer(c, wctx) {
+						return
+					}
+				}
+				renderDefault()
 			})
 			return
 		}

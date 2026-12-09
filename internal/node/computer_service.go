@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode"
 
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/computer"
 	"github.com/sailry/sailry-harness/internal/node/mcp"
@@ -141,6 +142,65 @@ func (node *Node) nativeComputerAvailable() (bool, string) {
 		return false, err.Error()
 	}
 	return true, ""
+}
+
+// ComputerScreen returns the Node's computer-use screen gate (used by local desktop controls).
+func (node *Node) ComputerScreen() *computer.Screen { return &node.computerScreen }
+
+// ComputerMirror returns the Node's live computer-use activity and window mirror controller.
+func (node *Node) ComputerMirror() *computer.Mirror { return &node.computerMirror }
+
+// ComputerInvocation returns the local helper launch specification for mirror operations.
+func (node *Node) ComputerInvocation() (computer.Invocation, error) {
+	return node.nativeComputerInvocation()
+}
+
+func extractComputerToolHint(args map[string]any, result *sdk.CallToolResult) (app, windowID string) {
+	if args != nil {
+		if v, ok := args["app"].(string); ok {
+			app = strings.TrimSpace(v)
+		}
+		if v, ok := args["window_id"].(string); ok {
+			windowID = strings.TrimSpace(v)
+		}
+	}
+	if result == nil {
+		return app, windowID
+	}
+	for _, content := range result.Content {
+		tc, ok := content.(*sdk.TextContent)
+		if !ok || strings.TrimSpace(tc.Text) == "" {
+			continue
+		}
+		var env struct {
+			Data map[string]any `json:"data"`
+		}
+		if json.Unmarshal([]byte(tc.Text), &env) != nil || env.Data == nil {
+			continue
+		}
+		if app == "" {
+			if v, ok := env.Data["app"].(string); ok && strings.TrimSpace(v) != "" {
+				app = strings.TrimSpace(v)
+			} else if v, ok := env.Data["app_name"].(string); ok && strings.TrimSpace(v) != "" {
+				app = strings.TrimSpace(v)
+			}
+		}
+		if windowID == "" {
+			if v, ok := env.Data["window_id"].(string); ok && strings.TrimSpace(v) != "" {
+				windowID = strings.TrimSpace(v)
+			} else if w, ok := env.Data["window"].(map[string]any); ok {
+				if v, ok := w["id"].(string); ok && strings.TrimSpace(v) != "" {
+					windowID = strings.TrimSpace(v)
+				}
+				if app == "" {
+					if v, ok := w["app_name"].(string); ok && strings.TrimSpace(v) != "" {
+						app = strings.TrimSpace(v)
+					}
+				}
+			}
+		}
+	}
+	return app, windowID
 }
 
 func (node *Node) stopNativeComputerOverlay() {

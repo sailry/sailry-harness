@@ -308,6 +308,9 @@ func mediaModelFault(err error) error {
 func (node *Node) mediaBinding(ctx context.Context, inv *store.AgentInvocation, route mediaRoute) (model.Binding, error) {
 	if !route.assigned {
 		captured := *inv
+		if captured.Provider != nil && strings.TrimSpace(captured.Provider.ManagedSource) != "" {
+			return node.resolveManagedMediaBinding(ctx, *captured.Provider, captured.Turn.Config.Model, inv.Session.ID)
+		}
 		if err := node.authorizeTurnProvider(ctx, &captured); err != nil {
 			return model.Binding{}, err
 		}
@@ -320,6 +323,9 @@ func (node *Node) mediaBinding(ctx context.Context, inv *store.AgentInvocation, 
 }
 
 func (node *Node) assignedMediaBinding(ctx context.Context, provider protocol.ConversationProvider, name string, session protocol.SessionID) (model.Binding, error) {
+	if strings.TrimSpace(provider.ManagedSource) != "" {
+		return node.resolveManagedMediaBinding(ctx, provider, name, session)
+	}
 	if provider.Authentication != protocol.AuthenticationApiKey {
 		if provider.Credential == nil {
 			return model.Binding{}, mediaFault(protocol.ErrorCodeNotConfigured, "provider sign-in is required")

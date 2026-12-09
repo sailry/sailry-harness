@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -47,14 +49,39 @@ const (
 	tabGroups = 1
 )
 
+type botSkillInstallState struct {
+	open          bool
+	tab           int // 0 global, 1 market
+	query         string
+	sourceID      string
+	sourcesLoaded bool
+	loaded        bool
+	loading       bool
+	failed        bool
+	loadedQuery   string
+	loadedSource  string
+	results       []viewmodel.Skill
+	cancel        context.CancelFunc
+	pending       map[string]bool
+}
+
+func (st *botSkillInstallState) stop() {
+	if st.cancel != nil {
+		st.cancel()
+		st.cancel = nil
+	}
+	st.loading = false
+}
+
 type editors struct {
-	openTemplates bool
-	teamEdit      teamEditor
-	roleEdit      roleEditor
-	teamRemoving  string
-	roleRemoving  string
-	teamDeleting  string
-	roleDeleting  string
+	openTemplates   bool
+	teamEdit        teamEditor
+	roleEdit        roleEditor
+	botSkillInstall botSkillInstallState
+	teamRemoving    string
+	roleRemoving    string
+	teamDeleting    string
+	roleDeleting    string
 }
 
 func pageFor(m *settings.Model) *page {
@@ -67,7 +94,12 @@ func pageFor(m *settings.Model) *page {
 }
 
 // CloseDialogs detaches the previous Node's drafts from pending callbacks.
-func (s *pageState) CloseDialogs() { s.editors = &editors{} }
+func (s *pageState) CloseDialogs() {
+	if s.editors != nil {
+		s.editors.botSkillInstall.stop()
+	}
+	s.editors = &editors{}
+}
 
 // teamEditor edits a team: the Default team (default), a new one
 // (team.ID == "") or a saved one.
@@ -581,6 +613,7 @@ func modelField(c *ui.Context, m *page, key, label, follow string, model, effort
 			kit.ModelSelect(c.Key("model"), kit.ModelSelectProps{Label: label, None: i18n.T(c, follow), Models: m.TeamModelOptions,
 				Model: *model, Effort: *effort, AutoEffort: i18n.T(c, "role_effort_inherit"),
 				Speed: featureSpeed(*features), AutoSpeed: i18n.T(c, "role_effort_inherit"),
+				Hooks: m.ModelPickerHooks, Placement: "settings",
 				OnSpeedChange: func(speed string) {
 					setFeatureSpeed(features, speed)
 				},
@@ -755,6 +788,8 @@ func teamDialog(c *ui.Context, m *page) {
 								AutoEffort: t("role_effort_inherit"),
 								Speed:      featureSpeed(mm.Features),
 								AutoSpeed:  t("role_effort_inherit"),
+								Hooks:      m.ModelPickerHooks,
+								Placement:  "settings",
 								OnSpeedChange: func(speed string) {
 									next := e.team.MemberModels[id]
 									if next.Model == "" {
@@ -999,22 +1034,69 @@ func roleDialog(c *ui.Context, m *page) {
 			kit.Field(c, "instructions", t("role_instructions"), "", func() {
 				ui.TextArea(c.Key("input"), &e.role.Instructions).Label(t("role_instructions")).FillWidth().MinHeight(120).Disabled(locked)
 			})
-			if len(e.role.BotSkills) > 0 {
+			if e.role.ID != "" || len(e.role.BotSkills) > 0 {
 				p := theme.Of(c)
-				kit.Field(c, "bot-skills", t("role_bot_skills_title"), "", func() {
-					ui.Column(c).FillWidth().Gap(6).Children(func() {
-						for _, sk := range e.role.BotSkills {
-							ui.Row(c.Key(sk.ID)).FillWidth().Padding(10, 12).Gap(10).AlignItems(ui.Center).Radius(p.Radius).Border(1, p.Border).Background(p.Surface).Children(func() {
-								ui.Icon(c, icons.BookOpen).FontSize(14).TextColor(p.MutedForeground).Shrink(0)
-								ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-									ui.Text(c, sk.Name).FontSize(kit.RowFont).SingleLine()
-									if sk.Description != "" {
-										ui.Text(c, sk.Description).FontSize(kit.RowFont).TextColor(p.MutedForeground).FillWidth()
-									}
-								})
+				// Sync live BotSkills from projected role when open.
+				if liveRole := m.role(e.role.ID); liveRole != nil {
+					e.role.BotSkills = liveRole.BotSkills
+				}
+				ui.Column(c.Key("bot-skills")).FillWidth().Gap(8).Children(func() {
+					ui.Row(c.Key("head")).FillWidth().AlignItems(ui.Center).Children(func() {
+						ui.Text(c, t("role_bot_skills_title")).FontSize(kit.RowFont).TextColor(p.Foreground)
+						ui.Spacer(c)
+						if e.role.ID != "" && !locked {
+							kit.Action(c.Key("add-skill"), icons.Plus, t("bot_skill_add"), false).OnClick(func() {
+								m.botSkillInstall.stop()
+								m.botSkillInstall.open = true
+								m.botSkillInstall.tab = 0
+								m.botSkillInstall.query = ""
+								m.botSkillInstall.loaded = false
+								m.botSkillInstall.failed = false
+								m.botSkillInstall.results = nil
+								m.botSkillInstall.pending = nil
+								if len(m.SkillList) == 0 {
+									m.botSkillInstall.tab = 1
+								}
 							})
 						}
 					})
+					if len(e.role.BotSkills) == 0 {
+						kit.EmptyBox(c, "empty", t("bot_skill_empty"))
+					} else {
+						ui.Column(c.Key("rows")).FillWidth().Gap(6).Children(func() {
+							for _, sk := range e.role.BotSkills {
+								skill := sk
+								isPreinstalled := skill.Origin == "" || skill.Origin == string(protocol.RoleSkillOriginPreinstalled)
+								ui.Row(c.Key(skill.ID)).FillWidth().Padding(10, 12).Gap(10).AlignItems(ui.Center).Radius(p.Radius).Border(1, p.Border).Background(p.Surface).Children(func() {
+									ui.Icon(c, icons.BookOpen).FontSize(14).TextColor(p.MutedForeground).Shrink(0)
+									ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
+										ui.Row(c.Key("title")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+											ui.Text(c, skill.Name).FontSize(kit.RowFont).SingleLine().Ellipsis("…")
+											if isPreinstalled {
+												kit.Badge(c, t("bot_skill_preinstalled"), kit.Neutral).Shrink(0)
+											}
+										})
+										if skill.Description != "" {
+											ui.Text(c, skill.Description).FontSize(kit.RowFont).TextColor(p.MutedForeground).FillWidth().MaxLines(2).Ellipsis("…")
+										}
+									})
+									enabled := skill.Enabled
+									if m.Live && m.TeamActions != nil && m.TeamActions.ToggleRoleSkill != nil {
+										prev := enabled
+										ui.Switch(c.Key("toggle"), &enabled).Label(skill.Name).Disabled(locked)
+										if enabled != prev {
+											m.TeamActions.ToggleRoleSkill(e.role.ID, skill.ID, enabled, func(kit.Outcome) {})
+										}
+									}
+									if !isPreinstalled && !locked && m.Live && m.TeamActions != nil && m.TeamActions.RemoveRoleSkill != nil {
+										kit.Action(c.Key("remove"), icons.Trash, t("bot_skill_remove"), false).OnClick(func() {
+											m.TeamActions.RemoveRoleSkill(e.role.ID, skill.ID, func(kit.Outcome) {})
+										})
+									}
+								})
+							}
+						})
+					}
 				})
 			}
 		})
@@ -1024,6 +1106,284 @@ func roleDialog(c *ui.Context, m *page) {
 	}).Width(settings.DialogWidth(c, 600)).Label(title)
 	if !e.open && (e.pending || e.locked) {
 		e.open = true
+	}
+	botSkillInstallDialog(c, m)
+}
+
+func syncBotSkillSources(m *page) {
+	st := &m.botSkillInstall
+	if st.sourcesLoaded || !m.Live || m.PackageActions == nil || m.PackageActions.Catalog == nil {
+		return
+	}
+	if len(m.MarketSources[protocol.MarketKindSkills]) > 0 {
+		st.sourcesLoaded = true
+		return
+	}
+	catNode := m.PackageActions.Catalog.Node()
+	if catNode == nil || catNode.ListMarketSources == nil {
+		return
+	}
+	st.sourcesLoaded = true
+	enqueue := m.PackageActions.Catalog.Enqueue
+	if !catNode.Run(func() {
+		listed, err := catNode.ListMarketSources(catNode.Context)
+		enqueue(func(*ui.Context) {
+			if err != nil || m.PackageActions == nil || m.PackageActions.Catalog == nil || m.PackageActions.Catalog.Node() != catNode {
+				return
+			}
+			grouped := make(map[protocol.MarketKind][]protocol.MarketSourceDescriptor, 4)
+			for _, src := range listed.Sources {
+				grouped[src.Kind] = append(grouped[src.Kind], src)
+			}
+			if m.MarketSources == nil {
+				m.MarketSources = grouped
+			} else {
+				for k, v := range grouped {
+					m.MarketSources[k] = v
+				}
+			}
+		})
+	}) {
+		st.sourcesLoaded = false
+	}
+}
+
+func syncBotSkillMarket(c *ui.Context, m *page, activeSource string, force bool) {
+	st := &m.botSkillInstall
+	if !m.Live || m.PackageActions == nil || m.PackageActions.Catalog == nil {
+		return
+	}
+	catNode := m.PackageActions.Catalog.Node()
+	if catNode == nil || catNode.SearchSkills == nil {
+		return
+	}
+	trimmedQuery := strings.TrimSpace(st.query)
+	clearedQuery := st.loaded && st.loadedQuery != "" && trimmedQuery == ""
+	if !force && st.loaded && st.loadedSource == activeSource && !clearedQuery {
+		return
+	}
+	if st.loadedSource != activeSource || st.loadedQuery != trimmedQuery {
+		st.results = nil
+	}
+	st.stop()
+	ctx, cancel := context.WithCancel(catNode.Context)
+	st.cancel = cancel
+	st.loading = true
+	st.failed = false
+	st.loaded = true
+	st.loadedSource = activeSource
+	st.loadedQuery = trimmedQuery
+	query := st.loadedQuery
+	legacy := settings.SkillLegacySource(activeSource)
+	enqueue := m.PackageActions.Catalog.Enqueue
+	if !catNode.Run(func() {
+		page, err := catNode.SearchSkills(ctx, protocol.CommandSearchSkillCatalogPayload{
+			Source:   legacy,
+			SourceID: activeSource,
+			Query:    query,
+			Page:     1,
+			Force:    force,
+		})
+		if err == nil {
+			page.Entries = slices.DeleteFunc(slices.Clone(page.Entries), func(entry protocol.PluginSkillcatalogEntry) bool {
+				return settings.IsPluginOwnedMarketSkill(entry, plugins.OfficialRepository)
+			})
+		}
+		enqueue(func(*ui.Context) {
+			if ctx.Err() != nil || st.cancel == nil {
+				cancel()
+				return
+			}
+			cancel()
+			st.cancel = nil
+			st.loading = false
+			if err != nil || page.Unavailable {
+				st.failed = true
+				return
+			}
+			if catNode.RememberSkills != nil {
+				catNode.RememberSkills(page.Entries)
+			}
+			locale := ""
+			if catNode.Locale != nil {
+				locale = i18n.Match(catNode.Locale())
+			}
+			rows := make([]viewmodel.Skill, 0, len(page.Entries))
+			for _, entry := range page.Entries {
+				row := viewmodel.Skill{ID: entry.ID, Name: entry.Name, Origin: entry.Origin}
+				if entry.Description != nil {
+					row.Description = *entry.Description
+				}
+				if entry.DisplayName != nil {
+					row.Name = *entry.DisplayName
+				}
+				if title := entry.DisplayLocales[locale]; title != "" {
+					row.Name = title
+				}
+				if text := entry.DescriptionLocales[locale]; text != "" {
+					row.Description = text
+				}
+				rows = append(rows, row)
+			}
+			st.results = rows
+		})
+	}) {
+		st.stop()
+	}
+}
+
+func botSkillInstallDialog(c *ui.Context, m *page) {
+	st := &m.botSkillInstall
+	if !st.open || m.roleEdit.role.ID == "" {
+		st.stop()
+		return
+	}
+	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
+	p := theme.Of(c)
+	roleID := m.roleEdit.role.ID
+	var existing []viewmodel.RoleSkillSummary
+	if liveRole := m.role(roleID); liveRole != nil {
+		existing = liveRole.BotSkills
+	} else {
+		existing = m.roleEdit.role.BotSkills
+	}
+	hasSkill := func(id, name string) bool {
+		return slices.ContainsFunc(existing, func(sk viewmodel.RoleSkillSummary) bool {
+			return strings.EqualFold(sk.ID, id) || strings.EqualFold(sk.Name, name)
+		})
+	}
+	if st.pending == nil {
+		st.pending = map[string]bool{}
+	}
+	syncBotSkillSources(m)
+	sources := m.SourcesForKind(protocol.MarketKindSkills)
+	activeSource := st.sourceID
+	if activeSource == "" || !slices.ContainsFunc(sources, func(s protocol.MarketSourceDescriptor) bool { return s.ID == activeSource }) {
+		activeSource = m.ActiveSourceID(protocol.MarketKindSkills, c.Locale())
+	}
+	if st.tab == 1 {
+		syncBotSkillMarket(c, m, activeSource, false)
+	}
+	kit.Dialog(c.Key("bot-skill-install"), &st.open, func() {
+		kit.DialogHeader(c, t("bot_skill_install_title"))
+		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(12).Children(func() {
+			ui.Row(c.Key("controls")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				kit.Segmented(c, "tab", &st.tab, []string{t("bot_skill_tab_global"), t("bot_skill_tab_market")}, kit.SegmentedProps{}).Shrink(0)
+				ui.Spacer(c)
+				ui.SearchField(c.Key("query"), &st.query).Placeholder(t("search")).Label(t("search")).Width(160).OnSubmit(func() {
+					if st.tab == 1 {
+						syncBotSkillMarket(c, m, activeSource, true)
+					}
+				})
+				if st.tab == 1 && len(sources) > 1 {
+					locale := c.Locale()
+					activeLabel := activeSource
+					for _, src := range sources {
+						if src.ID == activeSource {
+							activeLabel = protocol.LocalizedMarketSourceLabel(src, locale)
+							break
+						}
+					}
+					kit.MenuButton(c.Key("source"), "bot-skill-source", func(b ui.Element) {
+						kit.Subtle(c, b, kit.SubtleProps{Text: activeLabel, Color: p.Foreground})
+					}, func(menu *kit.Menu) {
+						for _, src := range sources {
+							s := src
+							lbl := protocol.LocalizedMarketSourceLabel(s, locale)
+							if menu.Item(lbl).Checked(s.ID == activeSource).Chosen() {
+								st.sourceID = s.ID
+								st.loaded = false
+								syncBotSkillMarket(c, m, s.ID, false)
+							}
+						}
+					}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, CheckRight: true})
+				}
+			})
+			isGlobal := st.tab == 0
+			if !isGlobal && st.loading && len(st.results) == 0 {
+				ui.Row(c.Key("loading")).FillWidth().Height(140).Center().Gap(8).Children(func() {
+					kit.BusyAction(c.Key("spin"), t("loading"))
+					ui.Text(c, t("loading")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+				})
+				return
+			}
+			if !isGlobal && st.failed && len(st.results) == 0 {
+				kit.Result(c, kit.ResultProps{
+					Icon:  icons.BookOpen,
+					Title: t("unavailable"),
+					Card:  true,
+					Extra: func() {
+						kit.Secondary(c.Key("retry"), t("settings_retry")).OnClick(func() {
+							syncBotSkillMarket(c, m, activeSource, true)
+						})
+					},
+				})
+				return
+			}
+			q := strings.ToLower(strings.TrimSpace(st.query))
+			var list []viewmodel.Skill
+			if isGlobal {
+				list = m.SkillList
+			} else if m.Live {
+				list = st.results
+			} else {
+				list = m.MarketSkills
+			}
+			var filtered []viewmodel.Skill
+			for _, sk := range list {
+				if isGlobal && q != "" && !strings.Contains(strings.ToLower(sk.Name+" "+sk.Description), q) {
+					continue
+				}
+				filtered = append(filtered, sk)
+			}
+			if len(filtered) == 0 {
+				kit.Result(c, kit.ResultProps{Icon: icons.BookOpen, Title: t("bot_skill_empty"), Card: true})
+			} else {
+				ui.Scroll(c.Key("scroll")).FillWidth().MaxHeight(340).Children(func() {
+					ui.Column(c.Key("items")).FillWidth().Gap(6).Children(func() {
+						for _, sk := range filtered {
+							item := sk
+							installed := hasSkill(item.ID, item.Name)
+							busy := st.pending[item.ID]
+							ui.Row(c.Key(item.ID)).FillWidth().Padding(10, 12).Gap(10).AlignItems(ui.Center).Radius(p.Radius).Border(1, p.Border).Background(p.Surface).Children(func() {
+								ui.Icon(c, icons.BookOpen).FontSize(14).TextColor(p.MutedForeground).Shrink(0)
+								ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
+									ui.Text(c, item.Name).FontSize(kit.RowFont).SingleLine().Ellipsis("…")
+									if item.Description != "" {
+										ui.Text(c, item.Description).FontSize(kit.CaptionFont).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
+									}
+								})
+								switch {
+								case busy:
+									kit.BusyAction(c.Key("busy"), t("market_install"))
+								case installed:
+									kit.Action(c.Key("done"), icons.CircleCheck, t("market_installed"), true).TextColor(p.Success)
+								default:
+									kit.Action(c.Key("install"), icons.Download, t("market_install"), false).OnClick(func() {
+										if !m.Live || m.TeamActions == nil {
+											kit.PreviewNotice(c)
+											return
+										}
+										st.pending[item.ID] = true
+										done := func(kit.Outcome) { delete(st.pending, item.ID) }
+										if isGlobal && m.TeamActions.InstallRoleSkillFromGlobal != nil {
+											m.TeamActions.InstallRoleSkillFromGlobal(roleID, item.ID, done)
+										} else if !isGlobal && m.TeamActions.InstallRoleSkillFromMarket != nil {
+											m.TeamActions.InstallRoleSkillFromMarket(roleID, item.ID, done)
+										} else {
+											delete(st.pending, item.ID)
+										}
+									})
+								}
+							})
+						}
+					})
+				})
+			}
+		})
+	}).Width(settings.DialogWidth(c, 560)).Label(t("bot_skill_install_title"))
+	if !st.open {
+		st.stop()
 	}
 }
 

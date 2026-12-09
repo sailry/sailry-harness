@@ -166,6 +166,7 @@ type Model struct {
 	HooksSandboxed      func() bool
 	ConcurrencyReadOnly bool
 	TeamActions         *TeamActions
+	ModelPickerHooks    *kit.ModelPickerHooks
 	SaveTelemetry       func()
 	ResetTelemetry      func()
 	SendDiagnostics     func()
@@ -393,7 +394,7 @@ func NewModel(d *preview.Settings) *Model {
 		Services: cn.Services, ConnTypes: cn.Types, ConnAccounts: cn.Accounts,
 		Teams: td.Teams, Roles: td.Roles, Concurrency: stored(td.Concurrency),
 		Packages: ex.Packages, SkillList: ex.Skills, Themes: ex.Themes, Library: ex.Library,
-		MarketCatalog: MarketCatalog{MarketSkillSource: SkillMarketSkillhub, MarketPlugins: ex.Catalog, MarketSkills: ex.Market},
+		MarketCatalog: MarketCatalog{MarketPlugins: ex.Catalog, MarketSkills: ex.Market},
 		Notify:        [4]bool{true, true, true, true}, Toast: 1,
 		Power:                stored(d.PreventSleep),
 		Telemetry:            stored(Telemetry{Errors: d.Errors, Metrics: d.Metrics}),

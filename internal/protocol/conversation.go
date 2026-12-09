@@ -251,6 +251,8 @@ const DefaultBillingRateBps uint32 = 10_000
 // DefaultBillingRateBps; a non-nil zero is a zero estimate.
 type ConversationProvider struct {
 	Source            *ConfigurationOrigin           `json:"source,omitempty"`
+	ManagedSource     string                         `json:"managed_source,omitempty"`
+	Priority          int                            `json:"priority,omitempty"`
 	Owner             *UserID                        `json:"owner,omitempty"`
 	Shared            bool                           `json:"shared,omitempty"`
 	ID                ProviderID                     `json:"id"`
@@ -324,6 +326,9 @@ func (value ConversationProvider) MarshalJSON() ([]byte, error) {
 type ConversationModel struct {
 	ID               string                             `json:"id"`
 	DisplayName      *string                            `json:"display_name,omitempty"`
+	Badge            string                             `json:"badge,omitempty"`
+	Locked           bool                               `json:"locked,omitempty"`
+	Priority         int                                `json:"priority,omitempty"`
 	Context          uint32                             `json:"context"`
 	Output           uint32                             `json:"output"`
 	CompactionTokens *uint32                            `json:"compaction_tokens,omitempty"`
@@ -392,6 +397,9 @@ func (value *ConversationModel) UnmarshalJSON(data []byte) error {
 	decoded := struct {
 		ID                 string                             `json:"id"`
 		DisplayName        *string                            `json:"display_name"`
+		Badge              string                             `json:"badge"`
+		Locked             bool                               `json:"locked"`
+		Priority           int                                `json:"priority"`
 		Context            uint32                             `json:"context"`
 		Output             uint32                             `json:"output"`
 		CompactionTokens   *uint32                            `json:"compaction_tokens"`
@@ -411,7 +419,7 @@ func (value *ConversationModel) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*value = ConversationModel{
-		ID: decoded.ID, DisplayName: decoded.DisplayName, Context: decoded.Context, Output: decoded.Output,
+		ID: decoded.ID, DisplayName: decoded.DisplayName, Badge: decoded.Badge, Locked: decoded.Locked, Priority: decoded.Priority, Context: decoded.Context, Output: decoded.Output,
 		CompactionTokens: decoded.CompactionTokens, Capabilities: decoded.Capabilities, Outputs: decoded.Outputs, Vision: decoded.Vision,
 		Tools: decoded.Tools, Reasoning: decoded.Reasoning, Generates: decoded.Generates, CustomCapabilities: decoded.CustomCapabilities,
 		Efforts: decoded.Efforts, CustomEfforts: decoded.CustomEfforts, DefaultEffort: decoded.DefaultEffort,

@@ -32,7 +32,7 @@ func SupportsTeamRead(kind string) bool {
 	return kind == "list_roles" || kind == "list_teams" || kind == "read_team_settings" || kind == "read_role_skills"
 }
 func SupportsTeamCommand(kind string) bool {
-	return kind == "install_team_template" || kind == "put_role" || kind == "remove_role" || kind == "put_team" || kind == "remove_team" || kind == "save_team_settings" || kind == "put_role_skill" || kind == "remove_role_skill"
+	return kind == "install_team_template" || kind == "put_role" || kind == "remove_role" || kind == "put_team" || kind == "remove_team" || kind == "save_team_settings" || kind == "put_role_skill" || kind == "remove_role_skill" || kind == "set_role_skill_enabled"
 }
 func ReadTeamCommand(ctx context.Context, db *sql.Conn, command protocol.Command) (protocol.Output, error) {
 	switch command.Kind {
@@ -70,6 +70,9 @@ func ExecuteTeamCommandAt(ctx context.Context, db *sql.Conn, command protocol.Co
 		return protocol.Output{Kind: "role", Data: value}, []protocol.Event{{Kind: "role_changed", Data: value}}, err
 	case *protocol.RemoveRoleSkill:
 		value, err := removeRoleSkill(ctx, db, v)
+		return protocol.Output{Kind: "role", Data: value}, []protocol.Event{{Kind: "role_changed", Data: value}}, err
+	case *protocol.SetRoleSkillEnabled:
+		value, err := setRoleSkillEnabled(ctx, db, v)
 		return protocol.Output{Kind: "role", Data: value}, []protocol.Event{{Kind: "role_changed", Data: value}}, err
 	case *protocol.CommandPutTeamPayload:
 		value, err := putTeam(ctx, db, v.Team, v.ExpectedRevision)

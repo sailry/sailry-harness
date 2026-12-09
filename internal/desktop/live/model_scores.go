@@ -79,6 +79,10 @@ func (r *Runtime) projectModel(p protocol.ConversationProvider, m protocol.Conve
 		providerTag = "OAuth"
 	}
 	id := modelKey(p.ID, m.ID)
+	priority := m.Priority
+	if p.Priority > priority {
+		priority = p.Priority
+	}
 	v := composer.Model{
 		ID:            id,
 		Name:          name,
@@ -89,6 +93,10 @@ func (r *Runtime) projectModel(p protocol.ConversationProvider, m protocol.Conve
 		Reasoning:     m.Reasoning,
 		Family:        family,
 		DefaultEffort: effortName(m.DefaultEffort),
+		Badge:         m.Badge,
+		Locked:        m.Locked,
+		Priority:      priority,
+		ManagedSource: p.ManagedSource,
 	}
 	for _, e := range m.Efforts {
 		v.Efforts = append(v.Efforts, effortName(e))

@@ -270,7 +270,7 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 	if !tt.HasText("GPT-6.2 Astra") {
 		t.Fatalf("1-on-1 Bot card missing model display name beside title: %v", tt.Texts())
 	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Add IM channel"); ok {
+	if _, ok := tt.AccessByRole(ui.RoleButton, "External channel"); ok {
 		t.Fatal("1-on-1 Bot card should consolidate flat add-IM button into overflow menu")
 	}
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Bot settings"); ok {
@@ -280,7 +280,7 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 		t.Fatalf("click overflow menu button: %v (texts=%v)", err, tt.Texts())
 	}
 	tt.Frame()
-	if !tt.HasText("Add IM channel") {
+	if !tt.HasText("External channel") {
 		t.Fatalf("overflow menu missing Add IM channel: %v", tt.Texts())
 	}
 	if !tt.HasText("Bot settings") {
@@ -328,7 +328,7 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 		ctrl.renderChannelDialog(c)
 	}, 900, 700)
 	ttDlg.Frame()
-	for _, want := range []string{"Add IM channel", "Platform", "Name *", "App ID *", "App Secret *", "Save", "Cancel"} {
+	for _, want := range []string{"External channel", "Platform", "Name *", "App ID *", "App Secret *", "Save", "Cancel"} {
 		if !ttDlg.HasText(want) {
 			t.Fatalf("Channel dialog missing visible text %q", want)
 		}

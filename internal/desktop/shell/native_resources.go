@@ -41,6 +41,7 @@ type PanelResourceHost struct {
 	App               *App
 	Report            func(error)
 	BindBrowser       func()
+	BindComputer      func()
 	BrowserNavigation BrowserNavigation
 	// BindTerminal connects the shared live terminal service to this window.
 	BindTerminal func() sidebar.ProjectOpen

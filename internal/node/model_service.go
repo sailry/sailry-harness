@@ -19,6 +19,9 @@ func (node *Node) newModel(ctx context.Context, binding model.Binding) (fantasy.
 	if node.modelFactory != nil {
 		return node.modelFactory(ctx, binding)
 	}
+	if lm, handled, err := node.resolveManagedModel(ctx, binding); handled {
+		return lm, err
+	}
 	if model.PluginBound(binding.Provider) {
 		if agent, bound, err := node.captureAgentModel(ctx, binding); err != nil {
 			return nil, err

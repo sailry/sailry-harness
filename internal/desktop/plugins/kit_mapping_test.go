@@ -442,7 +442,12 @@ func testListRows(t *testing.T) {
 	// A locked group keeps its handles and takes no move.
 	sortable.Props = json.RawMessage(`["services",{"title":"Services","sortable":true,"sort_label":"Reorder","sort_disabled":true}]`)
 	settle()
-	handles = named("Reorder")
+	handles = handles[:0]
+	for _, h := range named("Reorder") {
+		if h.Role == ui.RoleButton {
+			handles = append(handles, h)
+		}
+	}
 	if len(handles) != 3 || !handles[0].Disabled {
 		t.Fatalf("locked handles: %v", handles)
 	}

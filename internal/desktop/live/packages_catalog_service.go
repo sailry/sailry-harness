@@ -10,9 +10,30 @@ import (
 )
 
 func (r *Runtime) packageCatalogService() *settings.PackageCatalogService {
+	var themeSources func() []protocol.MarketSourceDescriptor
+	if r.App != nil && r.App.ThemeSources != nil {
+		themeSources = r.App.ThemeSources.Descriptors
+	}
 	return &settings.PackageCatalogService{
-		Node: r.selectedPackageCatalog, ThemeCatalog: r.themeCatalogView, InstallTheme: r.installMarketTheme,
-		Context: r.ctx, Run: r.async, Enqueue: r.enqueue,
+		Node: r.selectedPackageCatalog, ThemeCatalog: r.themeCatalogView, ThemeSources: themeSources, InstallTheme: r.installMarketTheme,
+		Locale: r.packageLocale, Context: r.ctx, Run: r.async, Enqueue: r.enqueue,
+	}
+}
+
+func (r *Runtime) packageCatalogServiceFor(owner *Runtime) *settings.PackageCatalogService {
+	var themeSources func() []protocol.MarketSourceDescriptor
+	if r.App != nil && r.App.ThemeSources != nil {
+		themeSources = r.App.ThemeSources.Descriptors
+	}
+	return &settings.PackageCatalogService{
+		Node: func() *settings.PackageCatalogNode {
+			if owner == nil {
+				return nil
+			}
+			return owner.catalogNodeFor()
+		},
+		ThemeCatalog: r.themeCatalogView, ThemeSources: themeSources, InstallTheme: r.installMarketTheme,
+		Locale: r.packageLocale, Context: r.ctx, Run: r.async, Enqueue: r.enqueue,
 	}
 }
 
@@ -21,17 +42,54 @@ func (r *Runtime) selectedPackageCatalog() *settings.PackageCatalogNode {
 	if owner == nil {
 		return nil
 	}
-	state := owner.packages
+	return owner.catalogNodeFor()
+}
+
+func (r *Runtime) catalogNodeFor() *settings.PackageCatalogNode {
+	if r == nil || r.packages == nil {
+		return nil
+	}
+	state := r.packages
 	if state.catalogNode == nil {
 		state.catalogNode = &settings.PackageCatalogNode{
-			Context: owner.ctx, Run: owner.async, Revision: func() uint64 { return state.catalogProjection + owner.controller.Revision() },
-			Locale: owner.packageLocale, SearchPlugins: owner.searchPluginCatalog, SearchSkills: owner.searchSkillCatalog, ReadBots: owner.readBotCatalog,
-			RememberPlugins: owner.rememberCatalogPlugins, RememberSkills: owner.rememberCatalogSkills, RememberBots: owner.rememberCatalogBots,
-			ProjectPlugins: owner.projectCatalogPlugins, ProjectSkills: owner.projectCatalogSkills, ProjectBots: owner.projectCatalogBots,
-			InstallPlugin: owner.installMarketPlugin, InstallSkill: owner.installMarketSkill, InstallBot: owner.installMarketBot,
+			Context: r.ctx, Run: r.async, Revision: func() uint64 { return state.catalogProjection + r.controller.Revision() },
+			Locale: r.packageLocale, Roles: r.marketRoles, ListMarketSources: r.listMarketSources, SearchPlugins: r.searchPluginCatalog, SearchSkills: r.searchSkillCatalog, ReadBots: r.readBotCatalog, ReadBotsBySource: r.readBotCatalogBySource,
+			RememberPlugins: r.rememberCatalogPlugins, RememberSkills: r.rememberCatalogSkills, RememberBots: r.rememberCatalogBots,
+			ProjectPlugins: r.projectCatalogPlugins, ProjectSkills: r.projectCatalogSkills, ProjectBots: r.projectCatalogBots,
+			InstallPlugin: r.installMarketPlugin, InstallSkill: r.installMarketSkill, InstallSkillToBot: r.installMarketSkillToBot, InstallBot: r.installMarketBot,
 		}
 	}
 	return state.catalogNode
+}
+
+func (r *Runtime) marketRoles() []viewmodel.Role {
+	roles := r.snapshot().Roles
+	if len(roles) == 0 {
+		return nil
+	}
+	out := make([]viewmodel.Role, 0, len(roles))
+	for _, role := range roles {
+		out = append(out, roleView(role))
+	}
+	return out
+}
+
+func (r *Runtime) listMarketSources(ctx context.Context) (protocol.MarketSources, error) {
+	out, err := r.controller.Do(ctx, protocol.Command{Kind: "list_market_sources"})
+	value, valid := detail[protocol.MarketSources](out.Data)
+	if err == nil && (!valid || out.Kind != "market_sources") {
+		err = errors.New("unexpected market sources response")
+	}
+	return value, err
+}
+
+func (r *Runtime) readBotCatalogBySource(ctx context.Context, sourceID string, force bool) (protocol.BotCatalogListing, error) {
+	out, err := r.controller.Do(ctx, protocol.Command{Kind: "read_bot_catalog", Data: protocol.ReadBotCatalog{SourceID: sourceID, Force: force}})
+	listing, valid := detail[protocol.BotCatalogListing](out.Data)
+	if err == nil && (!valid || out.Kind != "bot_catalog") {
+		err = errors.New("unexpected bot catalog response")
+	}
+	return listing, err
 }
 
 func (r *Runtime) searchPluginCatalog(ctx context.Context, query protocol.CommandSearchPluginCatalogPayload) (protocol.PluginCatalogPage, error) {

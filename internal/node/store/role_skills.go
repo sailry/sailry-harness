@@ -90,6 +90,9 @@ func ValidateRoleSkill(skill protocol.RoleSkill) (protocol.RoleSkill, error) {
 	if !validRoleSkillID(skill.ID) {
 		return skill, invalid("bot skill id is invalid")
 	}
+	if skill.Origin != "" && skill.Origin != protocol.RoleSkillOriginPreinstalled && skill.Origin != protocol.RoleSkillOriginInstalled && skill.Origin != protocol.RoleSkillOriginCustom {
+		return skill, invalid("bot skill origin is invalid")
+	}
 	if skill.Name == "" || len(skill.Name) > maxRoleSkillNameBytes || strings.ContainsFunc(skill.Name, unicode.IsControl) {
 		return skill, invalid("bot skill name is invalid")
 	}
@@ -158,7 +161,7 @@ func ReadRoleSkills(ctx context.Context, db *sql.Conn, roleID protocol.RoleID) (
 			return nil, err
 		}
 	}
-	rows, err := db.QueryContext(ctx, "SELECT skill_id,name,description,content,resources,digest FROM role_skills WHERE role=?1 ORDER BY skill_id ASC", roleID.String())
+	rows, err := db.QueryContext(ctx, "SELECT skill_id,name,description,content,resources,digest,origin,enabled,source FROM role_skills WHERE role=?1 ORDER BY skill_id ASC", roleID.String())
 	if err != nil {
 		return nil, err
 	}
@@ -166,10 +169,18 @@ func ReadRoleSkills(ctx context.Context, db *sql.Conn, roleID protocol.RoleID) (
 	out := []protocol.RoleSkill{}
 	for rows.Next() {
 		var s protocol.RoleSkill
-		var rawRes []byte
-		if err := rows.Scan(&s.ID, &s.Name, &s.Description, &s.Content, &rawRes, &s.Digest); err != nil {
+		var rawRes, rawSrc []byte
+		var origin string
+		var enabled int
+		if err := rows.Scan(&s.ID, &s.Name, &s.Description, &s.Content, &rawRes, &s.Digest, &origin, &enabled, &rawSrc); err != nil {
 			return nil, err
 		}
+		if origin == "" {
+			origin = string(protocol.RoleSkillOriginPreinstalled)
+		}
+		s.Origin = protocol.RoleSkillOrigin(origin)
+		en := enabled != 0
+		s.Enabled = &en
 		if len(rawRes) > 0 {
 			var res map[string]string
 			if err := json.Unmarshal(rawRes, &res); err != nil {
@@ -178,6 +189,13 @@ func ReadRoleSkills(ctx context.Context, db *sql.Conn, roleID protocol.RoleID) (
 			if len(res) > 0 {
 				s.Resources = res
 			}
+		}
+		if len(rawSrc) > 0 {
+			var src protocol.RoleSkillSource
+			if err := json.Unmarshal(rawSrc, &src); err != nil {
+				return nil, err
+			}
+			s.Source = &src
 		}
 		out = append(out, s)
 	}
@@ -190,15 +208,23 @@ func ReadRoleSkill(ctx context.Context, db *sql.Conn, roleID protocol.RoleID, sk
 		return nil, nil
 	}
 	var s protocol.RoleSkill
-	var rawRes []byte
-	err := db.QueryRowContext(ctx, "SELECT skill_id,name,description,content,resources,digest FROM role_skills WHERE role=?1 AND skill_id=?2", roleID.String(), strings.TrimSpace(skillID)).
-		Scan(&s.ID, &s.Name, &s.Description, &s.Content, &rawRes, &s.Digest)
+	var rawRes, rawSrc []byte
+	var origin string
+	var enabled int
+	err := db.QueryRowContext(ctx, "SELECT skill_id,name,description,content,resources,digest,origin,enabled,source FROM role_skills WHERE role=?1 AND skill_id=?2", roleID.String(), strings.TrimSpace(skillID)).
+		Scan(&s.ID, &s.Name, &s.Description, &s.Content, &rawRes, &s.Digest, &origin, &enabled, &rawSrc)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	if origin == "" {
+		origin = string(protocol.RoleSkillOriginPreinstalled)
+	}
+	s.Origin = protocol.RoleSkillOrigin(origin)
+	en := enabled != 0
+	s.Enabled = &en
 	if len(rawRes) > 0 {
 		var res map[string]string
 		if err := json.Unmarshal(rawRes, &res); err != nil {
@@ -207,6 +233,13 @@ func ReadRoleSkill(ctx context.Context, db *sql.Conn, roleID protocol.RoleID, sk
 		if len(res) > 0 {
 			s.Resources = res
 		}
+	}
+	if len(rawSrc) > 0 {
+		var src protocol.RoleSkillSource
+		if err := json.Unmarshal(rawSrc, &src); err != nil {
+			return nil, err
+		}
+		s.Source = &src
 	}
 	return &s, nil
 }
@@ -227,18 +260,25 @@ func ReadRoleSkillSummaries(ctx context.Context, db *sql.Conn, roleIDs []protoco
 		args[i] = s
 		idByStr[s] = id
 	}
-	query := "SELECT role,skill_id,name,description FROM role_skills WHERE role IN (" + strings.Join(placeholders, ",") + ") ORDER BY role ASC, skill_id ASC"
+	query := "SELECT role,skill_id,name,description,origin,enabled FROM role_skills WHERE role IN (" + strings.Join(placeholders, ",") + ") ORDER BY role ASC, skill_id ASC"
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var roleStr string
+		var roleStr, origin string
+		var enabled int
 		var summary protocol.RoleSkillSummary
-		if err := rows.Scan(&roleStr, &summary.ID, &summary.Name, &summary.Description); err != nil {
+		if err := rows.Scan(&roleStr, &summary.ID, &summary.Name, &summary.Description, &origin, &enabled); err != nil {
 			return nil, err
 		}
+		if origin == "" {
+			origin = string(protocol.RoleSkillOriginPreinstalled)
+		}
+		summary.Origin = protocol.RoleSkillOrigin(origin)
+		en := enabled != 0
+		summary.Enabled = &en
 		if rid, ok := idByStr[roleStr]; ok {
 			result[rid] = append(result[rid], summary)
 		}
@@ -267,7 +307,11 @@ func attachRoleSkillSummaries(ctx context.Context, db *sql.Conn, roles []protoco
 // ReplaceRoleSkills replaces every private skill of roleID atomically within the
 // caller's active write transaction.
 func ReplaceRoleSkills(ctx context.Context, db *sql.Conn, roleID protocol.RoleID, skills []protocol.RoleSkill, now time.Time) error {
-	if len(skills) > maxRoleSkillsPerBot {
+	var preserved int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM role_skills WHERE role=?1 AND origin<>'preinstalled'", roleID.String()).Scan(&preserved); err != nil {
+		return err
+	}
+	if preserved+len(skills) > maxRoleSkillsPerBot {
 		return invalid("bot exceeds maximum private skills limit")
 	}
 	seen := make(map[string]bool, len(skills))
@@ -283,12 +327,12 @@ func ReplaceRoleSkills(ctx context.Context, db *sql.Conn, roleID protocol.RoleID
 		seen[s.ID] = true
 		validated = append(validated, s)
 	}
-	if _, err := db.ExecContext(ctx, "DELETE FROM role_skills WHERE role=?1", roleID.String()); err != nil {
+	if _, err := db.ExecContext(ctx, "DELETE FROM role_skills WHERE role=?1 AND origin='preinstalled'", roleID.String()); err != nil {
 		return err
 	}
 	updatedAt := now.UnixMilli()
 	for _, s := range validated {
-		var rawRes []byte
+		var rawRes, rawSrc []byte
 		if len(s.Resources) > 0 {
 			var err error
 			rawRes, err = json.Marshal(s.Resources)
@@ -296,9 +340,26 @@ func ReplaceRoleSkills(ctx context.Context, db *sql.Conn, roleID protocol.RoleID
 				return err
 			}
 		}
+		if s.Source != nil {
+			var err error
+			rawSrc, err = json.Marshal(s.Source)
+			if err != nil {
+				return err
+			}
+		}
+		origin := string(s.Origin)
+		if origin == "" {
+			origin = string(protocol.RoleSkillOriginPreinstalled)
+		}
+		enabled := 1
+		if !s.IsEnabled() {
+			enabled = 0
+		}
 		if _, err := db.ExecContext(ctx,
-			"INSERT INTO role_skills(role,skill_id,name,description,content,resources,digest,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
-			roleID.String(), s.ID, s.Name, s.Description, s.Content, rawRes, s.Digest, updatedAt); err != nil {
+			`INSERT INTO role_skills(role,skill_id,name,description,content,resources,digest,updated_at,origin,enabled,source)
+			 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+			 ON CONFLICT(role,skill_id) DO UPDATE SET name=excluded.name,description=excluded.description,content=excluded.content,resources=excluded.resources,digest=excluded.digest,updated_at=excluded.updated_at,origin=excluded.origin,enabled=excluded.enabled,source=excluded.source WHERE role_skills.origin='preinstalled'`,
+			roleID.String(), s.ID, s.Name, s.Description, s.Content, rawRes, s.Digest, updatedAt, origin, enabled, rawSrc); err != nil {
 			return err
 		}
 	}
@@ -333,19 +394,65 @@ func putRoleSkill(ctx context.Context, db *sql.Conn, input *protocol.PutRoleSkil
 	if count >= maxRoleSkillsPerBot {
 		return protocol.RoleProfile{}, invalid("bot exceeds maximum private skills limit")
 	}
-	var rawRes []byte
+	var rawRes, rawSrc []byte
 	if len(skill.Resources) > 0 {
 		rawRes, err = json.Marshal(skill.Resources)
 		if err != nil {
 			return protocol.RoleProfile{}, err
 		}
 	}
+	if skill.Source != nil {
+		rawSrc, err = json.Marshal(skill.Source)
+		if err != nil {
+			return protocol.RoleProfile{}, err
+		}
+	}
+	explicitOrigin := string(skill.Origin)
+	insertOrigin := explicitOrigin
+	if insertOrigin == "" {
+		insertOrigin = string(protocol.RoleSkillOriginInstalled)
+	}
+	enabled := 1
+	if !skill.IsEnabled() {
+		enabled = 0
+	}
 	if _, err := db.ExecContext(ctx,
-		`INSERT INTO role_skills(role,skill_id,name,description,content,resources,digest,updated_at)
-		 VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
-		 ON CONFLICT(role,skill_id) DO UPDATE SET name=excluded.name,description=excluded.description,content=excluded.content,resources=excluded.resources,digest=excluded.digest,updated_at=excluded.updated_at`,
-		input.Role.String(), skill.ID, skill.Name, skill.Description, skill.Content, rawRes, skill.Digest, now.UnixMilli()); err != nil {
+		`INSERT INTO role_skills(role,skill_id,name,description,content,resources,digest,updated_at,origin,enabled,source)
+		 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+		 ON CONFLICT(role,skill_id) DO UPDATE SET name=excluded.name,description=excluded.description,content=excluded.content,resources=excluded.resources,digest=excluded.digest,updated_at=excluded.updated_at,origin=CASE WHEN ?12<>'' THEN ?12 ELSE role_skills.origin END,enabled=excluded.enabled,source=excluded.source`,
+		input.Role.String(), skill.ID, skill.Name, skill.Description, skill.Content, rawRes, skill.Digest, now.UnixMilli(), insertOrigin, enabled, rawSrc, explicitOrigin); err != nil {
 		return protocol.RoleProfile{}, err
+	}
+	return bumpRoleRevision(ctx, db, *current)
+}
+
+func setRoleSkillEnabled(ctx context.Context, db *sql.Conn, input *protocol.SetRoleSkillEnabled) (protocol.RoleProfile, error) {
+	if input == nil || input.Role == (protocol.RoleID{}) || !validRoleSkillID(strings.TrimSpace(input.SkillID)) {
+		return protocol.RoleProfile{}, invalid("role id and skill id are required")
+	}
+	if err := checkConfigurationOwner(ctx, db, "roles", input.Role.String()); err != nil {
+		return protocol.RoleProfile{}, err
+	}
+	current, err := readUserConfiguration[protocol.RoleProfile](ctx, db, "roles", input.Role.String())
+	if err != nil {
+		return protocol.RoleProfile{}, err
+	}
+	if current == nil {
+		return protocol.RoleProfile{}, fault(protocol.ErrorCodeNotFound, "role does not exist")
+	}
+	if err := checkRevision(current.Revision, input.ExpectedRevision); err != nil {
+		return protocol.RoleProfile{}, err
+	}
+	enabled := 0
+	if input.Enabled {
+		enabled = 1
+	}
+	res, err := db.ExecContext(ctx, "UPDATE role_skills SET enabled=?1 WHERE role=?2 AND skill_id=?3", enabled, input.Role.String(), strings.TrimSpace(input.SkillID))
+	if err != nil {
+		return protocol.RoleProfile{}, err
+	}
+	if affected, _ := res.RowsAffected(); affected == 0 {
+		return protocol.RoleProfile{}, fault(protocol.ErrorCodeNotFound, "bot skill does not exist")
 	}
 	return bumpRoleRevision(ctx, db, *current)
 }
@@ -584,7 +691,9 @@ func InstallMarketBot(
 	}
 	localizedSkills := make([]protocol.RoleSkill, 0, len(entry.Skills))
 	for _, sk := range entry.Skills {
-		localizedSkills = append(localizedSkills, ResolveRoleSkillLocale(sk, locale))
+		resolved := ResolveRoleSkillLocale(sk, locale)
+		resolved.Origin = protocol.RoleSkillOriginPreinstalled
+		localizedSkills = append(localizedSkills, resolved)
 	}
 	if err := ReplaceRoleSkills(ctx, db, saved.ID, localizedSkills, now); err != nil {
 		return protocol.RoleProfile{}, nil, err

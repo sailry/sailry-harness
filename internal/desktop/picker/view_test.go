@@ -287,7 +287,7 @@ func views(t *testing.T) {
 		}
 		whole := func(name string) bool {
 			row, ok := b.tt.AccessByRole(ui.RoleRow, name)
-			return ok && row.Bounds.Y >= table.Bounds.Y && row.Bounds.Y+row.Bounds.H <= table.Bounds.Y+table.Bounds.H+0.5
+			return ok && !row.Offscreen && row.Bounds.H > 0 && row.Bounds.Y >= table.Bounds.Y && row.Bounds.Y+row.Bounds.H <= table.Bounds.Y+table.Bounds.H+0.5
 		}
 		name := func(row int) string { return b.s.listing.Entries[b.s.rows[row]].Name }
 		last := len(b.s.rows) - 1

@@ -88,6 +88,37 @@ type ModelOption struct {
 	DefaultEffort string
 	// SpeedOptions are the model's supported speed feature options (e.g. fast, ultrafast).
 	SpeedOptions []ModelFeatureOption
+	// Badge is an optional short tag shown beside the model name (e.g. "Pro", "Free").
+	Badge string
+	// CustomIcon overrides the default brand icon when set.
+	CustomIcon *ui.SVG
+	// Locked marks a model that requires login/upgrade; clicking invokes Hooks.OnLockedClick.
+	Locked bool
+	// Priority raises the brand/model group ordering in the picker (higher first).
+	Priority int
+	// ManagedSource identifies a product-managed dynamic model source when non-empty.
+	ManagedSource string
+}
+
+// ModelPickerSlotContext provides context to downstream ModelPickerHooks slots.
+type ModelPickerSlotContext struct {
+	Placement     string
+	HasModels     bool
+	SelectedModel string
+	Close         func()
+	OpenSettings  func()
+}
+
+// ModelPickerHooks lets downstream products inject login/account headers,
+// footers, empty states, locked-model handlers, and custom model ordering
+// into every ModelSelect and ModelPickerPanel.
+type ModelPickerHooks struct {
+	HeaderSlot      func(c *ui.Context, ctx ModelPickerSlotContext)
+	FooterSlot      func(c *ui.Context, ctx ModelPickerSlotContext)
+	EmptySlot       func(c *ui.Context, ctx ModelPickerSlotContext) bool
+	OnEmptyClick    func(c *ui.Context) bool
+	OnLockedClick   func(c *ui.Context, option ModelOption)
+	TransformModels func(models []ModelOption) []ModelOption
 }
 
 // RoleOption is a Bot selectable in the unified picker when Roles is populated.
@@ -127,6 +158,9 @@ type ModelSelectProps struct {
 	Unavailable        string
 	Disabled, ReadOnly bool
 	OnChange           func(model, effort string)
+	Hooks              *ModelPickerHooks
+	Placement          string
+	OpenSettings       func()
 }
 
 const (
@@ -173,6 +207,10 @@ type ModelPickerPanelProps struct {
 	OnSpeedChange func(speed string)
 	AlwaysSearch  bool
 	MaxListHeight float32
+	Hooks         *ModelPickerHooks
+	Placement     string
+	Close         func()
+	OpenSettings  func()
 }
 
 type modelSelectState struct {
@@ -310,6 +348,10 @@ func ModelSelect(c *ui.Context, o ModelSelectProps) ui.Element {
 			Speed:         o.Speed,
 			AutoSpeed:     o.AutoSpeed,
 			OnSpeedChange: o.OnSpeedChange,
+			Hooks:         o.Hooks,
+			Placement:     o.Placement,
+			Close:         func() { st.open = false },
+			OpenSettings:  o.OpenSettings,
 			OnSelectModel: func(model, effort string, close bool) {
 				if o.OnChange != nil && (model != o.Model || effort != o.Effort) {
 					o.OnChange(model, effort)
@@ -452,6 +494,9 @@ func modelMark(c *ui.Context, m ModelOption, size float32, color ui.Color) {
 }
 
 func modelBrandSVG(m ModelOption) *ui.SVG {
+	if m.CustomIcon != nil {
+		return m.CustomIcon
+	}
 	if m.Brand != "" {
 		if mark := icons.Brand(m.Brand); mark != nil {
 			return mark
@@ -483,7 +528,7 @@ func modelRow(c *ui.Context, key any, label string, selected bool, content func(
 }
 
 func (o ModelPickerPanelProps) speedToggle(c *ui.Context, m ModelOption, change func(model, effort string, close bool)) {
-	if o.OnSpeedChange == nil || len(m.SpeedOptions) == 0 {
+	if o.OnSpeedChange == nil || m.Locked || len(m.SpeedOptions) == 0 {
 		return
 	}
 	p := theme.Of(c)
@@ -549,6 +594,7 @@ type canonicalModelGroup struct {
 	Name        string
 	Brand       string
 	ReleaseDate string
+	Priority    int
 	Mark        *ui.SVG
 	Entries     []ModelOption
 }
@@ -563,6 +609,9 @@ func groupModelsByCanonical(models []ModelOption) []canonicalModelGroup {
 			g.Entries = append(g.Entries, m)
 			if g.Brand == "" && m.Brand != "" {
 				g.Brand = m.Brand
+			}
+			if m.Priority > g.Priority {
+				g.Priority = m.Priority
 			}
 			if m.ReleaseDate > g.ReleaseDate {
 				g.ReleaseDate = m.ReleaseDate
@@ -582,6 +631,7 @@ func groupModelsByCanonical(models []ModelOption) []canonicalModelGroup {
 			Name:        optionDisplayName(m),
 			Brand:       m.Brand,
 			ReleaseDate: strings.TrimSpace(m.ReleaseDate),
+			Priority:    m.Priority,
 			Mark:        modelBrandSVG(m),
 			Entries:     []ModelOption{m},
 		})
@@ -605,20 +655,29 @@ var canonicalBrandOrder = map[string]int{
 }
 
 type brandTab struct {
-	ID    string
-	Label string
-	Mark  *ui.SVG
+	ID       string
+	Label    string
+	Mark     *ui.SVG
+	Priority int
 }
 
 func collectBrandTabs(c *ui.Context, models []ModelOption) []brandTab {
 	var tabs []brandTab
-	seen := map[string]bool{}
+	indexByBrand := map[string]int{}
 	for _, m := range models {
 		brand := strings.TrimSpace(m.Brand)
-		if brand == "" || seen[brand] {
+		if brand == "" {
 			continue
 		}
-		seen[brand] = true
+		if idx, exists := indexByBrand[brand]; exists {
+			if m.Priority > tabs[idx].Priority {
+				tabs[idx].Priority = m.Priority
+			}
+			if m.CustomIcon != nil && tabs[idx].Mark == icons.Settings2 {
+				tabs[idx].Mark = m.CustomIcon
+			}
+			continue
+		}
 		label := strings.TrimSpace(m.BrandName)
 		if label == "" {
 			if t := i18n.T(c, "provider_"+brand); t != "provider_"+brand {
@@ -627,13 +686,20 @@ func collectBrandTabs(c *ui.Context, models []ModelOption) []brandTab {
 				label = brand
 			}
 		}
-		mark := icons.Brand(brand)
+		mark := m.CustomIcon
+		if mark == nil {
+			mark = icons.Brand(brand)
+		}
 		if mark == nil {
 			mark = icons.Settings2
 		}
-		tabs = append(tabs, brandTab{ID: brand, Label: label, Mark: mark})
+		indexByBrand[brand] = len(tabs)
+		tabs = append(tabs, brandTab{ID: brand, Label: label, Mark: mark, Priority: m.Priority})
 	}
 	slices.SortStableFunc(tabs, func(a, b brandTab) int {
+		if a.Priority != b.Priority {
+			return b.Priority - a.Priority
+		}
 		pa, oka := canonicalBrandOrder[a.ID]
 		if !oka {
 			pa = 50
@@ -665,6 +731,16 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 			eligible = append(eligible, m)
 		}
 	}
+	if o.Hooks != nil && o.Hooks.TransformModels != nil {
+		eligible = o.Hooks.TransformModels(eligible)
+	}
+	slotCtx := ModelPickerSlotContext{
+		Placement:     o.Placement,
+		HasModels:     len(eligible) > 0,
+		SelectedModel: o.SelectedModel,
+		Close:         o.Close,
+		OpenSettings:  o.OpenSettings,
+	}
 	chosen, listed := findModelOption(eligible, o.SelectedModel)
 	change := func(model, effort string, close bool) {
 		if o.OnSelectModel != nil {
@@ -672,6 +748,12 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 		}
 	}
 	choose := func(m ModelOption) {
+		if m.Locked {
+			if o.Hooks != nil && o.Hooks.OnLockedClick != nil {
+				o.Hooks.OnLockedClick(c, m)
+			}
+			return
+		}
 		same := m.ID == o.SelectedModel
 		st.Cursor = m.ID
 		closeNow := len(m.Efforts) == 0 || same
@@ -746,6 +828,9 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 				return ra - rb
 			}
 		}
+		if a.Priority != b.Priority {
+			return b.Priority - a.Priority
+		}
 		// Newer release dates first; undated models follow dated ones.
 		if a.ReleaseDate != b.ReleaseDate {
 			if a.ReleaseDate == "" {
@@ -769,6 +854,17 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 	searched := o.AlwaysSearch || len(eligible) > modelSearchAt || len(o.Roles) > modelSearchAt || len(o.Teams) > modelSearchAt || o.OnBack != nil
 
 	ui.Column(c.Key("model-select")).FillWidth().MinWidth(0).MinHeight(0).Shrink(1).Gap(6).Children(func() {
+		if o.Hooks != nil && o.Hooks.HeaderSlot != nil {
+			o.Hooks.HeaderSlot(c.Key("hooks-header"), slotCtx)
+		}
+		if len(eligible) == 0 && len(o.Roles) == 0 && len(o.Teams) == 0 && o.Hooks != nil && o.Hooks.EmptySlot != nil {
+			if o.Hooks.EmptySlot(c.Key("hooks-empty"), slotCtx) {
+				if o.Hooks.FooterSlot != nil {
+					o.Hooks.FooterSlot(c.Key("hooks-footer"), slotCtx)
+				}
+				return
+			}
+		}
 		var field ui.Element
 		if searched {
 			ui.Row(c.Key("search-row")).FillWidth().MinWidth(0).Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
@@ -970,6 +1066,12 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 					row.Children(func() {
 						modelMark(c, m, 15, p.MutedForeground)
 						ui.Text(c, group.Name).FontSize(RowFont).LineHeight(20.0 / 14).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+						if m.Badge != "" {
+							Badge(c, m.Badge, Neutral).Shrink(0)
+						}
+						if m.Locked {
+							ui.Icon(c, icons.Shield).FontSize(12).Shrink(0).TextColor(p.MutedForeground)
+						}
 						if m.Provider != "" {
 							ui.Text(c, m.Provider).FontSize(RowFont).SingleLine().Ellipsis("…").MaxWidth(128).Shrink(0).TextColor(p.MutedForeground)
 						}
@@ -1059,6 +1161,12 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 							ui.Box(c.Key("dot")).Size(6, 6).Radius(3).Background(dotColor)
 						})
 						ui.Text(c, chLabel).FontSize(RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+						if m.Badge != "" {
+							Badge(c, m.Badge, Neutral).Shrink(0)
+						}
+						if m.Locked {
+							ui.Icon(c, icons.Shield).FontSize(12).Shrink(0).TextColor(p.MutedForeground)
+						}
 						if m.ProviderTag != "" {
 							ui.Text(c, m.ProviderTag).FontSize(CaptionFont).SingleLine().Shrink(0).Padding(0, 6).Radius(999).
 								Background(p.Foreground.Alpha(0.06)).TextColor(p.MutedForeground)
@@ -1090,7 +1198,14 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 		}
 
 		// Bottom fixed reasoning effort segmented bar (hidden on Bots/Teams or non-reasoning models).
+		renderFooter := func() {
+			if o.Hooks != nil && o.Hooks.FooterSlot != nil {
+				ui.Divider(c.Key("hooks-footer-sep")).Shrink(0).Background(p.Border)
+				o.Hooks.FooterSlot(c.Key("hooks-footer"), slotCtx)
+			}
+		}
 		if st.Brand == ModelRailRoles || st.Brand == ModelRailTeams {
+			renderFooter()
 			return
 		}
 		var effModel ModelOption
@@ -1108,7 +1223,8 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 		if st.Cursor == "" && rows[""] != (ui.Element{}) && rows[""].Focused() {
 			hasEffModel = false
 		}
-		if !hasEffModel || len(effModel.Efforts) == 0 {
+		if !hasEffModel || effModel.Locked || len(effModel.Efforts) == 0 {
+			renderFooter()
 			return
 		}
 		current := o.carried(effModel)
@@ -1139,5 +1255,6 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 				change(effModel.ID, levels[selectedIdx], true)
 			}
 		})
+		renderFooter()
 	})
 }

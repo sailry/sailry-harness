@@ -3,6 +3,8 @@ package plugins
 import (
 	"encoding/json"
 	"io/fs"
+	"net/netip"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -395,11 +397,58 @@ func validateExtension(extension protocol.PluginExtension) error {
 	if err := validateWorkSourceExtension(extension, actions); err != nil {
 		return err
 	}
+	if err := validateMarketSources(extension); err != nil {
+		return err
+	}
 	if err := ValidateCards(extension); err != nil {
 		return err
 	}
 	if extension.Storage != nil {
 		return ValidateStorage(*extension.Storage)
+	}
+	return nil
+}
+
+func validHTTPSMarketURL(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" {
+		return false
+	}
+	host := strings.ToLower(strings.Trim(u.Hostname(), "[]"))
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return false
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		ip = ip.Unmap()
+		if !ip.IsValid() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsPrivate() {
+			return false
+		}
+	}
+	return true
+}
+
+func validateMarketSources(extension protocol.PluginExtension) error {
+	if len(extension.MarketSources) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(extension.MarketSources))
+	for _, src := range extension.MarketSources {
+		id := strings.TrimSpace(src.ID)
+		if id == "" || len(id) > 64 || !src.Kind.Valid() || strings.TrimSpace(src.Label) == "" {
+			return packageFault("invalid plugin market source declaration")
+		}
+		key := string(src.Kind) + ":" + id
+		if seen[key] {
+			return packageFault("duplicate plugin market source declaration")
+		}
+		seen[key] = true
+		if !validHTTPSMarketURL(src.CatalogURL) {
+			return packageFault("plugin market source catalog_url must be a valid https URL")
+		}
+		if raw := strings.TrimSpace(src.RawURL); raw != "" && !validHTTPSMarketURL(raw) {
+			return packageFault("plugin market source raw_url must be a valid https URL")
+		}
 	}
 	return nil
 }

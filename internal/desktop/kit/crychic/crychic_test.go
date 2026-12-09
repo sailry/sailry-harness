@@ -765,9 +765,14 @@ func TestPolicy(t *testing.T) {
 			long[i] = k
 		}
 		built := false
+		var listHeight float32
 		start := time.Now()
 		s := newStage(func(c *ui.Context) {
-			ui.Scroll(c).FillWidth().Grow(1).Children(func() { _, built = CommitGraph(c, "t:history", long) })
+			ui.Scroll(c).FillWidth().Grow(1).Children(func() {
+				var el ui.Element
+				el, built = CommitGraph(c, "t:history", long)
+				listHeight = el.LayoutBounds().H
+			})
 		}, theme.Light)
 		first := time.Since(start)
 		s.settle()
@@ -780,10 +785,9 @@ func TestPolicy(t *testing.T) {
 				rows++
 			}
 		}
-		list, _ := s.tt.AccessByRole(ui.RoleList, "t:history")
-		t.Logf("%d commits: %d rows built, %v tall, first frames in %v", n, rows, list.Bounds.H, first)
-		if rows != n || list.Bounds.H < n*30 {
-			t.Errorf("%d rows built, %v tall, for %d commits: documented as one each at full height, not virtual", rows, list.Bounds.H, n)
+		t.Logf("%d commits: %d rows built, %v tall, first frames in %v", n, rows, listHeight, first)
+		if rows != n || listHeight < n*30 {
+			t.Errorf("%d rows built, %v tall, for %d commits: documented as one each at full height, not virtual", rows, listHeight, n)
 		}
 		if s.moves(10 * time.Second) {
 			t.Error("a long history redraws while idle")

@@ -116,3 +116,104 @@ func TestScreenTimeoutCancellationAndTurnSettlement(t *testing.T) {
 		third.Finish()
 	})
 }
+
+func TestScreenPauseResumeAndCancel(t *testing.T) {
+	var screen Screen
+	var observed []bool
+	unsub := screen.OnPauseChange(func(p bool) { observed = append(observed, p) })
+	defer unsub()
+
+	screen.Pause()
+	if !screen.Paused() {
+		t.Fatal("expected screen to be paused")
+	}
+
+	task := screen.Task("paused-task")
+	acquired := make(chan func(), 1)
+	go func() {
+		done, err := task.Acquire(t.Context(), nil)
+		if err != nil {
+			t.Errorf("unexpected acquire error: %v", err)
+			return
+		}
+		acquired <- done
+	}()
+
+	select {
+	case <-acquired:
+		t.Fatal("acquire succeeded while screen was paused")
+	case <-time.After(25 * time.Millisecond):
+	}
+
+	// Canceling while paused must abort promptly.
+	cancelCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := screen.Task("cancelled").Acquire(cancelCtx, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled while paused, got %v", err)
+	}
+
+	screen.Resume()
+	if screen.Paused() {
+		t.Fatal("expected screen to be resumed")
+	}
+	select {
+	case done := <-acquired:
+		done()
+		task.Finish()
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for paused acquire to resume")
+	}
+	if len(observed) != 2 || !observed[0] || observed[1] {
+		t.Fatalf("pause listener events = %v, want [true false]", observed)
+	}
+}
+
+func TestScreenQueuedWaiterSurvivesPause(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var screen Screen
+		taskA := screen.Task("turn-a")
+		relA, err := taskA.Acquire(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		taskC := screen.Task("turn-c")
+		taskB := screen.Task("turn-b")
+		gotC := make(chan func(), 1)
+		gotB := make(chan error, 1)
+		go func() {
+			rel, err := taskC.Acquire(t.Context(), nil)
+			if err != nil {
+				t.Errorf("turn C acquire failed: %v", err)
+				return
+			}
+			gotC <- rel
+		}()
+		synctest.Wait()
+		go func() {
+			rel, err := taskB.Acquire(t.Context(), nil)
+			if err == nil {
+				rel()
+				taskB.Finish()
+			}
+			gotB <- err
+		}()
+		synctest.Wait()
+		// A finishes -> C is granted; pause before C finishes so owner becomes nil while paused.
+		relA()
+		taskA.Finish()
+		relC := <-gotC
+		screen.Pause()
+		relC()
+		taskC.Finish()
+		synctest.Wait()
+		select {
+		case err := <-gotB:
+			t.Fatalf("turn B should wait while paused, got early result: %v", err)
+		default:
+		}
+		screen.Resume()
+		if err := <-gotB; err != nil {
+			t.Fatalf("turn B should be granted after resume, got: %v", err)
+		}
+	})
+}

@@ -74,12 +74,25 @@ func activeBotRole(x *execution) *protocol.RoleProfile {
 	return nil
 }
 
+func filterEnabledBotSkills(skills []protocol.RoleSkillSummary) []protocol.RoleSkillSummary {
+	if len(skills) == 0 {
+		return nil
+	}
+	out := make([]protocol.RoleSkillSummary, 0, len(skills))
+	for _, sk := range skills {
+		if sk.IsEnabled() {
+			out = append(out, sk)
+		}
+	}
+	return out
+}
+
 func (r *Runtime) resolveBotSkillSummaries(ctx context.Context, role *protocol.RoleProfile) []protocol.RoleSkillSummary {
 	if role == nil {
 		return nil
 	}
 	if len(role.BotSkills) > 0 {
-		out := slices.Clone(role.BotSkills)
+		out := filterEnabledBotSkills(role.BotSkills)
 		slices.SortFunc(out, func(a, b protocol.RoleSkillSummary) int { return strings.Compare(a.ID, b.ID) })
 		return out
 	}
@@ -92,7 +105,7 @@ func (r *Runtime) resolveBotSkillSummaries(ctx context.Context, role *protocol.R
 		if err != nil {
 			return err
 		}
-		loaded = summaries[role.ID]
+		loaded = filterEnabledBotSkills(summaries[role.ID])
 		return nil
 	})
 	return loaded
@@ -115,7 +128,7 @@ func (r *Runtime) discussionHasBotSkills(x *execution) bool {
 		}
 	}
 	for _, profile := range x.inv.Turn.Roles.Profiles {
-		if len(profile.BotSkills) > 0 {
+		if len(filterEnabledBotSkills(profile.BotSkills)) > 0 {
 			return true
 		}
 		add(profile.ID)
@@ -135,7 +148,7 @@ func (r *Runtime) discussionHasBotSkills(x *execution) bool {
 			return err
 		}
 		for _, list := range summaries {
-			if len(list) > 0 {
+			if len(filterEnabledBotSkills(list)) > 0 {
 				found = true
 				break
 			}
@@ -206,7 +219,7 @@ func (r *Runtime) botSkillTools(x *execution) []Tool {
 			if err != nil {
 				return toolFault(err)
 			}
-			if skill == nil {
+			if skill == nil || !skill.IsEnabled() {
 				return invalidTool("bot private skill not found for active bot: " + args.Skill)
 			}
 			resourcePaths := make([]string, 0, len(skill.Resources))
@@ -256,7 +269,7 @@ func (r *Runtime) botSkillTools(x *execution) []Tool {
 			if err != nil {
 				return toolFault(err)
 			}
-			if skill == nil {
+			if skill == nil || !skill.IsEnabled() {
 				return invalidTool("bot private skill not found for active bot: " + args.Skill)
 			}
 			content, ok := skill.Resources[args.Path]

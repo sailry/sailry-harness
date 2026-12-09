@@ -23,7 +23,7 @@ const (
 	homeVariable    = "AGENT_DESKTOP_HOME"
 )
 
-// agent-desktop v1.2.0's fresh session manifest supports custom PNG cursors on
+// agent-desktop v1.4.0's fresh session manifest supports custom PNG cursors on
 // macOS and Windows; its X11 renderer only draws the built-in arrow.
 // cursor.png is cursor.svg rasterized at 64 pixels. The renderer draws an
 // image at its own size times the style's size and rasterizes it at the

@@ -132,7 +132,8 @@ type Context struct {
 	SendBlocked bool
 	// SelectModel opens the Node's model settings while Models is empty;
 	// nil omits the setup control.
-	SelectModel func()
+	SelectModel      func()
+	ModelPickerHooks *kit.ModelPickerHooks
 	// PluginModes are the enabled packages' conversation modes, after the
 	// built-in ones in the mode menu, the compact settings and the Shift+Tab
 	// cycle.
@@ -210,7 +211,11 @@ type Model struct {
 	// Family is the model's canonical brand/family slug ("openai", "anthropic", ...).
 	Family string
 	// Features are its options beyond the effort, as Fast mode.
-	Features []Feature
+	Features      []Feature
+	Badge         string
+	Locked        bool
+	Priority      int
+	ManagedSource string
 }
 
 // Family is a group of providers on the model picker's rail: a cloud,

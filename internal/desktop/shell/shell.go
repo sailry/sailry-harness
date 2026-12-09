@@ -5,6 +5,7 @@
 package shell
 
 import (
+	"cmp"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -77,10 +78,15 @@ const (
 
 // App is the window's state.
 type App struct {
-	Data                *viewmodel.Data
-	Preview             bool
-	Hooks               Hooks
-	ComposerPlaceholder func(*ui.Context) string
+	Data                 *viewmodel.Data
+	Preview              bool
+	Hooks                Hooks
+	ComposerPlaceholder  func(*ui.Context) string
+	WelcomeRenderer      WelcomeRenderer
+	WelcomeModalRenderer WelcomeModalRenderer
+	RailBottomSlots      []RailBottomSlot
+	ThemeSources         *theme.SourceRegistry
+	ModelPickerHooks     *kit.ModelPickerHooks
 	// frosted is whether this frame's theme has window art, which the
 	// columns blur (kit.Pane).
 	frosted bool
@@ -296,6 +302,7 @@ func NewWithAssembly(d *preview.Data, assembly Assembly) *App {
 func newPreview(d *preview.Data, assembly Assembly) *App {
 	a := newApp(d, preview.Big, settings.New())
 	a.Preview = true
+	a.installExtensions(assembly)
 	a.installPages(assembly)
 	a.Sidebar.Preview = true
 	a.Sidebar.Sample.OpenHost = a.OpenHost
@@ -329,6 +336,7 @@ func NewLive(d *viewmodel.Data, pages ...NativePage) *App {
 // NewLiveWithAssembly creates an unseeded live window with the supplied contributions.
 func NewLiveWithAssembly(d *viewmodel.Data, assembly Assembly) *App {
 	a := newApp(d, "", settings.NewLive())
+	a.installExtensions(assembly)
 	a.installPanelResources(assembly)
 	a.installPages(assembly)
 	a.Panel.Live = true
@@ -1156,9 +1164,27 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Han
 			ctx.AboveSlot = a.WelcomeShortcutSlot(func(prompt string) { comp.FillPrompt(prompt) })
 		}
 		a.Messages.Recent, a.Messages.OpenRecent = nil, nil
-		conversation.Welcome(c, a.Messages, func() {
+		renderComposer := func() {
 			composer.View(c, comp, ctx, act)
-		})
+		}
+		renderDefault := func() {
+			conversation.Welcome(c, a.Messages, renderComposer)
+		}
+		if a.WelcomeRenderer != nil {
+			wctx := WelcomeContext{
+				ConversationID: cv.ID,
+				NodeID:         cmp.Or(cv.Node, a.Host),
+				Compact:        a.Messages.WelcomeCompact,
+				RenderComposer: renderComposer,
+				RenderDefault:  renderDefault,
+				FillPrompt:     func(prompt string) { comp.FillPrompt(prompt) },
+				OpenSettings:   func(sec settings.Section) { a.Settings.Open(sec); a.Navigate(SettingsPage) },
+			}
+			if a.WelcomeRenderer(c, wctx) {
+				return
+			}
+		}
+		renderDefault()
 		return
 	}
 	// The composer floats over the transcript's end, which fills the pane.

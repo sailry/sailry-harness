@@ -354,7 +354,7 @@ func (node *Node) prepareMarketBot(ctx context.Context, input *protocol.InstallM
 		return nil, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "bot_id is invalid"}
 	}
 	botID := strings.TrimSpace(input.BotID)
-	listing, err := node.marketBots().ReadCatalog(ctx, false)
+	listing, err := node.readBotCatalog(ctx, &protocol.ReadBotCatalog{SourceID: input.SourceID, Force: false})
 	if err != nil {
 		return nil, err
 	}
@@ -370,7 +370,7 @@ func (node *Node) prepareMarketBot(ctx context.Context, input *protocol.InstallM
 		return found, nil
 	}
 	// Retry once with force refresh in case a newly published Bot isn't in cache yet.
-	if fresh, err := node.marketBots().ReadCatalog(ctx, true); err == nil {
+	if fresh, err := node.readBotCatalog(ctx, &protocol.ReadBotCatalog{SourceID: input.SourceID, Force: true}); err == nil {
 		if found, ok := find(fresh); ok {
 			return found, nil
 		}

@@ -607,7 +607,13 @@ type Assembly struct {
 	// DisableManagementRoutes excludes the shared hooks and remote host/runtime
 	// administration commands from this product. Existing assemblies retain them.
 	DisableManagementRoutes bool
-	Modules                 []Module
+	// ConfigureMarketSources lets downstream products customize, replace, or add
+	// plugin, skill, and bot market sources before the Node serves requests.
+	ConfigureMarketSources func(*MarketSourceRegistry)
+	// ConfigureManagedModels lets downstream products register dynamic
+	// account-backed model providers and runtime credential resolvers.
+	ConfigureManagedModels func(ManagedModelHost)
+	Modules                []Module
 }
 
 // HasModule reports presence by identity, independently of service availability.

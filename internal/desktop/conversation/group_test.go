@@ -191,10 +191,10 @@ func testTextSize(t *testing.T) {
 
 		// The rows' metrics, and the header's and the mark's.
 		height, icon := size+10, size+2
-		if rows[0].H != height || rows[1].H != height || header.Bounds.H != height {
+		if math.Abs(float64(rows[0].H-height)) > 0.01 || math.Abs(float64(rows[1].H-height)) > 0.01 || math.Abs(float64(header.Bounds.H-height)) > 0.01 {
 			t.Errorf("size %v: the rows are %v and %v high and the header %v, want %v", size, rows[0].H, rows[1].H, header.Bounds.H, height)
 		}
-		if mark.H != icon {
+		if math.Abs(float64(mark.H-icon)) > 0.01 {
 			t.Errorf("size %v: the phase's mark is %v high, want %v", size, mark.H, icon)
 		}
 		for i, l := range []ui.Rect{label, other} {

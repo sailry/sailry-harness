@@ -16,10 +16,19 @@ func TestPluginMarketRetryAndPartialResults(t *testing.T) {
 		r, source := terminalTabsFixture(t)
 		r.App = shell.NewLiveWithAssembly(r.App.Data, desktop.Harness())
 		m := r.App.Settings.Model
-		m.MarketSource, m.MarketQuery = 1, "fixture"
+		m.SelectSource(protocol.MarketKindPlugins, string(protocol.PluginCatalogSourceThirdParty))
+		m.MarketQuery = "fixture"
 		m.PackageActions = &settings.PackageActions{Catalog: r.packageCatalogService()}
 		failPage := true
 		source.respond = func(request protocol.Request) link.Response {
+			if request.Command.Kind == "list_market_sources" {
+				return link.Response{Output: protocol.Output{Kind: "market_sources", Data: protocol.MarketSources{
+					Sources: []protocol.MarketSourceDescriptor{
+						{ID: string(protocol.PluginCatalogSourceOfficial), Kind: protocol.MarketKindPlugins, Label: "Official", DefaultLocales: []string{"*"}},
+						{ID: string(protocol.PluginCatalogSourceThirdParty), Kind: protocol.MarketKindPlugins, Label: "Community"},
+					},
+				}}}
+			}
 			input, _ := detail[protocol.CommandSearchPluginCatalogPayload](request.Command.Data)
 			if input.Page == 2 && failPage {
 				failPage = false
@@ -37,6 +46,8 @@ func TestPluginMarketRetryAndPartialResults(t *testing.T) {
 		r.App.Navigate(shell.MarketPage)
 		r.App.SyncNativePages()
 		scope := r.App.Settings.MarketScope()
+		synctest.Wait()
+		tester.Frame()
 		synctest.Wait()
 		tester.Frame()
 		if len(source.sent("search_plugin_catalog")) != 1 || !m.MarketMore || len(m.MarketPlugins) != 1 || m.MarketPlugins[0].ID != "first" {

@@ -215,6 +215,9 @@ func executeProviderCommand(ctx context.Context, db *sql.Conn, node protocol.Nod
 			}
 			provider, expected = input.Provider, input.ExpectedRevision
 		}
+		if strings.TrimSpace(provider.ManagedSource) != "" {
+			return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "managed providers cannot be created or edited directly")
+		}
 		if err := checkProviderWrite(ctx, db, provider.ID); err != nil {
 			return protocol.Output{}, nil, err
 		}
@@ -226,6 +229,9 @@ func executeProviderCommand(ctx context.Context, db *sql.Conn, node protocol.Nod
 		saved, err := readProviderConfiguration(ctx, db, provider.ID)
 		if err != nil {
 			return protocol.Output{}, nil, err
+		}
+		if saved != nil && saved.Provider != nil && strings.TrimSpace(saved.Provider.ManagedSource) != "" {
+			return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "managed providers cannot be modified directly")
 		}
 		revision := uint64(0)
 		var previous *protocol.ConversationProvider
@@ -335,6 +341,9 @@ func executeProviderCommand(ctx context.Context, db *sql.Conn, node protocol.Nod
 		saved, err := currentProvider(ctx, db, input.Provider, &input.ExpectedRevision)
 		if err != nil {
 			return protocol.Output{}, nil, err
+		}
+		if saved.Provider != nil && strings.TrimSpace(saved.Provider.ManagedSource) != "" {
+			return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "managed providers cannot be removed directly")
 		}
 		saved.Listed = false
 		if err := saveProviderConfiguration(ctx, db, *saved); err != nil {

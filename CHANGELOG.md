@@ -3,6 +3,14 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.17](https://github.com/sailry/sailry-harness/releases/tag/v0.4.17)
+
+- Upgrade `github.com/egoist/mygo` to `v0.11.1` and `vercel-labs/agent-desktop` to `v1.4.0`.
+- Add the right-sidebar live Computer window mirror panel with auto-open on desktop actions, zoom/pan canvas, single-revolution action glow, click-through interaction, and enabled-by-default computer-use settings (`HiddenFromMenu: true`).
+- Unify Market catalog sources via `MarketSourceRegistry` and `list_market_sources` (configurable official/custom plugin, skill, theme, and bot sources; locale-aware default skill source routing `zh*` to SkillHub and others to skills.sh; plugin manifest `market_sources`; single-source dropdown auto-hiding; fixed theme preview image rendering).
+- Support per-Bot preinstalled and user-installed skills (`role_skills` `origin`/`enabled`/`source`, `set_role_skill_enabled`, `install_role_skill`, Bot editor skill install modal with live market search, and Market → Skills install target menu for Global vs Bot).
+- Add downstream Desktop and Node extension seams: `desktop.WithWelcome`, `desktop.WithWelcomeModal`, `desktop.WithThemeSources`, `desktop.WithRailBottomSlot`, `desktop.WithModelPickerHooks`, `Assembly.ConfigureMarketSources`, and dynamic managed model providers (`Assembly.ConfigureManagedModels`, `ManagedProviderSpec`, `ManagedModelHost`, `ManagedModelRuntime`).
+
 ## [0.4.16](https://github.com/sailry/sailry-harness/releases/tag/v0.4.16)
 
 - Optimize profile storage footprint and cleanup: tighten diagnostic log rotation to 5 MiB × 5 files with gzip compression and 14-day retention (with smooth legacy 10 MiB upgrade rotation), auto-expire `storage/backups/node-before-upgrade-*` copies after 7 days, sweep unused clean managed project worktrees on startup, and add the `clean_storage` command plus Settings › Data storage cleanup and database compaction (`PRAGMA wal_checkpoint(TRUNCATE)` with best-effort `VACUUM`).

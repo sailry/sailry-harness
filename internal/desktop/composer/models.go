@@ -158,6 +158,10 @@ func profileModelOptions(models []Model) []kit.ModelOption {
 			ProviderTag:   m.ProviderTag,
 			Brand:         m.Family,
 			ReleaseDate:   m.ReleaseDate,
+			Badge:         m.Badge,
+			Locked:        m.Locked,
+			Priority:      m.Priority,
+			ManagedSource: m.ManagedSource,
 		})
 	}
 	return options
@@ -213,6 +217,10 @@ func (s *State) profileModelMenu(c *ui.Context, ctx *Context) {
 			Models:        profileModelOptions(ctx.Models),
 			SelectedModel: selected.ID,
 			MaxListHeight: maxList,
+			Hooks:         ctx.ModelPickerHooks,
+			Placement:     "composer",
+			Close:         func() { s.picker = false },
+			OpenSettings:  ctx.SelectModel,
 			OnSelectModel: func(id, _ string, close bool) {
 				if slices.ContainsFunc(ctx.Models, func(m Model) bool { return m.ID == id }) {
 					s.Model, s.Effort, s.Features = id, 0, nil
@@ -240,14 +248,21 @@ func profileModelPlaceholder(c *ui.Context, ctx *Context, inline bool) {
 		key = "composer_models_loading"
 	case ProfileModelsEmpty:
 		key = "composer_no_model"
-		if ctx.SelectModel != nil {
+		if ctx.SelectModel != nil || (ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil) {
 			label := i18n.T(c, key)
 			button := kit.Ghost(c.Key("no-model"), label, false).Height(32).PaddingX(8).Radius(16)
 			if inline {
 				button.MaxWidth(96).MinWidth(0).Shrink(1)
 			}
 			kit.Tooltip(c, button, i18n.T(c, "composer_manage_models"))
-			button.Children(func() { ui.Text(c, label).FontSize(kit.RowFont).SingleLine().MinWidth(0).Shrink(1) }).OnClick(ctx.SelectModel)
+			button.Children(func() { ui.Text(c, label).FontSize(kit.RowFont).SingleLine().MinWidth(0).Shrink(1) }).OnClick(func() {
+				if ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil && ctx.ModelPickerHooks.OnEmptyClick(c) {
+					return
+				}
+				if ctx.SelectModel != nil {
+					ctx.SelectModel()
+				}
+			})
 			return
 		}
 	}
@@ -263,16 +278,24 @@ func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 	narrow := s.width > 0 && s.width < compactWidth
 	width := float32(chipWidth)
 	if len(ctx.Models) == 0 {
-		if ctx.SelectModel != nil {
+		if ctx.SelectModel != nil || (ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil) {
 			label := i18n.T(c, "composer_select_model")
 			tip := i18n.T(c, "composer_notice_no_model")
+			onClick := func() {
+				if ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil && ctx.ModelPickerHooks.OnEmptyClick(c) {
+					return
+				}
+				if ctx.SelectModel != nil {
+					ctx.SelectModel()
+				}
+			}
 			if narrow {
 				b := kit.GhostLook(c, ui.ButtonBase(c.Key("model")).Disabled(ctx.Readonly), false).Label(label).Size(32, 32).PaddingX(0).Center().Radius(16).
 					Shrink(0)
 				kit.Tooltip(c, b, tip)
 				b.Children(func() {
 					ui.Icon(c, icons.Cpu).FontSize(16).Shrink(0).TextColor(p.Warning)
-				}).OnClick(ctx.SelectModel)
+				}).OnClick(onClick)
 			} else {
 				b := kit.GhostLook(c, ui.ButtonBase(c.Key("model")).Disabled(ctx.Readonly), false).Label(label).Height(32).PaddingX(10).Gap(6).Radius(16).
 					MaxWidth(width).MinWidth(0).Shrink(1)
@@ -280,7 +303,7 @@ func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 				b.Children(func() {
 					ui.Box(c).Size(6, 6).Radius(3).Background(p.Warning).Shrink(0)
 					ui.Text(c, label).FontSize(kit.RowFont).LineHeight(20.0 / 14).SingleLine().TextColor(p.MutedForeground).Shrink(1).MinWidth(0)
-				}).OnClick(ctx.SelectModel)
+				}).OnClick(onClick)
 			}
 		}
 		return
@@ -1051,6 +1074,10 @@ func (s *State) modelPicker(c *ui.Context, ctx *Context, models []Model, choice 
 			ReleaseDate:   m.ReleaseDate,
 			Efforts:       efforts(m),
 			DefaultEffort: m.DefaultEffort,
+			Badge:         m.Badge,
+			Locked:        m.Locked,
+			Priority:      m.Priority,
+			ManagedSource: m.ManagedSource,
 		})
 	}
 	var roles []kit.RoleOption
@@ -1092,6 +1119,10 @@ func (s *State) modelPicker(c *ui.Context, ctx *Context, models []Model, choice 
 		Effort:        currentEffort,
 		AlwaysSearch:  true,
 		MaxListHeight: maxList,
+		Hooks:         ctx.ModelPickerHooks,
+		Placement:     "composer",
+		Close:         func() { s.picker = false },
+		OpenSettings:  ctx.SelectModel,
 		OnBack: func() {
 			s.layer, s.switchingExecution = layerMain, false
 		},

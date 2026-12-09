@@ -28,7 +28,7 @@ type ComputerSettings struct {
 }
 
 func DefaultComputerSettings() ComputerSettings {
-	return ComputerSettings{}
+	return ComputerSettings{Enabled: true}
 }
 
 func (value *ComputerSettings) UnmarshalJSON(data []byte) error {

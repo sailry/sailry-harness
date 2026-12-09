@@ -63,6 +63,8 @@ type packageState struct {
 	market             *theme.Market
 	themes             map[string]theme.Snapshot
 	themeCatalog       theme.CatalogListing
+	themeSource        string
+	themeMarkets       map[string]*theme.Market
 	themeBusy          map[string]bool
 	themeRead          bool
 	themeGeneration    atomic.Uint64
@@ -78,7 +80,7 @@ func newPackageState() *packageState {
 		updates: map[string]protocol.PluginUpdatesReport{}, directories: map[string]*localPackage{},
 		catalog: map[string]protocol.PluginCatalogEntry{}, catalogSources: map[string]protocol.PluginCatalogSource{}, catalogInfos: map[string]protocol.PluginInfo{}, catalogWaiters: map[string][]func(){}, catalogRevisions: map[string]uint64{}, skillCatalog: map[string]protocol.PluginSkillcatalogEntry{}, botCatalog: map[string]protocol.BotCatalogEntry{}, updateChecks: map[string]string{},
 		documents: map[string]string{}, requests: map[string]protocol.Request{}, pending: map[string]protocol.Request{},
-		themes: map[string]theme.Snapshot{}, themeBusy: map[string]bool{},
+		themes: map[string]theme.Snapshot{}, themeMarkets: map[string]*theme.Market{}, themeBusy: map[string]bool{},
 	}
 }
 
@@ -274,6 +276,21 @@ func (r *Runtime) projectPackages() {
 	if r.localRuntime().packageOwner() != r {
 		return
 	}
+	packages, skills := r.buildPackagesAndSkills()
+	r.App.Settings.Packages, r.App.Settings.SkillList = packages, skills
+	state.catalogProjection++
+}
+
+func (r *Runtime) projectedSkillList() []viewmodel.Skill {
+	_, skills := r.buildPackagesAndSkills()
+	return skills
+}
+
+func (r *Runtime) buildPackagesAndSkills() ([]viewmodel.Package, []viewmodel.Skill) {
+	state := r.packages
+	if state == nil {
+		return nil, nil
+	}
 	var packages []viewmodel.Package
 	var skills []viewmodel.Skill
 	snap := r.snapshot()
@@ -339,8 +356,7 @@ func (r *Runtime) projectPackages() {
 	}
 	sort.Slice(packages, func(first, second int) bool { return packages[first].Name < packages[second].Name })
 	sort.Slice(skills, func(first, second int) bool { return skills[first].Name < skills[second].Name })
-	r.App.Settings.Packages, r.App.Settings.SkillList = packages, skills
-	state.catalogProjection++
+	return packages, skills
 }
 
 func (r *Runtime) packageHostLabel() string {

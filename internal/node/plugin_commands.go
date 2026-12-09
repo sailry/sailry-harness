@@ -507,10 +507,10 @@ func (node *Node) readPluginCommand(ctx context.Context, caller protocol.NodeID,
 		}
 		return protocol.Output{Kind: "plugin_call_stopping", Data: protocol.OutputPluginCallStoppingPayload{Request: input.Request}}, nil
 	case *protocol.CommandSearchPluginCatalogPayload:
-		value, err := node.plugins.manager.Catalog(ctx, input.Source, input.Query, input.Page, input.Force)
+		value, err := node.searchPluginCatalog(ctx, input)
 		return protocol.Output{Kind: "plugin_catalog", Data: value}, err
 	case *protocol.CommandSearchSkillCatalogPayload:
-		value, err := node.plugins.manager.SkillCatalog(ctx, input.Source, input.Query, input.Page, input.Force)
+		value, err := node.searchSkillCatalog(ctx, input)
 		return protocol.Output{Kind: "skill_catalog", Data: value}, err
 	case *protocol.CommandInspectPluginSourcePayload:
 		value, err := node.plugins.manager.InspectRepository(ctx, input.Source)

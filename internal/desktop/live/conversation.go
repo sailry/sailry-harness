@@ -340,6 +340,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	if r.localRuntime().App.Settings.HasSection(settings.Providers) {
 		ctx.SelectModel = func() { r.openNodeSettings(settings.Providers) }
 	}
+	ctx.ModelPickerHooks = r.localRuntime().App.ModelPickerHooks
 	if !ctx.SingleModel && !ctx.Readonly && !comp.Running && ctx.Notice == nil && r.controller.Connected() && r.modelProjection.ready {
 		if len(ctx.Models) == 0 {
 			if ctx.HideModelPicker || ctx.SelectModel == nil {
@@ -347,9 +348,16 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 					Text:    i18n.T(c, "composer_notice_no_model"),
 					Warning: true,
 				}
-				if ctx.SelectModel != nil {
+				if ctx.SelectModel != nil || (ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil) {
 					notice.ActionLabel = i18n.T(c, "composer_manage_models")
-					notice.OnAction = ctx.SelectModel
+					notice.OnAction = func() {
+						if ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil && ctx.ModelPickerHooks.OnEmptyClick(c) {
+							return
+						}
+						if ctx.SelectModel != nil {
+							ctx.SelectModel()
+						}
+					}
 				}
 				ctx.Notice = notice
 			}

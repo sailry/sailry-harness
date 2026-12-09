@@ -18,11 +18,77 @@ var ErrScreenTimeout = errors.New("timed out after 10 minutes waiting for the ex
 // Screen is shared by all users and turns on a Node. Admission is FIFO between
 // turns. Calls from the owning turn may reuse it until settlement or idle expiry.
 type Screen struct {
-	mu     sync.Mutex
-	owner  *ScreenTask
-	active int
-	idle   *time.Timer
-	queue  []*screenWaiter
+	mu             sync.Mutex
+	owner          *ScreenTask
+	active         int
+	idle           *time.Timer
+	queue          []*screenWaiter
+	paused         bool
+	pauseCh        chan struct{}
+	nextListener   uint64
+	pauseListeners map[uint64]func(bool)
+}
+
+// Pause blocks subsequent computer-use acquisitions until Resume is called.
+func (screen *Screen) Pause() { screen.SetPaused(true) }
+
+// Resume unblocks any computer-use acquisitions waiting while paused.
+func (screen *Screen) Resume() { screen.SetPaused(false) }
+
+// Paused reports whether computer-use acquisitions are currently paused.
+func (screen *Screen) Paused() bool {
+	screen.mu.Lock()
+	defer screen.mu.Unlock()
+	return screen.paused
+}
+
+// SetPaused toggles the pause gate and notifies listeners on state change.
+func (screen *Screen) SetPaused(paused bool) {
+	screen.mu.Lock()
+	if screen.paused == paused {
+		screen.mu.Unlock()
+		return
+	}
+	screen.paused = paused
+	if paused {
+		screen.pauseCh = make(chan struct{})
+	} else {
+		if screen.pauseCh != nil {
+			close(screen.pauseCh)
+			screen.pauseCh = nil
+		}
+		if screen.owner == nil && len(screen.queue) > 0 {
+			screen.advance()
+		}
+	}
+	listeners := make([]func(bool), 0, len(screen.pauseListeners))
+	for _, fn := range screen.pauseListeners {
+		listeners = append(listeners, fn)
+	}
+	screen.mu.Unlock()
+	for _, fn := range listeners {
+		fn(paused)
+	}
+}
+
+// OnPauseChange registers a callback invoked whenever the pause state changes.
+func (screen *Screen) OnPauseChange(fn func(bool)) func() {
+	if fn == nil {
+		return func() {}
+	}
+	screen.mu.Lock()
+	if screen.pauseListeners == nil {
+		screen.pauseListeners = map[uint64]func(bool){}
+	}
+	screen.nextListener++
+	id := screen.nextListener
+	screen.pauseListeners[id] = fn
+	screen.mu.Unlock()
+	return func() {
+		screen.mu.Lock()
+		delete(screen.pauseListeners, id)
+		screen.mu.Unlock()
+	}
 }
 
 type screenWaiter struct {
@@ -37,21 +103,37 @@ type screenWaiter struct {
 type ScreenTask struct {
 	screen *Screen
 	label  string
-	closed bool // guarded by screen.mu
+	closed bool          // guarded by screen.mu
+	doneCh chan struct{} // closed under screen.mu when task.closed becomes true
 }
 
 func (screen *Screen) Task(label string) *ScreenTask {
-	return &ScreenTask{screen: screen, label: label}
+	return &ScreenTask{screen: screen, label: label, doneCh: make(chan struct{})}
 }
 
 // Acquire returns the release for this operation. notify scopes a transient
 // conversation notice to the time actually spent waiting for another turn.
 func (task *ScreenTask) Acquire(ctx context.Context, notify func(string) func()) (func(), error) {
 	screen := task.screen
-	screen.mu.Lock()
-	if task.closed || ctx.Err() != nil {
+	for {
+		screen.mu.Lock()
+		if task.closed || ctx.Err() != nil {
+			screen.mu.Unlock()
+			return nil, context.Canceled
+		}
+		if !screen.paused {
+			break
+		}
+		ch := screen.pauseCh
+		doneCh := task.doneCh
 		screen.mu.Unlock()
-		return nil, context.Canceled
+		select {
+		case <-ch:
+		case <-doneCh:
+			return nil, context.Canceled
+		case <-ctx.Done():
+			return nil, context.Canceled
+		}
 	}
 	if screen.owner == nil || screen.owner == task {
 		screen.activate(task)
@@ -72,7 +154,7 @@ func (task *ScreenTask) Acquire(ctx context.Context, notify func(string) func())
 	}()
 waiting:
 	for {
-		if notify != nil {
+		if notify != nil && label != "" {
 			hide = notify(label)
 		}
 		select {
@@ -86,11 +168,14 @@ waiting:
 				hide = nil
 			}
 			screen.mu.Lock()
-			if w.granted || task.closed || screen.owner == nil {
+			if w.granted || task.closed || (screen.owner == nil && !screen.paused) {
 				screen.mu.Unlock()
 				break waiting
 			}
-			label = screen.owner.label
+			label = ""
+			if screen.owner != nil {
+				label = screen.owner.label
+			}
 			screen.mu.Unlock()
 		}
 	}
@@ -128,6 +213,9 @@ func (screen *Screen) activate(task *ScreenTask) {
 
 func (screen *Screen) advance() {
 	screen.owner = nil
+	if screen.paused {
+		return
+	}
 	screen.queue = slices.DeleteFunc(screen.queue, func(w *screenWaiter) bool {
 		switch {
 		case w.task.closed || w.ctx.Err() != nil:
@@ -178,7 +266,12 @@ func (task *ScreenTask) Finish() {
 	screen := task.screen
 	screen.mu.Lock()
 	defer screen.mu.Unlock()
-	task.closed = true
+	if !task.closed {
+		task.closed = true
+		if task.doneCh != nil {
+			close(task.doneCh)
+		}
+	}
 	if screen.owner == task {
 		if screen.active == 0 {
 			if screen.idle != nil {

@@ -17,16 +17,19 @@ func TestSkillMarketLoadsSourcesIndependently(t *testing.T) {
 		r.App = shell.NewLiveWithAssembly(r.App.Data, desktop.Harness())
 		r.App.Navigate(shell.MarketPage)
 		m := r.App.Settings.Model
-		m.MarketKind, m.MarketSkillSource = 1, settings.SkillMarketAll
+		m.MarketKind = 1
+		m.SelectSource(protocol.MarketKindSkills, string(protocol.PluginSkillcatalogSourceSkillhub))
 		m.PackageActions = &settings.PackageActions{Catalog: r.packageCatalogService()}
-		hubReady := make(chan struct{})
 		failPage := false
-		defer func() {
-			if hubReady != nil {
-				close(hubReady)
-			}
-		}()
 		source.respond = func(request protocol.Request) link.Response {
+			if request.Command.Kind == "list_market_sources" {
+				return link.Response{Output: protocol.Output{Kind: "market_sources", Data: protocol.MarketSources{
+					Sources: []protocol.MarketSourceDescriptor{
+						{ID: string(protocol.PluginSkillcatalogSourceSkillhub), Kind: protocol.MarketKindSkills, Label: "SkillHub"},
+						{ID: string(protocol.PluginSkillcatalogSourceSkillsSh), Kind: protocol.MarketKindSkills, Label: "skills.sh", DefaultLocales: []string{"*"}},
+					},
+				}}}
+			}
 			input, _ := detail[protocol.CommandSearchSkillCatalogPayload](request.Command.Data)
 			if input.Source == protocol.PluginSkillcatalogSourceOfficial {
 				t.Error("the skills market requested plugin-owned skills")
@@ -40,8 +43,7 @@ func TestSkillMarketLoadsSourcesIndependently(t *testing.T) {
 			}
 			page := protocol.DefaultPluginSkillcatalogPage()
 			page.QueryScope, page.Page = protocol.PluginSkillcatalogQueryScopeCatalog, input.Page
-			if input.Source == protocol.PluginSkillcatalogSourceSkillhub && input.Page == 1 {
-				<-hubReady
+			if input.Page == 1 {
 				page.Next = new(uint32(2))
 			}
 			entry := protocol.DefaultPluginSkillcatalogEntry()
@@ -57,18 +59,10 @@ func TestSkillMarketLoadsSourcesIndependently(t *testing.T) {
 		scope := r.App.Settings.MarketScope()
 		synctest.Wait()
 		tester.Frame()
-		if m.MarketLoad.Loading || !m.MarketLoad.Loaded || len(m.MarketSkills) != 1 || m.MarketSkills[0].ID != "skills_sh/pdf" {
-			t.Fatalf("fast source blocked by pending source: %+v, %+v", m.MarketLoad, m.MarketSkills)
-		}
-		if m.MarketFailed || m.MarketMore || !m.Busy[settings.BusyMarket] {
-			t.Fatalf("unexpected state while the second source reads: failed %v, more %v, busy %v", m.MarketFailed, m.MarketMore, m.Busy)
-		}
-		close(hubReady)
 		synctest.Wait()
-		hubReady = nil
 		tester.Frame()
-		if len(source.sent("search_skill_catalog")) != 2 || len(m.MarketSkills) != 2 || m.MarketSkills[1].ID != "skillhub/pdf" {
-			t.Fatalf("browse should read only the first page of each source: %+v", m.MarketSkills)
+		if len(source.sent("search_skill_catalog")) != 1 || len(m.MarketSkills) != 1 || m.MarketSkills[0].ID != "skillhub/pdf" {
+			t.Fatalf("browse should read only the first page of the active source: %+v", m.MarketSkills)
 		}
 		if !m.MarketMore || m.MarketFailed || m.Busy[settings.BusyMarket] {
 			t.Fatalf("a finished search must have a next page: more %v, failed %v, busy %v", m.MarketMore, m.MarketFailed, m.Busy)
@@ -77,7 +71,7 @@ func TestSkillMarketLoadsSourcesIndependently(t *testing.T) {
 		scope.More()
 		synctest.Wait()
 		m.MarketQuery = ""
-		if len(source.sent("search_skill_catalog")) != 2 {
+		if len(source.sent("search_skill_catalog")) != 1 {
 			t.Fatal("a query the Node has not searched paged the previous results")
 		}
 		failPage = true
@@ -87,28 +81,26 @@ func TestSkillMarketLoadsSourcesIndependently(t *testing.T) {
 		}
 		synctest.Wait()
 		tester.Frame()
-		if len(source.sent("search_skill_catalog")) != 3 || len(m.MarketSkills) != 2 || !m.MarketMore || m.MarketPaging || !m.MarketPagingFailed || m.MarketFailed || m.Busy[settings.BusyMarket] || !tester.HasText("invalid fixture page") {
+		if len(source.sent("search_skill_catalog")) != 2 || len(m.MarketSkills) != 1 || !m.MarketMore || m.MarketPaging || !m.MarketPagingFailed || m.MarketFailed || m.Busy[settings.BusyMarket] || !tester.HasText("invalid fixture page") {
 			t.Fatalf("a failed page must keep its cursor and pause pagination: %+v, more %v, paging %v, failed %v, busy %v", m.MarketSkills, m.MarketMore, m.MarketPaging, m.MarketPagingFailed, m.Busy)
 		}
 		scope.More()
 		scope.More()
 		synctest.Wait()
 		tester.Frame()
-		if len(source.sent("search_skill_catalog")) != 4 || len(m.MarketSkills) != 3 || m.MarketSkills[2].ID != "skillhub/next" || m.MarketMore || m.MarketPaging || m.MarketPagingFailed {
+		if len(source.sent("search_skill_catalog")) != 3 || len(m.MarketSkills) != 2 || m.MarketSkills[1].ID != "skillhub/next" || m.MarketMore || m.MarketPaging || m.MarketPagingFailed {
 			t.Fatalf("retry should fetch only the pending source once: %+v", m.MarketSkills)
 		}
 		scope.Retry()
 		synctest.Wait()
 		tester.Frame()
 		commands := source.sent("search_skill_catalog")
-		if len(commands) != 6 || m.MarketLoad.Loading || len(m.MarketSkills) != 3 || !m.MarketFailed || !tester.HasText("invalid fixture catalog") {
+		if len(commands) != 4 || m.MarketLoad.Loading || len(m.MarketSkills) != 2 || !m.MarketFailed || !tester.HasText("invalid fixture catalog") {
 			t.Fatalf("failed refresh lost previously loaded cards or was not sent: %d, %+v", len(commands), m.MarketSkills)
 		}
-		for _, command := range commands[4:] {
-			input, _ := detail[protocol.CommandSearchSkillCatalogPayload](command.Data)
-			if !input.Force || input.Page != 1 {
-				t.Fatalf("refresh did not request a fresh first page: %+v", input)
-			}
+		input, _ := detail[protocol.CommandSearchSkillCatalogPayload](commands[3].Data)
+		if !input.Force || input.Page != 1 {
+			t.Fatalf("refresh did not request a fresh first page: %+v", input)
 		}
 		m.MarketQuery = "other"
 		scope.Retry()
@@ -126,11 +118,20 @@ func TestSkillMarketSelectedSourceExcludesPluginSkills(t *testing.T) {
 		r.App = shell.NewLiveWithAssembly(r.App.Data, desktop.Harness())
 		r.App.Navigate(shell.MarketPage)
 		m := r.App.Settings.Model
-		m.MarketKind, m.MarketSkillSource = 1, settings.SkillMarketSkillsSh
+		m.MarketKind = 1
+		m.SelectSource(protocol.MarketKindSkills, string(protocol.PluginSkillcatalogSourceSkillsSh))
 		m.PackageActions = &settings.PackageActions{Catalog: r.packageCatalogService()}
 		var requests []protocol.CommandSearchSkillCatalogPayload
 		unavailable := true
 		source.respond = func(request protocol.Request) link.Response {
+			if request.Command.Kind == "list_market_sources" {
+				return link.Response{Output: protocol.Output{Kind: "market_sources", Data: protocol.MarketSources{
+					Sources: []protocol.MarketSourceDescriptor{
+						{ID: string(protocol.PluginSkillcatalogSourceSkillhub), Kind: protocol.MarketKindSkills, Label: "SkillHub"},
+						{ID: string(protocol.PluginSkillcatalogSourceSkillsSh), Kind: protocol.MarketKindSkills, Label: "skills.sh", DefaultLocales: []string{"*"}},
+					},
+				}}}
+			}
 			input, _ := detail[protocol.CommandSearchSkillCatalogPayload](request.Command.Data)
 			requests = append(requests, input)
 			page := protocol.DefaultPluginSkillcatalogPage()
@@ -162,6 +163,8 @@ func TestSkillMarketSelectedSourceExcludesPluginSkills(t *testing.T) {
 			r.App.SyncNativePages()
 			synctest.Wait()
 			tester.Frame()
+			synctest.Wait()
+			tester.Frame()
 		}
 		search()
 		scope := r.App.Settings.MarketScope()
@@ -183,12 +186,13 @@ func TestSkillMarketSelectedSourceExcludesPluginSkills(t *testing.T) {
 		if len(requests) != 3 || requests[2].Source != protocol.PluginSkillcatalogSourceSkillsSh || requests[2].Page != 2 || len(m.MarketSkills) != 1 || m.MarketSkills[0].ID != "code-review" {
 			t.Fatalf("selected source lost an independent skill on its next page: %+v, %+v", requests, m.MarketSkills)
 		}
-		m.MarketSkillSource = settings.SkillMarketSkillhub
+		m.SelectSource(protocol.MarketKindSkills, string(protocol.PluginSkillcatalogSourceSkillhub))
 		search()
 		if len(requests) != 4 || requests[3].Source != protocol.PluginSkillcatalogSourceSkillhub || len(m.MarketSkills) != 1 || m.MarketSkills[0].ID != "hub" || m.MarketMore {
 			t.Fatalf("changing sources retained earlier cards or pagination: %+v, %+v", requests, m.MarketSkills)
 		}
-		m.MarketSkillSource, m.MarketQuery = settings.SkillMarketSkillsSh, "x"
+		m.SelectSource(protocol.MarketKindSkills, string(protocol.PluginSkillcatalogSourceSkillsSh))
+		m.MarketQuery = "x"
 		search()
 		if len(requests) != 5 || m.MarketMore || len(m.MarketSkills) != 0 {
 			t.Fatalf("an empty page-scoped result must stop automatic paging: %+v, %+v", requests, m.MarketSkills)

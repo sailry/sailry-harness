@@ -221,7 +221,17 @@ func roleView(role protocol.RoleProfile) viewmodel.Role {
 	if len(role.BotSkills) > 0 {
 		view.BotSkills = make([]viewmodel.RoleSkillSummary, len(role.BotSkills))
 		for i, sk := range role.BotSkills {
-			view.BotSkills[i] = viewmodel.RoleSkillSummary{ID: sk.ID, Name: sk.Name, Description: sk.Description}
+			origin := string(sk.Origin)
+			if origin == "" {
+				origin = string(protocol.RoleSkillOriginPreinstalled)
+			}
+			view.BotSkills[i] = viewmodel.RoleSkillSummary{
+				ID:          sk.ID,
+				Name:        sk.Name,
+				Description: sk.Description,
+				Origin:      origin,
+				Enabled:     sk.IsEnabled(),
+			}
 		}
 	}
 	return view

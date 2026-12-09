@@ -16,6 +16,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -40,6 +41,11 @@ type Assembly struct {
 	MetricContributions       []MetricContribution
 	ProviderUI                func(*settings.State) ProviderUI
 	TerminalRuntime           func(TerminalRuntimeHost) TerminalRuntimeBinding
+	WelcomeRenderer           WelcomeRenderer
+	WelcomeModalRenderer      WelcomeModalRenderer
+	RailBottomSlots           []RailBottomSlot
+	ConfigureThemeSources     func(*theme.SourceRegistry)
+	ModelPickerHooks          *kit.ModelPickerHooks
 	SSHHostInstall            bool
 	Locales                   []fs.FS
 	panelResources            []panelRegistration

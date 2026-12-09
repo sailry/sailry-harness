@@ -20,6 +20,9 @@ const BorderBeamTurn = 1960 * time.Millisecond
 // BorderBeamFade is how long the beam takes to show and to go.
 const BorderBeamFade = 600 * time.Millisecond
 
+// BorderBeamFastTurn is the duration of a single-revolution action glow sweep.
+const BorderBeamFastTurn = 750 * time.Millisecond
+
 // beamLight is one of the colors round the edge: where it sits, in
 // fractions of the box from its top left (outside 0..1 sits past the edge),
 // and how wide it reaches in DIP.
@@ -96,6 +99,41 @@ func BorderBeam(pt *ui.Painter, r ui.Rect, radius, level float32, dark bool) {
 		t := float64(pt.Now().UnixNano()) / float64(time.Second)
 		turn = float32(math.Mod(t/BorderBeamTurn.Seconds(), 1))
 		hue = 30 * float32(math.Sin(2*math.Pi*t/12))
+		pt.AnimationFrameRate(FPS)
+	}
+	drawBeam(pt, r, radius, level, dark, turn, hue)
+}
+
+// BorderBeamSweep draws a single-revolution (one-shot) border beam sweep
+// starting at startedAt and ending cleanly after BorderBeamFastTurn.
+func BorderBeamSweep(pt *ui.Painter, r ui.Rect, radius float32, startedAt time.Time, dark bool) {
+	if startedAt.IsZero() || r.W <= 1.5 || r.H <= 1.5 {
+		return
+	}
+	elapsed := pt.Now().Sub(startedAt)
+	if elapsed < 0 || elapsed >= BorderBeamFastTurn {
+		return
+	}
+	progress := float32(elapsed.Seconds() / BorderBeamFastTurn.Seconds())
+	var level float32
+	switch {
+	case progress < 0.15:
+		level = progress / 0.15
+	case progress > 0.78:
+		level = (1 - progress) / 0.22
+	default:
+		level = 1
+	}
+	if level <= 0 {
+		return
+	}
+	turn := progress
+	var hue float32
+	if pt.Preferences().ReduceMotion {
+		turn = 0
+		pt.After(BorderBeamFastTurn - elapsed)
+	} else {
+		hue = 30 * float32(math.Sin(2*math.Pi*float64(progress)))
 		pt.AnimationFrameRate(FPS)
 	}
 	drawBeam(pt, r, radius, level, dark, turn, hue)

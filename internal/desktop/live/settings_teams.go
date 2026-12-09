@@ -17,6 +17,13 @@ func (r *Runtime) BindTeamSettings() settings.WindowBinding {
 			if owner.teams == nil {
 				owner.initTeams()
 			}
+			ownedCatalog := false
+			if m.PackageActions == nil {
+				m.PackageActions = &settings.PackageActions{
+					Catalog: r.packageCatalogServiceFor(owner),
+				}
+				ownedCatalog = true
+			}
 			m.TeamActions = &settings.TeamActions{
 				InstallTeamTemplate: func(key string, done func(kit.Outcome)) {
 					if !target.Current() {
@@ -53,13 +60,71 @@ func (r *Runtime) BindTeamSettings() settings.WindowBinding {
 						done(kit.Failed)
 					}
 				},
+				ToggleRoleSkill: func(roleID, skillID string, enabled bool, done func(kit.Outcome)) {
+					if !target.Current() {
+						done(kit.Failed)
+						return
+					}
+					var rid protocol.RoleID
+					var rev uint64
+					for _, role := range owner.snapshot().Roles {
+						if role.ID.String() == roleID {
+							rid, rev = role.ID, role.Revision
+							break
+						}
+					}
+					if rid == (protocol.RoleID{}) {
+						done(kit.Failed)
+						return
+					}
+					owner.teamCommand("toggle-role-skill/"+roleID+"/"+skillID, protocol.Command{
+						Kind: "set_role_skill_enabled",
+						Data: protocol.SetRoleSkillEnabled{Role: rid, SkillID: skillID, Enabled: enabled, ExpectedRevision: rev},
+					}, true, "team_saved", done)
+				},
+				RemoveRoleSkill: func(roleID, skillID string, done func(kit.Outcome)) {
+					if !target.Current() {
+						done(kit.Failed)
+						return
+					}
+					var rid protocol.RoleID
+					var rev uint64
+					for _, role := range owner.snapshot().Roles {
+						if role.ID.String() == roleID {
+							rid, rev = role.ID, role.Revision
+							break
+						}
+					}
+					if rid == (protocol.RoleID{}) {
+						done(kit.Failed)
+						return
+					}
+					owner.teamCommand("remove-role-skill/"+roleID+"/"+skillID, protocol.Command{
+						Kind: "remove_role_skill",
+						Data: protocol.RemoveRoleSkill{Role: rid, SkillID: skillID, ExpectedRevision: rev},
+					}, true, "team_saved", done)
+				},
+				InstallRoleSkillFromGlobal: func(roleID, globalSkillID string, done func(kit.Outcome)) {
+					if !target.Current() {
+						done(kit.Failed)
+						return
+					}
+					owner.installRoleSkill(roleID, globalSkillID, true, done)
+				},
+				InstallRoleSkillFromMarket: func(roleID, marketSkillID string, done func(kit.Outcome)) {
+					if !target.Current() {
+						done(kit.Failed)
+						return
+					}
+					owner.installRoleSkill(roleID, marketSkillID, false, done)
+				},
 				OpenMarketBots: func() {
 					r.App.Settings.MarketKind = 3
 					r.App.Navigate(shell.MarketPage)
 				},
 			}
-			var projected bool
-			var roster, providers uint64
+			var projected, skillsProjected bool
+			var roster, providers, skillsRev, skillsProj uint64
 			return settings.PageBinding{
 				Follow: func() {
 					revision := owner.controller.ProviderRevision()
@@ -67,9 +132,29 @@ func (r *Runtime) BindTeamSettings() settings.WindowBinding {
 						m.SetTeamChannels(owner.modelChannels(owner.snapshot().Providers))
 						providers = revision
 					}
-					if revision := owner.controller.Revision(); !projected || roster != revision {
+					rev := owner.controller.Revision()
+					if !projected || roster != rev {
 						owner.projectRoster(m)
-						projected, roster = true, revision
+						projected, roster = true, rev
+					}
+					if m != r.App.Settings.Model {
+						if owner == r.packageOwner() {
+							skillsProjected = false
+							m.SkillList = r.App.Settings.SkillList
+							if len(r.App.Settings.MarketSources) > 0 {
+								m.MarketSources = r.App.Settings.MarketSources
+							}
+						} else {
+							var proj uint64
+							if owner.packages != nil {
+								proj = owner.packages.catalogProjection
+							}
+							if !skillsProjected || skillsRev != rev || skillsProj != proj {
+								m.SkillList = owner.projectedSkillList()
+								skillsProjected = true
+								skillsRev, skillsProj = rev, proj
+							}
+						}
 					}
 				},
 				Close: func() {
@@ -77,6 +162,9 @@ func (r *Runtime) BindTeamSettings() settings.WindowBinding {
 						page.CloseDialogs()
 					}
 					m.TeamActions, m.Roles, m.Teams = nil, nil, nil
+					if ownedCatalog {
+						m.PackageActions, m.SkillList = nil, nil
+					}
 					m.SetTeamChannels(nil)
 				},
 			}

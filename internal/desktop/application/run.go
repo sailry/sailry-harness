@@ -253,6 +253,9 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 			}
 			entry.live = runtime
 			runtime.SetNetwork(backend.Network)
+			if backend.Node != nil {
+				runtime.SetComputerLocal(backend.Node.ComputerScreen(), backend.Node.ComputerMirror(), backend.Node.ComputerInvocation)
+			}
 			runtime.SetLogFolder(logging.Directory())
 			entry.app = entry.live.App
 		}

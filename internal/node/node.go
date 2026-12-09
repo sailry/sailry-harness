@@ -84,6 +84,7 @@ type Node struct {
 	projectRoot      string // canonical project-directory boundary, if configured
 	computerOverlay  computer.Overlay
 	computerScreen   computer.Screen
+	computerMirror   computer.Mirror
 	environment      process.Environment
 	processAfter     func(time.Duration) <-chan time.Time
 	locks            workspaceLocks
@@ -128,6 +129,10 @@ type Node struct {
 	stopMemory            func()
 	botMarketOnce         sync.Once
 	botMarket             *BotMarket
+	marketSourcesOnce     sync.Once
+	marketSources         *moduleapi.MarketSourceRegistry
+	managedModelsMu       sync.RWMutex
+	managedModels         map[string]moduleapi.ManagedModelRuntime
 }
 
 // commandLane is one ordered queue of admitted jobs and its worker. Project
@@ -159,6 +164,7 @@ type commandJob struct {
 	completion chan link.Response
 	provider   *providers.Prepared
 	marketBot  *preparedMarketBot
+	roleSkill  protocol.RoleSkill
 }
 
 var _ link.Handler = (*Node)(nil)
@@ -372,6 +378,9 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 				slog.Warn("replay project task receipts", "error", err)
 			}
 		})
+	}
+	if value.modules.ConfigureManagedModels != nil {
+		value.modules.ConfigureManagedModels(value.managedModelHost())
 	}
 	return value, nil
 }
@@ -756,7 +765,7 @@ func externalCommand(command protocol.Command) bool {
 	switch command.Kind {
 	case "submit_turn", "submit_task", "continue_turn", "compact_context", "start_queued_turn", "retry_child_turn", "send_queued_turn", "replace_turn":
 		return true
-	case "create_project", "register_project", "update_project", "remove_project", "install_market_bot":
+	case "create_project", "register_project", "update_project", "remove_project", "install_market_bot", "install_role_skill":
 		return true
 	case "remove_session", "remove_sessions":
 		// A removal can wait for the turns it stops, so it runs in a lane.
@@ -777,10 +786,10 @@ func supportedCommand(kind string) bool {
 		return true
 	}
 	switch kind {
-	case "snapshot", "inspect_request", "read_session", "list_associated_sessions", "read_power_settings", "read_telemetry_settings", "read_plugin_version", "read_activity_catalog", "read_activity", "read_bot_catalog",
+	case "snapshot", "inspect_request", "read_session", "list_associated_sessions", "read_power_settings", "read_telemetry_settings", "read_plugin_version", "read_activity_catalog", "read_activity", "read_bot_catalog", "list_market_sources",
 		"read_media_settings", "list_media_models", "read_computer_settings", "read_external_browser_settings", "read_suggestion_settings":
 		return true
-	case "register_project", "report_diagnostic", "save_media_settings", "save_computer_settings", "save_external_browser_settings", "save_suggestion_settings", "install_market_bot":
+	case "register_project", "report_diagnostic", "save_media_settings", "save_computer_settings", "save_external_browser_settings", "save_suggestion_settings", "install_market_bot", "install_role_skill":
 		return true
 	case "deliver_background", "continue_turn":
 		return true
@@ -815,9 +824,12 @@ func (node *Node) read(ctx context.Context, caller protocol.NodeID, request prot
 		return response(protocol.Output{Kind: "command_output_page", Data: page}, err)
 	}
 
+	if request.Command.Kind == "list_market_sources" {
+		return response(protocol.Output{Kind: "market_sources", Data: node.listMarketSources(ctx)}, nil)
+	}
 	if request.Command.Kind == "read_bot_catalog" {
 		input := request.Command.Data.(*protocol.ReadBotCatalog)
-		listing, err := node.marketBots().ReadCatalog(ctx, input.Force)
+		listing, err := node.readBotCatalog(ctx, input)
 		return response(protocol.Output{Kind: "bot_catalog", Data: listing}, err)
 	}
 	if SupportsConfigurationFollow(request.Command.Kind) {
@@ -997,6 +1009,9 @@ func (node *Node) run(lane *commandLane) {
 		if prepareErr == nil && job.request.Command.Kind == "install_market_bot" {
 			job.marketBot, prepareErr = node.prepareMarketBot(ctx, job.request.Command.Data.(*protocol.InstallMarketBot))
 		}
+		if prepareErr == nil && job.request.Command.Kind == "install_role_skill" {
+			job.roleSkill, prepareErr = node.prepareRoleSkillInstall(ctx, job.request.Command.Data.(*protocol.InstallRoleSkill))
+		}
 		// Slow project preparation runs unlocked. Recording the roots excludes
 		// workspace effects, so a worktree cannot be registered or removed
 		// between the project membership check and the metadata commit.
@@ -1164,6 +1179,16 @@ func (node *Node) executeCommand(ctx context.Context, job commandJob, prepared s
 				var saved protocol.RoleProfile
 				saved, changes, operationErr = store.InstallMarketBot(ctx, db, job.marketBot.Entry, job.marketBot.Repository, input.Locale, input.Role, input.ExpectedRevision, node.dispatch.clock.Now())
 				output = protocol.Output{Kind: "role", Data: saved}
+			case job.request.Command.Kind == "install_role_skill":
+				input := job.request.Command.Data.(*protocol.InstallRoleSkill)
+				output, changes, operationErr = store.ExecuteTeamCommandAt(ctx, db, protocol.Command{
+					Kind: "put_role_skill",
+					Data: &protocol.PutRoleSkill{
+						Role:             input.Role,
+						Skill:            job.roleSkill,
+						ExpectedRevision: input.ExpectedRevision,
+					},
+				}, node.dispatch.clock.Now())
 			case job.request.Command.Kind == "deliver_background" || job.request.Command.Kind == "continue_turn":
 				output, changes, operationErr = store.ExecuteBackgroundCommand(ctx, db, node.ID(), job.caller, job.request, time.Now())
 			case store.SupportsAgentCommand(job.request.Command.Kind):

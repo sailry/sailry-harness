@@ -93,7 +93,7 @@ func checkContentSizes(t *testing.T) {
 		for _, size := range sizes {
 			tt, measure := sized(size, chart(pieSource))
 			wheel, ok := tt.AccessByRole(ui.RoleImage, "流量来源")
-			if !ok || wheel.Bounds.W != 180 || wheel.Bounds.H != 180 {
+			if !ok || !near(wheel.Bounds.W, 180) || !near(wheel.Bounds.H, 180) {
 				t.Fatalf("size %v: the pie is %+v (%v)", size, wheel.Bounds, ok)
 			}
 			first, ok1 := tt.Find("搜索")

@@ -311,9 +311,16 @@ func TestNativeFeatureGatesIgnoreThirdPartyNames(t *testing.T) {
 				return err
 			}},
 		{"computer", "54088aee4e65672c71ce0441db389a31183108949d292df0b5599913599bdb4b", nodeModuleHost.checkComputerEnabled,
-			nil,
 			func(ctx context.Context, db *sql.Conn) error {
-				_, _, err := store.SaveComputerSettings(ctx, db, protocol.ComputerSettings{Enabled: true})
+				_, _, err := store.SaveComputerSettings(ctx, db, protocol.ComputerSettings{Enabled: false})
+				return err
+			},
+			func(ctx context.Context, db *sql.Conn) error {
+				cur, err := store.ReadComputerSettings(ctx, db)
+				if err != nil {
+					return err
+				}
+				_, _, err = store.SaveComputerSettings(ctx, db, protocol.ComputerSettings{Revision: cur.Revision, Enabled: true})
 				return err
 			}},
 	} {

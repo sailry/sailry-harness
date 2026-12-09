@@ -13,10 +13,14 @@ type TeamPageState interface {
 
 // TeamActions connects existing catalog editors to revision-checked writes.
 type TeamActions struct {
-	InstallTeamTemplate func(string, func(kit.Outcome))
-	SaveTeam            func(viewmodel.Team, func(kit.Outcome))
-	SaveRole            func(viewmodel.Role, func(kit.Outcome))
-	RemoveTeam          func(viewmodel.Team, func(kit.Outcome))
-	RemoveRole          func(viewmodel.Role, func(kit.Outcome))
-	OpenMarketBots      func()
+	InstallTeamTemplate        func(string, func(kit.Outcome))
+	SaveTeam                   func(viewmodel.Team, func(kit.Outcome))
+	SaveRole                   func(viewmodel.Role, func(kit.Outcome))
+	RemoveTeam                 func(viewmodel.Team, func(kit.Outcome))
+	RemoveRole                 func(viewmodel.Role, func(kit.Outcome))
+	ToggleRoleSkill            func(roleID, skillID string, enabled bool, done func(kit.Outcome))
+	RemoveRoleSkill            func(roleID, skillID string, done func(kit.Outcome))
+	InstallRoleSkillFromGlobal func(roleID, globalSkillID string, done func(kit.Outcome))
+	InstallRoleSkillFromMarket func(roleID, marketSkillID string, done func(kit.Outcome))
+	OpenMarketBots             func()
 }

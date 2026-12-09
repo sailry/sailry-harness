@@ -316,16 +316,27 @@ func (h nodeModuleHost) checkComputerEnabled(ctx context.Context) error {
 }
 
 func (h nodeModuleHost) ComputerEnabled(ctx context.Context) (bool, error) {
-	var enabled bool
+	var settings protocol.ComputerSettings
 	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
-		settings, err := store.ReadComputerSettings(ctx, db)
-		if err != nil {
-			return err
-		}
-		enabled = settings.Enabled
-		return nil
+		var readErr error
+		settings, readErr = store.ReadComputerSettings(ctx, db)
+		return readErr
 	})
-	return enabled, err
+	if err != nil {
+		return false, err
+	}
+	if !settings.Enabled {
+		return false, nil
+	}
+	// When enabled by default (never explicitly saved) and the bundled helper
+	// is not staged on this build/host, gracefully skip attaching computer tools
+	// instead of failing ordinary chat turns.
+	if settings.Revision == 0 {
+		if ok, _ := h.node.nativeComputerAvailable(); !ok {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 func (h nodeModuleHost) ConnectComputerMCP(ctx context.Context, inv *store.AgentInvocation, catalog moduleapi.CatalogSpec) ([]engine.Tool, error) {
@@ -388,6 +399,7 @@ func (h nodeModuleHost) ConnectComputerMCP(ctx context.Context, inv *store.Agent
 	screenTask := h.node.computerScreen.Task(computerTaskLabel(inv))
 	closeLease := func() error {
 		closeOnce.Do(func() {
+			h.node.computerMirror.ClearActive(inv.Session.ID.String())
 			screenTask.Finish()
 			closeErr = lease.Close()
 		})
@@ -445,9 +457,21 @@ func (h nodeModuleHost) ConnectComputerMCP(ctx context.Context, inv *store.Agent
 				}
 				return workspaceToolFault(&protocol.Fault{Code: protocol.ErrorCodeCancelled, Message: "waiting for the executor screen was cancelled"})
 			}
+			hintApp, hintWindow := extractComputerToolHint(arguments, nil)
+			activityToken := h.node.computerMirror.BeginActivity(computer.Activity{
+				SessionID: inv.Session.ID.String(),
+				TurnID:    inv.Run.Turn.String(),
+				Tool:      spec.Name,
+				App:       hintApp,
+				WindowID:  hintWindow,
+				Label:     spec.Name,
+				Mutating:  !readOnly,
+			})
 			result, err := lease.CallTracked(ctx, descriptorName, arguments, readOnly, func(ctx context.Context, request *sdk.ElicitRequest) (*sdk.ElicitResult, error) {
 				return h.node.agent.Elicit(ctx, inv.Run.Turn, call, request)
 			}, release)
+			doneApp, doneWindow := extractComputerToolHint(arguments, result)
+			h.node.computerMirror.EndActivity(activityToken, doneApp, doneWindow)
 			if err != nil {
 				return workspaceToolFault(err)
 			}

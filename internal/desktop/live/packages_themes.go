@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -63,16 +64,58 @@ func (r *Runtime) watchThemePictures() {
 	r.nativeWindowResources = append(r.nativeWindowResources, nativeWindowResource{close: theme.WatchPictures(r.wake)})
 }
 
-func (r *Runtime) themeCatalogView(refresh bool) ([]viewmodel.MarketTheme, bool, bool) {
-	state := r.packages
+func (r *Runtime) themeMarketForSource(sourceID string) *theme.Market {
+	root := r.localRuntime()
+	state := root.packages
+	if sourceID != "" && root.App != nil && root.App.ThemeSources != nil {
+		if spec, ok := root.App.ThemeSources.Get(sourceID); ok && strings.TrimSpace(spec.CatalogURL) != "" {
+			if state.themeMarkets == nil {
+				state.themeMarkets = map[string]*theme.Market{}
+			}
+			if m, exists := state.themeMarkets[sourceID]; exists {
+				return m
+			}
+			m := theme.NewMarket(state.market.Profile)
+			m.CatalogURL = spec.CatalogURL
+			if strings.TrimSpace(spec.RawURL) != "" {
+				m.RawURL = spec.RawURL
+			}
+			m.Headers = spec.Headers
+			state.themeMarkets[sourceID] = m
+			return m
+		}
+	}
+	return state.market
+}
+
+func (r *Runtime) themeCatalogView(sourceID string, refresh bool) ([]viewmodel.MarketTheme, bool, bool) {
+	root := r.localRuntime()
+	state := root.packages
+	if sourceID == "" {
+		sourceID = "official"
+	}
+	if state.themeSource != sourceID {
+		state.themeSource = sourceID
+		state.themeRead = false
+		state.themeCatalog = theme.CatalogListing{}
+	}
 	if refresh || !state.themeRead {
-		r.readThemeCatalog(false)
+		r.readThemeCatalogSource(sourceID, refresh)
 	}
 	loading := state.themeBusy["catalog"]
-	return r.themeCatalogRows(), loading, state.themeRead && !loading
+	return r.themeCatalogRowsFor(sourceID), loading, state.themeRead && !loading
 }
 
 func (r *Runtime) readThemeCatalog(force bool) {
+	root := r.localRuntime()
+	sourceID := root.packages.themeSource
+	if sourceID == "" {
+		sourceID = "official"
+	}
+	r.readThemeCatalogSource(sourceID, force)
+}
+
+func (r *Runtime) readThemeCatalogSource(sourceID string, force bool) {
 	root := r.localRuntime()
 	state := root.packages
 	if state.themeBusy["catalog"] {
@@ -81,11 +124,15 @@ func (r *Runtime) readThemeCatalog(force bool) {
 	state.themeBusy["catalog"] = true
 	root.App.Settings.SetBusy(settings.BusyThemes, true)
 	state.themeRead = true
+	market := r.themeMarketForSource(sourceID)
 	r.async(func() {
-		listing, err := state.market.List(r.ctx, force)
+		listing, err := market.List(r.ctx, force)
 		r.enqueue(func(c *ui.Context) {
 			delete(state.themeBusy, "catalog")
 			root.App.Settings.SetBusy(settings.BusyThemes, false)
+			if state.themeSource != "" && state.themeSource != sourceID {
+				return
+			}
 			if err != nil {
 				kit.Fail(c, kit.Failed, "market_themes_failed", err)
 				return
@@ -108,12 +155,25 @@ func (r *Runtime) readThemeCatalog(force bool) {
 }
 
 func (r *Runtime) themeCatalogRows() []viewmodel.MarketTheme {
-	listing := r.packages.themeCatalog
+	return r.themeCatalogRowsFor(r.localRuntime().packages.themeSource)
+}
+
+func (r *Runtime) themeCatalogRowsFor(sourceID string) []viewmodel.MarketTheme {
+	listing := r.localRuntime().packages.themeCatalog
+	market := r.themeMarketForSource(sourceID)
 	rows := make([]viewmodel.MarketTheme, 0, len(listing.Themes))
 	for _, entry := range listing.Themes {
 		pkg := theme.Find(entry.ID)
 		installed := pkg.ID == entry.ID
-		row := viewmodel.MarketTheme{ID: entry.ID, Name: entry.Name, Description: stringValue(entry.Description), Installed: installed, Current: r.App.Theme == entry.ID}
+		row := viewmodel.MarketTheme{
+			ID:              entry.ID,
+			Name:            entry.Name,
+			Description:     stringValue(entry.Description),
+			LightPreviewURL: market.PreviewURL(listing.Commit, entry, "light"),
+			DarkPreviewURL:  market.PreviewURL(listing.Commit, entry, "dark"),
+			Installed:       installed,
+			Current:         r.App.Theme == entry.ID,
+		}
 		if description := entry.DescriptionLocales[i18n.Match(r.packageLocale())]; description != "" {
 			row.Description = description
 		}
@@ -141,7 +201,7 @@ func (r *Runtime) themeCatalogRows() []viewmodel.MarketTheme {
 	return rows
 }
 
-func (r *Runtime) installMarketTheme(id string) {
+func (r *Runtime) installMarketTheme(sourceID, id string) {
 	root := r.localRuntime()
 	state := root.packages
 	if state.themeBusy[id] {
@@ -164,8 +224,9 @@ func (r *Runtime) installMarketTheme(id string) {
 		value := installed.Digest
 		expected = &value
 	}
+	market := r.themeMarketForSource(sourceID)
 	root.async(func() {
-		snapshot, err := state.market.Download(root.ctx, *selection)
+		snapshot, err := market.Download(root.ctx, *selection)
 		if err != nil {
 			if !errors.Is(err, context.Canceled) {
 				err = fileActionFault(protocol.ErrorCodeUnavailable, err.Error())

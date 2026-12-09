@@ -87,7 +87,7 @@ func New() *State { return &State{Section: General, Model: NewModel(preview.Sett
 // NewLive has controller defaults and no preview fixtures or simulated loads.
 func NewLive() *State {
 	return &State{Section: General, Model: &Model{Live: true, Keys: NewKeys(), Toast: 1,
-		MarketCatalog: MarketCatalog{MarketSkillSource: SkillMarketSkillhub},
+		MarketCatalog: MarketCatalog{},
 		Notify:        [4]bool{true, true, true, true}, TextSize: DefaultTextSize, SessionOrder: 1, FontSize: 14, PasteProtection: true}}
 }
 

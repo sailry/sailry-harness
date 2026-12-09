@@ -17,7 +17,7 @@ type ProviderUI interface {
 }
 
 func (a *App) hasWelcome() bool {
-	return a.ProviderUI != nil && a.Settings.HasSection(settings.Providers)
+	return a.WelcomeModalRenderer != nil || (a.ProviderUI != nil && a.Settings.HasSection(settings.Providers))
 }
 
 // welcome is the welcome guide over the window (Shell::open_welcome). A
@@ -29,11 +29,27 @@ func (a *App) welcome(c *ui.Context) {
 		a.Welcome.Open = false
 		return
 	}
-	onboarding.View(c, &a.Welcome, a.Settings.ProductName, func() {
-		a.ProviderUI.Picker(c, func() {
-			a.Welcome.Open, a.Welcome.Seen = false, true
-			a.Navigate(SettingsPage)
-			a.Settings.Open(settings.Providers)
-		}, func() { a.Welcome.Open = true })
-	})
+	renderDefault := func() {
+		if a.ProviderUI == nil || !a.Settings.HasSection(settings.Providers) {
+			return
+		}
+		onboarding.View(c, &a.Welcome, a.Settings.ProductName, func() {
+			a.ProviderUI.Picker(c, func() {
+				a.Welcome.Open, a.Welcome.Seen = false, true
+				a.Navigate(SettingsPage)
+				a.Settings.Open(settings.Providers)
+			}, func() { a.Welcome.Open = true })
+		})
+	}
+	if a.WelcomeModalRenderer != nil {
+		a.WelcomeModalRenderer(c, WelcomeModalContext{
+			Open:          &a.Welcome.Open,
+			Seen:          &a.Welcome.Seen,
+			ProductName:   a.Settings.ProductName,
+			OpenSettings:  func(sec settings.Section) { a.Settings.Open(sec); a.Navigate(SettingsPage) },
+			RenderDefault: renderDefault,
+		})
+		return
+	}
+	renderDefault()
 }

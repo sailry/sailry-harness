@@ -33,6 +33,10 @@ type Invocation struct {
 // its first line, and whether the helper exited successfully. A response
 // line is accepted before a descendant closes the inherited output.
 func execute(ctx context.Context, invocation Invocation, args []string, line bool) ([]byte, bool, error) {
+	return executeBounded(ctx, invocation, args, line, maxOutput)
+}
+
+func executeBounded(ctx context.Context, invocation Invocation, args []string, line bool, limit int64) ([]byte, bool, error) {
 	program, args := Disclaim(invocation.Command, args)
 	command := exec.CommandContext(ctx, program, args...)
 	command.Dir = invocation.Directory
@@ -57,7 +61,7 @@ func execute(ctx context.Context, invocation Invocation, args []string, line boo
 	if err := command.Start(); err != nil {
 		return nil, false, errSpawn
 	}
-	limited := io.LimitReader(output, maxOutput+1)
+	limited := io.LimitReader(output, limit+1)
 	var body []byte
 	if line {
 		body, err = bufio.NewReader(limited).ReadBytes('\n')
@@ -67,7 +71,7 @@ func execute(ctx context.Context, invocation Invocation, args []string, line boo
 	if errors.Is(err, io.EOF) {
 		err = nil
 	}
-	if err == nil && len(body) > maxOutput {
+	if err == nil && int64(len(body)) > limit {
 		err = errOutputLimit
 	}
 	if err != nil {

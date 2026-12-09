@@ -197,7 +197,7 @@ func botDetails(c *ui.Context, s *State, d *Detail) {
 func skillDetails(c *ui.Context, s *State, d *Detail) {
 	skill := s.Skill(d.ID)
 	if skill != nil {
-		summary(c, skill.Name, skill.Description, func() { kit.Tile(c, skill.Name, icons.Bot) }, nil)
+		summaryClamped(c, skill.Name, skill.Description, true, func() { kit.Tile(c, skill.Name, icons.Bot) }, nil)
 	}
 	if d.Load.Loading {
 		detailsSkeleton(c)
@@ -247,13 +247,20 @@ func join(xs []string) string {
 // summary is a 56 DIP tile, the title with its description underneath, and
 // the primary action.
 func summary(c *ui.Context, title, description string, tile, action func()) {
+	summaryClamped(c, title, description, false, tile, action)
+}
+
+func summaryClamped(c *ui.Context, title, description string, singleLineDesc bool, tile, action func()) {
 	p := theme.Of(c)
 	ui.Row(c.Key("summary")).Gap(12).MinWidth(0).AlignItems(ui.Center).Children(func() {
 		ui.Row(c).Size(56, 56).Shrink(0).Center().Children(tile)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
 			ui.Text(c, title).FontSize(kit.PageTitleFont).SingleLine()
 			if description != "" {
-				ui.Text(c, description).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+				desc := ui.Text(c, description).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+				if singleLineDesc {
+					desc.SingleLine().Ellipsis("…")
+				}
 			}
 		})
 		if action != nil {

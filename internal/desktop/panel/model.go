@@ -23,6 +23,7 @@ const (
 	History   Kind = "checkpoints"
 	Documents Kind = "documents"
 	Browser   Kind = "browser"
+	Computer  Kind = "computer"
 	Terminal  Kind = "terminal"
 )
 
@@ -36,7 +37,10 @@ type Resource struct {
 	Key   ui.Key
 	// Keystroke accepts a single manifest-style chord when Key is not set.
 	Keystroke string
+	// Available reports whether the resource can be offered in the current state.
 	Available func(*State) bool
+	// HiddenFromMenu omits the resource from the launcher and "+" menu; it opens on demand.
+	HiddenFromMenu bool
 	// Open overrides the standard open-or-focus action; New opens a fresh instance.
 	Open         func(*State)
 	New          func(*State)
@@ -142,6 +146,8 @@ type State struct {
 	Actions         *Actions
 	TerminalActions *TerminalActions
 	BrowserActions  *BrowserActions
+	ComputerActions *ComputerActions
+	ComputerView    ComputerCanvasView
 	documentView    func(*ui.Context, string) bool
 	historyConfirm  confirm
 	Live            bool
@@ -597,7 +603,7 @@ func (s *State) lists(k Kind) bool {
 		return false
 	}
 	resource, exists := s.resource(k)
-	return exists && (resource.Available == nil || resource.Available(s))
+	return exists && !resource.HiddenFromMenu && (resource.Available == nil || resource.Available(s))
 }
 
 // Offers reports whether the conversation shown can open k: a shortcut opens

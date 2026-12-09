@@ -3,6 +3,8 @@ package viewmodel
 // RoleSkillSummary is a lightweight Bot-private skill entry shown on a Bot.
 type RoleSkillSummary struct {
 	ID, Name, Description string
+	Origin                string
+	Enabled               bool
 }
 
 // Role is a Bot profile projected for the settings editor.

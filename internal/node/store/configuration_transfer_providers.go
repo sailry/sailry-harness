@@ -28,7 +28,7 @@ func exportProviders(ctx context.Context, db *sql.Conn, node protocol.NodeID, do
 		return err
 	}
 	for _, item := range saved {
-		if !item.Listed || item.Provider == nil {
+		if !item.Listed || item.Provider == nil || strings.TrimSpace(item.Provider.ManagedSource) != "" {
 			continue
 		}
 		entry := ConfigurationProvider{Provider: *item.Provider}

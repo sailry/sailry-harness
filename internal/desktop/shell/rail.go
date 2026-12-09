@@ -8,6 +8,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/transfers"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
@@ -170,6 +171,16 @@ func (a *App) rail(c *ui.Context, width float32) {
 		}
 		a.moreButton(c)
 		ui.Spacer(c)
+		railSlotCtx := RailSlotContext{
+			ButtonSize:   RailButton,
+			OpenSettings: func(sec settings.Section) { a.Settings.Open(sec); a.Navigate(SettingsPage) },
+			OpenWelcome:  func() { a.Welcome.Open = true },
+		}
+		for _, slot := range a.RailBottomSlots {
+			if slot.Order < 0 && slot.Render != nil {
+				slot.Render(c.Key("rail-slot-"+slot.ID), railSlotCtx)
+			}
+		}
 		a.Sidebar.HostButton(c, RailButton)
 		if transfers.Visible(a.installs) {
 			// Only the preview plays a retry itself; a live queue retries
@@ -187,6 +198,11 @@ func (a *App) rail(c *ui.Context, width float32) {
 		// A found update marks Settings until About shows it.
 		if a.Settings.Updater.Attention() {
 			drawRailDot(c, settings)
+		}
+		for _, slot := range a.RailBottomSlots {
+			if slot.Order >= 0 && slot.Render != nil {
+				slot.Render(c.Key("rail-slot-"+slot.ID), railSlotCtx)
+			}
 		}
 	})
 }

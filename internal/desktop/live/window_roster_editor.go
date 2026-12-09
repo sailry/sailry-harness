@@ -72,7 +72,7 @@ func (h *windowViewHost) openRosterEditor(node protocol.NodeID, kind, id string)
 	ctx, cancel := context.WithCancel(owner.ctx)
 	editor := &settings.FloatingEditor{Section: settings.Teams}
 	editor.PageTarget = settings.PageTarget{
-		Node: nodeID, Model: &settings.Model{Live: true, ManagedNode: nodeID}, Context: ctx,
+		Node: nodeID, Model: &settings.Model{Live: true, ManagedNode: nodeID, ModelPickerHooks: app.ModelPickerHooks}, Context: ctx,
 		Current: func() bool {
 			return ctx.Err() == nil && h.open() && app.Settings.Floating == editor && !app.DemoOn() &&
 				app.Page == origin && (origin != shell.SettingsPage || app.Settings.Section == section && app.Settings.ManagedNode == managed) &&

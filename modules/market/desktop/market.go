@@ -45,19 +45,19 @@ type renderer struct {
 }
 
 type catalogScope struct {
-	node         string
-	kind, source int
-	offline      bool
+	node    string
+	kind    int
+	source  string
+	offline bool
 }
 
-func (r *renderer) setScope(m settings.MarketScope) {
-	scope := catalogScope{kind: m.MarketKind}
-	switch m.MarketKind {
-	case 0:
-		scope.node, scope.source, scope.offline = m.Node, m.MarketSource, m.Offline
-	case 1:
-		scope.node, scope.source, scope.offline = m.Node, m.MarketSkillSource, m.Offline
-	case 3:
+func (r *renderer) setScope(c *ui.Context, m settings.MarketScope) {
+	kind := marketKindForTab(m.MarketKind)
+	scope := catalogScope{
+		kind:   m.MarketKind,
+		source: m.ActiveSourceID(kind, c.Locale()),
+	}
+	if m.MarketKind != 2 {
 		scope.node, scope.offline = m.Node, m.Offline
 	}
 	if r.scope == nil {
@@ -139,21 +139,34 @@ func (r *renderer) render(c *ui.Context, m settings.MarketScope) {
 				if !offline {
 					ui.Row(c.Key("search")).Gap(8).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 						ui.SearchField(c.Key("query"), &m.MarketQuery).Placeholder(t(search)).Label(t(search)).Width(210).Shrink(1).MinWidth(120).OnSubmit(m.Retry)
-						switch m.MarketKind {
-						case 0:
-							sourceSelect(c, "source", t("market_details_source"), &m.MarketSource, []string{t("market_source_official"), t("market_source_community")})
-						case 1:
-							sourceSelect(c, "skill-source", t("market_details_source"), &m.MarketSkillSource, []string{t("market_all"), t("skill_source_skills"), t("skill_source_hub")})
+						kind := marketKindForTab(m.MarketKind)
+						sources := m.SourcesForKind(kind)
+						if len(sources) > 1 {
+							locale := c.Locale()
+							activeID := m.ActiveSourceID(kind, locale)
+							selectedIdx := 0
+							labels := make([]string, len(sources))
+							for i, src := range sources {
+								labels[i] = protocol.LocalizedMarketSourceLabel(src, locale)
+								if src.ID == activeID {
+									selectedIdx = i
+								}
+							}
+							prev := selectedIdx
+							sourceSelect(c, "source-"+string(kind), t("market_details_source"), &selectedIdx, labels)
+							if selectedIdx != prev && selectedIdx >= 0 && selectedIdx < len(sources) {
+								m.SelectSource(kind, sources[selectedIdx].ID)
+							}
 						}
 					})
 				}
 			})
 			if offline {
-				r.setScope(m)
+				r.setScope(c, m)
 				kit.Result(c, kit.ResultProps{Title: t("connections_offline"), Card: true})
 				return
 			}
-			r.setScope(m)
+			r.setScope(c, m)
 			r.filters(c, m)
 			if m.MarketKind == 2 || m.MarketKind == 3 || m.MarketLoad.Loading {
 				r.end = settings.ScrollEnd{}
@@ -333,12 +346,11 @@ func (r *renderer) skeleton(c *ui.Context) {
 }
 
 func (r *renderer) plugins(c *ui.Context, m settings.MarketScope) int {
-	source := []string{"market_details_source_official", "market_details_source_community"}[m.MarketSource]
 	var shown []*viewmodel.Package
 	for i := range m.MarketPlugins {
 		x := &m.MarketPlugins[i]
 		installed := installedPackage(m, x.ID) != nil
-		if x.Source != source || !marketMatch(m, x.Name, x.Description) ||
+		if !marketMatch(m, x.Name, x.Description) ||
 			r.category > 0 && x.Category != marketCategories[r.category] || r.installed && !installed {
 			continue
 		}
@@ -379,10 +391,10 @@ func (r *renderer) skills(c *ui.Context, m settings.MarketScope) int {
 	// by the request, since a live origin names the repository or publisher.
 	var previewOrigin string
 	if !m.Live {
-		switch m.MarketSkillSource {
-		case settings.SkillMarketSkillsSh:
+		switch m.ActiveSourceID(protocol.MarketKindSkills, c.Locale()) {
+		case "skills_sh":
 			previewOrigin = "skills.sh/"
-		case settings.SkillMarketSkillhub:
+		case "skillhub":
 			previewOrigin = "skillhub.cn/"
 		}
 	}
@@ -473,6 +485,36 @@ func marketSkillCard(c *ui.Context, m settings.MarketScope, x *viewmodel.Skill, 
 			switch {
 			case m.Busy(settings.BusyPackage + x.ID):
 				kit.PrimaryBusy(c.Key("action"), label, false, true).Height(28)
+			case len(m.Roles) > 0 && m.InstallSkillToBot != nil:
+				kit.MenuButton(c.Key("install-menu"), "skill-install-menu/"+x.ID, func(btn ui.Element) {
+					if action == "market_installed" {
+						kit.Subtle(c, btn, kit.SubtleProps{Text: label, Icon: icons.Check, Color: p.MutedForeground})
+					} else {
+						kit.Subtle(c, btn, kit.SubtleProps{Text: label, Icon: icons.Download, Color: p.Primary})
+					}
+				}, func(menu *kit.Menu) {
+					globalLabel := t("market_install_global")
+					if action == "market_update" {
+						globalLabel = t("market_update")
+					}
+					if menu.Item(globalLabel).Icon(icons.Web).Checked(action == "market_installed").Disabled(action == "market_installed").Chosen() {
+						if m.Skill != nil {
+							m.Skill(x.ID)
+						} else {
+							kit.PreviewNotice(c)
+						}
+					}
+					menu.Separator()
+					for _, role := range m.Roles {
+						r := role
+						has := slices.ContainsFunc(r.BotSkills, func(sk viewmodel.RoleSkillSummary) bool {
+							return strings.EqualFold(sk.ID, x.ID) || strings.EqualFold(sk.Name, x.Name)
+						})
+						if menu.Item(r.Name).Icon(icons.Bot).Checked(has).Disabled(has).Chosen() {
+							m.InstallSkillToBot(x.ID, r.ID)
+						}
+					}
+				}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, CheckRight: true})
 			case action == "market_installed":
 				ui.Text(c, label).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine()
 			default:
@@ -577,9 +619,25 @@ func marketThemeCard(c *ui.Context, m settings.MarketScope, x *viewmodel.MarketT
 			if pkg := theme.Find(x.ID); pkg.ID == x.ID {
 				settings.ThemeMiniature(c, pkg, dark)
 			} else {
-				ui.Row(c).FillWidth().Height(settings.ThemePreviewHeight).Center().Background(p.Muted.Alpha(0.5)).Children(func() {
-					ui.Icon(c, icons.Palette).FontSize(24).TextColor(p.MutedForeground)
-				})
+				previewURL := x.LightPreviewURL
+				if dark && x.DarkPreviewURL != "" {
+					previewURL = x.DarkPreviewURL
+				} else if previewURL == "" {
+					previewURL = x.DarkPreviewURL
+				}
+				var bmp *ui.Bitmap
+				if previewURL != "" && m.Image != nil && card.InViewMargin(200) {
+					bmp = m.Image(previewURL)
+				}
+				if bmp != nil {
+					ui.Row(c).FillWidth().Height(settings.ThemePreviewHeight).Clip().Background(p.Muted.Alpha(0.5)).Children(func() {
+						ui.Image(c, bmp).Fill()
+					})
+				} else {
+					ui.Row(c).FillWidth().Height(settings.ThemePreviewHeight).Center().Background(p.Muted.Alpha(0.5)).Children(func() {
+						ui.Icon(c, icons.Palette).FontSize(24).TextColor(p.MutedForeground)
+					})
+				}
 			}
 		})
 		ui.Row(c.Key("body")).FillWidth().MinWidth(0).Padding(10, 8, 12, 12).Gap(8).AlignItems(ui.Center).Children(func() {

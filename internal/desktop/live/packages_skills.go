@@ -5,9 +5,75 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+func (r *Runtime) installMarketSkillToBot(skillID, roleID string) {
+	r.installRoleSkill(roleID, skillID, false, nil)
+}
+
+func (r *Runtime) installRoleSkill(roleID, skillRef string, isGlobal bool, done func(kit.Outcome)) {
+	var target *protocol.RoleProfile
+	for _, role := range r.snapshot().Roles {
+		if role.ID.String() == roleID {
+			cp := role
+			target = &cp
+			break
+		}
+	}
+	if target == nil {
+		if done != nil {
+			done(kit.Failed)
+		}
+		return
+	}
+	payload := protocol.InstallRoleSkill{
+		Role:             target.ID,
+		ExpectedRevision: target.Revision,
+	}
+	if isGlobal {
+		payload.GlobalSkillID = skillRef
+	} else {
+		entry, exists := r.packages.skillCatalog[skillRef]
+		if !exists {
+			if done != nil {
+				done(kit.Failed)
+			}
+			return
+		}
+		payload.Source = entry.Source
+		payload.SkillName = entry.Name
+		if entry.Bundled && entry.Package != nil {
+			payload.GlobalSkillID = *entry.Package + ":" + entry.Name
+		}
+	}
+	finish := r.packageWork(skillRef)
+	if !r.async(func() {
+		_, err := r.controller.Do(r.ctx, protocol.Command{Kind: "install_role_skill", Data: payload})
+		r.enqueue(func(c *ui.Context) {
+			finish()
+			if err != nil {
+				r.skillReport(c, err)
+				if done != nil {
+					done(kit.Failed)
+				}
+				return
+			}
+			kit.Toast(c, kit.Done, i18n.T(c, "market_installed"))
+			if done != nil {
+				done(kit.Done)
+			}
+		})
+	}) {
+		finish()
+		if done != nil {
+			done(kit.Failed)
+		}
+	}
+}
 
 func (r *Runtime) installMarketSkill(id string) {
 	entry, exists := r.packages.skillCatalog[id]

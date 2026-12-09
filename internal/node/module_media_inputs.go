@@ -30,7 +30,7 @@ func moduleMediaSupports(r mediaRoute, capability string) bool {
 	case "image.generate", "video.text":
 		return true
 	case "image.reference", "image.edit", "image.inpaint":
-		return r.channel == model.MediaImages && (r.model == "gpt-image-1" || r.model == "gpt-image-1-mini" || r.model == "gpt-image-1.5")
+		return r.channel == model.MediaImages && (strings.TrimSpace(r.provider.ManagedSource) != "" || r.model == "gpt-image-1" || r.model == "gpt-image-1-mini" || r.model == "gpt-image-1.5")
 	case "video.start_frame":
 		return r.channel == model.MediaVideos && (r.model == "sora-2" || r.model == "sora-2-pro")
 	default:

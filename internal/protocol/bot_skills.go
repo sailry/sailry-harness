@@ -15,17 +15,45 @@ func (value *RoleCatalogOrigin) UnmarshalJSON(data []byte) error {
 	return DecodeObject(data, (*plain)(value), []string{"id", "version"}, true)
 }
 
+// RoleSkillOrigin identifies how a Bot-private skill was added to a Bot.
+type RoleSkillOrigin string
+
+const (
+	RoleSkillOriginPreinstalled RoleSkillOrigin = "preinstalled"
+	RoleSkillOriginInstalled    RoleSkillOrigin = "installed"
+	RoleSkillOriginCustom       RoleSkillOrigin = "custom"
+)
+
+// RoleSkillSource records the external or global origin of an installed Bot skill.
+type RoleSkillSource struct {
+	SourceID   string `json:"source_id,omitempty"`
+	Kind       string `json:"kind,omitempty"`
+	Repository string `json:"repository,omitempty"`
+	GitRef     string `json:"git_ref,omitempty"`
+	Path       string `json:"path,omitempty"`
+	Namespace  string `json:"namespace,omitempty"`
+	Slug       string `json:"slug,omitempty"`
+	Package    string `json:"package,omitempty"`
+	Version    string `json:"version,omitempty"`
+}
+
 // RoleSkillSummary is the lightweight Bot-private skill metadata projected in
 // RoleProfile and Snapshot without embedding full SKILL.md payloads.
 type RoleSkillSummary struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Origin      RoleSkillOrigin `json:"origin,omitempty"`
+	Enabled     *bool           `json:"enabled,omitempty"`
+}
+
+func (s RoleSkillSummary) IsEnabled() bool {
+	return s.Enabled == nil || *s.Enabled
 }
 
 func (value *RoleSkillSummary) UnmarshalJSON(data []byte) error {
 	type plain RoleSkillSummary
-	return DecodeObject(data, (*plain)(value), []string{"id", "name", "description"}, true)
+	return DecodeObject(data, (*plain)(value), []string{"id", "name", "description"}, false)
 }
 
 // RoleSkillLocale holds localized title, description, and SKILL.md content
@@ -51,11 +79,18 @@ type RoleSkill struct {
 	Locales     map[string]RoleSkillLocale `json:"locales,omitempty"`
 	Resources   map[string]string          `json:"resources,omitempty"`
 	Digest      string                     `json:"digest,omitempty"`
+	Origin      RoleSkillOrigin            `json:"origin,omitempty"`
+	Enabled     *bool                      `json:"enabled,omitempty"`
+	Source      *RoleSkillSource           `json:"source,omitempty"`
+}
+
+func (s RoleSkill) IsEnabled() bool {
+	return s.Enabled == nil || *s.Enabled
 }
 
 func (value *RoleSkill) UnmarshalJSON(data []byte) error {
 	type plain RoleSkill
-	return DecodeObject(data, (*plain)(value), []string{"id", "name", "description", "content"}, true)
+	return DecodeObject(data, (*plain)(value), []string{"id", "name", "description", "content"}, false)
 }
 
 func (value RoleSkill) MarshalJSON() ([]byte, error) {
@@ -130,11 +165,13 @@ func (value BotCatalogListing) MarshalJSON() ([]byte, error) {
 }
 
 type ReadBotCatalog struct {
-	Force bool `json:"force,omitempty"`
+	SourceID string `json:"source_id,omitempty"`
+	Force    bool   `json:"force,omitempty"`
 }
 
 type InstallMarketBot struct {
 	BotID            string  `json:"bot_id"`
+	SourceID         string  `json:"source_id,omitempty"`
 	Locale           string  `json:"locale,omitempty"`
 	Role             *RoleID `json:"role,omitempty"`
 	ExpectedRevision uint64  `json:"expected_revision,omitempty"`
@@ -157,6 +194,22 @@ type RemoveRoleSkill struct {
 	ExpectedRevision uint64 `json:"expected_revision"`
 }
 
+type SetRoleSkillEnabled struct {
+	Role             RoleID `json:"role"`
+	SkillID          string `json:"skill_id"`
+	Enabled          bool   `json:"enabled"`
+	ExpectedRevision uint64 `json:"expected_revision"`
+}
+
+type InstallRoleSkill struct {
+	Role             RoleID                           `json:"role"`
+	Source           *PluginSkillcatalogInstallSource `json:"source,omitempty"`
+	GlobalSkillID    string                           `json:"global_skill_id,omitempty"`
+	SkillName        string                           `json:"skill_name,omitempty"`
+	SourceID         string                           `json:"source_id,omitempty"`
+	ExpectedRevision uint64                           `json:"expected_revision"`
+}
+
 func (v *ReadBotCatalog) UnmarshalJSON(data []byte) error {
 	type plain ReadBotCatalog
 	return DecodeObject(data, (*plain)(v), nil, true)
@@ -177,6 +230,14 @@ func (v *RemoveRoleSkill) UnmarshalJSON(data []byte) error {
 	type plain RemoveRoleSkill
 	return DecodeObject(data, (*plain)(v), []string{"role", "skill_id", "expected_revision"}, true)
 }
+func (v *SetRoleSkillEnabled) UnmarshalJSON(data []byte) error {
+	type plain SetRoleSkillEnabled
+	return DecodeObject(data, (*plain)(v), []string{"role", "skill_id", "enabled", "expected_revision"}, false)
+}
+func (v *InstallRoleSkill) UnmarshalJSON(data []byte) error {
+	type plain InstallRoleSkill
+	return DecodeObject(data, (*plain)(v), []string{"role", "expected_revision"}, false)
+}
 
 func init() {
 	commandVariants["read_bot_catalog"] = func() any { return new(ReadBotCatalog) }
@@ -184,6 +245,8 @@ func init() {
 	commandVariants["read_role_skills"] = func() any { return new(ReadRoleSkills) }
 	commandVariants["put_role_skill"] = func() any { return new(PutRoleSkill) }
 	commandVariants["remove_role_skill"] = func() any { return new(RemoveRoleSkill) }
+	commandVariants["set_role_skill_enabled"] = func() any { return new(SetRoleSkillEnabled) }
+	commandVariants["install_role_skill"] = func() any { return new(InstallRoleSkill) }
 	outputVariants["bot_catalog"] = func() any { return new(BotCatalogListing) }
 	outputVariants["role_skills"] = func() any { return new([]RoleSkill) }
 }

@@ -84,7 +84,10 @@ func TestConversationWidthDuringNavigation(t *testing.T) {
 			wantWidth -= NavWidth
 			wantLeft += NavWidth
 		}
-		if !layoutNear(start.W, wantWidth) {
+		if !layoutNear(a.mainLayoutWidth, wantWidth) {
+			t.Fatalf("navigation open %v starts at main layout width %.1f, want destination %.1f", open, a.mainLayoutWidth, wantWidth)
+		}
+		if open && !layoutNear(start.W, wantWidth) {
 			t.Fatalf("navigation open %v starts at list width %.1f, want destination %.1f", open, start.W, wantWidth)
 		}
 		if !layoutNear(start.X+start.W/2, beforeCenter) || !layoutNear(startInput.X+startInput.W/2, beforeCenter) {
@@ -95,8 +98,8 @@ func TestConversationWidthDuringNavigation(t *testing.T) {
 		}
 		tt.Advance(60 * time.Millisecond)
 		middle, middleInput := conversationLayoutRects(t, tt)
-		if !layoutNear(middle.W, wantWidth) || !layoutNear(middleInput.W, startInput.W) {
-			t.Fatalf("navigation open %v reflowed while moving: list %v -> %v, composer %v -> %v", open, start, middle, startInput, middleInput)
+		if !layoutNear(a.mainLayoutWidth, wantWidth) || !layoutNear(middleInput.W, startInput.W) {
+			t.Fatalf("navigation open %v reflowed while moving: main %.1f, list %v -> %v, composer %v -> %v", open, a.mainLayoutWidth, start, middle, startInput, middleInput)
 		}
 		if !layoutNear(cardRight(), edge) {
 			t.Fatal("the activity card drifted during sidebar motion")

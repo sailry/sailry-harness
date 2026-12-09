@@ -54,6 +54,9 @@ func TestRosterEditorValidatesTheTargetAndFloatsOverThePage(t *testing.T) {
 		app.Settings.TeamPageState != nil || r.settingsPage(settings.Teams) != nil {
 		t.Fatal("the desktop dialog did not acquire its own roster projection")
 	}
+	if editor.Model.PackageActions == nil || editor.Model.PackageActions.Catalog == nil || editor.Model.PackageActions.Catalog.Node() == nil {
+		t.Fatal("the floating Bot editor did not bind PackageActions.Catalog for skill installation")
+	}
 	if h.openRosterEditor(remote.Target(), "bot", mutable.String()) || app.Settings.Floating != editor || !editor.Current() {
 		t.Fatal("a missing Bot on another Node displaced the open editor")
 	}

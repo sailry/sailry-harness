@@ -63,6 +63,7 @@ type Market struct {
 	Client     *http.Client
 	CatalogURL string
 	RawURL     string
+	Headers    func(ctx context.Context) (http.Header, error)
 	mu         sync.Mutex
 	cached     *CatalogListing
 	until      time.Time
@@ -84,6 +85,42 @@ func NewMarket(profile *Profile) *Market {
 		Profile: profile, CatalogURL: ThemeCatalogURL, RawURL: ThemeRawURL,
 		Client: &http.Client{Transport: netproxy.Transport(), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
+}
+
+// ResolvePreviewURL returns the absolute preview image URL for a theme catalog
+// entry in the requested mode ("light" or "dark"), falling back to the other
+// available mode when only one preview is declared.
+func ResolvePreviewURL(rawURL, commit string, entry CatalogEntry, mode string) string {
+	relative := strings.TrimSpace(entry.Previews[mode])
+	if relative == "" {
+		fallback := "light"
+		if mode == "light" {
+			fallback = "dark"
+		}
+		relative = strings.TrimSpace(entry.Previews[fallback])
+	}
+	if relative == "" {
+		return ""
+	}
+	if strings.HasPrefix(relative, "https://") || strings.HasPrefix(relative, "http://") {
+		return relative
+	}
+	base := strings.TrimRight(strings.TrimSpace(rawURL), "/")
+	commit = strings.TrimSpace(commit)
+	entryPath := strings.Trim(strings.TrimSpace(entry.Path), "/")
+	if base == "" || commit == "" || entryPath == "" {
+		return ""
+	}
+	return base + "/" + commit + "/" + entryPath + "/" + strings.TrimLeft(relative, "/")
+}
+
+// PreviewURL resolves the preview image URL for entry using this market's RawURL.
+func (market *Market) PreviewURL(commit string, entry CatalogEntry, mode string) string {
+	rawURL := ThemeRawURL
+	if market != nil && strings.TrimSpace(market.RawURL) != "" {
+		rawURL = market.RawURL
+	}
+	return ResolvePreviewURL(rawURL, commit, entry, mode)
 }
 
 func validDigest(value string) bool {
@@ -167,6 +204,17 @@ func (market *Market) body(ctx context.Context, endpoint string, limit int) ([]b
 	}
 	request.Header.Set("User-Agent", "Sailry/0.1")
 	request.Header.Del("Referer")
+	if market.Headers != nil {
+		hdrs, err := market.Headers(operation)
+		if err != nil {
+			return nil, err
+		}
+		for k, vals := range hdrs {
+			for _, v := range vals {
+				request.Header.Add(k, v)
+			}
+		}
+	}
 	response, err := market.Client.Do(request)
 	if err != nil {
 		return nil, &themeSourceUnavailable{cause: err}

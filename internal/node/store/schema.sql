@@ -358,6 +358,9 @@ CREATE TABLE IF NOT EXISTS role_skills (
     resources BLOB,
     digest TEXT NOT NULL,
     updated_at INTEGER NOT NULL,
+    origin TEXT NOT NULL DEFAULT 'preinstalled',
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
+    source BLOB,
     PRIMARY KEY (role, skill_id)
 );
 CREATE INDEX IF NOT EXISTS role_skills_role ON role_skills(role);

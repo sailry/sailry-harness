@@ -49,6 +49,7 @@ type Runtime struct {
 	browser             *browserState
 	browserAvailable    atomic.Bool
 	browserPanel        bool
+	computerPanel       *computerPanelState
 	browserSources      *browserSources // a test's Chrome profile, key and cookie store
 	authorizations      *authorizationState
 	peerStats           map[protocol.SessionID]*peerStatsEntry
@@ -418,8 +419,9 @@ func NewWithAssembly(ctx context.Context, controller *client.Client, prefs *pref
 	r.initB8Packages()
 	r.bindTerminalRuntime(assembly.TerminalRuntime)
 	r.App.BindPanelResources(assembly, shell.PanelResourceHost{
-		BindBrowser: r.bindPanelBrowser,
-		Report:      r.Report,
+		BindBrowser:  r.bindPanelBrowser,
+		BindComputer: r.bindPanelComputer,
+		Report:       r.Report,
 		BrowserNavigation: shell.BrowserNavigation{
 			Available: r.panelBrowserAvailable,
 			Navigate:  r.browserNavigate,

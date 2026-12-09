@@ -14,6 +14,23 @@ func Dialog(c *ui.Context, open *bool, content func(), options ...DialogOptions)
 	return kit.Dialog(c, open, content, options...)
 }
 
+// BareDialog hosts custom-framed modal content (such as a brand-header auth
+// sheet) over the Shell's modal backdrop with Escape and backdrop dismissal.
+func BareDialog(c *ui.Context, open *bool, content func()) ui.Element {
+	return kit.BareDialog(c, open, content)
+}
+
+// Popover shows content in a floating frosted panel anchored to anchor while
+// *open is true; pressing outside or Escape closes it.
+func Popover(c *ui.Context, anchor ui.Element, open *bool, content func()) ui.Element {
+	return kit.Popover(c, anchor, open, content)
+}
+
+// Snapped makes a Popover take its laid-out position and size immediately.
+func Snapped(panel ui.Element) ui.Element {
+	return kit.Snapped(panel)
+}
+
 // DialogHeader renders a standard modal header with a title, keeping clear of
 // Dialog's top-right close button and applying consistent spacing before the body.
 func DialogHeader(c *ui.Context, title string) ui.Element {

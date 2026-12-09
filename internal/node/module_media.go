@@ -24,6 +24,12 @@ func (h nodeModuleHost) moduleMediaRoute(ctx context.Context, kind protocol.Medi
 			}
 			configured := settings.Bindings[kind]
 			if configured == nil {
+				configured, err = store.DefaultManagedMediaBinding(ctx, db, kind)
+				if err != nil {
+					return err
+				}
+			}
+			if configured == nil {
 				return mediaFault(protocol.ErrorCodeNotConfigured, "select a compatible model in Media settings")
 			}
 			b = *configured
@@ -43,13 +49,16 @@ func (h nodeModuleHost) moduleMediaRoute(ctx context.Context, kind protocol.Medi
 		if p == nil {
 			return mediaFault(protocol.ErrorCodeNotConfigured, "selected media model is unavailable or lacks this capability")
 		}
-		// Native workbenches may use profile-configured API keys, never a
-		// signed-in account (including during recovery of an existing task).
-		if p.Authentication != protocol.AuthenticationApiKey || p.Credential == nil {
+		// Native workbenches may use profile-configured API keys or a
+		// product-managed cloud model runtime, never a personal OAuth sign-in.
+		managed := strings.TrimSpace(p.ManagedSource) != "" &&
+			p.ID == store.ManagedProviderID(p.ManagedSource) &&
+			h.node != nil && h.node.hasManagedRuntime(p.ManagedSource)
+		if !managed && (p.Authentication != protocol.AuthenticationApiKey || p.Credential == nil) {
 			return mediaFault(protocol.ErrorCodeNotConfigured, "select a user API-key media provider")
 		}
 		for _, m := range p.Models {
-			if m.ID == b.Model {
+			if m.ID == b.Model && !m.Locked {
 				if ch, ok := model.MediaChannelFor(kind, *p, m); ok {
 					route = mediaRoute{provider: *p, model: b.Model, channel: ch, assigned: true}
 					return nil

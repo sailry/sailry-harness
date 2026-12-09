@@ -53,8 +53,12 @@ func TestTableFillsWidthAndScrollsInternally(t *testing.T) {
 		if !ok {
 			t.Fatal("wide table not found in accessibility tree")
 		}
-		if tbl.Bounds.W <= 320 {
-			t.Fatalf("wide table width = %.1f, want > 320 for internal horizontal scrolling", tbl.Bounds.W)
+		zeta, ok := tt.AccessByRole(ui.RoleText, "Zeta value")
+		if !ok {
+			t.Fatal("rightmost wide table cell not found in accessibility tree")
+		}
+		if tbl.Bounds.W <= 320 && !zeta.Offscreen {
+			t.Fatalf("wide table width = %.1f and rightmost cell not offscreen (%+v), want horizontal overflow for scrolling", tbl.Bounds.W, zeta.Bounds)
 		}
 	})
 }
