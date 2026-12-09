@@ -72,7 +72,7 @@ const PrefsFile = "ui-state.json"
 
 // DefaultPrefs are the first launch's.
 func DefaultPrefs() Prefs {
-	return Prefs{NavWidth: NavWidth, NavOpen: true, PanelWidth: PanelWidth}
+	return Prefs{NavWidth: NavWidth, NavOpen: true}
 }
 
 // LoadPrefs reads the preferences in dir, or the defaults when there are
@@ -89,7 +89,9 @@ func LoadPrefs(dir string) Prefs {
 		return DefaultPrefs()
 	}
 	p.NavWidth = ClampNav(p.NavWidth)
-	p.PanelWidth = max(p.PanelWidth, PanelMin)
+	if p.PanelWidth > 0 {
+		p.PanelWidth = max(p.PanelWidth, PanelMin)
+	}
 	return p
 }
 
@@ -186,8 +188,12 @@ func (a *App) mergeFeatureOrder(order []string) []string {
 
 // prefs are the preferences of the stage on the window (Prefs).
 func (a *App) prefs() Prefs {
+	savedPanelWidth := float32(0)
+	if a.panelResized {
+		savedPanelWidth = a.PanelWidth
+	}
 	p := Prefs{
-		NavWidth: a.NavWidth, NavOpen: a.NavOpen, OverviewHidden: a.OverviewHidden, PanelWidth: a.PanelWidth, PanelOpen: a.PanelOpen,
+		NavWidth: a.NavWidth, NavOpen: a.NavOpen, OverviewHidden: a.OverviewHidden, PanelWidth: savedPanelWidth, PanelOpen: a.PanelOpen,
 		PanelTabs: a.keptTabs(a.Panel.Tabs), Collapsed: a.Sidebar.Collapsed(),
 		Panels:           a.savedPanels(),
 		PluginWorkspaces: a.savedPluginWorkspaces(),

@@ -1168,12 +1168,12 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 						}
 						row.Children(func() {
 							if live && r.Phase == ExecutingTool && !parts.runningToolVisible() {
-								kit.Shimmer(c, label, size-1, p.MutedForeground)
+								kit.Shimmer(c, label, size, p.MutedForeground)
 							} else {
-								ui.Text(c, label).FontSize(size - 1).SingleLine()
+								ui.Text(c, label).FontSize(size).SingleLine()
 							}
 							if latest && r.Elapsed > 0 {
-								ui.Text(c, Elapsed(r.Elapsed)).FontSize(size - 1).FontFeatures("tnum").SingleLine()
+								ui.Text(c, Elapsed(r.Elapsed)).FontSize(size).FontFeatures("tnum").SingleLine()
 							}
 						})
 					}

@@ -802,6 +802,12 @@ backup_region: 리전
 backup_restore: 복원
 backup_action_host: 'Host: %{name}'
 backup_restore_storage: 저장소에서 복원
+backup_clean_storage: 저장소 정리 및 데이터베이스 압축
+backup_clean_storage_action: 정리
+backup_clean_storage_done: 저장소를 정리해 %{size}를 확보했습니다
+backup_clean_storage_worktrees: 미사용 워크트리 %{count}개를 제거했습니다
+backup_clean_storage_nothing: 정리할 불필요한 데이터가 없습니다
+backup_clean_storage_failed: 저장소 정리에 실패했습니다
 backup_s3: S3
 backup_saved: 설정 저장됨
 backup_schedule_enabled: 자동 백업

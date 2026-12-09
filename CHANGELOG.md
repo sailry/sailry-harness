@@ -3,6 +3,13 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.16](https://github.com/sailry/sailry-harness/releases/tag/v0.4.16)
+
+- Optimize profile storage footprint and cleanup: tighten diagnostic log rotation to 5 MiB × 5 files with gzip compression and 14-day retention (with smooth legacy 10 MiB upgrade rotation), auto-expire `storage/backups/node-before-upgrade-*` copies after 7 days, sweep unused clean managed project worktrees on startup, and add the `clean_storage` command plus Settings › Data storage cleanup and database compaction (`PRAGMA wal_checkpoint(TRUNCATE)` with best-effort `VACUUM`).
+- Improve MCP connection diagnostics and tool budgets: classify HTTP 405/401/403/3xx/5xx, network, TLS, protocol, and stdio startup failures into clear secret-safe errors, and raise the per-server MCP tool budget to 1024 tools / 4 MiB.
+- Handle project instruction symlinks gracefully: safely resolve in-worktree `AGENTS.md`/`CLAUDE.md`/`GEMINI.md` symlinks and skip external/dangling symlinks or non-regular entries with a warning instead of aborting chat turns.
+- Support percentage-based per-page (`WorkspaceSlots.DefaultDetailsRatio`) and per-tab (`panel.Resource.DefaultWidthRatio` / `panel.ModuleTab.DefaultWidthRatio`) right-sidebar default widths, defaulting Session and Bot right sidebars to 35% of the workspace area; unify reply status text to `textSize` (14px default) and `SidebarGroup` headers to `RowFont` (14px) + `SecondaryInk`.
+
 ## [0.4.15](https://github.com/sailry/sailry-harness/releases/tag/v0.4.15)
 
 - Remove the default 200-step cap on main conversation turns (`Options.MaxModelSteps == 0` now allows unbounded main turns while preserving explicit positive caps and delegated subagent turn budgets).

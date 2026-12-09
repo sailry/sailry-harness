@@ -131,6 +131,7 @@ func testStripFolds(t *testing.T) {
 	a.Data.Find("sailry/release").Status = preview.Unread
 	still(tt)
 	wide, _, _ := stripButtons(tt)
+	a.PanelWidth = 560
 	a.PanelOpen = true
 	still(tt)
 	sessions, more, box := stripButtons(tt)

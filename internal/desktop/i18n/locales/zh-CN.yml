@@ -802,6 +802,12 @@ backup_region: 区域
 backup_restore: 恢复
 backup_action_host: 主机：%{name}
 backup_restore_storage: 从存储恢复
+backup_clean_storage: 清理缓存与压缩数据库
+backup_clean_storage_action: 立即清理
+backup_clean_storage_done: 已清理存储，释放 %{size}
+backup_clean_storage_worktrees: 已清理 %{count} 个闲置工作树
+backup_clean_storage_nothing: 当前没有可清理的冗余数据
+backup_clean_storage_failed: 清理存储失败
 backup_s3: S3
 backup_saved: 设置已保存
 backup_schedule_enabled: 自动备份

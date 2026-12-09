@@ -51,6 +51,7 @@ type BackupActions struct {
 	Keep         func(keep int)
 	ChooseFolder func(initial string, selected func(string))
 	Export, Now  func()
+	CleanStorage func()
 	// Import chooses a local archive.
 	Import func(selected func(string))
 	// List reads the stored backups into Records.

@@ -177,7 +177,7 @@ func backupArchiveTester(m *Model, present kit.ConfirmationPresenter) *ui.Tester
 		theme.Apply(c, "", theme.Light)
 		kit.BindConfirmations(c, present)
 		ui.Column(c).Fill().Children(func() { backup(c, m) })
-	}, 760, 680)
+	}, 760, 760)
 	window.SetLocale("en")
 	window.Frame()
 	return window

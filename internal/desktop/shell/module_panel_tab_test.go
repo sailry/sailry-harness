@@ -221,3 +221,78 @@ func TestWideNativePanelDefaultsToHalfWorkspaceWidth(t *testing.T) {
 		t.Fatalf("expected dragged width 520 preserved, got %v", got)
 	}
 }
+
+func TestScopedNativePanelDefaultWidth(t *testing.T) {
+	const route Page = "example.com/bot-scoped"
+	page := NativePage{
+		Page: route, Feature: Feature{ID: string(route), Label: "Bot", Icon: icons.FileText},
+		BindWindow: func(WindowContext) WindowBinding {
+			return WindowBinding{
+				Render: func(*ui.Context) {},
+				Slots: func() WorkspaceSlots {
+					return WorkspaceSlots{
+						PreferenceKey:       "bot-scoped/panel",
+						MinDetailsWidth:     360,
+						DefaultDetailsRatio: 0.35,
+						Navigation:          func(*ui.Context) {},
+						PanelScope:          func() string { return "bot-1" },
+					}
+				},
+			}
+		},
+	}
+	a := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, page)
+	a.BindWindow(t.Context())
+	a.Navigate(route)
+	a.SyncNativePages()
+	a.syncNativeWorkspace()
+	a.OpenModulePanelTab(panel.Tab{Kind: panel.Kind("tasks_detail"), ID: "task:1"}, panel.ModuleTab{
+		Title: "Task #1",
+		Icon:  icons.FileText,
+	})
+	if a.wideNativePanel() {
+		t.Fatal("scoped panel without WideDetails must not be wideNativePanel")
+	}
+	if !a.scopedNativePanelWidth() {
+		t.Fatal("expected scopedNativePanelWidth active")
+	}
+	// On a 1600px window (room = 1304), 35% = 456.4 (NOT 50% = 652).
+	want1600 := (float32(1600) - RailWidth - NavWidth) * 0.35
+	if got := a.clampPluginDetails(a.pluginWorkspacePrefs().Width, 1600, NavWidth); got != want1600 {
+		t.Fatalf("expected 35%% default width %v on 1600px, got %v", want1600, got)
+	}
+	// Scales proportionally on a wider 2000px window (room = 1704, 35% = 596.4).
+	want2000 := (float32(2000) - RailWidth - NavWidth) * 0.35
+	if got := a.clampPluginDetails(a.pluginWorkspacePrefs().Width, 2000, NavWidth); got != want2000 {
+		t.Fatalf("expected 35%% default width %v on 2000px, got %v", want2000, got)
+	}
+	// Dragging wider than pluginDetailsMax (480) is allowed and preserved.
+	a.pluginWorkspacePrefs().Width = 620
+	if got := a.clampPluginDetails(a.pluginWorkspacePrefs().Width, 1600, NavWidth); got != 620 {
+		t.Fatalf("expected dragged width 620 preserved, got %v", got)
+	}
+}
+
+func TestConversationPanelPerTabDefaultWidth(t *testing.T) {
+	if PanelWidthRatio != 0.35 {
+		t.Fatalf("PanelWidthRatio = %v, want 0.35", PanelWidthRatio)
+	}
+	a := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}})
+	if got := a.defaultPanelWidth(1200); got != 420 {
+		t.Fatalf("defaultPanelWidth(1200) with no tab = %v, want 420 (35%%)", got)
+	}
+	a.Panel.OpenModuleTab(panel.Tab{Kind: panel.Kind("custom-ratio"), ID: "1"}, panel.ModuleTab{
+		Title:             "Custom Ratio",
+		DefaultWidthRatio: 0.45,
+	})
+	if got := a.defaultPanelWidth(1200); got != 540 {
+		t.Fatalf("defaultPanelWidth(1200) with 45%% module tab = %v, want 540", got)
+	}
+	a.Panel.OpenModuleTab(panel.Tab{Kind: panel.Kind("custom-px"), ID: "2"}, panel.ModuleTab{
+		Title:        "Custom Px",
+		DefaultWidth: 500,
+	})
+	if got := a.defaultPanelWidth(1200); got != 500 {
+		t.Fatalf("defaultPanelWidth(1200) with 500px module tab = %v, want 500", got)
+	}
+}

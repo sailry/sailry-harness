@@ -862,9 +862,11 @@ func (p *controller) panelScope() string {
 func (p *controller) slots() shell.WorkspaceSlots {
 	contact, hasContact := p.selectedContact()
 	return shell.WorkspaceSlots{
-		PreferenceKey:      "bot-workspace",
-		MinNavigationWidth: 260,
-		PanelScope:         p.panelScope,
+		PreferenceKey:       "bot-workspace",
+		MinNavigationWidth:  260,
+		MinDetailsWidth:     360,
+		DefaultDetailsRatio: 0.35,
+		PanelScope:          p.panelScope,
 		Navigation: func(c *ui.Context) {
 			p.renderSidebar(c)
 		},

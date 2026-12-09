@@ -78,6 +78,7 @@ func TestPanelOpensWithShortcutsAndTabs(t *testing.T) {
 	// selection stays the tree's own, as the files plugin's explorer.
 	// The tabs share the band over the panel with the session status: idle,
 	// the four tabs all show in it.
+	a.PanelWidth = 560
 	setRuns(a, false)
 	tt.Frame()
 	click(t, tt, "README.md")

@@ -27,7 +27,7 @@ var backupTransport = sync.OnceValue(func() http.RoundTripper {
 
 func backupCommand(kind string) bool {
 	switch kind {
-	case "read_backup_settings", "save_backup_settings", "list_backups", "export_backup",
+	case "read_backup_settings", "save_backup_settings", "list_backups", "clean_storage", "export_backup",
 		"download_backup", "upload_backup", "restore_backup_file", "restore_backup":
 		return true
 	}
@@ -109,6 +109,9 @@ func (node *Node) readBackup(ctx context.Context, caller protocol.NodeID, reques
 		}
 		value, err := backup.List(ctx, plan)
 		return protocol.Output{Kind: "backups", Data: value}, err
+	case "clean_storage":
+		value, err := node.cleanStorage(ctx)
+		return protocol.Output{Kind: "storage_cleaned", Data: value}, err
 	}
 	return protocol.Output{}, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "backup read expected"}
 }

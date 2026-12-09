@@ -337,6 +337,10 @@ type WorkspaceSlots struct {
 	MinNavigationWidth  float32
 	MinDetailsWidth     float32
 	DefaultDetailsWidth float32
+	// DefaultDetailsRatio sets the default right-panel width as a fraction of
+	// the workspace area (0 < ratio < 1, e.g. 0.35 for 35%, 0.5 for 50%) until
+	// the user drags the divider. Takes precedence over DefaultDetailsWidth.
+	DefaultDetailsRatio float32
 	DetailsLabel        string // i18n key or a localized label
 	Navigation          func(*ui.Context)
 	Details             func(*ui.Context)
@@ -390,10 +394,10 @@ func (a *App) syncNativeWorkspace() {
 		key = page.Feature.ID
 	}
 	width := slots.DefaultDetailsWidth
-	if width == 0 {
+	if width == 0 && slots.DefaultDetailsRatio == 0 {
 		width = 400
 	}
-	a.setPluginWorkspace(key, slots.MinNavigationWidth, slots.MinDetailsWidth, width, slots.WideDetails)
+	a.setPluginWorkspace(key, slots.MinNavigationWidth, slots.MinDetailsWidth, width, slots.DefaultDetailsRatio, slots.WideDetails)
 }
 
 func (a *App) installPages(assembly Assembly) {

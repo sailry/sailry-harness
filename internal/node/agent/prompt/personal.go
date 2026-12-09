@@ -25,7 +25,7 @@ func readPersonalText(ctx context.Context, profile string) (*string, error) {
 		return nil, err
 	}
 	defer files.Close()
-	return readInstruction(ctx, files, personalFile)
+	return readInstruction(ctx, profile, files, personalFile)
 }
 
 func ReadPersonalInstructions(ctx context.Context, profile string) (protocol.PersonalInstructions, error) {

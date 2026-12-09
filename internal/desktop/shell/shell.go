@@ -36,9 +36,10 @@ const (
 	NavWidth     = 240
 	NavMin       = 200
 	NavMax       = 320
-	MainMin      = 320 // the conversation's least width
-	PanelWidth   = 560
-	PanelMin     = 360
+	MainMin         = 320 // the conversation's least width
+	PanelWidth      = 420
+	PanelWidthRatio = 0.35
+	PanelMin        = 360
 	// trafficLights is the room macOS's window controls need at (12, 16).
 	trafficLights = 80
 	// handle is the width of a column's resize handle, over its edge.
@@ -117,6 +118,8 @@ type App struct {
 	PluginDetailsHeader func(*ui.Context)
 	PluginDetailsLabel  string
 	PanelWidth          float32
+	panelAutoWidth      float32
+	panelResized        bool
 	// resourceColumn is the last frame's full-page resource owning details.
 	// Changing owners settles the destination; folding within it animates.
 	resourceColumn Page
@@ -127,6 +130,7 @@ type App struct {
 	pluginNavigationMin  float32
 	pluginDetailsMin     float32
 	pluginDetailsDefault float32
+	pluginDetailsRatio   float32
 	// pluginDetailsWide is WorkspaceSlots.WideDetails of the mounted page.
 	pluginDetailsWide   bool
 	nativeWorkspacePage Page
@@ -337,7 +341,7 @@ func NewLiveWithAssembly(d *viewmodel.Data, assembly Assembly) *App {
 func newApp(d *viewmodel.Data, selected string, st *settings.State) *App {
 	a := &App{
 		Data: d, Page: ConversationPage, defaultPage: ConversationPage, before: ConversationPage,
-		NavOpen: true, NavWidth: NavWidth, PanelWidth: PanelWidth, Effects: true, Surfaces: theme.DefaultSurfaces,
+		NavOpen: true, NavWidth: NavWidth, Effects: true, Surfaces: theme.DefaultSurfaces,
 		Sidebar: sidebar.New(d, selected), Settings: st, Messages: conversation.New(),
 		Panel: panel.New(d.Workspace), Projects: panel.NewProjects(d.Workspace),
 		drafts: map[string]*composer.State{}, unpinned: map[string]bool{}, Host: "local",
@@ -578,8 +582,19 @@ func (a *App) frame(c *ui.Context, root ui.Element) frame {
 	// Whether the panel fits is judged where the sidebar will end, so the
 	// sidebar's motion does not toggle it.
 	nav := f.navWidth * navTarget
-	f.panelW = ClampPanel(a.PanelWidth, w, nav)
-	if a.workspaceDetails() || a.wideNativePanel() {
+	room := w - RailWidth - nav
+	if !a.panelResized && a.PanelWidth > 0 && a.PanelWidth != a.panelAutoWidth {
+		a.panelResized = true
+	}
+	if !a.panelResized {
+		auto := ClampPanel(a.defaultPanelWidth(room), w, nav)
+		a.PanelWidth = auto
+		a.panelAutoWidth = auto
+		f.panelW = auto
+	} else {
+		f.panelW = ClampPanel(a.PanelWidth, w, nav)
+	}
+	if a.workspaceDetails() || a.wideNativePanel() || a.scopedNativePanelWidth() {
 		f.panelW = a.clampPluginDetails(a.pluginWorkspacePrefs().Width, w, nav)
 	}
 	f.fitted = PanelFits(w, nav, f.panelW)
@@ -687,15 +702,30 @@ func (a *App) details(c *ui.Context, f frame, fill ui.Color) {
 	if f.details >= 0.999 {
 		// The fit helpers already subtract the base rail; count only its zoom allowance here.
 		nav := (f.navWidth*f.nav+f.rail)*f.zoom - RailWidth
-		width, reset := &a.PanelWidth, float32(PanelWidth)
-		clamp := func(v float32) float32 {
-			return ClampPanel(v, f.window, nav)
+		usingPlugin := a.workspaceDetails() || a.wideNativePanel() || a.scopedNativePanelWidth()
+		if usingPlugin {
+			width, reset := &a.pluginWorkspacePrefs().Width, a.pluginDetailsDefault
+			clamp := func(v float32) float32 { return a.clampPluginDetails(v, f.window, nav) }
+			before := *width
+			resize(c, "panel-handle", i18n.T(c, "details"), -1, width, reset, clamp, f.zoom)
+			if (a.pluginDetailsWide || a.pluginDetailsRatio > 0) && *width != before && *width == clamp(0) {
+				*width = 0
+			}
+		} else {
+			room := f.window - RailWidth - nav
+			reset := a.defaultPanelWidth(room)
+			clamp := func(v float32) float32 { return ClampPanel(v, f.window, nav) }
+			before := a.PanelWidth
+			resize(c, "panel-handle", i18n.T(c, "details"), -1, &a.PanelWidth, reset, clamp, f.zoom)
+			if a.PanelWidth != before {
+				if a.PanelWidth == clamp(reset) {
+					a.panelResized = false
+					a.panelAutoWidth = a.PanelWidth
+				} else {
+					a.panelResized = true
+				}
+			}
 		}
-		if a.workspaceDetails() || a.wideNativePanel() {
-			width, reset = &a.pluginWorkspacePrefs().Width, a.pluginDetailsDefault
-			clamp = func(v float32) float32 { return a.clampPluginDetails(v, f.window, nav) }
-		}
-		resize(c, "panel-handle", i18n.T(c, "details"), -1, width, reset, clamp, f.zoom)
 	}
 	ui.Row(c.Key("details")).Width(f.panelW * f.details).Shrink(0).ClipX().Justify(ui.End).AlignItems(ui.Stretch).Children(func() {
 		col := kit.Pane(c, ui.Column(c.Key("content")).Width(f.panelW).Shrink(0), fill, a.frosted, a.Surfaces.Blur*theme.PaneBlurMax).BorderWidth(0, 0, 0, 1).BorderColor(p.SidebarBorder)
@@ -885,6 +915,20 @@ func (a *App) nativePanelActive() bool {
 
 func (a *App) wideNativePanel() bool {
 	return a.nativePanelActive() && a.pluginDetailsWide
+}
+
+func (a *App) scopedNativePanelWidth() bool {
+	return a.nativePanelActive() && !a.pluginDetailsWide && (a.nativeWorkspace.DefaultDetailsRatio > 0 || a.nativeWorkspace.DefaultDetailsWidth > 0)
+}
+
+func (a *App) defaultPanelWidth(room float32) float32 {
+	if w := a.Panel.ActiveDefaultWidth(room); w > 0 {
+		return w
+	}
+	if room > 0 {
+		return room * PanelWidthRatio
+	}
+	return PanelWidth
 }
 
 // togglePageDetails handles pages with their own right column, not the

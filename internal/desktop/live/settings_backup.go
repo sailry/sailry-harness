@@ -427,6 +427,53 @@ func (r *Runtime) acceptBackupSettings(value protocol.BackupSettings) {
 	}
 }
 
+// runCleanStorage reclaims profile storage and unused clean managed worktrees.
+func (r *Runtime) runCleanStorage() {
+	s := &r.backupSettings
+	if s.busy || r.ctx != nil && r.ctx.Err() != nil {
+		return
+	}
+	s.busy, s.work = true, "clean-storage"
+	started := r.async(func() {
+		output, err := r.controller.Do(r.ctx, protocol.Command{Kind: "clean_storage"})
+		result, ok := detail[protocol.StorageCleanupResult](output.Data)
+		if err == nil && (output.Kind != "storage_cleaned" || !ok) {
+			err = fmt.Errorf("unexpected storage cleanup response")
+		}
+		r.enqueue(func(c *ui.Context) {
+			s.busy, s.work = false, ""
+			if err != nil {
+				kit.Toast(c, kit.Failed, i18n.T(c, "backup_clean_storage_failed"))
+				return
+			}
+			switch {
+			case result.ReclaimedBytes > 0:
+				kit.Toast(c, kit.Done, i18n.T(c, "backup_clean_storage_done", "size", formatStorageBytes(result.ReclaimedBytes)))
+			case result.RemovedWorktrees > 0:
+				kit.Toast(c, kit.Done, i18n.T(c, "backup_clean_storage_worktrees", "count", int(result.RemovedWorktrees)))
+			default:
+				kit.Toast(c, kit.Done, i18n.T(c, "backup_clean_storage_nothing"))
+			}
+		})
+	})
+	if !started {
+		s.busy, s.work = false, ""
+	}
+}
+
+func formatStorageBytes(n uint64) string {
+	switch {
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.0f KB", float64(n)/(1<<10))
+	default:
+		return fmt.Sprintf("%d B", n)
+	}
+}
+
 // readBackupSettings reads the Node's settings. A failure is a toast and is
 // not tried again until the page is entered anew.
 func (r *Runtime) readBackupSettings() {
@@ -638,6 +685,13 @@ func (r *Runtime) backupActions() *settings.BackupActions {
 				owner.backupSettings.work = "now"
 				owner.submitBackup(command, "backup_exported", nil)
 			}
+		},
+		CleanStorage: func() {
+			owner := current()
+			if owner == nil || owner.machineSettingsStatus() != "" || owner.backupSettings.busy || owner.backupArchiveWork() != "" {
+				return
+			}
+			owner.runCleanStorage()
 		},
 		Import: func(selected func(string)) {
 			owner := ready()

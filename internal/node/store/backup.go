@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/sailry/sailry-harness/internal/core"
@@ -154,7 +156,10 @@ func saveBeforeUpgrade(path string) (string, error) {
 	return filepath.Join(target, filepath.Base(path)), nil
 }
 
-const beforeUpgradePrefix = "node-before-upgrade-"
+const (
+	beforeUpgradePrefix    = "node-before-upgrade-"
+	beforeUpgradeRetention = 7 * 24 * time.Hour
+)
 
 // dropEarlierUpgradeCopies keeps only the copy named kept. Each copy is a
 // whole database, so one per update would grow without bound; the state
@@ -180,6 +185,75 @@ func dropEarlierUpgradeCopies(backups, kept string) {
 			_ = root.RemoveAll(entry.Name())
 		}
 	}
+}
+
+// pruneExpiredUpgradeCopies removes pre-upgrade database copies older than
+// beforeUpgradeRetention so a single update does not double storage/ forever.
+func pruneExpiredUpgradeCopies(backups string, now time.Time) {
+	root, err := os.OpenRoot(backups)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	directory, err := root.Open(".")
+	if err != nil {
+		return
+	}
+	entries, err := directory.ReadDir(-1)
+	_ = directory.Close()
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), beforeUpgradePrefix) {
+			continue
+		}
+		info, err := entry.Info()
+		if err == nil && now.Sub(info.ModTime()) >= beforeUpgradeRetention {
+			_ = root.RemoveAll(entry.Name())
+		}
+	}
+}
+
+// PruneUpgradeBackups removes all pre-upgrade database copies under the
+// profile's storage/backups directory and reports how many directories and
+// bytes were reclaimed.
+func PruneUpgradeBackups(profile string) (removed uint32, reclaimed uint64) {
+	backups := filepath.Join(profile, "storage", "backups")
+	root, err := os.OpenRoot(backups)
+	if err != nil {
+		return 0, 0
+	}
+	defer root.Close()
+	directory, err := root.Open(".")
+	if err != nil {
+		return 0, 0
+	}
+	entries, err := directory.ReadDir(-1)
+	_ = directory.Close()
+	if err != nil {
+		return 0, 0
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), beforeUpgradePrefix) {
+			continue
+		}
+		var size uint64
+		_ = fs.WalkDir(root.FS(), entry.Name(), func(_ string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil || d.IsDir() {
+				return nil
+			}
+			if info, err := d.Info(); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+				size += uint64(info.Size())
+			}
+			return nil
+		})
+		if err := root.RemoveAll(entry.Name()); err == nil {
+			removed++
+			reclaimed += size
+		}
+	}
+	return removed, reclaimed
 }
 
 func snapshotUnavailable() error {

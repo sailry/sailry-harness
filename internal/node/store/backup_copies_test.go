@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestEarlierUpgradeCopiesAreDropped(t *testing.T) {
@@ -37,5 +38,48 @@ func TestEarlierUpgradeCopiesAreDropped(t *testing.T) {
 	}
 	if body, err := os.ReadFile(filepath.Join(backups, beforeUpgradePrefix+"new", "node.turso")); err != nil || string(body) != beforeUpgradePrefix+"new" {
 		t.Fatalf("kept copy = %q, %v", body, err)
+	}
+}
+
+func TestExpiredUpgradeCopiesArePruned(t *testing.T) {
+	t.Parallel()
+	profile := t.TempDir()
+	backups := filepath.Join(profile, "storage", "backups")
+	expired := filepath.Join(backups, beforeUpgradePrefix+"expired")
+	fresh := filepath.Join(backups, beforeUpgradePrefix+"fresh")
+	other := filepath.Join(backups, "other")
+	for _, dir := range []string{expired, fresh, other} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "node.turso"), []byte("payload-bytes"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now()
+	oldTime := now.Add(-beforeUpgradeRetention - time.Hour)
+	if err := os.Chtimes(expired, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	pruneExpiredUpgradeCopies(backups, now)
+	if _, err := os.Stat(expired); !os.IsNotExist(err) {
+		t.Fatalf("expired copy was not removed: %v", err)
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Fatalf("fresh copy was removed: %v", err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Fatalf("unrelated directory was removed: %v", err)
+	}
+
+	removed, reclaimed := PruneUpgradeBackups(profile)
+	if removed != 1 || reclaimed != uint64(len("payload-bytes")) {
+		t.Fatalf("PruneUpgradeBackups = (%d, %d), want (1, %d)", removed, reclaimed, len("payload-bytes"))
+	}
+	if _, err := os.Stat(fresh); !os.IsNotExist(err) {
+		t.Fatalf("fresh copy was not removed by manual prune: %v", err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Fatalf("unrelated directory was removed by manual prune: %v", err)
 	}
 }

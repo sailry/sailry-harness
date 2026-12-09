@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -339,6 +340,115 @@ func TestMCPHTTPLeavesStreamingAndErrorBodiesUnread(t *testing.T) {
 				t.Fatalf("response changed: response=%v error=%v read=%d closed=%t", response, err, body.read, body.closed)
 			}
 			response.Body.Close()
+		})
+	}
+}
+
+func TestMCPHTTPConnectErrorDiagnostics(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name      string
+		kind      string
+		roundTrip func(*http.Request) (*http.Response, error)
+		want      string
+	}{
+		{
+			name: "sse_405_suggests_streamable_http",
+			kind: "sse",
+			roundTrip: func(req *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusMethodNotAllowed,
+					Header:     http.Header{"Allow": {"POST"}, "Content-Type": {"text/plain"}},
+					Body:       io.NopCloser(strings.NewReader("POST JSON-RPC messages here (MCP Streamable HTTP)")),
+					Request:    req,
+				}, nil
+			},
+			want: "MCP server rejected SSE (HTTP 405); try Streamable HTTP",
+		},
+		{
+			name: "streamable_http_405_suggests_sse",
+			kind: "streamable-http",
+			roundTrip: func(req *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusMethodNotAllowed,
+					Header:     http.Header{"Allow": {"GET"}},
+					Body:       io.NopCloser(strings.NewReader("GET only")),
+					Request:    req,
+				}, nil
+			},
+			want: "MCP server rejected Streamable HTTP (HTTP 405); try SSE",
+		},
+		{
+			name: "401_redacts_body_and_secrets",
+			kind: "streamable-http",
+			roundTrip: func(req *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusUnauthorized,
+					Header:     http.Header{"Content-Type": {"text/plain"}},
+					Body:       io.NopCloser(strings.NewReader("invalid token secret-token-xyz")),
+					Request:    req,
+				}, nil
+			},
+			want: "MCP server requires authentication (HTTP 401)",
+		},
+		{
+			name: "307_redirect_reported",
+			kind: "streamable-http",
+			roundTrip: func(req *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusTemporaryRedirect,
+					Header:     http.Header{"Location": {"http://127.0.0.1:3425/mcp/magpie/hub/"}},
+					Body:       http.NoBody,
+					Request:    req,
+				}, nil
+			},
+			want: "MCP server redirected (HTTP 307); check the endpoint URL",
+		},
+		{
+			name: "502_bad_gateway",
+			kind: "streamable-http",
+			roundTrip: func(req *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusBadGateway,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader("upstream down")),
+					Request:    req,
+				}, nil
+			},
+			want: "MCP server returned HTTP 502 (Bad Gateway)",
+		},
+		{
+			name: "connection_refused",
+			kind: "streamable-http",
+			roundTrip: func(*http.Request) (*http.Response, error) {
+				return nil, fmt.Errorf("dial tcp 127.0.0.1:3425: %w", syscall.ECONNREFUSED)
+			},
+			want: "MCP server refused connection",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			session, err := Open(t.Context(), Launch{
+				Kind:    tc.kind,
+				URL:     "http://127.0.0.1:3425/mcp/magpie/hub",
+				Headers: map[string]string{"Authorization": "Bearer secret-token-xyz"},
+				Client:  &http.Client{Transport: mcpRoundTripFunc(tc.roundTrip)},
+			}, nil)
+			if session != nil {
+				_ = session.Close()
+				t.Fatal("expected connect error, got session")
+			}
+			var fault *protocol.Fault
+			if !errors.As(err, &fault) || fault.Code != protocol.ErrorCodeUnavailable {
+				t.Fatalf("err = %v, want Unavailable fault", err)
+			}
+			if fault.Message != tc.want {
+				t.Fatalf("fault.Message = %q, want %q", fault.Message, tc.want)
+			}
+			if strings.Contains(fault.Message, "secret-token-xyz") {
+				t.Fatalf("fault.Message leaked secret: %q", fault.Message)
+			}
 		})
 	}
 }

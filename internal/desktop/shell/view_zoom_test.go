@@ -148,9 +148,11 @@ func TestViewZoomAdaptsSidebar(t *testing.T) {
 	if got, _ := handleCenter(t, tt, nav); !near(got, x+40) {
 		t.Errorf("the dragged edge is at %v, want %v", got, x+40)
 	}
-	tt.SetSize(1280, 820)
+	a.PanelWidth = 420
+	narrowW := 720 + a.PanelWidth
+	tt.SetSize(int(narrowW), 820)
 	settle(tt)
-	if got, _ := handleCenter(t, tt, nav); !near(got, 1280-MainMin-saved.PanelWidth) || !near(a.mainLayoutWidth*seen[0], MainMin) {
+	if got, _ := handleCenter(t, tt, nav); !near(got, narrowW-MainMin-a.PanelWidth) || !near(a.mainLayoutWidth*seen[0], MainMin) {
 		t.Errorf("the zoom allowance must yield at the main minimum: edge %v, main %v", got, a.mainLayoutWidth*seen[0])
 	}
 

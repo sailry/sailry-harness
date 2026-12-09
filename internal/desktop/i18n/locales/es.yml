@@ -802,6 +802,12 @@ backup_region: Región
 backup_restore: Restaurar
 backup_action_host: 'Host: %{name}'
 backup_restore_storage: Restaurar desde almacenamiento
+backup_clean_storage: Limpiar almacenamiento y compactar base de datos
+backup_clean_storage_action: Limpiar
+backup_clean_storage_done: Almacenamiento limpiado, %{size} liberados
+backup_clean_storage_worktrees: Se eliminaron %{count} árboles de trabajo sin uso
+backup_clean_storage_nothing: El almacenamiento ya está limpio
+backup_clean_storage_failed: Error al limpiar el almacenamiento
 backup_s3: S3
 backup_saved: Ajustes guardados
 backup_schedule_enabled: Copia automática

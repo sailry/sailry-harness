@@ -20,13 +20,15 @@ import (
 	"gopkg.in/natefinch/lumberjack.v2"
 )
 
-// Bounded at 100 MiB per application while retaining several days of
-// ordinary use: ten files of ten mebibytes, rotated by size only.
+// Bounded at ~7-25 MiB per application while retaining up to two weeks of
+// ordinary use: one active 5 MiB file plus four gzip-compressed backups.
 const (
-	maxFileMegabytes = 10
-	retainedFiles    = 10
-	current          = "current.log"
-	lockName         = "writer.lock"
+	maxFileMegabytes       = 5
+	legacyMaxFileMegabytes = 10
+	retainedFiles          = 5
+	maxAgeDays             = 14
+	current                = "current.log"
+	lockName               = "writer.lock"
 )
 
 // Target is the message of every record this package owns. The handler
@@ -90,12 +92,17 @@ func Install(profile, application string) (func(), error) {
 		return nil, ErrUnavailable
 	}
 	path := filepath.Join(directory, current)
-	if info, err := os.Lstat(path); err == nil && (!info.Mode().IsRegular() || info.Size() > maxFileMegabytes*1024*1024) || err != nil && !errors.Is(err, os.ErrNotExist) {
+	info, err := os.Lstat(path)
+	if err == nil && (!info.Mode().IsRegular() || info.Size() > legacyMaxFileMegabytes*1024*1024) || err != nil && !errors.Is(err, os.ErrNotExist) {
 		_ = lease.Close()
 		return nil, ErrUnavailable
 	}
+	rotateLegacy := err == nil && info.Size() > maxFileMegabytes*1024*1024
 	value := &installation{directory: directory, application: application, lease: lease, previous: slog.Default(),
-		file: &lumberjack.Logger{Filename: path, MaxSize: maxFileMegabytes, MaxBackups: retainedFiles - 1}}
+		file: &lumberjack.Logger{Filename: path, MaxSize: maxFileMegabytes, MaxBackups: retainedFiles - 1, MaxAge: maxAgeDays, Compress: true}}
+	if rotateLegacy {
+		_ = value.file.Rotate()
+	}
 	installed.Store(value)
 	// Replacing the default handler routes the log package into slog, and
 	// the handler it replaced writes through the log package: keep the log

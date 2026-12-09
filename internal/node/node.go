@@ -88,6 +88,7 @@ type Node struct {
 	processAfter     func(time.Duration) <-chan time.Time
 	locks            workspaceLocks
 	keptWorktrees    keptWorktrees
+	storageCleanMu   sync.Mutex
 	stored           storedFiles
 	assetReads       store.ConversationAssetReads
 	speech           speechRecognizerCache

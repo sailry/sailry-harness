@@ -443,3 +443,28 @@ func (value BackupPage) MarshalJSON() ([]byte, error) {
 	encoded.Locations = normalizeCollections(encoded.Locations)
 	return json.Marshal(encoded)
 }
+
+type StorageCleanupResult struct {
+	ReclaimedBytes        uint64 `json:"reclaimed_bytes"`
+	RemovedUpgradeBackups uint32 `json:"removed_upgrade_backups"`
+	RemovedLogs           uint32 `json:"removed_logs"`
+	RemovedCacheFiles     uint32 `json:"removed_cache_files"`
+	RemovedWorktrees      uint32 `json:"removed_worktrees"`
+	Compacted             bool   `json:"compacted"`
+}
+
+func (value *StorageCleanupResult) UnmarshalJSON(data []byte) error {
+	type plain StorageCleanupResult
+	decoded := plain{}
+	if err := DecodeObject(data, &decoded, nil, true); err != nil {
+		return err
+	}
+	*value = StorageCleanupResult(decoded)
+	return nil
+}
+
+func (value StorageCleanupResult) MarshalJSON() ([]byte, error) {
+	type plain StorageCleanupResult
+	encoded := plain(value)
+	return json.Marshal(encoded)
+}

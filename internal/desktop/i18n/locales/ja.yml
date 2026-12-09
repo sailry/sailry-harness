@@ -802,6 +802,12 @@ backup_region: リージョン
 backup_restore: 復元
 backup_action_host: 'Host: %{name}'
 backup_restore_storage: ストレージから復元
+backup_clean_storage: ストレージの整理とデータベース圧縮
+backup_clean_storage_action: 整理する
+backup_clean_storage_done: ストレージを整理し、%{size} を解放しました
+backup_clean_storage_worktrees: 未使用のワークツリーを %{count} 件削除しました
+backup_clean_storage_nothing: 整理できる不要データはありません
+backup_clean_storage_failed: ストレージの整理に失敗しました
 backup_s3: S3
 backup_saved: 設定を保存しました
 backup_schedule_enabled: 自動バックアップ

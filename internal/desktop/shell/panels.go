@@ -224,11 +224,16 @@ func (a *App) MountPanel() {
 				a.PanelOpen = a.PanelOpen || kept.Open
 				if kept.Width > 0 {
 					a.PanelWidth = max(kept.Width, PanelMin)
+					a.panelResized = true
 				}
 			}
 		} else {
 			if len(a.Panel.Tabs) > 0 || a.PanelOpen {
-				a.park(p.mounted, &ConversationPanel{Tabs: slices.Clone(a.Panel.Tabs), Active: a.Panel.Active, History: a.Panel.History(), Open: a.PanelOpen, Width: a.PanelWidth, project: p.project})
+				savedW := float32(0)
+				if a.panelResized {
+					savedW = a.PanelWidth
+				}
+				a.park(p.mounted, &ConversationPanel{Tabs: slices.Clone(a.Panel.Tabs), Active: a.Panel.Active, History: a.Panel.History(), Open: a.PanelOpen, Width: savedW, project: p.project})
 			}
 			if kept == nil {
 				kept = &ConversationPanel{}
@@ -237,6 +242,11 @@ func (a *App) MountPanel() {
 			a.PanelOpen = kept.Open
 			if kept.Width > 0 {
 				a.PanelWidth = max(kept.Width, PanelMin)
+				a.panelResized = true
+			} else {
+				a.PanelWidth = 0
+				a.panelAutoWidth = 0
+				a.panelResized = false
 			}
 		}
 		p.mounted, p.project, p.focusMain = selected, nil, false
@@ -564,19 +574,26 @@ func (a *App) keepsPanel(id string) bool {
 // to conversations names none, and the first conversation shown takes its
 // tabs.
 func (a *App) restorePanels(p Prefs) {
-	width := max(p.PanelWidth, PanelMin)
+	var width float32
+	if p.PanelWidth > 0 {
+		width = max(p.PanelWidth, PanelMin)
+	}
 	if a.panels.mounted != "" || len(a.Panel.Tabs) != 0 || len(a.panels.parked) != 0 {
 		// A reload can hide a live panel, but saved tabs cannot replace or
 		// resurrect its in-memory tabs.
 		a.MountPanel()
 		if p.PanelOf == "" || p.PanelOf == a.panels.mounted {
 			a.PanelWidth, a.PanelOpen = width, p.PanelOpen
+			a.panelResized = width > 0
+			a.panelAutoWidth = 0
 		} else if kept := a.panels.parked[p.PanelOf]; kept != nil {
 			kept.Width, kept.Open = width, p.PanelOpen
 		}
 		return
 	}
 	a.PanelWidth, a.PanelOpen = width, p.PanelOpen
+	a.panelResized = width > 0
+	a.panelAutoWidth = 0
 	tabs := a.keptTabs(p.PanelTabs)
 	if len(p.PanelTabs) == 0 && a.keeps(p.PanelTab) {
 		tabs = []panel.Tab{p.PanelTab}

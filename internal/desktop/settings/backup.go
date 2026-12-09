@@ -263,6 +263,18 @@ func backupStorageRows(c *ui.Context, m *Model) {
 			a.List()
 		})
 	})
+	kit.Entry(c, "clean-storage", func() { ui.Text(c, t("backup_clean_storage")).FontSize(kit.RowFont) }, nil, func() {
+		busy := m.Busy[BusyBackup+"clean-storage"]
+		kit.TextActionBusy(c.Key("action"), t("backup_clean_storage_action"), busy || b.Pending, busy).OnClick(func() {
+			if a == nil {
+				notice(c)
+				return
+			}
+			if a.CleanStorage != nil {
+				a.CleanStorage()
+			}
+		})
+	})
 }
 
 func backupArchiveRows(c *ui.Context, m *Model) {

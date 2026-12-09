@@ -50,6 +50,12 @@ type Resource struct {
 	// Numbered reserves restored numeric tab IDs for AddNumberedTab.
 	Numbered      bool
 	BindWorkspace GitWorkspaceMount
+	// DefaultWidth overrides the shell's default right-panel width in DIPs when
+	// this resource is active and the user has not dragged the divider.
+	DefaultWidth float32
+	// DefaultWidthRatio overrides the shell's default right-panel width as a
+	// fraction of the workspace area (0 < ratio < 1, e.g. 0.35 for 35%).
+	DefaultWidthRatio float32
 }
 
 // Resources is the standalone sample catalog and metadata for built-in tabs.
@@ -201,13 +207,50 @@ type State struct {
 
 // ModuleTab is a dynamic tab registered by a native desktop module.
 type ModuleTab struct {
-	Title     string
-	TitleFunc func() string
-	Icon      *ui.SVG
-	Busy      bool
-	BusyFunc  func() bool
-	Render    func(*ui.Context)
-	OnClose   func()
+	Title             string
+	TitleFunc         func() string
+	Icon              *ui.SVG
+	Busy              bool
+	BusyFunc          func() bool
+	Render            func(*ui.Context)
+	OnClose           func()
+	DefaultWidth      float32
+	DefaultWidthRatio float32
+}
+
+func resolvePanelDefaultWidth(ratio, width, room float32) float32 {
+	if ratio > 0 && ratio < 1 && room > 0 {
+		return room * ratio
+	}
+	if width > 0 {
+		return width
+	}
+	return 0
+}
+
+// ActiveDefaultWidth returns the active tab's declared default width for the
+// given workspace room (preferring DefaultWidthRatio when set), or 0 to use
+// the shell's default panel width.
+func (s *State) ActiveDefaultWidth(room float32) float32 {
+	if s == nil || s.Active == (Tab{}) {
+		return 0
+	}
+	if mt := s.moduleTabs[s.Active]; mt != nil {
+		if w := resolvePanelDefaultWidth(mt.DefaultWidthRatio, mt.DefaultWidth, room); w > 0 {
+			return w
+		}
+	}
+	for _, r := range s.resources {
+		if r.Kind == s.Active.Kind {
+			return resolvePanelDefaultWidth(r.DefaultWidthRatio, r.DefaultWidth, room)
+		}
+	}
+	for _, r := range Resources {
+		if r.Kind == s.Active.Kind {
+			return resolvePanelDefaultWidth(r.DefaultWidthRatio, r.DefaultWidth, room)
+		}
+	}
+	return 0
 }
 
 // OpenModuleTab registers or updates a module-owned tab and activates it.

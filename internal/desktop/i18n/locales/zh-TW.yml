@@ -802,6 +802,12 @@ backup_region: 區域
 backup_restore: 還原
 backup_action_host: 'Host: %{name}'
 backup_restore_storage: 從儲存空間還原
+backup_clean_storage: 清理快取與壓縮資料庫
+backup_clean_storage_action: 立即清理
+backup_clean_storage_done: 已清理儲存空間，釋放 %{size}
+backup_clean_storage_worktrees: 已清理 %{count} 個閒置工作樹
+backup_clean_storage_nothing: 目前沒有可清理的冗餘資料
+backup_clean_storage_failed: 清理儲存空間失敗
 backup_s3: S3
 backup_saved: 設定已儲存
 backup_schedule_enabled: 自動備份

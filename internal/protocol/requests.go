@@ -192,6 +192,7 @@ func (command Command) Durable() bool {
 		"export_configuration",
 		"configuration_sync",
 		"list_backups",
+		"clean_storage",
 		"download_backup",
 		"upload_backup",
 		"read_python_settings",

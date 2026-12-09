@@ -58,3 +58,44 @@ func ReadSessionLeftovers(ctx context.Context, db *sql.Conn, sessions []protocol
 	}
 	return values, nil
 }
+
+// ReadUnusedManagedWorktrees returns non-main project worktrees whose removal
+// has not been recorded and that no non-removed session (or any of its
+// revisions) references.
+func ReadUnusedManagedWorktrees(ctx context.Context, db *sql.Conn) ([]protocol.Worktree, error) {
+	rows, err := db.QueryContext(ctx, `SELECT w.id,w.project,w.path FROM worktrees w
+ WHERE w.main=0 AND w.project IS NOT NULL
+ AND w.id NOT IN (SELECT worktree FROM removed_worktrees)
+ AND NOT EXISTS(SELECT 1 FROM sessions o WHERE o.state!='removed' AND (o.worktree=w.id
+ OR EXISTS(SELECT 1 FROM session_revisions r WHERE r.session=o.id AND r.worktree=w.id)))`)
+	if err != nil {
+		return nil, err
+	}
+	var values []protocol.Worktree
+	for rows.Next() {
+		var tree protocol.Worktree
+		var id string
+		var project sql.NullString
+		if err := rows.Scan(&id, &project, &tree.Path); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if tree.ID, err = protocol.ParseWorktreeID(id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if project.Valid {
+			owner, err := protocol.ParseProjectID(project.String)
+			if err != nil {
+				rows.Close()
+				return nil, err
+			}
+			tree.Project = &owner
+		}
+		values = append(values, tree)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	return values, nil
+}

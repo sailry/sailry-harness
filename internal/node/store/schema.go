@@ -113,6 +113,7 @@ func openWithSchemaSync(ctx context.Context, profile string, node protocol.NodeI
 	if err := applySchemaInitialization(ctx, handle, definition, node); err != nil {
 		return nil, err
 	}
+	pruneExpiredUpgradeCopies(filepath.Join(storage, "backups"), time.Now())
 	knowledge, err := openOrRecoverKnowledgeSync(ctx, storage, fullSync)
 	if err != nil {
 		return nil, err

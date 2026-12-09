@@ -3,12 +3,19 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
+	"syscall"
 
 	"github.com/egoist/mygo/netproxy"
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -52,6 +59,7 @@ func Open(ctx context.Context, launch Launch, elicit func(context.Context, *sdk.
 	}
 	client := sdk.NewClient(&sdk.Implementation{Name: "Sailry", Version: "1"}, options)
 	var transport sdk.Transport
+	lastStatus := new(atomic.Int32)
 	switch launch.Kind {
 	case "stdio":
 		command, err := stdioCommand(launch)
@@ -73,7 +81,7 @@ func Open(ctx context.Context, launch Launch, elicit func(context.Context, *sdk.
 		if err != nil || origin.Host == "" || origin.User != nil || origin.Scheme != "http" && origin.Scheme != "https" {
 			return nil, invalid("MCP URL is invalid")
 		}
-		configured.Transport = headerTransport{base: base, headers: launch.Headers, origin: origin}
+		configured.Transport = headerTransport{base: base, headers: launch.Headers, origin: origin, lastStatus: lastStatus}
 		configured.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		if launch.Kind == "sse" {
 			transport = &sdk.SSEClientTransport{Endpoint: launch.URL, HTTPClient: &configured, MaxEventSize: maxMessage}
@@ -87,15 +95,88 @@ func Open(ctx context.Context, launch Launch, elicit func(context.Context, *sdk.
 	}
 	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
-		return nil, unavailable()
+		var fault *protocol.Fault
+		if errors.As(err, &fault) {
+			return nil, err
+		}
+		status := int(lastStatus.Load())
+		reason := classifyConnectError(launch.Kind, err, status)
+		slog.Warn("mcp connect failed", "kind", launch.Kind, "status", status, "reason", reason)
+		return nil, unavailableWith(reason)
 	}
 	return session, nil
 }
 
+func classifyConnectError(kind string, err error, status int) string {
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return "MCP server connection timed out"
+		}
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			return "MCP server connection timed out"
+		}
+	}
+	if status == http.StatusMethodNotAllowed {
+		switch kind {
+		case "sse":
+			return "MCP server rejected SSE (HTTP 405); try Streamable HTTP"
+		case "streamable-http":
+			return "MCP server rejected Streamable HTTP (HTTP 405); try SSE"
+		default:
+			return "MCP server returned HTTP 405 (Method Not Allowed)"
+		}
+	}
+	if status == http.StatusUnauthorized {
+		return "MCP server requires authentication (HTTP 401)"
+	}
+	if status == http.StatusForbidden {
+		return "MCP server denied access (HTTP 403)"
+	}
+	if status >= 300 && status < 400 {
+		return fmt.Sprintf("MCP server redirected (HTTP %d); check the endpoint URL", status)
+	}
+	if status >= 400 {
+		if text := http.StatusText(status); text != "" {
+			return fmt.Sprintf("MCP server returned HTTP %d (%s)", status, text)
+		}
+		return fmt.Sprintf("MCP server returned HTTP %d", status)
+	}
+	if err == nil {
+		return "MCP server is unavailable"
+	}
+	msg := err.Error()
+	if kind == "sse" && strings.Contains(msg, "missing endpoint") {
+		return "MCP SSE endpoint did not send an event stream; try Streamable HTTP"
+	}
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return "MCP server refused connection"
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return "MCP server host could not be resolved"
+	}
+	var unknownAuth x509.UnknownAuthorityError
+	var hostErr x509.HostnameError
+	var certErr x509.CertificateInvalidError
+	var tlsRecord tls.RecordHeaderError
+	if errors.As(err, &unknownAuth) || errors.As(err, &hostErr) || errors.As(err, &certErr) || errors.As(err, &tlsRecord) {
+		return "MCP server TLS handshake failed"
+	}
+	if strings.Contains(strings.ToLower(msg), "protocol version") {
+		return "MCP server protocol version is not supported"
+	}
+	if kind == "stdio" && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || strings.Contains(msg, "connection closed")) {
+		return "MCP process exited before handshake completed"
+	}
+	return "MCP server is unavailable"
+}
+
 type headerTransport struct {
-	base    http.RoundTripper
-	headers map[string]string
-	origin  *url.URL
+	base       http.RoundTripper
+	headers    map[string]string
+	origin     *url.URL
+	lastStatus *atomic.Int32
 }
 
 // responseReadError distinguishes an incomplete response from a request the
@@ -120,9 +201,15 @@ func (transport headerTransport) RoundTrip(request *http.Request) (*http.Respons
 			}
 		}
 	}
+	if transport.lastStatus != nil {
+		transport.lastStatus.Store(0)
+	}
 	response, err := transport.base.RoundTrip(copy)
 	if err != nil {
 		return response, err
+	}
+	if response != nil && transport.lastStatus != nil && (response.StatusCode < 200 || response.StatusCode >= 300) {
+		transport.lastStatus.Store(int32(response.StatusCode))
 	}
 	if response == nil || response.Body == nil {
 		return response, nil

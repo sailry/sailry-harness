@@ -89,3 +89,33 @@ func TestSessionCleanupDelegatesUnusedWorktrees(t *testing.T) {
 		t.Fatalf("shared checkout was attempted %d times", attempts(shared.ID))
 	}
 }
+
+func TestStartupSweepReclaimsUnusedManagedWorktrees(t *testing.T) {
+	module := serviceTestWorkspaceModule{
+		serviceTestModule: "sweep-fixture",
+		bind: func(*moduleapi.WorkspaceRuntime) (moduleapi.WorkspaceBindings, error) {
+			return moduleapi.WorkspaceBindings{RemoveUnusedWorktree: func(_ context.Context, capture store.ProjectWorktree, beforeRemove func()) (bool, error) {
+				beforeRemove()
+				err := os.Remove(capture.Worktree.Path)
+				return err == nil, err
+			}}, nil
+		},
+	}
+	node := serviceTestNode(t, moduleapi.Assembly{Modules: []moduleapi.Module{module}})
+	project := acceptanceDo[protocol.Project](t, node, protocol.Command{Kind: "register_project", Data: protocol.CommandRegisterProjectPayload{Name: "Sweep fixture", Path: t.TempDir()}})
+	unused := recordWorkspaceFixture(t, node, project.ID, t.TempDir())
+	active := recordWorkspaceFixture(t, node, project.ID, t.TempDir())
+	config := sessionConfigFixture(t, node)
+	acceptanceDo[protocol.Session](t, node, protocol.Command{Kind: "create_session", Data: protocol.CommandCreateSessionPayload{Project: &project.ID, Worktree: &active.ID, Config: &config}})
+
+	removed := node.sweepUnusedManagedWorktrees(node.ctx)
+	if removed != 1 {
+		t.Fatalf("sweepUnusedManagedWorktrees = %d, want 1", removed)
+	}
+	if _, err := os.Stat(unused.Path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unused managed worktree still exists: %v", err)
+	}
+	if _, err := os.Stat(active.Path); err != nil {
+		t.Fatalf("active managed worktree was removed: %v", err)
+	}
+}

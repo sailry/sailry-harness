@@ -821,6 +821,12 @@ backup_region
 backup_restore
 backup_action_host
 backup_restore_storage
+backup_clean_storage
+backup_clean_storage_action
+backup_clean_storage_done
+backup_clean_storage_worktrees
+backup_clean_storage_nothing
+backup_clean_storage_failed
 backup_s3
 backup_saved
 backup_schedule_enabled

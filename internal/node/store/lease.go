@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -179,6 +180,36 @@ type Closed struct {
 	handle   *Handle
 	mu       sync.Mutex
 	finished bool
+}
+
+// Compact checkpoints and truncates the write-ahead log under an exclusive
+// lease, then runs a best-effort VACUUM to reclaim freed pages.
+func (handle *Handle) Compact(ctx context.Context) (bool, error) {
+	exclusive, err := handle.Exclusive(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer exclusive.Close()
+	conn := exclusive.Connection()
+	if conn == nil {
+		return false, errors.New("database writer connection is unavailable")
+	}
+	rows, err := conn.QueryContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
+	if err != nil {
+		return false, err
+	}
+	for rows.Next() {
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return false, err
+	}
+	if _, vacErr := conn.ExecContext(ctx, "VACUUM"); vacErr != nil {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		slog.Info("database vacuum skipped", "error", vacErr)
+	}
+	return true, nil
 }
 
 func (handle *Handle) Pause(ctx context.Context) (*Closed, error) {

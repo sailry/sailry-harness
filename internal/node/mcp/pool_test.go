@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -651,8 +652,9 @@ func TestMCPPoolLargeServerSelectedToolsAndListChanged(t *testing.T) {
 	t.Parallel()
 	t.Run("large server succeeds when selected subset fits budget", func(t *testing.T) {
 		server := sdk.NewServer(&sdk.Implementation{Name: "large", Version: "1"}, nil)
-		for i := range 300 {
-			name := fmt.Sprintf("tool-%03d", i)
+		totalTools := maxTools + 44
+		for i := range totalTools {
+			name := fmt.Sprintf("tool-%04d", i)
 			sdk.AddTool(server, &sdk.Tool{Name: name}, func(context.Context, *sdk.CallToolRequest, struct{}) (*sdk.CallToolResult, any, error) {
 				return &sdk.CallToolResult{}, nil, nil
 			})
@@ -683,18 +685,23 @@ func TestMCPPoolLargeServerSelectedToolsAndListChanged(t *testing.T) {
 		opts := protocol.DefaultPluginMcpOptions()
 		opts.Reuse = true
 
-		// Without a filter, 300 tools still exceeds maxTools (256).
+		// Without a filter, totalTools still exceeds maxTools (1024).
 		unfiltered, err := pool.Acquire(t.Context(), Configuration{Package: reference, Server: "srv", Options: opts})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := unfiltered.List(t.Context()); err == nil {
-			t.Fatal("unfiltered 300-tool server should exceed maxTools")
+			t.Fatalf("unfiltered %d-tool server should exceed maxTools (%d)", totalTools, maxTools)
+		} else {
+			var fault *protocol.Fault
+			if !errors.As(err, &fault) || fault.Code != protocol.ErrorCodeUnavailable || !strings.Contains(fault.Message, fmt.Sprintf("more than %d tools", maxTools)) {
+				t.Fatalf("unfiltered limit error = %v, want clear maxTools message", err)
+			}
 		}
 		_ = unfiltered.Close()
 
 		// With an explicit 3-tool selection, List and ListCached succeed.
-		selected := []string{"tool-001", "tool-150", "tool-299"}
+		selected := []string{"tool-0001", "tool-0500", fmt.Sprintf("tool-%04d", totalTools-1)}
 		lease, err := pool.Acquire(t.Context(), Configuration{Package: reference, Server: "srv", Options: opts, Tools: &selected})
 		if err != nil {
 			t.Fatal(err)

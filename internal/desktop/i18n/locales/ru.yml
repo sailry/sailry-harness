@@ -802,6 +802,12 @@ backup_region: Регион
 backup_restore: Восстановить
 backup_action_host: 'Host: %{name}'
 backup_restore_storage: Восстановить из хранилища
+backup_clean_storage: Очистить хранилище и сжать базу данных
+backup_clean_storage_action: Очистить
+backup_clean_storage_done: Хранилище очищено, освобождено %{size}
+backup_clean_storage_worktrees: 'Удалено неиспользуемых деревьев: %{count}'
+backup_clean_storage_nothing: Хранилище уже очищено
+backup_clean_storage_failed: Не удалось очистить хранилище
 backup_s3: S3
 backup_saved: Настройки сохранены
 backup_schedule_enabled: Автоматическое копирование
