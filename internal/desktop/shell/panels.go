@@ -230,7 +230,7 @@ func (a *App) MountPanel() {
 		} else {
 			if len(a.Panel.Tabs) > 0 || a.PanelOpen {
 				savedW := float32(0)
-				if a.panelResized {
+				if a.panelWidthCustomized() {
 					savedW = a.PanelWidth
 				}
 				a.park(p.mounted, &ConversationPanel{Tabs: slices.Clone(a.Panel.Tabs), Active: a.Panel.Active, History: a.Panel.History(), Open: a.PanelOpen, Width: savedW, project: p.project})

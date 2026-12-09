@@ -189,7 +189,7 @@ func (a *App) mergeFeatureOrder(order []string) []string {
 // prefs are the preferences of the stage on the window (Prefs).
 func (a *App) prefs() Prefs {
 	savedPanelWidth := float32(0)
-	if a.panelResized {
+	if a.panelWidthCustomized() {
 		savedPanelWidth = a.PanelWidth
 	}
 	p := Prefs{

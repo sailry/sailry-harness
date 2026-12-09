@@ -583,7 +583,7 @@ func (a *App) frame(c *ui.Context, root ui.Element) frame {
 	// sidebar's motion does not toggle it.
 	nav := f.navWidth * navTarget
 	room := w - RailWidth - nav
-	if !a.panelResized && a.PanelWidth > 0 && a.PanelWidth != a.panelAutoWidth {
+	if a.panelWidthCustomized() {
 		a.panelResized = true
 	}
 	if !a.panelResized {
@@ -919,6 +919,10 @@ func (a *App) wideNativePanel() bool {
 
 func (a *App) scopedNativePanelWidth() bool {
 	return a.nativePanelActive() && !a.pluginDetailsWide && (a.nativeWorkspace.DefaultDetailsRatio > 0 || a.nativeWorkspace.DefaultDetailsWidth > 0)
+}
+
+func (a *App) panelWidthCustomized() bool {
+	return a.panelResized || (a.PanelWidth > 0 && a.PanelWidth != a.panelAutoWidth)
 }
 
 func (a *App) defaultPanelWidth(room float32) float32 {
