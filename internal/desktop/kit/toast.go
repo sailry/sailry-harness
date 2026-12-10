@@ -45,9 +45,9 @@ const (
 	toastMax  = 420
 	toastGap  = 12
 	toastPeek = 12
-	// A toast's frost lets the page under it show clearly through its
-	// blur, lighter than a popover's.
-	toastTint = 0.4
+	// A toast's frost shares the unified floating panel opacity in dark mode
+	// (and FloatingTintLight in light mode).
+	toastTint = FloatingTint
 )
 
 // Lobe MyGo's motion eases.
