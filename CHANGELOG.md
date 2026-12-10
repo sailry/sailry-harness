@@ -3,6 +3,13 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.18](https://github.com/sailry/sailry-harness/releases/tag/v0.4.18)
+
+- Add a built-in, non-removable Default Group (`team:default`) to the Bot contact list that dynamically tracks all roles without pinning itself to the top.
+- Add Bot sidebar right-click Pin/Unpin (persisted via `set_pinned` in `bot.json` with pinned-first ordering) and Add External Channel actions.
+- Enable the Overview/Inspector button and card on unsent draft Bot and Group conversations so project members and context can be configured before the first message.
+- Improve light-mode description text contrast across the Bot sidebar, inspector, and desktop theme tokens, refresh bundled model metadata, and update README documentation.
+
 ## [0.4.17](https://github.com/sailry/sailry-harness/releases/tag/v0.4.17)
 
 - Upgrade `github.com/egoist/mygo` to `v0.11.1` and `vercel-labs/agent-desktop` to `v1.4.0`.
