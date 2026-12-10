@@ -21,7 +21,6 @@
   <a href="https://github.com/sailry/sailry-harness/releases/latest"><img src="https://img.shields.io/github/v/release/sailry/sailry-harness?style=flat-square&amp;color=6366f1" alt="Latest Release"></a>
   <a href="https://github.com/sailry/sailry-harness/stargazers"><img src="https://img.shields.io/github/stars/sailry/sailry-harness?style=flat-square&amp;color=yellow" alt="GitHub Stars"></a>
   <a href="https://discord.gg/MCDktmDey"><img src="https://img.shields.io/badge/chat-Discord-5865F2?style=flat-square&amp;logo=discord&amp;logoColor=white" alt="Discord"></a>
-  <a href="https://linux.do"><img src="https://img.shields.io/badge/community-LINUX%20DO-1f2937?style=flat-square" alt="LINUX DO Community"></a>
   <a href="https://awesomemygo.dev/apps/sailry"><img src="https://awesomemygo.dev/badge.svg" height="20" alt="Listed on Awesome MyGo"></a>
 </p>
 
@@ -186,7 +185,7 @@ Anonymous error reports and feature counts are enabled by default. They do not i
 
 ### Community
 
-[Discord](https://discord.gg/MCDktmDey) · [GitHub Issues](https://github.com/sailry/sailry-harness/issues)
+[Discord](https://discord.gg/MCDktmDey) · [LINUX DO](https://linux.do) · [GitHub Issues](https://github.com/sailry/sailry-harness/issues)
 
 <p align="center">
   <img src="assets/readme/wechat.png" width="160" alt="WeChat QR code for the Sailry community">
