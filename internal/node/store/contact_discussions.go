@@ -10,6 +10,14 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+// DefaultTeamContactID identifies the built-in default group directory contact
+// whose members automatically track all configured roles.
+const DefaultTeamContactID = "default"
+
+func isDefaultTeamDirectory(a *protocol.ConversationAssociation) bool {
+	return a != nil && a.IsDirectoryDiscussion() && a.Directory == DirectoryTeam && a.ID == DefaultTeamContactID
+}
+
 // Read the current authenticated user's contact. A deleted contact remains a
 // readable transcript, but cannot admit turns or start a new assignment.
 func contactSelection(ctx context.Context, db *sql.Conn, a *protocol.ConversationAssociation) (protocol.ProjectTaskOwnerSelection, string, *protocol.RoleModel, error) {
@@ -19,6 +27,24 @@ func contactSelection(ctx context.Context, db *sql.Conn, a *protocol.Conversatio
 	}
 	if _, err := directoryRule(ctx, a); err != nil {
 		return target, "", nil, err
+	}
+	if isDefaultTeamDirectory(a) {
+		roles, err := ReadRoles(ctx, db)
+		if err != nil {
+			return target, "", nil, err
+		}
+		if len(roles) == 0 {
+			return target, "", nil, fault(protocol.ErrorCodePermissionDenied, "no roles are configured")
+		}
+		var model *protocol.RoleModel
+		for _, role := range roles {
+			if isValidRoleModel(role.Model) {
+				cp := *role.Model
+				model = &cp
+				break
+			}
+		}
+		return target, "Default group", model, nil
 	}
 	roleID, err := protocol.ParseRoleID(a.ID)
 	if err != nil || roleID == (protocol.RoleID{}) || roleID.String() != a.ID {
@@ -228,12 +254,23 @@ func contactReplyInputsWithMode(ctx context.Context, db *sql.Conn, a *protocol.C
 	var members []protocol.RoleID
 	var lead protocol.RoleID
 	if a.Directory == DirectoryTeam {
-		team, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", a.ID)
-		if err != nil {
-			return nil, 0, err
-		}
-		if team != nil && team.Lead != nil {
-			members, lead = team.Members, *team.Lead
+		if a.ID == DefaultTeamContactID {
+			roles, err := ReadRoles(ctx, db)
+			if err != nil {
+				return nil, 0, err
+			}
+			members = make([]protocol.RoleID, 0, len(roles))
+			for _, role := range roles {
+				members = append(members, role.ID)
+			}
+		} else {
+			team, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", a.ID)
+			if err != nil {
+				return nil, 0, err
+			}
+			if team != nil && team.Lead != nil {
+				members, lead = team.Members, *team.Lead
+			}
 		}
 	}
 	var addressed []protocol.ConversationReference

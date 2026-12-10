@@ -280,6 +280,7 @@ type controller struct {
 	stateLoading       bool
 	stateRetryAt       time.Time
 	contactPermissions map[string]protocol.Permission
+	pinnedContacts     map[string]int64
 	channels           []bot.ChannelConfig
 	channelStatuses    []bot.IMChannelStatus
 	builtinDrivers     []bot.ChannelDriver
@@ -305,6 +306,7 @@ func newController(parent context.Context, services viewapi.Services, visible fu
 		roleDetails:        make(map[string]roleMeta),
 		teamDetails:        make(map[string]teamMeta),
 		contactPermissions: make(map[string]protocol.Permission),
+		pinnedContacts:     make(map[string]int64),
 		builtinDrivers:     slices.Clone(bot.ChannelDrivers),
 		conversations:      make(map[convKey]viewapi.Conversation),
 		sessionPreviews:    make(map[protocol.SessionID]sessionPreviewEntry),
@@ -398,6 +400,7 @@ func (p *controller) sync() {
 		p.stateNode = active
 		p.stateLoaded = false
 		p.stateRetryAt = time.Time{}
+		clear(p.pinnedContacts)
 	}
 	if !p.stateLoaded && !p.stateLoading && p.connected() && !time.Now().Before(p.stateRetryAt) {
 		p.refreshBotState()
@@ -536,6 +539,10 @@ func (p *controller) rebuildCatalog() {
 				p.applySessionMeta(&c, *desk.current)
 			}
 		}
+		if pinnedAt, ok := p.pinnedContacts[key]; ok {
+			c.Pinned = true
+			c.PinnedAt = pinnedAt
+		}
 		p.contacts = append(p.contacts, c)
 		p.contactByKey[key] = c
 	}
@@ -597,13 +604,83 @@ func (p *controller) rebuildCatalog() {
 				p.applySessionMeta(&c, *desk.current)
 			}
 		}
+		if pinnedAt, ok := p.pinnedContacts[key]; ok {
+			c.Pinned = true
+			c.PinnedAt = pinnedAt
+		}
+		p.contacts = append(p.contacts, c)
+		p.contactByKey[key] = c
+	}
+
+	if len(snap.Roles) > 0 {
+		key := bot.DefaultGroupContactKey
+		meta := teamMeta{
+			Members:      make([]protocol.RoleID, 0, len(snap.Roles)),
+			MemberModels: make(map[protocol.RoleID]string, len(snap.Roles)),
+		}
+		avatars := make([]string, 0, len(snap.Roles))
+		members := make([]MemberView, 0, len(snap.Roles))
+		for _, role := range snap.Roles {
+			meta.Members = append(meta.Members, role.ID)
+			icon := ""
+			if role.Appearance != nil {
+				icon = role.Appearance.Icon
+			}
+			if icon == "" {
+				icon = kit.BotAvatarFor(role.ID.String())
+			}
+			avatars = append(avatars, icon)
+			if role.Model != nil && strings.TrimSpace(role.Model.Model) != "" {
+				meta.MemberModels[role.ID] = strings.TrimSpace(role.Model.Model)
+			}
+			members = append(members, MemberView{
+				Key:         "role:" + role.ID.String(),
+				ID:          role.ID.String(),
+				Name:        strings.TrimSpace(role.Name),
+				Icon:        icon,
+				Description: strings.TrimSpace(role.Description),
+			})
+		}
+		p.teamDetails[key] = meta
+		c := ContactView{
+			Key:           key,
+			ID:            bot.DefaultGroupID,
+			Kind:          "group",
+			Name:          i18n.In("en", "team_default"),
+			MemberAvatars: avatars,
+			Members:       members,
+			Node:          nodeID,
+			Builtin:       true,
+		}
+		if desk, found := desks[key]; found {
+			c.LastActivity = desk.last
+			c.Replying = desk.replying
+			if desk.current != nil {
+				p.applySessionMeta(&c, *desk.current)
+			}
+		}
+		if pinnedAt, ok := p.pinnedContacts[key]; ok {
+			c.Pinned = true
+			c.PinnedAt = pinnedAt
+		}
 		p.contacts = append(p.contacts, c)
 		p.contactByKey[key] = c
 	}
 
 	slices.SortFunc(p.contacts, func(a, b ContactView) int {
+		if a.Pinned != b.Pinned {
+			if a.Pinned {
+				return -1
+			}
+			return 1
+		}
 		if c := cmp.Compare(b.LastActivity, a.LastActivity); c != 0 {
 			return c
+		}
+		if a.Pinned && b.Pinned {
+			if c := cmp.Compare(b.PinnedAt, a.PinnedAt); c != 0 {
+				return c
+			}
 		}
 		if a.Kind != b.Kind {
 			if a.Kind == "bot" {
@@ -662,6 +739,9 @@ func (p *controller) deskRecipient(s viewapi.Session) string {
 			return "role:" + a.ID
 		}
 	case bot.SquadDeskAssociation:
+		if a.ID == bot.DefaultGroupID && s.Roles.Team == nil && s.Roles.Execution == protocol.ConversationExecutionTeam {
+			return bot.DefaultGroupContactKey
+		}
 		if s.Roles.Team != nil && s.Roles.Team.ID.String() == a.ID {
 			return "team:" + a.ID
 		}
@@ -1012,11 +1092,43 @@ func (p *controller) refreshBotState() {
 		if snap.ContactPermissions != nil {
 			p.contactPermissions = snap.ContactPermissions
 		}
+		if snap.PinnedContacts != nil {
+			p.pinnedContacts = snap.PinnedContacts
+		} else {
+			p.pinnedContacts = make(map[string]int64)
+		}
 		p.channels = snap.Channels
 		p.channelStatuses = snap.ChannelStatuses
 		if len(snap.BuiltinDrivers) > 0 {
 			p.builtinDrivers = snap.BuiltinDrivers
 		}
+		p.rebuildCatalog()
 		p.invalidate()
+	})
+}
+
+func (p *controller) toggleContactPinned(contactKey string) {
+	if p == nil || contactKey == "" {
+		return
+	}
+	_, currentlyPinned := p.pinnedContacts[contactKey]
+	nextPinned := !currentlyPinned
+	if p.pinnedContacts == nil {
+		p.pinnedContacts = make(map[string]int64)
+	}
+	if nextPinned {
+		p.pinnedContacts[contactKey] = time.Now().UnixMilli()
+	} else {
+		delete(p.pinnedContacts, contactKey)
+	}
+	p.rebuildCatalog()
+	p.invalidate()
+	p.callBotAction("set_pinned", map[string]any{
+		"target": contactKey,
+		"pinned": nextPinned,
+	}, func(_ json.RawMessage, err error) {
+		if err != nil {
+			p.refreshBotState()
+		}
 	})
 }

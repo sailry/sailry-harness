@@ -40,6 +40,7 @@ func (s *BotService) AllowProfileScope() bool { return true }
 func (s *BotService) RegisteredCommands() map[string]moduleapi.CommandPolicy {
 	return map[string]moduleapi.CommandPolicy{
 		"set_permission":   {ConfigurationWrite: true},
+		"set_pinned":       {ConfigurationWrite: true},
 		"save_channel":     {ConfigurationWrite: true},
 		"delete_channel":   {ConfigurationWrite: true},
 		"start_channel_qr": {ConfigurationWrite: true},
@@ -158,6 +159,10 @@ func (s *BotService) Call(ctx context.Context, _ protocol.NodeID, _ protocol.Req
 		if err != nil {
 			return nil, err
 		}
+		pinned, err := s.store.PinnedContacts()
+		if err != nil {
+			return nil, err
+		}
 		channels, err := s.store.ListPublicChannels()
 		if err != nil {
 			return nil, err
@@ -168,6 +173,7 @@ func (s *BotService) Call(ctx context.Context, _ protocol.NodeID, _ protocol.Req
 		}
 		return json.Marshal(StateSnapshot{
 			ContactPermissions: perms,
+			PinnedContacts:     pinned,
 			Channels:           channels,
 			BuiltinDrivers:     slices.Clone(bot.ChannelDrivers),
 			ChannelStatuses:    statuses,
@@ -185,6 +191,22 @@ func (s *BotService) Call(ctx context.Context, _ protocol.NodeID, _ protocol.Req
 			return nil, err
 		}
 		if err := s.store.SetContactPermission(req.Target, req.Permission); err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"ok": true})
+
+	case "set_pinned":
+		if err := s.requireLocalOwner(ctx); err != nil {
+			return nil, err
+		}
+		var req struct {
+			Target string `json:"target"`
+			Pinned bool   `json:"pinned"`
+		}
+		if err := json.Unmarshal(call.Input, &req); err != nil {
+			return nil, err
+		}
+		if err := s.store.SetContactPinned(req.Target, req.Pinned); err != nil {
 			return nil, err
 		}
 		return json.Marshal(map[string]any{"ok": true})

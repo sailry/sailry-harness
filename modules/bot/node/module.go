@@ -209,6 +209,33 @@ func (m module) resolveLiveContact(ctx context.Context, host moduleapi.Host, inv
 		return ContactInfo{}, false, nil
 	}
 	// Group (SquadDeskAssociation)
+	if a.ID == bot.DefaultGroupID {
+		if roles.Team != nil || roles.Execution != protocol.ConversationExecutionTeam {
+			return ContactInfo{}, false, nil
+		}
+		allRoles, err := host.ListRoles(ctx)
+		if err != nil {
+			return ContactInfo{}, false, err
+		}
+		if len(allRoles) == 0 {
+			return ContactInfo{}, false, nil
+		}
+		speaker := ""
+		if roles.SelectedRole != (protocol.RoleID{}) {
+			if !slices.ContainsFunc(allRoles, func(r protocol.RoleProfile) bool { return r.ID == roles.SelectedRole }) {
+				return ContactInfo{}, false, nil
+			}
+			speaker = "role:" + roles.SelectedRole.String()
+		}
+		return ContactInfo{
+			Key:           bot.DefaultGroupContactKey,
+			Kind:          "group",
+			ID:            bot.DefaultGroupID,
+			Speaker:       speaker,
+			IsGroupLead:   true,
+			GroupObserver: roles.GroupObserver,
+		}, true, nil
+	}
 	if roles.Team == nil || roles.Team.ID.String() != a.ID {
 		return ContactInfo{}, false, nil
 	}

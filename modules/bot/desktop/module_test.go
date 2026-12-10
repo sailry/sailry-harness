@@ -90,8 +90,25 @@ func TestRegisterAndCatalog(t *testing.T) {
 	ctrl := newController(ctx, services, func() bool { return true }, defaultConfig(), nil)
 	defer ctrl.close()
 	ctrl.sync()
-	if len(ctrl.contacts) != 2 {
-		t.Fatalf("contacts len = %d, want 2", len(ctrl.contacts))
+	if len(ctrl.contacts) != 3 {
+		t.Fatalf("contacts len = %d, want 3 (1 bot + 1 custom group + built-in default group)", len(ctrl.contacts))
+	}
+	// Default group must NOT be pinned ahead of bots when timestamps are equal.
+	if ctrl.contacts[0].Kind != "bot" {
+		t.Fatalf("contacts[0].Kind = %q, want bot (default group must not be pinned)", ctrl.contacts[0].Kind)
+	}
+	defGroup, ok := ctrl.contactByKey[bot.DefaultGroupContactKey]
+	if !ok {
+		t.Fatalf("expected built-in default group %q in catalog", bot.DefaultGroupContactKey)
+	}
+	if !defGroup.Builtin || defGroup.Kind != "group" || len(defGroup.Members) != len(snap.Roles) {
+		t.Fatalf("default group = %+v, want Builtin=true Kind=group Members=%d", defGroup, len(snap.Roles))
+	}
+	if ready, _, _, _ := ctrl.contactReadiness(defGroup); !ready {
+		t.Fatal("default group should be ready whenever roles exist")
+	}
+	if assoc, draft := ctrl.deskAssociation(defGroup); assoc == nil || assoc.ID != bot.DefaultGroupID || !draft.DefaultTeam {
+		t.Fatalf("default group association=%+v draft=%+v", assoc, draft)
 	}
 	ct, ok := ctrl.selectedContact()
 	if !ok {
@@ -618,5 +635,38 @@ func TestOpenSessionClaimsBotAndGroupDesksOnly(t *testing.T) {
 	// 3. Regular project session is NOT claimed, so it falls through to ConversationPage.
 	if ctrl.openSession(nodeID.String(), projectSessionID.String()) {
 		t.Fatal("openSession unexpectedly claimed a project session")
+	}
+}
+
+func TestToggleContactPinnedSortsFirst(t *testing.T) {
+	nodeID := protocol.NodeID{0x02}
+	roleID := protocol.NewRoleID()
+	snap := &protocol.Snapshot{
+		Roles: []protocol.RoleProfile{
+			{ID: roleID, Name: "Coder"},
+		},
+	}
+	services := viewapi.Services{
+		Node:      nodeID,
+		Connected: func() bool { return true },
+		Snapshot:  func(protocol.NodeID) (*protocol.Snapshot, bool) { return snap, true },
+	}
+	ctrl := newController(t.Context(), services, func() bool { return true }, defaultConfig(), nil)
+	defer ctrl.close()
+	ctrl.sync()
+	if len(ctrl.contacts) != 2 || ctrl.contacts[0].Kind != "bot" {
+		t.Fatalf("initial order = %+v, want bot before default group", ctrl.contacts)
+	}
+
+	// Pinning the default group moves it to the top.
+	ctrl.toggleContactPinned(bot.DefaultGroupContactKey)
+	if !ctrl.contacts[0].Pinned || ctrl.contacts[0].Key != bot.DefaultGroupContactKey {
+		t.Fatalf("after pin contacts[0] = %+v, want pinned default group", ctrl.contacts[0])
+	}
+
+	// Unpinning restores normal sort order (bot before default group).
+	ctrl.toggleContactPinned(bot.DefaultGroupContactKey)
+	if ctrl.contacts[0].Pinned || ctrl.contacts[0].Kind != "bot" {
+		t.Fatalf("after unpin contacts[0] = %+v, want unpinned bot first", ctrl.contacts[0])
 	}
 }

@@ -1135,6 +1135,9 @@ func (r *Runtime) saveTeamMemberModel(teamID, roleID string, choice *composer.Me
 
 // groupMemberMentions follows the same coordinator-led team as directory admission.
 func (r *Runtime) groupMemberMentions(session protocol.Session, draft *viewapi.ConversationDraft) bool {
+	if isDefaultDirectoryTeamSession(session) || draft != nil && draft.DefaultTeam {
+		return true
+	}
 	var id protocol.TeamID
 	if isDirectoryTeamSession(session) {
 		id = session.Roles.Team.ID
@@ -1161,11 +1164,21 @@ func isDirectoryTeamSession(session protocol.Session) bool {
 		session.Association.ID == session.Roles.Team.ID.String()
 }
 
+func isDefaultDirectoryTeamSession(session protocol.Session) bool {
+	return session.Project == nil &&
+		session.Association != nil &&
+		session.Association.Members == nil &&
+		session.Association.Channel == nil &&
+		session.Association.Directory == "team" &&
+		session.Association.ID == "default" &&
+		session.Roles.Team == nil
+}
+
 // isFixedRosterSession reports whether the Node rejects set_session_team and
 // set_session_member_model on this session because its contact or named group
 // chat determines the roster.
 func isFixedRosterSession(session protocol.Session) bool {
-	if isDirectoryTeamSession(session) {
+	if isDirectoryTeamSession(session) || isDefaultDirectoryTeamSession(session) {
 		return true
 	}
 	if session.Association == nil {
@@ -1260,11 +1273,17 @@ func mentionScope(s protocol.Session, exists bool, selected string, draft *viewa
 		if isDirectoryTeamSession(s) {
 			return recipientScope{team: s.Roles.Team.ID.String()}
 		}
+		if isDefaultDirectoryTeamSession(s) {
+			return recipientScope{team: defaultTeamID}
+		}
 		if s.Association.IsGroupChat() && s.Project == nil && s.Delegation == nil && s.Config.Resource == nil && s.Config.Assistant == nil {
 			return recipientScope{group: true, members: s.Association.Members}
 		}
 		if s.Project == nil && s.Delegation == nil && s.Config.Resource == nil && s.Config.Assistant == nil {
 			if draft != nil && draft.Project == (protocol.ProjectID{}) {
+				if draft.DefaultTeam {
+					return recipientScope{team: defaultTeamID}
+				}
 				if draft.Team != (protocol.TeamID{}) {
 					return recipientScope{team: draft.Team.String()}
 				}
@@ -1286,10 +1305,12 @@ func mentionScope(s protocol.Session, exists bool, selected string, draft *viewa
 	scope := recipientScope{team: selected}
 	if draft != nil {
 		scope.role = draft.Role
-		if draft.Team != (protocol.TeamID{}) {
+		if draft.DefaultTeam {
+			scope.team = defaultTeamID
+		} else if draft.Team != (protocol.TeamID{}) {
 			scope.team = draft.Team.String()
 		}
-		scope.group = draft.Association.IsGroupChat() && draft.Project == (protocol.ProjectID{}) && draft.Role == (protocol.RoleID{}) && draft.Team == (protocol.TeamID{})
+		scope.group = draft.Association.IsGroupChat() && draft.Project == (protocol.ProjectID{}) && draft.Role == (protocol.RoleID{}) && draft.Team == (protocol.TeamID{}) && !draft.DefaultTeam
 		if scope.group {
 			scope.members = draft.Association.Members
 		}

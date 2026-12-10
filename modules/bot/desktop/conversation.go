@@ -76,6 +76,12 @@ func (p *controller) contactReadiness(ct ContactView) (bool, string, string, str
 	if !ok {
 		return true, "", "", ""
 	}
+	if ct.Key == bot.DefaultGroupContactKey {
+		if len(meta.Members) == 0 {
+			return false, "bot_group_members_needed", "bot_card_group_settings", "group"
+		}
+		return true, "", "", ""
+	}
 	if len(meta.Members) == 0 {
 		return false, "bot_group_members_needed", "bot_card_group_settings", "group"
 	}
@@ -92,6 +98,14 @@ func (p *controller) deskAssociation(ct ContactView) (*viewapi.ConversationAssoc
 	assoc := &viewapi.ConversationAssociation{Namespace: p.cfg.namespace}
 	var draft viewapi.ConversationDraft
 	if ct.Kind == "group" {
+		if ct.ID == bot.DefaultGroupID {
+			assoc.Kind = bot.SquadDeskAssociation
+			assoc.ID = bot.DefaultGroupID
+			assoc.RequestedDirectory = "team"
+			draft.DefaultTeam = true
+			draft.Association = assoc
+			return assoc, draft
+		}
 		teamID, err := protocol.ParseTeamID(ct.ID)
 		if err != nil {
 			return nil, draft
@@ -177,7 +191,7 @@ func (p *controller) mountConversation(ct ContactView) viewapi.Conversation {
 				current = ct
 			}
 			return viewapi.ConversationIdentity{
-				Name:        current.Name,
+				Name:        contactDisplayName(renderCtx, current),
 				Description: current.Description,
 				Avatar:      func(c *ui.Context, size float32) { renderContactAvatar(c, current, size, kit.BotIdle) },
 			}
@@ -188,7 +202,7 @@ func (p *controller) mountConversation(ct ContactView) viewapi.Conversation {
 				current = ct
 			}
 			return viewapi.ConversationIdentity{
-				Name:   current.Name,
+				Name:   contactDisplayName(renderCtx, current),
 				Avatar: func(c *ui.Context, size float32) { renderContactAvatar(c, current, size, kit.BotMotionOf(c)) },
 			}
 		},

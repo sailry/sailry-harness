@@ -59,6 +59,7 @@ type ChannelEffect struct {
 type storeData struct {
 	Version            int                            `json:"version"`
 	ContactPermissions map[string]protocol.Permission `json:"contact_permissions,omitempty"`
+	PinnedContacts     map[string]int64               `json:"pinned_contacts,omitempty"`
 	Channels           []ChannelConfig                `json:"channels,omitempty"`
 	IMCursors          map[string]string              `json:"im_cursors,omitempty"`
 	Receipts           []ChannelReceipt               `json:"receipts,omitempty"`
@@ -178,6 +179,44 @@ func (s *Store) SetContactPermission(target string, perm protocol.Permission) er
 		return nil
 	}
 	data.ContactPermissions[key] = perm
+	return s.saveLocked(data)
+}
+
+// PinnedContacts returns a copy of all pinned contact keys mapped to their
+// pin timestamp (Unix milliseconds).
+func (s *Store) PinnedContacts() (map[string]int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data, err := s.loadLocked()
+	if err != nil {
+		return nil, err
+	}
+	if len(data.PinnedContacts) == 0 {
+		return map[string]int64{}, nil
+	}
+	return maps.Clone(data.PinnedContacts), nil
+}
+
+// SetContactPinned pins or unpins a Bot or Group contact in the sidebar.
+func (s *Store) SetContactPinned(target string, pinned bool) error {
+	key := NormalizeContactKey(target)
+	if key == "" {
+		return errors.New("invalid contact key")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data, err := s.loadLocked()
+	if err != nil {
+		return err
+	}
+	if pinned {
+		if data.PinnedContacts == nil {
+			data.PinnedContacts = map[string]int64{}
+		}
+		data.PinnedContacts[key] = time.Now().UnixMilli()
+	} else if data.PinnedContacts != nil {
+		delete(data.PinnedContacts, key)
+	}
 	return s.saveLocked(data)
 }
 

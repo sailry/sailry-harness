@@ -26,6 +26,7 @@ type IMChannelStatus struct {
 // StateSnapshot is returned by the "get_state" native module action.
 type StateSnapshot struct {
 	ContactPermissions map[string]protocol.Permission `json:"contact_permissions"`
+	PinnedContacts     map[string]int64               `json:"pinned_contacts,omitempty"`
 	Channels           []ChannelConfig                `json:"channels"`
 	BuiltinDrivers     []ChannelDriver                `json:"builtin_drivers"`
 	ChannelStatuses    []IMChannelStatus              `json:"channel_statuses,omitempty"`

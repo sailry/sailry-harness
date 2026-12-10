@@ -27,6 +27,13 @@ const (
 
 	// DefaultBotID identifies the built-in default Bot when present.
 	DefaultBotID = "default"
+
+	// DefaultGroupID identifies the built-in default group whose members
+	// automatically track all configured roles.
+	DefaultGroupID = "default"
+
+	// DefaultGroupContactKey is the canonical contact key for the built-in default group.
+	DefaultGroupContactKey = "team:" + DefaultGroupID
 )
 
 // NormalizeContactKey canonicalizes a contact key ("role:<uuid>", "team:<uuid>",
@@ -49,6 +56,9 @@ func NormalizeContactKey(raw string) string {
 		}
 		return "role:" + parsed.String()
 	case "team":
+		if id == DefaultGroupID {
+			return DefaultGroupContactKey
+		}
 		parsed, err := protocol.ParseTeamID(id)
 		if err != nil || parsed == (protocol.TeamID{}) {
 			return ""

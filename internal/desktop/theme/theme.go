@@ -444,7 +444,7 @@ func (p *Palette) Description() ui.Color {
 	if p.Dark {
 		return p.MutedForeground.Alpha(0.82)
 	}
-	return p.MutedForeground.Alpha(0.88)
+	return p.MutedForeground.Alpha(0.76)
 }
 
 // Separator is the hairline between a card's rows: Lobe MyGo's Split token in
@@ -536,7 +536,7 @@ func (p *Palette) SecondaryInk() ui.Color {
 	if p.Dark {
 		return p.MutedForeground.Alpha(0.74)
 	}
-	return p.MutedForeground.Alpha(0.82)
+	return p.MutedForeground.Alpha(0.72)
 }
 
 // LinkInk returns a unified, readable foreground ink for links, entity mentions,

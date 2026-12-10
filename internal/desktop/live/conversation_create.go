@@ -282,6 +282,11 @@ func (x *conversationActions) captureStartScope(input *protocol.ConversationStar
 	input.Association = x.association
 	if draft := x.draft; draft != nil {
 		input.Association = draft.Association
+		if draft.DefaultTeam {
+			input.Execution = protocol.ConversationExecutionTeam
+			input.Team, input.Role, input.Models = nil, nil, nil
+			return nil
+		}
 		if draft.Team != (protocol.TeamID{}) && x.comp.Team != draft.Team.String() {
 			return fileActionFault(protocol.ErrorCodeConflict, "draft team changed")
 		}

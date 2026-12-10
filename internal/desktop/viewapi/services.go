@@ -48,13 +48,14 @@ type Terminal struct {
 }
 
 // ConversationDraft supplies the project, association and execution scope for
-// a new conversation. A zero Project means no project. Team and Role are
-// mutually exclusive; leaving both zero keeps the default scope.
+// a new conversation. A zero Project means no project. Team, Role and
+// DefaultTeam are mutually exclusive; leaving all zero keeps the default scope.
 type ConversationDraft struct {
 	Project     protocol.ProjectID
 	Association *protocol.ConversationAssociation
 	Team        protocol.TeamID
 	Role        protocol.RoleID
+	DefaultTeam bool
 }
 
 // ConversationIdentity gives the welcome surface a name, optional description and optional avatar.

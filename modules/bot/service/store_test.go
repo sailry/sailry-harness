@@ -131,3 +131,27 @@ func TestStorePermissionsAndChannels(t *testing.T) {
 		t.Fatalf("PendingEffects = %v, %v", pending, err)
 	}
 }
+
+func TestStorePinnedContacts(t *testing.T) {
+	store := NewStore(t.TempDir())
+	if err := store.SetContactPinned(DefaultGroupContactKey, true); err != nil {
+		t.Fatalf("SetContactPinned default group: %v", err)
+	}
+	pinned, err := store.PinnedContacts()
+	if err != nil {
+		t.Fatalf("PinnedContacts: %v", err)
+	}
+	if pinned[DefaultGroupContactKey] <= 0 {
+		t.Fatalf("expected %q pinned timestamp > 0, got %v", DefaultGroupContactKey, pinned)
+	}
+	if err := store.SetContactPinned(DefaultGroupContactKey, false); err != nil {
+		t.Fatalf("SetContactPinned unpin: %v", err)
+	}
+	pinned, err = store.PinnedContacts()
+	if err != nil {
+		t.Fatalf("PinnedContacts after unpin: %v", err)
+	}
+	if _, exists := pinned[DefaultGroupContactKey]; exists {
+		t.Fatalf("expected %q removed after unpin, got %v", DefaultGroupContactKey, pinned)
+	}
+}

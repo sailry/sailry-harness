@@ -413,7 +413,7 @@ func (r *Runtime) scopedCatalogReferences(cv *viewmodel.Conversation, comp *comp
 	key := r.composerReferencesKey(cv, comp, catalog.modelsGen)
 	session, exists := r.session(cv.ID)
 	recipients := mentionScope(session, exists, comp.Team, draft)
-	if isDirectoryTeamSession(session) || draft != nil && draft.Association != nil && draft.Association.RequestedDirectory == "team" {
+	if isDirectoryTeamSession(session) || isDefaultDirectoryTeamSession(session) || draft != nil && draft.Association != nil && draft.Association.RequestedDirectory == "team" {
 		if !r.groupMemberMentions(session, draft) {
 			// A group with no lead has no individually addressable speakers.
 			recipients.members = &protocol.GroupChatMembers{}

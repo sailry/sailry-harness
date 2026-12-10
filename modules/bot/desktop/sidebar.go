@@ -272,6 +272,16 @@ func (p *controller) refreshSessionPreviews() {
 	})
 }
 
+func contactDisplayName(c *ui.Context, ct ContactView) string {
+	if ct.Builtin && ct.Kind == "group" {
+		if c != nil {
+			return i18n.T(c, "team_default")
+		}
+		return i18n.In("en", "team_default")
+	}
+	return ct.Name
+}
+
 func renderContactAvatar(c *ui.Context, ct ContactView, size float32, motion kit.BotMotion) {
 	if ct.Kind == "group" {
 		kit.SquadAvatarMoving(c, ct.ID, ct.MemberAvatars, size, motion)
@@ -286,6 +296,7 @@ func renderContactAvatar(c *ui.Context, ct ContactView, size float32, motion kit
 
 func (p *controller) renderSidebar(c *ui.Context) {
 	pal := theme.Of(c)
+	dlg := channelDialogOf(c)
 	openEditor := func(kind string) func() {
 		return func() {
 			if p.services.OpenRosterEditor != nil {
@@ -356,7 +367,7 @@ func (p *controller) renderSidebar(c *ui.Context) {
 		filtered := make([]ContactView, 0, len(p.contacts))
 		for _, ct := range p.contacts {
 			if query != "" {
-				name := strings.ToLower(ct.Name)
+				name := strings.ToLower(contactDisplayName(c, ct))
 				prev := strings.ToLower(p.contactPreview(c, ct))
 				desc := strings.ToLower(ct.Description)
 				if !strings.Contains(name, query) && !strings.Contains(prev, query) && !strings.Contains(desc, query) {
@@ -380,9 +391,15 @@ func (p *controller) renderSidebar(c *ui.Context) {
 				selected := p.selectedKey == ct.Key && p.activeNode() == ct.Node
 				badge := p.contactBadge(c, ct)
 				rowKey := ct.Node.String() + "/" + ct.Key
+				displayName := contactDisplayName(c, ct)
+				pinLabel := i18n.T(c, "bot_contact_pin")
+				if ct.Pinned {
+					pinLabel = i18n.T(c, "bot_contact_unpin")
+				}
+				addChannelLabel := i18n.T(c, "bot_channel_add")
 				editLabel := i18n.T(c, "bot_contact_edit")
 				deleteLabel := i18n.T(c, "bot_contact_delete")
-				row := ui.ButtonBase(c.Key(rowKey)).Label(ct.Name).FillWidth().
+				row := ui.ButtonBase(c.Key(rowKey)).Label(displayName).FillWidth().
 					Padding(10, 10).Gap(12).Radius(pal.RadiusLg).AlignItems(ui.Center).Cursor(ui.CursorPointer).
 					AccessSelected(selected)
 				rowHovered := row.Hovered()
@@ -396,7 +413,14 @@ func (p *controller) renderSidebar(c *ui.Context) {
 					p.selectContact(ct.Node, ct.Key)
 				})
 				row.ContextMenu(func(m *ui.Menu) {
-					if ct.ID != "" && p.services.OpenRosterEditor != nil {
+					if m.Item(pinLabel).Disabled(!p.connected()).Chosen() {
+						p.toggleContactPinned(ct.Key)
+					}
+					if m.Item(addChannelLabel).Disabled(!p.connected()).Chosen() {
+						dlg.openNew(ct.Key)
+					}
+					if !ct.Builtin && ct.ID != "" && p.services.OpenRosterEditor != nil {
+						m.Separator()
 						editKind, deleteKind := "bot", "delete-bot"
 						if ct.Kind == "group" {
 							editKind, deleteKind = "group", "delete-group"
@@ -465,19 +489,22 @@ func (p *controller) renderSidebar(c *ui.Context) {
 					})
 					ui.Column(c.Key("meta")).Grow(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 						ui.Row(c.Key("top-line")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-							ui.Text(c.Key("name"), ct.Name).FontSize(kit.RowFont).
+							ui.Text(c.Key("name"), displayName).FontSize(kit.RowFont).
 								TextColor(pal.Foreground).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+							if ct.Pinned {
+								ui.Icon(c.Key("pin"), icons.Pin).FontSize(12).TextColor(pal.SecondaryInk()).Shrink(0)
+							}
 							if ts := formatBotTimestamp(c, ct.LastActivity); ts != "" {
-								ui.Text(c.Key("ts"), ts).FontSize(kit.CaptionFont).FontFeatures("tnum").TextColor(pal.MutedForeground).SingleLine().Shrink(0)
+								ui.Text(c.Key("ts"), ts).FontSize(kit.CaptionFont).FontFeatures("tnum").TextColor(pal.SecondaryInk()).SingleLine().Shrink(0)
 							}
 							if badge.Trailing != nil {
 								badge.Trailing(c)
 							}
 						})
 						preview := p.contactPreview(c, ct)
-						previewColor := pal.MutedForeground
+						previewColor := pal.Description()
 						if ct.Unread {
-							previewColor = pal.Foreground.Alpha(0.8)
+							previewColor = pal.HeadingInk()
 						}
 						ui.Row(c.Key("bottom-line")).FillWidth().AlignItems(ui.Center).Children(func() {
 							ui.Text(c.Key("preview"), preview).FontSize(kit.RowFont).TextColor(previewColor).

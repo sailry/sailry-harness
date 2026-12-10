@@ -89,7 +89,8 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 	}
 	if spec.Draft != nil {
 		draft := *spec.Draft
-		if draft.Team != (protocol.TeamID{}) && draft.Role != (protocol.RoleID{}) {
+		if draft.Team != (protocol.TeamID{}) && draft.Role != (protocol.RoleID{}) ||
+			draft.DefaultTeam && (draft.Team != (protocol.TeamID{}) || draft.Role != (protocol.RoleID{})) {
 			return view.Conversation{}
 		}
 		if project != nil {
@@ -504,9 +505,10 @@ func (mounted *windowDockedConversation) showSession(id protocol.SessionID, read
 }
 
 func (mounted *windowDockedConversation) overview(c *ui.Context) (string, *composer.Overview) {
-	// The overview is of a conversation: a new draft has none yet, neither
-	// its header button nor its docked card.
-	if mounted.spec.Overview == nil || mounted.spec.Session == (protocol.SessionID{}) && mounted.session == (protocol.SessionID{}) && !mounted.readOnlyHistory {
+	// Keep the overview available on new drafts as well so Bot and Group
+	// conversations expose members, bound projects, and external channels
+	// before the first message is sent.
+	if mounted.spec.Overview == nil {
 		return "", nil
 	}
 	co := mounted.spec.Overview(c)
@@ -1276,7 +1278,7 @@ func (dockedHistoryActions) Quote(string)            {}
 
 func (mounted *windowDockedConversation) workspaceProjectPicker(target *viewmodel.Conversation) *composer.WorkspaceProjectPicker {
 	draft, selectProject := mounted.spec.Draft, mounted.spec.SelectWorkspaceProject
-	if draft == nil || selectProject == nil || draft.Role == (protocol.RoleID{}) && draft.Team == (protocol.TeamID{}) {
+	if draft == nil || selectProject == nil || draft.Role == (protocol.RoleID{}) && draft.Team == (protocol.TeamID{}) && !draft.DefaultTeam {
 		return nil
 	}
 	selected := ""
@@ -1305,7 +1307,7 @@ func (mounted *windowDockedConversation) workspaceProjectPicker(target *viewmode
 // Limit the picker without locking the whole control or changing its model.
 func (mounted *windowDockedConversation) projectScope(target *viewmodel.Conversation, comp *composer.State, ctx *composer.Context) {
 	draft := mounted.spec.Draft
-	if mounted.draft == target && draft.Team == (protocol.TeamID{}) && draft.Role == (protocol.RoleID{}) {
+	if mounted.draft == target && draft.Team == (protocol.TeamID{}) && draft.Role == (protocol.RoleID{}) && !draft.DefaultTeam {
 		return
 	}
 	switch {
@@ -1313,6 +1315,8 @@ func (mounted *windowDockedConversation) projectScope(target *viewmodel.Conversa
 		ctx.FixedRecipient = composer.FixedRecipient{Role: draft.Role.String()}
 	case draft.Team != (protocol.TeamID{}):
 		ctx.FixedRecipient = composer.FixedRecipient{Team: draft.Team.String()}
+	case draft.DefaultTeam:
+		ctx.FixedRecipient = composer.FixedRecipient{Team: defaultTeamID}
 	}
 	comp.SelectTeam = func(string) bool { return false }
 	comp.SelectRole = func(string) bool { return false }
@@ -1453,6 +1457,16 @@ func (mounted *windowDockedConversation) scopeDraft(comp *composer.State) {
 					} else {
 						comp.Model, comp.Effort, comp.Features = "", 0, nil
 					}
+					break
+				}
+			}
+		case draft.DefaultTeam:
+			comp.Team = defaultTeamID
+			comp.Model, comp.Effort, comp.Features = "", 0, nil
+			for _, role := range r.snapshot().Roles {
+				if role.Model != nil {
+					choice := roleModelChoice(comp, role.Model, r.models())
+					comp.Model, comp.Effort, comp.Features = choice.Model, choice.Effort, choice.Features
 					break
 				}
 			}

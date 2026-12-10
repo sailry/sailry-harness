@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="#highlights">Highlights</a> ·
+  <a href="#why-sailry-harness">Why Sailry</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="ARCHITECTURE.md">Architecture</a> ·
   <a href="sdk/plugins.md">Plugin SDK</a> ·
@@ -17,24 +18,43 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="Apache-2.0 License"></a>
+  <a href="https://github.com/sailry/sailry-harness/releases/latest"><img src="https://img.shields.io/github/v/release/sailry/sailry-harness?style=flat-square&amp;color=6366f1" alt="Latest Release"></a>
   <a href="https://github.com/sailry/sailry-harness/stargazers"><img src="https://img.shields.io/github/stars/sailry/sailry-harness?style=flat-square&amp;color=yellow" alt="GitHub Stars"></a>
   <a href="https://discord.gg/MCDktmDey"><img src="https://img.shields.io/badge/chat-Discord-5865F2?style=flat-square&amp;logo=discord&amp;logoColor=white" alt="Discord"></a>
+  <a href="https://linux.do"><img src="https://img.shields.io/badge/community-LINUX%20DO-1f2937?style=flat-square" alt="LINUX DO Community"></a>
   <a href="https://awesomemygo.dev/apps/sailry"><img src="https://awesomemygo.dev/badge.svg" height="20" alt="Listed on Awesome MyGo"></a>
 </p>
 
-**Sailry Harness** (`github.com/sailry/sailry-harness`) provides the shared pure-Go agent runtime, multi-Bot & Group orchestration, native GPU desktop and Flutter mobile foundations, encrypted P2P networking, and public Go, Flutter, and QuickJS plugin SDKs. It can also run as a standalone base app.
+<p align="center">
+  <img src="assets/readme/preview.gif" width="100%" alt="Sailry Harness animated preview: pure-Go native GPU desktop, multi-Bot group orchestration, per-Bot skills, and encrypted P2P mobile control">
+</p>
+
+**Sailry Harness** (`github.com/sailry/sailry-harness`) provides the shared **pure-Go agent runtime, multi-Bot & Group orchestration, native GPU desktop (zero Electron) and Flutter mobile foundations, encrypted P2P networking**, and public Go, Flutter, and QuickJS plugin SDKs. It runs standalone as a base app or powers downstream AI products.
 
 > [!TIP]
-> Looking for the AI coding workstation? See [Sailry Code](https://github.com/sailry/sailry-code) and its [end-user releases](https://github.com/sailry/sailry-code/releases).
+> - **Want the ready-to-use desktop & mobile app?** Download **[Sailry Code](https://github.com/sailry/sailry-code/releases)** (macOS / Windows / Linux Host / iOS / Android).
+> - **Building your own native AI desktop/mobile app in Go?** Jump to [Quick start](#quick-start) and [SDKs and extension points](#sdks-and-extension-points).
+
+## Why Sailry Harness?
+
+| Capability | Sailry Harness (Pure Go Native) | Electron AI IDEs | CLI-Only Coding Agents |
+| :--- | :--- | :--- | :--- |
+| **Desktop Runtime & Footprint** | **Pure Go + MyGo native GPU** (Metal / D3D11 / OpenGL), zero Electron / Node.js | Chromium + Node.js shell with heavy RAM usage | Terminal-only, no visual workbench |
+| **Multi-Project & Multi-Bot** | No noisy boards or inboxes — coordinate **parallel `@Bot` squads** with per-role models & private skills | Single-window chat or manual workspace switching | Manual tmux / terminal tab juggling |
+| **Live Computer Use** | **Right-sidebar live window mirror** with wheel zoom, pan, and click-through control | No native low-latency live window mirror | No visual desktop mirror in terminal |
+| **Remote & Mobile Control** | **E2E encrypted libp2p P2P** (6-digit pairing + relay fallback, no public IP/VPN) + Flutter iOS/Android | Requires manual tunneling or cloud proxy | SSH-only, awkward on mobile |
+| **SDK & White-Label Seams** | Public **Go Desktop / Node / Flutter / QuickJS GUI plugin SDKs** with custom welcome, rail slots, managed models & custom market sources | Closed-source or tightly coupled web bundle | Text commands and shell hooks only |
 
 ## Highlights
 
 - **Pure Go + Native GPU Desktop (Zero Electron / Zero Node.js):** Built on Go and [MyGo](https://github.com/egoist/mygo) for fast startup, low memory footprint, and smooth native rendering without WebView or browser-shell overhead.
-- **Multi-Bot & Group Runtime + Bot Market:** Reusable Bot and Squad orchestration (`modules/bot`) with dedicated per-role instructions, private skills, parallel subagents, coordinator-led group chats, and one-click Bot Market installation.
-- **Model Freedom (BYOK) & Unified Model Inheritance:** Connect mainstream providers, OpenAI/Anthropic-compatible endpoints, Amazon Bedrock, Google Vertex AI, or plugin protocols—with unified per-member, per-role, and group-lead model inheritance, single-column model picker with reasoning effort controls, native compaction, and live Prompt Cache / TTFT / TPS telemetry.
+- **Multi-Bot & Group Runtime + Per-Bot Skills + Bot Market:** Reusable Bot and Squad orchestration (`modules/bot`) with dedicated per-role instructions, preinstalled and user-installed private skills, parallel subagents, coordinator-led group chats, and one-click Bot Market installation.
+- **Right-Sidebar Live Computer Use Mirror:** Powered by `agent-desktop`, automatically opening a live window mirror in the right sidebar during desktop actions with wheel zoom, pan, and click-through interaction.
+- **Configurable Market Sources & Locale Routing:** Unified `MarketSourceRegistry` for plugins, skills, themes, and bots—automatically routing Chinese locales to SkillHub and global locales to skills.sh, with code callbacks and plugin declarations for private enterprise catalogs.
+- **Model Freedom (BYOK) & Managed Model Seams:** Connect mainstream providers, OpenAI/Anthropic-compatible endpoints, Amazon Bedrock, Google Vertex AI, or plugin protocols—plus `ConfigureManagedModels` and `WithModelPickerHooks` for downstream account-backed model catalogs.
 - **Encrypted P2P Networking & Mobile Foundation:** End-to-end encrypted libp2p Link v2 with 6-digit pairing and automatic relay fallback (no public IP or VPN), headless `Host` daemon with system tray, and reusable [Flutter](apps/mobile/) iOS/Android controller packages.
-- **QuickJS-Isolated Native GUI Plugins:** Sandboxed JavaScript plugins (`agent-plugins`) render native GUI controls with zero WebView—extending tools, skills, MCP servers, model protocols, themes, and interactive native mini-apps or games.
-- **Local-First Storage & Full Profile Backup:** Embedded Turso storage keeps credentials and history on your own machines, with full profile backup and restore including module databases (`storage/modules/*.turso`).
+- **QuickJS-Isolated Native GUI Plugins & UI Slots:** Sandboxed JavaScript plugins (`agent-plugins`) render native GUI controls with zero WebView, alongside `WithWelcome` and `WithRailBottomSlot` desktop extension seams.
+- **Local-First Storage & Full Profile Backup:** Embedded Turso storage keeps credentials and history on your own machines, with gzip log rotation, storage cleanup & compaction, and full profile backup/restore including module databases (`storage/modules/*.turso`).
 
 ## Architecture
 

@@ -38,6 +38,9 @@ type ContactView struct {
 	LastActivity  int64
 	Unread        bool
 	Replying      bool
+	Builtin       bool // true for built-in non-removable entries such as the default group
+	Pinned        bool
+	PinnedAt      int64
 }
 
 // SlotContext gives UI slot contributors read access to the active contact and

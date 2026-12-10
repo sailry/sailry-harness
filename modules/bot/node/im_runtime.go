@@ -435,6 +435,14 @@ func (s *BotService) ensureContactSession(ctx context.Context, host moduleapi.Ho
 			start.Title = title
 		}
 	case "team":
+		if id == bot.DefaultGroupID {
+			assoc.Kind = bot.SquadDeskAssociation
+			assoc.ID = bot.DefaultGroupID
+			assoc.RequestedDirectory = "team"
+			start.Execution = protocol.ConversationExecutionTeam
+			start.Title = "Default group"
+			break
+		}
 		teamID, err := protocol.ParseTeamID(id)
 		if err != nil {
 			return protocol.SessionID{}, err

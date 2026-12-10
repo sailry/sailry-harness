@@ -206,7 +206,7 @@ func (p *controller) contactOverview(c *ui.Context, ct ContactView) *viewapi.Con
 		}
 	}
 	return &viewapi.ConversationOverview{
-		Title:     ct.Name,
+		Title:     contactDisplayName(c, ct),
 		Icon:      meta.Icon,
 		Active:    meta.Active,
 		Badge:     meta.Badge,
@@ -253,15 +253,15 @@ func (p *controller) renderInspectorCard(c *ui.Context, ct ContactView, extra []
 			renderContactAvatar(c, ct, cardAvatarSize, kit.BotIdle)
 			ui.Column(c.Key("info")).Grow(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 				ui.Row(c.Key("title-row")).FillWidth().MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c.Key("name"), ct.Name).FontSize(kit.RowFont).TextColor(pal.Foreground).
+					ui.Text(c.Key("name"), contactDisplayName(c, ct)).FontSize(kit.RowFont).TextColor(pal.Foreground).
 						SingleLine().Ellipsis("…").Shrink(0)
 					if ct.ModelName != "" {
-						ui.Text(c.Key("model"), ct.ModelName).FontSize(kit.RowFont).TextColor(pal.MutedForeground).
+						ui.Text(c.Key("model"), ct.ModelName).FontSize(kit.RowFont).TextColor(pal.Description()).
 							SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 					}
 				})
 				if ct.Description != "" {
-					desc := ui.Text(c.Key("desc"), ct.Description).FontSize(kit.RowFont).TextColor(pal.MutedForeground).
+					desc := ui.Text(c.Key("desc"), ct.Description).FontSize(kit.RowFont).TextColor(pal.Description()).
 						SingleLine().Ellipsis("…").FillWidth()
 					kit.Tooltip(c, desc, ct.Description)
 				}
@@ -283,7 +283,7 @@ func (p *controller) renderInspectorCard(c *ui.Context, ct ContactView, extra []
 				if m.Item(addChannelLabel).Icon(icons.Network).Disabled(!p.connected()).Chosen() {
 					closeThen(func() { dlg.openNew(ct.Key) })()
 				}
-				if ct.ID != "" && p.services.OpenRosterEditor != nil {
+				if !ct.Builtin && ct.ID != "" && p.services.OpenRosterEditor != nil {
 					if m.Item(settingsLabel).Icon(icons.Settings2).Chosen() {
 						closeThen(func() { p.services.OpenRosterEditor(ct.Node, editKind, ct.ID) })()
 					}
@@ -422,7 +422,7 @@ func (p *controller) renderGroupMembersAndChannels(c *ui.Context, ct ContactView
 				ui.Column(c.Key("info")).Grow(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 					ui.Text(c.Key("n"), m.Name).FontSize(kit.RowFont).TextColor(pal.Foreground).SingleLine().Ellipsis("…")
 					if m.Description != "" {
-						ui.Text(c.Key("d"), m.Description).FontSize(kit.CaptionFont).TextColor(pal.MutedForeground).SingleLine().Ellipsis("…")
+						ui.Text(c.Key("d"), m.Description).FontSize(kit.CaptionFont).TextColor(pal.Description()).SingleLine().Ellipsis("…")
 					}
 				})
 			})

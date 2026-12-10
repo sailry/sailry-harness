@@ -1105,7 +1105,7 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 		return
 	}
 	if draftSession {
-		if config.Assistant == nil && (x.draft == nil || !x.draft.Association.IsGroupChat() && x.draft.Team == (protocol.TeamID{}) && x.draft.Role == (protocol.RoleID{})) {
+		if config.Assistant == nil && (x.draft == nil || !x.draft.Association.IsGroupChat() && x.draft.Team == (protocol.TeamID{}) && x.draft.Role == (protocol.RoleID{}) && !x.draft.DefaultTeam) {
 			x.r.rememberConfig(config, x.comp.Team)
 		}
 		x.start(m, config, !guide && !queue)

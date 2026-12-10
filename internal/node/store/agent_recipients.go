@@ -628,6 +628,19 @@ func resolveStatisticsSessionConfig(ctx context.Context, db *sql.Conn, session p
 			}
 			return cfg
 		case DirectoryTeam:
+			if session.Association.ID == DefaultTeamContactID {
+				if cfg.Model == "" {
+					if roles, err := ReadRoles(ctx, db); err == nil {
+						for _, role := range roles {
+							if isValidRoleModel(role.Model) {
+								cfg.Provider, cfg.Model = role.Model.Provider, role.Model.Model
+								break
+							}
+						}
+					}
+				}
+				return cfg
+			}
 			team, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", session.Association.ID)
 			if err != nil || team == nil {
 				return cfg
