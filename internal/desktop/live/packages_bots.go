@@ -29,6 +29,37 @@ func (r *Runtime) rememberCatalogBots(entries []protocol.BotCatalogEntry) {
 	}
 }
 
+func resolveLocaleLabel(labels map[string]string, preferred string) string {
+	if len(labels) == 0 {
+		return ""
+	}
+	if v := strings.TrimSpace(labels[i18n.Match(preferred)]); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(labels[preferred]); v != "" {
+		return v
+	}
+	if strings.HasPrefix(strings.ToLower(preferred), "zh") {
+		if v := strings.TrimSpace(labels["zh-CN"]); v != "" {
+			return v
+		}
+	}
+	if v := strings.TrimSpace(labels["en"]); v != "" {
+		return v
+	}
+	keys := make([]string, 0, len(labels))
+	for k := range labels {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		if v := strings.TrimSpace(labels[k]); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 func resolveBotLocale(locales map[string]protocol.BotCatalogLocale, preferred string) protocol.BotCatalogLocale {
 	if len(locales) == 0 {
 		return protocol.BotCatalogLocale{}
@@ -125,6 +156,7 @@ func (r *Runtime) projectCatalogBots(rows []viewmodel.MarketBot) {
 			row.Instructions = loc.Instructions
 			row.Version = entry.Version
 			row.Category = entry.Category
+			row.CategoryLabel = resolveLocaleLabel(entry.CategoryLabels, locale)
 			row.Avatar = entry.Avatar
 			row.ReadOnly = entry.ReadOnly
 			row.Tags = slices.Clone(entry.Tags)

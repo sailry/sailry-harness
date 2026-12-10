@@ -142,6 +142,15 @@ func T(c *ui.Context, key string, args ...any) string {
 	return In(c.Locale(), key, args...)
 }
 
+// Lookup finds key in the frame's language (falling back to English) and
+// reports whether a translation was defined.
+func Lookup(c *ui.Context, key string, args ...any) (string, bool) {
+	if bound := windowCatalog(c); bound != nil {
+		return (*bound).Lookup(c.Locale(), key, args...)
+	}
+	return shared.Lookup(c.Locale(), key, args...)
+}
+
 // In looks up shared copy without a window.
 func In(lang, key string, args ...any) string {
 	return shared.In(lang, key, args...)
@@ -149,11 +158,20 @@ func In(lang, key string, args ...any) string {
 
 // In looks up copy in this assembly without a window.
 func (c *Catalog) In(lang, key string, args ...any) string {
+	if s, ok := c.Lookup(lang, key, args...); ok {
+		return s
+	}
+	return key
+}
+
+// Lookup looks up copy in this assembly without a window and reports whether
+// the key exists in the target language or English fallback.
+func (c *Catalog) Lookup(lang, key string, args ...any) (string, bool) {
 	lang = Match(lang)
 	s, ok := c.messages[lang][key]
 	if !ok {
 		if s, ok = c.messages["en"][key]; !ok {
-			return key
+			return "", false
 		}
 	}
 	for i := 0; i+1 < len(args); i += 2 {
@@ -161,7 +179,7 @@ func (c *Catalog) In(lang, key string, args ...any) string {
 		name, v := fmt.Sprint(args[i]), fmt.Sprint(args[i+1])
 		s = strings.ReplaceAll(strings.ReplaceAll(s, "%{"+name+"}", v), "{"+name+"}", v)
 	}
-	return s
+	return s, true
 }
 
 // Keys returns the keys of a shared catalog.

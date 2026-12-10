@@ -193,3 +193,40 @@ func TestBotMarketReadsFileCatalogFixture(t *testing.T) {
 		t.Fatalf("unexpected bots in file catalog fixture: %+v", listing.Bots)
 	}
 }
+
+func TestValidateBotCatalogAllowsCustomCategoriesAndRejectsInvalid(t *testing.T) {
+	t.Parallel()
+	custom := []string{"writing", "office", "marketing", "design", "professional", "life"}
+	bots := make([]protocol.BotCatalogEntry, 0, len(custom))
+	for i, cat := range custom {
+		bots = append(bots, protocol.BotCatalogEntry{
+			ID:       "bot-" + cat,
+			Version:  "1.0.0",
+			Category: cat,
+			Avatar:   "ow-fox-orange",
+			Digest:   strings.Repeat(string(rune('a'+i)), 64),
+			Locales: map[string]protocol.BotCatalogLocale{
+				"zh-CN": {Name: "助手-" + cat, Description: "描述", Instructions: "指令"},
+			},
+		})
+	}
+	listing := protocol.BotCatalogListing{
+		SchemaVersion: 1,
+		Categories: map[string]map[string]string{
+			"writing": {"zh-CN": "写作", "en": "Writing"},
+		},
+		Bots: bots,
+	}
+	if err := ValidateBotCatalog(listing); err != nil {
+		t.Fatalf("expected custom categories to pass validation, got: %v", err)
+	}
+
+	for _, bad := range []string{"", "   ", " writing", "writing\n", strings.Repeat("a", 65)} {
+		invalid := listing
+		invalid.Bots = []protocol.BotCatalogEntry{bots[0]}
+		invalid.Bots[0].Category = bad
+		if err := ValidateBotCatalog(invalid); err == nil {
+			t.Fatalf("expected invalid category %q to fail validation", bad)
+		}
+	}
+}

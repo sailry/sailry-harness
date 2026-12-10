@@ -122,7 +122,8 @@ func (value *BotCatalogLocale) UnmarshalJSON(data []byte) error {
 type BotCatalogEntry struct {
 	ID       string                      `json:"id"`
 	Version  string                      `json:"version"`
-	Category string                      `json:"category"`
+	Category       string                      `json:"category"`
+	CategoryLabels map[string]string           `json:"category_labels,omitempty"`
 	Avatar   string                      `json:"avatar"`
 	ReadOnly bool                        `json:"read_only"`
 	Tags     []string                    `json:"tags,omitempty"`
@@ -140,6 +141,7 @@ func (value BotCatalogEntry) MarshalJSON() ([]byte, error) {
 	type plain BotCatalogEntry
 	encoded := plain(value)
 	encoded.Tags = normalizeCollections(encoded.Tags)
+	encoded.CategoryLabels = normalizeCollections(encoded.CategoryLabels)
 	encoded.Skills = normalizeCollections(encoded.Skills)
 	return json.Marshal(encoded)
 }
@@ -148,8 +150,9 @@ func (value BotCatalogEntry) MarshalJSON() ([]byte, error) {
 type BotCatalogListing struct {
 	SchemaVersion uint32            `json:"schema_version"`
 	GeneratedAt   string            `json:"generated_at,omitempty"`
-	Repository    string            `json:"repository,omitempty"`
-	Bots          []BotCatalogEntry `json:"bots"`
+	Repository    string                       `json:"repository,omitempty"`
+	Categories    map[string]map[string]string `json:"categories,omitempty"`
+	Bots          []BotCatalogEntry            `json:"bots"`
 }
 
 func (value *BotCatalogListing) UnmarshalJSON(data []byte) error {
@@ -160,6 +163,7 @@ func (value *BotCatalogListing) UnmarshalJSON(data []byte) error {
 func (value BotCatalogListing) MarshalJSON() ([]byte, error) {
 	type plain BotCatalogListing
 	encoded := plain(value)
+	encoded.Categories = normalizeCollections(encoded.Categories)
 	encoded.Bots = normalizeCollections(encoded.Bots)
 	return json.Marshal(encoded)
 }

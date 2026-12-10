@@ -367,6 +367,15 @@ func (c *catalogController) readBots(force bool) {
 				kit.Error(view, i18n.T(view, "market_bots"), err.Error())
 				return
 			}
+			if len(listing.Categories) > 0 {
+				for i := range listing.Bots {
+					if len(listing.Bots[i].CategoryLabels) == 0 {
+						if labels := listing.Categories[listing.Bots[i].Category]; len(labels) > 0 {
+							listing.Bots[i].CategoryLabels = labels
+						}
+					}
+				}
+			}
 			if owner.RememberBots != nil {
 				owner.RememberBots(listing.Bots)
 			}

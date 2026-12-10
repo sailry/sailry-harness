@@ -441,6 +441,60 @@ func TestMarketBotsTabAndDetails(t *testing.T) {
 	}
 }
 
+func TestMarketDynamicCategoriesForBotsAndPlugins(t *testing.T) {
+	// Bots: custom categories extracted directly from list, absent legacy categories hidden.
+	sb := settings.NewLive()
+	sb.MarketKind, sb.MarketLoad = 3, preview.Fetch{Loaded: true}
+	sb.MarketBots = []preview.MarketBot{
+		{ID: "copy-bot", Version: "1.0.0", Category: "writing", CategoryLabel: "写作", Name: "Copy Bot", Description: "Writes articles."},
+		{ID: "office-bot", Version: "1.0.0", Category: "office", Name: "Office Bot", Description: "Slides and sheets."},
+	}
+	rb := &renderer{}
+	tb := ui.NewTesterWith(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		rb.render(c, sb.MarketScope())
+	}, 960, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tb.SetLocale("zh-CN")
+	tb.Frame()
+
+	if !tb.HasText("写作") || !tb.HasText("Office") {
+		t.Fatalf("expected dynamically extracted bot categories, got: %q", tb.Texts())
+	}
+	if tb.HasText(testCatalog.In("zh-CN", "market_bot_category_automation")) {
+		t.Fatalf("unexpected hardcoded absent bot category shown: %q", tb.Texts())
+	}
+	clickButton(t, tb, "写作")
+	if !tb.HasText("Copy Bot") || tb.HasText("Office Bot") {
+		t.Fatalf("custom bot category filter failed: %q", tb.Texts())
+	}
+
+	// Plugins: custom categories extracted directly from list, absent legacy categories hidden.
+	sp := settings.NewLive()
+	sp.MarketKind, sp.MarketLoad = 0, preview.Fetch{Loaded: true}
+	sp.MarketPlugins = []preview.Package{
+		{ID: "writer-kit", Name: "Writer Kit", Description: "Writing tools", Category: "market_category_writing", CategoryLabel: "写作", Source: "market_details_source_official", Installable: true},
+		{ID: "growth-kit", Name: "Growth Kit", Description: "Marketing tools", Category: "market_category_marketing", Source: "market_details_source_official", Installable: true},
+	}
+	rp := &renderer{}
+	tp := ui.NewTesterWith(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		rp.render(c, sp.MarketScope())
+	}, 960, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tp.SetLocale("en")
+	tp.Frame()
+
+	if !tp.HasText("写作") || !tp.HasText("Marketing") {
+		t.Fatalf("expected dynamically extracted plugin categories, got: %q", tp.Texts())
+	}
+	if tp.HasText(testCatalog.In("en", "market_category_entertainment")) {
+		t.Fatalf("unexpected hardcoded absent plugin category shown: %q", tp.Texts())
+	}
+	clickButton(t, tp, "Marketing")
+	if !tp.HasText("Growth Kit") || tp.HasText("Writer Kit") {
+		t.Fatalf("custom plugin category filter failed: %q", tp.Texts())
+	}
+}
+
 func clickButton(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
 	b, found := tt.AccessByRole(ui.RoleButton, name)

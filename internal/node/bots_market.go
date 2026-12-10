@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -37,7 +36,18 @@ const (
 	botCatalogSchemaVer = 1
 )
 
-var validBotMarketCategories = []string{"development", "review", "design", "research", "automation", "general"}
+func validBotCatalogCategory(cat string) bool {
+	trimmed := strings.TrimSpace(cat)
+	if trimmed == "" || len(trimmed) > 64 || trimmed != cat {
+		return false
+	}
+	for _, r := range trimmed {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
 
 type preparedMarketBot struct {
 	Entry      protocol.BotCatalogEntry
@@ -137,7 +147,7 @@ func ValidateBotCatalog(listing protocol.BotCatalogListing) error {
 		if _, err := semver.StrictNewVersion(entry.Version); err != nil {
 			return fmt.Errorf("invalid bot catalog version %q for %s", entry.Version, entry.ID)
 		}
-		if !slices.Contains(validBotMarketCategories, entry.Category) {
+		if !validBotCatalogCategory(entry.Category) {
 			return fmt.Errorf("invalid bot catalog category %q for %s", entry.Category, entry.ID)
 		}
 		if !validBotCatalogDigest(entry.Digest) {

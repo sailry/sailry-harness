@@ -226,6 +226,7 @@ type PluginCatalogEntry struct {
 	Commit             *string                    `json:"commit,omitempty"`
 	Versions           []PluginCatalogVersion     `json:"versions,omitempty"`
 	Category           *PluginCategory            `json:"category,omitempty"`
+	CategoryLocales    map[string]string          `json:"category_locales,omitempty"`
 	Tint               *PluginTint                `json:"tint,omitempty"`
 	ReleaseNotes       *PluginCatalogReleaseNotes `json:"release_notes,omitempty"`
 	ID                 string                     `json:"id"`
@@ -247,6 +248,7 @@ func DefaultPluginCatalogEntry() PluginCatalogEntry {
 		Commit:             nil,
 		Versions:           []PluginCatalogVersion{},
 		Category:           nil,
+		CategoryLocales:    map[string]string{},
 		Tint:               nil,
 		ReleaseNotes:       nil,
 		ID:                 "",
@@ -269,6 +271,7 @@ func (value *PluginCatalogEntry) UnmarshalJSON(data []byte) error {
 	decoded.Commit = nil
 	decoded.Versions = []PluginCatalogVersion{}
 	decoded.Category = nil
+	decoded.CategoryLocales = map[string]string{}
 	decoded.Tint = nil
 	decoded.ReleaseNotes = nil
 	decoded.DescriptionLocales = map[string]string{}
@@ -284,6 +287,7 @@ func (value PluginCatalogEntry) MarshalJSON() ([]byte, error) {
 	type plain PluginCatalogEntry
 	encoded := plain(value)
 	encoded.Versions = normalizeCollections(encoded.Versions)
+	encoded.CategoryLocales = normalizeCollections(encoded.CategoryLocales)
 	encoded.DescriptionLocales = normalizeCollections(encoded.DescriptionLocales)
 	encoded.Permissions = normalizeCollections(encoded.Permissions)
 	data, err := json.Marshal(encoded)

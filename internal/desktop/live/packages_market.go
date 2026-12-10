@@ -33,6 +33,7 @@ func catalogPackageView(entry protocol.PluginCatalogEntry, locale string, source
 	if entry.Category != nil {
 		row.Category = "market_category_" + string(*entry.Category)
 	}
+	row.CategoryLabel = resolveLocaleLabel(entry.CategoryLocales, locale)
 	compatibility := entry.Compatibility
 	if official && entry.CompatibleVersion != nil {
 		row.Version = entry.CompatibleVersion.Version

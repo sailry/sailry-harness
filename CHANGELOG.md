@@ -3,6 +3,11 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.19](https://github.com/sailry/sailry-harness/releases/tag/v0.4.19)
+
+- Replace hardcoded Bot and Plugin market category whitelists (`validBotMarketCategories` and `PluginCategory` enum lock) with format validation accepting any custom category string (up to 64 bytes, non-empty, no control characters).
+- Extract Bot and Plugin market category filter chips dynamically from the active catalog items instead of static lists, with optional catalog-provided localized category labels (`BotCatalogListing.Categories`, `BotCatalogEntry.CategoryLabels`, `PluginCatalogEntry.CategoryLocales`), i18n lookup (`i18n.Lookup`), and humanized fallback labels.
+
 ## [0.4.18](https://github.com/sailry/sailry-harness/releases/tag/v0.4.18)
 
 - Add a built-in, non-removable Default Group (`team:default`) to the Bot contact list that dynamically tracks all roles without pinning itself to the top.

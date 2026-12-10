@@ -43,6 +43,7 @@ type Package struct {
 	Unsupported         string
 	Kind                PackageKind
 	Category            string
+	CategoryLabel       string
 	Source              string
 	Host                string
 	InstallName         string
@@ -96,6 +97,7 @@ type MarketBotSkill struct {
 
 type MarketBot struct {
 	ID, Version, Category, Avatar   string
+	CategoryLabel                   string
 	Name, Description, Instructions string
 	ReadOnly                        bool
 	Tags                            []string
