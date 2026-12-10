@@ -20,6 +20,7 @@ type ManagedModelSpec struct {
 	Tools         *bool // nil defaults to true
 	Reasoning     bool
 	Efforts       []protocol.Effort
+	DefaultEffort *protocol.Effort
 	Inputs        []string
 	Outputs       []string
 }

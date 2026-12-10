@@ -46,11 +46,13 @@ func TestReadToolDetailWithoutExpandableCard(t *testing.T) {
 			})
 			controller := New(transport)
 			defer controller.Close()
+			var summary *protocol.ToolDetailSummary
 			if observed {
-				summary := protocol.DefaultToolDetailSummary()
-				summary.Revision = ref.Revision
+				s := protocol.DefaultToolDetailSummary()
+				s.Revision = ref.Revision
+				summary = &s
 				call := protocol.DefaultConversationPartToolCallPayload()
-				call.ID, call.Name, call.Summary = ref.Call, "run_command", &summary
+				call.ID, call.Name, call.Summary = ref.Call, "run_command", summary
 				snapshot := protocol.DefaultConversationSnapshot()
 				snapshot.Page.Session = ref.Session
 				snapshot.Page.Entries = []protocol.ConversationEntry{{ID: ref.Entry, Turn: ref.Turn, Parts: []protocol.ConversationPart{{Kind: "tool_call", Data: call}}}}
@@ -66,8 +68,22 @@ func TestReadToolDetailWithoutExpandableCard(t *testing.T) {
 			if len(controller.conversationDetails) != 0 || len(controller.conversationDetailOrder) != 0 || controller.conversationDetailBytes != 0 {
 				t.Fatal("a direct tool read populated the presentation cache")
 			}
-			if _, err := controller.ReadConversationDetail(t.Context(), ref); faultCode(err) != protocol.ErrorCodeRevisionConflict {
-				t.Fatalf("an unretained or nonexpandable card entered the presentation cache: %v", err)
+			if !observed {
+				if _, err := controller.ReadConversationDetail(t.Context(), ref); faultCode(err) != protocol.ErrorCodeRevisionConflict {
+					t.Fatalf("an unretained card entered the presentation cache: %v", err)
+				}
+				return
+			}
+			cached, err := controller.ReadConversationDetail(t.Context(), ref)
+			if err != nil || !reflect.DeepEqual(cached, detail) {
+				t.Fatalf("retained pending detail = %+v, error %v", cached, err)
+			}
+			if gotCached, ok := controller.ConversationDetail(ref); !ok || !reflect.DeepEqual(gotCached, detail) {
+				t.Fatalf("cached pending detail = %+v (ok=%v), want %+v", gotCached, ok, detail)
+			}
+			summary.Revision = strings.Repeat("b", 64)
+			if _, ok := controller.ConversationDetail(ref); ok {
+				t.Fatal("stale revision remained visible in the presentation cache")
 			}
 		})
 	}

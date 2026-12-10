@@ -289,7 +289,7 @@ func conversationAssetItems(ctx context.Context, db *sql.Conn, record canonical.
 			}
 		}
 		for part := skipped; part < message.PartCount; part++ {
-			if input := record.Metadata.Input; input != nil && ((input.CapabilityPart != nil && part == *input.CapabilityPart) || (input.NoticePart != nil && part == *input.NoticePart)) {
+			if input := record.Metadata.Input; input != nil && ((input.CapabilityPart != nil && part == *input.CapabilityPart) || (input.NoticePart != nil && part == *input.NoticePart) || (input.ContextPart != nil && part == *input.ContextPart)) {
 				continue
 			}
 			for _, block := range message.Content {

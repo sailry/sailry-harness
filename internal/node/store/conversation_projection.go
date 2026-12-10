@@ -150,7 +150,7 @@ func canonicalEntry(record canonical.Record, sequence uint64, resolve func(canon
 			}
 		}
 		for i := skip; i < message.PartCount; i++ {
-			if input := record.Metadata.Input; input != nil && ((input.CapabilityPart != nil && i == *input.CapabilityPart) || (input.NoticePart != nil && i == *input.NoticePart)) {
+			if input := record.Metadata.Input; input != nil && ((input.CapabilityPart != nil && i == *input.CapabilityPart) || (input.NoticePart != nil && i == *input.NoticePart) || (input.ContextPart != nil && i == *input.ContextPart)) {
 				continue
 			}
 			var block *canonical.Block
@@ -333,7 +333,7 @@ func projectStoredEntry(ctx context.Context, db *sql.Conn, record canonical.Reco
 	position := 0
 parts:
 	for i := skip; i < message.PartCount; i++ {
-		if input := record.Metadata.Input; input != nil && ((input.CapabilityPart != nil && i == *input.CapabilityPart) || (input.NoticePart != nil && i == *input.NoticePart)) {
+		if input := record.Metadata.Input; input != nil && ((input.CapabilityPart != nil && i == *input.CapabilityPart) || (input.NoticePart != nil && i == *input.NoticePart) || (input.ContextPart != nil && i == *input.ContextPart)) {
 			continue
 		}
 		for _, block := range message.Content {

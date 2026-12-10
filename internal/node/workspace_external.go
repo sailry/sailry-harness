@@ -384,7 +384,7 @@ func (node *Node) externalFileIO(ctx context.Context, caller protocol.NodeID, re
 	access := core.FileAccessForRequest(request, false)
 	switch {
 	case files.SupportsRead(command.Kind):
-		return node.inspectWorkspaceFiles(ctx, request, root, access)
+		return node.inspectWorkspaceFiles(ctx, request, root, access, nil)
 	case fileTextMutation(command.Kind):
 		if err := node.protectWorkspaceMutation(root, root, command, prepared, externalFileScope{}); err != nil {
 			return protocol.Output{}, err

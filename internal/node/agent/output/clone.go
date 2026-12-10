@@ -80,6 +80,7 @@ func cloneMetadata(src canonical.Metadata) canonical.Metadata {
 			TextPart:       clonePtr(src.Input.TextPart),
 			CapabilityPart: clonePtr(src.Input.CapabilityPart),
 			NoticePart:     clonePtr(src.Input.NoticePart),
+			ContextPart:    clonePtr(src.Input.ContextPart),
 			NoticeIDs:      cloneOptionalSlice(src.Input.NoticeIDs),
 		}
 		if len(src.Input.References) != 0 {

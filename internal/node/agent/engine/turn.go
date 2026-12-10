@@ -335,6 +335,12 @@ func inputRecord(turn protocol.TurnID, input protocol.ConversationInput, nowCloc
 	}
 	index := uint64(len(blocks))
 	blocks = append(blocks, canonical.Text(index, input.Text))
+	var contextPart *uint64
+	if ctxText := strings.TrimSpace(input.Context); ctxText != "" {
+		cp := uint64(len(blocks))
+		contextPart = &cp
+		blocks = append(blocks, canonical.Text(cp, ctxText))
+	}
 	for _, id := range input.Attachments {
 		mime := ""
 		blocks = append(blocks, canonical.Block{Index: uint64(len(blocks)), Kind: "file", Data: &canonical.FileContent{File: canonical.FileRef{URI: attachmentPrefix + id.String(), Mime: &mime}}})
@@ -342,7 +348,7 @@ func inputRecord(turn protocol.TurnID, input protocol.ConversationInput, nowCloc
 	record := canonical.NewRecord(turn, "message", canonical.NewMessage(canonical.User, blocks...), nowClock.clock.Now())
 	record.Provenance.Author = "user"
 	source := canonical.InputUser
-	record.Metadata.Input = &canonical.Input{Turn: &turn, Source: &source, TextPart: &index, References: input.References, ExternalSender: input.ExternalSender}
+	record.Metadata.Input = &canonical.Input{Turn: &turn, Source: &source, TextPart: &index, ContextPart: contextPart, References: input.References, ExternalSender: input.ExternalSender}
 	return record
 }
 

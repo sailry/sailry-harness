@@ -1,7 +1,6 @@
 package kit
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"unicode"
@@ -508,6 +507,13 @@ func modelBrandSVG(m ModelOption) *ui.SVG {
 	return nil
 }
 
+func modelSelectedBg(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return p.Primary.Alpha(0.18)
+	}
+	return p.Primary.Alpha(0.12)
+}
+
 func modelRow(c *ui.Context, key any, label string, selected bool, content func()) ui.Element {
 	p := theme.Of(c)
 	b := ui.ButtonBase(c.Key(key)).Label(label).Role(ui.RoleOption).AccessSelected(selected).FillWidth().MinWidth(0).
@@ -515,7 +521,7 @@ func modelRow(c *ui.Context, key any, label string, selected bool, content func(
 		Cursor(ui.CursorPointer).TextColor(p.PopoverForeground)
 	switch {
 	case selected || b.Pressed():
-		b.Background(p.Selected())
+		b.Background(modelSelectedBg(p))
 	case b.Hovered():
 		b.Background(p.Hover)
 	}
@@ -948,7 +954,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 						AlignItems(ui.Center).Cursor(ui.CursorPointer).TextColor(p.Foreground)
 					switch {
 					case r.ID == o.SelectedRole:
-						row.Background(p.Selected())
+						row.Background(modelSelectedBg(p))
 					case row.Pressed():
 						row.Background(p.Active)
 					case row.Hovered():
@@ -993,7 +999,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 						AlignItems(ui.Center).Cursor(ui.CursorPointer).TextColor(p.Foreground)
 					switch {
 					case tm.ID == o.SelectedTeam:
-						row.Background(p.Selected())
+						row.Background(modelSelectedBg(p))
 					case row.Pressed():
 						row.Background(p.Active)
 					case row.Hovered():
@@ -1059,7 +1065,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 						Justify(ui.Start).AlignItems(ui.Center).Cursor(ui.CursorPointer).TextColor(p.PopoverForeground)
 					switch {
 					case selected || row.Pressed():
-						row.Background(p.Selected())
+						row.Background(modelSelectedBg(p))
 					case row.Hovered():
 						row.Background(p.Hover)
 					}
@@ -1098,7 +1104,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 					Justify(ui.Start).AlignItems(ui.Center).Cursor(ui.CursorPointer).TextColor(p.PopoverForeground)
 				switch {
 				case !open && activeEntry != nil:
-					hdr.Background(p.Selected())
+					hdr.Background(modelSelectedBg(p))
 				case hdr.Hovered():
 					hdr.Background(p.Hover)
 				}
@@ -1108,8 +1114,6 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 					if !open && activeEntry != nil && activeEntry.Provider != "" {
 						ui.Text(c, activeEntry.Provider).FontSize(RowFont).SingleLine().Ellipsis("…").MaxWidth(104).Shrink(0).TextColor(p.Primary)
 					}
-					ui.Text(c, fmt.Sprintf("%d", len(group.Entries))).FontSize(CaptionFont).SingleLine().Shrink(0).Padding(0, 5).Radius(999).
-						Background(p.Foreground.Alpha(0.06)).TextColor(p.MutedForeground)
 					chevron := icons.ChevronRight
 					if open {
 						chevron = icons.ChevronDown
@@ -1146,7 +1150,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 						Justify(ui.Start).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 					switch {
 					case selected || sub.Pressed():
-						sub.Background(p.Selected()).TextColor(p.Foreground)
+						sub.Background(modelSelectedBg(p)).TextColor(p.Foreground)
 					case sub.Hovered():
 						sub.Background(p.Hover).TextColor(p.PopoverForeground)
 					default:
@@ -1249,7 +1253,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 			ui.Text(c, i18n.T(c, "model_effort")).FontSize(RowFont).SingleLine().Shrink(0).TextColor(p.MutedForeground)
 			prev := selectedIdx
 			ui.ScrollHorizontal(c.Key("efforts-scroll")).MinWidth(0).Shrink(1).Scrollbars(false).Children(func() {
-				Segmented(c, "efforts", &selectedIdx, labels, SegmentedProps{Size: SizeSmall}).Label(i18n.T(c, "composer_effort")).Shrink(0)
+				Segmented(c, "efforts", &selectedIdx, labels, SegmentedProps{}).Label(i18n.T(c, "composer_effort")).Shrink(0)
 			})
 			if selectedIdx != prev && selectedIdx >= 0 && selectedIdx < len(levels) {
 				change(effModel.ID, levels[selectedIdx], true)

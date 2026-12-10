@@ -180,6 +180,12 @@ type ConversationSpec struct {
 	// its recoverable draft are not changed, and retries of an unresolved
 	// request use the originally captured text.
 	FirstMessageContext func() string
+	// TurnContext supplies optional hidden workbench/mode context sent in
+	// ConversationInput.Context on both the first message of a new session
+	// and every subsequent turn in this mounted conversation. Unlike
+	// FirstMessageContext, it is never appended to the visible user message
+	// text shown in the transcript.
+	TurnContext func() string
 	// SendBlocked temporarily holds submission while the module prepares draft
 	// inputs. It does not override the Shell's existing model or upload checks.
 	SendBlocked func() bool
@@ -217,6 +223,11 @@ type ConversationSpec struct {
 	// Overview, if set, supplies a custom floating/popover overview card for
 	// this mounted conversation, reusing the shell's three-tier width layout.
 	Overview func(*ui.Context) *ConversationOverview
+	// SimpleMeterFooter, when non-nil, renders a simplified context ring to the
+	// left of the composer's model chip showing only context window size,
+	// compaction progress, and this custom footer (e.g. used/remaining credits),
+	// omitting developer pace/cost telemetry tiles.
+	SimpleMeterFooter func(*ui.Context)
 }
 
 // ConversationOverview supplies custom content for a mounted conversation's
@@ -286,6 +297,7 @@ type MessageReference struct {
 // standard composer submission pipeline without overwriting the user's draft.
 type SendMessageRequest struct {
 	Text       string
+	Context    string
 	References []MessageReference
 	OnSettled  func(bool)
 }
@@ -318,6 +330,16 @@ type ComposerProfile struct {
 type ComposerModel struct {
 	Provider string // provider ID
 	Model    protocol.ConversationModel
+}
+
+// ConversationSource is a single URL citation or referenced file belonging
+// strictly to the mounted session.
+type ConversationSource struct {
+	ID    string
+	Label string
+	URI   string
+	Kind  string // "url" or "file"
+	Open  func()
 }
 
 type Conversation struct {
@@ -362,6 +384,9 @@ type Conversation struct {
 	// SendMessage submits a message into this mount's active session without
 	// overwriting the user's composer draft. UI thread only.
 	SendMessage func(SendMessageRequest) bool
+	// SessionSources returns URL citations and referenced/attached files
+	// belonging strictly to this mount's active session. Call on the UI thread.
+	SessionSources func(*ui.Context) []ConversationSource
 	// RenderComposer lays out only the native editor at its intrinsic height.
 	// Render either RenderComposer or Render once per mount per frame.
 	RenderComposer func(*ui.Context)

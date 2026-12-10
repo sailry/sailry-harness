@@ -345,3 +345,39 @@ func TestOverviewMoreRowMatchesExpandRow(t *testing.T) {
 		t.Fatalf("Load calls = %v, want [true]", loaded)
 	}
 }
+
+func TestOverviewChangeLineColumnsAligned(t *testing.T) {
+	uitest.Parallel(t)
+	o := &composer.Overview{
+		Session: true,
+		Changes: []composer.OverviewChange{
+			{Path: "workshop.go", Added: 115, Removed: 49},
+			{Path: "build_fig.py", Added: 43, Removed: 0},
+			{Path: "workshop_catalog.go", Added: 53, Removed: 55},
+		},
+	}
+	tt := overviewSectionTester(&composer.OverviewState{Docked: true}, o)
+	rightEdge := func(text string) float32 {
+		t.Helper()
+		b, ok := tt.Find(text)
+		if !ok {
+			t.Fatalf("missing diff stat %q in %q", text, tt.Texts())
+		}
+		return b.X + b.W
+	}
+	// All +added counts (total + every file row, including add-only build_fig.py)
+	// must share the exact same right edge.
+	wantAddRight := rightEdge("+211")
+	for _, label := range []string{"+115", "+43", "+53"} {
+		if got := rightEdge(label); got != wantAddRight {
+			t.Fatalf("added column %q right edge = %.1f, want %.1f", label, got, wantAddRight)
+		}
+	}
+	// All −removed counts (total + rows with deletions) must share the exact same right edge.
+	wantRemRight := rightEdge("−104")
+	for _, label := range []string{"−49", "−55"} {
+		if got := rightEdge(label); got != wantRemRight {
+			t.Fatalf("removed column %q right edge = %.1f, want %.1f", label, got, wantRemRight)
+		}
+	}
+}

@@ -1262,7 +1262,7 @@ func (h *windowViewHost) sendMessage(node protocol.NodeID, session protocol.Sess
 		if comp.Model == "" {
 			owner.defaultComposer(comp)
 		}
-		actions := &conversationActions{r: owner, c: c, cv: cv, comp: comp, settled: req.OnSettled}
+		actions := &conversationActions{r: owner, c: c, cv: cv, comp: comp, settled: req.OnSettled, extraContext: req.Context}
 		message := comp.Reply(owner.models(), req.Text)
 		for _, ref := range req.References {
 			if resolved, ok := resolveModuleMessageReference(owner, cv.ID, ref); ok {

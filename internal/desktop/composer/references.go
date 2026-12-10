@@ -1110,6 +1110,9 @@ func (s *State) InsertReference(r Reference) bool {
 			return true
 		}
 	}
+	if r.Kind == Entity && strings.HasPrefix(r.ID, "studio_template:") {
+		s.removeReferencesByPrefixLocked("studio_template:")
+	}
 	r.Key, r.Children, r.chipStarts = false, nil, nil
 	if s.Draft != "" && !strings.HasSuffix(s.Draft, " ") && !strings.HasSuffix(s.Draft, "\n") {
 		s.Draft += " "
@@ -1124,6 +1127,63 @@ func (s *State) InsertReference(r Reference) bool {
 	s.caret = utf8.RuneCountInString(s.Draft)
 	s.Focus()
 	return true
+}
+
+// RemoveReferencesByPrefix removes every tracked Entity reference whose ID
+// begins with prefix (splicing its "@label" chip and trailing space out of
+// Draft while preserving user text and all other chips).
+func (s *State) RemoveReferencesByPrefix(prefix string) bool {
+	if s.pluginEdit.composing || strings.TrimSpace(prefix) == "" {
+		return false
+	}
+	s.syncReferences()
+	before := len(s.References)
+	s.removeReferencesByPrefixLocked(prefix)
+	if len(s.References) == before {
+		return false
+	}
+	s.referenceDraft = s.Draft
+	s.ref = refState{}
+	s.pluginEdit.pending = nil
+	if n := utf8.RuneCountInString(s.Draft); s.caret > n {
+		s.caret = n
+	}
+	s.Focus()
+	return true
+}
+
+func (s *State) removeReferencesByPrefixLocked(prefix string) {
+	for i := len(s.References) - 1; i >= 0; i-- {
+		x := s.References[i]
+		if x.Kind != Entity || !strings.HasPrefix(x.ID, prefix) {
+			continue
+		}
+		width := 1 + utf8.RuneCountInString(strings.TrimPrefix(x.Label, "@"))
+		var starts []int
+		if len(x.chipStarts) > 0 {
+			starts = slices.Clone(x.chipStarts)
+			slices.Sort(starts)
+		} else {
+			for at := s.untrackedTokenAt(x, 0); at >= 0; at = s.untrackedTokenAt(x, at+1) {
+				starts = append(starts, utf8.RuneCountInString(s.Draft[:at]))
+			}
+		}
+		rs := []rune(s.Draft)
+		for j := len(starts) - 1; j >= 0; j-- {
+			start := starts[j]
+			end := start + width
+			if start < 0 || end > len(rs) {
+				continue
+			}
+			if end < len(rs) && rs[end] == ' ' {
+				end++
+			}
+			rs = append(rs[:start], rs[end:]...)
+			s.Draft = string(rs)
+			s.editChipPositions(start, end, 0)
+		}
+		s.References = slices.Delete(s.References, i, i+1)
+	}
 }
 
 func modelOf(ctx *Context, id string) Model {

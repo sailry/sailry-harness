@@ -31,6 +31,12 @@ func Snapped(panel ui.Element) ui.Element {
 	return kit.Snapped(panel)
 }
 
+// BorderBeam paints Sailry's traveling luminous perimeter beam along r's rounded
+// edge, tuned for both dark and light surfaces.
+func BorderBeam(pt *ui.Painter, r ui.Rect, radius, level float32, dark bool) {
+	kit.BorderBeam(pt, r, radius, level, dark)
+}
+
 // DialogHeader renders a standard modal header with a title, keeping clear of
 // Dialog's top-right close button and applying consistent spacing before the body.
 func DialogHeader(c *ui.Context, title string) ui.Element {

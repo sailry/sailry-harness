@@ -597,7 +597,8 @@ func (h nodeModuleHost) RunWorkspaceOperation(ctx context.Context, inv *store.Ag
 		return protocol.Output{}, err
 	}
 	request := protocol.NewRequest(h.node.ID(), command)
-	effect := &workspaceCompletion{}
+	turn := inv.Run.Turn
+	effect := &workspaceCompletion{turn: &turn}
 	defer effect.close()
 	return h.node.workspaceIO(ctx, inv.Caller, request, nil, effect)
 }
@@ -864,7 +865,8 @@ func (h nodeModuleHost) WorkspaceTool(inv *store.AgentInvocation, cfg moduleapi.
 				return workspaceToolFault(err)
 			}
 		}
-		effect := &workspaceCompletion{commandControl: current.commandControl, fileScope: scope}
+		turn := inv.Run.Turn
+		effect := &workspaceCompletion{commandControl: current.commandControl, fileScope: scope, turn: &turn}
 		defer effect.close()
 		output, effectErr := run(ctx, inv.Caller, request, current.prepared, effect)
 		if !readOnly {

@@ -396,7 +396,7 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 		}
 		tally := func(text string) func() {
 			return func() {
-				ui.Text(c, text).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.MutedForeground)
+				ui.Text(c, text).FontSize(kit.CaptionFont).FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.MutedForeground)
 			}
 		}
 		if n := len(o.Steps); n > 0 {
@@ -469,14 +469,15 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 			for _, ch := range o.Changes {
 				added, removed = added+ch.Added, removed+ch.Removed
 			}
-			section("changes", "chat_assets_changes", func() { lines(c, added, removed) }, func() {
+			cols := changeLineColumns(added, removed)
+			section("changes", "chat_assets_changes", func() { lines(c, added, removed, cols) }, func() {
 				capped("changes", len(o.Changes), true, func(i int) {
 					ch := o.Changes[i]
 					file := path.Base(ch.Path)
 					b := row("change-"+ch.Path, ch.Path, func() {
 						ui.Icon(c, icons.File).FontSize(16).Shrink(0).TextColor(p.MutedForeground)
 						name(file)
-						lines(c, ch.Added, ch.Removed)
+						lines(c, ch.Added, ch.Removed, cols)
 					}, func() {
 						if o.OpenChange != nil {
 							o.OpenChange(ch.Turn, ch.Path)
@@ -523,7 +524,7 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 						ui.Icon(c, icons.Globe).FontSize(16).Shrink(0).TextColor(p.MutedForeground)
 						name(label)
 						if host := siteOf(source.URI); host != "" && host != label {
-							ui.Text(c, host).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).MaxWidth(120).TextColor(p.MutedForeground)
+							ui.Text(c, host).FontSize(kit.CaptionFont).SingleLine().Shrink(1).MinWidth(0).MaxWidth(120).TextColor(p.MutedForeground)
 						}
 					}, func() { o.OpenSource(source.URI) })
 					kit.Tooltip(c, b, source.URI)
@@ -581,23 +582,47 @@ func (s *OverviewState) head(c *ui.Context, o *Overview) {
 			}
 			ui.Text(c, state).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 			if o.Turn && o.Elapsed > 0 {
-				ui.Text(c, conversation.Elapsed(o.Elapsed)).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().Shrink(0).
+				ui.Text(c, conversation.Elapsed(o.Elapsed)).FontSize(kit.CaptionFont).FontFeatures("tnum").SingleLine().Shrink(0).
 					TextColor(p.MutedForeground)
 			}
 		})
 	})
 }
 
-// lines are a change's line counts, added in the success color and removed
-// in the danger color, in tabular figures.
-func lines(c *ui.Context, added, removed int) {
-	p := theme.Of(c)
-	ui.Row(c.Key("lines")).Gap(4).Shrink(0).Children(func() {
-		if added > 0 {
-			ui.Text(c, "+"+strconv.Itoa(added)).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().TextColor(p.Success)
+type lineColumns struct {
+	addW, remW float32
+}
+
+func changeLineColumns(totalAdd, totalRem int) lineColumns {
+	colW := func(n int) float32 {
+		if n <= 0 {
+			return 0
 		}
-		if removed > 0 {
-			ui.Text(c, "−"+strconv.Itoa(removed)).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().TextColor(p.Danger)
+		return float32(len(strconv.Itoa(n))*8 + 10)
+	}
+	return lineColumns{addW: colW(totalAdd), remW: colW(totalRem)}
+}
+
+// lines are a change's line counts, added in the success color and removed
+// in the danger color, in right-aligned tabular columns at CaptionFont (12px).
+func lines(c *ui.Context, added, removed int, cols lineColumns) {
+	p := theme.Of(c)
+	ui.Row(c.Key("lines")).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+		if cols.addW > 0 {
+			text := ""
+			if added > 0 {
+				text = "+" + strconv.Itoa(added)
+			}
+			ui.Text(c, text).FontSize(kit.CaptionFont).FontFeatures("tnum").SingleLine().
+				Width(cols.addW).TextAlign(ui.End).TextColor(p.Success)
+		}
+		if cols.remW > 0 {
+			text := ""
+			if removed > 0 {
+				text = "−" + strconv.Itoa(removed)
+			}
+			ui.Text(c, text).FontSize(kit.CaptionFont).FontFeatures("tnum").SingleLine().
+				Width(cols.remW).TextAlign(ui.End).TextColor(p.Danger)
 		}
 	})
 }

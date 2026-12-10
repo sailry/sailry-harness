@@ -14,9 +14,18 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func (node *Node) inspectWorkspaceFiles(ctx context.Context, request protocol.Request, root string, access core.FileAccess) (protocol.Output, error) {
+func (node *Node) inspectWorkspaceFiles(ctx context.Context, request protocol.Request, root string, access core.FileAccess, capturedTurn *protocol.TurnID) (protocol.Output, error) {
 	if input, ok := request.Command.Data.(*protocol.CommandReadOfficePayload); ok && input.Options.Source.Kind == "attachment" {
-		if request.Plugin == nil || request.Plugin.Turn == nil {
+		turn := capturedTurn
+		if request.Plugin != nil && request.Plugin.Turn != nil {
+			if turn != nil && *turn != *request.Plugin.Turn {
+				return protocol.Output{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "attachment inspection turn mismatch"}
+			}
+			if turn == nil {
+				turn = request.Plugin.Turn
+			}
+		}
+		if turn == nil {
 			return protocol.Output{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "attachment inspection requires a captured turn"}
 		}
 		raw, _ := json.Marshal(input.Options.Source.Data)
@@ -27,7 +36,7 @@ func (node *Node) inspectWorkspaceFiles(ctx context.Context, request protocol.Re
 		var attachment protocol.Attachment
 		err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
 			var err error
-			attachment, err = store.ResolveTurnAttachment(ctx, db, *request.Plugin.Turn, id)
+			attachment, err = store.ResolveTurnAttachment(ctx, db, *turn, id)
 			return err
 		})
 		if err != nil {

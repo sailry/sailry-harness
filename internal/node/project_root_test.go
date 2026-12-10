@@ -64,12 +64,12 @@ func TestProjectRootAdmission(t *testing.T) {
 		n := &Node{projectRoot: root}
 		if _, err := n.inspectWorkspaceFiles(context.Background(), protocol.Request{
 			Command: protocol.Command{Kind: "browse_files", Data: &protocol.CommandBrowseFilesPayload{}},
-		}, "", 0); !isFaultCode(err, protocol.ErrorCodePermissionDenied) {
+		}, "", 0, nil); !isFaultCode(err, protocol.ErrorCodePermissionDenied) {
 			t.Fatalf("empty browse_files = %v, want permission_denied", err)
 		}
 		if _, err := n.inspectWorkspaceFiles(context.Background(), protocol.Request{
 			Command: protocol.Command{Kind: "browse_files", Data: &protocol.CommandBrowseFilesPayload{Directory: &external}},
-		}, "", 0); !isFaultCode(err, protocol.ErrorCodePermissionDenied) {
+		}, "", 0, nil); !isFaultCode(err, protocol.ErrorCodePermissionDenied) {
 			t.Fatalf("external browse_files = %v, want permission_denied", err)
 		}
 		extDir := filepath.Join(external, "created")

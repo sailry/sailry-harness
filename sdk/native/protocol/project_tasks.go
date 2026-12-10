@@ -32,6 +32,7 @@ type (
 	ProviderID                         = protocol.ProviderID
 	ConversationProvider               = protocol.ConversationProvider
 	ConversationModel                  = protocol.ConversationModel
+	Effort                             = protocol.Effort
 	ConversationModelApi               = protocol.ConversationModelApi
 	Authentication                     = protocol.Authentication
 	CommandSaveProviderPayload         = protocol.CommandSaveProviderPayload

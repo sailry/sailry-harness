@@ -81,6 +81,23 @@ func (h *nodeManagedModelHost) SyncManagedProvider(ctx context.Context, spec mod
 		if len(efforts) > 0 {
 			caps.Efforts = &efforts
 		}
+		var defaultEffort protocol.Effort
+		if m.DefaultEffort != nil && strings.TrimSpace(m.DefaultEffort.Kind) != "" {
+			defaultEffort = *m.DefaultEffort
+			defaultEffort.Kind = strings.TrimSpace(defaultEffort.Kind)
+		} else if len(efforts) > 0 {
+			defaultEffort = efforts[0]
+			for _, e := range efforts {
+				if e.Kind == "medium" {
+					defaultEffort = e
+					break
+				}
+			}
+		}
+		if defaultEffort.Kind != "" {
+			de := defaultEffort
+			caps.DefaultEffort = &de
+		}
 		cm := protocol.DefaultConversationModel()
 		cm.ID = id
 		cm.DisplayName = displayName
@@ -93,6 +110,9 @@ func (h *nodeManagedModelHost) SyncManagedProvider(ctx context.Context, spec mod
 		cm.Reasoning = reasoning
 		cm.Vision = vision
 		cm.Efforts = efforts
+		if defaultEffort.Kind != "" {
+			cm.DefaultEffort = defaultEffort
+		}
 		cm.Capabilities = caps
 		cm.Inputs = slices.Clone(m.Inputs)
 		cm.Outputs = slices.Clone(m.Outputs)

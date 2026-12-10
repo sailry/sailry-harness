@@ -174,7 +174,7 @@ func (r *Runtime) projectConversationTools(current client.ConversationState, mat
 	for _, call := range calls {
 		name, owned := match(call.Name)
 		source, sourced := entries[call.Source.Entry]
-		if !owned || !sourced || call.Reference == nil || call.Summary == nil || !call.Summary.HasDetails {
+		if !owned || !sourced || call.Reference == nil || call.Summary == nil {
 			continue
 		}
 		detail, loaded := r.controller.ConversationDetail(*call.Reference)

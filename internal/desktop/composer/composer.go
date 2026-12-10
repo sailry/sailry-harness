@@ -721,6 +721,12 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 				s.renderPluginControls(c, "model", ControlStart)
 				s.indicators(c, ctx, false)
 			}
+			if ctx.Docked && !ctx.HideModelPicker && s.Indicator != nil && s.Meter.SimpleFooter != nil {
+				s.Meter.Metrics = s.Metrics
+				s.Meter.Compact = true
+				s.Meter.Simple = true
+				s.Indicator(c)
+			}
 			if !ctx.HideModelPicker {
 				if ctx.SingleModel {
 					s.profileModelMenu(c, ctx)
@@ -813,8 +819,9 @@ func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 			s.renderPluginControls(c, "context", ControlStart)
 		})
 		// The telemetry strip (quota, TPS, turns, and context ring pinned at
-		// the far right) renders for both standard and docked Bot/Squad chats.
-		if s.Indicator != nil {
+		// the far right) renders for standard and docked Bot/Squad chats, unless
+		// the docked toolbar already rendered the compact simple ring.
+		if s.Indicator != nil && !(ctx.Docked && (ctx.HideModelPicker || s.Meter.SimpleFooter != nil)) {
 			s.Meter.Metrics = s.Metrics
 			s.Meter.Compact = compact || narrow
 			s.Meter.Simple = false

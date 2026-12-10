@@ -19,6 +19,7 @@ type (
 	Terminal                = viewapi.Terminal
 	ConversationSpec        = viewapi.ConversationSpec
 	ConversationOverview    = viewapi.ConversationOverview
+	ConversationSource      = viewapi.ConversationSource
 	ConversationDraft       = viewapi.ConversationDraft
 	ConversationAssociation = viewapi.ConversationAssociation
 	GroupChatMembers        = protocol.GroupChatMembers

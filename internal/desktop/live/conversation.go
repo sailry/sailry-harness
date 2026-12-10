@@ -551,7 +551,7 @@ func (r *Runtime) effectiveComposerMessage(comp *composer.State, session protoco
 	if roleTarget == "" && comp.Role != "" && comp.Team == "" {
 		roleTarget = comp.Role
 	}
-	if roleTarget == "" && exists && session.Association.IsDirectoryDiscussion() && session.Association.Directory == "role" && len(session.Roles.Profiles) == 1 {
+	if roleTarget == "" && exists && isDirectoryRoleSession(session) && len(session.Roles.Profiles) == 1 {
 		roleTarget = session.Roles.Profiles[0].ID.String()
 	}
 	if roleTarget != "" {
@@ -965,6 +965,7 @@ type conversationActions struct {
 	comp           *composer.State
 	created        func(protocol.Session)
 	association    *protocol.ConversationAssociation
+	mounted        *windowDockedConversation
 	mountedDraft   *windowDockedConversation
 	resourceSource *conversationResourceSource
 	// restore is the submission a failed send offers to put back.
@@ -975,6 +976,7 @@ type conversationActions struct {
 	hideModeControls bool
 	canSend          func() bool
 	admitSubmission  func() bool
+	extraContext     string
 	// settled hears whether a send from another surface was admitted.
 	settled func(bool)
 }
@@ -1044,6 +1046,17 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 	}
 	x = &sender
 	input := conversationInput(m)
+	if !draftSession && x.mounted != nil && !x.mounted.closed && x.mounted.spec.TurnContext != nil {
+		if ctxText := strings.TrimSpace(x.mounted.spec.TurnContext()); ctxText != "" {
+			input.Context = ctxText
+		}
+	}
+	if ctxText := strings.TrimSpace(x.extraContext); ctxText != "" {
+		if input.Context != "" {
+			input.Context += "\n\n"
+		}
+		input.Context += ctxText
+	}
 	var guideRun protocol.ConversationRun
 	if guide && exists && !draftSession {
 		switch {

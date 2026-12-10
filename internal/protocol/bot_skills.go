@@ -120,16 +120,16 @@ func (value *BotCatalogLocale) UnmarshalJSON(data []byte) error {
 
 // BotCatalogEntry describes one installable Bot in the external Bots Market.
 type BotCatalogEntry struct {
-	ID       string                      `json:"id"`
-	Version  string                      `json:"version"`
+	ID             string                      `json:"id"`
+	Version        string                      `json:"version"`
 	Category       string                      `json:"category"`
 	CategoryLabels map[string]string           `json:"category_labels,omitempty"`
-	Avatar   string                      `json:"avatar"`
-	ReadOnly bool                        `json:"read_only"`
-	Tags     []string                    `json:"tags,omitempty"`
-	Digest   string                      `json:"digest"`
-	Locales  map[string]BotCatalogLocale `json:"locales"`
-	Skills   []RoleSkill                 `json:"skills,omitempty"`
+	Avatar         string                      `json:"avatar"`
+	ReadOnly       bool                        `json:"read_only"`
+	Tags           []string                    `json:"tags,omitempty"`
+	Digest         string                      `json:"digest"`
+	Locales        map[string]BotCatalogLocale `json:"locales"`
+	Skills         []RoleSkill                 `json:"skills,omitempty"`
 }
 
 func (value *BotCatalogEntry) UnmarshalJSON(data []byte) error {
@@ -148,8 +148,8 @@ func (value BotCatalogEntry) MarshalJSON() ([]byte, error) {
 
 // BotCatalogListing is the parsed Bots Market catalog response.
 type BotCatalogListing struct {
-	SchemaVersion uint32            `json:"schema_version"`
-	GeneratedAt   string            `json:"generated_at,omitempty"`
+	SchemaVersion uint32                       `json:"schema_version"`
+	GeneratedAt   string                       `json:"generated_at,omitempty"`
 	Repository    string                       `json:"repository,omitempty"`
 	Categories    map[string]map[string]string `json:"categories,omitempty"`
 	Bots          []BotCatalogEntry            `json:"bots"`

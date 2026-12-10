@@ -1184,10 +1184,10 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 						if !parts.hasWork {
 							ui.Row(c).AlignItems(ui.Center).TextColor(p.SecondaryInk()).Children(statusText)
 						} else {
-							b := ui.ButtonBase(c.Key("work")).Label(label).Height(rowHeight(size)).MaxWidthPercent(100).PaddingX(6).Gap(4).Radius(6).
+							b := ui.ButtonBase(c.Key("work")).Label(label).Height(rowHeight(size)).MaxWidthPercent(100).Gap(4).
 								Justify(ui.Start).AlignItems(ui.Center).Expanded(workOpen).Cursor(ui.CursorPointer).TextColor(p.SecondaryInk())
 							if b.Hovered() || b.FocusVisible() {
-								b.Background(p.Hover).TextColor(p.Foreground)
+								b.TextColor(p.Foreground)
 							}
 							session := s.renderSession
 							b.Children(func() {

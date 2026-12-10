@@ -143,7 +143,11 @@ type ContextMeterState struct {
 	// Simple renders a single compact inline ring button (for Bot/Group composer
 	// toolbars) with a consumer-friendly summary popover and no details drawer.
 	Simple bool
-	folds  map[string]bool
+	// SimpleFooter, when non-nil with Simple, replaces the developer telemetry
+	// tiles with a custom footer (e.g. used & remaining credits) below the
+	// context window and compaction summary.
+	SimpleFooter func(*ui.Context)
+	folds        map[string]bool
 	// Metrics are the usage figures the summary lists under the context:
 	// the providers' quotas as bars, then each owner's figures; nil for
 	// none. The composer sets it each frame.
@@ -228,6 +232,9 @@ func renderSimpleContextMeter(c *ui.Context, s *ContextMeterState, d *ContextSta
 	if pct >= 0 && !d.Compacting {
 		hint = i18n.T(c, "meter_title") + " · " + strings.ReplaceAll(i18n.T(c, "meter_used_percent"), "%{value}", percentLabel(pct))
 	}
+	if s.SimpleFooter != nil {
+		hint = i18n.T(c, "meter_title")
+	}
 	b := ui.ButtonBase(c.Key("context-meter")).Label(hint).Size(32, 32).Radius(16).Shrink(0).
 		Center().Cursor(ui.CursorPointer)
 	if b.Hovered() || s.Open {
@@ -275,7 +282,7 @@ func renderSimpleContextMeter(c *ui.Context, s *ContextMeterState, d *ContextSta
 		_, window := c.Size()
 		ui.Scroll(c.Key("simple-scroll")).FillWidth().MaxHeight(min(usagePanelHeight, max(window-usagePanelRoom, usagePanelLeast))).
 			Padding(14, 16).Children(func() {
-			renderSimpleContextBody(c, viewStats, quotaMetrics)
+			renderSimpleContextBody(c, viewStats, quotaMetrics, s.SimpleFooter)
 		})
 	})
 	if !s.Open && s.ActivePopover == popoverContext {
@@ -283,7 +290,9 @@ func renderSimpleContextMeter(c *ui.Context, s *ContextMeterState, d *ContextSta
 	}
 	if panel != (ui.Element{}) {
 		width := float32(320)
-		if len(quotaMetrics) > 0 {
+		if s.SimpleFooter != nil {
+			width = 280
+		} else if len(quotaMetrics) > 0 {
 			width = max(width, quotaPopoverWidth(quotaMetrics))
 		}
 		panel.AttachTo(b, ui.AnchorTopEnd, ui.AnchorBottomEnd).Margin(0, 0, 8, 0).Padding(0).Width(width)
@@ -293,7 +302,7 @@ func renderSimpleContextMeter(c *ui.Context, s *ContextMeterState, d *ContextSta
 	}
 }
 
-func renderSimpleContextBody(c *ui.Context, d *ContextStats, quotaMetrics []Metric) {
+func renderSimpleContextBody(c *ui.Context, d *ContextStats, quotaMetrics []Metric, simpleFooter func(*ui.Context)) {
 	p := theme.Of(c)
 	key, _ := d.State()
 	percent := d.percent()
@@ -352,6 +361,12 @@ func renderSimpleContextBody(c *ui.Context, d *ContextStats, quotaMetrics []Metr
 				ui.Text(c.Key("notes"), strings.Join(notes, " · ")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
 			}
 		})
+
+		if simpleFooter != nil {
+			ui.Divider(c.Key("simple-footer-div")).Background(p.Border)
+			simpleFooter(c)
+			return
+		}
 
 		ui.Column(c.Key("stats")).FillWidth().Gap(8).Children(func() {
 			renderTelemetryTileRow(c, "usage-row", [2][2]string{

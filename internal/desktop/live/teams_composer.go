@@ -822,7 +822,7 @@ func (r *Runtime) withComposerTeamAttempt(session protocol.Session, comp *compos
 		done(session)
 		return
 	}
-	directoryRoleSession := session.Association.IsDirectoryDiscussion() && session.Association.Directory == "role"
+	directoryRoleSession := isDirectoryRoleSession(session)
 	if directoryRoleSession && state.pending != nil && state.pending.Kind == "set_session_team" {
 		state.pending = nil
 	}
@@ -1164,14 +1164,29 @@ func isDirectoryTeamSession(session protocol.Session) bool {
 		session.Association.ID == session.Roles.Team.ID.String()
 }
 
+func isDirectoryRoleSession(session protocol.Session) bool {
+	if session.Project != nil || session.Association == nil || session.Association.Members != nil || session.Association.Channel != nil {
+		return false
+	}
+	if session.Association.IsDirectoryDiscussion() {
+		return session.Association.Directory == "role"
+	}
+	return protocol.IsNativeDiscussionNamespace(session.Association.Namespace) &&
+		session.Roles.Team == nil &&
+		len(session.Roles.Profiles) == 1 &&
+		session.Association.ID == session.Roles.Profiles[0].ID.String()
+}
+
 func isDefaultDirectoryTeamSession(session protocol.Session) bool {
-	return session.Project == nil &&
-		session.Association != nil &&
-		session.Association.Members == nil &&
-		session.Association.Channel == nil &&
-		session.Association.Directory == "team" &&
-		session.Association.ID == "default" &&
-		session.Roles.Team == nil
+	if session.Project != nil || session.Association == nil || session.Association.Members != nil || session.Association.Channel != nil ||
+		session.Association.ID != "default" || session.Roles.Team != nil {
+		return false
+	}
+	if session.Association.IsDirectoryDiscussion() {
+		return session.Association.Directory == "team"
+	}
+	return protocol.IsNativeDiscussionNamespace(session.Association.Namespace) &&
+		session.Roles.Execution == protocol.ConversationExecutionTeam
 }
 
 // isFixedRosterSession reports whether the Node rejects set_session_team and

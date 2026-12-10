@@ -20,11 +20,11 @@ const (
 	smartApprovalTimeout     = 15 * time.Second
 	smartApprovalMaxTokens   = int64(256)
 	smartApprovalMaxBytes    = 1024
-	smartApprovalMaxArgBytes = 1500
+	smartApprovalMaxArgBytes = 32768
 	smartApprovalSystem      = `You are the sole automated security reviewer operating under Smart Permission. Evaluate one pending tool approval request and make a final binary decision — never escalate to manual human review.
 Return STRICT JSON only: {"decision":"approve"|"deny","reason":"one short sentence"}
 Rules:
-- "approve": safe, routine, reversible, or clearly justified in-scope operations for the user's request (running tests, builds, linters, type checks, read-only shell/git inspection, read-only inspection or builds/tests involving linked local sibling repositories such as go.work or local path dependencies, local dev installs, safe diagnostic commands, requested workspace edits).
+- "approve": safe, routine, reversible, or clearly justified in-scope operations for the user's request (running tests, builds, linters, type checks, read-only shell/git inspection, read-only inspection or builds/tests involving linked local sibling repositories such as go.work or local path dependencies, local dev installs, safe diagnostic commands, requested workspace edits, creating or editing versioned studio documents, spreadsheets, or media assets inside the current project).
 - "deny": destructive or irreversible external side effects (force push, unrequested rm -rf, deploying, billing/account actions), touching secrets/credentials/unrelated system files, clearly unsafe or out-of-scope operations, or whenever safety cannot be established.`
 )
 

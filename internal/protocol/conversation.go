@@ -75,6 +75,7 @@ func (sender ConversationExternalSender) Validate() error {
 type ConversationInput struct {
 	ExternalSender *ConversationExternalSender `json:"external_sender,omitempty"`
 	Text           string                      `json:"text"`
+	Context        string                      `json:"context,omitempty"`
 	Attachments    []AttachmentID              `json:"attachments"`
 	References     []ConversationReference     `json:"references,omitempty"`
 	// ThreadID and ReplyTo reserve topic/reply routing metadata for group

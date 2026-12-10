@@ -237,6 +237,11 @@ func (x *conversationActions) start(m composer.Message, config protocol.SessionC
 				input.Message.Text += context
 			}
 		}
+		if mount.spec.TurnContext != nil {
+			if ctxText := strings.TrimSpace(mount.spec.TurnContext()); ctxText != "" {
+				input.Message.Context = ctxText
+			}
+		}
 	}
 	pending := &conversationCreation{actions: x, team: composerTeamKey(x.comp), transcript: transcript}
 	begin := func() {

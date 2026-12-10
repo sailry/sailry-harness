@@ -48,6 +48,7 @@ type windowDockedConversation struct {
 	results         map[string][]mountedResult
 	resultSession   protocol.SessionID
 	resultReadOnly  bool
+	sourcesOpened   protocol.SessionID
 	closed          bool
 	pickCancel      func()
 	pickToken       uint64
@@ -139,6 +140,7 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 	}
 	result := view.Conversation{
 		Render: mounted.render, Header: mounted.header, HasDraft: mounted.hasDraft, SelectedSession: mounted.selectedSession,
+		SessionSources: mounted.sessionSources,
 		Close: h.trackMount(nativeWindowResource{
 			afterFrame: func() {
 				if mounted.resourceSource != nil && !mounted.resourceSource.alive() {
@@ -183,6 +185,15 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 			if !mounted.available() || mounted.session == (protocol.SessionID{}) {
 				return false
 			}
+			if mounted.spec.TurnContext != nil {
+				if extra := strings.TrimSpace(mounted.spec.TurnContext()); extra != "" {
+					if existing := strings.TrimSpace(req.Context); existing != "" {
+						req.Context = extra + "\n\n" + existing
+					} else {
+						req.Context = extra
+					}
+				}
+			}
 			return h.sendMessage(mounted.node, mounted.session, req)
 		}
 		result.RenderComposer = func(c *ui.Context) { mounted.renderSurface(c, true) }
@@ -220,9 +231,12 @@ func (mounted *windowDockedConversation) rebind() bool {
 	}
 	previous := mounted.runtime
 	mounted.runtime = current
-	if current != previous && mounted.draft != nil {
-		if comp := current.App.DraftComposer(mounted.draftID); comp != nil {
-			mounted.scopeDraft(comp)
+	if current != previous {
+		mounted.sourcesOpened = protocol.SessionID{}
+		if mounted.draft != nil {
+			if comp := current.App.DraftComposer(mounted.draftID); comp != nil {
+				mounted.scopeDraft(comp)
+			}
 		}
 	}
 	return true
@@ -509,6 +523,11 @@ func (mounted *windowDockedConversation) overview(c *ui.Context) (string, *compo
 	// conversations expose members, bound projects, and external channels
 	// before the first message is sent.
 	if mounted.spec.Overview == nil {
+		if target := mounted.target(); target != nil && mounted.draft != target && mounted.session != (protocol.SessionID{}) {
+			if ov := mounted.runtime.sessionOverview(c, target); ov != nil && ov.Session {
+				return target.ID, ov
+			}
+		}
 		return "", nil
 	}
 	co := mounted.spec.Overview(c)
@@ -778,6 +797,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 		context.TopSlot, context.ToolbarSlot = mounted.spec.ComposerTop, mounted.spec.ComposerToolbar
 		context.ToolbarCompactSlot = mounted.spec.ComposerToolbarCompact
 		context.AttachMenu = mounted.spec.ComposerAttachMenu
+		comp.Meter.SimpleFooter = mounted.spec.SimpleMeterFooter
 		if mounted.spec.ComposerNotice != nil && (context.Notice == nil || len(context.Models) > 0) {
 			if notice := mounted.spec.ComposerNotice(c); notice != nil && strings.TrimSpace(notice.Text) != "" {
 				context.Notice = &composer.TrayNotice{
@@ -790,6 +810,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 		}
 		var resourceSource *conversationResourceSource
 		if live, valid := actions.(*conversationActions); valid {
+			live.mounted = mounted
 			if !composerOnly {
 				resourceSource = mounted.bindResources(target, false)
 				live.resourceSource = resourceSource
@@ -1531,12 +1552,87 @@ func (mounted *windowDockedConversation) close() {
 		mounted.pickCancel()
 	}
 	mounted.closed = true
+	mounted.sourcesOpened = protocol.SessionID{}
 	mounted.retireResources()
 	mounted.results = nil
 	if mounted.tools != nil {
 		mounted.tools.close()
 	}
 	mounted.releaseDraft()
+}
+
+func (mounted *windowDockedConversation) sessionSources(c *ui.Context) []view.ConversationSource {
+	if !mounted.available() || mounted.session == (protocol.SessionID{}) || mounted.runtime == nil {
+		return nil
+	}
+	target := mounted.target()
+	if target == nil || target == mounted.draft {
+		return nil
+	}
+	ov := mounted.runtime.sessionOverview(c, target)
+	if ov == nil || !ov.Session {
+		return nil
+	}
+	if ov.Opened != nil && mounted.sourcesOpened != mounted.session {
+		mounted.sourcesOpened = mounted.session
+		ov.Opened(true)
+	}
+	var out []view.ConversationSource
+	seenURI := make(map[string]bool)
+	addCitation := func(cit conversation.Citation) {
+		uri := strings.TrimSpace(cit.URI)
+		if uri == "" || seenURI[uri] {
+			return
+		}
+		seenURI[uri] = true
+		openFn := ov.OpenSource
+		out = append(out, view.ConversationSource{
+			Label: cmp.Or(strings.TrimSpace(cit.Title), uri),
+			URI:   uri,
+			Kind:  "url",
+			Open: func() {
+				if openFn != nil {
+					openFn(uri)
+				}
+			},
+		})
+	}
+	for _, turn := range target.Turns {
+		if turn.Compaction != nil {
+			continue
+		}
+		for _, block := range turn.Reply.Blocks {
+			for _, src := range block.Sources {
+				addCitation(src)
+			}
+		}
+		for _, cit := range turn.Reply.Citations {
+			addCitation(cit)
+		}
+	}
+	for _, cit := range ov.Citations {
+		addCitation(cit)
+	}
+	seenID := make(map[string]bool)
+	for _, src := range ov.Sources {
+		id := strings.TrimSpace(src.ID)
+		if id == "" || seenID[id] {
+			continue
+		}
+		seenID[id] = true
+		openFn := ov.OpenAsset
+		out = append(out, view.ConversationSource{
+			ID:    id,
+			Label: cmp.Or(strings.TrimSpace(src.Label), strings.TrimSpace(src.Name), id),
+			Kind:  "file",
+			Open: func() {
+				if openFn != nil {
+					openFn(id)
+				}
+			},
+		})
+	}
+	return out
 }
 
 func (mounted *windowDockedConversation) fillPrompt(text string) bool {
@@ -1603,6 +1699,13 @@ func (mounted *windowDockedConversation) insertMention(kind, id string) bool {
 		}
 	}
 	if kind == "entity" {
+		if id == "studio_template:" {
+			if !comp.RemoveReferencesByPrefix("studio_template:") {
+				return false
+			}
+			r.wake()
+			return true
+		}
 		// A module's entity, by its "type:id", from the pages it offers.
 		for _, ref := range refs {
 			if ref.Kind == composer.Page && strings.HasPrefix(ref.Source, "entity:") {

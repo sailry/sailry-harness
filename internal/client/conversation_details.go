@@ -267,7 +267,7 @@ func (c *Client) currentConversationDetail(ref protocol.ToolDetailReference) boo
 				id, summary = p.ID, p.Summary
 			}
 		}
-		return summary != nil && summary.HasDetails && summary.Revision == ref.Revision && reflect.DeepEqual(id, ref.Call)
+		return summary != nil && summary.Revision == ref.Revision && reflect.DeepEqual(id, ref.Call)
 	}
 	return false
 }

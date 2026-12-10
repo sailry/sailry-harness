@@ -23,3 +23,27 @@ func TestInsertReferenceAppendsEntityChipOnce(t *testing.T) {
 		t.Fatal("a recipient went in as a plain reference")
 	}
 }
+
+func TestInsertReferenceReplacesStudioTemplateEntityCleanly(t *testing.T) {
+	s := &composer.State{Draft: "冬季新品玻尿酸精华海报"}
+	t1 := composer.Reference{Source: "entity:studio-templates", ID: "studio_template:mag", Kind: composer.Entity, Label: "杂志编辑风海报"}
+	t2 := composer.Reference{Source: "entity:studio-templates", ID: "studio_template:cafe", Kind: composer.Entity, Label: "咖啡馆旅行手账"}
+	if !s.InsertReference(t1) {
+		t.Fatal("InsertReference(t1) failed")
+	}
+	if s.Draft != "冬季新品玻尿酸精华海报 @杂志编辑风海报 " || len(s.References) != 1 || s.References[0].ID != t1.ID {
+		t.Fatalf("after t1: draft=%q refs=%+v", s.Draft, s.References)
+	}
+	if !s.InsertReference(t2) {
+		t.Fatal("InsertReference(t2) failed")
+	}
+	if s.Draft != "冬季新品玻尿酸精华海报 @咖啡馆旅行手账 " || len(s.References) != 1 || s.References[0].ID != t2.ID {
+		t.Fatalf("after t2: draft=%q refs=%+v", s.Draft, s.References)
+	}
+	if !s.RemoveReferencesByPrefix("studio_template:") {
+		t.Fatal("RemoveReferencesByPrefix failed")
+	}
+	if s.Draft != "冬季新品玻尿酸精华海报 " || len(s.References) != 0 {
+		t.Fatalf("after clear: draft=%q refs=%+v", s.Draft, s.References)
+	}
+}

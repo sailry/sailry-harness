@@ -330,7 +330,8 @@ func (node *Node) workspaceTools(ctx context.Context, inv *store.AgentInvocation
 					return workspaceToolFault(err)
 				}
 			}
-			effect := &workspaceCompletion{commandControl: current.commandControl}
+			turn := inv.Run.Turn
+			effect := &workspaceCompletion{commandControl: current.commandControl, turn: &turn}
 			defer effect.close()
 			var output protocol.Output
 			var effectErr error
