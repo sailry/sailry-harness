@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -448,5 +449,66 @@ func TestRunToolPipelineExactLargeIntegerPrecision(t *testing.T) {
 	rawGT, _ := json.Marshal(resGT.Value)
 	if !strings.Contains(string(rawGT), "9007199254740993") || strings.Contains(string(rawGT), "9007199254740992") {
 		t.Fatalf("gt filter did not preserve 64-bit integer precision: %s", rawGT)
+	}
+}
+
+func TestRunToolPipelineAggregateExactHighPrecisionDecimals(t *testing.T) {
+	t.Parallel()
+	listTool := objectTool("list_dec", true, true, func(_ context.Context, _ canonical.ToolRequest) ToolResult {
+		return ToolResult{Value: map[string]any{
+			"items": []map[string]any{
+				{"tiny": json.Number("0.0000000000001"), "wei": json.Number("0.000000000000000001"), "dec": json.Number("0.1")},
+				{"tiny": json.Number("0.0000000000002"), "wei": json.Number("0.000000000000000002"), "dec": json.Number("0.2")},
+			},
+		}}
+	})
+	r := &Runtime{}
+	x := &execution{ctx: context.Background(), tools: []Tool{listTool}}
+	ptc := r.runToolPipelineTool(x)
+	x.tools = append(x.tools, ptc)
+
+	cases := []struct {
+		field string
+		wants []string
+	}{
+		{"tiny", []string{`"sum":0.0000000000003`, `"min":0.0000000000001`, `"max":0.0000000000002`}},
+		{"wei", []string{`"sum":0.000000000000000003`, `"min":0.000000000000000001`, `"max":0.000000000000000002`}},
+		{"dec", []string{`"sum":0.3`, `"min":0.1`, `"max":0.2`}},
+	}
+	for _, tc := range cases {
+		res := ptc.Execute(t.Context(), canonical.ToolRequest{
+			ID:   "dec-" + tc.field,
+			Name: runToolPipelineToolName,
+			Arguments: json.RawMessage(fmt.Sprintf(`{
+				"steps": [
+					{"id": "raw", "kind": "call", "tool": "list_dec", "arguments": {}},
+					{"id": "agg", "kind": "aggregate", "from": "$steps.raw.items", "sum": %q, "min": %q, "max": %q}
+				],
+				"return": "agg"
+			}`, tc.field, tc.field, tc.field)),
+		})
+		if res.Failure != nil {
+			t.Fatalf("decimal pipeline %q failed: %+v", tc.field, res.Failure)
+		}
+		raw, _ := json.Marshal(res.Value)
+		text := string(raw)
+		for _, want := range tc.wants {
+			if !strings.Contains(text, want) {
+				t.Fatalf("exact decimal aggregate (%s) missing %s in %s", tc.field, want, text)
+			}
+		}
+	}
+
+	// Verify extreme negative exponents do not silently round to 0 and remain valid JSON numbers.
+	extreme, ok := new(big.Rat).SetString("1e-1200")
+	if !ok {
+		t.Fatal("failed to parse 1e-1200")
+	}
+	formatted := ptcFormatRat(extreme)
+	if formatted == "0" || formatted == "" {
+		t.Fatalf("expected non-zero scientific formatting for 1e-1200, got %q", formatted)
+	}
+	if _, err := json.Marshal(map[string]any{"v": formatted}); err != nil {
+		t.Fatalf("formatted extreme rational %q is not valid JSON: %v", formatted, err)
 	}
 }

@@ -61,14 +61,15 @@ func (c *ptcFeedbackCollector) summary() string {
 }
 
 const (
-	runToolPipelineToolName = "run_tool_pipeline"
-	maxPTCSteps             = 16
-	maxPTCSubCalls          = 32
-	maxPTCForEachItems      = 24
-	maxPTCConcurrency       = 4
-	maxPTCTimeout           = 30 * time.Second
-	maxPTCWorkingBytes      = 256 * 1024
-	maxPTCOutputBytes       = 32 * 1024
+	runToolPipelineToolName  = "run_tool_pipeline"
+	maxPTCSteps              = 16
+	maxPTCSubCalls           = 32
+	maxPTCForEachItems       = 24
+	maxPTCConcurrency        = 4
+	maxPTCTimeout            = 30 * time.Second
+	maxPTCWorkingBytes       = 256 * 1024
+	maxPTCOutputBytes        = 32 * 1024
+	maxPTCExactDecimalDigits = 1000
 )
 
 const runToolPipelineSchema = `{"type":"object","additionalProperties":false,"required":["steps"],"properties":{"steps":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"object","additionalProperties":false,"required":["id","kind"],"properties":{"id":{"type":"string","minLength":1,"maxLength":64},"kind":{"type":"string","enum":["call","for_each","transform","aggregate"]},"tool":{"type":"string","description":"Read-only tool name for call or for_each."},"arguments":{"type":"object","description":"Tool arguments; string values may reference $steps.<id>.<path>, $item.<path>, $index, or interpolate {{$steps.<id>.<path>}}."},"from":{"type":"string","description":"Reference to an array in a prior step, e.g. $steps.list.items."},"filter":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["field","op"],"properties":{"field":{"type":"string"},"op":{"type":"string","enum":["eq","neq","contains","prefix","suffix","gt","gte","lt","lte","exists","in"]},"value":{}}}},"pick":{"type":"array","items":{"type":"string"},"description":"Fields or dot-paths to project from each object."},"sort_by":{"type":"object","additionalProperties":false,"required":["field"],"properties":{"field":{"type":"string"},"desc":{"type":"boolean"}}},"limit":{"type":"integer","minimum":1,"maximum":500},"group_by":{"type":"string"},"sum":{"type":"string"},"min":{"type":"string"},"max":{"type":"string"},"unique":{"type":"string"}}}},"return":{"type":"string","description":"Optional step ID or $steps.<id>.<path> expression to return; defaults to the last step."}}}`
@@ -746,7 +747,17 @@ func ptcFormatRat(r *big.Rat) json.Number {
 	if r.IsInt() {
 		return json.Number(r.Num().String())
 	}
-	s := strings.TrimRight(strings.TrimRight(r.FloatString(12), "0"), ".")
+	if prec, exact := r.FloatPrec(); exact && prec <= maxPTCExactDecimalDigits {
+		s := strings.TrimRight(strings.TrimRight(r.FloatString(prec), "0"), ".")
+		if s == "" || s == "-0" {
+			return json.Number("0")
+		}
+		return json.Number(s)
+	}
+	// Extreme negative exponents (e.g. 1e-5000) or non-terminating rationals:
+	// format in high-precision scientific notation instead of rounding to 0.
+	f := new(big.Float).SetPrec(256).SetRat(r)
+	s := f.Text('g', 34)
 	if s == "" || s == "-0" {
 		return json.Number("0")
 	}
