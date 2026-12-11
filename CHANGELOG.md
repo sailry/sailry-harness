@@ -3,6 +3,14 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.21](https://github.com/sailry/sailry-harness/releases/tag/v0.4.21)
+
+- Add first-class `run_tool_pipeline` (Programmatic Tool Calling) with full argument and `parentSchema` validation, `AfterWithFeedback` propagation, unified panic/cleanup handling, and exact arbitrary-precision numeric comparisons and aggregations.
+- Add first-class `manage_context` tool, live ephemeral `<runtime-meter>`, tighter explore soft-brake, 16K adaptive tool tiering, de-noised prompts, and deferred history `SearchLabels`.
+- Upgrade file reading and editing to 24-bit (`<line>:<6-hex>`) content-hash anchors with revision preservation and lightweight post-edit diagnostics.
+- Add self-repairing verification hooks (`Exit 2` blocking feedback and top-level `VerifyStop` gate), unified cross-session memory learning policy, Git worktree subagent isolation (`spawn_agent(isolate: true)`), Windows JobObject process hardening, and multi-turn/compaction/concurrency benchmarks and `-race` test suites.
+- Support localized desktop product display names (`identity.Desktop.LocalizedNames`, `NameForLocale`, `DisplayProductName`), hide redundant single-provider pills in `ModelPickerPanel`, render managed providers as read-only across all locales, soften dashed empty boxes, export `Skeleton` helpers in `sdk/desktop/controls`, and suppress phantom `queue_halt_unsent` toasts.
+
 ## [0.4.20](https://github.com/sailry/sailry-harness/releases/tag/v0.4.20)
 
 - Add adaptive color schemes and custom background image support in Appearance settings, align shell borders with window transparency, soften popover/overview shadows and light-mode selection tint, redesign Quota/Usage hover tiles, and unify `kit.Result` subtitle typography.
