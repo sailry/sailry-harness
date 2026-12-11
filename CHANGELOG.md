@@ -3,6 +3,10 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.22](https://github.com/sailry/sailry-harness/releases/tag/v0.4.22)
+
+- Preserve exact decimal precision for high-precision fractional numbers (beyond 12 decimal places) in `run_tool_pipeline` `aggregate` formatting via `big.Rat.FloatPrec`, falling back to high-precision scientific notation for extreme exponents.
+
 ## [0.4.21](https://github.com/sailry/sailry-harness/releases/tag/v0.4.21)
 
 - Add first-class `run_tool_pipeline` (Programmatic Tool Calling) with full argument and `parentSchema` validation, `AfterWithFeedback` propagation, unified panic/cleanup handling, and exact arbitrary-precision numeric comparisons and aggregations.
