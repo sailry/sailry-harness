@@ -69,7 +69,7 @@ func (node *Node) prepareCatalogPlugin(ctx context.Context, input protocol.Comma
 		return protocol.PluginInfo{}, conflict("plugin changed during version selection")
 	}
 	sourceID := strings.TrimSpace(input.SourceID)
-	customSource := sourceID != "" && sourceID != MarketSourceOfficial
+	customSource := sourceID != "" && sourceID != MarketSourceOfficial && sourceID != string(protocol.PluginCatalogSourceThirdParty)
 	switch input.Mode {
 	case protocol.PluginInstallModeInstall:
 		if current != nil {

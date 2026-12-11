@@ -44,8 +44,8 @@ type PackageActions struct {
 	// Image is a market card's picture by its https address, nil until
 	// fetched or when it cannot be.
 	Image func(string) *ui.Bitmap
-	// ThemeImage is a theme market preview picture by its https address.
-	ThemeImage func(string) *ui.Bitmap
+	// ThemeImage is a theme market preview picture by its https address and source ID.
+	ThemeImage func(string, string) *ui.Bitmap
 }
 
 type SkillCandidate struct {

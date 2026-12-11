@@ -142,9 +142,6 @@ func (c *catalogController) syncThemeSources() {
 		return
 	}
 	themeSources := c.service.ThemeSources()
-	if len(themeSources) == 0 {
-		return
-	}
 	if c.model.MarketSources == nil {
 		c.model.MarketSources = map[protocol.MarketKind][]protocol.MarketSourceDescriptor{}
 	}
@@ -174,9 +171,7 @@ func (c *catalogController) loadSources() {
 					grouped[src.Kind] = append(grouped[src.Kind], src)
 				}
 				if c.service.ThemeSources != nil {
-					if themeSources := c.service.ThemeSources(); len(themeSources) > 0 {
-						grouped[protocol.MarketKindThemes] = themeSources
-					}
+					grouped[protocol.MarketKindThemes] = c.service.ThemeSources()
 				}
 				c.model.MarketSources = grouped
 			}
@@ -242,13 +237,17 @@ func (c *catalogController) syncWith(force, retrySources bool) {
 		c.searched = false
 		m.MarketMore, m.MarketFailed, m.MarketPagingFailed = false, false, false
 		m.Themes, m.MarketLoad.Loading, m.MarketLoad.Loaded = c.service.ThemeCatalog(query.sourceID, force)
-		keep := make(map[string]bool, len(m.Themes)*2)
+		keep := make(map[marketImageKey]bool, len(m.Themes)*2)
 		for _, t := range m.Themes {
+			src := t.SourceID
+			if src == "" {
+				src = query.sourceID
+			}
 			if t.LightPreviewURL != "" {
-				keep[t.LightPreviewURL] = true
+				keep[marketImageKey{address: t.LightPreviewURL, sourceID: src, isTheme: true}] = true
 			}
 			if t.DarkPreviewURL != "" {
-				keep[t.DarkPreviewURL] = true
+				keep[marketImageKey{address: t.DarkPreviewURL, sourceID: src, isTheme: true}] = true
 			}
 		}
 		if force && c.images != nil {
@@ -453,7 +452,7 @@ func (c *catalogController) searchPlugins(number uint32, force bool) {
 				entries = append(entries, entry)
 				m.MarketPlugins = append(m.MarketPlugins, viewmodel.Package{ID: entry.ID})
 			}
-			owner.RememberPlugins(source, entries)
+			owner.RememberPlugins(source, query.sourceID, entries)
 			c.projectRows()
 		})
 	}) {

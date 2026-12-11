@@ -523,7 +523,7 @@ func (node *Node) readPluginCommand(ctx context.Context, caller protocol.NodeID,
 	case *protocol.CommandReadCatalogPluginInfoPayload:
 		var info protocol.PluginInfo
 		var err error
-		if sourceID := strings.TrimSpace(input.SourceID); sourceID != "" && sourceID != MarketSourceOfficial {
+		if sourceID := strings.TrimSpace(input.SourceID); sourceID != "" && sourceID != MarketSourceOfficial && sourceID != string(protocol.PluginCatalogSourceThirdParty) {
 			spec, ok := node.resolveMarketSource(ctx, protocol.MarketKindPlugins, sourceID)
 			if !ok {
 				err = &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "plugin market source is not registered"}

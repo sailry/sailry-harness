@@ -78,11 +78,27 @@ func (call *mediaCall) downloadVideo(ctx context.Context, id string) ([]byte, er
 	return data, nil
 }
 
+func validateVideoKey(key string) error {
+	if key == "" || len(key) > 255 || strings.ContainsFunc(key, func(r rune) bool { return r < 33 || r > 126 }) {
+		return &Failure{Kind: InvalidRequest, Message: "invalid video request key"}
+	}
+	return nil
+}
+
+func validManagedVideoRatio(ratio string) bool {
+	switch ratio {
+	case "16:9", "9:16", "1:1", "4:3", "3:4", "21:9":
+		return true
+	default:
+		return false
+	}
+}
+
 // SubmitVideoJob returns as soon as the provider accepts the request. Callers
 // persist the ID before querying status or downloading content.
 func SubmitVideoJob(ctx context.Context, binding Binding, prompt, key string) (string, error) {
-	if key == "" || len(key) > 255 || strings.ContainsFunc(key, func(r rune) bool { return r < 33 || r > 126 }) {
-		return "", &Failure{Kind: InvalidRequest, Message: "invalid video request key"}
+	if err := validateVideoKey(key); err != nil {
+		return "", err
 	}
 	call, err := newMediaCall(binding)
 	if err != nil {
@@ -96,11 +112,41 @@ func SubmitVideoJob(ctx context.Context, binding Binding, prompt, key string) (s
 
 // SubmitVideoJobWithOptions submits a text-to-video job carrying duration,
 // aspect ratio, and resolution options. Managed cloud providers also receive
-// default seconds and resolution ("720p") so OpenAI-compatible gateways
-// (including MiniMax) accept the submission directly.
+// default seconds and resolution ("720p") so OpenAI-compatible managed gateways
+// accept the submission directly.
 func SubmitVideoJobWithOptions(ctx context.Context, binding Binding, prompt, key, ratio string, durationMS int, resolution string) (string, error) {
-	if key == "" || len(key) > 255 || strings.ContainsFunc(key, func(r rune) bool { return r < 33 || r > 126 }) {
-		return "", &Failure{Kind: InvalidRequest, Message: "invalid video request key"}
+	if err := validateVideoKey(key); err != nil {
+		return "", err
+	}
+	if durationMS < 0 {
+		return "", &Failure{Kind: InvalidRequest, Message: "invalid video duration"}
+	}
+	managed := strings.TrimSpace(binding.Provider.ManagedSource) != ""
+	if durationMS > 0 {
+		if managed {
+			if durationMS < 1000 || durationMS > 15000 {
+				return "", &Failure{Kind: InvalidRequest, Message: "video duration must be between 1 and 15 seconds"}
+			}
+		} else if durationMS != 4000 && durationMS != 8000 && durationMS != 12000 {
+			return "", &Failure{Kind: InvalidRequest, Message: "video duration must be 4, 8 or 12 seconds"}
+		}
+	}
+	res := strings.ToLower(strings.TrimSpace(resolution))
+	if res == "" && managed {
+		res = "720p"
+	}
+	if res != "" && res != "480p" && res != "720p" && res != "1080p" {
+		return "", &Failure{Kind: InvalidRequest, Message: "unsupported video resolution"}
+	}
+	if !managed && res != "" && res != "720p" {
+		return "", &Failure{Kind: InvalidRequest, Message: "unsupported video resolution"}
+	}
+	r := strings.TrimSpace(ratio)
+	if r == "" && managed {
+		r = "16:9"
+	}
+	if r != "" && !validManagedVideoRatio(r) {
+		return "", &Failure{Kind: InvalidRequest, Message: "unsupported video aspect ratio"}
 	}
 	call, err := newMediaCall(binding)
 	if err != nil {
@@ -112,23 +158,21 @@ func SubmitVideoJobWithOptions(ctx context.Context, binding Binding, prompt, key
 		"model":  call.config.Model,
 		"prompt": prompt,
 	}
-	managed := strings.TrimSpace(binding.Provider.ManagedSource) != ""
 	if durationMS > 0 {
 		sec := max(1, (durationMS+500)/1000)
 		body["seconds"] = sec
 	} else if managed {
 		body["seconds"] = 5
 	}
-	res := strings.ToLower(strings.TrimSpace(resolution))
-	if res == "" && managed {
-		res = "720p"
+	if managed {
+		if res != "" {
+			body["resolution"] = res
+		}
+		if r != "" {
+			body["aspect_ratio"] = r
+		}
 	}
-	if res != "" {
-		body["resolution"] = res
-	}
-	r := strings.TrimSpace(ratio)
 	if r != "" {
-		body["aspect_ratio"] = r
 		if sz := videoSizeForRatioAndResolution(r, res); sz != "" {
 			body["size"] = sz
 		}

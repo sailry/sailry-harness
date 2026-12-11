@@ -15,6 +15,7 @@ type NativePage struct {
 	Group      string
 	Icon       *ui.SVG
 	Order      uint16
+	MaxWidth   float32
 	Render     func(*ui.Context, *State)
 	OpenEditor func(*Model, string, string) bool
 	// Dialogs renders the editors for this model and reports whether one is open.

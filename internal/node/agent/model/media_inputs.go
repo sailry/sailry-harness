@@ -3,6 +3,7 @@ package model
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -98,17 +99,40 @@ func (call *mediaCall) multipart(ctx context.Context, endpoint string, fields ma
 // Input masks use white for the editable area. The provider uses transparent
 // pixels for the editable area instead.
 func EditReferenceImage(ctx context.Context, binding Binding, prompt, sourcePath, maskPath string) ([]byte, error) {
-	source, err := readMediaRaster(ctx, sourcePath)
-	if err != nil {
-		return nil, err
+	return EditReferenceImagesWithOptions(ctx, binding, prompt, []string{sourcePath}, maskPath, "", 0, 0)
+}
+
+// EditReferenceImagesWithOptions sends one or more reference images, an optional
+// mask, and optional target aspect ratio / dimensions to /images/edits.
+func EditReferenceImagesWithOptions(ctx context.Context, binding Binding, prompt string, imagePaths []string, maskPath, ratio string, width, height int) ([]byte, error) {
+	if len(imagePaths) == 0 || len(imagePaths) > 8 {
+		return nil, &Failure{Kind: InvalidRequest, Message: "between 1 and 8 reference images are required"}
 	}
-	parts := []mediaPart{{"image[]", "source." + source.format, "image/" + source.format, source.data}}
+	if width < 0 || height < 0 || (width == 0) != (height == 0) {
+		return nil, &Failure{Kind: InvalidRequest, Message: "image width and height must both be positive"}
+	}
+	var parts []mediaPart
+	var primaryWidth, primaryHeight int
+	for i, p := range imagePaths {
+		img, err := readMediaRaster(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		if i == 0 {
+			primaryWidth, primaryHeight = img.width, img.height
+		}
+		fname := "source." + img.format
+		if len(imagePaths) > 1 {
+			fname = fmt.Sprintf("image-%d.%s", i+1, img.format)
+		}
+		parts = append(parts, mediaPart{"image[]", fname, "image/" + img.format, img.data})
+	}
 	if maskPath != "" {
 		mask, err := readMediaRaster(ctx, maskPath)
 		if err != nil {
 			return nil, err
 		}
-		if mask.width != source.width || mask.height != source.height {
+		if mask.width != primaryWidth || mask.height != primaryHeight {
 			return nil, &Failure{Kind: InvalidRequest, Message: "mask dimensions must match the reference"}
 		}
 		alpha := image.NewNRGBA(image.Rect(0, 0, mask.width, mask.height))
@@ -136,22 +160,39 @@ func EditReferenceImage(ctx context.Context, binding Binding, prompt, sourcePath
 	}
 	ctx, cancel := context.WithTimeout(ctx, mediaImageDeadline)
 	defer cancel()
-	req, err := call.multipart(ctx, "/images/edits", map[string]string{"model": call.config.Model, "prompt": prompt}, parts...)
+	fields := map[string]string{"model": call.config.Model, "prompt": prompt}
+	if width > 0 && height > 0 {
+		fields["size"] = fmt.Sprintf("%dx%d", width, height)
+	}
+	if strings.TrimSpace(binding.Provider.ManagedSource) != "" {
+		if r := strings.TrimSpace(ratio); r != "" {
+			fields["aspect_ratio"] = r
+		}
+	}
+	req, err := call.multipart(ctx, "/images/edits", fields, parts...)
 	if err != nil {
 		return nil, err
 	}
 	var result struct {
 		Data []struct {
 			Image string `json:"b64_json"`
+			URL   string `json:"url"`
 		} `json:"data"`
 	}
 	if err := call.json(req, MaxMediaImageBytes*4/3+mediaJSONBytes, &result); err != nil {
 		return nil, err
 	}
-	if len(result.Data) != 1 {
+	if len(result.Data) == 0 {
 		return nil, &Failure{Kind: InvalidResponse, Message: "expected one edited image"}
 	}
-	data, err := decodeMedia(result.Data[0].Image, MaxMediaImageBytes)
+	var data []byte
+	if result.Data[0].Image != "" {
+		data, err = decodeMedia(result.Data[0].Image, MaxMediaImageBytes)
+	} else if result.Data[0].URL != "" {
+		data, err = call.download(ctx, result.Data[0].URL, MaxMediaImageBytes)
+	} else {
+		return nil, &Failure{Kind: InvalidResponse, Message: "expected one edited image"}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -161,25 +202,50 @@ func EditReferenceImage(ctx context.Context, binding Binding, prompt, sourcePath
 // SubmitVideoReference records a single start frame using the OpenAI video
 // upload contract. Other providers may support different frame or time limits.
 func SubmitVideoReference(ctx context.Context, binding Binding, prompt, key, ratio string, durationMS int, path string) (string, error) {
-	if key == "" || len(key) > 255 || strings.ContainsFunc(key, func(r rune) bool { return r < 33 || r > 126 }) {
-		return "", &Failure{Kind: InvalidRequest, Message: "invalid video request key"}
+	return SubmitVideoReferenceWithOptions(ctx, binding, prompt, key, ratio, durationMS, "", path, "")
+}
+
+// SubmitVideoReferenceWithOptions submits a frame-guided video job supporting
+// start frame, optional end frame (last_frame), and target resolution.
+func SubmitVideoReferenceWithOptions(ctx context.Context, binding Binding, prompt, key, ratio string, durationMS int, resolution, path, endPath string) (string, error) {
+	if err := validateVideoKey(key); err != nil {
+		return "", err
+	}
+	if durationMS < 0 {
+		return "", &Failure{Kind: InvalidRequest, Message: "invalid video duration"}
 	}
 	frame, err := readMediaRaster(ctx, path)
 	if err != nil {
 		return "", err
 	}
 	managed := strings.TrimSpace(binding.Provider.ManagedSource) != ""
+	res := strings.ToLower(strings.TrimSpace(resolution))
+	if res == "" && managed {
+		res = "720p"
+	}
+	if res != "" && res != "480p" && res != "720p" && res != "1080p" {
+		return "", &Failure{Kind: InvalidRequest, Message: "unsupported video resolution"}
+	}
+	if !managed && res != "" && res != "720p" {
+		return "", &Failure{Kind: InvalidRequest, Message: "unsupported video resolution"}
+	}
+	trimmedEnd := strings.TrimSpace(endPath)
+	if !managed && trimmedEnd != "" {
+		return "", &Failure{Kind: InvalidRequest, Message: "end frame is not supported by this video provider"}
+	}
 	size := "1280x720"
 	if managed {
-		switch strings.TrimSpace(ratio) {
-		case "9:16":
-			size = "720x1280"
-		case "1:1":
-			size = "1024x1024"
-		default:
-			size = "1280x720"
+		r := strings.TrimSpace(ratio)
+		if r == "" {
+			r = "16:9"
 		}
-		if durationMS <= 0 {
+		if !validManagedVideoRatio(r) {
+			return "", &Failure{Kind: InvalidRequest, Message: "unsupported video aspect ratio"}
+		}
+		if sz := videoSizeForRatioAndResolution(r, res); sz != "" {
+			size = sz
+		}
+		if durationMS == 0 {
 			durationMS = 5000
 		}
 		if durationMS < 1000 || durationMS > 15000 {
@@ -195,6 +261,14 @@ func SubmitVideoReference(ctx context.Context, binding Binding, prompt, key, rat
 			return "", &Failure{Kind: InvalidRequest, Message: "reference video duration must be 4, 8 or 12 seconds"}
 		}
 	}
+	parts := []mediaPart{{"input_reference", "start." + frame.format, "image/" + frame.format, frame.data}}
+	if trimmedEnd != "" {
+		endFrame, err := readMediaRaster(ctx, trimmedEnd)
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, mediaPart{"last_frame", "end." + endFrame.format, "image/" + endFrame.format, endFrame.data})
+	}
 	call, err := newMediaCall(binding)
 	if err != nil {
 		return "", err
@@ -208,14 +282,16 @@ func SubmitVideoReference(ctx context.Context, binding Binding, prompt, key, rat
 		"seconds": strconv.Itoa(max(1, (durationMS+500)/1000)),
 	}
 	if managed {
-		fields["resolution"] = "720p"
+		if res != "" {
+			fields["resolution"] = res
+		}
 		if r := strings.TrimSpace(ratio); r != "" {
 			fields["aspect_ratio"] = r
 		} else {
 			fields["aspect_ratio"] = "16:9"
 		}
 	}
-	req, err := call.multipart(ctx, "/videos", fields, mediaPart{"input_reference", "start." + frame.format, "image/" + frame.format, frame.data})
+	req, err := call.multipart(ctx, "/videos", fields, parts...)
 	if err != nil {
 		return "", err
 	}

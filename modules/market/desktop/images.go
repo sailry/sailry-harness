@@ -46,9 +46,17 @@ type marketImage struct {
 	failedAt time.Time
 }
 
+type marketImageKey struct {
+	address  string
+	sourceID string
+	isTheme  bool
+}
+
+type injectedHeaderKeysCtxKey struct{}
+
 type marketImages struct {
 	frame       uint64
-	entries     map[string]*marketImage
+	entries     map[marketImageKey]*marketImage
 	slots       chan struct{}
 	client      *http.Client
 	themeClient *http.Client
@@ -67,6 +75,11 @@ func newThemePreviewClient() *http.Client {
 				req.Header.Del("Cookie")
 				req.Header.Del("Proxy-Authorization")
 				req.Header.Del("X-Api-Key")
+				if injected, ok := req.Context().Value(injectedHeaderKeysCtxKey{}).([]string); ok {
+					for _, k := range injected {
+						req.Header.Del(k)
+					}
+				}
 			}
 			return nil
 		},
@@ -75,7 +88,7 @@ func newThemePreviewClient() *http.Client {
 
 func newMarketImages() *marketImages {
 	return &marketImages{
-		entries:     map[string]*marketImage{},
+		entries:     map[marketImageKey]*marketImage{},
 		slots:       make(chan struct{}, marketImageFetches),
 		client:      web.NewPublicHTTPSClient(marketImageDeadline, marketImageRedirects),
 		themeClient: newThemePreviewClient(),
@@ -98,9 +111,9 @@ func (images *marketImages) clearFailed() {
 	if images == nil {
 		return
 	}
-	for address, entry := range images.entries {
+	for key, entry := range images.entries {
 		if entry.bitmap == nil && entry.cancel == nil {
-			delete(images.entries, address)
+			delete(images.entries, key)
 		}
 	}
 }
@@ -109,20 +122,20 @@ func (images *marketImages) clearFailed() {
 // visible cards and their pending requests cannot evict each other.
 func (images *marketImages) beginFrame() {
 	if len(images.entries) > marketImageLimit {
-		for address, entry := range images.entries {
+		for key, entry := range images.entries {
 			if entry.frame != images.frame {
-				images.remove(address, entry)
+				images.remove(key, entry)
 			}
 		}
 	}
 	images.frame++
 }
 
-func (images *marketImages) remove(address string, entry *marketImage) {
+func (images *marketImages) remove(key marketImageKey, entry *marketImage) {
 	if entry.cancel != nil {
 		entry.cancel()
 	}
-	delete(images.entries, address)
+	delete(images.entries, key)
 }
 
 // image is the picture at address once fetched, else nil while it is
@@ -133,9 +146,8 @@ func (c *catalogController) image(address string) *ui.Bitmap {
 
 // themeImage fetches a theme catalog preview picture with theme-appropriate
 // size/resolution limits and the system proxy transport.
-func (c *catalogController) themeImage(address string) *ui.Bitmap {
-	sourceID := ""
-	if c.model != nil {
+func (c *catalogController) themeImage(address, sourceID string) *ui.Bitmap {
+	if sourceID == "" && c.model != nil {
 		sourceID = c.model.ActiveSourceID(protocol.MarketKindThemes, c.activeLocale())
 	}
 	return c.imageWith(address, true, sourceID)
@@ -150,16 +162,17 @@ func (c *catalogController) imageWith(address string, isTheme bool, sourceID str
 		context.AfterFunc(c.service.Context, c.images.closeIdle)
 	}
 	images := c.images
-	if entry, exists := images.entries[address]; exists {
+	key := marketImageKey{address: address, sourceID: sourceID, isTheme: isTheme}
+	if entry, exists := images.entries[key]; exists {
 		if entry.bitmap == nil && entry.cancel == nil && !entry.failedAt.IsZero() && time.Since(entry.failedAt) >= imageRetryCooldown {
-			delete(images.entries, address)
+			delete(images.entries, key)
 		} else {
 			entry.frame = images.frame
 			return entry.bitmap
 		}
 	}
 	entry := &marketImage{frame: images.frame}
-	images.entries[address] = entry
+	images.entries[key] = entry
 	parsed, err := url.Parse(address)
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil {
 		entry.failedAt = time.Now()
@@ -168,9 +181,10 @@ func (c *catalogController) imageWith(address string, isTheme bool, sourceID str
 	var headersFn func(context.Context) (http.Header, error)
 	if isTheme && c.service != nil && c.service.ThemeHeaders != nil {
 		src := sourceID
+		target := address
 		fn := c.service.ThemeHeaders
 		headersFn = func(ctx context.Context) (http.Header, error) {
-			return fn(src, ctx)
+			return fn(src, target, ctx)
 		}
 	}
 	ctx, cancel := context.WithCancel(c.service.Context)
@@ -180,7 +194,7 @@ func (c *catalogController) imageWith(address string, isTheme bool, sourceID str
 		bitmap, _ := images.fetchWith(ctx, address, isTheme, headersFn)
 		c.service.Enqueue(func(*ui.Context) {
 			// A pruned entry stays released; the card asks again when shown.
-			if images.entries[address] == entry {
+			if images.entries[key] == entry {
 				entry.bitmap, entry.cancel = bitmap, nil
 				if bitmap == nil {
 					entry.failedAt = time.Now()
@@ -193,10 +207,6 @@ func (c *catalogController) imageWith(address string, isTheme bool, sourceID str
 		entry.failedAt = time.Now()
 	}
 	return nil
-}
-
-func (images *marketImages) fetch(ctx context.Context, address string) (*ui.Bitmap, error) {
-	return images.fetchWith(ctx, address, false, nil)
 }
 
 func (images *marketImages) fetchWith(ctx context.Context, address string, isTheme bool, headersFn func(context.Context) (http.Header, error)) (*ui.Bitmap, error) {
@@ -214,21 +224,31 @@ func (images *marketImages) fetchWith(ctx context.Context, address string, isThe
 		}
 		maxBytes, maxEdge, maxPixels = themeImageBytes, themeImageEdge, themeImagePixels
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	var hdrs http.Header
+	reqCtx := ctx
+	if headersFn != nil {
+		var err error
+		hdrs, err = headersFn(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if len(hdrs) > 0 {
+			keys := make([]string, 0, len(hdrs))
+			for k := range hdrs {
+				keys = append(keys, k)
+			}
+			reqCtx = context.WithValue(ctx, injectedHeaderKeysCtxKey{}, keys)
+		}
+	}
+	request, err := http.NewRequestWithContext(reqCtx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
 	}
 	request.Header.Set("User-Agent", "Sailry/"+link.CurrentProductVersion())
 	request.Header.Del("Referer")
-	if headersFn != nil {
-		hdrs, err := headersFn(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for k, vals := range hdrs {
-			for _, v := range vals {
-				request.Header.Add(k, v)
-			}
+	for k, vals := range hdrs {
+		for _, v := range vals {
+			request.Header.Add(k, v)
 		}
 	}
 	response, err := client.Do(request)
@@ -250,15 +270,15 @@ func (images *marketImages) fetchWith(ctx context.Context, address string, isThe
 	return ui.DecodeBitmapScaled(data, maxEdge)
 }
 
-// pruneImages releases the pictures no card in addresses names.
-func (c *catalogController) pruneImages(addresses map[string]bool) {
+// pruneImages releases the pictures no card in keep names.
+func (c *catalogController) pruneImages(keep map[marketImageKey]bool) {
 	images := c.images
 	if images == nil {
 		return
 	}
-	for address, entry := range images.entries {
-		if !addresses[address] {
-			images.remove(address, entry)
+	for key, entry := range images.entries {
+		if !keep[key] {
+			images.remove(key, entry)
 		}
 	}
 }

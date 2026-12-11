@@ -163,7 +163,11 @@ func Page(c *ui.Context, s *State, d *preview.Data, look Look) {
 	}
 	// The library is open while a page's Available tab shows this frame.
 	s.library.open = false
-	kit.Page(c, section, i18n.T(c, string(section)), desc, func() {
+	maxW := float32(kit.PageWidth)
+	if native != nil && native.MaxWidth > 0 {
+		maxW = native.MaxWidth
+	}
+	kit.PageWithWidth(c, section, maxW, i18n.T(c, string(section)), desc, func() {
 		switch {
 		case native == nil:
 			builtInPage(c, s, section, look)

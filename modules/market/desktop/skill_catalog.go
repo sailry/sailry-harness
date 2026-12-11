@@ -87,7 +87,7 @@ func (c *catalogController) publishSkills() {
 	m := c.model
 	locale := i18n.Match(c.owner.Locale())
 	m.MarketSkills = nil
-	seen, pictures := map[string]bool{}, map[string]bool{}
+	seen, pictures := map[string]bool{}, map[marketImageKey]bool{}
 	var entries []protocol.PluginSkillcatalogEntry
 	for _, entry := range c.skillPage.Entries {
 		if seen[entry.ID] {
@@ -105,7 +105,7 @@ func (c *catalogController) publishSkills() {
 		}
 		if entry.Avatar != nil {
 			row.Avatar = *entry.Avatar
-			pictures[row.Avatar] = true
+			pictures[marketImageKey{address: row.Avatar}] = true
 		}
 		if entry.DisplayName != nil {
 			row.Name = *entry.DisplayName

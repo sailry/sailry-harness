@@ -14,6 +14,9 @@ import (
 // moduleMediaRoute resolves only enabled channels and keeps credentials inside
 // the Node. A persisted reference never falls back to a new default provider.
 func (h nodeModuleHost) moduleMediaRoute(ctx context.Context, kind protocol.MediaKind, ref string) (mediaRoute, error) {
+	if h.node == nil || h.node.profile == nil || h.node.profile.Store == nil {
+		return mediaRoute{}, mediaFault(protocol.ErrorCodeUnavailable, "node storage is unavailable")
+	}
 	var route mediaRoute
 	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
 		var b protocol.MediaBinding
@@ -53,7 +56,7 @@ func (h nodeModuleHost) moduleMediaRoute(ctx context.Context, kind protocol.Medi
 		// product-managed cloud model runtime, never a personal OAuth sign-in.
 		managed := strings.TrimSpace(p.ManagedSource) != "" &&
 			p.ID == store.ManagedProviderID(p.ManagedSource) &&
-			h.node != nil && h.node.hasManagedRuntime(p.ManagedSource)
+			h.node.hasManagedRuntime(p.ManagedSource)
 		if !managed && (p.Authentication != protocol.AuthenticationApiKey || p.Credential == nil) {
 			return mediaFault(protocol.ErrorCodeNotConfigured, "select a user API-key media provider")
 		}
@@ -97,6 +100,9 @@ func checkModulePrompt(prompt string) error {
 	return nil
 }
 func (h nodeModuleHost) CreateImage(ctx context.Context, ref, prompt string) ([]byte, error) {
+	return h.CreateImageWithOptions(ctx, ref, prompt, "", 0, 0)
+}
+func (h nodeModuleHost) CreateImageWithOptions(ctx context.Context, ref, prompt, ratio string, width, height int) ([]byte, error) {
 	if err := checkModulePrompt(prompt); err != nil {
 		return nil, err
 	}
@@ -104,7 +110,7 @@ func (h nodeModuleHost) CreateImage(ctx context.Context, ref, prompt string) ([]
 	if err != nil {
 		return nil, err
 	}
-	out, err := model.GenerateImage(ctx, b, ch, prompt)
+	out, err := model.GenerateImageWithOptions(ctx, b, ch, prompt, ratio, width, height)
 	return out.Data, err
 }
 func (h nodeModuleHost) SubmitVideo(ctx context.Context, ref, prompt, key string) (string, error) {

@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
+	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	"github.com/sailry/sailry-harness/internal/speech"
 	"github.com/sailry/sailry-harness/internal/speech/models"
@@ -74,23 +76,46 @@ func (h nodeModuleHost) Speak(ctx context.Context, text, voice string) (string, 
 }
 
 func (h nodeModuleHost) SpeakWithModel(ctx context.Context, modelRef, text, voice string, speed float64) (string, string, []byte, error) {
-	if strings.TrimSpace(text) == "" || utf8.RuneCountInString(text) > model.MaxSpeechCharacters {
+	return h.SpeakWithReference(ctx, modelRef, text, voice, speed, nil, "")
+}
+
+const maxReferenceAudioBytes = 16 << 20
+
+func sanitizeReferenceAudioExt(raw string) (string, error) {
+	ext := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(raw), "."))
+	if ext == "" {
+		return "", nil
+	}
+	if len(ext) > 16 || strings.ContainsFunc(ext, func(r rune) bool {
+		return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'))
+	}) {
+		return "", mediaFault(protocol.ErrorCodeInvalidRequest, "reference audio extension is invalid")
+	}
+	return ext, nil
+}
+
+func (h nodeModuleHost) SpeakWithReference(ctx context.Context, modelRef, text, voice string, speed float64, refAudio []byte, refExt string) (string, string, []byte, error) {
+	if strings.TrimSpace(text) == "" || !utf8.ValidString(text) || utf8.RuneCountInString(text) > model.MaxSpeechCharacters {
 		return "", "", nil, mediaFault(protocol.ErrorCodeInvalidRequest, "speech text must contain 1–4096 characters")
 	}
 	v := strings.TrimSpace(voice)
 	if v == "" {
 		v = defaultSpeechName
 	}
-	if len(v) > 64 || strings.ContainsFunc(v, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+	if len(v) > 64 || !utf8.ValidString(v) || strings.ContainsFunc(v, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 		return "", "", nil, mediaFault(protocol.ErrorCodeInvalidRequest, "speech voice is invalid")
 	}
-	if math.IsNaN(speed) || math.IsInf(speed, 0) || speed < 0 {
-		return "", "", nil, mediaFault(protocol.ErrorCodeInvalidRequest, "speech speed must be a non-negative finite number")
+	if math.IsNaN(speed) || math.IsInf(speed, 0) || speed < 0 || speed > 4.0 {
+		return "", "", nil, mediaFault(protocol.ErrorCodeInvalidRequest, "speech speed must be between 0 and 4.0")
+	}
+	if len(refAudio) > maxReferenceAudioBytes {
+		return "", "", nil, mediaFault(protocol.ErrorCodeInvalidRequest, "reference audio exceeds size limit")
+	}
+	cleanExt, extErr := sanitizeReferenceAudioExt(refExt)
+	if extErr != nil {
+		return "", "", nil, extErr
 	}
 	ref := strings.TrimSpace(modelRef)
-	if ref == "" && speed == 0 {
-		return h.Speak(ctx, text, v)
-	}
 	r, rerr := h.moduleMediaRoute(ctx, protocol.MediaKindSpeech, ref)
 	if rerr != nil {
 		return "", "", nil, rerr
@@ -100,18 +125,75 @@ func (h nodeModuleHost) SpeakWithModel(ctx context.Context, modelRef, text, voic
 		return "", "", nil, mediaModelFault(err)
 	}
 	resolvedRef := r.provider.ID.String() + "/" + r.model
-	output, err := model.SynthesizeSpeechWithOptions(ctx, binding, text, v, speed)
+	output, err := model.SynthesizeSpeechWithReference(ctx, binding, text, v, speed, refAudio, cleanExt)
 	if err != nil {
 		return "", "", nil, mediaModelFault(err)
 	}
 	return resolvedRef, output.MediaType, output.Data, nil
 }
 
+func (h nodeModuleHost) moduleMusicRoute(ctx context.Context, ref string) (mediaRoute, error) {
+	if h.node == nil || h.node.profile == nil || h.node.profile.Store == nil {
+		return mediaRoute{}, mediaFault(protocol.ErrorCodeUnavailable, "node storage is unavailable")
+	}
+	var route mediaRoute
+	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		var b protocol.MediaBinding
+		if ref == "" {
+			configured, err := store.DefaultManagedMusicBinding(ctx, db)
+			if err != nil {
+				return err
+			}
+			if configured == nil {
+				return mediaFault(protocol.ErrorCodeNotConfigured, "select a compatible music model")
+			}
+			b = *configured
+		} else {
+			provider, name, ok := strings.Cut(ref, "/")
+			id, err := protocol.ParseProviderID(provider)
+			if !ok || err != nil || name == "" {
+				return mediaFault(protocol.ErrorCodeInvalidRequest, "expected provider-id/model reference")
+			}
+			b.Provider = id
+			b.Model = name
+		}
+		p, _, err := store.MediaProvider(ctx, db, protocol.MediaKindSpeech, b)
+		if err != nil {
+			return err
+		}
+		if p == nil {
+			return mediaFault(protocol.ErrorCodeNotConfigured, "selected music model is unavailable or lacks this capability")
+		}
+		managed := strings.TrimSpace(p.ManagedSource) != "" &&
+			p.ID == store.ManagedProviderID(p.ManagedSource) &&
+			h.node.hasManagedRuntime(p.ManagedSource)
+		if !managed && (p.Authentication != protocol.AuthenticationApiKey || p.Credential == nil) {
+			return mediaFault(protocol.ErrorCodeNotConfigured, "select a user API-key media provider")
+		}
+		for _, m := range p.Models {
+			if m.ID == b.Model && !m.Locked {
+				if ch, ok := model.MediaChannelFor(protocol.MediaKindSpeech, *p, m); ok && model.ModelSupportsMusic(m) {
+					route = mediaRoute{provider: *p, model: b.Model, channel: ch, assigned: true}
+					return nil
+				}
+			}
+		}
+		return mediaFault(protocol.ErrorCodeNotConfigured, "selected model does not support music generation")
+	})
+	return route, err
+}
+
 func (h nodeModuleHost) GenerateMusic(ctx context.Context, modelRef, prompt, style string, instrumental bool, durationSec int) (string, string, []byte, error) {
 	if err := checkModulePrompt(prompt); err != nil {
 		return "", "", nil, err
 	}
-	r, err := h.moduleMediaRoute(ctx, protocol.MediaKindSpeech, strings.TrimSpace(modelRef))
+	if durationSec < 0 || durationSec > 600 {
+		return "", "", nil, mediaFault(protocol.ErrorCodeInvalidRequest, "music duration must be between 0 and 600 seconds")
+	}
+	if len(style) > 256 || !utf8.ValidString(style) {
+		return "", "", nil, mediaFault(protocol.ErrorCodeInvalidRequest, "music style is invalid")
+	}
+	r, err := h.moduleMusicRoute(ctx, strings.TrimSpace(modelRef))
 	if err != nil {
 		return "", "", nil, err
 	}

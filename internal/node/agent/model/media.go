@@ -109,6 +109,34 @@ func MediaChannelFor(kind protocol.MediaKind, provider protocol.ConversationProv
 	return "", false
 }
 
+// ModelSupportsMusic reports whether entry declares music output capability.
+func ModelSupportsMusic(entry protocol.ConversationModel) bool {
+	for _, out := range entry.Outputs {
+		if strings.EqualFold(strings.TrimSpace(out), "music") {
+			return true
+		}
+	}
+	return false
+}
+
+// ModelSupportsSpeechTTS reports whether entry can synthesize spoken speech
+// (excluding music-only models that declare "music" without "speech"/"tts").
+func ModelSupportsSpeechTTS(entry protocol.ConversationModel) bool {
+	if !slices.Contains(entry.Generates, protocol.MediaGenerationSpeech) {
+		return false
+	}
+	if !ModelSupportsMusic(entry) {
+		return true
+	}
+	for _, out := range entry.Outputs {
+		switch strings.ToLower(strings.TrimSpace(out)) {
+		case "speech", "tts":
+			return true
+		}
+	}
+	return false
+}
+
 // MediaOutput is one generated asset and the usage its provider reported.
 type MediaOutput struct {
 	Data      []byte
@@ -343,6 +371,13 @@ func pngImage(data []byte) ([]byte, error) {
 // GenerateImage runs one image generation on the channel selected for the
 // bound model and returns PNG bytes.
 func GenerateImage(ctx context.Context, binding Binding, channel MediaChannel, prompt string) (MediaOutput, error) {
+	return GenerateImageWithOptions(ctx, binding, channel, prompt, "", 0, 0)
+}
+
+// GenerateImageWithOptions runs one image generation carrying optional aspect
+// ratio and pixel dimensions to OpenAI-compatible image gateways. Sizing options
+// apply to the MediaImages channel; aspect_ratio is sent only to managed gateways.
+func GenerateImageWithOptions(ctx context.Context, binding Binding, channel MediaChannel, prompt, ratio string, width, height int) (MediaOutput, error) {
 	call, err := newMediaCall(binding)
 	if err != nil {
 		return MediaOutput{}, err
@@ -352,7 +387,7 @@ func GenerateImage(ctx context.Context, binding Binding, channel MediaChannel, p
 	var output MediaOutput
 	switch channel {
 	case MediaImages:
-		output, err = call.images(ctx, prompt)
+		output, err = call.imagesWithOptions(ctx, prompt, ratio, width, height)
 	case MediaImageTool:
 		output, err = call.imageTool(ctx, prompt)
 	case MediaGemini:
@@ -370,8 +405,20 @@ func GenerateImage(ctx context.Context, binding Binding, channel MediaChannel, p
 	return output, nil
 }
 
-func (call *mediaCall) images(ctx context.Context, prompt string) (MediaOutput, error) {
-	request, err := call.request(ctx, http.MethodPost, "/images/generations", map[string]any{"model": call.config.Model, "prompt": prompt})
+func (call *mediaCall) imagesWithOptions(ctx context.Context, prompt, ratio string, width, height int) (MediaOutput, error) {
+	if width < 0 || height < 0 || (width == 0) != (height == 0) {
+		return MediaOutput{}, &Failure{Kind: InvalidRequest, Message: "image width and height must both be positive"}
+	}
+	body := map[string]any{"model": call.config.Model, "prompt": prompt}
+	if width > 0 && height > 0 {
+		body["size"] = fmt.Sprintf("%dx%d", width, height)
+	}
+	if managed := strings.TrimSpace(call.binding.Provider.ManagedSource) != ""; managed {
+		if r := strings.TrimSpace(ratio); r != "" {
+			body["aspect_ratio"] = r
+		}
+	}
+	request, err := call.request(ctx, http.MethodPost, "/images/generations", body)
 	if err != nil {
 		return MediaOutput{}, err
 	}
@@ -408,7 +455,7 @@ func (call *mediaCall) downloadWithType(ctx context.Context, location string, li
 	target, err := url.Parse(location)
 	base, baseErr := url.Parse(call.config.Endpoint)
 	if err != nil || baseErr != nil || target.Host == "" || target.User != nil {
-		return nil, "", &Failure{Kind: InvalidResponse, Message: "media provider returned no image"}
+		return nil, "", &Failure{Kind: InvalidResponse, Message: "media provider returned an invalid result location"}
 	}
 	same := target.Scheme == base.Scheme && target.Host == base.Host
 	if target.Scheme != "https" && !same {
@@ -647,7 +694,7 @@ func generateVideo(ctx context.Context, binding Binding, prompt, resume string, 
 }
 
 // SynthesizeSpeech reads text aloud through the OpenAI-compatible speech
-// endpoint and returns MP3 audio.
+// endpoint and returns audio bytes.
 func SynthesizeSpeech(ctx context.Context, binding Binding, text, voice string) (MediaOutput, error) {
 	return SynthesizeSpeechWithOptions(ctx, binding, text, voice, 0)
 }
@@ -655,6 +702,12 @@ func SynthesizeSpeech(ctx context.Context, binding Binding, text, voice string) 
 // SynthesizeSpeechWithOptions reads text aloud through the OpenAI-compatible
 // speech endpoint with optional speaking rate and returns audio bytes.
 func SynthesizeSpeechWithOptions(ctx context.Context, binding Binding, text, voice string, speed float64) (MediaOutput, error) {
+	return SynthesizeSpeechWithReference(ctx, binding, text, voice, speed, nil, "")
+}
+
+// SynthesizeSpeechWithReference reads text aloud with optional speaking rate
+// and reference audio bytes for voice cloning when supported by the gateway.
+func SynthesizeSpeechWithReference(ctx context.Context, binding Binding, text, voice string, speed float64, refAudio []byte, refExt string) (MediaOutput, error) {
 	call, err := newMediaCall(binding)
 	if err != nil {
 		return MediaOutput{}, err
@@ -669,6 +722,15 @@ func SynthesizeSpeechWithOptions(ctx context.Context, binding Binding, text, voi
 	}
 	if speed > 0 {
 		body["speed"] = speed
+	}
+	if len(refAudio) > 0 {
+		if strings.TrimSpace(call.binding.Provider.ManagedSource) == "" {
+			return MediaOutput{}, &Failure{Kind: InvalidRequest, Message: "reference audio is not supported by this speech provider"}
+		}
+		body["reference_audio_base64"] = base64.StdEncoding.EncodeToString(refAudio)
+		if ext := strings.TrimSpace(refExt); ext != "" {
+			body["reference_audio_ext"] = ext
+		}
 	}
 	request, err := call.request(ctx, http.MethodPost, "/audio/speech", body)
 	if err != nil {
@@ -721,19 +783,33 @@ func GenerateMusic(ctx context.Context, binding Binding, prompt, style string, i
 }
 
 func decodeAudioMediaResponse(ctx context.Context, call *mediaCall, response *http.Response, limit int64) (MediaOutput, error) {
-	data, err := bounded(ctx, response.Body, limit)
+	ct := strings.ToLower(strings.TrimSpace(response.Header.Get("Content-Type")))
+	bodyReader := io.Reader(response.Body)
+	readLimit := limit
+	if strings.Contains(ct, "application/json") {
+		readLimit = limit*4/3 + mediaJSONBytes
+	} else if ct == "" {
+		br := bufio.NewReader(response.Body)
+		if peek, _ := br.Peek(64); len(peek) > 0 {
+			if trimmed := bytes.TrimSpace(peek); len(trimmed) > 0 && trimmed[0] == '{' {
+				readLimit = limit*4/3 + mediaJSONBytes
+			}
+		}
+		bodyReader = br
+	}
+	data, err := bounded(ctx, bodyReader, readLimit)
 	if err != nil {
 		return MediaOutput{}, err
 	}
 	if len(data) == 0 {
 		return MediaOutput{}, &Failure{Kind: InvalidResponse, Message: "media provider returned no audio"}
 	}
-	ct := strings.ToLower(strings.TrimSpace(response.Header.Get("Content-Type")))
 	if isHTMLPayload(ct, data) {
 		return MediaOutput{}, &Failure{Kind: InvalidResponse, Message: "media provider returned HTML instead of audio"}
 	}
 	trimmedData := bytes.TrimSpace(data)
-	if strings.Contains(ct, "application/json") || (len(trimmedData) > 0 && trimmedData[0] == '{') {
+	isJSON := strings.Contains(ct, "application/json") || (!strings.HasPrefix(ct, "audio/") && len(trimmedData) > 0 && trimmedData[0] == '{')
+	if isJSON {
 		var parsed struct {
 			Audio    string `json:"audio"`
 			AudioURL string `json:"audio_url"`
@@ -804,8 +880,11 @@ func decodeAudioMediaResponse(ctx context.Context, call *mediaCall, response *ht
 				}
 				b64 = b64[idx+1:]
 			}
+			if int64(base64.StdEncoding.DecodedLen(len(b64))) > limit+3 {
+				return MediaOutput{}, &Failure{Kind: InvalidResponse, Message: "media provider returned invalid base64 audio"}
+			}
 			decoded, derr := base64.StdEncoding.DecodeString(b64)
-			if derr != nil || len(decoded) == 0 {
+			if derr != nil || len(decoded) == 0 || int64(len(decoded)) > limit {
 				return MediaOutput{}, &Failure{Kind: InvalidResponse, Message: "media provider returned invalid base64 audio"}
 			}
 			data = decoded
@@ -817,19 +896,27 @@ func decodeAudioMediaResponse(ctx context.Context, call *mediaCall, response *ht
 			if len(dlBytes) == 0 {
 				return MediaOutput{}, &Failure{Kind: InvalidResponse, Message: "downloaded audio is empty"}
 			}
-			ct = dlCT
-			if isHTMLPayload(ct, dlBytes) {
-				return MediaOutput{}, &Failure{Kind: InvalidResponse, Message: "downloaded audio URL returned HTML"}
+			ct = strings.ToLower(strings.TrimSpace(dlCT))
+			if isHTMLPayload(ct, dlBytes) || strings.Contains(ct, "text/") || strings.Contains(ct, "application/json") {
+				return MediaOutput{}, &Failure{Kind: InvalidResponse, Message: "downloaded audio URL returned non-audio content"}
 			}
 			data = dlBytes
 		} else {
 			return MediaOutput{}, &Failure{Kind: InvalidResponse, Message: "media provider returned no audio payload"}
 		}
+	} else if int64(len(data)) > limit {
+		return MediaOutput{}, &Failure{Kind: InvalidResponse, Message: "media response exceeded the size limit"}
 	}
 	mediaType := "audio/mpeg"
 	switch {
 	case strings.Contains(ct, "wav") || (len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WAVE"):
 		mediaType = "audio/wav"
+	case strings.Contains(ct, "opus"):
+		mediaType = "audio/opus"
+	case strings.Contains(ct, "webm"):
+		mediaType = "audio/webm"
+	case strings.Contains(ct, "pcm"):
+		mediaType = "audio/pcm"
 	case strings.Contains(ct, "ogg") || (len(data) >= 4 && string(data[:4]) == "OggS"):
 		mediaType = "audio/ogg"
 	case strings.Contains(ct, "flac") || (len(data) >= 4 && string(data[:4]) == "fLaC"):
@@ -852,6 +939,20 @@ func isHTMLPayload(contentType string, data []byte) bool {
 	return strings.HasPrefix(low, "<!doctype html") || strings.HasPrefix(low, "<html")
 }
 
+func hasAudioURLExtension(raw string) bool {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	p := strings.ToLower(parsed.Path)
+	for _, ext := range []string{".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac", ".opus", ".webm"} {
+		if strings.HasSuffix(p, ext) {
+			return true
+		}
+	}
+	return false
+}
+
 func extractAudioRefFromContent(content string) (b64 string, audioURL string) {
 	if idx := strings.Index(content, "data:audio/"); idx >= 0 {
 		rest := content[idx:]
@@ -869,13 +970,20 @@ func extractAudioRefFromContent(content string) (b64 string, audioURL string) {
 			}
 		}
 	}
+	trimmed := strings.TrimSpace(content)
+	if (strings.HasPrefix(trimmed, "https://") || strings.HasPrefix(trimmed, "http://")) && !strings.ContainsAny(trimmed, " \t\r\n") {
+		return "", trimmed
+	}
 	for _, scheme := range []string{"https://", "http://"} {
 		if idx := strings.Index(content, scheme); idx >= 0 {
 			rest := content[idx:]
 			if end := strings.IndexAny(rest, " \t\r\n)\"'<>]"); end > 0 {
 				rest = rest[:end]
 			}
-			return "", strings.TrimSpace(rest)
+			candidate := strings.TrimSpace(rest)
+			if hasAudioURLExtension(candidate) {
+				return "", candidate
+			}
 		}
 	}
 	return "", ""

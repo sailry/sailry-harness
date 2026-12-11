@@ -72,9 +72,9 @@ func (r *Runtime) inspectCatalogPackage(name, sourceID string, version *string) 
 	info, validInfo := detail[protocol.PluginInfo](value.Data)
 	if !valid || out.Kind != "catalog_details" || value.Kind != "plugin" || !validInfo || info.Summary.Name != name ||
 		version != nil && stringValue(info.Summary.Version) != *version {
-		return protocol.PluginCatalogSelection{}, errors.New("unexpected official plugin details response")
+		return protocol.PluginCatalogSelection{}, errors.New("unexpected catalog plugin details response")
 	}
-	if sourceID != "" && sourceID != string(protocol.PluginCatalogSourceOfficial) {
+	if isCustomPluginSourceID(sourceID) {
 		return protocol.PluginCatalogSelection{Path: name, Info: info}, nil
 	}
 	return officialPackageSelection(info)

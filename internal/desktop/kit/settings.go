@@ -16,9 +16,18 @@ const PageWidth = 800
 // apart. Optional actions sit at the header's trailing edge, centered beside
 // its title and description. key keeps each page's scroll place.
 func Page(c *ui.Context, key any, title, description string, body func(), actions ...func()) ui.Element {
+	return PageWithWidth(c, key, PageWidth, title, description, body, actions...)
+}
+
+// PageWithWidth is like Page with a custom maximum content width (defaults to
+// PageWidth when maxWidth <= 0) for wide settings layouts such as multi-column grids.
+func PageWithWidth(c *ui.Context, key any, maxWidth float32, title, description string, body func(), actions ...func()) ui.Element {
+	if maxWidth <= 0 {
+		maxWidth = PageWidth
+	}
 	p := theme.Of(c)
 	return ui.Scroll(c.Key(key)).Fill().Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(PageWidth).Margin(0, ui.Auto).Padding(24).Gap(24).Children(func() {
+		ui.Column(c).FillWidth().MaxWidth(maxWidth).Margin(0, ui.Auto).Padding(24).Gap(24).Children(func() {
 			ui.Row(c.Key("heading")).Gap(16).AlignItems(ui.Center).Children(func() {
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
 					ui.Text(c, title).FontSize(PageTitleFont).TextColor(p.Foreground)

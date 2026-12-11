@@ -9,7 +9,10 @@ import UIKit
 /// prompts (URLSession) that raw Go sockets do not reliably invoke on China
 /// Mainland devices. Link authenticates and consumes the invitation.
 final class PairingScanner: NSObject, FlutterPlugin {
-  private static let defaultPairingOrigin = "https://sailry.link.dux.plus"
+  private static var configuredPairingOrigin: String {
+    (Bundle.main.object(forInfoDictionaryKey: "SailryPairingOrigin") as? String)?
+      .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+  }
   private var active = false
 
   static func register(with registrar: FlutterPluginRegistrar) {
@@ -41,8 +44,9 @@ final class PairingScanner: NSObject, FlutterPlugin {
       completion?(cellular.restrictedState == .restricted ? "restricted" : "ok")
       return
     }
-    let target = trimmed.isEmpty ? defaultPairingOrigin : trimmed
-    guard let url = URL(string: target),
+    let target = trimmed.isEmpty ? configuredPairingOrigin : trimmed
+    guard !target.isEmpty,
+          let url = URL(string: target),
           let scheme = url.scheme?.lowercased(),
           (scheme == "https" || scheme == "http"),
           let host = url.host, !host.isEmpty else {

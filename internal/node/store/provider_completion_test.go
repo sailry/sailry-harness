@@ -144,8 +144,8 @@ func TestManagedProviderPreservesMediaCapabilitiesAcrossCatalogRefresh(t *testin
 	vidModel.Generates = []protocol.MediaGeneration{protocol.MediaGenerationVideo}
 
 	provider := protocol.DefaultConversationProvider()
-	provider.ManagedSource = "sailry-cloud"
-	provider.Name = "Sailry Cloud"
+	provider.ManagedSource = "managed-cloud"
+	provider.Name = "Managed Cloud"
 	provider.Api = protocol.ConversationModelApiChatCompletions
 	provider.Authentication = protocol.AuthenticationApiKey
 	provider.Endpoint = "https://cloud.example.com/v1"
@@ -163,7 +163,7 @@ func TestManagedProviderPreservesMediaCapabilitiesAcrossCatalogRefresh(t *testin
 	}
 
 	// Simulate a public models.dev catalog refresh that does not know about
-	// Sailry Cloud's custom model IDs.
+	// the managed cloud provider's custom model IDs.
 	var refreshEvents []protocol.Event
 	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
 		var err error

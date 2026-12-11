@@ -2,6 +2,7 @@ package live
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -12,14 +13,18 @@ import (
 )
 
 func catalogPackageView(entry protocol.PluginCatalogEntry, locale string, source protocol.PluginCatalogSource) viewmodel.Package {
-	official := source == protocol.PluginCatalogSourceOfficial
+	return catalogPackageViewForSource(entry, locale, source, false)
+}
+
+func catalogPackageViewForSource(entry protocol.PluginCatalogEntry, locale string, source protocol.PluginCatalogSource, customSource bool) viewmodel.Package {
+	official := source == protocol.PluginCatalogSourceOfficial && !customSource
 	sourceKey := "market_details_source_official"
 	if !official {
 		sourceKey = "market_details_source_community"
 	}
 	row := viewmodel.Package{ID: entry.ID, Name: entry.Name, Version: stringValue(entry.Version), MarketVersion: stringValue(entry.Version),
 		Description: stringValue(entry.Description), Source: sourceKey, Official: official,
-		Installable: !official && entry.Compatibility.Kind == "compatible" || official && entry.CompatibleVersion != nil}
+		Installable: !official && (entry.Compatibility.Kind == "compatible" || entry.CompatibleVersion != nil) || official && entry.CompatibleVersion != nil}
 	if entry.Display != nil {
 		row.Name = pluginNavigation(*entry.Display, locale)
 		row.Icon = pluginIconSource(entry.Display.Icon)
@@ -136,6 +141,7 @@ func (r *Runtime) checkPackageUpdates(kind viewmodel.PackageKind) {
 			found := 0
 			for id, entry := range catalogs {
 				r.packages.catalog[id], r.packages.catalogSources[id] = entry, protocol.PluginCatalogSourceOfficial
+				delete(r.packages.catalogSourceIDs, id)
 			}
 			for _, report := range batch.Reports {
 				if !r.recordPackageUpdate(report, batch.Failures) {
@@ -264,7 +270,7 @@ func (r *Runtime) installMarketPlugin(id string) {
 		finish()
 		return
 	}
-	r.installCatalogEntry(entry, r.packages.catalogSources[id], 0, protocol.PluginInstallModeInstall, nil, finish)
+	r.installCatalogEntry(entry, r.packages.catalogSources[id], r.packages.catalogSourceIDs[id], 0, protocol.PluginInstallModeInstall, nil, finish)
 }
 
 func (r *Runtime) installPackageVersion(id, version string) {
@@ -286,7 +292,7 @@ func (r *Runtime) installPackageVersion(id, version string) {
 	if known && r.packages.catalogSources[id] != protocol.PluginCatalogSourceOfficial {
 		return
 	}
-	r.installCatalogEntry(entry, protocol.PluginCatalogSourceOfficial, revision, mode, &version, r.packageWork(id))
+	r.installCatalogEntry(entry, protocol.PluginCatalogSourceOfficial, "", revision, mode, &version, r.packageWork(id))
 }
 
 func officialPackageSelection(info protocol.PluginInfo) (protocol.PluginCatalogSelection, error) {
@@ -322,15 +328,15 @@ func (r *Runtime) installCatalogSelection(selection protocol.PluginCatalogSelect
 
 // installCatalogEntry installs the catalog's entry; finish runs once when the
 // installation ends or is not started.
-func (r *Runtime) installCatalogEntry(entry protocol.PluginCatalogEntry, source protocol.PluginCatalogSource, revision uint64, mode protocol.PluginInstallMode, version *string, finish func()) {
-	sourceID := ""
-	if r.App != nil && r.App.Settings != nil && r.App.Settings.Model != nil {
-		sourceID = r.App.Settings.Model.ActiveSourceID(protocol.MarketKindPlugins, r.packageLocale())
-	}
-	if sourceID != "" && sourceID != string(protocol.PluginCatalogSourceOfficial) && sourceID != string(protocol.PluginCatalogSourceThirdParty) {
+func (r *Runtime) installCatalogEntry(entry protocol.PluginCatalogEntry, source protocol.PluginCatalogSource, sourceID string, revision uint64, mode protocol.PluginInstallMode, version *string, finish func()) {
+	sourceID = strings.TrimSpace(sourceID)
+	if isCustomPluginSourceID(sourceID) {
 		ver := version
 		if ver == nil && entry.Version != nil {
 			ver = entry.Version
+		}
+		if ver != nil && strings.TrimSpace(*ver) == "" {
+			ver = nil
 		}
 		r.async(func() {
 			selection, err := r.inspectCatalogPackage(entry.ID, sourceID, ver)

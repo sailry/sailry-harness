@@ -37,7 +37,7 @@ type PackageCatalogService struct {
 	Node         func() *PackageCatalogNode
 	ThemeCatalog func(sourceID string, refresh bool) (rows []viewmodel.MarketTheme, loading, loaded bool)
 	ThemeSources func() []protocol.MarketSourceDescriptor
-	ThemeHeaders func(sourceID string, ctx context.Context) (http.Header, error)
+	ThemeHeaders func(sourceID, targetURL string, ctx context.Context) (http.Header, error)
 	InstallTheme func(sourceID, id string)
 	Locale       func() string
 	Context      context.Context
@@ -53,7 +53,7 @@ type PackageCatalogNode struct {
 	SearchSkills      func(context.Context, protocol.CommandSearchSkillCatalogPayload) (protocol.PluginSkillcatalogPage, error)
 	ReadBots          func(context.Context, bool) (protocol.BotCatalogListing, error)
 	ReadBotsBySource  func(context.Context, string, bool) (protocol.BotCatalogListing, error)
-	RememberPlugins   func(protocol.PluginCatalogSource, []protocol.PluginCatalogEntry)
+	RememberPlugins   func(protocol.PluginCatalogSource, string, []protocol.PluginCatalogEntry)
 	RememberSkills    func([]protocol.PluginSkillcatalogEntry)
 	RememberBots      func([]protocol.BotCatalogEntry)
 	ProjectPlugins    func([]viewmodel.Package)
@@ -182,7 +182,7 @@ type MarketScope struct {
 	Theme             func(string)
 	Bot               func(id string, duplicate bool)
 	Image             func(string) *ui.Bitmap
-	ThemeImage        func(string) *ui.Bitmap
+	ThemeImage        func(string, string) *ui.Bitmap
 }
 
 // MarketScope projects the same selected Node and package services used by settings.

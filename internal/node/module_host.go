@@ -43,7 +43,15 @@ type nodeModuleHost struct {
 	projectWorkPolicy bool // Derived from the assembled module, not its request.
 }
 
-var _ moduleapi.Host = nodeModuleHost{}
+var (
+	_ moduleapi.Host                = nodeModuleHost{}
+	_ moduleapi.MediaHost           = nodeModuleHost{}
+	_ moduleapi.CapabilityMediaHost = nodeModuleHost{}
+	_ moduleapi.MediaOptionsHost    = nodeModuleHost{}
+	_ moduleapi.SpeechHost          = nodeModuleHost{}
+	_ moduleapi.SpeechModelHost     = nodeModuleHost{}
+	_ moduleapi.SpeechReferenceHost = nodeModuleHost{}
+)
 
 func (node *Node) moduleHostFor(m moduleapi.Module) nodeModuleHost {
 	host := nodeModuleHost{node: node}

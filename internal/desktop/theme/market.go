@@ -117,7 +117,7 @@ func ResolvePreviewURL(rawURL, commit string, entry CatalogEntry, mode string) s
 // PreviewURL resolves the preview image URL for entry using this market's RawURL.
 func (market *Market) PreviewURL(commit string, entry CatalogEntry, mode string) string {
 	rawURL := ThemeRawURL
-	if market != nil && strings.TrimSpace(market.RawURL) != "" {
+	if market != nil {
 		rawURL = market.RawURL
 	}
 	return ResolvePreviewURL(rawURL, commit, entry, mode)
@@ -277,13 +277,23 @@ func (market *Market) List(ctx context.Context, force bool) (CatalogListing, err
 	return listing, nil
 }
 
+func (market *Market) cacheFileName() string {
+	catalogURL := strings.TrimSpace(market.CatalogURL)
+	if catalogURL == "" || catalogURL == ThemeCatalogURL {
+		return "catalog.json"
+	}
+	sum := sha256.Sum256([]byte(catalogURL))
+	return "catalog-" + hex.EncodeToString(sum[:8]) + ".json"
+}
+
 func (market *Market) restore() (CatalogListing, error) {
 	root, err := os.OpenRoot(market.Profile.Root)
 	if err != nil {
 		return CatalogListing{}, err
 	}
 	defer root.Close()
-	for _, name := range []string{".market", ".market/catalog.json"} {
+	cachePath := ".market/" + market.cacheFileName()
+	for _, name := range []string{".market", cachePath} {
 		info, err := root.Lstat(name)
 		if err != nil {
 			return CatalogListing{}, err
@@ -292,7 +302,7 @@ func (market *Market) restore() (CatalogListing, error) {
 			return CatalogListing{}, errors.New("theme catalog cache cannot use symbolic links")
 		}
 	}
-	file, err := root.Open(".market/catalog.json")
+	file, err := root.Open(cachePath)
 	if err != nil {
 		return CatalogListing{}, err
 	}
@@ -340,7 +350,7 @@ func (market *Market) save(listing CatalogListing) error {
 	if err := errors.Join(file.Sync(), file.Close()); err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), filepath.Join(directory, "catalog.json"))
+	return os.Rename(file.Name(), filepath.Join(directory, market.cacheFileName()))
 }
 
 func (listing CatalogListing) Selection(id string) *ThemeSelection {
@@ -374,7 +384,11 @@ func (market *Market) Download(ctx context.Context, selection ThemeSelection) (S
 				break
 			}
 		}
-		endpoint := strings.TrimRight(market.RawURL, "/") + "/" + selection.Commit + "/" + url.PathEscape(selection.Entry.Path) + "/" + name
+		rawBase := strings.TrimRight(strings.TrimSpace(market.RawURL), "/")
+		if rawBase == "" {
+			return nil, errors.New("theme source raw URL is not configured")
+		}
+		endpoint := rawBase + "/" + selection.Commit + "/" + url.PathEscape(selection.Entry.Path) + "/" + name
 		body, err := market.body(reqCtx, endpoint, limit)
 		if err != nil {
 			return nil, err
@@ -466,8 +480,12 @@ func (market *Market) Download(ctx context.Context, selection ThemeSelection) (S
 	if err != nil || snapshot.Digest != selection.Entry.Digest {
 		return Snapshot{}, errors.New("theme package integrity does not match its selection")
 	}
+	repository := "https://github.com/sailry/sailry-themes"
+	if catalogURL := strings.TrimSpace(market.CatalogURL); catalogURL != "" && catalogURL != ThemeCatalogURL {
+		repository = catalogURL
+	}
 	source, _ := json.Marshal(map[string]any{
-		"version": 1, "repository": "https://github.com/sailry/sailry-themes",
+		"version": 1, "repository": repository,
 		"commit": selection.Commit, "package_version": selection.Entry.Version, "digest": selection.Entry.Digest,
 	})
 	snapshot.Files[themeSourceFile] = source

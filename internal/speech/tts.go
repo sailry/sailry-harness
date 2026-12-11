@@ -3,6 +3,7 @@ package speech
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"math"
 	"runtime"
 	"strings"
@@ -41,6 +42,12 @@ func NewKokoroSynthesizer(cfg KokoroConfig) (*Synthesizer, error) {
 		if err := Initialize(); err != nil {
 			return nil, err
 		}
+	}
+	mutex.Lock()
+	hasTTS := ttsLoaded
+	mutex.Unlock()
+	if !hasTTS {
+		return nil, fmt.Errorf("%w: sherpa-onnx offline TTS symbols unavailable", ErrUnavailable)
 	}
 	if strings.TrimSpace(cfg.Model) == "" || strings.TrimSpace(cfg.Voices) == "" || strings.TrimSpace(cfg.Tokens) == "" {
 		return nil, ErrInvalidModel
@@ -133,6 +140,19 @@ func (s *Synthesizer) Close() {
 	}
 }
 
+func clampSynthesisSpeed(speed float32) float32 {
+	if math.IsNaN(float64(speed)) || math.IsInf(float64(speed), 0) || speed <= 0 {
+		return 1.0
+	}
+	if speed < 0.5 {
+		return 0.5
+	}
+	if speed > 2.0 {
+		return 2.0
+	}
+	return speed
+}
+
 // SynthesizeWAV generates 16-bit mono PCM WAV bytes for the given text, speaker ID, and speed.
 func (s *Synthesizer) SynthesizeWAV(text string, sid int, speed float32) ([]byte, error) {
 	if s == nil {
@@ -142,14 +162,7 @@ func (s *Synthesizer) SynthesizeWAV(text string, sid int, speed float32) ([]byte
 	if clean == "" || strings.ContainsRune(clean, 0) {
 		return nil, errors.New("speech: empty or invalid synthesis text")
 	}
-	if speed <= 0 {
-		speed = 1.0
-	}
-	if speed < 0.5 {
-		speed = 0.5
-	} else if speed > 2.0 {
-		speed = 2.0
-	}
+	speed = clampSynthesisSpeed(speed)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

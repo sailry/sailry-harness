@@ -26,13 +26,16 @@ func (h nodeModuleHost) moduleCapabilityRoute(ctx context.Context, capability, r
 // An image/video output tag alone says nothing about input roles. Only
 // advertise the multipart contracts implemented by the current driver.
 func moduleMediaSupports(r mediaRoute, capability string) bool {
+	managed := strings.TrimSpace(r.provider.ManagedSource) != ""
 	switch capability {
 	case "image.generate", "video.text":
 		return true
 	case "image.reference", "image.edit", "image.inpaint":
-		return r.channel == model.MediaImages && (strings.TrimSpace(r.provider.ManagedSource) != "" || r.model == "gpt-image-1" || r.model == "gpt-image-1-mini" || r.model == "gpt-image-1.5")
+		return r.channel == model.MediaImages && (managed || r.model == "gpt-image-1" || r.model == "gpt-image-1-mini" || r.model == "gpt-image-1.5")
 	case "video.start_frame":
-		return r.channel == model.MediaVideos && (strings.TrimSpace(r.provider.ManagedSource) != "" || r.model == "sora-2" || r.model == "sora-2-pro")
+		return r.channel == model.MediaVideos && (managed || r.model == "sora-2" || r.model == "sora-2-pro")
+	case "video.start_end_frames":
+		return r.channel == model.MediaVideos && managed
 	default:
 		return false
 	}
@@ -47,26 +50,69 @@ func (h nodeModuleHost) ResolveMediaCapability(ctx context.Context, capability, 
 }
 
 func (h nodeModuleHost) CreateImageWithInputs(ctx context.Context, ref, capability, prompt, pose string, inputs map[string]string) ([]byte, error) {
+	if pose != "" {
+		return nil, mediaFault(protocol.ErrorCodeInvalidRequest, "invalid image input roles")
+	}
+	switch capability {
+	case "image.inpaint":
+		if ref == "" || inputs["source"] == "" || inputs["mask"] == "" || len(inputs) != 2 {
+			return nil, mediaFault(protocol.ErrorCodeInvalidRequest, "invalid image input roles")
+		}
+		return h.editImagesWithCapability(ctx, ref, "image.inpaint", prompt, []string{inputs["source"]}, inputs["mask"], "", 0, 0)
+	case "image.reference", "image.edit":
+		reference := inputs["reference"]
+		if ref == "" || inputs["source"] == "" || !(len(inputs) == 1 || (reference != "" && len(inputs) == 2)) {
+			return nil, mediaFault(protocol.ErrorCodeInvalidRequest, "invalid image input roles")
+		}
+		imagePaths := []string{inputs["source"]}
+		if reference != "" {
+			imagePaths = append(imagePaths, reference)
+		}
+		return h.editImagesWithCapability(ctx, ref, capability, prompt, imagePaths, "", "", 0, 0)
+	default:
+		return nil, mediaFault(protocol.ErrorCodeInvalidRequest, "invalid image input roles")
+	}
+}
+
+func (h nodeModuleHost) EditImagesWithOptions(ctx context.Context, ref, prompt string, imagePaths []string, maskPath, ratio string, width, height int) ([]byte, error) {
+	capName := "image.edit"
+	if strings.TrimSpace(maskPath) != "" {
+		capName = "image.inpaint"
+	}
+	return h.editImagesWithCapability(ctx, ref, capName, prompt, imagePaths, maskPath, ratio, width, height)
+}
+
+func (h nodeModuleHost) editImagesWithCapability(ctx context.Context, ref, capName, prompt string, imagePaths []string, maskPath, ratio string, width, height int) ([]byte, error) {
 	if err := checkModulePrompt(prompt); err != nil {
 		return nil, err
 	}
-	mask := inputs["mask"]
-	if ref == "" || pose != "" || inputs["source"] == "" ||
-		!(capability == "image.inpaint" && mask != "" && len(inputs) == 2 || (capability == "image.reference" || capability == "image.edit") && len(inputs) == 1) {
-		return nil, mediaFault(protocol.ErrorCodeInvalidRequest, "invalid image input roles")
+	if ref == "" || len(imagePaths) == 0 || len(imagePaths) > 8 {
+		return nil, mediaFault(protocol.ErrorCodeInvalidRequest, "invalid image input paths")
 	}
-	if h.node != nil {
-		var err error
-		if inputs["source"], err = h.node.boundedProjectFile(inputs["source"]); err != nil {
-			return nil, err
+	boundedPaths := make([]string, len(imagePaths))
+	for i, rawPath := range imagePaths {
+		p := strings.TrimSpace(rawPath)
+		if p == "" {
+			return nil, mediaFault(protocol.ErrorCodeInvalidRequest, "invalid image input paths")
 		}
-		if mask != "" {
-			if mask, err = h.node.boundedProjectFile(mask); err != nil {
+		if h.node != nil {
+			bounded, err := h.node.boundedProjectFile(p)
+			if err != nil {
 				return nil, err
 			}
+			boundedPaths[i] = bounded
+		} else {
+			boundedPaths[i] = p
 		}
 	}
-	r, err := h.moduleCapabilityRoute(ctx, capability, ref)
+	boundedMask := strings.TrimSpace(maskPath)
+	if boundedMask != "" && h.node != nil {
+		var err error
+		if boundedMask, err = h.node.boundedProjectFile(boundedMask); err != nil {
+			return nil, err
+		}
+	}
+	r, err := h.moduleCapabilityRoute(ctx, capName, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -74,23 +120,38 @@ func (h nodeModuleHost) CreateImageWithInputs(ctx context.Context, ref, capabili
 	if err != nil {
 		return nil, err
 	}
-	return model.EditReferenceImage(ctx, b, prompt, inputs["source"], mask)
+	return model.EditReferenceImagesWithOptions(ctx, b, prompt, boundedPaths, boundedMask, ratio, width, height)
 }
 
 func (h nodeModuleHost) SubmitVideoWithFrames(ctx context.Context, ref, prompt, key, ratio string, durationMS int, startPath, endPath string) (string, error) {
+	return h.SubmitVideoWithFramesAndOptions(ctx, ref, prompt, key, ratio, durationMS, "", startPath, endPath)
+}
+
+func (h nodeModuleHost) SubmitVideoWithFramesAndOptions(ctx context.Context, ref, prompt, key, ratio string, durationMS int, resolution, startPath, endPath string) (string, error) {
 	if err := checkModulePrompt(prompt); err != nil {
 		return "", err
 	}
-	if ref == "" || startPath == "" || endPath != "" {
-		return "", mediaFault(protocol.ErrorCodeInvalidRequest, "this video driver requires exactly one start frame")
+	startPath = strings.TrimSpace(startPath)
+	endPath = strings.TrimSpace(endPath)
+	if ref == "" || startPath == "" {
+		return "", mediaFault(protocol.ErrorCodeInvalidRequest, "this video driver requires a start frame")
 	}
 	if h.node != nil {
 		var err error
 		if startPath, err = h.node.boundedProjectFile(startPath); err != nil {
 			return "", err
 		}
+		if endPath != "" {
+			if endPath, err = h.node.boundedProjectFile(endPath); err != nil {
+				return "", err
+			}
+		}
 	}
-	r, err := h.moduleCapabilityRoute(ctx, "video.start_frame", ref)
+	capName := "video.start_frame"
+	if endPath != "" {
+		capName = "video.start_end_frames"
+	}
+	r, err := h.moduleCapabilityRoute(ctx, capName, ref)
 	if err != nil {
 		return "", err
 	}
@@ -98,5 +159,5 @@ func (h nodeModuleHost) SubmitVideoWithFrames(ctx context.Context, ref, prompt, 
 	if err != nil {
 		return "", err
 	}
-	return model.SubmitVideoReference(ctx, b, prompt, key, ratio, durationMS, startPath)
+	return model.SubmitVideoReferenceWithOptions(ctx, b, prompt, key, ratio, durationMS, resolution, startPath, endPath)
 }

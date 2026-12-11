@@ -3,38 +3,35 @@ package live
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func (r *Runtime) packageCatalogService() *settings.PackageCatalogService {
+func (r *Runtime) newPackageCatalogService(nodeFn func() *settings.PackageCatalogNode) *settings.PackageCatalogService {
 	var themeSources func() []protocol.MarketSourceDescriptor
 	if r.App != nil && r.App.ThemeSources != nil {
 		themeSources = r.App.ThemeSources.Descriptors
 	}
 	return &settings.PackageCatalogService{
-		Node: r.selectedPackageCatalog, ThemeCatalog: r.themeCatalogView, ThemeSources: themeSources, ThemeHeaders: r.themeSourceHeaders, InstallTheme: r.installMarketTheme,
+		Node: nodeFn, ThemeCatalog: r.themeCatalogView, ThemeSources: themeSources, ThemeHeaders: r.themeSourceHeaders, InstallTheme: r.installMarketTheme,
 		Locale: r.packageLocale, Context: r.ctx, Run: r.async, Enqueue: r.enqueue,
 	}
 }
 
+func (r *Runtime) packageCatalogService() *settings.PackageCatalogService {
+	return r.newPackageCatalogService(r.selectedPackageCatalog)
+}
+
 func (r *Runtime) packageCatalogServiceFor(owner *Runtime) *settings.PackageCatalogService {
-	var themeSources func() []protocol.MarketSourceDescriptor
-	if r.App != nil && r.App.ThemeSources != nil {
-		themeSources = r.App.ThemeSources.Descriptors
-	}
-	return &settings.PackageCatalogService{
-		Node: func() *settings.PackageCatalogNode {
-			if owner == nil {
-				return nil
-			}
-			return owner.catalogNodeFor()
-		},
-		ThemeCatalog: r.themeCatalogView, ThemeSources: themeSources, ThemeHeaders: r.themeSourceHeaders, InstallTheme: r.installMarketTheme,
-		Locale: r.packageLocale, Context: r.ctx, Run: r.async, Enqueue: r.enqueue,
-	}
+	return r.newPackageCatalogService(func() *settings.PackageCatalogNode {
+		if owner == nil {
+			return nil
+		}
+		return owner.catalogNodeFor()
+	})
 }
 
 func (r *Runtime) selectedPackageCatalog() *settings.PackageCatalogNode {
@@ -110,14 +107,15 @@ func (r *Runtime) searchSkillCatalog(ctx context.Context, query protocol.Command
 	return page, err
 }
 
-func (r *Runtime) rememberCatalogPlugins(source protocol.PluginCatalogSource, entries []protocol.PluginCatalogEntry) {
+func (r *Runtime) rememberCatalogPlugins(source protocol.PluginCatalogSource, sourceID string, entries []protocol.PluginCatalogEntry) {
 	state := r.packages
+	sourceID = strings.TrimSpace(sourceID)
 	for _, entry := range entries {
 		state.catalogRevisions[entry.ID]++
-		if state.catalogSources[entry.ID] != source {
+		if state.catalogSources[entry.ID] != source || state.catalogSourceIDs[entry.ID] != sourceID || stringValue(state.catalog[entry.ID].Version) != stringValue(entry.Version) {
 			delete(state.catalogInfos, entry.ID)
 		}
-		state.catalog[entry.ID], state.catalogSources[entry.ID] = entry, source
+		state.catalog[entry.ID], state.catalogSources[entry.ID], state.catalogSourceIDs[entry.ID] = entry, source, sourceID
 	}
 	if len(entries) > 0 {
 		r.projectPackages()

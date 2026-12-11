@@ -37,6 +37,7 @@ type packageState struct {
 	directories        map[string]*localPackage // the updates read from a local directory
 	catalog            map[string]protocol.PluginCatalogEntry
 	catalogSources     map[string]protocol.PluginCatalogSource
+	catalogSourceIDs   map[string]string
 	catalogInfos       map[string]protocol.PluginInfo
 	catalogWaiters     map[string][]func()
 	skillCatalog       map[string]protocol.PluginSkillcatalogEntry
@@ -66,6 +67,7 @@ type packageState struct {
 	themeCatalog       theme.CatalogListing
 	themeSource        string
 	themeMarketsMu     sync.Mutex
+	themeMarketsRev    uint64
 	themeMarkets       map[string]*theme.Market
 	themeBusy          map[string]bool
 	themeRead          bool
@@ -81,7 +83,7 @@ func newPackageState() *packageState {
 	return &packageState{
 		infos: map[string]protocol.PluginInfo{}, removed: map[string]uint64{}, reads: map[string]bool{}, failures: map[string]string{},
 		updates: map[string]protocol.PluginUpdatesReport{}, directories: map[string]*localPackage{},
-		catalog: map[string]protocol.PluginCatalogEntry{}, catalogSources: map[string]protocol.PluginCatalogSource{}, catalogInfos: map[string]protocol.PluginInfo{}, catalogWaiters: map[string][]func(){}, catalogRevisions: map[string]uint64{}, skillCatalog: map[string]protocol.PluginSkillcatalogEntry{}, botCatalog: map[string]protocol.BotCatalogEntry{}, updateChecks: map[string]string{},
+		catalog: map[string]protocol.PluginCatalogEntry{}, catalogSources: map[string]protocol.PluginCatalogSource{}, catalogSourceIDs: map[string]string{}, catalogInfos: map[string]protocol.PluginInfo{}, catalogWaiters: map[string][]func(){}, catalogRevisions: map[string]uint64{}, skillCatalog: map[string]protocol.PluginSkillcatalogEntry{}, botCatalog: map[string]protocol.BotCatalogEntry{}, updateChecks: map[string]string{},
 		documents: map[string]string{}, requests: map[string]protocol.Request{}, pending: map[string]protocol.Request{},
 		themes: map[string]theme.Snapshot{}, themeMarkets: map[string]*theme.Market{}, themeBusy: map[string]bool{},
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -65,35 +66,96 @@ func (r *Runtime) watchThemePictures() {
 	r.nativeWindowResources = append(r.nativeWindowResources, nativeWindowResource{close: theme.WatchPictures(r.wake)})
 }
 
+func (r *Runtime) defaultThemeSourceID() string {
+	root := r.localRuntime()
+	if root.App != nil && root.App.ThemeSources != nil {
+		if descriptors := root.App.ThemeSources.Descriptors(); len(descriptors) > 0 {
+			return descriptors[0].ID
+		}
+		return ""
+	}
+	return "official"
+}
+
+func normalizedURLPort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return "443"
+	case "http":
+		return "80"
+	default:
+		return ""
+	}
+}
+
+func sameOriginURL(target, base string) bool {
+	target = strings.TrimSpace(target)
+	base = strings.TrimSpace(base)
+	if target == "" || base == "" {
+		return false
+	}
+	u, err := url.Parse(target)
+	if err != nil || u.Scheme == "" || u.Hostname() == "" || u.User != nil {
+		return false
+	}
+	b, err := url.Parse(base)
+	if err != nil || b.Scheme == "" || b.Hostname() == "" || b.User != nil {
+		return false
+	}
+	return strings.EqualFold(u.Scheme, b.Scheme) &&
+		strings.EqualFold(u.Hostname(), b.Hostname()) &&
+		normalizedURLPort(u) == normalizedURLPort(b)
+}
+
 func (r *Runtime) themeMarketForSource(sourceID string) *theme.Market {
 	root := r.localRuntime()
 	state := root.packages
-	if sourceID != "" && root.App != nil && root.App.ThemeSources != nil {
-		if spec, ok := root.App.ThemeSources.Get(sourceID); ok && strings.TrimSpace(spec.CatalogURL) != "" {
-			state.themeMarketsMu.Lock()
-			defer state.themeMarketsMu.Unlock()
-			if state.themeMarkets == nil {
-				state.themeMarkets = map[string]*theme.Market{}
-			}
-			if m, exists := state.themeMarkets[sourceID]; exists {
-				return m
-			}
-			m := theme.NewMarket(state.market.Profile)
-			m.CatalogURL = spec.CatalogURL
-			if strings.TrimSpace(spec.RawURL) != "" {
-				m.RawURL = spec.RawURL
-			}
-			m.Headers = spec.Headers
-			state.themeMarkets[sourceID] = m
+	if root.App != nil && root.App.ThemeSources != nil {
+		if sourceID == "" {
+			sourceID = root.defaultThemeSourceID()
+		}
+		if sourceID == "" {
+			return nil
+		}
+		spec, ok := root.App.ThemeSources.Get(sourceID)
+		if !ok || strings.TrimSpace(spec.CatalogURL) == "" {
+			return nil
+		}
+		rev := root.App.ThemeSources.Revision()
+		state.themeMarketsMu.Lock()
+		defer state.themeMarketsMu.Unlock()
+		if state.themeMarketsRev != rev {
+			state.themeMarkets = map[string]*theme.Market{}
+			state.themeMarketsRev = rev
+		} else if state.themeMarkets == nil {
+			state.themeMarkets = map[string]*theme.Market{}
+		}
+		if m, exists := state.themeMarkets[sourceID]; exists {
 			return m
 		}
+		profile := state.profile
+		if profile == nil && state.market != nil {
+			profile = state.market.Profile
+		}
+		m := theme.NewMarket(profile)
+		m.CatalogURL = spec.CatalogURL
+		m.RawURL = strings.TrimSpace(spec.RawURL)
+		m.Headers = spec.Headers
+		state.themeMarkets[sourceID] = m
+		return m
 	}
 	return state.market
 }
 
-func (r *Runtime) themeSourceHeaders(sourceID string, ctx context.Context) (http.Header, error) {
+func (r *Runtime) themeSourceHeaders(sourceID, targetURL string, ctx context.Context) (http.Header, error) {
 	market := r.themeMarketForSource(sourceID)
 	if market == nil || market.Headers == nil {
+		return nil, nil
+	}
+	if !sameOriginURL(targetURL, market.CatalogURL) && !sameOriginURL(targetURL, market.RawURL) {
 		return nil, nil
 	}
 	return market.Headers(ctx)
@@ -103,7 +165,7 @@ func (r *Runtime) themeCatalogView(sourceID string, refresh bool) ([]viewmodel.M
 	root := r.localRuntime()
 	state := root.packages
 	if sourceID == "" {
-		sourceID = "official"
+		sourceID = root.defaultThemeSourceID()
 	}
 	if state.themeSource != sourceID {
 		state.themeSource = sourceID
@@ -121,7 +183,7 @@ func (r *Runtime) readThemeCatalog(force bool) {
 	root := r.localRuntime()
 	sourceID := root.packages.themeSource
 	if sourceID == "" {
-		sourceID = "official"
+		sourceID = root.defaultThemeSourceID()
 	}
 	r.readThemeCatalogSource(sourceID, force)
 }
@@ -132,16 +194,22 @@ func (r *Runtime) readThemeCatalogSource(sourceID string, force bool) {
 	if state.themeBusy["catalog"] {
 		return
 	}
+	market := r.themeMarketForSource(sourceID)
+	if market == nil {
+		state.themeRead = true
+		state.themeCatalog = theme.CatalogListing{}
+		return
+	}
 	state.themeBusy["catalog"] = true
 	root.App.Settings.SetBusy(settings.BusyThemes, true)
 	state.themeRead = true
-	market := r.themeMarketForSource(sourceID)
 	r.async(func() {
 		listing, err := market.List(r.ctx, force)
 		r.enqueue(func(c *ui.Context) {
 			delete(state.themeBusy, "catalog")
 			root.App.Settings.SetBusy(settings.BusyThemes, false)
 			if state.themeSource != "" && state.themeSource != sourceID {
+				r.readThemeCatalogSource(state.themeSource, false)
 				return
 			}
 			if err != nil {
@@ -176,12 +244,18 @@ func (r *Runtime) themeCatalogRowsFor(sourceID string) []viewmodel.MarketTheme {
 	for _, entry := range listing.Themes {
 		pkg := theme.Find(entry.ID)
 		installed := pkg.ID == entry.ID
+		var lightPreview, darkPreview string
+		if market != nil {
+			lightPreview = market.PreviewURL(listing.Commit, entry, "light")
+			darkPreview = market.PreviewURL(listing.Commit, entry, "dark")
+		}
 		row := viewmodel.MarketTheme{
 			ID:              entry.ID,
 			Name:            entry.Name,
 			Description:     stringValue(entry.Description),
-			LightPreviewURL: market.PreviewURL(listing.Commit, entry, "light"),
-			DarkPreviewURL:  market.PreviewURL(listing.Commit, entry, "dark"),
+			SourceID:        sourceID,
+			LightPreviewURL: lightPreview,
+			DarkPreviewURL:  darkPreview,
 			Installed:       installed,
 			Current:         installed && r.App.Theme == entry.ID,
 		}
@@ -228,6 +302,11 @@ func (r *Runtime) installMarketTheme(sourceID, id string) {
 		root.enqueue(func(c *ui.Context) { root.packageReport(c, errors.New("the immutable theme selection is unavailable")) })
 		return
 	}
+	market := r.themeMarketForSource(sourceID)
+	if market == nil {
+		root.enqueue(func(c *ui.Context) { root.packageReport(c, errors.New("theme market source is unavailable")) })
+		return
+	}
 	state.themeBusy[id] = true
 	root.App.Settings.SetBusy(settings.BusyPackage+id, true)
 	var expected *string
@@ -235,7 +314,6 @@ func (r *Runtime) installMarketTheme(sourceID, id string) {
 		value := installed.Digest
 		expected = &value
 	}
-	market := r.themeMarketForSource(sourceID)
 	root.async(func() {
 		snapshot, err := market.Download(root.ctx, *selection)
 		if err != nil {

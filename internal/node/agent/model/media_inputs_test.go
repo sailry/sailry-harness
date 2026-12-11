@@ -122,3 +122,111 @@ func TestStudioInputMediaHTTPFixture(t *testing.T) {
 		t.Fatalf("invalid input reached provider or lost validation: calls=%d err=%v", calls.Load(), err)
 	}
 }
+
+func TestEditReferenceImagesAndDualFrameVideoWithOptions(t *testing.T) {
+	dir := t.TempDir()
+	var imgBuf bytes.Buffer
+	if err := png.Encode(&imgBuf, image.NewRGBA(image.Rect(0, 0, 16, 16))); err != nil {
+		t.Fatal(err)
+	}
+	img1 := imgBuf.Bytes()
+	img2 := imgBuf.Bytes()
+	p1 := filepath.Join(dir, "model.png")
+	p2 := filepath.Join(dir, "garment.png")
+	if err := os.WriteFile(p1, img1, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p2, img2, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var gotImageCount int
+	var gotSize, gotRatio string
+	var gotStart, gotEnd bool
+	var gotVidRes, gotVidSize string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reader, err := r.MultipartReader()
+		if err != nil {
+			t.Fatalf("multipart: %v", err)
+		}
+		fields := map[string]string{}
+		for {
+			part, err := reader.NextPart()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, _ := io.ReadAll(part)
+			switch part.FormName() {
+			case "image[]":
+				gotImageCount++
+			case "input_reference":
+				gotStart = len(data) > 0
+			case "last_frame":
+				gotEnd = len(data) > 0
+			default:
+				fields[part.FormName()] = string(data)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/images/edits":
+			gotSize = fields["size"]
+			gotRatio = fields["aspect_ratio"]
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]string{{"b64_json": base64.StdEncoding.EncodeToString(img1)}}})
+		case "/v1/videos":
+			gotVidRes = fields["resolution"]
+			gotVidSize = fields["size"]
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": "vid-dual-1"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	bindManaged := func(name string) Binding {
+		p := protocol.DefaultConversationProvider()
+		p.ID, p.Name, p.Enabled, p.ManagedSource = protocol.NewProviderID(), "Managed Cloud", true, "managed-cloud"
+		p.Api, p.Authentication, p.Endpoint = protocol.ConversationModelApiResponses, protocol.AuthenticationApiKey, server.URL+"/v1"
+		cfg := protocol.DefaultSessionConfig()
+		cfg.Provider, cfg.Model, cfg.Mode, cfg.Permission = p.ID, name, protocol.WorkModeCode, protocol.PermissionAsk
+		secret := protocol.NewSecret("fixture-only-key")
+		binding, err := Capture(p, cfg, &secret, protocol.NewSessionID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return binding
+	}
+
+	out, err := EditReferenceImagesWithOptions(t.Context(), bindManaged("image-pro"), "try-on", []string{p1, p2}, "", "3:4", 1536, 2048)
+	if err != nil || len(out) == 0 {
+		t.Fatalf("EditReferenceImagesWithOptions failed: %v", err)
+	}
+	if gotImageCount != 2 || gotSize != "1536x2048" || gotRatio != "3:4" {
+		t.Fatalf("unexpected edit fields: images=%d size=%q ratio=%q", gotImageCount, gotSize, gotRatio)
+	}
+
+	jobID, err := SubmitVideoReferenceWithOptions(t.Context(), bindManaged("video-pro"), "morph smoothly", "idem-dual-1", "16:9", 6000, "1080p", p1, p2)
+	if err != nil || jobID != "vid-dual-1" {
+		t.Fatalf("SubmitVideoReferenceWithOptions failed: id=%q err=%v", jobID, err)
+	}
+	if !gotStart || !gotEnd || gotVidRes != "1080p" || gotVidSize != "1920x1080" {
+		t.Fatalf("unexpected dual-frame video fields: start=%v end=%v res=%q size=%q", gotStart, gotEnd, gotVidRes, gotVidSize)
+	}
+
+	// Reject unsupported resolution on managed provider.
+	var failure *Failure
+	if _, err := SubmitVideoReferenceWithOptions(t.Context(), bindManaged("video-pro"), "morph", "idem-bad-res", "16:9", 6000, "2160p", p1, ""); !errors.As(err, &failure) || failure.Kind != InvalidRequest {
+		t.Fatalf("expected InvalidRequest for unsupported resolution, got %v", err)
+	}
+
+	// Reject end frame on non-managed provider.
+	nonManaged := bindManaged("sora-2")
+	nonManaged.Provider.ManagedSource = ""
+	if _, err := SubmitVideoReferenceWithOptions(t.Context(), nonManaged, "morph", "idem-non-managed-end", "16:9", 4000, "", p1, p2); !errors.As(err, &failure) || failure.Kind != InvalidRequest {
+		t.Fatalf("expected InvalidRequest for non-managed end frame, got %v", err)
+	}
+}

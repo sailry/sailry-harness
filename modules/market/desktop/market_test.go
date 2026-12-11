@@ -539,7 +539,7 @@ func TestThemePreviewImageFetchLimitsAndRetry(t *testing.T) {
 	defer srv.Close()
 
 	images := &marketImages{
-		entries:     map[string]*marketImage{},
+		entries:     map[marketImageKey]*marketImage{},
 		slots:       make(chan struct{}, 2),
 		client:      srv.Client(),
 		themeClient: srv.Client(),
@@ -562,13 +562,15 @@ func TestThemePreviewImageFetchLimitsAndRetry(t *testing.T) {
 		t.Fatalf("theme preview decoded size = %dx%d, want %dx* (>%d)", w, h, themeImageEdge, marketImageEdge)
 	}
 
-	images.entries["ok"] = &marketImage{bitmap: bmp}
-	images.entries["failed"] = &marketImage{failedAt: time.Now()}
+	okKey := marketImageKey{address: "ok", sourceID: "custom", isTheme: true}
+	failKey := marketImageKey{address: "failed", sourceID: "custom", isTheme: true}
+	images.entries[okKey] = &marketImage{bitmap: bmp}
+	images.entries[failKey] = &marketImage{failedAt: time.Now()}
 	images.clearFailed()
-	if _, exists := images.entries["failed"]; exists {
+	if _, exists := images.entries[failKey]; exists {
 		t.Fatal("clearFailed did not remove failed entry")
 	}
-	if _, exists := images.entries["ok"]; !exists {
+	if _, exists := images.entries[okKey]; !exists {
 		t.Fatal("clearFailed evicted loaded bitmap")
 	}
 
@@ -576,13 +578,15 @@ func TestThemePreviewImageFetchLimitsAndRetry(t *testing.T) {
 	s := settings.NewLive()
 	s.MarketKind, s.MarketLoad = 2, preview.Fetch{Loaded: true}
 	s.Themes = []viewmodel.MarketTheme{{
-		ID: "great-sage", Name: "Great Sage", Description: "Ink landscapes",
+		ID: "great-sage", Name: "Great Sage", Description: "Ink landscapes", SourceID: "custom",
 		Light: true, Dark: true, LightPreviewURL: "https://example.test/great-sage/light.png",
 	}}
 	var requested []string
+	var requestedSource string
 	s.PackageActions = &settings.PackageActions{
-		ThemeImage: func(address string) *ui.Bitmap {
+		ThemeImage: func(address, sourceID string) *ui.Bitmap {
 			requested = append(requested, address)
+			requestedSource = sourceID
 			return bmp
 		},
 	}
@@ -594,7 +598,7 @@ func TestThemePreviewImageFetchLimitsAndRetry(t *testing.T) {
 	tt.SetLocale("en")
 	tt.Frame()
 	tt.Frame()
-	if len(requested) == 0 || requested[0] != "https://example.test/great-sage/light.png" {
-		t.Fatalf("marketThemeCard did not request ThemeImage: %v", requested)
+	if len(requested) == 0 || requested[0] != "https://example.test/great-sage/light.png" || requestedSource != "custom" {
+		t.Fatalf("marketThemeCard did not request ThemeImage with sourceID: urls=%v source=%q", requested, requestedSource)
 	}
 }

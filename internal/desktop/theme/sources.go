@@ -21,8 +21,9 @@ type SourceSpec struct {
 
 // SourceRegistry holds configured Theme Market sources for Desktop.
 type SourceRegistry struct {
-	mu      sync.RWMutex
-	sources []SourceSpec
+	mu       sync.RWMutex
+	sources  []SourceSpec
+	revision uint64
 }
 
 // DefaultSourceRegistry returns a registry seeded with the official Sailry
@@ -62,6 +63,7 @@ func (r *SourceRegistry) Register(spec SourceSpec) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.revision++
 	for i := range r.sources {
 		if r.sources[i].Descriptor.ID == id {
 			r.sources[i] = spec
@@ -77,6 +79,7 @@ func (r *SourceRegistry) Register(spec SourceSpec) {
 func (r *SourceRegistry) Replace(specs ...SourceSpec) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.revision++
 	next := make([]SourceSpec, 0, len(specs))
 	seen := make(map[string]bool, len(specs))
 	for _, spec := range specs {
@@ -101,9 +104,17 @@ func (r *SourceRegistry) Remove(id string) {
 	id = strings.TrimSpace(id)
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.revision++
 	r.sources = slices.DeleteFunc(r.sources, func(s SourceSpec) bool {
 		return s.Descriptor.ID == id
 	})
+}
+
+// Revision returns a monotonically increasing counter bumped on every mutation.
+func (r *SourceRegistry) Revision() uint64 {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.revision
 }
 
 // Get looks up a theme source by ID.

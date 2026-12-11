@@ -161,6 +161,18 @@ func MediaModels(ctx context.Context, db *sql.Conn) ([]protocol.MediaCandidate, 
 // DefaultManagedMediaBinding returns the highest-priority enabled managed
 // provider model that can run kind, or nil when no managed model matches.
 func DefaultManagedMediaBinding(ctx context.Context, db *sql.Conn, kind protocol.MediaKind) (*protocol.MediaBinding, error) {
+	return defaultManagedMediaBinding(ctx, db, kind, func(entry protocol.ConversationModel) bool {
+		return kind != protocol.MediaKindSpeech || model.ModelSupportsSpeechTTS(entry)
+	})
+}
+
+// DefaultManagedMusicBinding returns the highest-priority enabled managed
+// provider model that declares music generation capability.
+func DefaultManagedMusicBinding(ctx context.Context, db *sql.Conn) (*protocol.MediaBinding, error) {
+	return defaultManagedMediaBinding(ctx, db, protocol.MediaKindSpeech, model.ModelSupportsMusic)
+}
+
+func defaultManagedMediaBinding(ctx context.Context, db *sql.Conn, kind protocol.MediaKind, match func(protocol.ConversationModel) bool) (*protocol.MediaBinding, error) {
 	listed, err := providerList(ctx, db)
 	if err != nil {
 		return nil, err
@@ -176,7 +188,7 @@ func DefaultManagedMediaBinding(ctx context.Context, db *sql.Conn, kind protocol
 			continue
 		}
 		for _, entry := range captured.Models {
-			if entry.Locked {
+			if entry.Locked || (match != nil && !match(entry)) {
 				continue
 			}
 			if _, supported := model.MediaChannelFor(kind, captured, entry); !supported {

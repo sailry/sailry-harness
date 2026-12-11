@@ -128,7 +128,7 @@ func TestManagedMediaModelResolvesCapabilities(t *testing.T) {
 			capturedHost = h
 		},
 	})
-	capturedHost.RegisterManagedModelRuntime("sailry-cloud", moduleapi.ManagedModelRuntimeFunc(
+	capturedHost.RegisterManagedModelRuntime("managed-cloud", moduleapi.ManagedModelRuntimeFunc(
 		func(_ context.Context, _ moduleapi.ManagedModelRequest) (moduleapi.ManagedModelExecution, error) {
 			return moduleapi.ManagedModelExecution{
 				Endpoint:    "https://cloud.example.com/v1",
@@ -137,12 +137,14 @@ func TestManagedMediaModelResolvesCapabilities(t *testing.T) {
 		},
 	))
 	if err := capturedHost.SyncManagedProvider(t.Context(), moduleapi.ManagedProviderSpec{
-		SourceID: "sailry-cloud",
-		Name:     "Sailry Cloud",
+		SourceID: "managed-cloud",
+		Name:     "Managed Cloud",
 		Endpoint: "https://cloud.example.com/v1",
 		Models: []moduleapi.ManagedModelSpec{
 			{ID: "image-fast", Name: "image fast", Inputs: []string{"text", "image"}, Outputs: []string{"image"}},
 			{ID: "video-fast", Name: "video fast", Inputs: []string{"text"}, Outputs: []string{"video"}},
+			{ID: "music-top", Name: "music top", Priority: 200, Inputs: []string{"text"}, Outputs: []string{"audio", "music"}},
+			{ID: "tts-voice", Name: "tts voice", Priority: 100, Inputs: []string{"text"}, Outputs: []string{"audio"}},
 		},
 	}); err != nil {
 		t.Fatalf("SyncManagedProvider: %v", err)
@@ -151,13 +153,13 @@ func TestManagedMediaModelResolvesCapabilities(t *testing.T) {
 	snap := commandFixture(t, n, protocol.Command{Kind: "snapshot"}).Data.(protocol.Snapshot)
 	var managed *protocol.ConversationProvider
 	for i := range snap.Providers {
-		if snap.Providers[i].ManagedSource == "sailry-cloud" {
+		if snap.Providers[i].ManagedSource == "managed-cloud" {
 			managed = &snap.Providers[i]
 			break
 		}
 	}
-	if managed == nil || len(managed.Models) != 2 {
-		t.Fatalf("expected 2 managed media models, got %+v", managed)
+	if managed == nil || len(managed.Models) != 4 {
+		t.Fatalf("expected 4 managed media models, got %+v", managed)
 	}
 	for _, m := range managed.Models {
 		if !m.CustomCapabilities {
@@ -167,11 +169,47 @@ func TestManagedMediaModelResolvesCapabilities(t *testing.T) {
 
 	host := nodeModuleHost{node: n}
 	imgRef := managed.ID.String() + "/image-fast"
-	if resolved, err := host.ResolveMediaCapability(t.Context(), "image.generate", imgRef); err != nil || resolved != imgRef {
-		t.Fatalf("ResolveMediaCapability(image.generate): resolved=%q err=%v", resolved, err)
+	for _, capName := range []string{"image.generate", "image.reference", "image.edit", "image.inpaint"} {
+		if resolved, err := host.ResolveMediaCapability(t.Context(), capName, imgRef); err != nil || resolved != imgRef {
+			t.Fatalf("ResolveMediaCapability(%s): resolved=%q err=%v", capName, resolved, err)
+		}
+	}
+	for _, productCap := range []string{"image.cutout", "image.tryon", "image.upscale"} {
+		if _, err := host.ResolveMediaCapability(t.Context(), productCap, imgRef); err == nil {
+			t.Fatalf("expected product-specific capability %q to be rejected by Harness", productCap)
+		}
 	}
 	vidRef := managed.ID.String() + "/video-fast"
-	if resolved, err := host.ResolveMediaCapability(t.Context(), "video.text", vidRef); err != nil || resolved != vidRef {
-		t.Fatalf("ResolveMediaCapability(video.text): resolved=%q err=%v", resolved, err)
+	for _, capName := range []string{"video.text", "video.start_frame", "video.start_end_frames"} {
+		if resolved, err := host.ResolveMediaCapability(t.Context(), capName, vidRef); err != nil || resolved != vidRef {
+			t.Fatalf("ResolveMediaCapability(%s): resolved=%q err=%v", capName, resolved, err)
+		}
+	}
+	// Non-managed Sora must not advertise dual-frame video support.
+	nonManagedSora := mediaRoute{
+		provider: protocol.ConversationProvider{},
+		model:    "sora-2",
+		channel:  model.MediaVideos,
+	}
+	if !moduleMediaSupports(nonManagedSora, "video.start_frame") {
+		t.Fatal("expected non-managed sora-2 to support video.start_frame")
+	}
+	if moduleMediaSupports(nonManagedSora, "video.start_end_frames") {
+		t.Fatal("expected non-managed sora-2 to reject video.start_end_frames")
+	}
+
+	// Higher-priority music-only model must not be picked as default TTS speech model,
+	// while empty music route must select the music model.
+	speechRoute, err := host.moduleMediaRoute(t.Context(), protocol.MediaKindSpeech, "")
+	if err != nil || speechRoute.model != "tts-voice" {
+		t.Fatalf("default speech route = (%q, %v), want tts-voice", speechRoute.model, err)
+	}
+	musicRoute, err := host.moduleMusicRoute(t.Context(), "")
+	if err != nil || musicRoute.model != "music-top" {
+		t.Fatalf("default music route = (%q, %v), want music-top", musicRoute.model, err)
+	}
+	// Explicit TTS-only ref must be rejected for music routing.
+	if _, err := host.moduleMusicRoute(t.Context(), managed.ID.String()+"/tts-voice"); err == nil {
+		t.Fatal("expected TTS-only model ref to be rejected by moduleMusicRoute")
 	}
 }

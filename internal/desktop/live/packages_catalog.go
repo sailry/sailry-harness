@@ -99,6 +99,11 @@ func applyPackageUpdate(row *viewmodel.Package, info protocol.PluginInfo, report
 	includeInstalledPackageVersion(row)
 }
 
+func isCustomPluginSourceID(sourceID string) bool {
+	id := strings.TrimSpace(sourceID)
+	return id != "" && id != string(protocol.PluginCatalogSourceOfficial) && id != string(protocol.PluginCatalogSourceThirdParty)
+}
+
 func (r *Runtime) projectCatalogPluginRows(rows []viewmodel.Package) {
 	for index := range rows {
 		row := &rows[index]
@@ -108,10 +113,11 @@ func (r *Runtime) projectCatalogPluginRows(rows []viewmodel.Package) {
 		}
 		id, name := row.ID, row.ID
 		source := r.packages.catalogSources[id]
-		*row = catalogPackageView(entry, r.packageLocale(), source)
+		customSource := isCustomPluginSourceID(r.packages.catalogSourceIDs[id])
+		*row = catalogPackageViewForSource(entry, r.packageLocale(), source, customSource)
 		sourceLabel := row.Source
 		info, inspected := r.packages.catalogInfos[id]
-		if inspected && source == protocol.PluginCatalogSourceOfficial {
+		if inspected && source == protocol.PluginCatalogSourceOfficial && !customSource {
 			selection, err := officialPackageSelection(info)
 			candidate := entry.CompatibleVersion
 			if err != nil || candidate == nil || stringValue(info.Summary.Version) != candidate.Version || selection.Source.Commit != candidate.Commit {
@@ -167,20 +173,22 @@ func (r *Runtime) readInstalledCatalogCandidates(entries []protocol.PluginCatalo
 func (r *Runtime) readCatalogInformation(entry protocol.PluginCatalogEntry, done func()) {
 	generation := r.packages.catalogRevisions[entry.ID]
 	source := r.packages.catalogSources[entry.ID]
-	if source == protocol.PluginCatalogSourceOfficial && entry.CompatibleVersion == nil {
+	sourceID := r.packages.catalogSourceIDs[entry.ID]
+	customSource := isCustomPluginSourceID(sourceID)
+	if !customSource && source == protocol.PluginCatalogSourceOfficial && entry.CompatibleVersion == nil {
 		if done != nil {
 			done()
 		}
 		return
 	}
-	key := "catalog/" + string(source) + "/" + entry.ID + "/" + strconv.FormatUint(generation, 10)
+	key := "catalog/" + string(source) + "/" + sourceID + "/" + entry.ID + "/" + strconv.FormatUint(generation, 10)
 	if r.packages.reads[key] {
 		if done != nil {
 			r.packages.catalogWaiters[key] = append(r.packages.catalogWaiters[key], done)
 		}
 		return
 	}
-	if r.packages.failures[key] == strconv.FormatUint(generation, 10) {
+	if r.packages.failures[key] != "" {
 		if done != nil {
 			done()
 		}
@@ -196,8 +204,19 @@ func (r *Runtime) readCatalogInformation(entry protocol.PluginCatalogEntry, done
 	if done != nil {
 		r.packages.catalogWaiters[key] = append(r.packages.catalogWaiters[key], done)
 	}
+	payload := protocol.CommandReadCatalogPluginInfoPayload{
+		Source:  source,
+		ID:      entry.ID,
+		Bundled: entry.Bundled && entry.Commit == nil,
+	}
+	if customSource {
+		payload.SourceID = strings.TrimSpace(sourceID)
+		if entry.Version != nil && strings.TrimSpace(*entry.Version) != "" {
+			payload.Version = entry.Version
+		}
+	}
 	r.async(func() {
-		out, err := r.controller.Do(r.ctx, protocol.Command{Kind: "read_catalog_plugin_info", Data: protocol.CommandReadCatalogPluginInfoPayload{Source: source, ID: entry.ID, Bundled: entry.Bundled && entry.Commit == nil}})
+		out, err := r.controller.Do(r.ctx, protocol.Command{Kind: "read_catalog_plugin_info", Data: payload})
 		value, valid := detail[protocol.PluginCatalogDetails](out.Data)
 		info, validInfo := detail[protocol.PluginInfo](value.Data)
 		if err == nil && (!valid || out.Kind != "catalog_details" || value.Kind != "plugin" || !validInfo) {
@@ -267,6 +286,9 @@ func (r *Runtime) readInstalledPackageDetails(info protocol.PluginInfo, done fun
 				r.packages.infos[info.Summary.Name] = captured
 				if entry != nil {
 					r.packages.catalog[entry.ID], r.packages.catalogSources[entry.ID] = *entry, source
+					if source == protocol.PluginCatalogSourceOfficial || source == protocol.PluginCatalogSourceThirdParty {
+						delete(r.packages.catalogSourceIDs, entry.ID)
+					}
 				}
 				r.projectPackages()
 			}
@@ -344,6 +366,7 @@ func (r *Runtime) readPackageUpdates(names []string) {
 			if err == nil {
 				for id, entry := range catalogs {
 					r.packages.catalog[id], r.packages.catalogSources[id] = entry, protocol.PluginCatalogSourceOfficial
+					delete(r.packages.catalogSourceIDs, id)
 				}
 				for _, report := range batch.Reports {
 					r.recordPackageUpdate(report, batch.Failures)

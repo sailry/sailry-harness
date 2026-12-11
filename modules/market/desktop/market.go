@@ -715,14 +715,14 @@ func marketThemeCard(c *ui.Context, m settings.MarketScope, x *viewmodel.MarketT
 				var bmp *ui.Bitmap
 				if previewURL != "" && card.InViewMargin(200) {
 					if m.ThemeImage != nil {
-						bmp = m.ThemeImage(previewURL)
+						bmp = m.ThemeImage(previewURL, x.SourceID)
 					} else if m.Image != nil {
 						bmp = m.Image(previewURL)
 					}
 				}
 				if bmp != nil {
 					ui.Box(c).FillWidth().Height(settings.ThemePreviewHeight).Clip().Background(p.Muted.Alpha(0.5)).Draw(func(pt *ui.Painter, r ui.Rect) {
-						paintCoverBitmap(pt, bmp, r)
+						kit.PaintCover(pt, bmp, r, 1)
 					})
 				} else {
 					ui.Row(c).FillWidth().Height(settings.ThemePreviewHeight).Center().Background(p.Muted.Alpha(0.5)).Children(func() {
@@ -739,21 +739,6 @@ func marketThemeCard(c *ui.Context, m settings.MarketScope, x *viewmodel.MarketT
 			themeIconAction(c, m, x)
 		})
 	})
-}
-
-func paintCoverBitmap(pt *ui.Painter, b *ui.Bitmap, r ui.Rect) {
-	if b == nil || r.W <= 0 || r.H <= 0 {
-		return
-	}
-	iw, ih := b.Size()
-	w, h := float32(iw), float32(ih)
-	if w <= 0 || h <= 0 {
-		return
-	}
-	scale := max(r.W/w, r.H/h)
-	sw, sh := r.W/scale, r.H/scale
-	src := ui.Rect{X: (w - sw) * 0.5, Y: (h - sh) * 0.5, W: sw, H: sh}
-	pt.ImageRegion(b, src, r, ui.ImageOptions{})
 }
 
 func (r *renderer) bots(c *ui.Context, m settings.MarketScope) {

@@ -140,8 +140,9 @@ type (
 )
 
 var (
-	mutex  sync.Mutex
-	loaded string
+	mutex     sync.Mutex
+	loaded    string
+	ttsLoaded bool
 
 	versionString     func() string
 	createRecognizer  func(config *recognizerConfig) uintptr
@@ -224,12 +225,6 @@ func Load(directory string) error {
 		{"SherpaOnnxDecodeOfflineStream", &decodeStream},
 		{"SherpaOnnxGetOfflineStreamResultAsJson", &resultJSON},
 		{"SherpaOnnxDestroyOfflineStreamResultJson", &destroyResultJSON},
-		{"SherpaOnnxCreateOfflineTts", &createOfflineTts},
-		{"SherpaOnnxDestroyOfflineTts", &destroyOfflineTts},
-		{"SherpaOnnxOfflineTtsGenerate", &offlineTtsGenerate},
-		{"SherpaOnnxDestroyOfflineTtsGeneratedAudio", &destroyOfflineTtsAudio},
-		{"SherpaOnnxOfflineTtsNumSpeakers", &offlineTtsNumSpeakers},
-		{"SherpaOnnxOfflineTtsSampleRate", &offlineTtsSampleRate},
 	} {
 		symbol, err := lookup(handle, binding.name)
 		if err != nil {
@@ -240,6 +235,34 @@ func Load(directory string) error {
 	if version := versionString(); version != Version {
 		return fmt.Errorf("%w: sherpa-onnx %s does not match pinned %s", ErrUnavailable, version, Version)
 	}
+	// Offline TTS symbols are optional so ASR-only sherpa-onnx builds still load.
+	ttsBindings := []struct {
+		name   string
+		target any
+	}{
+		{"SherpaOnnxCreateOfflineTts", &createOfflineTts},
+		{"SherpaOnnxDestroyOfflineTts", &destroyOfflineTts},
+		{"SherpaOnnxOfflineTtsGenerate", &offlineTtsGenerate},
+		{"SherpaOnnxDestroyOfflineTtsGeneratedAudio", &destroyOfflineTtsAudio},
+		{"SherpaOnnxOfflineTtsNumSpeakers", &offlineTtsNumSpeakers},
+		{"SherpaOnnxOfflineTtsSampleRate", &offlineTtsSampleRate},
+	}
+	ttsSymbols := make([]uintptr, 0, len(ttsBindings))
+	allTTSSymbols := true
+	for _, binding := range ttsBindings {
+		symbol, err := lookup(handle, binding.name)
+		if err != nil {
+			allTTSSymbols = false
+			break
+		}
+		ttsSymbols = append(ttsSymbols, symbol)
+	}
+	if allTTSSymbols {
+		for i, binding := range ttsBindings {
+			purego.RegisterFunc(binding.target, ttsSymbols[i])
+		}
+	}
+	ttsLoaded = allTTSSymbols
 	loaded = path
 	return nil
 }
