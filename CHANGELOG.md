@@ -3,6 +3,13 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.4.20](https://github.com/sailry/sailry-harness/releases/tag/v0.4.20)
+
+- Add adaptive color schemes and custom background image support in Appearance settings, align shell borders with window transparency, soften popover/overview shadows and light-mode selection tint, redesign Quota/Usage hover tiles, and unify `kit.Result` subtitle typography.
+- Launch plugin subprocesses through `program.StartGroup` to suppress blank console windows on Windows.
+- Preserve exported iOS C FFI symbols on Release strip (`STRIP_STYLE = non-global`), isolate per-slice Go build caches in `cmd/sailry-mobile/build.sh`, and externalize iOS pairing preflight origin via `Info.plist` `SailryPairingOrigin`.
+- Expose `MediaOptionsHost` and `SpeechReferenceHost` in `sdk/native/node`, replace product-specific media workflows with generic `EditImagesWithOptions`, gate non-standard gateway fields to managed providers, isolate music vs TTS default routing, soft-bind optional sherpa-onnx offline TTS symbols, add `kit.PageWithWidth` / `NativePage.MaxWidth`, and harden custom plugin/theme market source isolation and same-origin preview header checks.
+
 ## [0.4.19](https://github.com/sailry/sailry-harness/releases/tag/v0.4.19)
 
 - Replace hardcoded Bot and Plugin market category whitelists (`validBotMarketCategories` and `PluginCategory` enum lock) with format validation accepting any custom category string (up to 64 bytes, non-empty, no control characters).
