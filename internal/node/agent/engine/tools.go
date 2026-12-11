@@ -448,7 +448,7 @@ func (r *Runtime) deferTools(x *execution) error {
 		case tool.Delegation && role:
 			tool.Deferred = false
 		case tool.Binding == nil || tool.Binding.Owner.Name == "":
-			if slices.Contains([]string{"list_sessions", "read_session", "search_session"}, tool.Definition.Name) {
+			if slices.Contains([]string{"list_sessions", "read_session", "search_session", runToolPipelineToolName}, tool.Definition.Name) {
 				tool.Deferred = true
 			} else if tool.Deferred && (visibleTool(*tool) || (selected != "" && tool.LegacyPackage == selected)) {
 				tool.Deferred = false
@@ -475,7 +475,7 @@ const smallToolSurfaceContextLimit uint32 = 16_384
 // windows (<= 16K) while deferring heavy file/command/subagent schemas to
 // tool_search so Turn 1 stays comfortably inside tight local model budgets.
 func smallContextCoreTool(tool Tool) bool {
-	if tool.Definition.Name == "read_tool_output" || tool.Definition.Name == "ask_user" {
+	if tool.Definition.Name == "read_tool_output" || tool.Definition.Name == "ask_user" || tool.Definition.Name == manageContextToolName {
 		return true
 	}
 	if tool.Binding != nil && tool.Binding.Operation != nil {
@@ -920,7 +920,9 @@ func (r *Runtime) runToolBatch(x *execution, step context.Context, state store.A
 		beforeRan := false
 		defer func() {
 			if beforeRan {
-				x.hooks.After(x.ctx, call.Name, call.ID, results[i].Failure == nil && !results[i].Error && !results[i].ReturnedError)
+				if feedback := x.hooks.AfterWithFeedback(x.ctx, call.Name, call.ID, results[i].Failure == nil && !results[i].Error && !results[i].ReturnedError); feedback != "" {
+					attachAfterHookFeedback(&results[i], feedback)
+				}
 			}
 		}()
 		defer containToolPanic(x, call, &results[i])
@@ -1118,11 +1120,41 @@ func recordToolFailure(step context.Context, tool *Tool, result ToolResult) {
 const (
 	doomLoopWarnAt             = 3
 	doomLoopAbortAt            = 5
-	exploreEditWarnAt          = 5
-	exploreEditRepeatEvery     = 3
+	exploreEditWarnAt          = 4
+	exploreEditWarnConstrained = 3
+	exploreEditRepeatEvery     = 2
 	exploreReadOnlyWarnAt      = 8
 	exploreReadOnlyRepeatEvery = 4
+	constrainedContextLimit    = smallToolSurfaceContextLimit
 )
+
+func attachAfterHookFeedback(result *ToolResult, feedback string) {
+	if result == nil || feedback == "" || result.Failure != nil {
+		return
+	}
+	if result.Value == nil {
+		result.Value = map[string]any{"hook_feedback": feedback}
+		return
+	}
+	raw, err := json.Marshal(result.Value)
+	if err != nil {
+		return
+	}
+	var obj map[string]any
+	if json.Unmarshal(raw, &obj) == nil && obj != nil {
+		obj["hook_feedback"] = feedback
+		result.Value = obj
+		return
+	}
+	result.Value = map[string]any{"result": result.Value, "hook_feedback": feedback}
+}
+
+func exploreEditWarnAtFor(x *execution) int {
+	if x != nil && x.contextLimit > 0 && x.contextLimit <= constrainedContextLimit {
+		return exploreEditWarnConstrained
+	}
+	return exploreEditWarnAt
+}
 
 func toolHasOperation(tool *Tool, ops ...protocol.ToolOperation) bool {
 	if tool == nil {
@@ -1169,6 +1201,10 @@ func isExplorationCall(tools []Tool, call canonical.ToolRequest) (exploration bo
 	return false, false
 }
 
+func isMetaMaintenanceCall(name string) bool {
+	return name == manageContextToolName || name == operations.UpdatePlanTool
+}
+
 // trackExploreStreak counts consecutive purely read-only exploration batches so
 // inference can nudge long read/search streaks into editing or synthesizing.
 func trackExploreStreak(x *execution, calls []canonical.ToolRequest) {
@@ -1176,7 +1212,12 @@ func trackExploreStreak(x *execution, calls []canonical.ToolRequest) {
 		return
 	}
 	reads := 0
+	hasNonMeta := false
 	for _, call := range calls {
+		if isMetaMaintenanceCall(call.Name) {
+			continue
+		}
+		hasNonMeta = true
 		exploration, isRead := isExplorationCall(x.tools, call)
 		if !exploration {
 			x.exploreStreak = 0
@@ -1186,6 +1227,9 @@ func trackExploreStreak(x *execution, calls []canonical.ToolRequest) {
 		if isRead {
 			reads++
 		}
+	}
+	if !hasNonMeta {
+		return
 	}
 	x.exploreStreak++
 	x.exploreReads += reads
@@ -1210,7 +1254,7 @@ func exploreNudge(x *execution, mode protocol.WorkMode, discussion bool) string 
 	})
 	warnAt, repeatEvery := exploreReadOnlyWarnAt, exploreReadOnlyRepeatEvery
 	if canEdit {
-		warnAt, repeatEvery = exploreEditWarnAt, exploreEditRepeatEvery
+		warnAt, repeatEvery = exploreEditWarnAtFor(x), exploreEditRepeatEvery
 	}
 	if x.exploreStreak < warnAt || (x.exploreStreak-warnAt)%repeatEvery != 0 {
 		return ""

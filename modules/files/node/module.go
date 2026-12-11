@@ -56,12 +56,13 @@ func (module) ToolsForTurn(_ context.Context, host moduleapi.Host, inv *store.Ag
 		if !spec.Available(inv) {
 			continue
 		}
-		prepare := prepareFor(spec.Name)
+		prepare := prepareForTurn(spec.Name, inv)
 		tool, err := host.WorkspaceTool(inv, moduleapi.WorkspaceToolConfig{
 			Spec:           spec,
 			FileWritePaths: true,
 			Instruction:    catalog.Instructions,
 			PrepareArgs:    prepare,
+			FormatResult:   formatResultForTurn(spec.Name, inv),
 		})
 		if err != nil {
 			return nil, err
@@ -149,6 +150,26 @@ func safeInt(v any) (int64, bool) {
 		}
 	}
 	return 0, false
+}
+
+func prepareForTurn(name string, inv *store.AgentInvocation) func(context.Context, json.RawMessage) (json.RawMessage, error) {
+	if name == "edit_file" {
+		return func(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
+			return prepareEditWithInvocation(ctx, inv, raw)
+		}
+	}
+	return prepareFor(name)
+}
+
+func formatResultForTurn(name string, inv *store.AgentInvocation) func(context.Context, json.RawMessage, engine.ToolResult) engine.ToolResult {
+	switch name {
+	case "read_file":
+		return attachReadFileAnchors
+	case "edit_file", "write_file", "apply_patch":
+		return attachEditDiagnostics(inv)
+	default:
+		return nil
+	}
 }
 
 func prepareFor(name string) func(context.Context, json.RawMessage) (json.RawMessage, error) {
@@ -279,8 +300,12 @@ func prepareWrite(_ context.Context, raw json.RawMessage) (json.RawMessage, erro
 	return json.Marshal(out)
 }
 
-func prepareEdit(_ context.Context, raw json.RawMessage) (json.RawMessage, error) {
-	args, err := decodeObject(raw, []string{"path", "old_text", "new_text", "replace_all", "edits", "expected_revision"}, "Expected edit arguments with supported fields")
+func prepareEdit(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
+	return prepareEditWithInvocation(ctx, nil, raw)
+}
+
+func prepareEditWithInvocation(ctx context.Context, inv *store.AgentInvocation, raw json.RawMessage) (json.RawMessage, error) {
+	args, err := decodeObject(raw, []string{"path", "old_text", "new_text", "replace_all", "start_anchor", "end_anchor", "edits", "expected_revision"}, "Expected edit arguments with supported fields")
 	if err != nil {
 		return nil, err
 	}
@@ -299,6 +324,12 @@ func prepareEdit(_ context.Context, raw json.RawMessage) (json.RawMessage, error
 		if _, hasNew := args["new_text"]; hasNew {
 			return nil, invalid("Use either edits or old_text and new_text")
 		}
+		if _, hasStart := args["start_anchor"]; hasStart {
+			return nil, invalid("Use either edits or start_anchor and new_text")
+		}
+		if _, hasEnd := args["end_anchor"]; hasEnd {
+			return nil, invalid("Use either edits or start_anchor and new_text")
+		}
 		if ra, hasRA := args["replace_all"]; hasRA && ra != false {
 			return nil, invalid("Set replace_all on each edits entry")
 		}
@@ -306,30 +337,98 @@ func prepareEdit(_ context.Context, raw json.RawMessage) (json.RawMessage, error
 		if !ok || len(list) == 0 {
 			return nil, invalid("edits must be a nonempty array")
 		}
+		entries := make([]map[string]any, 0, len(list))
+		hasAnchored := false
 		for _, item := range list {
 			entry, ok := item.(map[string]any)
 			if !ok {
 				return nil, invalid("edits entry must contain supported edit fields")
 			}
 			for k := range entry {
-				if k != "old_text" && k != "new_text" && k != "replace_all" {
+				if k != "old_text" && k != "new_text" && k != "replace_all" && k != "start_anchor" && k != "end_anchor" {
 					return nil, invalid("edits entry must contain supported edit fields")
 				}
-			}
-			oldText, ok := entry["old_text"].(string)
-			if !ok || oldText == "" {
-				return nil, invalid("edits.old_text must be a nonempty string")
 			}
 			if _, ok := entry["new_text"].(string); !ok {
 				return nil, invalid("edits.new_text must be a string")
 			}
-			if ra, hasRA := entry["replace_all"]; hasRA {
-				if _, ok := ra.(bool); !ok {
-					return nil, invalid("edits.replace_all must be a boolean")
+			_, hasStart := entry["start_anchor"]
+			_, hasEnd := entry["end_anchor"]
+			_, hasOld := entry["old_text"]
+			if hasStart || hasEnd {
+				if hasOld {
+					return nil, invalid("edits entry cannot combine start_anchor with old_text")
+				}
+				if !hasStart {
+					return nil, invalid("edits.end_anchor requires edits.start_anchor")
+				}
+				if _, ok := entry["start_anchor"].(string); !ok {
+					return nil, invalid("edits.start_anchor must be a string")
+				}
+				if hasEnd && entry["end_anchor"] != nil {
+					if _, ok := entry["end_anchor"].(string); !ok {
+						return nil, invalid("edits.end_anchor must be a string")
+					}
+				}
+				if ra, hasRA := entry["replace_all"]; hasRA && ra != false {
+					return nil, invalid("replace_all is not supported with start_anchor")
+				}
+				hasAnchored = true
+			} else {
+				oldText, ok := entry["old_text"].(string)
+				if !ok || oldText == "" {
+					return nil, invalid("edits.old_text must be a nonempty string")
+				}
+				if ra, hasRA := entry["replace_all"]; hasRA {
+					if _, ok := ra.(bool); !ok {
+						return nil, invalid("edits.replace_all must be a boolean")
+					}
 				}
 			}
+			entries = append(entries, entry)
+		}
+		if hasAnchored {
+			resolved, err := resolveAnchoredEditArgs(ctx, inv, path, rev, entries)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(resolved)
 		}
 		return json.Marshal(withRevision(map[string]any{"path": path, "edits": list}, rev))
+	}
+	_, hasStart := args["start_anchor"]
+	_, hasEnd := args["end_anchor"]
+	if hasStart || hasEnd {
+		if _, hasOld := args["old_text"]; hasOld {
+			return nil, invalid("Use either start_anchor or old_text")
+		}
+		if !hasStart {
+			return nil, invalid("end_anchor requires start_anchor")
+		}
+		startAnchor, ok := args["start_anchor"].(string)
+		if !ok || strings.TrimSpace(startAnchor) == "" {
+			return nil, invalid("start_anchor must be a nonempty string")
+		}
+		newText, ok := args["new_text"].(string)
+		if !ok {
+			return nil, invalid("new_text must be a string")
+		}
+		if ra, hasRA := args["replace_all"]; hasRA && ra != false {
+			return nil, invalid("replace_all is not supported with start_anchor")
+		}
+		entry := map[string]any{"start_anchor": startAnchor, "new_text": newText}
+		if hasEnd && args["end_anchor"] != nil {
+			endAnchor, ok := args["end_anchor"].(string)
+			if !ok {
+				return nil, invalid("end_anchor must be a string")
+			}
+			entry["end_anchor"] = endAnchor
+		}
+		resolved, err := resolveAnchoredEditArgs(ctx, inv, path, rev, []map[string]any{entry})
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(resolved)
 	}
 	oldText, ok := args["old_text"].(string)
 	if !ok || oldText == "" {

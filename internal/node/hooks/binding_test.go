@@ -348,3 +348,58 @@ func TestToolScopedHooksFilterExecutionAndWrapping(t *testing.T) {
 		t.Fatal("empty tool filter entry should fail validation")
 	}
 }
+
+func TestBlockingExitCodeFeedbackAndVerifyStop(t *testing.T) {
+	settings := protocol.HooksSettings{
+		Enabled:   true,
+		AfterTool: &protocol.HooksScript{Enabled: true, Command: "lint", TimeoutMs: 1000},
+		TurnEnd:   &protocol.HooksScript{Enabled: true, Command: "verify", TimeoutMs: 1000},
+	}
+	var turnEndCalls int
+	binding := New(Capture{
+		Settings: settings,
+		Admitted: true,
+		Claim:    func(context.Context, protocol.TurnID, protocol.HooksPhase, uint64) error { return nil },
+		Finish: func(context.Context, protocol.TurnID, protocol.HooksPhase, uint64, protocol.ProcessOutcome, error) error {
+			return nil
+		},
+		Launch: func(_ context.Context, command string, _ uint64, env map[string]string, _ string) (protocol.ProcessCompletion, error) {
+			if command == "lint" {
+				return protocol.ProcessCompletion{
+					Outcome: protocol.ProcessOutcome{Kind: "exited", Data: BlockingExitCode},
+					Stderr:  protocol.ProcessCapture{Text: "unused import foo"},
+				}, nil
+			}
+			turnEndCalls++
+			if turnEndCalls == 1 {
+				return protocol.ProcessCompletion{
+					Outcome: protocol.ProcessOutcome{Kind: "exited", Data: BlockingExitCode},
+					Stderr:  protocol.ProcessCapture{Text: "FAIL TestAuth"},
+				}, nil
+			}
+			return protocol.ProcessCompletion{
+				Outcome: protocol.ProcessOutcome{Kind: "exited", Data: int32(0)},
+			}, nil
+		},
+	})
+	if fb := binding.AfterWithFeedback(context.Background(), "edit_file", "c1", true); fb != "unused import foo" {
+		t.Fatalf("AfterWithFeedback = %q, want stderr feedback", fb)
+	}
+	// First VerifyStop returns exit 2 feedback without settling.
+	fb, err := binding.VerifyStop(context.Background())
+	if err != nil || fb != "FAIL TestAuth" {
+		t.Fatalf("VerifyStop #1 = (%q, %v), want (FAIL TestAuth, nil)", fb, err)
+	}
+	// Second VerifyStop succeeds and settles turn_end.
+	fb, err = binding.VerifyStop(context.Background())
+	if err != nil || fb != "" {
+		t.Fatalf("VerifyStop #2 = (%q, %v), want ('', nil)", fb, err)
+	}
+	// Complete must not re-run turn_end after settled success, and AfterWithFeedback exit 2 must not poison Complete.
+	if err := binding.Complete(context.Background(), "completed"); err != nil {
+		t.Fatalf("Complete after VerifyStop success = %v, want nil", err)
+	}
+	if turnEndCalls != 2 {
+		t.Fatalf("turn_end launches = %d, want 2", turnEndCalls)
+	}
+}

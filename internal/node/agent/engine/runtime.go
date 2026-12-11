@@ -79,62 +79,75 @@ type Options struct {
 	// suggestions, one extra model request beside the queue, when the
 	// turn's user has them on.
 	FollowUps bool
+	// PrepareIsolatedWorktree provisions and registers an isolated Git worktree
+	// for a subagent spawned with isolate=true.
+	PrepareIsolatedWorktree func(ctx context.Context, project protocol.ProjectID, sourceWorktree protocol.WorktreeID, label string) (IsolatedWorktree, error)
+}
+
+// IsolatedWorktree describes a freshly provisioned worktree and branch owned by
+// an isolated subagent.
+type IsolatedWorktree struct {
+	ID      protocol.WorktreeID
+	Path    string
+	Branch  string
+	Discard func(context.Context) error
 }
 
 type Runtime struct {
-	systemPrompt        string
-	python              *python.Manager
-	validateWorktree    func(context.Context, protocol.WorktreeID) error
-	attachment          func(context.Context, protocol.TurnID, protocol.AttachmentID) (protocol.Attachment, bool, error)
-	attachmentBytes     func(context.Context, protocol.Attachment) ([]byte, error)
-	modelContextForTurn func(context.Context, *store.AgentInvocation) ([]string, error)
-	toolsForTurn        func(context.Context, *store.AgentInvocation) ([]Tool, error)
-	hooksForTurn        func(context.Context, *store.AgentInvocation) *hooks.Binding
-	afterTurn           func(context.Context, *store.AgentInvocation, protocol.ConversationRun, TurnObservation)
-	turnCompletion      func(context.Context, *store.AgentInvocation) TurnCompletion
-	claimTaskChanged    func(context.Context, protocol.RequestID)
-	onApprovalPending   func(context.Context, *store.AgentInvocation, protocol.ConversationApproval, string, json.RawMessage)
-	telemetry           *telemetry.Control
-	working             func() func()
-	stopCommands        func(protocol.SessionID)
-	stopTransient       func(protocol.SessionID)
-	maxModelSteps       uint32
-	followUps           bool
-	nativeSkills        []operations.NativeSkillPackage
-	db                  *store.Handle
-	node                protocol.NodeID
-	profile             string
-	feed                *feed.Hub
-	publish             func()
-	clock               clock.Clock
-	model               func(context.Context, model.Binding) (fantasy.LanguageModel, error)
-	cooldowns           *model.Cooldowns
-	loadRoutedFollowUp  func(context.Context, *store.AgentInvocation) error
-	authorizeProvider   func(context.Context, *store.AgentInvocation) error
-	tools               []Tool
-	ctx                 context.Context
-	cancel              context.CancelFunc
-	done                chan struct{}
-	wake                chan struct{}
-	mu                  sync.Mutex
-	active              map[protocol.TurnID]*execution
-	children            map[protocol.TurnID]*delegatedChild
-	activity            chan struct{}
-	workers             sync.WaitGroup
-	decisions           sync.Mutex
-	publication         sync.Mutex
-	afterTurnSessions   map[protocol.SessionID]struct{} // guarded by publication
-	responsesHistory    observation.ResponsesHistory
-	statisticsMu        sync.Mutex
-	statistics          map[protocol.SessionID]statisticsFlight
-	statisticsHistory   []statisticsCompleted
-	statisticsChanges   statisticsDependencies
-	statisticsOwners    sync.WaitGroup
-	statisticsStopped   bool
-	stateMu             sync.Mutex
-	stateLRU            list.List
-	stateIndex          map[protocol.SessionID]*list.Element
-	stopMemory          func()
+	systemPrompt            string
+	python                  *python.Manager
+	validateWorktree        func(context.Context, protocol.WorktreeID) error
+	attachment              func(context.Context, protocol.TurnID, protocol.AttachmentID) (protocol.Attachment, bool, error)
+	attachmentBytes         func(context.Context, protocol.Attachment) ([]byte, error)
+	modelContextForTurn     func(context.Context, *store.AgentInvocation) ([]string, error)
+	toolsForTurn            func(context.Context, *store.AgentInvocation) ([]Tool, error)
+	hooksForTurn            func(context.Context, *store.AgentInvocation) *hooks.Binding
+	afterTurn               func(context.Context, *store.AgentInvocation, protocol.ConversationRun, TurnObservation)
+	turnCompletion          func(context.Context, *store.AgentInvocation) TurnCompletion
+	claimTaskChanged        func(context.Context, protocol.RequestID)
+	onApprovalPending       func(context.Context, *store.AgentInvocation, protocol.ConversationApproval, string, json.RawMessage)
+	telemetry               *telemetry.Control
+	working                 func() func()
+	stopCommands            func(protocol.SessionID)
+	stopTransient           func(protocol.SessionID)
+	maxModelSteps           uint32
+	followUps               bool
+	prepareIsolatedWorktree func(context.Context, protocol.ProjectID, protocol.WorktreeID, string) (IsolatedWorktree, error)
+	nativeSkills            []operations.NativeSkillPackage
+	db                      *store.Handle
+	node                    protocol.NodeID
+	profile                 string
+	feed                    *feed.Hub
+	publish                 func()
+	clock                   clock.Clock
+	model                   func(context.Context, model.Binding) (fantasy.LanguageModel, error)
+	cooldowns               *model.Cooldowns
+	loadRoutedFollowUp      func(context.Context, *store.AgentInvocation) error
+	authorizeProvider       func(context.Context, *store.AgentInvocation) error
+	tools                   []Tool
+	ctx                     context.Context
+	cancel                  context.CancelFunc
+	done                    chan struct{}
+	wake                    chan struct{}
+	mu                      sync.Mutex
+	active                  map[protocol.TurnID]*execution
+	children                map[protocol.TurnID]*delegatedChild
+	activity                chan struct{}
+	workers                 sync.WaitGroup
+	decisions               sync.Mutex
+	publication             sync.Mutex
+	afterTurnSessions       map[protocol.SessionID]struct{} // guarded by publication
+	responsesHistory        observation.ResponsesHistory
+	statisticsMu            sync.Mutex
+	statistics              map[protocol.SessionID]statisticsFlight
+	statisticsHistory       []statisticsCompleted
+	statisticsChanges       statisticsDependencies
+	statisticsOwners        sync.WaitGroup
+	statisticsStopped       bool
+	stateMu                 sync.Mutex
+	stateLRU                list.List
+	stateIndex              map[protocol.SessionID]*list.Element
+	stopMemory              func()
 }
 
 const maxCachedAgentStates = 8
@@ -218,6 +231,11 @@ type execution struct {
 	doomStreak            int
 	exploreStreak         int
 	exploreReads          int
+	startedAt             time.Time
+	compactRequested      bool
+	compactFocus          string
+	compactRequests       int
+	stopGateAttempts      int
 }
 
 func New(db *store.Handle, node protocol.NodeID, profile string, frames *feed.Hub, publish func(), options Options) *Runtime {
@@ -242,6 +260,7 @@ func New(db *store.Handle, node protocol.NodeID, profile string, frames *feed.Hu
 	r := &Runtime{systemPrompt: strings.TrimSpace(options.SystemPrompt), telemetry: options.Telemetry, working: options.Working, stopCommands: options.StopCommands, stopTransient: options.StopTransient, maxModelSteps: maxSteps, followUps: options.FollowUps, nativeSkills: options.NativeSkills, python: options.Python, validateWorktree: options.ValidateWorktree, attachment: options.Attachment, attachmentBytes: options.AttachmentBytes, db: db, node: node, profile: profile, feed: frames, publish: publish, clock: options.Clock, model: options.Model, cooldowns: options.Cooldowns, authorizeProvider: options.AuthorizeProvider, tools: options.Tools, toolsForTurn: options.ToolsForTurn, modelContextForTurn: options.ModelContextForTurn, hooksForTurn: options.HooksForTurn, afterTurn: options.AfterTurn, turnCompletion: options.TurnCompletion, onApprovalPending: options.OnApprovalPending, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), active: map[protocol.TurnID]*execution{}, children: map[protocol.TurnID]*delegatedChild{}, activity: make(chan struct{}), statistics: map[protocol.SessionID]statisticsFlight{}, stateIndex: map[protocol.SessionID]*list.Element{}}
 	r.claimTaskChanged = options.ClaimTaskChanged
 	r.loadRoutedFollowUp = options.LoadRoutedFollowUp
+	r.prepareIsolatedWorktree = options.PrepareIsolatedWorktree
 	weakRuntime := weak.Make(r)
 	r.stopMemory = memory.Default().Register("engine.agent_states", func(level memory.Level) {
 		if owner := weakRuntime.Value(); owner != nil {

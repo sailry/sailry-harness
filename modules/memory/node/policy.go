@@ -10,16 +10,16 @@ import (
 
 const (
 	relevantLimit = 3
-	saveCueText   = "Use save_memory only for an explicit memory request or guidance for a separate future session. Never save secrets."
+	saveCueText   = "Use save_memory as the single cross-session store for explicit memory requests, user corrections, project quirks, and reusable troubleshooting playbooks (do not duplicate lessons into separate skills). Never save secrets."
 )
 
 var (
-	// Matches requests to remember or explicitly recurring guidance (EN + ZH).
+	// Matches requests to remember or explicitly recurring guidance / playbooks (EN + ZH).
 	// Go's RE2 does not support negative lookahead `(?!\s+to\b)`, so we verify
 	// "remember to" explicitly in isCued below to match policy.js identically.
-	cueENPrefixRE = regexp.MustCompile(`(?i)(?:^|[.!?\n])\s*(?:(?:please |(?:can|could) you )?remember\b|from now on\b|(?:in|for) future sessions\b|i (?:usually|generally) prefer\b|our standing (?:rule|convention)\b)`)
+	cueENPrefixRE = regexp.MustCompile(`(?i)(?:^|[.!?\n])\s*(?:(?:please |(?:can|could) you )?remember\b|from now on\b|(?:in|for) future sessions\b|i (?:usually|generally) prefer\b|our standing (?:rule|convention)\b|next time\b|always (?:use|run|check)\b|never (?:use|run)\b)`)
 	cueENRemember = regexp.MustCompile(`(?i)(?:^|[.!?\n])\s*(?:(?:please |(?:can|could) you )?remember)\b(\s+to\b)?`)
-	cueZHRE       = regexp.MustCompile("(?:^|[\u3002\uff01\uff1f\n])\\s*(?:\u8bf7)?(?:\u8bb0\u4f4f|(?:\u4ee5\u540e|\u4eca\u540e)\u90fd|\u6211\u4e60\u60ef|\u6211\u7684\u957f\u671f\u504f\u597d|\u6211\u4eec\u7684\u60ef\u4f8b)")
+	cueZHRE       = regexp.MustCompile("(?:^|[\u3002\uff01\uff1f\n])\\s*(?:\u8bf7)?(?:\u8bb0\u4f4f|(?:\u4ee5\u540e|\u4eca\u540e)\u90fd|\u6211\u4e60\u60ef|\u6211\u7684\u957f\u671f\u504f\u597d|\u6211\u4eec\u7684\u60ef\u4f8b|\u4e0b\u6b21(?:\u8bb0\u5f97|\u9047\u5230|\u76f4\u63a5|\u522b|\u4e0d\u8981)|\u4ee5\u540e\u9047\u5230|\u907f\u5751)")
 )
 
 func isCued(message string) bool {

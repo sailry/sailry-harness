@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sailry/sailry-harness/internal/node/agent/engine"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -95,4 +96,103 @@ func (n *Node) withTaskWorktree(ctx context.Context, input protocol.StartProject
 		return errors.Join(&protocol.Fault{Code: protocol.ErrorCodeOutcomeUnknown, Message: "unused isolated task worktree could not be removed"}, err, discardErr)
 	}
 	return err
+}
+
+// prepareSubagentWorktree provisions and registers an isolated Git worktree for
+// a delegated child spawned with isolate=true.
+func (n *Node) prepareSubagentWorktree(ctx context.Context, project protocol.ProjectID, sourceWorktree protocol.WorktreeID, label string) (engine.IsolatedWorktree, error) {
+	prepare := n.workspace.PrepareIsolatedWorktree
+	if prepare == nil {
+		return engine.IsolatedWorktree{}, &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "this executor cannot create an isolated subagent worktree"}
+	}
+	var source store.ProjectWorktree
+	err := n.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		var err error
+		source, err = store.ReadProjectWorktree(ctx, db, sourceWorktree)
+		return err
+	})
+	if err != nil {
+		return engine.IsolatedWorktree{}, err
+	}
+	if source.Project.ID != project {
+		return engine.IsolatedWorktree{}, &protocol.Fault{Code: protocol.ErrorCodeWrongTarget, Message: "source worktree does not belong to the captured project"}
+	}
+	if _, err := n.boundedProjectPath(source.Project.Path); err != nil {
+		return engine.IsolatedWorktree{}, err
+	}
+	if _, err := n.boundedProjectPath(source.Worktree.Path); err != nil {
+		return engine.IsolatedWorktree{}, err
+	}
+	id := protocol.NewWorktreeID()
+	unlock := n.locks.roots(source.Project.Path, source.Worktree.Path)
+	staged, err := prepare(ctx, source, id, cmp.Or(strings.TrimSpace(label), "subagent"))
+	unlock()
+	if err != nil {
+		return engine.IsolatedWorktree{}, err
+	}
+	if staged.Discard == nil || staged.Path == "" || strings.TrimSpace(staged.Branch) == "" {
+		if staged.Discard != nil {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			_ = staged.Discard(cleanup)
+		}
+		return engine.IsolatedWorktree{}, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "workspace provider returned an incomplete isolated worktree"}
+	}
+	stagedPath, err := n.boundedProjectPath(staged.Path)
+	if err != nil {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		_ = staged.Discard(cleanup)
+		return engine.IsolatedWorktree{}, err
+	}
+	tree := protocol.Worktree{ID: id, Project: &project, Path: stagedPath}
+	err = n.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
+		var events []protocol.Event
+		var regErr error
+		tree, events, regErr = store.RegisterCreatedWorktree(ctx, db, tree, false)
+		if regErr != nil {
+			return regErr
+		}
+		_, regErr = store.RecordEvents(ctx, db, n.ID(), events)
+		return regErr
+	})
+	if err != nil {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		_ = staged.Discard(cleanup)
+		return engine.IsolatedWorktree{}, err
+	}
+	n.publish()
+	discard := func(dctx context.Context) error {
+		cleanup, cancel := context.WithTimeout(dctx, 30*time.Second)
+		defer cancel()
+		var referenced bool
+		err := n.profile.Store.Node.Write(cleanup, func(db *sql.Conn) error {
+			if err := db.QueryRowContext(cleanup, "SELECT EXISTS(SELECT 1 FROM sessions WHERE worktree=?1)", tree.ID.String()).Scan(&referenced); err != nil {
+				return err
+			}
+			if referenced {
+				return nil
+			}
+			remEvents, remErr := store.FinishRemovedWorktree(cleanup, db, tree.ID)
+			if remErr != nil {
+				return remErr
+			}
+			_, remErr = store.RecordEvents(cleanup, db, n.ID(), remEvents)
+			return remErr
+		})
+		if err != nil || referenced {
+			return err
+		}
+		n.publish()
+		unlock := n.locks.roots(source.Project.Path, source.Worktree.Path)
+		defer unlock()
+		return staged.Discard(cleanup)
+	}
+	return engine.IsolatedWorktree{
+		ID:      tree.ID,
+		Path:    tree.Path,
+		Branch:  staged.Branch,
+		Discard: discard,
+	}, nil
 }

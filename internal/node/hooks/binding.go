@@ -9,9 +9,18 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/protocol"
+)
+
+const (
+	// BlockingExitCode is the conventional exit code (matching Claude Code
+	// hooks) that returns hook stderr/stdout directly to the model as blocking
+	// verification feedback so it can self-repair instead of failing the turn.
+	BlockingExitCode   int32 = 2
+	maxHookOutputBytes       = 2048
 )
 
 // Capture contains immutable admission data and callbacks into Node ownership.
@@ -47,11 +56,13 @@ type eventInput struct {
 }
 
 type Binding struct {
-	captured Capture
-	before   atomic.Uint64
-	after    atomic.Uint64
-	mu       sync.Mutex
-	failure  error
+	captured       Capture
+	before         atomic.Uint64
+	after          atomic.Uint64
+	turnEnd        atomic.Uint64
+	mu             sync.Mutex
+	turnEndSettled bool
+	failure        error
 }
 
 // New freezes every script value so later settings updates affect new turns only.
@@ -96,30 +107,91 @@ func (b *Binding) Before(ctx context.Context, tool, call string) error {
 	if b == nil {
 		return nil
 	}
-	return b.execute(ctx, b.before.Add(1)-1, eventInput{Event: protocol.HooksPhaseBeforeTool, Tool: tool, ToolUse: call})
+	_, _, err := b.executeWithResult(ctx, b.before.Add(1)-1, eventInput{Event: protocol.HooksPhaseBeforeTool, Tool: tool, ToolUse: call}, nil)
+	return err
 }
 func (b *Binding) After(ctx context.Context, tool, call string, success bool) {
+	_ = b.AfterWithFeedback(ctx, tool, call, success)
+}
+
+// AfterWithFeedback runs after_tool hooks. When a hook exits with
+// BlockingExitCode (2), its captured output is returned for immediate model
+// feedback without failing the turn. Other failures are remembered as usual.
+func (b *Binding) AfterWithFeedback(ctx context.Context, tool, call string, success bool) string {
 	if b == nil {
-		return
+		return ""
 	}
 	status := "failed"
 	if success {
 		status = "succeeded"
 	}
-	if err := b.execute(ctx, b.after.Add(1)-1, eventInput{Event: protocol.HooksPhaseAfterTool, Tool: tool, ToolUse: call, Status: status}); err != nil {
+	outcome, output, err := b.executeWithResult(ctx, b.after.Add(1)-1, eventInput{Event: protocol.HooksPhaseAfterTool, Tool: tool, ToolUse: call, Status: status}, nil)
+	if err != nil {
+		if isExitCode(outcome, BlockingExitCode) && output != "" {
+			return output
+		}
 		b.remember(err)
 	}
+	return ""
 }
+
+// HasTurnEnd reports whether any enabled turn_end hook is configured.
+func (b *Binding) HasTurnEnd() bool {
+	return b != nil && len(Scripts(b.captured.Settings, protocol.HooksPhaseTurnEnd)) > 0
+}
+
+// VerifyStop runs turn_end hooks as a pre-completion verification gate.
+// Exit 0 settles turn_end so Complete will not re-run it.
+// Exit 2 returns blocking feedback so the engine can let the model self-repair.
+// Any other failure settles turn_end and fails the turn as usual.
+func (b *Binding) VerifyStop(ctx context.Context) (string, error) {
+	if !b.HasTurnEnd() {
+		return "", nil
+	}
+	b.mu.Lock()
+	alreadyFailed := b.failure != nil
+	b.mu.Unlock()
+	if alreadyFailed {
+		return "", nil
+	}
+	ordinal := b.turnEnd.Add(1) - 1
+	extraEnv := map[string]string{"SAILRY_HOOK_STOP_ATTEMPT": strconv.FormatUint(ordinal+1, 10)}
+	outcome, output, err := b.executeWithResult(ctx, ordinal, eventInput{Event: protocol.HooksPhaseTurnEnd, Status: "completed"}, extraEnv)
+	if err == nil {
+		b.mu.Lock()
+		b.turnEndSettled = true
+		b.mu.Unlock()
+		return "", nil
+	}
+	if isExitCode(outcome, BlockingExitCode) {
+		if output == "" {
+			output = "verification hook blocked completion (exit 2)"
+		}
+		return output, nil
+	}
+	b.mu.Lock()
+	b.turnEndSettled = true
+	b.mu.Unlock()
+	b.remember(err)
+	return "", err
+}
+
 func (b *Binding) Complete(ctx context.Context, status string) error {
 	if b == nil {
 		return nil
 	}
 	b.mu.Lock()
+	settled := b.turnEndSettled
 	if b.failure != nil {
 		status = "failed"
 	}
 	b.mu.Unlock()
-	if err := b.execute(ctx, 0, eventInput{Event: protocol.HooksPhaseTurnEnd, Status: status}); err != nil {
+	if settled && status == "completed" {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.failure
+	}
+	if _, _, err := b.executeWithResult(ctx, b.turnEnd.Add(1)-1, eventInput{Event: protocol.HooksPhaseTurnEnd, Status: status}, nil); err != nil {
 		b.remember(err)
 	}
 	b.mu.Lock()
@@ -165,7 +237,7 @@ func hookMessage(err error) string {
 	}
 	return err.Error()
 }
-func (b *Binding) execute(ctx context.Context, ordinal uint64, input eventInput) (executionErr error) {
+func (b *Binding) executeWithResult(ctx context.Context, ordinal uint64, input eventInput, extraEnv map[string]string) (finalOutcome protocol.ProcessOutcome, failOutput string, executionErr error) {
 	phase := input.Event
 	claimed := false
 	// The hook boundary retains the source's uncertain outcome after unwinding.
@@ -197,10 +269,10 @@ func (b *Binding) execute(ctx context.Context, ordinal uint64, input eventInput)
 		scripts = Scripts(b.captured.Settings, phase)
 	}
 	if len(scripts) == 0 || b.captured.Stop.Err() != nil {
-		return nil
+		return protocol.ProcessOutcome{Kind: "exited", Data: int32(0)}, "", nil
 	}
 	if b.captured.Claim == nil || b.captured.Finish == nil || b.captured.Launch == nil {
-		return &protocol.Fault{Code: protocol.ErrorCodeInternal, Message: "hook execution owner is unavailable"}
+		return protocol.ProcessOutcome{}, "", &protocol.Fault{Code: protocol.ErrorCodeInternal, Message: "hook execution owner is unavailable"}
 	}
 	input.Version = 1
 	input.Node, input.Worktree = b.captured.Node.String(), b.captured.Worktree.String()
@@ -210,11 +282,11 @@ func (b *Binding) execute(ctx context.Context, ordinal uint64, input eventInput)
 	}
 	body, err := json.Marshal(input)
 	if err != nil {
-		return err
+		return protocol.ProcessOutcome{}, "", err
 	}
 	stdin := string(body) + "\n"
 	if err := b.captured.Claim(ctx, b.captured.Turn, phase, ordinal); err != nil {
-		return err
+		return protocol.ProcessOutcome{}, "", err
 	}
 	claimed = true
 	metadata := map[string]string{
@@ -226,6 +298,9 @@ func (b *Binding) execute(ctx context.Context, ordinal uint64, input eventInput)
 	}
 	if input.Status != "" {
 		metadata["SAILRY_HOOK_STATUS"] = input.Status
+	}
+	for k, v := range extraEnv {
+		metadata[k] = v
 	}
 	outcome := protocol.ProcessOutcome{Kind: "exited", Data: int32(0)}
 	var result error
@@ -241,31 +316,69 @@ func (b *Binding) execute(ctx context.Context, ordinal uint64, input eventInput)
 			uncertain := isUnknown(err) || completion.Outcome.Kind == "unknown"
 			if success(outcome, result) || uncertain {
 				outcome, result = completion.Outcome, err
+				if out := captureHookOutput(completion); out != "" {
+					failOutput = out
+				}
 			}
-			if phase == protocol.HooksPhaseBeforeTool || uncertain {
+			if phase == protocol.HooksPhaseBeforeTool || uncertain || isExitCode(completion.Outcome, BlockingExitCode) {
 				break
 			}
 		}
 	}
+	finalOutcome = outcome
 	// Completion recording is not cancelled with the effect; an interrupted script
 	// must leave a terminal receipt instead of looking safe to execute again.
 	if err := b.captured.Finish(context.WithoutCancel(ctx), b.captured.Turn, phase, ordinal, outcome, result); err != nil {
-		return &protocol.Fault{Code: protocol.ErrorCodeOutcomeUnknown, Message: "hook completion could not be recorded: " + err.Error() + "; script was not replayed"}
+		return finalOutcome, failOutput, &protocol.Fault{Code: protocol.ErrorCodeOutcomeUnknown, Message: "hook completion could not be recorded: " + err.Error() + "; script was not replayed"}
 	}
 	if result != nil {
-		return result
+		return finalOutcome, failOutput, result
 	}
 	if success(outcome, nil) {
-		return nil
+		return finalOutcome, "", nil
 	}
 	code := protocol.ErrorCodeUnavailable
 	if phase == protocol.HooksPhaseBeforeTool {
 		code = protocol.ErrorCodePermissionDenied
 	}
 	if outcome.Kind == "unknown" {
-		return &protocol.Fault{Code: protocol.ErrorCodeOutcomeUnknown, Message: string(phase) + " hook outcome is uncertain" + outcomeDetail(outcome) + "; script was not replayed"}
+		return finalOutcome, failOutput, &protocol.Fault{Code: protocol.ErrorCodeOutcomeUnknown, Message: string(phase) + " hook outcome is uncertain" + outcomeDetail(outcome) + "; script was not replayed"}
 	}
-	return &protocol.Fault{Code: code, Message: string(phase) + " hook failed: " + outcome.Kind + outcomeDetail(outcome)}
+	msg := string(phase) + " hook failed: " + outcome.Kind + outcomeDetail(outcome)
+	if outcome.Kind == "exited" && failOutput != "" {
+		msg += "\n" + failOutput
+	}
+	return finalOutcome, failOutput, &protocol.Fault{Code: code, Message: msg}
+}
+
+func isExitCode(outcome protocol.ProcessOutcome, want int32) bool {
+	if outcome.Kind != "exited" {
+		return false
+	}
+	switch code := outcome.Data.(type) {
+	case int32:
+		return code == want
+	case *int32:
+		return code != nil && *code == want
+	case int:
+		return int32(code) == want
+	}
+	return false
+}
+
+func captureHookOutput(completion protocol.ProcessCompletion) string {
+	text := strings.TrimSpace(completion.Stderr.Text)
+	if text == "" {
+		text = strings.TrimSpace(completion.Stdout.Text)
+	}
+	if len(text) <= maxHookOutputBytes {
+		return text
+	}
+	cut := maxHookOutputBytes
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut]
 }
 func success(outcome protocol.ProcessOutcome, err error) bool {
 	if err != nil || outcome.Kind != "exited" {

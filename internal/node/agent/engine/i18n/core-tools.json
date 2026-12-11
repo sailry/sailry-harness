@@ -346,5 +346,29 @@
     "es": "Buscar herramientas",
     "pt-BR": "Buscar ferramentas",
     "ru": "Поиск инструментов"
+  },
+  "tool_manage_context": {
+    "en": "Manage context",
+    "zh-CN": "管理上下文",
+    "zh-TW": "管理上下文",
+    "ja": "コンテキストを管理",
+    "ko": "컨텍스트 관리",
+    "fr": "Gérer le contexte",
+    "de": "Kontext verwalten",
+    "es": "Gestionar contexto",
+    "pt-BR": "Gerenciar contexto",
+    "ru": "Управление контекстом"
+  },
+  "tool_run_tool_pipeline": {
+    "en": "Run tool pipeline",
+    "zh-CN": "运行工具流水线",
+    "zh-TW": "執行工具流水線",
+    "ja": "ツールパイプラインを実行",
+    "ko": "도구 파이프라인 실행",
+    "fr": "Exécuter le pipeline d'outils",
+    "de": "Tool-Pipeline ausführen",
+    "es": "Ejecutar flujo de herramientas",
+    "pt-BR": "Executar pipeline de ferramentas",
+    "ru": "Запустить конвейер инструментов"
   }
 }

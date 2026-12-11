@@ -343,7 +343,7 @@
     {
       "name": "edit_file",
       "legacy_package": "files",
-      "description": "Edit one UTF-8 file read in this conversation. Pass old_text/new_text or edits (never both). Each old_text must match uniquely unless replace_all is true. Fails atomically on overlap, missing match, or stale revision; returns updated revision and edited hunks.",
+      "description": "Edit one UTF-8 file read in this conversation. Pass old_text/new_text, start_anchor(/end_anchor)/new_text using line anchors from read_file (e.g. '42:a3f91c'), or edits (never mix top-level modes). Each old_text must match uniquely unless replace_all is true. Fails atomically on overlap, missing match, or stale anchor/revision; returns updated revision, edited hunks, and syntax diagnostics when errors are found.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -354,6 +354,14 @@
           "old_text": {
             "type": "string",
             "minLength": 1
+          },
+          "start_anchor": {
+            "type": "string",
+            "description": "Start line content-hash anchor from read_file, e.g. '42:a3f91c'"
+          },
+          "end_anchor": {
+            "type": "string",
+            "description": "Optional inclusive end line anchor from read_file (defaults to start_anchor)"
           },
           "new_text": {
             "type": "string"
@@ -372,6 +380,14 @@
                   "type": "string",
                   "minLength": 1
                 },
+                "start_anchor": {
+                  "type": "string",
+                  "description": "Start line content-hash anchor from read_file, e.g. '42:a3f91c'"
+                },
+                "end_anchor": {
+                  "type": "string",
+                  "description": "Optional inclusive end line anchor from read_file"
+                },
                 "new_text": {
                   "type": "string"
                 },
@@ -381,7 +397,6 @@
                 }
               },
               "required": [
-                "old_text",
                 "new_text"
               ],
               "additionalProperties": false
@@ -391,44 +406,7 @@
         "required": [
           "path"
         ],
-        "additionalProperties": false,
-        "oneOf": [
-          {
-            "required": [
-              "old_text",
-              "new_text"
-            ],
-            "not": {
-              "required": [
-                "edits"
-              ]
-            }
-          },
-          {
-            "required": [
-              "edits"
-            ],
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "old_text"
-                  ]
-                },
-                {
-                  "required": [
-                    "new_text"
-                  ]
-                }
-              ]
-            },
-            "properties": {
-              "replace_all": {
-                "const": false
-              }
-            }
-          }
-        ]
+        "additionalProperties": false
       },
       "operation": "files.edit",
       "action": "edit",

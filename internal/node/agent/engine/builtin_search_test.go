@@ -245,7 +245,21 @@ func TestDiscoveryKeepsTheCachedPrefix(t *testing.T) {
 	if want := []string{"request:tool_search", "response:tool_search", "request:task_records", "response:task_records", "request:" + callToolName, "response:" + callToolName}; !slices.Equal(names, want) {
 		t.Fatalf("recorded tool names = %v", names)
 	}
-	if !strings.Contains(model.calls[3].Prompt[len(model.calls[3].Prompt)-1].Content[0].(fantasy.ToolResultPart).Output.(fantasy.ToolResultOutputContentText).Text, "absent_tool") {
+	reportedMissing := false
+	for i := len(model.calls[3].Prompt) - 1; i >= 0; i-- {
+		if model.calls[3].Prompt[i].Role != fantasy.MessageRoleTool {
+			continue
+		}
+		for _, part := range model.calls[3].Prompt[i].Content {
+			if tr, ok := fantasy.AsMessagePart[fantasy.ToolResultPart](part); ok {
+				if out, ok := tr.Output.(fantasy.ToolResultOutputContentText); ok && strings.Contains(out.Text, "absent_tool") {
+					reportedMissing = true
+				}
+			}
+		}
+		break
+	}
+	if !reportedMissing {
 		t.Fatal("an unknown dispatched tool was not reported to the model")
 	}
 }
@@ -262,6 +276,7 @@ func TestSmallContextWindowDefersNonCoreTools(t *testing.T) {
 	makeTools := func() []Tool {
 		return []Tool{
 			{Definition: fantasy.FunctionTool{Name: "read_tool_output"}},
+			{Definition: fantasy.FunctionTool{Name: manageContextToolName}},
 			{Definition: fantasy.FunctionTool{Name: "ask_user"}},
 			makeOp("update_plan", protocol.ToolOperationProgress),
 			makeOp("dispatch_project_task", protocol.ToolOperationStartProjectTask),
@@ -281,6 +296,7 @@ func TestSmallContextWindowDefersNonCoreTools(t *testing.T) {
 	}
 	wantDeferred := map[string]bool{
 		"read_tool_output":      false,
+		manageContextToolName:   false,
 		"ask_user":              false,
 		"update_plan":           false,
 		"dispatch_project_task": false,

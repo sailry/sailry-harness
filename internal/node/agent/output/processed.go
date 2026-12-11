@@ -17,6 +17,12 @@ const processedMaxBytes = 1024
 // provider call, but read_tool_output needs the ID in the stored result slot.
 // Run before Project: a replaced file page must not suppress a later full read.
 func Processed(record, original canonical.Record) (canonical.Record, bool) {
+	return ProcessedForCalls(record, original, nil)
+}
+
+// ProcessedForCalls folds only tool responses whose canonical call ID is in
+// targets (or all eligible responses when targets is nil).
+func ProcessedForCalls(record, original canonical.Record, targets map[string]bool) (canonical.Record, bool) {
 	m, stored := record.Message(), original.Message()
 	if m == nil || stored == nil || m.Role != canonical.User || stored.Role != canonical.User || record.ID != original.ID {
 		return record, false
@@ -36,6 +42,9 @@ func Processed(record, original canonical.Record) (canonical.Record, bool) {
 		if source == nil || source.ID != cmp.Or(tool.OriginalID, tool.ID) || source.Name != tool.Name || source.Revision != tool.Revision ||
 			source.Status != tool.Status || source.Format != tool.Format || !bytes.Equal(source.Result.Value, tool.Result.Value) ||
 			len(source.Attachments) != 0 || len(source.Result.Assets) != 0 || len(tool.Attachments) != 0 || len(tool.Result.Assets) != 0 {
+			continue
+		}
+		if targets != nil && !targets[source.ID] {
 			continue
 		}
 		value := processedPage(source)
@@ -61,7 +70,7 @@ func Processed(record, original canonical.Record) (canonical.Record, bool) {
 
 func protectedProcessedTool(name string) bool {
 	switch name {
-	case "load_skill", "read_skill_resource", "read_skill_document", "tool_search", "ask_user", "update_plan":
+	case "load_skill", "read_skill_resource", "read_skill_document", "tool_search", "ask_user", "update_plan", "manage_context":
 		return true
 	}
 	return false

@@ -368,6 +368,7 @@ func (r *Runtime) invocationInput(inv *store.AgentInvocation) canonical.Record {
 
 func (r *Runtime) turn(x *execution) error {
 	defer func() { x.streamReads.close() }()
+	x.startedAt = r.clock.Now()
 	inv := x.inv
 	groupInput := inv.Turn.Roles.GroupReplyTo
 	if groupInput != nil && *groupInput == inv.Run.Turn {
@@ -637,6 +638,16 @@ func (r *Runtime) turn(x *execution) error {
 				}
 			}
 		}
+		if x.compactRequested {
+			focus := x.compactFocus
+			x.compactRequested = false
+			x.compactFocus = ""
+			if err = r.compactWithFocus(x, binding, model.RouteOf(languageModel, inv.Session.ID), state, false, focus); err != nil {
+				return err
+			}
+			compacted = true
+			continue
+		}
 		if !compacted && shouldCompact(binding, state, inv.Compaction) {
 			if err = r.compact(x, binding, model.RouteOf(languageModel, inv.Session.ID), state, false); err != nil {
 				return err
@@ -649,6 +660,23 @@ func (r *Runtime) turn(x *execution) error {
 		if finishing && !x.callbackPending {
 			if !childLimited && (r.hasQueuedSteer(x) || r.hasDirectSteer(x)) {
 				continue
+			}
+			const maxStopGateRetries = 2
+			if inv.Run.Kind == protocol.ConversationRunKindTask && inv.Session.Delegation == nil && !childLimited && x.hooks.HasTurnEnd() && x.stopGateAttempts < maxStopGateRetries {
+				feedback, hookErr := x.hooks.VerifyStop(x.ctx)
+				if hookErr != nil {
+					return wrapTurnStage("hooks", "", hookErr)
+				}
+				if feedback != "" {
+					x.stopGateAttempts++
+					gateText := fmt.Sprintf("<verification-gate>Turn verification hook blocked completion (attempt %d/%d). Fix the issues below and verify before finishing:\n%s\n</verification-gate>", x.stopGateAttempts, maxStopGateRetries, feedback)
+					if gateRecord := prompt.ContextMessage(x.inv.Run.Turn, nil, []string{gateText}, r.clock.Now()); gateRecord != nil {
+						if err := r.save(x.ctx, inv.Session.ID, *gateRecord); err != nil {
+							return err
+						}
+					}
+					continue
+				}
 			}
 			return nil
 		}

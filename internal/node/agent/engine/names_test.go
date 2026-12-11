@@ -136,7 +136,7 @@ func TestToolSelectionAndNames(t *testing.T) {
 				t.Errorf("first request offers %q", name)
 			}
 		}
-		if context := promptText(model.calls[0]); !strings.Contains(context, "Deferred tools\ncreate_goal, delete_file, list_sessions, mcp__github__run_trigger, read_session, search_session\n") {
+		if context := promptText(model.calls[0]); !strings.Contains(context, "Deferred tools\ncreate_goal, delete_file, list_sessions, mcp__github__run_trigger, read_session, run_tool_pipeline, search_session\n") {
 			t.Fatalf("deferred names are not listed:\n%s", context)
 		}
 		// Loaded tools are described under their declared names in context;
@@ -216,8 +216,8 @@ func TestToolSelectionAndNames(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(visible, []string{"read_tool_output", operations.Alias("files", "read_file"), operations.Alias("memory", "search_memory"), "tool_search", callToolName}) ||
-			!slices.Equal(deferred, []string{"list_sessions", "read_session", "search_session", operations.Alias("files", "delete_file")}) {
+		if !slices.Equal(visible, []string{"read_tool_output", manageContextToolName, operations.Alias("files", "read_file"), operations.Alias("memory", "search_memory"), "tool_search", callToolName}) ||
+			!slices.Equal(deferred, []string{"list_sessions", "read_session", "search_session", runToolPipelineToolName, operations.Alias("files", "delete_file")}) {
 			t.Fatalf("default child visible=%v deferred=%v", visible, deferred)
 		}
 		selection := func(kind string, data any) protocol.PluginConversationTool {

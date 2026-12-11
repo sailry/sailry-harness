@@ -26,6 +26,8 @@ var knownBuiltinTools = map[string]bool{
 	"read_session":             true,
 	"read_sessions":            true,
 	"read_tool_output":         true,
+	"manage_context":           true,
+	"run_tool_pipeline":        true,
 	"tool_search":              true,
 	"call_tool":                true,
 	"spawn_agent":              true,

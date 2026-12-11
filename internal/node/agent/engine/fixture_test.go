@@ -98,7 +98,7 @@ func (c *manualClock) Sleep(ctx context.Context, d time.Duration) error {
 }
 
 type engineFixture struct {
-	t       *testing.T
+	t       testing.TB
 	r       *Runtime
 	db      *store.Store
 	node    protocol.NodeID
@@ -107,12 +107,12 @@ type engineFixture struct {
 	ctx     context.Context
 }
 
-func newFixture(t *testing.T, m *scriptedModel, tools ...Tool) *engineFixture {
+func newFixture(t testing.TB, m *scriptedModel, tools ...Tool) *engineFixture {
 	t.Helper()
 	return newFixtureWithTimeout(t, m, 15*time.Second, tools...)
 }
 
-func newFixtureWithTimeout(t *testing.T, m *scriptedModel, timeout time.Duration, tools ...Tool) *engineFixture {
+func newFixtureWithTimeout(t testing.TB, m *scriptedModel, timeout time.Duration, tools ...Tool) *engineFixture {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	t.Cleanup(cancel)

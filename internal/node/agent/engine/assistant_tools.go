@@ -11,7 +11,7 @@ import (
 // assistantBuiltins are the native tools an assistant declaration may name.
 var assistantBuiltins = []string{
 	"ask_user", "set_session_title", operations.UpdatePlanTool,
-	"list_sessions", "read_session", "search_session", "read_tool_output",
+	"list_sessions", "read_session", "search_session", "read_tool_output", "manage_context", "run_tool_pipeline",
 	"load_skill", "read_skill_resource", "manage_skills", "manage_mcp", "manage_plugins",
 	"spawn_agent", "guide_agent", "wait_agent", "stop_agent", "list_subagents",
 	"list_agents", "add_agent", "edit_agent", "delete_agent", "apply_agents",

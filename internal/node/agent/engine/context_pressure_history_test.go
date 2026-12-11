@@ -71,7 +71,8 @@ func TestContextPressureBuiltinHistoryReplay(t *testing.T) {
 	}
 
 	initial, followup, readback := m.calls[4], m.calls[5], m.calls[6]
-	if len(followup.Prompt) < len(initial.Prompt) || !reflect.DeepEqual(initial.Prompt, followup.Prompt[:len(initial.Prompt)]) {
+	initialPrefix := stripEphemeralRuntimeMeter(initial.Prompt)
+	if len(followup.Prompt) < len(initialPrefix) || !reflect.DeepEqual(initialPrefix, followup.Prompt[:len(initialPrefix)]) {
 		t.Fatal("the follow-up rewrote the original projected prompt prefix")
 	}
 	var beforeBytes, afterBytes int

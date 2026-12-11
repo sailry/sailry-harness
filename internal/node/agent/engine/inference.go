@@ -228,6 +228,9 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		return err
 	}
 	attachModelContext(&call, x.modelContext)
+	if hasTools && !finalHandoff {
+		attachRuntimeMeter(&call, runtimeMeter(x, binding, state, r.clock.Now()))
+	}
 	inventory := &observation.Inventory{System: system}
 	for _, part := range prompt.SystemParts(instruction, state.Context)[1:] {
 		inventory.Sources = append(inventory.Sources, observation.Source{Kind: protocol.ConversationObservationCategoryKindInjected, Text: part})

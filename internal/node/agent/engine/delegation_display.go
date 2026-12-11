@@ -159,6 +159,8 @@ var builtinIcons = map[string]string{
 	"search_session":    "reicon:search/search",
 	"tool_search":       "reicon:search/search",
 	"read_tool_output":  "reicon:files/file-text",
+	"manage_context":    "reicon:files/file-text",
+	"run_tool_pipeline": "reicon:devices/cpu",
 }
 
 // catalogToolNames are the role and team catalog tools.

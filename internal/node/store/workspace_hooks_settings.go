@@ -61,7 +61,7 @@ func FrozenHooks(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (proto
 }
 
 func ClaimHook(ctx context.Context, db *sql.Conn, turn protocol.TurnID, phase protocol.HooksPhase, ordinal uint64) error {
-	if ordinal > math.MaxInt64 || phase == protocol.HooksPhaseTurnEnd && ordinal != 0 {
+	if ordinal > math.MaxInt64 || phase == protocol.HooksPhaseTurnEnd && ordinal > 3 {
 		return invalid("invalid hook receipt")
 	}
 	if _, err := phase.MarshalJSON(); err != nil {

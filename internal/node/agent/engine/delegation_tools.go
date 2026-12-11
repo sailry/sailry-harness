@@ -16,7 +16,7 @@ import (
 
 const rolelessSpawnCondition = "only if no team is selected or the selected team's instructions allow delegation without a role"
 
-const spawnSchema = `{"type":"object","additionalProperties":false,"required":["task"],"properties":{"session":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$","description":"Exact session ID of an idle child to continue; omit for a new child"},"role":{"type":["string","null"],"description":"Exact roster role key for a new child. Omit or pass null to use this turn's model ` + rolelessSpawnCondition + `. Omit when continuing an idle child."},"task":{"type":"string","description":"Goal, scope, expected result and established findings"},"title":{"type":"string","minLength":1,"description":"Short single-line label for the child"},"background":{"type":"boolean","description":"Not owned by this turn; the result arrives as a later notice"},"overlap":{"type":"boolean","description":"Continue parent work while this foreground child runs. Defaults to true in Flagship. Set false if the next parent step needs its result."},"worktree":{"type":["string","null"],"description":"Registered worktree ID for a new child; defaults to this turn's worktree"}}}`
+const spawnSchema = `{"type":"object","additionalProperties":false,"required":["task"],"properties":{"session":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$","description":"Exact session ID of an idle child to continue; omit for a new child"},"role":{"type":["string","null"],"description":"Exact roster role key for a new child. Omit or pass null to use this turn's model ` + rolelessSpawnCondition + `. Omit when continuing an idle child."},"task":{"type":"string","description":"Goal, scope, expected result and established findings"},"title":{"type":"string","minLength":1,"description":"Short single-line label for the child"},"background":{"type":"boolean","description":"Not owned by this turn; the result arrives as a later notice"},"overlap":{"type":"boolean","description":"Continue parent work while this foreground child runs. Defaults to true in Flagship. Set false if the next parent step needs its result."},"worktree":{"type":["string","null"],"description":"Registered worktree ID for a new child; defaults to this turn's worktree"},"isolate":{"type":"boolean","description":"Create an isolated Git worktree and branch for this new child so parallel edits do not conflict with the parent or sibling children."}}}`
 const listSubagentsSchema = `{"type":"object","additionalProperties":false,"properties":{"before":{"type":"string","pattern":"^[1-9][0-9]{0,18}$","description":"Use next_before from the preceding page"},"limit":{"type":"integer","minimum":1,"maximum":50,"default":20}}}`
 
 func delegationAvailable(x *execution) bool {
@@ -330,13 +330,31 @@ func (r *Runtime) delegationRoster(x *execution, state store.AgentState) string 
 // the call's own, or those a package tool prepared from them.
 func (r *Runtime) spawnChild(x *execution, call canonical.ToolRequest, arguments json.RawMessage) ToolResult {
 	var args struct {
-		Session    *protocol.SessionID `json:"session"`
-		Role       *string             `json:"role"`
-		Background bool                `json:"background"`
-		Overlap    *bool               `json:"overlap"`
+		Session    *protocol.SessionID  `json:"session"`
+		Role       *string              `json:"role"`
+		Title      *string              `json:"title"`
+		Task       string               `json:"task"`
+		Worktree   *protocol.WorktreeID `json:"worktree"`
+		Isolate    bool                 `json:"isolate"`
+		Background bool                 `json:"background"`
+		Overlap    *bool                `json:"overlap"`
 	}
 	if json.Unmarshal(arguments, &args) != nil {
 		return invalidTool("invalid delegation arguments")
+	}
+	if args.Isolate {
+		if args.Session != nil {
+			return invalidTool("isolate cannot be combined with continuing an existing child session")
+		}
+		if args.Worktree != nil {
+			return invalidTool("use either isolate or worktree, not both")
+		}
+		if x.inv.Worktree.Project == nil {
+			return invalidTool("isolate requires a project worktree")
+		}
+		if r.prepareIsolatedWorktree == nil {
+			return invalidTool("isolated worktree creation is unavailable in this workspace")
+		}
 	}
 	if args.Role != nil && strings.TrimSpace(*args.Role) == "" {
 		if args.Session != nil {
@@ -395,10 +413,64 @@ func (r *Runtime) spawnChild(x *execution, call canonical.ToolRequest, arguments
 		}
 		selected = &copy
 	}
-	return r.admitChild(x, arguments, mode, func(ctx context.Context, db *sql.Conn) (*store.AgentInvocation, []protocol.Event, error) {
+	var isolated *IsolatedWorktree
+	if args.Isolate {
+		label := strings.TrimSpace(args.Task)
+		if args.Title != nil && strings.TrimSpace(*args.Title) != "" {
+			label = strings.TrimSpace(*args.Title)
+		}
+		created, err := r.prepareIsolatedWorktree(x.ctx, *x.inv.Worktree.Project, x.inv.Run.Worktree, label)
+		if err != nil {
+			return toolFault(err)
+		}
+		isolated = &created
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(arguments, &fields) != nil {
+			if isolated.Discard != nil {
+				_ = isolated.Discard(context.WithoutCancel(x.ctx))
+			}
+			return invalidTool("invalid delegation arguments")
+		}
+		delete(fields, "isolate")
+		encodedID, _ := json.Marshal(isolated.ID.String())
+		fields["worktree"] = encodedID
+		rewritten, err := json.Marshal(fields)
+		if err != nil {
+			if isolated.Discard != nil {
+				_ = isolated.Discard(context.WithoutCancel(x.ctx))
+			}
+			return invalidTool("invalid delegation arguments")
+		}
+		arguments = rewritten
+	} else {
+		// Strip explicit isolate:false so strict store decoding remains unchanged.
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(arguments, &fields) == nil {
+			if _, has := fields["isolate"]; has {
+				delete(fields, "isolate")
+				if rewritten, err := json.Marshal(fields); err == nil {
+					arguments = rewritten
+				}
+			}
+		}
+	}
+	result := r.admitChild(x, arguments, mode, func(ctx context.Context, db *sql.Conn) (*store.AgentInvocation, []protocol.Event, error) {
 		inv, events, err := store.DelegatePrepared(ctx, db, r.node, x.inv.Run.Turn, toolIdentity(call), arguments, selected, args.Background, mode == childOverlap, r.clock.Now())
 		return &inv, events, err
 	})
+	if isolated != nil {
+		if result.Failure != nil {
+			if isolated.Discard != nil {
+				_ = isolated.Discard(context.WithoutCancel(x.ctx))
+			}
+		} else if value, ok := result.Value.(map[string]any); ok {
+			value["isolated_worktree"] = isolated.ID.String()
+			if isolated.Branch != "" {
+				value["branch"] = isolated.Branch
+			}
+		}
+	}
+	return result
 }
 
 // guideChild guides or resumes a child for call. arguments are the ones that

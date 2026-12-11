@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"slices"
 
 	"charm.land/fantasy"
@@ -40,6 +41,40 @@ func pressureLimitBytes(window uint64) int {
 	}
 }
 
+// explicitFoldCalls extracts call IDs the model explicitly asked to fold via
+// manage_context(action="fold_outputs") since the latest compaction checkpoint.
+func explicitFoldCalls(history []canonical.Record, checkpoint int) map[string]bool {
+	var targets map[string]bool
+	for i := checkpoint + 1; i < len(history); i++ {
+		m := history[i].Message()
+		if m == nil || m.Role != canonical.User {
+			continue
+		}
+		for _, block := range m.Content {
+			res, ok := block.Data.(*canonical.ToolResponse)
+			if !ok || res == nil || res.Name != manageContextToolName || res.Status != canonical.ToolSuccess {
+				continue
+			}
+			var payload struct {
+				Action string   `json:"action"`
+				Folded []string `json:"folded"`
+			}
+			if json.Unmarshal(res.Result.Value, &payload) != nil || payload.Action != "fold_outputs" || len(payload.Folded) == 0 {
+				continue
+			}
+			if targets == nil {
+				targets = make(map[string]bool, len(payload.Folded))
+			}
+			for _, id := range payload.Folded {
+				if id != "" {
+					targets[id] = true
+				}
+			}
+		}
+	}
+	return targets
+}
+
 // Replay pressure at answered batch boundaries to keep already shortened
 // results stable as history grows. Each boundary protects its newest batch.
 func projectContextPressure(projected, history []canonical.Record, tools []fantasy.FunctionTool) {
@@ -56,6 +91,15 @@ func projectContextPressure(projected, history []canonical.Record, tools []fanta
 	positions := make(map[string]int, len(projected))
 	for i := range projected {
 		positions[projected[i].ID] = i
+	}
+	if explicit := explicitFoldCalls(history, checkpoint); len(explicit) > 0 {
+		for _, original := range history[checkpoint+1:] {
+			if j, ok := positions[original.ID]; ok {
+				if shortened, ok := output.ProcessedForCalls(projected[j], original, explicit); ok {
+					projected[j] = shortened
+				}
+			}
+		}
 	}
 	var window uint64
 	pressureBytes := toolOutputPressureBytes

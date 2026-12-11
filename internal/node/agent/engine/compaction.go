@@ -207,7 +207,11 @@ func (r *Runtime) compactionFailure(x *execution, binding model.Binding, earlier
 	return record
 }
 func (r *Runtime) compact(x *execution, binding model.Binding, route model.Route, state store.AgentState, manual bool) error {
-	return r.compactWith(x, binding, route, state, manual, true)
+	return r.compactWith(x, binding, route, state, manual, true, "")
+}
+
+func (r *Runtime) compactWithFocus(x *execution, binding model.Binding, route model.Route, state store.AgentState, manual bool, focus string) error {
+	return r.compactWith(x, binding, route, state, manual, true, focus)
 }
 
 // compactionPlan is what one compaction summarizes and how its checkpoint is
@@ -223,9 +227,11 @@ type compactionPlan struct {
 	// carry is the opaque checkpoint whose readable handoff this compaction
 	// writes; the new checkpoint keeps its items for their own route.
 	carry *canonical.NativeCompaction
+	// focus is an optional voluntary handoff focus supplied by manage_context.
+	focus string
 }
 
-func (r *Runtime) compactWith(x *execution, binding model.Binding, route model.Route, state store.AgentState, manual, native bool) error {
+func (r *Runtime) compactWith(x *execution, binding model.Binding, route model.Route, state store.AgentState, manual, native bool, focus string) error {
 	selected := capturedModel(binding)
 	// The compacted history reaches the model whole, so its handoff and
 	// retained tail are sized for the window a replay can fill.
@@ -255,7 +261,7 @@ func (r *Runtime) compactWith(x *execution, binding model.Binding, route model.R
 	}
 	// The route's own compaction needs the history to still fit its window
 	// and a route that is not an agent session.
-	return r.summarize(x, binding, route, state, compactionPlan{selection: selection, manual: manual, keepRecent: keepRecent, native: native && keepRecent && !route.Session, preserved: preserved, retainMedia: retainMedia, window: window})
+	return r.summarize(x, binding, route, state, compactionPlan{selection: selection, manual: manual, keepRecent: keepRecent, native: native && keepRecent && !route.Session, preserved: preserved, retainMedia: retainMedia, window: window, focus: strings.TrimSpace(focus)})
 }
 
 // summarize writes the checkpoint for plan: natively where the route can,
@@ -290,7 +296,9 @@ func (r *Runtime) summarize(x *execution, binding model.Binding, route model.Rou
 		summaryBinding.Session = protocol.SessionID{}
 	}
 	requestText := handoff.Request
-	if manual && strings.TrimSpace(x.inv.Message.Text) != "" {
+	if plan.focus != "" {
+		requestText += "\n\nFocus for the handoff:\n" + plan.focus
+	} else if manual && strings.TrimSpace(x.inv.Message.Text) != "" {
 		requestText += "\n\nUser focus for the handoff:\n" + x.inv.Message.Text
 	}
 	var attempts compactionAttempts
@@ -393,7 +401,7 @@ func (r *Runtime) summarize(x *execution, binding model.Binding, route model.Rou
 			if err != nil {
 				return err
 			}
-			return r.compactWith(x, binding, route, state, manual, false)
+			return r.compactWith(x, binding, route, state, manual, false, plan.focus)
 		}
 	}
 	prefix, err := r.projectModelReferences(x.ctx, selection.Prefix)
