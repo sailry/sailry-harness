@@ -115,6 +115,7 @@ type Quota struct{ FiveHour, SevenDay float64 }
 type Channel struct {
 	Revision                      uint64
 	Shared, ConfigurationReadOnly bool
+	Managed                       bool
 	Source                        string
 	// Node is the channel's actual owner. Group and TargetIDs identify explicit
 	// per-Node copies of a non-OAuth channel shown in shared settings.

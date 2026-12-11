@@ -47,6 +47,10 @@ type DesktopRelease struct {
 type Desktop struct {
 	ID   string
 	Name string
+	// LocalizedNames maps normalized locale tags (for example "zh-CN",
+	// "zh-TW", "en") to localized product display names. Empty falls back
+	// to Name.
+	LocalizedNames map[string]string
 	// WelcomeLogo is the new session page's logo as SVG source; empty
 	// shows Sailry's ribbon.
 	WelcomeLogo    []byte
@@ -76,6 +80,67 @@ func OfficialDesktop() Desktop {
 	product := DefaultDesktop()
 	product.Release.Source, product.Release.Downloads, product.Release.PublicKeys = OfficialReleases, OfficialDownloads, officialUpdateKeys
 	return product
+}
+
+// NameForLocale returns the localized product display name for lang, falling
+// back to Name and then Release.Package.Name.
+func (product Desktop) NameForLocale(lang string) string {
+	if len(product.LocalizedNames) > 0 {
+		if raw := strings.TrimSpace(lang); raw != "" {
+			if name := strings.TrimSpace(product.LocalizedNames[raw]); name != "" {
+				return name
+			}
+			norm := normalizeLocaleTag(raw)
+			if norm != "" {
+				if name := strings.TrimSpace(product.LocalizedNames[norm]); name != "" {
+					return name
+				}
+			}
+			for k, v := range product.LocalizedNames {
+				if strings.TrimSpace(v) == "" {
+					continue
+				}
+				if strings.EqualFold(strings.TrimSpace(k), raw) || (norm != "" && strings.EqualFold(normalizeLocaleTag(k), norm)) {
+					return strings.TrimSpace(v)
+				}
+			}
+		}
+	}
+	if s := strings.TrimSpace(product.Name); s != "" {
+		return s
+	}
+	return strings.TrimSpace(product.Release.Package.Name)
+}
+
+func normalizeLocaleTag(tag string) string {
+	normalized := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(tag)), "_", "-")
+	normalized, _, _ = strings.Cut(normalized, ".")
+	if normalized == "" {
+		return ""
+	}
+	parts := strings.Split(normalized, "-")
+	switch parts[0] {
+	case "zh":
+		hasHans := false
+		for _, p := range parts[1:] {
+			if p == "hans" {
+				hasHans = true
+			}
+		}
+		for _, p := range parts[1:] {
+			if p == "hant" || (!hasHans && (p == "tw" || p == "hk" || p == "mo")) {
+				return "zh-TW"
+			}
+		}
+		return "zh-CN"
+	case "pt":
+		for _, p := range parts[1:] {
+			if p == "br" {
+				return "pt-BR"
+			}
+		}
+	}
+	return parts[0]
 }
 
 // DataDir resolves the default profile or an explicit command-line override.

@@ -13,6 +13,20 @@ import (
 type SelectProps = kit.SelectProps
 type SelectOption = kit.SelectOption
 type ResultProps = kit.ResultProps
+type SkeletonAnimation = kit.SkeletonAnimation
+type SkeletonProps = kit.SkeletonProps
+
+const (
+	SkeletonFade   = kit.SkeletonFade
+	SkeletonSweep  = kit.SkeletonSweep
+	SkeletonStatic = kit.SkeletonStatic
+)
+
+func Skeleton(c *ui.Context, p SkeletonProps) ui.Element { return kit.Skeleton(c, p) }
+
+func SkeletonAvatar(c *ui.Context, size float32, circle bool, a SkeletonAnimation) ui.Element {
+	return kit.SkeletonAvatar(c, size, circle, a)
+}
 
 func Group(c *ui.Context, key any, title, description string, actions, body func()) {
 	kit.Group(c, key, title, description, actions, body)

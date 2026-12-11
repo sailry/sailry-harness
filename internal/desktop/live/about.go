@@ -163,7 +163,7 @@ func (r *Runtime) updateDocumentsPending() bool {
 
 func (r *Runtime) updateInstallFailure(key string) {
 	r.enqueue(func(c *ui.Context) {
-		name := cmp.Or(r.App.Settings.ProductName, i18n.T(c, "app"))
+		name := cmp.Or(r.App.Settings.DisplayProductName(c.Locale()), i18n.T(c, "app"))
 		kit.Toast(c, kit.Failed, i18n.T(c, key, "app", name))
 	})
 }
@@ -335,7 +335,7 @@ func (r *Runtime) aboutFrame(c *ui.Context) {
 		return
 	}
 	for _, notice := range service.Notices() {
-		name := cmp.Or(m.ProductName, i18n.T(c, "app"))
+		name := cmp.Or(m.DisplayProductName(c.Locale()), i18n.T(c, "app"))
 		title := i18n.T(c, notice.Key, "app", name)
 		if notice.Version != "" {
 			title = i18n.T(c, "updates_ready", "version", notice.Version)

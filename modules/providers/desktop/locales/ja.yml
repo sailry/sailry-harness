@@ -105,3 +105,4 @@ provider_cap_catalog_unknown: "このチャネルとモデルの入力情報は�
 provider_oauth_auto_models_hint: "サインイン完了後、利用可能なモデルが自動的に取得されます。"
 provider_discovering_models: "モデルを取得中…"
 provider_retry_models: "モデルを再取得"
+provider_managed: クラウド管理

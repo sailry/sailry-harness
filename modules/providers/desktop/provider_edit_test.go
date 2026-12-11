@@ -307,6 +307,48 @@ func TestProviderMenuCanRemoveLegacyHostChannel(t *testing.T) {
 	}
 }
 
+func TestManagedChannelIsReadOnlyAndHidesMenuAndMissingKeyStatus(t *testing.T) {
+	m := testController()
+	m.Live = true
+	channel := preview.Channel{
+		Node:                  "local",
+		ID:                    "managed-cloud",
+		Name:                  "Cloud Service",
+		API:                   "chat_completions",
+		Auth:                  preview.AuthKey,
+		KeySet:                false,
+		Enabled:               true,
+		Managed:               true,
+		ConfigurationReadOnly: true,
+	}
+	if status := ProviderStatus(&channel); status != "" {
+		t.Fatalf("managed channel status = %q, want empty", status)
+	}
+	m.provider.edit(m, &channel)
+	if m.provider.open {
+		t.Fatal("managed channel must not open provider editor")
+	}
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		theme.Apply(c, "", theme.Dark)
+		ui.Column(c).Fill().Padding(20).Children(func() { channelRow(c, m, &channel) })
+	}, 800, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	tt.SetLocale("en")
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleMenuButton, testCatalog.In("en", "more")); ok {
+		t.Fatal("managed channel must not render edit/delete menu button")
+	}
+	if !tt.HasText("Managed") {
+		t.Fatalf("managed channel should display Managed badge; texts=%v", tt.Texts())
+	}
+	if tt.HasText("chat_completions") {
+		t.Fatalf("managed channel should not display raw wire protocol tag; texts=%v", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleSwitch, testCatalog.In("en", "provider_enabled")+" "+channel.Name); ok {
+		t.Fatal("managed channel must not render disabled enable switch")
+	}
+}
+
 func TestProviderSaveCopiesStaticChannelsAndKeepsOAuthOnOwner(t *testing.T) {
 	newEditor := func(m *Controller, auth preview.Auth) *providerEditor {
 		e := &m.provider

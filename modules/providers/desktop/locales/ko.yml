@@ -105,3 +105,4 @@ provider_cap_catalog_unknown: "이 채널과 모델에 대한 입력 정보가 �
 provider_oauth_auto_models_hint: "로그인 완료 후 사용 가능한 모델이 자동으로 불러와집니다."
 provider_discovering_models: "모델 불러오는 중…"
 provider_retry_models: "모델 다시 불러오기"
+provider_managed: 클라우드 관리

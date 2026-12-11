@@ -1,10 +1,12 @@
 package application
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"runtime"
 	"slices"
@@ -229,6 +231,12 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 	applyPreferences := func() {
 		if backend.Preferences != nil {
 			mygo.App.SetLocale(preferenceLocale(backend.Preferences.Data.Language))
+			locTitle := cmp.Or(product.NameForLocale(i18n.Match(mygo.App.Locale())), name)
+			for _, candidate := range windows {
+				if candidate.window != nil {
+					candidate.window.SetTitle(locTitle)
+				}
+			}
 			if noticeTray != nil && ctx.Err() == nil {
 				if err := noticeTray.configure(backend.Preferences.Data.Notifications[0], i18n.Match(mygo.App.Locale())); err != nil {
 					log.Printf("notification tray: %v", err)
@@ -296,8 +304,9 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 			}
 		}
 		present := nativeConfirmations(entry, backend.reports.pause)
+		windowTitle := cmp.Or(product.NameForLocale(i18n.Match(mygo.App.Locale())), name)
 		entry.window = mygo.NewWindow(mygo.WindowOptions{
-			Title: name, Width: 1280, Height: 820, MinWidth: 1024, MinHeight: 768,
+			Title: windowTitle, Width: 1280, Height: 820, MinWidth: 1024, MinHeight: 768,
 			StateKey: "main", TitleBarStyle: mygo.TitleBarHidden,
 			// Windows' caption buttons fill the header's height and Linux's
 			// sit centered in it, as macOS's lights do at (12, 16).
@@ -552,6 +561,7 @@ func configureMyGo(app *mygo.Application, config Options) {
 
 func applyProduct(app *shell.App, product identity.Desktop, name string) {
 	app.Settings.ProductName, app.Settings.Version, app.Settings.Website = name, product.Version, product.Website
+	app.Settings.LocalizedProductNames = maps.Clone(product.LocalizedNames)
 	app.Website, app.Feedback = product.Website, product.Feedback
 	app.Messages.Logo = icons.Logo(product.WelcomeLogo)
 }

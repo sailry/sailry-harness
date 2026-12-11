@@ -22,7 +22,7 @@ import (
 // the focused live editor. Logs stays disabled without a live log folder
 // (Hooks.OpenLogs). Help also opens the welcome guide.
 func (a *App) Menu(lang string, send func(id string)) []*mygo.MenuItem {
-	name := cmp.Or(a.Settings.ProductName, a.translations.In(lang, "app"))
+	name := cmp.Or(a.Settings.DisplayProductName(lang), a.translations.In(lang, "app"))
 	t := func(key string) string { return a.translations.In(lang, key, "app", name) }
 	a.menuKeys = nil
 	item := func(label, id string) *mygo.MenuItem {

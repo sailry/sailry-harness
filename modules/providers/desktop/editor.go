@@ -154,6 +154,9 @@ func (m *Controller) CloseProviderEditor(nextNode string) {
 }
 
 func (e *providerEditor) edit(m *Controller, ch *preview.Channel) {
+	if ch == nil || ch.Managed {
+		return
+	}
 	*e = providerEditor{open: true, step: stepConfigure, editing: ch.ID, owner: ch.Node, group: ch.Group, targetIDs: maps.Clone(ch.TargetIDs), targetRevisions: maps.Clone(ch.TargetRevisions), id: ch.ID, generation: e.generation + 1, name: ch.Name, endpoint: ch.Endpoint,
 		keySet: ch.KeySet, models: draftsOf(ch.Models), def: ch.Default}
 	if ch.Node != "" {

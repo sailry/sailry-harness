@@ -16,10 +16,10 @@ import (
 // Headers for enterprise auth); heterogeneous external registries can provide
 // one of the typed adapter callbacks instead.
 type MarketSourceSpec struct {
-	Descriptor    protocol.MarketSourceDescriptor
-	CatalogURL    string
-	RawURL        string
-	Headers       func(ctx context.Context) (http.Header, error)
+	Descriptor     protocol.MarketSourceDescriptor
+	CatalogURL     string
+	RawURL         string
+	Headers        func(ctx context.Context) (http.Header, error)
 	SearchPlugins  func(ctx context.Context, query string, page uint32, force bool) (protocol.PluginCatalogPage, error)
 	DownloadPlugin func(ctx context.Context, id, version string) ([]byte, error)
 	SearchSkills   func(ctx context.Context, query string, page uint32, force bool) (protocol.PluginSkillcatalogPage, error)

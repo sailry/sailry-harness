@@ -20,7 +20,7 @@ func TestModelPopup(t *testing.T) {
 		"label": "Model", "placeholder": "Choose a model", "selected": null,
 		"catalog": {"models": [
 			{"kind": "provider", "id": "`+fast+`", "provider": "OpenAI", "model": "gpt-5.5", "efforts": ["low", "medium", "high", {"budget": 1024}], "default_effort": "medium"},
-			{"kind": "provider", "id": "`+plain+`", "provider": "OpenAI", "model": "plain"},
+			{"kind": "provider", "id": "`+plain+`", "provider": "Anthropic", "model": "plain"},
 			{"kind": "agent", "id": "agent/one", "name": "An agent"}
 		]}
 	}`), &props); err != nil {

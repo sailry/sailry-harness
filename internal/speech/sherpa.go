@@ -85,9 +85,9 @@ type (
 
 	// Offline TTS structures matching sherpa-onnx v1.13.8 c-api.h byte-for-byte.
 	offlineTtsVitsConfig struct {
-		model, lexicon, tokens, dataDir   *byte
+		model, lexicon, tokens, dataDir      *byte
 		noiseScale, noiseScaleW, lengthScale float32
-		dictDir                           *byte
+		dictDir                              *byte
 	}
 	offlineTtsMatchaConfig struct {
 		acousticModel, vocoder, lexicon, tokens, dataDir *byte
@@ -115,15 +115,15 @@ type (
 		durationPredictor, textEncoder, vectorEstimator, vocoder, ttsJSON, unicodeIndexer, voiceStyle *byte
 	}
 	offlineTtsModelConfig struct {
-		vits             offlineTtsVitsConfig
+		vits              offlineTtsVitsConfig
 		numThreads, debug int32
-		provider         *byte
-		matcha           offlineTtsMatchaConfig
-		kokoro           offlineTtsKokoroConfig
-		kitten           offlineTtsKittenConfig
-		zipvoice         offlineTtsZipvoiceConfig
-		pocket           offlineTtsPocketConfig
-		supertonic       offlineTtsSupertonicConfig
+		provider          *byte
+		matcha            offlineTtsMatchaConfig
+		kokoro            offlineTtsKokoroConfig
+		kitten            offlineTtsKittenConfig
+		zipvoice          offlineTtsZipvoiceConfig
+		pocket            offlineTtsPocketConfig
+		supertonic        offlineTtsSupertonicConfig
 	}
 	offlineTtsConfig struct {
 		model           offlineTtsModelConfig
@@ -154,12 +154,12 @@ var (
 	resultJSON        func(stream uintptr) *byte
 	destroyResultJSON func(text *byte)
 
-	createOfflineTts      func(config *offlineTtsConfig) uintptr
-	destroyOfflineTts     func(tts uintptr)
-	offlineTtsGenerate    func(tts uintptr, text *byte, sid int32, speed float32) *generatedAudio
+	createOfflineTts       func(config *offlineTtsConfig) uintptr
+	destroyOfflineTts      func(tts uintptr)
+	offlineTtsGenerate     func(tts uintptr, text *byte, sid int32, speed float32) *generatedAudio
 	destroyOfflineTtsAudio func(audio *generatedAudio)
-	offlineTtsNumSpeakers func(tts uintptr) int32
-	offlineTtsSampleRate  func(tts uintptr) int32
+	offlineTtsNumSpeakers  func(tts uintptr) int32
+	offlineTtsSampleRate   func(tts uintptr) int32
 )
 
 // Initialize loads the runtime packaged beside the executable, the only

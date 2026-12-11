@@ -105,3 +105,4 @@ provider_cap_catalog_unknown: "O catálogo não tem detalhes de entrada para est
 provider_oauth_auto_models_hint: "Os modelos disponíveis serão obtidos automaticamente após o login."
 provider_discovering_models: "Obtendo modelos…"
 provider_retry_models: "Tentar obter modelos"
+provider_managed: Gerenciado

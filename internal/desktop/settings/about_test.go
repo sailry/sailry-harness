@@ -46,4 +46,26 @@ func TestAboutWebsiteRow(t *testing.T) {
 			t.Fatalf("safeWebsiteURL display=%q ok=%v, want example.com/docs?path=a/b/ true", display, ok)
 		}
 	})
+
+	t.Run("resolves localized product name by active locale", func(t *testing.T) {
+		m := NewLive().Model
+		m.ProductName = "Sailry Create"
+		m.LocalizedProductNames = map[string]string{
+			"zh-CN": "灵帆",
+			"zh-TW": "靈帆",
+			"en":    "Sailry Create",
+		}
+		if got := m.DisplayProductName("zh-CN"); got != "灵帆" {
+			t.Fatalf("zh-CN = %q, want 灵帆", got)
+		}
+		if got := m.DisplayProductName("zh-HK"); got != "靈帆" {
+			t.Fatalf("zh-HK = %q, want 靈帆", got)
+		}
+		if got := m.DisplayProductName("en-US"); got != "Sailry Create" {
+			t.Fatalf("en-US = %q, want Sailry Create", got)
+		}
+		if got := m.DisplayProductName("ja"); got != "Sailry Create" {
+			t.Fatalf("ja fallback = %q, want Sailry Create", got)
+		}
+	})
 }

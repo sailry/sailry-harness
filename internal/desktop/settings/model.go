@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -360,15 +361,37 @@ type Model struct {
 	ConfigurationActions *ConfigurationActions
 
 	// About.
-	ProductName string
-	Version     string
-	Build       string // the build row's message key, "" for the preview
-	Website     string
-	Channel     int // 0 stable, 1 experience
+	ProductName           string
+	LocalizedProductNames map[string]string
+	Version               string
+	Build                 string // the build row's message key, "" for the preview
+	Website               string
+	Channel               int // 0 stable, 1 experience
 	// Updater is the app's updater (About).
 	Updater Updater
 	// UpdateActions drive the real updater; nil plays the preview's.
 	UpdateActions *UpdateActions
+}
+
+// DisplayProductName returns the product display name for lang, preferring
+// LocalizedProductNames and falling back to ProductName.
+func (m *Model) DisplayProductName(lang string) string {
+	if m == nil {
+		return ""
+	}
+	if len(m.LocalizedProductNames) > 0 {
+		if raw := strings.TrimSpace(lang); raw != "" {
+			if name := strings.TrimSpace(m.LocalizedProductNames[raw]); name != "" {
+				return name
+			}
+			if matched := i18n.Match(raw); matched != "" {
+				if name := strings.TrimSpace(m.LocalizedProductNames[matched]); name != "" {
+					return name
+				}
+			}
+		}
+	}
+	return strings.TrimSpace(m.ProductName)
 }
 
 // Languages are the language choices.

@@ -105,3 +105,4 @@ provider_cap_catalog_unknown: "模型目錄暫無此管道下該模型的輸入�
 provider_oauth_auto_models_hint: "登入完成後將自動取得可用模型，也可稍後於編輯中調整"
 provider_discovering_models: "正在取得模型…"
 provider_retry_models: "重試取得模型"
+provider_managed: 雲端託管

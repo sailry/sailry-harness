@@ -105,3 +105,4 @@ provider_cap_generates: 生成
 provider_oauth_auto_models_hint: "登录完成后将自动获取可用模型，也可稍后在编辑中调整"
 provider_discovering_models: "正在获取模型…"
 provider_retry_models: "重试获取模型"
+provider_managed: 云端托管

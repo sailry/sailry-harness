@@ -1,7 +1,10 @@
 package shell
 
 import (
+	"cmp"
+
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/onboarding"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 )
@@ -29,11 +32,12 @@ func (a *App) welcome(c *ui.Context) {
 		a.Welcome.Open = false
 		return
 	}
+	productName := cmp.Or(a.Settings.DisplayProductName(c.Locale()), i18n.T(c, "app"))
 	renderDefault := func() {
 		if a.ProviderUI == nil || !a.Settings.HasSection(settings.Providers) {
 			return
 		}
-		onboarding.View(c, &a.Welcome, a.Settings.ProductName, func() {
+		onboarding.View(c, &a.Welcome, productName, func() {
 			a.ProviderUI.Picker(c, func() {
 				a.Welcome.Open, a.Welcome.Seen = false, true
 				a.Navigate(SettingsPage)
@@ -45,7 +49,7 @@ func (a *App) welcome(c *ui.Context) {
 		a.WelcomeModalRenderer(c, WelcomeModalContext{
 			Open:          &a.Welcome.Open,
 			Seen:          &a.Welcome.Seen,
-			ProductName:   a.Settings.ProductName,
+			ProductName:   productName,
 			OpenSettings:  func(sec settings.Section) { a.Settings.Open(sec); a.Navigate(SettingsPage) },
 			RenderDefault: renderDefault,
 		})

@@ -105,3 +105,4 @@ provider_cap_catalog_unknown: "Der Katalog enthält keine Eingabedetails für di
 provider_oauth_auto_models_hint: "Verfügbare Modelle werden nach der Anmeldung automatisch abgerufen."
 provider_discovering_models: "Modelle werden abgerufen…"
 provider_retry_models: "Modelle erneut abrufen"
+provider_managed: Verwaltet

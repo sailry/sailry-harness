@@ -1038,6 +1038,20 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 				return
 			}
 
+			// Only show the trailing provider pill on single-channel rows when
+			// models come from more than one distinct provider (avoids repeating
+			// the exact same provider name on every row in single-provider setups).
+			seenProviders := map[string]struct{}{}
+			for _, m := range o.Models {
+				if prov := strings.TrimSpace(m.Provider); prov != "" {
+					seenProviders[prov] = struct{}{}
+					if len(seenProviders) > 1 {
+						break
+					}
+				}
+			}
+			showProviderPill := len(seenProviders) > 1
+
 			lastSection := "\x00"
 			sectionIdx := 0
 			for _, g := range groups {
@@ -1078,7 +1092,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 						if m.Locked {
 							ui.Icon(c, icons.Shield).FontSize(12).Shrink(0).TextColor(p.MutedForeground)
 						}
-						if m.Provider != "" {
+						if showProviderPill && m.Provider != "" {
 							Badge(c, m.Provider, Neutral).Ellipsis("…").MaxWidth(128).Shrink(0)
 						}
 						o.speedToggle(c, m, change)

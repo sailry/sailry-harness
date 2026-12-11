@@ -105,3 +105,4 @@ provider_cap_catalog_unknown: "Le catalogue ne contient pas de détails d’entr
 provider_oauth_auto_models_hint: "Les modèles disponibles seront récupérés automatiquement après la connexion."
 provider_discovering_models: "Récupération des modèles…"
 provider_retry_models: "Réessayer les modèles"
+provider_managed: Géré

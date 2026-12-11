@@ -105,3 +105,4 @@ provider_cap_generates: Generates
 provider_oauth_auto_models_hint: "Available models will be fetched automatically after sign-in."
 provider_discovering_models: "Fetching models..."
 provider_retry_models: "Retry models"
+provider_managed: Managed

@@ -107,20 +107,17 @@ func Result(c *ui.Context, p ResultProps) ui.Element {
 	})
 }
 
-// DashedBorder returns a clearly legible semantic border color for dashed
+// DashedBorder returns a subtle, consistent border color for dashed
 // empty-state boxes across dark and light themes.
 func DashedBorder(p *theme.Palette) ui.Color {
-	if p.Dark {
-		return p.Foreground.Alpha(0.34)
-	}
-	return p.Foreground.Alpha(0.30)
+	return p.Foreground.Alpha(0.14)
 }
 
-// EmptyBox renders a compact, centered empty-state box with a legible rounded
+// EmptyBox renders a compact, centered empty-state box with a subtle rounded
 // dashed border, for overview cards, inspector tabs, panels, and dialogs.
 func EmptyBox(c *ui.Context, key any, text string) ui.Element {
 	pal := theme.Of(c)
-	return ui.Column(c.Key(key)).FillWidth().Center().Padding(20, 16).
+	return ui.Column(c.Key(key)).FillWidth().Center().Padding(16, 14).
 		Radius(pal.Radius).Border(1, DashedBorder(pal)).BorderStyle(ui.BorderDashed).Children(func() {
 		ui.Text(c.Key("text"), text).FontSize(RowFont).TextColor(pal.MutedForeground).TextAlign(ui.Center)
 	})

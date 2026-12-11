@@ -56,6 +56,9 @@ func isAccountAuth(auth preview.Auth) bool {
 // ProviderStatus is what a channel lacks: its key or its login; "" when it
 // lacks nothing.
 func ProviderStatus(ch *preview.Channel) string {
+	if ch.Managed {
+		return ""
+	}
 	switch {
 	case ch.Auth == preview.AuthKey && !ch.KeySet:
 		return "provider_status_missing_key"
@@ -307,7 +310,9 @@ func channelRow(c *ui.Context, m *Controller, ch *preview.Channel) {
 	ui.Column(c.Key(key)).Children(func() {
 		ui.Row(c.Key("row")).Padding(12, 0).Gap(12).AlignItems(ui.Center).Children(func() {
 			access := ch.API
-			if ch.Auth == preview.AuthOAuth {
+			if ch.Managed {
+				access = i18n.T(c, "provider_managed")
+			} else if ch.Auth == preview.AuthOAuth {
 				access = "OAuth"
 			}
 			var tags []string
@@ -394,10 +399,12 @@ func channelRow(c *ui.Context, m *Controller, ch *preview.Channel) {
 					kit.Tooltip(c, retryBtn, ch.ModelError)
 				}
 			}
-			if ui.Switch(c.Key("enabled"), &ch.Enabled).Label(i18n.T(c, "provider_enabled")+" "+ch.Name).Disabled(ch.ConfigurationReadOnly).Changed() && m.Live && m.ProviderActions.Enable != nil {
-				m.ProviderActions.Enable(ch.Node, ch.ID, ch.Revision, ch.Enabled)
+			if !ch.Managed {
+				if ui.Switch(c.Key("enabled"), &ch.Enabled).Label(i18n.T(c, "provider_enabled")+" "+ch.Name).Disabled(ch.ConfigurationReadOnly).Changed() && m.Live && m.ProviderActions.Enable != nil {
+					m.ProviderActions.Enable(ch.Node, ch.ID, ch.Revision, ch.Enabled)
+				}
+				channelMenu(c, m, ch)
 			}
-			channelMenu(c, m, ch)
 		})
 		if m.expanded == key {
 			channelModels(c, ch)

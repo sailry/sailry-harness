@@ -105,3 +105,4 @@ provider_cap_catalog_unknown: "В каталоге нет сведений о в
 provider_oauth_auto_models_hint: "Доступные модели будут загружены автоматически после входа."
 provider_discovering_models: "Загрузка моделей…"
 provider_retry_models: "Повторить загрузку"
+provider_managed: Управляемый

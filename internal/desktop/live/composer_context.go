@@ -143,7 +143,7 @@ func (r *Runtime) projectComposerQueue(x *conversationActions, ctx *composer.Con
 		}
 	}
 	x.settleGuidance()
-	x.reportHalt()
+	x.reportHalt(ctx.Queue)
 	x.reportUsage()
 	if pending := r.composerTrayOutgoing[x.cv.ID]; pending != nil {
 		outgoing := pending.Queued
@@ -329,12 +329,15 @@ func (x *conversationActions) reportUsage() {
 // reportHalt says once that the queue stopped sending: a warning after an
 // interruption, whose outcome is uncertain, and an error for a message that
 // was not sent. The rows stay ordinary queued rows.
-func (x *conversationActions) reportHalt() {
+func (x *conversationActions) reportHalt(queue []composer.Queued) {
 	session, state, ok := x.viewState()
 	if !ok || state.Page.Session != session.ID {
 		return // not read yet
 	}
 	halt := queueHalt(state.Page)
+	if halt != "" && !slices.ContainsFunc(queue, func(item composer.Queued) bool { return !item.Notice }) {
+		halt = ""
+	}
 	if !x.r.haltBegan(x.cv.ID, halt) {
 		return
 	}

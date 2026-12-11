@@ -45,3 +45,38 @@ func TestDesktopProfileSelection(t *testing.T) {
 		t.Fatalf("resolving the profile wrote a directory: %v", err)
 	}
 }
+
+func TestDesktopNameForLocale(t *testing.T) {
+	p := Desktop{
+		Name: "Sailry Create",
+		LocalizedNames: map[string]string{
+			"zh-CN": "灵帆",
+			"zh-TW": "靈帆",
+			"en":    "Sailry Create",
+		},
+	}
+	cases := []struct {
+		lang string
+		want string
+	}{
+		{"zh-CN", "灵帆"},
+		{"zh-Hans-CN", "灵帆"},
+		{"zh", "灵帆"},
+		{"zh-TW", "靈帆"},
+		{"zh-HK", "靈帆"},
+		{"zh-Hant", "靈帆"},
+		{"en", "Sailry Create"},
+		{"en-US", "Sailry Create"},
+		{"ja", "Sailry Create"},
+		{"", "Sailry Create"},
+	}
+	for _, tc := range cases {
+		if got := p.NameForLocale(tc.lang); got != tc.want {
+			t.Errorf("NameForLocale(%q) = %q, want %q", tc.lang, got, tc.want)
+		}
+	}
+	plain := Desktop{Name: "PlainApp"}
+	if got := plain.NameForLocale("zh-CN"); got != "PlainApp" {
+		t.Fatalf("plain fallback = %q, want PlainApp", got)
+	}
+}

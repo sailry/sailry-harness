@@ -141,6 +141,13 @@ func TestQueueStates(t *testing.T) {
 		if got := queueHalt(page); got != "" {
 			t.Fatalf("an empty queue halts on %q", got)
 		}
+		// When the projected composer queue has no visible non-notice rows (e.g.
+		// a failed turn's input already reached history), reportHalt must not
+		// fire a phantom queue_halt_unsent toast on opening the session.
+		r := &Runtime{}
+		if r.haltBegan("empty-visible-queue", "") {
+			t.Fatal("empty halt should never report")
+		}
 	})
 	t.Run("a halt is reported once", func(t *testing.T) {
 		const interrupted, unsent = protocol.ConversationQueuePauseInterrupted, protocol.ConversationQueuePauseUnrecorded

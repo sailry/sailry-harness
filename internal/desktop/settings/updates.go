@@ -139,7 +139,7 @@ func (u *Updater) start(s UpdateState, now time.Time) {
 func updates(c *ui.Context, m *Model) {
 	u := &m.Updater
 	p := theme.Of(c)
-	name := cmp.Or(m.ProductName, i18n.T(c, "app"))
+	name := cmp.Or(m.DisplayProductName(c.Locale()), i18n.T(c, "app"))
 	// The real updater reports its own state and toasts in every window.
 	live := m.UpdateActions
 	if live == nil {

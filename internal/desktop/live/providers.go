@@ -547,7 +547,11 @@ func (r *Runtime) projectNodeProviders() []viewmodel.Channel {
 				ch.ModelError = r.authorizations.modelErrors[ch.ID]
 			}
 		}
-		ch.ConfigurationReadOnly = p.Source != nil
+		ch.Managed = strings.TrimSpace(p.ManagedSource) != ""
+		ch.ConfigurationReadOnly = p.Source != nil || ch.Managed
+		if ch.Managed {
+			ch.Endpoint = ""
+		}
 		if p.Source != nil {
 			ch.Source = p.Source.Node.String()
 		}
