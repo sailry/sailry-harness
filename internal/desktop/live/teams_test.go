@@ -268,7 +268,7 @@ func TestTeamsProjection(t *testing.T) {
 		name := "Review"
 		info := protocol.PluginInfo{Summary: protocol.PluginSummary{Name: reference.Name, Digest: reference.Digest, SettingsRevision: reference.SettingsRevision}, Skills: []protocol.PluginSkill{{Name: "review", DisplayName: &name, DisplayLocales: map[string]string{"zh-CN": "审阅"}}}}
 		rows := skillRows(reference, info, "zh-CN")
-		if len(rows) != 1 || rows[0].ID != "fixture:review" || rows[0].Label != "审阅" {
+		if len(rows) != 1 || rows[0].ID != "fixture:review" || rows[0].Label != "/审阅" {
 			t.Fatal(rows)
 		}
 		info.Summary.Digest = "other"

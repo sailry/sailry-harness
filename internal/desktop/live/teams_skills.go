@@ -1,6 +1,8 @@
 package live
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -19,13 +21,17 @@ func skillPackages(snapshot protocol.Snapshot) []protocol.PluginReference {
 	return packages
 }
 
+func skillCommandLabel(skill protocol.PluginSkill, locale string) string {
+	return "/" + strings.TrimPrefix(localizedSkill(skill, locale), "/")
+}
+
 func skillRows(reference protocol.PluginReference, info protocol.PluginInfo, locale string) []composer.Reference {
 	if info.Summary.Name != reference.Name || info.Summary.Digest != reference.Digest || info.Summary.SettingsRevision != reference.SettingsRevision || info.Extension != nil && info.Extension.Scope == protocol.PluginScopeDesktop {
 		return nil
 	}
 	var rows []composer.Reference
 	for _, skill := range info.Skills {
-		rows = append(rows, composer.Reference{ID: reference.Name + ":" + skill.Name, Kind: composer.Skill, Label: localizedSkill(skill, locale), Description: skill.Description, Group: "reference_group_skills", Icon: icons.BookOpen})
+		rows = append(rows, composer.Reference{ID: reference.Name + ":" + skill.Name, Kind: composer.Skill, Label: skillCommandLabel(skill, locale), Description: skill.Description, Group: "reference_group_skills", Icon: icons.BookOpen})
 	}
 	return rows
 }
@@ -90,7 +96,7 @@ func (r *Runtime) skillReferences(cv *viewmodel.Conversation) []composer.Referen
 		}
 		rows = append(rows, composer.Reference{
 			ID: native.Package + ":" + native.Skill.Name, Kind: composer.Skill,
-			Label: localizedSkill(native.Skill, r.teams.locale), Description: native.Skill.Description,
+			Label: skillCommandLabel(native.Skill, r.teams.locale), Description: native.Skill.Description,
 			Group: "reference_group_skills", Icon: icons.BookOpen,
 		})
 	}

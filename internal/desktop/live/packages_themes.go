@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -69,6 +70,8 @@ func (r *Runtime) themeMarketForSource(sourceID string) *theme.Market {
 	state := root.packages
 	if sourceID != "" && root.App != nil && root.App.ThemeSources != nil {
 		if spec, ok := root.App.ThemeSources.Get(sourceID); ok && strings.TrimSpace(spec.CatalogURL) != "" {
+			state.themeMarketsMu.Lock()
+			defer state.themeMarketsMu.Unlock()
 			if state.themeMarkets == nil {
 				state.themeMarkets = map[string]*theme.Market{}
 			}
@@ -86,6 +89,14 @@ func (r *Runtime) themeMarketForSource(sourceID string) *theme.Market {
 		}
 	}
 	return state.market
+}
+
+func (r *Runtime) themeSourceHeaders(sourceID string, ctx context.Context) (http.Header, error) {
+	market := r.themeMarketForSource(sourceID)
+	if market == nil || market.Headers == nil {
+		return nil, nil
+	}
+	return market.Headers(ctx)
 }
 
 func (r *Runtime) themeCatalogView(sourceID string, refresh bool) ([]viewmodel.MarketTheme, bool, bool) {
@@ -172,7 +183,7 @@ func (r *Runtime) themeCatalogRowsFor(sourceID string) []viewmodel.MarketTheme {
 			LightPreviewURL: market.PreviewURL(listing.Commit, entry, "light"),
 			DarkPreviewURL:  market.PreviewURL(listing.Commit, entry, "dark"),
 			Installed:       installed,
-			Current:         r.App.Theme == entry.ID,
+			Current:         installed && r.App.Theme == entry.ID,
 		}
 		if description := entry.DescriptionLocales[i18n.Match(r.packageLocale())]; description != "" {
 			row.Description = description
@@ -355,4 +366,47 @@ func (r *Runtime) themeReport(c *ui.Context, err error, succeeded, failed, unkno
 		err = fileActionFault(protocol.ErrorCodeInvalidRequest, err.Error())
 	}
 	r.reportKeys(c, err, failed, failed, unknown)
+}
+
+func (r *Runtime) pickCustomBackground() {
+	if r.attachments.native.PickFiles == nil {
+		return
+	}
+	profileDir := filepath.Dir(r.packages.profile.Root)
+	r.attachments.native.PickFiles(func(paths []string) {
+		if len(paths) == 0 {
+			return
+		}
+		selected := paths[0]
+		r.packages.bgGen++
+		gen := r.packages.bgGen
+		r.async(func() {
+			name, err := theme.ImportCustomBackground(r.ctx, profileDir, selected)
+			r.enqueue(func(c *ui.Context) {
+				if r.packages.bgGen != gen {
+					return
+				}
+				if err != nil {
+					kit.Toast(c, kit.Failed, i18n.T(c, "appearance_background_invalid"))
+					return
+				}
+				bg := r.App.CustomBackground
+				if bg.File == "" && bg.Opacity == 0 && !bg.AutoDim && bg.Dim == 0 {
+					bg = theme.DefaultCustomBackground
+				}
+				bg.File = name
+				r.App.CustomBackground = bg.Normalized()
+				kit.Toast(c, kit.Done, i18n.T(c, "appearance_background_saved"))
+			})
+		})
+	})
+}
+
+func (r *Runtime) clearCustomBackground() {
+	r.packages.bgGen++
+	r.App.CustomBackground.File = ""
+	profileDir := filepath.Dir(r.packages.profile.Root)
+	r.async(func() {
+		theme.ClearCustomBackground(profileDir)
+	})
 }

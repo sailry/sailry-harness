@@ -123,3 +123,82 @@ func TestProviderInputsFollowCatalogWithoutReplacingOverrides(t *testing.T) {
 		assertSaved(revision, step.inputs, step.vision)
 	}
 }
+
+func TestManagedProviderPreservesMediaCapabilitiesAcrossCatalogRefresh(t *testing.T) {
+	t.Parallel()
+	_, _, storage := schemaFixture(t)
+	ctx := t.Context()
+
+	imgModel := protocol.DefaultConversationModel()
+	imgModel.ID = "image-fast"
+	imgModel.Context, imgModel.Output = 128_000, 16_384
+	imgModel.Inputs = []string{"text", "image"}
+	imgModel.Outputs = []string{"image"}
+	imgModel.Generates = []protocol.MediaGeneration{protocol.MediaGenerationImage}
+
+	vidModel := protocol.DefaultConversationModel()
+	vidModel.ID = "video-fast"
+	vidModel.Context, vidModel.Output = 128_000, 16_384
+	vidModel.Inputs = []string{"text"}
+	vidModel.Outputs = []string{"video"}
+	vidModel.Generates = []protocol.MediaGeneration{protocol.MediaGenerationVideo}
+
+	provider := protocol.DefaultConversationProvider()
+	provider.ManagedSource = "sailry-cloud"
+	provider.Name = "Sailry Cloud"
+	provider.Api = protocol.ConversationModelApiChatCompletions
+	provider.Authentication = protocol.AuthenticationApiKey
+	provider.Endpoint = "https://cloud.example.com/v1"
+	provider.Enabled = true
+	provider.Models = []protocol.ConversationModel{imgModel, vidModel}
+	provider.DefaultModel = "image-fast"
+
+	var synced protocol.ConversationProvider
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		var err error
+		synced, _, err = SyncManagedProvider(ctx, db, provider)
+		return err
+	}); err != nil {
+		t.Fatalf("SyncManagedProvider: %v", err)
+	}
+
+	// Simulate a public models.dev catalog refresh that does not know about
+	// Sailry Cloud's custom model IDs.
+	var refreshEvents []protocol.Event
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		var err error
+		refreshEvents, err = refreshProviderMetadata(ctx, db)
+		return err
+	}); err != nil {
+		t.Fatalf("refreshProviderMetadata: %v", err)
+	}
+	if len(refreshEvents) != 0 {
+		t.Fatalf("managed provider must not be rewritten by catalog refresh, got events: %+v", refreshEvents)
+	}
+
+	if err := storage.Node.Read(ctx, func(db *sql.Conn) error {
+		saved, err := readProviderConfiguration(ctx, db, synced.ID)
+		if err != nil {
+			return err
+		}
+		if saved == nil || saved.Provider == nil || saved.Provider.Revision != synced.Revision {
+			return fmt.Errorf("unexpected managed provider after refresh: %+v", saved)
+		}
+		if got := saved.Provider.Models[0]; !reflect.DeepEqual(got.Inputs, []string{"text", "image"}) ||
+			!reflect.DeepEqual(got.Outputs, []string{"image"}) ||
+			!reflect.DeepEqual(got.Generates, []protocol.MediaGeneration{protocol.MediaGenerationImage}) {
+			return fmt.Errorf("image model capabilities wiped: %+v", got)
+		}
+		if got := saved.Provider.Models[1]; !reflect.DeepEqual(got.Outputs, []string{"video"}) ||
+			!reflect.DeepEqual(got.Generates, []protocol.MediaGeneration{protocol.MediaGenerationVideo}) {
+			return fmt.Errorf("video model capabilities wiped: %+v", got)
+		}
+		mp, present, err := MediaProvider(ctx, db, protocol.MediaKindImage, protocol.MediaBinding{Provider: synced.ID, Model: "image-fast"})
+		if err != nil || !present || mp == nil {
+			return fmt.Errorf("MediaProvider(image-fast) failed after refresh: mp=%v present=%v err=%v", mp != nil, present, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -213,8 +213,15 @@ func OverviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32, 
 		if o.CustomBody != nil {
 			pad = 0
 		}
-		panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).Padding(pad).Width(OverviewWidth).Label(title)
+		overviewShadow(c, panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).Padding(pad).Width(OverviewWidth).Label(title))
 	}
+}
+
+func overviewShadow(c *ui.Context, el ui.Element) ui.Element {
+	if theme.Of(c).Dark {
+		return el.NoShadow().Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.22))
+	}
+	return el.NoShadow().Shadow(0, 3, 10, 0, ui.RGBA(0, 0, 0, 0.07))
 }
 
 // OverviewCardShown reports whether the overview is a session's, which has
@@ -248,8 +255,8 @@ func OverviewCard(c *ui.Context, s *OverviewState, o *Overview, maxHeight float3
 	if title == "" {
 		title = i18n.T(c, "chat_assets_title")
 	}
-	card := kit.Floating(c, ui.Column(c.Key("overview-card"))).Width(OverviewWidth).Shrink(0).Clip().Radius(16).
-		Border(1, theme.Of(c).Border).Role(ui.RoleComplementary).Label(title)
+	card := overviewShadow(c, kit.Floating(c, ui.Column(c.Key("overview-card"))).Width(OverviewWidth).Shrink(0).Clip().Radius(16).
+		Border(1, theme.Of(c).Border).Role(ui.RoleComplementary).Label(title))
 	card.Children(func() {
 		if o.CustomBody != nil {
 			ui.Column(c.Key("overview-custom")).FillWidth().MaxHeight(maxHeight).Clip().Children(func() {

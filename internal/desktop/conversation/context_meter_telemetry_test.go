@@ -164,7 +164,7 @@ func TestQuotaPopoverSingleMeterTileDoesNotCollapseHeight(t *testing.T) {
 			}})
 			tile := renderQuotaMeterTile(c, "single-check", Row{
 				Key: "seven_day", Label: "7d", Value: "97%", Detail: "12-10 20:29", Meter: true, Progress: 97,
-			}, true)
+			}, true, true)
 			bounds = tile.Bounds()
 		})
 	}, 400, 400)
@@ -177,5 +177,41 @@ func TestQuotaPopoverSingleMeterTileDoesNotCollapseHeight(t *testing.T) {
 	texts := tt.Texts()
 	if !slices.Contains(texts, "Credits") || !slices.Contains(texts, "24122.97") || !slices.Contains(texts, "97%") {
 		t.Fatalf("quota popover missing expected texts: %q", texts)
+	}
+}
+
+func TestUsageDetailsRendersSemanticMeterTiles(t *testing.T) {
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		ui.Column(c).Width(428).Padding(14, 16).Children(func() {
+			usageDetails(c, Metric{
+				ID:    "antigravity",
+				Label: "Antigravity",
+				Value: "37.6%",
+				Rows: []Row{
+					{Key: "agy_gemini_five_hour", Label: "Gemini 5h", Value: "97.7%", Meter: true, Progress: 97.7},
+					{Key: "agy_gemini_seven_day", Label: "Gemini 7d", Value: "37.6%", Meter: true, Progress: 37.6},
+					{Key: "agy_claude_gpt_five_hour", Label: "Claude / GPT 5h", Value: "100%", Meter: true, Progress: 100},
+					{Key: "agy_claude_gpt_seven_day", Label: "Claude / GPT 7d", Value: "100%", Meter: true, Progress: 100},
+				},
+			})
+		})
+	}, 480, 300)
+	tt.SetLocale("en")
+	tt.Frame()
+
+	texts := tt.Texts()
+	for _, want := range []string{"Antigravity", "Gemini 5h", "97.7%", "Gemini 7d", "37.6%", "Claude / GPT 5h", "Claude / GPT 7d", "100%"} {
+		if !slices.Contains(texts, want) {
+			t.Fatalf("usageDetails missing %q in %q", want, texts)
+		}
+	}
+	if slices.Contains(texts, "—") {
+		t.Fatalf("unexpected empty reset placeholder in %q", texts)
+	}
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleProgress {
+			t.Fatalf("unexpected legacy RoleProgress bar %q in redesigned usage card", info.Name)
+		}
 	}
 }

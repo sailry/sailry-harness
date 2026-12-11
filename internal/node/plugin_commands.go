@@ -1,11 +1,13 @@
 package node
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/link"
@@ -521,7 +523,24 @@ func (node *Node) readPluginCommand(ctx context.Context, caller protocol.NodeID,
 	case *protocol.CommandReadCatalogPluginInfoPayload:
 		var info protocol.PluginInfo
 		var err error
-		if input.Source == protocol.PluginCatalogSourceOfficial {
+		if sourceID := strings.TrimSpace(input.SourceID); sourceID != "" && sourceID != MarketSourceOfficial {
+			spec, ok := node.resolveMarketSource(ctx, protocol.MarketKindPlugins, sourceID)
+			if !ok {
+				err = &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "plugin market source is not registered"}
+			} else if spec.DownloadPlugin == nil {
+				err = &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "plugin market source does not support archive download"}
+			} else {
+				ver := ""
+				if input.Version != nil {
+					ver = strings.TrimSpace(*input.Version)
+				}
+				var data []byte
+				data, err = spec.DownloadPlugin(ctx, input.ID, ver)
+				if err == nil {
+					info, err = node.plugins.manager.InspectArchive(ctx, bytes.NewReader(data), int64(len(data)), input.ID)
+				}
+			}
+		} else if input.Source == protocol.PluginCatalogSourceOfficial {
 			selection, inspectErr := node.plugins.manager.InspectOfficial(ctx, input.ID, input.Version, false)
 			info, err = selection.Info, inspectErr
 		} else if input.Version != nil {

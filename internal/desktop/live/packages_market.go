@@ -307,7 +307,11 @@ func officialPackageSelection(info protocol.PluginInfo) (protocol.PluginCatalogS
 }
 
 func (r *Runtime) installOfficialSelection(selection protocol.PluginCatalogSelection, revision uint64, mode protocol.PluginInstallMode, finish func()) {
-	r.packageCommand(protocol.Command{Kind: "install_catalog_plugin", Data: protocol.CommandInstallCatalogPluginPayload{Selection: selection, ExpectedRevision: revision, Mode: mode}}, func(_ protocol.Output, ok bool) {
+	r.installCatalogSelection(selection, "", revision, mode, finish)
+}
+
+func (r *Runtime) installCatalogSelection(selection protocol.PluginCatalogSelection, sourceID string, revision uint64, mode protocol.PluginInstallMode, finish func()) {
+	r.packageCommand(protocol.Command{Kind: "install_catalog_plugin", Data: protocol.CommandInstallCatalogPluginPayload{Selection: selection, SourceID: sourceID, ExpectedRevision: revision, Mode: mode}}, func(_ protocol.Output, ok bool) {
 		if ok {
 			delete(r.packages.updates, selection.Info.Summary.Name)
 			r.projectPackages()
@@ -319,6 +323,31 @@ func (r *Runtime) installOfficialSelection(selection protocol.PluginCatalogSelec
 // installCatalogEntry installs the catalog's entry; finish runs once when the
 // installation ends or is not started.
 func (r *Runtime) installCatalogEntry(entry protocol.PluginCatalogEntry, source protocol.PluginCatalogSource, revision uint64, mode protocol.PluginInstallMode, version *string, finish func()) {
+	sourceID := ""
+	if r.App != nil && r.App.Settings != nil && r.App.Settings.Model != nil {
+		sourceID = r.App.Settings.Model.ActiveSourceID(protocol.MarketKindPlugins, r.packageLocale())
+	}
+	if sourceID != "" && sourceID != string(protocol.PluginCatalogSourceOfficial) && sourceID != string(protocol.PluginCatalogSourceThirdParty) {
+		ver := version
+		if ver == nil && entry.Version != nil {
+			ver = entry.Version
+		}
+		r.async(func() {
+			selection, err := r.inspectCatalogPackage(entry.ID, sourceID, ver)
+			if err == nil {
+				err = r.ensureDesktopPackage(selection.Info)
+			}
+			r.enqueue(func(c *ui.Context) {
+				if err != nil {
+					finish()
+					r.packageReport(c, err)
+					return
+				}
+				r.installCatalogSelection(selection, sourceID, revision, mode, finish)
+			})
+		})
+		return
+	}
 	if source == protocol.PluginCatalogSourceOfficial {
 		r.async(func() {
 			selection, err := r.inspectOfficialPackage(entry.ID, version)

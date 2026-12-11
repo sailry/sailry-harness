@@ -23,7 +23,8 @@ func (s *State) editChipPositions(start, end, inserted int) {
 		if len(r.chipStarts) == 0 {
 			continue
 		}
-		width := 1 + utf8.RuneCountInString(strings.TrimPrefix(r.Label, "@"))
+		_, label := tokenParts(r)
+		width := 1 + utf8.RuneCountInString(label)
 		var starts []int
 		for j, at := range r.chipStarts {
 			switch {

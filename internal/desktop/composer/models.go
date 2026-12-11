@@ -31,7 +31,7 @@ const (
 
 // The unified compact Scheme 1 picker width matches kit.ModelSelect.
 const (
-	pickerWidth   = 380
+	pickerWidth   = 368
 	pickerHeight  = 420
 	pickerReserve = 200
 	// windowInset is how far a popover stays from the window's sides.
@@ -459,7 +459,7 @@ func (s *State) sizePopover(panel ui.Element) {
 func (s *State) popoverWidth(c *ui.Context, pad float32) float32 {
 	width := panelWidth + 2*pad
 	if s.layer == layerModels {
-		width = pickerWidth + 2*(pad+1)
+		width = pickerWidth + 2*pad
 	}
 	w, _ := c.Size()
 	return min(width, max(0, w-2*windowInset))

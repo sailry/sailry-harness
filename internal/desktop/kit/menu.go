@@ -67,6 +67,8 @@ type Item struct {
 	index                     int
 	label, trailing, shortcut string
 	description               string
+	badge                     string
+	badgeTone                 Tone
 	icon                      *ui.SVG
 	image                     bool
 	mark                      func()
@@ -247,6 +249,12 @@ func (it *Item) Warning() *Item { it.warning = true; return it }
 // Trailing shows muted text after the label.
 func (it *Item) Trailing(text string) *Item { it.trailing = text; return it }
 
+// Badge shows a small pill tag at the trailing end of the item row.
+func (it *Item) Badge(text string, tone Tone) *Item {
+	it.badge, it.badgeTone = text, tone
+	return it
+}
+
 // Shortcut shows the keys that do the same, muted, at the end.
 func (it *Item) Shortcut(text string) *Item { it.shortcut = text; return it }
 
@@ -324,7 +332,8 @@ func (m *Menu) rows(c *ui.Context, parts ui.MenuParts, o MenuOptions, ch *choice
 		}
 		row.Label(it.label).Disabled(it.disabled).PaddingX(8).Gap(4).Radius(min(p.Radius, 8)).
 			AlignItems(ui.Center).Shrink(0).Transition(menuRow)
-		described := Choice{Label: it.label, Description: it.description, Icon: it.icon, Tint: it.tint,
+		described := Choice{Label: it.label, Description: it.description, Badge: it.badge, BadgeTone: it.badgeTone,
+			Icon: it.icon, Tint: it.tint,
 			Checked: it.checked, Warning: it.warning, Disabled: it.disabled, Highlighted: row.Highlighted()}
 		if it.description != "" {
 			choiceLook(c, row.MaxWidth(400), described)
@@ -363,6 +372,9 @@ func (m *Menu) rows(c *ui.Context, parts ui.MenuParts, o MenuOptions, ch *choice
 			}
 			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
 				Level(c, ui.Text(c, it.label).FontSize(RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0), 14, it.label)
+				if it.badge != "" {
+					Badge(c, it.badge, it.badgeTone).Shrink(0)
+				}
 				if it.trailing != "" {
 					ui.Text(c, it.trailing).FontSize(CaptionFont).SingleLine().Shrink(0).TextColor(muted)
 				}
@@ -399,6 +411,8 @@ func (m *Menu) rows(c *ui.Context, parts ui.MenuParts, o MenuOptions, ch *choice
 // Choice is what a ChoiceRow shows.
 type Choice struct {
 	Label, Description string
+	Badge              string
+	BadgeTone          Tone
 	// Icon shows in a tile before the texts; a row without one has no tile.
 	Icon *ui.SVG
 	// Tint is the tile's color, one of theme.Tints or Tint's; the zero
@@ -487,6 +501,9 @@ func choiceContent(c *ui.Context, o Choice) {
 			}
 		}
 	})
+	if o.Badge != "" {
+		Badge(c, o.Badge, o.BadgeTone).Shrink(0)
+	}
 }
 
 // menuGap keeps a menu gap apart from its trigger on the side it shows,

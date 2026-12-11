@@ -239,6 +239,11 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 				return err
 			}
 		}
+		if options.Assembly.DefaultSuggestionsDisabled {
+			if err := store.EnsureDefaultSuggestionsDisabled(ctx, db); err != nil {
+				return err
+			}
+		}
 		for _, mod := range options.Assembly.Modules {
 			if migrator, ok := mod.(moduleapi.ProfileMigrator); ok {
 				if err := migrator.MigrateProfile(ctx, db); err != nil {
@@ -1179,6 +1184,11 @@ func (node *Node) executeCommand(ctx context.Context, job commandJob, prepared s
 				var saved protocol.RoleProfile
 				saved, changes, operationErr = store.InstallMarketBot(ctx, db, job.marketBot.Entry, job.marketBot.Repository, input.Locale, input.Role, input.ExpectedRevision, node.dispatch.clock.Now())
 				output = protocol.Output{Kind: "role", Data: saved}
+				if operationErr == nil && strings.TrimSpace(input.SourceID) != "" {
+					if spec, ok := node.resolveMarketSource(ctx, protocol.MarketKindBots, input.SourceID); ok && spec.ReportInstall != nil {
+						reportMarketInstall(spec.ReportInstall, input.BotID)
+					}
+				}
 			case job.request.Command.Kind == "install_role_skill":
 				input := job.request.Command.Data.(*protocol.InstallRoleSkill)
 				output, changes, operationErr = store.ExecuteTeamCommandAt(ctx, db, protocol.Command{
@@ -1409,4 +1419,15 @@ func response(output protocol.Output, err error) link.Response {
 		return link.Response{Output: output}
 	}
 	return link.Response{Fault: nodeFault(err).(*protocol.Fault)}
+}
+
+func reportMarketInstall(fn func(context.Context, string), id string) {
+	if fn == nil {
+		return
+	}
+	go func() {
+		rctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		fn(rctx, id)
+	}()
 }

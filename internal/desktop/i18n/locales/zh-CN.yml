@@ -2333,3 +2333,31 @@ market_bot_access_readonly: 只读
 market_bot_prompt: 角色提示词
 market_bot_private_skills: 专属技能
 market_bot_skills_count: '%{count} 个技能'
+appearance_color_schemes: 色彩主题
+appearance_scheme_default: 默认中性
+appearance_scheme_ocean: 晴空钴蓝
+appearance_scheme_nord: 北欧极光
+appearance_scheme_everforest: 苍林护眼
+appearance_scheme_warm_paper: 暖纸琥珀
+appearance_scheme_catppuccin: 暮紫星夜
+appearance_scheme_rose_pine: 绯松玫瑰
+appearance_scheme_tokyo_night: 东京霓虹
+appearance_scheme_graphite: 极简石墨
+appearance_background: 自定义背景图
+appearance_background_choose: 选择图片
+appearance_background_change: 更换图片
+appearance_background_clear: 清除
+appearance_background_empty: 未选择自定义背景图
+appearance_background_auto_dim: 暗色自动压暗
+appearance_background_auto_dim_detail: 深色模式下自动压暗背景，保持文字清晰可读
+appearance_background_dim: 暗色压暗强度
+appearance_background_opacity: 背景不透明度
+appearance_background_saved: 背景图已更新
+appearance_background_invalid: 无法加载图片，请选择 PNG、JPG 或 WebP 格式
+appearance_scheme_gruvbox: 复古暖棕
+appearance_scheme_solarized: 日光护眼
+appearance_scheme_dracula: 德古拉紫
+appearance_scheme_kanagawa: 浮世浪青
+appearance_scheme_one_dark: 原子靛蓝
+appearance_scheme_ayu: 柑橘晨光
+appearance_scheme_github: 极客海蓝

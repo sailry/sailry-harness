@@ -2333,3 +2333,31 @@ market_bot_access_readonly: 読み取り専用
 market_bot_prompt: ロールプロンプト
 market_bot_private_skills: 専用スキル
 market_bot_skills_count: '%{count} 件のスキル'
+appearance_color_schemes: カラースキーム
+appearance_scheme_default: デフォルト
+appearance_scheme_ocean: オーシャン
+appearance_scheme_nord: ノード
+appearance_scheme_everforest: エバーフォレスト
+appearance_scheme_warm_paper: ウォームペーパー
+appearance_scheme_catppuccin: キャットプッチーノ
+appearance_scheme_rose_pine: ロゼパイン
+appearance_scheme_tokyo_night: トウキョウナイト
+appearance_scheme_graphite: グラファイト
+appearance_background: カスタム背景画像
+appearance_background_choose: 画像を選択
+appearance_background_change: 画像を変更
+appearance_background_clear: クリア
+appearance_background_empty: カスタム背景画像が選択されていません
+appearance_background_auto_dim: ダークモードで自動減光
+appearance_background_auto_dim_detail: ダークモード時に明るい背景を自動で暗くします
+appearance_background_dim: ダークモード減光
+appearance_background_opacity: 画像の不透明度
+appearance_background_saved: 背景画像を更新しました
+appearance_background_invalid: 画像を読み込めませんでした（PNG、JPG、WebP対応）
+appearance_scheme_gruvbox: Gruvbox
+appearance_scheme_solarized: Solarized
+appearance_scheme_dracula: Dracula
+appearance_scheme_kanagawa: 神奈川
+appearance_scheme_one_dark: One Dark
+appearance_scheme_ayu: Ayu
+appearance_scheme_github: GitHub

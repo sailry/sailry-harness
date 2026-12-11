@@ -465,3 +465,47 @@ func TestPickerLeadingInsertArrowNavigationAndRightTextPreserved(t *testing.T) {
 		}
 	})
 }
+
+func TestSlashSkillChipAndFullWidthPicker(t *testing.T) {
+	uitest.Parallel(t)
+	state := composer.New(preview.DemoModel)
+	tt := trayOf(state, &owner{}, "en", func() *composer.Context {
+		return &composer.Context{
+			Models: []composer.Model{{ID: preview.DemoModel}},
+			Commands: []composer.Reference{
+				{ID: "office:pdf", Kind: composer.Skill, Label: "/PDF", Description: "Read and edit PDF documents", Group: "reference_group_skills", Icon: icons.BookOpen},
+			},
+			Activity: composer.Activity{Connected: true},
+		}
+	})
+	if err := tt.Click(i18n.In("en", "composer")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("/")
+	tt.Frame()
+	list, ok := tt.AccessByRole(ui.RoleList, i18n.In("en", "composer_commands"))
+	if !ok {
+		t.Fatalf("slash picker list did not open: %+v", tt.AccessAll())
+	}
+	if list.Bounds.W <= 460 {
+		t.Fatalf("picker width = %.1f, want full composer width (> 460)", list.Bounds.W)
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	if state.Draft != "/PDF " || len(state.References) != 1 || state.References[0].ID != "office:pdf" || state.References[0].Label != "/PDF" {
+		t.Fatalf("choosing /PDF skill left draft=%q refs=%+v", state.Draft, state.References)
+	}
+	// Moving caret back to the end of /PDF must not re-open the slash picker.
+	tt.Key(0, ui.KeyLeft)
+	tt.Frame()
+	if _, open := tt.AccessByRole(ui.RoleList, i18n.In("en", "composer_commands")); open {
+		t.Fatal("slash picker re-opened on an inserted /PDF chip")
+	}
+	// Backspace at the end of /PDF deletes the whole chip atomically.
+	tt.Key(0, ui.KeyBackspace)
+	tt.Frame()
+	if state.Draft != " " || len(state.References) != 0 {
+		t.Fatalf("backspace on /PDF chip left draft=%q refs=%+v", state.Draft, state.References)
+	}
+}

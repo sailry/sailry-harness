@@ -327,6 +327,9 @@ func (mounted *windowDockedConversation) sessions() []protocol.Session {
 			matching = append(matching, all[i])
 		}
 	}
+	slices.SortStableFunc(matching, func(a, b protocol.Session) int {
+		return cmp.Compare(b.CreationOrder, a.CreationOrder)
+	})
 	return matching
 }
 
@@ -364,11 +367,19 @@ func (mounted *windowDockedConversation) selectTarget() {
 		return
 	}
 	all := r.visibleSessions()
+	var best *protocol.Session
 	for i := len(all) - 1; i >= 0; i-- {
-		if !r.conversationCache[all[i].ID].state.Removed && mounted.match(all[i]) {
-			mounted.showSession(all[i].ID, false)
-			return
+		if r.conversationCache[all[i].ID].state.Removed || !mounted.match(all[i]) {
+			continue
 		}
+		if best == nil || all[i].CreationOrder > best.CreationOrder {
+			s := all[i]
+			best = &s
+		}
+	}
+	if best != nil {
+		mounted.showSession(best.ID, false)
+		return
 	}
 	mounted.newDraft(nil)
 }
@@ -709,7 +720,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			context.SingleModel, context.HideDevelopment = true, profile.HideDevelopment
 			context.Models, context.Teams = models, nil
 			context.Commands = slices.DeleteFunc(slices.Clone(context.Commands), func(ref composer.Reference) bool {
-				return ref.Kind != composer.Compact
+				return ref.Kind != composer.Compact && ref.Kind != composer.Skill
 			})
 			comp.Team, comp.MemberModels = "", nil
 			if len(models) == 0 {
@@ -945,6 +956,9 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 		if mounted.spec.HideTurnChanges {
 			ensureLocal().Session.HideTurnChanges = true
 		}
+		if mounted.spec.ReplyFooter != nil {
+			ensureLocal().Session.ReplyFooter = mounted.spec.ReplyFooter
+		}
 		if resourceSource != nil {
 			localSession := &ensureLocal().Session
 			localSession.OpenTurnLink = resourceSource.openTurnLink
@@ -956,7 +970,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 		}
 		slot := fmt.Sprintf("docked/%p/%s", mounted, display.ID)
 		renderWithOverview(func() {
-			r.drawDockedConversation(c, slot, display, comp, context, actions, mounted.spec.Draft == nil)
+			r.drawDockedConversation(c, slot, display, comp, context, actions, mounted.spec.Draft == nil, mounted.spec.EmptyState)
 		})
 	})
 }
@@ -1113,6 +1127,9 @@ func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context) {
 			}
 			if mounted.spec.HideTurnChanges {
 				cv.Session.HideTurnChanges = true
+			}
+			if mounted.spec.ReplyFooter != nil {
+				cv.Session.ReplyFooter = mounted.spec.ReplyFooter
 			}
 			history.messages.Aside = aside
 			conversation.View(c, history.messages, cv.ID, cv.Turns, &cv.Session, actions)

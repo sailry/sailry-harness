@@ -71,6 +71,16 @@ func FormatTimestampMs(unixMs int64) string {
 	return kit.FormatTimestampMs(unixMs, time.Now())
 }
 
+// FormatAge renders t as a compact relative age ("45s", "12m", "1h", "2d").
+func FormatAge(t time.Time) string {
+	return kit.FormatAge(t, time.Now())
+}
+
+// FormatAgeAt renders t relative to now using FormatAge's rules.
+func FormatAgeAt(t, now time.Time) string {
+	return kit.FormatAge(t, now)
+}
+
 // FormatDuration formats an elapsed run duration (e.g. "9s", "1m05s", "1h02m05s").
 func FormatDuration(d time.Duration) string {
 	return kit.FormatDuration(d)
@@ -117,6 +127,8 @@ const (
 	DialogTitleFont = kit.DialogTitleFont
 	// RowFont is the font size of a list row's title and description.
 	RowFont = kit.RowFont
+	// IconFont is the standard glyph size for inline and icon-button icons.
+	IconFont = kit.IconFont
 	// CaptionFont is the font size of quiet metadata such as timestamps and tags.
 	CaptionFont = kit.CaptionFont
 	// TitleGap is the vertical space between a row's title and description or tags.

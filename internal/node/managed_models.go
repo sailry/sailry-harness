@@ -114,6 +114,7 @@ func (h *nodeManagedModelHost) SyncManagedProvider(ctx context.Context, spec mod
 			cm.DefaultEffort = defaultEffort
 		}
 		cm.Capabilities = caps
+		cm.CustomCapabilities = true
 		cm.Inputs = slices.Clone(m.Inputs)
 		cm.Outputs = slices.Clone(m.Outputs)
 		var generates []protocol.MediaGeneration
@@ -127,7 +128,7 @@ func (h *nodeManagedModelHost) SyncManagedProvider(ctx context.Context, spec mod
 				if !slices.Contains(generates, protocol.MediaGenerationVideo) {
 					generates = append(generates, protocol.MediaGenerationVideo)
 				}
-			case "audio", "speech":
+			case "audio", "speech", "music":
 				if !slices.Contains(generates, protocol.MediaGenerationSpeech) {
 					generates = append(generates, protocol.MediaGenerationSpeech)
 				}
@@ -194,6 +195,7 @@ func (node *Node) resolveManagedModel(ctx context.Context, binding model.Binding
 		Provider:  binding.Provider,
 		Model:     binding.Config.Model,
 		SessionID: binding.Session,
+		TurnID:    binding.Turn,
 	})
 	if err != nil {
 		return nil, true, err
@@ -235,7 +237,7 @@ func (node *Node) hasManagedRuntime(sourceID string) bool {
 	return ok
 }
 
-func (node *Node) resolveManagedMediaBinding(ctx context.Context, provider protocol.ConversationProvider, name string, session protocol.SessionID) (model.Binding, error) {
+func (node *Node) resolveManagedMediaBinding(ctx context.Context, provider protocol.ConversationProvider, name string, session protocol.SessionID, turn protocol.TurnID) (model.Binding, error) {
 	sourceID := strings.TrimSpace(provider.ManagedSource)
 	if sourceID == "" {
 		return model.Binding{}, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "provider is not managed"}
@@ -259,6 +261,7 @@ func (node *Node) resolveManagedMediaBinding(ctx context.Context, provider proto
 		Provider:  provider,
 		Model:     name,
 		SessionID: session,
+		TurnID:    turn,
 	})
 	if err != nil {
 		return model.Binding{}, err

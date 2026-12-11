@@ -45,6 +45,7 @@ type ManagedModelRequest struct {
 	Provider  protocol.ConversationProvider
 	Model     string
 	SessionID protocol.SessionID
+	TurnID    protocol.TurnID
 }
 
 // ManagedModelExecution overrides runtime transport credentials (without

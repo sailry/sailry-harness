@@ -607,6 +607,9 @@ type Assembly struct {
 	// DisableManagementRoutes excludes the shared hooks and remote host/runtime
 	// administration commands from this product. Existing assemblies retain them.
 	DisableManagementRoutes bool
+	// DefaultSuggestionsDisabled turns off background follow-up suggestions by
+	// default when a profile has not saved an explicit preference.
+	DefaultSuggestionsDisabled bool
 	// ConfigureMarketSources lets downstream products customize, replace, or add
 	// plugin, skill, and bot market sources before the Node serves requests.
 	ConfigureMarketSources func(*MarketSourceRegistry)

@@ -219,15 +219,23 @@ type retiredLook struct {
 // registry is the themes in use. It is replaced whole, never changed, so
 // every window's frame reads one consistent set.
 type registry struct {
-	packages []*Package
-	looks    map[key]look
-	byWidget map[*ui.Theme]*Palette
+	packages    []*Package
+	looks       map[key]look
+	schemeLooks map[key]look
+	byWidget    map[*ui.Theme]*Palette
 	// neutral is, by a look's widget theme, the one Neutral returns for it.
 	neutral map[*ui.Theme]*ui.Theme
 }
 
 func (r *registry) appearance(id string, dark bool) look {
 	if selected, ok := r.looks[key{id, dark}]; ok {
+		return selected
+	}
+	return r.looks[key{BuiltinID, dark}]
+}
+
+func (r *registry) schemeAppearance(schemeID string, dark bool) look {
+	if selected, ok := r.schemeLooks[key{schemeID, dark}]; ok {
 		return selected
 	}
 	return r.looks[key{BuiltinID, dark}]
@@ -251,7 +259,7 @@ func Packages() []*Package { return current.Load().packages }
 func SetInstalled(installed []*Package) {
 	changing.Lock()
 	defer changing.Unlock()
-	next := &registry{packages: []*Package{Builtin}, looks: map[key]look{}, byWidget: map[*ui.Theme]*Palette{}, neutral: map[*ui.Theme]*ui.Theme{}}
+	next := &registry{packages: []*Package{Builtin}, looks: map[key]look{}, schemeLooks: map[key]look{}, byWidget: map[*ui.Theme]*Palette{}, neutral: map[*ui.Theme]*ui.Theme{}}
 	for _, pkg := range installed {
 		replaced := false
 		for index, existing := range next.packages {
@@ -285,6 +293,33 @@ func SetInstalled(installed []*Package) {
 				neutral = previous.neutral[styles.widget]
 			}
 			next.looks[id] = styles
+			next.byWidget[styles.widget], next.byWidget[neutral] = styles.palette, styles.palette
+			next.neutral[styles.widget] = neutral
+		}
+	}
+	for _, scheme := range colorSchemes {
+		for _, dark := range []bool{false, true} {
+			id := key{scheme.ID, dark}
+			if scheme.ID == "" {
+				next.schemeLooks[id] = next.looks[key{BuiltinID, dark}]
+				continue
+			}
+			var styles look
+			var neutral *ui.Theme
+			if previous != nil {
+				styles = previous.schemeLooks[id]
+			}
+			if styles.palette == nil {
+				value := paletteForScheme(scheme, dark)
+				styles = look{value, build(value)}
+				alternate := *styles.widget
+				alternate.Accent, alternate.AccentHover, alternate.AccentPressed = value.Selected(), value.Selected(), value.Selected()
+				alternate.InactiveAccent, alternate.AccentText = value.Selected(), value.Foreground
+				neutral = &alternate
+			} else {
+				neutral = previous.neutral[styles.widget]
+			}
+			next.schemeLooks[id] = styles
 			next.byWidget[styles.widget], next.byWidget[neutral] = styles.palette, styles.palette
 			next.neutral[styles.widget] = neutral
 		}
@@ -364,6 +399,11 @@ func Widget(id string, dark bool) *ui.Theme {
 	return current.Load().appearance(id, dark).widget
 }
 
+// SchemeLook returns the palette of a built-in color scheme in a mode.
+func SchemeLook(schemeID string, dark bool) *Palette {
+	return current.Load().schemeAppearance(schemeID, dark).palette
+}
+
 // IsDark resolves the mode against the system's appearance.
 func IsDark(c *ui.Context, m Mode) bool {
 	switch m {
@@ -380,6 +420,20 @@ func IsDark(c *ui.Context, m Mode) bool {
 // switching either repaints the whole window.
 func Apply(c *ui.Context, id string, m Mode) {
 	c.SetTheme(Widget(id, IsDark(c, m)))
+}
+
+// ApplyWithScheme sets the window's theme to pkgID when an installed package is
+// active, or to the selected built-in color scheme otherwise.
+func ApplyWithScheme(c *ui.Context, pkgID, schemeID string, m Mode) {
+	dark := IsDark(c, m)
+	reg := current.Load()
+	if pkgID != "" {
+		if selected, ok := reg.looks[key{pkgID, dark}]; ok {
+			c.SetTheme(selected.widget)
+			return
+		}
+	}
+	c.SetTheme(reg.schemeAppearance(schemeID, dark).widget)
 }
 
 // SidebarItem is the sidebar row fill.
@@ -422,6 +476,9 @@ func (p *Palette) Selected() ui.Color {
 		return ui.Transparent
 	}
 	fill := p.Active.Mix(p.Hover, under*(1-top)/alpha)
+	if !p.Dark {
+		alpha = min(alpha, max(under+0.028, 0.11))
+	}
 	fill.A = uint8(alpha*255 + 0.5)
 	return fill
 }

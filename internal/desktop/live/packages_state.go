@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/egoist/mygo/ui"
@@ -64,10 +65,12 @@ type packageState struct {
 	themes             map[string]theme.Snapshot
 	themeCatalog       theme.CatalogListing
 	themeSource        string
+	themeMarketsMu     sync.Mutex
 	themeMarkets       map[string]*theme.Market
 	themeBusy          map[string]bool
 	themeRead          bool
 	themeGeneration    atomic.Uint64
+	bgGen              uint64
 	downloadCancel     context.CancelFunc
 	downloadGeneration uint64
 	skillOperation     *skillSourceOperation
@@ -86,7 +89,9 @@ func newPackageState() *packageState {
 
 func (r *Runtime) initB8Packages() {
 	r.packages = newPackageState()
-	r.packages.profile = theme.NewProfile(filepath.Dir(r.Preferences.Path))
+	profileDir := filepath.Dir(r.Preferences.Path)
+	r.packages.profile = theme.NewProfile(profileDir)
+	theme.SetCustomBackgroundRoot(filepath.Dir(r.packages.profile.Root))
 	r.packages.market = theme.NewMarket(r.packages.profile)
 	unsubscribeThemes := r.packages.profile.OnChange(r.readInstalledThemes)
 	context.AfterFunc(r.ctx, unsubscribeThemes)
@@ -183,8 +188,13 @@ func (r *Runtime) initB8Packages() {
 		About: func() { r.App.Settings.Open(settings.About); r.App.Navigate(shell.SettingsPage) },
 	}
 	m.AppearanceActions = &settings.AppearanceActions{
-		Installed:    func(id string) bool { _, exists := r.packages.themes[id]; return exists },
-		CheckUpdates: func() { r.readThemeCatalog(true) }, Import: r.importTheme, Export: r.exportTheme, Uninstall: r.uninstallTheme,
+		Installed:        func(id string) bool { _, exists := r.packages.themes[id]; return exists },
+		CheckUpdates:     func() { r.readThemeCatalog(true) },
+		Import:           r.importTheme,
+		Export:           r.exportTheme,
+		Uninstall:        r.uninstallTheme,
+		ChooseBackground: r.pickCustomBackground,
+		ClearBackground:  r.clearCustomBackground,
 	}
 	r.App.SetInstallations(&r.packages.queue)
 	r.App.Hooks.PackageDialogs = r.packageDialogs

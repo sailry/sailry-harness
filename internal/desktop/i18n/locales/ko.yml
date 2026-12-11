@@ -2333,3 +2333,31 @@ market_bot_access_readonly: 읽기 전용
 market_bot_prompt: 역할 프롬프트
 market_bot_private_skills: 전용 스킬
 market_bot_skills_count: '%{count}개 스킬'
+appearance_color_schemes: 색상 테마
+appearance_scheme_default: 기본
+appearance_scheme_ocean: 오션
+appearance_scheme_nord: 노드
+appearance_scheme_everforest: 에버포레스트
+appearance_scheme_warm_paper: 웜 페이퍼
+appearance_scheme_catppuccin: 캣푸친
+appearance_scheme_rose_pine: 로제 파인
+appearance_scheme_tokyo_night: 도쿄 나이트
+appearance_scheme_graphite: 그래파이트
+appearance_background: 사용자 지정 배경 이미지
+appearance_background_choose: 이미지 선택
+appearance_background_change: 이미지 변경
+appearance_background_clear: 지우기
+appearance_background_empty: 선택된 사용자 지정 배경 이미지가 없습니다
+appearance_background_auto_dim: 다크 모드 자동 어둡게
+appearance_background_auto_dim_detail: 다크 모드에서 밝은 배경을 자동으로 어둡게 조정합니다
+appearance_background_dim: 다크 모드 어둡기
+appearance_background_opacity: 이미지 불투명도
+appearance_background_saved: 배경 이미지가 업데이트되었습니다
+appearance_background_invalid: 이미지를 불러올 수 없습니다. PNG, JPG 또는 WebP를 사용하세요
+appearance_scheme_gruvbox: Gruvbox
+appearance_scheme_solarized: Solarized
+appearance_scheme_dracula: Dracula
+appearance_scheme_kanagawa: Kanagawa
+appearance_scheme_one_dark: One Dark
+appearance_scheme_ayu: Ayu
+appearance_scheme_github: GitHub

@@ -56,7 +56,7 @@ func (a *App) header(c *ui.Context, f frame) {
 				// A short divider over the sidebar's edge, apart from the
 				// edge's own line below the band.
 				ui.Box(c.Key("divider")).Absolute().Right(0).Top((HeaderHeight-dividerHeight)/2).Size(1, dividerHeight).
-					Background(p.TitleBarBorder).Opacity(shown)
+					Background(a.shellBorder(c, p.TitleBarBorder, a.Surfaces.Sidebar)).Opacity(shown)
 			}
 		})
 		pad := max(lights-left, 0) + 12
@@ -355,7 +355,7 @@ func (a *App) headerSide(c *ui.Context, f frame, end float32) {
 			// A short divider over the panel column's left border, as the
 			// one over the sidebar's edge: same height and colour.
 			ui.Box(c.Key("split")).Absolute().Right(shown-1).Top((HeaderHeight-dividerHeight)/2).Size(1, dividerHeight).
-				Background(p.TitleBarBorder)
+				Background(a.shellBorder(c, p.TitleBarBorder, a.Surfaces.Main))
 			// The segment asks for no width of its own and takes what the
 			// column's width leaves beside the toggle, so the side is never
 			// wider than the column for its tabs.

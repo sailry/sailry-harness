@@ -18,7 +18,11 @@ type videoJob struct {
 }
 
 func (call *mediaCall) submitVideo(ctx context.Context, prompt, key string) (videoJob, error) {
-	req, err := call.request(ctx, http.MethodPost, "/videos", map[string]any{"model": call.config.Model, "prompt": prompt})
+	return call.submitVideoPayload(ctx, map[string]any{"model": call.config.Model, "prompt": prompt}, key)
+}
+
+func (call *mediaCall) submitVideoPayload(ctx context.Context, body map[string]any, key string) (videoJob, error) {
+	req, err := call.request(ctx, http.MethodPost, "/videos", body)
 	if err != nil {
 		return videoJob{}, err
 	}
@@ -88,6 +92,100 @@ func SubmitVideoJob(ctx context.Context, binding Binding, prompt, key string) (s
 	defer cancel()
 	job, err := call.submitVideo(ctx, prompt, key)
 	return job.ID, err
+}
+
+// SubmitVideoJobWithOptions submits a text-to-video job carrying duration,
+// aspect ratio, and resolution options. Managed cloud providers also receive
+// default seconds and resolution ("720p") so OpenAI-compatible gateways
+// (including MiniMax) accept the submission directly.
+func SubmitVideoJobWithOptions(ctx context.Context, binding Binding, prompt, key, ratio string, durationMS int, resolution string) (string, error) {
+	if key == "" || len(key) > 255 || strings.ContainsFunc(key, func(r rune) bool { return r < 33 || r > 126 }) {
+		return "", &Failure{Kind: InvalidRequest, Message: "invalid video request key"}
+	}
+	call, err := newMediaCall(binding)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, mediaVideoDeadline)
+	defer cancel()
+	body := map[string]any{
+		"model":  call.config.Model,
+		"prompt": prompt,
+	}
+	managed := strings.TrimSpace(binding.Provider.ManagedSource) != ""
+	if durationMS > 0 {
+		sec := max(1, (durationMS+500)/1000)
+		body["seconds"] = sec
+	} else if managed {
+		body["seconds"] = 5
+	}
+	res := strings.ToLower(strings.TrimSpace(resolution))
+	if res == "" && managed {
+		res = "720p"
+	}
+	if res != "" {
+		body["resolution"] = res
+	}
+	r := strings.TrimSpace(ratio)
+	if r != "" {
+		body["aspect_ratio"] = r
+		if sz := videoSizeForRatioAndResolution(r, res); sz != "" {
+			body["size"] = sz
+		}
+	}
+	job, err := call.submitVideoPayload(ctx, body, key)
+	return job.ID, err
+}
+
+func videoSizeForRatioAndResolution(ratio, resolution string) string {
+	switch resolution {
+	case "1080p":
+		switch ratio {
+		case "16:9":
+			return "1920x1080"
+		case "9:16":
+			return "1080x1920"
+		case "1:1":
+			return "1080x1080"
+		case "4:3":
+			return "1440x1080"
+		case "3:4":
+			return "1080x1440"
+		case "21:9":
+			return "2520x1080"
+		}
+	case "480p":
+		switch ratio {
+		case "16:9":
+			return "854x480"
+		case "9:16":
+			return "480x854"
+		case "1:1":
+			return "480x480"
+		case "4:3":
+			return "640x480"
+		case "3:4":
+			return "480x640"
+		case "21:9":
+			return "1120x480"
+		}
+	}
+	switch ratio {
+	case "16:9":
+		return "1280x720"
+	case "9:16":
+		return "720x1280"
+	case "1:1":
+		return "1024x1024"
+	case "4:3":
+		return "1024x768"
+	case "3:4":
+		return "768x1024"
+	case "21:9":
+		return "1344x576"
+	default:
+		return ""
+	}
 }
 func ReadVideoJob(ctx context.Context, binding Binding, id string) (string, error) {
 	call, err := newMediaCall(binding)

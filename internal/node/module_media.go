@@ -87,7 +87,7 @@ func (h nodeModuleHost) moduleMediaBinding(ctx context.Context, kind protocol.Me
 	if err != nil {
 		return model.Binding{}, "", err
 	}
-	b, err := h.node.assignedMediaBinding(ctx, r.provider, r.model, protocol.NewSessionID())
+	b, err := h.node.assignedMediaBinding(ctx, r.provider, r.model, protocol.NewSessionID(), protocol.TurnID{})
 	return b, r.channel, err
 }
 func checkModulePrompt(prompt string) error {
@@ -116,6 +116,16 @@ func (h nodeModuleHost) SubmitVideo(ctx context.Context, ref, prompt, key string
 		return "", err
 	}
 	return model.SubmitVideoJob(ctx, b, prompt, key)
+}
+func (h nodeModuleHost) SubmitVideoWithOptions(ctx context.Context, ref, prompt, key, ratio string, durationMS int, resolution string) (string, error) {
+	if err := checkModulePrompt(prompt); err != nil {
+		return "", err
+	}
+	b, _, err := h.moduleMediaBinding(ctx, protocol.MediaKindVideo, ref)
+	if err != nil {
+		return "", err
+	}
+	return model.SubmitVideoJobWithOptions(ctx, b, prompt, key, ratio, durationMS, resolution)
 }
 func (h nodeModuleHost) ReadVideo(ctx context.Context, ref, job string) (string, error) {
 	b, _, err := h.moduleMediaBinding(ctx, protocol.MediaKindVideo, ref)

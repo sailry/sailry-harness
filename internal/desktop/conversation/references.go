@@ -64,7 +64,7 @@ type referenceKey struct {
 }
 
 func referenceToken(label string) string {
-	if strings.HasPrefix(label, "#") {
+	if strings.HasPrefix(label, "#") || strings.HasPrefix(label, "/") {
 		return label
 	}
 	return "@" + strings.TrimPrefix(label, "@")

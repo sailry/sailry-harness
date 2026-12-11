@@ -674,7 +674,7 @@ func TestAppearancePackages(t *testing.T) {
 	if a.Effects {
 		t.Error("the effects switch does not turn them off")
 	}
-	tt.Scroll(800, 600, 0, 300)
+	tt.Scroll(800, 600, 0, 1400)
 	tt.Frame()
 	clickButton(t, tt, pkg.Name)
 	if a.Theme != pkg.ID {
@@ -702,7 +702,18 @@ func TestAppearancePackages(t *testing.T) {
 	clickButton(t, tt, i18n.In("en", "close"))
 	tt.Advance(time.Second)
 	tt.Frame()
-	clickButton(t, tt, i18n.In("en", "settings_theme_builtin"))
+	builtinLabel := i18n.In("en", "settings_theme_builtin")
+	var builtinBtn *ui.AccessInfo
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleButton && info.Name == builtinLabel && info.Bounds.Y >= HeaderHeight {
+			candidate := info
+			builtinBtn = &candidate
+		}
+	}
+	if builtinBtn == nil {
+		t.Fatalf("no visible button %q: %q", builtinLabel, tt.Texts())
+	}
+	tt.ClickAt(builtinBtn.Bounds.X+builtinBtn.Bounds.W/2, builtinBtn.Bounds.Y+builtinBtn.Bounds.H/2)
 	if a.Theme != "" {
 		t.Errorf("theme %q after choosing the default", a.Theme)
 	}

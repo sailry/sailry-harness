@@ -32,7 +32,7 @@ func moduleMediaSupports(r mediaRoute, capability string) bool {
 	case "image.reference", "image.edit", "image.inpaint":
 		return r.channel == model.MediaImages && (strings.TrimSpace(r.provider.ManagedSource) != "" || r.model == "gpt-image-1" || r.model == "gpt-image-1-mini" || r.model == "gpt-image-1.5")
 	case "video.start_frame":
-		return r.channel == model.MediaVideos && (r.model == "sora-2" || r.model == "sora-2-pro")
+		return r.channel == model.MediaVideos && (strings.TrimSpace(r.provider.ManagedSource) != "" || r.model == "sora-2" || r.model == "sora-2-pro")
 	default:
 		return false
 	}
@@ -70,7 +70,7 @@ func (h nodeModuleHost) CreateImageWithInputs(ctx context.Context, ref, capabili
 	if err != nil {
 		return nil, err
 	}
-	b, err := h.node.assignedMediaBinding(ctx, r.provider, r.model, protocol.NewSessionID())
+	b, err := h.node.assignedMediaBinding(ctx, r.provider, r.model, protocol.NewSessionID(), protocol.TurnID{})
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +94,7 @@ func (h nodeModuleHost) SubmitVideoWithFrames(ctx context.Context, ref, prompt, 
 	if err != nil {
 		return "", err
 	}
-	b, err := h.node.assignedMediaBinding(ctx, r.provider, r.model, protocol.NewSessionID())
+	b, err := h.node.assignedMediaBinding(ctx, r.provider, r.model, protocol.NewSessionID(), protocol.TurnID{})
 	if err != nil {
 		return "", err
 	}

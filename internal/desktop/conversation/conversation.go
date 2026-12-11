@@ -46,6 +46,7 @@ type State struct {
 	speakers             SpeakerMode
 	hideTurnMenus        bool
 	hideTurnChanges      bool
+	replyFooter          func(*ui.Context, string, bool)
 	lists                map[string]*transcriptList
 	boundLists           []*transcriptList
 	anchors              map[string]transcriptAnchor
@@ -408,21 +409,25 @@ func docked(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Sessio
 	previousSlot, previousSession := s.renderSlot, s.renderSession
 	previousSpeaker, previousAvatar, previousMode := s.defaultSpeaker, s.defaultSpeakerAvatar, s.speakers
 	previousHideTurnMenus, previousHideTurnChanges := s.hideTurnMenus, s.hideTurnChanges
+	previousReplyFooter := s.replyFooter
 	s.renderSlot, s.renderSession = slot, id
 	s.speakers = sess.speakerMode()
 	if sess != nil {
 		s.defaultSpeaker, s.defaultSpeakerAvatar = sess.DefaultSpeaker, sess.DefaultSpeakerAvatar
 		s.hideTurnMenus = sess.HideTurnMenus
 		s.hideTurnChanges = sess.HideTurnChanges
+		s.replyFooter = sess.ReplyFooter
 	} else {
 		s.defaultSpeaker, s.defaultSpeakerAvatar = "", nil
 		s.hideTurnMenus = false
 		s.hideTurnChanges = false
+		s.replyFooter = nil
 	}
 	defer func() {
 		s.renderSlot, s.renderSession = previousSlot, previousSession
 		s.defaultSpeaker, s.defaultSpeakerAvatar, s.speakers = previousSpeaker, previousAvatar, previousMode
 		s.hideTurnMenus, s.hideTurnChanges = previousHideTurnMenus, previousHideTurnChanges
+		s.replyFooter = previousReplyFooter
 	}()
 	s.messageTheme(c)
 	s.md.ShareSelection = true

@@ -44,6 +44,7 @@ var unshown = map[string]string{
 	"conversation.Session.DefaultSpeakerAvatar": "a mounted product or group chat draws its default speaker avatar",
 	"conversation.Session.HideTurnMenus":        "a mounted product's Bot or group discussion hides per-turn reply menus",
 	"conversation.Session.HideTurnChanges":      "a mounted product's Bot or group discussion hides the git-style turn changes card",
+	"conversation.Session.ReplyFooter":          "a mounted product renders per-turn secondary metadata in the reply footer",
 	"conversation.Block.SpeakerRole":            "a mounted product's group chat speaker role ID for avatar lookup",
 	"conversation.Input.ExternalSender":         "an external channel's sender identity on a live bridged session",
 	"conversation.Input.Origin":                 "a mounted product or external channel's input origin marker",

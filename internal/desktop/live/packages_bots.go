@@ -189,8 +189,13 @@ func (r *Runtime) installMarketBot(id string, duplicate bool) {
 		return
 	}
 	r.App.Settings.SetBusy(busyKey, true)
+	sourceID := ""
+	if r.App != nil && r.App.Settings != nil && r.App.Settings.Model != nil {
+		sourceID = r.App.Settings.Model.ActiveSourceID(protocol.MarketKindBots, r.packageLocale())
+	}
 	payload := protocol.InstallMarketBot{
 		BotID:     id,
+		SourceID:  sourceID,
 		Locale:    r.packageLocale(),
 		Duplicate: duplicate,
 	}

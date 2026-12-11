@@ -440,3 +440,33 @@ func TestDockedConversationHistoryDisplaysSingleLineTitleOrPreview(t *testing.T)
 		}
 	})
 }
+
+func TestWindowConversationSelectsNewestCreationOrderFromDescSnapshot(t *testing.T) {
+	older, newer := protocol.SessionID{11}, protocol.SessionID{12}
+	assoc := &protocol.ConversationAssociation{Namespace: "studio", Kind: "writing", ID: "writing-p1"}
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node = protocol.NodeID{5}
+	// Real SQLite ReadSessions returns rows in ORDER BY rowid DESC (newest first).
+	sNew := protocol.DefaultSession()
+	sNew.ID, sNew.Revision, sNew.CreationOrder, sNew.Association = newer, 1, 20, assoc
+	sOld := protocol.DefaultSession()
+	sOld.ID, sOld.Revision, sOld.CreationOrder, sOld.Association = older, 1, 10, assoc
+	snapshot.Sessions = []protocol.Session{sNew, sOld}
+
+	r, _, _ := newWindowServicesFixture(t, &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot}}, nil)
+	mounted := &windowDockedConversation{
+		runtime: r,
+		spec: view.ConversationSpec{
+			Association: assoc,
+		},
+	}
+	defer mounted.close()
+	got := mounted.target()
+	if got == nil || got.ID != newer.String() {
+		t.Fatalf("expected newest session %s selected from DESC snapshot, got %+v", newer.String(), got)
+	}
+	listed := mounted.sessions()
+	if len(listed) != 2 || listed[0].ID != newer || listed[1].ID != older {
+		t.Fatalf("expected sessions newest-first [%s, %s], got %+v", newer, older, listed)
+	}
+}

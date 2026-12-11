@@ -62,6 +62,7 @@ func (value *PluginInstallMode) UnmarshalJSON(data []byte) error {
 
 type CommandInstallCatalogPluginPayload struct {
 	Selection        PluginCatalogSelection `json:"selection"`
+	SourceID         string                 `json:"source_id,omitempty"`
 	ExpectedRevision uint64                 `json:"expected_revision"`
 	Mode             PluginInstallMode      `json:"mode"`
 }

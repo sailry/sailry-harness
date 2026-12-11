@@ -99,7 +99,7 @@ func Result(c *ui.Context, p ResultProps) ui.Element {
 		})
 		ui.Text(c, p.Title).FontSize(RowFont).TextAlign(ui.Center).MaxWidth(resultWidth).TextColor(pal.HeadingInk())
 		if p.SubTitle != "" {
-			ui.Text(c, p.SubTitle).FontSize(CaptionFont).LineHeight(1.45).TextAlign(ui.Center).MaxWidth(resultWidth).TextColor(pal.Description())
+			ui.Text(c, p.SubTitle).FontSize(RowFont).LineHeight(1.45).TextAlign(ui.Center).MaxWidth(resultWidth).TextColor(pal.Description())
 		}
 		if p.Extra != nil {
 			ui.Row(c).Padding(4, 0, 0, 0).Gap(8).Wrap().Justify(ui.Center).AlignItems(ui.Center).Children(p.Extra)
@@ -111,9 +111,9 @@ func Result(c *ui.Context, p ResultProps) ui.Element {
 // empty-state boxes across dark and light themes.
 func DashedBorder(p *theme.Palette) ui.Color {
 	if p.Dark {
-		return p.Foreground.Alpha(0.22)
+		return p.Foreground.Alpha(0.34)
 	}
-	return p.Foreground.Alpha(0.18)
+	return p.Foreground.Alpha(0.30)
 }
 
 // EmptyBox renders a compact, centered empty-state box with a legible rounded

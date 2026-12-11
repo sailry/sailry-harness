@@ -41,13 +41,14 @@ case "$platform" in
             *) printf '%s\n' 'Unsupported iOS slice' >&2; exit 1 ;;
         esac
         output="$root/.runtime/native/$slice"
-        mkdir -p "$output"
+        gocache="$root/.runtime/native/gocache/$slice"
+        mkdir -p "$output" "$gocache"
         export SDKROOT="$(xcrun --sdk "$target" --show-sdk-path)"
         export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-15.0}"
         export SAILRY_IOS_SDK="$target" SAILRY_IOS_ARCH="$architecture"
         export CC="$root/cmd/sailry-mobile/clang-ios.sh"
         cd "$root"
-        CGO_ENABLED=1 GOOS=ios GOARCH="$go_arch" \
+        GOCACHE="$gocache" CGO_ENABLED=1 GOOS=ios GOARCH="$go_arch" \
             go build -trimpath -buildmode=c-archive -o "$output/libsailry_mobile.a" ./cmd/sailry-mobile
         ;;
     *)

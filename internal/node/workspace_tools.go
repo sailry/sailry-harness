@@ -424,8 +424,36 @@ func (node *Node) workspaceTools(ctx context.Context, inv *store.AgentInvocation
 	if err != nil {
 		return nil, err
 	}
+	media = filterOverriddenMediaTools(assembled, media)
 	bound, err := node.pluginTools(ctx, inv, append(append(append(tools, connections...), browsers...), managedBrowsers...))
 	return append(append(append(assembled, bound...), media...), managed...), err
+}
+
+// filterOverriddenMediaTools drops built-in media tools (such as generate_image
+// or generate_video) whose names are already provided by an assembled native
+// product module, preventing duplicate tool schemas while keeping non-colliding
+// built-in media tools like inspect_image.
+func filterOverriddenMediaTools(assembled, media []engine.Tool) []engine.Tool {
+	if len(assembled) == 0 || len(media) == 0 {
+		return media
+	}
+	claimed := make(map[string]bool, len(assembled))
+	for _, tool := range assembled {
+		if name := tool.Definition.Name; name != "" {
+			claimed[name] = true
+		}
+	}
+	filtered := make([]engine.Tool, 0, len(media))
+	for _, tool := range media {
+		if claimed[tool.Definition.Name] {
+			if tool.Close != nil {
+				_ = tool.Close()
+			}
+			continue
+		}
+		filtered = append(filtered, tool)
+	}
+	return filtered
 }
 
 func (node *Node) consumeWorkspaceCommand(ctx context.Context, turn protocol.TurnID, snapshot protocol.ProcessSnapshot) error {

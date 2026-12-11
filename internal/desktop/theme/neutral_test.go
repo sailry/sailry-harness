@@ -29,6 +29,9 @@ func TestNeutral(t *testing.T) {
 				t.Fatal("the neutral theme is not its own neutral theme")
 			}
 			fill := palette.Selected()
+			if !dark && (fill.A <= palette.Hover.A || fill.A > 34) {
+				t.Fatalf("light-mode Selected alpha = %d, want > %d and <= 34", fill.A, palette.Hover.A)
+			}
 			if neutral.Accent != fill || neutral.AccentHover != fill || neutral.AccentPressed != fill || neutral.InactiveAccent != fill ||
 				neutral.AccentText != palette.Foreground {
 				t.Fatalf("the neutral theme marks with %+v under %+v, want %+v under %+v", neutral.Accent, neutral.AccentText, fill, palette.Foreground)

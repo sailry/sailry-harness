@@ -1,7 +1,13 @@
 package desktop
 
 import (
+	"bytes"
+	"context"
 	"fmt"
+	"image"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
 	"time"
@@ -11,6 +17,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
 func TestMarketPageUsesDesktop(t *testing.T) {
@@ -503,4 +510,91 @@ func clickButton(t *testing.T, tt *ui.Tester, name string) {
 	}
 	tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
 	tt.Frame()
+}
+
+func TestThemePreviewImageFetchLimitsAndRetry(t *testing.T) {
+	// Build a noisy 800x500 PNG exceeding marketImageBytes (512 KB) to match real theme previews.
+	img := image.NewNRGBA(image.Rect(0, 0, 800, 500))
+	var seed uint32 = 0x12345678
+	for i := 0; i < len(img.Pix); i += 4 {
+		seed = seed*1664525 + 1013904223
+		img.Pix[i] = byte(seed >> 24)
+		img.Pix[i+1] = byte(seed >> 16)
+		img.Pix[i+2] = byte(seed >> 8)
+		img.Pix[i+3] = 255
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	if buf.Len() <= marketImageBytes {
+		t.Fatalf("fixture PNG too small: %d bytes <= %d", buf.Len(), marketImageBytes)
+	}
+	var gotHeader string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotHeader = r.Header.Get("X-Theme-Token")
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(buf.Bytes())
+	}))
+	defer srv.Close()
+
+	images := &marketImages{
+		entries:     map[string]*marketImage{},
+		slots:       make(chan struct{}, 2),
+		client:      srv.Client(),
+		themeClient: srv.Client(),
+	}
+	if bmp, err := images.fetchWith(context.Background(), srv.URL+"/preview.png", false, nil); err == nil || bmp != nil {
+		t.Fatalf("skill avatar fetch accepted >512KB image: bmp=%v err=%v", bmp, err)
+	}
+	hdrFn := func(context.Context) (http.Header, error) {
+		return http.Header{"X-Theme-Token": {"secret-token"}}, nil
+	}
+	bmp, err := images.fetchWith(context.Background(), srv.URL+"/preview.png", true, hdrFn)
+	if err != nil || bmp == nil {
+		t.Fatalf("theme preview fetch failed: bmp=%v err=%v", bmp, err)
+	}
+	if gotHeader != "secret-token" {
+		t.Fatalf("theme preview did not forward custom header: %q", gotHeader)
+	}
+	w, h := bmp.Size()
+	if w != themeImageEdge || h <= marketImageEdge {
+		t.Fatalf("theme preview decoded size = %dx%d, want %dx* (>%d)", w, h, themeImageEdge, marketImageEdge)
+	}
+
+	images.entries["ok"] = &marketImage{bitmap: bmp}
+	images.entries["failed"] = &marketImage{failedAt: time.Now()}
+	images.clearFailed()
+	if _, exists := images.entries["failed"]; exists {
+		t.Fatal("clearFailed did not remove failed entry")
+	}
+	if _, exists := images.entries["ok"]; !exists {
+		t.Fatal("clearFailed evicted loaded bitmap")
+	}
+
+	// Verify marketThemeCard requests preview via ThemeImage for uninstalled themes.
+	s := settings.NewLive()
+	s.MarketKind, s.MarketLoad = 2, preview.Fetch{Loaded: true}
+	s.Themes = []viewmodel.MarketTheme{{
+		ID: "great-sage", Name: "Great Sage", Description: "Ink landscapes",
+		Light: true, Dark: true, LightPreviewURL: "https://example.test/great-sage/light.png",
+	}}
+	var requested []string
+	s.PackageActions = &settings.PackageActions{
+		ThemeImage: func(address string) *ui.Bitmap {
+			requested = append(requested, address)
+			return bmp
+		},
+	}
+	r := &renderer{}
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		r.render(c, s.MarketScope())
+	}, 960, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tt.SetLocale("en")
+	tt.Frame()
+	tt.Frame()
+	if len(requested) == 0 || requested[0] != "https://example.test/great-sage/light.png" {
+		t.Fatalf("marketThemeCard did not request ThemeImage: %v", requested)
+	}
 }

@@ -23,6 +23,8 @@ func populatedData() Data {
 	devices := map[string]Device{"node-1": {Name: strPtr("Mac"), Execution: true, Platform: strPtr("darwin")}}
 	d.Devices = &devices
 	d.ThemeEffects = boolPtr(true)
+	d.ColorScheme = strPtr("ocean")
+	d.CustomBackground = &CustomBackground{File: "custom-abcdef123456.png", AutoDim: boolPtr(true), Dim: f32Ptr(50), Opacity: f32Ptr(90)}
 	d.Composer = &Composer{
 		Model: &Model{
 			Source:   protocol.NodeID{1},
@@ -94,6 +96,8 @@ func TestEqualDataMatchesDeepEqualAndAllocatesZero(t *testing.T) {
 		"Devices":           func(d *Data) { dev := (*d.Devices)["node-1"]; dev.Name = strPtr("Linux"); (*d.Devices)["node-1"] = dev },
 		"Terminal":          func(d *Data) { d.Terminal.FontSize++ },
 		"Appearance":        func(d *Data) { d.Appearance.Mode = "dark" },
+		"ColorScheme":       func(d *Data) { d.ColorScheme = strPtr("nord") },
+		"CustomBackground":  func(d *Data) { d.CustomBackground.Dim = f32Ptr(35) },
 		"ThemeEffects":      func(d *Data) { d.ThemeEffects = boolPtr(false) },
 		"Composer":          func(d *Data) { d.Composer.Model.Effort = protocol.Effort{Kind: "budget", Data: i32Ptr(4096)} },
 		"FeaturePins":       func(d *Data) { (*d.FeaturePins)["page:files"] = false },

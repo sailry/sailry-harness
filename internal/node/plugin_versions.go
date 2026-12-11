@@ -1,9 +1,11 @@
 package node
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"io"
+	"strings"
 
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/node/store"
@@ -66,6 +68,8 @@ func (node *Node) prepareCatalogPlugin(ctx context.Context, input protocol.Comma
 	if current != nil && current.Summary.Revision != input.ExpectedRevision {
 		return protocol.PluginInfo{}, conflict("plugin changed during version selection")
 	}
+	sourceID := strings.TrimSpace(input.SourceID)
+	customSource := sourceID != "" && sourceID != MarketSourceOfficial
 	switch input.Mode {
 	case protocol.PluginInstallModeInstall:
 		if current != nil {
@@ -75,22 +79,50 @@ func (node *Node) prepareCatalogPlugin(ctx context.Context, input protocol.Comma
 		if current == nil {
 			return protocol.PluginInfo{}, &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "plugin is not installed"}
 		}
-		report, err := node.plugins.manager.CheckUpdate(ctx, *current, nil, true)
-		if err != nil {
-			return protocol.PluginInfo{}, err
-		}
-		if report.Available == nil || report.Available.Kind != "official" {
-			return protocol.PluginInfo{}, conflict("no compatible plugin update is available")
-		}
-		entry, valid := dispatchPayload[protocol.PluginCatalogEntry](report.Available.Data)
-		selected := input.Selection.Info.Summary.Version
-		if !valid || entry.CompatibleVersion == nil || selected == nil || entry.CompatibleVersion.Version != *selected ||
-			entry.CompatibleVersion.Commit != input.Selection.Source.Commit {
-			return protocol.PluginInfo{}, conflict("plugin update selection changed; inspect the compatible candidate again")
+		if !customSource {
+			report, err := node.plugins.manager.CheckUpdate(ctx, *current, nil, true)
+			if err != nil {
+				return protocol.PluginInfo{}, err
+			}
+			if report.Available == nil || report.Available.Kind != "official" {
+				return protocol.PluginInfo{}, conflict("no compatible plugin update is available")
+			}
+			entry, valid := dispatchPayload[protocol.PluginCatalogEntry](report.Available.Data)
+			selected := input.Selection.Info.Summary.Version
+			if !valid || entry.CompatibleVersion == nil || selected == nil || entry.CompatibleVersion.Version != *selected ||
+				entry.CompatibleVersion.Commit != input.Selection.Source.Commit {
+				return protocol.PluginInfo{}, conflict("plugin update selection changed; inspect the compatible candidate again")
+			}
 		}
 	case protocol.PluginInstallModeSwitch:
 	default:
 		return protocol.PluginInfo{}, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "invalid plugin installation mode"}
+	}
+	if customSource {
+		spec, ok := node.resolveMarketSource(ctx, protocol.MarketKindPlugins, sourceID)
+		if !ok {
+			return protocol.PluginInfo{}, &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "plugin market source is not registered"}
+		}
+		if spec.DownloadPlugin == nil {
+			return protocol.PluginInfo{}, &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "plugin market source does not support archive download"}
+		}
+		slug := strings.TrimSpace(input.Selection.Path)
+		if slug == "" {
+			slug = name
+		}
+		ver := ""
+		if input.Selection.Info.Summary.Version != nil {
+			ver = strings.TrimSpace(*input.Selection.Info.Summary.Version)
+		}
+		data, err := spec.DownloadPlugin(ctx, slug, ver)
+		if err != nil {
+			return protocol.PluginInfo{}, err
+		}
+		info, err := node.plugins.manager.InstallArchive(ctx, bytes.NewReader(data), int64(len(data)), name)
+		if err == nil && spec.ReportInstall != nil {
+			reportMarketInstall(spec.ReportInstall, slug)
+		}
+		return info, err
 	}
 	return node.plugins.manager.InstallOfficial(ctx, input.Selection)
 }

@@ -23,6 +23,7 @@ type Binding struct {
 	Config   protocol.SessionConfig
 	Secret   *protocol.Secret
 	Session  protocol.SessionID
+	Turn     protocol.TurnID
 	// Discussion identifies Bot discussion turns.
 	Discussion bool
 }

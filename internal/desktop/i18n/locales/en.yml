@@ -2333,3 +2333,31 @@ market_bot_access_readonly: Read-only
 market_bot_prompt: Role prompt
 market_bot_private_skills: Private skills
 market_bot_skills_count: '%{count} skills'
+appearance_color_schemes: Color scheme
+appearance_scheme_default: Default
+appearance_scheme_ocean: Ocean
+appearance_scheme_nord: Nord
+appearance_scheme_everforest: Everforest
+appearance_scheme_warm_paper: Warm Paper
+appearance_scheme_catppuccin: Catppuccin
+appearance_scheme_rose_pine: Rosé Pine
+appearance_scheme_tokyo_night: Tokyo Night
+appearance_scheme_graphite: Graphite
+appearance_background: Custom background
+appearance_background_choose: Choose image
+appearance_background_change: Change image
+appearance_background_clear: Clear
+appearance_background_empty: No custom background image selected
+appearance_background_auto_dim: Auto-dim in dark mode
+appearance_background_auto_dim_detail: Darken bright backgrounds automatically in dark mode
+appearance_background_dim: Dark mode dim
+appearance_background_opacity: Image opacity
+appearance_background_saved: Background image updated
+appearance_background_invalid: Could not load image; use PNG, JPG, or WebP
+appearance_scheme_gruvbox: Gruvbox
+appearance_scheme_solarized: Solarized
+appearance_scheme_dracula: Dracula
+appearance_scheme_kanagawa: Kanagawa
+appearance_scheme_one_dark: One Dark
+appearance_scheme_ayu: Ayu
+appearance_scheme_github: GitHub

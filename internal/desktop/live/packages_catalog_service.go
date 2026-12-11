@@ -15,7 +15,7 @@ func (r *Runtime) packageCatalogService() *settings.PackageCatalogService {
 		themeSources = r.App.ThemeSources.Descriptors
 	}
 	return &settings.PackageCatalogService{
-		Node: r.selectedPackageCatalog, ThemeCatalog: r.themeCatalogView, ThemeSources: themeSources, InstallTheme: r.installMarketTheme,
+		Node: r.selectedPackageCatalog, ThemeCatalog: r.themeCatalogView, ThemeSources: themeSources, ThemeHeaders: r.themeSourceHeaders, InstallTheme: r.installMarketTheme,
 		Locale: r.packageLocale, Context: r.ctx, Run: r.async, Enqueue: r.enqueue,
 	}
 }
@@ -32,7 +32,7 @@ func (r *Runtime) packageCatalogServiceFor(owner *Runtime) *settings.PackageCata
 			}
 			return owner.catalogNodeFor()
 		},
-		ThemeCatalog: r.themeCatalogView, ThemeSources: themeSources, InstallTheme: r.installMarketTheme,
+		ThemeCatalog: r.themeCatalogView, ThemeSources: themeSources, ThemeHeaders: r.themeSourceHeaders, InstallTheme: r.installMarketTheme,
 		Locale: r.packageLocale, Context: r.ctx, Run: r.async, Enqueue: r.enqueue,
 	}
 }

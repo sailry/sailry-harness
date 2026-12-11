@@ -25,6 +25,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/memory"
@@ -131,6 +132,7 @@ type Runtime struct {
 	draftsShown                map[string]bool // those a pane showed this frame
 	lastPreferences            preferences.Data
 	lastMaterials              [3]float32
+	lastCustomBackground       theme.CustomBackground
 	lastFeatureOrder           []string
 	lastFeaturePins            map[string]bool
 	lastFeatureVersion         uint64

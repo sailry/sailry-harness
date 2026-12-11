@@ -42,6 +42,9 @@ func TestControlsSDKExports(t *testing.T) {
 	if controls.RowFont != 14 {
 		t.Fatalf("RowFont = %d, want 14", controls.RowFont)
 	}
+	if controls.IconFont != 14 {
+		t.Fatalf("IconFont = %d, want 14", controls.IconFont)
+	}
 }
 
 func TestFormSwitchTogglesAndRespectsDisabled(t *testing.T) {

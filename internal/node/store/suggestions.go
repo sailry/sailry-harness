@@ -20,6 +20,22 @@ func ReadSuggestionSettings(ctx context.Context, db *sql.Conn) (protocol.Convers
 	return *value, nil
 }
 
+// EnsureDefaultSuggestionsDisabled writes Enabled=false when no personal
+// suggestions setting has been saved yet, so products that opt out avoid
+// background follow-up model requests by default while honoring explicit
+// user changes in Settings.
+func EnsureDefaultSuggestionsDisabled(ctx context.Context, db *sql.Conn) error {
+	value, err := readPersonalSetting[protocol.ConversationSuggestionSettings](ctx, db, "suggestions")
+	if err != nil || value != nil {
+		return err
+	}
+	body, err := encode(protocol.ConversationSuggestionSettings{Enabled: false})
+	if err != nil {
+		return err
+	}
+	return writePersonalSetting(ctx, db, "suggestions", body)
+}
+
 func SaveSuggestionSettings(ctx context.Context, db *sql.Conn, input protocol.ConversationSuggestionSettings) (protocol.ConversationSuggestionSettings, []protocol.Event, error) {
 	current, err := ReadSuggestionSettings(ctx, db)
 	if err != nil {

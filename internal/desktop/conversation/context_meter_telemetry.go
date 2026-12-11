@@ -285,9 +285,17 @@ func formatQuotaPercent(remPct float64) string {
 	return fmt.Sprintf("%.1f%%", rounded)
 }
 
-func renderQuotaMeterTile(c *ui.Context, key string, row Row, single bool) ui.Element {
+func quotaTileValueText(row Row, remPct float64) string {
+	if v := strings.TrimSpace(row.Value); v != "" {
+		return v
+	}
+	return formatQuotaPercent(remPct)
+}
+
+func renderQuotaMeterTile(c *ui.Context, key string, row Row, single, showReset bool) ui.Element {
 	p := theme.Of(c)
 	remPct := math.Max(0, math.Min(100, row.Progress))
+	valText := quotaTileValueText(row, remPct)
 	tile := ui.Row(c.Key(key)).MinWidth(0).Radius(10).AlignItems(ui.Center).
 		Background(telemetryTileBackground(p))
 	if single {
@@ -307,19 +315,19 @@ func renderQuotaMeterTile(c *ui.Context, key string, row Row, single bool) ui.El
 					})
 				}
 			})
-			ui.Text(c.Key("rem"), formatQuotaPercent(remPct)).FontSize(kit.RowFont).FontFeatures("tnum").
+			ui.Text(c.Key("rem"), valText).FontSize(kit.RowFont).FontFeatures("tnum").
 				SingleLine().Shrink(0).TextColor(quotaTileValueColor(p, remPct))
 			return
 		}
 		ui.Column(c.Key("meta")).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			ui.Row(c.Key("top")).FillWidth().MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Text(c.Key("lbl"), row.Label).FontSize(kit.CaptionFont).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).TextColor(p.Foreground)
-				ui.Text(c.Key("rem"), formatQuotaPercent(remPct)).FontSize(kit.CaptionFont).FontFeatures("tnum").
+				ui.Text(c.Key("rem"), valText).FontSize(kit.CaptionFont).FontFeatures("tnum").
 					SingleLine().Shrink(0).TextColor(quotaTileValueColor(p, remPct))
 			})
 			if row.Detail != "" {
 				ui.Text(c.Key("rst"), shortResetLabel(row.Detail)).FontSize(kit.CaptionFont).FontFeatures("tnum").SingleLine().Ellipsis("…").TextColor(p.MutedForeground)
-			} else {
+			} else if showReset {
 				ui.Text(c.Key("rst-none"), "—").FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground.Alpha(0.6))
 			}
 		})
@@ -335,14 +343,23 @@ func renderQuotaPopoverBody(c *ui.Context, metrics []Metric) {
 				ui.Divider(c.Key(fmt.Sprintf("qdiv-%d", idx))).Background(p.Border)
 			}
 			var creditRow *Row
+			var extraRows []Row
 			var meters []Row
+			showReset := false
 			for i := range m.Rows {
 				row := m.Rows[i]
 				if row.Meter {
 					meters = append(meters, row)
-				} else if row.Key != "reset" && row.Value != "" && creditRow == nil {
-					r := row
-					creditRow = &r
+					if row.Detail != "" {
+						showReset = true
+					}
+				} else if row.Key != "reset" && row.Value != "" {
+					if creditRow == nil {
+						r := row
+						creditRow = &r
+					} else {
+						extraRows = append(extraRows, row)
+					}
 				}
 			}
 			ui.Column(c.Key(fmt.Sprintf("qprov-%d", idx))).FillWidth().Gap(8).Children(func() {
@@ -364,15 +381,25 @@ func renderQuotaPopoverBody(c *ui.Context, metrics []Metric) {
 					}
 				})
 				if len(meters) == 1 {
-					renderQuotaMeterTile(c, "m-0", meters[0], true)
+					renderQuotaMeterTile(c, "m-0", meters[0], true, showReset)
 				} else if len(meters) > 1 {
 					ui.Column(c.Key("grid")).FillWidth().MinWidth(0).Gap(8).Children(func() {
 						for r := 0; r < len(meters); r += 2 {
 							ui.Row(c.Key(fmt.Sprintf("row-%d", r))).FillWidth().MinWidth(0).Gap(8).Children(func() {
-								renderQuotaMeterTile(c, fmt.Sprintf("m-%d", r), meters[r], false)
+								renderQuotaMeterTile(c, fmt.Sprintf("m-%d", r), meters[r], false, showReset)
 								if r+1 < len(meters) {
-									renderQuotaMeterTile(c, fmt.Sprintf("m-%d", r+1), meters[r+1], false)
+									renderQuotaMeterTile(c, fmt.Sprintf("m-%d", r+1), meters[r+1], false, showReset)
 								}
+							})
+						}
+					})
+				}
+				if len(extraRows) > 0 {
+					ui.Column(c.Key("extra")).FillWidth().MinWidth(0).Gap(4).Children(func() {
+						for i, row := range extraRows {
+							ui.Row(c.Key(fmt.Sprintf("erow-%d", i))).FillWidth().MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, row.Label).FontSize(kit.CaptionFont).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).TextColor(p.MutedForeground)
+								ui.Text(c, row.Value).FontSize(kit.CaptionFont).FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.Foreground)
 							})
 						}
 					})

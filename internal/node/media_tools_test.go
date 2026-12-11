@@ -787,3 +787,33 @@ func TestMediaTools(t *testing.T) {
 		}
 	})
 }
+
+func TestFilterOverriddenMediaTools(t *testing.T) {
+	closed := 0
+	mk := func(name string, trackClose bool) engine.Tool {
+		var closeFn func() error
+		if trackClose {
+			closeFn = func() error {
+				closed++
+				return nil
+			}
+		}
+		tool := engine.Tool{Close: closeFn}
+		tool.Definition.Name = name
+		return tool
+	}
+	assembled := []engine.Tool{mk("generate_image", false), mk("generate_video", false)}
+	media := []engine.Tool{mk("generate_image", true), mk("inspect_image", true), mk("generate_video", true)}
+	kept := filterOverriddenMediaTools(assembled, media)
+	if len(kept) != 1 || kept[0].Definition.Name != "inspect_image" {
+		t.Fatalf("kept media tools = %+v, want only inspect_image", kept)
+	}
+	if closed != 2 {
+		t.Fatalf("closed overridden tools = %d, want 2", closed)
+	}
+
+	unclaimed := filterOverriddenMediaTools([]engine.Tool{mk("create_document", false)}, media)
+	if len(unclaimed) != 3 {
+		t.Fatalf("expected all 3 media tools when no names collide, got %d", len(unclaimed))
+	}
+}

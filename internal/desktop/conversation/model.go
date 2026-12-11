@@ -664,9 +664,12 @@ type Session struct {
 	// HideTurnChanges hides the per-turn edited-files review card (used for
 	// Bot/Group desk chats without a git repository).
 	HideTurnChanges bool
-	Connection      Connection
-	Diagnostic      *Diagnostic
-	Usage           *Usage
+	// ReplyFooter, when non-nil, renders product-specific secondary metadata
+	// at the end of each reply footer (always visible alongside the row).
+	ReplyFooter func(c *ui.Context, turnID string, finished bool) `json:"-"`
+	Connection  Connection
+	Diagnostic  *Diagnostic
+	Usage       *Usage
 	// DefaultSpeaker, when non-empty, names the default assistant participant
 	// (such as Sailry in a group chat, or the selected team/role in a Bot chat)
 	// so replies without an explicit captured speaker still show an avatar and

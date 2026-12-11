@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -404,6 +405,51 @@ func TestMediaDrivers(t *testing.T) {
 			_, _ = writer.Write(make([]byte, MaxMediaSpeechBytes+1))
 		})
 		_, err = SynthesizeSpeech(t.Context(), bind(protocol.ConversationModelApiChatCompletions, "/v1", "voice"), "Read this aloud", "alloy")
+		failure(err, InvalidResponse)
+	})
+
+	t.Run("chat completions audio and music decoding", func(t *testing.T) {
+		handle("GET /files/track.mp3", func(writer http.ResponseWriter, _ *http.Request) {
+			writer.Header().Set("Content-Type", "audio/mpeg")
+			_, _ = writer.Write([]byte("ID3lyriatrack"))
+		})
+		// 1. Exact Lyria chat.completion response with data[].url + choices[].message.content markdown link.
+		handle("POST /v1/music/generations", func(writer http.ResponseWriter, _ *http.Request) {
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(writer, `{"choices":[{"message":{"content":"[生成音频](%s/files/track.mp3)\n"}}],"data":[{"url":"%s/files/track.mp3","mime_type":"audio/mpeg"}]}`, server.URL, server.URL)
+		})
+		out, err := GenerateMusic(t.Context(), bind(protocol.ConversationModelApiChatCompletions, "/v1", "lyria-3-pro"), "piano", "ambient", true, 30)
+		if err != nil || string(out.Data) != "ID3lyriatrack" || out.MediaType != "audio/mpeg" {
+			t.Fatalf("lyria decode = (%q, %s, %v)", out.Data, out.MediaType, err)
+		}
+
+		// 2. choices[].message.content Markdown link only (no data array).
+		handle("POST /v1/audio/speech", func(writer http.ResponseWriter, _ *http.Request) {
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(writer, `{"choices":[{"message":{"content":"已生成：[试听](%s/files/track.mp3)"}}]}`, server.URL)
+		})
+		out, err = SynthesizeSpeechWithOptions(t.Context(), bind(protocol.ConversationModelApiChatCompletions, "/v1", "tts-flash"), "你好", "nova", 1.0)
+		if err != nil || string(out.Data) != "ID3lyriatrack" {
+			t.Fatalf("markdown link decode = (%q, %v)", out.Data, err)
+		}
+
+		// 3. choices[].message.audio.data base64 WAV.
+		wavBytes := []byte("RIFF\x24\x00\x00\x00WAVEfmt ")
+		handle("POST /v1/audio/speech", func(writer http.ResponseWriter, _ *http.Request) {
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(writer, `{"choices":[{"message":{"audio":{"data":"%s","format":"wav"}}}]}`, base64.StdEncoding.EncodeToString(wavBytes))
+		})
+		out, err = SynthesizeSpeechWithOptions(t.Context(), bind(protocol.ConversationModelApiChatCompletions, "/v1", "tts-flash"), "你好", "nova", 1.0)
+		if err != nil || string(out.Data) != string(wavBytes) || out.MediaType != "audio/wav" {
+			t.Fatalf("choices audio.data decode = (%q, %s, %v)", out.Data, out.MediaType, err)
+		}
+
+		// 4. Reject text/html responses immediately.
+		handle("POST /v1/audio/speech", func(writer http.ResponseWriter, _ *http.Request) {
+			writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = writer.Write([]byte("<!doctype html><html><body>SPA</body></html>"))
+		})
+		_, err = SynthesizeSpeechWithOptions(t.Context(), bind(protocol.ConversationModelApiChatCompletions, "/v1", "tts-flash"), "你好", "nova", 1.0)
 		failure(err, InvalidResponse)
 	})
 }

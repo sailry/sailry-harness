@@ -168,14 +168,32 @@ func SubmitVideoReference(ctx context.Context, binding Binding, prompt, key, rat
 	if err != nil {
 		return "", err
 	}
+	managed := strings.TrimSpace(binding.Provider.ManagedSource) != ""
 	size := "1280x720"
-	if ratio == "9:16" && frame.width == 720 && frame.height == 1280 {
-		size = "720x1280"
-	} else if ratio != "16:9" || frame.width != 1280 || frame.height != 720 {
-		return "", &Failure{Kind: InvalidRequest, Message: "start frame must match the 1280x720 or 720x1280 video canvas"}
-	}
-	if durationMS != 4000 && durationMS != 8000 && durationMS != 12000 {
-		return "", &Failure{Kind: InvalidRequest, Message: "reference video duration must be 4, 8 or 12 seconds"}
+	if managed {
+		switch strings.TrimSpace(ratio) {
+		case "9:16":
+			size = "720x1280"
+		case "1:1":
+			size = "1024x1024"
+		default:
+			size = "1280x720"
+		}
+		if durationMS <= 0 {
+			durationMS = 5000
+		}
+		if durationMS < 1000 || durationMS > 15000 {
+			return "", &Failure{Kind: InvalidRequest, Message: "reference video duration must be between 1 and 15 seconds"}
+		}
+	} else {
+		if ratio == "9:16" && frame.width == 720 && frame.height == 1280 {
+			size = "720x1280"
+		} else if ratio != "16:9" || frame.width != 1280 || frame.height != 720 {
+			return "", &Failure{Kind: InvalidRequest, Message: "start frame must match the 1280x720 or 720x1280 video canvas"}
+		}
+		if durationMS != 4000 && durationMS != 8000 && durationMS != 12000 {
+			return "", &Failure{Kind: InvalidRequest, Message: "reference video duration must be 4, 8 or 12 seconds"}
+		}
 	}
 	call, err := newMediaCall(binding)
 	if err != nil {
@@ -183,7 +201,21 @@ func SubmitVideoReference(ctx context.Context, binding Binding, prompt, key, rat
 	}
 	ctx, cancel := context.WithTimeout(ctx, mediaVideoDeadline)
 	defer cancel()
-	req, err := call.multipart(ctx, "/videos", map[string]string{"model": call.config.Model, "prompt": prompt, "size": size, "seconds": strconv.Itoa(durationMS / 1000)}, mediaPart{"input_reference", "start." + frame.format, "image/" + frame.format, frame.data})
+	fields := map[string]string{
+		"model":   call.config.Model,
+		"prompt":  prompt,
+		"size":    size,
+		"seconds": strconv.Itoa(max(1, (durationMS+500)/1000)),
+	}
+	if managed {
+		fields["resolution"] = "720p"
+		if r := strings.TrimSpace(ratio); r != "" {
+			fields["aspect_ratio"] = r
+		} else {
+			fields["aspect_ratio"] = "16:9"
+		}
+	}
+	req, err := call.multipart(ctx, "/videos", fields, mediaPart{"input_reference", "start." + frame.format, "image/" + frame.format, frame.data})
 	if err != nil {
 		return "", err
 	}

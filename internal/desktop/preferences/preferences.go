@@ -54,6 +54,12 @@ type Surfaces struct {
 	// Blur is an optional Go presentation extension, in percent.
 	Blur *float32 `json:"blur,omitempty"`
 }
+type CustomBackground struct {
+	File    string   `json:"file,omitempty"`
+	AutoDim *bool    `json:"auto_dim,omitempty"`
+	Dim     *float32 `json:"dim,omitempty"`     // percent, 0..85
+	Opacity *float32 `json:"opacity,omitempty"` // percent, 10..100
+}
 type Composer struct {
 	Model      *Model              `json:"model"`
 	Mode       protocol.WorkMode   `json:"mode"`
@@ -115,6 +121,8 @@ type Data struct {
 	Devices           *map[string]Device        `json:"devices"`
 	Terminal          Terminal                  `json:"terminal"`
 	Appearance        Selection                 `json:"appearance"`
+	ColorScheme       *string                   `json:"color_scheme,omitempty"`
+	CustomBackground  *CustomBackground         `json:"custom_background,omitempty"`
 	ThemeEffects      *bool                     `json:"theme_effects"`
 	Composer          *Composer                 `json:"composer"`
 	FeaturePins       *map[string]bool          `json:"feature_pins"`
@@ -271,6 +279,21 @@ func (d Data) Validate() error {
 			return errors.New("invalid panel opacity")
 		}
 	}
+	if d.ColorScheme != nil && !theme.ValidColorScheme(*d.ColorScheme) {
+		return errors.New("invalid color scheme")
+	}
+	if d.CustomBackground != nil {
+		bg := d.CustomBackground
+		if bg.File != "" && !theme.ValidCustomBackgroundFile(bg.File) {
+			return errors.New("invalid custom background file")
+		}
+		if bg.Dim != nil && (math.IsNaN(float64(*bg.Dim)) || *bg.Dim < 0 || *bg.Dim > 85) {
+			return errors.New("invalid custom background dim")
+		}
+		if bg.Opacity != nil && (math.IsNaN(float64(*bg.Opacity)) || *bg.Opacity < 10 || *bg.Opacity > 100) {
+			return errors.New("invalid custom background opacity")
+		}
+	}
 	for _, choice := range []struct {
 		value   *string
 		allowed []string
@@ -324,6 +347,23 @@ func (d Data) Materials() theme.Surfaces {
 		}
 	}
 	return s
+}
+
+func (d Data) Background() theme.CustomBackground {
+	bg := theme.DefaultCustomBackground
+	if d.CustomBackground != nil {
+		bg.File = d.CustomBackground.File
+		if d.CustomBackground.AutoDim != nil {
+			bg.AutoDim = *d.CustomBackground.AutoDim
+		}
+		if d.CustomBackground.Dim != nil {
+			bg.Dim = *d.CustomBackground.Dim / 100
+		}
+		if d.CustomBackground.Opacity != nil {
+			bg.Opacity = *d.CustomBackground.Opacity / 100
+		}
+	}
+	return bg.Normalized()
 }
 
 type Store struct {

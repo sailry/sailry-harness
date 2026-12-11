@@ -58,8 +58,12 @@ func (r *Runtime) ensureDesktopPackage(info protocol.PluginInfo) error {
 }
 
 func (r *Runtime) inspectOfficialPackage(name string, version *string) (protocol.PluginCatalogSelection, error) {
+	return r.inspectCatalogPackage(name, "", version)
+}
+
+func (r *Runtime) inspectCatalogPackage(name, sourceID string, version *string) (protocol.PluginCatalogSelection, error) {
 	out, err := r.controller.Do(r.ctx, protocol.Command{Kind: "read_catalog_plugin_info", Data: protocol.CommandReadCatalogPluginInfoPayload{
-		Source: protocol.PluginCatalogSourceOfficial, ID: name, Version: version,
+		Source: protocol.PluginCatalogSourceOfficial, SourceID: sourceID, ID: name, Version: version,
 	}})
 	if err != nil {
 		return protocol.PluginCatalogSelection{}, err
@@ -69,6 +73,9 @@ func (r *Runtime) inspectOfficialPackage(name string, version *string) (protocol
 	if !valid || out.Kind != "catalog_details" || value.Kind != "plugin" || !validInfo || info.Summary.Name != name ||
 		version != nil && stringValue(info.Summary.Version) != *version {
 		return protocol.PluginCatalogSelection{}, errors.New("unexpected official plugin details response")
+	}
+	if sourceID != "" && sourceID != string(protocol.PluginCatalogSourceOfficial) {
+		return protocol.PluginCatalogSelection{Path: name, Info: info}, nil
 	}
 	return officialPackageSelection(info)
 }

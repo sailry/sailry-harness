@@ -40,6 +40,28 @@ func FormatTimestampMs(unixMs int64, now time.Time) string {
 	return FormatTimestamp(time.UnixMilli(unixMs), now)
 }
 
+// FormatAge renders t as a compact relative age ("45s", "12m", "1h", "2d")
+// matching Harness sidebar rows, returning "" for zero times.
+func FormatAge(t, now time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	d := max(now.Sub(t), 0)
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	default:
+		return fmt.Sprintf("%dd", int(d.Hours()/24))
+	}
+}
+
 // FormatDuration formats an elapsed run duration as compact wall-clock time
 // (e.g. "9s", "1m05s", "1h02m05s"), returning "" for negative durations.
 func FormatDuration(d time.Duration) string {

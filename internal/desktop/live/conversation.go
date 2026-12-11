@@ -712,6 +712,7 @@ func (r *Runtime) references(cv *viewmodel.Conversation, comp *composer.State, o
 	for _, prompt := range []string{"review", "test", "explain"} {
 		commands = append(commands, composer.Reference{ID: prompt, Kind: composer.Prompt, Label: "/" + prompt, Description: "composer_prompt_" + prompt, Key: true, Insert: "composer_prompt_" + prompt, Icon: icons.Writing, Group: "composer_group_prompts"})
 	}
+	commands = append(commands, r.skillReferences(cv)...)
 	refs = append(refs, r.teamReferences(cv, roster)...)
 	return refs, commands
 }

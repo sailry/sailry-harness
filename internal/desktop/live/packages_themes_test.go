@@ -35,6 +35,13 @@ func TestThemeCatalogRowsKeepExternalThemesOptional(t *testing.T) {
 	if row := rows[1]; row.ID != "tide" || row.Installed || row.Builtin || row.Current || row.Update {
 		t.Fatalf("uninstalled catalog theme = %+v", row)
 	}
+	// An uninstalled theme whose ID happens to match saved App.Theme must not
+	// report Current=true (which would show a disabled checkmark and block install).
+	r.App.Theme = "tide"
+	if ghostRows := r.themeCatalogRows(); ghostRows[1].Current || ghostRows[1].Installed {
+		t.Fatalf("uninstalled theme matching App.Theme reported Current=true: %+v", ghostRows[1])
+	}
+	r.App.Theme = coast.ID
 	if row := rows[2]; row.ID != local.ID || !row.Installed || row.Builtin || !row.Light || !row.Dark {
 		t.Fatalf("installed theme outside the catalog = %+v", row)
 	}

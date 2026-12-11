@@ -85,6 +85,48 @@ func Corners(pt *ui.Painter, r ui.Rect, v *theme.Variant, slot string) {
 	}
 }
 
+// PaintCover paints b centered and cropped to cover r, scaled by opacity (0..1).
+func PaintCover(pt *ui.Painter, b *ui.Bitmap, r ui.Rect, opacity float32) {
+	if b == nil || r.W <= 0 || r.H <= 0 || opacity <= 0 {
+		return
+	}
+	iw, ih := b.Size()
+	w, h := float32(iw), float32(ih)
+	if w <= 0 || h <= 0 {
+		return
+	}
+	scale := max(r.W/w, r.H/h)
+	sw, sh := r.W/scale, r.H/scale
+	src := ui.Rect{X: (w - sw) * 0.5, Y: (h - sh) * 0.5, W: sw, H: sh}
+	o := ui.ImageOptions{}
+	if opacity < 1 {
+		o.Tint = theme.Opacity(opacity)
+	}
+	pt.ImageRegion(b, src, r, o)
+}
+
+// CustomBackdrop returns a draw callback for a user-supplied custom background
+// image with cover cropping, configurable opacity, and optional dark-mode dimming.
+func CustomBackdrop(c *ui.Context, bg theme.CustomBackground) func(*ui.Painter, ui.Rect) {
+	if bg.File == "" {
+		return nil
+	}
+	bmp := theme.CustomBackgroundBitmap(bg.File)
+	if bmp == nil {
+		return nil
+	}
+	bg = bg.Normalized()
+	dark := theme.Of(c).Dark
+	return func(pt *ui.Painter, r ui.Rect) {
+		pt.Clip(r, 0, func() {
+			PaintCover(pt, bmp, r, bg.Opacity)
+			if dark && bg.AutoDim && bg.Dim > 0 {
+				pt.Fill(r, ui.Hex("#000000").Alpha(bg.Dim), 0)
+			}
+		})
+	}
+}
+
 // Backdrop returns what paints a background slot (background.window,
 // background.content, background.sidebar, background.card.*): its picture
 // over the box, then its effect layers. It is nil when the theme has

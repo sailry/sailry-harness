@@ -2265,10 +2265,11 @@ func (value CommandReadCatalogPluginPayload) MarshalJSON() ([]byte, error) {
 }
 
 type CommandReadCatalogPluginInfoPayload struct {
-	Version *string             `json:"version,omitempty"`
-	Source  PluginCatalogSource `json:"source"`
-	ID      string              `json:"id"`
-	Bundled bool                `json:"bundled"`
+	Version  *string             `json:"version,omitempty"`
+	Source   PluginCatalogSource `json:"source"`
+	SourceID string              `json:"source_id,omitempty"`
+	ID       string              `json:"id"`
+	Bundled  bool                `json:"bundled"`
 }
 
 func DefaultCommandReadCatalogPluginInfoPayload() CommandReadCatalogPluginInfoPayload {

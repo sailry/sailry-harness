@@ -400,18 +400,23 @@ func (call *mediaCall) images(ctx context.Context, prompt string) (MediaOutput, 
 // download reads a provider-hosted result without the provider's credentials
 // unless the result lives on the provider's own origin.
 func (call *mediaCall) download(ctx context.Context, location string, limit int64) ([]byte, error) {
+	data, _, err := call.downloadWithType(ctx, location, limit)
+	return data, err
+}
+
+func (call *mediaCall) downloadWithType(ctx context.Context, location string, limit int64) ([]byte, string, error) {
 	target, err := url.Parse(location)
 	base, baseErr := url.Parse(call.config.Endpoint)
 	if err != nil || baseErr != nil || target.Host == "" || target.User != nil {
-		return nil, &Failure{Kind: InvalidResponse, Message: "media provider returned no image"}
+		return nil, "", &Failure{Kind: InvalidResponse, Message: "media provider returned no image"}
 	}
 	same := target.Scheme == base.Scheme && target.Host == base.Host
 	if target.Scheme != "https" && !same {
-		return nil, &Failure{Kind: InvalidResponse, Message: "media provider returned an insecure result location"}
+		return nil, "", &Failure{Kind: InvalidResponse, Message: "media provider returned an insecure result location"}
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if same {
 		for key, value := range call.config.Headers {
@@ -420,10 +425,14 @@ func (call *mediaCall) download(ctx context.Context, location string, limit int6
 	}
 	response, err := call.send(request)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer response.Body.Close()
-	return bounded(ctx, response.Body, limit)
+	data, err := bounded(ctx, response.Body, limit)
+	if err != nil {
+		return nil, "", err
+	}
+	return data, strings.ToLower(strings.TrimSpace(response.Header.Get("Content-Type"))), nil
 }
 
 // imageTool asks the Responses API to run its hosted image generation tool and
@@ -640,13 +649,28 @@ func generateVideo(ctx context.Context, binding Binding, prompt, resume string, 
 // SynthesizeSpeech reads text aloud through the OpenAI-compatible speech
 // endpoint and returns MP3 audio.
 func SynthesizeSpeech(ctx context.Context, binding Binding, text, voice string) (MediaOutput, error) {
+	return SynthesizeSpeechWithOptions(ctx, binding, text, voice, 0)
+}
+
+// SynthesizeSpeechWithOptions reads text aloud through the OpenAI-compatible
+// speech endpoint with optional speaking rate and returns audio bytes.
+func SynthesizeSpeechWithOptions(ctx context.Context, binding Binding, text, voice string, speed float64) (MediaOutput, error) {
 	call, err := newMediaCall(binding)
 	if err != nil {
 		return MediaOutput{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, mediaSpeechDeadline)
 	defer cancel()
-	request, err := call.request(ctx, http.MethodPost, "/audio/speech", map[string]any{"model": call.config.Model, "input": text, "voice": voice, "response_format": "mp3"})
+	body := map[string]any{
+		"model":           call.config.Model,
+		"input":           text,
+		"voice":           voice,
+		"response_format": "mp3",
+	}
+	if speed > 0 {
+		body["speed"] = speed
+	}
+	request, err := call.request(ctx, http.MethodPost, "/audio/speech", body)
 	if err != nil {
 		return MediaOutput{}, err
 	}
@@ -655,12 +679,204 @@ func SynthesizeSpeech(ctx context.Context, binding Binding, text, voice string) 
 		return MediaOutput{}, err
 	}
 	defer response.Body.Close()
-	data, err := bounded(ctx, response.Body, MaxMediaSpeechBytes)
+	return decodeAudioMediaResponse(ctx, call, response, MaxMediaSpeechBytes)
+}
+
+const maxMediaMusicBytes = 32 << 20
+
+// GenerateMusic generates a music track through the OpenAI-compatible
+// /music/generations endpoint and returns audio bytes.
+func GenerateMusic(ctx context.Context, binding Binding, prompt, style string, instrumental bool, durationSec int) (MediaOutput, error) {
+	call, err := newMediaCall(binding)
+	if err != nil {
+		return MediaOutput{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, mediaVideoDeadline)
+	defer cancel()
+	body := map[string]any{
+		"model":           call.config.Model,
+		"prompt":          prompt,
+		"response_format": "mp3",
+	}
+	if s := strings.TrimSpace(style); s != "" {
+		body["style"] = s
+	}
+	if instrumental {
+		body["instrumental"] = true
+	}
+	if durationSec > 0 {
+		body["duration"] = durationSec
+		body["seconds"] = durationSec
+	}
+	request, err := call.request(ctx, http.MethodPost, "/music/generations", body)
+	if err != nil {
+		return MediaOutput{}, err
+	}
+	response, err := call.send(request)
+	if err != nil {
+		return MediaOutput{}, err
+	}
+	defer response.Body.Close()
+	return decodeAudioMediaResponse(ctx, call, response, maxMediaMusicBytes)
+}
+
+func decodeAudioMediaResponse(ctx context.Context, call *mediaCall, response *http.Response, limit int64) (MediaOutput, error) {
+	data, err := bounded(ctx, response.Body, limit)
 	if err != nil {
 		return MediaOutput{}, err
 	}
 	if len(data) == 0 {
 		return MediaOutput{}, &Failure{Kind: InvalidResponse, Message: "media provider returned no audio"}
 	}
-	return MediaOutput{Data: data, MediaType: "audio/mpeg", Usage: (*mediaTokens)(nil).usage()}, nil
+	ct := strings.ToLower(strings.TrimSpace(response.Header.Get("Content-Type")))
+	if isHTMLPayload(ct, data) {
+		return MediaOutput{}, &Failure{Kind: InvalidResponse, Message: "media provider returned HTML instead of audio"}
+	}
+	trimmedData := bytes.TrimSpace(data)
+	if strings.Contains(ct, "application/json") || (len(trimmedData) > 0 && trimmedData[0] == '{') {
+		var parsed struct {
+			Audio    string `json:"audio"`
+			AudioURL string `json:"audio_url"`
+			URL      string `json:"url"`
+			Data     []struct {
+				B64JSON string `json:"b64_json"`
+				Audio   string `json:"audio"`
+				URL     string `json:"url"`
+			} `json:"data"`
+			Choices []struct {
+				Message struct {
+					Content string `json:"content"`
+					Audio   *struct {
+						Data   string `json:"data"`
+						URL    string `json:"url"`
+						Format string `json:"format"`
+					} `json:"audio"`
+				} `json:"message"`
+			} `json:"choices"`
+		}
+		if err := json.Unmarshal(data, &parsed); err != nil {
+			return MediaOutput{}, &Failure{Kind: InvalidResponse, Message: "media provider returned invalid audio JSON"}
+		}
+		b64 := strings.TrimSpace(parsed.Audio)
+		audioURL := strings.TrimSpace(parsed.AudioURL)
+		if audioURL == "" {
+			audioURL = strings.TrimSpace(parsed.URL)
+		}
+		if b64 == "" && audioURL == "" && len(parsed.Data) > 0 {
+			b64 = strings.TrimSpace(parsed.Data[0].B64JSON)
+			if b64 == "" {
+				b64 = strings.TrimSpace(parsed.Data[0].Audio)
+			}
+			if audioURL == "" {
+				audioURL = strings.TrimSpace(parsed.Data[0].URL)
+			}
+		}
+		if b64 == "" && audioURL == "" {
+			for _, ch := range parsed.Choices {
+				if ch.Message.Audio != nil {
+					if d := strings.TrimSpace(ch.Message.Audio.Data); d != "" {
+						b64 = d
+						if f := strings.ToLower(strings.TrimSpace(ch.Message.Audio.Format)); f != "" {
+							ct = "audio/" + f
+						}
+						break
+					}
+					if u := strings.TrimSpace(ch.Message.Audio.URL); u != "" {
+						audioURL = u
+						break
+					}
+				}
+				if cb64, curl := extractAudioRefFromContent(ch.Message.Content); cb64 != "" || curl != "" {
+					b64 = cb64
+					audioURL = curl
+					break
+				}
+			}
+		}
+		if b64 != "" {
+			if idx := strings.Index(b64, ","); idx >= 0 && strings.HasPrefix(b64, "data:") {
+				header := strings.ToLower(b64[len("data:"):idx])
+				if semi := strings.Index(header, ";"); semi >= 0 {
+					header = strings.TrimSpace(header[:semi])
+				}
+				if strings.HasPrefix(header, "audio/") {
+					ct = header
+				}
+				b64 = b64[idx+1:]
+			}
+			decoded, derr := base64.StdEncoding.DecodeString(b64)
+			if derr != nil || len(decoded) == 0 {
+				return MediaOutput{}, &Failure{Kind: InvalidResponse, Message: "media provider returned invalid base64 audio"}
+			}
+			data = decoded
+		} else if audioURL != "" {
+			dlBytes, dlCT, berr := call.downloadWithType(ctx, audioURL, limit)
+			if berr != nil {
+				return MediaOutput{}, berr
+			}
+			if len(dlBytes) == 0 {
+				return MediaOutput{}, &Failure{Kind: InvalidResponse, Message: "downloaded audio is empty"}
+			}
+			ct = dlCT
+			if isHTMLPayload(ct, dlBytes) {
+				return MediaOutput{}, &Failure{Kind: InvalidResponse, Message: "downloaded audio URL returned HTML"}
+			}
+			data = dlBytes
+		} else {
+			return MediaOutput{}, &Failure{Kind: InvalidResponse, Message: "media provider returned no audio payload"}
+		}
+	}
+	mediaType := "audio/mpeg"
+	switch {
+	case strings.Contains(ct, "wav") || (len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WAVE"):
+		mediaType = "audio/wav"
+	case strings.Contains(ct, "ogg") || (len(data) >= 4 && string(data[:4]) == "OggS"):
+		mediaType = "audio/ogg"
+	case strings.Contains(ct, "flac") || (len(data) >= 4 && string(data[:4]) == "fLaC"):
+		mediaType = "audio/flac"
+	case strings.Contains(ct, "mp4") || strings.Contains(ct, "m4a") || strings.Contains(ct, "aac") || (len(data) >= 12 && string(data[4:8]) == "ftyp"):
+		mediaType = "audio/mp4"
+	}
+	return MediaOutput{Data: data, MediaType: mediaType, Usage: (*mediaTokens)(nil).usage()}, nil
+}
+
+func isHTMLPayload(contentType string, data []byte) bool {
+	if strings.Contains(contentType, "text/html") {
+		return true
+	}
+	head := bytes.TrimSpace(data)
+	if len(head) > 32 {
+		head = head[:32]
+	}
+	low := strings.ToLower(string(head))
+	return strings.HasPrefix(low, "<!doctype html") || strings.HasPrefix(low, "<html")
+}
+
+func extractAudioRefFromContent(content string) (b64 string, audioURL string) {
+	if idx := strings.Index(content, "data:audio/"); idx >= 0 {
+		rest := content[idx:]
+		end := strings.IndexAny(rest, " \t\r\n)\"'<>]")
+		if end > 0 {
+			rest = rest[:end]
+		}
+		return strings.TrimSpace(rest), ""
+	}
+	for _, marker := range []string{"](https://", "](http://"} {
+		if idx := strings.Index(content, marker); idx >= 0 {
+			rest := content[idx+2:]
+			if end := strings.IndexByte(rest, ')'); end > 0 {
+				return "", strings.TrimSpace(rest[:end])
+			}
+		}
+	}
+	for _, scheme := range []string{"https://", "http://"} {
+		if idx := strings.Index(content, scheme); idx >= 0 {
+			rest := content[idx:]
+			if end := strings.IndexAny(rest, " \t\r\n)\"'<>]"); end > 0 {
+				rest = rest[:end]
+			}
+			return "", strings.TrimSpace(rest)
+		}
+	}
+	return "", ""
 }

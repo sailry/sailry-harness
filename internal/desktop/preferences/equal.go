@@ -25,6 +25,8 @@ func EqualData(a, b *Data) bool {
 		equalDevices(a.Devices, b.Devices) &&
 		a.Terminal == b.Terminal &&
 		a.Appearance == b.Appearance &&
+		equalPtr(a.ColorScheme, b.ColorScheme) &&
+		equalCustomBackground(a.CustomBackground, b.CustomBackground) &&
 		equalPtr(a.ThemeEffects, b.ThemeEffects) &&
 		equalComposer(a.Composer, b.Composer) &&
 		equalPtrMap(a.FeaturePins, b.FeaturePins) &&
@@ -61,6 +63,19 @@ func equalPtr[T comparable](a, b *T) bool {
 		return false
 	}
 	return *a == *b
+}
+
+func equalCustomBackground(a, b *CustomBackground) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.File == b.File &&
+		equalPtr(a.AutoDim, b.AutoDim) &&
+		equalPtr(a.Dim, b.Dim) &&
+		equalPtr(a.Opacity, b.Opacity)
 }
 
 func equalPtrSlice[T comparable](a, b *[]T) bool {

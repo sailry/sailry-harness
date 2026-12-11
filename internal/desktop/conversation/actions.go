@@ -187,7 +187,7 @@ func (s *State) footer(c *ui.Context, t *Turn, over bool, actions Actions) {
 				if ctl := t.Controls; ctl.ReadOnly {
 				} else if ctl.Busy {
 					ui.Row(c.Key("fork-busy")).Width(28).Height(28).Center().Label(i18n.T(c, "chat_fork")).Role(ui.RoleStatus).
-						Children(func() { kit.Loader(c, 14) })
+						Children(func() { kit.Loader(c, kit.IconFont) })
 				} else {
 					kit.MenuButton(c.Key("fork"), "fork-"+t.ID, func(b ui.Element) {
 						quiet(c, kit.IconLook(c, b, icons.Network, i18n.T(c, "chat_fork"), "", 28, false))
@@ -214,6 +214,9 @@ func (s *State) footer(c *ui.Context, t *Turn, over bool, actions Actions) {
 		}
 		if hovered && !t.Reply.Finished.IsZero() {
 			ui.Text(c, t.Reply.Finished.Format("15:04")).FontSize(kit.RowFont).SingleLine()
+		}
+		if s.replyFooter != nil && t.ID != "" && !t.Reply.Notice {
+			s.replyFooter(c, t.ID, !t.Reply.Finished.IsZero())
 		}
 	})
 }
@@ -288,7 +291,7 @@ func (s *State) userFooterAligned(c *ui.Context, t *Turn, over bool, fold userFo
 			quiet(c, kit.GhostLook(c, ui.ButtonBase(c.Key("fold")).Label(label).Expanded(fold.open), false)).
 				Height(28).PaddingX(8).Gap(4).Children(func() {
 				ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
-				ui.Icon(c, chevron).FontSize(14)
+				ui.Icon(c, chevron).FontSize(kit.IconFont)
 			}).OnClick(func() { s.toggleFor(session, fold.key) })
 		}
 		if t.User != "" {

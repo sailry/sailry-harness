@@ -138,11 +138,28 @@ func UsageCard(c *ui.Context, item ui.Element, figures ...Metric) {
 		return
 	}
 	p := theme.Of(c)
+	allStandard := true
+	for _, m := range figures {
+		if m.Panel != nil {
+			allStandard = false
+			break
+		}
+	}
+	useQuotaTiles := allStandard && hasMeterRows(figures)
 	ui.TooltipBase(c, item, func(card ui.Element) {
 		kit.Anchored(card, item, kit.CardLayer)
-		kit.Floating(c, card).AttachTo(item, ui.AnchorTopEnd, ui.AnchorBottomEnd).Margin(0, 0, 6, 0).Padding(12, 14).
-			Width(usageCard(figures[0])).AttachedOrigin().Transition(kit.TipMotion(kit.Top))
+		styled := kit.Floating(c, card).AttachTo(item, ui.AnchorTopEnd, ui.AnchorBottomEnd).Margin(0, 0, 6, 0).Padding(14, 16).
+			Width(usageCardWidth(c, figures)).AttachedOrigin().Transition(kit.TipMotion(kit.Top))
+		if p.Dark {
+			styled.NoShadow().Shadow(0, 4, 14, 0, ui.RGBA(0, 0, 0, 0.24))
+		} else {
+			styled.NoShadow().Shadow(0, 3, 12, 0, ui.RGBA(0, 0, 0, 0.08))
+		}
 		card.Children(func() {
+			if useQuotaTiles {
+				renderQuotaPopoverBody(c, figures)
+				return
+			}
 			if len(figures) == 1 {
 				usageDetails(c, figures[0])
 				return
@@ -166,20 +183,46 @@ const (
 	usageInset = 14
 )
 
-// usageCard is a figure's card width: the one its package declares, or
+func hasMeterRows(figures []Metric) bool {
+	for _, m := range figures {
+		if m.Panel != nil {
+			continue
+		}
+		for _, row := range m.Rows {
+			if row.Meter {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// usageCardWidth chooses the hover card width: explicit package width first,
+// then the semantic quota tile width when meter rows are present, otherwise
 // usageWidth.
-func usageCard(m Metric) float32 {
-	if m.Width > 0 {
-		return m.Width
+func usageCardWidth(c *ui.Context, figures []Metric) float32 {
+	if len(figures) > 0 && figures[0].Width > 0 {
+		return figures[0].Width
+	}
+	if hasMeterRows(figures) {
+		w := quotaPopoverWidth(figures)
+		if winW, _ := c.Size(); winW > 48 {
+			w = min(w, winW-48)
+		}
+		return w
 	}
 	return usageWidth
 }
 
-// usageDetails is a figure's card: its package's own panel, or its label and
-// value, the rows under them and the meters after a divider.
+// usageDetails is a figure's card: its package's own panel, semantic quota
+// tiles when it carries meter rows, or its label, value and plain rows.
 func usageDetails(c *ui.Context, m Metric) {
 	if m.Panel != nil {
 		m.Panel(c)
+		return
+	}
+	if hasMeterRows([]Metric{m}) {
+		renderQuotaPopoverBody(c, []Metric{m})
 		return
 	}
 	p := theme.Of(c)
@@ -191,32 +234,9 @@ func usageDetails(c *ui.Context, m Metric) {
 	}
 	ui.Column(c.Key(m.ID)).FillWidth().MinWidth(0).Children(func() {
 		line(c.Key("summary"), m.Label, m.Value)
-		meters := 0
 		for i, row := range m.Rows {
-			if row.Meter {
-				meters++
-				continue
-			}
 			line(c.Key(fmt.Sprint("row/", i)), row.Label, row.Value)
 		}
-		if meters == 0 {
-			return
-		}
-		ui.Divider(c.Key("divider")).Background(p.Border).Margin(10, 0, 12, 0)
-		ui.Column(c.Key("meters")).FillWidth().MinWidth(0).Gap(12).Children(func() {
-			for i, row := range m.Rows {
-				if !row.Meter {
-					continue
-				}
-				ui.Column(c.Key(fmt.Sprint("meter/", i))).FillWidth().MinWidth(0).Gap(6).Children(func() {
-					ui.Row(c).FillWidth().MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, row.Label).FontSize(kit.RowFont).SingleLine().Grow(1).MinWidth(0).TextColor(p.PopoverForeground)
-						ui.Text(c, row.Value).FontSize(kit.CaptionFont).SingleLine().Shrink(0).FontFeatures("tnum").TextColor(p.MutedForeground)
-					})
-					ui.Progress(c, math.Max(0, math.Min(100, row.Progress))/100).FillWidth().Height(4).Label(row.Label)
-				})
-			}
-		})
 	})
 }
 
@@ -266,7 +286,7 @@ func usageButton(c *ui.Context, groups [][]Metric, open *bool) {
 			}
 		})
 	}
-	width := usageCard(*first)
+	width := usageCardWidth(c, []Metric{*first})
 	if !*open && !kit.TipsHidden(c) {
 		ui.TooltipBase(c, b, func(card ui.Element) {
 			kit.Anchored(card, b, kit.CardLayer)

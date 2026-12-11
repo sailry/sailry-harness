@@ -77,15 +77,26 @@ func parseTrigger(text string, caret int) trigger {
 	return trigger{}
 }
 
+// tokenParts splits a reference into its inline marker ('@' or '/') and label body.
+func tokenParts(r Reference) (byte, string) {
+	if strings.HasPrefix(r.Label, "/") {
+		return '/', strings.TrimPrefix(r.Label, "/")
+	}
+	return '@', strings.TrimPrefix(r.Label, "@")
+}
+
 // token is a reference's text in the draft.
-func token(r Reference) string { return "@" + strings.TrimPrefix(r.Label, "@") }
+func token(r Reference) string {
+	marker, label := tokenParts(r)
+	return string(marker) + label
+}
 
 // tokenAt is the byte offset in text, from from on, of the next whole
-// "@label" token, or -1; it matches as token does without building it.
+// "@label" or "/label" token, or -1; it matches as token does without building it.
 func tokenAt(text string, r Reference, from int) int {
-	label := strings.TrimPrefix(r.Label, "@")
+	marker, label := tokenParts(r)
 	for from < len(text) {
-		at := strings.IndexByte(text[from:], '@')
+		at := strings.IndexByte(text[from:], marker)
 		if at < 0 {
 			return -1
 		}
@@ -162,7 +173,7 @@ func (s *State) chips(c *ui.Context, area ui.Element) {
 // chipRanges yields the rune range of every reference's token in the draft.
 func (s *State) chipRanges(yield func(start, end int)) {
 	for _, r := range s.References {
-		label := strings.TrimPrefix(r.Label, "@")
+		_, label := tokenParts(r)
 		size, runes := 1+len(label), 1+utf8.RuneCountInString(label)
 		if r.chipStarts != nil {
 			for _, start := range r.chipStarts {
@@ -192,7 +203,7 @@ func (s *State) chipOccurrences() []chipSpan {
 	}
 	var spans []chipSpan
 	for _, r := range s.References {
-		label := strings.TrimPrefix(r.Label, "@")
+		_, label := tokenParts(r)
 		if label == "" {
 			continue
 		}
@@ -702,7 +713,7 @@ func description(c *ui.Context, r Reference) string {
 // the trigger moves or changes marker.
 func (s *State) applyTrigger(t trigger) {
 	st := &s.ref
-	if t.ok && t.marker == '@' && s.hasChipAt(t.start) {
+	if t.ok && (t.marker == '@' || t.marker == '/') && s.hasChipAt(t.start) {
 		t = trigger{}
 	}
 	if t.start != st.at.start || t.marker != st.at.marker || t.ok != st.at.ok {
@@ -996,6 +1007,9 @@ func (s *State) chip(c *ui.Context, ctx *Context, r Reference, track bool) bool 
 		}
 	}
 	r.Label, r.Description, r.Key, r.Children = label(c, r), description(c, r), false, nil
+	if r.Kind == Skill && s.ref.at.marker == '/' && !strings.HasPrefix(r.Label, "/") {
+		r.Label = "/" + strings.TrimPrefix(r.Label, "@")
+	}
 	r.chipStarts = nil
 	s.replace(token(r) + " ")
 	i := slices.IndexFunc(s.References, func(x Reference) bool { return x.Kind == r.Kind && x.ID == r.ID })
@@ -1033,7 +1047,8 @@ func (s *State) InsertMention(r Reference, groupMembers bool) bool {
 		if !x.isRecipient() || groupMembers && r.Kind == Agent && x.Kind == Agent {
 			continue
 		}
-		width := 1 + utf8.RuneCountInString(strings.TrimPrefix(x.Label, "@"))
+		_, label := tokenParts(x)
+		width := 1 + utf8.RuneCountInString(label)
 		var starts []int
 		if len(x.chipStarts) > 0 {
 			starts = slices.Clone(x.chipStarts)
@@ -1158,7 +1173,8 @@ func (s *State) removeReferencesByPrefixLocked(prefix string) {
 		if x.Kind != Entity || !strings.HasPrefix(x.ID, prefix) {
 			continue
 		}
-		width := 1 + utf8.RuneCountInString(strings.TrimPrefix(x.Label, "@"))
+		_, label := tokenParts(x)
+		width := 1 + utf8.RuneCountInString(label)
 		var starts []int
 		if len(x.chipStarts) > 0 {
 			starts = slices.Clone(x.chipStarts)
@@ -1281,7 +1297,6 @@ func (s *State) referencePicker(c *ui.Context, ctx *Context, actions Actions, su
 		w, _ := c.Size()
 		width = min(340, w-48)
 	}
-	width = min(width, 460)
 	ui.Overlay(c, func() {
 		kit.Floating(c, ui.Column(c.Key("reference-picker"))).AttachTo(surface, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 4, 0).
 			Width(width).Padding(4).Role(ui.RoleList).Label(title).Children(func() {

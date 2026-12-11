@@ -44,6 +44,8 @@ type PackageActions struct {
 	// Image is a market card's picture by its https address, nil until
 	// fetched or when it cannot be.
 	Image func(string) *ui.Bitmap
+	// ThemeImage is a theme market preview picture by its https address.
+	ThemeImage func(string) *ui.Bitmap
 }
 
 type SkillCandidate struct {
@@ -59,12 +61,14 @@ type SkillSelection struct {
 }
 
 type AppearanceActions struct {
-	Installed    func(string) bool
-	CheckUpdates func()
-	Import       func()
-	Export       func(*theme.Package)
-	Uninstall    func(*theme.Package, func(bool))
-	Preview      *ThemeImport
+	Installed        func(string) bool
+	CheckUpdates     func()
+	Import           func()
+	Export           func(*theme.Package)
+	Uninstall        func(*theme.Package, func(bool))
+	ChooseBackground func()
+	ClearBackground  func()
+	Preview          *ThemeImport
 }
 
 type ThemeImport struct {

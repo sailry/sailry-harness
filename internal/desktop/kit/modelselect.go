@@ -1079,7 +1079,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 							ui.Icon(c, icons.Shield).FontSize(12).Shrink(0).TextColor(p.MutedForeground)
 						}
 						if m.Provider != "" {
-							ui.Text(c, m.Provider).FontSize(RowFont).SingleLine().Ellipsis("…").MaxWidth(128).Shrink(0).TextColor(p.MutedForeground)
+							Badge(c, m.Provider, Neutral).Ellipsis("…").MaxWidth(128).Shrink(0)
 						}
 						o.speedToggle(c, m, change)
 					}).OnClick(func() { choose(m) })
@@ -1112,7 +1112,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 					modelMark(c, group.Entries[0], 15, p.MutedForeground)
 					ui.Text(c, group.Name).FontSize(RowFont).LineHeight(20.0 / 14).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 					if !open && activeEntry != nil && activeEntry.Provider != "" {
-						ui.Text(c, activeEntry.Provider).FontSize(RowFont).SingleLine().Ellipsis("…").MaxWidth(104).Shrink(0).TextColor(p.Primary)
+						Tag(c, activeEntry.Provider).Ellipsis("…").MaxWidth(104).Shrink(0)
 					}
 					chevron := icons.ChevronRight
 					if open {

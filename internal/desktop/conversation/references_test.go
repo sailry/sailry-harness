@@ -15,12 +15,15 @@ func TestSavedReferencePieces(t *testing.T) {
 	role := Reference{ID: "role", Label: "@研究", Open: func() {}}
 	longer := Reference{ID: "longer", Label: "研究 Lab", Open: func() {}}
 	session := Reference{ID: "session", Label: "讨论", Open: func() {}}
+	slashSkill := Reference{ID: "slash-skill", Label: "/PDF", Open: func() {}}
+	legacySkill := Reference{ID: "legacy-skill", Label: "PDF", Open: func() {}}
 	for _, row := range []struct {
 		name, text       string
 		refs             []Reference
 		inline, detached []string
 	}{
 		{"unique in text order", "请看\u3000@研究\n再看 @讨论", []Reference{session, project}, []string{"project", "session"}, nil},
+		{"slash skill and legacy @ skill", "请用 /PDF 和 @PDF 总结", []Reference{slashSkill, legacySkill}, []string{"slash-skill", "legacy-skill"}, nil},
 		{"ambiguous prefix with another occurrence", "请看 @研究\n@研究所", []Reference{project}, nil, []string{"project"}},
 		{"repeated text", "输入 @研究 与 @研究", []Reference{project}, nil, []string{"project"}},
 		{"two targets, one spelling", "查看 @研究", []Reference{role, project}, nil, []string{"role", "project"}},

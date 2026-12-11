@@ -776,7 +776,25 @@ func composerModels(t *testing.T) {
 				}
 				return far
 			}
-			chosen := gray("the chosen model's row", p.edge(model), ground)
+			// The chosen model row uses a brand primary tint stronger than hover.
+			tinted := func(what string, fill, under [3]int) int {
+				t.Helper()
+				far := 0
+				for i := range 3 {
+					d := fill[i] - under[i]
+					if d < 0 {
+						d = -d
+					}
+					if d > far {
+						far = d
+					}
+				}
+				if far < 6 {
+					t.Errorf("%s is filled %v over %v, want a visible selection fill", what, fill, under)
+				}
+				return far
+			}
+			chosen := tinted("the chosen model's row", p.edge(model), ground)
 			at := func(e ui.AccessInfo) [3]int { return p.at(e.Bounds.X+3, e.Bounds.Y+e.Bounds.H/2) }
 			gray("the chosen brand tile", at(tile), at(other))
 			// Selected segmented radio thumb differs clearly from an unselected segment.

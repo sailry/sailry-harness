@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"net/http"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -36,6 +37,7 @@ type PackageCatalogService struct {
 	Node         func() *PackageCatalogNode
 	ThemeCatalog func(sourceID string, refresh bool) (rows []viewmodel.MarketTheme, loading, loaded bool)
 	ThemeSources func() []protocol.MarketSourceDescriptor
+	ThemeHeaders func(sourceID string, ctx context.Context) (http.Header, error)
 	InstallTheme func(sourceID, id string)
 	Locale       func() string
 	Context      context.Context
@@ -180,6 +182,7 @@ type MarketScope struct {
 	Theme             func(string)
 	Bot               func(id string, duplicate bool)
 	Image             func(string) *ui.Bitmap
+	ThemeImage        func(string) *ui.Bitmap
 }
 
 // MarketScope projects the same selected Node and package services used by settings.
@@ -199,7 +202,7 @@ func (s *State) MarketScope() MarketScope {
 	}
 	if a := s.PackageActions; a != nil {
 		scope.Retry, scope.More = a.RetryMarket, a.MoreMarket
-		scope.Plugin, scope.Skill, scope.InstallSkillToBot, scope.Theme, scope.Bot, scope.Image = a.MarketPlugin, a.MarketSkill, a.InstallSkillToBot, a.Theme, a.MarketBot, a.Image
+		scope.Plugin, scope.Skill, scope.InstallSkillToBot, scope.Theme, scope.Bot, scope.Image, scope.ThemeImage = a.MarketPlugin, a.MarketSkill, a.InstallSkillToBot, a.Theme, a.MarketBot, a.Image, a.ThemeImage
 		if len(scope.Roles) == 0 && a.Catalog != nil {
 			if node := a.Catalog.Node(); node != nil && node.Roles != nil {
 				scope.Roles = node.Roles()

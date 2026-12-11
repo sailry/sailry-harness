@@ -13,6 +13,9 @@ import (
 )
 
 func fillProviderMetadata(ctx context.Context, db *sql.Conn, provider *protocol.ConversationProvider) error {
+	if provider == nil || strings.TrimSpace(provider.ManagedSource) != "" {
+		return nil
+	}
 	channel := &protocol.ConversationCatalogChannel{Endpoint: provider.Endpoint, Authentication: provider.Authentication}
 	for i := range provider.Models {
 		var reference *protocol.ConversationCatalogModel
@@ -133,7 +136,7 @@ func refreshProviderMetadata(ctx context.Context, db *sql.Conn) ([]protocol.Even
 	}
 	events := []protocol.Event{}
 	for _, stored := range saved {
-		if !stored.Listed || stored.Provider == nil {
+		if !stored.Listed || stored.Provider == nil || strings.TrimSpace(stored.Provider.ManagedSource) != "" {
 			continue
 		}
 		provider := *stored.Provider

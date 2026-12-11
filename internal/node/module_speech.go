@@ -5,10 +5,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"unicode/utf8"
 
+	"github.com/sailry/sailry-harness/internal/node/agent/model"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	"github.com/sailry/sailry-harness/internal/speech"
 	"github.com/sailry/sailry-harness/internal/speech/models"
@@ -67,6 +71,59 @@ func (h nodeModuleHost) Speak(ctx context.Context, text, voice string) (string, 
 	clip := out.Data.(protocol.SpeechAudio)
 	data, err := base64.StdEncoding.DecodeString(clip.DataBase64)
 	return clip.Provider.String() + "/" + clip.Model, clip.MediaType, data, err
+}
+
+func (h nodeModuleHost) SpeakWithModel(ctx context.Context, modelRef, text, voice string, speed float64) (string, string, []byte, error) {
+	if strings.TrimSpace(text) == "" || utf8.RuneCountInString(text) > model.MaxSpeechCharacters {
+		return "", "", nil, mediaFault(protocol.ErrorCodeInvalidRequest, "speech text must contain 1–4096 characters")
+	}
+	v := strings.TrimSpace(voice)
+	if v == "" {
+		v = defaultSpeechName
+	}
+	if len(v) > 64 || strings.ContainsFunc(v, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return "", "", nil, mediaFault(protocol.ErrorCodeInvalidRequest, "speech voice is invalid")
+	}
+	if math.IsNaN(speed) || math.IsInf(speed, 0) || speed < 0 {
+		return "", "", nil, mediaFault(protocol.ErrorCodeInvalidRequest, "speech speed must be a non-negative finite number")
+	}
+	ref := strings.TrimSpace(modelRef)
+	if ref == "" && speed == 0 {
+		return h.Speak(ctx, text, v)
+	}
+	r, rerr := h.moduleMediaRoute(ctx, protocol.MediaKindSpeech, ref)
+	if rerr != nil {
+		return "", "", nil, rerr
+	}
+	binding, err := h.node.assignedMediaBinding(ctx, r.provider, r.model, protocol.NewSessionID(), protocol.TurnID{})
+	if err != nil {
+		return "", "", nil, mediaModelFault(err)
+	}
+	resolvedRef := r.provider.ID.String() + "/" + r.model
+	output, err := model.SynthesizeSpeechWithOptions(ctx, binding, text, v, speed)
+	if err != nil {
+		return "", "", nil, mediaModelFault(err)
+	}
+	return resolvedRef, output.MediaType, output.Data, nil
+}
+
+func (h nodeModuleHost) GenerateMusic(ctx context.Context, modelRef, prompt, style string, instrumental bool, durationSec int) (string, string, []byte, error) {
+	if err := checkModulePrompt(prompt); err != nil {
+		return "", "", nil, err
+	}
+	r, err := h.moduleMediaRoute(ctx, protocol.MediaKindSpeech, strings.TrimSpace(modelRef))
+	if err != nil {
+		return "", "", nil, err
+	}
+	binding, err := h.node.assignedMediaBinding(ctx, r.provider, r.model, protocol.NewSessionID(), protocol.TurnID{})
+	if err != nil {
+		return "", "", nil, mediaModelFault(err)
+	}
+	output, err := model.GenerateMusic(ctx, binding, prompt, style, instrumental, durationSec)
+	if err != nil {
+		return "", "", nil, mediaModelFault(err)
+	}
+	return r.provider.ID.String() + "/" + r.model, output.MediaType, output.Data, nil
 }
 
 // Transcribe uses only installed recognition resources in the execution Node's

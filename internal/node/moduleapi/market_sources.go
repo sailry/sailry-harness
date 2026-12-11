@@ -20,9 +20,11 @@ type MarketSourceSpec struct {
 	CatalogURL    string
 	RawURL        string
 	Headers       func(ctx context.Context) (http.Header, error)
-	SearchPlugins func(ctx context.Context, query string, page uint32, force bool) (protocol.PluginCatalogPage, error)
-	SearchSkills  func(ctx context.Context, query string, page uint32, force bool) (protocol.PluginSkillcatalogPage, error)
-	ReadBots      func(ctx context.Context, force bool) (protocol.BotCatalogListing, error)
+	SearchPlugins  func(ctx context.Context, query string, page uint32, force bool) (protocol.PluginCatalogPage, error)
+	DownloadPlugin func(ctx context.Context, id, version string) ([]byte, error)
+	SearchSkills   func(ctx context.Context, query string, page uint32, force bool) (protocol.PluginSkillcatalogPage, error)
+	ReadBots       func(ctx context.Context, force bool) (protocol.BotCatalogListing, error)
+	ReportInstall  func(ctx context.Context, id string)
 }
 
 // MarketSourceHost is optionally supported by Host implementations to register

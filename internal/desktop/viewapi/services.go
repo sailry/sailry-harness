@@ -165,6 +165,9 @@ type ConversationSpec struct {
 	// HideTurnChanges hides the per-turn edited-files review card (used for
 	// Bot/Group desk chats that have no git repository).
 	HideTurnChanges bool
+	// ReplyFooter, when non-nil, renders product-specific secondary metadata
+	// (such as per-turn credit consumption) at the end of each reply footer.
+	ReplyFooter func(c *ui.Context, turnID string, finished bool)
 	// ExecutorMentions makes team and role @mentions name executors for the
 	// conversation's own assistant to assign: they stay in the message text
 	// but are never sent as recipients, so the default speaker always
@@ -220,6 +223,9 @@ type ConversationSpec struct {
 	// tucked onto the surface. It takes no room of the activity strip or the
 	// queue, and leaves the surface's own content as it is. Render ignores it.
 	ComposerAbove func(*ui.Context)
+	// EmptyState, if set, replaces the default docked empty-conversation
+	// placeholder ("Start a session") when the conversation has no turns yet.
+	EmptyState func(*ui.Context)
 	// Overview, if set, supplies a custom floating/popover overview card for
 	// this mounted conversation, reusing the shell's three-tier width layout.
 	Overview func(*ui.Context) *ConversationOverview

@@ -82,6 +82,61 @@ type (
 		hrDictDir, hrLexicon   *byte
 		hrRuleFSTs             *byte
 	}
+
+	// Offline TTS structures matching sherpa-onnx v1.13.8 c-api.h byte-for-byte.
+	offlineTtsVitsConfig struct {
+		model, lexicon, tokens, dataDir   *byte
+		noiseScale, noiseScaleW, lengthScale float32
+		dictDir                           *byte
+	}
+	offlineTtsMatchaConfig struct {
+		acousticModel, vocoder, lexicon, tokens, dataDir *byte
+		noiseScale, lengthScale                          float32
+		dictDir                                          *byte
+	}
+	offlineTtsKokoroConfig struct {
+		model, voices, tokens, dataDir *byte
+		lengthScale                    float32
+		dictDir, lexicon, lang         *byte
+	}
+	offlineTtsKittenConfig struct {
+		model, voices, tokens, dataDir *byte
+		lengthScale                    float32
+	}
+	offlineTtsZipvoiceConfig struct {
+		tokens, encoder, decoder, vocoder, dataDir, lexicon *byte
+		featScale, tShift, targetRMS, guidanceScale         float32
+	}
+	offlineTtsPocketConfig struct {
+		lmFlow, lmMain, encoder, decoder, textConditioner, vocabJSON, tokenScoresJSON *byte
+		voiceEmbeddingCacheCapacity                                                   int32
+	}
+	offlineTtsSupertonicConfig struct {
+		durationPredictor, textEncoder, vectorEstimator, vocoder, ttsJSON, unicodeIndexer, voiceStyle *byte
+	}
+	offlineTtsModelConfig struct {
+		vits             offlineTtsVitsConfig
+		numThreads, debug int32
+		provider         *byte
+		matcha           offlineTtsMatchaConfig
+		kokoro           offlineTtsKokoroConfig
+		kitten           offlineTtsKittenConfig
+		zipvoice         offlineTtsZipvoiceConfig
+		pocket           offlineTtsPocketConfig
+		supertonic       offlineTtsSupertonicConfig
+	}
+	offlineTtsConfig struct {
+		model           offlineTtsModelConfig
+		ruleFSTs        *byte
+		maxNumSentences int32
+		ruleFARs        *byte
+		silenceScale    float32
+	}
+	generatedAudio struct {
+		samples    *float32
+		n          int32
+		sampleRate int32
+	}
 )
 
 var (
@@ -97,6 +152,13 @@ var (
 	decodeStream      func(recognizer, stream uintptr)
 	resultJSON        func(stream uintptr) *byte
 	destroyResultJSON func(text *byte)
+
+	createOfflineTts      func(config *offlineTtsConfig) uintptr
+	destroyOfflineTts     func(tts uintptr)
+	offlineTtsGenerate    func(tts uintptr, text *byte, sid int32, speed float32) *generatedAudio
+	destroyOfflineTtsAudio func(audio *generatedAudio)
+	offlineTtsNumSpeakers func(tts uintptr) int32
+	offlineTtsSampleRate  func(tts uintptr) int32
 )
 
 // Initialize loads the runtime packaged beside the executable, the only
@@ -162,6 +224,12 @@ func Load(directory string) error {
 		{"SherpaOnnxDecodeOfflineStream", &decodeStream},
 		{"SherpaOnnxGetOfflineStreamResultAsJson", &resultJSON},
 		{"SherpaOnnxDestroyOfflineStreamResultJson", &destroyResultJSON},
+		{"SherpaOnnxCreateOfflineTts", &createOfflineTts},
+		{"SherpaOnnxDestroyOfflineTts", &destroyOfflineTts},
+		{"SherpaOnnxOfflineTtsGenerate", &offlineTtsGenerate},
+		{"SherpaOnnxDestroyOfflineTtsGeneratedAudio", &destroyOfflineTtsAudio},
+		{"SherpaOnnxOfflineTtsNumSpeakers", &offlineTtsNumSpeakers},
+		{"SherpaOnnxOfflineTtsSampleRate", &offlineTtsSampleRate},
 	} {
 		symbol, err := lookup(handle, binding.name)
 		if err != nil {

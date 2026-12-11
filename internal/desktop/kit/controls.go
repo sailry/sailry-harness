@@ -70,11 +70,7 @@ func IconLookPlaced(c *ui.Context, b ui.Element, icon *ui.SVG, label, hint strin
 		tip += " " + hint
 	}
 	Tooltip(c, GhostLook(c, b.Label(label), selected).Size(size, size), tip, TooltipProps{Placement: placement})
-	glyph := float32(15)
-	if size < 24 {
-		glyph = 14
-	}
-	return b.Children(func() { ui.Icon(c, icon).FontSize(glyph) })
+	return b.Children(func() { ui.Icon(c, icon).FontSize(IconFont) })
 }
 
 // Primary is Kit's primary button in the button.primary colors: the

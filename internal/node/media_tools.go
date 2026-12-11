@@ -309,7 +309,7 @@ func (node *Node) mediaBinding(ctx context.Context, inv *store.AgentInvocation, 
 	if !route.assigned {
 		captured := *inv
 		if captured.Provider != nil && strings.TrimSpace(captured.Provider.ManagedSource) != "" {
-			return node.resolveManagedMediaBinding(ctx, *captured.Provider, captured.Turn.Config.Model, inv.Session.ID)
+			return node.resolveManagedMediaBinding(ctx, *captured.Provider, captured.Turn.Config.Model, inv.Session.ID, captured.Turn.ID)
 		}
 		if err := node.authorizeTurnProvider(ctx, &captured); err != nil {
 			return model.Binding{}, err
@@ -319,12 +319,12 @@ func (node *Node) mediaBinding(ctx context.Context, inv *store.AgentInvocation, 
 		}
 		return model.Capture(*captured.Provider, captured.Turn.Config, captured.Secret, inv.Session.ID)
 	}
-	return node.assignedMediaBinding(ctx, route.provider, route.model, inv.Session.ID)
+	return node.assignedMediaBinding(ctx, route.provider, route.model, inv.Session.ID, inv.Turn.ID)
 }
 
-func (node *Node) assignedMediaBinding(ctx context.Context, provider protocol.ConversationProvider, name string, session protocol.SessionID) (model.Binding, error) {
+func (node *Node) assignedMediaBinding(ctx context.Context, provider protocol.ConversationProvider, name string, session protocol.SessionID, turn protocol.TurnID) (model.Binding, error) {
 	if strings.TrimSpace(provider.ManagedSource) != "" {
-		return node.resolveManagedMediaBinding(ctx, provider, name, session)
+		return node.resolveManagedMediaBinding(ctx, provider, name, session, turn)
 	}
 	if provider.Authentication != protocol.AuthenticationApiKey {
 		if provider.Credential == nil {
@@ -654,7 +654,7 @@ func (node *Node) synthesizeSpeech(ctx context.Context, input protocol.CommandSy
 	if assignment.Provider == nil {
 		return protocol.Output{}, mediaFault(protocol.ErrorCodeNotConfigured, "assigned speech model is unavailable")
 	}
-	binding, err := node.assignedMediaBinding(ctx, *assignment.Provider, assignment.Model, protocol.NewSessionID())
+	binding, err := node.assignedMediaBinding(ctx, *assignment.Provider, assignment.Model, protocol.NewSessionID(), protocol.TurnID{})
 	if err != nil {
 		return protocol.Output{}, mediaModelFault(err)
 	}

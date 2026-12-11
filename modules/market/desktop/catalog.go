@@ -66,6 +66,7 @@ type catalogController struct {
 
 func (c *catalogController) bind(actions *settings.PackageActions) {
 	actions.Image = c.image
+	actions.ThemeImage = c.themeImage
 	actions.RetryMarket = func() {
 		if c.visible() {
 			c.sync(true)
@@ -231,7 +232,7 @@ func (c *catalogController) syncWith(force, retrySources bool) {
 		c.stop()
 		if c.images != nil && len(c.images.entries) > 0 {
 			c.pruneImages(nil)
-			c.images.client.CloseIdleConnections()
+			c.images.closeIdle()
 		}
 		return
 	}
@@ -249,6 +250,9 @@ func (c *catalogController) syncWith(force, retrySources bool) {
 			if t.DarkPreviewURL != "" {
 				keep[t.DarkPreviewURL] = true
 			}
+		}
+		if force && c.images != nil {
+			c.images.clearFailed()
 		}
 		c.pruneImages(keep)
 		return

@@ -176,7 +176,7 @@ func (state *pluginNativeState) renderConversation(view *ui.Context, element plu
 		context := *mounted.context
 		context.Readonly = context.Readonly || suspended
 		slot := fmt.Sprintf("plugin-docked/%p/%s", state, target.ID)
-		state.runtime.drawDockedConversation(view, slot, target, comp, &context, mounted.actions, request.Assistant != nil)
+		state.runtime.drawDockedConversation(view, slot, target, comp, &context, mounted.actions, request.Assistant != nil, nil)
 	})
 	return region, nil
 }
@@ -702,10 +702,14 @@ func dockedSessionControls(view *ui.Context, history *dockedSessionHistory, bloc
 		})
 }
 
-func (r *Runtime) drawDockedConversation(view *ui.Context, slot string, target *viewmodel.Conversation, comp *composer.State, context *composer.Context, actions shell.ConversationActions, nudgeEmpty bool) {
+func (r *Runtime) drawDockedConversation(view *ui.Context, slot string, target *viewmodel.Conversation, comp *composer.State, context *composer.Context, actions shell.ConversationActions, nudgeEmpty bool, emptyState func(*ui.Context)) {
 	if nudgeEmpty && len(target.Turns) == 0 && !target.Session.Loading {
 		ui.Column(view.Key("session-empty")).Grow(1).MinHeight(0).FillWidth().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			kit.Result(view, kit.ResultProps{Title: i18n.T(view, "chat_sidebar_empty"), Icon: icons.Bot})
+			if emptyState != nil {
+				emptyState(view)
+			} else {
+				kit.Result(view, kit.ResultProps{Title: i18n.T(view, "chat_sidebar_empty"), Icon: icons.Bot})
+			}
 		})
 		composer.View(view, comp, context, actions)
 	} else {
