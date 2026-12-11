@@ -112,7 +112,16 @@ func (node *Node) executeDeclaredProgram(ctx context.Context, declared protocol.
 	stdout := &boundedProgramOutput{limit: plugins.HTTPMaxBody}
 	stderr := &boundedProgramOutput{limit: plugins.HTTPMaxBody}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
-	if err := cmd.Run(); err != nil {
+	cmd.WaitDelay = 2 * time.Second
+	cleanup, err := program.StartGroup(cmd)
+	if err != nil {
+		return protocol.PluginHttpResponse{}, &protocol.Fault{
+			Code:    protocol.ErrorCodeUnavailable,
+			Message: "declared program failed: " + err.Error(),
+		}
+	}
+	defer cleanup()
+	if err := cmd.Wait(); err != nil {
 		msg := strings.TrimSpace(stderr.buf.String())
 		if msg == "" {
 			msg = err.Error()
